@@ -58,8 +58,13 @@ export type OnboardingConnectedResult = Readonly<{
 export type OnboardingRouteProps = NavigationProps & Readonly<{
   onConnected?: (result: OnboardingConnectedResult) => void;
   onViewed?: () => void;
-  onDocsOpened?: (backendKind: BackendKind) => void;
+  /** `website`: a product's own site from "No agent yet?"; `docs`: pairing help from an error action. */
+  onDocsOpened?: (backendKind: BackendKind, target: 'website' | 'docs') => void;
   onAgentPromptCopied?: (backendKind: PairableBackendKind) => void;
+  /** A platform picked on the pairing home (`home`) or for a typed code (`code`). */
+  onPlatformChosen?: (backendKind: PairableBackendKind, source: 'home' | 'code') => void;
+  /** A terminal command reached the clipboard; the home's `detect` command names no backend. */
+  onCommandCopied?: (command: 'pair' | 'detect', backendKind?: PairableBackendKind) => void;
   onPairingCodeSubmitted?: (input: {
     backendKind: PairableBackendKind;
     lengthOk: boolean;
@@ -108,6 +113,8 @@ export function OnboardingRoute({
   onViewed,
   onDocsOpened,
   onAgentPromptCopied,
+  onPlatformChosen,
+  onCommandCopied,
   onPairingCodeSubmitted,
   onScanQrTapped,
   onPairingFailed,
@@ -466,12 +473,12 @@ export function OnboardingRoute({
   }, [operation.backendKind, scanAnyQr, scanQr]);
 
   const openDocs = useCallback((backendKind: PairableBackendKind) => {
-    onDocsOpened?.(backendKind);
+    onDocsOpened?.(backendKind, 'docs');
     void Linking.openURL(ONBOARDING_DOCUMENTATION_URLS[backendKind]);
   }, [onDocsOpened]);
 
   const openWebsite = useCallback((backendKind: OnboardingWebsiteBackendKind) => {
-    onDocsOpened?.(backendKind);
+    onDocsOpened?.(backendKind, 'website');
     void Linking.openURL(ONBOARDING_WEBSITE_URLS[backendKind]);
   }, [onDocsOpened]);
 
@@ -495,9 +502,11 @@ export function OnboardingRoute({
         setOperation({ ...INITIAL_OPERATION, backendKind: initialBackend });
         setSetupVisible(false);
       })}
-      onCopyCommand={async (command) => {
+      onCopyCommand={async (command, copied) => {
         await Clipboard.setStringAsync(command);
+        if (copied) onCommandCopied?.(copied.command, copied.backendKind);
       }}
+      onPlatformChosen={onPlatformChosen}
       onCopyAgentPrompt={async (prompt, backend) => {
         await Clipboard.setStringAsync(prompt);
         onAgentPromptCopied?.(backend);

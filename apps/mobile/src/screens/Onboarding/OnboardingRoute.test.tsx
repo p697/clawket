@@ -612,6 +612,7 @@ describe('OnboardingRoute', () => {
   it('binds clipboard, official docs, modal close, and retry', async () => {
     const onDocsOpened = jest.fn();
     const onAgentPromptCopied = jest.fn();
+    const onCommandCopied = jest.fn();
     const navigation = { goBack: jest.fn(), navigate: jest.fn() };
     mockPro = { ...mockPro, isPro: true };
     mockRuntime = connectionSnapshot({ state: 'offline' });
@@ -624,6 +625,7 @@ describe('OnboardingRoute', () => {
       } as never,
       onDocsOpened,
       onAgentPromptCopied,
+      onCommandCopied,
     });
     render(<OnboardingRoute {...props} />);
     // An offline existing connection never surfaces on the add-connection form.
@@ -631,13 +633,17 @@ describe('OnboardingRoute', () => {
 
     await act(async () => {
       await mockScreenProps?.onCopyCommand?.('copy me');
+      await mockScreenProps?.onCopyCommand?.('pair me', { command: 'pair', backendKind: 'codex' });
       await mockScreenProps?.onPastePairingCode?.('openclaw');
     });
     expect(mockClipboardSetString).toHaveBeenCalledWith('copy me');
+    // Only a command the screen names is reported, after it reached the clipboard.
+    expect(onCommandCopied).toHaveBeenCalledTimes(1);
+    expect(onCommandCopied).toHaveBeenCalledWith('pair', 'codex');
     expect(mockClipboardGetString).toHaveBeenCalledTimes(1);
     act(() => mockScreenProps?.onErrorAction?.('bridge_offline'));
     expect(mockOpenUrl).toHaveBeenCalledWith('https://docs.openclaw.ai/install');
-    expect(onDocsOpened).toHaveBeenCalledWith('openclaw');
+    expect(onDocsOpened).toHaveBeenCalledWith('openclaw', 'docs');
     await act(async () => {
       await mockScreenProps?.onCopyAgentPrompt?.('run it for me', 'openclaw');
     });
@@ -645,7 +651,7 @@ describe('OnboardingRoute', () => {
     expect(onAgentPromptCopied).toHaveBeenCalledWith('openclaw');
     act(() => mockScreenProps?.onOpenWebsite('hermes'));
     expect(mockOpenUrl).toHaveBeenCalledWith('https://hermes-agent.nousresearch.com');
-    expect(onDocsOpened).toHaveBeenLastCalledWith('hermes');
+    expect(onDocsOpened).toHaveBeenLastCalledWith('hermes', 'website');
     act(() => mockScreenProps?.onClose?.());
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
     // Nothing was paired here, so retry has nothing to probe or replay.

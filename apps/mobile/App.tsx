@@ -1732,8 +1732,10 @@ function AppContent({
                       onPairingCodeSubmitted={({ lengthOk }) => {
                         analyticsEvents.pairingCodeSubmitted({ length_ok: lengthOk });
                       }}
-                      onDocsOpened={(backend) => analyticsEvents.onboardingDocsOpened({ backend })}
+                      onDocsOpened={(backend, target) => analyticsEvents.onboardingDocsOpened({ backend, target })}
                       onAgentPromptCopied={(backend) => analyticsEvents.onboardingAgentPromptCopied({ backend })}
+                      onPlatformChosen={(backend, source) => analyticsEvents.onboardingPlatformChosen({ backend, source })}
+                      onCommandCopied={(command, backend) => analyticsEvents.onboardingCommandCopied(backend ? { backend, command } : { command })}
                       onScanQrTapped={() => analyticsEvents.gatewayScanQrTapped({
                         source: props.route.params?.presentation === 'modal'
                           ? 'add_connection'

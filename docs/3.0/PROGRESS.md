@@ -1,5 +1,10 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-11-30 Mobile：引导页补两个漏斗埋点，并区分「官网」与「帮助文档」。
+  - 起因（PostHog 337268，11-29 起的新用户）：`onboarding_docs_opened` 有 Codex 9 人、Claude Code 5 人、Pi 2 人，都是装完 App 在首页点「还没有 Agent？」下的官网链接后离开，之前没有进入配对、没有出错；但这个事件同时覆盖官网链接和报错里的帮助文档，看不出是哪一种，首页选了哪个平台、有没有复制终端命令也都没有记录。
+  - 改动：`onboarding_docs_opened` 增加 `target`（`website` / `docs`）；新增 `onboarding_platform_chosen{ backend, source: home | code }` 与 `onboarding_command_copied{ backend?, command: pair | detect }`，命令写进剪贴板之后才上报，自动识别命令不带后端。只有固定枚举，不含命令文本。界面不变。
+  - 验证（逐文件 in-band）：`analytics/events` 19、`OnboardingScreen` 56、`OnboardingRoute` 33。未升版本、未打分发包、未发布；需要新版 App 才开始有数据。
+
 - 2026-11-30 Mobile：Codex、Claude Code、Pi 的对话对免费用户全部开放（负责人决定「Codex 免费档按你建议的做」）。
   - 起因（PostHog 337268，iOS 3.1.2 首批新用户）：连上 Codex 的 7 人里 6 人打开的是电脑上的对话，免费用户只能看最近两条的只读预览（`thread_load_state.preview_only`），其中 3 人连上 10 秒内撞到 `sessionHistory` 付费墙；当天唯一一笔购买是为了第二个 Agent。会话优先的 Agent 没有 main 对话，免费版几乎什么都做不了。
   - 改动：新增 `isFreeConversation`，会话优先 Agent（`entryMode: 'sessions'`）的任一对话都免费读完、接着聊，含电脑上开始的对话；聊天页的只读预览判断与搜索结果的 `messageHistory` 锁共用它。OpenClaw / Hermes 不变（main 免费，其余对话仍是 `sessionHistory`）。付费墙补充权益里「接着电脑上的对话继续聊」不再是 Pro 权益，删除该行与 19 种语言文案；只连这三种后端的用户通用墙只剩「连接数量不限」。电脑仍占用的对话照旧只读并提供复制续聊，那是原生占用规则。决策写入 `00-decisions.md`「保持免费」与 `06` §2。
