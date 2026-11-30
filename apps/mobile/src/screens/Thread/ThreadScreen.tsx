@@ -82,7 +82,7 @@ import {
   type ThreadRunCard,
   type ThreadRunSeed,
 } from './model';
-import { isMainConversation, projectSessionPreview, type SessionPreviewSnapshot } from '../../utils/session-preview';
+import { isFreeConversation, isMainConversation, projectSessionPreview, type SessionPreviewSnapshot } from '../../utils/session-preview';
 import { ThreadOverlays } from './components/ThreadOverlays';
 import { CronRunSheet } from '../AgentSettings/CronRunSheet';
 import { ThreadActivityCacheService } from '../../services/thread-activity-cache';
@@ -317,9 +317,14 @@ function ThreadScreenContent({
   const nativeBranchBusy = useRef(false);
   const mainConversation = isMainConversation({ sessionKey, mainSessionKey: app.mainSessionKey, kind: rosterSession?.kind });
   const manualSession = useManualSession(connectionId, agentId, sessionKey);
-  const ownedConversation = connections.roster.find(group => group.connection.id === connectionId)?.agents
-    .find(row => row.agent.agentId === agentId)?.agent.entryMode === 'sessions' && rosterSession?.source === 'bridge';
-  const sessionPreview = !locked && !manualSession && !ownedConversation && !mainConversation && !isPro && !sessionHistoryGraceActive;
+  const freeConversation = isFreeConversation({
+    entryMode: connections.roster.find(group => group.connection.id === connectionId)?.agents
+      .find(row => row.agent.agentId === agentId)?.agent.entryMode,
+    sessionKey,
+    mainSessionKey: app.mainSessionKey,
+    kind: rosterSession?.kind,
+  });
+  const sessionPreview = !locked && !manualSession && !freeConversation && !isPro && !sessionHistoryGraceActive;
   const previewSnapshot = useRef<SessionPreviewSnapshot | null>(null);
   const controller = useChatController({
     adapter,

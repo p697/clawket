@@ -72,14 +72,11 @@ describe('Paywall model', () => {
     expect(labels(null, ['future-backend'])).toEqual(everything);
 
     // Product review 2026-11-11: a Codex-only user read "manage OpenClaw config, backups and logs".
-    expect(labels(null, ['codex'])).toEqual([
-      'Continue the conversations on your computer',
-      'Unlimited connections',
-    ]);
-    expect(labels('settingsMembershipPreview', ['claude-code', 'pi', 'codex'])).toEqual([
-      'Continue the conversations on your computer',
-      'Unlimited connections',
-    ]);
+    // Owner decision 2026-11-30: the coding Agents' conversations are free, so none is offered.
+    expect(labels(null, ['codex'])).toEqual(['Unlimited connections']);
+    expect(labels('settingsMembershipPreview', ['claude-code', 'pi', 'codex'])).toEqual(['Unlimited connections']);
+    // Beside a backend with channel or scheduled-task conversations the line returns.
+    expect(labels(null, ['codex', 'hermes'])[0]).toBe('Conversations across channels and tasks');
     // Hermes has Agents, files and scheduled tasks, but no OpenClaw management.
     expect(labels(null, ['hermes'])).toEqual([
       'Conversations across channels and tasks',
@@ -90,14 +87,8 @@ describe('Paywall model', () => {
     expect(labels(null, ['local-model'])).toEqual(['Unlimited connections']);
 
     // The line the user reached for always leads, whatever the backends.
-    expect(labels('gatewayConnections', ['codex', 'claude-code'])).toEqual([
-      'Unlimited connections',
-      'Continue the conversations on your computer',
-    ]);
-    expect(labels('sessionHistory', ['claude-code'])).toEqual([
-      'Continue the conversations on your computer',
-      'Unlimited connections',
-    ]);
+    expect(labels('gatewayConnections', ['codex', 'claude-code'])).toEqual(['Unlimited connections']);
+    expect(labels('sessionHistory', ['claude-code'])).toEqual(['Unlimited connections']);
     expect(labels('coreFileEditing', ['codex'])[0]).toBe('Skill and memory versions');
     for (const backends of [['codex'], ['hermes'], ['local-model'], ['pi', 'claude-code']]) {
       for (const feature of [null, 'gatewayConnections', 'sessionHistory', 'usage', 'logs'] as const) {

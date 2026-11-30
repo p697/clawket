@@ -172,6 +172,23 @@ describe('global Search model', () => {
     expect(result({ ...scoped, manualSessions: [{ connectionId: 'travel', agentId: 'main', key }] })).toMatchObject({ text: '', lockedReason: 'messageHistory' });
     expect(result({ ...scoped, manualSessions: [{ connectionId: 'home', agentId: 'other', key }] })).toMatchObject({ text: '', lockedReason: 'messageHistory' });
   });
+  it('opens every conversation of a sessions-first Agent for free', () => {
+    const input = buildInput();
+    const key = 'codex:native:thread-1';
+    const codexRoster = input.roster.map((group) => group.connection.id !== 'home' ? group : {
+      ...group,
+      agents: group.agents.map((row) => ({ ...row, agent: { ...row.agent, entryMode: 'sessions' as const, mainSessionKey: '' } })),
+    });
+    const scoped = { ...input, isPro: false, roster: codexRoster,
+      messageMatches: [{ meta: cachedMeta('home', key, 350), matches: [cachedMessage('desktop', 'launch plan from the desktop', 500)] }],
+    };
+    const message = buildSearchModel(scoped).sections.flatMap((section) => section.results).find((row) => row.kind === 'message');
+    expect(message).toMatchObject({ text: 'launch plan from the desktop' });
+    expect(message?.lockedReason).toBeUndefined();
+    // The same conversation under an Agent with a main conversation stays Pro.
+    const other = buildSearchModel({ ...scoped, roster: input.roster }).sections.flatMap((section) => section.results).find((row) => row.kind === 'message');
+    expect(other).toMatchObject({ text: '', lockedReason: 'messageHistory' });
+  });
   it('keeps non-main search results discoverable without exposing locked excerpts', () => {
     const input = buildInput();
     const otherSession = 'agent:main:slack:channel:one';

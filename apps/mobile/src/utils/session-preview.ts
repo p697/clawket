@@ -18,6 +18,21 @@ export function isMainConversation(input: {
     || /^agent:[^:]+:main$/.test(input.sessionKey);
 }
 
+/**
+ * Whether a free account may read and continue this conversation in full. A sessions-first Agent
+ * (Codex, Claude Code, Pi) has no main conversation: every conversation, including those started
+ * on the computer, is free (owner decision 2026-11-30, after six of seven new Codex users could
+ * only preview theirs). Other Agents keep their main conversation free and other conversations Pro.
+ */
+export function isFreeConversation(input: {
+  entryMode?: 'sessions';
+  sessionKey: string;
+  mainSessionKey?: string | null;
+  kind?: string;
+}): boolean {
+  return input.entryMode === 'sessions' || isMainConversation(input);
+}
+
 function isBody(message: UiMessage): boolean {
   return (message.role === 'user' || message.role === 'assistant')
     && !message.toolName && !message.approval

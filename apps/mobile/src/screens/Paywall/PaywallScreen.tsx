@@ -448,7 +448,6 @@ function translatePaywallBenefit(key: PaywallBenefitKey, t: Translate): string {
     case 'Skill and memory versions': return t('Skill and memory versions');
     case 'Choose which models your Agent uses': return t('Choose which models your Agent uses');
     case 'Conversations across channels and tasks': return t('Conversations across channels and tasks');
-    case 'Continue the conversations on your computer': return t('Continue the conversations on your computer');
     case "Shape your Agent's personality and memory": return t("Shape your Agent's personality and memory");
     case 'Configure, back up and diagnose your Agents': return t('Configure, back up and diagnose your Agents');
     case 'More Agents, unlimited connections': return t('More Agents, unlimited connections');

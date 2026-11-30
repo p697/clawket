@@ -1,5 +1,5 @@
 import type { UiMessage } from '../types/chat';
-import { isMainConversation, projectSessionPreview } from './session-preview';
+import { isFreeConversation, isMainConversation, projectSessionPreview } from './session-preview';
 
 const body = (id: string, role: UiMessage['role'] = 'assistant'): UiMessage => ({ id, role, text: id });
 
@@ -15,6 +15,16 @@ describe('session preview policy', () => {
     ['agent:lucy:main', undefined, 'direct', false],
   ])('classifies %s independently of backend', (sessionKey, mainSessionKey, kind, expected) => {
     expect(isMainConversation({ sessionKey, mainSessionKey, kind })).toBe(expected);
+  });
+
+  it('frees every conversation of a sessions-first Agent, those from the computer included', () => {
+    // Owner decision 2026-11-30: Codex, Claude Code and Pi have no main conversation to fall back on.
+    expect(isFreeConversation({ entryMode: 'sessions', sessionKey: 'codex:native:thread-1', kind: 'direct' })).toBe(true);
+    expect(isFreeConversation({ entryMode: 'sessions', sessionKey: 'agent:lucy:cron:job', kind: 'cron' })).toBe(true);
+    // Other Agents keep only their main conversation free.
+    expect(isFreeConversation({ sessionKey: 'agent:lucy:main' })).toBe(true);
+    expect(isFreeConversation({ sessionKey: 'agent:lucy:slack:channel:one', kind: 'channel' })).toBe(false);
+    expect(isFreeConversation({ sessionKey: 'hermes-session', mainSessionKey: 'hermes-main', kind: 'direct' })).toBe(false);
   });
 
   it('exposes two latest bodies and pending approvals, never tool args or older content', () => {
