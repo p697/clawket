@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { openSync, closeSync } from 'node:fs';
 import WebSocket from 'ws';
 import type { Progress } from './progress.js';
+import { watchStartupExit } from './agent-startup.js';
 
 /** A bounded authenticated local control call; never infer ownership from a PID or an occupied port. */
 export function claudeControl(config: { port: number; token: string }, method = 'health'): Promise<any> {
@@ -50,13 +51,13 @@ export async function startClaudeBackground(args: string[], logPath: string, pro
     let settled = false;
     const finish = (error?: Error) => {
       if (settled) return; settled = true; clearTimeout(timer);
-      child.removeAllListeners('message'); child.removeAllListeners('exit'); child.removeAllListeners('error');
+      child.removeAllListeners('message'); child.removeAllListeners('close'); child.removeAllListeners('error');
       if (error) { child.kill('SIGTERM'); reject(error); }
       else { child.disconnect(); child.unref(); resolve(); }
     };
     const timer = setTimeout(() => finish(new Error('Claude Code startup timed out. Inspect clawket claude-code logs.')), 150000);
     child.once('error', () => finish(new Error('Could not start Claude Code Bridge')));
-    child.once('exit', () => finish(new Error('Claude Code Bridge exited during startup. Inspect clawket claude-code logs.')));
+    watchStartupExit(child, 'claude-code', 'Claude Code', finish);
     child.on('message', (message: any) => {
       if (message?.type === 'claude-code.progress' && typeof message.text === 'string') progress?.update(message.text);
       if (message?.type === 'claude-code.display' && typeof message.text === 'string' && !quiet) { progress?.succeed(); console.log(message.text); }

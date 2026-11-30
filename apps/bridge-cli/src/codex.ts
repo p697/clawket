@@ -16,6 +16,7 @@ import { networkInterfaces } from 'node:os';
 import { buildPairingSessionDraft, securePairingCodeKeyHex } from '@clawket/bridge-core';
 import { CodexService, CodexServer, CodexRelay, inspectCodexInstallation, type CodexRelayConfig } from '@clawket/bridge-runtime';
 import QRCode from 'qrcode';
+import { reportStartupFailure } from './agent-startup.js';
 
 interface Config { device?: boolean; displayName?: string; project: string; token: string; command: string; port: number; host: string; relay?: CodexRelayConfig }
 function flag(args: string[], name: string): string | undefined {
@@ -30,7 +31,7 @@ async function post<T>(url: string, body: object): Promise<T> {
 export async function handleCodexCommand(args: string[]): Promise<void> {
   const progress = agentPairProgress(args, 'codex', 'Codex');
   try { await runCodexCommand(args, progress); }
-  catch (error) { progress.fail(); throw error; }
+  catch (error) { progress.fail(); await reportStartupFailure('codex', args, error); throw error; }
   finally { progress.stop(); }
 }
 

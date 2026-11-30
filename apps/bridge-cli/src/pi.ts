@@ -14,6 +14,7 @@ import { networkInterfaces } from 'node:os';
 import { buildPairingSessionDraft, securePairingCodeKeyHex } from '@clawket/bridge-core';
 import { PiService, PiServer, PiRelay, inspectPiInstallation, type PiRelayConfig } from '@clawket/bridge-runtime';
 import QRCode from 'qrcode';
+import { reportStartupFailure } from './agent-startup.js';
 
 interface Config { agentDirectory?: string; nativeSessionDirectory?: string; project: string; token: string; command: string; port: number; host: string; relay?: PiRelayConfig & { registryUrl?: string } }
 function flag(args: string[], name: string): string | undefined {
@@ -88,7 +89,7 @@ async function refreshRunningPair(args: string[], config: Config, show: (text: s
 export async function handlePiCommand(args: string[]): Promise<void> {
   const progress = agentPairProgress(args, 'pi', 'Pi');
   try { await runPiCommand(args, progress); }
-  catch (error) { progress.fail(); throw error; }
+  catch (error) { progress.fail(); await reportStartupFailure('pi', args, error); throw error; }
   finally { progress.stop(); }
 }
 

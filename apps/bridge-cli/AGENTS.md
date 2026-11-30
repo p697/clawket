@@ -127,7 +127,7 @@ Codex `permission_configuration_diagnostic` logs only the runtime's fixed failur
 
 ## Pairing progress
 
-`src/progress.ts` draws one live status line while `pair`, `pair choose` discovery, `refresh-code` and Agent/local-model pairing wait. It draws only on an interactive stderr outside CI and `TERM=dumb`; `--json`, pipes and scripts keep byte-identical output. Detached Agent children forward step text over IPC (`<backend>.progress`), and the launching terminal closes the line with ✔/✖ before printing a code, QR or error. Step text must never contain codes, tokens or payloads.
+`src/progress.ts` draws one live status line while `pair`, `pair choose` discovery, `refresh-code` and Agent/local-model pairing wait. It draws only on an interactive stderr outside CI and `TERM=dumb`; `--json`, pipes and scripts keep byte-identical output. Detached Agent children forward step text over IPC (`<backend>.progress`), and the launching terminal closes the line with ✔/✖ before printing a code, QR or error. Step text must never contain codes, tokens or payloads. A detached `--foreground` child that fails before readiness sends its error once as one bounded line (`<backend>.failed`, `src/agent-startup.ts`) and the launcher settles on `close`, after the IPC channel drains, so the terminal shows the actual reason (for example an outdated Codex) plus the logs command instead of only "exited during startup". `pair choose` prints a not-ready Agent's reason on an indented line under its row.
 
 ## Unified Bridge update
 
