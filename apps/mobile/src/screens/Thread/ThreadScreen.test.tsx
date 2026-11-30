@@ -705,6 +705,31 @@ describe('ThreadScreen connection container', () => {
     expect(mockRuntime.activate).not.toHaveBeenCalled();
   });
 
+  it.each(['codex', 'claude-code', 'pi'] as const)('lets a free account continue a %s conversation from the computer in full', (backend) => {
+    // Owner decision 2026-11-30: six of seven new Codex users could only preview theirs.
+    mockIsPro = false;
+    mockShowPaywall.mockClear();
+    const props = createNavigationProps();
+    props.route = { ...props.route, params: { ...props.route.params, sessionKey: 'native:thread-1', from: 'panel' } };
+    mockController.sessionKey = props.route.params.sessionKey;
+    mockController.listData = [
+      { id: 'new', role: 'assistant', text: 'Latest reply' },
+      { id: 'question', role: 'user', text: 'Latest question' },
+      { id: 'old', role: 'assistant', text: 'Earlier history' },
+    ];
+    const native = { ...adapter, capabilities: CAPABILITY_MATRIX[backend], connection: { ...adapter.connection, backendKind: backend } };
+    mockConnections = { ...mockConnections, activeAdapter: native, roster: [{ connection: { id: 'connection-1' }, agents: [{
+      agent: { agentId: 'atlas', entryMode: 'sessions', mainSessionKey: '' },
+      sessions: [{ key: props.route.params.sessionKey, kind: 'direct', source: 'native', canContinue: true }],
+    }] }] };
+    render(<ThreadScreen {...props} />);
+    expect(mockThreadViewProps?.sessionPreview).toBeUndefined();
+    expect(mockThreadViewProps?.messages).toHaveLength(3);
+    expect(mockThreadViewProps?.capabilities.chat).toBe(true);
+    expect(mockThreadViewProps?.onLoadMoreHistory).toBe(mockController.onLoadMoreHistory);
+    expect(mockShowPaywall).not.toHaveBeenCalled();
+  });
+
   it('replaces a directly opened preview with main chat when no main route exists', () => {
     mockIsPro = false;
     const props = createNavigationProps();
@@ -1694,7 +1719,7 @@ test('voice widget waits for focus, capability, restored draft and the matching 
 
 });
 
-it.each(['bridge', 'native'] as const)('preserves access rules for sessions-first %s chats', (source) => {
+it.each(['bridge', 'native'] as const)('opens sessions-first %s chats in full for a free account', (source) => {
   mockIsPro = false;
   const props = createNavigationProps();
   props.route = { ...props.route, params: { ...props.route.params, sessionKey: 'owned-chat' } };
@@ -1704,6 +1729,6 @@ it.each(['bridge', 'native'] as const)('preserves access rules for sessions-firs
     sessions: [{ key: 'owned-chat', kind: 'direct', source }],
   }] }];
   render(<ThreadScreen {...props} />);
-  if (source === 'bridge') expect(mockThreadViewProps?.sessionPreview).toBeUndefined();
-  else expect(mockThreadViewProps?.sessionPreview).toBeDefined();
+  // Owner decision 2026-11-30: conversations started on the computer are free as well.
+  expect(mockThreadViewProps?.sessionPreview).toBeUndefined();
 });

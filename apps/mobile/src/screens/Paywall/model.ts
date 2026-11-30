@@ -46,7 +46,6 @@ export type PaywallBenefitKey =
   | 'Skill and memory versions'
   | 'Choose which models your Agent uses'
   | 'Conversations across channels and tasks'
-  | 'Continue the conversations on your computer'
   | "Shape your Agent's personality and memory"
   | 'Configure, back up and diagnose your Agents'
   | 'More Agents, unlimited connections'
@@ -87,7 +86,6 @@ const COMBINED_BENEFIT = {
   labelKey: 'More Agents, unlimited connections',
 } as const;
 
-const NATIVE_SESSION_BENEFIT = { kind: 'sessions', labelKey: 'Continue the conversations on your computer' } as const;
 const CONNECTIONS_BENEFIT = { kind: 'connections', labelKey: 'Unlimited connections' } as const;
 
 type PaywallBenefit = PaywallContent['benefits'][number];
@@ -123,10 +121,9 @@ function scopeSupportingBenefit(
   if (benefit === MEMORY_BENEFIT) return any((row) => row.files) ? benefit : null;
   if (benefit === COMBINED_BENEFIT) return any((row) => row.agents) ? benefit : CONNECTIONS_BENEFIT;
   if (benefit === SESSION_BENEFIT) {
-    if (!any((row) => row.sessions)) return null;
-    // Channel and scheduled-task conversations exist only where the backend has them; the coding
-    // Agents keep their conversations on the computer.
-    return any((row) => row.channels || row.cron) ? benefit : NATIVE_SESSION_BENEFIT;
+    // Channel and scheduled-task conversations exist only where the backend has them. The coding
+    // Agents' conversations, those on the computer included, are free (owner decision 2026-11-30).
+    return any((row) => row.channels || row.cron) ? benefit : null;
   }
   return benefit;
 }

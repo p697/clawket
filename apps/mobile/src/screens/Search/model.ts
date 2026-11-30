@@ -1,4 +1,4 @@
-import { isMainConversation } from '../../utils/session-preview';
+import { isFreeConversation } from '../../utils/session-preview';
 import {
   sessionActivityAt,
   type BackendKind,
@@ -303,7 +303,8 @@ export function isFreeSearchSession(input: Pick<SearchModelInput, 'roster' | 'ma
   if (input.manualSessions?.some((entry) => entry.connectionId === connectionId && entry.agentId === agentId && entry.key === sessionKey)) return true;
   const agent = input.roster.find((group) => group.connection.id === connectionId)
     ?.agents.find((row) => row.agent.agentId === agentId);
-  return isMainConversation({
+  return isFreeConversation({
+    entryMode: agent?.agent.entryMode,
     sessionKey,
     mainSessionKey: agent?.agent.mainSessionKey,
     kind: agent?.sessions.find((session) => session.key === sessionKey)?.kind,

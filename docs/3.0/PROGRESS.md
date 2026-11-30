@@ -1,5 +1,10 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-11-30 Mobile：Codex、Claude Code、Pi 的对话对免费用户全部开放（负责人决定「Codex 免费档按你建议的做」）。
+  - 起因（PostHog 337268，iOS 3.1.2 首批新用户）：连上 Codex 的 7 人里 6 人打开的是电脑上的对话，免费用户只能看最近两条的只读预览（`thread_load_state.preview_only`），其中 3 人连上 10 秒内撞到 `sessionHistory` 付费墙；当天唯一一笔购买是为了第二个 Agent。会话优先的 Agent 没有 main 对话，免费版几乎什么都做不了。
+  - 改动：新增 `isFreeConversation`，会话优先 Agent（`entryMode: 'sessions'`）的任一对话都免费读完、接着聊，含电脑上开始的对话；聊天页的只读预览判断与搜索结果的 `messageHistory` 锁共用它。OpenClaw / Hermes 不变（main 免费，其余对话仍是 `sessionHistory`）。付费墙补充权益里「接着电脑上的对话继续聊」不再是 Pro 权益，删除该行与 19 种语言文案；只连这三种后端的用户通用墙只剩「连接数量不限」。电脑仍占用的对话照旧只读并提供复制续聊，那是原生占用规则。决策写入 `00-decisions.md`「保持免费」与 `06` §2。
+  - 验证（逐文件 in-band）：`session-preview` 13（新增 1）、`Paywall/model` 20、`Search/model` 22（新增 1）、`ThreadScreen` 83（新增 3：Codex / Claude Code / Pi 电脑上的对话免费可续聊；原「电脑上的对话对免费用户是预览」用例按新决定改写）、`MessageDetailScreen` 6、`PaywallScreen` 49、`ProPaywallOverlay` 17；`i18n:check` 严格检查通过。未在真机验证；已安装的 3.1.2 需要新版 App 才生效；未升版本、未打分发包、未发布。
+
 - 2026-11-30 Mobile：网关拒绝握手后不再立刻重连，改为递增延迟。
   - 现象（PostHog 337268，11-30 当天首位 iOS 3.1.2 终身版付费用户，直连自建 OpenClaw 网关）：首次连接时网关对 connect 请求回错误，App 约每 70 毫秒重连一次，2 分钟内约 760 次，最后被网关以 1008 关闭；用户手动重试、删掉重加后约 20 分钟才连上。30 天内达到这种程度的只有这一位，另有 OpenClaw Relay、Hermes Relay 各一人每分钟 30 次以上。
   - 原因（读代码确认）：`gateway-client.ts` 的 `handleHandshakeFailure` 对普通错误立即重建连接；直连 socket 在收到第一帧（challenge）时就重置普通退避，所以每轮都是零延迟。
