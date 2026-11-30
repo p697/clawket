@@ -1,5 +1,13 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-11-30 依赖安全审计：Bridge 运行时依赖升到修复版本，清掉过期例外。
+  - 起因：每周 `Dependency security review` 自 11-01 三条例外到期后每周失败（最近一次 run 46383388620：根锁文件 21 条、Mobile 锁文件 12 条 high/critical 阻断）。
+  - 改动：根 overrides 中 MCP SDK 1.31.0→1.32.2、handlebars 4.7.9→4.7.10；锁文件内 zod 4.6.5→4.6.7（bridge-cli、bridge-runtime）、body-parser 2.3.0→2.4.0、vite 7.3.6→7.3.8、node-forge 1.4.0→1.4.4（两份锁文件）；Wrangler 4.144.0→4.153.0（Miniflare 改带 sharp 0.35.5、undici 7.30.1，sharp 与 Mobile 的副本合并）。`@anthropic-ai/claude-agent-sdk` 仍是 0.3.283。node-forge、sharp 已修复，braces 公告已被撤回，三条例外全部删除，没有新增或续期例外。
+  - 结果：两份锁文件各剩 2 条阻断，待负责人决定（HUMAN TODO `HT-AUDIT-1130`）：zod 3.25.76（Expo CLI 要求 `^3.25.76`，zod 没有 3.x 修复版，只在构建机上运行）；decode-uri-component 0.2.2（React Navigation core 7.21.13 → query-string 7.1.3，打进 App，但 App 没开 React Navigation 的 linking，深链自己解析，走不到这段代码）。已发布的 Bridge 3.1.20 更新时不用锁文件，全新安装解析到 MCP SDK 1.32.2 / zod 4.6.7 / body-parser 2.4.0，审计 0 条。
+  - 验证（逐文件）：`dependency-audit.test` 7、`check:docs` 16 对 + 7；bridge-runtime Claude Code 适配器 `session` 25、`catalog` 17、`history-page` 2、`service` 53；Agent SDK 用新 MCP SDK / zod 4.6.7 能加载并建出带 zod schema 工具的 MCP 服务；`wrangler --version` 4.153.0；`security:audit` 根 2、Mobile 2 条阻断，0 条例外。v1 回放由 CI 跑。
+  - CI：新 Wrangler 拒绝 WebSocket 升级后连接不关闭，v1 回放测试的 `rejectWebSocketUpgrade` 只调 `request.destroy()`，留下孤立连接；Windows 强杀 Wrangler 时变成 4 个未处理的 ECONNRESET（44 个用例仍全过，连续两次复现）。用临时诊断定位到来源后，改为直接关掉该连接；诊断代码已撤掉。生产 Bridge 在读响应前就销毁响应，不受影响。
+  - 没有打包、发布或部署。
+
 - 2026-11-30 Mobile：引导页补两个漏斗埋点，并区分「官网」与「帮助文档」。
   - 起因（PostHog 337268，11-29 起的新用户）：`onboarding_docs_opened` 有 Codex 9 人、Claude Code 5 人、Pi 2 人，都是装完 App 在首页点「还没有 Agent？」下的官网链接后离开，之前没有进入配对、没有出错；但这个事件同时覆盖官网链接和报错里的帮助文档，看不出是哪一种，首页选了哪个平台、有没有复制终端命令也都没有记录。
   - 改动：`onboarding_docs_opened` 增加 `target`（`website` / `docs`）；新增 `onboarding_platform_chosen{ backend, source: home | code }` 与 `onboarding_command_copied{ backend?, command: pair | detect }`，命令写进剪贴板之后才上报，自动识别命令不带后端。只有固定枚举，不含命令文本。界面不变。
@@ -2671,6 +2679,7 @@ Clawket 3.0 围绕统一 Agent 花名册与持续线程重构：新增 Hermes �
 
 | 编号 | 事项 | 怎么做 | 验证方法 | 状态 |
 |---|---|---|---|---|
+| HT-AUDIT-1130 | 两条剩余高危依赖告警的处理决定 | ① zod GHSA-mrhx-c7xc-m3w5（Expo CLI 的 zod 3.25.76，没有 3.x 修复版，构建机工具）：批准有期限例外，或等 Expo 改用 zod 4；② decode-uri-component GHSA-qr28-fpjm-wq7f（App 里 React Navigation core 7.21.13 的 query-string，App 未用到）：批准有期限例外，或另开任务把 React Navigation 升到 core 7.23 以上并真机验收。例外要写明包名、理由和到期日。 | `npm run security:audit` 两份锁文件都是 0 条阻断。 | 待负责人决定；代理未加例外。 |
 | HT-CLAUDE-CHATS-DIR-1121 | 「文稿」文件夹授权（这台电脑的已有配对） | 这台电脑的 Claude Code / Codex 配对仍指向 `~/Documents/Clawket/Chats`：负责人对「“2.1.319”想访问“文稿”文件夹中的文件」点允许，再用手机在 Claude Code 的 Chats 项目发一条消息。新配对已改用 `~/Clawket/Chats`（2026-11-21 决定并实现），如希望这台电脑也换目录需重新配对。 | 消息得到回复。 | 弹窗待负责人点击。默认目录已在源码改为 `~/Clawket/Chats`，未发布。 |
 | HT-CLAUDE-FINISH-1122 | Claude Code 回复写完即结束的真机验收 | 含本改动的 Bridge 运行时：用手机在 Claude Code 对话里发一条消息，看回复写完后「运行中」多久消失；写完立刻再发一条。 | 回复写完后一秒内可以再发；第二条正常得到回复，内容接得上。 | 源码已合入待发布；只在本地端口实测过。 |
 | HT-CLAUDE-KEEP-1121 | Claude Code 续聊保留进程后的桌面窗口验收 | 含本改动的 Bridge 运行时：用手机续聊一条电脑上已有的 Claude Code 对话，2 分钟内再发一条；发完后立刻在 Claude Desktop 里打开同一条对话看一眼，再等 2 分钟后在桌面上接着聊。另在手机上删除一条手机新建的 Claude Code 对话，刷新列表。 | 第二条明显比第一条快；桌面打开时能看到手机的两轮，2 分钟后在桌面续聊正常、手机再发时接得上桌面的内容；删除的对话不再出现。 | 源码已合入待发布；桌面窗口表现未验证，保留时长因此只取 2 分钟。 |

@@ -13,34 +13,8 @@ import { fileURLToPath } from 'node:url';
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BLOCKING_SEVERITIES = new Set(['high', 'critical']);
 
-/** Owner-approved exceptions. Each names one advisory in one package and expires. */
-export const AUDIT_EXCEPTIONS = [
-  {
-    advisory: 'GHSA-wq5f-xc86-pv6w',
-    package: 'sharp',
-    expires: '2026-11-01',
-    reason: 'Miniflare pins sharp 0.35.4, including the latest Miniflare 5.20261006.0-alpha. '
-      + 'Do not override its native dependency; update when upstream adopts patched sharp. '
-      + 'This copy is local Worker tooling, not a shipped app or Bridge dependency; Mobile\'s '
-      + 'direct build-tool copy is updated to 0.35.5 (owner approval 2026-10-07).',
-  },
-  {
-    advisory: 'GHSA-86w9-cpqp-85rv',
-    package: 'node-forge',
-    expires: '2026-11-01',
-    reason: 'node-forge <=1.4.0 has no patched release. It reaches Clawket only through '
-      + 'expo -> @expo/cli -> @expo/code-signing-certificates, build-machine tooling that '
-      + 'neither the app nor the Bridge ships (owner approval 2026-10-02).',
-  },
-  {
-    advisory: 'GHSA-vfj7-8cjw-p6xm',
-    package: 'braces',
-    expires: '2026-11-01',
-    reason: 'braces <=3.0.3 has no patched release. It reaches Clawket only through micromatch '
-      + 'in the Expo/Metro bundler and Jest, build-machine tooling that expands developer-written '
-      + 'globs; neither the app nor the Bridge ships it (owner approval 2026-10-05).',
-  },
-];
+/** Owner-approved exceptions. Each names one advisory in one package and expires. None is approved now. */
+export const AUDIT_EXCEPTIONS = [];
 
 /** Throws unless every exception names a GHSA advisory, a package, a reason and a real expiry date. */
 export function validateExceptions(exceptions) {

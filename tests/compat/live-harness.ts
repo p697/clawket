@@ -302,15 +302,24 @@ export async function rejectWebSocketUpgrade(
     });
     socket.once('unexpected-response', (request, response) => {
       responseStarted = true;
+      // ws sends `Connection: Upgrade` without an agent. When the server keeps
+      // the rejected connection alive, Node detaches it from the request once
+      // the body ends, so `request.destroy()` alone leaves an orphan socket
+      // that Windows later reports as an unhandled ECONNRESET.
+      const connection = request.socket;
       const chunks: Buffer[] = [];
       response.on('data', (chunk: Buffer | string) => {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       });
-      response.once('error', (error) => finish(() => reject(error)));
+      response.once('error', (error) => {
+        connection?.destroy();
+        finish(() => reject(error));
+      });
       response.once('end', () => {
         const status = response.statusCode ?? 0;
         const body = Buffer.concat(chunks).toString('utf8');
         request.destroy();
+        connection?.destroy();
         finish(() => resolve({ status, body }));
       });
     });
