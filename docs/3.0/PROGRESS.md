@@ -1,5 +1,11 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-11-30 Mobile：网关拒绝握手后不再立刻重连，改为递增延迟。
+  - 现象（PostHog 337268，11-30 当天首位 iOS 3.1.2 终身版付费用户，直连自建 OpenClaw 网关）：首次连接时网关对 connect 请求回错误，App 约每 70 毫秒重连一次，2 分钟内约 760 次，最后被网关以 1008 关闭；用户手动重试、删掉重加后约 20 分钟才连上。30 天内达到这种程度的只有这一位，另有 OpenClaw Relay、Hermes Relay 各一人每分钟 30 次以上。
+  - 原因（读代码确认）：`gateway-client.ts` 的 `handleHandshakeFailure` 对普通错误立即重建连接；直连 socket 在收到第一帧（challenge）时就重置普通退避，所以每轮都是零延迟。
+  - 改动：普通握手错误改走与「后端不健康」相同的递增延迟（0.8 秒起、×1.7、最长 15 秒，握手成功或主动断开后归零），网关给了 `retryAfterMs` 时以它为下限（同样不超过 15 秒）；传输层方法改名为 `reconnectAfterRefusal`。配对审批、设备令牌修复、bootstrap 字段回退、设备签名类致命错误的处理不变；手动重试仍立即连接。
+  - 验证（逐文件 in-band）：`gateway-client.legacy-parity` 140（新增 1：连续拒绝依次等 800 / 1360 毫秒、`retryAfterMs` 5000 时等 5000 毫秒、握手成功后重新从 800 毫秒开始；改动前该测试失败；启动 sidecar 未就绪的用例按新行为改为 800 毫秒后重试）、`gateway-client.recorded` 14、`gateway-adapters.recorded` 41、`gateway-adapter.lifecycle` 63、`hermes-health-recovery` 2、`direct-ws` 9、`relay-ws` 15。没有用真实自建网关复现；已安装的 3.1.2 需要新版 App 才能得到修复；未升版本、未打分发包、未发布。
+
 - 2026-11-30 Bridge 3.1.20 版本准备（负责人授权「发布 3.1.20」）。
   - 只把 CLI 清单/锁文件/发布守卫升到 3.1.20，唯一功能改动是 #308（Agent 启动失败说清原因；Windows 上 npm 安装的 Claude Code 能被识别）；内部包与 App 版本不变。范围与门禁见 `docs/3.1/bridge-3.1.20-release.md`。npm 发布需负责人完成安全验证。
   - 已发布（11-30 14:10 北京时间）：从合并后的 `0dd87522` 打固定包，门禁同 3.1.19（v1 回放 44×2、包验证、dry-run、空凭据隔离安装审计 0、生产 Worker 只读导出不变、发布矩阵 4×7）；负责人完成发布安全密钥验证。公开 `latest` 为 3.1.20，tarball 逐字节一致，空凭据安装 `@latest` 通过。本机 Bridge 仍是 3.1.19。
