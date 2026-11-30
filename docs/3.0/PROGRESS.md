@@ -5,6 +5,7 @@
   - 改动：根 overrides 中 MCP SDK 1.31.0→1.32.2、handlebars 4.7.9→4.7.10；锁文件内 zod 4.6.5→4.6.7（bridge-cli、bridge-runtime）、body-parser 2.3.0→2.4.0、vite 7.3.6→7.3.8、node-forge 1.4.0→1.4.4（两份锁文件）；Wrangler 4.144.0→4.153.0（Miniflare 改带 sharp 0.35.5、undici 7.30.1，sharp 与 Mobile 的副本合并）。`@anthropic-ai/claude-agent-sdk` 仍是 0.3.283。node-forge、sharp 已修复，braces 公告已被撤回，三条例外全部删除，没有新增或续期例外。
   - 结果：两份锁文件各剩 2 条阻断，待负责人决定（HUMAN TODO `HT-AUDIT-1130`）：zod 3.25.76（Expo CLI 要求 `^3.25.76`，zod 没有 3.x 修复版，只在构建机上运行）；decode-uri-component 0.2.2（React Navigation core 7.21.13 → query-string 7.1.3，打进 App，但 App 没开 React Navigation 的 linking，深链自己解析，走不到这段代码）。已发布的 Bridge 3.1.20 更新时不用锁文件，全新安装解析到 MCP SDK 1.32.2 / zod 4.6.7 / body-parser 2.4.0，审计 0 条。
   - 验证（逐文件）：`dependency-audit.test` 7、`check:docs` 16 对 + 7；bridge-runtime Claude Code 适配器 `session` 25、`catalog` 17、`history-page` 2、`service` 53；Agent SDK 用新 MCP SDK / zod 4.6.7 能加载并建出带 zod schema 工具的 MCP 服务；`wrangler --version` 4.153.0；`security:audit` 根 2、Mobile 2 条阻断，0 条例外。v1 回放由 CI 跑。
+  - CI：新 Wrangler 拒绝 WebSocket 升级后连接不关闭，v1 回放测试的 `rejectWebSocketUpgrade` 只调 `request.destroy()`，留下孤立连接；Windows 强杀 Wrangler 时变成 4 个未处理的 ECONNRESET（44 个用例仍全过，连续两次复现）。用临时诊断定位到来源后，改为直接关掉该连接；诊断代码已撤掉。生产 Bridge 在读响应前就销毁响应，不受影响。
   - 没有打包、发布或部署。
 
 - 2026-11-30 Mobile：引导页补两个漏斗埋点，并区分「官网」与「帮助文档」。
