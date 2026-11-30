@@ -93,7 +93,6 @@ test('a report it cannot read fails rather than passing', () => {
 
 test('exceptions must name one GHSA advisory, a package, a reason and a real expiry date', () => {
   assert.doesNotThrow(() => validateExceptions(AUDIT_EXCEPTIONS));
-  assert.ok(AUDIT_EXCEPTIONS.length > 0);
   for (const broken of [
     'not a list',
     [null],

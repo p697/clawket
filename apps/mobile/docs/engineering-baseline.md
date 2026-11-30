@@ -13,7 +13,7 @@ This document records the durable engineering baseline for the Clawket mobile wo
 
 The client is prepared at version 3.1.2. `apps/mobile/package.json` drives Expo's runtime version; `app.json` and both lockfiles mirror it. Locally generated native projects are ignored by Git and should be resynchronized before a build. Android's 3.1.2 base `versionCode` is 30102, already used by the uploaded 3.1.1 build. The store bundle script advances beyond a code already in the native project; recheck Play's highest uploaded code and use `EXPO_ANDROID_VERSION_CODE` with at least 30103 for authorized 3.1.2 packaging. iOS build numbers are managed separately by EAS.
 
-Build tools use patched sharp 0.35.5 and shell-quote 1.11.0 in both lockfiles. The root keeps a separate sharp 0.35.4 copy required by Miniflare, covered by the owner's temporary audit exception through 2026-11-01; never force its native version. These tools do not enter the mobile app bundle.
+Build tools use patched sharp 0.35.5 and shell-quote 1.11.0 in both lockfiles. Since Wrangler 4.153.0, Miniflare also requires sharp 0.35.5, so the root shares one copy; never force its native version. These tools do not enter the mobile app bundle.
 
 Do not cross an Expo or React Native minor/major boundary as incidental cleanup. Patch updates within the active Expo SDK are allowed only when `npx expo install --check`, TypeScript, focused backend tests, the full mobile test suite, native dependency sync, and at least one native platform build are evaluated together.
 
@@ -200,7 +200,7 @@ These checks establish installation/source integrity. Native compilation and a p
 
 ## Brace expansion security pins
 
-`node-forge` (through `expo` → `@expo/cli` → `@expo/code-signing-certificates`) has no release fixing GHSA-86w9-cpqp-85rv. It is an owner-approved audit exception in `scripts/ci/dependency-audit.mjs` until 2026-11-01; upgrade and remove the exception once a fix ships. Root and standalone Mobile manifests keep matching major-scoped `brace-expansion` overrides: 1.x → 1.1.21, 2.x → 2.1.7 and 5.x → 5.0.12. Both lockfiles must resolve those patched releases for nested glob/minimatch consumers. This addresses the [upstream denial-of-service advisories](https://github.com/advisories/GHSA-q2hr-2g5m-vwhr), including recursive stack exhaustion; retain high-severity audit gates rather than suppressing findings.
+`node-forge` (through `expo` → `@expo/cli` → `@expo/code-signing-certificates`) resolves to patched 1.4.4 in both lockfiles, so its audit exception is gone. Expo CLI's zod 3.25.76 and React Navigation core's decode-uri-component 0.2.2 still fail the audit; their exposure is in `docs/ci.md`. Root and standalone Mobile manifests keep matching major-scoped `brace-expansion` overrides: 1.x → 1.1.21, 2.x → 2.1.7 and 5.x → 5.0.12. Both lockfiles must resolve those patched releases for nested glob/minimatch consumers. This addresses the [upstream denial-of-service advisories](https://github.com/advisories/GHSA-q2hr-2g5m-vwhr), including recursive stack exhaustion; retain high-severity audit gates rather than suppressing findings.
 
 ## Android paste input state ownership
 
