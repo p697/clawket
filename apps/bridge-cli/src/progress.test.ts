@@ -219,3 +219,24 @@ it.each([
   }
   expect(events).toEqual(['step Requesting a pairing code…', 'ready', 'print Pairing code: 123456', 'ready', 'print [QR]']);
 });
+
+it.each([
+  ['codex', 'Codex', startCodexBackground],
+  ['claude-code', 'Claude Code', startClaudeBackground],
+  ['pi', 'Pi', startPiBackground],
+] as const)('shows why a %s child failed to start instead of only that it exited', async (prefix, agent, start) => {
+  const directory = mkdtempSync(join(tmpdir(), 'clawket-startup-failure-'));
+  const failing = join(directory, 'failing.mjs');
+  // What reportStartupFailure sends; the child exits as soon as the channel takes it.
+  writeFileSync(failing, `process.send({ type: '${prefix}.failed', text: 'Clawket requires Codex 0.153.3 or newer (found 0.39.0).' }, () => process.exit(1));`);
+  const silent = join(directory, 'silent.mjs');
+  writeFileSync(silent, 'process.exit(1);');
+  try {
+    const reported = await start(['pair'], join(directory, 'child.log'), undefined, process.execPath, failing).then(() => undefined, error => error as Error);
+    expect(reported?.message).toBe(`Clawket requires Codex 0.153.3 or newer (found 0.39.0).\nDetails: clawket ${prefix} logs`);
+    const generic = await start(['pair'], join(directory, 'child.log'), undefined, process.execPath, silent).then(() => undefined, error => error as Error);
+    expect(generic?.message).toBe(`${agent} Bridge exited during startup. Inspect clawket ${prefix} logs.`);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

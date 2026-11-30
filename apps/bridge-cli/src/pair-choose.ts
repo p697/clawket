@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'n
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { inspectClaudeInstallation, inspectCodexInstallation, inspectPiInstallation } from '@clawket/bridge-runtime';
+import { startupFailureText } from './agent-startup.js';
 
 export type PairChoiceBackend = 'openclaw' | 'hermes' | 'codex' | 'claude-code' | 'pi';
 export type PairChoice = Readonly<{
@@ -11,6 +12,8 @@ export type PairChoice = Readonly<{
   available: boolean;
   configured: boolean;
   detail: string;
+  /** Why a native Agent is not ready (outdated version, missing program), shown under its row. */
+  reason?: string;
 }>;
 
 type DiscoveryInput = Readonly<{
@@ -64,11 +67,16 @@ export async function discoverPairChoices(input: DiscoveryInput): Promise<PairCh
     inspect.claude(savedCommand(claudeConfig, 'command') ?? 'claude'),
     inspect.pi(savedCommand(piConfig, 'command') ?? 'pi'),
   ]);
-  const nativeChoice = (index: number, backend: PairChoiceBackend, name: string, config: string, detail: string): PairChoice => ({
-    backend, name, available: native[index].status === 'fulfilled', configured: existsSync(config),
-    detail: native[index].status === 'fulfilled' ? detail : backend === 'codex' ? 'Codex CLI or supported desktop app unavailable'
-      : backend === 'claude-code' ? 'Claude Desktop runtime or CLI unavailable or unsupported' : 'CLI unavailable or unsupported',
-  });
+  const nativeChoice = (index: number, backend: PairChoiceBackend, name: string, config: string, detail: string): PairChoice => {
+    const result = native[index];
+    const reason = result.status === 'rejected' ? startupFailureText(result.reason) : undefined;
+    return {
+      backend, name, available: result.status === 'fulfilled', configured: existsSync(config),
+      detail: result.status === 'fulfilled' ? detail : backend === 'codex' ? 'Codex CLI or supported desktop app unavailable'
+        : backend === 'claude-code' ? 'Claude Desktop runtime or CLI unavailable or unsupported' : 'CLI unavailable or unsupported',
+      ...(reason ? { reason } : {}),
+    };
+  };
   const piCount = piConfigCount(home);
   return [
     { backend: 'openclaw', name: 'OpenClaw', ...input.openclaw, detail: 'Gateway' },
@@ -88,6 +96,7 @@ export async function promptPairChoice(
   choices.forEach((choice, index) => {
     const status = !choice.available ? 'Not ready' : choice.configured ? 'Configured here' : 'Ready to pair';
     io.write(`${index + 1}. ${choice.name} — ${status} · ${choice.detail}`);
+    if (!choice.available && choice.reason) io.write(`   ${choice.reason}`);
   });
   io.write('Configured here means Clawket has local pairing state; it does not mean this phone is paired.');
   if (!choices.some(choice => choice.available)) return null;

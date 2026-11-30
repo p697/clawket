@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { accessSync, constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { ClaudeFault } from './errors.js';
@@ -61,12 +61,36 @@ export function resolveClaudeExecutable(command = 'claude', search: ExecutableSe
   path ??= candidates.find(candidate => existsSync(candidate));
   if (!path) throw new ClaudeFault('Open the Code tab in Claude Desktop to install its runtime, or install Claude Code CLI. Use --claude-command to select an executable.');
   const resolved = realpathSync(path);
-  if (/\.cmd$/i.test(resolved)) {
-    const entry = join(dirname(resolved), 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
-    if (existsSync(entry)) return realpathSync(entry);
-    throw new ClaudeFault('Use --claude-command with the installed Claude executable or cli.js.');
-  }
+  if (/\.cmd$/i.test(resolved)) return resolveNpmShim(dirname(resolved));
   return resolved;
+}
+
+/**
+ * npm's Windows `claude.cmd` is not runnable with shell:false. Current releases'
+ * bin is the native `bin/claude.exe` (copied in by postinstall);
+ * older releases shipped `cli.js`.
+ */
+function resolveNpmShim(directory: string): string {
+  const packageDirectory = join(directory, 'node_modules', '@anthropic-ai', 'claude-code');
+  const native = join(packageDirectory, 'bin', 'claude.exe');
+  if (existsSync(native)) {
+    if (!isWindowsProgram(native)) throw new ClaudeFault('Claude Code is installed through npm, but its native program is missing (the install skipped scripts or optional packages). Reinstall it with npm install -g @anthropic-ai/claude-code@latest, then pair again.');
+    return realpathSync(native);
+  }
+  const legacy = join(packageDirectory, 'cli.js');
+  if (existsSync(legacy)) return realpathSync(legacy);
+  throw new ClaudeFault('Claude Code was found as an npm command, but its program is not where npm installs it. Reinstall it with npm install -g @anthropic-ai/claude-code@latest, or select the executable with --claude-command.');
+}
+
+/** npm leaves a text placeholder at bin/claude.exe when postinstall or the platform package is skipped. */
+function isWindowsProgram(path: string): boolean {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, 'r');
+    const header = Buffer.alloc(2);
+    return readSync(fd, header, 0, 2, 0) === 2 && header.toString('latin1') === 'MZ';
+  } catch { return false; }
+  finally { if (fd !== undefined) closeSync(fd); }
 }
 export function claudeCommand(executable: string, args: string[]): { command: string; args: string[] } {
   return /\.[cm]?js$/i.test(executable) ? { command: process.execPath, args: [executable, ...args] } : { command: executable, args };
@@ -79,7 +103,8 @@ export async function inspectClaudeInstallation(command = 'claude', search: Exec
       ? reject(new ClaudeFault('Claude Code could not start. Check Claude Desktop or the selected CLI.')) : resolve(stdout.trim())));
   const match = /^(\d+)\.(\d+)\.(\d+)(?:\s|$)/.exec(version);
   if (!match || Number(match[1]) < 2 || Number(match[1]) === 2 && (Number(match[2]) < 1 || Number(match[2]) === 1 && Number(match[3]) < 280)) {
-    throw new ClaudeFault('Clawket requires Claude Code 2.1.280 or newer. Update Claude Desktop or the selected CLI before pairing.');
+    const found = match ? `found ${match[1]}.${match[2]}.${match[3]}` : 'could not read its version';
+    throw new ClaudeFault(`Clawket requires Claude Code 2.1.280 or newer (${found}). Update Claude Code (run claude update, or update Claude Desktop), then pair again.`);
   }
   return { version, executable };
 }

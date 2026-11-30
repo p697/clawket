@@ -17,6 +17,14 @@ it.each(['0.153.2', '0.152.0-alpha.2', 'unknown', '0.158.0 invalid'])('rejects o
   writeFileSync(command, `console.log(${JSON.stringify('codex-cli ' + version)})`);
   await expect(inspectCodexInstallation(command)).rejects.toThrow('0.153.3 or newer');
 });
+it('names the outdated Codex version and how to update it', async () => {
+  const command = join(root, 'codex.cjs');
+  writeFileSync(command, `console.log('codex-cli 0.39.0')`);
+  const error = await inspectCodexInstallation(command).catch(error => error as Error);
+  expect(error.message).toBe('Clawket requires Codex 0.153.3 or newer (found 0.39.0). Update Codex (npm install -g @openai/codex@latest, or update the Codex app), then pair again.');
+  writeFileSync(command, `console.log('codex-cli unknown')`);
+  await expect(inspectCodexInstallation(command)).rejects.toThrow('(could not read its version)');
+});
 
 function executable(path: string): string {
   mkdirSync(dirname(path), { recursive: true });

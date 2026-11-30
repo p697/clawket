@@ -43,6 +43,9 @@ export async function inspectCodexInstallation(command = 'codex'): Promise<{ ver
     });
   });
   const match = /^(?:codex-cli )?(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.exec(version);
-  if (!match || (Number(match[1]) === 0 && (Number(match[2]) < 153 || (Number(match[2]) === 153 && Number(match[3]) < 3)))) throw new Error('Clawket requires Codex 0.153.3 or newer. Update Codex before pairing.');
+  if (!match || (Number(match[1]) === 0 && (Number(match[2]) < 153 || (Number(match[2]) === 153 && Number(match[3]) < 3)))) {
+    const found = match ? `found ${match[1]}.${match[2]}.${match[3]}` : 'could not read its version';
+    throw new Error(`Clawket requires Codex 0.153.3 or newer (${found}). Update Codex (npm install -g @openai/codex@latest, or update the Codex app), then pair again.`);
+  }
   return { version };
 }

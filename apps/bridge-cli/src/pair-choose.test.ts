@@ -35,6 +35,8 @@ describe('pair choose', () => {
     expect(inspect.pi).toHaveBeenCalledWith('/custom/pi');
     expect(inspect.claude).toHaveBeenCalledWith('claude');
     expect(choices.find(choice => choice.backend === 'claude-code')?.detail).toBe('Claude Desktop runtime or CLI unavailable or unsupported');
+    expect(choices.find(choice => choice.backend === 'claude-code')?.reason).toBe('missing');
+    expect(choices.find(choice => choice.backend === 'codex')).not.toHaveProperty('reason');
     expect(JSON.stringify(choices)).not.toContain('do-not-print');
   });
 
@@ -63,6 +65,22 @@ describe('pair choose', () => {
     expect(chosen).toEqual({ backend: 'hermes' });
     expect(output.join('\n')).toContain('OpenClaw is not ready');
     expect(output.join('\n')).toContain('does not mean this phone is paired');
+  });
+
+  it('shows why a native Agent is not ready under its row', async () => {
+    const choices: PairChoice[] = [
+      { backend: 'codex', name: 'Codex', available: false, configured: false, detail: 'Codex CLI or supported desktop app unavailable',
+        reason: 'Clawket requires Codex 0.153.3 or newer (found 0.39.0).' },
+      { backend: 'claude-code', name: 'Claude Code', available: true, configured: false, detail: 'Computer' },
+    ];
+    const output: string[] = [];
+    await promptPairChoice(choices, { ask: async () => 'q', write: line => output.push(line) });
+    expect(output.slice(0, 3)).toEqual([
+      'Agents on this computer:',
+      '1. Codex — Not ready · Codex CLI or supported desktop app unavailable',
+      '   Clawket requires Codex 0.153.3 or newer (found 0.39.0).',
+    ]);
+    expect(output[3]).toBe('2. Claude Code — Ready to pair · Computer');
   });
 
   it('requires a real Pi project folder and supports a quiet cancellation', async () => {

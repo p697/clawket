@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { openSync, closeSync } from 'node:fs';
 import WebSocket from 'ws';
 import type { Progress } from './progress.js';
+import { watchStartupExit } from './agent-startup.js';
 
 /** A bounded authenticated local control call; never infer ownership from a PID or an occupied port. */
 export function codexControl(config: { port: number; token: string }, method = 'health'): Promise<any> {
@@ -56,13 +57,13 @@ export async function startCodexBackground(args: string[], logPath: string, prog
     let settled = false;
     const finish = (error?: Error) => {
       if (settled) return; settled = true; clearTimeout(timer);
-      child.removeAllListeners('message'); child.removeAllListeners('exit'); child.removeAllListeners('error');
+      child.removeAllListeners('message'); child.removeAllListeners('close'); child.removeAllListeners('error');
       if (error) { child.kill('SIGTERM'); reject(error); }
       else { child.disconnect(); child.unref(); resolve(); }
     };
     const timer = setTimeout(() => finish(new Error('Codex startup timed out. Inspect clawket codex logs.')), 150000);
     child.once('error', () => finish(new Error('Could not start Codex Bridge')));
-    child.once('exit', () => finish(new Error('Codex Bridge exited during startup. Inspect clawket codex logs.')));
+    watchStartupExit(child, 'codex', 'Codex', finish);
     child.on('message', (message: any) => {
       if (message?.type === 'codex.progress' && typeof message.text === 'string') progress?.update(message.text);
       if (message?.type === 'codex.display' && typeof message.text === 'string' && !quiet) { progress?.succeed(); console.log(message.text); }

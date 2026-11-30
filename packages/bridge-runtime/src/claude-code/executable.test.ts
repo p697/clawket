@@ -83,10 +83,28 @@ it('honors explicit paths and custom commands without substituting Desktop for a
   expect(() => resolveClaudeExecutable(join(root, 'missing'), search('darwin'))).toThrow('--claude-command');
   expect(() => resolveClaudeExecutable('missing-command', search('darwin'))).toThrow('--claude-command');
 });
-it('resolves an npm Windows command shim to its installed JS entry', () => {
+it('resolves a legacy npm Windows command shim to its installed JS entry', () => {
   executable(join(root, 'bin', 'claude.cmd'));
   const entry = executable(join(root, 'bin', 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js'));
   expect(resolveClaudeExecutable('claude', search('win32'))).toBe(entry);
+});
+it('resolves a current npm Windows command shim to its native bin/claude.exe', () => {
+  executable(join(root, 'bin', 'claude.cmd'));
+  const native = join(root, 'bin', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+  mkdirSync(dirname(native), { recursive: true }); writeFileSync(native, Buffer.from('MZ\x90\x00native', 'latin1'), { mode: 0o755 });
+  expect(resolveClaudeExecutable('claude', search('win32'))).toBe(realpathSync(native));
+});
+it('explains an npm install whose native Claude program was never copied in', () => {
+  executable(join(root, 'bin', 'claude.cmd'));
+  const placeholder = join(root, 'bin', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+  mkdirSync(dirname(placeholder), { recursive: true });
+  writeFileSync(placeholder, '#!/bin/sh\necho "Error: claude native binary not installed." >&2\nexit 1\n', { mode: 0o755 });
+  expect(() => resolveClaudeExecutable('claude', search('win32'))).toThrow('its native program is missing');
+  expect(() => resolveClaudeExecutable('claude', search('win32'))).toThrow('npm install -g @anthropic-ai/claude-code@latest');
+});
+it('explains an npm command shim whose package is not installed beside it', () => {
+  executable(join(root, 'bin', 'claude.cmd'));
+  expect(() => resolveClaudeExecutable('claude', search('win32'))).toThrow('npm install -g @anthropic-ai/claude-code@latest');
 });
 it('does not interpret an empty PATH entry as the current working directory', () => {
   expect(() => resolveClaudeExecutable('claude', { ...search('darwin'), searchPath: '' })).toThrow('Claude Desktop');
@@ -98,6 +116,10 @@ it.each(['2.1.280', '2.1.284', '3.0.0'])('accepts installed Claude Code %s', asy
 it.each(['2.1.279', '2.0.300', '1.9.999', 'unknown'])('rejects unsupported Claude Code %s', async version => {
   const command = join(root, 'claude.cjs'); writeFileSync(command, `console.log('${version}')`);
   await expect(inspectClaudeInstallation(command)).rejects.toThrow('2.1.280 or newer');
+});
+it('names the outdated Claude Code version and how to update it', async () => {
+  const command = join(root, 'claude.cjs'); writeFileSync(command, `console.log('2.1.100 (Claude Code)')`);
+  await expect(inspectClaudeInstallation(command)).rejects.toThrow('Clawket requires Claude Code 2.1.280 or newer (found 2.1.100). Update Claude Code (run claude update, or update Claude Desktop), then pair again.');
 });
 it.each(['darwin', 'win32'] as const)('does not silently retry CLI after selected Desktop fails on %s', async platform => {
   const desktop = executable(desktopPath(join(root, 'desktop'), platform));

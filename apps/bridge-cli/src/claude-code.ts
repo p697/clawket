@@ -16,6 +16,7 @@ import { networkInterfaces } from 'node:os';
 import { buildPairingSessionDraft, securePairingCodeKeyHex } from '@clawket/bridge-core';
 import { ClaudeService, ClaudeServer, ClaudeRelay, inspectClaudeInstallation, type ClaudeRelayConfig } from '@clawket/bridge-runtime';
 import QRCode from 'qrcode';
+import { reportStartupFailure } from './agent-startup.js';
 
 interface Config { device?: boolean; displayName?: string; project: string; token: string; command: string; port: number; host: string; relay?: ClaudeRelayConfig }
 function flag(args: string[], name: string): string | undefined {
@@ -30,7 +31,7 @@ async function post<T>(url: string, body: object): Promise<T> {
 export async function handleClaudeCommand(args: string[]): Promise<void> {
   const progress = agentPairProgress(args, 'claude-code', 'Claude Code');
   try { await runClaudeCommand(args, progress); }
-  catch (error) { progress.fail(); throw error; }
+  catch (error) { progress.fail(); await reportStartupFailure('claude-code', args, error); throw error; }
   finally { progress.stop(); }
 }
 
