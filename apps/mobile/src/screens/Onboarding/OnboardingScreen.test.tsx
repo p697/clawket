@@ -365,7 +365,8 @@ describe('OnboardingScreen', () => {
     const onSubmitPairing = jest.fn();
     const onOpenWebsite = jest.fn();
     // Production, no Debug Mode: the local model row is a first-class backend (owner decision 2026-09-19).
-    const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onSubmitPairing, onOpenWebsite })} />);
+    const onPlatformChosen = jest.fn();
+    const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onSubmitPairing, onOpenWebsite, onPlatformChosen })} />);
     // Chooser order (owner decision 2026-09-26): products first, the user's own model server last.
     expect(view.getByTestId('onboarding-backends').props.children.map((cell: { props: { children: { props: { testID: string } } } }) => cell.props.children.props.testID))
       .toEqual(['onboarding-backend-openclaw', 'onboarding-backend-hermes', 'onboarding-backend-codex', 'onboarding-backend-claude-code', 'onboarding-backend-pi', 'onboarding-backend-local-model']);
@@ -375,6 +376,7 @@ describe('OnboardingScreen', () => {
       .toEqual(['onboarding-doc-openclaw', 'onboarding-doc-hermes', 'onboarding-doc-codex', 'onboarding-doc-claude-code', 'onboarding-doc-pi']);
     expect(view.queryByTestId('onboarding-doc-local-model')).toBeNull();
     fireEvent.press(view.getByTestId('onboarding-backend-local-model'));
+    expect(onPlatformChosen).toHaveBeenCalledWith('local-model', 'home');
     expect(view.queryByTestId('onboarding-agent-prompt')).toBeNull();
     expect(view.queryByTestId('onboarding-pairing-method-terminal')).toBeNull();
     expect(view.getByText('npx @p697/clawket@latest pair --backend local-model')).toBeTruthy();
@@ -398,7 +400,7 @@ describe('OnboardingScreen', () => {
     const ollamaCommand = 'npx @p697/clawket@latest pair --backend local-model --engine ollama --base-url http://127.0.0.1:11434';
     expect(view.getByText(ollamaCommand)).toBeTruthy();
     fireEvent.press(view.getByTestId('onboarding-copy-command'));
-    expect(onCopyCommand).toHaveBeenCalledWith(ollamaCommand);
+    expect(onCopyCommand).toHaveBeenCalledWith(ollamaCommand, { command: 'pair', backendKind: 'local-model' });
 
     fireEvent.press(view.getByTestId('onboarding-local-model-engine-openai-compatible'));
     expect(view.getByTestId('onboarding-command-hint').props.children).toContain('OpenAI-compatible server');
@@ -549,7 +551,7 @@ describe('OnboardingScreen', () => {
       expect(view.queryByTestId('onboarding-pairing-method-agent')).toBeNull();
       expect(view.getByText('npx @p697/clawket pair --preview --backend openclaw')).toBeTruthy();
       fireEvent.press(view.getByTestId('onboarding-copy-command'));
-      expect(onCopyCommand).toHaveBeenCalledWith('npx @p697/clawket pair --preview --backend openclaw');
+      expect(onCopyCommand).toHaveBeenCalledWith('npx @p697/clawket pair --preview --backend openclaw', { command: 'pair', backendKind: 'openclaw' });
       await act(async () => { await Promise.resolve(); });
       expect(view.getByTestId('onboarding-copy-command').props.accessibilityLabel).toBe('Copied');
       act(() => { jest.advanceTimersByTime(1500); });
@@ -609,7 +611,7 @@ describe('OnboardingScreen', () => {
       expect(view.getByText('Scan the QR code in your terminal')).toBeTruthy();
       expect(view.getByText('npx @p697/clawket pair --preview --backend hermes')).toBeTruthy();
       fireEvent.press(view.getByTestId('onboarding-copy-command'));
-      expect(onCopyCommand).toHaveBeenCalledWith('npx @p697/clawket pair --preview --backend hermes');
+      expect(onCopyCommand).toHaveBeenCalledWith('npx @p697/clawket pair --preview --backend hermes', { command: 'pair', backendKind: 'hermes' });
       fireEvent.press(view.getByTestId('onboarding-pairing-method-agent'));
       expect(view.getByTestId('onboarding-agent-prompt')).toBeTruthy();
     } finally {
@@ -669,11 +671,12 @@ describe('OnboardingScreen', () => {
     const onCopyCommand = jest.fn().mockResolvedValue(undefined);
     const onScanAnyQr = jest.fn();
     const onSubmitPairing = jest.fn();
-    const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onCopyCommand, onScanAnyQr, onSubmitPairing })} />);
+    const onPlatformChosen = jest.fn();
+    const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onCopyCommand, onScanAnyQr, onSubmitPairing, onPlatformChosen })} />);
     expect(view.getByText('npx @p697/clawket@latest pair choose')).toBeTruthy();
     expect(view.queryByTestId('onboarding-pairing-method-agent')).toBeNull();
     fireEvent.press(view.getByTestId('onboarding-copy-command'));
-    expect(onCopyCommand).toHaveBeenCalledWith('npx @p697/clawket@latest pair choose');
+    expect(onCopyCommand).toHaveBeenCalledWith('npx @p697/clawket@latest pair choose', { command: 'detect' });
     await act(async () => { await Promise.resolve(); });
     fireEvent.press(view.getByTestId('onboarding-scan-any-qr'));
     expect(onScanAnyQr).toHaveBeenCalledTimes(1);
@@ -682,6 +685,7 @@ describe('OnboardingScreen', () => {
     expect(view.queryByTestId('onboarding-code-backend-local-model')).toBeNull();
     fireEvent.press(view.getByTestId('onboarding-change-code-backend'));
     fireEvent.press(view.getByTestId('onboarding-code-backend-hermes'));
+    expect(onPlatformChosen).toHaveBeenLastCalledWith('hermes', 'code');
     fireEvent.changeText(view.getByTestId('onboarding-pairing-code'), 'ABC234');
     fireEvent.press(view.getByTestId('onboarding-connect'));
     expect(onSubmitPairing).toHaveBeenCalledWith({ backendKind: 'hermes', transportKind: 'relay', code: 'ABC234' });

@@ -74,7 +74,9 @@ export type OnboardingScreenProps = Readonly<{
   onViewed?: () => void;
   onClose?: () => void;
   onOpenDesignSystem?: () => void;
-  onCopyCommand?: (command: string) => MaybePromise<void>;
+  /** `copied` says which command it was, for analytics; the clipboard gets `command` either way. */
+  onCopyCommand?: (command: string, copied?: Readonly<{ command: 'pair' | 'detect'; backendKind?: PairableBackendKind }>) => MaybePromise<void>;
+  onPlatformChosen?: (backendKind: PairableBackendKind, source: 'home' | 'code') => void;
   onCopyAgentPrompt?: (prompt: string, backendKind: PairableBackendKind) => MaybePromise<void>;
   onPastePairingCode?: (backendKind: PairableBackendKind, isCurrent?: () => boolean) => MaybePromise<string | null>;
   onSubmitPairing: (submission: PairingSubmission) => MaybePromise<void>;
@@ -138,6 +140,7 @@ export function OnboardingScreen({
   onClose,
   onOpenDesignSystem,
   onCopyCommand,
+  onPlatformChosen,
   onCopyAgentPrompt,
   onPastePairingCode,
   onSubmitPairing,
@@ -345,6 +348,7 @@ export function OnboardingScreen({
     else onClose?.();
   };
   const chooseBackend = (kind: PairableBackendKind) => {
+    onPlatformChosen?.(kind, 'home');
     homePairingRef.current = false; selectedBackendRef.current = kind;
     setBackendKind(kind); setChoosing(false);
     setPairingMethod(getDefaultPairingMethod(kind)); resetPairingStep();
@@ -423,7 +427,7 @@ export function OnboardingScreen({
               {environment === 'production' ? <View testID="onboarding-auto-detect" style={styles.autoDetect}>
                 <Text accessibilityRole="header" style={styles.autoDetectTitle}>{t('Or detect automatically')}</Text>
                 <CommandBlock stacked command={PAIRING_CHOOSE_COMMAND} footer={t('Run in your computer’s terminal')} copied={copied}
-                  onCopy={onCopyCommand ? () => { void Promise.resolve(onCopyCommand(PAIRING_CHOOSE_COMMAND)).then(flashCopied, () => setLocalError(true)); } : undefined} />
+                  onCopy={onCopyCommand ? () => { void Promise.resolve(onCopyCommand(PAIRING_CHOOSE_COMMAND, { command: 'detect' })).then(flashCopied, () => setLocalError(true)); } : undefined} />
               </View> : null}
               {pairingControls}
             </View>
@@ -451,7 +455,7 @@ export function OnboardingScreen({
               : null}
             {commandHint ? <Text testID="onboarding-command-hint" style={styles.subtitle}>{commandHint}</Text> : null}
             <CommandBlock stacked command={effectiveCommand} copied={copied} onCopy={onCopyCommand ? () => {
-              void Promise.resolve(onCopyCommand(effectiveCommand)).then(flashCopied, () => setLocalError(true));
+              void Promise.resolve(onCopyCommand(effectiveCommand, { command: 'pair', backendKind })).then(flashCopied, () => setLocalError(true));
             } : undefined} />
           </FormStep>}
           <FormStep number="02" style={styles.secondStep} title={agentMethod ? t('Enter the code it replies with') : codeExpanded ? t('Enter the pairing code') : t('Scan the QR code in your terminal')}
@@ -469,7 +473,7 @@ export function OnboardingScreen({
           <Text style={styles.subtitle}>{t('Choose the platform that printed your code.')}</Text>
           {chooserRows.filter((row) => row.kind !== 'local-model').map((row) => <ChoiceRow key={row.kind}
             testID={`onboarding-code-backend-${row.kind}`} leading={<PlatformMark platform={row.kind} balanced />} title={row.label}
-            onPress={() => { formRevisionRef.current += 1; selectedBackendRef.current = row.kind; setBackendKind(row.kind); setCodeBackendSelected(true); setPairingCode(''); setPlatformPickerOpen(false); }} />)}
+            onPress={() => { onPlatformChosen?.(row.kind, 'code'); formRevisionRef.current += 1; selectedBackendRef.current = row.kind; setBackendKind(row.kind); setCodeBackendSelected(true); setPairingCode(''); setPlatformPickerOpen(false); }} />)}
         </BottomSheetScrollView>
       </Sheet>
       <ConnectingStage status={status} onRetry={onRetry} />

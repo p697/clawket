@@ -72,8 +72,10 @@ export const ANALYTICS_EVENT_PROPERTY_WHITELIST = Object.freeze({
   agent_file_activity: ['action', 'backend', 'document'],
   onboarding_viewed: ['source'],
   pairing_code_submitted: ['length_ok'],
-  onboarding_docs_opened: ['backend'],
+  onboarding_docs_opened: ['backend', 'target'],
   onboarding_agent_prompt_copied: ['backend'],
+  onboarding_platform_chosen: ['backend', 'source'],
+  onboarding_command_copied: ['backend', 'command'],
   gateway_connect_saved: ['backend', 'transport', 'source'],
   gateway_scan_qr_tapped: ['source'],
   gateway_secure_pairing_finished: ['method', 'environment', 'connected', 'reason'],
@@ -323,8 +325,19 @@ export const analyticsEvents = {
     captureAnalyticsEvent('pairing_code_submitted', properties);
   },
 
-  onboardingDocsOpened(properties: { backend: AnalyticsBackend }): void {
+  /** `website`: a product's own site from "No agent yet?"; `docs`: pairing help from an error action. */
+  onboardingDocsOpened(properties: { backend: AnalyticsBackend; target: 'website' | 'docs' }): void {
     captureAnalyticsEvent('onboarding_docs_opened', properties);
+  },
+
+  /** A platform picked on the pairing home (`home`) or for a typed code (`code`). */
+  onboardingPlatformChosen(properties: { backend: AnalyticsBackend; source: 'home' | 'code' }): void {
+    captureAnalyticsEvent('onboarding_platform_chosen', properties);
+  },
+
+  /** A terminal command copied: a platform's `pair` command, or the home's `detect` command, which names no backend. */
+  onboardingCommandCopied(properties: { backend?: AnalyticsBackend; command: 'pair' | 'detect' }): void {
+    captureAnalyticsEvent('onboarding_command_copied', properties);
   },
 
   onboardingAgentPromptCopied(properties: { backend: AnalyticsBackend }): void {
