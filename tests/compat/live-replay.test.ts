@@ -24,6 +24,28 @@ import {
   WebSocketInbox,
   wsUrl,
 } from './live-harness';
+
+// TEMPORARY DIAGNOSTIC (PR #314): find the emitter behind Windows-only unhandled ECONNRESET.
+import { EventEmitter as DiagEmitter } from 'node:events';
+const diagEmit = DiagEmitter.prototype.emit;
+DiagEmitter.prototype.emit = function diagnosticEmit(this: any, event: string | symbol, ...args: unknown[]) {
+  if (event === 'error' && this.listenerCount('error') === 0) {
+    const error = args[0] as { code?: string } | undefined;
+    const sock = this.socket ?? this._socket ?? this;
+    console.error('[compat-diag] unhandled error event', JSON.stringify({
+      at: new Date().toISOString(),
+      test: expect.getState().currentTestName ?? '<hook>',
+      emitter: this?.constructor?.name,
+      code: error?.code,
+      localPort: sock?.localPort,
+      remotePort: sock?.remotePort,
+      url: this._url ?? this.path,
+      readyState: this.readyState,
+      listeners: this.eventNames?.().map(String),
+    }), new Error('emit site').stack);
+  }
+  return diagEmit.call(this, event, ...args);
+} as typeof DiagEmitter.prototype.emit;
 import {
   compareCompatValues,
   createCompatComparisonContext,
@@ -92,6 +114,7 @@ beforeAll(async () => {
     getFreePort(),
     getFreePort(),
   ]);
+  console.error('[compat-diag] ports', JSON.stringify({ openClawRegistryPort, openClawRelayPort, hermesRegistryPort, hermesRelayPort }));
   const openClawRelayUrl = `ws://127.0.0.1:${openClawRelayPort}/ws`;
   const hermesRelayUrl = `ws://127.0.0.1:${hermesRelayPort}/ws`;
 
@@ -153,6 +176,7 @@ beforeAll(async () => {
 }, 90_000);
 
 afterAll(async () => {
+  console.error('[compat-diag] afterAll start', new Date().toISOString());
   await Promise.allSettled([
     openClawRelay?.stop(),
     openClawRegistry?.stop(),
