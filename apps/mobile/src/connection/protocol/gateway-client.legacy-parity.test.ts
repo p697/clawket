@@ -575,6 +575,61 @@ describe('GatewayProtocolClient migrated parity', () => {
       expect(client.getConnectionState()).toBe('ready');
     });
 
+    it('backs off instead of reconnecting at once while a gateway refuses the handshake', async () => {
+      // Observed 2026-11-30: a self-hosted gateway refused every connect request
+      // and the App retried about every 70 ms, some 760 times in two minutes.
+      client.configure({ url: 'ws://127.0.0.1:18789', token: 'configured-token' });
+      client.connect();
+      await flushPromises();
+      const sockets = () => ((globalThis as any).WebSocket as jest.Mock).mock.calls.length;
+      const challenge = async () => {
+        const socket = createdWs;
+        socket.onopen!();
+        socket.onmessage!({ data: JSON.stringify({ type: 'event', event: 'connect.challenge',
+          payload: { nonce: 'b'.repeat(64), ts: Date.now() } }) });
+        await flushPromises();
+        return { socket, frame: JSON.parse(socket.send.mock.calls[0][0] as string) };
+      };
+      const refuse = async (error: object) => {
+        const { socket, frame } = await challenge();
+        socket.onmessage!({ data: JSON.stringify({ type: 'res', id: frame.id, ok: false, error }) });
+        await flushPromises();
+      };
+      const refused = { code: 'INVALID_REQUEST', message: 'origin not allowed' };
+
+      await refuse(refused);
+      jest.advanceTimersByTime(799);
+      expect(sockets()).toBe(1);
+      jest.advanceTimersByTime(1);
+      expect(sockets()).toBe(2);
+
+      await refuse(refused);
+      jest.advanceTimersByTime(1_359);
+      expect(sockets()).toBe(2);
+      jest.advanceTimersByTime(1);
+      expect(sockets()).toBe(3);
+
+      // A longer delay requested by the gateway is honored.
+      await refuse({ ...refused, retryAfterMs: 5_000 });
+      jest.advanceTimersByTime(4_999);
+      expect(sockets()).toBe(3);
+      jest.advanceTimersByTime(1);
+      expect(sockets()).toBe(4);
+
+      // A completed handshake starts the delay over.
+      const { socket, frame } = await challenge();
+      socket.onmessage!({ data: JSON.stringify({ type: 'res', id: frame.id, ok: true,
+        payload: { type: 'hello-ok', server: { version: 'test' } } }) });
+      await flushPromises();
+      expect(client.getConnectionState()).toBe('ready');
+      client.reconnect();
+      await refuse(refused);
+      jest.advanceTimersByTime(799);
+      expect(sockets()).toBe(5);
+      jest.advanceTimersByTime(1);
+      expect(sockets()).toBe(6);
+    });
+
     it('keeps current connect attempt valid when connect is called repeatedly during connecting', () => {
       const states: string[] = [];
       client.on('connection', (e) => states.push(e.state));
@@ -1940,6 +1995,8 @@ describe('GatewayProtocolClient migrated parity', () => {
       await flushPromises();
       jest.runAllTicks();
       await flushPromises();
+      expect((globalThis as any).WebSocket).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(800);
       expect((globalThis as any).WebSocket).toHaveBeenCalledTimes(2);
 
       const retryWs = createdWs;

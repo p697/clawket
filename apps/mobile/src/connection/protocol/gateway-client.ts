@@ -659,7 +659,7 @@ export class GatewayProtocolClient {
           message: readiness.message,
           retryable: readiness.retryable ?? true,
         });
-        this.recycleTransportAfterUnhealthyBackend(epoch, this.handshakeSerial);
+        this.recycleTransportAfterRefusal(epoch, this.handshakeSerial, 'backend_unhealthy');
       } else {
         this.emit('health', health);
       }
@@ -1022,7 +1022,11 @@ export class GatewayProtocolClient {
     } else if (isFatalDeviceAuthError(normalized)) {
       this.#transport?.disconnect(4008, normalized.code);
     } else {
-      queueMicrotask(() => this.recycleTransport(epoch, serial));
+      // The peer answered and refused; an immediate retry repeats that answer at
+      // network speed (observed 2026-11-30: about 760 attempts in two minutes).
+      queueMicrotask(() => this.recycleTransportAfterRefusal(
+        epoch, serial, 'handshake_failed', normalized.retryAfterMs,
+      ));
     }
     this.emit('error', {
       code: normalized.code,
@@ -1056,12 +1060,17 @@ export class GatewayProtocolClient {
     this.#transport?.reconnect();
   }
 
-  /** A reachable Bridge whose backend is down answers the same at once; retry after a growing delay. */
-  private recycleTransportAfterUnhealthyBackend(epoch: number, serial: number): void {
+  /** A reachable peer that refused will answer the same at once; retry after a growing delay. */
+  private recycleTransportAfterRefusal(
+    epoch: number,
+    serial: number,
+    reason: string,
+    requestedDelayMs?: number,
+  ): void {
     if (!this.isCurrentHandshake(epoch, serial)) return;
     this.handshakeSerial += 1;
     this.clearReadinessTimer();
-    this.#transport?.reconnectAfterUnhealthyBackend('backend_unhealthy');
+    this.#transport?.reconnectAfterRefusal(reason, requestedDelayMs);
   }
 
   private handleRelayControl(control: RelayControlFrame, epoch: number): void {

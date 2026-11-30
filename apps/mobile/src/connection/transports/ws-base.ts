@@ -64,7 +64,7 @@ export abstract class BaseWebSocketTransport {
 
   private currentState: TransportState = 'idle';
   private reconnectAttempts = 0;
-  private unhealthyBackendRetries = 0;
+  private refusedAttempts = 0;
   private attemptId = 0;
   private opening = false;
   private manuallyClosed = false;
@@ -148,23 +148,28 @@ export abstract class BaseWebSocketTransport {
   }
 
   /**
-   * The peer answered but reported its backend unhealthy. Reconnecting at once
-   * only repeats that answer at network speed, so wait out a delay that grows
-   * until a handshake completes. It is tracked apart from the ordinary backoff,
-   * which a direct socket resets on its first (unhealthy) health frame.
+   * The peer answered but refused this connection: it reported its backend
+   * unhealthy or rejected the handshake. Reconnecting at once only repeats that
+   * answer at network speed, so wait out a delay that grows until a handshake
+   * completes, and at least the peer's requested delay (capped at the maximum).
+   * It is tracked apart from the ordinary backoff, which a direct socket resets
+   * on its first valid frame.
    */
-  public reconnectAfterUnhealthyBackend(reason: string): void {
-    this.unhealthyBackendRetries += 1;
+  public reconnectAfterRefusal(reason: string, requestedDelayMs = 0): void {
+    this.refusedAttempts += 1;
     const delay = Math.min(
       this.reconnectMaxMs,
-      this.reconnectBaseMs * Math.pow(this.reconnectFactor, this.unhealthyBackendRetries - 1),
+      Math.max(
+        readPositiveNumber(requestedDelayMs, 0),
+        this.reconnectBaseMs * Math.pow(this.reconnectFactor, this.refusedAttempts - 1),
+      ),
     );
     this.forceReconnect(undefined, reason, delay);
   }
 
   public disconnect(code?: number, reason?: string): void {
     this.manuallyClosed = true;
-    this.unhealthyBackendRetries = 0;
+    this.refusedAttempts = 0;
     this.attemptId += 1;
     this.clearReconnectTimer();
     this.clearOpenTimer();
@@ -195,7 +200,7 @@ export abstract class BaseWebSocketTransport {
   protected setReady(resetBackoff: boolean): void {
     if (!this.isSocketOpen) return;
     if (resetBackoff) this.resetReconnectBackoff();
-    this.unhealthyBackendRetries = 0;
+    this.refusedAttempts = 0;
     this.setState('ready');
   }
 
