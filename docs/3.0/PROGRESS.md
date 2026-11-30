@@ -2,6 +2,7 @@
 
 - 2026-11-30 Bridge 3.1.20 版本准备（负责人授权「发布 3.1.20」）。
   - 只把 CLI 清单/锁文件/发布守卫升到 3.1.20，唯一功能改动是 #308（Agent 启动失败说清原因；Windows 上 npm 安装的 Claude Code 能被识别）；内部包与 App 版本不变。范围与门禁见 `docs/3.1/bridge-3.1.20-release.md`。npm 发布需负责人完成安全验证。
+  - 已发布（11-30 14:10 北京时间）：从合并后的 `0dd87522` 打固定包，门禁同 3.1.19（v1 回放 44×2、包验证、dry-run、空凭据隔离安装审计 0、生产 Worker 只读导出不变、发布矩阵 4×7）；负责人完成发布安全密钥验证。公开 `latest` 为 3.1.20，tarball 逐字节一致，空凭据安装 `@latest` 通过。本机 Bridge 仍是 3.1.19。
 
 - 2026-11-30 Bridge：Agent 启动失败说清原因；Windows 上 npm 安装的 Claude Code 能被识别。
   - 用户反馈 1（Windows，Codex 0.39.0）：`pair --backend codex` 只显示「Codex Bridge exited during startup. Inspect clawket codex logs.」，真正原因「需要 Codex 0.153.3 或更新」只写在后台子进程的日志里。现在 Codex / Claude Code / Pi 的后台子进程启动失败时，把错误（单行、最多 600 字符）经 IPC 发给发起配对的终端，终端直接显示原因和查看日志的命令；父进程改为在 IPC 关闭后再结算，避免消息在退出时丢失。版本过低的提示写明当前版本和升级办法（Codex：`npm install -g @openai/codex@latest` 或更新 Codex 应用；Claude Code：`claude update` 或更新 Claude Desktop）。
