@@ -46,6 +46,12 @@ export {
 } from './gateway-history';
 
 export const DEFAULT_ADAPTER_CONNECT_TIMEOUT_MS = 30_000;
+/**
+ * Minimum spacing between catalog reads that Gateway session invalidations start.
+ * A busy OpenClaw Gateway broadcasts `sessions.changed` for every transcript write;
+ * one `sessions.list` per event exceeded the Relay's client frame window (close 4008).
+ */
+export const SESSION_INVALIDATION_READ_INTERVAL_MS = 1_000;
 
 export type GatewayAdapterOptions = {
   gateway?: GatewayClient;
@@ -123,6 +129,11 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
   private sessionReadRevision = 0;
   private acceptedSessionReadRevision = 0;
   private sessionReadEpoch = 0;
+  private invalidationReadPending = false;
+  private invalidationReadEpoch = 0;
+  private invalidationReadInFlight = false;
+  private invalidationReadStartedAt: number | null = null;
+  private invalidationReadTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected get gateway(): GatewayClient {
     return this.#gateway;
@@ -197,6 +208,7 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
   public disconnect(): void {
     this.manuallyDisconnected = true;
     this.sessionReadEpoch += 1;
+    this.cancelSessionInvalidationRead();
     this.rejectPendingConnect(new AdapterError('network', 'Connection closed'));
     this.clearActiveRunState();
     this.gateway.disconnect();
@@ -495,24 +507,67 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
     }
   }
 
+  /**
+   * Gateway session invalidations (OpenClaw `sessions.changed`, run terminals)
+   * share one serial catalog read: at most one in flight, then one trailing read
+   * no sooner than the interval, so a burst always ends on a fresh catalog.
+   */
+  private requestSessionInvalidationRead(): void {
+    this.invalidationReadPending = true;
+    this.invalidationReadEpoch = this.sessionReadEpoch;
+    this.scheduleSessionInvalidationRead();
+  }
+
+  private scheduleSessionInvalidationRead(): void {
+    if (!this.invalidationReadPending || this.invalidationReadInFlight || this.invalidationReadTimer) return;
+    const waitMs = this.invalidationReadStartedAt === null
+      ? 0
+      : this.invalidationReadStartedAt + SESSION_INVALIDATION_READ_INTERVAL_MS - Date.now();
+    if (waitMs <= 0) {
+      this.runSessionInvalidationRead();
+      return;
+    }
+    this.invalidationReadTimer = setTimeout(() => {
+      this.invalidationReadTimer = null;
+      this.runSessionInvalidationRead();
+    }, waitMs);
+  }
+
+  private runSessionInvalidationRead(): void {
+    if (!this.invalidationReadPending) return;
+    this.invalidationReadPending = false;
+    const epoch = this.sessionReadEpoch;
+    // A newer connection reads its own catalog once it is ready.
+    if (this.invalidationReadEpoch !== epoch) return;
+    this.invalidationReadInFlight = true;
+    this.invalidationReadStartedAt = Date.now();
+    void this.listSessions().catch((error: unknown) => {
+      if (epoch !== this.sessionReadEpoch) return;
+      const normalized = toAdapterError(error);
+      this.emitUpdate({
+        type: 'error',
+        code: normalized.code,
+        message: normalized.message,
+      });
+    }).finally(() => {
+      this.invalidationReadInFlight = false;
+      this.scheduleSessionInvalidationRead();
+    });
+  }
+
+  private cancelSessionInvalidationRead(): void {
+    this.invalidationReadPending = false;
+    if (this.invalidationReadTimer) clearTimeout(this.invalidationReadTimer);
+    this.invalidationReadTimer = null;
+  }
+
   private subscribeToGateway(): void {
     this.gatewayUnsubscribers.push(
       this.gateway.on('connection', ({ state, reason }) => {
         this.handleGatewayConnectionState(state, reason);
       }),
       this.gateway.on('health', (payload) => this.handleGatewayHealth(payload)),
-      this.gateway.on('sessionsChanged', () => {
-        const epoch = this.sessionReadEpoch;
-        void this.listSessions().catch((error: unknown) => {
-          if (epoch !== this.sessionReadEpoch) return;
-          const normalized = toAdapterError(error);
-          this.emitUpdate({
-            type: 'error',
-            code: normalized.code,
-            message: normalized.message,
-          });
-        });
-      }),
+      this.gateway.on('sessionsChanged', () => this.requestSessionInvalidationRead()),
       this.gateway.on('seqGap', ({ sessionKey }) => {
         try {
           this.onReconnect?.('seq_gap');

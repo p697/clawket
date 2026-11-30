@@ -1,7 +1,7 @@
 import type { ConnectionRecord, SessionUpdate } from '@clawket/agent-protocol';
 import type { GatewayClient } from '../protocol';
 import type { ConnectionState, GatewayConfig } from '../../types';
-import { mapGatewayHistoryMessage, mergeGatewayHistory } from './gateway-adapter';
+import { mapGatewayHistoryMessage, mergeGatewayHistory, SESSION_INVALIDATION_READ_INTERVAL_MS } from './gateway-adapter';
 import { HermesAdapter } from './hermes';
 import { OPENCLAW_BRIDGE_CAPABILITY, OpenClawAdapter } from './openclaw';
 import { readConnectionRuntimeMetadata } from '../runtime-details';
@@ -358,6 +358,97 @@ describe('GatewayAdapter lifecycle boundaries', () => {
     ]);
     off();
     adapter.disconnect();
+  });
+
+  it.each(['openclaw', 'hermes'] as const)('coalesces a burst of %s session invalidations into one read and one trailing read', async (backend) => {
+    jest.useFakeTimers();
+    const fake = new LifecycleGateway();
+    fake.sessions = [{ key: 'agent:main:main', title: 'Main', updatedAt: 1 }];
+    const adapter = backend === 'openclaw'
+      ? new OpenClawAdapter(connection(backend, `burst-${backend}`), {
+        gateway: gateway(fake), historyCache: null, bridgeCapabilityMode: 'legacy',
+      })
+      : new HermesAdapter(connection(backend, `burst-${backend}`), { gateway: gateway(fake), historyCache: null });
+    const reads = jest.spyOn(adapter, 'listSessions');
+
+    // A busy OpenClaw Gateway broadcasts sessions.changed for every transcript
+    // write; one read per event exceeded the Relay's 300-frame window (4008).
+    for (let index = 0; index < 400; index += 1) fake.emit('sessionsChanged', {});
+    await jest.advanceTimersByTimeAsync(0);
+    expect(reads).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(SESSION_INVALIDATION_READ_INTERVAL_MS);
+    expect(reads).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(SESSION_INVALIDATION_READ_INTERVAL_MS * 5);
+    expect(reads).toHaveBeenCalledTimes(2);
+    adapter.disconnect();
+  });
+
+  it('keeps an OpenClaw session stream under the Relay frame limit and ends on the newest catalog', async () => {
+    jest.useFakeTimers();
+    const fake = new LifecycleGateway();
+    let catalog = 0;
+    let reads = 0;
+    // A Relay round trip: each read answers with the catalog as it was when it was asked.
+    fake.listSessions = () => {
+      reads += 1;
+      const answer = [{ key: 'agent:main:main', title: `Main ${catalog}`, updatedAt: catalog }];
+      return new Promise((resolve) => setTimeout(() => resolve(answer), 250));
+    };
+    const adapter = new OpenClawAdapter(connection('openclaw', 'session-stream'), {
+      gateway: gateway(fake),
+      historyCache: null,
+      bridgeCapabilityMode: 'legacy',
+    });
+    const titles: string[] = [];
+    adapter.on('sessions', (sessions) => titles.push(sessions[0]?.title ?? ''));
+
+    // Sixty invalidations a second for the Relay's whole ten-second window.
+    for (let tick = 0; tick < 600; tick += 1) {
+      catalog += 1;
+      fake.emit('sessionsChanged', {});
+      await jest.advanceTimersByTimeAsync(1_000 / 60);
+    }
+    expect(reads).toBeLessThanOrEqual(10_000 / SESSION_INVALIDATION_READ_INTERVAL_MS + 1);
+
+    await jest.advanceTimersByTimeAsync(SESSION_INVALIDATION_READ_INTERVAL_MS * 3);
+    expect(titles.at(-1)).toBe(`Main ${catalog}`);
+    adapter.disconnect();
+  });
+
+  it('drops a trailing session read when the adapter disconnects and keeps reading after a failure', async () => {
+    jest.useFakeTimers();
+    const fake = new LifecycleGateway();
+    let fail = true;
+    let reads = 0;
+    fake.listSessions = async () => {
+      reads += 1;
+      if (fail) throw new Error('sessions.list failed');
+      return [{ key: 'agent:main:main', title: 'Main' }];
+    };
+    const adapter = new OpenClawAdapter(connection('openclaw', 'session-trailing'), {
+      gateway: gateway(fake),
+      historyCache: null,
+      bridgeCapabilityMode: 'legacy',
+    });
+    const updates: SessionUpdate[] = [];
+    adapter.on('update', (update) => updates.push(update));
+
+    fake.emit('sessionsChanged', {});
+    await jest.advanceTimersByTimeAsync(0);
+    expect(reads).toBe(1);
+    expect(updates.filter((update) => update.type === 'error')).toHaveLength(1);
+
+    fail = false;
+    fake.emit('sessionsChanged', {});
+    await jest.advanceTimersByTimeAsync(SESSION_INVALIDATION_READ_INTERVAL_MS);
+    expect(reads).toBe(2);
+
+    fake.emit('sessionsChanged', {});
+    adapter.disconnect();
+    await jest.advanceTimersByTimeAsync(SESSION_INVALIDATION_READ_INTERVAL_MS * 3);
+    expect(reads).toBe(2);
+    expect(updates.filter((update) => update.type === 'error')).toHaveLength(1);
   });
 
   it('emits reconciled history after a sequence gap', async () => {
