@@ -5,6 +5,7 @@ import { Sheet } from './Sheet';
 import { Space } from '../../theme/tokens';
 
 let mockDimensions = { width: 390, height: 844, scale: 3, fontScale: 1 };
+const mockPresent = jest.fn();
 let mockInsets = { top: 59, bottom: 34, left: 0, right: 0 };
 beforeEach(() => {
   mockDimensions = { width: 390, height: 844, scale: 3, fontScale: 1 };
@@ -58,7 +59,7 @@ jest.mock('./AdaptiveBottomSheetModal', () => {
       { children, ...props }: { children: React.ReactNode },
       ref: React.Ref<{ present: () => void; dismiss: () => void }>,
     ) {
-      ReactRuntime.useImperativeHandle(ref, () => ({ present: jest.fn(), dismiss: jest.fn() }));
+      ReactRuntime.useImperativeHandle(ref, () => ({ present: mockPresent, dismiss: jest.fn() }));
       return ReactRuntime.createElement(View, { ...props, testID: 'modal' }, children);
     }),
   };
@@ -228,5 +229,24 @@ describe('Android sheet Back navigation', () => {
     expect(close).toHaveBeenCalledTimes(1);
     view.unmount();
     expect(listeners).toHaveLength(0);
+  });
+});
+
+describe('Sheet presentation', () => {
+  it('presents again when an explicit action bumps presentKey, even though visible stayed true', () => {
+    const { Text } = require('react-native');
+    const sheet = (presentKey: number) => (
+      <Sheet visible presentKey={presentKey} onClose={jest.fn()} closeAccessibilityLabel="Close" title="Model" testID="sheet">
+        <Text>body</Text>
+      </Sheet>
+    );
+    mockPresent.mockClear();
+    const view = render(sheet(0));
+    expect(mockPresent).toHaveBeenCalledTimes(1);
+    view.rerender(sheet(0));
+    expect(mockPresent).toHaveBeenCalledTimes(1);
+    // "Review settings" pressed while the state already said visible: the sheet must still open.
+    view.rerender(sheet(1));
+    expect(mockPresent).toHaveBeenCalledTimes(2);
   });
 });

@@ -242,6 +242,9 @@ function ThreadScreenContent({
   const [draftRecoveryVisible, setDraftRecoveryVisible] = useState(false);
   const [recoveringDraft, setRecoveringDraft] = useState(false);
   const [addSheetVisible, setAddSheetVisible] = useState(false);
+  // Each "Review settings" press presents the model sheet again, even if an earlier
+  // presentation did not take: the button can never be a dead end (owner report 2026-12-01).
+  const [settingsReviewKey, setSettingsReviewKey] = useState(0);
   const [commandsSheetVisible, setCommandsSheetVisible] = useState(false);
   // A pending Agent question takes the work dock's place above the composer.
   const [questionPending, setQuestionPending] = useState(false);
@@ -1146,6 +1149,7 @@ function ThreadScreenContent({
           const reviewPermissions = controller.permissions?.requiresConfirmation === true;
           controller.setPermissionPickerVisible(reviewPermissions);
           controller.setModelPickerVisible(!reviewPermissions);
+          setSettingsReviewKey(key => key + 1);
           controller.retryModelPickerLoad();
         } : undefined}
         onResolveApproval={controller.resolveApproval}
@@ -1209,6 +1213,7 @@ function ThreadScreenContent({
         }}
         modelSheet={{
           visible: !sessionPreview && (controller.modelPickerVisible || controller.permissionPickerVisible),
+          presentKey: settingsReviewKey,
           focusPermissions: controller.permissionPickerVisible,
           scope: controller.modelScope,
           // Native settings backends (Codex) confirm every write; the others switch at once.

@@ -83,6 +83,12 @@ export const SHEET_TIMING_CONFIG: WithTimingConfig = {
 
 export type SheetProps = {
   visible: boolean;
+  /**
+   * A new value presents the sheet again while `visible` stays true. An explicit
+   * "open this" control uses it, so a sheet whose earlier presentation did not
+   * take still opens on the press instead of doing nothing.
+   */
+  presentKey?: number;
   onClose: () => void;
   onAfterClose?: () => void;
   closeAccessibilityLabel: string;
@@ -157,6 +163,7 @@ export function resolveSheetContentHeightLimit(
 /** Shared bottom sheet that centers a panel when the iOS window has room. */
 export function Sheet({
   visible,
+  presentKey,
   onClose,
   onAfterClose,
   closeAccessibilityLabel,
@@ -261,7 +268,7 @@ export function Sheet({
       presentedRef.current = false;
       modalRef.current?.dismiss();
     }
-  }, [visible]);
+  }, [visible, presentKey]);
 
   useEffect(() => {
     if (Platform.OS !== 'android' || !visible) return;

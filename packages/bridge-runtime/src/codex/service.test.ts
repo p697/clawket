@@ -3550,6 +3550,44 @@ describe('Codex continuation through the native writer lock, without a Desktop b
     expect(mock.request.mock.calls.some(([method]) => method === 'turn/start')).toBe(false);
     expect(await request('chat.promptStatus', { sessionKey: key, idempotencyKey: 'busy-send' })).toEqual({ status: 'unknown' });
   });
+  it('never asks for permissions again because the computer holds the conversation, and continues once it is free', async () => {
+    await restart('0.171.0-alpha.13', true);
+    // The real case: an imported conversation whose permissions native recorded as a named profile.
+    const restored = { approvalPolicy: 'on-request', approvalsReviewer: 'user', permissions: ':workspace' };
+    mock.resumeSpeed.mockResolvedValue({ kind: 'native', serviceTier: null, permissions: { resume: restored, expected: restored } });
+    let held = true;
+    const original = mock.request.getMockImplementation()!;
+    mock.request.mockImplementation(async (method, params) => {
+      if (method === 'thread/resume' && held) throw new CodexRpcError('This conversation is in use by Codex on your computer. Send again when it is idle there.', 'rejected', 'native_writer_busy');
+      return original(method, params);
+    });
+    const record = (service as any).records[0];
+    await expect(request('chat.send', { sessionKey: key, text: 'continue', idempotencyKey: 'held-send' })).rejects.toThrow('in use by Codex on your computer');
+    expect(record.permissionsUnconfirmed).toBeUndefined();
+    expect(updates.filter(u => u.type === 'session_info_update').at(-1).session).toMatchObject({ key, canContinue: false, continuationBlockedReason: 'in_use' });
+    expect((await request('sessions.list')).find((row: any) => row.key === key)).toMatchObject({ continuationBlockedReason: 'in_use' });
+    // A permission choice refused the same way leaves no guard behind either.
+    await expect(request('models.permissions', { sessionKey: key, mode: 'read-only' })).rejects.toThrow('in use by Codex on your computer');
+    expect(record.permissionsUnconfirmed).toBeUndefined();
+    expect(mock.request.mock.calls.some(([method]) => method === 'turn/start')).toBe(false);
+    held = false;
+    const sent = await request('chat.send', { sessionKey: key, text: 'continue', idempotencyKey: 'free-send' });
+    await Promise.resolve();
+    expect(sent.runId).toEqual(expect.any(String));
+    expect(mock.request).toHaveBeenCalledWith('turn/start', expect.objectContaining({ threadId }));
+    expect(updates.filter(u => u.type === 'session_info_update').at(-1).session).not.toHaveProperty('continuationBlockedReason');
+  });
+  it('keeps the permissions guard when it cannot tell whether native applied a choice', async () => {
+    await restart('0.171.0-alpha.13', true);
+    const original = mock.request.getMockImplementation()!;
+    mock.request.mockImplementation(async (method, params) => {
+      if (method === 'thread/resume') throw new CodexRpcError('Codex request timed out; its outcome is unknown. Do not resend automatically.', 'uncertain');
+      return original(method, params);
+    });
+    await expect(request('models.permissions', { sessionKey: key, mode: 'read-only' })).rejects.toThrow('outcome is unknown');
+    expect((service as any).records[0].permissionsUnconfirmed).toBe(true);
+    expect(updates.some(u => u.type === 'session_info_update' && u.session.continuationBlockedReason)).toBe(false);
+  });
   it('leaves a conversation five idle minutes after its turn so the computer can continue it, and resumes on the next send', async () => {
     vi.useFakeTimers();
     try {
@@ -3683,6 +3721,24 @@ describe('Codex turn running in another process, read from native history', () =
     expect(called('thread/unsubscribe')).toBe(0);
   });
 
+  it('tells the phone when it opens a conversation the computer holds, and when that is free again', async () => {
+    await open(); latest = { id: 'turn-9', status: 'completed', completedAt: 2, startedAt: 1 };
+    const info = () => updates.filter(u => u.type === 'session_info_update' && u.session.key === key).at(-1)?.session;
+    await request('chat.history', { sessionKey: key }); await tick();
+    expect(info()).toMatchObject({ canContinue: false, continuationBlockedReason: 'in_use' });
+    expect((await request('sessions.list')).find((row: any) => row.key === key)).toMatchObject({ continuationBlockedReason: 'in_use' });
+    held = 'free'; await tick();
+    // "I've closed it": the recheck answers only after the fresh ownership is published.
+    await request('chat.history', { sessionKey: key });
+    expect(info()).not.toHaveProperty('continuationBlockedReason');
+    expect(mock.request).toHaveBeenCalledWith('thread/unsubscribe', { threadId });
+    expect(called('turn/start') + called('thread/start')).toBe(0);
+    // A free conversation is not probed again on every refresh.
+    const probes = called('thread/resume');
+    await request('chat.history', { sessionKey: key }); await tick();
+    expect(called('thread/resume')).toBe(probes);
+  });
+
   it('stops reading once nobody has the conversation open and nothing is running', async () => {
     await open(); latest = { id: 'turn-9', status: 'completed', completedAt: 1, startedAt: 1 };
     await request('chat.history', { sessionKey: key }); await tick();
@@ -3692,7 +3748,8 @@ describe('Codex turn running in another process, read from native history', () =
     await vi.advanceTimersByTimeAsync(30_000);
     expect(settled).toBeGreaterThan(before);
     expect(called('thread/turns/list')).toBe(settled);
-    expect(called('thread/resume')).toBe(0);
+    // Only the one ownership check made when the phone opened it.
+    expect(called('thread/resume')).toBe(1);
   });
 
   it('leaves a conversation to the Desktop broker while one answers', async () => {
