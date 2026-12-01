@@ -2,7 +2,6 @@ import {
   getOnboardingPairingCommand,
   normalizePairableBackendKind,
   ONBOARDING_DOCUMENTATION_URLS,
-  ONBOARDING_WEBSITE_URLS,
   resolveOnboardingAdapterError,
   resolveOnboardingRouteStatus,
 } from './route-model';
@@ -15,13 +14,6 @@ describe('Onboarding route model', () => {
     expect(ONBOARDING_DOCUMENTATION_URLS.hermes).toContain('hermes-agent.nousresearch.com/docs/');
     // The local-model "See how to start it" action lands on the feature document, not the repository root.
     expect(ONBOARDING_DOCUMENTATION_URLS['local-model']).toBe('https://github.com/p697/clawket/blob/main/docs/3.0/15-local-model.md');
-    expect(ONBOARDING_WEBSITE_URLS).toEqual({
-      openclaw: 'https://openclaw.ai',
-      hermes: 'https://hermes-agent.nousresearch.com',
-      pi: 'https://pi.dev',
-      codex: 'https://learn.chatgpt.com/codex',
-      'claude-code': 'https://code.claude.com/docs/en/overview',
-    });
   });
 
   it('normalizes route backends to the pairable ones', () => {

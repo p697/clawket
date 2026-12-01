@@ -73,6 +73,7 @@ export const ANALYTICS_EVENT_PROPERTY_WHITELIST = Object.freeze({
   onboarding_viewed: ['source'],
   pairing_code_submitted: ['length_ok'],
   onboarding_docs_opened: ['backend', 'target'],
+  onboarding_install_guide_opened: ['backend'],
   onboarding_agent_prompt_copied: ['backend'],
   onboarding_platform_chosen: ['backend', 'source'],
   onboarding_command_copied: ['backend', 'command'],
@@ -326,17 +327,25 @@ export const analyticsEvents = {
   },
 
   /** `website`: a product's own site from "No agent yet?"; `docs`: pairing help from an error action. */
-  onboardingDocsOpened(properties: { backend: AnalyticsBackend; target: 'website' | 'docs' }): void {
+  onboardingDocsOpened(properties: { backend: AnalyticsBackend; target: 'docs' | 'windows_install' }): void {
     captureAnalyticsEvent('onboarding_docs_opened', properties);
   },
 
-  /** A platform picked on the pairing home (`home`) or for a typed code (`code`). */
-  onboardingPlatformChosen(properties: { backend: AnalyticsBackend; source: 'home' | 'code' }): void {
+  /** A product name under "No agent yet?" opened its install sheet. */
+  onboardingInstallGuideOpened(properties: { backend: AnalyticsBackend }): void {
+    captureAnalyticsEvent('onboarding_install_guide_opened', properties);
+  },
+
+  /** A platform picked on the pairing home (`home`), for a typed code (`code`), or after installing it (`install`). */
+  onboardingPlatformChosen(properties: { backend: AnalyticsBackend; source: 'home' | 'code' | 'install' }): void {
     captureAnalyticsEvent('onboarding_platform_chosen', properties);
   },
 
-  /** A terminal command copied: a platform's `pair` command, or the home's `detect` command, which names no backend. */
-  onboardingCommandCopied(properties: { backend?: AnalyticsBackend; command: 'pair' | 'detect' }): void {
+  /**
+   * Something copied on the onboarding pages: a platform's `pair` command, the home's `detect` command (no
+   * backend), or from an install sheet its terminal `install` command or desktop `download_link`.
+   */
+  onboardingCommandCopied(properties: { backend?: AnalyticsBackend; command: 'pair' | 'detect' | 'install' | 'download_link' }): void {
     captureAnalyticsEvent('onboarding_command_copied', properties);
   },
 

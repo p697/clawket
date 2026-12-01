@@ -613,6 +613,7 @@ describe('OnboardingRoute', () => {
     const onDocsOpened = jest.fn();
     const onAgentPromptCopied = jest.fn();
     const onCommandCopied = jest.fn();
+    const onInstallGuideOpened = jest.fn();
     const navigation = { goBack: jest.fn(), navigate: jest.fn() };
     mockPro = { ...mockPro, isPro: true };
     mockRuntime = connectionSnapshot({ state: 'offline' });
@@ -626,6 +627,7 @@ describe('OnboardingRoute', () => {
       onDocsOpened,
       onAgentPromptCopied,
       onCommandCopied,
+      onInstallGuideOpened,
     });
     render(<OnboardingRoute {...props} />);
     // An offline existing connection never surfaces on the add-connection form.
@@ -649,9 +651,21 @@ describe('OnboardingRoute', () => {
     });
     expect(mockClipboardSetString).toHaveBeenLastCalledWith('run it for me');
     expect(onAgentPromptCopied).toHaveBeenCalledWith('openclaw');
-    act(() => mockScreenProps?.onOpenWebsite('hermes'));
-    expect(mockOpenUrl).toHaveBeenCalledWith('https://hermes-agent.nousresearch.com');
-    expect(onDocsOpened).toHaveBeenLastCalledWith('hermes', 'website');
+    // An install sheet's Windows guide: only installers that run on macOS and Linux alone have one.
+    act(() => mockScreenProps?.onOpenWindowsInstall?.('hermes'));
+    expect(mockOpenUrl).toHaveBeenLastCalledWith('https://hermes-agent.nousresearch.com/docs/getting-started/installation');
+    expect(onDocsOpened).toHaveBeenLastCalledWith('hermes', 'windows_install');
+    mockOpenUrl.mockClear();
+    act(() => mockScreenProps?.onOpenWindowsInstall?.('codex'));
+    expect(mockOpenUrl).not.toHaveBeenCalled();
+    expect(onDocsOpened).toHaveBeenLastCalledWith('hermes', 'windows_install');
+    act(() => mockScreenProps?.onInstallGuideOpened?.('pi'));
+    expect(onInstallGuideOpened).toHaveBeenCalledWith('pi');
+    await act(async () => {
+      await mockScreenProps?.onCopyCommand?.('https://claude.com/download', { command: 'download_link', backendKind: 'claude-code' });
+    });
+    expect(mockClipboardSetString).toHaveBeenLastCalledWith('https://claude.com/download');
+    expect(onCommandCopied).toHaveBeenLastCalledWith('download_link', 'claude-code');
     act(() => mockScreenProps?.onClose?.());
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
     // Nothing was paired here, so retry has nothing to probe or replay.

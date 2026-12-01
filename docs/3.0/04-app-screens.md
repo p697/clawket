@@ -47,14 +47,21 @@
    旧的「在哪里运行？」文档链接已移除，`bridge_offline` 报错动作仍指向官方文档。
 3. 六位码输入（自动分组 3+3，粘贴自动填充，剪贴板检测提示一句话）。键盘弹起时（iOS）页面用 keyboard-controller 的 padding `KeyboardAvoidingView` 收缩视口，并用 `useKeyboardRevealScroll` 把「配对码输入框 + 连接按钮」这一组刚好推到键盘上方 16 点：只滚实测的差额、按键盘真实高度进度插值，第三方键盘二次改高度时只补增量。Android 保持 adjustResize。不用 RN `automaticallyAdjustKeyboardInsets`（第三方键盘过渡帧会按整个键盘高度过滚），也不用库的 `KeyboardAwareScrollView`（它缓存的输入框位置在滚动后不刷新，键盘改高度时会二次叠加滚动并弹回）。数字键盘不再设 `returnKeyType`，避免 RN 自动附加的 Go 工具条再改一次键盘 frame。
 4. 主按钮「连接」/ `Connect`；下方一行文字键：「自己运行命令」/「发给我的 Agent」（见 2）、「扫码连接」/ `Scan to connect`、「从相册选择」/ `Choose from photos`（折叠的兼容路径）。
-5. 底部一个文字链接：「还没有 Agent？」/ `No agent yet?` → 展开 OpenClaw / Hermes 两个文字键，各自直接打开官网首页（`openclaw.ai`、`hermes-agent.nousresearch.com`），不进安装/快速上手文档。埋点沿用 `onboarding_docs_opened{ backend, target: website }`（报错里的帮助文档为 `target: docs`，2026-11-30 起区分）。
+5. 底部一个文字链接：「还没有 Agent？」/ `No agent yet?` → 按选择页顺序展开 OpenClaw / Hermes / Codex / Claude Code / Pi 的名字（不含 Local model）。点名字在 App 内打开该产品的安装弹层，不再跳出 App 打开官网（2026-12-01 负责人选定：此前点官网的新用户全部离开；见下）。
+
+   **安装弹层**（`AgentInstallSheet`，数据在 `install-guide.ts`）：标题「安装 {产品}」，一句灰字「Clawket 连接的是你电脑上的 {产品}，先在电脑上装好它。」，两步加一个主按钮。
+   - Codex、Claude Code 顶部是「桌面版 / 命令行」两个标签，默认桌面版，每次打开都回到桌面版。只列 Bridge 真的会用其自带运行时的桌面版：Codex 在 ChatGPT 桌面版里，Bridge 只在 macOS 上用它（Windows 需要命令行）；Claude 桌面版的 Code 在 macOS 和 Windows 上都会被识别。OpenClaw、Hermes、Pi 没有已验证的桌面版路径，只有命令行一步，没有标签。
+   - 桌面版步骤 01「在电脑浏览器打开下载页」：下载页以短链接显示在命令块里（`chatgpt.com/download`、`claude.com/download`），按钮是复制，不在手机上打开（下载是给电脑用的；负责人 2026-12-01）。灰字分别是「Codex 在 ChatGPT 桌面版里，目前支持 Mac」「支持 Mac 和 Windows」。步骤 02：「打开 ChatGPT，登录后进入 Codex」；「打开 Claude 登录，点一次「Code」」，下附一行「第一次打开 Code 会自动装好 Claude Code。」
+   - 命令行步骤 01「在电脑终端运行」：一条官方安装命令。Codex、Claude Code、Pi 用 npm（各系统通用，配对本来就要 Node.js，灰字「需要电脑上有 Node.js」）；OpenClaw、Hermes 用各自的官方安装脚本（灰字「适用于 macOS 和 Linux」，下方文字键「Windows 安装方法」在手机上打开官方安装文档）。步骤 02 写怎么登录或完成设置（`codex` / `claude` 登录、项目文件夹里运行 `pi` 再 `/login`、`hermes setup` 选模型、OpenClaw 安装脚本自带的设置）。
+   - 主按钮「装好了，去连接」：弹层收起后进入该平台的配对页，等同在首页选了这个平台。
+   - 埋点：打开 `onboarding_install_guide_opened{ backend }`；复制 `onboarding_command_copied{ backend, command: download_link | install }`；「装好了」`onboarding_platform_chosen{ backend, source: install }`；Windows 文档 `onboarding_docs_opened{ backend, target: windows_install }`（报错里的帮助文档仍为 `target: docs`）。
 6. Preview 环境（Debug 模式）额外显示第三个选择行「Local model」（2026-09-11 授权的 `local-model` 后端，见 `15-local-model.md`）。其步骤 01 没有「发给我的 Agent」路径（底部也不出现切换键）：标题「拿到配对码」下用 `SegmentedTabs` 提供 llama.cpp / Ollama / Other（OpenAI 兼容）三选一，作为「支持哪些模型服务」的自解释列表；一行灰字说明该服务需先运行，命令块随选择带上 `--engine` / `--base-url`（Ollama 11434、其他 1234；llama.cpp 用 CLI 默认 8080）。「还没有 Agent？」不列出 Local model——它不是要安装的产品，而是用户已在运行的服务；`bridge_offline` 的文档动作指向 `15-local-model.md`。
 
 **状态**：连接中（2026-09-30 负责人要求：提交配对码、扫码或打开配对链接之后，上面的复制按钮、已用掉的配对码和看起来还能点的「连接」都没有意义了）——页头以下整页换成连接舞台：与猫猫等待场景一起在 `Motion.loadingGrace` 后淡入（更快的失败只会看到「连接」按钮里的转圈），猫下方用 title 半粗体大字写「正在连接」，不显示传输阶段；已配对的连接掉线时保持「离线 · 正在重连」和一个「重新连接」文字键，直到这次配对结束。表单留在舞台下面（锁定、对读屏隐藏），失败时舞台淡出，回到原样的表单和保留的错误条；返回键离开引导；成功时猫咪笑眼淡出、立即打开新 Agent，不为动画推迟跳转。失败（错误码文案 + 动作）；Preview 环境提示（Debug 模式下显示黄色「Preview」标签，沿用现有环境校验）。
 
 **成功**：保存连接 → 跳花名册 → 连接就绪 → 若应弹自动付费墙（`06` §3 状态机）则先弹，关闭后再自动打开 main 线程；不应弹则直接打开 main 线程。
 
-**埋点**：`onboarding_viewed`、`pairing_code_submitted{ length_ok }`、`gateway_connect_saved`（现有）、`gateway_secure_pairing_finished`（现有）、`onboarding_docs_opened{ backend, target }`、`onboarding_agent_prompt_copied{ backend }`、`onboarding_platform_chosen{ backend, source: home | code }`（首页选平台 / 输码时选平台）、`onboarding_command_copied{ backend?, command: pair | detect }`（平台页的配对命令 / 首页的自动识别命令，后者不带后端）。后两项 2026-11-30 新增：此前看不出新用户选了哪个平台、有没有复制命令。
+**埋点**：`onboarding_viewed`、`pairing_code_submitted{ length_ok }`、`gateway_connect_saved`（现有）、`gateway_secure_pairing_finished`（现有）、`onboarding_docs_opened{ backend, target }`、`onboarding_agent_prompt_copied{ backend }`、`onboarding_platform_chosen{ backend, source: home | code | install }`（首页选平台 / 输码时选平台 / 安装弹层里点「装好了」）、`onboarding_command_copied{ backend?, command: pair | detect | install | download_link }`（平台页的配对命令 / 首页的自动识别命令，后者不带后端 / 安装弹层的安装命令与下载链接）、`onboarding_install_guide_opened{ backend }`。`platform_chosen` 与 `command_copied` 2026-11-30 新增：此前看不出新用户选了哪个平台、有没有复制命令；安装弹层的取值 2026-12-01 加入。
 
 ## 2. 花名册 `Roster`
 

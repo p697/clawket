@@ -58,7 +58,7 @@ export function FormStep({ number, title, children, action, style }: { number: s
   </View>;
 }
 
-export function CommandBlock({ command, onCopy, copied = false, prose = false, stacked = false, footer, accessibilityLabel, testID = 'onboarding-command', copyTestID = 'onboarding-copy-command' }: {
+export function CommandBlock({ command, onCopy, copied = false, prose = false, stacked = false, footer, accessibilityLabel, copyAccessibilityLabel, testID = 'onboarding-command', copyTestID = 'onboarding-copy-command' }: {
   command: string;
   onCopy?: () => void;
   copied?: boolean;
@@ -69,6 +69,8 @@ export function CommandBlock({ command, onCopy, copied = false, prose = false, s
   /** A short execution hint beside the stacked copy action. */
   footer?: string;
   accessibilityLabel?: string;
+  /** What the copy action copies, when it is not a command (a link, say). */
+  copyAccessibilityLabel?: string;
   testID?: string;
   copyTestID?: string;
 }) {
@@ -77,8 +79,8 @@ export function CommandBlock({ command, onCopy, copied = false, prose = false, s
   return <View testID={testID} style={[styles.commandBlock, prose ? styles.proseBlock : null, stacked ? styles.commandStacked : null, { backgroundColor: colors.surface }]}>
     <Text selectable accessibilityLabel={accessibilityLabel ?? t('Pairing command')} style={[styles.command, prose ? styles.prose : null, stacked ? styles.commandFullWidth : null, { color: colors.ink }]}>{command}</Text>
     {onCopy ? stacked
-      ? <View style={[styles.commandCopy, footer ? styles.commandFooter : null]}>{footer ? <Text style={[styles.commandHint, { color: colors.inkSecondary }]}>{footer}</Text> : null}<Button testID={copyTestID} label={t(copied ? 'Copied' : 'Copy')} icon={copied ? Check : Copy} variant="card" size="sm" multiline style={styles.commandCopyButton} haptic onPress={onCopy} accessibilityLabel={t(copied ? 'Copied' : 'Copy command')} /></View>
-      : <FloatingButton testID={copyTestID} icon={copied ? Check : Copy} appearance="plain" onPress={onCopy} accessibilityLabel={t(copied ? 'Copied' : 'Copy command')} /> : null}
+      ? <View style={[styles.commandCopy, footer ? styles.commandFooter : null]}>{footer ? <Text style={[styles.commandHint, { color: colors.inkSecondary }]}>{footer}</Text> : null}<Button testID={copyTestID} label={t(copied ? 'Copied' : 'Copy')} icon={copied ? Check : Copy} variant="card" size="sm" multiline style={styles.commandCopyButton} haptic onPress={onCopy} accessibilityLabel={copied ? t('Copied') : copyAccessibilityLabel ?? t('Copy command')} /></View>
+      : <FloatingButton testID={copyTestID} icon={copied ? Check : Copy} appearance="plain" onPress={onCopy} accessibilityLabel={copied ? t('Copied') : copyAccessibilityLabel ?? t('Copy command')} /> : null}
   </View>;
 }
 
