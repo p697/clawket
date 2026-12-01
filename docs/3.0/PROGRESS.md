@@ -1,5 +1,8 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-01 Mobile：按负责人要求将 React Native 客户端版本从 3.1.2 升到 3.2.0，供 iOS TestFlight 测试。同步 Expo 配置及两份锁文件。Android 基础版本码为 30200，iOS 构建号在打包时分配。
+  - 版本提交只准备源码。TestFlight 打包和上传单独记录。
+
 - 2026-12-01 Mobile：「还没有 Agent？」改为 App 内安装弹层（负责人选方案 B：标签切换；下载页改为复制链接）。
   - 起因：11-29 起点「还没有 Agent？」下官网链接的新用户（Codex 9、Claude Code 5、Pi 2）全部离开，没有进入配对；官网是英文营销页，在手机上也装不了电脑软件。
   - 改动：名字点开 `AgentInstallSheet`。Codex、Claude Code 有「桌面版 / 命令行」标签，默认桌面版：Codex 指向 ChatGPT 桌面版（Codex 已并入其中，`chatgpt.com/download`，Bridge 只在 macOS 用它自带的 codex），Claude 指向 `claude.com/download`（Code 运行时在 macOS、Windows 都被识别）。下载链接以短链接显示并复制，不在手机上打开。命令行：Codex / Claude Code / Pi 用官方 npm 包（Pi 已改用 `@earendil-works/pi-coding-agent`），OpenClaw / Hermes 用官方安装脚本并附 Windows 安装文档链接。「装好了，去连接」在弹层收起后进入该平台配对页。去掉 `ONBOARDING_WEBSITE_URLS` 与官网跳转；`CommandBlock` 增加复制按钮的无障碍标签参数。埋点：新增 `onboarding_install_guide_opened{ backend }`，`onboarding_command_copied.command` 加 `install` / `download_link`，`onboarding_platform_chosen.source` 加 `install`，`onboarding_docs_opened.target` 由 `website` 改为 `windows_install`。22 个 config 文案加到 19 种语言。下载地址与命令于当天按官方页面核对。
