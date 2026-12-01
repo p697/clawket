@@ -20,7 +20,7 @@ describe('pair choose', () => {
     const piId = createHash('sha256').update(realpathSync(project)).digest('hex').slice(0, 16);
     const pi = join(root, '.clawket', 'pi', piId); mkdirSync(pi, { recursive: true });
     writeFileSync(join(pi, 'runtime.json'), JSON.stringify({ command: '/custom/pi', token: 'do-not-print' }));
-    const inspect = { codex: vi.fn(async () => ({})), claude: vi.fn(async () => { throw Error('missing'); }), pi: vi.fn(async () => ({})) };
+    const inspect = { codex: vi.fn(async () => ({})), claude: vi.fn(async () => { throw Error('missing'); }), pi: vi.fn(async () => ({})), dsh: vi.fn(async () => ({})) };
     const choices = await discoverPairChoices({ home: root, cwd: project,
       openclaw: { available: true, configured: true }, hermes: { available: true, configured: false }, inspect });
 
@@ -30,7 +30,9 @@ describe('pair choose', () => {
       { backend: 'codex', available: true, configured: true },
       { backend: 'claude-code', available: false, configured: false },
       { backend: 'pi', available: true, configured: true },
+      { backend: 'deepseek-harness', available: true, configured: false },
     ]);
+    expect(inspect.dsh).toHaveBeenCalledWith('dsh');
     expect(inspect.codex).toHaveBeenCalledWith('/custom/codex');
     expect(inspect.pi).toHaveBeenCalledWith('/custom/pi');
     expect(inspect.claude).toHaveBeenCalledWith('claude');
@@ -42,7 +44,7 @@ describe('pair choose', () => {
 
   it('accepts a detected Desktop runtime and preserves an explicit saved Claude command', async () => {
     const root = mkdtempSync(join(tmpdir(), 'clawket-choose-')); roots.push(root);
-    const inspect = { codex: vi.fn(async () => ({})), claude: vi.fn(async () => ({ executable: '/desktop/claude' })), pi: vi.fn(async () => ({})) };
+    const inspect = { codex: vi.fn(async () => ({})), claude: vi.fn(async () => ({ executable: '/desktop/claude' })), pi: vi.fn(async () => ({})), dsh: vi.fn(async () => { throw Error('none'); }) };
     const input = { home: root, cwd: root, openclaw: { available: false, configured: false }, hermes: { available: false, configured: false }, inspect };
     const choices = await discoverPairChoices(input);
     expect(choices.find(choice => choice.backend === 'claude-code')).toMatchObject({ available: true, configured: false });

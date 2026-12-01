@@ -21,6 +21,7 @@ vi.mock('ws', async () => {
 import { ClaudeRelay } from './claude-code/relay.js';
 import { CodexRelay } from './codex/relay.js';
 import { PiRelay } from './pi/relay.js';
+import { DshRelay } from './deepseek-harness/relay.js';
 import { BridgeRuntime } from './openclaw/runtime.js';
 import { HermesRelayRuntime } from './hermes/relay.js';
 import { RELAY_TRANSFER_CAPABILITY, RELAY_TRANSFER_MIN_BYTES } from './relay-transfer-lease.js';
@@ -28,7 +29,7 @@ import { RELAY_TRANSFER_CAPABILITY, RELAY_TRANSFER_MIN_BYTES } from './relay-tra
 const PREFIX = '__clawket_relay_control__:';
 const control = (event: string, payload: object) => PREFIX + JSON.stringify({ type: 'control', event, payload });
 const ready = control('relay.ready', { capabilities: ['relay.owner-pong.v1', RELAY_TRANSFER_CAPABILITY] });
-type Backend = 'openclaw' | 'hermes' | 'codex' | 'claude' | 'pi';
+type Backend = 'openclaw' | 'hermes' | 'codex' | 'claude' | 'pi' | 'dsh';
 
 function fixture(backend: Backend, channels = false) {
   const conversation = new EventEmitter();
@@ -38,7 +39,7 @@ function fixture(backend: Backend, channels = false) {
     ? new BridgeRuntime({ config: { ...base, gatewayId: 'gw_qa' }, gatewayUrl: 'ws://127.0.0.1:18789', clientChannels: channels })
     : backend === 'hermes'
       ? new HermesRelayRuntime({ config: { ...base, bridgeId: 'hbg_qa' }, bridgeUrl: 'ws://127.0.0.1:4319' })
-      : new ({ codex: CodexRelay, claude: ClaudeRelay, pi: PiRelay }[backend])(
+      : new ({ codex: CodexRelay, claude: ClaudeRelay, pi: PiRelay, dsh: DshRelay }[backend])(
         { conversation, request: vi.fn(async () => ({})) } as never,
         { relayUrl: base.relayUrl, gatewayId: 'qa', relaySecret: 'qa' }, () => {});
   const cloud = () => state.sockets.filter(socket => String(socket.url).startsWith('wss:'));
@@ -54,7 +55,7 @@ function fixture(backend: Backend, channels = false) {
 
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); state.sockets.length = 0; });
 
-describe.each(['openclaw', 'hermes', 'codex', 'claude', 'pi'] as const)('%s large-frame liveness', backend => {
+describe.each(['openclaw', 'hermes', 'codex', 'claude', 'pi', 'dsh'] as const)('%s large-frame liveness', backend => {
   it.each(['send', 'receive'] as const)('keeps a legitimate slow %s frame alive but closes at the absolute 90s bound', async direction => {
     vi.useFakeTimers(); vi.setSystemTime(0); vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
     const f = fixture(backend);

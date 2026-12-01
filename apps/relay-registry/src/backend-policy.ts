@@ -1,4 +1,4 @@
-export type RegistryBackend = 'openclaw' | 'hermes' | 'local-model' | 'pi' | 'codex' | 'claude-code';
+export type RegistryBackend = 'openclaw' | 'hermes' | 'local-model' | 'pi' | 'codex' | 'claude-code' | 'deepseek-harness';
 
 export type RegistryKvBinding = 'ROUTES_KV' | 'HERMES_ROUTES_KV';
 export type RegistryPrincipalParam = 'gatewayId' | 'bridgeId';
@@ -84,12 +84,15 @@ export const CODEX_REGISTRY_POLICY: RegistryBackendPolicy = { ...OPENCLAW_REGIST
 
 export const PI_REGISTRY_POLICY: RegistryBackendPolicy = { ...OPENCLAW_REGISTRY_POLICY, backend: 'pi' };
 
+export const DEEPSEEK_HARNESS_REGISTRY_POLICY: RegistryBackendPolicy = { ...OPENCLAW_REGISTRY_POLICY, backend: 'deepseek-harness' };
+
 export function resolveRegistryBackendPolicy(value: string | undefined): RegistryBackendPolicy {
   if (value === undefined) return OPENCLAW_REGISTRY_POLICY;
   if (value === 'openclaw') return OPENCLAW_REGISTRY_POLICY;
   if (value === 'claude-code') return CLAUDE_CODE_REGISTRY_POLICY;
   if (value === 'codex') return CODEX_REGISTRY_POLICY;
   if (value === 'pi') return PI_REGISTRY_POLICY;
+  if (value === 'deepseek-harness') return DEEPSEEK_HARNESS_REGISTRY_POLICY;
   if (value === 'local-model') return LOCAL_MODEL_REGISTRY_POLICY;
   if (value === 'hermes') return HERMES_REGISTRY_POLICY;
   throw new Error(`Unsupported RELAY_BACKEND: ${value}`);

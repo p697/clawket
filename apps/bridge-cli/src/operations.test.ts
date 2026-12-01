@@ -3,10 +3,11 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { CliDoctorReport } from './diagnostics.js';
-const controls = vi.hoisted(() => ({ codex: vi.fn(), claude: vi.fn(), pi: vi.fn() }));
+const controls = vi.hoisted(() => ({ codex: vi.fn(), claude: vi.fn(), pi: vi.fn(), dsh: vi.fn() }));
 vi.mock('./codex-lifecycle.js', () => ({ codexControl: controls.codex }));
 vi.mock('./claude-code-lifecycle.js', () => ({ claudeControl: controls.claude }));
 vi.mock('./pi-lifecycle.js', () => ({ piControl: controls.pi }));
+vi.mock('./deepseek-harness-lifecycle.js', () => ({ dshControl: controls.dsh }));
 vi.mock('@clawket/bridge-core', () => ({
   getServicePaths: () => ({ logPath: '/openclaw.log', errorLogPath: '/openclaw-error.log' }),
   getHermesProcessLogPaths: () => ({ bridgeLogPath: '/hermes.log', relayLogPath: '/hermes-relay.log', bridgeErrorLogPath: '/hermes-error.log', relayErrorLogPath: '/hermes-relay-error.log' }),
@@ -19,10 +20,10 @@ function save(backend = 'codex') {
 }
 beforeEach(() => { process.exitCode = 0; Object.values(controls).forEach(fn => fn.mockReset().mockResolvedValue({ modelReady: true })); });
 afterEach(() => { process.exitCode = 0; vi.restoreAllMocks(); rmSync(join(homedir(), '.clawket'), { recursive: true, force: true }); });
-it('covers the three new Agents on default status and doctor without a false missing legacy diagnosis', async () => {
-  save(); save('claude-code'); save('pi');
+it('covers the native Agents on default status and doctor without a false missing legacy diagnosis', async () => {
+  save(); save('claude-code'); save('pi'); save('deepseek-harness');
   const rows = await productConnections(old, false, []);
-  expect(rows.map(row => row.backend)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi']);
+  expect(rows.map(row => row.backend)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness']);
   const output = vi.spyOn(console, 'log').mockImplementation(() => {});
   printOperations('doctor', rows, ['--json'], { paired: false });
   const result = JSON.parse(output.mock.calls[0][0]);

@@ -2,10 +2,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-const control = vi.hoisted(() => ({ codex: vi.fn(), claude: vi.fn(), pi: vi.fn() }));
+const control = vi.hoisted(() => ({ codex: vi.fn(), claude: vi.fn(), pi: vi.fn(), dsh: vi.fn() }));
 vi.mock('./codex-lifecycle.js', () => ({ codexControl: control.codex }));
 vi.mock('./claude-code-lifecycle.js', () => ({ claudeControl: control.claude }));
 vi.mock('./pi-lifecycle.js', () => ({ piControl: control.pi }));
+vi.mock('./deepseek-harness-lifecycle.js', () => ({ dshControl: control.dsh }));
 import { discoverAgentTargets, inspectAgent, inspectAgents, selectAgentTarget } from './agent-inventory.js';
 
 const scope = 'a'.repeat(16);
@@ -47,7 +48,7 @@ it('keeps an explicit configuration diagnosable after its project was removed', 
   expect(result).toMatchObject({ state: 'ready', projectAvailable: false, environment: 'custom' });
   expect(result.finding).toContain('unavailable');
 });
-it.each(['codex', 'claude-code', 'pi'] as const)('reports %s with bounded authenticated health and never exposes config credentials', async backend => {
+it.each(['codex', 'claude-code', 'pi', 'deepseek-harness'] as const)('reports %s with bounded authenticated health and never exposes config credentials', async backend => {
   const path = save(backend, 'production', config(), scope), before = readFileSync(path, 'utf8');
   const result = await inspectAgents([{ backend, configPath: path, environment: 'production' }]);
   expect(result[0]).toMatchObject({ state: 'ready', modelConfigured: true, transport: 'relay' });
@@ -59,9 +60,9 @@ it.each(['ECONNRESET', 'ETIMEDOUT', undefined])('does not equate uncertain healt
   const result = await inspectAgent({ backend: 'codex', configPath: path, environment: 'production' });
   expect(result.state).toBe('unverified'); expect(JSON.stringify(result)).not.toContain('private-native-error');
 });
-it.each(['codex', 'claude-code', 'pi'] as const)('names the restart when the running %s Bridge reports its own Agent process unhealthy', async backend => {
+it.each(['codex', 'claude-code', 'pi', 'deepseek-harness'] as const)('names the restart when the running %s Bridge reports its own Agent process unhealthy', async backend => {
   const path = save(backend, 'production', config(), scope);
-  control[backend === 'claude-code' ? 'claude' : backend].mockRejectedValue(Object.assign(new Error('private-native-error'), { code: 'NATIVE_HEALTH_FAILED' }));
+  control[backend === 'claude-code' ? 'claude' : backend === 'deepseek-harness' ? 'dsh' : backend].mockRejectedValue(Object.assign(new Error('private-native-error'), { code: 'NATIVE_HEALTH_FAILED' }));
   const result = await inspectAgent({ backend, configPath: path, environment: 'production' });
   expect(result.state).toBe('unverified');
   expect(result.finding).toContain(`clawket ${backend} restart`);

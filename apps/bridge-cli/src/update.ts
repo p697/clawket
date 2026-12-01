@@ -9,6 +9,7 @@ import { getServiceStatus, installService, updateStoppedService, listRuntimeProc
 import { discoverAgentTargets, readAgentConfig, selectAgentTarget, option, type AgentBackend } from './agent-inventory.js';
 import { codexControl, startCodexBackground } from './codex-lifecycle.js';
 import { claudeControl, startClaudeBackground } from './claude-code-lifecycle.js';
+import { dshControl, startDshBackground } from './deepseek-harness-lifecycle.js';
 import { piControl, startPiBackground } from './pi-lifecycle.js';
 import { readRuntimeOwner, queryRuntimeOwner, runtimeOwnerPath, type RuntimeOwner } from './runtime-owner.js';
 import { readCliVersion } from './metadata.js';
@@ -76,7 +77,7 @@ export function legacyEntryFromCommands(lines: string, backend: string, configPa
     const commandMatches = backend === 'openclaw' ? /^run(?:\s|$)/.test(args)
       : backend === 'hermes-relay' ? /^hermes\s+relay\s+run(?:\s|$)/.test(args)
       : backend === 'hermes' ? /^hermes\s+(run|dev)(?:\s|$)/.test(args)
-      : args.startsWith(`${backend} `) && /^(?:codex|claude-code|pi)\s+(?:run|pair)(?:\s|$)/.test(args);
+      : args.startsWith(`${backend} `) && /^(?:codex|claude-code|pi|deepseek-harness)\s+(?:run|pair)(?:\s|$)/.test(args);
     if (!commandMatches || (configPath && !args.split(/\s+--/).some(segment => segment === `config ${configPath}` || segment === `config "${configPath}"`))) return [];
     const entry = legacyRuntimeEntry(match[2]);
     return entry ? [{ pid: Number(match[1]), entry }] : [];
@@ -283,8 +284,8 @@ export async function collectUpdateTargets(args: string[]): Promise<UpdateTarget
       start: async (entry, node) => detached(entry, ['hermes', 'run', '--host', config.host, '--port', String(config.port), '--api-url', config.apiBaseUrl], join(home, 'logs', 'hermes-bridge.log'), { ...process.env, CLAWKET_HERMES_BRIDGE_TOKEN: config.token }, node),
       legacyStop: async pid => { process.kill(pid, 'SIGTERM'); } }));
   }
-  const controls = { codex: codexControl, 'claude-code': claudeControl, pi: piControl };
-  const starts = { codex: startCodexBackground, 'claude-code': startClaudeBackground, pi: startPiBackground };
+  const controls = { codex: codexControl, 'claude-code': claudeControl, pi: piControl, 'deepseek-harness': dshControl };
+  const starts = { codex: startCodexBackground, 'claude-code': startClaudeBackground, pi: startPiBackground, 'deepseek-harness': startDshBackground };
   const agentBackend = backend && backend in controls ? backend as AgentBackend : undefined;
   const agents = agentBackend ? [selectAgentTarget(agentBackend, args)] : !backend ? discoverAgentTargets(undefined, args.includes('--preview')) : [];
   for (const agent of agents) {

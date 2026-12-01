@@ -6,7 +6,7 @@ import { readCliVersion } from './metadata.js';
 
 export function isRuntimeCommand(argv: string[]): boolean {
   const commands = ['run', 'start', 'install', 'restart'];
-  return commands.includes(argv[0]) || (['codex', 'claude-code', 'pi', 'hermes', 'local-model'].includes(argv[0]) && commands.includes(argv[1])) || (argv[0] === 'hermes' && argv[1] === 'relay' && argv[2] === 'run');
+  return commands.includes(argv[0]) || (['codex', 'claude-code', 'pi', 'deepseek-harness', 'hermes', 'local-model'].includes(argv[0]) && commands.includes(argv[1])) || (argv[0] === 'hermes' && argv[1] === 'relay' && argv[2] === 'run');
 }
 
 /** Future starts use the verified snapshot, including stopped configurations. */

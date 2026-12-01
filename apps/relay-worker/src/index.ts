@@ -40,6 +40,7 @@ import {
   PI_BACKEND_POLICY,
   CODEX_BACKEND_POLICY,
   CLAUDE_CODE_BACKEND_POLICY,
+  DEEPSEEK_HARNESS_BACKEND_POLICY,
   clearPrincipalExistenceCache,
   pairedPrincipalExists,
   policyForBackend,
@@ -792,4 +793,8 @@ export class CodexRelayRoom extends BaseRelayRoom {
 
 export class ClaudeCodeRelayRoom extends BaseRelayRoom {
   constructor(state: DurableObjectState, env: Env) { super(state, env, CLAUDE_CODE_BACKEND_POLICY); }
+}
+
+export class DeepSeekHarnessRelayRoom extends BaseRelayRoom {
+  constructor(state: DurableObjectState, env: Env) { super(state, env, DEEPSEEK_HARNESS_BACKEND_POLICY); }
 }
