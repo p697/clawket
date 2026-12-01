@@ -1,5 +1,9 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-02 Codex / Claude Code：电脑占用的对话改为明确引导「复制一份接着聊」。
+  - 负责人疑问：桌面端开着时为什么只能关掉或复制。实测结论：旧 Codex 桌面端的转发通道（`~/.codex/ipc/ipc.sock`，本机最后使用 11-20）在合并进 ChatGPT 桌面版后已删除；桌面端自己的 App Server 是私有进程，原生写入锁拒绝其他进程。桌面端只在对话不是当前页面、闲置满 3 小时或闲置对话超过 10 条时放开，退出即全部放开。Codex 0.171 自带的共享后台服务（daemon）可以让多个客户端共用一条对话（隔离环境实测两端交替发送、互相实时收到），但 ChatGPT 桌面版只在内部环境变量下才连它，暂不采用（负责人决定）。
+  - Mobile：占用提示改为说明「暂时不能在这里发送；复制一份就能接着聊，完整的聊天记录和上下文都会带上，原对话不受影响」；复查后仍被占用时提示退出电脑上的应用或直接复制。去掉对 Codex 不准确的「归档或退出」。19 种语言同步。复制的上下文完整性已核实：Codex `thread/fork` 复制完整历史，Claude Code 用 SDK `forkSession`。
+
 - 2026-12-02 Mobile：React Native iOS 3.2.0（2）于 00:28 日本时间上传 TestFlight。构建源为 `main` 的 `40a0a126`，[必需 CI](https://github.com/p697/clawket/actions/runs/46674302769) 通过，App Store Connect 确认收到并开始处理。
   - 正式构建配置与签名通过校验，主应用和两个扩展的版本及构建号一致，内嵌 JavaScript 完整。归档和审计日志保存在 Lucy-SSD 的本次发布目录。
   - 两份锁文件的审计报告均保留了 [cross-spawn 告警](https://github.com/moxystudio/node-cross-spawn/security/advisories/GHSA-ghv9-86vm-4v8m)，适用路径为 Windows 批处理。归档的源码映射含 4,286 项，确认 `cross-spawn` 与已获限期例外的 `zod` 均未进入此 iOS 包。
