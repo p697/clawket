@@ -1,6 +1,6 @@
 import { DeepSeekHarnessAdapter, dshSkillReport } from './deepseek-harness';
 import { profileTraits } from './profile-traits';
-import type { ConnectionRecord } from '@clawket/agent-protocol';
+import type { AgentAdapter, ConnectionRecord } from '@clawket/agent-protocol';
 import type { WebSocketLike } from '../transports/types';
 
 const HEALTH = {
@@ -76,7 +76,7 @@ it('negotiates profile, projects, prompt status and thinking from health, never 
   expect(adapter.capabilities.agentQuestions).toBeFalsy();
   expect(adapter.capabilities.sessionBranch).toBeFalsy();
   expect(adapter.capabilities.steer).toBeFalsy();
-  expect(adapter.questions).toBeUndefined();
+  expect((adapter as AgentAdapter).questions).toBeUndefined();
   expect(adapter.artifacts).toBeDefined();
   expect(adapter.readSessionActivity).toBeDefined();
   expect(adapter.getConnectionRuntimeMetadata().bridgeVersion).toBe('3.2.0');
@@ -165,8 +165,8 @@ it('creates conversations in a chosen project without a fork source', async () =
   sockets[0].respond({ key: 'new', title: 'Plan' });
   await expect(created).resolves.toEqual({ key: 'new', title: 'Plan', connectionId: 'phone' });
   expect(updates).toHaveBeenCalledWith({ type: 'session_info_update', session: { key: 'new', title: 'Plan', connectionId: 'phone' } });
-  expect(adapter.patchSession).toBeUndefined();
-  expect(adapter.resetSession).toBeUndefined();
+  expect((adapter as AgentAdapter).patchSession).toBeUndefined();
+  expect((adapter as AgentAdapter).resetSession).toBeUndefined();
 });
 
 it('validates profile replies, accepting the Bridge-labelled instruction files', async () => {
