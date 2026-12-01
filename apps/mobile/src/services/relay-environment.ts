@@ -3,6 +3,8 @@ export const OFFICIAL_CLAUDE_CODE_REGISTRY_URL = officialRelayEndpoints('claude-
 export const OFFICIAL_CLAUDE_CODE_PREVIEW_REGISTRY_URL = officialRelayEndpoints('claude-code', 'preview').registryUrl;
 export const OFFICIAL_CODEX_REGISTRY_URL = officialRelayEndpoints('codex', 'production').registryUrl;
 export const OFFICIAL_CODEX_PREVIEW_REGISTRY_URL = officialRelayEndpoints('codex', 'preview').registryUrl;
+export const OFFICIAL_DEEPSEEK_HARNESS_REGISTRY_URL = officialRelayEndpoints('deepseek-harness', 'production').registryUrl;
+export const OFFICIAL_DEEPSEEK_HARNESS_PREVIEW_REGISTRY_URL = officialRelayEndpoints('deepseek-harness', 'preview').registryUrl;
 import type { RelayServiceEnvironment } from '../types';
 
 export const OFFICIAL_PRODUCTION_REGISTRY_URL = officialRelayEndpoints('openclaw', 'production').registryUrl;
@@ -72,6 +74,7 @@ const OFFICIAL_PREVIEW_REGISTRY_ORIGINS = new Set([
   normalizeOrigin(OFFICIAL_PI_PREVIEW_REGISTRY_URL),
   normalizeOrigin(OFFICIAL_CLAUDE_CODE_PREVIEW_REGISTRY_URL),
   normalizeOrigin(OFFICIAL_CODEX_PREVIEW_REGISTRY_URL),
+  normalizeOrigin(OFFICIAL_DEEPSEEK_HARNESS_PREVIEW_REGISTRY_URL),
   normalizeOrigin(OFFICIAL_LOCAL_MODEL_PREVIEW_REGISTRY_URL),
   normalizeOrigin(OFFICIAL_PREVIEW_REGISTRY_URL),
   normalizeOrigin(OFFICIAL_HERMES_PREVIEW_REGISTRY_URL),
@@ -85,6 +88,7 @@ const ENVIRONMENT_INDEPENDENT_REGISTRY_ORIGINS = new Set([
 const OFFICIAL_PRODUCTION_REGISTRY_ORIGINS = new Set([
   normalizeOrigin(OFFICIAL_CLAUDE_CODE_REGISTRY_URL),
   normalizeOrigin(OFFICIAL_CODEX_REGISTRY_URL),
+  normalizeOrigin(OFFICIAL_DEEPSEEK_HARNESS_REGISTRY_URL),
   normalizeOrigin(OFFICIAL_PI_REGISTRY_URL),
   normalizeOrigin(OFFICIAL_PRODUCTION_REGISTRY_URL),
   normalizeOrigin(OFFICIAL_HERMES_PRODUCTION_REGISTRY_URL),

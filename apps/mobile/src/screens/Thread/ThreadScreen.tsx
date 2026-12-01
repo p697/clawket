@@ -4,6 +4,7 @@ import { SessionPreferencesService } from '../../services/session-preferences';
 import type { SessionPanelProps } from '../SessionPanel/SessionPanel';
 import { SessionFilesSheet } from './components/SessionFilesSheet';
 import { Button } from '../../components/ui/Button';
+import { productFaceBrand } from '../../components/ui/PlatformMark';
 import { Banner } from '../../components/ui/Banner';
 import { FontSize, Space } from '../../theme/tokens';
 import { useAppTheme } from '../../theme';
@@ -301,8 +302,12 @@ function ThreadScreenContent({
   }, [connectionId, sessionKey]);
 
   const rosterSession = findRosterSession(connections.roster, connectionId, agentId, sessionKey);
-  const nativeReadOnly = capabilities.sessionBranch === true && rosterSession?.source === 'native' && rosterSession.canContinue !== true;
-  const blockedReason = rosterSession?.continuationBlockedReason;
+  // Without a native branch there is no copy to continue in: only an explicit refusal makes a conversation read-only.
+  const nativeBranch = capabilities.sessionBranch === true;
+  const nativeReadOnly = nativeBranch
+    ? rosterSession?.source === 'native' && rosterSession.canContinue !== true
+    : rosterSession?.canContinue === false;
+  const blockedReason = rosterSession?.continuationBlockedReason ?? (nativeReadOnly && !nativeBranch ? 'ownership_unknown' : undefined);
   // A stable object, so streamed chunks do not hand the timeline a new row renderer.
   const timelineCapabilities = useMemo(
     () => (nativeReadOnly ? { ...capabilities, chat: false } : capabilities),
@@ -968,6 +973,8 @@ function ThreadScreenContent({
   ))?.label;
   // The route's own connection names the product, never the active adapter mid-switch.
   const agentPlatform = connections.connections.find((connection) => connection.id === connectionId)?.backendKind ?? null;
+  // The product holding a conversation, named where the reader must quit it to continue here.
+  const continuationProduct = productFaceBrand(agentPlatform);
 
   return (
     <>
@@ -1003,7 +1010,11 @@ function ThreadScreenContent({
         capabilities={timelineCapabilities}
         readOnlyFooter={nativeReadOnly && !sessionPreview ? <View style={{ padding: Space.lg, paddingBottom: Math.max(insets.bottom, Space.lg), gap: Space.md }}>
           <Text testID="native-session-read-only-hint" style={{ fontSize: FontSize.secondary, color: theme.colors.inkSecondary, textAlign: 'center' }}>
-            {blockedReason === 'in_use'
+            {blockedReason === 'in_use' && !nativeBranch && continuationProduct
+              ? stillOpenAfterCheck
+                ? t('It’s still open in {{product}} on your computer. Quit {{product}} there, then try again.', { product: continuationProduct })
+                : t('This conversation is open in {{product}} on your computer. Continue there, or quit {{product}} on your computer and check again.', { product: continuationProduct })
+              : blockedReason === 'in_use'
               ? stillOpenAfterCheck
                 ? t('It’s still open on your computer. Archive or exit it there, then try again.')
                 : t('This conversation is still open on your computer. Archive or exit it there to keep chatting here.')
@@ -1014,7 +1025,7 @@ function ThreadScreenContent({
                   : t('This conversation came from your computer and is view-only here. Continue in a copy; the original stays unchanged.')}
           </Text>
           {/* The copy is the main action: whoever reads this on the phone is usually away from the computer (owner decision 2026-09-30). */}
-          {blockedReason ? <Button testID="native-session-recheck" label={blockedReason === 'in_use' ? t('I’ve closed it on my computer') : t('Retry')} variant={blockedReason === 'project_unavailable' ? 'primary' : 'secondary'} loading={checkingNative} disabled={adapter?.state !== 'ready' || branching} onPress={() => {
+          {blockedReason ? <Button testID="native-session-recheck" label={blockedReason === 'in_use' ? t('I’ve closed it on my computer') : t('Retry')} variant={blockedReason === 'project_unavailable' || !nativeBranch ? 'primary' : 'secondary'} loading={checkingNative} disabled={adapter?.state !== 'ready' || branching} onPress={() => {
             if (!adapter || nativeBranchBusy.current) return;
             const checkedReason = blockedReason;
             nativeBranchBusy.current = true; setBranchError(false); setCheckingNative(true);
@@ -1025,7 +1036,7 @@ function ThreadScreenContent({
             }).catch(() => { if (branchScope.active) setBranchError(true); })
               .finally(() => { nativeBranchBusy.current = false; if (branchScope.active) setCheckingNative(false); });
           }} /> : null}
-          {blockedReason !== 'project_unavailable' ? <Button testID="native-session-copy" label={t('Continue in a copy')} variant="primary" loading={branching} disabled={adapter?.state !== 'ready' || checkingNative} onPress={() => {
+          {nativeBranch && blockedReason !== 'project_unavailable' ? <Button testID="native-session-copy" label={t('Continue in a copy')} variant="primary" loading={branching} disabled={adapter?.state !== 'ready' || checkingNative} onPress={() => {
             if (nativeBranchBusy.current || !adapter?.createSession) return;
             nativeBranchBusy.current = true; setBranching(true); setBranchError(false);
             const title = copiedSessionTitle(currentSession?.title ?? currentSession?.label ?? rosterSession?.title, source => t('{{title}} (copy)', { title: source }));

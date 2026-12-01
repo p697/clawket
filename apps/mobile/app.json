@@ -17,6 +17,8 @@
         "applinks:codex-registry-preview.clawket.ai",
         "applinks:claude-code-registry.clawket.ai",
         "applinks:claude-code-registry-preview.clawket.ai",
+        "applinks:deepseek-harness-registry.clawket.ai",
+        "applinks:deepseek-harness-registry-preview.clawket.ai",
         "applinks:pi-registry.clawket.ai",
         "applinks:pi-registry-preview.clawket.ai",
         "applinks:local-model-registry.clawket.ai"
@@ -104,6 +106,16 @@
             {
               "scheme": "https",
               "host": "claude-code-registry-preview.clawket.ai",
+              "pathPrefix": "/pair/"
+            },
+            {
+              "scheme": "https",
+              "host": "deepseek-harness-registry.clawket.ai",
+              "pathPrefix": "/pair/"
+            },
+            {
+              "scheme": "https",
+              "host": "deepseek-harness-registry-preview.clawket.ai",
               "pathPrefix": "/pair/"
             },
             {

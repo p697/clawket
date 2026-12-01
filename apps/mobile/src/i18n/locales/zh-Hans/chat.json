@@ -410,6 +410,8 @@
   "This conversation came from your computer and is view-only here. Continue in a copy; the original stays unchanged.": "这段对话来自电脑，这里只能查看。复制一份就能接着聊，原对话不受影响。",
   "This conversation is still open on your computer. Archive or exit it there to keep chatting here.": "这段对话还在电脑上开着，在那边归档或退出后，就能在这里接着聊。",
   "It’s still open on your computer. Archive or exit it there, then try again.": "电脑上还开着这段对话，确认已归档或退出后再试。",
+  "This conversation is open in {{product}} on your computer. Continue there, or quit {{product}} on your computer and check again.": "这段对话正在电脑上的 {{product}} 里打开。可以在电脑上继续，或在电脑上退出 {{product}} 后再检查一次。",
+  "It’s still open in {{product}} on your computer. Quit {{product}} there, then try again.": "电脑上的 {{product}} 还开着这段对话，退出 {{product}} 后再试。",
   "Could not confirm whether this conversation is still open on your computer.": "暂时没法确认电脑上是否还开着这段对话。",
   "This conversation’s project folder is unavailable on your computer.": "电脑上无法访问这段对话的项目文件夹。",
   "I’ve closed it on my computer": "我已在电脑上关掉",

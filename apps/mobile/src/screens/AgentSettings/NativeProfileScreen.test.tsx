@@ -249,3 +249,50 @@ it('keeps quota and connection state truthful after a reset deadline or failed r
   screen.rerender(<NativeQuotaCard profile={profile} online={false} refreshing={false} onPress={jest.fn()} />);
   expect(screen.getByText('profile.offline')).toBeTruthy();
 });
+
+describe('a profile without skill switches or quota', () => {
+  const { declareProfileTraits } = jest.requireActual('../../connection/adapters/profile-traits');
+  const declare = () => declareProfileTraits(profile, { skillToggles: false, quota: false, skillInvocation: (name: string) => `Use ${name}` });
+
+  it('lists skills read-only and starts a chat with the adapter-authored invocation', async () => {
+    declare();
+    const screen = render(<NativeProfileScreen {...props('skills')} />);
+    await waitFor(() => expect(screen.getByTestId('native-skill-example')).toBeTruthy());
+    expect(screen.queryByTestId('native-skill-toggle-example')).toBeNull();
+    profile.skills.mockResolvedValue({ skills: [{ id: 's', name: 'example', scope: 'project', description: 'Description', enabled: true, editable: false }], errorCount: 0 });
+    fireEvent.press(screen.getByText('Refresh'));
+    await waitFor(() => expect(profile.skills).toHaveBeenCalledTimes(2));
+    fireEvent.press(screen.getByTestId('native-skill-example')); fireEvent.press(screen.getByText('profile.useSkill'));
+    await waitFor(() => expect(navigation.navigate).toHaveBeenCalledWith('Thread', expect.objectContaining({
+      composerDraft: expect.objectContaining({ text: 'Use example ', skill: { name: 'example', invocation: 'Use example' } }) })));
+    expect(profile.setSkillEnabled).not.toHaveBeenCalled();
+  });
+
+  it('shows token usage without a quota or plan, and labels off and max effort', async () => {
+    declare();
+    profile.usage.mockResolvedValue({ plan: null, quotas: [], lifetimeTokens: 1200, daily: [{ date: '2026-12-01', tokens: 300 }] });
+    const usage = render(<NativeProfileScreen {...props('usage')} />);
+    await waitFor(() => expect(usage.getByText('2026-12-01')).toBeTruthy());
+    expect(usage.queryByText('profile.quota')).toBeNull();
+    expect(usage.queryByText('profile.plan')).toBeNull();
+    expect(usage.queryByText('profile.quotaUnavailable')).toBeNull();
+    expect(usage.getByText('profile.lifetimeTokens')).toBeTruthy();
+    usage.unmount();
+
+    profile.defaults.mockResolvedValue({ ...defaults, thinking: 'max', models: [{ id: 'one', name: 'One', isDefault: true, levels: ['off', 'low', 'high', 'max'] }] });
+    const models = render(<NativeProfileScreen {...props('models')} />);
+    await waitFor(() => expect(models.getByText('thinking_max')).toBeTruthy());
+    fireEvent.press(models.getByTestId('native-default-thinking'));
+    expect(models.getByText('thinking_off')).toBeTruthy();
+  });
+
+  it('headlines lifetime tokens on the home card', async () => {
+    declare();
+    profile.usage.mockResolvedValue({ plan: null, quotas: [], lifetimeTokens: 1200, daily: [] });
+    const screen = render(<NativeQuotaCard profile={profile} online refreshing={false} onPress={jest.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('native-lifetime-tokens')).toBeTruthy());
+    expect(screen.getByText('profile.lifetimeTokens')).toBeTruthy();
+    expect(screen.queryByText('profile.quotaUnavailable')).toBeNull();
+    expect(screen.queryByTestId('native-quota-remaining')).toBeNull();
+  });
+});

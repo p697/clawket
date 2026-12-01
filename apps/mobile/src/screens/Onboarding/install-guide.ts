@@ -52,6 +52,11 @@ export const AGENT_INSTALL_GUIDES: Readonly<Record<InstallableBackendKind, Insta
   pi: {
     command: 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent',
   },
+  // The Bridge finds the desktop app's bundled CLI on macOS only.
+  'deepseek-harness': {
+    desktopUrl: 'https://www.deepseek.com/en/harness/',
+    command: 'npm install -g @deepseek-ai/dsh',
+  },
 });
 
 /** The methods a product offers, the recommended one first. */

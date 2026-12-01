@@ -22,6 +22,7 @@ import type { RootStackParamList, AgentSettingsSection } from '../../navigation/
 import { useProfileRead } from './useProfileRead';
 import { DocumentScreen } from './DocumentScreen';
 import { nativeProfileDocument, quotaRemaining } from './native-profile-model';
+import { profileTraits } from '../../connection/adapters/profile-traits';
 
 export type NativeProfileSection = 'models' | 'skills' | 'files' | 'usage' | 'tools' | 'plugins';
 export const isNativeProfileSection = (section: AgentSettingsSection): section is NativeProfileSection => ['models', 'skills', 'files', 'usage', 'tools', 'plugins'].includes(section);
@@ -102,7 +103,9 @@ function ProfilePage({ adapter, profile, section, online, navigation, params }: 
     } catch { if (current()) setWriteError(true); }
     finally { lock.current = false; if (live.current) setBusy(false); }
   };
-  const levelLabel = (level: string) => ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'ultra'].includes(level) ? t(`profile.level.${level}`) : level;
+  const levelLabel = (level: string) => ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'ultra'].includes(level) ? t(`profile.level.${level}`)
+    : ['off', 'max'].includes(level) ? t(`thinking_${level}`, { ns: 'chat' }) : level;
+  const traits = profileTraits(profile);
   const defaults = section === 'models' ? read.value as ProfileDefaults | undefined : undefined;
   const selectedModel = defaults?.models.find(row => row.id === defaults.model) ?? defaults?.models.find(row => row.isDefault);
   const chooseModel = (model: string | null) => {
@@ -144,20 +147,20 @@ function ProfilePage({ adapter, profile, section, online, navigation, params }: 
         <SearchInput value={query} onChangeText={setQuery} placeholder={t('profile.searchSkills')} />
         {skills.errorCount ? <Text style={styles.note}>{t('profile.skillErrors', { count: skills.errorCount })}</Text> : null}
         <SettingsGroup>{visibleSkills?.map((skill, index) => <React.Fragment key={skill.id}>{index ? <SettingsDivider inset="content" /> : null}
-          <SettingsRow title={skill.name} subtitle={skill.description || t(`profile.scope.${skill.scope}`)} value={t(`profile.scope.${skill.scope}`)} onPress={() => setDetail({ kind: 'skill', skill })} testID={`native-skill-${skill.name}`} trailing={<ThemedSwitch testID={`native-skill-toggle-${skill.name}`} value={skill.enabled} disabled={busy || !online} accessibilityLabel={`${t('Enable', { ns: 'settings' })}: ${skill.name}`} onValueChange={enabled => void mutate(() => profile.setSkillEnabled(skill.id, enabled), value => read.replace(value as ProfileSkills))} />} />
+          <SettingsRow title={skill.name} subtitle={skill.description || t(`profile.scope.${skill.scope}`)} value={t(`profile.scope.${skill.scope}`)} onPress={() => setDetail({ kind: 'skill', skill })} showChevron={!traits.skillToggles} testID={`native-skill-${skill.name}`} trailing={traits.skillToggles ? <ThemedSwitch testID={`native-skill-toggle-${skill.name}`} value={skill.enabled} disabled={busy || !online} accessibilityLabel={`${t('Enable', { ns: 'settings' })}: ${skill.name}`} onValueChange={enabled => void mutate(() => profile.setSkillEnabled(skill.id, enabled), value => read.replace(value as ProfileSkills))} /> : undefined} />
         </React.Fragment>)}</SettingsGroup>
         {visibleSkills?.length === 0 && skills.skills.length > 0 ? <Text style={styles.note}>{t('profile.noMatches')}</Text> : null}
       </> : null}
       {instructions ? <SettingsGroup>{instructions.map((file, index) => <React.Fragment key={file.id}>{index ? <SettingsDivider inset="content" /> : null}<SettingsRow title={file.name} subtitle={t(`profile.scope.${file.scope}`)} value={!file.exists ? t('profile.create') : undefined} showChevron onPress={() => openDocument(file.id, file.name)} /></React.Fragment>)}</SettingsGroup> : null}
       {usage ? <>
-        <SettingsGroup><SettingsRow title={t('profile.quota')} value={quotaRemaining(usage) === null ? '—' : `${Math.floor(quotaRemaining(usage)!)}%`} /><SettingsDivider inset="content" /><SettingsRow title={t('profile.plan')} value={usage.plan ? usage.plan[0].toUpperCase() + usage.plan.slice(1) : t('profile.unknown')} /></SettingsGroup>
+        {traits.quota ? <><SettingsGroup><SettingsRow title={t('profile.quota')} value={quotaRemaining(usage) === null ? '—' : `${Math.floor(quotaRemaining(usage)!)}%`} /><SettingsDivider inset="content" /><SettingsRow title={t('profile.plan')} value={usage.plan ? usage.plan[0].toUpperCase() + usage.plan.slice(1) : t('profile.unknown')} /></SettingsGroup>
         {usage.quotas.flatMap(quota => quota.windows.map((window, index) => <SettingsGroup key={`${quota.id}:${index}`}>
           <View style={styles.quotaCopy}><Text style={styles.label}>{quota.name}</Text><Text style={styles.number}>{Math.floor(Math.max(0, 100 - window.usedPercent))}%</Text><Text style={styles.caption}>{window.minutes % 1440 === 0 ? t('profile.days', { count: window.minutes / 1440 }) : window.minutes % 60 === 0 ? t('profile.hours', { count: window.minutes / 60 }) : t('profile.window', { count: window.minutes })}</Text>
             <View style={styles.rail}><View style={[styles.fill, { width: `${Math.max(0, Math.min(100, 100 - window.usedPercent))}%` }]} /></View>
             <Text style={styles.caption}>{window.resetsAt === null ? t('profile.resetUnknown') : t('profile.resets', { time: new Date(window.resetsAt * 1000).toLocaleString(i18n.resolvedLanguage ?? i18n.language) })}</Text>
           </View>
         </SettingsGroup>))}
-        {!usage.quotas.some(row => row.windows.length) ? <Text style={styles.note}>{t('profile.quotaUnavailable')}</Text> : null}
+        {!usage.quotas.some(row => row.windows.length) ? <Text style={styles.note}>{t('profile.quotaUnavailable')}</Text> : null}</> : null}
         <SettingsGroup><SettingsRow title={t('profile.lifetimeTokens')} value={usage.lifetimeTokens === null ? '—' : usage.lifetimeTokens.toLocaleString(i18n.language)} /></SettingsGroup>
         {usage.daily.length ? <SettingsGroup>{usage.daily.slice(-30).reverse().map((day, index) => <React.Fragment key={day.date}>{index ? <SettingsDivider inset="content" /> : null}<SettingsRow title={day.date} value={day.tokens.toLocaleString(i18n.language)} /></React.Fragment>)}</SettingsGroup> : null}
       </> : null}
@@ -175,8 +178,9 @@ function ProfilePage({ adapter, profile, section, online, navigation, params }: 
           <SettingsGroup><SettingsRow title="SKILL.md" value={!detail.skill.editable ? t('Read only', { ns: 'config' }) : undefined} showChevron onPress={() => openDocument(detail.skill.id, 'SKILL.md')} /></SettingsGroup>
           <Button label={t('profile.useSkill')} disabled={busy || !detail.skill.enabled || !online || !adapter.createSession} onPress={() => {
             const skill = detail.skill;
+            const invocation = traits.skillInvocation(skill.name);
             void mutate(() => adapter.createSession!(params.agentId, { projectId: selectedId }), value => {
-              setDetail(null); navigation.navigate('Thread', { connectionId: params.connectionId, agentId: params.agentId, sessionKey: (value as { key: string }).key, from: 'panel', composerDraft: { id: `skill:${Date.now()}`, text: `$${skill.name} `, skill: { name: skill.name, invocation: `$${skill.name}` } } });
+              setDetail(null); navigation.navigate('Thread', { connectionId: params.connectionId, agentId: params.agentId, sessionKey: (value as { key: string }).key, from: 'panel', composerDraft: { id: `skill:${Date.now()}`, text: `${invocation} `, skill: { name: skill.name, invocation } } });
             });
           }} />
         </> : null}

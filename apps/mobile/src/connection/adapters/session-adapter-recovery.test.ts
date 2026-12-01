@@ -1,6 +1,7 @@
 import type { AgentAdapter, ConnectionRecord } from '@clawket/agent-protocol';
 import type { WebSocketLike, WebSocketCloseEventLike } from '../transports/types';
 import { ClaudeCodeAdapter } from './claude-code';
+import { DeepSeekHarnessAdapter } from './deepseek-harness';
 import { CodexAdapter } from './codex';
 import { PiAdapter } from './pi';
 import { RELAY_CLIENT_CAPABILITIES, RELAY_CONTROL_PREFIX } from '../protocol/relay-control';
@@ -26,7 +27,7 @@ class Socket implements WebSocketLike {
 }
 
 describe.each([
-  ['codex', CodexAdapter], ['claude-code', ClaudeCodeAdapter], ['pi', PiAdapter],
+  ['codex', CodexAdapter], ['claude-code', ClaudeCodeAdapter], ['deepseek-harness', DeepSeekHarnessAdapter], ['pi', PiAdapter],
 ] as const)('%s socket incarnation recovery', (backendKind, Adapter) => {
   let adapter: AgentAdapter;
   let sockets: Socket[];

@@ -542,7 +542,13 @@ export class DshService extends EventEmitter {
       }
       case 'models.list': return this.models(p.sessionKey);
       case 'models.select': return this.serial(() => this.selectModel(p));
-      case 'skills.list': return (await this.profile.skills(this.profile.projectIdFor(p.sessionKey ? this.cwdOf(String(p.sessionKey)) : undefined))).skills;
+      case 'skills.list': {
+        const { skills } = await this.profile.skills(this.profile.projectIdFor(p.sessionKey ? this.cwdOf(String(p.sessionKey)) : undefined));
+        // Same report shape as Pi; dsh loads a skill named by `/<name>` at the start of a prompt.
+        return { workspaceDir: '', managedSkillsDir: '', skills: skills.map(skill => ({ name: skill.name, description: skill.description, invocation: `/${skill.name} `,
+          source: 'deepseek-harness', bundled: false, filePath: '', baseDir: '', skillKey: skill.name, always: false, disabled: false, blockedByAllowlist: false,
+          eligible: true, deletable: false, requirements: {}, missing: {}, configChecks: [], install: [] })) };
+      }
       case 'profile.projects': return this.profile.projects();
       case 'profile.defaults': return this.profile.defaults();
       case 'profile.defaults.set': return this.profile.setDefaults(p as { model: string | null; thinking: string | null; version: string });
@@ -597,6 +603,8 @@ export class DshService extends EventEmitter {
       if (effort && dshEffortLevels(open.options).levels.includes(effort as never) && dshEffortLevels(open.options).current !== effort) {
         open.options = await this.setOption(acp, open, 'reasoning_effort', effort);
       }
+      // dsh records the effort in the conversation; the Bridge keeps it too for reads while the conversation is closed.
+      if (effort && record.effort !== effort) record.effort = effort;
     } catch (error) { this.scheduleClose(open); throw error instanceof DshFault ? error : new DshFault('DeepSeek Harness could not apply the selected model'); }
     const runId = randomUUID();
     record.fingerprints[identity] = { hash: fingerprint, runId, clientKey: idempotencyKey };

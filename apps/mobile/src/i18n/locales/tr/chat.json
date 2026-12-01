@@ -410,6 +410,8 @@
   "This conversation came from your computer and is view-only here. Continue in a copy; the original stays unchanged.": "Bu konuşma bilgisayarınızdan geliyor ve burada yalnızca görüntülenebilir. Bir kopyada devam edin; orijinal değişmez.",
   "This conversation is still open on your computer. Archive or exit it there to keep chatting here.": "Bu konuşma bilgisayarınızda hâlâ açık. Burada devam etmek için orada arşivleyin veya konuşmadan çıkın.",
   "It’s still open on your computer. Archive or exit it there, then try again.": "Konuşma bilgisayarınızda hâlâ açık. Arşivleyin veya konuşmadan çıkın, sonra yeniden deneyin.",
+  "This conversation is open in {{product}} on your computer. Continue there, or quit {{product}} on your computer and check again.": "Bu konuşma bilgisayarınızda {{product}} içinde açık. Orada devam edin ya da bilgisayarınızda {{product}} uygulamasından çıkıp yeniden kontrol edin.",
+  "It’s still open in {{product}} on your computer. Quit {{product}} there, then try again.": "Konuşma bilgisayarınızda hâlâ {{product}} içinde açık. Orada {{product}} uygulamasından çıkın, sonra yeniden deneyin.",
   "Could not confirm whether this conversation is still open on your computer.": "Bu konuşmanın bilgisayarınızda hâlâ açık olup olmadığı doğrulanamadı.",
   "This conversation’s project folder is unavailable on your computer.": "Bu konuşmanın proje klasörüne bilgisayarınızdan erişilemiyor.",
   "I’ve closed it on my computer": "Bilgisayarda kapattım",

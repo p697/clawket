@@ -1,6 +1,7 @@
 import type { AgentAdapter, ConnectionRecord, SessionDescriptor } from '@clawket/agent-protocol';
 import type { WebSocketLike, WebSocketCloseEventLike } from '../transports/types';
 import { ClaudeCodeAdapter } from './claude-code';
+import { DeepSeekHarnessAdapter } from './deepseek-harness';
 import { CodexAdapter } from './codex';
 import { PiAdapter } from './pi';
 
@@ -20,7 +21,7 @@ class Socket implements WebSocketLike {
 }
 
 describe.each([
-  ['codex', CodexAdapter], ['claude-code', ClaudeCodeAdapter], ['pi', PiAdapter],
+  ['codex', CodexAdapter], ['claude-code', ClaudeCodeAdapter], ['deepseek-harness', DeepSeekHarnessAdapter], ['pi', PiAdapter],
 ] as const)('%s catalog wire negotiation', (backendKind, Adapter) => {
   let adapter: AgentAdapter;
   let sockets: Socket[];
@@ -103,7 +104,9 @@ describe.each([
     expect(adapter.state).toBe('ready');
   });
 
-  it.each(['create', 'rename', 'reset', 'delete'] as const)('starts a fresh catalog read after acknowledged %s', async operation => {
+  // DeepSeek Harness cannot rename or reset native conversations; it deletes only an empty phone-created chat.
+  const writes = backendKind === 'deepseek-harness' ? ['create', 'delete'] as const : ['create', 'rename', 'reset', 'delete'] as const;
+  it.each(writes)('starts a fresh catalog read after acknowledged %s', async operation => {
     await connect(1);
     const initial = adapter.listSessions(); sockets[0].reply(full); await initial;
     const old = adapter.listSessions().catch(error => error), oldRequest = sockets[0].latest();
@@ -128,14 +131,15 @@ describe.each([
     await connect(1);
     const initial = adapter.listSessions(); sockets[0].reply(full); await initial;
     const pending = adapter.listSessions(), readRequest = sockets[0].latest();
-    const write = adapter.patchSession!('session', { title: 'New' }).catch(error => error);
+    const failing = backendKind === 'deepseek-harness' ? 'delete' : 'rename';
+    const write = (failing === 'delete' ? adapter.deleteSession!('session') : adapter.patchSession!('session', { title: 'New' })).catch(error => error);
     const writeRequest = sockets[0].latest();
     sockets[0].onmessage?.({ data: JSON.stringify({ type: 'res', id: writeRequest.id, ok: false, error: { code: 'server', message: 'fixture' } }) });
     await expect(write).resolves.toMatchObject({ code: 'server' });
     const joined = adapter.listSessions(); expect(sockets[0].latest().id).toBe(writeRequest.id);
     sockets[0].onmessage?.({ data: JSON.stringify({ type: 'res', id: readRequest.id, ok: true, payload: { kind: 'unchanged', epoch, revision } }) });
     await expect(pending).resolves.toHaveLength(1); await expect(joined).resolves.toHaveLength(1);
-    expect(sockets[0].sent.map(value => JSON.parse(value).method)).toEqual(['health', 'sessions.sync', 'sessions.sync', 'sessions.rename']);
+    expect(sockets[0].sent.map(value => JSON.parse(value).method)).toEqual(['health', 'sessions.sync', 'sessions.sync', `sessions.${failing}`]);
   });
 
   if (backendKind === 'codex') it.each([true, false])('invalidates older reads after native archive=%s succeeds', async archived => {

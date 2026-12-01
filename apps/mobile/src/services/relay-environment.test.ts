@@ -21,6 +21,16 @@ describe('relay environment selection', () => {
     expect(assessRelayEnvironmentSelection({ serverUrl, selectedEnvironment: 'production', debugMode: true })).toBe('official_environment_mismatch');
     expect(assessRelayEnvironmentSelection({ serverUrl, selectedEnvironment: 'preview', debugMode: true })).toBeNull();
   });
+  it('isolates the DeepSeek Harness Preview Registry like Codex and accepts its production Registry by default', () => {
+    const production = 'https://deepseek-harness-registry.clawket.ai';
+    const preview = 'https://deepseek-harness-registry-preview.clawket.ai';
+    expect(resolveOfficialRelayEnvironment(production)).toBe('production');
+    expect(resolveOfficialRelayEnvironment(`${preview}/pair/ps_test`)).toBe('preview');
+    expect(isEnvironmentIndependentRegistry(production)).toBe(false);
+    expect(assessRelayEnvironmentSelection({ serverUrl: production, selectedEnvironment: 'production', debugMode: false })).toBeNull();
+    expect(assessRelayEnvironmentSelection({ serverUrl: preview, selectedEnvironment: 'production', debugMode: false })).toBe('preview_requires_debug_mode');
+    expect(assessRelayEnvironmentSelection({ serverUrl: preview, selectedEnvironment: 'preview', debugMode: true })).toBeNull();
+  });
   it('recognizes official production and Preview registry URLs', () => {
     expect(resolveOfficialRelayEnvironment(OFFICIAL_PRODUCTION_REGISTRY_URL)).toBe('production');
     expect(resolveOfficialRelayEnvironment(`${OFFICIAL_PREVIEW_REGISTRY_URL}/v1/pair/claim`)).toBe('preview');

@@ -1,10 +1,11 @@
 import { CodexAdapter } from './codex';
 import { ClaudeCodeAdapter } from './claude-code';
+import { DeepSeekHarnessAdapter } from './deepseek-harness';
 import { PiAdapter } from './pi';
 import type { ConnectionRecord } from '@clawket/agent-protocol';
 
 it.each([
-  ['codex', CodexAdapter], ['claude-code', ClaudeCodeAdapter], ['pi', PiAdapter],
+  ['codex', CodexAdapter], ['claude-code', ClaudeCodeAdapter], ['deepseek-harness', DeepSeekHarnessAdapter], ['pi', PiAdapter],
 ] as const)('%s enables artifact RPCs only after positive negotiation, then retires them on disconnect', async (backend, Adapter) => {
   let advertised = false;
   const requests: any[] = [];

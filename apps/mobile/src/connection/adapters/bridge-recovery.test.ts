@@ -1,6 +1,7 @@
 import type { ConnectionRecord } from '@clawket/agent-protocol';
 import type { WebSocketLike } from '../transports/types';
 import { ClaudeCodeAdapter } from './claude-code';
+import { DeepSeekHarnessAdapter } from './deepseek-harness';
 import { CodexAdapter } from './codex';
 import { PiAdapter } from './pi';
 import { LocalModelAdapter } from './local-model';
@@ -24,7 +25,7 @@ class Socket implements WebSocketLike {
 }
 
 describe.each([
-  ['claude-code', ClaudeCodeAdapter], ['codex', CodexAdapter], ['pi', PiAdapter], ['local-model', LocalModelAdapter],
+  ['claude-code', ClaudeCodeAdapter], ['deepseek-harness', DeepSeekHarnessAdapter], ['codex', CodexAdapter], ['pi', PiAdapter], ['local-model', LocalModelAdapter],
 ] as const)('%s unavailable Bridge recovery', (backend, Adapter) => {
   beforeEach(() => { jest.useFakeTimers(); jest.spyOn(Math, 'random').mockReturnValue(0); });
   afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
@@ -80,7 +81,7 @@ describe.each([
 });
 
 describe.each([
-  ['claude-code', ClaudeCodeAdapter], ['codex', CodexAdapter], ['pi', PiAdapter],
+  ['claude-code', ClaudeCodeAdapter], ['deepseek-harness', DeepSeekHarnessAdapter], ['codex', CodexAdapter], ['pi', PiAdapter],
 ] as const)('%s saved connection that was ready in an earlier run', (backend, Adapter) => {
   beforeEach(() => { jest.useFakeTimers(); jest.spyOn(Math, 'random').mockReturnValue(0); });
   afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });

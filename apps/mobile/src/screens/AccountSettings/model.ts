@@ -161,6 +161,7 @@ const BACKEND_LABELS: Readonly<Record<BackendKind, string>> = Object.freeze({
   pi: 'Pi',
   codex: 'Codex',
   'claude-code': 'Claude Code',
+  'deepseek-harness': 'DeepSeek Harness',
 });
 
 const TRANSPORT_LABELS: Readonly<Record<TransportKind, string>> = Object.freeze({

@@ -410,6 +410,8 @@
   "This conversation came from your computer and is view-only here. Continue in a copy; the original stays unchanged.": "This conversation came from your computer and is view-only here. Continue in a copy; the original stays unchanged.",
   "This conversation is still open on your computer. Archive or exit it there to keep chatting here.": "This conversation is still open on your computer. Archive or exit it there to keep chatting here.",
   "It’s still open on your computer. Archive or exit it there, then try again.": "It’s still open on your computer. Archive or exit it there, then try again.",
+  "This conversation is open in {{product}} on your computer. Continue there, or quit {{product}} on your computer and check again.": "This conversation is open in {{product}} on your computer. Continue there, or quit {{product}} on your computer and check again.",
+  "It’s still open in {{product}} on your computer. Quit {{product}} there, then try again.": "It’s still open in {{product}} on your computer. Quit {{product}} there, then try again.",
   "Could not confirm whether this conversation is still open on your computer.": "Could not confirm whether this conversation is still open on your computer.",
   "This conversation’s project folder is unavailable on your computer.": "This conversation’s project folder is unavailable on your computer.",
   "I’ve closed it on my computer": "I’ve closed it on my computer",

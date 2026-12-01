@@ -41,5 +41,8 @@ function parseHost(url: string): string {
 
 /** These backends expose one device Agent whose local identity is the connection label. */
 export function connectionAgentDefaultName(backend: BackendKind | undefined): string | undefined {
-  return backend === 'codex' ? 'Codex' : backend === 'claude-code' ? 'Claude Code' : undefined;
+  return backend === 'codex' ? 'Codex'
+    : backend === 'claude-code' ? 'Claude Code'
+      : backend === 'deepseek-harness' ? 'DeepSeek Harness'
+        : undefined;
 }

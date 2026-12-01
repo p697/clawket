@@ -193,7 +193,7 @@ export function parseQRPayload(raw: string): QRScanResult | null {
     return {
       url: relayUrl,
       token: token || undefined,
-      ...(payload.b === 'local-model' || payload.b === 'pi' || payload.b === 'codex' || payload.b === 'claude-code' ? { backendKind: payload.b as 'pi' | 'codex' | 'claude-code' | 'local-model', transportKind: 'relay' as const } : {}),
+      ...(payload.b === 'local-model' || payload.b === 'pi' || payload.b === 'codex' || payload.b === 'claude-code' || payload.b === 'deepseek-harness' ? { backendKind: payload.b as 'pi' | 'codex' | 'claude-code' | 'deepseek-harness' | 'local-model', transportKind: 'relay' as const } : {}),
       password: password || undefined,
       mode: 'relay',
       relay: {
@@ -225,10 +225,10 @@ export function parseQRPayload(raw: string): QRScanResult | null {
         const hermes = readHermes(obj.hermes);
         return {
           url: String(obj.url),
-          ...(['pi', 'codex', 'claude-code'].includes(obj.backendKind) ? { backendKind: obj.backendKind as 'pi' | 'codex' | 'claude-code' } : {}),
+          ...(['pi', 'codex', 'claude-code', 'deepseek-harness'].includes(obj.backendKind) ? { backendKind: obj.backendKind as 'pi' | 'codex' | 'claude-code' | 'deepseek-harness' } : {}),
           ...(hermes ? { backendKind: 'hermes' as const } : {}),
           ...(mode && mode !== 'hermes' ? { transportKind: mode } : {}),
-          ...(mode === 'local' && !hermes && ['codex', 'claude-code'].includes(obj.backendKind)
+          ...(mode === 'local' && !hermes && ['codex', 'claude-code', 'deepseek-harness'].includes(obj.backendKind)
             && typeof obj.displayName === 'string' && obj.displayName.trim()
             ? { displayName: obj.displayName.trim() } : {}),
           ...(typeof obj.token === 'string' ? { token: obj.token } : {}),

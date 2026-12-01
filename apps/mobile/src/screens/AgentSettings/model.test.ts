@@ -22,13 +22,13 @@ it('does not round a real sub-cent cost down to free', () => {
 const TRANSPORT_BY_BACKEND: Readonly<Record<ConnectionDescriptor['backendKind'], ConnectionDescriptor['transportKind']>> = {
   openclaw: 'relay',
   hermes: 'relay',
-  'local-model': 'relay', pi: 'relay', codex: 'relay', 'claude-code': 'relay',
+  'local-model': 'relay', pi: 'relay', codex: 'relay', 'claude-code': 'relay', 'deepseek-harness': 'relay',
 };
 
 const MAIN_SESSION_BY_BACKEND: Readonly<Record<ConnectionDescriptor['backendKind'], string>> = {
   openclaw: 'agent:main:main',
   hermes: 'main',
-  'local-model': 'main', pi: 'pi-session', codex: 'pi-session', 'claude-code': 'claude-session',
+  'local-model': 'main', pi: 'pi-session', codex: 'pi-session', 'claude-code': 'claude-session', 'deepseek-harness': 'dsh-session',
 };
 
 function connection(
@@ -277,4 +277,16 @@ describe('Agent settings descriptor model', () => {
 it('labels the Codex instruction entry Memory and preserves its files destination', () => {
   const model = buildAgentSettingsModel({ connection: connection('codex'), agent: agent('codex'), capabilities: capabilities('codex', { profileManagement: true }), connectionState: 'ready', isPro: false, summary: { fileCount: 1 } });
   expect(model.stats.find(row => row.id === 'files')).toEqual(expect.objectContaining({ title: 'Memory', section: 'files', value: '1' }));
+});
+
+it('gives DeepSeek Harness the same profile entries as Codex through profileManagement', () => {
+  const input = { agent: agent('deepseek-harness'), connectionState: 'ready' as const, isPro: false, summary: { fileCount: 1, installedSkillCount: 2 } };
+  const deepseek = buildAgentSettingsModel({ ...input, connection: connection('deepseek-harness'), capabilities: capabilities('deepseek-harness') });
+  const codex = buildAgentSettingsModel({ ...input, connection: connection('codex'), agent: agent('codex'), capabilities: capabilities('codex', { profileManagement: true }) });
+  expect(deepseek.stats.find(row => row.id === 'files')).toEqual(expect.objectContaining({ title: 'Memory', section: 'files', value: '1' }));
+  expect(deepseek.stats.find(row => row.id === 'skills')).toEqual(expect.objectContaining({ value: '2' }));
+  const profileRows = (model: typeof deepseek) => model.groups.flatMap(group => group.rows).map(row => [row.id, row.title]);
+  expect(profileRows(deepseek)).toEqual(expect.arrayContaining([['plugins', 'Plugins'], ['tools', 'MCP']]));
+  expect(deepseek.identity.backendLabel).toBe('DeepSeek Harness');
+  expect(profileRows(deepseek).filter(([id]) => id === 'plugins' || id === 'tools')).toEqual(profileRows(codex).filter(([id]) => id === 'plugins' || id === 'tools'));
 });

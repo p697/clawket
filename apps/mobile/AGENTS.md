@@ -1,6 +1,6 @@
 # Clawket Mobile workspace
 
-This Expo/React Native app is the Clawket 3.x client for OpenClaw, Hermes, Codex, Claude Code, Pi and local models. Repository-wide rules still apply; this file contains only Mobile-specific implementation rules.
+This Expo/React Native app is the Clawket 3.x client for OpenClaw, Hermes, Codex, Claude Code, Pi, DeepSeek Harness and local models. Repository-wide rules still apply; this file contains only Mobile-specific implementation rules.
 
 ## Sources of truth
 
@@ -628,6 +628,10 @@ Explicit React Native unit-test factories must retain `Platform` (including `OS`
 Codex and Claude Code expose one device Agent named from the saved local connection label. Renames must update the live adapter and roster/cache without reconnecting; backend Agent replies and cached reloads cannot overwrite the local name. New pairings accept Bridge-provided `Product · Device name` labels through existing Relay metadata or the additive native LAN QR `displayName`. Plain product names remain the fallback, including exact legacy `· Computer` defaults. Preserve existing saved labels on re-pairing and keep all labels out of diagnostics/analytics; never deduplicate by name.
 
 Connection diagnostics (`services/connection-diagnostics.ts`) record one terminal outcome per initial adapter activation or Registry QR claim, with fixed categories, bounded elapsed time and HTTP status. Only failures sample OS network state, with a one-second diagnostic deadline and no external probe; a connected path does not prove Internet/Relay reachability. Preserve the reached handshake stage through offline cleanup, classify generic timeouts as `timeout` and unclassified errors as `unknown`. Central analytics allowlists exclude identifiers, URLs and payloads. Local diagnostic history stays capped at 20 events with UTC timestamps. See `../../docs/3.0/20-connection-diagnostics.md` for coverage and attribution limits.
+
+## DeepSeek Harness 3.1
+
+DeepSeek Harness uses its own adapter (`deepseek-harness.ts`) with the shared sessions-first project, chat, approval and model UI, plus the Codex profile page through `health.profileVersion === 1`. Text only: the adapter never advertises attachments, questions, rename, reset or branch, and approvals send only allow-once or deny. Reasoning effort has no settings call: a level chosen in the model sheet is remembered per conversation and sent with the next `chat.send`. Without `sessionBranch`, only an explicit `canContinue: false` makes a conversation read-only; its footer names the product holding it (`productFaceBrand`), asks the reader to continue there or quit it, and keeps the recheck as the primary action with no copy. Profiles declare missing surfaces through `profile-traits.ts` (no skill switches, no quota: the home card shows lifetime tokens) rather than screens branching on a backend; undeclared profiles keep Codex's full surface. Official artwork is app artwork through `PlatformMark`; Preview Registry checks match Codex. See `../../docs/3.1/deepseek-harness.md`.
 
 ## Generated attachments
 
