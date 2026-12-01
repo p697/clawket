@@ -200,7 +200,7 @@ These checks establish installation/source integrity. Native compilation and a p
 
 ## Brace expansion security pins
 
-`node-forge` (through `expo` → `@expo/cli` → `@expo/code-signing-certificates`) resolves to patched 1.4.4 in both lockfiles, so its audit exception is gone. Expo CLI's zod 3.25.76 and React Navigation core's decode-uri-component 0.2.2 still fail the audit; their exposure is in `docs/ci.md`. Root and standalone Mobile manifests keep matching major-scoped `brace-expansion` overrides: 1.x → 1.1.21, 2.x → 2.1.7 and 5.x → 5.0.12. Both lockfiles must resolve those patched releases for nested glob/minimatch consumers. This addresses the [upstream denial-of-service advisories](https://github.com/advisories/GHSA-q2hr-2g5m-vwhr), including recursive stack exhaustion; retain high-severity audit gates rather than suppressing findings.
+`node-forge` (through `expo` → `@expo/cli` → `@expo/code-signing-certificates`) resolves to patched 1.4.4 in both lockfiles, so its audit exception is gone. Expo CLI's zod 3.25.76 still fails the audit; its exposure is in `docs/ci.md`. React Navigation stays on core 7.23 or later (currently 7.24.0, without query-string and its vulnerable decode-uri-component); core 7.25 needs react-is 19.3, ahead of the App's React 19.2.3. Root and standalone Mobile manifests keep matching major-scoped `brace-expansion` overrides: 1.x → 1.1.21, 2.x → 2.1.7 and 5.x → 5.0.12. Both lockfiles must resolve those patched releases for nested glob/minimatch consumers. This addresses the [upstream denial-of-service advisories](https://github.com/advisories/GHSA-q2hr-2g5m-vwhr), including recursive stack exhaustion; retain high-severity audit gates rather than suppressing findings.
 
 ## Android paste input state ownership
 

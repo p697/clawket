@@ -1,5 +1,10 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-01 Mobile：升级 React Navigation，清掉 decode-uri-component 高危告警（GHSA-qr28-fpjm-wq7f）。
+  - 起因：`HT-AUDIT-1130` 里两条剩余阻断之一。React Navigation core 7.21.13 依赖 query-string 7.1.3 → decode-uri-component 0.2.2；core 7.23 起不再依赖 query-string。
+  - 改动：`@react-navigation/native` ^7.1.28→^7.5.1、`native-stack` ^7.13.0→^7.21.0，两份锁文件解析到 10-13 同一批发布：native 7.5.1、native-stack 7.21.0、elements 2.9.45、core 7.24.0、routers 7.6.5；query-string、decode-uri-component、filter-obj、split-on-first、strict-uri-encode 删除。没用最新的 core 7.25，因为它要求 react-is 19.3，而 App 固定 React 19.2.3。根锁文件里 native-stack 原先另带一份 react-native-screens 4.23.0（App 原生模块是 4.26.2），现在共用 4.26.2。App 没给 `NavigationContainer` 传 `linking`，深链由 `deepLinks.ts` 自己解析，预期行为不变。没有新增或续期审计例外。
+  - 验证（逐文件 in-band）：`useDeepLinkHandler` 33、`deepLinks` 18、`OpenClawManageScreen` 24（真实 `NavigationContainer`）、`posthog-navigation` 19；`security:audit` 根和 Mobile 锁文件各只剩 zod 1 条阻断。TypeScript 与全量测试由 CI 跑。未在真机验证（HUMAN TODO `HT-NAV-1201`）；未升版本、未打分发包、未发布。
+
 - 2026-11-30 依赖安全审计：Bridge 运行时依赖升到修复版本，清掉过期例外。
   - 起因：每周 `Dependency security review` 自 11-01 三条例外到期后每周失败（最近一次 run 46383388620：根锁文件 21 条、Mobile 锁文件 12 条 high/critical 阻断）。
   - 改动：根 overrides 中 MCP SDK 1.31.0→1.32.2、handlebars 4.7.9→4.7.10；锁文件内 zod 4.6.5→4.6.7（bridge-cli、bridge-runtime）、body-parser 2.3.0→2.4.0、vite 7.3.6→7.3.8、node-forge 1.4.0→1.4.4（两份锁文件）；Wrangler 4.144.0→4.153.0（Miniflare 改带 sharp 0.35.5、undici 7.30.1，sharp 与 Mobile 的副本合并）。`@anthropic-ai/claude-agent-sdk` 仍是 0.3.283。node-forge、sharp 已修复，braces 公告已被撤回，三条例外全部删除，没有新增或续期例外。
@@ -2679,7 +2684,8 @@ Clawket 3.0 围绕统一 Agent 花名册与持续线程重构：新增 Hermes �
 
 | 编号 | 事项 | 怎么做 | 验证方法 | 状态 |
 |---|---|---|---|---|
-| HT-AUDIT-1130 | 两条剩余高危依赖告警的处理决定 | ① zod GHSA-mrhx-c7xc-m3w5（Expo CLI 的 zod 3.25.76，没有 3.x 修复版，构建机工具）：批准有期限例外，或等 Expo 改用 zod 4；② decode-uri-component GHSA-qr28-fpjm-wq7f（App 里 React Navigation core 7.21.13 的 query-string，App 未用到）：批准有期限例外，或另开任务把 React Navigation 升到 core 7.23 以上并真机验收。例外要写明包名、理由和到期日。 | `npm run security:audit` 两份锁文件都是 0 条阻断。 | 待负责人决定；代理未加例外。 |
+| HT-AUDIT-1130 | 剩余高危依赖告警（zod）的处理决定 | zod GHSA-mrhx-c7xc-m3w5（Expo CLI 的 zod 3.25.76，没有 3.x 修复版，构建机工具）：批准有期限例外（写明包名、理由和到期日），或等 Expo 改用 zod 4。decode-uri-component GHSA-qr28-fpjm-wq7f 已于 2026-12-01 通过升级 React Navigation（core 7.24.0）清除，真机验收见 `HT-NAV-1201`。 | `npm run security:audit` 两份锁文件都是 0 条阻断。 | zod 待负责人决定；代理未加例外。decode-uri-component 已清除。 |
+| HT-NAV-1201 | React Navigation 升级后的真机验收 | 用含本改动（native 7.5.1 / native-stack 7.21.0 / core 7.24.0）的 `main` 构建：① 首页进入对话、Agent 设置及其子页，再逐层返回；② iOS 左缘右滑返回、Android 系统返回键；③ 弹层/表单页的打开与关闭；④ App 在后台和冷启动两种状态下各打开一次 `clawket://session?key=…`（或桌面小组件）深链，再点一次一键配对链接。 | 页面切换和返回动画正常，返回手势不卡、不跳错页；头部与安全区位置不变；深链打开对应对话，配对链接进入正确的配对流程。 | 只有单元测试；未在真机或模拟器验证。 |
 | HT-CLAUDE-CHATS-DIR-1121 | 「文稿」文件夹授权（这台电脑的已有配对） | 这台电脑的 Claude Code / Codex 配对仍指向 `~/Documents/Clawket/Chats`：负责人对「“2.1.319”想访问“文稿”文件夹中的文件」点允许，再用手机在 Claude Code 的 Chats 项目发一条消息。新配对已改用 `~/Clawket/Chats`（2026-11-21 决定并实现），如希望这台电脑也换目录需重新配对。 | 消息得到回复。 | 弹窗待负责人点击。默认目录已在源码改为 `~/Clawket/Chats`，未发布。 |
 | HT-CLAUDE-FINISH-1122 | Claude Code 回复写完即结束的真机验收 | 含本改动的 Bridge 运行时：用手机在 Claude Code 对话里发一条消息，看回复写完后「运行中」多久消失；写完立刻再发一条。 | 回复写完后一秒内可以再发；第二条正常得到回复，内容接得上。 | 源码已合入待发布；只在本地端口实测过。 |
 | HT-CLAUDE-KEEP-1121 | Claude Code 续聊保留进程后的桌面窗口验收 | 含本改动的 Bridge 运行时：用手机续聊一条电脑上已有的 Claude Code 对话，2 分钟内再发一条；发完后立刻在 Claude Desktop 里打开同一条对话看一眼，再等 2 分钟后在桌面上接着聊。另在手机上删除一条手机新建的 Claude Code 对话，刷新列表。 | 第二条明显比第一条快；桌面打开时能看到手机的两轮，2 分钟后在桌面续聊正常、手机再发时接得上桌面的内容；删除的对话不再出现。 | 源码已合入待发布；桌面窗口表现未验证，保留时长因此只取 2 分钟。 |
