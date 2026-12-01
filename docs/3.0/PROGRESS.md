@@ -1,5 +1,13 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-01 DeepSeek Harness 接入（负责人授权：完整适配桌面端与 CLI，低风险服务端可直接发布）。规格：`docs/3.1/deepseek-harness.md`。
+  - 调研（dsh 0.2.2-rc.5，官方桌面端已公证）：桌面端与 CLI 共用 `~/.dsh`；桌面端的本机 Web Host 令牌只经 IPC 给 Electron，不可接入；`workspace.json` 无跨进程写锁，故不另起 Web Host。选用官方 `dsh --profile acp`：建会话、续接、停止、审批、模型与思考强度、上下文用量均实测可用，只写会话日志与投影缓存。会话日志有 flock 写租约：桌面端打开过的会话续接被拒（`in_use`），其余会话手机可续聊；手机建的会话在桌面端"未分组"中完整可见。桌面端自带 `dsh`，只装桌面端也能用。
+  - Bridge：`packages/bridge-runtime/src/deepseek-harness/`（ACP 客户端、zstd 多帧解码、日志 v4 投影、会话目录、资料页、本地 WS 与 Relay）；只在一轮对话或待审批期间持有会话，结束 5 秒后交还；手机新建对话在第一条消息时才创建原生会话。CLI：`clawket deepseek-harness pair|start|stop|status|doctor|logs|reset`，`pair choose` 与 `--backend deepseek-harness`。协议：`CAPABILITY_MATRIX['deepseek-harness']` 只声明已实现的能力。Relay/Registry：独立 `DeepSeekHarnessRelayRoom`、KV、限流与密钥。
+  - Mobile：DeepSeek Harness 适配器（复用 Claude Code 的会话/审批与 Codex 的资料页）、配对（v2 Relay 与本地 QR）、品牌图标（官方桌面端 App 图标）、引导页、19 种语言；被电脑占用的对话只读，主按钮为重新检查，无"复制续聊"；资料页技能只读、用量显示累计 token；技能以 `/技能名` 调用（实测 dsh 会识别）。
+  - 服务端（负责人授权）：Preview 与 Production 的 `clawket-deepseek-harness-{relay,registry}[-preview]` 已部署（每次部署前 v1 回放 44/44），独立 KV、`DeepSeekHarnessRelayRoom`、配对密钥。区域 WAF「Allow registry and relay API traffic」规则（74ad74cd…）只追加 4 个新主机名，前后表达式及哈希存于 `/Volumes/Lucy-SSD/clawket-release-evidence/deepseek-harness-20261201/`；改后新域名配对 200、Relay 健康 200，原有域名不变。两条限流规则未加新主机名（见 HUMAN TODO）。
+  - 验证：Bridge 单测（log 7、service 8，含假 ACP 的续聊/占用/首条创建/审批/停止）；真实 dsh 端到端 `CLAWKET_DSH_LIVE=1`（三轮对话、重启续读、用量）通过；本地 Relay 集成 1、Relay 单测 9 个文件、Registry 合约 19、CLI 定向 4 个文件、协议 3 个文件；线上 Preview 全链路：模拟手机认领 → Relay → Bridge → dsh → DeepSeek，回复约 1 秒，桌面端打开中的对话正确报 `in_use` 并拒写；Mobile 30 余个文件逐个 in-band 与 tsc。CLI 打包后因 yaml 动态 require 起不来，已改为外部依赖并验证。
+  - 未做：Bridge 未发布到 npm、App 未发布；Windows 桌面端发现、附件、改名/删除、MCP/插件带入手机会话、定时任务等列入下一期（规格"Next increment"）。
+
 - 2026-12-01 依赖审计：负责人批准 zod 高危告警的正式例外（`HT-AUDIT-1130` 关闭）。
   - 例外：GHSA-mrhx-c7xc-m3w5，包 zod，到期 2027-01-31，写在 `scripts/ci/dependency-audit.mjs` 的 `AUDIT_EXCEPTIONS`。zod 3.x 没有修复版；Mobile 锁文件里只有 Expo CLI 依赖它，App 源码不引用；根锁文件里提升的 3.25.76 也被仓库内的 MCP SDK 使用，已发布的 Bridge 与 bridge-runtime 解析到 zod 4.6.7。Expo CLI 改用 zod 4 后删除；到期仍需要则审计重新失败，需要负责人再决定。
   - 起因：3.2.0 TestFlight 打包前的审计只剩这一条阻断，按发布规则需负责人接受风险；负责人选择写成正式例外，而不是只批这一次打包。例外只影响审计报告，不授权打包、上传或发布。
@@ -12,14 +20,6 @@
   - 起因：11-29 起点「还没有 Agent？」下官网链接的新用户（Codex 9、Claude Code 5、Pi 2）全部离开，没有进入配对；官网是英文营销页，在手机上也装不了电脑软件。
   - 改动：名字点开 `AgentInstallSheet`。Codex、Claude Code 有「桌面版 / 命令行」标签，默认桌面版：Codex 指向 ChatGPT 桌面版（Codex 已并入其中，`chatgpt.com/download`，Bridge 只在 macOS 用它自带的 codex），Claude 指向 `claude.com/download`（Code 运行时在 macOS、Windows 都被识别）。下载链接以短链接显示并复制，不在手机上打开。命令行：Codex / Claude Code / Pi 用官方 npm 包（Pi 已改用 `@earendil-works/pi-coding-agent`），OpenClaw / Hermes 用官方安装脚本并附 Windows 安装文档链接。「装好了，去连接」在弹层收起后进入该平台配对页。去掉 `ONBOARDING_WEBSITE_URLS` 与官网跳转；`CommandBlock` 增加复制按钮的无障碍标签参数。埋点：新增 `onboarding_install_guide_opened{ backend }`，`onboarding_command_copied.command` 加 `install` / `download_link`，`onboarding_platform_chosen.source` 加 `install`，`onboarding_docs_opened.target` 由 `website` 改为 `windows_install`。22 个 config 文案加到 19 种语言。下载地址与命令于当天按官方页面核对。
   - 验证（逐文件 in-band）：`install-guide` 3（新）、`route-model` 12、`analytics/events` 19、`OnboardingScreen` 58（新增 2：Codex 默认桌面版并复制完整链接、切到命令行、装好后进入 Codex 配对页；Claude Code 每次打开回到桌面版、复制失败提示、OpenClaw 无标签且有 Windows 链接、Pi 命令）、`OnboardingRoute` 33；`i18n:check` 严格检查通过；移动端 `tsc --noEmit` 通过。未在真机或模拟器上看过；需要新版 App 才生效；未升版本、未打分发包、未发布。
-
-- 2026-12-01 DeepSeek Harness 接入（负责人授权：完整适配桌面端与 CLI，低风险服务端可直接发布）。规格：`docs/3.1/deepseek-harness.md`。
-  - 调研（dsh 0.2.2-rc.5，官方桌面端已公证）：桌面端与 CLI 共用 `~/.dsh`；桌面端的本机 Web Host 令牌只经 IPC 给 Electron，不可接入；`workspace.json` 无跨进程写锁，故不另起 Web Host。选用官方 `dsh --profile acp`：建会话、续接、停止、审批、模型与思考强度、上下文用量均实测可用，只写会话日志与投影缓存。会话日志有 flock 写租约：桌面端打开过的会话续接被拒（`in_use`），其余会话手机可续聊；手机建的会话在桌面端"未分组"中完整可见。桌面端自带 `dsh`，只装桌面端也能用。
-  - Bridge：`packages/bridge-runtime/src/deepseek-harness/`（ACP 客户端、zstd 多帧解码、日志 v4 投影、会话目录、资料页、本地 WS 与 Relay）；只在一轮对话或待审批期间持有会话，结束 5 秒后交还；手机新建对话在第一条消息时才创建原生会话。CLI：`clawket deepseek-harness pair|start|stop|status|doctor|logs|reset`，`pair choose` 与 `--backend deepseek-harness`。协议：`CAPABILITY_MATRIX['deepseek-harness']` 只声明已实现的能力。Relay/Registry：独立 `DeepSeekHarnessRelayRoom`、KV、限流与密钥。
-  - Mobile：DeepSeek Harness 适配器（复用 Claude Code 的会话/审批与 Codex 的资料页）、配对（v2 Relay 与本地 QR）、品牌图标（官方桌面端 App 图标）、引导页、19 种语言；被电脑占用的对话只读，主按钮为重新检查，无"复制续聊"；资料页技能只读、用量显示累计 token；技能以 `/技能名` 调用（实测 dsh 会识别）。
-  - 服务端（负责人授权）：Preview 与 Production 的 `clawket-deepseek-harness-{relay,registry}[-preview]` 已部署（每次部署前 v1 回放 44/44），独立 KV、`DeepSeekHarnessRelayRoom`、配对密钥。区域 WAF「Allow registry and relay API traffic」规则（74ad74cd…）只追加 4 个新主机名，前后表达式及哈希存于 `/Volumes/Lucy-SSD/clawket-release-evidence/deepseek-harness-20261201/`；改后新域名配对 200、Relay 健康 200，原有域名不变。两条限流规则未加新主机名（见 HUMAN TODO）。
-  - 验证：Bridge 单测（log 7、service 8，含假 ACP 的续聊/占用/首条创建/审批/停止）；真实 dsh 端到端 `CLAWKET_DSH_LIVE=1`（三轮对话、重启续读、用量）通过；本地 Relay 集成 1、Relay 单测 9 个文件、Registry 合约 19、CLI 定向 4 个文件、协议 3 个文件；线上 Preview 全链路：模拟手机认领 → Relay → Bridge → dsh → DeepSeek，回复约 1 秒，桌面端打开中的对话正确报 `in_use` 并拒写；Mobile 30 余个文件逐个 in-band 与 tsc。CLI 打包后因 yaml 动态 require 起不来，已改为外部依赖并验证。
-  - 未做：Bridge 未发布到 npm、App 未发布；Windows 桌面端发现、附件、改名/删除、MCP/插件带入手机会话、定时任务等列入下一期（规格"Next increment"）。
 
 - 2026-12-01 Mobile：升级 React Navigation，清掉 decode-uri-component 高危告警（GHSA-qr28-fpjm-wq7f）。
   - 起因：`HT-AUDIT-1130` 里两条剩余阻断之一。React Navigation core 7.21.13 依赖 query-string 7.1.3 → decode-uri-component 0.2.2；core 7.23 起不再依赖 query-string。
