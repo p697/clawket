@@ -12,4 +12,8 @@ No change to OpenClaw, Hermes, Claude Code or Pi pairing, the wire protocol or W
 
 ## Verified publication
 
-Pending: recorded after the fixed artifact is built from merged main and published.
+The fixed artifact was built from merged main `cc259c63699555efa66e10d2f0591041a8bcddc2` after all eleven CI jobs of PR322 passed (the Windows compatibility job once more after a heartbeat `tick` arrived ahead of an expected control frame; macOS passed the same replay). The gates ran on the PR head, whose source tree is identical to the merge commit (`d8289c7f`). Gates: six publish-guard cases, six pair-choose cases, documentation checks, two complete v1 replays (five files/44 cases each), package verification (three files, four runtime boundaries, 105 runtime modules, 163 provenance inputs), npm dry run, and an isolated empty-auth installation of the tarball (exact bundle bytes, zero audit findings, help without DeepSeek Harness). The artifact is `p697-clawket-3.1.21.tgz`, 324,759 bytes, SHA-1 `733aa98bce94a2e71f538d8ee0e8d2d99bbaa134`, SHA-256 `47278f15d59af61388a0469b1f1d2cb2897346c7758efd6dc1130224e38c9eac`.
+
+Fresh read-only exports of the seven production Workers matched the 3.1.20 bytes, versions and local configuration hashes; the release matrix passed four cases across seven service phases. No Worker was deployed.
+
+The owner completed the login and publication security-key challenges. npm reports 3.1.21 published at 2026-12-01T14:56:15.762Z. Unauthenticated public version and `latest` report 3.1.21, the public tarball matches the fixed artifact byte-for-byte, and a fresh empty-auth installation of `@p697/clawket@latest` resolved 3.1.21 with the candidate's exact bundle bytes. Installed Bridges are not updated until their owners run `npx -y @p697/clawket@latest update` or update from the phone. Public 3.1.20 remains available for deliberate recovery. Evidence: `/Volumes/Lucy-SSD/clawket-release-evidence/bridge-3.1.21-20261201`.
