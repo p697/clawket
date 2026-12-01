@@ -18,6 +18,8 @@ All Registry URLs use HTTPS; Relay URLs use WSS with `/ws`. Production and Previ
 | Claude Code | Preview | claude-code-registry-preview.clawket.ai | claude-code-relay-preview.clawket.ai |
 | Pi | Production | pi-registry.clawket.ai | pi-relay.clawket.ai |
 | Pi | Preview | pi-registry-preview.clawket.ai | pi-relay-preview.clawket.ai |
+| DeepSeek Harness | Production | deepseek-harness-registry.clawket.ai | deepseek-harness-relay.clawket.ai |
+| DeepSeek Harness | Preview | deepseek-harness-registry-preview.clawket.ai | deepseek-harness-relay-preview.clawket.ai |
 | Local model | Independent isolated service | local-model-registry.clawket.ai | local-model-relay.clawket.ai |
 
 Local model retains its existing `clawket-local-model-*-preview` infrastructure and is offered in every App environment. There is no Production twin. Other Workers retain `clawket-<backend>-<role>[-preview]` names (OpenClaw omits the backend segment). Those names identify resources, not advertised public hostnames.

@@ -212,6 +212,10 @@ Claude owned model reads use the bounded read-only `getContextUsage({ detail: 's
 
 Default Claude executable discovery prefers the newest runnable Desktop Code host runtime in macOS/Windows user data, then PATH/native CLI. The GUI and VM guest are not SDK executables. Explicit commands override automatic discovery; selected-runtime version/startup failures must not silently retry another installation. A Windows npm `claude.cmd` resolves to the package's native `bin/claude.exe` (only with a Windows program header; npm's placeholder gets a reinstall hint), then legacy `cli.js`. Version rejections name the found version and the update route. Use that same executable for SDK sessions and native owner queries. Layouts, minimum version and explicit real-model verification are documented in `../../docs/3.1/claude-code.md`.
 
+## DeepSeek Harness ACP
+
+`src/deepseek-harness/` drives the official `dsh --profile acp` automation server (ACP v1) and reads `$DSH_HOME` without writing it: list from log headers and the projection cache, history from session logs v4 (multi-frame zstd; frames are split before decoding). Refuse unknown log versions instead of guessing. A conversation is opened only for a turn, an approval or a model change, then closed after five idle seconds so the desktop can open it; the lease refusal is `in_use`, other refusals `ownership_unknown`. A chat created on the phone has no native conversation until its first message (an opened ACP conversation is persisted even when empty). Desktop-held conversations stay readable and are followed by polling the log while the phone views them. Provider failures reach the phone only as fixed messages. The explicit live test is `CLAWKET_DSH_LIVE=1 DEEPSEEK_API_KEY=… npm run --workspace @clawket/bridge-runtime test:dsh-integration`.
+
 ## Codex App Server
 
 Codex owned-session reset/delete are available only while no run is pending or active. Publish that restriction through `allowedActions`; a turn-start or Stop acknowledgement does not establish idle state. Keep native imported sessions read-only for these mutations and retain server-side rejection for stale menus.
