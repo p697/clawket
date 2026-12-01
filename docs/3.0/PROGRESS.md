@@ -1,5 +1,10 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-02 Mobile：React Native iOS 3.2.0（2）于 00:28 日本时间上传 TestFlight。构建源为 `main` 的 `40a0a126`，[必需 CI](https://github.com/p697/clawket/actions/runs/46674302769) 通过，App Store Connect 确认收到并开始处理。
+  - 正式构建配置与签名通过校验，主应用和两个扩展的版本及构建号一致，内嵌 JavaScript 完整。归档和审计日志保存在 Lucy-SSD 的本次发布目录。
+  - 两份锁文件的审计报告均保留了 [cross-spawn 告警](https://github.com/moxystudio/node-cross-spawn/security/advisories/GHSA-ghv9-86vm-4v8m)，适用路径为 Windows 批处理。归档的源码映射含 4,286 项，确认 `cross-spawn` 与已获限期例外的 `zod` 均未进入此 iOS 包。
+  - Xcode 报告两个预编译框架 ReactNativeDependencies 与 Hermes 缺少 dSYM，二进制上传成功。
+
 - 2026-12-01 Bridge 3.1.21 已发布到 npm（`latest`）。负责人完成登录与发布的安全密钥验证；公开包与门禁验证的发布包逐字节一致，全新安装解析到 3.1.21。已安装的 Bridge 需要自行更新（手机一键更新或 `npx -y @p697/clawket@latest update`）。App 端「检查设置」修复仍需新 App 版本。证据见 `docs/3.1/bridge-3.1.21-release.md`。
 
 - 2026-12-01 Bridge 3.1.21 版本准备（负责人授权「发布新的 Bridge」，并选择先隐藏 DeepSeek Harness 再发）。
