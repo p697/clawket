@@ -5,7 +5,8 @@
   - 起因：3.2.0 TestFlight 打包前的审计只剩这一条阻断，按发布规则需负责人接受风险；负责人选择写成正式例外，而不是只批这一次打包。例外只影响审计报告，不授权打包、上传或发布。
 
 - 2026-12-01 Mobile：按负责人要求将 React Native 客户端版本从 3.1.2 升到 3.2.0，供 iOS TestFlight 测试。同步 Expo 配置及两份锁文件。Android 基础版本码为 30200，iOS 构建号在打包时分配。
-  - 版本提交只准备源码。TestFlight 打包和上传单独记录。
+  - iOS TestFlight 3.2.0（1）于 10:20 日本时间上传成功。打包源为 `main` 的 `39304786`，[必需 CI](https://github.com/p697/clawket/actions/runs/46550286931) 通过，两份锁文件审计均为零阻断，zod 使用 #318 批准的限期例外。Xcode Release 归档校验通过，核对了正式 bundle ID、主应用与两个扩展的版本、内嵌 JS 和签名。App Store Connect 确认收到构建。未发起 App Store 审核。
+  - 上传符号时，Xcode 报告 React、ReactNativeDependencies 和 Hermes 三个预编译框架缺少 dSYM。二进制上传成功。
 
 - 2026-12-01 Mobile：「还没有 Agent？」改为 App 内安装弹层（负责人选方案 B：标签切换；下载页改为复制链接）。
   - 起因：11-29 起点「还没有 Agent？」下官网链接的新用户（Codex 9、Claude Code 5、Pi 2）全部离开，没有进入配对；官网是英文营销页，在手机上也装不了电脑软件。
