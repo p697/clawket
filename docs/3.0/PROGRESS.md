@@ -1,5 +1,13 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-01 Codex：电脑占着的对话不再误报「重新选择权限」，手机打开时直接提示「正在电脑上使用」并可复制续聊；「检查设置」按钮每次都能打开面板。
+  - 起因（负责人真机报告）：在电脑上开的 Codex 对话里，从手机发消息被拦为 "Choose permissions again before sending"；选完权限后仍卡住，不能发新消息，「检查设置」点了没反应。
+  - 根因：负责人 Mac 上 ChatGPT 桌面版内置的 Codex（0.171.0-alpha.13.2）会一直占着它打开过的每条对话的写入锁（实测 7 把，最早一把一天前），且桌面 IPC 拒绝连接，没有可转发的 broker。Bridge 接手前先立起权限保护，接手被原生以 "already has an active writer" 拒绝后没有撤销，于是锁冲突被当成权限问题；手机上选权限会再次接手、再次被拒，保护永远解不开。
+  - Bridge：原生明确拒绝加载时撤销本次立起的保护（超时等结果未知的情况仍保留）；没有 broker 时手机打开电脑上的对话先探测一次，被占用就发布 `canContinue: false` / `continuationBlockedReason: in_use`，手机显示已有的只读页脚「复制一份接着聊」/「我已在电脑上关掉」；占用中的对话每次打开都先复查再返回历史，空闲的最多 30 秒查一次，与运行中任务的观察共用一次探测。实测被占用时 `thread/fork` 仍可成功。
+  - Mobile：`Sheet` 新增 `presentKey`，「检查设置」每次按下都会重新呈现模型面板，不再依赖 `visible` 状态变化。
+  - 验证：`service.test.ts` 374（新增 3，其中 2 个在旧代码上失败）；`Sheet` 8（新增 1）、`ModelSheet` 31、`ThreadScreen` 84；bridge-runtime 与 Mobile 类型检查通过。用隔离的 `CODEX_HOME` 和该对话副本对真实 0.171 运行时实测：权限证据可恢复且匹配、第二个进程接手 12 ms 被拒、可分叉、单纯 resume 不改写记录。未在真机验证。
+  - 已有影响：负责人电脑上 4 条导入对话已被旧逻辑持久化了权限保护，发布新 Bridge 后在电脑放开该对话时，需在手机上选一次权限才能继续（或直接复制续聊）。修复需要发布新 Bridge 才对已安装用户生效；App 端改动需要新版本 App。
+
 - 2026-12-01 DeepSeek Harness 接入（负责人授权：完整适配桌面端与 CLI，低风险服务端可直接发布）。规格：`docs/3.1/deepseek-harness.md`。
   - 调研（dsh 0.2.2-rc.5，官方桌面端已公证）：桌面端与 CLI 共用 `~/.dsh`；桌面端的本机 Web Host 令牌只经 IPC 给 Electron，不可接入；`workspace.json` 无跨进程写锁，故不另起 Web Host。选用官方 `dsh --profile acp`：建会话、续接、停止、审批、模型与思考强度、上下文用量均实测可用，只写会话日志与投影缓存。会话日志有 flock 写租约：桌面端打开过的会话续接被拒（`in_use`），其余会话手机可续聊；手机建的会话在桌面端"未分组"中完整可见。桌面端自带 `dsh`，只装桌面端也能用。
   - Bridge：`packages/bridge-runtime/src/deepseek-harness/`（ACP 客户端、zstd 多帧解码、日志 v4 投影、会话目录、资料页、本地 WS 与 Relay）；只在一轮对话或待审批期间持有会话，结束 5 秒后交还；手机新建对话在第一条消息时才创建原生会话。CLI：`clawket deepseek-harness pair|start|stop|status|doctor|logs|reset`，`pair choose` 与 `--backend deepseek-harness`。协议：`CAPABILITY_MATRIX['deepseek-harness']` 只声明已实现的能力。Relay/Registry：独立 `DeepSeekHarnessRelayRoom`、KV、限流与密钥。

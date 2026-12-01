@@ -54,6 +54,8 @@ type AppColors = ReturnType<typeof useAppTheme>['theme']['colors'];
 
 export type ModelSheetProps = Readonly<{
   visible: boolean;
+  /** Bumped by an explicit review action: presents the sheet again even while `visible` is already true. */
+  presentKey?: number;
   /** Opened from a permission prompt: the first page scrolls to the permission choices. */
   focusPermissions?: boolean;
   /** `global` choices change every conversation (Hermes, the local model). */
@@ -675,6 +677,7 @@ export function ModelSheet(props: ModelSheetProps): React.JSX.Element {
     <Sheet
       testID="model-sheet"
       visible={props.visible}
+      presentKey={props.presentKey}
       onClose={props.onClose}
       onAfterClose={() => {
         setOverviewFloor(0);

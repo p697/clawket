@@ -74,6 +74,8 @@ const OPENED_WRITER_RELEASE_MS = 30_000, CHAT_WRITER_RELEASE_MS = 300_000;
  */
 const EXTERNAL_POLL_MS = 2_000, EXTERNAL_LEASE_MS = 60_000, EXTERNAL_RECHECK_MS = 60_000, EXTERNAL_WATCH_LIMIT = 4;
 const EXTERNAL_BUSY = 'This conversation is in use by Codex on your computer. Send again when it is idle there.';
+/** Opening a free conversation is checked again after this long; a held one on every open. */
+const HELD_RECHECK_MS = 30_000, HELD_PROBE_REUSE_MS = 2_000;
 type ExternalWatch = { entry: Entry; expires: number; turnId?: string; held?: boolean; probedAt: number; signature?: string; changedAt: number };
 const UNCONFIRMED_PERMISSIONS = 'Codex did not restore the conversation permissions. Select and confirm permissions before sending.';
 const permissionSettings = (settings: NativeSettings) => ({ approvalPolicy: settings.approvalPolicy,
@@ -118,6 +120,9 @@ export class CodexService extends EventEmitter {
   private recoveryFailures = 0;
   private writerReleases = new Map<string, ReturnType<typeof setTimeout>>();
   private externalWatches = new Map<string, ExternalWatch>();
+  /** Imported conversations another process was last seen holding (a refused resume). Memory only. */
+  private readonly heldElsewhere = new Set<string>();
+  private readonly heldProbes = new Map<string, { at: number; pending: boolean; result: Promise<boolean | undefined> }>();
   private externalTimer?: ReturnType<typeof setInterval>;
   private externalPolling = false;
   private accountRecycleAt = 0;
@@ -1006,7 +1011,7 @@ export class CodexService extends EventEmitter {
   }
   private descriptor(r: Entry): SessionDescriptor {
     const active = this.runs.has(r.id);
-    return { connectionId: '', agentId: 'codex', key: r.id, kind: 'direct', title: r.title || basename(r.cwd ?? this.project), updatedAt: r.activity ?? r.created, lastActivityAt: r.activity ?? null, preview: r.preview, model: modelName(r.model), modelProvider: r.provider, sessionId: r.threadId, hasActiveRun: active, attention: this.attention.get(r.id), project: this.options.device ? this.projectDetails(r.cwd ?? this.project) : undefined, canContinue: r.native ? !!this.options.device : undefined, source: r.native ? 'native' : 'bridge', archived: r.archived === true, allowedActions: { rename: true, reset: !r.native && !active, delete: !r.native && !active, pin: true, archive: !!r.threadId } };
+    return { connectionId: '', agentId: 'codex', key: r.id, kind: 'direct', title: r.title || basename(r.cwd ?? this.project), updatedAt: r.activity ?? r.created, lastActivityAt: r.activity ?? null, preview: r.preview, model: modelName(r.model), modelProvider: r.provider, sessionId: r.threadId, hasActiveRun: active, attention: this.attention.get(r.id), project: this.options.device ? this.projectDetails(r.cwd ?? this.project) : undefined, canContinue: r.native ? !!this.options.device && !this.heldElsewhere.has(r.id) : undefined, ...(r.native && this.heldElsewhere.has(r.id) ? { continuationBlockedReason: 'in_use' as const } : {}), source: r.native ? 'native' : 'bridge', archived: r.archived === true, allowedActions: { rename: true, reset: !r.native && !active, delete: !r.native && !active, pin: true, archive: !!r.threadId } };
   }
   private async thread(r: Entry, released = false, permissionSelection?: Record<string, unknown>): Promise<void> {
     if (r.permissionsUnconfirmed && !permissionSelection) throw new Error('Codex did not restore the conversation permissions. Select and confirm permissions before sending.');
@@ -1048,16 +1053,28 @@ export class CodexService extends EventEmitter {
     const expectedPermissions = restoredPermissions?.expected ?? (!resume ? PERMISSIONS : undefined);
     const requiredConfirmation = r.permissionsUnconfirmed === true;
     if (expectedPermissions) { r.permissionsUnconfirmed = true; this.save(); }
-    const result = await this.rpc.request(resume ? 'thread/resume' : 'thread/start', {
-      cwd: r.cwd ?? this.project, ...(resume ? { threadId: r.threadId, excludeTurns: true } : { ...PERMISSIONS, ...(r.model ? { model: r.model } : {}) }),
-      ...speed,
-      ...restoredPermissions?.resume,
-    });
+    let result: any;
+    try {
+      result = await this.rpc.request(resume ? 'thread/resume' : 'thread/start', {
+        cwd: r.cwd ?? this.project, ...(resume ? { threadId: r.threadId, excludeTurns: true } : { ...PERMISSIONS, ...(r.model ? { model: r.model } : {}) }),
+        ...speed,
+        ...restoredPermissions?.resume,
+      });
+    } catch (error) {
+      // Native refused before loading the conversation, so no setting changed: drop
+      // the guard this attempt raised. Another process holding the conversation is
+      // that refusal, never a permissions question. Unknown outcomes keep the guard.
+      if (error instanceof CodexRpcError && error.outcome === 'rejected') {
+        if (expectedPermissions && !requiredConfirmation && r.permissionsUnconfirmed) { delete r.permissionsUnconfirmed; this.save(); }
+        if (resume && error.code === 'native_writer_busy') this.setHeld(r, true);
+      }
+      throw error;
+    }
     if (!ID.test(result.thread?.id) || result.thread.cwd !== (r.cwd ?? this.project)) throw new Error('Codex returned a different project');
     r.threadId = result.thread.id; r.model = result.model ?? result.thread.model; r.provider = result.modelProvider ?? result.thread.modelProvider;
     r.effort = result.reasoningEffort ?? undefined;
     if (hasServiceTier(result)) r.serviceTier = result.serviceTier;
-    this.loaded.add(r.id); this.save(); this.armWriterRelease(r, OPENED_WRITER_RELEASE_MS);
+    this.loaded.add(r.id); this.save(); this.armWriterRelease(r, OPENED_WRITER_RELEASE_MS); this.setHeld(r, false);
     // 0.153.3 cold resume initializes normal collaboration mode in native core. Newer native
     // responses expose it explicitly; unknown shapes cannot publish an invented Desktop state.
     const effective = nativeSettings(result, true, !resume || this.rpc.nativeVersion === '0.153.3');
@@ -1513,6 +1530,10 @@ export class CodexService extends EventEmitter {
     const threadId = owned?.threadId ?? native.id;
     if (owned && !this.loaded.has(owned.id)) { this.desktop?.follow(threadId); const snapshot = this.desktop?.snapshots.get(threadId); if (snapshot?.fresh) this.desktopSnapshot(threadId, snapshot); }
     if (owned) this.watchExternalRun(owned);
+    // A conversation seen held is checked before answering, so a recheck reads fresh ownership.
+    const heldCheck = owned ? this.checkHeld(owned) : undefined;
+    if (heldCheck && this.heldElsewhere.has(owned!.id)) await heldCheck.catch(() => {});
+    else void heldCheck?.catch(() => {});
     let page: { kind?: 'items'; native?: string; end?: number } = {};
     if (cursor !== undefined) {
       if (typeof cursor !== 'string' || cursor.length > 4096) throw new Error('Invalid history cursor');
@@ -1797,6 +1818,51 @@ export class CodexService extends EventEmitter {
     this.update({ type: 'session_info_update', session: this.descriptor(r) });
     this.armWriterRelease(r, CHAT_WRITER_RELEASE_MS);
   }
+  private setHeld(r: Entry, held: boolean): void {
+    if (!r.native || this.heldElsewhere.has(r.id) === held) return;
+    if (held) this.heldElsewhere.add(r.id); else this.heldElsewhere.delete(r.id);
+    if (this.records.includes(r)) this.update({ type: 'session_info_update', session: this.descriptor(r) });
+  }
+  /**
+   * Without a Desktop broker, a process holding an imported conversation (Codex in
+   * the ChatGPT app keeps every conversation it opened) refuses this Bridge's
+   * resume. Find out when a phone opens it, so the phone offers a copy before
+   * anything is typed instead of refusing the send.
+   */
+  private checkHeld(r: Entry): Promise<boolean | undefined> | undefined {
+    if (this.stopped || this.disconnected || !r.native || !r.threadId || !r.activity || this.loaded.has(r.id) || this.runs.has(r.id)
+      || this.desktop?.ready || !hasNativeWriterLock(this.rpc.nativeVersion)) return;
+    const last = this.heldProbes.get(r.id);
+    if (!this.heldElsewhere.has(r.id) && last && Date.now() - last.at < HELD_RECHECK_MS) return;
+    return this.probeHeld(r);
+  }
+  /**
+   * Whether another process holds the conversation: proven only by a refused
+   * resume; one that succeeds is left again at once. Concurrent askers share one
+   * probe. Undefined when it cannot tell (an unknown outcome concludes nothing).
+   */
+  private probeHeld(r: Entry): Promise<boolean | undefined> {
+    const last = this.heldProbes.get(r.id);
+    if (last && (last.pending || Date.now() - last.at < HELD_PROBE_REUSE_MS)) return last.result;
+    const rpc = this.rpc, threadId = r.threadId;
+    const result = this.serial(r, async (): Promise<boolean | undefined> => {
+      const run = this.runs.get(r.id);
+      if (this.rpc !== rpc || !threadId || r.threadId !== threadId || this.loaded.has(r.id) || (run && !run.external)) return undefined;
+      try { await rpc.request('thread/resume', { threadId, excludeTurns: true }); }
+      catch (error) {
+        if (!(error instanceof CodexRpcError && error.code === 'native_writer_busy')) return undefined;
+        this.setHeld(r, true);
+        return true;
+      }
+      this.setHeld(r, false);
+      await rpc.request('thread/unsubscribe', { threadId }).catch(() => {});
+      return false;
+    });
+    const probe = { at: Date.now(), pending: true, result };
+    this.heldProbes.set(r.id, probe);
+    void result.catch(() => undefined).finally(() => { probe.pending = false; probe.at = Date.now(); });
+    return result;
+  }
   /** A phone is reading this conversation: keep an eye on a turn another process may be running in it. */
   private watchExternalRun(r: Entry): void {
     if (this.stopped || !r.threadId || !r.activity || this.loaded.has(r.id) || this.desktop?.ready || !hasNativeWriterLock(this.rpc.nativeVersion)) return;
@@ -1852,14 +1918,8 @@ export class CodexService extends EventEmitter {
     // An unfinished turn runs only while some process holds the conversation.
     if (watch.turnId !== latest.id || watch.held === undefined || (now - watch.changedAt >= EXTERNAL_RECHECK_MS && now - watch.probedAt >= EXTERNAL_RECHECK_MS)) {
       watch.turnId = latest.id; watch.probedAt = now;
-      try {
-        await rpc.request('thread/resume', { threadId, excludeTurns: true });
-        // Nobody held it: the turn's process is gone. Leave the conversation again at once.
-        watch.held = false;
-        await rpc.request('thread/unsubscribe', { threadId }).catch(() => {});
-      } catch (error) {
-        watch.held = error instanceof CodexRpcError && error.code === 'native_writer_busy' ? true : undefined;
-      }
+      // Nobody holding it means the turn's process is gone; the probe leaves the conversation again at once.
+      watch.held = await this.probeHeld(r).catch(() => undefined);
       if (!current()) return;
     }
     if (watch.held === undefined) return;
