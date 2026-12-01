@@ -26,6 +26,7 @@ const SPEC_EVENT_PROPERTIES: Readonly<Record<string, ReadonlyArray<string>>> = {
   pairing_code_submitted: ['length_ok'],
   onboarding_agent_prompt_copied: ['backend'],
   onboarding_docs_opened: ['backend', 'target'],
+  onboarding_install_guide_opened: ['backend'],
   onboarding_platform_chosen: ['backend', 'source'],
   onboarding_command_copied: ['backend', 'command'],
   gateway_connect_saved: ['backend', 'transport', 'source'],

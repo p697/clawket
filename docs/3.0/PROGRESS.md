@@ -1,5 +1,10 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-01 Mobile：「还没有 Agent？」改为 App 内安装弹层（负责人选方案 B：标签切换；下载页改为复制链接）。
+  - 起因：11-29 起点「还没有 Agent？」下官网链接的新用户（Codex 9、Claude Code 5、Pi 2）全部离开，没有进入配对；官网是英文营销页，在手机上也装不了电脑软件。
+  - 改动：名字点开 `AgentInstallSheet`。Codex、Claude Code 有「桌面版 / 命令行」标签，默认桌面版：Codex 指向 ChatGPT 桌面版（Codex 已并入其中，`chatgpt.com/download`，Bridge 只在 macOS 用它自带的 codex），Claude 指向 `claude.com/download`（Code 运行时在 macOS、Windows 都被识别）。下载链接以短链接显示并复制，不在手机上打开。命令行：Codex / Claude Code / Pi 用官方 npm 包（Pi 已改用 `@earendil-works/pi-coding-agent`），OpenClaw / Hermes 用官方安装脚本并附 Windows 安装文档链接。「装好了，去连接」在弹层收起后进入该平台配对页。去掉 `ONBOARDING_WEBSITE_URLS` 与官网跳转；`CommandBlock` 增加复制按钮的无障碍标签参数。埋点：新增 `onboarding_install_guide_opened{ backend }`，`onboarding_command_copied.command` 加 `install` / `download_link`，`onboarding_platform_chosen.source` 加 `install`，`onboarding_docs_opened.target` 由 `website` 改为 `windows_install`。22 个 config 文案加到 19 种语言。下载地址与命令于当天按官方页面核对。
+  - 验证（逐文件 in-band）：`install-guide` 3（新）、`route-model` 12、`analytics/events` 19、`OnboardingScreen` 58（新增 2：Codex 默认桌面版并复制完整链接、切到命令行、装好后进入 Codex 配对页；Claude Code 每次打开回到桌面版、复制失败提示、OpenClaw 无标签且有 Windows 链接、Pi 命令）、`OnboardingRoute` 33；`i18n:check` 严格检查通过；移动端 `tsc --noEmit` 通过。未在真机或模拟器上看过；需要新版 App 才生效；未升版本、未打分发包、未发布。
+
 - 2026-12-01 Mobile：升级 React Navigation，清掉 decode-uri-component 高危告警（GHSA-qr28-fpjm-wq7f）。
   - 起因：`HT-AUDIT-1130` 里两条剩余阻断之一。React Navigation core 7.21.13 依赖 query-string 7.1.3 → decode-uri-component 0.2.2；core 7.23 起不再依赖 query-string。
   - 改动：`@react-navigation/native` ^7.1.28→^7.5.1、`native-stack` ^7.13.0→^7.21.0，两份锁文件解析到 10-13 同一批发布：native 7.5.1、native-stack 7.21.0、elements 2.9.45、core 7.24.0、routers 7.6.5；query-string、decode-uri-component、filter-obj、split-on-first、strict-uri-encode 删除。没用最新的 core 7.25，因为它要求 react-is 19.3，而 App 固定 React 19.2.3。根锁文件里 native-stack 原先另带一份 react-native-screens 4.23.0（App 原生模块是 4.26.2），现在共用 4.26.2。App 没给 `NavigationContainer` 传 `linking`，深链由 `deepLinks.ts` 自己解析，预期行为不变。没有新增或续期审计例外。

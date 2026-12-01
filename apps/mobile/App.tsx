@@ -1733,6 +1733,7 @@ function AppContent({
                         analyticsEvents.pairingCodeSubmitted({ length_ok: lengthOk });
                       }}
                       onDocsOpened={(backend, target) => analyticsEvents.onboardingDocsOpened({ backend, target })}
+                      onInstallGuideOpened={(backend) => analyticsEvents.onboardingInstallGuideOpened({ backend })}
                       onAgentPromptCopied={(backend) => analyticsEvents.onboardingAgentPromptCopied({ backend })}
                       onPlatformChosen={(backend, source) => analyticsEvents.onboardingPlatformChosen({ backend, source })}
                       onCommandCopied={(command, backend) => analyticsEvents.onboardingCommandCopied(backend ? { backend, command } : { command })}

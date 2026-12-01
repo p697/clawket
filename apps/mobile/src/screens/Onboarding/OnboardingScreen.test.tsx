@@ -93,9 +93,20 @@ jest.mock('../../theme', () => ({
   useAppTheme: () => ({ theme: mockTheme }),
 }));
 
-jest.mock('../../components/ui/Sheet', () => ({
-  Sheet: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? <>{children}</> : null,
-}));
+jest.mock('../../components/ui/Sheet', () => {
+  const ReactRuntime = require('react');
+  return {
+    // Like the real sheet, `onAfterClose` runs once it has gone.
+    Sheet: ({ visible, children, onAfterClose }: { visible: boolean; children: React.ReactNode; onAfterClose?: () => void }) => {
+      const wasVisible = ReactRuntime.useRef(visible);
+      ReactRuntime.useEffect(() => {
+        if (wasVisible.current && !visible) onAfterClose?.();
+        wasVisible.current = visible;
+      }, [visible, onAfterClose]);
+      return visible ? <>{children}</> : null;
+    },
+  };
+});
 
 jest.mock('@gorhom/bottom-sheet', () => ({
   BottomSheetScrollView: require('react-native').ScrollView,
@@ -204,7 +215,6 @@ function createProps(overrides: Partial<OnboardingScreenProps> = {}): Onboarding
     initialBackend: 'openclaw',
     onSubmitPairing: jest.fn(),
     onScanQr: jest.fn(),
-    onOpenWebsite: jest.fn(),
     onCopyAgentPrompt: jest.fn(),
     ...overrides,
   };
@@ -363,10 +373,9 @@ describe('OnboardingScreen', () => {
 
   it('offers local models in every environment and submits all six digits including zero and one', () => {
     const onSubmitPairing = jest.fn();
-    const onOpenWebsite = jest.fn();
     // Production, no Debug Mode: the local model row is a first-class backend (owner decision 2026-09-19).
     const onPlatformChosen = jest.fn();
-    const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onSubmitPairing, onOpenWebsite, onPlatformChosen })} />);
+    const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onSubmitPairing, onPlatformChosen })} />);
     // Chooser order (owner decision 2026-09-26): products first, the user's own model server last.
     expect(view.getByTestId('onboarding-backends').props.children.map((cell: { props: { children: { props: { testID: string } } } }) => cell.props.children.props.testID))
       .toEqual(['onboarding-backend-openclaw', 'onboarding-backend-hermes', 'onboarding-backend-codex', 'onboarding-backend-claude-code', 'onboarding-backend-pi', 'onboarding-backend-local-model']);
@@ -384,6 +393,77 @@ describe('OnboardingScreen', () => {
     fireEvent.changeText(view.getByTestId('onboarding-pairing-code'), '001234');
     fireEvent.press(view.getByTestId('onboarding-connect'));
     expect(onSubmitPairing).toHaveBeenCalledWith({ backendKind: 'local-model', transportKind: 'relay', code: '001234' });
+  });
+
+  it('opens an install sheet under "No agent yet?" with the desktop app first and a link to copy, then the guide', async () => {
+    const onCopyCommand = jest.fn();
+    const onInstallGuideOpened = jest.fn();
+    const onPlatformChosen = jest.fn();
+    const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onCopyCommand, onInstallGuideOpened, onPlatformChosen })} />);
+    fireEvent.press(view.getByTestId('onboarding-docs-toggle'));
+    fireEvent.press(view.getByTestId('onboarding-doc-codex'));
+    expect(onInstallGuideOpened).toHaveBeenCalledWith('codex');
+    // The download is for the computer: the link is shown short and copied whole, never opened on the phone.
+    expect(view.getByTestId('onboarding-install-method-desktop').props.accessibilityState).toEqual({ selected: true });
+    expect(view.getByText('chatgpt.com/download')).toBeTruthy();
+    expect(view.getByText('Codex comes with the ChatGPT desktop app. Mac only for now.')).toBeTruthy();
+    expect(view.getByText('Open ChatGPT, sign in, then open Codex')).toBeTruthy();
+    await act(async () => { fireEvent.press(view.getByTestId('onboarding-install-copy')); });
+    expect(onCopyCommand).toHaveBeenLastCalledWith('https://chatgpt.com/download', { command: 'download_link', backendKind: 'codex' });
+    expect(view.getByText('Copied')).toBeTruthy();
+
+    fireEvent.press(view.getByTestId('onboarding-install-method-cli'));
+    expect(view.queryByText('chatgpt.com/download')).toBeNull();
+    expect(view.getByText('npm install -g @openai/codex')).toBeTruthy();
+    expect(view.getByText('Requires Node.js on your computer')).toBeTruthy();
+    expect(view.getByText('Run codex and sign in with ChatGPT')).toBeTruthy();
+    // The confirmation belongs to the link that was copied, not to the command shown now.
+    expect(view.queryByText('Copied')).toBeNull();
+    expect(view.queryByTestId('onboarding-install-windows')).toBeNull();
+    await act(async () => { fireEvent.press(view.getByTestId('onboarding-install-copy')); });
+    expect(onCopyCommand).toHaveBeenLastCalledWith('npm install -g @openai/codex', { command: 'install', backendKind: 'codex' });
+
+    // "I've installed it" closes the sheet; the Codex guide opens once it has gone.
+    fireEvent.press(view.getByTestId('onboarding-install-done'));
+    expect(view.queryByTestId('onboarding-install-done')).toBeNull();
+    expect(onPlatformChosen).toHaveBeenCalledWith('codex', 'install');
+    expect(view.queryByTestId('onboarding-chooser')).toBeNull();
+    expect(view.getByText('npx @p697/clawket@latest pair --backend codex')).toBeTruthy();
+  });
+
+  it('starts each install sheet on its recommended method and links a Windows guide only for macOS and Linux installers', async () => {
+    const onOpenWindowsInstall = jest.fn();
+    const onCopyCommand = jest.fn().mockRejectedValue(new Error('clipboard'));
+    const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onCopyCommand, onOpenWindowsInstall })} />);
+    fireEvent.press(view.getByTestId('onboarding-docs-toggle'));
+    fireEvent.press(view.getByTestId('onboarding-doc-claude-code'));
+    expect(view.getByText('claude.com/download')).toBeTruthy();
+    expect(view.getByText('For Mac and Windows')).toBeTruthy();
+    expect(view.getByText('Opening Code the first time installs Claude Code.')).toBeTruthy();
+    fireEvent.press(view.getByTestId('onboarding-install-method-cli'));
+    expect(view.getByText('npm install -g @anthropic-ai/claude-code')).toBeTruthy();
+    expect(view.getByText('Run claude and sign in with your Claude account')).toBeTruthy();
+    expect(view.queryByText('Opening Code the first time installs Claude Code.')).toBeNull();
+    // A failed copy says so in the sheet and never claims the clipboard.
+    await act(async () => { fireEvent.press(view.getByTestId('onboarding-install-copy')); });
+    expect(view.getByTestId('onboarding-install-error')).toBeTruthy();
+    expect(view.queryByText('Copied')).toBeNull();
+    fireEvent.press(view.getByTestId('onboarding-doc-claude-code'));
+    expect(view.getByTestId('onboarding-install-method-desktop').props.accessibilityState).toEqual({ selected: true });
+    expect(view.queryByTestId('onboarding-install-error')).toBeNull();
+
+    fireEvent.press(view.getByTestId('onboarding-doc-openclaw'));
+    expect(view.queryByTestId('onboarding-install-method')).toBeNull();
+    expect(view.getByText('curl -fsSL https://openclaw.ai/install.sh | bash')).toBeTruthy();
+    expect(view.getByText('For macOS and Linux')).toBeTruthy();
+    expect(view.getByText('Finish the setup it starts')).toBeTruthy();
+    fireEvent.press(view.getByTestId('onboarding-install-windows'));
+    expect(onOpenWindowsInstall).toHaveBeenCalledWith('openclaw');
+
+    fireEvent.press(view.getByTestId('onboarding-doc-pi'));
+    expect(view.getByText('npm install -g --ignore-scripts @earendil-works/pi-coding-agent')).toBeTruthy();
+    expect(view.getByText('Run pi in your project folder, then type /login')).toBeTruthy();
+    expect(view.queryByTestId('onboarding-install-windows')).toBeNull();
   });
 
   it('lists the supported local model servers and adapts the command and hint to the chosen one', () => {

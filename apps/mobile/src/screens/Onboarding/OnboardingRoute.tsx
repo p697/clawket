@@ -41,12 +41,12 @@ import {
   getOnboardingPairingCommand,
   normalizePairableBackendKind,
   ONBOARDING_DOCUMENTATION_URLS,
-  ONBOARDING_WEBSITE_URLS,
-  type OnboardingWebsiteBackendKind,
   resolveOnboardingAdapterError,
   resolveOnboardingRouteStatus,
 } from './route-model';
 import { isVerificationCodeComplete } from './model';
+import type { InstallCopyKind } from './AgentInstallSheet';
+import { AGENT_INSTALL_GUIDES, type InstallableBackendKind } from './install-guide';
 
 type NavigationProps = NativeStackScreenProps<RootStackParamList, 'Onboarding'>;
 
@@ -58,13 +58,15 @@ export type OnboardingConnectedResult = Readonly<{
 export type OnboardingRouteProps = NavigationProps & Readonly<{
   onConnected?: (result: OnboardingConnectedResult) => void;
   onViewed?: () => void;
-  /** `website`: a product's own site from "No agent yet?"; `docs`: pairing help from an error action. */
-  onDocsOpened?: (backendKind: BackendKind, target: 'website' | 'docs') => void;
+  /** `docs`: pairing help from an error action; `windows_install`: a product's Windows guide from its install sheet. */
+  onDocsOpened?: (backendKind: BackendKind, target: 'docs' | 'windows_install') => void;
+  /** A product name under "No agent yet?" opened its install sheet. */
+  onInstallGuideOpened?: (backendKind: InstallableBackendKind) => void;
   onAgentPromptCopied?: (backendKind: PairableBackendKind) => void;
-  /** A platform picked on the pairing home (`home`) or for a typed code (`code`). */
-  onPlatformChosen?: (backendKind: PairableBackendKind, source: 'home' | 'code') => void;
-  /** A terminal command reached the clipboard; the home's `detect` command names no backend. */
-  onCommandCopied?: (command: 'pair' | 'detect', backendKind?: PairableBackendKind) => void;
+  /** A platform picked on the pairing home (`home`), for a typed code (`code`), or after installing it (`install`). */
+  onPlatformChosen?: (backendKind: PairableBackendKind, source: 'home' | 'code' | 'install') => void;
+  /** A command or link reached the clipboard; the home's `detect` command names no backend. */
+  onCommandCopied?: (command: 'pair' | 'detect' | InstallCopyKind, backendKind?: PairableBackendKind) => void;
   onPairingCodeSubmitted?: (input: {
     backendKind: PairableBackendKind;
     lengthOk: boolean;
@@ -112,6 +114,7 @@ export function OnboardingRoute({
   onConnected,
   onViewed,
   onDocsOpened,
+  onInstallGuideOpened,
   onAgentPromptCopied,
   onPlatformChosen,
   onCommandCopied,
@@ -477,9 +480,11 @@ export function OnboardingRoute({
     void Linking.openURL(ONBOARDING_DOCUMENTATION_URLS[backendKind]);
   }, [onDocsOpened]);
 
-  const openWebsite = useCallback((backendKind: OnboardingWebsiteBackendKind) => {
-    onDocsOpened?.(backendKind, 'website');
-    void Linking.openURL(ONBOARDING_WEBSITE_URLS[backendKind]);
+  const openWindowsInstall = useCallback((backendKind: InstallableBackendKind) => {
+    const url = AGENT_INSTALL_GUIDES[backendKind].windowsGuideUrl;
+    if (!url) return;
+    onDocsOpened?.(backendKind, 'windows_install');
+    void Linking.openURL(url);
   }, [onDocsOpened]);
 
   const close = onClose
@@ -523,7 +528,8 @@ export function OnboardingRoute({
       onSubmitPairing={submitPairing}
       onScanQr={scanQr}
       onScanAnyQr={() => scanAnyQr()}
-      onOpenWebsite={openWebsite}
+      onInstallGuideOpened={onInstallGuideOpened}
+      onOpenWindowsInstall={openWindowsInstall}
       onErrorAction={(code) => {
         if (code === 'bridge_offline') {
           openDocs(operation.backendKind);

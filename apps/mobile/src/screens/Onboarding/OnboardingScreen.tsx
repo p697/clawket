@@ -60,7 +60,8 @@ import {
   type PairingSubmission,
   type PairingMethod,
 } from './model';
-import type { OnboardingWebsiteBackendKind } from './route-model';
+import { AgentInstallSheet, type InstallCopyKind } from './AgentInstallSheet';
+import type { InstallableBackendKind } from './install-guide';
 
 type MaybePromise<T> = T | Promise<T>;
 
@@ -75,8 +76,9 @@ export type OnboardingScreenProps = Readonly<{
   onClose?: () => void;
   onOpenDesignSystem?: () => void;
   /** `copied` says which command it was, for analytics; the clipboard gets `command` either way. */
-  onCopyCommand?: (command: string, copied?: Readonly<{ command: 'pair' | 'detect'; backendKind?: PairableBackendKind }>) => MaybePromise<void>;
-  onPlatformChosen?: (backendKind: PairableBackendKind, source: 'home' | 'code') => void;
+  onCopyCommand?: (command: string, copied?: Readonly<{ command: 'pair' | 'detect' | InstallCopyKind; backendKind?: PairableBackendKind }>) => MaybePromise<void>;
+  /** `install`: "I've installed it" in the install sheet opened the platform's guide. */
+  onPlatformChosen?: (backendKind: PairableBackendKind, source: 'home' | 'code' | 'install') => void;
   onCopyAgentPrompt?: (prompt: string, backendKind: PairableBackendKind) => MaybePromise<void>;
   onPastePairingCode?: (backendKind: PairableBackendKind, isCurrent?: () => boolean) => MaybePromise<string | null>;
   onSubmitPairing: (submission: PairingSubmission) => MaybePromise<void>;
@@ -84,7 +86,10 @@ export type OnboardingScreenProps = Readonly<{
   onScanQr: (expectedBackendKind: PairableBackendKind) => void;
   /** The scanned QR names its own backend. */
   onScanAnyQr?: () => void;
-  onOpenWebsite: (backendKind: OnboardingWebsiteBackendKind) => void;
+  /** A product name under "No agent yet?" opened its install sheet. */
+  onInstallGuideOpened?: (backendKind: InstallableBackendKind) => void;
+  /** The product's own Windows install guide, for installers that run only on macOS and Linux. */
+  onOpenWindowsInstall?: (backendKind: InstallableBackendKind) => void;
   onErrorAction?: (status: Extract<OnboardingStatus, { kind: 'error' }>['code']) => void;
   onRetry?: () => void;
   onOpenCustomConnection?: () => void;
@@ -146,7 +151,8 @@ export function OnboardingScreen({
   onSubmitPairing,
   onScanQr,
   onScanAnyQr,
-  onOpenWebsite,
+  onInstallGuideOpened,
+  onOpenWindowsInstall,
   onErrorAction,
   onRetry,
   onOpenCustomConnection,
@@ -177,6 +183,10 @@ export function OnboardingScreen({
   const [localModelEngine, setLocalModelEngine] = useState<LocalModelEngine>('llamacpp');
   const [localError, setLocalError] = useState(false);
   const [docsExpanded, setDocsExpanded] = useState(false);
+  // The install sheet keeps its product while it slides away; the revision restarts it on its recommended method.
+  const [installBackend, setInstallBackend] = useState<InstallableBackendKind | null>(null);
+  const [installOpen, setInstallOpen] = useState(false);
+  const [installRevision, setInstallRevision] = useState(0);
   const viewedRef = useRef(false);
   const submitInFlightRef = useRef(false);
   const formRevisionRef = useRef(0);
@@ -215,8 +225,8 @@ export function OnboardingScreen({
     backendOptions[3],
     backendOptions[2],
   ], [backendOptions, t]);
-  // "No agent yet?" links follow the chooser order.
-  const websiteOptions = useMemo((): ReadonlyArray<{ kind: OnboardingWebsiteBackendKind; label: string }> => [
+  // "No agent yet?" names follow the chooser order; each opens its install sheet.
+  const installOptions = useMemo((): ReadonlyArray<{ kind: InstallableBackendKind; label: string }> => [
     ...chooserRows.flatMap((row) => row.kind === 'local-model' ? [] : [{ kind: row.kind, label: row.label }]),
   ], [chooserRows]);
   const styles = useMemo(
@@ -347,11 +357,15 @@ export function OnboardingScreen({
     if (!choosing && !pairingInFlight) { homePairingRef.current = true; selectedBackendRef.current = undefined; setChoosing(true); resetPairingStep(); }
     else onClose?.();
   };
-  const chooseBackend = (kind: PairableBackendKind) => {
-    onPlatformChosen?.(kind, 'home');
+  const chooseBackend = (kind: PairableBackendKind, source: 'home' | 'install' = 'home') => {
+    onPlatformChosen?.(kind, source);
     homePairingRef.current = false; selectedBackendRef.current = kind;
     setBackendKind(kind); setChoosing(false);
     setPairingMethod(getDefaultPairingMethod(kind)); resetPairingStep();
+  };
+  const openInstallGuide = (kind: InstallableBackendKind) => {
+    onInstallGuideOpened?.(kind);
+    setInstallBackend(kind); setInstallRevision((revision) => revision + 1); setInstallOpen(true);
   };
   const copyAgentPrompt = () => {
     if (!onCopyAgentPrompt) return;
@@ -433,7 +447,7 @@ export function OnboardingScreen({
             </View>
             <View style={styles.secondaryActions}>
               <Button testID="onboarding-docs-toggle" label={t('No agent yet?')} variant="text" onPress={() => setDocsExpanded((expanded) => !expanded)} />
-              {docsExpanded ? <View testID="onboarding-doc-options" style={styles.docsList}>{websiteOptions.map((backend) => <Button key={backend.kind} testID={`onboarding-doc-${backend.kind}`} label={backend.label} variant="text" onPress={() => onOpenWebsite(backend.kind)} />)}</View> : null}
+              {docsExpanded ? <View testID="onboarding-doc-options" style={styles.docsList}>{installOptions.map((backend) => <Button key={backend.kind} testID={`onboarding-doc-${backend.kind}`} label={backend.label} variant="text" onPress={() => openInstallGuide(backend.kind)} />)}</View> : null}
             </View>
           </View>
           <View testID="onboarding-open-source" style={styles.openSource}>
@@ -476,6 +490,10 @@ export function OnboardingScreen({
             onPress={() => { onPlatformChosen?.(row.kind, 'code'); formRevisionRef.current += 1; selectedBackendRef.current = row.kind; setBackendKind(row.kind); setCodeBackendSelected(true); setPairingCode(''); setPlatformPickerOpen(false); }} />)}
         </BottomSheetScrollView>
       </Sheet>
+      <AgentInstallSheet backendKind={installBackend} visible={installOpen && !pairingInFlight} revision={installRevision}
+        label={installOptions.find((option) => option.kind === installBackend)?.label ?? ''}
+        onClose={() => setInstallOpen(false)} onInstalled={(kind) => chooseBackend(kind, 'install')} onOpenWindowsGuide={onOpenWindowsInstall}
+        onCopy={onCopyCommand ? (text, kind, backend) => onCopyCommand(text, { command: kind, backendKind: backend }) : undefined} />
       <ConnectingStage status={status} onRetry={onRetry} />
       </View>
     </View>
