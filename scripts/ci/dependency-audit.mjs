@@ -13,8 +13,18 @@ import { fileURLToPath } from 'node:url';
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BLOCKING_SEVERITIES = new Set(['high', 'critical']);
 
-/** Owner-approved exceptions. Each names one advisory in one package and expires. None is approved now. */
-export const AUDIT_EXCEPTIONS = [];
+/** Owner-approved exceptions. Each names one advisory in one package and expires. */
+export const AUDIT_EXCEPTIONS = [
+  {
+    advisory: 'GHSA-mrhx-c7xc-m3w5',
+    package: 'zod',
+    expires: '2027-01-31',
+    reason: 'zod 3.25.76 has no patched 3.x release. Both lockfiles resolve it for Expo CLI '
+      + '(`^3.25.76`), build-machine tooling; no App source or other App dependency uses zod. '
+      + 'The monorepo MCP SDK also resolves the hoisted copy, but the published Bridge and '
+      + 'bridge-runtime resolve zod 4.6.7. Remove once Expo CLI moves to zod 4 (owner approval 2026-12-01).',
+  },
+];
 
 /** Throws unless every exception names a GHSA advisory, a package, a reason and a real expiry date. */
 export function validateExceptions(exceptions) {
