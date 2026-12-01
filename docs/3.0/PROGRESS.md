@@ -1,5 +1,7 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-01 Bridge 3.1.21 已发布到 npm（`latest`）。负责人完成登录与发布的安全密钥验证；公开包与门禁验证的发布包逐字节一致，全新安装解析到 3.1.21。已安装的 Bridge 需要自行更新（手机一键更新或 `npx -y @p697/clawket@latest update`）。App 端「检查设置」修复仍需新 App 版本。证据见 `docs/3.1/bridge-3.1.21-release.md`。
+
 - 2026-12-01 Bridge 3.1.21 版本准备（负责人授权「发布新的 Bridge」，并选择先隐藏 DeepSeek Harness 再发）。
   - 只把 CLI 清单/锁文件/发布守卫升到 3.1.21。带上 #321（Codex 电脑占用不再误报权限）与 #314（Bridge 运行时依赖补丁）；#320 DeepSeek Harness 随包发出，但商店 App 尚不支持，所以 `pair choose` 只在已有生产配对的电脑上列出它，提示和帮助里不提，`--backend deepseek-harness` 仍可用于测试。App 支持后的 Bridge 版本再恢复列出。范围与门禁见 `docs/3.1/bridge-3.1.21-release.md`。npm 发布需负责人完成安全验证。
 
