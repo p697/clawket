@@ -633,8 +633,9 @@ export class DshService extends EventEmitter {
     if (!nativeId) return dshSelection(catalog, { model: record?.model ?? this.store.defaults.model ?? undefined, provider: record?.provider, effort: record?.effort });
     let model: string | undefined;
     try { model = (await this.catalog.log(nativeId)).summary.model; } catch { model = this.catalog.has(nativeId) ? this.catalog.entry(nativeId).model : undefined; }
-    return dshSelection(catalog.filter(option => option.id === 'model').map(option => ({ ...option, currentValue: undefined })).concat(catalog.filter(option => option.id !== 'model')),
-      { model, effort: record?.effort });
+    // The catalog's current model belongs to another conversation; this one reports its own.
+    const options: AcpConfigOption[] = catalog.map(option => option.id === 'model' ? { ...option, currentValue: undefined } : option);
+    return dshSelection(options, { model, effort: record?.effort });
   }
 
   private async selectModel(p: Record<string, unknown>): Promise<ModelSelectionState & { ok: true; scope: 'session' }> {
