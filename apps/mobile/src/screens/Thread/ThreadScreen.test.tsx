@@ -409,7 +409,7 @@ describe('ThreadScreen connection container', () => {
     try {
       render(<ThreadScreen {...props} />);
       expect(mockThreadViewProps?.capabilities.chat).toBe(false);
-      expect(readOnlyFooterPart('native-session-read-only-hint')?.props.children).toBe('This conversation came from your computer and is view-only here. Continue in a copy; the original stays unchanged.');
+      expect(readOnlyFooterPart('native-session-read-only-hint')?.props.children).toBe('This conversation came from your computer and is view-only here. Continue in a copy: it keeps the full history and context, and the original stays unchanged.');
       expect(readOnlyFooterPart('native-session-recheck')).toBeUndefined();
       const copy = readOnlyFooterPart('native-session-copy');
       expect(copy?.props).toMatchObject({ label: 'Continue in a copy', variant: 'primary' });
@@ -423,7 +423,7 @@ describe('ThreadScreen connection container', () => {
   });
 
   it.each([
-    ['in_use', 'This conversation is still open on your computer. Archive or exit it there to keep chatting here.', 'I’ve closed it on my computer'],
+    ['in_use', 'This conversation is open on your computer, so you can’t send here yet. Continue in a copy: it keeps the full history and context, and the original stays unchanged.', 'I’ve closed it on my computer'],
     ['ownership_unknown', 'Could not confirm whether this conversation is still open on your computer.', 'Retry'],
     ['project_unavailable', 'This conversation’s project folder is unavailable on your computer.', 'Retry'],
   ])('explains native continuation blocked by %s, leads with the copy and rechecks without sending', async (reason, hint, recheckLabel) => {
@@ -447,7 +447,7 @@ describe('ThreadScreen connection container', () => {
       await act(async () => recheck?.props.onPress());
       expect(native.loadSession).toHaveBeenCalledWith(props.route.params.sessionKey);
       expect(readOnlyFooterPart('native-session-read-only-hint')?.props.children).toBe(reason === 'in_use'
-        ? 'It’s still open on your computer. Archive or exit it there, then try again.'
+        ? 'It’s still in use on your computer. Quit the app there and try again, or continue in a copy.'
         : hint);
       expect(readOnlyFooterParts().some(child => child.props.tone === 'bad')).toBe(false);
     } finally {
@@ -494,8 +494,8 @@ describe('ThreadScreen connection container', () => {
     const props = createNavigationProps();
     const native = { ...adapter, capabilities: CAPABILITY_MATRIX['claude-code'], state: 'ready', loadSession: jest.fn().mockResolvedValue({ messages: [] }) };
     const inUse = blockedNativeRoster(props.route.params.sessionKey, { canContinue: false, continuationBlockedReason: 'in_use' });
-    const regularHint = 'This conversation is still open on your computer. Archive or exit it there to keep chatting here.';
-    const stillOpenHint = 'It’s still open on your computer. Archive or exit it there, then try again.';
+    const regularHint = 'This conversation is open on your computer, so you can’t send here yet. Continue in a copy: it keeps the full history and context, and the original stays unchanged.';
+    const stillOpenHint = 'It’s still in use on your computer. Quit the app there and try again, or continue in a copy.';
     mockConnections = { ...mockConnections, activeAdapter: native, roster: inUse };
     // The computer released it: the screen may still show the old roster for a moment, but must not claim it is open.
     mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1', activeAdapter: native, roster: blockedNativeRoster(props.route.params.sessionKey, { canContinue: true }) } as any);

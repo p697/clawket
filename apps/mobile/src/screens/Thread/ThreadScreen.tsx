@@ -1019,13 +1019,13 @@ function ThreadScreenContent({
                 : t('This conversation is open in {{product}} on your computer. Continue there, or quit {{product}} on your computer and check again.', { product: continuationProduct })
               : blockedReason === 'in_use'
               ? stillOpenAfterCheck
-                ? t('It’s still open on your computer. Archive or exit it there, then try again.')
-                : t('This conversation is still open on your computer. Archive or exit it there to keep chatting here.')
+                ? t('It’s still in use on your computer. Quit the app there and try again, or continue in a copy.')
+                : t('This conversation is open on your computer, so you can’t send here yet. Continue in a copy: it keeps the full history and context, and the original stays unchanged.')
               : blockedReason === 'ownership_unknown'
                 ? t('Could not confirm whether this conversation is still open on your computer.')
                 : blockedReason === 'project_unavailable'
                   ? t('This conversation’s project folder is unavailable on your computer.')
-                  : t('This conversation came from your computer and is view-only here. Continue in a copy; the original stays unchanged.')}
+                  : t('This conversation came from your computer and is view-only here. Continue in a copy: it keeps the full history and context, and the original stays unchanged.')}
           </Text>
           {/* The copy is the main action: whoever reads this on the phone is usually away from the computer (owner decision 2026-09-30). */}
           {blockedReason ? <Button testID="native-session-recheck" label={blockedReason === 'in_use' ? t('I’ve closed it on my computer') : t('Retry')} variant={blockedReason === 'project_unavailable' || !nativeBranch ? 'primary' : 'secondary'} loading={checkingNative} disabled={adapter?.state !== 'ready' || branching} onPress={() => {
