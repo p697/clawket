@@ -55,6 +55,8 @@ export async function discoverPairChoices(input: DiscoveryInput): Promise<PairCh
   const codexConfig = join(home, '.clawket', 'codex', 'device', 'production', 'runtime.json');
   const claudeConfig = join(home, '.clawket', 'claude-code', 'device', 'production', 'runtime.json');
   const dshConfig = join(home, '.clawket', 'deepseek-harness', 'device', 'production', 'runtime.json');
+  // No store App pairs DeepSeek Harness yet: list it only where it is already paired; `--backend deepseek-harness` still works.
+  const dshListed = existsSync(dshConfig);
   let piProject = cwd;
   try { piProject = realpathSync(cwd); } catch { /* The selected Pi folder is checked later. */ }
   const piId = createHash('sha256').update(piProject).digest('hex').slice(0, 16);
@@ -69,7 +71,7 @@ export async function discoverPairChoices(input: DiscoveryInput): Promise<PairCh
     inspect.codex(savedCommand(codexConfig, 'command') ?? 'codex'),
     inspect.claude(savedCommand(claudeConfig, 'command') ?? 'claude'),
     inspect.pi(savedCommand(piConfig, 'command') ?? 'pi'),
-    (inspect.dsh ?? inspectDshInstallation)(savedCommand(dshConfig, 'command') ?? 'dsh'),
+    dshListed ? (inspect.dsh ?? inspectDshInstallation)(savedCommand(dshConfig, 'command') ?? 'dsh') : Promise.resolve(undefined),
   ]);
   const nativeChoice = (index: number, backend: PairChoiceBackend, name: string, config: string, detail: string): PairChoice => {
     const result = native[index];
@@ -89,7 +91,7 @@ export async function discoverPairChoices(input: DiscoveryInput): Promise<PairCh
     nativeChoice(0, 'codex', 'Codex', codexConfig, 'Computer'),
     nativeChoice(1, 'claude-code', 'Claude Code', claudeConfig, 'Computer'),
     nativeChoice(2, 'pi', 'Pi', piConfig, piCount ? `${piCount} configured project${piCount === 1 ? '' : 's'}` : 'Choose a project'),
-    nativeChoice(3, 'deepseek-harness', 'DeepSeek Harness', dshConfig, 'Computer'),
+    ...(dshListed ? [nativeChoice(3, 'deepseek-harness', 'DeepSeek Harness', dshConfig, 'Computer')] : []),
   ];
 }
 

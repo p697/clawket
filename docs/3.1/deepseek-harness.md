@@ -48,6 +48,8 @@ Native files are never written except through dsh itself. The Bridge's own state
 4. Profile page (shared with Codex): projects, default model and effort for new phone conversations, token usage by day and model from native logs, skills (list and read), instruction documents (read and edit `AGENTS.md`), MCP connectors and plugins installed in the desktop app (read-only).
 5. Isolated Registry/Relay (`deepseek-harness-registry` / `deepseek-harness-relay`, Preview and Production), with their own Durable Object class, KV, rate-limiter namespace and secrets.
 
+Public visibility (owner decision 2026-12-01, Bridge 3.1.21): no store App pairs DeepSeek Harness yet, so `pair choose` lists it only on a computer that already has a production DeepSeek Harness pairing, and the pairing hints and `--help` omit it. `clawket pair --backend deepseek-harness` and `clawket deepseek-harness …` keep working for testing. Restore the listing in the Bridge release that follows the first App release supporting it.
+
 ## Next increment (建议下一期)
 
 - Image and file attachments (needs an image-capable route and ACP image admission).
