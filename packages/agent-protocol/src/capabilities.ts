@@ -301,6 +301,9 @@ export const CAPABILITY_MATRIX: Record<BackendKind, Capabilities> = {
   pi: { ...MINIMAL_CHAT_CAPABILITIES, bridgeRemoteUpdate: true, promptStatus: true, chat: true, abort: true, steer: true, history: true, attachments: true,
     sessions: true, sessionCreate: true, sessionRename: true, sessionReset: true, sessionDelete: true,
     models: true, modelPerSession: true, thinkingLevels: true, skills: true, agentQuestions: true, sessionBranch: true },
+  /** ACP profile: no rename/reset/delete of native conversations, no attachments yet (docs/3.1/deepseek-harness.md). */
+  'deepseek-harness': { ...MINIMAL_CHAT_CAPABILITIES, bridgeRemoteUpdate: true, profileManagement: true, promptStatus: true, projects: true, chat: true, abort: true, history: true,
+    sessions: true, sessionCreate: true, models: true, modelPerSession: true, thinkingLevels: true, skills: true, execApproval: true },
   openclaw: OPENCLAW_CAPABILITIES,
   hermes: HERMES_CAPABILITIES,
   'local-model': {
