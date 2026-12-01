@@ -1,5 +1,9 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-01 依赖审计：负责人批准 zod 高危告警的正式例外（`HT-AUDIT-1130` 关闭）。
+  - 例外：GHSA-mrhx-c7xc-m3w5，包 zod，到期 2027-01-31，写在 `scripts/ci/dependency-audit.mjs` 的 `AUDIT_EXCEPTIONS`。zod 3.x 没有修复版；Mobile 锁文件里只有 Expo CLI 依赖它，App 源码不引用；根锁文件里提升的 3.25.76 也被仓库内的 MCP SDK 使用，已发布的 Bridge 与 bridge-runtime 解析到 zod 4.6.7。Expo CLI 改用 zod 4 后删除；到期仍需要则审计重新失败，需要负责人再决定。
+  - 起因：3.2.0 TestFlight 打包前的审计只剩这一条阻断，按发布规则需负责人接受风险；负责人选择写成正式例外，而不是只批这一次打包。例外只影响审计报告，不授权打包、上传或发布。
+
 - 2026-12-01 Mobile：按负责人要求将 React Native 客户端版本从 3.1.2 升到 3.2.0，供 iOS TestFlight 测试。同步 Expo 配置及两份锁文件。Android 基础版本码为 30200，iOS 构建号在打包时分配。
   - 版本提交只准备源码。TestFlight 打包和上传单独记录。
 
@@ -2692,7 +2696,7 @@ Clawket 3.0 围绕统一 Agent 花名册与持续线程重构：新增 Hermes �
 
 | 编号 | 事项 | 怎么做 | 验证方法 | 状态 |
 |---|---|---|---|---|
-| HT-AUDIT-1130 | 剩余高危依赖告警（zod）的处理决定 | zod GHSA-mrhx-c7xc-m3w5（Expo CLI 的 zod 3.25.76，没有 3.x 修复版，构建机工具）：批准有期限例外（写明包名、理由和到期日），或等 Expo 改用 zod 4。decode-uri-component GHSA-qr28-fpjm-wq7f 已于 2026-12-01 通过升级 React Navigation（core 7.24.0）清除，真机验收见 `HT-NAV-1201`。 | `npm run security:audit` 两份锁文件都是 0 条阻断。 | zod 待负责人决定；代理未加例外。decode-uri-component 已清除。 |
+| HT-AUDIT-1130 | 剩余高危依赖告警（zod）的处理决定 | zod GHSA-mrhx-c7xc-m3w5（Expo CLI 的 zod 3.25.76，没有 3.x 修复版，构建机工具）：批准有期限例外（写明包名、理由和到期日），或等 Expo 改用 zod 4。decode-uri-component GHSA-qr28-fpjm-wq7f 已于 2026-12-01 通过升级 React Navigation（core 7.24.0）清除，真机验收见 `HT-NAV-1201`。 | `npm run security:audit` 两份锁文件都是 0 条阻断。 | 2026-12-01 已完成：负责人批准 zod 例外（到期 2027-01-31）；decode-uri-component 已清除。 |
 | HT-NAV-1201 | React Navigation 升级后的真机验收 | 用含本改动（native 7.5.1 / native-stack 7.21.0 / core 7.24.0）的 `main` 构建：① 首页进入对话、Agent 设置及其子页，再逐层返回；② iOS 左缘右滑返回、Android 系统返回键；③ 弹层/表单页的打开与关闭；④ App 在后台和冷启动两种状态下各打开一次 `clawket://session?key=…`（或桌面小组件）深链，再点一次一键配对链接。 | 页面切换和返回动画正常，返回手势不卡、不跳错页；头部与安全区位置不变；深链打开对应对话，配对链接进入正确的配对流程。 | 只有单元测试；未在真机或模拟器验证。 |
 | HT-CLAUDE-CHATS-DIR-1121 | 「文稿」文件夹授权（这台电脑的已有配对） | 这台电脑的 Claude Code / Codex 配对仍指向 `~/Documents/Clawket/Chats`：负责人对「“2.1.319”想访问“文稿”文件夹中的文件」点允许，再用手机在 Claude Code 的 Chats 项目发一条消息。新配对已改用 `~/Clawket/Chats`（2026-11-21 决定并实现），如希望这台电脑也换目录需重新配对。 | 消息得到回复。 | 弹窗待负责人点击。默认目录已在源码改为 `~/Clawket/Chats`，未发布。 |
 | HT-CLAUDE-FINISH-1122 | Claude Code 回复写完即结束的真机验收 | 含本改动的 Bridge 运行时：用手机在 Claude Code 对话里发一条消息，看回复写完后「运行中」多久消失；写完立刻再发一条。 | 回复写完后一秒内可以再发；第二条正常得到回复，内容接得上。 | 源码已合入待发布；只在本地端口实测过。 |
