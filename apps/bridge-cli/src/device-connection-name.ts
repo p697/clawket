@@ -8,7 +8,7 @@ function cleanDeviceName(value: string): string {
 }
 
 /** Product metadata for new pairings only; never use this label as an identity or diagnostic field. */
-export function defaultDeviceConnectionName(product: 'Codex' | 'Claude Code'): string {
+export function defaultDeviceConnectionName(product: 'Codex' | 'Claude Code' | 'DeepSeek Harness'): string {
   let deviceName = '';
   if (platform() === 'darwin') {
     try {

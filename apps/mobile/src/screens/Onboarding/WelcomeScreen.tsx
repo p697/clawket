@@ -29,6 +29,7 @@ export const WELCOME_AGENTS: ReadonlyArray<Readonly<{ platform: PlatformKind; na
   { platform: 'codex', name: 'Codex' },
   { platform: 'claude-code', name: 'Claude Code' },
   { platform: 'pi', name: 'Pi' },
+  { platform: 'deepseek-harness', name: 'DeepSeek Harness' },
 ];
 
 /**

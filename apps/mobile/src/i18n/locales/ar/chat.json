@@ -410,6 +410,8 @@
   "This conversation came from your computer and is view-only here. Continue in a copy; the original stays unchanged.": "هذه المحادثة من الكمبيوتر ويمكن عرضها فقط هنا. تابع في نسخة؛ ستبقى المحادثة الأصلية دون تغيير.",
   "This conversation is still open on your computer. Archive or exit it there to keep chatting here.": "لا تزال هذه المحادثة مفتوحة على الكمبيوتر. أرشِفها أو اخرج منها هناك لمتابعتها هنا.",
   "It’s still open on your computer. Archive or exit it there, then try again.": "لا تزال مفتوحة على الكمبيوتر. أرشِفها أو اخرج منها، ثم أعد المحاولة.",
+  "This conversation is open in {{product}} on your computer. Continue there, or quit {{product}} on your computer and check again.": "هذه المحادثة مفتوحة في {{product}} على الكمبيوتر. تابعها هناك، أو أغلق {{product}} على الكمبيوتر ثم تحقّق مجددًا.",
+  "It’s still open in {{product}} on your computer. Quit {{product}} there, then try again.": "لا تزال مفتوحة في {{product}} على الكمبيوتر. أغلق {{product}} هناك، ثم أعد المحاولة.",
   "Could not confirm whether this conversation is still open on your computer.": "تعذر التأكد مما إذا كانت هذه المحادثة لا تزال مفتوحة على الكمبيوتر.",
   "This conversation’s project folder is unavailable on your computer.": "مجلد مشروع هذه المحادثة غير متاح على الكمبيوتر.",
   "I’ve closed it on my computer": "أغلقتها على الكمبيوتر",

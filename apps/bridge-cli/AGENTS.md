@@ -115,6 +115,10 @@ Claude pairing discovery and SDK startup share the runtime's Desktop-first execu
 
 Claude first-time detached pairing must carry the resolved device scope into the child even when adding a not-yet-created `--config` path. Existing scoped configurations are never silently widened.
 
+## DeepSeek Harness
+
+`clawket deepseek-harness pair` / `pair --backend deepseek-harness` always pairs the whole computer (no `--project`; chats started on the phone default to the saved chats folder). The executable resolves desktop app bundle first, then `dsh` on PATH; `--dsh-command` pins a custom one. State lives under `~/.clawket/deepseek-harness/device/<environment>`; reset leaves `$DSH_HOME` untouched. See `../../docs/3.1/deepseek-harness.md`.
+
 ## 3.1 release
 
 The authorized Bridge patch release is `3.1.20`. Keep the publish guard aligned with the CLI manifest; internal workspace and App versions remain unchanged. Preserve the existing OpenClaw/Hermes pair behavior for old clients. `pair choose` is interactive and read-only until selection; explicit `--backend` is required for agent/script prompts. Client distribution is a separate release stage.

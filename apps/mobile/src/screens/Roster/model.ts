@@ -196,6 +196,7 @@ const BACKEND_NAMES: Readonly<Record<BackendKind, string | null>> = {
   pi: 'Pi',
   codex: 'Codex',
   'claude-code': 'Claude Code',
+  'deepseek-harness': 'DeepSeek Harness',
   'local-model': null,
 };
 

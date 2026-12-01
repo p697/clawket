@@ -8,6 +8,7 @@ import { useAppTheme } from '../../theme';
 const marks = {
   'claude-code': require('../../../assets/brands/claude-code.png'),
   codex: require('../../../assets/brands/codex.png'),
+  'deepseek-harness': require('../../../assets/brands/deepseek-harness.png'),
   pi: require('../../../assets/brands/pi.png'),
   openclaw: require('../../../assets/brands/openclaw.png'),
   hermes: require('../../../assets/brands/hermes.png'),
@@ -21,7 +22,7 @@ export type PlatformKind = Platform;
  * so the official mark is that Agent's face wherever it appears (owner decision 2026-09-27). OpenClaw
  * Agents keep their own avatars and carry the mark as a corner badge instead.
  */
-const PRODUCT_FACE_PLATFORMS: ReadonlySet<Platform> = new Set(['hermes', 'codex', 'claude-code', 'pi', 'local-model']);
+const PRODUCT_FACE_PLATFORMS: ReadonlySet<Platform> = new Set(['hermes', 'codex', 'claude-code', 'deepseek-harness', 'pi', 'local-model']);
 
 export function isProductFacePlatform(platform: Platform | null | undefined): platform is Platform {
   return platform != null && PRODUCT_FACE_PLATFORMS.has(platform);
@@ -45,10 +46,14 @@ const ARTWORK: Readonly<Record<keyof typeof marks, Readonly<{ fill: number; tile
   pi: { fill: 0.59, tile: false },
   codex: { fill: 0.81, tile: true },
   hermes: { fill: 0.79, tile: true },
+  'deepseek-harness': { fill: 0.93, tile: true },
 };
 
 /** A dense mark reads larger than a sparse one of the same width; tuned by eye on the device roster. */
 const DISC_OPTICAL_SCALE: Readonly<Partial<Record<Platform, number>>> = { openclaw: 1.08, pi: 0.92 };
+
+/** Official app artwork brings its own corner shape and safe area. */
+const APP_ICON_PLATFORMS: ReadonlySet<Platform> = new Set(['hermes', 'codex', 'deepseek-harness']);
 
 /** App artwork overscans the disc slightly so its tile corners and drop shadow never show inside it. */
 const TILE_OVERSCAN = 1.02;
@@ -64,6 +69,7 @@ const BALANCED_SIZE: Readonly<Record<Platform, number>> = {
   'claude-code': 39,
   hermes: 46,
   codex: 45,
+  'deepseek-harness': 39,
   pi: 50,
   'local-model': 41,
 };
@@ -75,7 +81,7 @@ const BALANCED_SIZE: Readonly<Record<Platform, number>> = {
 export function PlatformMark({ platform, size, balanced = false }: { platform: Platform; size?: number; balanced?: boolean }) {
   const drawn = balanced ? BALANCED_SIZE[platform] * ((size ?? ControlSize.floatingButton) / ControlSize.floatingButton) : size;
   if (platform === 'local-model') return <LocalModelMark size={drawn} />;
-  return <Image accessible={false} source={marks[platform]} resizeMode="contain" style={[platform === 'hermes' || platform === 'codex' ? styles.appIcon : styles.mark, drawn ? { width: drawn, height: drawn } : null]} />;
+  return <Image accessible={false} source={marks[platform]} resizeMode="contain" style={[APP_ICON_PLATFORMS.has(platform) ? styles.appIcon : styles.mark, drawn ? { width: drawn, height: drawn } : null]} />;
 }
 
 /** Processor outline in the 52-point frame, sized to sit inside the 42-point tile like the app-icon artwork. */

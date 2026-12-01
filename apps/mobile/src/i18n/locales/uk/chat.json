@@ -410,6 +410,8 @@
   "This conversation came from your computer and is view-only here. Continue in a copy; the original stays unchanged.": "Ця розмова з вашого комп’ютера, тут її можна лише переглядати. Продовжте в копії — оригінал не зміниться.",
   "This conversation is still open on your computer. Archive or exit it there to keep chatting here.": "Ця розмова ще відкрита на комп’ютері. Архівуйте її або вийдіть із неї там, щоб продовжити тут.",
   "It’s still open on your computer. Archive or exit it there, then try again.": "Розмова досі відкрита на комп’ютері. Архівуйте її або вийдіть із неї, а потім спробуйте ще раз.",
+  "This conversation is open in {{product}} on your computer. Continue there, or quit {{product}} on your computer and check again.": "Ця розмова відкрита в {{product}} на комп’ютері. Продовжте там або закрийте {{product}} на комп’ютері й перевірте ще раз.",
+  "It’s still open in {{product}} on your computer. Quit {{product}} there, then try again.": "Розмова досі відкрита в {{product}} на комп’ютері. Закрийте {{product}}, а потім спробуйте ще раз.",
   "Could not confirm whether this conversation is still open on your computer.": "Не вдалося підтвердити, чи ця розмова ще відкрита на комп’ютері.",
   "This conversation’s project folder is unavailable on your computer.": "Папка проєкту цієї розмови недоступна на комп’ютері.",
   "I’ve closed it on my computer": "Закрито на комп’ютері",

@@ -75,7 +75,7 @@ jest.mock('react-native', () => {
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) => Object.entries(options ?? {}).reduce(
-      (value, [name, replacement]) => value.replace(`{{${name}}}`, String(replacement)),
+      (value, [name, replacement]) => value.split(`{{${name}}}`).join(String(replacement)),
       key,
     ),
     i18n: { language: 'en', resolvedLanguage: 'en' },
@@ -450,6 +450,41 @@ describe('ThreadScreen connection container', () => {
         ? 'It’s still open on your computer. Archive or exit it there, then try again.'
         : hint);
       expect(readOnlyFooterParts().some(child => child.props.tone === 'bad')).toBe(false);
+    } finally {
+      mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1' } as any);
+    }
+  });
+
+  it('names the product holding a conversation when no native copy exists, and keeps the recheck primary', async () => {
+    const props = createNavigationProps();
+    const native = { ...adapter, connection: { ...adapter.connection, backendKind: 'deepseek-harness' }, capabilities: CAPABILITY_MATRIX['deepseek-harness'],
+      state: 'ready', createSession: jest.fn(), loadSession: jest.fn().mockResolvedValue({ messages: [] }) };
+    // A phone-created conversation the desktop then opened is blocked too: source does not matter without a branch.
+    const inUse = [{ connection: { id: 'connection-1' }, agents: [{ agent: { agentId: 'atlas' }, sessions: [{ key: props.route.params.sessionKey, source: 'bridge', canContinue: false, continuationBlockedReason: 'in_use' }] }] }];
+    mockConnections = { ...mockConnections, activeAdapter: native, roster: inUse,
+      connections: [{ id: 'connection-1', backendKind: 'deepseek-harness', label: 'DeepSeek Harness · Mac' }] };
+    mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1', activeAdapter: native, roster: inUse } as any);
+    try {
+      const view = render(<ThreadScreen {...props} />);
+      expect(mockThreadViewProps?.capabilities.chat).toBe(false);
+      expect(readOnlyFooterPart('native-session-read-only-hint')?.props.children)
+        .toBe('This conversation is open in DeepSeek Harness on your computer. Continue there, or quit DeepSeek Harness on your computer and check again.');
+      expect(readOnlyFooterPart('native-session-copy')).toBeUndefined();
+      const recheck = readOnlyFooterPart('native-session-recheck');
+      expect(recheck?.props).toMatchObject({ label: 'I’ve closed it on my computer', variant: 'primary' });
+      await act(async () => recheck?.props.onPress());
+      expect(native.loadSession).toHaveBeenCalledWith(props.route.params.sessionKey);
+      expect(readOnlyFooterPart('native-session-read-only-hint')?.props.children)
+        .toBe('It’s still open in DeepSeek Harness on your computer. Quit DeepSeek Harness there, then try again.');
+      expect(native.createSession).not.toHaveBeenCalled();
+
+      // A conversation the Bridge may continue, or one without continuation metadata, keeps the composer.
+      for (const session of [{ source: 'native', canContinue: true }, { source: 'native' }]) {
+        mockConnections = { ...mockConnections, roster: [{ connection: { id: 'connection-1' }, agents: [{ agent: { agentId: 'atlas' }, sessions: [{ key: props.route.params.sessionKey, ...session }] }] }] };
+        view.rerender(<ThreadScreen {...props} />);
+        expect(mockThreadViewProps?.readOnlyFooter).toBeUndefined();
+        expect(mockThreadViewProps?.capabilities.chat).toBe(true);
+      }
     } finally {
       mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1' } as any);
     }

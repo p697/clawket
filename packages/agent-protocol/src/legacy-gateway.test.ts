@@ -17,7 +17,7 @@ import {
 
 describe('temporary legacy gateway facade', () => {
   it('keeps the exact legacy backend and transport guards', () => {
-    for (const value of ['openclaw', 'hermes', 'local-model', 'pi', 'codex', 'claude-code']) expect(isGatewayBackendKind(value)).toBe(true);
+    for (const value of ['openclaw', 'hermes', 'local-model', 'pi', 'codex', 'claude-code', 'deepseek-harness']) expect(isGatewayBackendKind(value)).toBe(true);
     for (const value of ['local', 'tailscale', 'cloudflare', 'custom', 'relay']) {
       expect(isGatewayTransportKind(value)).toBe(true);
     }

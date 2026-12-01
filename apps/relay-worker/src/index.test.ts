@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import relayWorker, { __testing, RelayRoom, HermesRelayRoom, CodexRelayRoom, ClaudeCodeRelayRoom, PiRelayRoom } from './index';
+import relayWorker, { __testing, RelayRoom, HermesRelayRoom, CodexRelayRoom, ClaudeCodeRelayRoom, PiRelayRoom, DeepSeekHarnessRelayRoom } from './index';
 import { resolveClientLabelFromToken } from './relay/auth';
 import { authorizeRelayToken } from './relay/auth';
 import { issuePairingRelayTicket } from '@clawket/shared';
@@ -435,7 +435,7 @@ describe('relay worker helpers', () => {
 
   it.each([
     [RelayRoom, 'openclaw'], [HermesRelayRoom, 'hermes'], [CodexRelayRoom, 'codex'],
-    [ClaudeCodeRelayRoom, 'claude-code'], [PiRelayRoom, 'pi'],
+    [ClaudeCodeRelayRoom, 'claude-code'], [PiRelayRoom, 'pi'], [DeepSeekHarnessRelayRoom, 'deepseek-harness'],
   ] as const)('fences old broadcasts/challenges if owner changes across yielded persistence (%s)', async (Room, backend) => {
     const old = new FakeWebSocket({ attachment: { role: 'gateway', clientId: 'same-owner', connectedAt: 1 } });
     const { room, storage, ready } = createRelayRoomWithSockets([old], {}, Room); await ready;

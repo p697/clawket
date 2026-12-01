@@ -140,6 +140,7 @@ const LEGACY_BACKENDS: Record<GatewayBackendKind, GatewayBackendDescriptor> = {
   codex: { kind: 'codex', label: 'Codex', capabilities: { ...MINIMAL_LEGACY_CAPABILITIES, gatewayConnection: true, modelCatalog: true, modelSelection: true, chatAttachments: true, consoleAgentSessionsBoard: true } },
   'claude-code': { kind: 'claude-code', label: 'Claude Code', capabilities: { ...MINIMAL_LEGACY_CAPABILITIES, gatewayConnection: true, modelCatalog: true, modelSelection: true, chatAttachments: true, consoleAgentSessionsBoard: true } },
   pi: { kind: 'pi', label: 'Pi', capabilities: { ...MINIMAL_LEGACY_CAPABILITIES, gatewayConnection: true, modelCatalog: true, modelSelection: true, chatAttachments: true, consoleAgentSessionsBoard: true } },
+  'deepseek-harness': { kind: 'deepseek-harness', label: 'DeepSeek Harness', capabilities: { ...MINIMAL_LEGACY_CAPABILITIES, gatewayConnection: true, modelCatalog: true, modelSelection: true, consoleAgentSessionsBoard: true } },
   openclaw: { kind: 'openclaw', label: 'OpenClaw', capabilities: OPENCLAW_LEGACY_CAPABILITIES },
   hermes: { kind: 'hermes', label: 'Hermes', capabilities: HERMES_LEGACY_CAPABILITIES },
   'local-model': { kind: 'local-model', label: 'Local model', capabilities: { ...MINIMAL_LEGACY_CAPABILITIES, modelCatalog: true, modelSelection: true, chatAttachments: true } },
@@ -165,7 +166,7 @@ export function isGatewayTransportKind(value: unknown): value is GatewayTranspor
 }
 
 export function isGatewayBackendKind(value: unknown): value is GatewayBackendKind {
-  return value === 'openclaw' || value === 'hermes' || value === 'local-model' || value === 'pi' || value === 'codex' || value === 'claude-code';
+  return value === 'openclaw' || value === 'hermes' || value === 'local-model' || value === 'pi' || value === 'codex' || value === 'claude-code' || value === 'deepseek-harness';
 }
 
 export function resolveGatewayBackendKind(value: LegacyGatewayLike | null | undefined): GatewayBackendKind {

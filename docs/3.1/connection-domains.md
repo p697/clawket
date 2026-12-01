@@ -18,6 +18,8 @@ All Registry URLs use HTTPS; Relay URLs use WSS with `/ws`. Production and Previ
 | Claude Code | Preview | claude-code-registry-preview.clawket.ai | claude-code-relay-preview.clawket.ai |
 | Pi | Production | pi-registry.clawket.ai | pi-relay.clawket.ai |
 | Pi | Preview | pi-registry-preview.clawket.ai | pi-relay-preview.clawket.ai |
+| DeepSeek Harness | Production | deepseek-harness-registry.clawket.ai | deepseek-harness-relay.clawket.ai |
+| DeepSeek Harness | Preview | deepseek-harness-registry-preview.clawket.ai | deepseek-harness-relay-preview.clawket.ai |
 | Local model | Independent isolated service | local-model-registry.clawket.ai | local-model-relay.clawket.ai |
 
 Local model retains its existing `clawket-local-model-*-preview` infrastructure and is offered in every App environment. There is no Production twin. Other Workers retain `clawket-<backend>-<role>[-preview]` names (OpenClaw omits the backend segment). Those names identify resources, not advertised public hostnames.
@@ -34,7 +36,7 @@ Old `*.clawket.workers.dev` routes stay enabled temporarily so released clients,
 
 ## Edge admission and links
 
-The machine-API skip rule matches the exact 11 Registry hosts for `/v1/`, `/v2/`, `/pair/ps_` invitation pages and native association files, and the exact 11 Relay hosts for `/ws` and `/v1/health`. Existing Hermes bridge-status and Speech exemptions remain. It skips managed firewall/SBFM and the existing challenge products, never rate limiting. The Relay guard remains 120 `/ws` requests/minute/IP; pairing remains 20 session/page requests/minute/IP, including Hermes claim-code and the same `/pair/ps_` pages. Both return JSON 429, with the original 60-second periods/mitigation and `(cf.colo.id, ip.src)` keys. Worker admission limits remain unchanged.
+The machine-API skip rule matches the exact 13 Registry hosts (DeepSeek Harness added 2026-12-01) for `/v1/`, `/v2/`, `/pair/ps_` invitation pages and native association files, and the exact 13 Relay hosts for `/ws` and `/v1/health`. Existing Hermes bridge-status and Speech exemptions remain. It skips managed firewall/SBFM and the existing challenge products, never rate limiting. The Relay guard remains 120 `/ws` requests/minute/IP; pairing remains 20 session/page requests/minute/IP, including Hermes claim-code and the same `/pair/ps_` pages. Both return JSON 429, with the original 60-second periods/mitigation and `(cf.colo.id, ip.src)` keys. Worker admission limits remain unchanged.
 
 The App declares the nine secure-invitation Registry domains (Hermes retains its existing pairing flow). iOS associated-domain and Android intent-filter additions require a new native App build. Association responses use approved public App IDs; Android verified links additionally require the actual distribution signing certificate. Do not infer a Play signing fingerprint from an upload/development certificate. Manual codes and QR claims do not depend on native link verification.
 
@@ -68,6 +70,9 @@ Fixed module SHA-256:
 | clawket-hermes-relay | `89f3acdd-5956-4267-ae0a-d88ccd2f442f` | `b3572a7f-2666-494c-bb13-f47c14bb8ac0` | Relay |
 | clawket-hermes-registry-preview | `1acfc0f3-a213-4b34-9ba3-692a1baddd2c` | `cfc13f65-210e-4e55-97c0-11826a57050f` | Registry |
 | clawket-hermes-relay-preview | `6c32b400-4c97-4144-9400-54d541361c0e` | `cfb0dbdf-34f7-4dcc-884a-457c23fcd01b` | Relay |
+| clawket-deepseek-harness-relay | `8d2e5f30-0f7f-4449-ba42-a0e35ee5b729` | — | DeepSeek Harness Relay (2026-12-01) |
+| clawket-deepseek-harness-registry | `d12312e8-e909-4647-b641-570af0c16f28` | — | DeepSeek Harness Registry (2026-12-01) |
+| clawket-deepseek-harness-relay-preview | `e71667c8-83e8-4f66-9e86-8b55364c5beb` | — | DeepSeek Harness Relay (2026-12-01) |
 | clawket-codex-registry | `25fa30fd-78c5-4b73-add5-f17b1f20c300` | `324bb263-5ef9-4bc9-8890-f9b0016da3cb` | Registry |
 | clawket-codex-relay | `5049b110-5855-4f64-b10d-60646a9a5ae8` | `f3a908d0-7b58-48ff-876d-1ec8fa93a89b` | Relay |
 | clawket-codex-registry-preview | `110e43ad-205a-4525-b552-26bd6511d573` | `7d2635f4-e159-4f8e-8467-8741b185435d` | Registry |

@@ -258,6 +258,7 @@ describe('ConnectionStore', () => {
   it.each([
     ['codex', 'Codex'], ['codex', 'Studio laptop'],
     ['claude-code', 'Claude Code'], ['claude-code', 'Studio laptop'],
+    ['deepseek-harness', 'DeepSeek Harness'], ['deepseek-harness', 'Studio laptop'],
   ] as const)('retains the saved %s label %s when re-pairing with a device default', async (backendKind, label) => {
     for (const transportKind of ['local', 'relay'] as const) {
       const store = new ConnectionStore({ secureStorage: new MemorySecureStorage(), legacyStorage: legacyStorage(), now: () => 200, random: () => 0 });
@@ -266,7 +267,7 @@ describe('ConnectionStore', () => {
         : { url: `ws://192.168.1.2:18001/v1/${backendKind}/ws` };
       await store.upsert({ id: 'stable-native', backendKind, transportKind, label, ...identity, auth: { token: 'before' } });
       const refreshed = await store.upsert({ backendKind, transportKind, ...identity,
-        label: `${backendKind === 'codex' ? 'Codex' : 'Claude Code'} · New computer name`, auth: { token: 'after' } });
+        label: `${backendKind === 'codex' ? 'Codex' : backendKind === 'claude-code' ? 'Claude Code' : 'DeepSeek Harness'} · New computer name`, auth: { token: 'after' } });
       expect(refreshed).toMatchObject({ created: false, connection: { id: 'stable-native', label } });
       expect(store.getSnapshot().connections).toHaveLength(1);
       await store.createAdapter('stable-native', (record, descriptor) => {
@@ -276,7 +277,7 @@ describe('ConnectionStore', () => {
     }
   });
 
-  it.each(['codex', 'claude-code'] as const)('keeps different %s computers separate even with identical device labels', async backendKind => {
+  it.each(['codex', 'claude-code', 'deepseek-harness'] as const)('keeps different %s computers separate even with identical device labels', async backendKind => {
     const store = new ConnectionStore({ secureStorage: new MemorySecureStorage(), legacyStorage: legacyStorage(), now: () => 200, random: () => 0 });
     const label = `${backendKind === 'codex' ? 'Codex' : 'Claude Code'} · Studio Mac`;
     for (const gatewayId of ['first', 'second']) {

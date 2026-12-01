@@ -30,3 +30,13 @@ it('bounds documents and supports large native MCP catalogs with explicit unavai
   expect(validProfileReply('profile.mcp', [{ ...server, tools: [...server.tools, server.tools[0]] }])).toBe(false);
   expect(validProfileReply('profile.skills', { errorCount: 0, skills: [{ id: 's', name: 'Skill', description: '', scope: 'plugin', enabled: false, editable: false }] })).toBe(true);
 });
+
+it('keeps Codex instruction names by default and accepts another backend only through its explicit list', () => {
+  const claude = [{ id: 'a', name: 'CLAUDE.md', scope: 'project', exists: true }];
+  expect(validProfileReply('profile.instructions', [{ id: 'a', name: 'AGENTS.md', scope: 'project', exists: true }])).toBe(true);
+  expect(validProfileReply('profile.instructions', claude)).toBe(false);
+  const names = new Set(['AGENTS.md', 'CLAUDE.md']);
+  expect(validProfileReply('profile.instructions', claude, { instructionNames: names })).toBe(true);
+  expect(validProfileReply('profile.instructions', [{ id: 'b', name: 'notes.md', scope: 'project', exists: true }], { instructionNames: names })).toBe(false);
+  expect(validProfileReply('profile.instructions', 'corrupted', { instructionNames: names })).toBe(false);
+});

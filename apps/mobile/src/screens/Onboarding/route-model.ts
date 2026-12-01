@@ -18,6 +18,7 @@ export const ONBOARDING_DOCUMENTATION_URLS: Readonly<Record<PairableBackendKind,
   pi: 'https://github.com/p697/clawket/blob/main/docs/3.1/pi.md',
   codex: 'https://github.com/p697/clawket/blob/main/docs/3.1/codex.md',
   'claude-code': 'https://github.com/p697/clawket/blob/main/docs/3.1/claude-code.md',
+  'deepseek-harness': 'https://github.com/p697/clawket/blob/main/docs/3.1/deepseek-harness.md',
   'local-model': 'https://github.com/p697/clawket/blob/main/docs/3.0/15-local-model.md',
 });
 
@@ -54,6 +55,7 @@ export function normalizePairableBackendKind(
     pi: 'pi',
     codex: 'codex',
     'claude-code': 'claude-code',
+    'deepseek-harness': 'deepseek-harness',
   };
   return normalized[backendKind ?? 'openclaw'];
 }

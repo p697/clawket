@@ -410,6 +410,8 @@
   "This conversation came from your computer and is view-only here. Continue in a copy; the original stays unchanged.": "この会話はパソコンのもので、ここでは閲覧のみです。コピーして続けられ、元の会話は変更されません。",
   "This conversation is still open on your computer. Archive or exit it there to keep chatting here.": "この会話はまだパソコンで開かれています。パソコン側でアーカイブまたは終了すると、ここで続けられます。",
   "It’s still open on your computer. Archive or exit it there, then try again.": "まだパソコンで開かれています。アーカイブまたは終了してから、もう一度お試しください。",
+  "This conversation is open in {{product}} on your computer. Continue there, or quit {{product}} on your computer and check again.": "この会話はパソコンの {{product}} で開かれています。パソコンで続けるか、パソコンで {{product}} を終了してからもう一度確認してください。",
+  "It’s still open in {{product}} on your computer. Quit {{product}} there, then try again.": "まだパソコンの {{product}} で開かれています。{{product}} を終了してから、もう一度お試しください。",
   "Could not confirm whether this conversation is still open on your computer.": "この会話がまだパソコンで開かれているか確認できませんでした。",
   "This conversation’s project folder is unavailable on your computer.": "この会話のプロジェクトフォルダにパソコンからアクセスできません。",
   "I’ve closed it on my computer": "パソコンで閉じました",

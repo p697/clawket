@@ -264,6 +264,10 @@ Owner-authorized Codex work is specified in `docs/3.1/codex.md`. New device pair
 
 Owner-authorized Claude Code work is specified in `docs/3.1/claude-code.md`. Use the official Agent SDK and the installed unmodified CLI; authentication stays in Claude's native flow. Discover Desktop/CLI projects and histories read-only. An idle owner is still an owner; discovery and resume do not constitute live attach. Never take over an unknown or active owner, harvest Desktop credentials, or advertise unverified native control. Preserve existing backends and isolate any Claude Preview resources.
 
+## DeepSeek Harness 3.1 extension
+
+Owner-authorized DeepSeek Harness (`dsh`) work is specified in `docs/3.1/deepseek-harness.md`. The Bridge runs one Clawket-owned `dsh --profile acp` child (desktop-bundled runtime first, then the npm CLI) and reads `$DSH_HOME` history read-only. Never attach to the desktop's private Web Host or read its browser secret, and never start a second Web Host on the shared home (`workspace.json` has no cross-process lock). dsh's flock lease decides who writes a conversation; a refusal is `in_use`. Hold a conversation only while a turn runs or an approval waits. Preserve existing backends; DeepSeek Harness Registry/Relay resources are isolated per environment.
+
 ## Official Connection Domain Rule
 
 Official Registry/Relay URLs and saved-alias normalization use the pure `packages/bridge-core/src/official-relay.ts` map. New traffic uses `clawket.ai`; custom/self-hosted URLs remain supported. Keep old Workers routes during the compatibility stage and preserve backend/environment resource isolation. Domain retirement and distribution remain separate owner-authorized operations; see `docs/3.1/connection-domains.md`.

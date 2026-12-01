@@ -1,6 +1,6 @@
 /** Public service identities only. Keep this module free of Node/platform imports:
  * Mobile and Workers consume its source; the CLI consumes the compiled export. */
-export type OfficialRelayBackend = 'openclaw' | 'hermes' | 'codex' | 'claude-code' | 'pi' | 'local-model';
+export type OfficialRelayBackend = 'openclaw' | 'hermes' | 'codex' | 'claude-code' | 'pi' | 'deepseek-harness' | 'local-model';
 export type OfficialRelayEnvironment = 'production' | 'preview';
 
 export const OFFICIAL_RELAY_SERVICES = Object.freeze([
@@ -14,6 +14,8 @@ export const OFFICIAL_RELAY_SERVICES = Object.freeze([
   { backend: 'claude-code', environment: 'preview', registry: 'claude-code-registry-preview', relay: 'claude-code-relay-preview', worker: 'clawket-claude-code', suffix: '-preview' },
   { backend: 'pi', environment: 'production', registry: 'pi-registry', relay: 'pi-relay', worker: 'clawket-pi' },
   { backend: 'pi', environment: 'preview', registry: 'pi-registry-preview', relay: 'pi-relay-preview', worker: 'clawket-pi', suffix: '-preview' },
+  { backend: 'deepseek-harness', environment: 'production', registry: 'deepseek-harness-registry', relay: 'deepseek-harness-relay', worker: 'clawket-deepseek-harness' },
+  { backend: 'deepseek-harness', environment: 'preview', registry: 'deepseek-harness-registry-preview', relay: 'deepseek-harness-relay-preview', worker: 'clawket-deepseek-harness', suffix: '-preview' },
   // One isolated service, offered in every App environment; no Production twin.
   { backend: 'local-model', environment: 'preview', registry: 'local-model-registry', relay: 'local-model-relay', worker: 'clawket-local-model', suffix: '-preview' },
 ] as const);

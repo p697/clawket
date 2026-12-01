@@ -63,8 +63,15 @@ describe('canonical capability contract', () => {
     expect(resolveCapabilities('claude-code', { skills: true, thinkingLevels: true }).thinkingLevels).toBe(false);
   });
 
+  it('advertises only DeepSeek Harness operations its ACP Bridge implements', () => {
+    expect(resolveCapabilities('deepseek-harness')).toMatchObject({ chat: true, abort: true, history: true, sessions: true, sessionCreate: true, projects: true,
+      profileManagement: true, models: true, modelPerSession: true, thinkingLevels: true, skills: true, execApproval: true });
+    const unsupported = ['attachments', 'steer', 'sessionRename', 'sessionReset', 'sessionDelete', 'sessionBranch', 'agentQuestions', 'usage', 'cron'] as const;
+    for (const key of unsupported) expect(resolveCapabilities('deepseek-harness')[key]).toBeFalsy();
+  });
+
   it('lets every Bridge backend negotiate phone-started updates but never assumes them', () => {
-    for (const backend of ['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'local-model'] as const) {
+    for (const backend of ['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model'] as const) {
       expect(resolveCapabilities(backend).bridgeRemoteUpdate).toBe(true);
       expect(resolveCapabilities(backend, { bridgeRemoteUpdate: false }).bridgeRemoteUpdate).toBe(false);
     }

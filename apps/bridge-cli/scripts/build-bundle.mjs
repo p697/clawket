@@ -50,6 +50,8 @@ const args = [
   "qrcode-terminal",
   "--external",
   "tweetnacl",
+  "--external",
+  "yaml",
   `--define.process.env.CLAWKET_PACKAGE_DEFAULT_REGISTRY_URL=${JSON.stringify(packagedRegistryUrl)}`,
 ];
 

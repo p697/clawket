@@ -11,6 +11,7 @@ import { HermesAdapter } from './hermes';
 import { OpenClawAdapter } from './openclaw';
 import { CodexAdapter } from './codex';
 import { ClaudeCodeAdapter } from './claude-code';
+import { DeepSeekHarnessAdapter } from './deepseek-harness';
 import { PiAdapter } from './pi';
 import { LocalModelAdapter } from './local-model';
 
@@ -30,6 +31,7 @@ export function createConnectionAdapter(
   const isFreeSlot = descriptor.isFreeSlot;
   switch (record.backendKind) {
     case 'claude-code': return new ClaudeCodeAdapter(record, { isFreeSlot, previouslyReady: options.previouslyReady });
+    case 'deepseek-harness': return new DeepSeekHarnessAdapter(record, { isFreeSlot, previouslyReady: options.previouslyReady });
     case 'codex': return new CodexAdapter(record, { isFreeSlot, previouslyReady: options.previouslyReady });
     case 'pi': return new PiAdapter(record, { isFreeSlot, previouslyReady: options.previouslyReady });
     case 'local-model':

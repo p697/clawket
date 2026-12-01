@@ -378,11 +378,11 @@ describe('OnboardingScreen', () => {
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onSubmitPairing, onPlatformChosen })} />);
     // Chooser order (owner decision 2026-09-26): products first, the user's own model server last.
     expect(view.getByTestId('onboarding-backends').props.children.map((cell: { props: { children: { props: { testID: string } } } }) => cell.props.children.props.testID))
-      .toEqual(['onboarding-backend-openclaw', 'onboarding-backend-hermes', 'onboarding-backend-codex', 'onboarding-backend-claude-code', 'onboarding-backend-pi', 'onboarding-backend-local-model']);
+      .toEqual(['onboarding-backend-openclaw', 'onboarding-backend-hermes', 'onboarding-backend-codex', 'onboarding-backend-claude-code', 'onboarding-backend-pi', 'onboarding-backend-deepseek-harness', 'onboarding-backend-local-model']);
     // A local model is a server the user already runs; "No agent yet?" only lists products to install.
     fireEvent.press(view.getByTestId('onboarding-docs-toggle'));
     expect(view.getByTestId('onboarding-doc-options').props.children.map((link: { props: { testID: string } }) => link.props.testID))
-      .toEqual(['onboarding-doc-openclaw', 'onboarding-doc-hermes', 'onboarding-doc-codex', 'onboarding-doc-claude-code', 'onboarding-doc-pi']);
+      .toEqual(['onboarding-doc-openclaw', 'onboarding-doc-hermes', 'onboarding-doc-codex', 'onboarding-doc-claude-code', 'onboarding-doc-pi', 'onboarding-doc-deepseek-harness']);
     expect(view.queryByTestId('onboarding-doc-local-model')).toBeNull();
     fireEvent.press(view.getByTestId('onboarding-backend-local-model'));
     expect(onPlatformChosen).toHaveBeenCalledWith('local-model', 'home');
@@ -451,6 +451,14 @@ describe('OnboardingScreen', () => {
     fireEvent.press(view.getByTestId('onboarding-doc-claude-code'));
     expect(view.getByTestId('onboarding-install-method-desktop').props.accessibilityState).toEqual({ selected: true });
     expect(view.queryByTestId('onboarding-install-error')).toBeNull();
+
+    fireEvent.press(view.getByTestId('onboarding-doc-deepseek-harness'));
+    expect(view.getByText('www.deepseek.com/en/harness/')).toBeTruthy();
+    expect(view.getByText('Mac only for now.')).toBeTruthy();
+    expect(view.getByText('Open DeepSeek Harness and sign in')).toBeTruthy();
+    fireEvent.press(view.getByTestId('onboarding-install-method-cli'));
+    expect(view.getByText('npm install -g @deepseek-ai/dsh')).toBeTruthy();
+    expect(view.getByText('Run dsh web once and sign in')).toBeTruthy();
 
     fireEvent.press(view.getByTestId('onboarding-doc-openclaw'));
     expect(view.queryByTestId('onboarding-install-method')).toBeNull();
@@ -965,7 +973,7 @@ describe('OnboardingScreen', () => {
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined })} />);
     // Two columns of 52-point rows keep the official platforms above the home pairing actions.
     expect(flattenStyle(view.getByTestId('onboarding-backends').props.style)).not.toHaveProperty('gap');
-    for (const kind of ['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'local-model']) {
+    for (const kind of ['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model']) {
       const row = view.getByTestId(`onboarding-backend-${kind}`);
       const choiceStyle = flattenStyle(row.props.style);
       expect(choiceStyle.paddingVertical).toBe(Space.sm);

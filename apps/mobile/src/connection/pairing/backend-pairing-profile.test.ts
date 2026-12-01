@@ -38,7 +38,7 @@ jest.mock('../../services/analytics/events', () => ({
 
 function createRuntime(
   activeConnectionId: string | null = 'active-connection',
-  backendKind: 'openclaw' | 'hermes' | 'local-model' = 'openclaw',
+  backendKind: 'openclaw' | 'hermes' | 'local-model' | 'deepseek-harness' = 'openclaw',
 ) {
   return {
     getSnapshot: jest.fn(() => ({
@@ -101,6 +101,20 @@ describe('backend pairing profiles', () => {
       environment: 'preview',
     });
     expect(mockPairingFinished).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['production', 'https://deepseek-harness-registry.clawket.ai'],
+    ['preview', 'https://deepseek-harness-registry-preview.clawket.ai'],
+  ] as const)('routes a DeepSeek Harness code to its own %s Registry', async (environment, serverUrl) => {
+    const runtime = createRuntime('deepseek-connection', 'deepseek-harness');
+    const secureInvitation = createSecureInvitation();
+    await expect(connectBackendPairingCode({
+      backendKind: 'deepseek-harness', environment, debugMode: environment === 'preview', runtime, pairingCode: '123456', secureInvitation,
+    })).resolves.toEqual({ backendKind: 'deepseek-harness', connectionId: 'deepseek-connection' });
+    expect(secureInvitation.connectCode).toHaveBeenCalledWith({
+      serverUrl, pairingCode: '123456', expectedBackendKind: 'deepseek-harness', environment,
+    });
   });
 
   it('pairs a local model code in Production without Debug Mode through its dedicated Registry', async () => {
@@ -452,7 +466,7 @@ describe('backend pairing profiles', () => {
     }));
   });
 
-  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'local-model'] as const)(
+  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'deepseek-harness', 'pi', 'local-model'] as const)(
     'accepts the first matching parsed %s QR without needing a warm saved connection', async (backendKind) => {
       const raw = backendKind === 'hermes'
         ? { version: 1, kind: 'clawket_hermes_pair', server: 'https://custom.example', bridgeId: 'bridge', accessCode: 'synthetic' }

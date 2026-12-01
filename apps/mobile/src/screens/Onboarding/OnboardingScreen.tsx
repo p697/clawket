@@ -133,6 +133,7 @@ const PAIRING_INPUT_PRESENTATION: Readonly<Record<PairableBackendKind, {
   pi: { keyboardType: 'number-pad' },
   codex: { keyboardType: 'number-pad' },
   'claude-code': { keyboardType: 'number-pad' },
+  'deepseek-harness': { keyboardType: 'number-pad' },
 };
 
 export function OnboardingScreen({
@@ -214,15 +215,18 @@ export function OnboardingScreen({
     { ...BACKEND_OPTIONS[3], label: 'Pi' },
     { kind: 'codex' as const, label: 'Codex' },
     { kind: 'claude-code' as const, label: 'Claude Code' },
+    { kind: 'deepseek-harness' as const, label: 'DeepSeek Harness' },
   ] as const, [t]);
   // Chooser order (owner decision 2026-09-26): OpenClaw, Hermes, Codex, Claude Code, Pi,
-  // then the model server the user already runs (2026-09-19: installable products first).
+  // DeepSeek Harness (added 2026-12-01), then the model server the user already runs
+  // (2026-09-19: installable products first).
   const chooserRows = useMemo((): ReadonlyArray<{ kind: PairableBackendKind; label: string }> => [
     backendOptions[0],
     backendOptions[1],
     backendOptions[4],
     backendOptions[5],
     backendOptions[3],
+    backendOptions[6],
     backendOptions[2],
   ], [backendOptions, t]);
   // "No agent yet?" names follow the chooser order; each opens its install sheet.
@@ -319,6 +323,7 @@ export function OnboardingScreen({
     pi: t('123 456'),
     codex: t('123 456'),
     'claude-code': t('123 456'),
+    'deepseek-harness': t('123 456'),
   };
 
   const submitPairing = () => {
@@ -371,7 +376,7 @@ export function OnboardingScreen({
     if (!onCopyAgentPrompt) return;
     void Promise.resolve(onCopyAgentPrompt(agentPrompt, backendKind)).then(() => { flashAgentPromptCopied(); }, () => setLocalError(true));
   };
-  const backendLabel = backendKind === 'local-model' ? t('Local model') : backendKind === 'openclaw' ? 'OpenClaw' : backendKind === 'claude-code' ? 'Claude Code' : backendKind === 'codex' ? 'Codex' : backendKind === 'pi' ? 'Pi' : 'Hermes';
+  const backendLabel = backendKind === 'local-model' ? t('Local model') : backendKind === 'openclaw' ? 'OpenClaw' : backendKind === 'claude-code' ? 'Claude Code' : backendKind === 'deepseek-harness' ? 'DeepSeek Harness' : backendKind === 'codex' ? 'Codex' : backendKind === 'pi' ? 'Pi' : 'Hermes';
   const agentMethodAvailable = !choosing && backendKind !== 'local-model' && Boolean(onCopyAgentPrompt);
   const agentMethod = agentMethodAvailable && pairingMethod === 'agent';
   const codeVisible = agentMethod || codeExpanded;

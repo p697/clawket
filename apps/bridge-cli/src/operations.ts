@@ -7,7 +7,7 @@ import type { CliDoctorReport } from './diagnostics.js';
 import { showLogs, type LogSource } from './cli-logs.js';
 import { readCliVersion } from './metadata.js';
 
-export const BACKENDS = ['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'local-model'] as const;
+export const BACKENDS = ['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model'] as const;
 export type Backend = typeof BACKENDS[number];
 export function requestedBackend(args: string[]): Backend | undefined {
   const value = option(args, '--backend');
@@ -49,7 +49,7 @@ export async function productConnections(report: CliDoctorReport | undefined, pr
       : !report.hermesBridgeReachable ? 'Hermes Bridge is unreachable; inspect its logs and start the saved runtime.'
       : report.hermesApiReachable !== true ? 'The local Hermes API is unavailable or unverified.'
       : report.hermesRelayPaired && !report.hermesRelayRuntimeRunning ? 'The Hermes Relay runtime is stopped.' : null });
-  if (!backend || ['codex', 'claude-code', 'pi'].includes(backend)) {
+  if (!backend || ['codex', 'claude-code', 'pi', 'deepseek-harness'].includes(backend)) {
     const kind = backend as AgentBackend | undefined;
     const scoped = kind && (option(args, '--config') || option(args, '--project') || args.includes('--device'));
     const targets = scoped ? [selectAgentTarget(kind!, args)] : discoverAgentTargets(kind, previewOnly);
@@ -137,7 +137,7 @@ export function productLogSources(args: string[]): LogSource[] {
     sources.push({ name: 'hermes:bridge', path: paths.bridgeLogPath }, { name: 'hermes:relay', path: paths.relayLogPath },
       { name: 'hermes:bridge:stderr', path: paths.bridgeErrorLogPath }, { name: 'hermes:relay:stderr', path: paths.relayErrorLogPath });
   }
-  if (!backend || ['codex', 'claude-code', 'pi'].includes(backend)) {
+  if (!backend || ['codex', 'claude-code', 'pi', 'deepseek-harness'].includes(backend)) {
     const kind = backend as AgentBackend | undefined;
     const scoped = kind && (option(args, '--config') || option(args, '--project') || args.includes('--device'));
     const targets = scoped ? [selectAgentTarget(kind!, args)] : discoverAgentTargets(kind, args.includes('--preview'));

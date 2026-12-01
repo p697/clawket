@@ -491,6 +491,8 @@ it('bounds transport diagnostics and separates a recovery trigger from its under
   expect(sanitized).toEqual({ backend: 'other', transport: 'other', environment: 'other', event: 'other', phase: 'other', code: 'other' });
   expect(sanitizeAnalyticsEventProperties('transport_diagnostic', { backend: 'pi', event: 'close', phase: 'connecting', code: 'ws_error', close_code: 1006, elapsed_ms: 24, nativeError: privateText }))
     .toEqual({ backend: 'pi', event: 'close', phase: 'connecting', code: 'ws_error', close_code: 1006, elapsed_ms: 24 });
+  expect(sanitizeAnalyticsEventProperties('transport_diagnostic', { backend: 'deepseek-harness', event: 'close', phase: 'connecting', code: 'ws_error', close_code: 1006, elapsed_ms: 24 }))
+    .toMatchObject({ backend: 'deepseek-harness' });
   expect(sanitizeAnalyticsEventProperties('transport_diagnostic', { close_code: 999, elapsed_ms: -1 })).toEqual({});
   expect(sanitizeAnalyticsEventProperties('transport_diagnostic', { close_code: 5000, elapsed_ms: 86_400_001 })).toEqual({});
   expect(sanitizeAnalyticsEventProperties('reconnect', { backend: 'openclaw', transport: 'relay', reason: 'probe_failed', origin: 'health_probe', cause: 'socket_open_timeout', message: privateText }))

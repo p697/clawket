@@ -9,6 +9,7 @@ import {
   HermesAdapter,
   OpenClawAdapter,
 } from './index';
+import { DeepSeekHarnessAdapter } from './deepseek-harness';
 
 function record(backendKind: BackendKind): ConnectionRecord {
   const id = `${backendKind}-connection`;
@@ -40,6 +41,7 @@ describe('createConnectionAdapter', () => {
   it.each([
     ['openclaw', OpenClawAdapter],
     ['hermes', HermesAdapter],
+    ['deepseek-harness', DeepSeekHarnessAdapter],
   ] as const)('creates the %s adapter at the single backend dispatch point', (kind, Adapter) => {
     const value = record(kind);
     const adapter = createConnectionAdapter(value, descriptor(value, kind === 'hermes'));

@@ -384,8 +384,17 @@ describe('Pi pairing identity', () => {
   });
 });
 
+describe('DeepSeek Harness pairing identity', () => {
+  it('reads the compact Relay and the local LAN payloads as DeepSeek Harness', () => {
+    expect(parseQRPayload(JSON.stringify({ v: 2, k: 'cp', b: 'deepseek-harness', s: 'https://deepseek-harness-registry.clawket.ai', g: 'gw_test', a: 'access', n: 'DeepSeek Harness · Mac' })))
+      .toMatchObject({ backendKind: 'deepseek-harness', transportKind: 'relay', relay: { serverUrl: 'https://deepseek-harness-registry.clawket.ai', displayName: 'DeepSeek Harness · Mac' } });
+    expect(parseQRPayload(JSON.stringify({ version: 1, backendKind: 'deepseek-harness', mode: 'local', url: 'ws://192.168.1.2:17890/v1/deepseek-harness/ws', token: 'private', displayName: 'DeepSeek Harness · Mac' })))
+      .toMatchObject({ backendKind: 'deepseek-harness', transportKind: 'local', token: 'private', displayName: 'DeepSeek Harness · Mac' });
+  });
+});
+
 describe('Codex and Claude Code device labels', () => {
-  it.each([['codex', 'Codex'], ['claude-code', 'Claude Code']] as const)('%s carries the LAN label through scanning and saving', (backendKind, product) => {
+  it.each([['codex', 'Codex'], ['claude-code', 'Claude Code'], ['deepseek-harness', 'DeepSeek Harness']] as const)('%s carries the LAN label through scanning and saving', (backendKind, product) => {
     const displayName = `${product} · 工作室的 Mac mini`;
     const payload = parseQRPayload(JSON.stringify({ version: 1, backendKind, mode: 'local',
       url: `ws://192.168.1.2:18001/v1/${backendKind}/ws`, token: 'local-token', displayName: ` ${displayName} ` }));

@@ -16,6 +16,8 @@ import {
   OFFICIAL_CLAUDE_CODE_PREVIEW_REGISTRY_URL,
   OFFICIAL_CODEX_REGISTRY_URL,
   OFFICIAL_CODEX_PREVIEW_REGISTRY_URL,
+  OFFICIAL_DEEPSEEK_HARNESS_REGISTRY_URL,
+  OFFICIAL_DEEPSEEK_HARNESS_PREVIEW_REGISTRY_URL,
   resolveOfficialRelayEnvironment,
 } from '../../services/relay-environment';
 import { parsePairingLink } from '../../services/pairing-session';
@@ -32,7 +34,7 @@ import {
   type PairingPayloadAssessment,
 } from './gateway-scan-flow';
 
-export type PairingBackendKind = Extract<BackendKind, 'openclaw' | 'hermes' | 'local-model' | 'pi' | 'codex' | 'claude-code'>;
+export type PairingBackendKind = Extract<BackendKind, 'openclaw' | 'hermes' | 'local-model' | 'pi' | 'codex' | 'claude-code' | 'deepseek-harness'>;
 
 export type BackendPairingResult = Readonly<{
   backendKind: PairingBackendKind;
@@ -105,6 +107,17 @@ const BACKEND_PAIRING_PROFILES: Readonly<Record<PairingBackendKind, BackendPairi
     async connectLink(input) {
       const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'codex', environment: input.environment });
       return connected ? requireExpectedActiveConnection('codex', input.runtime) : null;
+    },
+  },
+  'deepseek-harness': {
+    reportsCodeOutcome: false,
+    async connectCode(input) {
+      const connected = await input.secureInvitation.connectCode({ serverUrl: input.environment === 'preview' ? OFFICIAL_DEEPSEEK_HARNESS_PREVIEW_REGISTRY_URL : OFFICIAL_DEEPSEEK_HARNESS_REGISTRY_URL, pairingCode: input.pairingCode, expectedBackendKind: 'deepseek-harness', environment: input.environment });
+      return connected ? requireExpectedActiveConnection('deepseek-harness', input.runtime) : null;
+    },
+    async connectLink(input) {
+      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'deepseek-harness', environment: input.environment });
+      return connected ? requireExpectedActiveConnection('deepseek-harness', input.runtime) : null;
     },
   },
   pi: {

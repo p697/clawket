@@ -5,8 +5,9 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { codexControl } from './codex-lifecycle.js';
 import { claudeControl } from './claude-code-lifecycle.js';
 import { piControl } from './pi-lifecycle.js';
+import { dshControl } from './deepseek-harness-lifecycle.js';
 
-export const AGENT_BACKENDS = ['codex', 'claude-code', 'pi'] as const;
+export const AGENT_BACKENDS = ['codex', 'claude-code', 'pi', 'deepseek-harness'] as const;
 export type AgentBackend = typeof AGENT_BACKENDS[number];
 export type AgentConfig = { project: string; device?: boolean; token: string; port: number; command: string; host: string; relay?: object };
 export type AgentTarget = { backend: AgentBackend; configPath: string; environment: string };
@@ -15,8 +16,8 @@ export type AgentStatus = AgentTarget & {
   state: 'ready' | 'stopped' | 'unverified' | 'invalid' | 'unpaired';
   modelConfigured: boolean | null; projectAvailable: boolean | null; logPath: string; finding: string | null;
 };
-export const agentLabels: Record<AgentBackend, string> = { codex: 'Codex', 'claude-code': 'Claude Code', pi: 'Pi' };
-const controls = { codex: codexControl, 'claude-code': claudeControl, pi: piControl };
+export const agentLabels: Record<AgentBackend, string> = { codex: 'Codex', 'claude-code': 'Claude Code', pi: 'Pi', 'deepseek-harness': 'DeepSeek Harness' };
+const controls = { codex: codexControl, 'claude-code': claudeControl, pi: piControl, 'deepseek-harness': dshControl };
 
 export function option(args: string[], name: string): string | undefined {
   const index = args.indexOf(name);

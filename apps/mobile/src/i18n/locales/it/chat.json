@@ -410,6 +410,8 @@
   "This conversation came from your computer and is view-only here. Continue in a copy; the original stays unchanged.": "Questa conversazione proviene dal computer e qui è di sola lettura. Continua in una copia; l’originale resta invariato.",
   "This conversation is still open on your computer. Archive or exit it there to keep chatting here.": "Questa conversazione è ancora aperta sul computer. Archiviala o escine lì per continuare qui.",
   "It’s still open on your computer. Archive or exit it there, then try again.": "È ancora aperta sul computer. Archiviala o escine lì, poi riprova.",
+  "This conversation is open in {{product}} on your computer. Continue there, or quit {{product}} on your computer and check again.": "Questa conversazione è aperta in {{product}} sul computer. Continua lì, oppure chiudi {{product}} sul computer e controlla di nuovo.",
+  "It’s still open in {{product}} on your computer. Quit {{product}} there, then try again.": "È ancora aperta in {{product}} sul computer. Chiudi {{product}} lì, poi riprova.",
   "Could not confirm whether this conversation is still open on your computer.": "Impossibile confermare se questa conversazione è ancora aperta sul computer.",
   "This conversation’s project folder is unavailable on your computer.": "La cartella del progetto di questa conversazione non è disponibile sul computer.",
   "I’ve closed it on my computer": "L’ho chiusa sul computer",

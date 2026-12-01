@@ -144,6 +144,7 @@
     "speech:test:integration": "vitest run --config tests/speech/vitest.config.ts",
     "speech:dev": "npm run --workspace @clawket/speech-worker dev",
     "test:claude-code:relay": "vitest run --config tests/claude-code-relay/vitest.config.ts",
+    "test:deepseek-harness:relay": "vitest run --config tests/deepseek-harness-relay/vitest.config.ts",
     "test:codex:relay": "vitest run --config tests/codex-relay/vitest.config.ts",
     "test:codex:integration": "npm exec --workspace packages/bridge-runtime -- vitest run src/codex/codex.integration.test.ts",
     "test:pi:integration": "npm exec --workspace packages/bridge-runtime -- vitest run src/pi/pi.integration.test.ts",

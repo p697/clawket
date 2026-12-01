@@ -35,7 +35,7 @@ const consume = (runtime: RelayRuntime, socket: Socket, text = ping, now = 1_000
   consumeClientHeartbeatControl(runtime, asWs(socket), binary ? new TextEncoder().encode(text).buffer : text, text, now);
 
 describe('negotiated same-socket full-client heartbeat', () => {
-  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'local-model'])('echoes %s without touching owner health or legacy ACK time', backend => {
+  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model'])('echoes %s without touching owner health or legacy ACK time', backend => {
     const { runtime, owner, phone } = setup(backend);
     const before = { ...phone.deserializeAttachment() };
     expect(consume(runtime, phone)).toBe(true);
@@ -121,7 +121,7 @@ describe('negotiated same-socket full-client heartbeat', () => {
     expect(send).toHaveBeenCalledTimes(4);
     expect(phone.deserializeAttachment().lastClientPingAt).toBe(1_000);
   });
-  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi'])('echoes distinct jitter-compressed %s client probes', backend => {
+  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness'])('echoes distinct jitter-compressed %s client probes', backend => {
     const { runtime, phone } = setup(backend);
     const second = 'fedcba9876543210fedcba9876543210';
     consume(runtime, phone, ping, 1_800);

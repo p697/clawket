@@ -105,7 +105,8 @@ function InstallSteps({
   const { finish, finishNote } = resolveFinishStep(t, backendKind, desktop !== null);
   const desktopNote = backendKind === 'codex'
     ? t('Codex comes with the ChatGPT desktop app. Mac only for now.')
-    : t('For Mac and Windows');
+    : backendKind === 'deepseek-harness' ? t('Mac only for now.')
+      : t('For Mac and Windows');
 
   return (
     <View style={styles.body}>
@@ -146,6 +147,8 @@ function resolveFinishStep(
         : { finish: t('Run claude and sign in with your Claude account') };
     case 'pi':
       return { finish: t('Run pi in your project folder, then type /login') };
+    case 'deepseek-harness':
+      return { finish: desktop ? t('Open DeepSeek Harness and sign in') : t('Run dsh web once and sign in') };
     case 'hermes':
       return { finish: t('Run hermes setup and choose a model') };
     case 'openclaw':

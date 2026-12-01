@@ -105,10 +105,10 @@ describe('WelcomeScreen', () => {
   it('leads with every pairable agent product as stacked marks and names', () => {
     const view = render(<WelcomeScreen onConnect={jest.fn()} />);
 
-    expect(WELCOME_AGENTS.map((agent) => agent.platform)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi']);
+    expect(WELCOME_AGENTS.map((agent) => agent.platform)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness']);
     const discs = view.UNSAFE_getAllByType('PlatformDisc' as unknown as React.ComponentType);
-    expect(discs.map((disc) => disc.props.platform)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi']);
-    expect(view.getByTestId('welcome-agent-names').props.children).toBe('OpenClaw · Hermes · Codex · Claude Code · Pi');
+    expect(discs.map((disc) => disc.props.platform)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness']);
+    expect(view.getByTestId('welcome-agent-names').props.children).toBe('OpenClaw · Hermes · Codex · Claude Code · Pi · DeepSeek Harness');
     expect(view.getByText('The agents on your computer,\nall in one app')).toBeTruthy();
     // Marks overlap their left neighbour and keep the names' left-to-right order in every locale.
     const styleOf = (testID: string) => Object.assign({}, ...[view.getByTestId(testID, { includeHiddenElements: true }).props.style].flat().filter(Boolean));

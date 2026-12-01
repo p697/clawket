@@ -18,7 +18,7 @@ describe('Onboarding model', () => {
   it('uses backend defaults and reserves discovery for a terminal', () => {
     expect(getDefaultPairingMethod('openclaw')).toBe('agent');
     expect(getDefaultPairingMethod('hermes')).toBe('agent');
-    for (const backend of ['codex', 'claude-code', 'pi', 'local-model'] as const) {
+    for (const backend of ['codex', 'claude-code', 'deepseek-harness', 'pi', 'local-model'] as const) {
       expect(getDefaultPairingMethod(backend)).toBe('terminal');
     }
     expect(PAIRING_CHOOSE_COMMAND).toBe('npx @p697/clawket@latest pair choose');
@@ -38,6 +38,8 @@ describe('Onboarding model', () => {
     expect(buildBackendPairingCommand('hermes', command)).toBe(`${command} --backend hermes`);
     expect(buildBackendPairingCommand('codex', command)).toBe(`${command} --backend codex`);
     expect(buildBackendPairingCommand('claude-code', command)).toBe(`${command} --backend claude-code`);
+    expect(buildBackendPairingCommand('deepseek-harness', command)).toBe('npx @p697/clawket@latest pair --backend deepseek-harness');
+    expect(buildBackendPairingCommand('deepseek-harness', `${command} --preview`)).toBe(`${command} --preview --backend deepseek-harness`);
     expect(buildBackendPairingCommand('pi', `${command} --preview`)).toBe(`${command} --backend pi`);
     expect(buildBackendPairingCommand('openclaw', `${command} --preview`)).toBe(`${command} --preview --backend openclaw`);
   });
@@ -68,6 +70,8 @@ describe('Onboarding model', () => {
     expect(isVerificationCodeComplete('1234567')).toBe(false);
     expect(isVerificationCodeComplete('ab1c-2o34', 'hermes')).toBe(false);
     expect(isVerificationCodeComplete('ABC 234', 'hermes')).toBe(true);
+    expect(isVerificationCodeComplete('123 456', 'deepseek-harness')).toBe(true);
+    expect(isVerificationCodeComplete('ABC 234', 'deepseek-harness')).toBe(false);
   });
 
   it('preserves legacy encrypted OpenClaw codes without changing Hermes code semantics', () => {

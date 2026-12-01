@@ -127,7 +127,7 @@ async function register(backendCase: BackendCase, env: unknown) {
 
 describe('Registry backend contract matrix', () => {
   it.each([
-    ['codex', 'Codex'], ['claude-code', 'Claude Code'],
+    ['codex', 'Codex'], ['claude-code', 'Claude Code'], ['deepseek-harness', 'DeepSeek Harness'],
   ])('carries refreshed %s device names to new claims without retiring old clients', async (backend, product) => {
     const { env, selectedKv } = createEnv(BACKENDS[0], { RELAY_BACKEND: backend });
     const registeredResponse = await postJson('/v1/pair/register', { displayName: product }, env);

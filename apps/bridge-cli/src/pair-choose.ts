@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { inspectClaudeInstallation, inspectCodexInstallation, inspectPiInstallation } from '@clawket/bridge-runtime';
+import { inspectClaudeInstallation, inspectCodexInstallation, inspectDshInstallation, inspectPiInstallation } from '@clawket/bridge-runtime';
 import { startupFailureText } from './agent-startup.js';
 
-export type PairChoiceBackend = 'openclaw' | 'hermes' | 'codex' | 'claude-code' | 'pi';
+export type PairChoiceBackend = 'openclaw' | 'hermes' | 'codex' | 'claude-code' | 'pi' | 'deepseek-harness';
 export type PairChoice = Readonly<{
   backend: PairChoiceBackend;
   name: string;
@@ -25,6 +25,7 @@ type DiscoveryInput = Readonly<{
     codex: (command: string) => Promise<unknown>;
     claude: (command: string) => Promise<unknown>;
     pi: (command: string) => Promise<unknown>;
+    dsh?: (command: string) => Promise<unknown>;
   }>;
 }>;
 
@@ -53,6 +54,7 @@ export async function discoverPairChoices(input: DiscoveryInput): Promise<PairCh
   const cwd = input.cwd ?? process.cwd();
   const codexConfig = join(home, '.clawket', 'codex', 'device', 'production', 'runtime.json');
   const claudeConfig = join(home, '.clawket', 'claude-code', 'device', 'production', 'runtime.json');
+  const dshConfig = join(home, '.clawket', 'deepseek-harness', 'device', 'production', 'runtime.json');
   let piProject = cwd;
   try { piProject = realpathSync(cwd); } catch { /* The selected Pi folder is checked later. */ }
   const piId = createHash('sha256').update(piProject).digest('hex').slice(0, 16);
@@ -61,11 +63,13 @@ export async function discoverPairChoices(input: DiscoveryInput): Promise<PairCh
     codex: inspectCodexInstallation,
     claude: inspectClaudeInstallation,
     pi: inspectPiInstallation,
+    dsh: inspectDshInstallation,
   };
   const native = await Promise.allSettled([
     inspect.codex(savedCommand(codexConfig, 'command') ?? 'codex'),
     inspect.claude(savedCommand(claudeConfig, 'command') ?? 'claude'),
     inspect.pi(savedCommand(piConfig, 'command') ?? 'pi'),
+    (inspect.dsh ?? inspectDshInstallation)(savedCommand(dshConfig, 'command') ?? 'dsh'),
   ]);
   const nativeChoice = (index: number, backend: PairChoiceBackend, name: string, config: string, detail: string): PairChoice => {
     const result = native[index];
@@ -73,7 +77,8 @@ export async function discoverPairChoices(input: DiscoveryInput): Promise<PairCh
     return {
       backend, name, available: result.status === 'fulfilled', configured: existsSync(config),
       detail: result.status === 'fulfilled' ? detail : backend === 'codex' ? 'Codex CLI or supported desktop app unavailable'
-        : backend === 'claude-code' ? 'Claude Desktop runtime or CLI unavailable or unsupported' : 'CLI unavailable or unsupported',
+        : backend === 'claude-code' ? 'Claude Desktop runtime or CLI unavailable or unsupported'
+          : backend === 'deepseek-harness' ? 'DeepSeek Harness desktop app or CLI unavailable or unsupported' : 'CLI unavailable or unsupported',
       ...(reason ? { reason } : {}),
     };
   };
@@ -84,6 +89,7 @@ export async function discoverPairChoices(input: DiscoveryInput): Promise<PairCh
     nativeChoice(0, 'codex', 'Codex', codexConfig, 'Computer'),
     nativeChoice(1, 'claude-code', 'Claude Code', claudeConfig, 'Computer'),
     nativeChoice(2, 'pi', 'Pi', piConfig, piCount ? `${piCount} configured project${piCount === 1 ? '' : 's'}` : 'Choose a project'),
+    nativeChoice(3, 'deepseek-harness', 'DeepSeek Harness', dshConfig, 'Computer'),
   ];
 }
 
