@@ -30,9 +30,8 @@ describe('pair choose', () => {
       { backend: 'codex', available: true, configured: true },
       { backend: 'claude-code', available: false, configured: false },
       { backend: 'pi', available: true, configured: true },
-      { backend: 'deepseek-harness', available: true, configured: false },
     ]);
-    expect(inspect.dsh).toHaveBeenCalledWith('dsh');
+    expect(inspect.dsh).not.toHaveBeenCalled();
     expect(inspect.codex).toHaveBeenCalledWith('/custom/codex');
     expect(inspect.pi).toHaveBeenCalledWith('/custom/pi');
     expect(inspect.claude).toHaveBeenCalledWith('claude');
@@ -40,6 +39,20 @@ describe('pair choose', () => {
     expect(choices.find(choice => choice.backend === 'claude-code')?.reason).toBe('missing');
     expect(choices.find(choice => choice.backend === 'codex')).not.toHaveProperty('reason');
     expect(JSON.stringify(choices)).not.toContain('do-not-print');
+  });
+
+  it('lists DeepSeek Harness only where it is already paired, until a store App can pair it', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'clawket-choose-')); roots.push(root);
+    const inspect = { codex: vi.fn(async () => ({})), claude: vi.fn(async () => ({})), pi: vi.fn(async () => ({})), dsh: vi.fn(async () => ({})) };
+    const input = { home: root, cwd: root, openclaw: { available: false, configured: false }, hermes: { available: false, configured: false }, inspect };
+    expect((await discoverPairChoices(input)).map(choice => choice.backend)).not.toContain('deepseek-harness');
+    expect(inspect.dsh).not.toHaveBeenCalled();
+    const directory = join(root, '.clawket', 'deepseek-harness', 'device', 'production'); mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, 'runtime.json'), JSON.stringify({ command: '/custom/dsh', token: 'do-not-print' }));
+    const saved = await discoverPairChoices(input);
+    expect(saved.find(choice => choice.backend === 'deepseek-harness')).toMatchObject({ available: true, configured: true });
+    expect(inspect.dsh).toHaveBeenCalledWith('/custom/dsh');
+    expect(JSON.stringify(saved)).not.toContain('do-not-print');
   });
 
   it('accepts a detected Desktop runtime and preserves an explicit saved Claude command', async () => {

@@ -492,7 +492,7 @@ async function handlePairChoose(args: string[]): Promise<void> {
 }
 
 function printPairChooseHint(): void {
-  console.log('\nTo find and choose Codex, Claude Code, Pi, DeepSeek Harness or another Agent, run: clawket pair choose');
+  console.log('\nTo find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair choose');
 }
 
 /** One live line per backend; each perform* step names what the terminal is waiting for. */
@@ -522,7 +522,7 @@ async function handlePairCommand(args: string[], jsonOutput: boolean): Promise<v
   if (backends.length === 0) {
     throw new Error(
       'No OpenClaw or Hermes installation was detected on this machine. '
-      + 'To pair Codex, Claude Code, Pi or DeepSeek Harness, run `npx @p697/clawket@latest pair choose`, or add `--backend codex`, `--backend claude-code`, `--backend pi` or `--backend deepseek-harness`.',
+      + 'To pair Codex, Claude Code or Pi, run `npx @p697/clawket@latest pair choose`, or add `--backend codex`, `--backend claude-code` or `--backend pi`.',
     );
   }
 
@@ -2433,7 +2433,7 @@ function printHelp(): void {
     'clawket local-model pair --llama-server <executable> --models-preset <file.ini> [--base-url <loopback-url>]',
     'clawket local-model run [--config <file.json>]',
     'clawket pair choose   Discover and select one installed Agent (interactive terminal)',
-    'clawket pair [--backend <openclaw|hermes|codex|claude-code|pi|deepseek-harness>] [--preview] [--open] [backend-specific options]',
+    'clawket pair [--backend <openclaw|hermes|codex|claude-code|pi>] [--preview] [--open] [backend-specific options]',
     'clawket pair          Without --backend, keep the legacy OpenClaw/Hermes automatic pairing flow',
     'clawket pair local [--backend <openclaw|hermes>] [--url <ws://host:port>] [--public-host <192.168.x.x>] [--port <4319>] [--qr-file <path>] [--json]',
     'clawket pair --local [--backend <openclaw|hermes>] [--url <ws://host:port>] [--public-host <192.168.x.x>] [--port <4319>] [--qr-file <path>] [--json]',
@@ -2454,8 +2454,6 @@ function printHelp(): void {
     'clawket run [--preview] [--gateway-url <ws://127.0.0.1:18789>] [--replace]',
     'clawket claude-code pair [--local] [--project <directory>] [--preview]',
     'clawket claude-code <start|restart|stop|status|doctor|logs|reset>',
-    'clawket deepseek-harness pair [--local] [--preview]',
-    'clawket deepseek-harness <start|restart|stop|status|doctor|logs|reset>',
     'clawket codex pair [--local] [--project <directory>] [--registry <url>] [--qr-file <path>]',
     'clawket codex <start|restart|stop|status|doctor|logs|reset> [--project <directory>]',
     'clawket pi pair [--local] [--project <directory>] [--registry <url>] [--port <port>] [--qr-file <path>]',

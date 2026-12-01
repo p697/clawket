@@ -1,5 +1,8 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-01 Bridge 3.1.21 版本准备（负责人授权「发布新的 Bridge」，并选择先隐藏 DeepSeek Harness 再发）。
+  - 只把 CLI 清单/锁文件/发布守卫升到 3.1.21。带上 #321（Codex 电脑占用不再误报权限）与 #314（Bridge 运行时依赖补丁）；#320 DeepSeek Harness 随包发出，但商店 App 尚不支持，所以 `pair choose` 只在已有生产配对的电脑上列出它，提示和帮助里不提，`--backend deepseek-harness` 仍可用于测试。App 支持后的 Bridge 版本再恢复列出。范围与门禁见 `docs/3.1/bridge-3.1.21-release.md`。npm 发布需负责人完成安全验证。
+
 - 2026-12-01 Codex：电脑占着的对话不再误报「重新选择权限」，手机打开时直接提示「正在电脑上使用」并可复制续聊；「检查设置」按钮每次都能打开面板。
   - 起因（负责人真机报告）：在电脑上开的 Codex 对话里，从手机发消息被拦为 "Choose permissions again before sending"；选完权限后仍卡住，不能发新消息，「检查设置」点了没反应。
   - 根因：负责人 Mac 上 ChatGPT 桌面版内置的 Codex（0.171.0-alpha.13.2）会一直占着它打开过的每条对话的写入锁（实测 7 把，最早一把一天前），且桌面 IPC 拒绝连接，没有可转发的 broker。Bridge 接手前先立起权限保护，接手被原生以 "already has an active writer" 拒绝后没有撤销，于是锁冲突被当成权限问题；手机上选权限会再次接手、再次被拒，保护永远解不开。
