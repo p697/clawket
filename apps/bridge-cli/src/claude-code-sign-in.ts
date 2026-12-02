@@ -11,9 +11,10 @@ export interface ClaudeSignInDeps {
   write(text: string): void;
 }
 
+// Resolved at call time: modules that import this one may mock the runtime without these exports.
 const defaults: ClaudeSignInDeps = {
-  installation: inspectClaudeInstallation,
-  signInState: inspectClaudeSignIn,
+  installation: command => inspectClaudeInstallation(command),
+  signInState: executable => inspectClaudeSignIn(executable),
   signIn: executable => new Promise<void>(resolve => {
     const invocation = claudeCommand(executable, ['auth', 'login']);
     const child = spawn(invocation.command, invocation.args, { stdio: 'inherit', windowsHide: false });
