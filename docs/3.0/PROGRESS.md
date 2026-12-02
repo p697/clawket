@@ -1,5 +1,7 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-02 Bridge 3.1.22：负责人授权发布（「发布 3.1.22」），内容为 #326 的 Claude Code 登录检查与提示、桌面版新目录识别和会话来源字段。本 PR 只改版本号与发布守卫；发布结果另行记录。见 `docs/3.1/bridge-3.1.22-release.md`。
+
 - 2026-12-02 Claude Code：手机发送失败「Failed to authenticate」查清并修复；Codex / Claude Code 会话标出来源。
   - 根因：桌面版只把自己的登录交给它启动的进程，Clawket 启动的任何 Claude Code（包括桌面版自带的程序）都只能用 Claude Code 自己的登录。本机这份登录续期失败后被清空，桌面版照常可用，手机每次发送都被拒。旧文档「优先用桌面版程序即可用上桌面版登录」的假设不成立，已更正。
   - Bridge：配对前检查 `claude auth status`，没登录时在终端里直接拉起官方 `claude auth login`；`status/doctor` 显示登录状态；登录失效的回复改为固定的本地化提示，历史里同样显示。修复桌面版 2.1.33x 新目录结构（`<版本>/<构建>/claude.app`），此前一直退回 11 月的旧命令行。
