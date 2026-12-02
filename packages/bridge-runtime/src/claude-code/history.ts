@@ -1,7 +1,9 @@
 import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { ChatMessage } from '@clawket/agent-protocol';
 import { claudeModelId } from './models.js';
-import { CLAUDE_SIGNED_OUT_NOTICE } from './executable.js';
+
+/** Fixed text the phone localizes; never Claude's raw provider error. */
+export const CLAUDE_SIGNED_OUT_NOTICE = 'Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.';
 
 /** Fixed notice for a turn Claude Code refused because it is signed out; live runs and history share its identity. */
 export function claudeSignedOutNotice(nativeId: string): Pick<ChatMessage, 'id' | 'text'> & { role: 'system' } {

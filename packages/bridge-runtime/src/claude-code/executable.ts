@@ -159,5 +159,3 @@ export function claudeSignInCommand(executable: string, searchPath = process.env
     .some(directory => names.some(name => existsSync(join(directory, name))));
   return onPath ? 'claude auth login' : `"${executable}" auth login`;
 }
-
-export const CLAUDE_SIGNED_OUT_NOTICE = 'Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.';
