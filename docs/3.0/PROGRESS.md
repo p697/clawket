@@ -4,7 +4,8 @@
   - 负责人报告：连上 Claude Code / Codex 后翻看较长的历史，滚动经常突然失去惯性，时有时无。
   - 根因：10-04 起普通阅读的第一次拖动就由 App 自己的阅读锚点接管位置修正（FlashList 自带的保持位置随之关闭）。往上翻时，上方新进入渲染范围的消息由估算高度换成实测高度，锚点就用 JS `scrollToOffset` 把位置拉回。这个调用在 iOS 上是 `setContentOffset:animated:NO`，会立刻停掉减速，并顺带发出一次「惯性结束」；Android 上会 `forceFinished`。是否发生取决于上方消息的估算误差，所以时有时无。与顶部自动加载更早消息无直接关系，那条路径只在新一页拼上来时修正一次。
   - 修复：Thread 列表改用自己的滚动容器 `TimelineScrollView`（FlashList `renderScrollComponent`）。锚点接管后，容器内放一个不可见的锚点视图并开启原生 `maintainVisibleContentPosition`；普通阅读的修正改为按锚点行的布局变化移动这个视图，由 RN 原生在同一次挂载里调整偏移，iOS 直接设 `contentOffset`、Android 用 `scrollToPreservingMomentum`，惯性保留。这与 FlashList 自带保持位置的做法相同。新一页拼接、未确认的偏移指令、预备窗口仍走原来的精确偏移指令；Web 或锚点未挂载时回退。
-  - 验证（逐文件 in-band）：`useHistoryScrollAnchor` 34（新增 5：原生位移、多次收敛只移增量、惯性后的新位置不被拉回、拼页仍用精确指令、未挂载回退）、真实 FlashList RecyclerView 合约 3（新增 1）、`ThreadView` 229、`historyPrependNativeStages` 5、`useChatGeometryQa` 15；Mobile 类型检查通过。需要新版 App 才到用户手里。
+  - 验证（逐文件 in-band）：`useHistoryScrollAnchor` 34（新增 5：原生位移、多次收敛只移增量、惯性后的新位置不被拉回、拼页仍用精确指令、未挂载回退）、真实 FlashList RecyclerView 合约 3（新增 1）、`ThreadView` 229、`historyPrependNativeStages` 5、`useChatGeometryQa` 15；Mobile 类型检查通过。
+  - 模拟器对比（11-21 的 QA 模拟器 App 换入当前 JS，原生代码之后未变；只读打开一条较长的 Claude Code 桌面版对话，Maestro 同一快速上甩各 4 次并录屏逐帧测位移）：修复前每次只滑 0.1–0.35 秒就硬停，随后列表跳回对话底部，两轮都复现；修复后每次 1.6–2.3 秒平滑减速，一路翻到更早的消息，不再跳回。未在真机验证；需要新版 App 才到用户手里。
 
 - 2026-12-02 Mobile：React Native iOS 3.2.0（3）于 11:51 日本时间上传 TestFlight。构建源为当时最新 `main` 的 `c9389e6a`，[必需 CI](https://github.com/p697/clawket/actions/runs/46795267204) 全部通过，App Store Connect 确认收到并开始处理。
   - 用 Xcode `agvtool new-version -all 3` 同步 Expo 生成项目的构建号后重新归档。正式配置、主应用和两个扩展的版本及签名均通过校验。归档、源码映射、审计和上传日志保存在 Lucy-SSD。
