@@ -228,6 +228,7 @@
   "Collapse JSON": "Згорнути JSON",
   "Result unavailable": "Результат недоступний",
   "Model authentication failed. Sign in again on your computer.": "Помилка автентифікації моделі. Увійдіть знову на комп’ютері.",
+  "Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.": "Claude Code на комп’ютері потрібно увійти. Виконайте claude auth login у терміналі на комп’ютері: вхід у Claude Desktop не передається іншим застосункам.",
   "The model account has insufficient credits or quota.": "На обліковому записі моделі недостатньо кредитів або квоти.",
   "The model is rate limited. Try again shortly.": "Для моделі діє обмеження частоти запитів. Спробуйте трохи пізніше.",
   "Reply failed": "Відповідь не отримано",

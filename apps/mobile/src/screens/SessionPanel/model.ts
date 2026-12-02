@@ -39,6 +39,8 @@ export type SessionPanelRow = SessionBoardRow & Readonly<{
   activityState?: SessionActivity['state'];
   attention: Exclude<SessionDescriptor['attention'], undefined>;
   source: Exclude<SessionDescriptor['source'], undefined> | null;
+  /** Computer-side client a native conversation began in; null for Clawket's own and unknown ones. */
+  nativeOrigin?: Exclude<SessionDescriptor['nativeOrigin'], undefined> | null;
   allowedActions: SessionActions;
   pinned: boolean;
   unread: boolean;
@@ -145,6 +147,7 @@ export function buildSessionPanelRows(
         hasActiveRun: (options?.live ?? group.source === 'live') && (session.hasActiveRun || Boolean(options?.runActivities?.some(activity => activity.connectionId === session.connectionId && activity.sessionKey === session.key))),
         attention: (options?.live ?? group.source === 'live') ? session.attention ?? null : session.attention === 'error' ? 'error' : null,
         source: session.source ?? null,
+        nativeOrigin: session.nativeOrigin ?? null,
         allowedActions: { ...session.allowedActions },
         pinned: pinnedKeys.has(session.key),
         unread: unreadKeys.has(session.key),

@@ -264,5 +264,8 @@
   "Projects": "Proyectos",
   "Choose a project": "Elegir un proyecto",
   "Search projects": "Buscar proyectos",
-  "Next": "Siguiente"
+  "Next": "Siguiente",
+  "Desktop app": "App de escritorio",
+  "Command line": "Línea de comandos",
+  "IDE": "IDE"
 }

@@ -18,6 +18,22 @@ describe('Claude native history', () => {
     ])).toBe('claude-new');
   });
 
+  it('shows a fixed sign-in notice for Claude’s synthetic signed-out replies, keeping other replies verbatim', () => {
+    const synthetic = (uuid: string, text: string, model = '<synthetic>') => ({ ...message('assistant', uuid, []),
+      timestamp: '2026-12-02T00:45:00.000Z', message: { model, content: [{ type: 'text', text }] } }) as SessionMessage;
+    const rows = claudeHistory([
+      synthetic('expired', 'Failed to authenticate: OAuth session expired and could not be refreshed'),
+      synthetic('logged-out', 'Not logged in · Please run /login'),
+      synthetic('quoted', 'Failed to authenticate is what the log said', 'claude-opus-5-5'),
+      synthetic('overloaded', 'API Error: overloaded'),
+    ]);
+    expect(rows.map(row => [row.id, row.role])).toEqual([
+      ['claude-signed-out:expired', 'system'], ['claude-signed-out:logged-out', 'system'],
+      ['quoted:text:0', 'assistant'], ['overloaded:text:0', 'assistant'],
+    ]);
+    expect(rows[0]).toMatchObject({ text: expect.stringContaining('claude auth login'), timestampMs: Date.parse('2026-12-02T00:45:00.000Z') });
+  });
+
   it('uses only native-completed model switches, and withdraws stale evidence after an unknown switch', () => {
     const prior = { ...message('assistant', 'reply', []), message: { model: 'claude-prior', content: [] } };
     const switched = message('user', 'switch', '<local-command-stdout>Set model to `sonnet (claude-next)`</local-command-stdout>');

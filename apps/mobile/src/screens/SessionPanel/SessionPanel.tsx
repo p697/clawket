@@ -232,6 +232,17 @@ function SessionTile({
   );
 }
 
+/** Where a computer-side conversation began; Clawket's own conversations carry no label. */
+function nativeOriginLabel(origin: SessionPanelRow['nativeOrigin'], t: (key: string) => string): string | undefined {
+  switch (origin) {
+    case 'desktop': return t('Desktop app');
+    case 'cli': return t('Command line');
+    case 'ide': return t('IDE');
+    case 'openclaw': return 'OpenClaw';
+    default: return undefined;
+  }
+}
+
 const SessionRow = memo(function SessionRow({
   activityActive,
   row,
@@ -263,6 +274,8 @@ const SessionRow = memo(function SessionRow({
     onOpenActions(row);
   };
   const projectName = showProject ? row.project?.name : undefined;
+  // Origin and project share the leading slot of the preview line: "Desktop app · project · preview".
+  const place = [nativeOriginLabel(row.nativeOrigin, t), projectName].filter(Boolean).join(' · ') || undefined;
   const working = activityActive && sessionPanelRowWorking(row);
   const attention = activityActive || row.attention === 'error' ? row.attention : null;
   const waiting = activityActive && row.activityState === 'waiting';
@@ -322,14 +335,14 @@ const SessionRow = memo(function SessionRow({
             {relativeTime(row.updatedAt, translateRelativeTime)}
           </Text>
         </View>
-        {projectName || preview || signal ? (
+        {place || preview || signal ? (
           <View style={styles.previewRow}>
-            {projectName ? <Text
-              testID={`session-panel-row-${row.id}-project`}
+            {place ? <Text
+              testID={`session-panel-row-${row.id}-${projectName ? 'project' : 'origin'}`}
               style={[styles.rowProject, preview ? styles.projectWithPreview : styles.previewSpacer, { color: theme.colors.inkSecondary }]}
               numberOfLines={1}
-            >{projectName}</Text> : null}
-            {projectName && preview ? <Text style={[styles.projectSeparator, { color: theme.colors.inkTertiary }]} accessibilityElementsHidden importantForAccessibility="no">·</Text> : null}
+            >{place}</Text> : null}
+            {place && preview ? <Text style={[styles.projectSeparator, { color: theme.colors.inkTertiary }]} accessibilityElementsHidden importantForAccessibility="no">·</Text> : null}
             {preview ? (
               <Text
                 testID={`session-panel-row-${row.id}-preview`}
@@ -341,7 +354,7 @@ const SessionRow = memo(function SessionRow({
               >
                 {preview}
               </Text>
-            ) : !projectName ? (
+            ) : !place ? (
               <View style={styles.previewSpacer} />
             ) : null}
             {signal}

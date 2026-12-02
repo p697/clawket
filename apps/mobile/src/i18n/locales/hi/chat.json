@@ -228,6 +228,7 @@
   "Collapse JSON": "JSON छोटा करें",
   "Result unavailable": "परिणाम उपलब्ध नहीं",
   "Model authentication failed. Sign in again on your computer.": "मॉडल प्रमाणीकरण विफल। अपने कंप्यूटर पर फिर से साइन इन करें।",
+  "Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.": "आपके कंप्यूटर पर Claude Code को साइन इन करना होगा। कंप्यूटर के टर्मिनल में claude auth login चलाएँ; Claude Desktop का साइन-इन दूसरे ऐप्स के साथ साझा नहीं होता।",
   "The model account has insufficient credits or quota.": "मॉडल खाते में पर्याप्त क्रेडिट या कोटा नहीं है।",
   "The model is rate limited. Try again shortly.": "मॉडल पर दर सीमा लागू है। थोड़ी देर बाद फिर कोशिश करें।",
   "Reply failed": "जवाब विफल",

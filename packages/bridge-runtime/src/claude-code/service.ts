@@ -6,6 +6,7 @@ import { InteractionAttention } from '../interaction-attention.js';
 import { readPromptIdentity, recordedPromptStatus } from '../prompt-status.js';
 import { sessionPreview } from '../session-preview.js';
 import { ClaudeFault } from './errors.js';
+import { inspectClaudeSignIn, type ClaudeSignIn } from './executable.js';
 import { EventEmitter } from 'node:events';
 import { createHash, randomUUID } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
@@ -23,7 +24,9 @@ import { claudeModels, claudeModelValue } from './models.js';
 import { handleRemoteUpdateRequest, isRemoteUpdateMethod, remoteUpdateHealth, type RemoteUpdateControl } from '../remote-update.js';
 
 export interface ClaudeRequest { type: 'req'; id: string; method: string; params?: Record<string, unknown> }
-export interface ClaudeOptions { bridgeVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; executable: string; device?: boolean; ownershipDirectory?: string }
+export interface ClaudeOptions { bridgeVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; executable: string; device?: boolean; ownershipDirectory?: string; inspectSignIn?: (executable: string) => Promise<ClaudeSignIn> }
+/** A sign-in answer is reused this long; a phone's health checks never wait on a native process each time. */
+const SIGN_IN_TTL_MS = 60_000;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const IDLE_SESSION_RELEASE_MS = 30 * 60_000;
 /**
@@ -60,6 +63,7 @@ export class ClaudeService extends EventEmitter {
   private queue: Promise<unknown> = Promise.resolve();
   private stopped = false;
   private readonly updateAdmission = new UpdateAdmission();
+  private signIn?: { at: number; value: Promise<ClaudeSignIn> };
 
   constructor(private readonly options: ClaudeOptions) {
     super();
@@ -107,6 +111,7 @@ export class ClaudeService extends EventEmitter {
       lastActivityAt: visible?.lastActivityAt ?? record.lastActivityAt ?? null, preview: visible?.preview,
       model: this.sessions.get(record.key)?.currentModel ?? (record.imported && record.nativeId ? this.catalog.cachedModel(record.nativeId) : undefined) ?? record.observedModel ?? record.model,
       project, source: record.imported ? 'native' : 'bridge', ...continuation,
+      ...(record.imported && record.nativeId && this.catalog.nativeOrigin(record.nativeId) ? { nativeOrigin: this.catalog.nativeOrigin(record.nativeId) } : {}),
       hasActiveRun: !!this.sessions.get(record.key)?.activeRun || !!(record.imported && snapshot?.known && snapshot.owners.some(owner => owner.sessionId === record.nativeId && owner.status === 'busy')), attention: this.attention.get(record.key),
       allowedActions: { rename: !record.imported, reset: !record.imported, delete: !record.imported || !project.available || this.goneNative.has(record.nativeId!), pin: true } };
   }
@@ -131,10 +136,22 @@ export class ClaudeService extends EventEmitter {
     for (const record of this.store.records) owned.push(await this.descriptor(record, roster));
     return [...owned, ...native];
   }
+  /** Cached `claude auth status`; a signed-out answer is checked again sooner, after the user may have signed in. */
+  private signInState(): Promise<ClaudeSignIn> {
+    const now = Date.now();
+    if (!this.signIn || now - this.signIn.at > SIGN_IN_TTL_MS) {
+      const value = (this.options.inspectSignIn ?? inspectClaudeSignIn)(this.options.executable).catch((): ClaudeSignIn => 'unknown');
+      this.signIn = { at: now, value };
+      void value.then(state => { if (state !== 'signed-in' && this.signIn?.value === value) this.signIn.at = now - SIGN_IN_TTL_MS + 10_000; });
+    }
+    return this.signIn.value;
+  }
+
   async health(): Promise<object> {
     if (this.stopped) throw new ClaudeFault('Claude Bridge is stopped');
     // Viewing projects/history remains useful when model authentication needs attention.
-    return { backend: 'claude-code', ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), sessionActivity: 1, sessionCatalogSync: 1, artifacts: true, promptStatus: true, projects: true, vision: true,
+    const signIn = await this.signInState();
+    return { backend: 'claude-code', signIn, ...(signIn === 'signed-out' ? { modelReady: false } : {}), ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), sessionActivity: 1, sessionCatalogSync: 1, artifacts: true, promptStatus: true, projects: true, vision: true,
       capabilities: { steer: false, thinkingLevels: false, skills: false, sessionBranch: true } };
   }
 

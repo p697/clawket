@@ -228,6 +228,7 @@
   "Collapse JSON": "Recolher JSON",
   "Result unavailable": "Resultado indisponível",
   "Model authentication failed. Sign in again on your computer.": "Falha na autenticação do modelo. Entre novamente no seu computador.",
+  "Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.": "O Claude Code no seu computador precisa entrar na conta. Execute claude auth login em um terminal do computador; o login do Claude Desktop não é compartilhado com outros apps.",
   "The model account has insufficient credits or quota.": "A conta do modelo não tem créditos ou cota suficientes.",
   "The model is rate limited. Try again shortly.": "O modelo está com limite de requisições. Tente novamente em instantes.",
   "Reply failed": "Falha na resposta",

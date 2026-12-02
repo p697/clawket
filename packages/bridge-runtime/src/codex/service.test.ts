@@ -600,6 +600,18 @@ describe('Codex owned sessions', () => {
     expect(validateRows(JSON.parse(JSON.stringify(await request('sessions.list')))).invalidRows).toBe(0);
     expect(mock.request.mock.calls.some(([method]) => ['thread/resume', 'thread/settings/update', 'turn/start'].includes(method))).toBe(false);
   });
+  it('labels native conversations with the client they began in, and leaves Clawket conversations unlabeled', async () => {
+    await service.stop(); service = new CodexService({ project, directory: join(root, 'state'), device: true });
+    const desktopId = randomUUID();
+    const natives = [{ id: desktopId, cwd: project, updatedAt: 2, name: 'From desktop', originator: 'Codex Desktop' },
+      { id: threadId, cwd: project, updatedAt: 1, name: 'Mine', originator: 'clawket' }];
+    const original = mock.request.getMockImplementation()!;
+    mock.request.mockImplementation((method, params) => method === 'thread/list' ? Promise.resolve({ data: natives }) : original(method, params));
+    const rows = await request('sessions.list') as any[];
+    expect(Object.fromEntries(rows.map(row => [row.title, row.nativeOrigin]))).toMatchObject({ 'From desktop': 'desktop', Mine: undefined });
+    expect(rows.filter(row => row.source === 'bridge').every(row => row.nativeOrigin === undefined)).toBe(true);
+    expect(validateRows(JSON.parse(JSON.stringify(rows))).invalidRows).toBe(0);
+  });
   it('sync negotiates immutable pages and does not report removed rows after an incomplete native scan', async () => {
     const original = mock.request.getMockImplementation()!;
     const native = { id: threadId, cwd: project, updatedAt: 1, name: 'Native' };

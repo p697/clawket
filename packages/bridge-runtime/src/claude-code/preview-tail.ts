@@ -7,6 +7,8 @@ import { lastVisiblePreview } from '../session-preview.js';
 import { claudeHistory, claudeHistoryModel } from './history.js';
 
 const MAX_TAIL_BYTES = 4 * 1024 * 1024;
+const HEAD_CHUNK_BYTES = 16 * 1024;
+const MAX_HEAD_BYTES = 256 * 1024;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 function transcriptPath(sessionId: string, cwd: string, configDir: string): string | undefined {
@@ -19,6 +21,39 @@ export async function claudeTranscriptSize(sessionId: string, cwd: string, confi
   if (!path) return undefined;
   try { const info = await lstat(path); return info.isFile() && info.nlink === 1 ? info.size : undefined; }
   catch { return undefined; }
+}
+
+/**
+ * The first `entrypoint` a native transcript records: the client the conversation began in. Reads at most the
+ * first 256 KiB, in 16 KiB steps (it is usually within the first few KiB); a missing value stays undefined.
+ */
+export async function claudeTranscriptEntrypoint(sessionId: string, cwd: string, configDir = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')): Promise<string | undefined> {
+  const path = transcriptPath(sessionId, cwd, configDir);
+  if (!path) return undefined;
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.nlink !== 1) return undefined;
+    const limit = Math.min(info.size, MAX_HEAD_BYTES);
+    const bytes = Buffer.alloc(limit);
+    let read = 0, scanned = 0;
+    while (read < limit) {
+      const next = await handle.read(bytes, read, Math.min(HEAD_CHUNK_BYTES, limit - read), read);
+      if (!next.bytesRead) break;
+      read += next.bytesRead;
+      const end = bytes.lastIndexOf(0x0a, read - 1);
+      if (end < scanned) continue;
+      for (const line of bytes.subarray(scanned, end).toString('utf8').split('\n')) {
+        if (!line.includes('"entrypoint"')) continue;
+        try {
+          const entrypoint = (JSON.parse(line) as { entrypoint?: unknown }).entrypoint;
+          if (typeof entrypoint === 'string' && entrypoint.length <= 100) return entrypoint;
+        } catch { /* A malformed line is not evidence. */ }
+      }
+      scanned = end + 1;
+    }
+    return undefined;
+  } finally { await handle.close(); }
 }
 
 /** Large native JSONL files need a bounded roster excerpt, not a full SDK history projection. */

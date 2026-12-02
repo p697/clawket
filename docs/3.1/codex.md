@@ -190,7 +190,11 @@ The phone is now told before anything is typed. When it opens an imported conver
 
 Verification: `service.test.ts` 374 cases (3 new; the held/permissions cases fail on the previous code); probes against the real 0.171.0-alpha.13.2 runtime with an isolated `CODEX_HOME` holding a copy of the reported conversation: named `:workspace` evidence restores and matches; a second process's resume is refused in 12 ms with the error above; fork from it succeeds; a plain resume appends nothing to the rollout. Not verified on the phone.
 
-### Why a Desktop conversation cannot be shared, and the copy guidance (2026-12-02)
+### Conversation origin labels (2026-12-02)
+
+ChatGPT's Codex and the Codex CLI share one `CODEX_HOME`: the same login (`auth.json`), conversation store and writer locks, and Clawket already starts the Desktop-bundled `codex`. Pairing them separately would hide Desktop history and need a second login, so they stay one backend. Rows instead carry `nativeOrigin` from each thread's `originator` (`Codex Desktop` → `desktop`, `codex_cli_rs`/`codex-tui`/`codex_exec` → `cli`, `codex_vscode` → `ide`, `openclaw` → `openclaw`); `source` reads `vscode` for Desktop threads and is not used. Clawket's own threads and unknown originators carry no label; an imported conversation keeps the label of the client it began in.
+
+## Why a Desktop conversation cannot be shared, and the copy guidance (2026-12-02)
 
 Owner question: continuing a conversation open in the ChatGPT app used to work. Measured on the owner's Mac (ChatGPT 26.1120.50957, bundled codex 0.171.0-alpha.13.2): the old Codex Desktop served the follower IPC at `~/.codex/ipc/ipc.sock` (last used there 2026-11-20); the merged ChatGPT app bundle contains no follower handlers at all, its App Server is a private stdio child, and the native writer lock refuses every other process. The app releases a conversation itself: never while it is the open view, otherwise after three idle hours (`ttlMs` 10,800,000) or when more than ten idle conversations are loaded; quitting releases all at once.
 

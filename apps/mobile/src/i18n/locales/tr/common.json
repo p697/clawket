@@ -264,5 +264,8 @@
   "Projects": "Projeler",
   "Choose a project": "Proje seç",
   "Search projects": "Proje ara",
-  "Next": "İleri"
+  "Next": "İleri",
+  "Desktop app": "Masaüstü uygulaması",
+  "Command line": "Komut satırı",
+  "IDE": "IDE"
 }

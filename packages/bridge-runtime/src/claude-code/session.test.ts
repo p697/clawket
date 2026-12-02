@@ -119,6 +119,24 @@ describe('Claude owned streaming session', () => {
     await session.close();
   });
 
+  it('replaces Claude’s signed-out reply with a fixed notice that shares the history identity', async () => {
+    const { session, events, push, takeInput } = fixture();
+    await session.start();
+    session.send('00000000-0000-4000-8000-000000000009', { text: 'Hello', idempotencyKey: 'auth' });
+    const input = (await takeInput()).value!;
+    push({ type: 'assistant', uuid: 'native-reply', parent_tool_use_id: null, error: 'authentication_failed',
+      message: { model: '<synthetic>', content: [{ type: 'text', text: 'Failed to authenticate: OAuth session expired and could not be refreshed' }] } });
+    const settled = once(session, 'settled');
+    push({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate: OAuth session expired', user_message_uuid: input.uuid });
+    await settled;
+    const finished = events.at(-1) as Extract<SessionUpdate, { type: 'run_finished' }>;
+    expect(finished).toMatchObject({ type: 'run_finished', stopReason: 'error',
+      terminalMessage: { id: 'claude-signed-out:native-reply', role: 'system', text: expect.stringContaining('claude auth login') } });
+    expect(finished.message?.content).toBe(finished.terminalMessage?.text);
+    expect(JSON.stringify(events)).not.toContain('OAuth session expired');
+    await session.close();
+  });
+
   it('does not equate an interruption receipt with native completion', async () => {
     const { session, events, push, takeInput } = fixture();
     await session.start();

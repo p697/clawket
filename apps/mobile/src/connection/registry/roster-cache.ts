@@ -1,5 +1,6 @@
 import {
   HUMAN_SESSION_KINDS,
+  NATIVE_SESSION_ORIGINS,
   sessionActivityAt,
   type AgentDescriptor,
   type ConnectionDescriptor,
@@ -187,6 +188,9 @@ function normalizeSession(value: unknown, connectionId: string): SessionDescript
   const source = record.source === 'bridge' || record.source === 'native'
     ? record.source
     : undefined;
+  const nativeOrigin = (NATIVE_SESSION_ORIGINS as readonly unknown[]).includes(record.nativeOrigin)
+    ? record.nativeOrigin as SessionDescriptor['nativeOrigin']
+    : undefined;
   return {
     connectionId,
     agentId,
@@ -204,6 +208,7 @@ function normalizeSession(value: unknown, connectionId: string): SessionDescript
     attention,
     ...(parentSessionKey ? { parentSessionKey } : {}),
     ...(source ? { source } : {}),
+    ...(nativeOrigin ? { nativeOrigin } : {}),
     ...(project ? { project } : {}),
     ...(typeof record.canContinue === 'boolean' ? { canContinue: record.canContinue } : {}),
     ...(['in_use', 'ownership_unknown', 'project_unavailable'].includes(record.continuationBlockedReason as string)

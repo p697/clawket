@@ -228,6 +228,7 @@
   "Collapse JSON": "JSON を折りたたむ",
   "Result unavailable": "結果の記録なし",
   "Model authentication failed. Sign in again on your computer.": "モデルの認証に失敗しました。パソコンで再ログインしてください。",
+  "Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.": "パソコンの Claude Code にログインが必要です。パソコンのターミナルで claude auth login を実行してください。Claude デスクトップ版のログインは他のアプリと共有されません。",
   "The model account has insufficient credits or quota.": "モデルのアカウント残高または利用枠が不足しています。",
   "The model is rate limited. Try again shortly.": "モデルのリクエスト制限に達しました。しばらくしてから再試行してください。",
   "Reply failed": "返信に失敗しました",
