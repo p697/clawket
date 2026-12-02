@@ -13,6 +13,8 @@ type NativePosition = { offset: number; height: number };
 type Anchor = {
   scope: string; list: List; key: string; viewportY: number; correction: number | null;
   rowIndex: number; nativeHeight: number | undefined; nativeOffset: number;
+  /** The row's content-space top at capture or at the last native shift. */
+  layoutTop: number;
   retiredGeometry: Array<NativePosition>; geometryPending: boolean;
   windowPreparations: number;
 };
@@ -55,8 +57,9 @@ function retirePrependedGeometry(saved: Anchor, rows: ReadonlyArray<Row>) {
 
 /** A conditional date separator is not a surviving row when an earlier page joins its minute. */
 export function useHistoryScrollAnchor(scope: string, listRef: RefObject<List | null>, rows: ReadonlyArray<Row>, baselineDrawDistance = 250,
-  observe?: ViewportQaObserver) {
+  observe?: ViewportQaObserver, shiftNatively?: (delta: number) => boolean) {
   const observer = useRef(observe); observer.current = observe;
+  const nativeShift = useRef(shiftNatively); nativeShift.current = shiftNatively;
   const emit = useCallback((value: ViewportQaInput, command?: ViewportQaObservation | null) => {
     try { return observer.current?.(value, command) ?? null; } catch { return null; }
   }, []);
@@ -139,10 +142,11 @@ export function useHistoryScrollAnchor(scope: string, listRef: RefObject<List | 
       // Date rows may disappear; messages, tool receipts and run rows keep their identities.
       const index = current.rows.findIndex((row, index) => index >= start && row.type !== 'date');
       const layout = index >= 0 ? list.getLayout(index) : undefined;
-      const viewportY = layout ? layout.y + header - scrollOffset : NaN;
+      const layoutTop = layout ? layout.y + header : NaN;
+      const viewportY = layoutTop - scrollOffset;
       if (!Number.isFinite(viewportY)) return;
       anchor.current = { scope: current.scope, list, key: current.rows[index]!.key, viewportY, correction: null,
-        rowIndex: index, nativeHeight: height, nativeOffset: scrollOffset,
+        rowIndex: index, nativeHeight: height, nativeOffset: scrollOffset, layoutTop,
         retiredGeometry: previous?.retiredGeometry ?? [], geometryPending: false, windowPreparations: 0 };
       if (height !== undefined) nativePosition.current = { scope: current.scope, list, offset: scrollOffset, height };
       // Keep one correction owner for this list instance. Re-enabling FlashList
@@ -160,6 +164,7 @@ export function useHistoryScrollAnchor(scope: string, listRef: RefObject<List | 
     const saved = anchor.current;
     const current = latest.current;
     if (!saved || saved.scope !== current.scope || saved.list !== listRef.current) return;
+    const previousIndex = saved.rowIndex;
     const index = retirePrependedGeometry(saved, current.rows);
     if (index < 0) {
       release();
@@ -168,9 +173,28 @@ export function useHistoryScrollAnchor(scope: string, listRef: RefObject<List | 
     try {
       const layout = saved.list.getLayout(index);
       if (!layout) return;
-      const offset = Math.max(0, layout.y + saved.list.getFirstItemOffset() - saved.viewportY);
+      const layoutTop = layout.y + saved.list.getFirstItemOffset();
+      // Ordinary reading: rows above the anchor replaced their estimated
+      // heights. Move the content natively by that change instead of issuing
+      // an absolute scroll, which would stop a fling. A prepend, a pending
+      // absolute correction or a prepared window keeps the exact path below.
+      if (index === previousIndex && !saved.geometryPending && saved.correction === null && !windowPlan.current
+        && Number.isFinite(layoutTop) && nativeShift.current) {
+        const delta = layoutTop - saved.layoutTop;
+        if (Math.abs(delta) < 0.5) return;
+        if (nativeShift.current(delta)) {
+          saved.layoutTop = layoutTop;
+          saved.nativeOffset += delta;
+          const native = nativePosition.current;
+          if (native?.scope === saved.scope && native.list === saved.list) native.offset += delta;
+          return;
+        }
+      }
+      const offset = Math.max(0, layoutTop - saved.viewportY);
       if (!Number.isFinite(offset)) return;
       if (Math.abs(offset - (nativeOffset ?? saved.list.getAbsoluteLastScrollOffset())) < 0.5) {
+        // The row already sits where the reader left it: this is the baseline.
+        saved.layoutTop = layoutTop;
         if (nativeGeometryCommitted && nativeOffset !== undefined) {
           saved.geometryPending = false;
           saved.correction = null;
@@ -244,6 +268,7 @@ export function useHistoryScrollAnchor(scope: string, listRef: RefObject<List | 
       if (existing) { existing.seen = false; existing.commandObservation = commandObservation; }
       else pending.push({ offset, clampedOffset, seen: false, commandObservation });
       if (pending.length > 32) pending.splice(0, pending.length - 32);
+      saved.layoutTop = layoutTop;
       saved.list.scrollToOffset({ offset, animated: false });
     } catch {
       release();

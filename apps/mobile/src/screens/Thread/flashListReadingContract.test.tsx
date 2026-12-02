@@ -129,3 +129,39 @@ it('keeps native scroll feedback deliverable when a reader has elected one app c
     expect(ref.current!.getAbsoluteLastScrollOffset()).toBe(mockNative.offset);
   } finally { view.unmount(); }
 });
+
+it('moves the native offset through the Thread scroll anchor when the app owns reading corrections', () => {
+  const { Text } = require('react-native');
+  const { TimelineScrollAnchorContext, TimelineScrollView } = require('./TimelineScrollView');
+  const old = rows('old', 30);
+  const ref = createRef<FlashListRef<Row>>();
+  const shift: { current: ((delta: number) => void) | null } = { current: null };
+  const props = { data: old, keyExtractor: (row: Row) => row.key, renderItem: ({ item }: { item: Row }) =>
+    <Text testID={`sdk-row-${item.key}`}>{item.key}</Text>, testID: 'sdk-scroll', renderScrollComponent: TimelineScrollView };
+  const list = (owner: typeof shift | null) => (
+    <TimelineScrollAnchorContext.Provider value={owner}>
+      <RecyclerView ref={ref} {...props} maintainVisibleContentPosition={owner ? { disabled: true } : undefined} />
+    </TimelineScrollAnchorContext.Provider>
+  );
+  const view = render(list(null));
+  try {
+    act(() => jest.advanceTimersByTime(120));
+    // Before the reader elects the app anchor, FlashList's own MVCP is untouched.
+    expect(view.queryByTestId('thread-timeline-scroll-anchor')).toBeNull();
+    expect(view.getByTestId('sdk-scroll').props.maintainVisibleContentPosition).toMatchObject({ minIndexForVisible: 0 });
+    expect(shift.current).toBeNull();
+    view.rerender(list(shift));
+    mockNative.offset = 2000;
+    act(() => view.getByTestId('sdk-scroll').props.onScroll(scrollEvent()));
+    expect(view.getAllByTestId('thread-timeline-scroll-anchor')).toHaveLength(1);
+    expect(view.getByTestId('sdk-scroll').props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    const corrections = mockNative.correctionCount;
+    act(() => shift.current!(240));
+    expect(mockNative.correctionCount).toBe(corrections + 1);
+    expect(mockNative.offset).toBe(2240);
+    act(() => shift.current!(-40));
+    expect(mockNative.offset).toBe(2200);
+    expect(view.getAllByTestId(/^sdk-row-/).length).toBeGreaterThan(0); // FlashList's children render inside.
+  } finally { view.unmount(); }
+  expect(shift.current).toBeNull();
+});

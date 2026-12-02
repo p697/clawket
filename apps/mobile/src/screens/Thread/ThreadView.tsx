@@ -15,6 +15,7 @@ import { ChatGeometryQaCell } from './ChatGeometryQaCell';
 import type { ViewportQaObserver } from './chatViewportQa';
 import { useOlderHistoryPaging } from './useOlderHistoryPaging';
 import { useHistoryScrollAnchor } from './useHistoryScrollAnchor';
+import { TimelineScrollAnchorContext, TimelineScrollView, type TimelineNativeShift } from './TimelineScrollView';
 import { useTranslation } from 'react-i18next';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -876,8 +877,17 @@ export function ThreadView({
     const current = qaObserverRef.current;
     return current?.scope === qaScope ? current.observe(value, command) : null;
   }, [qaScope]);
+  // Set by the timeline's scroll view while the reading anchor owns
+  // compensation; corrections then keep the reader's momentum.
+  const nativeShiftRef = useRef<TimelineNativeShift | null>(null);
+  const shiftTimelineNatively = useCallback((delta: number) => {
+    const shift = nativeShiftRef.current;
+    if (!shift) return false;
+    shift(delta);
+    return true;
+  }, []);
   const historyAnchor = useHistoryScrollAnchor(historyScope ?? sessionKey ?? '', timelineRef, timelineItems,
-    Platform.OS === 'web' ? 500 : 250, observeViewport);
+    Platform.OS === 'web' ? 500 : 250, observeViewport, shiftTimelineNatively);
   // Observation-only distance changes must not create a new control callback.
   const qaDrawDistanceRef = useRef(historyAnchor.drawDistance);
   qaDrawDistanceRef.current = historyAnchor.drawDistance;
@@ -1633,6 +1643,7 @@ export function ThreadView({
                 testID={`${testID}-timeline`}
                 data={timelineItems}
                 historyAnchorActive={historyAnchor.managed}
+                nativeShiftRef={nativeShiftRef}
                 drawDistance={historyAnchor.drawDistance}
                 onLoad={handleTimelineLoad}
                 onCommitLayoutEffect={handleCommittedLayout}
@@ -1939,8 +1950,14 @@ export function ThreadView({
 
 type ThreadTimelineListProps = Omit<
   FlashListProps<ThreadTimelineRow>,
-  'data' | 'initialScrollIndex' | 'initialScrollIndexParams' | 'maintainVisibleContentPosition'
-> & Readonly<{ data: ReadonlyArray<ThreadTimelineRow>; historyAnchorActive: boolean }>;
+  'data' | 'initialScrollIndex' | 'initialScrollIndexParams' | 'maintainVisibleContentPosition' | 'renderScrollComponent'
+> & Readonly<{
+  data: ReadonlyArray<ThreadTimelineRow>;
+  historyAnchorActive: boolean;
+  nativeShiftRef: React.MutableRefObject<TimelineNativeShift | null>;
+}>;
+// Native MVCP carries the reading anchor's corrections only where RN implements it.
+const NATIVE_TIMELINE_SHIFT = Platform.OS === 'ios' || Platform.OS === 'android';
 
 /**
  * The timeline list: chronological and top-anchored, so a short conversation
@@ -1952,7 +1969,7 @@ type ThreadTimelineListProps = Omit<
  * never hidden, so a first message shows the moment it is sent.
  */
 const ThreadTimelineList = React.forwardRef(function ThreadTimelineList(
-  { data, onLoad, historyAnchorActive, ...props }: ThreadTimelineListProps,
+  { data, onLoad, historyAnchorActive, nativeShiftRef, ...props }: ThreadTimelineListProps,
   ref: React.ForwardedRef<FlashListRef<ThreadTimelineRow>>,
 ): React.JSX.Element {
   const [initialScrollIndex] = useState(() => (data.length > 0 ? data.length - 1 : undefined));
@@ -1987,15 +2004,18 @@ const ThreadTimelineList = React.forwardRef(function ThreadTimelineList(
   return (
     <Animated.View testID={props.testID ? `${props.testID}-frame` : undefined}
       style={[stylesStatic.timelineFill, revealStyle]}>
-      <FlashList
-        ref={ref}
-        data={data}
-        maintainVisibleContentPosition={historyAnchorActive ? HISTORY_ANCHOR_POSITION : undefined}
-        initialScrollIndex={initialScrollIndex}
-        initialScrollIndexParams={initialScrollIndex === undefined ? undefined : INITIAL_SCROLL_TO_END}
-        onLoad={handleLoad}
-        {...props}
-      />
+      <TimelineScrollAnchorContext.Provider value={historyAnchorActive && NATIVE_TIMELINE_SHIFT ? nativeShiftRef : null}>
+        <FlashList
+          ref={ref}
+          data={data}
+          renderScrollComponent={TimelineScrollView}
+          maintainVisibleContentPosition={historyAnchorActive ? HISTORY_ANCHOR_POSITION : undefined}
+          initialScrollIndex={initialScrollIndex}
+          initialScrollIndexParams={initialScrollIndex === undefined ? undefined : INITIAL_SCROLL_TO_END}
+          onLoad={handleLoad}
+          {...props}
+        />
+      </TimelineScrollAnchorContext.Provider>
     </Animated.View>
   );
 });

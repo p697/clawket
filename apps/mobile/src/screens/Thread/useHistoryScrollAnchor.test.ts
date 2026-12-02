@@ -6,7 +6,8 @@ type Row = { key: string; type: string };
 const date = (key: string): Row => ({ key, type: 'date' });
 const message = (key: string): Row => ({ key, type: 'message' });
 
-function fixture(initial: Row[] = [date('date:25'), message('25'), message('26')]) {
+function fixture(initial: Row[] = [date('date:25'), message('25'), message('26')],
+  shiftNatively?: (delta: number, move: (delta: number) => void) => boolean) {
   let rows = initial;
   let offset = 100;
   let first = 0;
@@ -22,9 +23,12 @@ function fixture(initial: Row[] = [date('date:25'), message('25'), message('26')
   };
   const ref = createRef<typeof list | null>();
   ref.current = list;
-  const hook = renderHook(({ scope, rows }: { scope: string; rows: Row[] }) => useHistoryScrollAnchor(scope, ref, rows),
-    { initialProps: { scope: 'a', rows } });
-  return { ...hook, list, ref,
+  const shift = shiftNatively ? jest.fn((delta: number) => shiftNatively(delta, value => { offset += value; })) : undefined;
+  const hook = renderHook(({ scope, rows }: { scope: string; rows: Row[] }) =>
+    useHistoryScrollAnchor(scope, ref, rows, 250, undefined, shift),
+  { initialProps: { scope: 'a', rows } });
+  return { ...hook, list, ref, shift,
+    offset: () => offset,
     setOffset: (next: number) => { offset = next; },
     setFirst: (next: number) => { first = next; },
     setHeader: (next: number) => { header = next; },
@@ -388,4 +392,89 @@ it('leaves an unmeasured list placement alone and releases a deleted anchor', ()
   act(() => f.result.current.restore());
   expect(f.result.current.isActive()).toBe(false);
   expect(f.list.scrollToOffset).not.toHaveBeenCalled();
+});
+
+describe('native momentum-preserving shifts', () => {
+  // Native MVCP adds the anchor's movement to the live offset; a JS scroll
+  // would stop the reader's fling.
+  const native = (delta: number, move: (delta: number) => void) => { move(delta); return true; };
+
+  it('moves estimate convergence above the reader natively instead of scrolling', () => {
+    const f = fixture([message('24'), message('25'), message('26')], native);
+    f.setRows(f.currentRows(), [0, 160, 320]);
+    f.setOffset(300);
+    act(() => f.result.current.beginDrag(false, { offset: 300, height: 2000 }));
+    expect(f.result.current.managed).toBe(true);
+    const before = f.getViewportY('25');
+    f.setRows(f.currentRows(), [0, 400, 560]);
+    act(() => f.result.current.restore({ nativeOffset: 300 }));
+    expect(f.shift).toHaveBeenLastCalledWith(240);
+    expect(f.list.scrollToOffset).not.toHaveBeenCalled();
+    expect(f.getViewportY('25')).toBe(before);
+  });
+
+  it('shifts only the new change when layouts converge again before the next native event', () => {
+    const f = fixture([message('24'), message('25'), message('26')], native);
+    f.setRows(f.currentRows(), [0, 160, 320]);
+    f.setOffset(300);
+    act(() => f.result.current.beginDrag(false, { offset: 300, height: 2000 }));
+    const before = f.getViewportY('25');
+    f.setRows(f.currentRows(), [0, 400, 560]);
+    act(() => f.result.current.restore({ nativeOffset: 300 }));
+    // The size report for the same layout and a later pass both use the stale event offset.
+    act(() => f.result.current.restore({ nativeOffset: 300, nativeGeometryCommitted: true }));
+    f.setRows(f.currentRows(), [0, 450, 610]);
+    act(() => f.result.current.restore({ nativeOffset: 300 }));
+    expect(f.shift!.mock.calls).toEqual([[240], [50]]);
+    expect(f.getViewportY('25')).toBe(before);
+    expect(f.list.scrollToOffset).not.toHaveBeenCalled();
+  });
+
+  it('keeps momentum travel that happened after a shift instead of pulling the reader back', () => {
+    const f = fixture([message('24'), message('25'), message('26')], native);
+    f.setRows(f.currentRows(), [0, 160, 320]);
+    f.setOffset(300);
+    act(() => f.result.current.beginDrag(false, { offset: 300, height: 2000 }));
+    f.setRows(f.currentRows(), [0, 400, 560]);
+    act(() => f.result.current.restore({ nativeOffset: 300 }));
+    // The fling carries on upward after the native shift.
+    f.setOffset(f.offset() - 120);
+    act(() => f.result.current.readerScrolled(f.offset(), true, 2240, 600));
+    const travelled = f.getViewportY('25');
+    f.setRows(f.currentRows(), [0, 430, 590]);
+    act(() => f.result.current.restore({ nativeOffset: f.offset() }));
+    expect(f.shift).toHaveBeenLastCalledWith(30);
+    expect(f.getViewportY('25')).toBe(travelled);
+    expect(f.list.scrollToOffset).not.toHaveBeenCalled();
+  });
+
+  it('keeps the exact offset command for a prepended page', () => {
+    const f = fixture(undefined, native);
+    const before = f.getViewportY('25');
+    act(() => f.result.current.capture());
+    f.setRows([date('date:09'), message('09'), message('24'), message('25'), message('26')], [0, 60, 2460, 2620, 2780]);
+    act(() => f.result.current.restore());
+    expect(f.list.scrollToOffset).toHaveBeenLastCalledWith({ offset: 2660, animated: false });
+    expect(f.shift).not.toHaveBeenCalled();
+    expect(f.getViewportY('25')).toBe(before);
+    // Once that command lands, later convergence is native again.
+    act(() => f.result.current.readerScrolled(2660, false));
+    f.setRows(f.currentRows(), [0, 60, 2500, 2660, 2820]);
+    act(() => f.result.current.restore({ nativeOffset: 2660 }));
+    expect(f.shift).toHaveBeenLastCalledWith(40);
+    expect(f.getViewportY('25')).toBe(before);
+  });
+
+  it('falls back to the offset command when the native anchor is not mounted', () => {
+    const f = fixture([message('24'), message('25'), message('26')], () => false);
+    f.setRows(f.currentRows(), [0, 160, 320]);
+    f.setOffset(300);
+    act(() => f.result.current.beginDrag(false, { offset: 300, height: 2000 }));
+    const before = f.getViewportY('25');
+    f.setRows(f.currentRows(), [0, 400, 560]);
+    act(() => f.result.current.restore({ nativeOffset: 300 }));
+    expect(f.shift).toHaveBeenCalledWith(240);
+    expect(f.list.scrollToOffset).toHaveBeenLastCalledWith({ offset: 540, animated: false });
+    expect(f.getViewportY('25')).toBe(before);
+  });
 });
