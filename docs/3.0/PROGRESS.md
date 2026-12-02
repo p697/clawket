@@ -1,5 +1,7 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-02 Bridge 3.1.22 已发布到 npm（`latest`），时间 02:23 UTC。负责人完成发布的安全密钥验证；公开包与经门禁验证的固定发布包逐字节一致，全新安装解析到 3.1.22。已装的 Bridge 需要在手机上更新，或运行 `npx -y @p697/clawket@latest update`。App 的新提示与来源标注需要新 App 版本，未发布。
+
 - 2026-12-02 Bridge 3.1.22：负责人授权发布（「发布 3.1.22」），内容为 #326 的 Claude Code 登录检查与提示、桌面版新目录识别和会话来源字段。本 PR 只改版本号与发布守卫；发布结果另行记录。见 `docs/3.1/bridge-3.1.22-release.md`。
 
 - 2026-12-02 Claude Code：手机发送失败「Failed to authenticate」查清并修复；Codex / Claude Code 会话标出来源。

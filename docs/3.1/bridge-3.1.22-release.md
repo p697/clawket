@@ -11,4 +11,20 @@ Older Apps ignore `nativeOrigin` and show the English notice text verbatim; curr
 
 ## Verified publication
 
-Pending.
+The fixed artifact was built from merged main `91b68affd8efc7b7e93e55e33dd2c6a5665fe8a0` after PR327's eleven CI jobs passed (PR326's thirteen had passed). The gates ran on the PR head, whose source tree is identical to the merge commit (`7dc31bb7`):
+- six publish-guard cases and documentation checks;
+- two complete v1 replays (five files, 44 cases each);
+- package verification: three files, four runtime boundaries, 106 runtime modules, 165 provenance inputs;
+- an npm dry run;
+- an isolated empty-auth installation of the tarball: exact bundle bytes, zero audit findings, help without DeepSeek Harness.
+
+The artifact is `p697-clawket-3.1.22.tgz`, 327,246 bytes, SHA-1 `b5ca62cbf838ed6934e8e8f5938f63ef8178fa63`, SHA-256 `a5badf4328d25789b1589d6415f8657040e46efc25f5b5f62a9b5e86040557fd`.
+
+Fresh read-only exports of the seven production Workers matched the 3.1.21 bytes, versions and local configuration hashes. The release matrix passed four cases across seven service phases. No Worker was deployed.
+
+The npm session from 3.1.21 was still valid, and the owner completed the publication security-key challenge. npm reports 3.1.22 published at 2026-12-02T02:23:09.895Z. Checks after publication, unauthenticated:
+- the public version and `latest` both report 3.1.22;
+- the public tarball matches the fixed artifact byte-for-byte;
+- a fresh empty-auth installation of `@p697/clawket@latest` resolved 3.1.22 with the candidate's exact bundle bytes and zero audit findings.
+
+Installed Bridges are not updated until their owners run `npx -y @p697/clawket@latest update` or update from the phone. Public 3.1.21 remains available for deliberate recovery. Evidence: `/Volumes/Lucy-SSD/clawket-release-evidence/bridge-3.1.22-20261202`.
