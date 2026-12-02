@@ -1093,6 +1093,15 @@ describe('project and archive scope chips', () => {
     expect(view.queryByTestId('session-panel-archived')).toBeNull();
   });
 
+  it('leads the preview line with where a computer conversation began, and labels nothing for Clawket chats', () => {
+    const fromDesktop = { ...direct, nativeOrigin: 'desktop' as const };
+    const fromCli = { ...operations, nativeOrigin: 'cli' as const, project: undefined };
+    const view = render(<SessionPanelView {...scoped({ rows: [fromDesktop, design, fromCli] })} />);
+    expect(view.getByTestId(`session-panel-row-${direct.id}-project`).props.children).toBe('Desktop app · clawket');
+    expect(view.getByTestId(`session-panel-row-${design.id}-project`).props.children).toBe('clawket');
+    expect(view.getByTestId(`session-panel-row-${operations.id}-origin`).props.children).toBe('Command line');
+  });
+
   it('marks the chosen project in ink and counts conversations in the picker', () => {
     const view = render(<SessionPanelView {...scoped()} />);
     fireEvent.press(view.getByTestId('codex-project-filter'));

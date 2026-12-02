@@ -228,6 +228,7 @@
   "Collapse JSON": "JSON'u daralt",
   "Result unavailable": "Sonuç kullanılamıyor",
   "Model authentication failed. Sign in again on your computer.": "Model kimlik doğrulaması başarısız. Bilgisayarınızda yeniden giriş yapın.",
+  "Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.": "Bilgisayarınızdaki Claude Code’un oturum açması gerekiyor. Bilgisayarda bir terminalde claude auth login komutunu çalıştırın; Claude Desktop oturumu diğer uygulamalarla paylaşılmaz.",
   "The model account has insufficient credits or quota.": "Model hesabının kredisi veya kotası yetersiz.",
   "The model is rate limited. Try again shortly.": "Model için hız sınırı uygulanıyor. Kısa süre sonra yeniden deneyin.",
   "Reply failed": "Yanıt başarısız",

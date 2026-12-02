@@ -135,8 +135,16 @@ export interface SessionDescriptor {
   attention?: 'input' | 'approval' | 'error' | 'cron_failed' | null;
   parentSessionKey?: string;
   source?: 'bridge' | 'native';
+  /**
+   * The computer-side client where a native conversation began. Absent for conversations Clawket started,
+   * and whenever the native record does not say; never inferred from paths or titles.
+   */
+  nativeOrigin?: NativeSessionOrigin;
   allowedActions: SessionActions;
 }
+
+export const NATIVE_SESSION_ORIGINS = ['desktop', 'cli', 'ide', 'openclaw'] as const;
+export type NativeSessionOrigin = typeof NATIVE_SESSION_ORIGINS[number];
 
 /** Session kinds a person takes part in; sub-agent and scheduled runs are background work. */
 export const HUMAN_SESSION_KINDS: ReadonlySet<SessionKind> = new Set<SessionKind>([

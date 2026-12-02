@@ -30,7 +30,7 @@ export { inspectCodexInstallation } from './codex/executable.js';
 export { ClaudeService, type ClaudeOptions } from './claude-code/service.js';
 export { ClaudeServer } from './claude-code/server.js';
 export { ClaudeRelay, type ClaudeRelayConfig } from './claude-code/relay.js';
-export { inspectClaudeInstallation } from './claude-code/executable.js';
+export { inspectClaudeInstallation, inspectClaudeSignIn, claudeSignInCommand, claudeCommand, type ClaudeSignIn } from './claude-code/executable.js';
 export { DshService, type DshOptions } from './deepseek-harness/service.js';
 export { DshServer } from './deepseek-harness/server.js';
 export { DshRelay, type DshRelayConfig } from './deepseek-harness/relay.js';

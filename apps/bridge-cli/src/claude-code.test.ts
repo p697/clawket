@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-const mock = vi.hoisted(() => ({ control: vi.fn(), background: vi.fn(), fetch: vi.fn(), name: vi.fn(), qr: vi.fn(), inspect: vi.fn(), serviceOptions: vi.fn(), home: '' }));
+const mock = vi.hoisted(() => ({ control: vi.fn(), background: vi.fn(), fetch: vi.fn(), name: vi.fn(), qr: vi.fn(), inspect: vi.fn(), signIn: vi.fn(), serviceOptions: vi.fn(), home: '' }));
 vi.mock('node:os', async (original) => ({ ...await original<typeof import('node:os')>(), homedir: () => mock.home }));
 vi.mock('./claude-code-lifecycle.js', () => ({ claudeControl: mock.control, startClaudeBackground: mock.background }));
 vi.mock('./device-connection-name.js', () => ({ defaultDeviceConnectionName: mock.name }));
@@ -11,7 +11,8 @@ vi.mock('qrcode', () => ({ default: { toString: mock.qr } }));
 vi.mock('@clawket/bridge-runtime', async () => {
   const { EventEmitter } = await import('node:events');
   return {
-    inspectClaudeInstallation: mock.inspect,
+    inspectClaudeInstallation: mock.inspect, inspectClaudeSignIn: mock.signIn,
+    claudeSignInCommand: () => 'claude auth login', claudeCommand: (command: string, args: string[]) => ({ command, args }),
     ClaudeService: class extends EventEmitter { constructor(options: unknown) { super(); mock.serviceOptions(options); } async health() { return { modelReady: true }; } async stop() {} },
     ClaudeServer: class { constructor(private service: any) {} async start() { setTimeout(() => this.service.emit('shutdown'), 30); } async stop() {} },
     ClaudeRelay: class { start() {} async waitUntilReady() {} stop() {} },
@@ -25,6 +26,7 @@ beforeEach(() => {
   mock.name.mockReset().mockReturnValue('Claude Code · 工作室 Mac'); mock.qr.mockReset().mockResolvedValue('[test QR]');
   mock.inspect.mockReset(); mock.serviceOptions.mockReset();
   mock.inspect.mockResolvedValue({ version: 'test', executable: '/desktop/claude' });
+  mock.signIn.mockReset().mockResolvedValue('signed-in');
   mock.control.mockRejectedValue(Object.assign(new Error('offline'), { code: 'ECONNREFUSED' }));
   if (process.send) vi.spyOn(process as unknown as { send: (...args: unknown[]) => boolean }, 'send').mockImplementation(() => true);
   vi.stubGlobal('fetch', mock.fetch); vi.spyOn(console, 'log').mockImplementation(() => {}); vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -219,4 +221,12 @@ it('refreshes an existing official Workers pairing through the custom domain', a
   expect(JSON.parse(mock.fetch.mock.calls[0][1].body)).toMatchObject({ gatewayId: 'preserved-id', relaySecret: 'preserved-secret' });
   expect(JSON.parse(readFileSync(path, 'utf8')).relay).toMatchObject({ gatewayId: 'preserved-id', relaySecret: 'preserved-secret',
     registryUrl: 'https://claude-code-registry.clawket.ai', relayUrl: 'wss://claude-code-relay.clawket.ai/ws' });
+});
+
+it('refuses to pair a signed-out Claude Code without a terminal to sign in, before registering or starting anything', async () => {
+  mock.signIn.mockResolvedValue('signed-out');
+  await expect(handleClaudeCommand(['pair', '--json', '--project', project, '--config', path, '--registry', 'https://claude-code.example']))
+    .rejects.toThrow('Run claude auth login in a terminal, then pair again.');
+  expect(mock.signIn).toHaveBeenCalledWith('/desktop/claude');
+  expect(mock.fetch).not.toHaveBeenCalled(); expect(mock.background).not.toHaveBeenCalled(); expect(existsSync(path)).toBe(false);
 });

@@ -3,11 +3,12 @@ import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { basename, isAbsolute, resolve } from 'node:path';
 import { getSessionMessages, listSessions, type SDKSessionInfo } from '@anthropic-ai/claude-agent-sdk';
-import type { ProjectDescriptor, SessionDescriptor, SessionHistory } from '@clawket/agent-protocol';
+import type { NativeSessionOrigin, ProjectDescriptor, SessionDescriptor, SessionHistory } from '@clawket/agent-protocol';
 import { claudeHistoryPage } from './history-page.js';
 import { claudeHistory, claudeHistoryModel } from './history.js';
 import { lastVisiblePreview } from '../session-preview.js';
-import { claudePreviewTail, claudeTranscriptSize } from './preview-tail.js';
+import { claudePreviewTail, claudeTranscriptEntrypoint, claudeTranscriptSize } from './preview-tail.js';
+import { claudeNativeOrigin } from '../native-origin.js';
 import { savedClaudeProjects } from './saved-projects.js';
 
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
@@ -30,11 +31,14 @@ export class ClaudeCatalog {
   private projects = new Map<string, ProjectDescriptor>();
   private previews = new Map<string, { version: number; preview?: string; lastActivityAt: number | null; model?: string }>();
   private previewFailures = new Map<string, { version: number; checkedAt: number }>();
+  /** Where each conversation began. Transcripts only grow, so an answer, including "unknown" (null), never changes. */
+  private origins = new Map<string, NativeSessionOrigin | null>();
   private refresh?: Promise<{ truncated: boolean; complete: boolean; sessions: SessionDescriptor[] }>;
 
   constructor(private readonly scope: { project: string; device: boolean },
     private readonly sdk: NativeApi = { listSessions, getSessionMessages },
-    private readonly savedProjects: () => Promise<string[]> = savedClaudeProjects) {
+    private readonly savedProjects: () => Promise<string[]> = savedClaudeProjects,
+    private readonly readEntrypoint: (sessionId: string, cwd: string) => Promise<string | undefined> = claudeTranscriptEntrypoint) {
     if (!isAbsolute(scope.project)) throw new ClaudeFault('Claude project must be an absolute directory');
   }
 
@@ -111,6 +115,15 @@ export class ClaudeCatalog {
         else next.delete(key);
       }
     }
+    // Small bounded head reads, two at a time, once per conversation.
+    const unread = [...next.values()].filter(({ info }) => !this.origins.has(info.sessionId));
+    for (let index = 0; index < unread.length; index += 2) await Promise.all(unread.slice(index, index + 2).map(async ({ info }) => {
+      let origin: NativeSessionOrigin | null = null;
+      try { origin = claudeNativeOrigin(await this.readEntrypoint(info.sessionId, info.cwd!)) ?? null; }
+      catch { return; /* Unreadable now; ask again on the next discovery. */ }
+      this.origins.set(info.sessionId, origin);
+    }));
+    while (this.origins.size > MAX_SESSIONS * 2) this.origins.delete(this.origins.keys().next().value!);
     const recent = [...next.values()].sort((a, b) => b.info.lastModified - a.info.lastModified).slice(0, 12);
     for (let index = 0; index < recent.length; index += 2) await Promise.all(recent.slice(index, index + 2).map(({ info }) =>
       this.loadPreview(info.sessionId, info.cwd!, info.lastModified, info.fileSize)));
@@ -126,6 +139,8 @@ export class ClaudeCatalog {
   }
 
   hasNativeEntry(sessionId: string): boolean { return this.entries.has(`native:${opaqueId(sessionId)}`); }
+
+  nativeOrigin(sessionId: string): NativeSessionOrigin | undefined { return this.origins.get(sessionId) ?? undefined; }
 
   cachedModel(sessionId: string): string | undefined { return this.previews.get(sessionId)?.model; }
 
@@ -164,6 +179,7 @@ export class ClaudeCatalog {
       updatedAt: info.lastModified, ...(visible?.lastActivityAt != null ? { lastActivityAt: visible.lastActivityAt } : {}), preview: visible?.preview,
       ...(visible?.model ? { model: visible.model } : {}),
       hasActiveRun: false, project, source: 'native', canContinue: false,
+      ...(this.origins.get(info.sessionId) ? { nativeOrigin: this.origins.get(info.sessionId)! } : {}),
       allowedActions: { rename: false, reset: false, delete: false, pin: true } };
   }
 

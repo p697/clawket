@@ -4,6 +4,7 @@ import {
   type SessionCatalogSyncRequest,
   type SessionCatalogSyncResponse,
   type SessionDescriptor,
+  NATIVE_SESSION_ORIGINS,
 } from '@clawket/agent-protocol';
 import { getWebSocketFrameByteLength } from '../transports/frame-limit';
 
@@ -46,6 +47,7 @@ function descriptor(value: unknown): value is SessionDescriptor {
   if (value.archived !== undefined && typeof value.archived !== 'boolean') return false;
   if (value.canContinue !== undefined && typeof value.canContinue !== 'boolean') return false;
   if (value.source !== undefined && value.source !== 'bridge' && value.source !== 'native') return false;
+  if (value.nativeOrigin !== undefined && !(NATIVE_SESSION_ORIGINS as readonly unknown[]).includes(value.nativeOrigin)) return false;
   if (value.attention !== undefined && value.attention !== null && (typeof value.attention !== 'string'
     || !['input', 'approval', 'error', 'cron_failed'].includes(value.attention))) return false;
   if (value.continuationBlockedReason !== undefined && (typeof value.continuationBlockedReason !== 'string'

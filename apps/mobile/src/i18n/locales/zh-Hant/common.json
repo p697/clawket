@@ -264,5 +264,8 @@
   "Projects": "專案",
   "Choose a project": "選擇專案",
   "Search projects": "搜尋專案",
-  "Next": "下一步"
+  "Next": "下一步",
+  "Desktop app": "桌面版",
+  "Command line": "命令列",
+  "IDE": "IDE"
 }

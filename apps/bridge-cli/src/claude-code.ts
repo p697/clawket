@@ -17,6 +17,7 @@ import { buildPairingSessionDraft, securePairingCodeKeyHex } from '@clawket/brid
 import { ClaudeService, ClaudeServer, ClaudeRelay, inspectClaudeInstallation, type ClaudeRelayConfig } from '@clawket/bridge-runtime';
 import QRCode from 'qrcode';
 import { reportStartupFailure } from './agent-startup.js';
+import { ensureClaudeSignedIn } from './claude-code-sign-in.js';
 
 interface Config { device?: boolean; displayName?: string; project: string; token: string; command: string; port: number; host: string; relay?: ClaudeRelayConfig }
 function flag(args: string[], name: string): string | undefined {
@@ -92,6 +93,10 @@ async function runClaudeCommand(args: string[], progress: Progress): Promise<voi
     if (command === 'stop') { console.log(stoppedOwned ? 'Claude Bridge stopped.' : 'Claude Bridge is offline.'); return; }
     if (command === 'start' && health) { console.log('Claude Bridge is already running.'); return; }
     if (command === 'start' || command === 'restart') { if (!existsSync(configPath)) throw new Error('Pair this Claude connection first'); await startClaudeBackground(['run', '--config', configPath], join(directory, 'claude-code.log')); return; }
+  }
+  // The detached child (--foreground over IPC) has no terminal; its launcher already checked sign-in.
+  if (command === 'pair' && !(process.send && args.includes('--foreground'))) {
+    await ensureClaudeSignedIn(config.command, { progress, interactive: !!process.stdin.isTTY && !!process.stdout.isTTY && !args.includes('--json') });
   }
   progress.update('Starting Claude Code…');
   if (command === 'pair' && !args.includes('--foreground')) {

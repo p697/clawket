@@ -2,6 +2,24 @@ import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { ChatMessage } from '@clawket/agent-protocol';
 import { claudeModelId } from './models.js';
 
+/** Fixed text the phone localizes; never Claude's raw provider error. */
+export const CLAUDE_SIGNED_OUT_NOTICE = 'Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.';
+
+/** Fixed notice for a turn Claude Code refused because it is signed out; live runs and history share its identity. */
+export function claudeSignedOutNotice(nativeId: string): Pick<ChatMessage, 'id' | 'text'> & { role: 'system' } {
+  return { id: `claude-signed-out:${nativeId}`, role: 'system', text: CLAUDE_SIGNED_OUT_NOTICE };
+}
+
+/**
+ * Claude Code records a refused turn as a synthetic assistant reply. The SDK's history drops the entry's
+ * `error` field, so the record is recognized by its synthetic model and Claude's own sign-in failure wording.
+ */
+function signedOutReply(entry: SessionMessage, parts: readonly Block[]): boolean {
+  if (entry.type !== 'assistant' || !record(entry.message) || entry.message.model !== '<synthetic>' || parts.length !== 1) return false;
+  const text = parts[0].type === 'text' && typeof parts[0].text === 'string' ? parts[0].text : '';
+  return /^(?:Failed to authenticate\b|Not logged in\b|OAuth token (?:has expired|has been revoked|revoked)\b)/.test(text);
+}
+
 type Block = Record<string, unknown>;
 
 function record(value: unknown): value is Block {
@@ -78,6 +96,7 @@ export function claudeHistory(messages: readonly SessionMessage[]): ChatMessage[
     const timestampMs = entryTimestampMs(entry);
     const time = timestampMs ? { timestampMs } : {};
     const parts: Block[] = typeof content === 'string' ? [{ type: 'text', text: content }] : blocks(content);
+    if (signedOutReply(entry, parts)) { result.push({ ...claudeSignedOutNotice(entry.uuid), ...time }); continue; }
     const localText = parts.length === 1 && parts[0].type === 'text' && typeof parts[0].text === 'string' ? parts[0].text : undefined;
     // setModel writes native local-command records into the transcript, not human turns.
     // Match only that complete envelope; ordinary text discussing commands stays visible.

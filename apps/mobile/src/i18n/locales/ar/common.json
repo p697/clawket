@@ -264,5 +264,8 @@
   "Projects": "المشاريع",
   "Choose a project": "اختيار مشروع",
   "Search projects": "البحث عن المشاريع",
-  "Next": "التالي"
+  "Next": "التالي",
+  "Desktop app": "تطبيق سطح المكتب",
+  "Command line": "سطر الأوامر",
+  "IDE": "IDE"
 }

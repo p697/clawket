@@ -228,6 +228,7 @@
   "Collapse JSON": "Thu gọn JSON",
   "Result unavailable": "Kết quả không khả dụng",
   "Model authentication failed. Sign in again on your computer.": "Xác thực mô hình thất bại. Hãy đăng nhập lại trên máy tính.",
+  "Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.": "Claude Code trên máy tính cần đăng nhập. Hãy chạy claude auth login trong terminal trên máy tính; phiên đăng nhập của Claude Desktop không được chia sẻ với ứng dụng khác.",
   "The model account has insufficient credits or quota.": "Tài khoản mô hình không đủ tín dụng hoặc hạn mức.",
   "The model is rate limited. Try again shortly.": "Mô hình đang bị giới hạn tốc độ. Hãy thử lại sau ít phút.",
   "Reply failed": "Trả lời thất bại",

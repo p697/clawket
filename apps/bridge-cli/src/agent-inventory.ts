@@ -104,7 +104,9 @@ export async function inspectAgent(target: AgentTarget): Promise<AgentStatus> {
     if (!health || typeof health !== 'object') throw new Error('Invalid health response');
     result.state = 'ready';
     result.modelConfigured = typeof health.modelReady === 'boolean' ? health.modelReady : null;
-    if (result.modelConfigured === false) result.finding = 'Model is not configured; complete native sign-in/model setup on this computer.';
+    if (target.backend === 'claude-code' && health.signIn === 'signed-out') {
+      result.finding = 'Claude Code on this computer is not signed in; phones cannot send. Claude Desktop keeps its own sign-in, which other programs cannot use. Run claude auth login in a terminal.';
+    } else if (result.modelConfigured === false) result.finding = 'Model is not configured; complete native sign-in/model setup on this computer.';
   } catch (error) {
     result.state = (error as NodeJS.ErrnoException)?.code === 'ECONNREFUSED' ? 'stopped' : 'unverified';
     result.finding = result.state === 'stopped' ? 'Bridge is stopped; start this saved connection.'

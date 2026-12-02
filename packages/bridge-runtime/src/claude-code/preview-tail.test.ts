@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, expect, it, vi } from 'vitest';
-import { claudePreviewTail, claudeTranscriptSize } from './preview-tail.js';
+import { claudePreviewTail, claudeTranscriptEntrypoint, claudeTranscriptSize } from './preview-tail.js';
 import { ClaudeCatalog } from './catalog.js';
 
 const directories: string[] = [];
@@ -37,4 +37,21 @@ it('reads a bounded tail of a large native transcript and ignores later tool out
     if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
     else process.env.CLAUDE_CONFIG_DIR = previous;
   }
+});
+
+it('reads where a conversation began from the first entrypoint in its transcript head, within a bound', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'clawket-claude-origin-')); directories.push(root);
+  const cwd = join(root, 'project');
+  const nativeDir = join(root, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+  await mkdir(nativeDir, { recursive: true });
+  const write = (id: string, text: string) => writeFile(join(nativeDir, `${id}.jsonl`), text);
+  const line = (row: unknown) => `${JSON.stringify(row)}\n`;
+  const desktop = '00000000-0000-4000-8000-000000000011', late = '00000000-0000-4000-8000-000000000012', far = '00000000-0000-4000-8000-000000000013';
+  await write(desktop, line({ type: 'summary' }) + '{"broken\n' + line({ type: 'user', entrypoint: 'claude-desktop' }) + line({ type: 'user', entrypoint: 'sdk-ts' }));
+  await write(late, line({ type: 'snapshot', blob: 'x'.repeat(40 * 1024) }) + line({ type: 'user', entrypoint: 'cli' }));
+  await write(far, line({ type: 'snapshot', blob: 'x'.repeat(300 * 1024) }) + line({ type: 'user', entrypoint: 'cli' }));
+  expect(await claudeTranscriptEntrypoint(desktop, cwd, root)).toBe('claude-desktop');
+  expect(await claudeTranscriptEntrypoint(late, cwd, root)).toBe('cli');
+  expect(await claudeTranscriptEntrypoint(far, cwd, root)).toBeUndefined();
+  expect(await claudeTranscriptEntrypoint('../outside', cwd, root)).toBeUndefined();
 });

@@ -1,3 +1,4 @@
+import { codexNativeOrigin } from '../native-origin.js';
 import { UpdateAdmission } from '../update-admission.js';
 import { DeliveredArtifacts } from '../delivered-artifacts.js';
 import { sessionActivityKeys } from '../session-activity.js';
@@ -1121,14 +1122,17 @@ export class CodexService extends EventEmitter {
     await this.refreshNativePreviews();
     const elsewhere = await this.runningElsewhere();
     const marked = (row: SessionDescriptor): SessionDescriptor => row.sessionId && !row.hasActiveRun && elsewhere.has(row.sessionId) ? { ...row, hasActiveRun: true } : row;
-    return [...this.records.filter(r => !r.archived).map(r => {
+    const origin = (originator: unknown) => { const nativeOrigin = codexNativeOrigin(originator); return nativeOrigin ? { nativeOrigin } : {}; };
+    return [...this.records.filter(r => !r.archived).map((r): SessionDescriptor => {
       const native = r.threadId ? this.nativePreviews.get(`native:${r.threadId}`) : undefined;
-      return native && !this.runs.has(r.id) && (r.preview === undefined || (r.native && !Object.keys(r.keys).length) || (native.lastActivityAt ?? 0) > (r.activity ?? 0))
+      // An imported conversation keeps the label of the client it began in.
+      const started = r.native && r.threadId ? origin(discovered.entries.get(`native:${r.threadId}`)?.originator) : {};
+      return { ...(native && !this.runs.has(r.id) && (r.preview === undefined || (r.native && !Object.keys(r.keys).length) || (native.lastActivityAt ?? 0) > (r.activity ?? 0))
         ? { ...this.descriptor(r), preview: native.preview, lastActivityAt: native.lastActivityAt,
-          updatedAt: Math.max(r.activity ?? r.created, native.lastActivityAt ?? 0) } : this.descriptor(r);
+          updatedAt: Math.max(r.activity ?? r.created, native.lastActivityAt ?? 0) } : this.descriptor(r)), ...started };
     }), ...[...discovered.entries].filter(([, t]) => !this.records.some(r => r.threadId === t.id)).map(([key, t]): SessionDescriptor => {
       const visible = this.nativePreviews.get(key);
-      return { connectionId: '', agentId: 'codex', key, kind: 'direct', title: t.name || t.preview?.slice(0, 80) || basename(t.cwd), updatedAt: t.updatedAt * 1000, lastActivityAt: visible?.lastActivityAt ?? (t.recencyAt ?? t.updatedAt) * 1000, preview: visible?.preview, model: modelName(t.model), modelProvider: t.modelProvider, hasActiveRun: t.status?.type === 'active', project: this.options.device ? this.projectDetails(t.cwd) : undefined, canContinue: this.options.device === true, source: 'native', sessionId: t.id, allowedActions: { rename: this.options.device === true, reset: false, delete: false, pin: true, archive: this.options.device === true } };
+      return { connectionId: '', agentId: 'codex', key, kind: 'direct', title: t.name || t.preview?.slice(0, 80) || basename(t.cwd), updatedAt: t.updatedAt * 1000, lastActivityAt: visible?.lastActivityAt ?? (t.recencyAt ?? t.updatedAt) * 1000, preview: visible?.preview, model: modelName(t.model), modelProvider: t.modelProvider, hasActiveRun: t.status?.type === 'active', project: this.options.device ? this.projectDetails(t.cwd) : undefined, canContinue: this.options.device === true, source: 'native', sessionId: t.id, allowedActions: { rename: this.options.device === true, reset: false, delete: false, pin: true, archive: this.options.device === true }, ...origin(t.originator) };
     })].map(marked);
   }
   /**
@@ -1302,7 +1306,7 @@ export class CodexService extends EventEmitter {
         this.archivedNative = found;
         return [...this.records.filter(r => r.archived).map(r => this.descriptor(r)),
           ...[...found.entries()].filter(([, t]) => !this.records.some(r => r.threadId === t.id)).map(([key, t]) => ({
-            connectionId: '', agentId: 'codex', key, sessionId: t.id, kind: 'direct', source: 'native', archived: true,
+            connectionId: '', agentId: 'codex', key, sessionId: t.id, kind: 'direct', source: 'native', archived: true, ...(codexNativeOrigin(t.originator) ? { nativeOrigin: codexNativeOrigin(t.originator) } : {}),
             title: t.name || t.preview?.slice(0, 80) || basename(t.cwd), updatedAt: t.updatedAt * 1000,
             project: this.options.device ? this.projectDetails(t.cwd) : undefined, canContinue: false,
             allowedActions: { rename: this.options.device === true, reset: false, delete: false, pin: false, archive: this.options.device === true },

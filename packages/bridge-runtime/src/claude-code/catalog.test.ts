@@ -180,4 +180,22 @@ describe('Claude project and native session discovery', () => {
     sdk.getSessionMessages.mockResolvedValue([{ uuid: 'synthetic', type: 'assistant', message: { model: '<synthetic>', content: [] } }]);
     expect(await catalog.readModel(info.sessionId, project)).toBeUndefined();
   });
+
+  it('labels where each native conversation began, reading each transcript head once', async () => {
+    const { project, sdk } = await fixture();
+    sdk.listSessions.mockResolvedValue([row(project, 1), row(project, 2), row(project, 3)]);
+    const entrypoints: Record<string, string | undefined> = { [row(project, 1).sessionId]: 'claude-desktop', [row(project, 2).sessionId]: 'cli' };
+    const read = vi.fn(async (sessionId: string) => {
+      if (sessionId === row(project, 3).sessionId) throw new Error('unreadable');
+      return entrypoints[sessionId];
+    });
+    const catalog = new ClaudeCatalog({ project, device: false }, sdk, async () => [], read);
+    const first = await catalog.discover();
+    expect(Object.fromEntries(first.sessions.map(session => [session.title, session.nativeOrigin]))).toEqual({ 'Task 1': 'desktop', 'Task 2': 'cli', 'Task 3': undefined });
+    expect(catalog.nativeOrigin(row(project, 1).sessionId)).toBe('desktop');
+    await catalog.discover();
+    // Known answers are kept; only the unreadable transcript is asked again.
+    expect(read).toHaveBeenCalledTimes(4);
+  });
 });
+

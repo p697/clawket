@@ -30,15 +30,36 @@ function desktopExecutable(directory: string, platform: NodeJS.Platform): string
   for (const version of versions) {
     // Desktop downloads its host runtime into user data. Never select the GUI,
     // SDK's packaged CLI or claude-code-vm's Linux guest executable.
-    const candidates = platform === 'darwin'
-      ? [join(directory, version, 'claude.app', 'Contents', 'MacOS', 'claude'), join(directory, version, 'claude')]
-      : [join(directory, version, 'claude.exe')];
-    for (const path of candidates) {
-      try { accessSync(path, constants.X_OK); if (statSync(path).isFile()) return path; }
-      catch { /* Missing or incomplete downloads are not installed runtimes. */ }
+    for (const folder of [join(directory, version), ...buildFolders(join(directory, version))]) {
+      const candidates = platform === 'darwin'
+        ? [join(folder, 'claude.app', 'Contents', 'MacOS', 'claude'), join(folder, 'claude')]
+        : [join(folder, 'claude.exe')];
+      for (const path of candidates) {
+        try { accessSync(path, constants.X_OK); if (statSync(path).isFile()) return path; }
+        catch { /* Missing or incomplete downloads are not installed runtimes. */ }
+      }
     }
   }
   return undefined;
+}
+
+/**
+ * Desktop 2.1.33x downloads each version into a build folder (`<version>/<build>/claude.app`) and
+ * marks a checked download with `.verified`. Prefer verified builds, then the newest.
+ */
+function buildFolders(versionDirectory: string): string[] {
+  try {
+    return readdirSync(versionDirectory, { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(entry.name) && !/\.app$/i.test(entry.name))
+      .map(entry => {
+        const path = join(versionDirectory, entry.name);
+        let modified = 0;
+        try { modified = statSync(path).mtimeMs; } catch { /* Ordered last. */ }
+        return { path, verified: existsSync(join(path, '.verified')), modified };
+      })
+      .sort((a, b) => Number(b.verified) - Number(a.verified) || b.modified - a.modified)
+      .map(entry => entry.path);
+  } catch { return []; }
 }
 
 /** Default discovery prefers Desktop; explicit commands preserve the user's selection. */
@@ -107,4 +128,34 @@ export async function inspectClaudeInstallation(command = 'claude', search: Exec
     throw new ClaudeFault(`Clawket requires Claude Code 2.1.280 or newer (${found}). Update Claude Code (run claude update, or update Claude Desktop), then pair again.`);
   }
   return { version, executable };
+}
+
+export type ClaudeSignIn = 'signed-in' | 'signed-out' | 'unknown';
+
+/**
+ * The login an executable uses when Clawket starts it. Claude Desktop hands its own sign-in only to the
+ * processes it starts, so a signed-in Desktop says nothing about this. Unreadable output stays `unknown`.
+ */
+export async function inspectClaudeSignIn(executable: string): Promise<ClaudeSignIn> {
+  const invocation = claudeCommand(executable, ['auth', 'status', '--json']);
+  return new Promise(resolve => execFile(invocation.command, invocation.args,
+    { timeout: 10000, maxBuffer: 16384, encoding: 'utf8', windowsHide: true }, (_error, stdout) => {
+      // Signed-out status exits non-zero; its JSON is still the answer.
+      try {
+        const loggedIn = (JSON.parse(String(stdout)) as { loggedIn?: unknown } | null)?.loggedIn;
+        resolve(loggedIn === true ? 'signed-in' : loggedIn === false ? 'signed-out' : 'unknown');
+      } catch { resolve('unknown'); }
+    }));
+}
+
+/**
+ * The sign-in command to show. Every Claude Code executable for this user (Desktop's runtime or a CLI) keeps one
+ * shared login under the same configuration, so `claude auth login` works whenever a terminal finds `claude`;
+ * Desktop-only computers get the runtime's full path.
+ */
+export function claudeSignInCommand(executable: string, searchPath = process.env.PATH ?? '', platform = process.platform): string {
+  const names = platform === 'win32' ? ['claude.exe', 'claude.cmd'] : ['claude'];
+  const onPath = searchPath.split(platform === 'win32' ? ';' : delimiter).filter(Boolean)
+    .some(directory => names.some(name => existsSync(join(directory, name))));
+  return onPath ? 'claude auth login' : `"${executable}" auth login`;
 }

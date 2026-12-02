@@ -27,7 +27,7 @@ const services: ClaudeService[] = [], dirs: string[] = [];
 const request = (service: ClaudeService, method: string, params?: Record<string, unknown>) => service.request({ type: 'req', id: randomUUID(), method, params });
 function fixture(device = false) {
   const project = realpathSync.native(mkdtempSync(join(tmpdir(), 'clawket-claude-service-'))); dirs.push(project);
-  const options = { project, directory: join(project, 'state'), executable: '/unused/claude', ownershipDirectory: join(project, 'writers'), device };
+  const options = { project, directory: join(project, 'state'), executable: '/unused/claude', ownershipDirectory: join(project, 'writers'), device, inspectSignIn: async () => 'unknown' as const };
   const open = () => { const service = new ClaudeService(options); services.push(service); return service; };
   return { project, open, service: open() };
 }
@@ -661,4 +661,23 @@ describe('Claude owned process idle release', () => {
     await vi.advanceTimersByTimeAsync(11 * 60_000);
     expect(mocks.close).toHaveBeenCalledTimes(1);
   });
+});
+
+it('reports Claude Code sign-in in health, reusing the answer and rechecking a signed-out one sooner', async () => {
+  vi.useFakeTimers();
+  try {
+    const { service: subject } = fixture();
+    const inspect = vi.fn(async () => 'signed-out' as const);
+    (subject as any).options.inspectSignIn = inspect;
+    expect(await subject.health()).toMatchObject({ signIn: 'signed-out', modelReady: false });
+    await subject.health();
+    expect(inspect).toHaveBeenCalledTimes(1);
+    inspect.mockResolvedValue('signed-in' as never);
+    await vi.advanceTimersByTimeAsync(11_000);
+    const healthy = await subject.health();
+    expect(healthy).toMatchObject({ signIn: 'signed-in' }); expect(healthy).not.toHaveProperty('modelReady');
+    expect(inspect).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(30_000); await subject.health();
+    expect(inspect).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
 });

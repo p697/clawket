@@ -7,6 +7,7 @@ import { query, type Options, type Query, type SDKMessage, type SDKUserMessage }
 import type { PromptInput, SessionUpdate } from '@clawket/agent-protocol';
 import { ClaudeInteractions } from './interactions.js';
 import { claudeModelId } from './models.js';
+import { claudeSignedOutNotice } from './history.js';
 
 /**
  * macOS asks at the computer before a new executable may read these folders,
@@ -30,7 +31,9 @@ type SessionOptions = {
   settingSources?: Options['settingSources'];
   tools?: Options['tools'];
 };
-type Run = { id: string; messageId: string; text: string; started: number; cancelling: boolean; toolIds: Set<string>; model?: string; keyframeAt: number };
+type Run = { id: string; messageId: string; text: string; started: number; cancelling: boolean; toolIds: Set<string>; model?: string; keyframeAt: number;
+  /** Native message whose turn failed because Claude Code is signed out on the computer. */
+  signedOut?: string };
 /**
  * Reply text travels as deltas, and nothing between here and the phone buffers
  * them: a phone that reconnects in the middle of a reply appended the next
@@ -221,6 +224,8 @@ export class ClaudeSession extends EventEmitter {
         this.update({ type: 'agent_thought_chunk', sessionKey, runId: run.id, text: event.delta.thinking });
       }
     } else if (message.type === 'assistant' && !message.parent_tool_use_id) {
+      // Claude writes a synthetic reply carrying the raw provider error; the phone gets a fixed notice instead.
+      if (message.error === 'authentication_failed') { run.signedOut = message.uuid; return; }
       run.model = message.message.model;
       for (const block of message.message.content) {
         if (block.type !== 'tool_use' || run.toolIds.has(block.id)) continue;
@@ -237,8 +242,8 @@ export class ClaudeSession extends EventEmitter {
       if (message.user_message_uuid && message.user_message_uuid !== run.messageId
         && !message.user_message_uuids?.includes(run.messageId)) return;
       const aborted = message.terminal_reason === 'aborted_streaming' || message.terminal_reason === 'aborted_tools';
-      const reason = run.cancelling && aborted ? 'cancelled' : message.is_error || message.subtype !== 'success' ? 'error' : 'end_turn';
-      if (!run.text && message.subtype === 'success' && !message.is_error) run.text = message.result;
+      const reason = run.cancelling && aborted ? 'cancelled' : run.signedOut || message.is_error || message.subtype !== 'success' ? 'error' : 'end_turn';
+      if (!run.text && !run.signedOut && message.subtype === 'success' && !message.is_error) run.text = message.result;
       this.finish(reason);
     }
   }
@@ -273,8 +278,11 @@ export class ClaudeSession extends EventEmitter {
     if (this.closing) { clearTimeout(this.closing.timer); this.closing = undefined; }
     this.interactions.cancelPending();
     const timestampMs = Date.now();
+    // Same identity as the history row, so the notice does not appear twice after the transcript reloads.
+    const terminalMessage = stopReason === 'error' && run.signedOut ? { ...claudeSignedOutNotice(run.signedOut), timestampMs } : undefined;
     this.update({ type: 'run_finished', sessionKey: this.options.key, runId: run.id, stopReason,
-      ...(run.text ? { message: { role: 'assistant', content: run.text, model: run.model } } : {}) });
+      ...(terminalMessage ? { terminalMessage, message: { role: 'assistant', content: terminalMessage.text } }
+        : run.text ? { message: { role: 'assistant', content: run.text, model: run.model } } : {}) });
     this.emit('replied', { text: run.text, timestampMs });
     this.emit('settled', { text: run.text, timestampMs });
   }

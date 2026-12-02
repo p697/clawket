@@ -264,5 +264,8 @@
   "Projects": "プロジェクト",
   "Choose a project": "プロジェクトを選択",
   "Search projects": "プロジェクトを検索",
-  "Next": "次へ"
+  "Next": "次へ",
+  "Desktop app": "デスクトップ版",
+  "Command line": "コマンドライン",
+  "IDE": "IDE"
 }

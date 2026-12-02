@@ -228,6 +228,7 @@
   "Collapse JSON": "JSON 접기",
   "Result unavailable": "결과 기록 없음",
   "Model authentication failed. Sign in again on your computer.": "모델 인증에 실패했습니다. 컴퓨터에서 다시 로그인하세요.",
+  "Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.": "컴퓨터의 Claude Code에 로그인이 필요합니다. 컴퓨터 터미널에서 claude auth login을 실행하세요. Claude 데스크톱 앱의 로그인은 다른 앱과 공유되지 않습니다.",
   "The model account has insufficient credits or quota.": "모델 계정의 크레딧 또는 할당량이 부족합니다.",
   "The model is rate limited. Try again shortly.": "모델 요청 한도에 도달했습니다. 잠시 후 다시 시도하세요.",
   "Reply failed": "응답 실패",

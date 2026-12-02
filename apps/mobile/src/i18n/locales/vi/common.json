@@ -264,5 +264,8 @@
   "Projects": "Dự án",
   "Choose a project": "Chọn dự án",
   "Search projects": "Tìm dự án",
-  "Next": "Tiếp theo"
+  "Next": "Tiếp theo",
+  "Desktop app": "Ứng dụng máy tính",
+  "Command line": "Dòng lệnh",
+  "IDE": "IDE"
 }

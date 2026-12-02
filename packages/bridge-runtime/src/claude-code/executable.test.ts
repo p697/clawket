@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { inspectClaudeInstallation, resolveClaudeExecutable } from './executable.js';
+import { claudeSignInCommand, inspectClaudeInstallation, inspectClaudeSignIn, resolveClaudeExecutable } from './executable.js';
 
 vi.mock('node:child_process', async importOriginal => {
   const original = await importOriginal<typeof import('node:child_process')>();
@@ -141,4 +141,43 @@ it('does not silently retry CLI after selected Desktop reports an unsupported ve
   await expect(inspectClaudeInstallation('claude', search('darwin'))).rejects.toThrow('2.1.280 or newer');
   expect(execFile).toHaveBeenCalledTimes(1);
   expect(vi.mocked(execFile).mock.calls[0][0]).toBe(desktop);
+});
+
+it('discovers Desktop build folders, preferring verified and then newer builds', () => {
+  const version = join(root, 'desktop', '2.1.331');
+  const app = (build: string) => join(version, build, 'claude.app', 'Contents', 'MacOS', 'claude');
+  const unverified = executable(app('aaaaaaaaaaaa'));
+  expect(resolveClaudeExecutable('claude', search('darwin'))).toBe(unverified);
+  const verified = executable(app('5cdc5c10ac5c'));
+  writeFileSync(join(version, '5cdc5c10ac5c', '.verified'), '');
+  expect(resolveClaudeExecutable('claude', search('darwin'))).toBe(verified);
+  executable(join(root, 'bin', 'claude'));
+  expect(resolveClaudeExecutable('claude', search('darwin'))).toBe(verified);
+  const windows = executable(join(root, 'desktop', '2.1.332', 'b1', 'claude.exe'));
+  expect(resolveClaudeExecutable('claude', search('win32'))).toBe(windows);
+});
+it('prefers a newer Desktop version in a build folder over an older flat layout', () => {
+  executable(desktopPath(join(root, 'desktop'), 'darwin', '2.1.284'));
+  const newer = executable(join(root, 'desktop', '2.1.331', 'build', 'claude.app', 'Contents', 'MacOS', 'claude'));
+  expect(resolveClaudeExecutable('claude', search('darwin'))).toBe(newer);
+});
+it.each([
+  ['{"loggedIn": true, "authMethod": "claude.ai"}', 'signed-in'],
+  ['{"loggedIn": false, "authMethod": "none"}', 'signed-out'],
+  ['{"authMethod": "none"}', 'unknown'],
+  ['error: unknown command auth', 'unknown'],
+  ['', 'unknown'],
+] as const)('reads Claude sign-in status %s as %s', async (stdout, expected) => {
+  vi.mocked(execFile).mockImplementationOnce(((_command: unknown, args: unknown, _options: unknown, done: any) => {
+    expect(args).toEqual(['auth', 'status', '--json']);
+    done(expected === 'signed-out' ? new Error('exit 1') : null, stdout, ''); return {};
+  }) as typeof execFile);
+  await expect(inspectClaudeSignIn('/opt/claude')).resolves.toBe(expected);
+});
+it('names claude auth login when a terminal finds claude, and the full runtime path otherwise', () => {
+  executable(join(root, 'bin', 'claude'));
+  const desktop = executable(desktopPath(join(root, 'desktop'), 'darwin'));
+  expect(claudeSignInCommand(desktop, join(root, 'bin'), 'darwin')).toBe('claude auth login');
+  expect(claudeSignInCommand(desktop, join(root, 'empty'), 'darwin')).toBe(`"${desktop}" auth login`);
+  expect(claudeSignInCommand(desktop, '', 'darwin')).toBe(`"${desktop}" auth login`);
 });

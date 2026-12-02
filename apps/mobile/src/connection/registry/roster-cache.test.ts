@@ -87,6 +87,7 @@ describe('RosterCache', () => {
       session('connection-1', 'main', 'main:main', 100, {
         preview: 'Latest answer',
         source: 'native',
+        nativeOrigin: 'desktop',
         lastActivityAt: 80,
       }),
       session('connection-1', 'main', 'main:quiet', 100, { lastActivityAt: null }),
@@ -103,13 +104,14 @@ describe('RosterCache', () => {
       connectionStateAtSave: 'ready',
       agents: [{ agentId: 'main', emoji: '🪽' }],
       sessions: [
-        { key: 'main:main', preview: 'Latest answer', source: 'native', lastActivityAt: 80 },
+        { key: 'main:main', preview: 'Latest answer', source: 'native', nativeOrigin: 'desktop', lastActivityAt: 80 },
         { key: 'main:quiet', lastActivityAt: null },
         { key: 'main:legacy' },
       ],
     });
     // A cache written before the field existed must keep meaning "unknown".
     expect(loaded?.sessions[2]).not.toHaveProperty('lastActivityAt');
+    expect(loaded?.sessions[1]).not.toHaveProperty('nativeOrigin');
     expect(JSON.stringify([...storage.entries.values()])).not.toMatch(/token|password|bootstrap/i);
   });
 

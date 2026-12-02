@@ -18,6 +18,8 @@ export function localizeAgentSystemNotice(
   switch (text) {
     case 'Model authentication failed. Sign in again on your computer.':
       return t('Model authentication failed. Sign in again on your computer.', { ns: 'chat' });
+    case 'Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.':
+      return t('Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.', { ns: 'chat' });
     case 'The model account has insufficient credits or quota.':
       return t('The model account has insufficient credits or quota.', { ns: 'chat' });
     case 'The model is rate limited. Try again shortly.':

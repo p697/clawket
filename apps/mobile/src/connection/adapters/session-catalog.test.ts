@@ -276,13 +276,14 @@ describe('negotiated session catalog', () => {
     ['blocked reason coercion', { continuationBlockedReason: ['in_use'] }],
     ['archive permission', { allowedActions: { rename: true, reset: true, delete: true, pin: true, archive: 'false' } }],
     ['oversized key', { key: 'a'.repeat(1025) }],
+    ['unknown native origin', { nativeOrigin: 'phone' }],
   ])('rejects malformed optional descriptor fields: %s', async (_name, patch) => {
     const broken = { ...session('a'), ...patch } as SessionDescriptor;
     await expect(setup(full([broken])).catalog.list()).rejects.toMatchObject({ code: 'server' });
   });
 
   it('accepts explicitly unavailable native actions and the maximum valid key', async () => {
-    const row = session('a'.repeat(1024), { source: 'native', canContinue: false, attention: null,
+    const row = session('a'.repeat(1024), { source: 'native', nativeOrigin: 'desktop', canContinue: false, attention: null,
       continuationBlockedReason: 'in_use', allowedActions: { rename: false, reset: false, delete: false, pin: true, archive: false } });
     await expect(setup(full([row])).catalog.list()).resolves.toEqual([row]);
   });

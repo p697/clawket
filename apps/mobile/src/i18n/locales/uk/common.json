@@ -264,5 +264,8 @@
   "Projects": "Проєкти",
   "Choose a project": "Вибрати проєкт",
   "Search projects": "Пошук проєктів",
-  "Next": "Далі"
+  "Next": "Далі",
+  "Desktop app": "Застосунок для ПК",
+  "Command line": "Командний рядок",
+  "IDE": "IDE"
 }

@@ -264,5 +264,8 @@
   "Projects": "프로젝트",
   "Choose a project": "프로젝트 선택",
   "Search projects": "프로젝트 검색",
-  "Next": "다음"
+  "Next": "다음",
+  "Desktop app": "데스크톱 앱",
+  "Command line": "명령줄",
+  "IDE": "IDE"
 }
