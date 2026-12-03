@@ -497,8 +497,16 @@ it('persists sessions-first entry without inventing a main chat', async () => {
 
 it('preserves a native continuation restriction across a cold cache read', async () => {
   const storage = new MemoryCacheStorage(); const cache = new RosterCache({ storage });
-  await cache.set('c', [agent('c', 'claude-code')], [session('c', 'claude-code', 'native:blocked', 10, { source: 'native', canContinue: false, continuationBlockedReason: 'in_use' })], 'ready');
-  expect((await new RosterCache({ storage }).get('c'))?.sessions[0]).toMatchObject({ canContinue: false, continuationBlockedReason: 'in_use' });
+  await cache.set('c', [agent('c', 'codex')], [
+    session('c', 'codex', 'native:blocked', 10, { source: 'native', canContinue: false, continuationBlockedReason: 'in_use', continuationHolderApp: 'ChatGPT' }),
+    session('c', 'codex', 'native:unknown', 9, { source: 'native', canContinue: false, continuationBlockedReason: 'ownership_unknown', continuationHolderApp: 'ChatGPT' }),
+    session('c', 'codex', 'native:malformed', 8, { source: 'native', canContinue: false, continuationBlockedReason: 'in_use', continuationHolderApp: 'Chat\nGPT' }),
+  ], 'ready');
+  const sessions = (await new RosterCache({ storage }).get('c'))?.sessions ?? [];
+  expect(sessions.find(row => row.key === 'native:blocked')).toMatchObject({ canContinue: false, continuationBlockedReason: 'in_use', continuationHolderApp: 'ChatGPT' });
+  // The holder app is kept only beside the in-use reason it explains, and only a valid name.
+  expect(sessions.find(row => row.key === 'native:unknown')).not.toHaveProperty('continuationHolderApp');
+  expect(sessions.find(row => row.key === 'native:malformed')).not.toHaveProperty('continuationHolderApp');
 });
 
 it('preserves input attention distinctly from approval in cached sessions', async () => {

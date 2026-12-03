@@ -4,7 +4,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { resolveCodexExecutable } from './executable.js';
 
 export class CodexRpcError extends Error {
-  constructor(message: string, readonly outcome: 'rejected' | 'uncertain', readonly code?: 'frame_too_large' | 'native_writer_busy') { super(message); }
+  constructor(message: string, readonly outcome: 'rejected' | 'uncertain', readonly code?: 'frame_too_large' | 'native_writer_busy' | 'native_thread_unloaded') { super(message); }
 }
 
 export type CodexRpcDiagnostic = Readonly<{
@@ -12,7 +12,9 @@ export type CodexRpcDiagnostic = Readonly<{
     // Emitted by the service: a rejected account read, and the idle child replacement that follows it.
     | 'account_read_rejected' | 'account_recycle'
     // Emitted by the service when a health request (the phone handshake) fails, at most once a minute.
-    | 'health_failed';
+    | 'health_failed'
+    // Emitted by the service with the outcome of a phone asking the desktop app that holds a conversation to quit.
+    | 'holder_release_released' | 'holder_release_busy' | 'holder_release_not_quittable' | 'holder_release_did_not_quit';
   pendingCount: number;
   frameBytes?: number;
 }>;
@@ -70,7 +72,9 @@ export class CodexRpc extends EventEmitter {
               this.diagnose('workspace_requirements_unavailable');
             }
             const busy = typeof frame.error.message === 'string' && /thread [a-f0-9-]{36} already has an active writer/.test(frame.error.message);
-            call.reject(new CodexRpcError(busy ? 'This conversation is in use by Codex on your computer. Send again when it is idle there.' : `Codex rejected the operation (${Number(frame.error.code) || 'server'}). Check project trust and model configuration on your computer.`, 'rejected', busy ? 'native_writer_busy' : undefined));
+            // A conversation that never received a message has no rollout to read.
+            const unloaded = !busy && typeof frame.error.message === 'string' && /^thread not loaded: [a-f0-9-]{36}$/.test(frame.error.message);
+            call.reject(new CodexRpcError(busy ? 'This conversation is in use by Codex on your computer. Send again when it is idle there.' : `Codex rejected the operation (${Number(frame.error.code) || 'server'}). Check project trust and model configuration on your computer.`, 'rejected', busy ? 'native_writer_busy' : unloaded ? 'native_thread_unloaded' : undefined));
           }
           else call.resolve(frame.result);
         }

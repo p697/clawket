@@ -26,10 +26,13 @@ import { nativeResumeSpeed } from './resume-settings.js';
 import { desktopTurns, desktopState } from './desktop-state.js';
 import { canonicalProject, projectDescriptor, savedCodexProjects } from './projects.js';
 import { DesktopIpc, DesktopIpcError, type DesktopSnapshot } from './desktop-ipc.js';
+import { descendsFrom, fileHolders, findHolderApp, nodeHolderSystem, requestAppQuit, waitForLockRelease, type HolderApp, type HolderSystem } from './desktop-holder.js';
 import { handleRemoteUpdateRequest, isRemoteUpdateMethod, remoteUpdateHealth, type RemoteUpdateControl } from '../remote-update.js';
 
 export interface CodexRequest { type: 'req'; id: string; method: string; params?: Record<string, unknown> }
-export interface CodexOptions { bridgeVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; command?: string; env?: NodeJS.ProcessEnv; device?: boolean; desktop?: DesktopIpc }
+export interface CodexOptions { bridgeVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; command?: string; env?: NodeJS.ProcessEnv; device?: boolean; desktop?: DesktopIpc; holderSystem?: HolderSystem }
+/** Answer to a phone asking the desktop app that holds a conversation to quit; expected refusals are results. */
+export type HolderRelease = { released: true } | { released: false; reason: 'busy' | 'not_quittable' | 'did_not_quit' };
 type Entry = { permissionsUnconfirmed?: true; archived?: boolean; cwd?: string; native?: boolean; id: string; threadId?: string; title: string; created: number; activity?: number; model?: string; provider?: string; effort?: string; serviceTier?: string | null; speedPreference?: { serviceTier: string | null; provider: string }; preview?: string; keys: Record<string, { hash: string; runId: string }> };
 type Run = { desktop?: boolean;
   /** Running in another process and read from native history a step at a time: no writer, no stop, no guidance from here. */
@@ -77,6 +80,13 @@ const EXTERNAL_POLL_MS = 2_000, EXTERNAL_LEASE_MS = 60_000, EXTERNAL_RECHECK_MS 
 const EXTERNAL_BUSY = 'This conversation is in use by Codex on your computer. Send again when it is idle there.';
 /** Opening a free conversation is checked again after this long; a held one on every open. */
 const HELD_RECHECK_MS = 30_000, HELD_PROBE_REUSE_MS = 2_000;
+/**
+ * The ChatGPT app keeps every conversation it opened until it quits (2026-12-02).
+ * A phone may ask it to quit, never forcibly, so the conversation continues there
+ * (owner decision 2026-12-03). Which app holds a conversation is looked up again
+ * after this long; a quit request waits this long for the conversation to be let go.
+ */
+const HOLDER_APP_REUSE_MS = 15_000, HOLDER_QUIT_WAIT_MS = 20_000;
 type ExternalWatch = { entry: Entry; expires: number; turnId?: string; held?: boolean; probedAt: number; signature?: string; changedAt: number };
 const UNCONFIRMED_PERMISSIONS = 'Codex did not restore the conversation permissions. Select and confirm permissions before sending.';
 const permissionSettings = (settings: NativeSettings) => ({ approvalPolicy: settings.approvalPolicy,
@@ -124,6 +134,10 @@ export class CodexService extends EventEmitter {
   /** Imported conversations another process was last seen holding (a refused resume). Memory only. */
   private readonly heldElsewhere = new Set<string>();
   private readonly heldProbes = new Map<string, { at: number; pending: boolean; result: Promise<boolean | undefined> }>();
+  /** The desktop app found holding a conversation in `heldElsewhere`, by record ID. Memory only. */
+  private readonly heldApps = new Map<string, { app: HolderApp; at: number }>();
+  private readonly holderLookups = new Map<string, Promise<void>>();
+  private holderRelease?: Promise<HolderRelease>;
   private externalTimer?: ReturnType<typeof setInterval>;
   private externalPolling = false;
   private accountRecycleAt = 0;
@@ -1012,7 +1026,7 @@ export class CodexService extends EventEmitter {
   }
   private descriptor(r: Entry): SessionDescriptor {
     const active = this.runs.has(r.id);
-    return { connectionId: '', agentId: 'codex', key: r.id, kind: 'direct', title: r.title || basename(r.cwd ?? this.project), updatedAt: r.activity ?? r.created, lastActivityAt: r.activity ?? null, preview: r.preview, model: modelName(r.model), modelProvider: r.provider, sessionId: r.threadId, hasActiveRun: active, attention: this.attention.get(r.id), project: this.options.device ? this.projectDetails(r.cwd ?? this.project) : undefined, canContinue: r.native ? !!this.options.device && !this.heldElsewhere.has(r.id) : undefined, ...(r.native && this.heldElsewhere.has(r.id) ? { continuationBlockedReason: 'in_use' as const } : {}), source: r.native ? 'native' : 'bridge', archived: r.archived === true, allowedActions: { rename: true, reset: !r.native && !active, delete: !r.native && !active, pin: true, archive: !!r.threadId } };
+    return { connectionId: '', agentId: 'codex', key: r.id, kind: 'direct', title: r.title || basename(r.cwd ?? this.project), updatedAt: r.activity ?? r.created, lastActivityAt: r.activity ?? null, preview: r.preview, model: modelName(r.model), modelProvider: r.provider, sessionId: r.threadId, hasActiveRun: active, attention: this.attention.get(r.id), project: this.options.device ? this.projectDetails(r.cwd ?? this.project) : undefined, canContinue: r.native ? !!this.options.device && !this.heldElsewhere.has(r.id) : undefined, ...(r.native && this.heldElsewhere.has(r.id) ? { continuationBlockedReason: 'in_use' as const, ...(this.heldApps.has(r.id) ? { continuationHolderApp: this.heldApps.get(r.id)!.app.name } : {}) } : {}), source: r.native ? 'native' : 'bridge', archived: r.archived === true, allowedActions: { rename: true, reset: !r.native && !active, delete: !r.native && !active, pin: true, archive: !!r.threadId } };
   }
   private async thread(r: Entry, released = false, permissionSelection?: Record<string, unknown>): Promise<void> {
     if (r.permissionsUnconfirmed && !permissionSelection) throw new Error('Codex did not restore the conversation permissions. Select and confirm permissions before sending.');
@@ -1146,7 +1160,7 @@ export class CodexService extends EventEmitter {
     const running = new Set<string>();
     if (this.desktop?.ready || !hasNativeWriterLock(this.rpc.nativeVersion)) return running;
     let held: string[];
-    try { held = readdirSync(join(this.options.env?.CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex'), 'thread-writer-locks')); }
+    try { held = readdirSync(this.lockDirectory); }
     catch { return running; }
     const rpc = this.rpc, now = Date.now() / 1000;
     for (const name of held.slice(0, 64)) {
@@ -1175,7 +1189,7 @@ export class CodexService extends EventEmitter {
     await this.recover();
     const catalog = this.catalog.length ? this.catalog : await this.refreshModels();
     const account = await this.readAccount();
-    return { backend: 'codex', ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), sessionActivity: 1, profileVersion: 1, sessionCatalogSync: 1, sessionCatalogPageIndex: 1, artifacts: true, modelReady: !!account && (account.requiresOpenaiAuth !== true || !!account.account), model: catalog.find(m => m.isDefault)?.model ?? '', vision: true, project: basename(this.project), projects: !!this.options.device, fastMode: true, sessionPermissions: true, sessionArchive: true, promptStatus: true, desktopConnected: this.desktop?.ready === true };
+    return { backend: 'codex', ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), sessionActivity: 1, profileVersion: 1, sessionCatalogSync: 1, sessionCatalogPageIndex: 1, artifacts: true, ...(this.holderReleaseAvailable ? { sessionHolderRelease: 1 } : {}), modelReady: !!account && (account.requiresOpenaiAuth !== true || !!account.account), model: catalog.find(m => m.isDefault)?.model ?? '', vision: true, project: basename(this.project), projects: !!this.options.device, fastMode: true, sessionPermissions: true, sessionArchive: true, promptStatus: true, desktopConnected: this.desktop?.ready === true };
   }
   /**
    * A long-lived App Server keeps the login it started with. After the user
@@ -1312,6 +1326,7 @@ export class CodexService extends EventEmitter {
             allowedActions: { rename: this.options.device === true, reset: false, delete: false, pin: false, archive: this.options.device === true },
           }))];
       }
+      case 'sessions.releaseHolder': return this.releaseHolder(this.record(p.sessionKey));
       case 'sessions.archive': return this.serial(this.record(p.sessionKey), async () => {
         const r = this.record(p.sessionKey);
         if (typeof p.archived !== 'boolean' || !r.threadId) throw new Error('Choose an existing conversation to archive or restore');
@@ -1824,7 +1839,7 @@ export class CodexService extends EventEmitter {
   }
   private setHeld(r: Entry, held: boolean): void {
     if (!r.native || this.heldElsewhere.has(r.id) === held) return;
-    if (held) this.heldElsewhere.add(r.id); else this.heldElsewhere.delete(r.id);
+    if (held) this.heldElsewhere.add(r.id); else { this.heldElsewhere.delete(r.id); this.heldApps.delete(r.id); }
     if (this.records.includes(r)) this.update({ type: 'session_info_update', session: this.descriptor(r) });
   }
   /**
@@ -1856,6 +1871,7 @@ export class CodexService extends EventEmitter {
       catch (error) {
         if (!(error instanceof CodexRpcError && error.code === 'native_writer_busy')) return undefined;
         this.setHeld(r, true);
+        this.lookUpHolderApp(r);
         return true;
       }
       this.setHeld(r, false);
@@ -1866,6 +1882,93 @@ export class CodexService extends EventEmitter {
     this.heldProbes.set(r.id, probe);
     void result.catch(() => undefined).finally(() => { probe.pending = false; probe.at = Date.now(); });
     return result;
+  }
+  private get holderSystem(): HolderSystem { return this.options.holderSystem ?? nodeHolderSystem; }
+  private get lockDirectory(): string { return join(this.options.env?.CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex'), 'thread-writer-locks'); }
+  /** A phone can ask the desktop app holding a conversation to quit: macOS device pairings, without a Desktop broker. */
+  private get holderReleaseAvailable(): boolean {
+    return this.holderSystem.platform === 'darwin' && !!this.options.device && !this.desktop?.ready && hasNativeWriterLock(this.rpc.nativeVersion);
+  }
+  /** Which desktop app holds a conversation another process refused us, so the phone can name it and offer to quit it. */
+  private lookUpHolderApp(r: Entry): void {
+    const threadId = r.threadId, known = this.heldApps.get(r.id);
+    if (!threadId || !this.holderReleaseAvailable || this.holderLookups.has(r.id) || (known && Date.now() - known.at < HOLDER_APP_REUSE_MS)) return;
+    const lookup = findHolderApp(join(this.lockDirectory, `${threadId}.lock`), this.holderSystem).catch(() => undefined).then(app => {
+      if (!this.heldElsewhere.has(r.id) || r.threadId !== threadId) return;
+      const previous = this.heldApps.get(r.id)?.app.name;
+      if (app) this.heldApps.set(r.id, { app, at: Date.now() }); else this.heldApps.delete(r.id);
+      if (previous !== app?.name && this.records.includes(r)) this.update({ type: 'session_info_update', session: this.descriptor(r) });
+    }).finally(() => this.holderLookups.delete(r.id));
+    this.holderLookups.set(r.id, lookup);
+  }
+  /**
+   * A phone asks the desktop app that holds an imported conversation to quit,
+   * so the conversation continues here (owner decision 2026-12-03; the phone
+   * states plainly that the app quits). Only an allowed app's own Codex child
+   * counts as that app. An unfinished turn in any conversation the app holds
+   * refuses the request, and the app is asked as its own Quit command would ask,
+   * never forced. Requests run one at a time.
+   */
+  private releaseHolder(r: Entry): Promise<HolderRelease> {
+    if (!r.native || !r.threadId || !this.holderReleaseAvailable) throw new Error('Quitting the app on the computer is unavailable for this conversation');
+    const release = (this.holderRelease ?? Promise.resolve()).catch(() => undefined).then(() => this.releaseHolderNow(r));
+    this.holderRelease = release;
+    void release.catch(() => undefined).finally(() => { if (this.holderRelease === release) this.holderRelease = undefined; });
+    return release;
+  }
+  private async releaseHolderNow(r: Entry): Promise<HolderRelease> {
+    const threadId = r.threadId!, lockPath = join(this.lockDirectory, `${threadId}.lock`), system = this.holderSystem;
+    const outcome = (result: HolderRelease): HolderRelease => {
+      this.emit('diagnostic', { reason: result.released ? 'holder_release_released' : `holder_release_${result.reason}`, pendingCount: 0 });
+      return result;
+    };
+    this.heldProbes.delete(r.id);
+    const held = await this.probeHeld(r);
+    if (held === false) return outcome({ released: true });
+    if (held === undefined) return outcome({ released: false, reason: 'did_not_quit' });
+    const app = await findHolderApp(lockPath, system).catch(() => undefined);
+    if (!app) {
+      if (this.heldApps.delete(r.id) && this.records.includes(r)) this.update({ type: 'session_info_update', session: this.descriptor(r) });
+      return outcome({ released: false, reason: 'not_quittable' });
+    }
+    this.heldApps.set(r.id, { app, at: Date.now() });
+    const busy = await this.holderAppBusy(app);
+    if (busy !== false) return outcome({ released: false, reason: busy ? 'busy' : 'did_not_quit' });
+    if (!await requestAppQuit(app, system) || !await waitForLockRelease(lockPath, HOLDER_QUIT_WAIT_MS, system)) return outcome({ released: false, reason: 'did_not_quit' });
+    this.heldProbes.delete(r.id);
+    return outcome(await this.probeHeld(r) === false ? { released: true } : { released: false, reason: 'did_not_quit' });
+  }
+  /**
+   * Whether the app is running a turn in any conversation it holds: an
+   * unfinished latest turn started within twelve hours (a running turn reads
+   * as interrupted without a completion time from another process). Undefined
+   * when it cannot tell, which refuses the quit.
+   */
+  private async holderAppBusy(app: HolderApp): Promise<boolean | undefined> {
+    let names: string[];
+    try { names = readdirSync(this.lockDirectory).filter(name => name.endsWith('.lock') && ID.test(name.slice(0, -5))); }
+    catch { return undefined; }
+    if (names.length > 64) return undefined;
+    const holders = await fileHolders(names.map(name => join(this.lockDirectory, name)), this.holderSystem);
+    if (!holders) return undefined;
+    const rpc = this.rpc, now = Date.now() / 1000, ours = new Map<number, boolean>();
+    for (const [path, pids] of holders) {
+      let held = false;
+      for (const pid of pids) {
+        if (!ours.has(pid)) ours.set(pid, await descendsFrom(pid, app.pid, this.holderSystem));
+        held ||= ours.get(pid)!;
+      }
+      if (!held) continue;
+      try {
+        const latest = (await rpc.request('thread/turns/list', { threadId: basename(path, '.lock'), limit: 1, itemsView: 'summary', sortDirection: 'desc' })).data?.[0];
+        if (latest && latest.completedAt == null && (latest.status === 'inProgress' || latest.status === 'interrupted')
+          && !(Number.isFinite(latest.startedAt) && now - latest.startedAt >= 12 * 3600)) return true;
+      } catch (error) {
+        // A conversation without its first message has nothing on disk and runs nothing.
+        if (!(error instanceof CodexRpcError && error.code === 'native_thread_unloaded')) return undefined;
+      }
+    }
+    return false;
   }
   /** A phone is reading this conversation: keep an eye on a turn another process may be running in it. */
   private watchExternalRun(r: Entry): void {

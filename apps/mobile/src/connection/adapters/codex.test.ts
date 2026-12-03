@@ -279,6 +279,36 @@ it('negotiates permission/archive controls and keeps native IDs in reversible ar
   sockets[0].reply(); await restored;
 });
 
+it('asks the Bridge to quit the app holding a conversation only after negotiation, and validates its answer', async () => {
+  await expect(adapter.releaseSessionHolder('opaque')).rejects.toMatchObject({ code: 'unsupported' });
+  const connected = adapter.connect(); sockets[0].open();
+  let request = JSON.parse(sockets[0].sent.at(-1)!);
+  sockets[0].onmessage?.({ data: JSON.stringify({ type: 'res', id: request.id, ok: true, payload: { backend: 'codex', sessionHolderRelease: 1 } }) });
+  await connected;
+  expect(adapter.capabilities.sessionHolderRelease).toBe(true);
+  const answers: unknown[] = [{ released: true }, { released: false, reason: 'busy' }, { released: false, reason: 'not_quittable' },
+    { released: false, reason: 'did_not_quit' }];
+  for (const answer of answers) {
+    const release = adapter.releaseSessionHolder('opaque');
+    request = JSON.parse(sockets[0].sent.at(-1)!);
+    expect(request).toMatchObject({ method: 'sessions.releaseHolder', params: { sessionKey: 'opaque' } });
+    sockets[0].onmessage?.({ data: JSON.stringify({ type: 'res', id: request.id, ok: true, payload: answer }) });
+    await expect(release).resolves.toEqual(answer);
+  }
+  for (const answer of [null, { released: 'yes' }, { released: false, reason: 'other' }]) {
+    const release = adapter.releaseSessionHolder('opaque');
+    request = JSON.parse(sockets[0].sent.at(-1)!);
+    sockets[0].onmessage?.({ data: JSON.stringify({ type: 'res', id: request.id, ok: true, payload: answer }) });
+    await expect(release).rejects.toMatchObject({ code: 'server' });
+  }
+});
+
+it('keeps quitting the holding app unavailable on Bridges that do not offer it', async () => {
+  const connected = adapter.connect(); sockets[0].open(); sockets[0].reply(); await connected;
+  expect(adapter.capabilities.sessionHolderRelease).toBe(false);
+  await expect(adapter.releaseSessionHolder('opaque')).rejects.toMatchObject({ code: 'unsupported' });
+});
+
 it.each([
   ['ws://192.168.1.2:17880/v1/codex/ws', true],
   ['ws://127.0.0.1:17880/v1/codex/ws', false],

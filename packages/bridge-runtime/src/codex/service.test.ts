@@ -31,6 +31,7 @@ vi.mock('./desktop-ipc.js', async importOriginal => {
   } };
 });
 import { CodexService, hasNativeWriterLock } from './service.js';
+import type { HolderSystem } from './desktop-holder.js';
 import { CodexRpcError } from './rpc.js';
 import { codexMessages } from './history.js';
 import { desktopTurns } from './desktop-state.js';
@@ -3783,5 +3784,134 @@ describe('Codex turn running in another process, read from native history', () =
     latest = { id: 'turn-9', status: 'completed', completedAt: 2, startedAt: 1 };
     expect((await request('sessions.list')).find((row: any) => row.key === key)).toMatchObject({ hasActiveRun: false });
     expect(called('thread/resume')).toBe(0);
+  });
+});
+
+describe('Asking the desktop app that holds a conversation to quit', () => {
+  const APP = '/Applications/ChatGPT.app';
+  const CODEX = `${APP}/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`;
+  const busy = () => new CodexRpcError('This conversation is in use by Codex on your computer. Send again when it is idle there.', 'rejected', 'native_writer_busy');
+  const running = () => ({ id: 'turn-x', status: 'interrupted', completedAt: null, startedAt: Math.floor(Date.now() / 1000) - 5 });
+  let locks: string, held: boolean, quit: 'quits' | 'stays' | 'refuses', osascript: string[];
+  let holders: Map<string, number>, processes: Map<number, string>, latest: Map<string, any>;
+  const lock = (id: string) => join(locks, `${id}.lock`);
+  const hold = (id: string, pid: number, turn?: any) => { holders.set(lock(id), pid); writeFileSync(lock(id), ''); if (turn) latest.set(id, turn); };
+  const system: HolderSystem = {
+    platform: 'darwin',
+    async run(file, args) {
+      if (file === '/usr/sbin/lsof') {
+        const out = args.slice(3).filter(path => holders.has(path)).map(path => `p${holders.get(path)}\nf3\nn${path}\n`).join('');
+        return { code: out ? 0 : 1, stdout: out };
+      }
+      if (file === '/bin/ps') { const line = processes.get(Number(args.at(-1))); return line ? { code: 0, stdout: `${line}\n` } : { code: 1, stdout: '' }; }
+      if (file === '/usr/bin/plutil') {
+        const values: Record<string, string> = { CFBundleIdentifier: 'com.openai.codex', CFBundleExecutable: 'ChatGPT', CFBundleDisplayName: 'ChatGPT' };
+        return args.at(-1) === `${APP}/Contents/Info.plist` && values[args[1]] ? { code: 0, stdout: `${values[args[1]]}\n` } : { code: 1, stdout: '' };
+      }
+      if (file === '/usr/bin/osascript') {
+        osascript.push(args.at(-1)!);
+        if (quit === 'refuses') return { code: 0, stdout: 'refused\n' };
+        if (quit === 'quits') { holders.clear(); held = false; }
+        return { code: 0, stdout: 'requested\n' };
+      }
+      return { code: -1, stdout: '' };
+    },
+    async sleep(ms) { vi.setSystemTime(Date.now() + ms); },
+  };
+  /** A device pairing on macOS, native 0.171, no Desktop broker; ChatGPT (200) holds the conversation through its Codex child (300). */
+  const open = async (platform: NodeJS.Platform = 'darwin') => {
+    await start(); notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
+    await service.stop();
+    const home = join(root, 'codex-home'); locks = join(home, 'thread-writer-locks'); mkdirSync(locks, { recursive: true });
+    service = new CodexService({ project, directory: join(root, 'state'), device: true, env: { ...process.env, CODEX_HOME: home }, holderSystem: { ...system, platform } });
+    updates = []; service.on('update', u => updates.push(u));
+    mock.instances.at(-1).nativeVersion = '0.171.0-alpha.13';
+    (service as any).records[0].native = true;
+    const desktop = (service as any).desktop;
+    desktop.ready = false;
+    desktop.connect = async () => { throw new DesktopIpcError('uncertain', 'Broker unavailable', 'broker-unavailable'); };
+    desktop.request = async () => { throw new DesktopIpcError('uncertain', 'Broker unavailable', 'broker-unavailable'); };
+    held = true; quit = 'quits'; osascript = []; holders = new Map(); latest = new Map();
+    processes = new Map([[300, `  250 ${CODEX}`], [250, `  200 ${APP}/Contents/Frameworks/Codex Framework.framework/Helpers/Codex (Aperitif).app/Contents/MacOS/Codex (Aperitif)`],
+      [200, `    1 ${APP}/Contents/MacOS/ChatGPT`]]);
+    hold(threadId, 300, { id: 'turn-9', status: 'completed', completedAt: 2, startedAt: 1 });
+    const original = mock.request.getMockImplementation()!;
+    mock.request.mockImplementation(async (method: string, params: any = {}) => {
+      if (method === 'thread/turns/list' && params.limit === 1) {
+        if (!latest.has(params.threadId)) throw new CodexRpcError('Codex rejected the operation (-32600).', 'rejected', 'native_thread_unloaded');
+        return { data: [{ ...latest.get(params.threadId), items: [] }] };
+      }
+      if (method === 'thread/resume' && held) throw busy();
+      return original(method, params);
+    });
+    mock.request.mockClear();
+  };
+  const info = () => updates.filter(u => u.type === 'session_info_update' && u.session.key === key).at(-1)?.session;
+  const settle = () => vi.advanceTimersByTimeAsync(10);
+  const release = () => request('sessions.releaseHolder', { sessionKey: key });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('names the app holding a conversation, and asks it to quit only while it runs nothing', async () => {
+    await open();
+    expect(await request('health')).toMatchObject({ sessionHolderRelease: 1 });
+    await request('chat.history', { sessionKey: key }); await settle();
+    expect(info()).toMatchObject({ canContinue: false, continuationBlockedReason: 'in_use', continuationHolderApp: 'ChatGPT' });
+    expect((await request('sessions.list')).find((row: any) => row.key === key)).toMatchObject({ continuationHolderApp: 'ChatGPT' });
+
+    // A turn running in any conversation the app holds refuses the request, before the app is asked anything.
+    const other = randomUUID(); hold(other, 300, running());
+    expect(await release()).toEqual({ released: false, reason: 'busy' });
+    expect(osascript).toEqual([]);
+
+    // A stale unfinished turn, a conversation without its first message and another process's task do not count.
+    latest.set(other, { ...running(), startedAt: Math.floor(Date.now() / 1000) - 13 * 3600 });
+    hold(randomUUID(), 300);
+    const elsewhere = randomUUID(); hold(elsewhere, 900, running()); processes.set(900, '    1 /opt/homebrew/bin/codex');
+    expect(await release()).toEqual({ released: true });
+    expect(osascript).toHaveLength(1);
+    expect(osascript[0]).toContain('runningApplicationWithProcessIdentifier(200)');
+    expect(info()).toMatchObject({ canContinue: true });
+    expect(info()).not.toHaveProperty('continuationBlockedReason');
+    expect(info()).not.toHaveProperty('continuationHolderApp');
+    // Nothing is sent: the next phone message continues the conversation through the ordinary path.
+    expect(mock.request.mock.calls.filter(([method]) => method === 'turn/start' || method === 'thread/start')).toEqual([]);
+  });
+
+  it('refuses when the bundled codex holding it was not started by the app', async () => {
+    await open();
+    processes.set(300, `  500 ${CODEX}`); processes.set(500, '    1 /opt/homebrew/bin/node');
+    await request('chat.history', { sessionKey: key }); await settle();
+    expect(info()).toMatchObject({ continuationBlockedReason: 'in_use' });
+    expect(info()).not.toHaveProperty('continuationHolderApp');
+    expect(await release()).toEqual({ released: false, reason: 'not_quittable' });
+    expect(osascript).toEqual([]);
+  });
+
+  it('reports an app that does not quit, and never forces it', async () => {
+    await open();
+    quit = 'refuses';
+    expect(await release()).toEqual({ released: false, reason: 'did_not_quit' });
+    quit = 'stays';
+    expect(await release()).toEqual({ released: false, reason: 'did_not_quit' });
+    expect(osascript).toHaveLength(2);
+    expect(osascript.every(script => !/kill|signal|forceTerminate/.test(script))).toBe(true);
+    expect(info()).toMatchObject({ continuationBlockedReason: 'in_use', continuationHolderApp: 'ChatGPT' });
+  });
+
+  it('answers at once for a conversation nobody holds any more', async () => {
+    await open();
+    held = false; holders.clear();
+    expect(await release()).toEqual({ released: true });
+    expect(osascript).toEqual([]);
+  });
+
+  it('offers nothing off macOS', async () => {
+    await open('linux');
+    expect(await request('health')).not.toHaveProperty('sessionHolderRelease');
+    await request('chat.history', { sessionKey: key }); await settle();
+    expect(info()).toMatchObject({ continuationBlockedReason: 'in_use' });
+    expect(info()).not.toHaveProperty('continuationHolderApp');
+    await expect(release()).rejects.toThrow('unavailable');
   });
 });

@@ -1179,6 +1179,8 @@ export class ConnectionCoordinator {
     const previous = sessions.find(session => session.key === patch.key);
     const merged = { ...previous, ...patch, connectionId: entry.connectionId };
     if (patch.canContinue === true) delete merged.continuationBlockedReason;
+    // The holder app travels with its reason: a reason without one, or no reason, retires it.
+    if (patch.canContinue === true || (patch.continuationBlockedReason !== undefined && patch.continuationHolderApp === undefined)) delete merged.continuationHolderApp;
     // Partial updates cannot invent a conversation or its permitted actions.
     if (!merged.agentId || !merged.kind || typeof merged.title !== 'string'
       || merged.updatedAt === undefined || typeof merged.hasActiveRun !== 'boolean'

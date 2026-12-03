@@ -274,6 +274,9 @@ describe('negotiated session catalog', () => {
     ['attention coercion', { attention: ['input'] }],
     ['blocked reason', { continuationBlockedReason: 'other' }],
     ['blocked reason coercion', { continuationBlockedReason: ['in_use'] }],
+    ['holder app type', { continuationHolderApp: 1 }],
+    ['empty holder app', { continuationHolderApp: ' ' }],
+    ['multiline holder app', { continuationHolderApp: 'Chat\nGPT' }],
     ['archive permission', { allowedActions: { rename: true, reset: true, delete: true, pin: true, archive: 'false' } }],
     ['oversized key', { key: 'a'.repeat(1025) }],
     ['unknown native origin', { nativeOrigin: 'phone' }],
@@ -284,7 +287,7 @@ describe('negotiated session catalog', () => {
 
   it('accepts explicitly unavailable native actions and the maximum valid key', async () => {
     const row = session('a'.repeat(1024), { source: 'native', nativeOrigin: 'desktop', canContinue: false, attention: null,
-      continuationBlockedReason: 'in_use', allowedActions: { rename: false, reset: false, delete: false, pin: true, archive: false } });
+      continuationBlockedReason: 'in_use', continuationHolderApp: 'ChatGPT', allowedActions: { rename: false, reset: false, delete: false, pin: true, archive: false } });
     await expect(setup(full([row])).catalog.list()).resolves.toEqual([row]);
   });
 

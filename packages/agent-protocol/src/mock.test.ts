@@ -154,7 +154,21 @@ describe('createMockAdapter', () => {
     const provided = createMockAdapter({ ...data, management: { models: { setFastMode: models.setFastMode, setPermissions: models.setPermissions } } });
     expect(provided.management?.models?.setFastMode).toBe(models.setFastMode);
     expect(provided.management?.models?.setPermissions).toBe(models.setPermissions);
+    const holderData = { ...data, sessions: [
+      { ...sessions[0], canContinue: false, continuationBlockedReason: 'in_use' as const, continuationHolderApp: 'ChatGPT' },
+      { ...sessions[1], canContinue: false, continuationBlockedReason: 'in_use' as const },
+    ] };
+    const holder = createMockAdapter(holderData);
+    expect(await holder.releaseSessionHolder!(sessions[1].key)).toEqual({ released: false, reason: 'not_quittable' });
+    expect(await holder.releaseSessionHolder!(sessions[0].key)).toEqual({ released: true });
+    const released = (await holder.listSessions()).find((session) => session.key === sessions[0].key)!;
+    expect(released).toMatchObject({ canContinue: true });
+    expect(released).not.toHaveProperty('continuationBlockedReason');
+    expect(released).not.toHaveProperty('continuationHolderApp');
+    expect(await holder.releaseSessionHolder!(sessions[0].key)).toEqual({ released: true });
+    await expect(holder.releaseSessionHolder!('missing')).rejects.toBeInstanceOf(AdapterError);
     const legacy = createMockAdapter(fixture());
+    expect(legacy.releaseSessionHolder).toBeUndefined();
     expect(legacy.archiveSession).toBeUndefined();
     expect(legacy.management?.models?.setPermissions).toBeUndefined();
     expect(legacy.management?.models?.setFastMode).toBeUndefined();

@@ -1,6 +1,7 @@
 import {
   HUMAN_SESSION_KINDS,
   NATIVE_SESSION_ORIGINS,
+  isSessionHolderAppName,
   sessionActivityAt,
   type AgentDescriptor,
   type ConnectionDescriptor,
@@ -213,6 +214,7 @@ function normalizeSession(value: unknown, connectionId: string): SessionDescript
     ...(typeof record.canContinue === 'boolean' ? { canContinue: record.canContinue } : {}),
     ...(['in_use', 'ownership_unknown', 'project_unavailable'].includes(record.continuationBlockedReason as string)
       ? { continuationBlockedReason: record.continuationBlockedReason as SessionDescriptor['continuationBlockedReason'] } : {}),
+    ...(record.continuationBlockedReason === 'in_use' && isSessionHolderAppName(record.continuationHolderApp) ? { continuationHolderApp: record.continuationHolderApp } : {}),
     allowedActions: {
       rename: allowedActions.rename,
       reset: allowedActions.reset,
