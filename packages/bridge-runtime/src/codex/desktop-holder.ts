@@ -1,5 +1,8 @@
 import { execFile } from 'node:child_process';
-import { basename, join } from 'node:path';
+import { posix } from 'node:path';
+
+// App bundles, executables and Info.plist files are macOS paths on every host the tests run on.
+const { basename, join } = posix;
 
 /**
  * Desktop apps whose own Codex child may hold a conversation and which a phone
