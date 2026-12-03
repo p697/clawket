@@ -1,6 +1,6 @@
 import { validTurnIdentity } from '../chat/turnIdentity';
 import { normalizeMessageAttribution } from '../chat/messageAttribution';
-import { isTranscriptBoundaryNotice } from '../chat/agentSystemNotice';
+import { isDeepSeekReplyFailureNotice, isTranscriptBoundaryNotice } from '../chat/agentSystemNotice';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { UiMessage } from "../types/chat";
 import { sanitizeSilentPreviewText, shouldHideMessage } from "../utils/chat-message";
@@ -114,7 +114,7 @@ function makeStorageKey(
 }
 
 function isCacheableMessage(
-  message: Pick<UiMessage, "role" | "text"> | Pick<CachedMessage, "role" | "text">,
+  message: Pick<UiMessage, "id" | "role" | "text">,
 ): boolean {
   return (
     message.role === "user" ||
@@ -122,7 +122,7 @@ function isCacheableMessage(
     message.role === "tool" ||
     // A transcript boundary paints with the messages on entry instead of
     // arriving with network history and pushing the rows below it.
-    isTranscriptBoundaryNotice(message)
+    isTranscriptBoundaryNotice(message) || isDeepSeekReplyFailureNotice(message)
   );
 }
 

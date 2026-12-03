@@ -227,6 +227,7 @@
   "Expand JSON": "ขยาย JSON",
   "Collapse JSON": "ย่อ JSON",
   "Result unavailable": "ผลลัพธ์ไม่พร้อมใช้งาน",
+  "Sign in to DeepSeek Harness or configure its API key on your computer, then resend this message.": "ลงชื่อเข้าใช้ DeepSeek Harness หรือตั้งค่าคีย์ API บนคอมพิวเตอร์ แล้วส่งข้อความนี้อีกครั้ง",
   "Model authentication failed. Sign in again on your computer.": "การยืนยันตัวตนของโมเดลล้มเหลว โปรดลงชื่อเข้าใช้อีกครั้งบนคอมพิวเตอร์",
   "Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.": "Claude Code บนคอมพิวเตอร์ต้องลงชื่อเข้าใช้ เรียกใช้ claude auth login ในเทอร์มินัลบนคอมพิวเตอร์ การลงชื่อเข้าใช้ของ Claude Desktop จะไม่แชร์กับแอปอื่น",
   "The model account has insufficient credits or quota.": "บัญชีโมเดลมีเครดิตหรือโควตาไม่เพียงพอ",

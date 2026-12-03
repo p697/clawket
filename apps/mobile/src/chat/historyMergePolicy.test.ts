@@ -1,6 +1,6 @@
 import { finishLiveRunPresentation, liveReplyRenderKey } from './liveRunThread';
 import { UiMessage } from '../types/chat';
-import { preserveCompletedRunPresentation, preserveApprovalRows, preserveHydratedMessageKeys, preserveMessagePresentation, preserveOptimisticAssistantMessage, preserveToolTiming, prependOlderCachedMessages, reconcileAcceptedSteeringMessage, retireAliasedTools } from './historyMergePolicy';
+import { preserveCompletedRunPresentation, preserveLocalTimelineRows, preserveHydratedMessageKeys, preserveMessagePresentation, preserveOptimisticAssistantMessage, preserveToolTiming, prependOlderCachedMessages, reconcileAcceptedSteeringMessage, retireAliasedTools } from './historyMergePolicy';
 
 describe('reconcileAcceptedSteeringMessage', () => {
   const prompt: UiMessage = { id: 'prompt', historyMessageId: 'prompt-native', role: 'user', text: 'Initial task', timestampMs: 1_000 };
@@ -673,7 +673,7 @@ it('keeps a local extension command before its newer canonical result notices', 
   }
 });
 
-describe('preserveApprovalRows', () => {
+describe('preserveLocalTimelineRows', () => {
   const card = (id: string, status: 'pending' | 'allowed' = 'allowed'): UiMessage => ({
     id, role: 'system', text: '', timestampMs: 9_999_999,
     approval: { id, kind: 'exec', command: 'curl --head https://example.com', status, expiresAtMs: null },
@@ -692,23 +692,23 @@ describe('preserveApprovalRows', () => {
       { id: 'history-said', renderKey: 'said', role: 'assistant', text: 'I will use curl.' },
       ask,
     ];
-    expect(preserveApprovalRows(previous, next).map(message => message.id))
+    expect(preserveLocalTimelineRows(previous, next).map(message => message.id))
       .toEqual(['answer', 'toolresult_1', 'approval_1', 'history-said', 'ask']);
   });
 
   it('returns the same list when nothing is missing and never keeps pairing requests', () => {
     const next = [card('approval_2'), ask];
-    expect(preserveApprovalRows([card('approval_2'), ask], next)).toBe(next);
+    expect(preserveLocalTimelineRows([card('approval_2'), ask], next)).toBe(next);
     const pairing: UiMessage = {
       id: 'approval_pair_device_1', role: 'system', text: '',
       approval: { id: '1', kind: 'pair', target: 'device', displayName: null, platform: null, receivedAtMs: 1, status: 'pending' },
     };
     const plain = [ask];
-    expect(preserveApprovalRows([pairing, ask], plain)).toBe(plain);
+    expect(preserveLocalTimelineRows([pairing, ask], plain)).toBe(plain);
   });
 
   it('puts a card with no surviving neighbour first rather than dropping it', () => {
-    expect(preserveApprovalRows([card('approval_3', 'pending')], [ask]).map(message => message.id)).toEqual(['approval_3', 'ask']);
+    expect(preserveLocalTimelineRows([card('approval_3', 'pending')], [ask]).map(message => message.id)).toEqual(['approval_3', 'ask']);
   });
 });
 

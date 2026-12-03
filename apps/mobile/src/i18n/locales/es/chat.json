@@ -227,6 +227,7 @@
   "Expand JSON": "Expandir JSON",
   "Collapse JSON": "Contraer JSON",
   "Result unavailable": "Resultado no disponible",
+  "Sign in to DeepSeek Harness or configure its API key on your computer, then resend this message.": "Inicia sesión en DeepSeek Harness o configura su clave de API en tu ordenador y vuelve a enviar este mensaje.",
   "Model authentication failed. Sign in again on your computer.": "Falló la autenticación del modelo. Inicia sesión de nuevo en tu ordenador.",
   "Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.": "Claude Code en tu ordenador necesita iniciar sesión. Ejecuta claude auth login en un terminal del ordenador; el inicio de sesión de Claude Desktop no se comparte con otras apps.",
   "The model account has insufficient credits or quota.": "La cuenta del modelo no tiene créditos o cuota suficientes.",

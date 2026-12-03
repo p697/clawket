@@ -37,7 +37,7 @@ import { CursorHistoryWindow } from './cursorHistoryWindow';
 import { mapAdapterSession } from './adapterChatMapping';
 import { shouldSuppressHistoryLoadError } from './historyErrorPolicy';
 import { shouldPreserveOptimisticAssistant } from './cacheHydrationPolicy';
-import { preserveApprovalRows, preserveHydratedMessageKeys, preserveMessagePresentation, preserveOptimisticAssistantMessage, preserveToolTiming, prependOlderCachedMessages, retireAliasedTools } from './historyMergePolicy';
+import { preserveLocalTimelineRows, preserveHydratedMessageKeys, preserveMessagePresentation, preserveOptimisticAssistantMessage, preserveToolTiming, prependOlderCachedMessages, retireAliasedTools } from './historyMergePolicy';
 import { shouldRestoreCacheBeforeHistoryRefresh } from './historyRefreshPolicy';
 import { ReconcileAssistantOptions, shouldAppendReconciledAssistant } from './historyReconcile';
 import { selectSessionForCurrentAgent } from './sessionSelection';
@@ -1141,7 +1141,7 @@ export function useChatHistoryState({
           preserveOptimisticAssistantMessage(preservable, lineageMergedMessages));
         const measured = measuredToolsRef?.current ?? [];
         const mergedMessages = preserveToolTiming(measured.length > 0 ? [...prev, ...measured] : prev,
-          preserveApprovalRows(prev, allowOptimisticPreservation ? reconciled
+          preserveLocalTimelineRows(prev, allowOptimisticPreservation ? reconciled
             : preserveHydratedMessageKeys(prev, reconciled)), historyResult.toolCallAliases);
         dbg(
           `history:setMessages key=${key} allowPreserve=${allowOptimisticPreservation} `

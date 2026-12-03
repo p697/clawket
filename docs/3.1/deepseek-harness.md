@@ -33,6 +33,8 @@ The Bridge therefore runs one Clawket-owned `dsh --profile acp` child per paired
 
 Native files are never written except through dsh itself. The Bridge's own state (pairing, default model, owned-session index) lives under `~/.clawket/deepseek-harness/`.
 
+A confirmed missing sign-in or API key appears in the phone conversation. The user configures the computer and resends the message. A model refusal leaves the Relay connection usable.
+
 ## Ownership
 
 - A conversation is writable from the phone only when ACP `session/resume` succeeds. A lease refusal is reported as `in_use` (desktop or another dsh holds it); any other refusal fails closed as `ownership_unknown`. Never kill or signal another dsh process.
