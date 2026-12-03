@@ -1,5 +1,10 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-03 Mobile：React Native iOS 3.2.0（4）于 14:48 日本时间上传 TestFlight，App Store Connect 确认收到并开始处理。构建使用开工时最新的 `main` 提交 `da4d54a5`，[必需 CI](https://github.com/p697/clawket/actions/runs/47041348732) 全部通过。归档期间合入的 #332 只更新 Bridge CLI 的版本、发布守卫和文档，未改变 iOS App 的源码或依赖。
+  - 官方构建配置通过校验。Xcode 归档、主应用和两个扩展的版本及签名、内嵌 JavaScript 均已核对。归档、源码映射、审计和上传日志保存在 Lucy-SSD。
+  - 两份锁文件继续报告 [cross-spawn](https://github.com/moxystudio/node-cross-spawn/security/advisories/GHSA-ghv9-86vm-4v8m) 与 [ws](https://github.com/websockets/ws/security/advisories/GHSA-37g9-w4hg-h9qr) 告警。归档的源码映射包含 4,287 项，确认两者及使用限期例外的 `zod` 都没有进入此 iOS 包。
+  - Xcode 报告 React、ReactNativeDependencies 和 Hermes 缺少 dSYM，二进制上传成功。
+
 - 2026-12-03 Bridge 3.1.23：负责人授权发布（「发 bridge，然后我来验收」），内容为 #331 的 Codex「退出电脑上的 ChatGPT 后续聊」Bridge 部分。本 PR 只改版本号与发布守卫；发布结果另行记录。见 `docs/3.1/bridge-3.1.23-release.md`。手机端按钮需要新 App 才会出现。
 
 - 2026-12-03 Codex：手机上可以「退出电脑上的 ChatGPT」后接着聊原对话。
