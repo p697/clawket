@@ -25,7 +25,7 @@ import Animated, {
   withTiming,
   type EntryExitAnimationFunction,
 } from 'react-native-reanimated';
-import type { ModelSelectionState, SessionPermissionMode } from '@clawket/agent-protocol';
+import type { ModelSelectionState, SessionPermissionMode, SessionSpeed } from '@clawket/agent-protocol';
 import { useAppTheme } from '../../theme';
 import { ControlSize, createThemedShadowStyle, FontSize, FontWeight, IconSize, LineHeight, Motion, Radius, Shadow, Space } from '../../theme/tokens';
 import { triggerLightImpact } from '../../services/haptics';
@@ -81,7 +81,7 @@ export type ModelSheetProps = Readonly<{
   recentModels?: readonly string[];
   thinking?: Readonly<{ current: string | null; options: readonly string[]; onSelect: (level: string) => void }>;
   fastMode?: ModelSelectionState['fastMode'];
-  onSelectFastMode?: (enabled: boolean) => void;
+  onSelectSpeed?: (speed: SessionSpeed) => void;
   /** The backend offers per-conversation permissions; `permissions` may still be unread. */
   permissionsSupported?: boolean;
   permissions?: ModelSelectionState['permissions'];
@@ -388,7 +388,21 @@ export function ModelSheet(props: ModelSheetProps): React.JSX.Element {
   ) : null;
   const fast = props.fastMode?.available ? props.fastMode : null;
   const fastPending = nativePending === 'fast';
-  const fastRow = fast ? (
+  const fastRow = fast?.options?.includes('ultrafast') ? (
+    <View style={styles.blockThinking}>
+      <Text style={[styles.rowTitle, { color: colors.ink }]}>{t('Speed')}</Text>
+      <Segments testID="model-sheet-speed" options={fast.options}
+        labels={fast.options.map(speed => ({ default: t('Default'), fast: t('Fast'), ultrafast: t('Ultrafast') })[speed])}
+        selected={fast.current ?? null} pending={nativePending} disabled={writeLocked}
+        height={SEGMENT_HEIGHT_BLOCK} fontSize={FontSize.secondary} compact={false} colors={colors} styles={styles}
+        onSelect={speed => {
+          if (writeLocked || speed === fast.current) return;
+          setPending(speed);
+          props.onSelectSpeed?.(speed);
+        }} />
+      <Text style={[styles.blockCaption, { color: colors.inkSecondary }]}>{t('Faster replies may use more of your plan.')}</Text>
+    </View>
+  ) : fast ? (
     <View testID="model-sheet-fast" style={styles.switchRow}>
       <View style={styles.copy}>
         <Text style={[styles.rowTitle, { color: colors.ink }]}>{t('Fast mode')}</Text>
@@ -405,7 +419,7 @@ export function ModelSheet(props: ModelSheetProps): React.JSX.Element {
             onValueChange={(enabled) => {
               if (writeLocked) return;
               setPending('fast');
-              props.onSelectFastMode?.(enabled);
+              props.onSelectSpeed?.(enabled ? 'fast' : 'default');
             }} />
         )}
       </View>
@@ -772,17 +786,17 @@ function ChoiceRow({ title, subtitle, titleColor, leading, tag, checked, checkCo
  * segment that is not confirmed yet spins in place of its label; no thumb
  * shows while the value is unknown.
  */
-function Segments({ testID, options, labels, selected, pending, disabled, height, fontSize, compact, onSelect, colors, styles }: Readonly<{
+function Segments<T extends string>({ testID, options, labels, selected, pending, disabled, height, fontSize, compact, onSelect, colors, styles }: Readonly<{
   testID: string;
-  options: readonly string[];
+  options: readonly T[];
   labels: readonly string[];
-  selected: string | null;
+  selected: T | null;
   pending: string | null;
   disabled: boolean;
   height: number;
   fontSize: number;
   compact: boolean;
-  onSelect: (value: string) => void;
+  onSelect: (value: T) => void;
   colors: AppColors;
   styles: ReturnType<typeof createStyles>;
 }>): React.JSX.Element {

@@ -499,6 +499,8 @@
   "All {{count}} models": "모든 모델 {{count}}개",
   "All models": "모든 모델",
   "Current": "현재",
+  "Speed": "속도",
+  "Ultrafast": "초고속",
   "Fast mode": "빠른 모드",
   "This turn is still running. Settings can change when it ends.": "이번 작업이 아직 실행 중입니다. 끝난 뒤에 바꿀 수 있습니다.",
   "Adaptive: the model decides how long to think.": "적응형: 매번 얼마나 생각할지 모델이 정합니다.",

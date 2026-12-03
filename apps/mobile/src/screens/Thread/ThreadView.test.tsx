@@ -799,7 +799,7 @@ describe('ThreadView', () => {
     expect(view.getByTestId('thread-model-icon')).toBeTruthy();
     view.rerender(<ThreadView {...props} />);
     view.rerender(<ThreadView {...props} model="openai/gpt-5.4" modelDisplayName="GPT 5.4" />);
-    expect(view.getByTestId('thread-model-label').props.children).toBe('GPT 5.4');
+    expect(view.getByTestId('thread-model-label').props.children).toBe('5.4');
     expect(view.getByTestId('thread-model-icon').props.source).toBe(401);
     view.rerender(<ThreadView {...props} model="custom/private-model" />);
     expect(view.getByTestId('thread-model-icon').props.color).toBe(buildTheme(scheme, scheme, builtInAccents.iceBlue).colors.inkSecondary);

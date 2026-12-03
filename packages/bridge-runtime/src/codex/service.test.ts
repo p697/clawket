@@ -2366,6 +2366,54 @@ describe('confirmed runtime settings and native recovery', () => {
     });
     return { env, event, path };
   }
+  it('applies Ultrafast to the next turn and clears it atomically when switching to a Fast-only model', async () => {
+    await speedFixture();
+    const original = mock.request.getMockImplementation()!;
+    mock.request.mockImplementation(async (method, params) => {
+      const value = await original(method, params);
+      if (method === 'model/list') {
+        const model = value.data[0];
+        value.data.push({ ...model, model: 'fast-only', serviceTiers: [...model.serviceTiers], additionalSpeedTiers: ['fast', 'ultrafast'] });
+        model.serviceTiers.push({ id: 'ultrafast', name: 'Ultrafast' });
+      }
+      return value;
+    });
+    const speeds = (await request('models.list', { sessionKey: key })).fastMode;
+    expect(speeds).toMatchObject({ current: 'default', options: ['default', 'fast', 'ultrafast'] });
+    const ultra = await request('models.fast', { sessionKey: key, speed: 'ultrafast' });
+    expect(ultra.fastMode).toMatchObject({ current: 'ultrafast', enabled: true });
+    await start();
+    expect(mock.request).toHaveBeenCalledWith('turn/start', expect.objectContaining({ serviceTier: 'ultrafast' }));
+    notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
+    const result = await request('models.select', { sessionKey: key, scope: 'session', model: 'fast-only', provider: 'openai' });
+    expect(mock.request).toHaveBeenCalledWith('thread/settings/update', expect.objectContaining({ model: 'fast-only', serviceTier: null }));
+    expect(result.fastMode).toEqual({ enabled: false, available: true });
+    mock.request.mockClear();
+    await expect(request('models.fast', { sessionKey: key, speed: 'ultrafast' })).rejects.toThrow('requested speed');
+    expect(mock.request.mock.calls.some(([method]) => method === 'thread/settings/update')).toBe(false);
+    expect((await request('models.fast', { sessionKey: key, enabled: true })).fastMode.enabled).toBe(true);
+    expect(settings.serviceTier).toBe('priority');
+  });
+
+  it('recognizes an ultra-only legacy catalog and keeps unknown native speeds unselected', async () => {
+    settings.modelProvider = 'openai';
+    settings.serviceTier = 'unknown-speed';
+    const original = mock.request.getMockImplementation()!;
+    mock.request.mockImplementation(async (method, params) => {
+      const value = await original(method, params);
+      if (method === 'model/list') value.data[0].additionalSpeedTiers = ['ultrafast'];
+      return value;
+    });
+    expect((await request('models.list', { sessionKey: key })).fastMode)
+      .toMatchObject({ current: null, available: true, options: ['default', 'ultrafast'] });
+    await expect(request('models.fast', { sessionKey: key, enabled: true })).rejects.toThrow('Fast mode');
+    for (const choice of [{ speed: 'turbo' }, { speed: 'ultrafast', enabled: true }]) {
+      await expect(request('models.fast', { sessionKey: key, ...choice })).rejects.toThrow('requested speed');
+    }
+    expect((await request('models.fast', { sessionKey: key, speed: 'ultrafast' })).fastMode.current).toBe('ultrafast');
+    expect((await request('models.fast', { sessionKey: key, enabled: false })).fastMode.current).toBe('default');
+  });
+
   it('retains Fast through permission changes, rename, archive/restore and a real cold-settings path', async () => {
     await speedFixture();
     await request('models.list', { sessionKey: key });
@@ -2450,9 +2498,10 @@ describe('confirmed runtime settings and native recovery', () => {
     const original = mock.request.getMockImplementation()!;
     mock.request.mockImplementation(async (method, params) => {
       const result = await original(method, params);
-      if (method === 'model/list') result.data[0].serviceTiers = [{ id: 'fast', name: 'Fast' }];
+      if (method === 'model/list') result.data[0].serviceTiers = [{ id: 'fast', name: 'Fast' }, { id: 'ultrafast', name: 'Ultrafast' }];
       return result;
     });
+    await expect(request('models.fast', { sessionKey: key, speed: 'ultrafast' })).rejects.toThrow('provider');
     expect((await request('models.list', { sessionKey: key })).fastMode.available).toBe(false);
     await expect(request('models.fast', { sessionKey: key, enabled: true })).rejects.toThrow('provider');
   });

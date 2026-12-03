@@ -1,5 +1,9 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-03 Codex 模型选择：移动端输入栏显示 `6.2-Sol`，Claude 使用 `Fable`、`Opus 5.5` 等短名。模型选择器和请求继续使用原始模型身份。
+  - 速度独立于思考深度。Bridge 按当前 OpenAI 模型目录开放超快，手机仅在原生确认后显示选中。切到没有超快的模型时，同一次设置写入恢复默认速度；旧 Bridge 保留快速开关。
+  - 自动验证：Bridge 服务、协议 mock、输入栏、速度选择器、控制器和适配器共 7 个测试文件、772 项通过。隔离会话中，真实 Codex App Server（0.171.0-alpha.13.2）用本机模型目录读回 Sol 的默认、快速、超快；切到 Astra 恢复默认，超快请求被拒。未进行真机操作或推理测速。用户端需更新 App 和 Bridge。
+
 - 2026-12-03 Bridge 3.1.23 已发布到 npm（`latest`），时间 06:02 UTC。负责人接受了依赖审计里新出现的 `@stablelib/ed25519` 中危告警（Claude Agent SDK 间接依赖的 webhook 验签库，Bridge 不会调用；今天全新安装 3.1.22 也会装到），并完成登录和发布的安全密钥验证；公开包与经门禁验证的固定发布包逐字节一致，全新安装解析到 3.1.23。手机端按钮在 TestFlight 3.2.0（4）里（构建自 `da4d54a5`）。已装的 Bridge 需要在手机上更新，或运行 `npx -y @p697/clawket@latest update`。见 `docs/3.1/bridge-3.1.23-release.md`。
 
 - 2026-12-03 Mobile：React Native iOS 3.2.0（4）于 14:48 日本时间上传 TestFlight，App Store Connect 确认收到并开始处理。构建使用开工时最新的 `main` 提交 `da4d54a5`，[必需 CI](https://github.com/p697/clawket/actions/runs/47041348732) 全部通过。归档期间合入的 #332 只更新 Bridge CLI 的版本、发布守卫和文档，未改变 iOS App 的源码或依赖。

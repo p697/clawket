@@ -1249,7 +1249,7 @@ function ThreadScreenContent({
             onSelect: controller.onSelectStaticThinkLevel,
           } : undefined,
           fastMode: controller.fastMode,
-          onSelectFastMode: controller.onSelectFastMode,
+          onSelectSpeed: controller.onSelectSpeed,
           permissionsSupported: capabilities.sessionPermissions === true,
           permissions: controller.permissions,
           onSelectPermissions: controller.onSelectPermissions,

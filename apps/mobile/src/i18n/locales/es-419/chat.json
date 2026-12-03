@@ -499,6 +499,8 @@
   "All {{count}} models": "Los {{count}} modelos",
   "All models": "Todos los modelos",
   "Current": "Actual",
+  "Speed": "Velocidad",
+  "Ultrafast": "Ultrarrápida",
   "Fast mode": "Modo rápido",
   "This turn is still running. Settings can change when it ends.": "Esta ronda sigue en curso. Podrás cambiar la configuración cuando termine.",
   "Adaptive: the model decides how long to think.": "Adaptativo: el modelo decide cuánto pensar.",
