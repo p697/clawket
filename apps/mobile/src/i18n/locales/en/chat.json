@@ -499,6 +499,8 @@
   "All {{count}} models": "All {{count}} models",
   "All models": "All models",
   "Current": "Current",
+  "Speed": "Speed",
+  "Ultrafast": "Ultrafast",
   "Fast mode": "Fast mode",
   "This turn is still running. Settings can change when it ends.": "This turn is still running. Settings can change when it ends.",
   "Adaptive: the model decides how long to think.": "Adaptive: the model decides how long to think.",

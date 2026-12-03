@@ -499,6 +499,8 @@
   "All {{count}} models": "كل النماذج ({{count}})",
   "All models": "كل النماذج",
   "Current": "الحالي",
+  "Speed": "السرعة",
+  "Ultrafast": "فائق السرعة",
   "Fast mode": "الوضع السريع",
   "This turn is still running. Settings can change when it ends.": "هذه الجولة ما زالت قيد التشغيل. يمكن تغيير الإعدادات عند انتهائها.",
   "Adaptive: the model decides how long to think.": "تكيفي: يقرر النموذج مدة التفكير.",

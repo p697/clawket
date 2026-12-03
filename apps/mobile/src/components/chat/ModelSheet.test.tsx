@@ -106,7 +106,7 @@ function native(overrides: Partial<ModelSheetProps> = {}): ModelSheetProps {
     models: [{ id: 'native-alias', name: 'Native model', provider: 'provider', resolvedModel: 'resolved-model' }],
     currentModel: 'native-alias', currentProvider: 'provider',
     thinking: { current: 'high', options: ['low', 'high'], onSelect: jest.fn() },
-    fastMode: { enabled: null, available: true }, onSelectFastMode: jest.fn(),
+    fastMode: { enabled: null, available: true }, onSelectSpeed: jest.fn(),
     permissions: { mode: 'custom', available: true, scope: 'session', availableModes: ['workspace', 'full-access'] },
     onSelectPermissions: jest.fn(),
     ...overrides,
@@ -277,7 +277,7 @@ describe('native settings (Codex)', () => {
     const callbacks = native({ fastMode: { enabled: false, available: true } });
     const view = render(<ModelSheet {...callbacks} />);
     fireEvent(view.getByTestId('model-sheet-fast-switch'), 'valueChange', true);
-    expect(callbacks.onSelectFastMode).toHaveBeenCalledWith(true);
+    expect(callbacks.onSelectSpeed).toHaveBeenCalledWith('fast');
     expect(view.getByTestId('model-sheet-fast-switch').props.value).toBe(false);
     view.rerender(<ModelSheet {...callbacks} busy />);
     expect(view.getByTestId('model-sheet-fast-pending')).toBeTruthy();
@@ -286,6 +286,26 @@ describe('native settings (Codex)', () => {
     view.rerender(<ModelSheet {...callbacks} fastMode={{ enabled: true, available: true }} />);
     expect(view.queryByTestId('model-sheet-fast-pending')).toBeNull();
     expect(view.getByTestId('model-sheet-fast-switch').props.value).toBe(true);
+  });
+
+  it('selects only confirmed speeds and removes Ultrafast on a Fast-only model', () => {
+    const callbacks = native({ fastMode: { enabled: false, available: true, current: 'default', options: ['default', 'fast', 'ultrafast'] } });
+    const view = render(<ModelSheet {...callbacks} />);
+    const choice = (speed: string) => view.getByTestId('model-sheet-speed-' + speed);
+    fireEvent.press(choice('ultrafast'));
+    expect(callbacks.onSelectSpeed).toHaveBeenCalledWith('ultrafast');
+    view.rerender(<ModelSheet {...callbacks} busy />);
+    expect(choice('default').props.accessibilityState.checked).toBe(true);
+    expect(choice('ultrafast').props.accessibilityState).toMatchObject({ checked: false, busy: true, disabled: true });
+    view.rerender(<ModelSheet {...callbacks} fastMode={{ ...callbacks.fastMode!, current: 'ultrafast', enabled: true }} />);
+    expect(choice('ultrafast').props.accessibilityState.checked).toBe(true);
+    fireEvent.press(choice('fast'));
+    expect(callbacks.onSelectSpeed).toHaveBeenLastCalledWith('fast');
+    fireEvent.press(choice('default'));
+    expect(callbacks.onSelectSpeed).toHaveBeenLastCalledWith('default');
+    view.rerender(<ModelSheet {...callbacks} fastMode={{ available: true, enabled: false }} />);
+    expect(view.queryByTestId('model-sheet-speed-ultrafast')).toBeNull();
+    expect(view.getByTestId('model-sheet-fast-switch').props.value).toBe(false);
   });
 
   it('hides speed when the selected native model does not advertise it', () => {

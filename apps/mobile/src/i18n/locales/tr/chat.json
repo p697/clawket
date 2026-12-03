@@ -499,6 +499,8 @@
   "All {{count}} models": "{{count}} modelin tümü",
   "All models": "Tüm modeller",
   "Current": "Geçerli",
+  "Speed": "Hız",
+  "Ultrafast": "Ultra hızlı",
   "Fast mode": "Hızlı mod",
   "This turn is still running. Settings can change when it ends.": "Bu tur hâlâ çalışıyor. Ayarlar bittiğinde değiştirilebilir.",
   "Adaptive: the model decides how long to think.": "Uyarlanabilir: ne kadar düşüneceğine model karar verir.",

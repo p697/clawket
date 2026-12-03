@@ -151,7 +151,10 @@ describe('createMockAdapter', () => {
     await adapter.archiveSession!(sessions[0].key, false);
     expect(await adapter.listSessions()).toHaveLength(2);
     await expect(adapter.archiveSession!('missing', true)).rejects.toBeInstanceOf(AdapterError);
-    const provided = createMockAdapter({ ...data, management: { models: { setFastMode: models.setFastMode, setPermissions: models.setPermissions } } });
+    const setUltrafastMode = async () => fast;
+    const provided = createMockAdapter({ ...data, management: { models: { setUltrafastMode, setFastMode: models.setFastMode, setPermissions: models.setPermissions } } });
+    expect(models.setUltrafastMode).toBeUndefined();
+    expect(provided.management?.models?.setUltrafastMode).toBe(setUltrafastMode);
     expect(provided.management?.models?.setFastMode).toBe(models.setFastMode);
     expect(provided.management?.models?.setPermissions).toBe(models.setPermissions);
     const holderData = { ...data, sessions: [

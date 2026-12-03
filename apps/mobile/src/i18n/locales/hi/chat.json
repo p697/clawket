@@ -499,6 +499,8 @@
   "All {{count}} models": "सभी {{count}} मॉडल",
   "All models": "सभी मॉडल",
   "Current": "मौजूदा",
+  "Speed": "गति",
+  "Ultrafast": "अति तेज़",
   "Fast mode": "तेज़ मोड",
   "This turn is still running. Settings can change when it ends.": "यह चरण अभी चल रहा है। खत्म होने के बाद सेटिंग्स बदली जा सकती हैं।",
   "Adaptive: the model decides how long to think.": "अनुकूली: मॉडल तय करता है कि कितना सोचना है।",

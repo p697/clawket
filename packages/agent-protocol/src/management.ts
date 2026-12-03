@@ -48,10 +48,12 @@ export interface SessionPermissionState {
   scope: 'session';
 }
 
+export type SessionSpeed = 'default' | 'fast' | 'ultrafast';
+
 export interface ModelSelectionState {
   permissions?: SessionPermissionState;
   /** Missing means unsupported; null means the native owner's setting is not yet known. */
-  fastMode?: { enabled: boolean | null; available: boolean };
+  fastMode?: { enabled: boolean | null; available: boolean; options?: SessionSpeed[]; current?: SessionSpeed | null };
   thinkingLevel?: ThinkingLevel;
   /**
    * The levels the current model accepts, in display order, when the backend
@@ -919,6 +921,7 @@ export type ModelsOperations = Partial<{
     setSelection(params: ModelSelectionWrite): Promise<ModelSelectionWriteResult>;
     listThinkingLevels(): ThinkingLevel[];
     setThinkingLevel(sessionKey: string, level: ThinkingLevel): Promise<ModelSelectionState>;
+    setUltrafastMode(sessionKey: string): Promise<ModelSelectionState>;
     setFastMode(sessionKey: string, enabled: boolean): Promise<ModelSelectionState>;
     /** `sessionPermissions` refinement; resolves with the effective native state. */
     setPermissions(mode: SessionPermissionMode, sessionKey: string): Promise<ModelSelectionState>;

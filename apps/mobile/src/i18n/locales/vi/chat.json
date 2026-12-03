@@ -499,6 +499,8 @@
   "All {{count}} models": "Tất cả {{count}} mô hình",
   "All models": "Tất cả mô hình",
   "Current": "Hiện tại",
+  "Speed": "Tốc độ",
+  "Ultrafast": "Siêu nhanh",
   "Fast mode": "Chế độ nhanh",
   "This turn is still running. Settings can change when it ends.": "Lượt này vẫn đang chạy. Có thể đổi cài đặt khi nó kết thúc.",
   "Adaptive: the model decides how long to think.": "Thích ứng: mô hình tự quyết định suy nghĩ bao lâu.",

@@ -29,6 +29,7 @@ type ModelOpsFixture = {
   getSelection?: jest.Mock;
   setSelection?: jest.Mock;
   setFastMode?: jest.Mock;
+  setUltrafastMode?: jest.Mock;
   setPermissions?: jest.Mock;
   listSessions?: jest.Mock;
 };
@@ -40,6 +41,7 @@ function createAdapter(fixture: ModelOpsFixture = {}) {
     ...(fixture.list ? { list: fixture.list } : {}),
     ...(fixture.getSelection ? { getSelection: fixture.getSelection } : {}),
     ...(fixture.setSelection ? { setSelection: fixture.setSelection } : {}),
+    ...(fixture.setUltrafastMode ? { setUltrafastMode: fixture.setUltrafastMode } : {}),
     ...(fixture.setFastMode ? { setFastMode: fixture.setFastMode } : {}),
     ...(fixture.setPermissions ? { setPermissions: fixture.setPermissions } : {}),
   };
@@ -821,6 +823,21 @@ describe('native confirmed runtime settings', () => {
   const native = (model = 'before') => modelSelection(model, 'provider', {
     fastMode: { enabled: false, available: true }, permissions: { mode: 'workspace', available: true, scope: 'session' },
   });
+  it('requires the current session to advertise Ultrafast before writing it', async () => {
+    const setUltrafastMode = jest.fn().mockResolvedValue({ ...native(), fastMode: { enabled: true, available: true, options: ['default', 'ultrafast'], current: 'ultrafast' } });
+    const getSelection = jest.fn().mockResolvedValue(native());
+    const adapter = createAdapter({ backendKind: 'codex', getSelection, setUltrafastMode });
+    const { result } = renderHook(() => useChatModelPicker({ adapter, connectionState: 'ready', sessionKey: 'session', setInput: jest.fn(), setSessions: jest.fn() }));
+    await act(async () => {});
+    act(() => result.current.onSelectSpeed('ultrafast'));
+    expect(setUltrafastMode).not.toHaveBeenCalled();
+    getSelection.mockResolvedValue({ ...native(), fastMode: { enabled: false, available: true, options: ['default', 'ultrafast'], current: 'default' } });
+    await act(async () => result.current.refreshCurrentModel());
+    await act(async () => result.current.onSelectSpeed('ultrafast'));
+    expect(setUltrafastMode).toHaveBeenCalledWith('session');
+    expect(result.current.fastMode?.current).toBe('ultrafast');
+  });
+
   it.each(['superseded', 'network'] as const)('keeps permission confirmation while handling a %s metadata fallback', async failure => {
     const selection = modelSelection('', 'openai', { permissions: {
       mode: 'workspace', available: true, scope: 'session', requiresConfirmation: true,
@@ -888,7 +905,7 @@ describe('native confirmed runtime settings', () => {
     act(() => { result.current.setModelPickerVisible(false); result.current.setPermissionPickerVisible(false); });
     await act(async () => result.current.refreshCurrentModel());
     expect(result.current.runtimeSettingsUnconfirmed).toBe(true);
-    await act(async () => result.current.onSelectFastMode(true));
+    await act(async () => result.current.onSelectSpeed('fast'));
     expect(result.current.runtimeSettingsUnconfirmedRef.current).toBe(true);
     await act(async () => result.current.onSelectPermissions('workspace'));
     expect(setPermissions).toHaveBeenCalledWith('workspace', 'session');
@@ -1078,7 +1095,7 @@ describe('native confirmed runtime settings', () => {
       setFastMode: jest.fn(() => new Promise<ModelSelectionState>(resolve => { confirm = resolve; })) });
     const { result, rerender } = renderHook<ReturnType<typeof useChatModelPicker>, { key: string }>(({ key }) => useChatModelPicker({ adapter, connectionState: 'ready', sessionKey: key, setInput: jest.fn(), setSessions: jest.fn() }), { initialProps: { key: 'first' } });
     await act(async () => { await Promise.resolve(); });
-    act(() => result.current.onSelectFastMode(true));
+    act(() => result.current.onSelectSpeed('fast'));
     rerender({ key: 'second' });
     await act(async () => { await Promise.resolve(); });
     await act(async () => { confirm({ ...native('stale'), fastMode: { enabled: true, available: true } }); });
@@ -1133,7 +1150,7 @@ describe('native confirmed runtime settings', () => {
       adapter: selectedAdapter, connectionState: 'ready', sessionKey: key, setInput: jest.fn(), setSessions: jest.fn(),
     }), { initialProps: { selectedAdapter: adapter, key: 'first' } });
     await act(async () => { await Promise.resolve(); });
-    act(() => result.current.onSelectFastMode(true));
+    act(() => result.current.onSelectSpeed('fast'));
     rerender({ selectedAdapter: replacement, key: 'second' });
     await act(async () => { await Promise.resolve(); });
     await act(async () => resolveWrite({ ...native('late'), fastMode: { enabled: true, available: true } }));

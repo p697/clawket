@@ -103,6 +103,7 @@ function createManagement(
       ? { listThinkingLevels: provided?.models?.listThinkingLevels ?? (() => []) }
       : {}),
     ...(capabilities.fastMode ? {
+      ...(provided?.models?.setUltrafastMode ? { setUltrafastMode: provided.models.setUltrafastMode } : {}),
       setFastMode: provided?.models?.setFastMode ?? (async (key, enabled) => {
         runtimeSelections.set(key, { ...runtimeSelections.get(key), fastMode: { enabled, available: true } });
         return runtimeSelection(key);

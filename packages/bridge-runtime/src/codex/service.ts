@@ -15,7 +15,7 @@ import { join, basename } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import type { SessionDescriptor, SessionUpdate, SessionHistory, PromptInput, AgentQuestion, ApprovalRequest } from '@clawket/agent-protocol';
 import { nativeSettings, nativePermissionSettings, nativeTurnPermissions, matchesNativeSettings, permissionMode, permissionSelectionPatch, type NativeSettings } from './settings.js';
-import { fastServiceTier, isFastServiceTier, hasServiceTier } from './speed.js';
+import { fastServiceTier, isFastServiceTier, supportsUltrafast, hasServiceTier } from './speed.js';
 import { CodexProfile } from './profile.js';
 import { CodexRpc, CodexRpcError } from './rpc.js';
 import { acquireCodexOwnerLock } from './owner-lock.js';
@@ -1479,23 +1479,30 @@ export class CodexService extends EventEmitter {
         const selected = catalog.find(m => m.model === r.model);
         let patch: Record<string, unknown>;
         if (frame.method === 'models.select') {
-          if (p.scope !== 'session' || p.provider !== r.provider || typeof p.model !== 'string' || !catalog.some(m => m.model === p.model)) throw new Error('Choose an available model for this session');
-          patch = { model: p.model, effort: catalog.find(m => m.model === p.model)?.defaultReasoningEffort };
+          const target = catalog.find(m => m.model === p.model);
+          if (p.scope !== 'session' || p.provider !== r.provider || !target) throw new Error('Choose an available model for this session');
+          patch = { model: p.model, effort: target.defaultReasoningEffort };
+          if (r.provider === 'openai' && r.serviceTier === 'ultrafast' && !supportsUltrafast(target)) patch.serviceTier = null;
         } else if (frame.method === 'models.thinking') {
           if (typeof p.level !== 'string' || !selected?.supportedReasoningEfforts?.some((e: any) => e.reasoningEffort === p.level)) throw new Error('This model does not support that reasoning level');
           patch = { effort: p.level };
         } else if (frame.method === 'models.permissions') {
           patch = permissionSelectionPatch(p.mode, r.cwd ?? this.project);
         } else {
-          if (typeof p.enabled !== 'boolean') throw new Error('Choose whether Fast mode is enabled');
-          const tier = r.provider === 'openai' ? fastServiceTier(selected) : undefined;
           if (r.provider !== 'openai') throw new Error('This provider does not advertise a supported Fast mode');
-          if (p.enabled && !tier) throw new Error('This model does not offer Fast mode');
-          patch = { serviceTier: p.enabled ? tier! : null };
+          if (Object.hasOwn(p, 'speed')) {
+            if (p.speed !== 'ultrafast' || Object.hasOwn(p, 'enabled') || !supportsUltrafast(selected)) throw new Error('This model does not offer the requested speed');
+            patch = { serviceTier: 'ultrafast' };
+          } else {
+            if (typeof p.enabled !== 'boolean') throw new Error('Choose whether Fast mode is enabled');
+            const tier = fastServiceTier(selected);
+            if (p.enabled && !tier) throw new Error('This model does not offer Fast mode');
+            patch = { serviceTier: p.enabled ? tier! : null };
+          }
         }
         await this.nativeSettings(r, patch);
         if (frame.method === 'models.permissions') { delete r.permissionsUnconfirmed; this.save(); }
-        if (frame.method === 'models.fast') {
+        if (Object.hasOwn(patch, 'serviceTier')) {
           const effective = this.effectiveSettings.get(r.id)!;
           r.speedPreference = { serviceTier: effective.serviceTier, provider: effective.modelProvider }; this.save();
         }
@@ -1509,9 +1516,20 @@ export class CodexService extends EventEmitter {
     // Native catalogs do not identify which custom endpoint honors service tiers.
     // Preserve its effective value, but never advertise acceleration from a
     // shared OpenAI model catalog for an arbitrary third-party provider.
-    const fastTier = r?.provider === 'openai' ? fastServiceTier(catalog.find(m => m.model === r.model)) : undefined;
+    const speedModel = r?.provider === 'openai' ? catalog.find(m => m.model === r.model) : undefined;
+    const fastTier = fastServiceTier(speedModel);
+    const ultrafast = supportsUltrafast(speedModel);
     const effective = r ? this.effectiveSettings.get(r.id) : undefined;
-    const fastMode = r ? { enabled: !effective ? null : isFastServiceTier(effective.serviceTier) || (!!fastTier && effective.serviceTier === fastTier), available: !!fastTier && !!effective } : undefined;
+    const tier = effective?.serviceTier;
+    const fast = isFastServiceTier(tier) || (!!fastTier && tier === fastTier);
+    const fastMode = r ? {
+      enabled: effective ? fast || tier === 'ultrafast' : null,
+      available: !!effective && (!!fastTier || ultrafast),
+      ...(ultrafast && effective ? {
+        options: fastTier ? ['default', 'fast', 'ultrafast'] : ['default', 'ultrafast'],
+        current: tier === 'ultrafast' ? 'ultrafast' : fast ? 'fast' : tier == null || tier === 'default' ? 'default' : null,
+      } : {}),
+    } : undefined;
     const canSelectPermissions = !!effective || r?.permissionsUnconfirmed === true;
     const permissions = r ? { mode: permissionMode(effective), available: canSelectPermissions, availableModes: canSelectPermissions ? ['workspace', 'read-only', 'full-access'] : [], scope: 'session', requiresConfirmation: r.permissionsUnconfirmed === true } : undefined;
     return { ok: true, scope: 'session', permissions, fastMode, thinkingLevel: effective?.effort ?? undefined, currentModel: r?.model ?? '', currentProvider: r?.provider ?? '', currentBaseUrl: '', models,

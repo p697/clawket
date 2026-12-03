@@ -499,6 +499,8 @@
   "All {{count}} models": "すべてのモデル（{{count}}）",
   "All models": "すべてのモデル",
   "Current": "現在",
+  "Speed": "速度",
+  "Ultrafast": "超高速",
   "Fast mode": "高速モード",
   "This turn is still running. Settings can change when it ends.": "この回はまだ実行中です。終わってから変更できます。",
   "Adaptive: the model decides how long to think.": "適応：考える時間をモデルが毎回決めます。",

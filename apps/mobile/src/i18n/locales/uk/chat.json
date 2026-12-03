@@ -499,6 +499,8 @@
   "All {{count}} models": "Усі моделі ({{count}})",
   "All models": "Усі моделі",
   "Current": "Поточна",
+  "Speed": "Швидкість",
+  "Ultrafast": "Надшвидко",
   "Fast mode": "Швидкий режим",
   "This turn is still running. Settings can change when it ends.": "Цей хід ще виконується. Налаштування можна змінити після його завершення.",
   "Adaptive: the model decides how long to think.": "Адаптивно: модель сама вирішує, скільки думати.",

@@ -10,6 +10,7 @@ import type {
   ModelProviderInfo,
   ModelSelectionState,
   SessionPermissionMode,
+  SessionSpeed,
   ThinkingLevel,
 } from '@clawket/agent-protocol';
 import { ConnectionState, SessionInfo } from '../types';
@@ -422,11 +423,17 @@ export function useChatModelPicker({
     return true;
   }, [adapter, connectionState, hydrateModelSelection, hydrateRuntimeSettings, isSameAdapterRequest, sessionKey, setSessions, refreshCurrentModel]);
 
-  const onSelectFastMode = useCallback((enabled: boolean) => {
-    const operation = adapter?.management?.models?.setFastMode;
-    if (!operation || !sessionKey || !fastMode?.available) return;
-    applyRuntimeSetting(() => operation(sessionKey, enabled));
-  }, [adapter, applyRuntimeSetting, fastMode?.available, sessionKey]);
+  const onSelectSpeed = useCallback((speed: SessionSpeed) => {
+    if (!sessionKey || !fastMode?.available) return;
+    const models = adapter?.management?.models;
+    if (speed === 'ultrafast') {
+      const operation = models?.setUltrafastMode;
+      if (operation && fastMode.options?.includes(speed)) applyRuntimeSetting(() => operation(sessionKey));
+    } else {
+      const operation = models?.setFastMode;
+      if (operation) applyRuntimeSetting(() => operation(sessionKey, speed === 'fast'));
+    }
+  }, [adapter, applyRuntimeSetting, fastMode, sessionKey]);
 
   const onSelectPermissions = useCallback((mode: SessionPermissionMode) => {
     const operation = adapter?.management?.models?.setPermissions;
@@ -608,7 +615,7 @@ export function useChatModelPicker({
     modelScope: (adapter?.capabilities.modelPerSession ? 'session' : 'global') as 'session' | 'global',
     hasRuntimeSettings, runtimeSettingsBusy, runtimeSettingsPendingRef, runtimeSettingsUnconfirmed, runtimeSettingsUnconfirmedRef,
     fastMode, permissions: visiblePermissions, permissionPickerVisible, setPermissionPickerVisible,
-    onSelectFastMode, onSelectPermissions, openPermissionPicker, requirePermissionsConfirmation,
+    onSelectSpeed, onSelectPermissions, openPermissionPicker, requirePermissionsConfirmation,
     currentModelSupportsImages: modelMetadataScope.current?.adapter === adapter
       && modelMetadataScope.current?.sessionKey === sessionKey && selectedCatalogModel?.input?.length
       ? selectedCatalogModel.input.includes('image') : undefined,

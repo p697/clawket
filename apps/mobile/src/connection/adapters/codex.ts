@@ -131,6 +131,10 @@ export class CodexAdapter implements AgentAdapter {
       list: async () => withNativeModelOrder(await this.rpc<ModelSelectionState>('models.list'), this.unencryptedTransport).models,
       getSelection: async key => withNativeModelOrder(await this.rpc<ModelSelectionState>('models.list', { sessionKey: key ?? undefined }), this.unencryptedTransport),
       setSelection: async params => withNativeModelOrder(await this.rpc<ModelSelectionWriteResult>('models.select', { ...params }), this.unencryptedTransport),
+      setUltrafastMode: async (sessionKey) => {
+        if (!this.capabilities.fastMode) throw new AdapterError('unsupported', 'Update the Codex Bridge to change speed.');
+        return withNativeModelOrder(await this.rpc<ModelSelectionState>('models.fast', { sessionKey, speed: 'ultrafast' }), this.unencryptedTransport);
+      },
       setFastMode: async (sessionKey, enabled) => {
         if (!this.capabilities.fastMode) throw new AdapterError('unsupported', 'Update the Codex Bridge to change speed.');
         return withNativeModelOrder(await this.rpc<ModelSelectionState>('models.fast', { sessionKey, enabled }), this.unencryptedTransport);

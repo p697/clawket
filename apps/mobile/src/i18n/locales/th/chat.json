@@ -499,6 +499,8 @@
   "All {{count}} models": "โมเดลทั้งหมด {{count}} รายการ",
   "All models": "โมเดลทั้งหมด",
   "Current": "ปัจจุบัน",
+  "Speed": "ความเร็ว",
+  "Ultrafast": "เร็วพิเศษ",
   "Fast mode": "โหมดเร็ว",
   "This turn is still running. Settings can change when it ends.": "รอบนี้ยังทำงานอยู่ เปลี่ยนการตั้งค่าได้เมื่อเสร็จ",
   "Adaptive: the model decides how long to think.": "ปรับอัตโนมัติ: โมเดลตัดสินใจเองว่าจะคิดนานแค่ไหน",

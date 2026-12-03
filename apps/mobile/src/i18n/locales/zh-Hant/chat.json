@@ -499,6 +499,8 @@
   "All {{count}} models": "全部 {{count}} 個模型",
   "All models": "全部模型",
   "Current": "目前",
+  "Speed": "速度",
+  "Ultrafast": "超快",
   "Fast mode": "快速模式",
   "This turn is still running. Settings can change when it ends.": "這一輪還在執行，結束後才能修改",
   "Adaptive: the model decides how long to think.": "自適應：由模型決定每次想多久",

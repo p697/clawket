@@ -260,6 +260,22 @@ it('keeps phone-started update off for Bridges that do not advertise it', async 
   expect(adapter.bridgeUpdate).toBeUndefined();
 });
 
+it('sends Ultrafast as a distinct session setting after speed negotiation', async () => {
+  const change = adapter.management!.models!.setUltrafastMode!;
+  await expect(change('opaque')).rejects.toMatchObject({ code: 'unsupported' });
+  const connected = adapter.connect(); sockets[0].open();
+  let request = JSON.parse(sockets[0].sent.at(-1)!);
+  sockets[0].onmessage?.({ data: JSON.stringify({ type: 'res', id: request.id, ok: true, payload: { backend: 'codex', fastMode: true } }) });
+  await connected;
+  const applied = change('opaque');
+  request = JSON.parse(sockets[0].sent.at(-1)!);
+  expect(request.method).toBe('models.fast');
+  expect(request.params).toEqual({ sessionKey: 'opaque', speed: 'ultrafast' });
+  const fastMode = { enabled: true, available: true, options: ['default', 'fast', 'ultrafast'], current: 'ultrafast' };
+  sockets[0].onmessage?.({ data: JSON.stringify({ type: 'res', id: request.id, ok: true, payload: { models: [], fastMode } }) });
+  await expect(applied).resolves.toMatchObject({ fastMode });
+});
+
 it('negotiates permission/archive controls and keeps native IDs in reversible archives', async () => {
   const connected = adapter.connect(); sockets[0].open();
   let request = JSON.parse(sockets[0].sent.at(-1)!);
