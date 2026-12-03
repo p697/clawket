@@ -107,6 +107,7 @@ export const ANALYTICS_EVENT_PROPERTY_WHITELIST = Object.freeze({
     'session_key_present',
   ],
   chat_abort_tapped: ['backend'],
+  native_holder_release: ['backend', 'result'],
   chat_message_queued: ['backend', 'queue_length', 'has_attachments'],
   chat_queued_message_delivered: ['backend', 'wait_ms', 'remaining'],
   chat_queued_message_edited: ['backend'],
@@ -519,6 +520,11 @@ export const analyticsEvents = {
 
   chatAbortTapped(properties: { backend: AnalyticsBackend }): void {
     captureAnalyticsEvent('chat_abort_tapped', properties);
+  },
+
+  /** The outcome of asking the desktop app that holds a conversation to quit, after the user confirmed. */
+  nativeHolderRelease(properties: { backend: AnalyticsBackend; result: 'released' | 'busy' | 'not_quittable' | 'did_not_quit' | 'failed' }): void {
+    captureAnalyticsEvent('native_holder_release', properties);
   },
 
   chatMessageQueued(properties: {

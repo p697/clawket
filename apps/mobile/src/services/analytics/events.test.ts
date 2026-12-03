@@ -58,6 +58,7 @@ const SPEC_EVENT_PROPERTIES: Readonly<Record<string, ReadonlyArray<string>>> = {
     'session_key_present',
   ],
   chat_abort_tapped: ['backend'],
+  native_holder_release: ['backend', 'result'],
   chat_message_queued: ['backend', 'queue_length', 'has_attachments'],
   chat_queued_message_delivered: ['backend', 'wait_ms', 'remaining'],
   chat_queued_message_edited: ['backend'],

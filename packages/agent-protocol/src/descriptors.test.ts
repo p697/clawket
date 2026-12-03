@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { HUMAN_SESSION_KINDS, sessionActivityAt } from './descriptors';
+import { HUMAN_SESSION_KINDS, isSessionHolderAppName, sessionActivityAt } from './descriptors';
 
 describe('sessionActivityAt', () => {
   it('prefers the adapter-reported activity over the backend record write time', () => {
@@ -26,5 +26,13 @@ describe('sessionActivityAt', () => {
     expect([...HUMAN_SESSION_KINDS].sort()).toEqual(['channel', 'direct', 'group', 'main', 'other']);
     expect(HUMAN_SESSION_KINDS.has('subagent')).toBe(false);
     expect(HUMAN_SESSION_KINDS.has('cron')).toBe(false);
+  });
+});
+
+describe('isSessionHolderAppName', () => {
+  it('accepts one short line only', () => {
+    expect(isSessionHolderAppName('ChatGPT')).toBe(true);
+    expect(isSessionHolderAppName('x'.repeat(64))).toBe(true);
+    for (const value of [undefined, null, 1, '', '   ', 'x'.repeat(65), 'Chat\nGPT', 'Chat\rGPT']) expect(isSessionHolderAppName(value)).toBe(false);
   });
 });

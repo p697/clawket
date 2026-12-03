@@ -2,6 +2,7 @@ jest.mock('../../theme', () => ({ useAppTheme: () => ({ theme: { colors: { inkSe
 jest.mock('./ConversationEntry', () => ({ ConversationEntry: () => require('react').createElement('ConversationEntry') }));
 jest.mock('../../components/ui/Button', () => ({ Button: () => null }));
 jest.mock('../../components/ui/Banner', () => ({ Banner: () => null }));
+jest.mock('../../components/ui/ConfirmationModal', () => ({ ConfirmationModal: (props: Record<string, any>) => { mockConfirmationProps = props; return null; } }));
 jest.mock('./AgentQuestions', () => ({ AgentQuestions: () => null }));
 jest.mock('./components/SessionFilesSheet', () => ({ SessionFilesSheet: () => null }));
 import { createReplyConversation } from '../../services/reply-conversation';
@@ -30,6 +31,7 @@ const mockThreadActivityCache = {
   write: jest.fn(async () => undefined),
 };
 let mockCronRunSheetProps: Record<string, unknown> | null = null;
+let mockConfirmationProps: Record<string, any> | null = null;
 let mockThreadOverlayProps: ThreadOverlaysProps | null = null;
 let mockConnections: Record<string, unknown>;
 let mockApp: Record<string, unknown>;
@@ -126,6 +128,7 @@ jest.mock('../../chat/useMessageFavorites', () => ({
 jest.mock('../../services/analytics/events', () => ({
   analyticsEvents: {
     chatAbortTapped: jest.fn(),
+    nativeHolderRelease: jest.fn(),
     chatAddMenuOpened: jest.fn(),
     chatAddMenuAction: jest.fn(),
     runCardOpened: jest.fn(),
@@ -484,6 +487,71 @@ describe('ThreadScreen connection container', () => {
         view.rerender(<ThreadScreen {...props} />);
         expect(mockThreadViewProps?.readOnlyFooter).toBeUndefined();
         expect(mockThreadViewProps?.capabilities.chat).toBe(true);
+      }
+    } finally {
+      mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1' } as any);
+    }
+  });
+
+  it('offers to quit the desktop app holding a Codex conversation, and quits it only after the confirmation names it', async () => {
+    const props = createNavigationProps();
+    const key = props.route.params.sessionKey;
+    const releaseSessionHolder = jest.fn()
+      .mockResolvedValueOnce({ released: false, reason: 'busy' })
+      .mockResolvedValueOnce({ released: false, reason: 'did_not_quit' })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ released: true });
+    const codex = { ...adapter, connection: { ...adapter.connection, backendKind: 'codex' }, capabilities: CAPABILITY_MATRIX.codex, state: 'ready',
+      releaseSessionHolder, createSession: jest.fn(), loadSession: jest.fn().mockResolvedValue({ messages: [] }) };
+    const held = blockedNativeRoster(key, { canContinue: false, continuationBlockedReason: 'in_use', continuationHolderApp: 'ChatGPT' });
+    mockConnections = { ...mockConnections, activeAdapter: codex, roster: held };
+    mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1', activeAdapter: codex, roster: held } as any);
+    const failure = () => readOnlyFooterParts().find(child => child.props.tone === 'bad')?.props.message;
+    const confirmQuit = async () => {
+      await act(async () => readOnlyFooterPart('native-holder-quit')?.props.onPress());
+      await act(async () => mockConfirmationProps?.onConfirm());
+    };
+    try {
+      const view = render(<ThreadScreen {...props} />);
+      expect(readOnlyFooterPart('native-session-read-only-hint')?.props.children)
+        .toBe('This conversation is open in ChatGPT on your computer. Continue in a copy, or quit ChatGPT on your computer to continue it here.');
+      // Quitting from here replaces the recheck; the copy stays the primary action.
+      expect(readOnlyFooterPart('native-session-recheck')).toBeUndefined();
+      expect(readOnlyFooterPart('native-session-copy')?.props).toMatchObject({ label: 'Continue in a copy', variant: 'primary' });
+      expect(readOnlyFooterPart('native-holder-quit')?.props).toMatchObject({ label: 'Quit ChatGPT on your computer', variant: 'secondary' });
+      expect(mockConfirmationProps?.visible).toBe(false);
+
+      await act(async () => readOnlyFooterPart('native-holder-quit')?.props.onPress());
+      expect(mockConfirmationProps).toMatchObject({ visible: true, destructive: true, title: 'Quit ChatGPT on your computer?', confirmLabel: 'Quit ChatGPT',
+        message: 'ChatGPT will quit on your computer so this conversation can continue here. Anything else open in ChatGPT closes too, including chats and voice conversations in progress. Open ChatGPT again when you’re back to see what you said here.' });
+      await act(async () => mockConfirmationProps?.onClose());
+      expect(mockConfirmationProps?.visible).toBe(false);
+      expect(releaseSessionHolder).not.toHaveBeenCalled();
+
+      await confirmQuit();
+      expect(releaseSessionHolder).toHaveBeenLastCalledWith(key);
+      expect(mockedAnalyticsEvents.nativeHolderRelease).toHaveBeenLastCalledWith({ backend: 'codex', result: 'busy' });
+      expect(failure()).toBe('ChatGPT on your computer is running a task. Try again when it finishes, or continue in a copy.');
+      await confirmQuit();
+      expect(failure()).toBe('ChatGPT on your computer didn’t quit. Try again, or continue in a copy.');
+      await confirmQuit();
+      expect(mockedAnalyticsEvents.nativeHolderRelease).toHaveBeenLastCalledWith({ backend: 'codex', result: 'failed' });
+      expect(failure()).toBe('Could not update this request. Try again.');
+      await confirmQuit();
+      expect(mockedAnalyticsEvents.nativeHolderRelease).toHaveBeenLastCalledWith({ backend: 'codex', result: 'released' });
+      expect(failure()).toBeUndefined();
+      expect(codex.createSession).not.toHaveBeenCalled();
+
+      // Without a named app, or a Bridge that negotiated quitting it, the footer keeps the recheck.
+      for (const [roster, capabilities] of [
+        [blockedNativeRoster(key, { canContinue: false, continuationBlockedReason: 'in_use' }), CAPABILITY_MATRIX.codex],
+        [held, { ...CAPABILITY_MATRIX.codex, sessionHolderRelease: false }],
+      ] as const) {
+        const variant = { ...codex, capabilities };
+        mockConnections = { ...mockConnections, activeAdapter: variant, roster };
+        view.rerender(<ThreadScreen {...props} />);
+        expect(readOnlyFooterPart('native-holder-quit')).toBeUndefined();
+        expect(readOnlyFooterPart('native-session-recheck')?.props.label).toBe('I’ve closed it on my computer');
       }
     } finally {
       mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1' } as any);

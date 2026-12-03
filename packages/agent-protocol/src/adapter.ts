@@ -140,6 +140,8 @@ export interface AgentAdapter {
   deleteSession?(key: string): Promise<void>;
   archiveSession?(key: string, archived: boolean): Promise<void>;
   listArchivedSessions?(agentId?: string): Promise<SessionDescriptor[]>;
+  /** Asks the desktop app holding the conversation to quit normally; only after the user confirmed that consequence. */
+  releaseSessionHolder?(key: string): Promise<SessionHolderRelease>;
   projects?: { list(): Promise<ProjectDescriptor[]> };
   questions?: {
     list(key: string): Promise<AgentQuestion[]>;
@@ -156,3 +158,9 @@ export interface AgentAdapter {
 }
 
 export type PromptStatus = { status: 'unknown' } | { status: 'recorded'; runId: string };
+/**
+ * Outcome of `releaseSessionHolder`. `busy`: the app is running a task;
+ * `not_quittable`: something other than an app the backend may ask to quit holds
+ * the conversation; `did_not_quit`: the app stayed or the outcome is unknown.
+ */
+export type SessionHolderRelease = { released: true } | { released: false; reason: 'busy' | 'not_quittable' | 'did_not_quit' };

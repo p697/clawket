@@ -1,5 +1,13 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-03 Codex：手机上可以「退出电脑上的 ChatGPT」后接着聊原对话。
+  - 负责人问题：Codex / Claude Code 连上后只能复制一份接着聊，远程最需要的是续上电脑上那段对话。调研结论：两家官方都把电脑上正在用的会话锁在自家进程里，并只对自家手机 App 开放（Claude 的 Remote Control、ChatGPT 的「允许手机控制这台 Mac」）；Happy 靠从终端用自己的命令启动会话绕开，同类产品没有一个能接管 Claude Desktop 占着的会话。
+  - 本机两次实测：照 HAPI 的做法让 ChatGPT 改用共享引擎，ChatGPT 拿到了开关，但因为带着自己的插件与电脑操作配置，仍起了私有引擎，不可行，已全部还原；让 ChatGPT 正常退出后，对话立刻放开，另起的引擎 0.5 秒续上、6 秒回复，重开 ChatGPT 能看到这一轮，回来太早时 ChatGPT 自己提示「已在另一个应用中打开」并可「重试」，桌面接着聊时上下文完整。负责人决定做「退出 ChatGPT」，并要求界面明确说明会退出电脑上的 ChatGPT 及其影响。
+  - Bridge：macOS 设备配对、没有桌面转发时声明 `sessionHolderRelease`；对话被占时用 `lsof`/`ps` 确认是 ChatGPT 自己的 Codex 子进程占着才在会话信息里带上应用名；`sessions.releaseHolder` 先复查占用，ChatGPT 占着的任何对话还有未结束的回合（含等批准、等回答）就拒绝，否则用 AppKit 的正常退出请求（不发信号、不强制）并等最多 20 秒确认放开。终端或其他程序用打包的 codex 占着时不算 ChatGPT。
+  - App：被 ChatGPT 占着时说明里点名 ChatGPT，次要按钮换成「退出电脑上的 ChatGPT」（复制仍是主按钮），先弹确认框写明会退出、里面的普通聊天和语音也会关闭；拒绝时显示「正在执行任务」或「没有退出」。19 种语言。
+  - 验证（逐文件）：协议包 45（覆盖率 100%）、`desktop-holder` 24、Codex `service` 380（新增 5）、`rpc` 15；Mobile `ThreadScreen` 85、`codex` 适配器 45、`session-catalog` 78、`roster-cache` 27、`connection/index` 207、埋点 19；`i18n:check`、Bridge 与 Mobile 类型检查通过。本机只读实测（真实 Bridge 代码，退出请求只记录不执行）：认出 ChatGPT 占着一段正在跑 TestFlight 任务的对话，0.3 秒判为忙并拒绝，未发出退出请求。
+  - 需要新 Bridge 与新 App 才到用户手里；未真机验收（`HT-CODEX-QUIT-1203`）。Claude Desktop 维持复制；Windows 不提供。
+
 - 2026-12-02 Mobile：长对话往上翻时惯性时有时无，查清并修复。
   - 负责人报告：连上 Claude Code / Codex 后翻看较长的历史，滚动经常突然失去惯性，时有时无。
   - 根因：10-04 起普通阅读的第一次拖动就由 App 自己的阅读锚点接管位置修正（FlashList 自带的保持位置随之关闭）。往上翻时，上方新进入渲染范围的消息由估算高度换成实测高度，锚点就用 JS `scrollToOffset` 把位置拉回。这个调用在 iOS 上是 `setContentOffset:animated:NO`，会立刻停掉减速，并顺带发出一次「惯性结束」；Android 上会 `forceFinished`。是否发生取决于上方消息的估算误差，所以时有时无。与顶部自动加载更早消息无直接关系，那条路径只在新一页拼上来时修正一次。
@@ -2751,6 +2759,7 @@ Clawket 3.0 围绕统一 Agent 花名册与持续线程重构：新增 Hermes �
 |---|---|---|---|---|
 | HT-AUDIT-1130 | 剩余高危依赖告警（zod）的处理决定 | zod GHSA-mrhx-c7xc-m3w5（Expo CLI 的 zod 3.25.76，没有 3.x 修复版，构建机工具）：批准有期限例外（写明包名、理由和到期日），或等 Expo 改用 zod 4。decode-uri-component GHSA-qr28-fpjm-wq7f 已于 2026-12-01 通过升级 React Navigation（core 7.24.0）清除，真机验收见 `HT-NAV-1201`。 | `npm run security:audit` 两份锁文件都是 0 条阻断。 | 2026-12-01 已完成：负责人批准 zod 例外（到期 2027-01-31）；decode-uri-component 已清除。 |
 | HT-DSH-1201 | DeepSeek Harness 真机体验与验收 | 用含本改动的体验包配对电脑上的 DeepSeek Harness（桌面端需已登录 DeepSeek 账号或添加 API Key），体验：会话列表/新建/续聊/停止、审批、模型与思考强度、电脑上正在打开的对话只读、资料页（用量、技能、指令、MCP、插件）。决定：① 两条边缘限流规则是否加入 DeepSeek Harness 主机名；② 引导页 7 项两列排版末行单格、欢迎页产品名变长是否可接受；③ 无额度账号的资料页显示累计 token 是否合适。 | 各功能按规格可用；占用中的对话不会被手机写入；回复流式显示；界面无明显错位。 | 已部署 Preview/Production 服务端与 WAF 放行；Bridge/App 未发布。 |
+| HT-CODEX-QUIT-1203 | 手机「退出电脑上的 ChatGPT」续聊验收 | 新 Bridge 与新 App 到手后：电脑上用 ChatGPT 打开一段 Codex 对话并空闲，离开电脑；手机打开该对话 → 「退出电脑上的 ChatGPT」→ 读确认框 → 退出；在手机上发一条；回到电脑重新打开 ChatGPT 查看这段对话并接着聊。再各试一次：ChatGPT 里有任务在跑时（应拒绝且不退出）、手机刚聊完 5 分钟内在电脑上打开（应提示后可「重试」）。 | 确认框文案清楚；退出后手机能直接接着发；电脑上能看到手机聊的内容且上下文完整；有任务时不会退出 ChatGPT。 | 实现与自动化验证、本机只读实测已完成；退出的真实路径只做过手工实测；未发布、未真机验收。 |
 | HT-NAV-1201 | React Navigation 升级后的真机验收 | 用含本改动（native 7.5.1 / native-stack 7.21.0 / core 7.24.0）的 `main` 构建：① 首页进入对话、Agent 设置及其子页，再逐层返回；② iOS 左缘右滑返回、Android 系统返回键；③ 弹层/表单页的打开与关闭；④ App 在后台和冷启动两种状态下各打开一次 `clawket://session?key=…`（或桌面小组件）深链，再点一次一键配对链接。 | 页面切换和返回动画正常，返回手势不卡、不跳错页；头部与安全区位置不变；深链打开对应对话，配对链接进入正确的配对流程。 | 只有单元测试；未在真机或模拟器验证。 |
 | HT-CLAUDE-CHATS-DIR-1121 | 「文稿」文件夹授权（这台电脑的已有配对） | 这台电脑的 Claude Code / Codex 配对仍指向 `~/Documents/Clawket/Chats`：负责人对「“2.1.319”想访问“文稿”文件夹中的文件」点允许，再用手机在 Claude Code 的 Chats 项目发一条消息。新配对已改用 `~/Clawket/Chats`（2026-11-21 决定并实现），如希望这台电脑也换目录需重新配对。 | 消息得到回复。 | 弹窗待负责人点击。默认目录已在源码改为 `~/Clawket/Chats`，未发布。 |
 | HT-CLAUDE-FINISH-1122 | Claude Code 回复写完即结束的真机验收 | 含本改动的 Bridge 运行时：用手机在 Claude Code 对话里发一条消息，看回复写完后「运行中」多久消失；写完立刻再发一条。 | 回复写完后一秒内可以再发；第二条正常得到回复，内容接得上。 | 源码已合入待发布；只在本地端口实测过。 |

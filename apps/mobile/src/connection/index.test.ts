@@ -314,12 +314,14 @@ describe('ConnectionCoordinator', () => {
   it('publishes scoped session patches immediately and fences stale roster polling', async () => {
     const harness = await createHarness();
     const created = { ...session('alpha', 30), key: 'new-chat', title: 'New chat', canContinue: false, continuationBlockedReason: 'in_use' as const,
-      project: { id: 'qa', name: 'QA', path: '/qa', available: true } };
+      continuationHolderApp: 'ChatGPT', project: { id: 'qa', name: 'QA', path: '/qa', available: true } };
     const adapter = createMockAdapter({
       connection: { ...connectionInput('alpha'), isFreeSlot: true },
       agents: [agent('alpha')], sessions: [session('alpha', 20)],
       timeline: [
         { atMs: 1, update: { type: 'session_info_update', session: created } },
+        { atMs: 1.5, update: { type: 'session_info_update', session: { key: created.key, canContinue: false, continuationBlockedReason: 'in_use' } } },
+        { atMs: 1.6, update: { type: 'session_info_update', session: created } },
         { atMs: 2, update: { type: 'session_info_update', session: { key: created.key, title: 'Updated title', canContinue: true } } },
         { atMs: 3, update: { type: 'session_info_update', session: { key: 'incomplete', title: 'Incomplete' } } },
         { atMs: 4, update: { type: 'session_info_update', session: { ...created, connectionId: 'beta', title: 'Wrong connection' } } },
@@ -334,9 +336,16 @@ describe('ConnectionCoordinator', () => {
     const rows = () => harness.coordinator.getSnapshot().roster[0].agents[0].sessions;
     adapter.replayTimeline(1);
     expect(rows().find(row => row.key === created.key)).toMatchObject(created);
+    // An in-use reason without its holder app retires the earlier holder app.
+    adapter.replayTimeline(1.5);
+    expect(rows().find(row => row.key === created.key)).toMatchObject({ continuationBlockedReason: 'in_use' });
+    expect(rows().find(row => row.key === created.key)).not.toHaveProperty('continuationHolderApp');
+    adapter.replayTimeline(1.6);
+    expect(rows().find(row => row.key === created.key)).toMatchObject({ continuationHolderApp: 'ChatGPT' });
     adapter.replayTimeline();
     expect(rows().find(row => row.key === created.key)).toMatchObject({ title: 'Updated title', project: created.project });
     expect(rows().find(row => row.key === created.key)).not.toHaveProperty('continuationBlockedReason');
+    expect(rows().find(row => row.key === created.key)).not.toHaveProperty('continuationHolderApp');
     expect(rows()).toHaveLength(2);
     pending.resolve([session('alpha', 20)]);
     await refresh;

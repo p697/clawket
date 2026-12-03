@@ -6,6 +6,7 @@ import { SessionFilesSheet } from './components/SessionFilesSheet';
 import { Button } from '../../components/ui/Button';
 import { productFaceBrand } from '../../components/ui/PlatformMark';
 import { Banner } from '../../components/ui/Banner';
+import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { FontSize, Space } from '../../theme/tokens';
 import { useAppTheme } from '../../theme';
 import { Alert, Keyboard, Text, View } from 'react-native';
@@ -321,7 +322,13 @@ function ThreadScreenContent({
   const [branchError, setBranchError] = useState(false);
   // A check the reader asked for still found the conversation open on the computer.
   const [stillOpenAfterCheck, setStillOpenAfterCheck] = useState(false);
-  useEffect(() => { setStillOpenAfterCheck(false); }, [blockedReason, connectionId, sessionKey]);
+  // The desktop app the Bridge may ask to quit so this conversation continues here (Codex: the ChatGPT app).
+  const holderApp = blockedReason === 'in_use' && nativeBranch && capabilities.sessionHolderRelease === true && adapter?.releaseSessionHolder
+    ? rosterSession?.continuationHolderApp : undefined;
+  const [holderQuitConfirm, setHolderQuitConfirm] = useState(false);
+  const [quittingHolder, setQuittingHolder] = useState(false);
+  const [holderQuitFailure, setHolderQuitFailure] = useState<'busy' | 'did_not_quit' | null>(null);
+  useEffect(() => { setStillOpenAfterCheck(false); setHolderQuitFailure(null); }, [blockedReason, connectionId, sessionKey]);
   const nativeBranchBusy = useRef(false);
   const mainConversation = isMainConversation({ sessionKey, mainSessionKey: app.mainSessionKey, kind: rosterSession?.kind });
   const manualSession = useManualSession(connectionId, agentId, sessionKey);
@@ -1017,6 +1024,8 @@ function ThreadScreenContent({
               ? stillOpenAfterCheck
                 ? t('It’s still open in {{product}} on your computer. Quit {{product}} there, then try again.', { product: continuationProduct })
                 : t('This conversation is open in {{product}} on your computer. Continue there, or quit {{product}} on your computer and check again.', { product: continuationProduct })
+              : blockedReason === 'in_use' && holderApp
+              ? t('This conversation is open in {{app}} on your computer. Continue in a copy, or quit {{app}} on your computer to continue it here.', { app: holderApp })
               : blockedReason === 'in_use'
               ? stillOpenAfterCheck
                 ? t('It’s still in use on your computer. Quit the app there and try again, or continue in a copy.')
@@ -1028,7 +1037,10 @@ function ThreadScreenContent({
                   : t('This conversation came from your computer and is view-only here. Continue in a copy: it keeps the full history and context, and the original stays unchanged.')}
           </Text>
           {/* The copy is the main action: whoever reads this on the phone is usually away from the computer (owner decision 2026-09-30). */}
-          {blockedReason ? <Button testID="native-session-recheck" label={blockedReason === 'in_use' ? t('I’ve closed it on my computer') : t('Retry')} variant={blockedReason === 'project_unavailable' || !nativeBranch ? 'primary' : 'secondary'} loading={checkingNative} disabled={adapter?.state !== 'ready' || branching} onPress={() => {
+          {/* Quitting the app from here also covers a reader who closed it there; the confirmation names what quits (owner requirement 2026-12-03). */}
+          {holderApp ? <Button testID="native-holder-quit" label={t('Quit {{app}} on your computer', { app: holderApp })} variant="secondary" loading={quittingHolder}
+            disabled={adapter?.state !== 'ready' || branching || checkingNative} onPress={() => { if (!nativeBranchBusy.current) setHolderQuitConfirm(true); }} />
+          : blockedReason ? <Button testID="native-session-recheck" label={blockedReason === 'in_use' ? t('I’ve closed it on my computer') : t('Retry')} variant={blockedReason === 'project_unavailable' || !nativeBranch ? 'primary' : 'secondary'} loading={checkingNative} disabled={adapter?.state !== 'ready' || branching} onPress={() => {
             if (!adapter || nativeBranchBusy.current) return;
             const checkedReason = blockedReason;
             nativeBranchBusy.current = true; setBranchError(false); setCheckingNative(true);
@@ -1039,7 +1051,7 @@ function ThreadScreenContent({
             }).catch(() => { if (branchScope.active) setBranchError(true); })
               .finally(() => { nativeBranchBusy.current = false; if (branchScope.active) setCheckingNative(false); });
           }} /> : null}
-          {nativeBranch && blockedReason !== 'project_unavailable' ? <Button testID="native-session-copy" label={t('Continue in a copy')} variant="primary" loading={branching} disabled={adapter?.state !== 'ready' || checkingNative} onPress={() => {
+          {nativeBranch && blockedReason !== 'project_unavailable' ? <Button testID="native-session-copy" label={t('Continue in a copy')} variant="primary" loading={branching} disabled={adapter?.state !== 'ready' || checkingNative || quittingHolder} onPress={() => {
             if (nativeBranchBusy.current || !adapter?.createSession) return;
             nativeBranchBusy.current = true; setBranching(true); setBranchError(false);
             const title = copiedSessionTitle(currentSession?.title ?? currentSession?.label ?? rosterSession?.title, source => t('{{title}} (copy)', { title: source }));
@@ -1048,6 +1060,9 @@ function ThreadScreenContent({
               navigation.replace('Thread', { connectionId, agentId, sessionKey: created.key, from: 'panel' });
             }).catch(() => { if (branchScope.active) setBranchError(true); }).finally(() => { nativeBranchBusy.current = false; if (branchScope.active) setBranching(false); });
           }} /> : null}
+          {holderApp && holderQuitFailure ? <Banner tone="bad" message={holderQuitFailure === 'busy'
+            ? t('{{app}} on your computer is running a task. Try again when it finishes, or continue in a copy.', { app: holderApp })
+            : t('{{app}} on your computer didn’t quit. Try again, or continue in a copy.', { app: holderApp })} /> : null}
           {branchError ? <Banner tone="bad" message={t('Could not update this request. Try again.')} /> : null}
         </View> : undefined}
         state={state}
@@ -1269,6 +1284,30 @@ function ThreadScreenContent({
           options: controller.thinkingLevelOptions,
           onClose: controller.closeStaticThinkPicker,
           onSelect: controller.onSelectStaticThinkLevel,
+        }}
+      />
+      <ConfirmationModal
+        testID="native-holder-quit-confirm"
+        visible={holderQuitConfirm && !!holderApp}
+        title={t('Quit {{app}} on your computer?', { app: holderApp ?? '' })}
+        message={t('{{app}} will quit on your computer so this conversation can continue here. Anything else open in {{app}} closes too, including chats and voice conversations in progress. Open {{app}} again when you’re back to see what you said here.', { app: holderApp ?? '' })}
+        cancelLabel={t('Cancel', { ns: 'common' })}
+        confirmLabel={t('Quit {{app}}', { app: holderApp ?? '' })}
+        destructive
+        onClose={() => setHolderQuitConfirm(false)}
+        onConfirm={() => {
+          setHolderQuitConfirm(false);
+          if (!adapter?.releaseSessionHolder || nativeBranchBusy.current) return;
+          const backend = analyticsBackend;
+          nativeBranchBusy.current = true; setQuittingHolder(true); setBranchError(false); setHolderQuitFailure(null);
+          // Released: the Bridge publishes the conversation as continuable and the composer replaces this footer.
+          void adapter.releaseSessionHolder(sessionKey).then(result => {
+            if (backend) analyticsEvents.nativeHolderRelease({ backend, result: result.released ? 'released' : result.reason });
+            if (branchScope.active && !result.released) setHolderQuitFailure(result.reason === 'busy' ? 'busy' : 'did_not_quit');
+          }).catch(() => {
+            if (backend) analyticsEvents.nativeHolderRelease({ backend, result: 'failed' });
+            if (branchScope.active) setBranchError(true);
+          }).finally(() => { nativeBranchBusy.current = false; if (branchScope.active) setQuittingHolder(false); });
         }}
       />
       <CronRunSheet

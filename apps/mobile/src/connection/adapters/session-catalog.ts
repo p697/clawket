@@ -5,6 +5,7 @@ import {
   type SessionCatalogSyncResponse,
   type SessionDescriptor,
   NATIVE_SESSION_ORIGINS,
+  isSessionHolderAppName,
 } from '@clawket/agent-protocol';
 import { getWebSocketFrameByteLength } from '../transports/frame-limit';
 
@@ -52,6 +53,7 @@ function descriptor(value: unknown): value is SessionDescriptor {
     || !['input', 'approval', 'error', 'cron_failed'].includes(value.attention))) return false;
   if (value.continuationBlockedReason !== undefined && (typeof value.continuationBlockedReason !== 'string'
     || !['in_use', 'ownership_unknown', 'project_unavailable'].includes(value.continuationBlockedReason))) return false;
+  if (value.continuationHolderApp !== undefined && !isSessionHolderAppName(value.continuationHolderApp)) return false;
   if (value.project !== undefined && (!object(value.project) || typeof value.project.id !== 'string'
     || typeof value.project.name !== 'string' || typeof value.project.path !== 'string' || typeof value.project.available !== 'boolean')) return false;
   return ['preview', 'model', 'modelProvider', 'sessionId', 'parentSessionKey', 'channel']

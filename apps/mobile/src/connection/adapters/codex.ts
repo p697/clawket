@@ -7,7 +7,7 @@ import {
   AdapterError, LocalSendRejectedError, resolveCapabilities,
   type AgentAdapter, type AgentDescriptor, type ConnectionDescriptor, type ConnectionRecord,
   type ConnectionState, type SessionDescriptor, type SessionHistory, type SessionUpdate,
-  type AgentQuestion, type PromptStatus, type PromptInput, type ManagementOperations, type ModelSelectionState, type ModelSelectionWriteResult,
+  type AgentQuestion, type PromptStatus, type PromptInput, type SessionHolderRelease, type ManagementOperations, type ModelSelectionState, type ModelSelectionWriteResult,
 } from '@clawket/agent-protocol';
 import { generateId } from '../../services/gateway-auth';
 import { RelayWsTransport } from '../transports/relay-ws';
@@ -59,7 +59,7 @@ export class CodexAdapter implements AgentAdapter {
   private readonly remoteUpdateOperations = bridgeUpdateOperations(method => this.rpc(method));
   get bridgeUpdate(): BridgeUpdateOperations | undefined { return this.currentState === 'ready' && this.capabilities.bridgeRemoteUpdate ? this.remoteUpdateOperations : undefined; }
   readonly connection: ConnectionDescriptor;
-  readonly capabilities = resolveCapabilities('codex', { bridgeRemoteUpdate: false, promptStatus: false, attachments: false, fastMode: false, sessionPermissions: false, sessionArchive: false, profileManagement: false });
+  readonly capabilities = resolveCapabilities('codex', { bridgeRemoteUpdate: false, promptStatus: false, attachments: false, fastMode: false, sessionPermissions: false, sessionArchive: false, sessionHolderRelease: false, profileManagement: false });
   readonly projects = { list: () => this.rpc<import('@clawket/agent-protocol').ProjectDescriptor[]>('projects.list') };
   readonly questions = {
     list: (key: string) => this.rpc<AgentQuestion[]>('questions.list', { sessionKey: key }),
@@ -166,7 +166,7 @@ export class CodexAdapter implements AgentAdapter {
     try {
       // Relay authenticates its socket; only direct connections need connect/token.
       // A Relay connect request starts OpenClaw's challenge lifecycle.
-      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; sessionActivity?: unknown; profileVersion?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; sessionCatalogPageIndex?: unknown; backend: string; vision: boolean; model: string; projects?: boolean; fastMode?: boolean; sessionPermissions?: boolean; sessionArchive?: boolean }>(this.record.transportKind === 'relay' ? 'health' : 'connect', { token: this.record.auth?.token });
+      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; sessionActivity?: unknown; profileVersion?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; sessionCatalogPageIndex?: unknown; backend: string; vision: boolean; model: string; projects?: boolean; fastMode?: boolean; sessionPermissions?: boolean; sessionArchive?: boolean; sessionHolderRelease?: unknown }>(this.record.transportKind === 'relay' ? 'health' : 'connect', { token: this.record.auth?.token });
       if (epoch !== this.epoch) return;
       if (health.backend !== 'codex') throw new AdapterError('unsupported', 'Endpoint is not a Codex Bridge');
       this.bridgeVersion = typeof health.bridgeVersion === 'string' ? health.bridgeVersion : undefined; this.capabilities.bridgeRemoteUpdate = health.remoteUpdate === 1;
@@ -177,6 +177,7 @@ export class CodexAdapter implements AgentAdapter {
       this.capabilities.promptStatus = health.promptStatus === true;
       this.capabilities.attachments = true; this.capabilities.projects = health.projects === true; this.capabilities.fastMode = health.fastMode === true;
       this.capabilities.sessionPermissions = health.sessionPermissions === true; this.capabilities.sessionArchive = health.sessionArchive === true;
+      this.capabilities.sessionHolderRelease = health.sessionHolderRelease === 1;
       this.handshakeError = null; this.unavailableAttempts = 0;
       this.previouslyReady = true;
       this.transport.markReady(); this.setState('ready');
@@ -227,7 +228,7 @@ export class CodexAdapter implements AgentAdapter {
   async probe(timeoutMs = 5_000): Promise<boolean> {
     const epoch = this.epoch;
     try {
-      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; sessionActivity?: unknown; profileVersion?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; sessionCatalogPageIndex?: unknown; backend: string; vision: boolean; model: string; projects?: boolean; fastMode?: boolean; sessionPermissions?: boolean; sessionArchive?: boolean }>('health', {}, timeoutMs);
+      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; sessionActivity?: unknown; profileVersion?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; sessionCatalogPageIndex?: unknown; backend: string; vision: boolean; model: string; projects?: boolean; fastMode?: boolean; sessionPermissions?: boolean; sessionArchive?: boolean; sessionHolderRelease?: unknown }>('health', {}, timeoutMs);
       if (epoch !== this.epoch || health.backend !== 'codex') return false;
       this.bridgeVersion = typeof health.bridgeVersion === 'string' ? health.bridgeVersion : undefined; this.capabilities.bridgeRemoteUpdate = health.remoteUpdate === 1;
       this.activityEnabled = health.sessionActivity === 1;
@@ -237,6 +238,7 @@ export class CodexAdapter implements AgentAdapter {
       this.capabilities.promptStatus = health.promptStatus === true;
       this.capabilities.attachments = true; this.capabilities.projects = health.projects === true; this.capabilities.fastMode = health.fastMode === true;
       this.capabilities.sessionPermissions = health.sessionPermissions === true; this.capabilities.sessionArchive = health.sessionArchive === true;
+      this.capabilities.sessionHolderRelease = health.sessionHolderRelease === 1;
       return true;
     } catch (error) {
       if (epoch === this.epoch && requiresConnectionAction(error)) throw error;
@@ -253,6 +255,16 @@ export class CodexAdapter implements AgentAdapter {
   async listArchivedSessions(): Promise<SessionDescriptor[]> {
     if (!this.capabilities.sessionArchive) throw new AdapterError('unsupported', 'Update the Codex Bridge to view archived conversations.');
     return (await this.rpc<SessionDescriptor[]>('sessions.archived')).map(session => ({ ...session, connectionId: this.record.id }));
+  }
+  /** Asks the app holding this conversation on the computer (the ChatGPT app) to quit; the user confirmed that first. */
+  async releaseSessionHolder(key: string): Promise<SessionHolderRelease> {
+    if (!this.capabilities.sessionHolderRelease) throw new AdapterError('unsupported', 'Update the Codex Bridge to quit the app holding this conversation.');
+    // The Bridge waits up to 20 seconds for the app to let go, after its own checks.
+    const result = await this.rpc<unknown>('sessions.releaseHolder', { sessionKey: key }, 60_000);
+    if (result && typeof result === 'object' && (result as { released?: unknown }).released === true) return { released: true };
+    const reason = result && typeof result === 'object' && (result as { released?: unknown }).released === false ? (result as { reason?: unknown }).reason : undefined;
+    if (reason === 'busy' || reason === 'not_quittable' || reason === 'did_not_quit') return { released: false, reason };
+    throw new AdapterError('server', 'Codex Bridge returned an invalid answer');
   }
   async archiveSession(key: string, archived: boolean): Promise<void> {
     if (!this.capabilities.sessionArchive) throw new AdapterError('unsupported', 'Update the Codex Bridge to archive conversations.');

@@ -18,6 +18,8 @@ beforeEach(() => {
     else if(f.method==='workspace-requirements')send({id:f.id,error:{code:-32603,message:'failed to load workspace requirements'}});
     else if(f.method==='workspace-lookalike')send({id:f.id,error:{code:-32603,message:'failed to load workspace requirements: private detail'}});
     else if(f.method==='writer-busy')send({id:f.id,error:{code:-32603,message:'thread 12345678-1234-1234-1234-123456789abc already has an active writer'}});
+    else if(f.method==='unloaded')send({id:f.id,error:{code:-32600,message:'thread not loaded: 12345678-1234-1234-1234-123456789abc'}});
+    else if(f.method==='unloaded-other')send({id:f.id,error:{code:-32600,message:'thread not loaded: 12345678-1234-1234-1234-123456789abc (and more)'}});
     else if(f.method==='malformed')process.stdout.write('{broken\\n');
     else if(f.method==='null')send(null);
     else if(f.method==='exit')process.exit(1);
@@ -38,6 +40,10 @@ it('reports explicit refusal without exposing native secrets', async () => {
   await expect(rpc.request('rejected')).rejects.toMatchObject({ outcome: 'rejected' });
   await expect(rpc.request('rejected')).rejects.not.toThrow('secret native detail');
   await expect(rpc.request('writer-busy')).rejects.toMatchObject({ outcome:'rejected',code:'native_writer_busy' });
+  // A conversation without its first message has nothing to read; only the exact native text says so.
+  await expect(rpc.request('unloaded')).rejects.toMatchObject({ outcome:'rejected',code:'native_thread_unloaded' });
+  const other = await rpc.request('unloaded-other').catch(error => error);
+  expect(other).toMatchObject({ outcome:'rejected' }); expect(other.code).toBeUndefined();
   await expect(rpc.request('writer-busy')).rejects.not.toThrow('12345678-1234-1234-1234-123456789abc');
 });
 it('diagnoses a workspace requirements rejection without recycling or replaying the native process', async () => {

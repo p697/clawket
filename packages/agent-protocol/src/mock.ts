@@ -1,4 +1,4 @@
-import type { AgentAdapter, ConnectionState, SessionUpdate } from './adapter';
+import type { AgentAdapter, ConnectionState, SessionHolderRelease, SessionUpdate } from './adapter';
 import { resolveCapabilities, type Capabilities } from './capabilities';
 import type {
   AgentDescriptor,
@@ -616,6 +616,17 @@ export function createMockAdapter(fixture: MockAdapterFixture): MockAgentAdapter
       },
       async listArchivedSessions(agentId?: string) {
         return sessions.filter((session) => session.archived && (agentId === undefined || session.agentId === agentId)).map(cloneSession);
+      },
+    } : {}),
+    ...(capabilities.sessionHolderRelease ? {
+      async releaseSessionHolder(key: string): Promise<SessionHolderRelease> {
+        const session = sessions.find((candidate) => candidate.key === key);
+        if (!session) throw new AdapterError('unsupported', `Unknown mock session: ${key}`);
+        if (session.continuationBlockedReason === 'in_use' && !session.continuationHolderApp) return { released: false, reason: 'not_quittable' };
+        const { continuationBlockedReason: _reason, continuationHolderApp: _app, ...free } = session;
+        sessions = sessions.map((candidate) => candidate.key === key ? { ...free, canContinue: true } : candidate);
+        emitSessions();
+        return { released: true };
       },
     } : {}),
     ...(management ? { management } : {}),

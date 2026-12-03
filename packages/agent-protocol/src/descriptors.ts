@@ -111,6 +111,12 @@ export interface SessionDescriptor {
   canContinue?: boolean;
   /** Why original-session input is unavailable; not permission to fork or take over. */
   continuationBlockedReason?: 'in_use' | 'ownership_unknown' | 'project_unavailable';
+  /**
+   * Display name of the desktop app holding an `in_use` conversation, when the
+   * backend can ask that app to quit (`sessionHolderRelease`). Never authorizes
+   * a takeover by itself: only an explicit `releaseSessionHolder` request does.
+   */
+  continuationHolderApp?: string;
   connectionId: string;
   agentId: string;
   key: string;
@@ -316,4 +322,9 @@ export interface AgentQuestion {
   placeholder?: string;
   prefill?: string;
   expiresAtMs: number | null;
+}
+
+/** A desktop app's display name as `continuationHolderApp` carries it: one short line. */
+export function isSessionHolderAppName(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 64 && !/[\r\n]/.test(value);
 }
