@@ -1,3 +1,4 @@
+import { isDeepSeekReplyFailureNotice } from './agentSystemNotice';
 import { canMatchMessageAuthors } from './messageAttribution';
 import { UiMessage } from '../types/chat';
 import { finalReplyTail } from './streamText';
@@ -45,17 +46,18 @@ export function retireAliasedTools(previous: UiMessage[], next: UiMessage[], ali
 }
 
 /**
- * Execution approval cards exist only on this phone: history never carries
- * them, so a reload would drop a card the user just answered and its record
- * with it. Each card absent from `next` keeps its place beside the row it
+ * Execution approvals and observed DeepSeek failure notices live on this phone. History omits
+ * them, so a reload would drop the local outcome
+ * from the conversation. Each missing row keeps its place beside the row it
  * followed — the phone's arrival clock cannot be ordered against a native
  * history's turn-start stamps. Both lists are newest-first.
  */
-export function preserveApprovalRows(previous: UiMessage[], next: UiMessage[]): UiMessage[] {
+export function preserveLocalTimelineRows(previous: UiMessage[], next: UiMessage[]): UiMessage[] {
   const present = new Set(next.map(message => message.id));
   const missing: number[] = [];
   previous.forEach((message, index) => {
-    if (message.approval && message.approval.kind !== 'pair' && !present.has(message.id)) missing.push(index);
+    const localRow = (message.approval && message.approval.kind !== 'pair') || isDeepSeekReplyFailureNotice(message);
+    if (localRow && !present.has(message.id)) missing.push(index);
   });
   if (missing.length === 0) return next;
   const result = [...next];
@@ -79,7 +81,7 @@ export function preserveApprovalRows(previous: UiMessage[], next: UiMessage[]): 
         placed = true;
       }
     }
-    if (!placed) result.unshift(card);
+    if (!placed && !isDeepSeekReplyFailureNotice(card)) result.unshift(card);
   }
   return result;
 }

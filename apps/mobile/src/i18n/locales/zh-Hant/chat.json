@@ -227,6 +227,7 @@
   "Expand JSON": "展開 JSON",
   "Collapse JSON": "收起 JSON",
   "Result unavailable": "結果未記錄",
+  "Sign in to DeepSeek Harness or configure its API key on your computer, then resend this message.": "請在電腦上登入 DeepSeek Harness 或設定 API 金鑰，然後重新傳送這則訊息。",
   "Model authentication failed. Sign in again on your computer.": "模型驗證失敗，請在電腦上重新登入。",
   "Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.": "電腦上的 Claude Code 需要登入。請在電腦終端機執行 claude auth login；Claude 桌面版的登入不會分享給其他程式。",
   "The model account has insufficient credits or quota.": "模型帳戶餘額或額度不足。",

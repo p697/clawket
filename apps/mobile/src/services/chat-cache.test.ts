@@ -342,6 +342,18 @@ describe("ChatCacheService", () => {
       expect(result).toEqual([]);
     });
 
+    it("restores only recognized DeepSeek reply failures after a cache round trip", async () => {
+      const text = "Sign in to DeepSeek Harness or configure its API key on your computer, then resend this message.";
+      const rows = [
+        makeMsg({ id: "ask", role: "user", text: "hello" }),
+        makeMsg({ id: "dsh-reply-error:r1", role: "system", text }),
+        makeMsg({ id: "dsh-reply-error:r2", role: "system", text: "untrusted diagnostic" }),
+      ];
+      await ChatCacheService.saveMessages({ gatewayConfigId: "gw", agentId: "agent", sessionKey: "session" }, rows);
+      const loaded = await ChatCacheService.getMessages("gw", "agent", "session");
+      expect(loaded.map(row => row.id)).toEqual(["ask", "dsh-reply-error:r1"]);
+    });
+
     it("caches transcript boundaries but no other system messages, alongside user, assistant, and tool messages", async () => {
       const messages: UiMessage[] = [
         makeMsg({

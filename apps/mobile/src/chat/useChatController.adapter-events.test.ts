@@ -713,6 +713,28 @@ describe('useChatController adapter event migration', () => {
     expect(adapter.prompt).not.toHaveBeenCalled();
   });
 
+  it('retains the 3.1.24 DeepSeek credential failure beside its message after repeated history refresh', () => {
+    const { adapter, handlers } = renderController('deepseek-harness');
+    const sessionKey = 'agent:main:main';
+    const user = { id: 'ask', role: 'user' as const, text: 'hello', timestampMs: 100 };
+    const refresh = () => handlers.onUpdate?.(mapAdapterSessionUpdate({ type: 'history_reconciled', sessionKey,
+      history: { key: sessionKey, hasActiveRun: false, messages: [user] } }));
+    act(() => {
+      handlers.onState?.('ready');
+      refresh();
+      handlers.onUpdate?.(mapAdapterSessionUpdate({ type: 'run_started', sessionKey, runId: 'test-run' }));
+      handlers.onUpdate?.(mapAdapterSessionUpdate({ type: 'error', sessionKey, code: 'server',
+        message: 'DeepSeek Harness has no usable sign-in on the computer. Sign in or add an API key in the DeepSeek Harness app, then send again.' }));
+      handlers.onUpdate?.(mapAdapterSessionUpdate({ type: 'run_finished', sessionKey, runId: 'test-run', stopReason: 'error' }));
+      refresh();
+      refresh();
+    });
+    expect(historyMock.messages.map(({ role, text }) => [role, text])).toEqual([
+      ['user', 'hello'], ['system', 'Sign in to DeepSeek Harness or configure its API key on your computer, then resend this message.'],
+    ]);
+    expect(adapter.prompt).not.toHaveBeenCalled();
+  });
+
   it('keeps one failed native-turn notice after live completion and repeated history recovery', () => {
     const { result, adapter, handlers } = renderController('codex');
     const terminalMessage = {

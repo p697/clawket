@@ -1,6 +1,7 @@
 import { originalRunUserIndex } from './turnIdentity';
 import { sameLiveToolCall, withToolMessage } from './liveToolMessages';
 import { hasBackendEcho, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
+import { deepSeekReplyFailureNotice } from "./agentSystemNotice";
 import { describeReplyFailure, sanitizeReplyFailure } from './reply-failure';
 import { localizeSendFailure } from './sendFailureNotice';
 import { triggerRigidImpact, triggerSendHaptic, triggerSuccessHaptic, triggerWarningHaptic } from '../services/haptics';
@@ -100,7 +101,7 @@ import {
 } from "./sessionRunState";
 import { shouldAdoptPendingOptimisticRunId } from "./pendingOptimisticRun";
 import { validTurnIdentity, type RunWorkIdentity } from './turnIdentity';
-import { preserveApprovalRows, preserveMessagePresentation, preserveOptimisticAssistantMessage, preserveToolTiming, reconcileAcceptedSteeringMessage, retireAliasedTools } from "./historyMergePolicy";
+import { preserveLocalTimelineRows, preserveMessagePresentation, preserveOptimisticAssistantMessage, preserveToolTiming, reconcileAcceptedSteeringMessage, retireAliasedTools } from "./historyMergePolicy";
 import {
   FOREGROUND_REFRESH_AFTER_RECONNECT_TIMEOUT_MS,
   getForegroundRefreshDelayMs,
@@ -2089,7 +2090,7 @@ export function useChatController({
             const reconciled = preserveMessagePresentation(retained, preserveOptimisticAssistantMessage(retained, update.messages));
             // A seq-gap reload keeps what only this phone knows, as a page load does.
             return preserveToolTiming([...previous, ...measuredToolsRef.current],
-              preserveApprovalRows(previous, reconciled), update.history.toolCallAliases);
+              preserveLocalTimelineRows(previous, reconciled), update.history.toolCallAliases);
           });
           history.historyRawCountRef.current = update.history.messages.length;
           history.setHistoryLoaded(true);
@@ -2522,6 +2523,11 @@ export function useChatController({
         const matchesSession = !update.sessionKey
           || matchesCurrentSession(update.sessionKey);
         if (!matchesSession) return;
+        const replyNotice = adapter?.connection.backendKind === 'deepseek-harness' && update.sessionKey && update.code === 'server'
+          ? deepSeekReplyFailureNotice(update.errorMessage, update.runId ?? currentRunIdRef.current ?? update.message.id,
+              update.message.timestampMs ?? Date.now())
+          : undefined;
+        if (replyNotice) history.setMessages(previous => appendUniqueMessage(previous, replyNotice));
         if (update.runId && currentRunIdRef.current === update.runId) {
           clearActiveRunState(
             update.sessionKey ?? sessionKeyRef.current,
@@ -2535,7 +2541,7 @@ export function useChatController({
           setSendFailure(t(failure.summaryKey));
           setSendFailureDetails(failure.details || null);
           holdQueuedMessages("run_error");
-        } else if (update.sessionKey) {
+        } else if (update.sessionKey && !replyNotice) {
           history.setMessages((previous) => appendUniqueMessage(previous, update.message));
         }
         // Connection-scoped failures belong to the reconnect banner, not every

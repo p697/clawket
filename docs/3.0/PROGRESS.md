@@ -1,5 +1,7 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-03 Android 3.2.0 真机验收：Codex 和 OpenClaw 通过配对、收发与冷启动续聊。DeepSeek Harness 缺少模型凭据时，手机现在将已确认的失败原因保留在该次对话中，并提示在电脑上配置后手动重发。三星 SM-A566B 实测此提示在冷启动后仍保留；3 个定向文件共 203 项通过。DeepSeek 真实模型回复待本机凭据就绪。
+
 - 2026-12-03 Mobile：React Native iOS 3.2.0（5）于 22:03 日本时间上传 TestFlight，App Store Connect 确认收到并开始处理。构建使用开工时最新的 `main` 提交 `5fa4efaf`，[必需 CI](https://github.com/p697/clawket/actions/runs/47106985458) 全部通过。归档期间合入的 #337 只记录 Bridge 3.1.24 发布。
   - 本包包含 #335 的输入栏模型短名和 Codex 超快模式的 App 端支持。超快需要 Bridge 3.1.24 及支持该速度的模型。
   - 官方配置、主应用和两个扩展的签名及版本、内嵌 JavaScript 通过校验。两份锁文件仍报告 `cross-spawn` 和 `ws` 告警，核对 4,287 项源码映射后确认两者和使用限期例外的 `zod` 均未进入 iOS 包。归档、源码映射、审计和上传日志保存在 Lucy-SSD。

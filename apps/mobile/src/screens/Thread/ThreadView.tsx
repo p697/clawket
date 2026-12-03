@@ -2,7 +2,7 @@ import { ArtifactProvider, ArtifactAttachments } from '../../components/chat/Art
 import { AndroidChatKeyboardAvoider } from '../../components/chat/AndroidChatKeyboardAvoider';
 import { isIncomingParticipant, messageSenderLabel } from '../../chat/messageAttribution';
 import { originalRunUserIndex, validTurnIdentity, type RunWorkIdentity } from '../../chat/turnIdentity';
-import { localizeAgentSystemNotice } from '../../chat/agentSystemNotice';
+import { isDeepSeekReplyFailureNotice, localizeAgentSystemNotice } from '../../chat/agentSystemNotice';
 import { ParticipantIdentity } from '../../components/chat/ParticipantIdentity';
 import { useWorkspaceLayout } from '../../navigation/workspace-context';
 import { IPAD_CHAT_MAX_WIDTH } from '../../utils/ipad-layout';
@@ -2207,7 +2207,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
   } else if (message.role === 'system') {
     content = (
       <View style={stylesStatic.timelineItem}>
-        <ServicePill label={localizeAgentSystemNotice(message.text, t)} numberOfLines={3} />
+        <ServicePill label={localizeAgentSystemNotice(message.text, t)} numberOfLines={isDeepSeekReplyFailureNotice(message) ? 0 : 3} />
       </View>
     );
   } else if (message.role === 'assistant' || message.role === 'user') {

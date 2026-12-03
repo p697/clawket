@@ -227,6 +227,7 @@
   "Expand JSON": "توسيع JSON",
   "Collapse JSON": "طي JSON",
   "Result unavailable": "النتيجة غير متاحة",
+  "Sign in to DeepSeek Harness or configure its API key on your computer, then resend this message.": "سجّل الدخول إلى DeepSeek Harness أو اضبط مفتاح API الخاص به على الكمبيوتر، ثم أعد إرسال هذه الرسالة.",
   "Model authentication failed. Sign in again on your computer.": "فشلت مصادقة النموذج. سجّل الدخول مجددًا على جهاز الكمبيوتر.",
   "Claude Code on your computer needs to sign in. Run claude auth login in a terminal there; Claude Desktop’s sign-in isn’t shared with other apps.": "يحتاج Claude Code على جهاز الكمبيوتر إلى تسجيل الدخول. شغّل claude auth login في الطرفية على الكمبيوتر؛ لا تتم مشاركة تسجيل دخول تطبيق Claude لسطح المكتب مع التطبيقات الأخرى.",
   "The model account has insufficient credits or quota.": "رصيد حساب النموذج أو حصته غير كافية.",
