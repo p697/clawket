@@ -1,5 +1,9 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-04 Google Play 正式版 3.2.0（30200）已提交审核。构建源 `ed3fb7d9` 含 #339，必需 CI 通过。Codex 与 OpenClaw 通过三星真机收发与重连；DeepSeek Harness 配对、历史与凭据失败提示通过，负责人明确同意在成功模型回复尚未验证的情况下直接提审。
+  - 实际 AAB 已核对上传证书、正式包名、权限、四种 ABI、64 位原生库 16 KiB 对齐与 Bundletool 校验。锁文件审计仍报告 cross-spawn 和 ws；与限期例外 zod 一并核对，均未进入正式 Android JS 的 4,404 项源码映射。AAB SHA-256 为 `c357171c79f88885bd56dab18f09b3a69b912af886aebfdc4454013c477d1251`。
+  - Play 正式轨道 Release 7 带 19 种语言的版本说明和原生调试符号；控制台仅提醒缺少去混淆文件。发布概览确认唯一一项正式版更改移入「正在审核中的更改」，当时自动快速检查进行中。
+
 - 2026-12-03 Android 3.2.0 真机验收：Codex 和 OpenClaw 通过配对、收发与冷启动续聊。DeepSeek Harness 缺少模型凭据时，手机现在将已确认的失败原因保留在该次对话中，并提示在电脑上配置后手动重发。三星 SM-A566B 实测此提示在冷启动后仍保留；3 个定向文件共 203 项通过。DeepSeek 真实模型回复待本机凭据就绪。
 
 - 2026-12-03 Mobile：React Native iOS 3.2.0（5）于 22:03 日本时间上传 TestFlight，App Store Connect 确认收到并开始处理。构建使用开工时最新的 `main` 提交 `5fa4efaf`，[必需 CI](https://github.com/p697/clawket/actions/runs/47106985458) 全部通过。归档期间合入的 #337 只记录 Bridge 3.1.24 发布。
