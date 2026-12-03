@@ -1,5 +1,10 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-03 Mobile：React Native iOS 3.2.0（5）于 22:03 日本时间上传 TestFlight，App Store Connect 确认收到并开始处理。构建使用开工时最新的 `main` 提交 `5fa4efaf`，[必需 CI](https://github.com/p697/clawket/actions/runs/47106985458) 全部通过。归档期间合入的 #337 只记录 Bridge 3.1.24 发布。
+  - 本包包含 #335 的输入栏模型短名和 Codex 超快模式的 App 端支持。超快需要 Bridge 3.1.24 及支持该速度的模型。
+  - 官方配置、主应用和两个扩展的签名及版本、内嵌 JavaScript 通过校验。两份锁文件仍报告 `cross-spawn` 和 `ws` 告警，核对 4,287 项源码映射后确认两者和使用限期例外的 `zod` 均未进入 iOS 包。归档、源码映射、审计和上传日志保存在 Lucy-SSD。
+  - Xcode 报告 React、ReactNativeDependencies 和 Hermes 缺少 dSYM，二进制上传成功。
+
 - 2026-12-03 Bridge 3.1.24 于日本时间 21:51 发布到 npm（`latest`）。公开包与固定发布包逐字节一致，全新安装解析到 3.1.24。Codex 超快选择器需要新版 App。见 `docs/3.1/bridge-3.1.24-release.md`。
 
 - 2026-12-03 Bridge 3.1.24 发布准备：负责人已授权发布 Codex 超快模式支持。当前模型的原生速度目录决定可选档位，旧 App 可继续使用快速开关；新速度选择器随新版 App 提供。发布记录见 `docs/3.1/bridge-3.1.24-release.md`。
