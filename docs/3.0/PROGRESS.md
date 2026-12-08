@@ -1,5 +1,8 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-08 Android 配对链接验证修复（负责人授权改生产配置）：Play 后台显示 12 个 `/pair/` 域名全部未验证，原因是线上 Registry 的 Android 证书指纹为空。已把 Play 正式签名证书指纹写入 5 个生产 Registry；5 个 Preview Registry 和本地模型 Registry 在原有证书之外追加了这个指纹。只改了这一个变量，其余绑定全部继承，11 个 `index.js` 都没变；DeepSeek Harness 的两个 Registry 丢了 source map。部署前 v1 回放 5 个文件、44 项通过，12 个域名的关联文件和 health 都正常。已安装的 App 要等下次安装或更新时才会重新验证。详见 [连接域名](../3.1/connection-domains.md#android-app-links-2026-12-08)。
+  - 同一次检查确认：Play 正式版 3.2.0（30200）已于 12-06 全量上线；政策状态无问题。待处理：DEX 混淆 2%（期限 2027-02，已另开任务）和无边框弃用 API 建议。三条一星评价都早于 3.0，尚未回复。
+
 - 2026-12-04 Google Play 正式版 3.2.0（30200）已提交审核。构建源 `ed3fb7d9` 含 #339，必需 CI 通过。Codex 与 OpenClaw 通过三星真机收发与重连；DeepSeek Harness 配对、历史与凭据失败提示通过，负责人明确同意在成功模型回复尚未验证的情况下直接提审。
   - 实际 AAB 已核对上传证书、正式包名、权限、四种 ABI、64 位原生库 16 KiB 对齐与 Bundletool 校验。锁文件审计仍报告 cross-spawn 和 ws；与限期例外 zod 一并核对，均未进入正式 Android JS 的 4,404 项源码映射。AAB SHA-256 为 `c357171c79f88885bd56dab18f09b3a69b912af886aebfdc4454013c477d1251`。
   - Play 正式轨道 Release 7 带 19 种语言的版本说明和原生调试符号；控制台仅提醒缺少去混淆文件。发布概览确认唯一一项正式版更改移入「正在审核中的更改」，当时自动快速检查进行中。

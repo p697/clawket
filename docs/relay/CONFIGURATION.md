@@ -82,6 +82,7 @@ Path: `apps/relay-registry`
 10. `ANDROID_APP_LINK_SHA256_CERT_FINGERPRINTS`
    - Comma-separated SHA-256 signing certificate fingerprints for Android App Links.
    - Include every signing certificate used by installed builds that should open pairing links directly. If empty, the Registry serves an empty association list and the browser/custom-scheme fallback remains available.
+   - Official services use the Google Play app-signing certificate (Play Console › App signing), not the upload or a development certificate. Preview keeps its existing certificate and also lists the Play certificate, because the store App declares Preview hosts too.
 
 ## Hermes Registry Instance
 
