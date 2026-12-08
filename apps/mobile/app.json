@@ -250,6 +250,11 @@
           "ios": {
             "enableSceneSupport": true,
             "usePrecompiledModules": false
+          },
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": false,
+            "extraProguardRules": "# Reflection entry points without library consumer rules; see docs/android-build.md (R8).\n-keep class com.google.mlkit.vision.barcode.BarcodeScanning\n-keepclassmembers class com.canhub.cropper.CropImageActivity { *; }\n-keepclassmembers class com.facebook.react.uimanager.JSPointerDispatcher { public void handleMotionEvent(...); }"
           }
         }
       ],

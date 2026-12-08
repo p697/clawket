@@ -197,6 +197,25 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 A QA package is a local development build: Google Play billing and verified App Links do not apply to it, and it is never uploaded. Samsung phones may ask Google Play Protect to scan every `adb install`; someone has to answer that prompt on the phone.
 
+### R8 code shrinking
+
+Release builds run R8 (2026-12-08). Google Play's Android vitals flagged the 3.2.0 bundle for unoptimized DEX: about 2% of the code was obfuscated, against a 25% threshold. The deadline is February 2027.
+
+- `app.json` sets `expo-build-properties` `android.enableMinifyInReleaseBuilds: true`; prebuild writes it into `gradle.properties`, and the generated `build.gradle` turns on `minifyEnabled` for release only. Debug builds are unchanged.
+- `android.enableShrinkResourcesInReleaseBuilds` stays explicitly `false`. React Native ships JS images as drawables and loads them by name, which the resource shrinker cannot see. Turn it on only after a device check of every bundled image.
+- Library AARs bring their own keep rules (React Native, Expo modules, RevenueCat, Reanimated, Worklets, SVG, notifications, enriched Markdown). `extraProguardRules` adds only reflection lookups those rules miss: ML Kit's `BarcodeScanning` class (expo-camera checks for it by name before QR scanning), the cropper activity members expo-image-picker reads, and React Native's `JSPointerDispatcher.handleMotionEvent` (keyboard-controller overlays). `npm run check:app-config` fails if minify, the resource-shrinking decision or any of these rules is dropped.
+- New native dependency: search its Android sources for `Class.forName`, `getDeclaredField`, `getDeclaredMethod` or `getMethod` on non-framework classes, add a keep rule here and to `ANDROID_REQUIRED_KEEP_RULES`, then smoke-test a release build on a phone. Resolve an R8 missing-class error with a reviewed `-dontwarn`, never by turning minify off.
+- The first R8 build (QA package, arm64): 84% of the surviving classes were renamed (22,672 of 26,859). The largest unrenamed groups are RevenueCat, React Native and expo-notifications, which keep their own names on purpose.
+
+#### Deobfuscation mapping
+
+Every release build writes `android/app/build/outputs/mapping/release/mapping.txt`, and AGP also embeds the same file in the AAB as `BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map`; Play reads it from there. `npm run build:android:aab` deletes the old map before building and fails when no new one is produced. EAS builds embed it the same way. After an authorized upload:
+
+1. Play Console → Test and release → App bundle explorer → the new version → Downloads: confirm a ReTrace mapping file is listed. The Release overview warning about a missing deobfuscation file should be gone.
+2. If none is listed, upload that build's `mapping.txt` under App bundle explorer → Downloads → Assets → ReTrace mapping file. Use the map from the same build; a map from any other build garbles the stack traces.
+3. Archive `mapping.txt` beside the AAB and its source maps on Lucy-SSD, named by versionCode. Another build cannot recreate it.
+4. Read an obfuscated stack trace locally with `$ANDROID_HOME/cmdline-tools/latest/bin/retrace mapping.txt stacktrace.txt`.
+
 ### Store-ready AAB
 
 Preferred command:
@@ -418,6 +437,7 @@ Before uploading the first closed-test build, verify:
 10. `EXPO_PUBLIC_UNLOCK_PRO` is not set.
 11. Privacy policy URL and support email are configured in the app and Play listing.
 12. You upload `app-release.aab`, not `app-release.apk`.
+13. Play lists the R8 mapping file for the new version, and that build's `mapping.txt` is archived (see "Deobfuscation mapping").
 
 ## Android Subscription Readiness
 

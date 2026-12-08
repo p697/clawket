@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ANDROID_DIR="$ROOT_DIR/android"
 OUTPUT_DIR="$ANDROID_DIR/app/build/outputs/bundle/release"
 AAB_PATH="$OUTPUT_DIR/app-release.aab"
+MAPPING_PATH="$ANDROID_DIR/app/build/outputs/mapping/release/mapping.txt"
 
 compute_base_version_code() {
   local package_json_path="$1"
@@ -188,6 +189,7 @@ echo "Normalizing Android release signing config..."
 normalize_release_signing_gradle
 
 echo "Building signed Android App Bundle..."
+rm -f "$MAPPING_PATH"
 (
   cd "$ANDROID_DIR"
   export PATH="$JAVA_HOME_VALUE/bin:$PATH"
@@ -203,7 +205,15 @@ if [[ ! -f "$AAB_PATH" ]]; then
   exit 1
 fi
 
+# R8 is on for release builds (app.json expo-build-properties); a missing map means it was skipped.
+if [[ ! -s "$MAPPING_PATH" ]]; then
+  echo "Expected R8 mapping file was not produced: $MAPPING_PATH"
+  exit 1
+fi
+
 echo ""
 echo "Signed Android App Bundle ready:"
 echo "  $AAB_PATH"
 echo "  versionCode=$ANDROID_VERSION_CODE_VALUE"
+echo "R8 mapping (keep a copy per versionCode; see docs/android-build.md):"
+echo "  $MAPPING_PATH"
