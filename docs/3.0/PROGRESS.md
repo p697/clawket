@@ -1,5 +1,10 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-08 Mobile：React Native iOS 3.2.1（1）已提交 App Store 审核（14:46 日本时间，负责人授权），发布方式为审核通过后自动发布。构建使用 `main` 的 `6cb97dda`（#343），[必需 CI](https://github.com/p697/clawket/actions/runs/47993332003) 全部通过；14:35 上传，App Store Connect 处理为 VALID 后挂到 3.2.1 版本。
+  - 官方配置、主应用和两个扩展的 bundle ID、版本 3.2.1 (1)、签名及内嵌 JavaScript 通过校验，语音只指向正式地址。两份锁文件审计仍报 `cross-spawn`（新增两条公告）和 `ws`；核对 4,287 项源码映射后确认两者和限期例外 `zod` 均未进入 iOS 包。Xcode 仍报 React、ReactNativeDependencies 和 Hermes 缺少 dSYM，上传成功。归档、源码映射、审计和上传日志保存在 Lucy-SSD。
+  - 同一次提交带上 19 种语言的新名称、副标题、关键词（不含第三方名字的名称与副标题，第三方名字只在关键词里）、描述里补上 DeepSeek Harness，以及只写 #339 的"新功能"。Google Play 19 种语言的标题、简短说明与完整说明（57 项）已于同日送审，自管式发布已关闭。
+  - 审核备注沿用 3.2.0：备注提到附件里的演示二维码，但 3.2.0 和 3.2.1 都没有附件（只有 3.1.2 带过 `clawket-review-qr.png`）；审核环境的私有目录不在这台 Mac 上，未核实演示服务器当前是否在线。
+
 - 2026-12-08 Mobile：负责人授权发布 iOS 3.2.1，客户端版本从 3.2.0 升到 3.2.1。同步 Expo 配置和两份锁文件，Android 基础版本码随之为 30201；本次只授权 iOS，不打 Android 包。3.2.1 主要用于让 App Store 的 19 种语言新名称、副标题和关键词随版本生效，同时带上 3.2.0 之后合入的 DeepSeek 失败提示修复（#339）。
   - 版本提交只准备源码。iOS 打包、上传和提审单独记录。
 
