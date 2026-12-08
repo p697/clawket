@@ -11,7 +11,7 @@ This document records the durable engineering baseline for the Clawket mobile wo
 - TypeScript: 6.0, strict mode; explicit Jest/Node/React ambient types
 - Package manager: npm workspaces with committed lockfiles
 
-The client is prepared at version 3.2.0. Expo reads the version from `apps/mobile/package.json`. The static `app.json` and both lockfiles mirror it. Resynchronize locally generated native projects before building. Android computes a base `versionCode` of 30200. Before authorized Google Play packaging, check the highest uploaded code and use `EXPO_ANDROID_VERSION_CODE` if a higher code is needed. EAS manages iOS build numbers separately.
+The client is prepared at version 3.2.1. Expo reads the version from `apps/mobile/package.json`. The static `app.json` and both lockfiles mirror it. Resynchronize locally generated native projects before building. Android computes a base `versionCode` of 30201. Before authorized Google Play packaging, check the highest uploaded code and use `EXPO_ANDROID_VERSION_CODE` if a higher code is needed. EAS manages iOS build numbers separately.
 
 Build tools use patched sharp 0.35.5 and shell-quote 1.11.0 in both lockfiles. Since Wrangler 4.153.0, Miniflare also requires sharp 0.35.5, so the root shares one copy; never force its native version. These tools do not enter the mobile app bundle.
 
