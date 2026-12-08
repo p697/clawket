@@ -7,6 +7,8 @@ import {
   validateAppConfig,
   validateAppConfigSource,
   validateAndroidMediaPermissions,
+  validateAndroidReleaseShrinking,
+  ANDROID_REQUIRED_KEEP_RULES,
 } from './check-app-config.mjs';
 
 test('source config has no operator account and supports explicitly supplied build identities', () => {
@@ -120,5 +122,39 @@ test('rejects restored media reads, missing blocks and default media-library per
 test('media permission validation fails closed on missing or malformed inputs', () => {
   for (const expo of [undefined, {}, { android: [] }, { android: {} }, { android: { permissions: [], blockedPermissions: '' } }]) {
     assert.equal(validateAndroidMediaPermissions(expo).length, 1);
+  }
+});
+
+test('rejects release configs that turn off R8, enable resource shrinking or drop keep rules', () => {
+  const source = () => JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8'));
+  const androidOf = config => config.expo.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === 'expo-build-properties')[1].android;
+  assert.deepEqual(validateAndroidReleaseShrinking(source().expo), []);
+  for (const value of [false, undefined, 'true']) {
+    const config = source();
+    androidOf(config).enableMinifyInReleaseBuilds = value;
+    assert.match(validateAppConfig(config)[0], /enableMinifyInReleaseBuilds/);
+  }
+  for (const value of [true, undefined]) {
+    const config = source();
+    androidOf(config).enableShrinkResourcesInReleaseBuilds = value;
+    assert.match(validateAppConfig(config)[0], /enableShrinkResourcesInReleaseBuilds/);
+  }
+  for (const rule of ANDROID_REQUIRED_KEEP_RULES) {
+    const config = source();
+    androidOf(config).extraProguardRules = androidOf(config).extraProguardRules.replace(rule, '');
+    assert.match(validateAppConfig(config)[0], /missing required keep rules/);
+  }
+  for (const rules of [undefined, '', 42]) {
+    const config = source();
+    androidOf(config).extraProguardRules = rules;
+    assert.match(validateAppConfig(config)[0], /missing required keep rules/);
+  }
+});
+
+test('release shrinking validation fails closed on missing or malformed inputs', () => {
+  const plugin = android => ({ plugins: [['expo-build-properties', { android }]] });
+  for (const expo of [undefined, {}, { plugins: 'x' }, { plugins: [['expo-build-properties']] }, plugin([]), plugin(null),
+    { plugins: [['expo-build-properties', { android: { enableMinifyInReleaseBuilds: true } }], ['expo-build-properties', {}]] }]) {
+    assert.equal(validateAndroidReleaseShrinking(expo).length, 1);
   }
 });

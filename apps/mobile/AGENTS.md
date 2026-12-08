@@ -296,6 +296,8 @@ Owner decision 2026-10-06: only the selected OpenClaw guide offers the `OpenClaw
 
 Store packaging follows the root `AGENTS.md` Release Authorization Rule; the commands below are instructions for authorized packaging, not permission to begin it. For Android store packaging, use `npm run build:android:aab`. Release signing credentials and upload keystores remain local and uncommitted. A Debug build must never require release credentials, and a Release build must fail closed unless real credentials are present or the explicit local debug-signing override is set.
 
+Android release builds run R8 minification (2026-12-08, Google Play DEX-optimization warning); resource shrinking stays off because JS images load as drawables by name. Keep reflection keeps in `app.json` `extraProguardRules`, enforced by `check:app-config`; review a new native dependency's reflection before adding it, and smoke-test a release build on a phone. Every Play build's `mapping.txt` is embedded in its AAB and archived per versionCode. See `docs/android-build.md` "R8 code shrinking".
+
 ## Testing and completion
 
 History stage characterization keeps the real `ThreadView` callbacks, `useHistoryScrollAnchor` and installed FlashList RecyclerView/controller/manager/layout/tracker together. Model Shadow size reports, actual child mounting, command application and native event delivery independently; never synthesize a size/scroll callback just because the modeled child mounted. SDK commits caused by real scroll delivery may themselves retry through the application's commit callback. These host coordinates and React cells are not paint evidence or proof of the cause of a phone recording; see `docs/engineering-baseline.md`.

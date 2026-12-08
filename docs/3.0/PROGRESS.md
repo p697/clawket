@@ -1,5 +1,15 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-08 Android 发布包开启 R8 代码压缩与混淆，针对 Play 后台「DEX 混淆仅 2%」的提示，期限 2027-02。通过 expo-build-properties 开启 minify；资源压缩保持关闭，原因是 RN 图片按名字查找。另加 3 条反射保留规则：ML Kit 条码、裁图 Activity、指针事件分发。`check:app-config` 会强制检查这些配置。QA 包里 84% 的类已被重命名。AAB 内嵌的映射文件与 `mapping.txt` 完全一致，打包脚本缺少映射文件时会失败。发布时上传与归档映射的步骤见 `apps/mobile/docs/android-build.md`。
+  - 三星 SM-A566B 真机冒烟（R8 QA 包 `.qa`，SHA-256 `74a432d1…`，Debug 签名）。以下各项通过，全程 crash 缓冲区为空，没有反射类缺失错误：
+    - 冷启动
+    - OpenClaw Relay 配对、新会话收发
+    - 图片附件上传并被正确识别
+    - 按住说话转写
+    - Codex 配对、Chats 项目新会话收发
+    - 付费墙：RevenueCat 能取到套餐，恢复购买能走到 Play
+  - QA 包名在 Play 上没有商品，所以没测成功购买。Modal 打开时 RN 记录一条非致命 SoftException（`Fabric View [-1] does not have SurfaceId`），没有和未压缩的包对比过。未上传 Play，未发布。
+
 - 2026-12-08 Android 配对链接验证修复（负责人授权改生产配置）：Play 后台显示 12 个 `/pair/` 域名全部未验证，原因是线上 Registry 的 Android 证书指纹为空。已把 Play 正式签名证书指纹写入 5 个生产 Registry；5 个 Preview Registry 和本地模型 Registry 在原有证书之外追加了这个指纹。只改了这一个变量，其余绑定全部继承，11 个 `index.js` 都没变；DeepSeek Harness 的两个 Registry 丢了 source map。部署前 v1 回放 5 个文件、44 项通过，12 个域名的关联文件和 health 都正常。已安装的 App 要等下次安装或更新时才会重新验证。详见 [连接域名](../3.1/connection-domains.md#android-app-links-2026-12-08)。
   - 同一次检查确认：Play 正式版 3.2.0（30200）已于 12-06 全量上线；政策状态无问题。待处理：DEX 混淆 2%（期限 2027-02，已另开任务）和无边框弃用 API 建议。三条一星评价都早于 3.0，尚未回复。
 

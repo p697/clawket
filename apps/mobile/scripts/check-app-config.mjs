@@ -35,6 +35,34 @@ export function validateAndroidMediaPermissions(expo) {
   return [];
 }
 
+// R8 keeps for reflection lookups that the libraries' own consumer rules miss.
+export const ANDROID_REQUIRED_KEEP_RULES = [
+  '-keep class com.google.mlkit.vision.barcode.BarcodeScanning',
+  '-keepclassmembers class com.canhub.cropper.CropImageActivity { *; }',
+  '-keepclassmembers class com.facebook.react.uimanager.JSPointerDispatcher { public void handleMotionEvent(...); }',
+];
+
+export function validateAndroidReleaseShrinking(expo) {
+  const plugins = Array.isArray(expo?.plugins) ? expo.plugins : [];
+  const entries = plugins.filter(plugin => Array.isArray(plugin) && plugin[0] === 'expo-build-properties');
+  const android = entries.length === 1 ? entries[0][1]?.android : undefined;
+  if (!android || typeof android !== 'object' || Array.isArray(android)
+    || android.enableMinifyInReleaseBuilds !== true) {
+    return ['expo-build-properties must set android.enableMinifyInReleaseBuilds to true; Google Play flags unobfuscated release DEX.'];
+  }
+  // JS images ship as drawables looked up by name, which the resource shrinker cannot see.
+  if (android.enableShrinkResourcesInReleaseBuilds !== false) {
+    return ['android.enableShrinkResourcesInReleaseBuilds must stay explicitly false until resource shrinking is device-verified.'];
+  }
+  const rules = typeof android.extraProguardRules === 'string'
+    ? android.extraProguardRules.split('\n').map(line => line.trim()) : [];
+  const missing = ANDROID_REQUIRED_KEEP_RULES.filter(rule => !rules.includes(rule));
+  if (missing.length > 0) {
+    return [`android.extraProguardRules is missing required keep rules: ${missing.join(' | ')}`];
+  }
+  return [];
+}
+
 export function validateAppConfig(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
     return ['app.json must contain a JSON object.'];
@@ -75,7 +103,9 @@ export function validateAppConfig(config) {
     return ['iPad must support all four orientations and allow resizable windows (requireFullScreen: false).'];
   }
 
-  return validateAndroidMediaPermissions(expo);
+  const mediaErrors = validateAndroidMediaPermissions(expo);
+  if (mediaErrors.length > 0) return mediaErrors;
+  return validateAndroidReleaseShrinking(expo);
 }
 
 export function validateAppConfigSource(source) {
@@ -102,7 +132,7 @@ function main() {
     return;
   }
 
-  console.log('[check-app-config] verified 4 iOS invariants and 2 Android media invariants: blocked reads and an explicit write-only plugin configuration.');
+  console.log(`[check-app-config] verified 4 iOS invariants, 2 Android media invariants (blocked reads, explicit write-only plugin) and Android R8 minify with ${ANDROID_REQUIRED_KEEP_RULES.length} required keep rules.`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
