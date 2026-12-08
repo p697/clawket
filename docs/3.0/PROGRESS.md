@@ -1,5 +1,8 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-08 Mobile：负责人授权发布 iOS 3.2.1，客户端版本从 3.2.0 升到 3.2.1。同步 Expo 配置和两份锁文件，Android 基础版本码随之为 30201；本次只授权 iOS，不打 Android 包。3.2.1 主要用于让 App Store 的 19 种语言新名称、副标题和关键词随版本生效，同时带上 3.2.0 之后合入的 DeepSeek 失败提示修复（#339）。
+  - 版本提交只准备源码。iOS 打包、上传和提审单独记录。
+
 - 2026-12-08 Android 发布包开启 R8 代码压缩与混淆，针对 Play 后台「DEX 混淆仅 2%」的提示，期限 2027-02。通过 expo-build-properties 开启 minify；资源压缩保持关闭，原因是 RN 图片按名字查找。另加 3 条反射保留规则：ML Kit 条码、裁图 Activity、指针事件分发。`check:app-config` 会强制检查这些配置。QA 包里 84% 的类已被重命名。AAB 内嵌的映射文件与 `mapping.txt` 完全一致，打包脚本缺少映射文件时会失败。发布时上传与归档映射的步骤见 `apps/mobile/docs/android-build.md`。
   - 三星 SM-A566B 真机冒烟（R8 QA 包 `.qa`，SHA-256 `74a432d1…`，Debug 签名）。以下各项通过，全程 crash 缓冲区为空，没有反射类缺失错误：
     - 冷启动
