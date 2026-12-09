@@ -12,7 +12,7 @@
 
 **Your agents. Always with you.**
 
-Clawket is an open-source iOS and Android companion for [OpenClaw](https://github.com/openclaw/openclaw) and [Hermes Agent](https://github.com/NousResearch/hermes-agent). Chat with your agents, follow their tool calls, switch between sessions, and manage their work from your phone.
+Clawket is an open-source iOS and Android app for the AI agents running on your own computer or server: [OpenClaw](https://github.com/openclaw/openclaw), [Hermes Agent](https://github.com/NousResearch/hermes-agent), Codex, Claude Code, Pi, and DeepSeek Harness. Chat with your agents, follow their tool calls, approve the next step, and manage their work from your phone.
 
 <table>
   <tr>
