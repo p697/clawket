@@ -12,7 +12,7 @@
 
 **你的 Agent，随时在身边。**
 
-Clawket 是面向 [OpenClaw](https://github.com/openclaw/openclaw) 和 [Hermes Agent](https://github.com/NousResearch/hermes-agent) 的开源 iOS / Android 客户端。在手机上和 Agent 对话、查看工具调用、切换会话，并管理它们的工作。
+Clawket 是开源的 iOS / Android App，用手机连接你在自己电脑或服务器上运行的 AI Agent：[OpenClaw](https://github.com/openclaw/openclaw)、[Hermes Agent](https://github.com/NousResearch/hermes-agent)、Codex、Claude Code、Pi 和 DeepSeek Harness。在手机上和 Agent 对话、查看工具调用、批准下一步，并管理它们的工作。
 
 <table>
   <tr>
