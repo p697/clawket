@@ -373,7 +373,15 @@ export function Conversation({
       continue;
     const mine = m.role === 'user';
     lines.push(
-      <article key={m.id + i} className={mine ? 'mine' : ''}>
+      <article
+        key={m.id + i}
+        className={mine ? 'mine' : ''}
+        tabIndex={-1}
+        onClick={(e) => {
+          if (e.target instanceof Element && e.target.closest('.bubble') && !window.getSelection()?.toString())
+            e.currentTarget.focus({ preventScroll: true });
+        }}
+      >
         {m.text && (
           <div className="bubble" dir="auto">
             {mine ? (
@@ -676,7 +684,7 @@ export function Conversation({
                   rows={1}
                   maxLength={65536}
                   value={draft.text}
-                  disabled={busy || draft.pending || unknown}
+                  disabled={busy || draft.pending || unknown || (!h && !stale)}
                   placeholder={queue ? '给原对话补一句…' : active ? '可以先写下下一条指令…' : '发消息…'}
                   aria-label="消息"
                   onChange={(e) => edit({ text: e.target.value, receipt: undefined })}

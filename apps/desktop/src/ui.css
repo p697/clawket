@@ -564,7 +564,8 @@ dialog pre {
 .tools {
   position: absolute;
   right: 0;
-  top: -18px;
+  top: -8px;
+  z-index: 1;
   background: var(--bg);
   border-radius: 12px;
   border: 1px solid var(--line);
