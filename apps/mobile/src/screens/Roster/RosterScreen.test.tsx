@@ -72,6 +72,12 @@ let mockTheme = { scheme: 'light' as 'light' | 'dark', colors: lightColors };
 let mockConnections: ConnectionRuntimeSnapshot;
 let mockRoster: ReadonlyArray<RosterConnectionGroup> = [];
 let mockCommonTranslations: Readonly<Record<string, string>> = {};
+const mockCreateSession = jest.fn();
+jest.mock('../../services/manual-sessions', () => ({
+  ManualSessions: { create: (...args: unknown[]) => mockCreateSession(...args) },
+}));
+jest.mock('@gorhom/bottom-sheet', () => ({ BottomSheetScrollView: require('react-native').View }));
+jest.mock('../../components/ui/SearchInput', () => ({ SearchInput: () => null }));
 const mockRefreshRoster = jest.fn(async () => mockRoster);
 const mockProbeActive = jest.fn(async () => true);
 const mockReconnectConnection = jest.fn(async (_id: string): Promise<void> => undefined);
@@ -215,6 +221,7 @@ jest.mock('../../theme', () => ({
 jest.mock('../../connection', () => ({
   compareAgentSummaries: jest.requireActual('../../connection/registry/roster-cache').compareAgentSummaries,
   getConnectionRuntime: () => ({
+    getSnapshot: () => mockConnections,
     refreshRoster: mockRefreshRoster,
     probeActive: mockProbeActive,
     reconnectConnection: mockReconnectConnection,
@@ -429,9 +436,95 @@ describe('RosterScreen', () => {
     mockCommonTranslations = {};
     mockRoster = [group('live', 'live', [agent('live', 'main'), agent('live', 'builder')])];
     mockConnections = snapshot();
+    mockCreateSession.mockReset().mockResolvedValue({ key: 'created' });
     mockRefreshRoster.mockClear();
     mockProbeActive.mockClear();
     mockReconnectConnection.mockReset().mockResolvedValue(undefined);
+  });
+
+  function compose(projects = false) {
+    const list = jest.fn(async () => [
+      { id: 'project', name: 'Travel', path: '/travel', available: true },
+      { id: 'gone', name: 'Old', path: '/old', available: false },
+    ]);
+    const adapter = { connection: connection('live'), state: 'ready', capabilities: { sessionCreate: true, projects },
+      createSession: jest.fn(), projects: { list } };
+    mockConnections = snapshot({ activeAdapter: adapter as unknown as ConnectionRuntimeSnapshot['activeAdapter'] });
+    const onChatCreated = jest.fn();
+    const screen = props({ onChatCreated, canAccessAgent: (_, id) => id === 'main' });
+    const view = render(<RosterScreen {...screen} />);
+    return { adapter, list, onChatCreated, screen, view };
+  }
+
+  it('offers new chat only for the ready live adapter, without disturbing Search or Add', () => {
+    const { view, screen } = compose();
+    expect(view.getByText('Chats')).toBeTruthy();
+    expect(view.getByTestId('roster-header').findAllByProps({ testID: 'roster-compose' }).length).toBeGreaterThan(0);
+    expect(view.getByTestId('roster-search')).toBeTruthy();
+    expect(view.getByTestId('roster-add')).toBeTruthy();
+    view.rerender(<RosterScreen {...screen} canAccessAgent={() => false} />);
+    expect(view.queryByTestId('roster-compose')).toBeNull();
+    mockConnections = { ...mockConnections, roster: [group('live', 'cache')] };
+    view.rerender(<RosterScreen {...screen} />);
+    expect(view.queryByTestId('roster-compose')).toBeNull();
+    mockConnections = { ...mockConnections, roster: mockRoster, recovering: true };
+    view.rerender(<RosterScreen {...screen} />);
+    expect(view.queryByTestId('roster-title')).toBeNull();
+    expect(view.queryByTestId('roster-compose')).toBeNull();
+  });
+
+  it('creates only for an explicitly selected unlocked Agent and consumes repeated taps once', async () => {
+    const { adapter, onChatCreated, view } = compose();
+    fireEvent.press(view.getByTestId('roster-compose'));
+    expect(mockCreateSession).not.toHaveBeenCalled();
+    expect(view.queryByTestId('roster-create-builder')).toBeNull();
+    const target = view.getByTestId('roster-create-main');
+    await act(async () => { fireEvent.press(target); fireEvent.press(target); });
+    expect(mockCreateSession).toHaveBeenCalledTimes(1);
+    expect(mockCreateSession).toHaveBeenCalledWith(adapter, 'main', 'manual', undefined);
+    expect(onChatCreated).toHaveBeenCalledWith({ connectionId: 'live', agentId: 'main', sessionKey: 'created' });
+    expect(view.queryByTestId('roster-new-chat-agents')).toBeNull();
+  });
+
+  it('reads projects only on demand and selects an available folder before creating', async () => {
+    const { adapter, list, onChatCreated, view } = compose(true);
+    expect(list).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.press(view.getByTestId('roster-compose')); });
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(view.queryByTestId('codex-project-gone')).toBeNull();
+    expect(mockCreateSession).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.press(view.getByTestId('codex-project-project')); });
+    expect(mockCreateSession).toHaveBeenCalledWith(adapter, 'main', 'manual', { projectId: 'project' });
+    expect(onChatCreated).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers from project discovery failure with a read-only retry', async () => {
+    const { list, view } = compose(true);
+    list.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { fireEvent.press(view.getByTestId('roster-compose')); });
+    await act(async () => { fireEvent.press(view.getByText('Retry')); });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(view.getByTestId('codex-project-project')).toBeTruthy();
+    expect(mockCreateSession).not.toHaveBeenCalled();
+  });
+
+  it('ignores a stale destination and does not navigate on a late result after switching', async () => {
+    const { view, screen, onChatCreated } = compose();
+    fireEvent.press(view.getByTestId('roster-compose'));
+    mockConnections = { ...mockConnections, switching: true };
+    fireEvent.press(view.getByTestId('roster-create-main'));
+    expect(mockCreateSession).not.toHaveBeenCalled();
+    mockConnections = { ...mockConnections, switching: false };
+    view.rerender(<RosterScreen {...screen} />);
+    let finish!: (value: { key: string }) => void;
+    mockCreateSession.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    fireEvent.press(view.getByTestId('roster-compose'));
+    fireEvent.press(view.getByTestId('roster-create-main'));
+    mockConnections = { ...mockConnections, switching: true };
+    view.rerender(<RosterScreen {...screen} />);
+    await act(async () => { finish({ key: 'late' }); });
+    expect(mockCreateSession).toHaveBeenCalledTimes(1);
+    expect(onChatCreated).not.toHaveBeenCalled();
   });
 
   it.each(['light', 'dark'] as const)('opens the exact recent chat, filters without reading and keeps the Agents route (%s)', scheme => {

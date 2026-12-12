@@ -24,7 +24,7 @@ export function InboxFilters({ inbox, active, onChange }: InboxFilterProps): Rea
   };
   const filtered = active === 'updates';
   const tabs = [
-    { key: 'chats', label: t('Chats'), count: 0 },
+    { key: 'chats', label: t('All'), count: 0 },
     { key: 'needs', label: t('Needs you'), count: inbox.needs.length },
     { key: 'working', label: t('Working'), count: inbox.working.length },
     { key: 'agents', label: t('Agents'), count: 0 },

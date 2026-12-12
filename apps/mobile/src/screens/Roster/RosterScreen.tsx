@@ -17,6 +17,7 @@ import {
   PinOff,
   Plus,
   Search,
+  SquarePen,
   Settings2,
   UserRound,
 } from 'lucide-react-native';
@@ -64,6 +65,7 @@ import {
   relativeTime,
   type RelativeTimeTranslator,
 } from '../../utils/chat-message';
+import { NewChatSheet, chatTargets } from './NewChatSheet';
 import { buildInbox, type InboxTab } from './inbox';
 import { InboxFilters, type InboxFilterProps } from './InboxFilters';
 import {
@@ -113,6 +115,7 @@ export type RosterViewProps = Readonly<{
   showErrorBanner?: boolean;
   rosterError?: boolean;
   onReviewInteraction?: () => void;
+  onCompose?: () => void;
   onOpenAccount: () => void;
   onSearch: () => void;
   onAdd: () => void;
@@ -151,6 +154,7 @@ export type RosterScreenProps = Readonly<{
   onOpenRow: (row: RosterDisplayRow) => void;
   onOpenLockedRow: (row: RosterDisplayRow) => void;
   onLongPressRow?: (row: RosterDisplayRow) => void;
+  onChatCreated?: React.ComponentProps<typeof NewChatSheet>['onCreated'];
   onCreateAgent?: () => void;
   onCreateAgentLocked?: () => void;
   onToggleAgentPinned?: (row: RosterDisplayRow) => MaybePromise;
@@ -249,11 +253,13 @@ function RosterHeader({
   onOpenAccount,
   onOpenPro,
   onSearch,
+  onCompose,
 }: Pick<
   RosterViewProps,
-  'accountBadge' | 'showProEntry' | 'onOpenAccount' | 'onOpenPro' | 'onSearch'
+  'accountBadge' | 'showProEntry' | 'onOpenAccount' | 'onOpenPro' | 'onSearch' | 'onCompose'
 > & Readonly<{ status?: React.ReactNode }>): React.JSX.Element {
   const { t } = useTranslation(['common', 'config']);
+  const { theme } = useAppTheme();
 
   return (
     <View testID="roster-header" pointerEvents="box-none" style={styles.headerRow}>
@@ -287,7 +293,11 @@ function RosterHeader({
           accessibilityLabel={t('Search')}
           onPress={onSearch}
         />
+        {onCompose ? <FloatingButton testID="roster-compose" icon={SquarePen}
+          accessibilityLabel={t('New session')} onPress={onCompose} /> : null}
       </View>
+      {!status ? <Text testID="roster-title" accessibilityRole="header" pointerEvents="none" numberOfLines={1}
+        style={[styles.headerTitle, { color: theme.colors.ink }]}>{t('Chats')}</Text> : null}
     </View>
   );
 }
@@ -422,6 +432,7 @@ export function RosterView({
   showErrorBanner,
   rosterError,
   onReviewInteraction,
+  onCompose,
   onOpenAccount,
   onSearch,
   onAdd,
@@ -445,6 +456,7 @@ export function RosterView({
   }), [insets.bottom, insets.top]);
   const headerInsets = useMemo(() => ({
     paddingTop: insets.top + Space.sm,
+    paddingBottom: Space.sm,
   }), [insets.top]);
   const translateRelativeTime = useCallback<RelativeTimeTranslator>((key, count) => {
     switch (key) {
@@ -562,11 +574,12 @@ export function RosterView({
 
   return (
     <View testID="roster-screen" onTouchStart={onReviewInteraction} style={[styles.screen, { backgroundColor: theme.colors.canvas }]}>
-      <View pointerEvents="box-none" style={[styles.header, headerInsets]}>
+      <View style={[styles.header, headerInsets, { backgroundColor: theme.colors.canvas }]}>
         <RosterHeader
           accountBadge={accountBadge}
           showProEntry={showProEntry}
-          status={(
+          onCompose={onCompose}
+          status={(recovering || (showOfflineBanner ?? state === 'offline') || (showErrorBanner ?? state === 'error')) ? (
             <RosterConnectionStatus
               state={state}
               recovering={recovering}
@@ -576,7 +589,7 @@ export function RosterView({
               onRefresh={onRefresh}
               onReconnect={onReconnect}
             />
-          )}
+          ) : undefined}
           onOpenAccount={onOpenAccount}
           onOpenPro={onOpenPro}
           onSearch={onSearch}
@@ -683,6 +696,7 @@ export function RosterController({
   onOpenRow,
   onOpenLockedRow,
   onLongPressRow,
+  onChatCreated,
   onCreateAgent,
   onCreateAgentLocked,
   onToggleAgentPinned,
@@ -704,14 +718,23 @@ export function RosterController({
   // it back down when the retry failed (owner rule 2026-09-29).
   const [heldFailure, setHeldFailure] = useState<Readonly<{ connectionId: string; failure: ConnectionUnavailableProps }> | null>(null);
   const [addVisible, setAddVisible] = useState(false);
+  const [composing, setComposing] = useState<typeof connections.activeAdapter>(null);
+  const targets = useMemo(
+    () => onChatCreated && canAccessAgent ? chatTargets(connections, canAccessAgent) : [],
+    [connections, canAccessAgent, onChatCreated],
+  );
+  const canCompose = Boolean(targets.length && onChatCreated && canAccessAgent);
+  useEffect(() => {
+    if (composing && (!canCompose || composing !== connections.activeAdapter)) setComposing(null);
+  }, [composing, canCompose, connections.activeAdapter]);
   const afterAddCloseRef = useRef<(() => void) | undefined>(undefined);
   const [actionRow, setActionRow] = useState<RosterDisplayRow | null>(null);
   const [removeRow, setRemoveRow] = useState<RosterDisplayRow | null>(null);
   const [renameRow, setRenameRow] = useState<RosterDisplayRow | null>(null);
   useEffect(() => {
-    if (refreshing || addVisible || actionRow || removeRow || renameRow) onReviewInteraction?.();
-  }, [refreshing, addVisible, actionRow, removeRow, renameRow, onReviewInteraction]);
-  const reviewBusy = Boolean(refreshing || addVisible || actionRow || removeRow || renameRow);
+    if (refreshing || composing || addVisible || actionRow || removeRow || renameRow) onReviewInteraction?.();
+  }, [refreshing, composing, addVisible, actionRow, removeRow, renameRow, onReviewInteraction]);
+  const reviewBusy = Boolean(refreshing || composing || addVisible || actionRow || removeRow || renameRow);
   // A persistent task may already be open when navigation creates a new review opportunity.
   useEffect(() => {
     onReviewBusyChange?.(reviewBusy);
@@ -941,6 +964,7 @@ export function RosterController({
         rosterError: connections.error?.operation === 'roster' && connections.activeState === 'ready',
         onOpenAccount,
         onSearch,
+        onCompose: canCompose ? () => setComposing(connections.activeAdapter) : undefined,
         onAdd: () => addActions.length === 1 ? onAdd() : setAddVisible(true),
         onOpenRow,
         onOpenLockedRow,
@@ -951,6 +975,10 @@ export function RosterController({
         onGraceAction,
         onOpenPro,
       })}
+      {composing && composing === connections.activeAdapter && targets.length && onChatCreated && canAccessAgent ? (
+        <NewChatSheet adapter={composing} targets={targets} allowed={canAccessAgent}
+          onClose={() => setComposing(null)} onCreated={onChatCreated} />
+      ) : null}
       <Sheet
         testID="roster-add-sheet"
         visible={addVisible}
@@ -1034,6 +1062,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  headerTitle: {
+    position: 'absolute',
+    left: ControlSize.floatingButton * 2 + Space.lg,
+    right: ControlSize.floatingButton * 2 + Space.lg,
+    textAlign: 'center',
+    fontSize: FontSize.body,
+    fontWeight: FontWeight.semibold,
+    lineHeight: LineHeight.body,
   },
   headerActions: {
     flexDirection: 'row',

@@ -15,9 +15,10 @@ function countValue(count: number | undefined, selected: boolean): string | unde
   return !selected && count ? String(count) : undefined;
 }
 
-export function ProjectPicker({ visible, projects, counts, totalCount, selected, creating, onClose, onSelect }: {
+export function ProjectPicker({ visible, projects, counts, totalCount, selected, creating, status, context, disabled, onClose, onSelect }: {
   visible: boolean; projects: readonly ProjectDescriptor[]; selected: string | null; creating: boolean;
   /** Conversations per project id in the list the picker filters. */
+  status?: React.ReactNode; context?: string; disabled?: boolean;
   counts?: Readonly<Record<string, number>>; totalCount?: number;
   onClose(): void; onSelect(id: string | null): void;
 }): React.JSX.Element {
@@ -29,14 +30,16 @@ export function ProjectPicker({ visible, projects, counts, totalCount, selected,
     && `${p.name} ${p.path}`.toLowerCase().includes(query.trim().toLowerCase()));
   const check = <Check size={IconSize.md} color={theme.colors.ink} />;
   return <Sheet visible={visible} stackBehavior="push" title={t(creating ? 'Choose a project' : 'Projects')} onClose={onClose} closeAccessibilityLabel={t('Close')} snapPoints={['70%', '90%']} testID="codex-project-picker">
+    {context ? <Text style={[styles.context, { color: theme.colors.inkSecondary }]} numberOfLines={1}>{context}</Text> : null}
     <View style={styles.search}><SearchInput inSheet appearance="quiet" value={query} onChangeText={setQuery} onClear={() => setQuery('')} placeholder={t('Search projects')} /></View>
     <BottomSheetScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+      {status}
       <SettingsGroup chrome="plain">
         {!creating && !query ? <SettingsRow testID="codex-project-all" title={t('All projects')} leading={<Folders size={IconSize.md} color={theme.colors.inkSecondary} />} value={countValue(totalCount, !selected)} trailing={!selected ? check : undefined} onPress={() => onSelect(null)} /> : null}
-        {filtered.map(p => <SettingsRow key={p.id} title={p.name} subtitle={p.path} disabled={creating && !p.available} leading={<Folder size={IconSize.md} color={theme.colors.inkSecondary} />} value={countValue(counts?.[p.id], selected === p.id)} trailing={selected === p.id ? check : undefined} onPress={() => onSelect(p.id)} testID={`codex-project-${p.id}`} />)}
+        {filtered.map(p => <SettingsRow key={p.id} title={p.name} subtitle={p.path} disabled={disabled || (creating && !p.available)} leading={<Folder size={IconSize.md} color={theme.colors.inkSecondary} />} value={countValue(counts?.[p.id], selected === p.id)} trailing={selected === p.id ? check : undefined} onPress={() => onSelect(p.id)} testID={`codex-project-${p.id}`} />)}
       </SettingsGroup>
       {filtered.length === 0 && query.trim() ? <Text style={[styles.empty, { color: theme.colors.inkSecondary }]}>{t('No results')}</Text> : null}
     </BottomSheetScrollView>
   </Sheet>;
 }
-const styles = StyleSheet.create({ search: { paddingHorizontal: Space.lg, paddingBottom: Space.md }, body: { paddingHorizontal: Space.lg, paddingBottom: Space.xl }, empty: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary, textAlign: 'center', paddingVertical: Space.xl } });
+const styles = StyleSheet.create({ context: { textAlign: 'center', fontSize: FontSize.secondary, lineHeight: LineHeight.secondary, paddingHorizontal: Space.lg, paddingBottom: Space.md }, search: { paddingHorizontal: Space.lg, paddingBottom: Space.md }, body: { paddingHorizontal: Space.lg, paddingBottom: Space.xl }, empty: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary, textAlign: 'center', paddingVertical: Space.xl } });
