@@ -22,6 +22,7 @@ import type { ChatMessage } from '@clawket/agent-protocol';
 import { type Agent, type Thread, type History, type Receipt, identity, names, isGateway } from './model';
 import { api, Failure } from './client';
 import { gatewayOverlap, gatewayTimeline, recentReply, withEcho, type Echo } from './transcript';
+import { following, preserveReadingPosition, TimelineScroll } from './timeline-scroll';
 import { Question, ApprovalCard } from './questions';
 
 export const Avatar = ({ agent }: { agent: Agent }) => (
@@ -204,6 +205,15 @@ export function Conversation({
   const [cursor, older] = useState<string>();
   const [pageError, setPageError] = useState('');
   const [loadingPage, setLoadingPage] = useState(false);
+  const paging = useRef(false);
+  const restore = useRef<(() => void) | undefined>(undefined);
+  const [scroll] = useState(() => new TimelineScroll());
+  const [arrival, arrived] = useState(0);
+  const readingHead = useRef(false);
+  function checkLatest() {
+    if (!offline && !document.hidden && !readingHead.current && scroll.refresh(performance.now()))
+      arrived((v) => v + 1);
+  }
   const loaded = useRef(false);
   const pageGeneration = useRef(0);
   const head = useRef<History | undefined>(undefined);
@@ -221,6 +231,7 @@ export function Conversation({
     const area = list.current;
     if (!area) return;
     area.scrollTop = area.scrollHeight;
+    scroll.position(area);
     stick.current = true;
     scrolls.delete(key);
     setAway(false);
@@ -258,6 +269,7 @@ export function Conversation({
   useEffect(() => {
     let alive = true;
     const seq = ++calls.current;
+    readingHead.current = true;
     api<History>('history', target)
       .then((v) => {
         if (!alive || seq !== calls.current) return;
@@ -266,6 +278,7 @@ export function Conversation({
           const boundary = gatewayOverlap(previous, v);
           if (boundary < 0 || (boundary > 0 && !loaded.current)) {
             pageGeneration.current++;
+            restore.current = undefined;
             prepend([]);
             loaded.current = false;
             setPageError('');
@@ -293,11 +306,14 @@ export function Conversation({
       })
       .catch(() => {
         if (alive) mark(true);
+      })
+      .finally(() => {
+        if (alive) readingHead.current = false;
       });
     return () => {
       alive = false;
     };
-  }, [tick]);
+  }, [tick, arrival]);
   useLayoutEffect(() => {
     const area = list.current;
     if (!area || !h || !area.clientHeight) return;
@@ -305,6 +321,7 @@ export function Conversation({
       positioned.current = true;
       const top = scrolls.get(key);
       if (top !== undefined) area.scrollTop = top;
+      scroll.position(area);
     }
     if (stick.current) bottom();
   }, [h, echo]);
@@ -398,34 +415,56 @@ export function Conversation({
     }
   }, [h, pages, reveal, stale]);
   async function loadEarlier() {
-    if (!cursor || loadingPage) return;
+    if (!cursor || loadingPage || paging.current || offline || !list.current) return;
+    paging.current = true;
     const generation = pageGeneration.current;
     setLoadingPage(true);
     setPageError('');
     try {
       const page = await api<History>('history', { ...target, cursor });
-      if (generation !== pageGeneration.current) return;
+      if (!list.current || generation !== pageGeneration.current) return;
       if (page.transcript !== head.current?.transcript || page.cursor === cursor) {
         setPageError('记录已更新，请刷新后再试。');
         return;
       }
-      const area = list.current;
-      const distance = (area?.scrollHeight || 0) - (area?.scrollTop || 0);
-      stick.current = false;
+      restore.current = stick.current ? undefined : preserveReadingPosition(list.current);
       loaded.current = true;
       prepend((rows) => page.messages.concat(rows));
       older(page.cursor);
-      requestAnimationFrame(() => {
-        if (area && area === list.current) area.scrollTop = Math.max(0, area.scrollHeight - distance);
-      });
     } catch (e) {
-      if (generation !== pageGeneration.current) return;
+      if (!list.current || generation !== pageGeneration.current) return;
       if (e instanceof Failure && e.code === 'history_changed') void refresh().catch(() => {});
       setPageError(e instanceof Failure && e.code === 'history_changed' ? e.message : '更早的消息加载失败');
     } finally {
+      paging.current = false;
       setLoadingPage(false);
     }
   }
+  useLayoutEffect(() => {
+    const area = list.current;
+    if (!area || !loaded.current) return;
+    if (stick.current) bottom();
+    else {
+      restore.current?.();
+      scroll.position(area);
+    }
+    restore.current = undefined;
+  }, [pages]);
+  useEffect(() => {
+    const area = list.current;
+    if (
+      area &&
+      h &&
+      cursor &&
+      !offline &&
+      !stale &&
+      !loadingPage &&
+      !pageError &&
+      !document.hidden &&
+      scroll.fill(area)
+    )
+      void loadEarlier();
+  }, [h, cursor, offline, stale, loadingPage, pageError]);
   const lines: ReactNode[] = [];
   const dateFor = (m: ChatMessage) =>
     openClaw && m.timestampMs ? new Date(m.timestampMs).toLocaleDateString() : '';
@@ -573,7 +612,10 @@ export function Conversation({
         }}
         onScroll={(e) => {
           const a = e.currentTarget;
-          stick.current = a.scrollHeight - a.scrollTop - a.clientHeight < 65;
+          const edge = scroll.move(a);
+          stick.current = following(a) && edge !== 'older';
+          if (edge === 'older' && !pageError && !stale) void loadEarlier();
+          if (edge === 'latest') checkLatest();
           setAway(!stick.current);
           if (!stick.current) scrolls.set(key, a.scrollTop);
           else {
@@ -585,7 +627,14 @@ export function Conversation({
         {cursor && (
           <div className="historyNav">
             {pageError && <span role="status">{pageError}</span>}
-            <button className="older" disabled={loadingPage} onClick={loadEarlier}>
+            <button
+              className="older"
+              disabled={loadingPage || offline}
+              onClick={() => {
+                stick.current = false;
+                void loadEarlier();
+              }}
+            >
               {loadingPage ? '正在加载…' : pageError ? '重试' : '查看更早的消息'}
             </button>
           </div>
@@ -642,7 +691,13 @@ export function Conversation({
         </fieldset>
       </div>
       {away && (
-        <button className="latest" onClick={bottom}>
+        <button
+          className="latest"
+          onClick={() => {
+            bottom();
+            checkLatest();
+          }}
+        >
           回到最新消息
         </button>
       )}
