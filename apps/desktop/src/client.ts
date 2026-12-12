@@ -13,7 +13,7 @@ const reasons: Record<string, string> = {
   stopped: '服务已停止，请在电脑上恢复。',
   unsupported: '当前版本不支持此操作。',
   pairing_unavailable: '这条连接暂时不能生成配对码，请检查桌面服务。',
-  update_required: '请先更新电脑上已有的 Clawket 服务。',
+  update_required: '请先更新电脑上对应的 Agent 或连接服务。',
   frame_too_large: '内容太大，请缩小图片或减少文字。',
 };
 export const reason = (code?: string) => reasons[code || ''] || '连接暂时不可用，请重新检查。';

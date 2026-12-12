@@ -163,3 +163,44 @@ describe('actions', () => {
     expect(thread(device, { key: '1', source: 'native', canContinue: false } as never, false).mode).toBe('watch');
   });
 });
+
+it('isolates slow Agent catalogs without overlapping reads', async () => {
+  vi.useFakeTimers();
+  let attempts = 0;
+  let unblock!: (v: unknown) => void;
+  const delayed = new Promise<unknown>((r) => {
+    unblock = r;
+  });
+  const host: Host = {
+    inventory: async () => [device, { ...device, backend: 'pi', id: 'pi' }],
+    call: async (id, method) => {
+      if (id === 'pi' && method === 'sessions.list') {
+        attempts++;
+        return delayed;
+      }
+      if (method === 'sessions.list') return [{ key: 'ok' }];
+      return [];
+    },
+    start: async () => device,
+    invite: async () => ({ qr: '' }),
+    close: async () => {},
+  };
+  const chat = new Chat(host, { pickDirectory: async () => undefined, openBrowser: () => {} });
+  const list = () => chat.handle(chat.access.owner, { op: 'refresh' }, '');
+  try {
+    for (let i = 0; i < 2; i++) {
+      const next = list();
+      await vi.advanceTimersByTimeAsync(4001);
+      expect(await next).toMatchObject({ agents: [{ connected: true }, { connected: false, issue: 'timeout' }] });
+    }
+    expect(attempts).toBe(1);
+    unblock([{ key: 'pi' }]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await chat.handle(chat.access.owner, { op: 'workspace' }, '')).toMatchObject({
+      agents: [{ connected: true }, { connected: true }],
+    });
+    expect(attempts).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});

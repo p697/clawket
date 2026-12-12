@@ -1027,3 +1027,12 @@ dialog::backdrop {
     color: var(--sub);
   }
 }
+
+.latest {
+  margin: 2px auto;
+  color: var(--accent);
+  font-size: 14px;
+  background: var(--soft);
+  border-radius: 24px;
+  padding: 7px 16px;
+}

@@ -154,6 +154,8 @@ export function Conversation({
   back,
   forward,
   drafts,
+  scrolls,
+  read,
 }: {
   agent: Agent;
   thread: Thread;
@@ -166,6 +168,8 @@ export function Conversation({
   back: () => void;
   forward: (text: string) => void;
   drafts: Drafts;
+  scrolls: Map<string, number>;
+  read: () => void;
 }) {
   const key = identity(t);
   const target = { id: agent.id, key: t.key };
@@ -178,7 +182,18 @@ export function Conversation({
   const [busy, lock] = useState(false);
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(key) || blank);
   const list = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const stick = useRef(!scrolls.has(key));
+  const positioned = useRef(false);
+  const [away, setAway] = useState(!stick.current);
+  const bottom = () => {
+    const area = list.current;
+    if (!area) return;
+    area.scrollTop = area.scrollHeight;
+    stick.current = true;
+    scrolls.delete(key);
+    setAway(false);
+    if (!document.hidden && area.clientHeight > 0 && h && !stale && !offline) read();
+  };
   const input = useRef<HTMLTextAreaElement>(null);
   const upload = useRef<HTMLInputElement>(null);
   const calls = useRef(0);
@@ -222,7 +237,13 @@ export function Conversation({
   }, [tick]);
   useLayoutEffect(() => {
     const area = list.current;
-    if (area && stick.current) area.scrollTop = area.scrollHeight;
+    if (!area || !h || !area.clientHeight) return;
+    if (!positioned.current) {
+      positioned.current = true;
+      const top = scrolls.get(key);
+      if (top !== undefined) area.scrollTop = top;
+    }
+    if (stick.current) bottom();
   }, [h, echo]);
   useLayoutEffect(() => {
     const el = input.current;
@@ -375,6 +396,12 @@ export function Conversation({
         onScroll={(e) => {
           const a = e.currentTarget;
           stick.current = a.scrollHeight - a.scrollTop - a.clientHeight < 65;
+          setAway(!stick.current);
+          if (!stick.current) scrolls.set(key, a.scrollTop);
+          else {
+            scrolls.delete(key);
+            if (!document.hidden && a.clientHeight > 0 && h && !stale && !offline) read();
+          }
         }}
       >
         {cursor && (
@@ -450,6 +477,11 @@ export function Conversation({
           ))}
         </fieldset>
       </div>
+      {away && (
+        <button className="latest" onClick={bottom}>
+          回到最新消息
+        </button>
+      )}
       <footer className="composer">
         {(stale || offline || error) && (
           <div role="alert" className="notice">

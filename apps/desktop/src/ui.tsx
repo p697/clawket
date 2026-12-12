@@ -106,6 +106,9 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const [copied, done] = useState(false);
   const [text, pass] = useState('');
   const drafts = useRef<Drafts>(new Drafts());
+  const searchRef = useRef<HTMLInputElement>(null);
+  const scrolls = useRef(new Map<string, number>());
+  const baseline = useRef(false);
   const seen = useRef(new Map<string, number>());
   const [, redraw] = useState(0);
   const [now, time] = useState(Date.now());
@@ -124,12 +127,24 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   }, [grants.length, invite, ticket]);
   useEffect(() => {
     if (!selected && thread) pick(identity(thread));
-    for (const t of sessions) if (!seen.current.has(identity(t))) seen.current.set(identity(t), t.updated);
-    if (thread && (narrow || window.innerWidth > 740) && !document.hidden) {
-      seen.current.set(identity(thread), thread.updated);
-      redraw((x) => x + 1);
-    }
-  }, [tick, selected, narrow]);
+    for (const t of sessions)
+      if (!seen.current.has(identity(t))) {
+        seen.current.set(identity(t), baseline.current ? 0 : t.updated);
+      }
+    baseline.current = true;
+  }, [tick, selected]);
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      if (!local || e.isComposing || modal || (!e.metaKey && !e.ctrlKey)) return;
+      if (e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        open(false);
+        requestAnimationFrame(() => searchRef.current?.focus());
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [local, modal]);
   const unread = (t: Thread) => seen.current.has(identity(t)) && (seen.current.get(identity(t)) || 0) < t.updated;
   const projects = new Map<string, string>();
   const projectKey = (t: Thread) => {
@@ -358,7 +373,12 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             Clawket
           </div>
           <h1>从这台电脑开始</h1>
-          <p>选择你常用的 Agent，就能在这里找到原来的对话。连接手机可以稍后再做。</p>
+          <p>
+            {' '}
+            {agents.some((a) => a.installed)
+              ? '选择常用的 Agent，找回这台电脑上的对话。之后可以扫码连接手机。'
+              : '先打开 ChatGPT 里的 Codex，或在 Claude 里进入 Code 并登录，再点下方刷新。也可以接入另一台电脑。'}
+          </p>
           {devices}
           <button className="secondary" onClick={() => panel('computers')}>
             <Monitor />
@@ -389,6 +409,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           <label className="search">
             <Search />
             <input
+              ref={searchRef}
               type="search"
               placeholder="搜索项目或对话"
               value={search}
@@ -522,6 +543,14 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           refresh={() => refresh(true)}
           back={() => open(false)}
           drafts={drafts.current}
+          scrolls={scrolls.current}
+          read={() => {
+            const k = identity(thread);
+            if (seen.current.get(k) !== thread.updated) {
+              seen.current.set(k, thread.updated);
+              redraw((n) => n + 1);
+            }
+          }}
           forward={(s) => {
             pass(s);
             panel('forward');

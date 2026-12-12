@@ -4,14 +4,14 @@ import { Live } from './live';
 import { Links, interfaces } from './links';
 import { Access, Denied } from './access';
 import { approvalMethod, artifact, catalog, history, object, pending, prompt, str, thread } from './conversations';
-import { identity, type Agent, type Host, type Workspace } from './model';
+import { identity, type Agent, type Device, type Host, type Workspace } from './model';
 import type { SessionDescriptor } from '@clawket/agent-protocol';
 
 type Actions = { pickDirectory(): Promise<string | undefined>; openBrowser(): void };
 export class Chat {
   readonly access = new Access();
   readonly live = new Live();
-  readonly links = new Links(
+  readonly links: Links = new Links(
     this.access,
     (token, params) => this.handle(token, params, ''),
     () => this.changed(),
@@ -34,9 +34,66 @@ export class Chat {
     this.generation++;
     this.changed();
   }
+  // A slow catalog can miss one refresh. It cannot hold every other Agent's
+  // messages hostage, accumulate overlapping reads or mark stale rows writable.
+  private catalogs = new Map<string, { generation: number; task: Promise<Agent> }>();
+  private async loadDevice(device: Device, generation: number): Promise<Agent> {
+    if (!device.connected) return catalog(this.host, device);
+    const id = device.id;
+    const placeholder: Agent = {
+      ...device,
+      connected: false,
+      issue: 'timeout',
+      sessions: [],
+      projects: [],
+      create: false,
+      images: false,
+    };
+    if (generation !== this.generation) return placeholder;
+    let job = this.catalogs.get(id);
+    if (!job || job.generation !== generation) {
+      const fetchCatalog = () => (generation === this.generation ? catalog(this.host, device) : placeholder);
+      const task = job ? job.task.then(fetchCatalog, fetchCatalog) : fetchCatalog();
+      job = { generation, task: Promise.resolve(task) };
+      this.catalogs.set(id, job);
+      const clear = () => {
+        if (this.catalogs.get(id) === job) this.catalogs.delete(id);
+      };
+      job.task.then(clear, clear);
+    }
+    const current = this.cache;
+    const { task } = job;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const slow = new Promise<Agent>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(placeholder);
+        void task
+          .then((result) => {
+            if (!current || current !== this.cache || generation !== this.generation) return;
+            // Replace this exact timeout slot only after its own list is published.
+            return current.list.then((rows) => {
+              const slot = rows.indexOf(placeholder);
+              if (slot < 0 || this.cache !== current) return;
+              rows[slot] = result;
+              current.expires = Date.now() + 8000;
+              this.changed();
+            });
+          })
+          .catch(() => {});
+      }, 4000);
+    });
+    try {
+      return await Promise.race([task, slow]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   private agents() {
     if (!this.cache || this.cache.expires <= Date.now()) {
-      const list = this.host.inventory().then((devices) => Promise.all(devices.map((d) => catalog(this.host, d))));
+      const generation = this.generation;
+      const list = this.host
+        .inventory()
+        .then((devices) => Promise.all(devices.map((d) => this.loadDevice(d, generation))));
       const entry = { expires: Infinity, list };
       list.then(
         () => {
@@ -51,7 +108,7 @@ export class Chat {
     return this.cache.list;
   }
 
-  async handle(token: string, body: Record<string, unknown>, url: string) {
+  async handle(token: string, body: Record<string, unknown>, url: string): Promise<unknown> {
     const op = str(body.op);
     const local = token === this.access.owner;
     if (op === 'request' && !token) {
@@ -68,7 +125,7 @@ export class Chat {
     if (op === 'status')
       return { ready: local || !!grant?.thread, version: local || grant?.thread ? this.version : 0 };
     if (!local && !grant?.thread) throw new Denied();
-    if (op === 'refresh' && local) this.invalidate();
+    if (op === 'refresh' && local) this.cache = undefined;
     if (op === 'browser' && local) {
       this.actions.openBrowser();
       return {};
