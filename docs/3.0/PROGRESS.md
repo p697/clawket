@@ -1,5 +1,8 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-12 Desktop 4.0：[本机连接层](../4.0/desktop-connections.md)支持复用六种后端的本机连接，Codex、Claude Code、Pi、DeepSeek Harness 可显式启动内嵌服务。复用已有授权范围和 owner 锁，手机扫码沿用现有 Registry 协议。已运行的 CLI 保留服务，刷新只替换未使用的邀请。Hermes 需已有健康 Bridge，OpenClaw 首次连接需用户同意创建设备身份。
+  - 验证覆盖隔离 HOME、本机 WebSocket、离线 Pi 子进程、工具事件、交互问题、重复发送、双客户端和关闭恢复。未使用真实 Agent 账号，未改线上服务、发布包或验证生产手机推理。
+
 - 2026-12-12 Mobile 4.0：React Native 首屏加入跨连接最近对话、需要你、进行中与离开后的未读筛选。项目名可搜索，按原连接、Agent、会话打开。保留 Agent 花名册、连接管理和原订阅检查。只有当前就绪连接参与动态计数，其他连接来自已有缓存，不额外建立连接。配对首页优先扫码，保留手动短码、原平台指引与自动检测。十九语言、移动端类型与设计系统检查、Roster 和搜索定向 88 项通过。无发布、版本或原生配置变更。
 
 - 2026-12-08 Mobile：React Native iOS 3.2.1（1）已提交 App Store 审核（14:46 日本时间，负责人授权），发布方式为审核通过后自动发布。构建使用 `main` 的 `6cb97dda`（#343），[必需 CI](https://github.com/p697/clawket/actions/runs/47993332003) 全部通过；14:35 上传，App Store Connect 处理为 VALID 后挂到 3.2.1 版本。

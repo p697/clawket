@@ -20,18 +20,20 @@ export { type LocalModelEndpoint } from './local-model/provider.js';
 export { PiService, type PiOptions } from './pi/service.js';
 export { PiServer } from './pi/server.js';
 export { PiRelay, type PiRelayConfig } from './pi/relay.js';
-export { inspectPiInstallation } from './pi/executable.js';
+export { resolvePiExecutable, inspectPiInstallation } from './pi/executable.js';
 
 export { CodexService, type CodexOptions } from './codex/service.js';
 export { CodexServer } from './codex/server.js';
 export { CodexRelay, type CodexRelayConfig } from './codex/relay.js';
-export { inspectCodexInstallation } from './codex/executable.js';
+export { resolveCodexExecutable, inspectCodexInstallation } from './codex/executable.js';
 
 export { ClaudeService, type ClaudeOptions } from './claude-code/service.js';
 export { ClaudeServer } from './claude-code/server.js';
 export { ClaudeRelay, type ClaudeRelayConfig } from './claude-code/relay.js';
-export { inspectClaudeInstallation, inspectClaudeSignIn, claudeSignInCommand, claudeCommand, type ClaudeSignIn } from './claude-code/executable.js';
+export { resolveClaudeExecutable, inspectClaudeInstallation, inspectClaudeSignIn, claudeSignInCommand, claudeCommand, type ClaudeSignIn } from './claude-code/executable.js';
 export { DshService, type DshOptions } from './deepseek-harness/service.js';
 export { DshServer } from './deepseek-harness/server.js';
 export { DshRelay, type DshRelayConfig } from './deepseek-harness/relay.js';
 export { inspectDshInstallation, resolveDshExecutable, DSH_AUTOMATIC_COMMAND, type DshInstallation } from './deepseek-harness/executable.js';
+
+export { WEBSOCKET_FRAME_LIMIT_BYTES } from './frame-limit.js';
