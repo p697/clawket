@@ -1150,7 +1150,15 @@ export class ConnectionCoordinator {
         agents: connectionAgentDefaultName(currentConnection.backendKind)
           ? cacheSnapshot.agents.map(agent => ({ ...agent, name: currentConnection.label }))
           : cacheSnapshot.agents,
-        sessions: cacheSnapshot.sessions,
+        // Persisted descriptors deliberately discard holder-specific queue grants.
+        // Only the very same live read may restore one after cache normalization.
+        sessions: acceptedSessions.some(row => row.canQueue === true)
+          ? cacheSnapshot.sessions.map((row, index) => {
+            const fresh = acceptedSessions[index];
+            return fresh?.canQueue === true && fresh.key === row.key
+              && fresh.agentId === row.agentId && fresh.connectionId === row.connectionId
+              ? { ...row, canQueue: true } : row;
+          }) : cacheSnapshot.sessions,
         source: 'live',
         syncedAt: cacheSnapshot.savedAt,
         watermarks,

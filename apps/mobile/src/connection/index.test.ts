@@ -321,6 +321,9 @@ describe('ConnectionCoordinator', () => {
     await harness.coordinator.start();
     const row = () => harness.coordinator.getSnapshot().roster[0].agents[0].sessions[0];
     expect(row()).toMatchObject(held);
+    const cached = await harness.cache.get('alpha');
+    expect(cached?.sessions[0]).toMatchObject({ key: held.key, canContinue: false });
+    expect(cached?.sessions[0]).not.toHaveProperty('canQueue');
     adapter.disconnect();
     expect(row()).toMatchObject({ key: held.key, canContinue: false });
     expect(row()).not.toHaveProperty('canQueue');
