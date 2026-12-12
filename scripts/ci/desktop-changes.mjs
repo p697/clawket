@@ -13,6 +13,7 @@ const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 const DESKTOP_PREFIXES = [
   '.github/',
   'apps/bridge-cli/',
+  'apps/desktop/',
   'apps/relay-registry/',
   'apps/relay-worker/',
   'packages/',

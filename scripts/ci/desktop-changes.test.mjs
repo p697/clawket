@@ -19,6 +19,7 @@ test('mobile, documentation and speech-only changes skip the desktop suites', ()
 test('Bridge, Relay, shared package, install, test and workflow changes run them', () => {
   for (const entry of [
     'apps/bridge-cli/src/index.ts',
+    'apps/desktop/src/main.ts',
     'apps/relay-worker/src/index.ts',
     'packages/agent-protocol/src/index.ts',
     'scripts/bridge/local-model-supervisor.mjs',

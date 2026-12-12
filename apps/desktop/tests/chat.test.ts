@@ -1,0 +1,305 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Access, Denied } from '../src/access';
+import { Chat } from '../src/chat';
+import { serve } from '../src/server';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { Reading } from '../src/reading';
+import { catalog, history, thread } from '../src/conversations';
+import { identity, type Device, type Host } from '../src/model';
+
+const device: Device = { id: 'codex', backend: 'codex', label: 'Codex', installed: true, connected: true };
+const scope = { id: 'codex', key: '1' };
+function setup() {
+  let held = false;
+  const rpc = vi.fn(async (_id: string, m: string, p: Record<string, unknown>): Promise<unknown> => {
+    switch (m) {
+      case 'health':
+        return { sessionQueue: 1 };
+      case 'projects.list':
+        return [];
+      case 'sessions.list':
+        return ['1', '2'].map((key) => ({
+          key,
+          source: held ? 'native' : 'bridge',
+          canContinue: !held,
+          canQueue: held,
+          continuationBlockedReason: held ? 'in_use' : undefined,
+        }));
+      case 'chat.history':
+        return { key: p.sessionKey, messages: [{ role: 'user', text: 'hi' }] };
+      case 'approvals.list':
+        return [{ sessionKey: '1', approval: { kind: 'exec', id: 'a', command: 'cmd' } }];
+      case 'questions.list':
+        return [{ id: 'q', kind: 'input' }];
+      case 'chat.send':
+        return { runId: 'run' };
+      case 'chat.queue':
+        return { status: 'queued' };
+      default:
+        return {};
+    }
+  });
+  const host: Host = {
+    inventory: async () => [device],
+    start: async () => device,
+    invite: async () => ({ qr: 'payload' }),
+    call: rpc,
+    close: async () => {},
+  };
+  const chat = new Chat(host, { pickDirectory: async () => undefined, openBrowser: () => {} });
+  const request = (op: string, extra = {}, token = chat.access.owner) =>
+    chat.handle(token, { op, ...scope, ...extra }, 'local');
+  const guest = (write = false) => {
+    const g = chat.access.request();
+    chat.access.allow(g.id, identity(scope), write);
+    return g;
+  };
+  return {
+    chat,
+    rpc,
+    request,
+    guest,
+    hold: () => {
+      held = true;
+      chat.invalidate();
+    },
+  };
+}
+afterEach(() => vi.restoreAllMocks());
+describe('temporary browser', () => {
+  it('does not treat the displayed six digits as access', () => {
+    const a = new Access();
+    const g = a.request(100);
+    expect(() => a.get(g.code, 110)).toThrow(Denied);
+    expect(() => a.allow(g.id, 'x', false, 90100)).toThrow(Denied);
+    expect(() => a.get(g.token, 90100)).toThrow(Denied);
+  });
+  it('cannot escalate or read another session, even on the same backend', async () => {
+    const { guest, request, chat } = setup();
+    const g = guest();
+    expect(await request('workspace', {}, g.token)).toMatchObject({
+      local: false,
+      write: false,
+      agents: [{ sessions: [{ key: '1' }] }],
+    });
+    expect(await request('history', {}, g.token)).toMatchObject({ approvals: [], questions: [] });
+    await expect(request('history', { key: '2' }, g.token)).rejects.toThrow(Denied);
+    for (const op of [
+      'invite',
+      'start',
+      'send',
+      'create',
+      'approve',
+      'answer',
+      'abort',
+      'grant',
+      'artifact',
+      'revoke',
+      'chat.send',
+      'read',
+    ]) {
+      await expect(request(op, {}, g.token)).rejects.toThrow();
+    }
+    expect(() => chat.access.allow(g.id, '2', true)).toThrow(Denied);
+    await request('revoke', { grant: g.id });
+    await expect(request('history', {}, g.token)).rejects.toThrow(Denied);
+  });
+  it('revalidates a grant across asynchronous reads', async () => {
+    const { guest, request, chat, rpc } = setup();
+    const g = guest(true);
+    await request('workspace');
+    rpc.mockImplementationOnce(async () => {
+      chat.access.revoke(g.id);
+      return { messages: [] };
+    });
+    await expect(request('history', {}, g.token)).rejects.toThrow(Denied);
+  });
+  it('prevents foreign origins and untrusted paths', async () => {
+    const { chat } = setup();
+    const s = await serve(chat, '.');
+    try {
+      for (const origin of ['https://other.example', s.origin]) {
+        const r = await fetch(s.origin + '/api', {
+          method: 'POST',
+          headers: { origin, 'content-type': 'application/json', 'x-clawket': '1' },
+          body: '{"op":"request"}',
+        });
+        expect(r.status).toBe(origin === s.origin ? 200 : 403);
+      }
+      expect((await fetch(s.origin + '/host.mjs')).status).toBe(403);
+    } finally {
+      s.close();
+    }
+  });
+});
+describe('actions', () => {
+  it('checks live approval IDs and never sends persistent consent', async () => {
+    const { request, rpc } = setup();
+    for (const args of [
+      { ref: 'a', decision: 'allow-always' },
+      { ref: 'x', decision: 'deny' },
+      { ref: 'a', decision: 'deny', key: '2' },
+    ]) {
+      await expect(request('approve', args)).rejects.toThrow(Denied);
+    }
+    await request('approve', { ref: 'a', decision: 'allow-once' });
+    expect(rpc).toHaveBeenLastCalledWith('codex', 'approvals.resolve', { id: 'a', decision: 'allow-once' });
+    await request('answer', { ref: 'q', answer: { value: 'ok', sessionKey: '2' } });
+    expect(rpc).toHaveBeenLastCalledWith(
+      'codex',
+      'questions.respond',
+      expect.objectContaining({ sessionKey: '1', value: 'ok' }),
+    );
+  });
+  it('negotiates queue independently of normal send and preserves the receipt', async () => {
+    const { hold, request, rpc } = setup();
+    const input = { nonce: crypto.randomUUID(), text: 'follow up' };
+    await request('send', input);
+    hold();
+    await expect(request('send', input)).rejects.toThrow(Denied);
+    expect(await request('queue', input)).toEqual({ status: 'queued' });
+    expect(rpc).toHaveBeenLastCalledWith('codex', 'chat.queue', {
+      sessionKey: '1',
+      message: 'follow up',
+      idempotencyKey: input.nonce,
+    });
+    expect(thread(device, { key: '1', source: 'native', canContinue: false } as never, false).mode).toBe('watch');
+  });
+});
+
+it('isolates slow Agent catalogs without overlapping reads', async () => {
+  vi.useFakeTimers();
+  let attempts = 0;
+  let unblock!: (v: unknown) => void;
+  const delayed = new Promise<unknown>((r) => {
+    unblock = r;
+  });
+  const host: Host = {
+    inventory: async () => [device, { ...device, backend: 'pi', id: 'pi' }],
+    call: async (id, method) => {
+      if (id === 'pi' && method === 'sessions.list') {
+        attempts++;
+        return delayed;
+      }
+      if (method === 'sessions.list') return [{ key: 'ok' }];
+      return [];
+    },
+    start: async () => device,
+    invite: async () => ({ qr: '' }),
+    close: async () => {},
+  };
+  const chat = new Chat(host, { pickDirectory: async () => undefined, openBrowser: () => {} });
+  const list = () => chat.handle(chat.access.owner, { op: 'refresh' }, '');
+  try {
+    for (let i = 0; i < 2; i++) {
+      const next = list();
+      await vi.advanceTimersByTimeAsync(4001);
+      expect(await next).toMatchObject({ agents: [{ connected: true }, { connected: false, issue: 'timeout' }] });
+    }
+    expect(attempts).toBe(1);
+    unblock([{ key: 'pi' }]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await chat.handle(chat.access.owner, { op: 'workspace' }, '')).toMatchObject({
+      agents: [{ connected: true }, { connected: true }],
+    });
+    expect(attempts).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('permits only additional conversations explicitly selected on the desktop', async () => {
+  const { chat, request } = setup();
+  const first = chat.access.request();
+  const other = identity({ id: 'codex', key: '2' });
+  for (const additional of [[other, other], [identity(scope)], ['not-a-session'], new Array(12).fill(other)]) {
+    await expect(request('grant', { grant: first.id, additional })).rejects.toThrow(Denied);
+  }
+  await request('grant', { grant: first.id, additional: [other], write: false });
+  const w = await request('workspace', {}, first.token);
+  expect(w).toMatchObject({ agents: [{ sessions: [{ key: '1' }, { key: '2' }] }] });
+  await expect(request('history', { key: '2' }, first.token)).resolves.toMatchObject({
+    messages: [{ text: 'hi' }],
+  });
+  await expect(request('send', { key: '2', text: 'hi', nonce: crypto.randomUUID() }, first.token)).rejects.toThrow(
+    Denied,
+  );
+  await request('revoke', { grant: first.id });
+  await expect(request('history', { key: '2' }, first.token)).rejects.toThrow(Denied);
+});
+it('restores only local reading marks without storing prompts or identifiers', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'reading-'));
+  try {
+    const path = join(folder, 'marks.json');
+    const row = {
+      ...device,
+      sessions: [
+        {
+          id: 'codex',
+          key: 'secret-key',
+          title: 'private-title',
+          preview: 'private-message',
+          mode: 'send' as const,
+          active: false,
+          updated: 42,
+        },
+      ],
+      projects: [],
+      create: false,
+      images: false,
+    };
+    const first = new Reading(path);
+    first.project([row]);
+    first.read(row.sessions[0]);
+    first.flush();
+    const snapshot = readFileSync(path, 'utf8');
+    for (const value of ['secret-key', 'private-message', 'private-title', 'codex'])
+      expect(snapshot).not.toContain(value);
+    const reopened = new Reading(path);
+    row.sessions[0].updated = 81;
+    const [local, remote] = reopened.project([row, { ...row, machine: 'other' }]);
+    expect(local.sessions[0]).toMatchObject({ previous: 42, selected: true });
+    expect(remote.sessions[0]).not.toHaveProperty('previous');
+    reopened.flush();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+it('uses Gateway transcript offsets, derived titles and Hermes live snapshots without mixing sessions', async () => {
+  const call = vi.fn(async (_id: string, m: string, _p: Record<string, unknown>) => {
+    if (m === 'sessions.list')
+      return { sessions: [{ key: 'key', derivedTitle: 'title', lastMessagePreview: 'text' }] };
+    if (m === 'chat.history')
+      return {
+        messages: [],
+        hasMore: true,
+        nextOffset: 50,
+        sessionId: 'physical',
+        inFlightRun: { runId: 'r', text: 'busy', sessionAbortable: true },
+      };
+    return [];
+  });
+  const host = { call } as unknown as Host;
+  const claw: Device = { ...device, id: 'openclaw', backend: 'openclaw' };
+  expect((await catalog(host, claw)).sessions[0]).toMatchObject({ title: 'title', preview: 'text' });
+  const first = await history(host, claw, 'key');
+  expect(first.cursor).toBeTruthy();
+  await expect(history(host, claw, 'other', first.cursor)).rejects.toThrow();
+  await history(host, claw, 'key', first.cursor);
+  expect(call).toHaveBeenCalledWith('openclaw', 'chat.history', {
+    sessionKey: 'key',
+    sessionId: 'physical',
+    offset: 50,
+    limit: 50,
+  });
+  expect((await history(host, { ...claw, backend: 'hermes' }, 'key')).run).toMatchObject({
+    runId: 'r',
+    text: 'busy',
+    stoppable: true,
+  });
+  call.mockClear();
+  expect((await history(host, { ...claw, backend: 'pi' }, 'key', undefined, true)).partial).toBe(false);
+  expect(call).toHaveBeenCalledTimes(1);
+});
