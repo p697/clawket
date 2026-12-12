@@ -464,7 +464,7 @@ export const analyticsEvents = {
   },
 
   rosterRowOpened(properties: {
-    kind: 'agent' | 'pinned_session';
+    kind: 'agent' | 'pinned_session' | 'conversation';
     unread: boolean;
     attention: boolean;
     locked: boolean;

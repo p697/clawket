@@ -28,6 +28,7 @@ export function assembleRosterRowActions(input: Readonly<{
   connectionAgentCount: number;
   canRenameSession: boolean;
 }>): ReadonlyArray<RosterRowAction> {
+  if (input.row.kind === 'conversation') return [];
   if (input.row.kind === 'agent') {
     return [
       input.row.agentPinned ? 'unpin_agent' : 'pin_agent',

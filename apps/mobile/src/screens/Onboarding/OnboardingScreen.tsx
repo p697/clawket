@@ -434,6 +434,12 @@ export function OnboardingScreen({
         {localError ? <Banner tone="bad" message={t('Please try again later.', { ns: 'common' })} /> : null}
         {choosing ? <>
           <View testID="onboarding-chooser" style={styles.chooser}>
+            <View testID="onboarding-connect-computer" style={styles.computer}>
+              {environment === 'production' && !codeVisible
+                ? <Text style={styles.subtitle}>{t('Open Clawket on your computer and choose “Connect phone”.')}</Text>
+                : null}
+              {pairingControls}
+            </View>
             <View testID="onboarding-backends" style={styles.platformGrid}>
               {chooserRows.map((row) => {
                 const kind = row.kind;
@@ -448,7 +454,6 @@ export function OnboardingScreen({
                 <CommandBlock stacked command={PAIRING_CHOOSE_COMMAND} footer={t('Run in your computer’s terminal')} copied={copied}
                   onCopy={onCopyCommand ? () => { void Promise.resolve(onCopyCommand(PAIRING_CHOOSE_COMMAND, { command: 'detect' })).then(flashCopied, () => setLocalError(true)); } : undefined} />
               </View> : null}
-              {pairingControls}
             </View>
             <View style={styles.secondaryActions}>
               <Button testID="onboarding-docs-toggle" label={t('No agent yet?')} variant="text" onPress={() => setDocsExpanded((expanded) => !expanded)} />
@@ -698,6 +703,7 @@ function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors'])
     // "No agent yet?" sits under the choices it answers; the open-source note follows as its own block
     // rather than anchoring to the screen bottom (owner feedback 2026-09-27: the help floated between them).
     chooser: { gap: Space.sm },
+    computer: { gap: Space.md, paddingBottom: Space.sm },
     chooserActions: { gap: Space.lg, paddingTop: Space.lg },
     platformGrid: { flexDirection: 'row', flexWrap: 'wrap' },
     platformCell: { width: '50%', paddingEnd: Space.sm },

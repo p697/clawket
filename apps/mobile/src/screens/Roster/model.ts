@@ -5,13 +5,14 @@ import { formatPreviewLine } from '../../utils/chat-message';
 
 export type RosterDisplayRow = Readonly<{
   key: string;
-  kind: 'agent' | 'pinned_session';
+  kind: 'agent' | 'pinned_session' | 'conversation';
   connectionId: string;
   /** The row's product: it picks the official face or corner mark on the avatar. */
   backendKind: BackendKind;
   agentId: string;
   sessionKey: string;
   name: string;
+  context?: string;
   avatarName?: string;
   emoji?: string;
   avatarUrl?: string;
@@ -56,7 +57,7 @@ export type RosterModelOptions = Readonly<{
  * home read `#slack` (device review 2026-09-27); it stays only as the fallback for an untitled one.
  * The platform itself is the avatar badge.
  */
-function sessionTitle(session: SessionDescriptor): string {
+export function sessionTitle(session: SessionDescriptor): string {
   const title = session.title?.trim();
   if (title && title !== session.key) return title;
   const channel = session.channel?.trim();

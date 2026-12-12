@@ -60,9 +60,12 @@ import {
 } from '../../theme/tokens';
 import {
   cronSessionName,
+  formatPreviewLine,
   relativeTime,
   type RelativeTimeTranslator,
 } from '../../utils/chat-message';
+import { buildInbox, type InboxTab } from './inbox';
+import { InboxFilters, type InboxFilterProps } from './InboxFilters';
 import {
   buildRosterRows,
   resolveRosterBackendMarks,
@@ -97,6 +100,7 @@ export type RosterViewProps = Readonly<{
   /** The active connection is still opening; the first-load label says so. */
   connecting?: boolean;
   rows: ReadonlyArray<RosterDisplayRow>;
+  filters?: InboxFilterProps;
   activeConnectionId: string | null;
   /** Rows of this connection carry the live dot; see `resolveRosterLiveConnectionId`. */
   liveConnectionId?: string | null;
@@ -136,6 +140,8 @@ export type RosterScreenProps = Readonly<{
   canRenamePinnedSession?: boolean;
   graceBanner?: RosterGraceBanner;
   isPro?: boolean;
+  sessionHistoryGraceActive?: boolean;
+  manualSessions?: ReadonlyArray<{ connectionId: string; agentId: string; key: string }>;
   accountAttentionCount?: number;
   onReviewInteraction?: () => void;
   onReviewBusyChange?: (busy: boolean) => void;
@@ -404,6 +410,7 @@ export function RosterView({
   state,
   connecting = false,
   rows,
+  filters,
   activeConnectionId,
   liveConnectionId = null,
   refreshing = false,
@@ -459,6 +466,8 @@ export function RosterView({
   }, [t]);
   // A roster that mixes backends marks each Agent's own avatar with its product (owner decision 2026-09-27).
   const backendMarks = useMemo(() => resolveRosterBackendMarks(rows), [rows]);
+  const tab = filters?.active ?? 'agents';
+  const visibleRows = filters && tab !== 'agents' ? filters.inbox[tab] : rows;
   const renderRow = useCallback<ListRenderItem<RosterDisplayRow>>(({ item }) => {
     const activeConnectionOffline = item.connectionId === activeConnectionId
       && (showOfflineBanner ?? state === 'offline');
@@ -471,9 +480,12 @@ export function RosterView({
     // A conversation shown on home reads as in the Session Panel: scheduled runs lose the Gateway's
     // English `Automation:` prefix and an untitled conversation never shows its internal key.
     const cronName = item.kind === 'pinned_session' && item.sessionKind === 'cron' ? cronSessionName(item.name) : '';
-    const name = item.kind !== 'pinned_session' ? item.name
+    const name = item.kind === 'agent' ? item.name
       : item.sessionKind === 'cron' ? (cronName ? t('Scheduled task: {{name}}', { name: cronName }) : t('Scheduled task'))
         : item.name === item.sessionKey ? t('New session') : item.name;
+    const conversation = item.kind === 'conversation';
+    const context = item.context;
+    const preview = conversation ? formatPreviewLine(item.preview) : item.preview;
     const row = (
       <RosterRow
         testID={`roster-row-${item.key}`}
@@ -481,18 +493,19 @@ export function RosterView({
           && selectedThread.agentId === item.agentId && selectedThread.sessionKey === item.sessionKey}
         agentId={item.agentId}
         name={name}
+        context={context}
         avatarName={item.avatarName}
         emoji={item.emoji}
         avatarUrl={item.avatarUrl}
         preview={!activeConnectionOffline && item.attention === 'input' ? t('Agent needs your input', { ns: 'chat' })
-          : !activeConnectionOffline && item.working && item.attention === 'approval' ? t('Needs attention')
+          : !activeConnectionOffline && (conversation || item.working) && item.attention === 'approval' ? t('Needs attention')
           : !activeConnectionOffline && item.working
           ? item.activity === 'thinking' ? t('Thinking…', { ns: 'chat' })
             : item.activity === 'tool' ? t('Using tool', { ns: 'chat' }) : t('Working')
-          : item.preview ?? t('No activity yet')}
+          : preview || t('No activity yet')}
         pinned={item.kind === 'agent' && item.agentPinned}
         platform={item.backendKind}
-        platformBadge={backendMarks && item.kind === 'agent'}
+        platformBadge={backendMarks && item.kind !== 'pinned_session'}
         sessionIcon={item.kind === 'pinned_session' && item.sessionKind ? resolveSessionTileIcon({
           kind: item.sessionKind,
           channel: item.sessionChannel,
@@ -507,11 +520,12 @@ export function RosterView({
         cached={item.cached}
         locked={item.locked}
         live={live}
-        accessibilityLabel={[name, backendMarks ? rosterBackendAccessibilityName(item) : null, live ? t('Connected', { ns: 'settings' }) : null, timeLabel, item.cached && item.syncedAt ? `${t('Last synced')} ${relativeTime(item.syncedAt, translateRelativeTime)}` : null, item.attention === 'input' ? t('Agent needs your input', { ns: 'chat' }) : item.attention === 'approval' ? t('Needs attention') : item.working ? t('Working') : null, item.unreadCount > 0 ? t('Unread messages') : null].filter(Boolean).join(', ')}
+        accessibilityLabel={[name, context, backendMarks ? rosterBackendAccessibilityName(item) : null, live ? t('Connected', { ns: 'settings' }) : null, timeLabel, item.cached && item.syncedAt ? `${t('Last synced')} ${relativeTime(item.syncedAt, translateRelativeTime)}` : null, item.attention === 'input' ? t('Agent needs your input', { ns: 'chat' }) : item.attention === 'approval' ? t('Needs attention') : item.working ? t('Working') : null, item.unreadCount > 0 ? t('Unread messages') : null].filter(Boolean).join(', ')}
         onPress={() => { dismissRoster?.(); open(item); }}
-        {...(onLongPressRow ? { onLongPress: () => onLongPressRow(item) } : {})}
+        {...(!conversation && onLongPressRow ? { onLongPress: () => onLongPressRow(item) } : {})}
       />
     );
+    if (conversation) return row;
     const swipeActions = rowSwipeActions?.(item) ?? [];
     if (swipeActions.length === 0) return row;
     return (
@@ -575,7 +589,8 @@ export function RosterView({
       ) : (
         <FlatList
           testID="roster-list"
-          data={rows}
+          key={tab}
+          data={visibleRows}
           keyExtractor={(item) => item.key}
           renderItem={renderRow}
           onScrollBeginDrag={swipeGroup.closeAll}
@@ -588,6 +603,7 @@ export function RosterView({
           ]}
           ListHeaderComponent={(
             <>
+              {filters ? <InboxFilters {...filters} /> : null}
               {connectionFailure ? <ConnectionUnavailable {...connectionFailure} compact testID="roster-connection-unavailable" /> : null}
               <RosterBanners
                 state={state}
@@ -599,7 +615,8 @@ export function RosterView({
           )}
           ListEmptyComponent={(
             <Text testID="roster-empty" style={[styles.emptyText, { color: theme.colors.inkSecondary }]}>
-              {t('No agents on this connection')}
+              {tab === 'needs' ? t('No requests to display') : tab === 'working' ? t('No active chats to display')
+                : t('No agents on this connection')}
             </Text>
           )}
           refreshControl={(
@@ -655,6 +672,8 @@ export function RosterController({
   canRenamePinnedSession = false,
   graceBanner,
   isPro = false,
+  sessionHistoryGraceActive = false,
+  manualSessions,
   accountAttentionCount = 0,
   onReviewInteraction,
   onReviewBusyChange,
@@ -704,6 +723,26 @@ export function RosterController({
     ...(agentPreferences ? { agentPreferences } : {}),
     ...(canAccessAgent ? { canAccessAgent } : {}),
   }), [agentPreferences, canAccessAgent, pinnedSessionKeys, roster, connections.runActivities]);
+  // The controller survives iPad host changes. An empty installation still lands on Agents.
+  const [tab, setTab] = useState<InboxTab>('chats');
+  const capabilities = connections.activeAdapter?.capabilities;
+  const readyConnectionId = connections.activeState === 'ready' && !connections.recovering
+    && !connections.recoveryFailed && !connections.switching ? connections.activeConnectionId : null;
+  const inbox = useMemo(() => buildInbox(roster, {
+    readyConnectionId,
+    canAccessAgent,
+    runActivities: connections.runActivities,
+    fullHistory: isPro || sessionHistoryGraceActive,
+    manualSessions,
+    questions: capabilities?.agentQuestions === true,
+    approvals: capabilities?.execApproval === true,
+    nativeBranch: capabilities?.sessionBranch === true,
+  }), [roster, readyConnectionId, canAccessAgent, connections.runActivities, isPro, sessionHistoryGraceActive, manualSessions,
+    capabilities?.agentQuestions, capabilities?.execApproval, capabilities?.sessionBranch]);
+  const active = tab === 'updates' && !inbox.updates.length ? 'chats' : tab;
+  useEffect(() => {
+    if (tab !== active) setTab(active);
+  }, [active, tab]);
   const allRowsLocked = rows.length > 0 && rows.every((row) => row.locked);
   const state = resolveRosterPageState({
     initialized: connections.initialized,
@@ -889,6 +928,7 @@ export function RosterController({
         connectionFailure: shownFailure ? { ...shownFailure, retrying: heldForActive !== undefined } : undefined,
         state,
         rows,
+        filters: inbox.chats.length ? { inbox, active, onChange: setTab } : undefined,
         activeConnectionId: connections.activeConnectionId,
         liveConnectionId,
         refreshing,

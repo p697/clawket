@@ -159,6 +159,18 @@ function buildInput() {
 }
 
 describe('global Search model', () => {
+  it('finds sessions by project name without indexing private directories', () => {
+    const input = buildInput();
+    const remote = { ...session('travel', 'remote', 'Fix export', 90),
+      project: { name: 'Fieldnotes', path: '/private-folder/docs', id: 'project', available: true } };
+    const search = (query: string) => buildSearchModel({ ...input, query,
+      roster: [rosterGroup(connection('travel', 'codex'), 'cache', [remote])],
+    }).sections.flatMap(section => section.results).filter(result => result.kind === 'session');
+    expect(search('Fieldnotes')).toMatchObject([{ connectionId: 'travel', sessionKey: 'remote',
+      subtitle: 'Fieldnotes · Travel server' }]);
+    expect(search('private-folder')).toHaveLength(0);
+  });
+
   it('opens an explicitly created session for free only in its exact connection and Agent scope', () => {
     const input = buildInput();
     const key = 'manual-topic';

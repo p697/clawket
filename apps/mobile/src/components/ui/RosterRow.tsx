@@ -7,7 +7,7 @@ import {
   type ViewStyle,
   View,
 } from 'react-native';
-import { Lock, Pin, type LucideIcon } from 'lucide-react-native';
+import { Clock3, Lock, Pin, type LucideIcon } from 'lucide-react-native';
 import Animated, {
   interpolateColor,
   useAnimatedStyle,
@@ -52,6 +52,8 @@ export type RosterRowProps = Readonly<{
   name: string;
   avatarName?: string;
   preview: string;
+  /** On the Chats list only, distinguish identical tasks on different computers. */
+  context?: string;
   emoji?: string | null;
   avatarUrl?: string | null;
   /** A pinned Agent: pinned Agents lead the roster and only they carry the pin glyph. */
@@ -88,6 +90,7 @@ export function RosterRow({
   name,
   avatarName,
   preview,
+  context,
   emoji,
   avatarUrl,
   pinned = false,
@@ -130,14 +133,14 @@ export function RosterRow({
           ? 'idle'
           : avatarStatus;
 
-  // The preview line's trailing marker: lock, then a live attention request, then unread.
+  // The Chats list already marks a request on the avatar. Keep the second dot for legacy Agents only.
   const marker = locked ? (
     <Lock testID={testID ? `${testID}-lock-icon` : undefined} size={IconSize.sm}
       color={theme.colors.inkTertiary} strokeWidth={BorderWidth.strong} />
-  ) : !cached && attention ? (
+  ) : !cached && attention && !context ? (
     <View testID={testID ? `${testID}-attention` : undefined}
       style={[styles.attentionDot, { backgroundColor: theme.colors.bad }]} />
-  ) : !cached && unreadCount > 0 ? (
+  ) : !cached && !attention && unreadCount > 0 ? (
     <View testID={testID ? `${testID}-unread` : undefined}
       style={[unreadIndicator === 'dot' ? styles.attentionDot : styles.unreadBadge, { backgroundColor: theme.colors.ink }]}>
       {unreadIndicator === 'count' ? (
@@ -204,11 +207,20 @@ export function RosterRow({
           </View>
           {timeLabel ? (
             <Text testID={testID ? `${testID}-time` : undefined}
-              style={[styles.time, { color: theme.colors.inkTertiary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              style={[styles.time, context ? styles.conversationTime : null, { color: context ? theme.colors.inkSecondary : theme.colors.inkTertiary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               {timeLabel}
             </Text>
           ) : null}
         </View>
+        {context ? (
+          <View style={styles.contextLine}>
+            <Text testID={testID ? `${testID}-context` : undefined} style={[styles.context, { color: theme.colors.inkSecondary }]}
+              numberOfLines={1} ellipsizeMode="middle">
+              {context}
+            </Text>
+            {cached ? <Clock3 testID={testID ? `${testID}-snapshot` : undefined} color={theme.colors.inkSecondary} size={IconSize.sm} /> : null}
+          </View>
+        ) : null}
         <View style={styles.line}>
           <Text style={[styles.preview, { color: theme.colors.inkSecondary }]} numberOfLines={1}>
             {preview}
@@ -260,6 +272,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Space.xs,
+  },
+  contextLine: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
+  context: {
+    flexShrink: 1,
+    fontSize: FontSize.secondary,
+    lineHeight: LineHeight.secondary,
+    fontWeight: FontWeight.regular,
+  },
+  conversationTime: {
+    fontSize: FontSize.secondary,
+    lineHeight: LineHeight.secondary,
   },
   preview: {
     flex: 1,
