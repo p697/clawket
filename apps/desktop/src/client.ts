@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import type { Grant, Workspace } from './model';
 
 const reasons: Record<string, string> = {
+  history_changed: '会话记录已更新，请刷新后再查看。',
   main_unavailable: '已连接，但还没找到 OpenClaw 主对话。请重新检查。',
   approval_required: '请先在 OpenClaw 中批准这台电脑，再点连接。',
   in_use: '原应用正在使用这条对话，请先核对状态。',
@@ -22,7 +23,7 @@ let bearer = '';
 export class Failure extends Error {
   constructor(
     public status: number,
-    code: string,
+    public code: string,
   ) {
     super(reason(code));
   }

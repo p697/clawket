@@ -30,6 +30,7 @@ export type Thread = {
   direct?: 'main' | 'other';
   nativeMain?: boolean;
   canStartMain?: boolean;
+  pinned?: boolean;
   previous?: number;
   selected?: boolean;
   active: boolean;
@@ -73,6 +74,7 @@ export type History = {
   partial: boolean;
   run?: { runId: string; text: string; stoppable: boolean };
   cursor?: string;
+  transcript?: string;
 };
 export type Receipt = { status: 'queued' | 'unknown' | 'accepted' | 'rejected' };
 export type Host = {

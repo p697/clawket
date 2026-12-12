@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import {
+  Pin,
   ArrowUp,
   History as HistoryIcon,
   MessagesSquare,
@@ -20,7 +21,7 @@ import Markdown from 'react-markdown';
 import type { ChatMessage } from '@clawket/agent-protocol';
 import { type Agent, type Thread, type History, type Receipt, identity, names, isGateway } from './model';
 import { api, Failure } from './client';
-import { recentReply, withEcho, type Echo } from './transcript';
+import { gatewayOverlap, gatewayTimeline, recentReply, withEcho, type Echo } from './transcript';
 import { Question, ApprovalCard } from './questions';
 
 export const Avatar = ({ agent }: { agent: Agent }) => (
@@ -154,6 +155,8 @@ function Steps({ group }: { group: ChatMessage[] }) {
 export function Conversation({
   agent,
   thread: t,
+  pinned,
+  togglePin,
   switchChat,
   focusRequest,
   local,
@@ -174,6 +177,8 @@ export function Conversation({
 }: {
   agent: Agent;
   thread: Thread;
+  pinned: boolean;
+  togglePin?: () => Promise<void>;
   switchChat?: () => void;
   focusRequest?: number;
   local: boolean;
@@ -197,6 +202,12 @@ export function Conversation({
   const [h, set] = useState<History>();
   const [pages, prepend] = useState<ChatMessage[]>([]);
   const [cursor, older] = useState<string>();
+  const [pageError, setPageError] = useState('');
+  const [loadingPage, setLoadingPage] = useState(false);
+  const loaded = useRef(false);
+  const pageGeneration = useRef(0);
+  const head = useRef<History | undefined>(undefined);
+  const openClaw = agent.backend === 'openclaw';
   const [error, warn] = useState('');
   const [file, preview] = useState<FilePart>();
   const [files, showFiles] = useState(false);
@@ -250,11 +261,24 @@ export function Conversation({
     api<History>('history', target)
       .then((v) => {
         if (!alive || seq !== calls.current) return;
+        const previous = head.current;
+        if (previous && openClaw) {
+          const boundary = gatewayOverlap(previous, v);
+          if (boundary < 0 || (boundary > 0 && !loaded.current)) {
+            pageGeneration.current++;
+            prepend([]);
+            loaded.current = false;
+            setPageError('');
+          } else if (boundary > 0) {
+            prepend((rows) => rows.concat(previous.messages.slice(0, boundary)));
+          }
+        }
+        head.current = v;
         set(v);
         const latestReply = recentReply(t, v);
         if (latestReply) previewReply(latestReply);
         mark(false);
-        if (!pages.length) older(v.cursor);
+        if (!loaded.current) older(v.cursor);
         if (v.messages.some((m) => m.idempotencyKey && m.idempotencyKey === draft.nonce)) {
           const latest = drafts.get(key);
           if (
@@ -362,7 +386,8 @@ export function Conversation({
         preview(await api<FilePart>('artifact', { ...target, artifactId: item.artifactId }));
       else warn('请在桌面端打开此附件。');
     });
-  const all = withEcho(pages.concat(h?.messages || []), echo);
+  const combined = pages.concat(h?.messages || []);
+  const all = withEcho(openClaw ? gatewayTimeline(combined) : combined, echo);
   const items = all.flatMap((m) => m.attachments || []);
   useEffect(() => {
     if (!h || stale) return;
@@ -372,13 +397,54 @@ export function Conversation({
       revealed();
     }
   }, [h, pages, reveal, stale]);
+  async function loadEarlier() {
+    if (!cursor || loadingPage) return;
+    const generation = pageGeneration.current;
+    setLoadingPage(true);
+    setPageError('');
+    try {
+      const page = await api<History>('history', { ...target, cursor });
+      if (generation !== pageGeneration.current) return;
+      if (page.transcript !== head.current?.transcript || page.cursor === cursor) {
+        setPageError('记录已更新，请刷新后再试。');
+        return;
+      }
+      const area = list.current;
+      const distance = (area?.scrollHeight || 0) - (area?.scrollTop || 0);
+      stick.current = false;
+      loaded.current = true;
+      prepend((rows) => page.messages.concat(rows));
+      older(page.cursor);
+      requestAnimationFrame(() => {
+        if (area && area === list.current) area.scrollTop = Math.max(0, area.scrollHeight - distance);
+      });
+    } catch (e) {
+      if (generation !== pageGeneration.current) return;
+      if (e instanceof Failure && e.code === 'history_changed') void refresh().catch(() => {});
+      setPageError(e instanceof Failure && e.code === 'history_changed' ? e.message : '更早的消息加载失败');
+    } finally {
+      setLoadingPage(false);
+    }
+  }
   const lines: ReactNode[] = [];
+  const dateFor = (m: ChatMessage) =>
+    openClaw && m.timestampMs ? new Date(m.timestampMs).toLocaleDateString() : '';
+  let date = '';
   for (let i = 0; i < all.length; i++) {
     const m = all[i];
+    const stamp = dateFor(m);
+    if (stamp && stamp !== date) {
+      lines.push(
+        <div className="stamp" key={'date-' + m.id}>
+          {stamp}
+        </div>,
+      );
+      date = stamp;
+    }
     if (m.role === 'tool') {
       const start = i;
-      while (all[i + 1]?.role === 'tool') i++;
-      lines.push(<Steps key={m.id + start} group={all.slice(start, i + 1)} />);
+      while (all[i + 1]?.role === 'tool' && (!dateFor(all[i + 1]) || dateFor(all[i + 1]) === stamp)) i++;
+      lines.push(<Steps key={openClaw ? m.id : m.id + start} group={all.slice(start, i + 1)} />);
       continue;
     }
     if (
@@ -391,7 +457,7 @@ export function Conversation({
     const mine = m.role === 'user';
     lines.push(
       <article
-        key={m.id + i}
+        key={openClaw ? m.id : m.id + i}
         className={mine ? 'mine' : ''}
         tabIndex={-1}
         onClick={(e) => {
@@ -399,7 +465,7 @@ export function Conversation({
             e.currentTarget.focus({ preventScroll: true });
         }}
       >
-        {m.text && (
+        {m.text.trim() && (
           <div className="bubble" dir="auto">
             {mine ? (
               m.text
@@ -416,7 +482,7 @@ export function Conversation({
         {m.attachments?.map((a, i) => (
           <Thumbnail key={i} item={a} open={() => open(a)} />
         ))}
-        {m.text && (
+        {m.text.trim() && (
           <div className="tools">
             <button title="复制" onClick={() => action(() => navigator.clipboard.writeText(m.text))}>
               <Copy />
@@ -463,6 +529,26 @@ export function Conversation({
               .join(' · ')}
           </small>
         </div>
+        {togglePin && (
+          <button
+            className="subtle pinChat"
+            aria-pressed={pinned}
+            title={(pinned ? '取消置顶' : '置顶对话') + (local && !agent.machine ? '' : '（仅本次访问）')}
+            aria-label={pinned ? '取消置顶' : '置顶对话'}
+            disabled={busy}
+            onClick={() =>
+              action(async () => {
+                try {
+                  await togglePin();
+                } catch {
+                  warn('未能确认置顶状态，请刷新后重试。');
+                }
+              })
+            }
+          >
+            <Pin />
+          </button>
+        )}
         {switchChat && (
           <button className="subtle" title={t.direct === 'main' ? '其他会话' : '返回主对话'} onClick={switchChat}>
             {t.direct === 'main' ? <HistoryIcon /> : <MessagesSquare />}
@@ -497,26 +583,14 @@ export function Conversation({
         }}
       >
         {cursor && (
-          <button
-            className="older"
-            onClick={() =>
-              action(async () => {
-                const page = await api<History>('history', { ...target, cursor });
-                const area = list.current,
-                  prev = area?.scrollHeight || 0;
-                stick.current = false;
-                prepend([...page.messages, ...pages]);
-                older(page.cursor);
-                requestAnimationFrame(() => {
-                  if (area) area.scrollTop = area.scrollHeight - prev;
-                });
-              })
-            }
-          >
-            查看更早的消息
-          </button>
+          <div className="historyNav">
+            {pageError && <span role="status">{pageError}</span>}
+            <button className="older" disabled={loadingPage} onClick={loadEarlier}>
+              {loadingPage ? '正在加载…' : pageError ? '重试' : '查看更早的消息'}
+            </button>
+          </div>
         )}
-        {h && (!t.direct || (all.length > 0 && t.updated > 0)) && (
+        {h && !openClaw && (!t.direct || (all.length > 0 && t.updated > 0)) && (
           <div className="stamp">
             {!t.direct && (t.project?.name || names[agent.backend])}
             {t.updated > 0 ? (t.direct ? '' : '　·　') + new Date(t.updated).toLocaleDateString() : ''}

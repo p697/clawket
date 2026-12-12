@@ -391,6 +391,7 @@ export function projectHistory(output: unknown): History {
     return {
       role: m.role as History['messages'][number]['role'],
       id: str(m.id),
+      timestampMs: typeof m.timestampMs === 'number' ? m.timestampMs : undefined,
       text: m.text,
       idempotencyKey: str(m.idempotencyKey),
       attachments,
@@ -398,6 +399,7 @@ export function projectHistory(output: unknown): History {
         m.role === 'tool'
           ? {
               name: str(tool.name),
+              callId: str(tool.callId) || undefined,
               summary: str(tool.summary),
               input: tool.input,
               output: tool.output,
@@ -416,6 +418,7 @@ export function projectHistory(output: unknown): History {
     approvals: [],
     partial: false,
     cursor: str(h.cursor) || undefined,
+    transcript: str(h.transcript) || undefined,
     run: str(run.runId) ? { runId: str(run.runId), text: str(run.text), stoppable: false } : undefined,
   };
 }

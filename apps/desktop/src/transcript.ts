@@ -41,3 +41,51 @@ export function recentReply(t: Pick<Thread, 'active' | 'attention' | 'updated'>,
   if (m.timestampMs && m.timestampMs < t.updated && !m.id.startsWith('reply-')) return;
   return m.text.trim().replace(/\s+/g, ' ').slice(0, 130) || undefined;
 }
+
+// Only stitch adjacent history windows when the seam is still visible.
+// After a long sleep the whole window may have moved past our last message.
+export function gatewayOverlap(previous: History, next: History) {
+  if (previous.transcript !== next.transcript) return -1;
+  const first = next.messages[0]?.id;
+  if (first === previous.messages[0]?.id) return 0;
+  return first?.startsWith('gw:') ? previous.messages.findIndex((m) => m.id === first) : -1;
+}
+
+// Keep page overlap and tool correlation separate from the message text.
+// Two identical user prompts are still two messages.
+export function gatewayTimeline(messages: ChatMessage[]) {
+  const out: ChatMessage[] = [];
+  const seen = new Set<string>();
+  const calls = new Map<string, number>();
+  for (const m of messages) {
+    if (m.id.startsWith('gw:')) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+    }
+    const id = m.tool?.callId;
+    if (!id || !m.tool) {
+      if (m.text.trim() || m.tool || m.attachments?.length) out.push(m);
+      continue;
+    }
+    const index = calls.get(id);
+    if (index === undefined) {
+      calls.set(id, out.length);
+      out.push(m);
+      continue;
+    }
+    const prior = out[index],
+      first = prior.tool!;
+    out[index] = {
+      ...prior,
+      attachments: prior.attachments ?? m.attachments,
+      tool: {
+        ...first,
+        name: first.name === '工具' ? m.tool.name : first.name,
+        status: m.tool.status === 'unknown' ? first.status : m.tool.status,
+        input: first.input ?? m.tool.input,
+        output: m.tool.output ?? first.output,
+      },
+    };
+  }
+  return out;
+}

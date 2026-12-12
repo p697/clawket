@@ -3,6 +3,7 @@ import { useEffect, useState, useRef } from 'react';
 import {
   Check,
   PanelLeft,
+  Pin,
   ChevronRight,
   Folder,
   FolderOpen,
@@ -94,7 +95,25 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const locals = connected.filter((a) => !a.machine);
   const computers = agents.filter((a) => a.machine);
   const hostName = local && !computers.length ? '本机' : machine;
-  const sessions = connected.flatMap((a) => a.sessions).sort((a, b) => b.updated - a.updated);
+  const [temporaryPins, setTemporaryPins] = useState(new Set<string>());
+  const pinned = (t: Thread) => t.pinned === true || temporaryPins.has(identity(t));
+  const sessions = connected
+    .flatMap((a) => a.sessions)
+    .sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || b.updated - a.updated);
+  const roster = useRef<HTMLDivElement>(null);
+  async function togglePin(t: Thread) {
+    const value = !pinned(t);
+    if (local && !lookup(t).machine) {
+      await api('pin', { id: t.id, key: t.key, pinned: value });
+      await refresh();
+    } else {
+      const next = new Set(temporaryPins);
+      if (value) next.add(identity(t));
+      else next.delete(identity(t));
+      setTemporaryPins(next);
+    }
+    if (value) roster.current?.scrollTo({ top: 0 });
+  }
   const lookup = (t: Thread) => connected.find((a) => a.id === t.id)!;
   const [search, find] = useState('');
   const [filter, filterBy] = useState(0);
@@ -151,8 +170,8 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const secondary = (t: Thread) => local && !lookup(t).machine && t.direct === 'other';
   const thread = selected
     ? sessions.find((t) => addressOf(t) === selected)
-    : (sessions.find((t) => t.selected && !secondary(t) && (local ? !lookup(t).machine : true)) ??
-      (local ? sessions.find((t) => !secondary(t)) : undefined));
+    : (sessions.find((t) => t.selected && (!secondary(t) || pinned(t)) && (local ? !lookup(t).machine : true)) ??
+      (local ? sessions.find((t) => !secondary(t) || pinned(t)) : undefined));
   const current = thread && lookup(thread);
   const pending = grants.filter((g) => !g.thread && g.expires > now);
   const main = local && current && !current.machine ? mainChat(current) : undefined;
@@ -221,7 +240,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
   );
-  const visible = (t: Thread) => !secondary(t) || thread === t || !!search.trim();
+  const visible = (t: Thread) => !secondary(t) || pinned(t) || thread === t || !!search.trim();
   const predicates = [
     visible,
     (t: Thread) => local && !lookup(t).machine && needing(t),
@@ -610,7 +629,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               正在重新连接…
             </div>
           )}
-          <div className="list">
+          <div ref={roster} className="list">
             {result.map((t) => {
               const mark = identity(t),
                 draft = drafts.current.get(mark);
@@ -620,6 +639,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                   <span className="fill">
                     <span className="line">
                       <strong>{t.title}</strong>
+                      {pinned(t) && <Pin className="pinMark" aria-label="已置顶" />}
                       <time>{clock(t.updated)}</time>
                     </span>
                     <small>
@@ -716,6 +736,8 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               : undefined
           }
           switchChat={main ? (thread === main ? () => panel('others') : () => openChat(main)) : undefined}
+          pinned={pinned(thread)}
+          togglePin={local || sessions.length > 1 ? () => togglePin(thread) : undefined}
           agent={current}
           thread={thread}
           local={local}
