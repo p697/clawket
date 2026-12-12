@@ -1,3 +1,4 @@
+import type { History, Thread } from './model';
 import type { ChatMessage } from '@clawket/agent-protocol';
 
 // Some runtimes stream tools and a reply before writing the user's prompt to history.
@@ -21,4 +22,22 @@ export function withEcho(messages: ChatMessage[], echo?: Echo) {
     attachments: echo.image ? [echo.image] : undefined,
   };
   return [...messages.slice(0, at), row, ...messages.slice(at)];
+}
+
+// A catalog can lag a completed transcript. Never replace an outstanding
+// request, live progress or a demonstrably newer catalog with a past reply.
+export function recentReply(t: Pick<Thread, 'active' | 'attention' | 'updated'>, h: History) {
+  const m = h.messages.at(-1);
+  if (
+    t.active ||
+    t.attention ||
+    h.run ||
+    h.partial ||
+    h.questions.length ||
+    h.approvals.length ||
+    m?.role !== 'assistant'
+  )
+    return;
+  if (m.timestampMs && m.timestampMs < t.updated && !m.id.startsWith('reply-')) return;
+  return m.text.trim().replace(/\s+/g, ' ').slice(0, 130) || undefined;
 }

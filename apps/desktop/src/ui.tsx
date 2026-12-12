@@ -579,7 +579,9 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                             ) : t.active ? (
                               <i />
                             ) : null}
-                            {(previews.current.get(mark)?.time === t.updated &&
+                            {(!needing(t) &&
+                              !t.active &&
+                              previews.current.get(mark)?.time === t.updated &&
                               previews.current.get(mark)?.text) ||
                               t.preview ||
                               (t.active ? '进行中' : '查看对话')}

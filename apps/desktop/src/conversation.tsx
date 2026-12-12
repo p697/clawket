@@ -18,7 +18,7 @@ import Markdown from 'react-markdown';
 import type { ChatMessage } from '@clawket/agent-protocol';
 import { type Agent, type Thread, type History, type Receipt, identity, names } from './model';
 import { api, Failure } from './client';
-import { withEcho, type Echo } from './transcript';
+import { recentReply, withEcho, type Echo } from './transcript';
 import { Question, ApprovalCard } from './questions';
 
 export const Avatar = ({ agent }: { agent: Agent }) => (
@@ -241,9 +241,8 @@ export function Conversation({
       .then((v) => {
         if (!alive || seq !== calls.current) return;
         set(v);
-        const last = v.messages.at(-1);
-        if (!v.run && last?.role === 'assistant' && last.id.startsWith('reply-') && last.text)
-          previewReply(last.text);
+        const latestReply = recentReply(t, v);
+        if (latestReply) previewReply(latestReply);
         mark(false);
         if (!pages.length) older(v.cursor);
         if (v.messages.some((m) => m.idempotencyKey && m.idempotencyKey === draft.nonce)) {
