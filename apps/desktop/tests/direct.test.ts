@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Chat } from '../src/chat';
 import { Denied } from '../src/access';
-import { withEcho } from '../src/transcript';
+import { gatewayTimeline, withEcho } from '../src/transcript';
 import { catalog, history } from '../src/conversations';
 import { identity, type Device, type Host, type Workspace } from '../src/model';
 
@@ -68,6 +68,116 @@ describe('direct chat', () => {
     });
     expect(call.mock.calls.map((c) => c[1])).not.toContain('projects.list');
     expect(call.mock.calls.map((c) => c[1])).not.toContain('sessions.create');
+  });
+  it('projects tools, mixed prose, attachments and private-only blocks without blank bubbles', async () => {
+    const { host, d, call } = fixture();
+    const thought = { type: 'thinking', text: 'private detail' };
+    call.mockResolvedValueOnce({
+      messages: [
+        {
+          role: 'assistant',
+          content: [thought, { type: 'toolCall', id: 'a', name: 'read', arguments: { file: 'a' } }],
+          timestamp: 123,
+          __openclaw: { id: 'one' },
+        },
+        {
+          role: 'custom',
+          content: [
+            { type: 'toolCall', id: 'b', name: 'check' },
+            {
+              type: 'toolResult',
+              toolName: 'check',
+              toolCallId: 'b',
+              isError: true,
+              content: [{ type: 'text', text: 'failed' }],
+            },
+          ],
+        },
+        {
+          role: 'toolResult',
+          toolCallId: 'a',
+          toolName: 'read',
+          isError: false,
+          content: [{ type: 'text', text: 'ok' }],
+        },
+        { role: 'assistant', content: [thought, { type: 'text', text: '  ' }] },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Hello' },
+            thought,
+            { type: 'tool_use', id: 'c', name: 'check', input: { n: 1 } },
+          ],
+        },
+        { role: 'user', content: '', attachments: [{ type: 'file', name: 'a' }] },
+        { role: 'user', content: 'not displayed', display: false },
+      ],
+    });
+    const { messages } = await history(host, d, 'key');
+    expect(JSON.stringify(messages)).not.toContain('private detail');
+    const timeline = gatewayTimeline(messages);
+    expect(timeline).toMatchObject([
+      {
+        role: 'tool',
+        timestampMs: 123,
+        tool: { name: 'read', status: 'success', input: { file: 'a' }, output: 'ok' },
+      },
+      { role: 'tool', tool: { name: 'check', status: 'error', output: 'failed' } },
+      { role: 'assistant', text: 'Hello' },
+      { role: 'tool', tool: { status: 'unknown', input: { n: 1 } } },
+      { role: 'user', attachments: [{ name: 'a' }] },
+    ]);
+  });
+  it('joins real offset windows without sending a sessionId, merging a split tool only once', async () => {
+    const { host, d, call } = fixture();
+    const row = { role: 'assistant', content: 'identical', __openclaw: { id: 'shared' } };
+    call.mockResolvedValueOnce({
+      sessionId: 'p',
+      hasMore: true,
+      nextOffset: 50,
+      messages: [
+        row,
+        {
+          role: 'toolResult',
+          toolCallId: 'step',
+          toolName: 'read',
+          content: 'complete',
+          __openclaw: { id: 'end' },
+        },
+      ],
+    });
+    const first = await history(host, d, 'key');
+    call.mockResolvedValueOnce({
+      sessionId: 'p',
+      hasMore: false,
+      messages: [
+        { ...row, __openclaw: { id: 'another' } },
+        {
+          role: 'assistant',
+          content: [{ type: 'toolCall', id: 'step', name: 'read' }],
+          __openclaw: { id: 'start' },
+        },
+        row,
+      ],
+    });
+    const earlier = await history(host, d, 'key', first.cursor);
+    expect(call).toHaveBeenCalledWith('openclaw', 'chat.history', { sessionKey: 'key', limit: 50, offset: 50 });
+    expect(earlier.transcript).toBe(first.transcript);
+    expect(earlier.cursor).toBeUndefined();
+    expect(gatewayTimeline([...earlier.messages, ...first.messages])).toMatchObject([
+      { text: 'identical' },
+      { tool: { name: 'read', output: 'complete' } },
+      { text: 'identical' },
+    ]);
+    for (const bad of [
+      { sessionId: 'other' },
+      { sessionId: 'p', sessionKey: 'other' },
+      {},
+      { sessionId: 'p', nextOffset: 50, hasMore: true },
+    ]) {
+      call.mockResolvedValueOnce({ ...bad, messages: [] });
+      await expect(history(host, d, 'key', first.cursor)).rejects.toThrow();
+    }
   });
   it('matches OpenClaw transcript user IDs to one local echo without hiding a repeated prompt', async () => {
     const { host, d, call } = fixture();

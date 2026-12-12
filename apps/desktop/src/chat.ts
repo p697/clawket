@@ -217,6 +217,12 @@ export class Chat {
     }
     const t = d.sessions.find((t) => t.key === body.key);
     if (!t) throw new Denied();
+    if (op === 'pin') {
+      if (!local || typeof body.pinned !== 'boolean' || !this.actions.reading) throw new Denied();
+      this.actions.reading.pin(t, body.pinned);
+      this.changed();
+      return {};
+    }
     if (local && op === 'read') {
       if (body.updated === t.updated) this.actions.reading?.read(t);
       return {};

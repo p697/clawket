@@ -8,6 +8,7 @@ export class Reading {
   private salt = randomBytes(32).toString('hex');
   private marks = new Map<string, number>();
   private last = '';
+  private pins = new Set<string>();
   private dirty = false;
   private timer?: ReturnType<typeof setTimeout>;
   constructor(private path: string) {
@@ -15,6 +16,9 @@ export class Reading {
       const data = JSON.parse(readFileSync(path, 'utf8'));
       if (!/^[0-9a-f]{64}$/.test(data.salt) || !Array.isArray(data.marks)) return;
       this.salt = data.salt;
+      if (Array.isArray(data.pins))
+        for (const pin of data.pins.slice(-2000))
+          if (typeof pin === 'string' && /^[0-9a-f]{64}$/.test(pin)) this.pins.add(pin);
       this.last = /^[0-9a-f]{64}$/.test(data.last) ? data.last : '';
       for (const row of data.marks.slice(-2000))
         if (Array.isArray(row) && /^[0-9a-f]{64}$/.test(row[0]) && Number.isFinite(row[1]))
@@ -40,6 +44,20 @@ export class Reading {
     this.last = key;
     this.put(key, t.updated);
   }
+  pin(t: Thread, value: boolean) {
+    const key = this.key(t);
+    if (this.pins.has(key) === value) return;
+    if (value && this.pins.size >= 2000) throw Error();
+    if (value) this.pins.add(key);
+    else this.pins.delete(key);
+    this.dirty = true;
+    this.flush();
+    if (this.dirty) {
+      if (value) this.pins.delete(key);
+      else this.pins.add(key);
+      throw Error();
+    }
+  }
   project(agents: Agent[]) {
     return agents.map((a) => {
       if (a.machine || !a.connected) return a;
@@ -49,7 +67,7 @@ export class Reading {
           const key = this.key(t);
           const previous = this.marks.get(key);
           if (previous === undefined && this.marks.size < 2000) this.put(key, t.updated);
-          return { ...t, previous, selected: key === this.last };
+          return { ...t, previous, pinned: this.pins.has(key), selected: key === this.last };
         }),
       };
     });
@@ -60,10 +78,14 @@ export class Reading {
     if (!this.dirty) return;
     const temp = this.path + '.' + randomBytes(8).toString('hex');
     try {
-      writeFileSync(temp, JSON.stringify({ salt: this.salt, last: this.last, marks: [...this.marks] }), {
-        flag: 'wx',
-        mode: 0o600,
-      });
+      writeFileSync(
+        temp,
+        JSON.stringify({ salt: this.salt, last: this.last, pins: [...this.pins], marks: [...this.marks] }),
+        {
+          flag: 'wx',
+          mode: 0o600,
+        },
+      );
       renameSync(temp, this.path);
       this.dirty = false;
     } catch {

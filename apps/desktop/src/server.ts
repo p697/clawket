@@ -15,6 +15,7 @@ const assets: Record<string, string> = {
 };
 for (const name of Object.keys(names)) assets['/' + name + '.png'] = 'image/png';
 const issues = new Set([
+  'history_changed',
   'in_use',
   'approval_required',
   'sign_in_required',

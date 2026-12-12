@@ -229,6 +229,43 @@ it('permits only additional conversations explicitly selected on the desktop', a
   await request('revoke', { grant: first.id });
   await expect(request('history', { key: '2' }, first.token)).rejects.toThrow(Denied);
 });
+it('pins by opaque local identity across restarts without sharing pins or accepting browser edits', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'pins-'));
+  try {
+    const path = join(folder, 'bookmarks.json');
+    const { rpc } = setup();
+    const host: Host = {
+      inventory: async () => [device],
+      start: async () => device,
+      invite: async () => ({ qr: '' }),
+      call: rpc,
+      close: async () => {},
+    };
+    const open = () =>
+      new Chat(host, { reading: new Reading(path), pickDirectory: async () => undefined, openBrowser: () => {} });
+    const chat = open();
+    const pin = { op: 'pin', ...scope, pinned: true };
+    await chat.handle(chat.access.owner, pin, '');
+    const g = chat.access.request();
+    chat.access.allow(g.id, identity(scope), true);
+    await expect(chat.handle(g.token, { ...pin, pinned: false }, '')).rejects.toThrow(Denied);
+    await expect(chat.handle(chat.access.owner, { ...pin, key: 'missing' }, '')).rejects.toThrow(Denied);
+    const guest = await chat.handle(g.token, { op: 'workspace' }, '');
+    expect(JSON.stringify(guest)).not.toContain('"pinned"');
+    expect(readFileSync(path, 'utf8')).not.toContain('codex');
+    const next = open();
+    expect(await next.handle(next.access.owner, { op: 'workspace' }, '')).toMatchObject({
+      agents: [{ sessions: [{ pinned: true }, { pinned: false }] }],
+    });
+    await next.handle(next.access.owner, { ...pin, pinned: false }, '');
+    const last = open();
+    expect(await last.handle(last.access.owner, { op: 'workspace' }, '')).toMatchObject({
+      agents: [{ sessions: [{ pinned: false }, { pinned: false }] }],
+    });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
 it('restores only local reading marks without storing prompts or identifiers', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'reading-'));
   try {
@@ -276,7 +313,7 @@ it('uses Gateway transcript offsets, derived titles and Hermes live snapshots wi
       return {
         messages: [],
         hasMore: true,
-        nextOffset: 50,
+        nextOffset: _p.offset ? 100 : 50,
         sessionId: 'physical',
         inFlightRun: { runId: 'r', text: 'busy', sessionAbortable: true },
       };
@@ -295,7 +332,6 @@ it('uses Gateway transcript offsets, derived titles and Hermes live snapshots wi
   await history(host, claw, 'key', first.cursor);
   expect(call).toHaveBeenCalledWith('openclaw', 'chat.history', {
     sessionKey: 'key',
-    sessionId: 'physical',
     offset: 50,
     limit: 50,
   });

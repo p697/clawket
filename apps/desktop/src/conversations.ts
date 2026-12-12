@@ -8,6 +8,7 @@ import {
   type SessionHistory,
 } from '@clawket/agent-protocol';
 import { names, isGateway as gateway } from './model';
+import { createHash } from 'node:crypto';
 import type { Agent, Approval, Device, History, Host, Project, Thread } from './model';
 
 type Row = Record<string, unknown>;
@@ -147,6 +148,15 @@ export async function catalog(host: Host, d: Device): Promise<Agent> {
     return { ...empty, connected: false, issue: 'unavailable' };
   }
 }
+function blockText(content: unknown): string {
+  if (!Array.isArray(content)) return str(content);
+  return content
+    .map(object)
+    .filter((b) => !b.type || ['text', 'input_text', 'output_text'].includes(str(b.type)))
+    .map((b) => str(b.text))
+    .filter(Boolean)
+    .join('\n');
+}
 function message(
   m: ChatMessage & { content?: unknown; timestamp?: number; toolName?: string; isError?: boolean },
   i: number,
@@ -154,7 +164,10 @@ function message(
 ): ChatMessage {
   const content = m.content;
   const text =
-    str(m.text) || str(content) || (Array.isArray(content) ? content.map((b) => str(b?.text)).join('\n') : '');
+    str(m.text) ||
+    (open
+      ? blockText(content)
+      : str(content) || (Array.isArray(content) ? content.map((b) => str(b?.text)).join('\n') : ''));
   const tool =
     m.tool ||
     (m.toolName ? { name: m.toolName, status: m.isError ? ('error' as const) : ('unknown' as const) } : undefined);
@@ -179,6 +192,52 @@ function message(
     })),
   };
 }
+// One Gateway event can contain prose, calls, or nested tool results.
+// Never stringify private reasoning or display an empty markdown bubble.
+function openClawRows(m: Parameters<typeof message>[0], index: number): ChatMessage[] {
+  const raw = object(m);
+  if (raw.display === false) return [];
+  const base = message(m, index, true);
+  const stable = str(object(raw.__openclaw).id) || str(m.id);
+  if (stable) base.id = 'gw:' + stable;
+  const result: ChatMessage[] = [];
+  const blocks = Array.isArray(m.content) ? m.content.map(object) : [];
+  const tool = (b: Row, output: boolean, i: number): ChatMessage => {
+    const text = output ? blockText(b.content) || str(b.text) : '';
+    return {
+      id: base.id + ':tool:' + i,
+      role: 'tool',
+      text: '',
+      timestampMs: base.timestampMs,
+      tool: {
+        name: str(b.toolName) || str(b.name) || '工具',
+        callId: str(output ? (b.toolCallId ?? b.tool_use_id) : (b.id ?? b.toolCallId)) || undefined,
+        status:
+          b.isError === true || b.is_error === true
+            ? 'error'
+            : output && b.isError === false
+              ? 'success'
+              : 'unknown',
+        ...(output ? { output: text || b.result } : { input: b.arguments ?? b.input }),
+      },
+    };
+  };
+  if (raw.role === 'toolResult' || raw.role === 'tool_result' || (m.toolName && !m.tool)) {
+    const row = tool(raw, true, 0);
+    row.attachments = base.attachments;
+    return [row];
+  }
+  if (base.text.trim() || base.attachments?.length || base.tool) {
+    if (!['assistant', 'user', 'tool', 'system'].includes(base.role)) base.role = 'system';
+    result.push(base);
+  }
+  blocks.forEach((b, i) => {
+    if (b.type === 'toolCall' || b.type === 'tool_use' || b.type === 'tool_call') result.push(tool(b, false, i));
+    if (b.type === 'toolResult' || b.type === 'tool_result') result.push(tool(b, true, i));
+  });
+  return result;
+}
+
 export async function pending(host: Host, d: Device, sessionKey: string) {
   const caps = CAPABILITY_MATRIX[d.backend];
   let partial = false;
@@ -211,6 +270,7 @@ export async function history(
 ): Promise<History> {
   const open = d.backend === 'openclaw';
   const params: Row = { sessionKey, ...(open && { limit: 50 }), ...(d.backend === 'pi' && { artifacts: true }) };
+  let expectedSession: string | undefined;
   if (open && cursor?.startsWith('offset:')) {
     const page = object(JSON.parse(cursor.slice(7)));
     if (
@@ -220,7 +280,9 @@ export async function history(
       Number(page.offset) <= 0
     )
       throw Error();
-    params.sessionId = page.sessionId;
+    // Gateway requires a messageId when a wire sessionId is present; offset
+    // cannot be combined with messageId. Verify the physical transcript on return.
+    expectedSession = str(page.sessionId);
     params.offset = page.offset;
   } else if (cursor) params.cursor = cursor;
   const raw = (await host.call(d.id, 'chat.history', params)) as SessionHistory & {
@@ -229,15 +291,28 @@ export async function history(
     sessionId?: string;
     inFlightRun?: SessionHistory['activeRun'];
   };
-  let next = raw.nextCursor;
+  if (
+    open &&
+    ((expectedSession && raw.sessionId !== expectedSession) ||
+      (object(raw).sessionKey && object(raw).sessionKey !== sessionKey))
+  )
+    throw Object.assign(Error(), { code: 'history_changed' });
+  let next = open && raw.hasMore === false ? undefined : raw.nextCursor;
   if (open && raw.hasMore === true) {
-    if (!Number.isSafeInteger(raw.nextOffset) || Number(raw.nextOffset) <= 0 || !str(raw.sessionId)) throw Error();
+    if (
+      !Number.isSafeInteger(raw.nextOffset) ||
+      Number(raw.nextOffset) <= Number(params.offset ?? 0) ||
+      !str(raw.sessionId)
+    )
+      throw Error();
     next = 'offset:' + JSON.stringify({ key: sessionKey, sessionId: raw.sessionId, offset: raw.nextOffset });
   }
   if (raw.key && raw.key !== sessionKey) throw Error();
   const run = raw.activeRun ?? (gateway(d) ? raw.inFlightRun : undefined);
   return {
-    messages: raw.messages.map((row, i) => message(row, i, open)),
+    messages: open ? raw.messages.flatMap(openClawRows) : raw.messages.map((row, i) => message(row, i, false)),
+    transcript:
+      open && str(raw.sessionId) ? createHash('sha256').update(str(raw.sessionId)).digest('hex') : undefined,
     cursor: next,
     run:
       run && str(run.runId)

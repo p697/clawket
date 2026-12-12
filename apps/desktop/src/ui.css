@@ -437,9 +437,20 @@ em {
   min-height: 21px;
 }
 .line strong {
+  flex: 1;
+  text-align: left;
   color: var(--ink);
   font-size: 16px;
   font-weight: 600;
+}
+.pinMark,
+.pinChat[aria-pressed='true'] svg {
+  color: var(--accent);
+  fill: currentColor;
+}
+.pinMark {
+  width: 14px;
+  height: 14px;
 }
 .line time {
   flex: none;
@@ -794,8 +805,17 @@ select {
 .banner svg:last-child {
   margin-left: auto;
 }
+.historyNav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: var(--sub);
+}
 .older {
-  margin: auto;
+  color: var(--accent);
   padding: 5px;
 }
 .remove {
