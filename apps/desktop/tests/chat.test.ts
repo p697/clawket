@@ -58,6 +58,7 @@ function setup() {
   };
   return {
     chat,
+    host,
     rpc,
     request,
     guest,
@@ -105,6 +106,44 @@ describe('temporary browser', () => {
     expect(() => chat.access.allow(g.id, '2', true)).toThrow(Denied);
     await request('revoke', { grant: g.id });
     await expect(request('history', {}, g.token)).rejects.toThrow(Denied);
+  });
+  it('discards history that was pending when a new run began', async () => {
+    const { request, chat, rpc } = setup();
+    await request('workspace');
+    rpc.mockImplementationOnce(async () => {
+      chat.live.observe('codex', { payload: { type: 'run_started', sessionKey: '1', runId: 'new' } });
+      return { messages: [{ id: 'outdated', text: 'old', role: 'assistant' }] };
+    });
+    await expect(request('history')).rejects.toMatchObject({ code: 'catalog_changed' });
+    await expect(request('history')).resolves.toMatchObject({ messages: [{ text: 'hi' }] });
+  });
+  it('does not display an invitation after its authenticated owner was replaced', async () => {
+    const { request, chat, host } = setup();
+    await request('workspace');
+    // Replace the owner after permission checks and before the QR
+    // reaches the caller. A single microtask could race the route lookup.
+    const invitation = vi.spyOn(host, 'invite').mockImplementationOnce(async () => {
+      chat.disconnected('codex');
+      return { qr: 'payload' };
+    });
+    await expect(request('invite')).rejects.toThrow(Denied);
+    expect(invitation).toHaveBeenCalledOnce();
+  });
+  it('requires a new epoch for every local connection after losing the host child', async () => {
+    const { request, chat, guest, rpc } = setup();
+    const g = guest(true);
+    await request('workspace');
+    chat.disconnected();
+    await expect(request('workspace')).resolves.toMatchObject({ connections: 1, agents: [{ epoch: 1 }] });
+    const stale = { nonce: crypto.randomUUID(), text: 'old' };
+    await expect(request('send', stale)).rejects.toThrow(Denied);
+    await expect(request('send', stale, g.token)).rejects.toThrow(Denied);
+    await expect(request('send', { ...stale, epoch: 1 })).resolves.toMatchObject({ status: 'accepted' });
+    expect(rpc.mock.calls.filter(([, method]) => method === 'chat.send')).toHaveLength(1);
+    chat.disconnected('codex');
+    chat.disconnected();
+    await expect(request('workspace')).resolves.toMatchObject({ connections: 3, agents: [{ epoch: 3 }] });
+    await expect(request('history', { epoch: 2 })).rejects.toThrow(Denied);
   });
   it('revalidates a grant across asynchronous reads', async () => {
     const { guest, request, chat, rpc } = setup();
@@ -165,7 +204,9 @@ describe('actions', () => {
       message: 'follow up',
       idempotencyKey: input.nonce,
     });
-    expect(thread(device, { key: '1', source: 'native', canContinue: false } as never, false).mode).toBe('watch');
+    expect(thread(device, { key: '1', source: 'native', canContinue: false } as never, false).mode).toBe(
+      'watch',
+    );
   });
 });
 
@@ -196,7 +237,9 @@ it('isolates slow Agent catalogs without overlapping reads', async () => {
     for (let i = 0; i < 2; i++) {
       const next = list();
       await vi.advanceTimersByTimeAsync(4001);
-      expect(await next).toMatchObject({ agents: [{ connected: true }, { connected: false, issue: 'timeout' }] });
+      expect(await next).toMatchObject({
+        agents: [{ connected: true }, { connected: false, issue: 'timeout' }],
+      });
     }
     expect(attempts).toBe(1);
     unblock([{ key: 'pi' }]);
@@ -214,18 +257,25 @@ it('permits only additional conversations explicitly selected on the desktop', a
   const { chat, request } = setup();
   const first = chat.access.request();
   const other = identity({ id: 'codex', key: '2' });
-  for (const additional of [[other, other], [identity(scope)], ['not-a-session'], new Array(12).fill(other)]) {
-    await expect(request('grant', { grant: first.id, additional })).rejects.toThrow(Denied);
+  for (const additional of [
+    [other, other],
+    [identity(scope)],
+    ['not-a-session'],
+    new Array(12).fill(other),
+  ]) {
+    await expect(request('grant', { grant: first.id, scope: identity(scope), additional })).rejects.toThrow(
+      Denied,
+    );
   }
-  await request('grant', { grant: first.id, additional: [other], write: false });
+  await request('grant', { grant: first.id, scope: identity(scope), additional: [other], write: false });
   const w = await request('workspace', {}, first.token);
   expect(w).toMatchObject({ agents: [{ sessions: [{ key: '1' }, { key: '2' }] }] });
   await expect(request('history', { key: '2' }, first.token)).resolves.toMatchObject({
     messages: [{ text: 'hi' }],
   });
-  await expect(request('send', { key: '2', text: 'hi', nonce: crypto.randomUUID() }, first.token)).rejects.toThrow(
-    Denied,
-  );
+  await expect(
+    request('send', { key: '2', text: 'hi', nonce: crypto.randomUUID() }, first.token),
+  ).rejects.toThrow(Denied);
   await request('revoke', { grant: first.id });
   await expect(request('history', { key: '2' }, first.token)).rejects.toThrow(Denied);
 });
@@ -242,7 +292,11 @@ it('pins by opaque local identity across restarts without sharing pins or accept
       close: async () => {},
     };
     const open = () =>
-      new Chat(host, { reading: new Reading(path), pickDirectory: async () => undefined, openBrowser: () => {} });
+      new Chat(host, {
+        reading: new Reading(path),
+        pickDirectory: async () => undefined,
+        openBrowser: () => {},
+      });
     const chat = open();
     const pin = { op: 'pin', ...scope, pinned: true };
     await chat.handle(chat.access.owner, pin, '');

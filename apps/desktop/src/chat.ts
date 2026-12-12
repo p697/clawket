@@ -1,11 +1,22 @@
 import type { Reading } from './reading';
 import { hostname } from 'node:os';
 import { toDataURL } from 'qrcode';
+import { Archive } from './archive';
 import { Live } from './live';
 import { Links, interfaces } from './links';
 import { Access, Denied } from './access';
-import { approvalMethod, artifact, catalog, history, object, pending, prompt, str, thread } from './conversations';
-import { identity, type Agent, type Device, type Host, type Workspace } from './model';
+import {
+  approvalMethod,
+  artifact,
+  catalog,
+  history,
+  object,
+  pending,
+  prompt,
+  str,
+  thread,
+} from './conversations';
+import { fromConnection, identity, type Agent, type Device, type Host, type Workspace } from './model';
 import type { SessionDescriptor } from '@clawket/agent-protocol';
 
 type Actions = {
@@ -25,18 +36,50 @@ export class Chat {
   version = 0;
   private cache?: { expires: number; list: Promise<Agent[]> };
   private generation = 0;
+  private connections = 0;
+  private epochs = new Map<string, number>();
+  private hostEpoch = 0;
+  private epoch(id: string) {
+    return this.epochs.get(id) ?? this.hostEpoch;
+  }
+  private routes = new Map<string, { agent: Agent; expires: number }>();
+  private archive: Archive;
   private inflight = new Set<string>();
 
   constructor(
     private host: Host,
     private actions: Actions,
-  ) {}
+  ) {
+    this.archive = new Archive(host);
+  }
 
+  // A slow catalog is not a disconnect. Only the trusted host can report
+  // the end of an authenticated socket. Revoke the whole temporary group
+  // before a replacement can reuse the same connection and session names.
+  disconnected(id?: string) {
+    this.connections++;
+    if (id) this.epochs.set(id, this.connections);
+    else {
+      this.epochs.clear();
+      this.hostEpoch = this.connections;
+    }
+    for (const grant of this.access.list()) {
+      if (
+        grant.thread &&
+        [grant.thread, ...(grant.additional || [])].some((scope) => fromConnection(scope, id))
+      )
+        this.links.stop(grant.id);
+    }
+    this.live.forget(id);
+    if (!id || id === 'openclaw') this.archive = this.archive.reconnect();
+    this.invalidate();
+  }
   changed() {
     this.version++;
   }
   invalidate() {
     this.cache = undefined;
+    this.routes.clear();
     this.generation++;
     this.changed();
   }
@@ -65,7 +108,13 @@ export class Chat {
       const clear = () => {
         if (this.catalogs.get(id) === job) this.catalogs.delete(id);
       };
-      job.task.then(clear, clear);
+      job.task.then((agent) => {
+        if (generation === this.generation) {
+          if (agent.connected) this.routes.set(id, { agent, expires: Date.now() + 8000 });
+          else this.routes.delete(id);
+        }
+        clear();
+      }, clear);
     }
     const current = this.cache;
     const { task } = job;
@@ -93,6 +142,14 @@ export class Chat {
     } finally {
       clearTimeout(timer);
     }
+  }
+  private async target(id: string, generation: number) {
+    if (!this.host.current) return this.agents();
+    const route = this.routes.get(id);
+    if (route && route.expires > Date.now()) return [route.agent];
+    const device = await this.host.current(id);
+    if (device.id !== id || !device.connected) throw new Denied();
+    return [await this.loadDevice(device, generation)];
   }
   private agents() {
     if (!this.cache || this.cache.expires <= Date.now()) {
@@ -129,9 +186,20 @@ export class Chat {
       return {};
     }
     if (op === 'status')
-      return { ready: local || !!grant?.thread, version: local || grant?.thread ? this.version : 0 };
+      return {
+        ready: local || !!grant?.thread,
+        version: local || grant?.thread ? this.version : 0,
+        ...(grant && { remainingMs: Math.max(0, grant.expires - Date.now()) }),
+      };
     if (!local && !grant?.thread) throw new Denied();
-    if (op === 'refresh' && local) this.cache = undefined;
+    if (op === 'refresh' && local) {
+      this.cache = undefined;
+      this.routes.clear();
+    }
+    if (local && op === 'sidebar' && typeof body.expanded === 'boolean') {
+      this.actions.reading?.setSidebar(body.expanded);
+      return {};
+    }
     if (op === 'browser' && local) {
       this.actions.openBrowser();
       return {};
@@ -143,9 +211,25 @@ export class Chat {
 
     if (local && op === 'join') return this.links.join(str(body.invitation));
     if (local && str(body.id).startsWith('peer-')) return this.links.route(str(body.id), body);
-    const generation = this.generation;
-    const agents = await this.agents();
+    let generation = this.generation;
+    let version = this.version;
+    const single = str(body.id) && !['workspace', 'refresh', 'start', 'grant', 'offer'].includes(op);
+    if (!local && single && grant) {
+      const address = { id: str(body.id), key: str(body.key) };
+      const bound = [grant.thread, ...(grant.additional || [])];
+      if (!bound.includes(identity(address)) && !bound.includes(identity({ ...address, nativeMain: true })))
+        throw new Denied();
+    }
+    let agents = single ? await this.target(str(body.id), generation) : await this.agents();
     if (op === 'workspace' || op === 'refresh') {
+      // Don't publish placeholders stamped with a newer catalog's version.
+      // One catch-up read is sufficient; the poller coalesces the next burst.
+      if (generation !== this.generation) {
+        generation = this.generation;
+        version = this.version;
+        agents = await this.agents();
+        if (generation !== this.generation) throw Object.assign(Error(), { code: 'catalog_changed' });
+      }
       if (grant) this.access.verify(token, grant.thread);
       if (local && this.links.list().length) this.links.sync();
       if (local && this.actions.counts) {
@@ -156,7 +240,9 @@ export class Chat {
         );
       }
       const scoped = local
-        ? (this.actions.reading?.project(agents) ?? agents).concat(this.links.list())
+        ? (this.actions.reading?.project(agents) ?? agents)
+            .map((a) => (this.epoch(a.id) ? { ...a, epoch: this.epoch(a.id) } : a))
+            .concat(this.links.list())
         : agents.flatMap((a) => {
             const sessions = a.sessions.filter(
               (s) => identity(s) === grant?.thread || grant?.additional?.includes(identity(s)),
@@ -182,8 +268,16 @@ export class Chat {
         write: local || !!grant?.write,
         addresses: local ? interfaces() : [],
         grants: local ? this.access.list().map((g) => ({ ...g, peer: this.links.hosting(g.id) })) : [],
-        version: this.version,
+        version,
+        ...(local && { connections: this.connections }),
+        ...(local
+          ? { sidebar: this.actions.reading?.sidebar }
+          : { remainingMs: Math.max(0, grant!.expires - Date.now()) }),
       } satisfies Workspace;
+    }
+    if (generation !== this.generation && op !== 'start') {
+      if (['send', 'queue', 'grant', 'offer', 'create'].includes(op)) throw new Denied();
+      throw Object.assign(Error(), { code: 'catalog_changed' });
     }
     const d = agents.find((a) => a.id === body.id);
     if (!d) throw new Denied();
@@ -196,10 +290,17 @@ export class Chat {
       this.invalidate();
       return { id: started.id };
     }
-    if (!d.connected) throw Error();
+    const epoch = this.epoch(id);
+    if (local && (body.epoch ?? 0) !== epoch) throw new Denied();
+    if (!d.connected) {
+      if (op === 'send' || op === 'queue') throw new Denied();
+      throw Error();
+    }
     if (op === 'invite' && local) {
       const { qr, code, expiresAt } = await this.host.invite(id);
-      return { image: await toDataURL(qr, { margin: 3, width: 360 }), code, expiresAt };
+      const image = await toDataURL(qr, { margin: 3, width: 360 });
+      if (epoch !== this.epoch(id)) throw new Denied();
+      return { image, code, expiresAt };
     }
     if (op === 'create' && local && d.create) {
       const projectId = str(body.projectId) || undefined;
@@ -228,9 +329,17 @@ export class Chat {
       return {};
     }
     const scope = identity(t);
-    const check = () => this.access.verify(token, scope);
+    if (local && body.scope !== undefined && scope !== body.scope) throw new Denied();
+    const check = () => {
+      if (epoch !== this.epoch(id)) throw new Denied();
+      this.access.verify(token, scope);
+    };
     check();
     if ((op === 'grant' || op === 'offer') && local) {
+      const verify = () => {
+        if (body.scope !== scope || (body.connections ?? 0) !== this.connections) throw new Denied();
+      };
+      verify();
       const extras = body.additional ?? [];
       const valid = new Set(agents.filter((a) => a.connected).flatMap((a) => a.sessions.map(identity)));
       if (
@@ -240,22 +349,61 @@ export class Chat {
         new Set(extras).size !== extras.length
       )
         throw new Denied();
-      if (op === 'offer') return this.links.offer(str(body.ip), scope, body.write === true, extras);
+      if (op === 'offer') return this.links.offer(str(body.ip), scope, body.write === true, extras, verify);
       this.access.allow(str(body.grant), scope, body.write === true, Date.now(), extras);
       this.changed();
       return {};
     }
     const sessionKey = t.key;
+    const canBrowseEarlier = local && d.backend === 'openclaw' && id === 'openclaw' && t.direct === 'main';
+    if (op === 'findMessages' || op === 'messageContext') {
+      if (!canBrowseEarlier) throw new Denied();
+      const data =
+        op === 'findMessages'
+          ? await this.archive.search(sessionKey, str(body.query))
+          : await this.archive.match(sessionKey, str(body.ref));
+      check();
+      return data;
+    }
     if (op === 'history') {
+      if (str(body.cursor).startsWith('archive:') && !canBrowseEarlier) throw new Denied();
+      const runGeneration = this.live.generation(scope);
       const h = await history(
         this.host,
         d,
         sessionKey,
         str(body.cursor) || undefined,
         d.backend === 'pi' && t.origin === 'native' && t.mode === 'watch',
+        canBrowseEarlier ? this.archive : undefined,
       );
+      if (
+        d.backend === 'hermes' &&
+        (t.nativeMain || (!local && t.direct === 'main') || generation !== this.generation)
+      ) {
+        // The first independent send can come from a phone. It claims
+        // "main" before a catalog notification or chat.send response.
+        // Don't use the pre-send route to validate a native/guest read.
+        const latest = this.generation;
+        const current = await catalog(this.host, d);
+        check();
+        if (latest !== this.generation || !current.connected)
+          throw Object.assign(Error(), { code: 'catalog_changed' });
+        if (!current.sessions.some((s) => identity(s) === scope)) {
+          for (const g of this.access.list()) {
+            if (g.thread === scope || g.additional?.includes(scope)) this.links.stop(g.id);
+          }
+          this.invalidate();
+          throw new Denied();
+        }
+      }
       check();
-      if (!body.cursor) this.live.merge(scope, h);
+      if (!body.cursor) {
+        // Session transitions prompt a fresh read. Never publish a slow
+        // earlier turn over the one that has just started or finished.
+        if (runGeneration !== this.live.generation(scope))
+          throw Object.assign(Error(), { code: 'catalog_changed' });
+        this.live.merge(scope, h);
+      }
       if (!local) return { ...h, approvals: [], questions: [], run: h.run && { ...h.run, stoppable: false } };
       return h;
     }
@@ -313,7 +461,9 @@ export class Chat {
           const r = object(await this.host.call(id, 'chat.queue', { ...base, message: text }));
           return { status: r.status === 'queued' || r.status === 'rejected' ? r.status : 'unknown' };
         }
-        const sent = object(await this.host.call(id, 'chat.send', { ...base, ...prompt(d, text), attachments }));
+        const sent = object(
+          await this.host.call(id, 'chat.send', { ...base, ...prompt(d, text), attachments }),
+        );
         return { status: sent.runId ? 'accepted' : 'unknown' };
       } finally {
         this.inflight.delete(scope);
@@ -324,9 +474,11 @@ export class Chat {
     if (op === 'abort') {
       const { run } = await history(this.host, d, sessionKey);
       if (!run?.stoppable || !run.runId || run.runId !== body.runId) throw new Denied();
+      check();
       await this.host.call(id, 'chat.abort', { sessionKey, runId: run.runId });
     } else if (op === 'answer' || op === 'approve') {
       const { questions, approvals } = await pending(this.host, d, sessionKey);
+      check();
       const ref = str(body.ref);
       if (!ref) throw new Denied();
       if (op === 'approve') {

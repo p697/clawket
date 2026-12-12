@@ -46,7 +46,8 @@ function select(id: string, project?: string): Entry {
 }
 
 /** Trusted main-process API. The renderer must never receive this object or arbitrary RPC access. */
-export function createDesktopHost(onEvent: (id: string, event: Frame) => void) {
+export function createDesktopHost(onEvent: (id: string, event: Frame) => void,
+  onDisconnect?: (id: string) => void) {
   const peers = new Map<string, Peer>();
   const owners = new Map<string, OwnedBridge>();
   const pending = new Map<string, Promise<unknown>>();
@@ -69,6 +70,8 @@ export function createDesktopHost(onEvent: (id: string, event: Frame) => void) {
     ensureOpen();
     const link = new LocalBridge(backend, endpoint, event => {
       if (peers.get(id)?.link === link && !closing) onEvent(id, event);
+    }, () => {
+      if (peers.get(id)?.link === link && !closing) onDisconnect?.(id);
     });
     peers.set(id, { backend, link, config });
     await link.open();
@@ -126,8 +129,8 @@ export function createDesktopHost(onEvent: (id: string, event: Frame) => void) {
       result.connected = result.installed = true;
       if (link.issue) result.issue = link.issue;
     } catch (error) {
-      peers.get(id)?.link.close();
       result.issue = issue(error, 'unverified');
+      if (result.issue !== 'busy') peers.get(id)?.link.close();
       if (start) throw new DesktopError(result.issue);
     }
     return result;
@@ -169,6 +172,20 @@ export function createDesktopHost(onEvent: (id: string, event: Frame) => void) {
 
   return {
     inventory,
+    // Verify the already attached socket for this chat without waiting on
+    // a different Agent's discovery or launching a new runtime.
+    async current(id: string): Promise<DesktopConnection> {
+      const peer = connected(id);
+      return serialized(id, async () => {
+        if (connected(id) !== peer) throw new DesktopError('disconnected');
+        await peer.link.check();
+        if (connected(id) !== peer) throw new DesktopError('disconnected');
+        const { backend, config } = peer;
+        return { id, backend, connected: true, installed: true, label: labels[backend],
+          ...(config && !config.device && { project: basename(config.project) }),
+          ...(peer.link.issue && { issue: peer.link.issue }) };
+      });
+    },
     async start(id: string, project?: string) {
       try {
         const row = select(id, project);

@@ -1,6 +1,18 @@
 import { it, expect } from 'vitest';
-import { Live } from '../src/live';
+import { changesCatalog, Live } from '../src/live';
 import { identity, type History } from '../src/model';
+it('refreshes the catalog at the end of Gateway and Bridge turns without resetting it for each chunk', () => {
+  for (const state of ['final', 'error', 'aborted']) {
+    expect(changesCatalog({ event: 'chat', payload: { state } })).toBe(true);
+    expect(changesCatalog({ event: 'heartbeat', payload: { state } })).toBe(false);
+  }
+  expect(changesCatalog({ event: 'chat', payload: { state: 'delta' } })).toBe(false);
+  expect(changesCatalog({ event: 'session.update', payload: { type: 'agent_message_chunk' } })).toBe(false);
+  for (const type of ['session_info_update', 'run_finished', 'question_requested', 'question_resolved'])
+    expect(changesCatalog({ event: 'session.update', payload: { type } })).toBe(true);
+  expect(changesCatalog(null)).toBe(false);
+});
+
 const scope = identity({ id: 'pi', key: 'a' });
 const page = (): History => ({
   questions: [],
@@ -31,6 +43,17 @@ it('shows same-run tools and fills a short snapshot only when it is a prefix', (
   expect(h.run?.text).toBe('different');
   expect(h.messages).toHaveLength(1);
 });
+it('drops in-flight projections when the owning socket closes', () => {
+  const { live } = fixture();
+  live.forget('pi:other');
+  const before = page();
+  live.merge(scope, before);
+  expect(before.messages).toHaveLength(1);
+  live.forget('pi');
+  const after = page();
+  live.merge(scope, after);
+  expect(after).toEqual(page());
+});
 it('never attaches an event to a different owner, session or run', () => {
   const { live } = fixture();
   for (const key of [identity({ id: 'other', key: 'a' }), identity({ id: 'pi', key: 'b' })]) {
@@ -43,6 +66,44 @@ it('never attaches an event to a different owner, session or run', () => {
   live.merge(scope, h);
   expect(h.messages).toHaveLength(0);
 });
+it('keeps a newer stream while an older read completes and never doubles the stored answer', () => {
+  const { live, push } = fixture();
+  const generation = live.generation(scope);
+  push('agent_message_chunk', { text: 'd' });
+  expect(live.generation(scope)).toBe(generation);
+  const late = page();
+  late.run!.runId = 'earlier';
+  live.merge(scope, late);
+  const current = page();
+  live.merge(scope, current);
+  expect(current.run?.text).toBe('abcd');
+  push('run_finished', { stopReason: 'end_turn' });
+  expect(live.generation(scope)).not.toBe(generation);
+  const final = page();
+  final.messages = [{ id: 'stored', text: 'abcd', role: 'assistant' }];
+  live.merge(scope, final);
+  expect(final.messages).toHaveLength(1);
+  expect(final.run).toBeUndefined();
+});
+it('retains persisted turns without multiplying projected tools across empty snapshots or leaking them after a reset', () => {
+  const { live, push } = fixture();
+  const prior = { ...page(), transcript: 'a', cursor: 'more' };
+  prior.messages.push({ id: 'stored', text: 'old', role: 'assistant' });
+  live.merge(scope, prior);
+  expect(prior.persistedCount).toBe(1);
+  const current = { ...page(), transcript: 'a' };
+  live.merge(scope, current);
+  retainDuringRun(prior, current);
+  expect(current.messages.map((m) => m.id)).toEqual(['stored', 'activity-tool']);
+  expect(current.cursor).toBe('more');
+  push('run_finished', { stopReason: 'end_turn' });
+  const reset = page();
+  delete reset.run;
+  reset.transcript = 'b';
+  live.merge(scope, reset);
+  expect(reset.messages).toEqual([]);
+});
+
 it('supplements an empty terminal history without republishing failed or duplicated output', () => {
   const { live, push } = fixture();
   push('run_finished', { stopReason: 'end_turn' });
@@ -58,7 +119,7 @@ it('supplements an empty terminal history without republishing failed or duplica
   expect(h.messages).toHaveLength(1);
 });
 
-import { recentReply, withEcho } from '../src/transcript';
+import { recentReply, withEcho, retainDuringRun } from '../src/transcript';
 it('anchors a local send before streamed tools and final output even for a repeated prompt', () => {
   const rows: History['messages'] = [
     { id: 'u', role: 'user', text: 'again' },

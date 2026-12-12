@@ -2,12 +2,19 @@
 
 The trusted main process bundles `apps/bridge-cli/src/desktop/host.ts` separately from the published CLI. It shares the installed Bridge’s state layout, native owner locks, protocol and phone pairing format. A fresh installation needs no global Clawket CLI. The selected Agent must be installed and signed in on that computer. Claude Desktop’s own sign-in does not authenticate the Claude Code SDK.
 
+## Recovery
+
+A local client admits up to 15 ordinary requests plus one serialized health probe. A probe rejected locally by backpressure leaves the socket intact without extending its health deadline. A failed or timed-out round trip still retires it. A lost host child rejects pending RPCs, retires all device epochs and revokes outgoing grants. After confirmed exit, only inventory can start a fresh child. Repeated early exits use a 1–30 second backoff. Discovery never restarts an Agent or repeats an interrupted send. Hiding or quitting the window never initiates recovery.
+
+The native Hermes main and its independent Bridge conversation can share an address. Recheck the catalog after reading a native main or returning a shared main. Discard a changed result and revoke the old authorization even if a phone created the new main before a desktop event arrived.
+
 ## Main-process contract
 
-`createDesktopHost(onEvent)` returns five asynchronous operations. The callback receives a connection ID and a full authenticated event frame. Treat event contents and successful RPC results as private conversation data. The renderer and web client need their own restricted operations and projections. Do not give them the host object, a generic method selector, native paths or credentials.
+`createDesktopHost(onEvent, onDisconnect?)` returns the following asynchronous operations. The first callback receives a connection ID and a full authenticated event frame. The second reports a lost authenticated socket exactly once while open. Its connection ID travels separately from backend events. A timeout reading a catalog does not trigger it. The desktop revokes grants that include that connection and forgets in-flight projections before a replacement can inherit them. Treat event contents and successful RPC results as private conversation data. The renderer and web client need their own restricted operations and projections. Do not give them the host object, a generic method selector, native paths or credentials.
 
 | Operation | Behavior |
 | --- | --- |
+| `current(id)` | Check the selected authenticated connection without waiting for other devices. This cannot launch or replace a runtime or reopen a lost socket. |
 | `inventory()` | Returns an array with `id`, `backend`, `label`, `installed`, `connected`, optional project basename and optional `issue`. Refresh on wake and after a disconnect. Health is checked when the last proof is older than 20 seconds. |
 | `start(id, project?)` | Connects the selected scope or starts its embedded runtime after explicit refusal. Returns a single inventory item. Choose project directories in the trusted native picker. |
 | `call(id, method, params)` | Returns an authenticated RPC payload. Match response IDs on one socket. Timeouts and disconnects leave the delivery of a write uncertain. Reconcile session or prompt status before asking the user to retry. |

@@ -33,7 +33,7 @@ export class LocalBridge {
   private signIn = false;
 
   constructor(private readonly backend: Backend, private readonly endpoint: Endpoint,
-    private readonly onEvent: (event: Frame) => void) {
+    private readonly onEvent: (event: Frame) => void, private readonly onDisconnect?: () => void) {
     this.socket = new WebSocket(endpoint.url, {
       maxPayload: WEBSOCKET_FRAME_LIMIT_BYTES, handshakeTimeout: 3500, followRedirects: false,
     });
@@ -91,9 +91,18 @@ export class LocalBridge {
   }
 
   async check(): Promise<void> {
-    if (this.ready && Date.now() - this.verifiedAt < 20000) return;
-    try { this.verify(await this.call('health', {}, 8000)); }
-    catch (error) { this.close(); throw error; }
+    if (!this.ready) throw new DesktopError('disconnected');
+    if (Date.now() - this.verifiedAt < 20000) return;
+    try { this.verify(await this.send('health', {}, 8000, true)); }
+    catch (error) {
+      // A probe rejected by local admission has not gone on the wire.
+      // Keep the socket, but do not advance verifiedAt or authorize work.
+      if (this.ready && (issue(error) === 'busy' || issue(error) === 'frame_too_large')) {
+        throw new DesktopError('busy');
+      }
+      this.close();
+      throw error;
+    }
   }
 
   private receive(raw: WebSocket.RawData): void {
@@ -136,9 +145,10 @@ export class LocalBridge {
     return this.send(method, params, timeout);
   }
 
-  private async send(method: string, params: object, timeout: number): Promise<unknown> {
+  private async send(method: string, params: object, timeout: number, probe = false): Promise<unknown> {
     if (this.dead || this.socket.readyState !== WebSocket.OPEN) throw new DesktopError('disconnected');
-    if (this.pending.size >= 15) throw new DesktopError('busy');
+    // One reserved slot for the serialized health probe, never for a user RPC.
+    if (this.pending.size >= (probe ? 16 : 15)) throw new DesktopError('busy');
     const id = randomUUID();
     const text = JSON.stringify({ type: 'req', id, method, params });
     if (Buffer.byteLength(text) + this.socket.bufferedAmount > WEBSOCKET_FRAME_LIMIT_BYTES) {
@@ -158,6 +168,8 @@ export class LocalBridge {
   close(reason: Issue = 'disconnected'): void {
     if (this.dead) return;
     this.dead = true;
+    // Only a verified connection can own a temporary conversation grant.
+    if (this.authenticated) this.onDisconnect?.();
     const error = new DesktopError(reason);
     this.handshake?.(error);
     for (const settle of this.pending.values()) settle(error);

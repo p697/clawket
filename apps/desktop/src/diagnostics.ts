@@ -2,6 +2,8 @@ const operations = new Set([
   'start',
   'workspace',
   'history',
+  'findMessages',
+  'messageContext',
   'send',
   'queue',
   'receipt',

@@ -33,7 +33,9 @@ async function certificate(ip: string) {
   const pair = await promisify(generateKeyPair)('rsa', { modulusLength: 2048 });
   const key = pair.privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
   const cert = forge.pki.createCertificate();
-  cert.publicKey = forge.pki.publicKeyFromPem(pair.publicKey.export({ type: 'spki', format: 'pem' }).toString());
+  cert.publicKey = forge.pki.publicKeyFromPem(
+    pair.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+  );
   cert.serialNumber = '01' + randomBytes(15).toString('hex');
   cert.validity.notBefore = new Date(Date.now() - 300000);
   cert.validity.notAfter = new Date(Date.now() + 3600000);
@@ -50,7 +52,13 @@ export function invitation(input: string): Invitation {
   const { ip, port, ca, proof } = JSON.parse(
     Buffer.from(input.slice(prefix.length), 'base64url').toString(),
   ) as Invitation;
-  if (!privateAddress(ip) || !Number.isInteger(port) || port < 1024 || port > 65535 || !/^[\w-]{43}$/.test(proof))
+  if (
+    !privateAddress(ip) ||
+    !Number.isInteger(port) ||
+    port < 1024 ||
+    port > 65535 ||
+    !/^[\w-]{43}$/.test(proof)
+  )
     throw new Denied();
   const cert = new X509Certificate(ca);
   if (!cert.checkIP(ip) || cert.subject !== 'CN=Clawket' || !cert.verify(cert.publicKey)) throw new Denied();
@@ -104,9 +112,10 @@ export class Links {
     private changed: () => void,
   ) {}
 
-  async offer(ip: string, scope: string, write: boolean, additional: string[] = []) {
+  async offer(ip: string, scope: string, write: boolean, additional: string[] = [], verify?: () => void) {
     if (!interfaces().includes(ip) || this.served.size >= 4) throw new Denied();
     const keys = await certificate(ip);
+    verify?.();
     const proof = secret();
     let claimed = false;
     const g = this.access.request();
@@ -159,6 +168,7 @@ export class Links {
     server.maxConnections = 8;
     try {
       await new Promise<void>((ok, fail) => server.once('error', fail).listen(0, ip, ok));
+      this.access.get(g.token);
       const addr = server.address();
       if (!addr || typeof addr === 'string' || this.served.size >= 4) throw Error();
       const timer = setInterval(() => {
@@ -308,7 +318,10 @@ export class Links {
           const next = p.agents.map((old) => {
             const a = incoming.find((a) => a.label === old.label && a.backend === old.backend);
             if (!a) return { ...old, connected: false };
-            if (a.machine !== old.machine || a.sessions.some((t) => !old.sessions.some((s) => s.key === t.key)))
+            if (
+              a.machine !== old.machine ||
+              a.sessions.some((t) => !old.sessions.some((s) => s.key === t.key))
+            )
               throw new Expired();
             const sessions = old.sessions.map((t) => {
               const fresh = a.sessions.find((s) => s.key === t.key);
@@ -374,7 +387,11 @@ export function projectHistory(output: unknown): History {
   if (!Array.isArray(h.messages)) throw new Denied();
   const messages: History['messages'] = h.messages.map((raw) => {
     const m = object(raw);
-    if (typeof m.text !== 'string' || !str(m.id) || !['user', 'assistant', 'tool', 'system'].includes(str(m.role)))
+    if (
+      typeof m.text !== 'string' ||
+      !str(m.id) ||
+      !['user', 'assistant', 'tool', 'system'].includes(str(m.role))
+    )
       throw new Denied();
     const tool = object(m.tool);
     const attachments = Array.isArray(m.attachments)
@@ -391,6 +408,8 @@ export function projectHistory(output: unknown): History {
     return {
       role: m.role as History['messages'][number]['role'],
       id: str(m.id),
+      ...(m.role === 'system' &&
+        (m.boundary === 'compaction' || m.boundary === 'reset') && { boundary: m.boundary }),
       timestampMs: typeof m.timestampMs === 'number' ? m.timestampMs : undefined,
       text: m.text,
       idempotencyKey: str(m.idempotencyKey),

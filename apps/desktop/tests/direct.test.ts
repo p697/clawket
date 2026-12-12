@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Chat } from '../src/chat';
 import { Denied } from '../src/access';
-import { gatewayOverlap, gatewayTimeline, withEcho } from '../src/transcript';
+import { historyOverlap, gatewayTimeline, withEcho } from '../src/transcript';
 import { catalog, history } from '../src/conversations';
 import { identity, type Device, type Host, type Workspace } from '../src/model';
 
@@ -57,7 +57,9 @@ describe('direct chat', () => {
     await expect(request('start')).resolves.toEqual({ id: 'openclaw' });
     const state = (await request('workspace')) as Workspace;
     const key = 'agent:lucy:desk';
-    expect(state.agents[0].sessions).toMatchObject([{ key, direct: 'main', mode: 'send', title: 'OpenClaw' }]);
+    expect(state.agents[0].sessions).toMatchObject([
+      { key, direct: 'main', mode: 'send', title: 'OpenClaw' },
+    ]);
     await expect(request('history', { key })).resolves.toMatchObject({ messages: [{ text: 'hello' }] });
     await expect(request('send', { key, text: 'hello', nonce })).resolves.toEqual({ status: 'accepted' });
     expect(call).toHaveBeenCalledWith('openclaw', 'chat.send', {
@@ -177,10 +179,10 @@ describe('direct chat', () => {
       return history(host, d, 'key');
     };
     const initial = await page(51);
-    expect(gatewayOverlap(initial, await page(51))).toBe(0);
-    expect(gatewayOverlap(initial, await page(100))).toBe(49);
-    expect(gatewayOverlap(initial, await page(101))).toBe(-1);
-    expect(gatewayOverlap(initial, await page(51, 'b'))).toBe(-1);
+    expect(historyOverlap(initial, await page(51))).toBe(0);
+    expect(historyOverlap(initial, await page(100))).toBe(49);
+    expect(historyOverlap(initial, await page(101))).toBe(-1);
+    expect(historyOverlap(initial, await page(51, 'b'))).toBe(-1);
   });
   it('joins real offset windows without sending a sessionId, merging a split tool only once', async () => {
     const { host, d, call } = fixture();
@@ -215,7 +217,11 @@ describe('direct chat', () => {
       ],
     });
     const earlier = await history(host, d, 'key', first.cursor);
-    expect(call).toHaveBeenCalledWith('openclaw', 'chat.history', { sessionKey: 'key', limit: 50, offset: 50 });
+    expect(call).toHaveBeenCalledWith('openclaw', 'chat.history', {
+      sessionKey: 'key',
+      limit: 50,
+      offset: 50,
+    });
     expect(earlier.transcript).toBe(first.transcript);
     expect(earlier.cursor).toBeUndefined();
     expect(gatewayTimeline([...earlier.messages, ...first.messages])).toMatchObject([
@@ -239,7 +245,11 @@ describe('direct chat', () => {
     const next = '12345678-aaaa-bbbb-cccc-000011112222';
     const row = { role: 'user', content: 'same', idempotencyKey: nonce + ':user' };
     const raw = {
-      messages: [row, { ...row, role: 'assistant', content: 'reply' }, { ...row, idempotencyKey: 'custom:user' }],
+      messages: [
+        row,
+        { ...row, role: 'assistant', content: 'reply' },
+        { ...row, idempotencyKey: 'custom:user' },
+      ],
     };
     call.mockResolvedValueOnce(raw);
     const { messages } = await history(host, d, key);
@@ -322,6 +332,24 @@ describe('direct chat', () => {
     await expect(request('history', { key: 'main' }, g.token)).rejects.toThrow(Denied);
     expect((await read()).sessions[0].mode).toBe('send');
   });
+  it('rechecks native Hermes main after history even when another sender replaced it without a catalog event', async () => {
+    const { sessions, request, chat, read, call } = fixture('hermes');
+    sessions.push({ key: 'main', source: 'native' });
+    const [native] = (await read()).sessions;
+    const grant = chat.access.request();
+    chat.access.allow(grant.id, identity(native), false);
+    const get = () => request('history', { key: 'main' }, grant.token);
+    await expect(get()).resolves.toMatchObject({ messages: [{ text: 'hello' }] });
+    call.mockImplementationOnce(async (_, method) => {
+      expect(method).toBe('chat.history');
+      sessions[0].source = 'bridge';
+      return { messages: [{ role: 'assistant', content: 'private replacement' }] };
+    });
+    await expect(get()).rejects.toThrow(Denied);
+    expect(() => chat.access.get(grant.token)).toThrow(Denied);
+    await expect(request('workspace')).resolves.toMatchObject({ agents: [{ sessions: [{ mode: 'send' }] }] });
+  });
+
   it('does not manufacture a main chat inside secondary-only browser grants', async () => {
     const { sessions, chat, request } = fixture();
     sessions.push({ key: 'other' });

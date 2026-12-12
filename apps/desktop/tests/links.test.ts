@@ -8,7 +8,9 @@ vi.mock('node:os', async (original) => ({
   networkInterfaces: () => ({ test: [{ address: '127.0.0.1', internal: false }] }),
 }));
 const host: Host = {
-  inventory: async () => [{ id: 'codex', backend: 'codex', installed: true, label: 'Codex', connected: true }],
+  inventory: async () => [
+    { id: 'codex', backend: 'codex', installed: true, label: 'Codex', connected: true },
+  ],
   call: async (_id, method, params) => {
     if (method === 'sessions.list')
       return [
@@ -55,7 +57,13 @@ describe('nearby devices over pinned TLS', () => {
     const source = desktop(),
       sink = desktop();
     try {
-      const offer = (await source.request('offer', { id: 'codex', key: 'a', ip: '127.0.0.1', write })) as {
+      const offer = (await source.request('offer', {
+        id: 'codex',
+        key: 'a',
+        scope: JSON.stringify(['codex', 'a']),
+        ip: '127.0.0.1',
+        write,
+      })) as {
         invitation: string;
         id: string;
       };
@@ -93,7 +101,7 @@ it('shares only a selected set of conversations across Agents and disconnects th
   });
   const sink = desktop();
   try {
-    const args = { id: 'pi', key: 'a', ip: '127.0.0.1', write: true };
+    const args = { id: 'pi', key: 'a', scope: JSON.stringify(['pi', 'a']), ip: '127.0.0.1', write: true };
     const extras = [JSON.stringify(['codex', 'b']), JSON.stringify(['codex', 'a'])];
     await expect(source.request('offer', { ...args, additional: [extras[0], extras[0]] })).rejects.toThrow();
     const offer = await source.request('offer', { ...args, additional: extras });

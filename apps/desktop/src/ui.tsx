@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import { useEffect, useState, useRef } from 'react';
 import {
+  CloudOff,
+  ArrowLeft,
   Check,
   PanelLeft,
   Pin,
@@ -11,6 +13,7 @@ import {
   LockKeyhole,
   Menu,
   MessagesSquare,
+  History as HistoryIcon,
   Monitor,
   Plus,
   QrCode,
@@ -18,21 +21,23 @@ import {
   Search,
   SlidersHorizontal,
   SquarePen,
-  WifiOff,
 } from 'lucide-react';
 import { api, useConnection, Failure, reason } from './client';
-import { Avatar, Empty, Conversation, Popup, Drafts } from './conversation';
+import { Avatar, Empty, Conversation } from './conversation';
+import { Popup } from './elements';
+import { Drafts, draftPreview, unresolved } from './outbox';
 import { type Agent, type Thread, type Workspace, names, identity, isGateway, addressOf } from './model';
+import { shortTime, shortDay, isMirror, listOrder, listTitle, previewText } from './inbox';
+import type { ReadingPosition } from './timeline-scroll';
 import './ui.css';
 
-const filters = ['全部', '需要你', '进行中', '离开后'];
+const filters = ['全部', '待处理', '进行中', '未读'];
 const needing = (t: Thread) => t.attention === 'input' || t.attention === 'approval';
 function clock(ts: number) {
   const d = new Date(ts);
   if (!ts) return '';
-  return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-    : d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' });
+  const today = new Date();
+  return d.toDateString() === today.toDateString() ? shortTime(d) : shortDay(d, today);
 }
 function Welcome() {
   const link = useConnection();
@@ -56,11 +61,10 @@ function Welcome() {
             <div className="code">{request?.code}</div>
             <p>在电脑的 Clawket 中打开「设备与权限」，选择可以在这里查看的对话。数字在 90 秒内有效。</p>
             <button
-              onClick={() =>
-                void api('exit')
-                  .catch(() => {})
-                  .finally(link.leave)
-              }
+              onClick={() => {
+                void api('exit').catch(() => {});
+                link.leave();
+              }}
             >
               取消请求
             </button>
@@ -88,6 +92,54 @@ const mainChat = (a: Agent) => a.sessions.find((t) => t.direct === 'main');
 type Modal =
   'others' | 'library' | 'devices' | 'create' | 'invite' | 'access' | 'web' | 'forward' | 'nav' | 'computers';
 type Invite = { image: string; code?: string; expiresAt?: string };
+function ChooseProject({
+  agent,
+  back,
+  create,
+}: {
+  agent: Agent;
+  back: () => void;
+  create: (id?: string) => void;
+}) {
+  const [query, edit] = useState('');
+  const match = agent.projects.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
+  return (
+    <>
+      <button className="link changeAgent" onClick={back}>
+        <ArrowLeft />
+        更换 Agent
+      </button>
+      {agent.projects.length > 6 && (
+        <label className="search otherSearch">
+          <Search />
+          <input
+            autoFocus
+            type="search"
+            aria-label="搜索项目"
+            placeholder="搜索项目"
+            value={query}
+            onChange={(e) => edit(e.currentTarget.value)}
+          />
+        </label>
+      )}
+      {!query.trim() && (
+        <button className="choice" onClick={() => create()}>
+          <MessagesSquare />
+          在默认目录开始对话
+        </button>
+      )}
+      {!match.length && !!query.trim() && <p>没有找到这个项目。</p>}
+      {match.map((p) => (
+        <button className="choice" disabled={!p.available} key={p.id} onClick={() => create(p.id)}>
+          <Folder />
+          <span className="fill">{p.name}</span>
+          {!p.available && <small>不可用</small>}
+        </button>
+      ))}
+    </>
+  );
+}
+
 function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConnection> }) {
   const { local, agents, machine, grants } = data;
   const { offline, refresh, tick } = link;
@@ -97,14 +149,13 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const hostName = local && !computers.length ? '本机' : machine;
   const [temporaryPins, setTemporaryPins] = useState(new Set<string>());
   const pinned = (t: Thread) => t.pinned === true || temporaryPins.has(identity(t));
-  const sessions = connected
-    .flatMap((a) => a.sessions)
-    .sort((a, b) => Number(pinned(b)) - Number(pinned(a)) || b.updated - a.updated);
+  const rostered = agents.filter((a) => a.connected || a.reconnecting);
+  const sessions = rostered.flatMap((a) => a.sessions).sort(listOrder(pinned, local));
   const roster = useRef<HTMLDivElement>(null);
   async function togglePin(t: Thread) {
     const value = !pinned(t);
     if (local && !lookup(t).machine) {
-      await api('pin', { id: t.id, key: t.key, pinned: value });
+      await api('pin', { id: t.id, key: t.key, epoch: lookup(t).epoch, pinned: value });
       await refresh();
     } else {
       const next = new Set(temporaryPins);
@@ -114,11 +165,21 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     }
     if (value) roster.current?.scrollTo({ top: 0 });
   }
-  const lookup = (t: Thread) => connected.find((a) => a.id === t.id)!;
+  const lookup = (t: Thread) => rostered.find((a) => a.id === t.id)!;
   const [search, find] = useState('');
   const [filter, filterBy] = useState(0);
   const [project, scope] = useState('');
   const [modal, show] = useState<Modal>();
+  const approvalVersion = useRef(data.connections ?? 0);
+  useEffect(() => {
+    if (
+      (modal === 'access' || modal === 'computers' || modal === 'invite') &&
+      approvalVersion.current !== (data.connections ?? 0)
+    ) {
+      close();
+      warn('连接已更换，请重新选择要共享的对话。');
+    }
+  }, [data.connections, modal]);
   const navigation = useRef(0);
   const [composer, focusComposer] = useState<{ key: string; request: number }>();
   const [selected, pick] = useState('');
@@ -142,10 +203,14 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const drafts = useRef<Drafts>(new Drafts());
   const previews = useRef(new Map<string, { time: number; text: string }>());
   const searchRef = useRef<HTMLInputElement>(null);
-  const scrolls = useRef(new Map<string, number>());
+  const scrolls = useRef(new Map<string, ReadingPosition>());
   const baseline = useRef(new Set<string>());
   const lastRead = useRef('');
-  const [folded, fold] = useState(false);
+  const [folded, setFolded] = useState(!data.sidebar);
+  function fold(value: boolean) {
+    setFolded(value);
+    void api('sidebar', { expanded: !value }).catch(() => {});
+  }
   const seen = useRef(new Map<string, number>());
   const [, redraw] = useState(0);
   useEffect(() => {
@@ -165,13 +230,18 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const availableGateways = agents.filter(
     (a) => !a.machine && isGateway(a) && a.installed && (!a.connected || a.issue === 'main_unavailable'),
   );
-  const direct = locals.flatMap((a) => a.sessions.filter((t) => t.direct === 'main'));
+  const direct = sessions.filter((t) => t.direct === 'main' && !lookup(t).machine && lookup(t).connected);
   // A browser or peer already has an explicit, hand-picked list.
-  const secondary = (t: Thread) => local && !lookup(t).machine && t.direct === 'other';
+  const hasClaw = rostered.some((a) => !a.machine && a.backend === 'openclaw' && mainChat(a));
+  const mirror = (t: Thread) => local && hasClaw && !lookup(t).machine && isMirror(t, lookup(t));
+  const secondary = (t: Thread) => local && !lookup(t).machine && (t.direct === 'other' || mirror(t));
+  const writableSources = sessions.filter((t) => lookup(t).connected && !lookup(t).machine);
+  const [showRuns, toggleRuns] = useState(false);
   const thread = selected
     ? sessions.find((t) => addressOf(t) === selected)
-    : (sessions.find((t) => t.selected && (!secondary(t) || pinned(t)) && (local ? !lookup(t).machine : true)) ??
-      (local ? sessions.find((t) => !secondary(t) || pinned(t)) : undefined));
+    : (sessions.find(
+        (t) => t.selected && (!secondary(t) || pinned(t)) && (local ? !lookup(t).machine : true),
+      ) ?? (local ? sessions.find((t) => !secondary(t) || pinned(t)) : undefined));
   const current = thread && lookup(thread);
   const pending = grants.filter((g) => !g.thread && g.expires > now);
   const main = local && current && !current.machine ? mainChat(current) : undefined;
@@ -183,7 +253,11 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   );
   const choices = locals.filter((a) => a.create && !mainChat(a));
   const chosen = connected.find((a) => a.id === which);
-  const needsSetup = local && !connected.length && !computers.length;
+  const started = useRef(false);
+  useEffect(() => {
+    if (rostered.length || computers.length) started.current = true;
+  }, [rostered.length, computers.length]);
+  const needsSetup = local && !started.current && !rostered.length && !computers.length;
   useEffect(() => {
     if (grants.length || invite || ticket) {
       const id = setInterval(() => time(Date.now()), 1000);
@@ -194,20 +268,28 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     if (!selected && thread) pick(addressOf(thread));
     for (const t of sessions) {
       const k = identity(t);
-      if (!seen.current.has(k)) seen.current.set(k, t.previous ?? (baseline.current.has(t.id) ? 0 : t.updated));
+      if (!seen.current.has(k))
+        seen.current.set(k, t.previous ?? (baseline.current.has(t.id) ? 0 : t.updated));
     }
     for (const a of connected) baseline.current.add(a.id);
   }, [tick, selected]);
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
-      if (!local || e.isComposing || modal || (!e.metaKey && !e.ctrlKey)) return;
+      if (
+        !local ||
+        e.isComposing ||
+        modal ||
+        (!e.metaKey && !e.ctrlKey) ||
+        document.querySelector('dialog[open]')
+      )
+        return;
       if (e.key.toLowerCase() === 'n' && !needsSetup) {
         e.preventDefault();
         panel('create');
       }
       if (e.key.toLowerCase() === 'b') {
         e.preventDefault();
-        fold((v) => !v);
+        fold(!folded);
       }
       if (e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -224,11 +306,14 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const projectKey = (t: Thread) => {
     const a = lookup(t);
     const shared =
-      !a.machine && ['codex', 'claude-code'].includes(a.backend) && /^[a-f0-9]{32}$/.test(t.project?.id || '');
+      !a.machine &&
+      ['codex', 'claude-code'].includes(a.backend) &&
+      /^[a-f0-9]{32}$/.test(t.project?.id || '');
     return JSON.stringify([shared ? 'local-directory' : t.id, t.project?.id]);
   };
   for (const t of sessions)
-    if (t.project) projects.set(projectKey(t), [t.project.name, lookup(t).machine].filter(Boolean).join(' · '));
+    if (t.project)
+      projects.set(projectKey(t), [t.project.name, lookup(t).machine].filter(Boolean).join(' · '));
   const matches = sessions.filter(
     (t) =>
       (!project || project === projectKey(t)) &&
@@ -240,26 +325,34 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
   );
-  const visible = (t: Thread) => !secondary(t) || pinned(t) || thread === t || !!search.trim();
+  const visible = (t: Thread) =>
+    !secondary(t) ||
+    pinned(t) ||
+    thread === t ||
+    !!search.trim() ||
+    needing(t) ||
+    (mirror(t) && (!!project || showRuns));
   const predicates = [
     visible,
-    (t: Thread) => local && !lookup(t).machine && needing(t),
-    (t: Thread) => t.active && !needing(t),
+    (t: Thread) => local && !lookup(t).machine && lookup(t).connected && needing(t),
+    (t: Thread) => lookup(t).connected && t.active && !needing(t),
     (t: Thread) => visible(t) && unread(t),
   ];
-  const result = matches.filter(predicates[filter]);
+  const result = matches.filter((t) => (!showRuns || mirror(t)) && predicates[filter](t));
   function go(t: Thread) {
     revealFiles('');
     pick(addressOf(t));
     open(true);
     close();
+    if (local && window.matchMedia('(pointer: fine)').matches)
+      focusComposer({ key: identity(t), request: navigation.current });
   }
   function openChat(t: Thread) {
     scope('');
+    toggleRuns(false);
     filterBy(0);
     find('');
     go(t);
-    focusComposer({ key: identity(t), request: navigation.current });
   }
   function close() {
     navigation.current++;
@@ -289,15 +382,32 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     }
   }
   function panel(m: Modal) {
+    approvalVersion.current = data.connections ?? 0;
     close();
     show(m);
     if (m === 'invite' && locals.length === 1) select(locals[0].id);
-    if (m === 'create' && !direct.length && !availableGateways.length)
-      select(choices.find((a) => a.id === current?.id)?.id || choices[0]?.id || '');
+    if (
+      m === 'create' &&
+      !direct.length &&
+      !availableGateways.length &&
+      choices.length === 1 &&
+      choices[0].projects.length
+    )
+      select(choices[0].id);
     if (m === 'access' || m === 'computers') {
-      sendTo(thread && !current?.machine ? identity(thread) : '');
+      sendTo(thread && current?.connected && !current.machine ? identity(thread) : '');
       address(data.addresses?.[0] || '');
     }
+  }
+  function showAgent(a: Agent) {
+    const main = mainChat(a);
+    if (main) return openChat(main);
+    if (isGateway(a)) return warn(reason('main_unavailable'));
+    const recent = a.sessions.slice().sort((x, y) => y.updated - x.updated)[0];
+    if (recent) return openChat(recent);
+    if (!a.create) return warn('还没有可用的对话，请在原应用里打开一条对话。');
+    panel('create');
+    select(a.id);
   }
   const activate = (a: Agent) =>
     run(async () => {
@@ -309,15 +419,13 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       const connected = next.agents.find((x) => x.id === id && !x.machine);
       if (!connected?.connected) return warn(reason(connected?.issue));
       if (connected.issue === 'main_unavailable') return warn(reason(connected.issue));
-      const t = mainChat(connected);
-      if (t) openChat(t);
-      else close();
+      showAgent(connected);
     });
   function create(projectId?: string, agent = chosen) {
     if (!agent) return;
     void run(async () => {
       const intent = navigation.current;
-      const created = await api<Thread>('create', { id: agent.id, projectId });
+      const created = await api<Thread>('create', { id: agent.id, epoch: agent.epoch, projectId });
       const next = await refresh(true);
       if (intent !== navigation.current) return;
       if (!next.agents.find((a) => a.id === created.id)?.sessions.some((t) => t.key === created.key))
@@ -328,6 +436,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const refreshButton = (
     <button
       aria-label="重新检查"
+      title="重新检查连接"
       disabled={working}
       onClick={() =>
         run(async () => {
@@ -338,30 +447,29 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       <RotateCw />
     </button>
   );
+  const here = agents.filter((a) => !a.machine);
+  const available = here.filter((a) => a.connected || a.installed || a.reconnecting);
+  const missing = here.filter((a) => !available.includes(a));
   const devices = (
     <div className="stack">
-      {agents
-        .filter((a) => !a.machine)
-        .sort((a, b) => Number(b.installed) - Number(a.installed))
-        .map((a) => (
-          <button
-            key={a.id}
-            className="choice"
-            disabled={working || (!a.installed && !a.connected)}
-            onClick={() => {
-              if (!a.connected || a.issue === 'main_unavailable') return activate(a);
-              const t = mainChat(a);
-              if (t) return openChat(t);
-              panel('invite');
-              select(a.id);
-            }}
-          >
-            <Avatar agent={a} />
-            <span className="fill">
-              {names[a.backend]}
-              {a.project ? ' · ' + a.project : ''}
-              <small>
-                {a.issue === 'main_unavailable'
+      {available.map((a) => (
+        <button
+          key={a.id}
+          className="choice"
+          disabled={working || (!a.installed && !a.connected)}
+          onClick={() => {
+            if (!a.connected || a.issue === 'main_unavailable') return activate(a);
+            showAgent(a);
+          }}
+        >
+          <Avatar agent={a} />
+          <span className="fill">
+            {names[a.backend]}
+            {a.project ? ' · ' + a.project : ''}
+            <small>
+              {a.reconnecting
+                ? '正在重新连接…'
+                : a.issue === 'main_unavailable'
                   ? '尚未确认主对话'
                   : a.issue === 'sign_in_required'
                     ? '请在电脑上登录 ' + names[a.backend]
@@ -372,27 +480,43 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                         : a.backend === 'hermes'
                           ? '需先启动已配对的 Hermes 服务'
                           : a.id === 'pi'
-                            ? '选择项目目录'
+                            ? '需要项目文件夹'
                             : a.project && a.issue === 'stopped'
                               ? '已停止'
                               : '已在本机找到'}
-              </small>
+            </small>
+          </span>
+          {a.reconnecting || a.issue === 'main_unavailable' ? (
+            <span className="link">重试</span>
+          ) : mainChat(a) ? (
+            <span className="link">聊天</span>
+          ) : a.connected ? (
+            <ChevronRight />
+          ) : a.installed ? (
+            <span className="link">
+              {isGateway(a) ? '连接并聊天' : a.id === 'pi' && !a.project ? '选择目录' : '连接并查看'}
             </span>
-            {a.issue === 'main_unavailable' ? (
-              <span className="link">重试</span>
-            ) : mainChat(a) ? (
-              <span className="link">聊天</span>
-            ) : a.connected ? (
-              <QrCode />
-            ) : a.installed ? (
-              <span className="link">连接</span>
-            ) : null}
-          </button>
-        ))}
+          ) : null}
+        </button>
+      ))}
+      {!!missing.length && (
+        <details className="supported">
+          <summary>
+            {available.length ? '其他支持的 Agent' : '支持哪些 Agent？'}
+            <ChevronRight />
+          </summary>
+          <p>{missing.map((a) => names[a.backend]).join('、')}</p>
+          <p>在这台电脑上安装并登录后，点「重新检查」。</p>
+        </details>
+      )}
     </div>
   );
-  function picker(target: string, additional: string[], change: (target: string, additional: string[]) => void) {
-    const available = [...direct, ...sessions.filter((t) => !lookup(t).machine && t.direct !== 'main')];
+  function picker(
+    target: string,
+    additional: string[],
+    change: (target: string, additional: string[]) => void,
+  ) {
+    const available = [...direct, ...writableSources.filter((t) => t.direct !== 'main')];
     const other = available.filter((t) => identity(t) !== target && !additional.includes(identity(t)));
     const options = (items: Thread[]) =>
       items.map((t) => (
@@ -419,7 +543,10 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                   )
                 }
               >
-                <span className="fill">{available.find((t) => identity(t) === k)?.title || '对话不可用'}</span>移除
+                <span className="fill">
+                  {available.find((t) => identity(t) === k)?.title || '对话不可用'}
+                </span>
+                移除
               </button>
             ))}
             {additional.length < 11 && !!other.length && (
@@ -450,14 +577,11 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         <img src="/cat.svg" alt="" />
         Clawket
       </div>
-      <button className="primary" title="新对话  ⌘ N" onClick={() => panel('create')}>
-        <SquarePen />
-        新对话
-      </button>
       <button
-        className={!project && !main ? 'selected' : ''}
+        className={!project && !showRuns && !main ? 'selected' : ''}
         onClick={() => {
           scope('');
+          toggleRuns(false);
           filterBy(0);
           find('');
           close();
@@ -476,7 +600,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           <button
             className="contact"
             key={identity(t)}
-            aria-pressed={!project && main === t}
+            aria-pressed={!project && !showRuns && main === t}
             onClick={() => openChat(t)}
           >
             <img alt="" src={'/' + lookup(t).backend + '.png'} />
@@ -484,52 +608,48 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           </button>
         ))}
         {!!projects.size && <small>项目</small>}
-        {[...projects].map(([id, name]) => (
-          <button
-            key={id}
-            aria-pressed={project === id}
-            onClick={() => {
-              scope(project === id ? '' : id);
-              filterBy(0);
-              find('');
-              close();
-            }}
-          >
-            <Folder />
-            <span>{name}</span>
-            {[...projects.values()].filter((n) => n === name).length > 1 && (
-              <img
-                className="tiny"
-                alt={names[lookup(sessions.find((t) => projectKey(t) === id)!).backend]}
-                src={'/' + lookup(sessions.find((t) => projectKey(t) === id)!).backend + '.png'}
-              />
-            )}
-          </button>
-        ))}
+        {[...projects]
+          .sort(([a, x], [b, y]) => x.localeCompare(y, 'zh-CN') || a.localeCompare(b))
+          .map(([id, name]) => (
+            <button
+              key={id}
+              aria-pressed={project === id}
+              onClick={() => {
+                scope(project === id ? '' : id);
+                toggleRuns(false);
+                filterBy(0);
+                find('');
+                close();
+              }}
+            >
+              <Folder />
+              <span>{name}</span>
+              {[...projects.values()].filter((n) => n === name).length > 1 && (
+                <img
+                  className="tiny"
+                  alt={names[lookup(sessions.find((t) => projectKey(t) === id)!).backend]}
+                  src={'/' + lookup(sessions.find((t) => projectKey(t) === id)!).backend + '.png'}
+                />
+              )}
+            </button>
+          ))}
       </div>
-      <button onClick={() => panel('computers')}>
-        <Monitor />
-        其他电脑
-      </button>
-      {!!locals.length && (
-        <button onClick={() => panel('invite')}>
-          <QrCode />
-          连接手机
+      {sessions.some(mirror) && (
+        <button
+          className={'runs' + (showRuns ? ' selected' : '')}
+          aria-pressed={showRuns}
+          onClick={() => {
+            scope('');
+            find('');
+            filterBy(0);
+            toggleRuns(!showRuns);
+            close();
+          }}
+        >
+          <HistoryIcon />
+          OpenClaw 运行记录
         </button>
       )}
-      <button onClick={() => panel('web')}>
-        <Globe />
-        在网页上打开
-      </button>
-      <button onClick={() => panel('access')}>
-        <SlidersHorizontal />
-        设备与权限{!!pending.length && <b className="badge">{pending.length}</b>}
-      </button>
-      <button className="machine" onClick={() => panel('devices')}>
-        <Monitor />
-        <span title={machine}>这台电脑</span>
-        <i className={offline ? 'off' : ''} />
-      </button>
     </>
   );
   if (needsSetup && modal !== 'computers')
@@ -540,12 +660,11 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             <img src="/cat.svg" alt="" />
             Clawket
           </div>
-          <h1>从这台电脑开始</h1>
+          <h1>{available.length ? '连接你的 Agent' : '从这台电脑开始'}</h1>
           <p>
-            {' '}
-            {agents.some((a) => a.installed)
-              ? '选择常用的 Agent，找回这台电脑上的对话。之后可以扫码连接手机。'
-              : '先打开 ChatGPT 里的 Codex，或在 Claude 里进入 Code 并登录，再点下方刷新。也可以接入另一台电脑。'}
+            {available.length
+              ? '连接后可以查看已有对话，不会自动发送消息。'
+              : '先打开 ChatGPT 里的 Codex，或在 Claude 里进入 Code 并登录。也可以接入另一台电脑。'}
           </p>
           {devices}
           <button className="secondary" onClick={() => panel('computers')}>
@@ -554,8 +673,20 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           </button>
           {warning}
           <div className="note">
-            {working ? '正在连接…' : '已安装的 Agent 没有出现？'}
-            {refreshButton}
+            {working ? (
+              '正在连接…'
+            ) : (
+              <button
+                onClick={() =>
+                  run(async () => {
+                    await refresh(true);
+                  })
+                }
+              >
+                <RotateCw />
+                重新检查
+              </button>
+            )}
           </div>
         </div>
       </main>
@@ -587,31 +718,68 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                 <PanelLeft />
               </button>
             )}
-            <h1 className="fill">{projects.get(project) || '对话'}</h1>
+            <h1 className="fill">{showRuns ? '运行记录' : projects.get(project) || '对话'}</h1>
+            {(project || showRuns) && (
+              <button
+                className="subtle"
+                onClick={() => {
+                  scope('');
+                  toggleRuns(false);
+                  filterBy(0);
+                  find('');
+                }}
+              >
+                全部对话
+              </button>
+            )}
             {local && (
-              <button aria-label="新对话" className="hamburger link" onClick={() => panel('create')}>
+              <button
+                aria-label="新对话"
+                className="composeButton link"
+                title="新对话  ⌘ N"
+                onClick={() => panel('create')}
+              >
                 <SquarePen />
+                <span>新对话</span>
               </button>
             )}
           </header>
-          <label className="search">
+          <div className="search">
             <Search />
             <input
               ref={searchRef}
               type="search"
               placeholder="搜索项目或对话"
+              aria-label="搜索项目或对话"
               value={search}
               onChange={(e) => find(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Enter' && search.trim() && result[0]) {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                  openChat(result[0]);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  find('');
+                  e.currentTarget.blur();
+                }
+              }}
             />
             {refreshButton}
-          </label>
+          </div>
           <div className="filters">
             {filters.map((name, i) => {
-              const count = matches.filter(predicates[i]).length;
+              if ((!local && i === 1) || (showRuns && i === 1)) return null;
+              const count = matches.filter((t) => (!showRuns || mirror(t)) && predicates[i](t)).length;
               return (
                 <button key={name} aria-pressed={i === filter} onClick={() => filterBy(i)}>
                   {name}
-                  {i > 0 && !!count && <b>{count}</b>}
+                  {i > 0 && !!count && (
+                    <b className={i === 1 ? 'pendingCount' : undefined} aria-label={count + ' 条'}>
+                      {count > 99 ? '99+' : count}
+                    </b>
+                  )}
                 </button>
               );
             })}
@@ -623,37 +791,37 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               <ChevronRight />
             </button>
           )}
-          {offline && (
-            <div className="notice">
-              <WifiOff />
-              正在重新连接…
-            </div>
-          )}
           <div ref={roster} className="list">
             {result.map((t) => {
               const mark = identity(t),
-                draft = drafts.current.get(mark);
+                draft = draftPreview(drafts.current.get(mark));
+              const agent = lookup(t);
+              const title = listTitle(t, agent);
+              const origin = [t.project?.name, agent.machine].filter(Boolean).join(' · ');
               return (
                 <button className="entry" key={mark} aria-current={thread === t} onClick={() => go(t)}>
-                  <Avatar agent={lookup(t)} />
+                  <Avatar agent={agent} />
                   <span className="fill">
                     <span className="line">
-                      <strong>{t.title}</strong>
+                      <strong title={title}>{title}</strong>
+                      {t.mode === 'watch' && <LockKeyhole aria-label="只读" className="watch" />}
                       {pinned(t) && <Pin className="pinMark" aria-label="已置顶" />}
-                      <time>{clock(t.updated)}</time>
+                      {agent.reconnecting ? (
+                        <CloudOff className="watch" aria-label="正在重新连接" />
+                      ) : (
+                        <time>{clock(t.updated)}</time>
+                      )}
                     </span>
-                    <small>
-                      {t.direct === 'main' ? '主对话' : t.project?.name || names[lookup(t).backend]} ·{' '}
-                      {lookup(t).machine || hostName}
-                      {t.mode === 'watch' && <LockKeyhole />}
-                    </small>
-                    <span className="line">
-                      <span className={t.active && !needing(t) ? 'link' : ''}>
-                        {draft?.text ? (
+                    <span className="line preview">
+                      {origin && (
+                        <span className="origin" title={origin}>
+                          {origin}
+                        </span>
+                      )}
+                      <span className={t.active && !needing(t) && agent.connected ? 'link' : ''}>
+                        {draft ? (
                           <>
-                            <em>
-                              {draft.receipt === 'unknown' ? '发送待确认' : draft.pending ? '发送中' : '草稿'}
-                            </em>
+                            <em>{draft.label}</em>
                             {draft.text}
                           </>
                         ) : (
@@ -666,19 +834,19 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                                     ? '等你回答'
                                     : '待确认'}
                               </em>
-                            ) : t.active ? (
+                            ) : t.active && agent.connected ? (
                               <i />
                             ) : null}
                             {(!needing(t) &&
                               !t.active &&
                               previews.current.get(mark)?.time === t.updated &&
                               previews.current.get(mark)?.text) ||
-                              t.preview ||
+                              previewText(t.preview) ||
                               (t.active ? '进行中' : t.direct === 'main' ? '发送第一条消息' : '查看对话')}
                           </>
                         )}
                       </span>
-                      {unread(t) && <i />}
+                      {unread(t) && !agent.reconnecting && <i aria-label="未读" />}
                     </span>
                   </span>
                 </button>
@@ -686,19 +854,20 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             })}
             {!sessions.length && (
               <Empty title="还没有对话">
-                <button onClick={() => panel('create')}>开始新对话</button>
+                {local && <button onClick={() => panel('create')}>开始新对话</button>}
               </Empty>
             )}
             {!!sessions.length && !result.length && (
               <Empty title={filter === 1 ? '暂时没有待办' : filter === 3 ? '暂时没有新变化' : '没有找到对话'}>
-                {filter === 3 ? (
-                  <p>打开应用后更新的对话会出现在这里。</p>
+                {filter === 3 && !search && !project ? (
+                  <p>新消息会出现在这里。</p>
                 ) : (
                   <button
                     onClick={() => {
                       find('');
                       filterBy(0);
                       scope('');
+                      toggleRuns(false);
                     }}
                   >
                     查看全部
@@ -707,6 +876,26 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               </Empty>
             )}
           </div>
+          {local && (
+            <footer className="connections">
+              <button className="machine" onClick={() => panel('devices')}>
+                <Monitor />
+                设备与连接
+                <i className={offline || !locals.length ? 'off' : ''} />
+              </button>
+              <button
+                className="libraryButton"
+                aria-label="最近交付物"
+                title="最近交付物"
+                onClick={() => panel('library')}
+              >
+                <FolderOpen />
+              </button>
+              <button aria-label="设备与权限" title="设备与权限" onClick={() => panel('access')}>
+                <SlidersHorizontal />
+              </button>
+            </footer>
+          )}
         </section>
       )}
       {!local && (
@@ -717,11 +906,10 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           </div>
           <small>{data.write ? '允许发送' : '只读'} · 临时访问</small>
           <button
-            onClick={() =>
-              void api('exit')
-                .catch(() => {})
-                .finally(link.leave)
-            }
+            onClick={() => {
+              void api('exit').catch(() => {});
+              link.leave();
+            }}
           >
             结束访问
           </button>
@@ -743,7 +931,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           local={local}
           write={data.write}
           machine={current.machine || hostName}
-          offline={offline}
+          offline={offline || !current.connected}
           tick={tick}
           refresh={() => refresh(true)}
           back={() => open(false)}
@@ -771,7 +959,12 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             if (local && !current.machine && lastRead.current !== JSON.stringify([k, thread.updated])) {
               const mark = JSON.stringify([k, thread.updated]);
               lastRead.current = mark;
-              void api('read', { id: thread.id, key: thread.key, updated: thread.updated }).catch(() => {
+              void api('read', {
+                id: thread.id,
+                key: thread.key,
+                epoch: current.epoch,
+                updated: thread.updated,
+              }).catch(() => {
                 if (lastRead.current === mark) lastRead.current = '';
               });
             }
@@ -803,12 +996,18 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       {modal && (
         <Popup
           close={close}
+          stable={
+            (modal === 'create' &&
+              (direct.length + choices.length + availableGateways.length > 4 ||
+                choices.some((a) => a.projects.length > 6))) ||
+            (modal === 'others' && (current?.sessions.length ?? 0) > 6)
+          }
           title={
             {
               others: (main?.title || '') + ' · 其他会话',
               library: '最近交付物',
-              devices: '本机 Agent',
-              create: '新对话',
+              devices: '设备与连接',
+              create: chosen?.projects.length ? names[chosen.backend] + ' · 选择项目' : '新对话',
               invite: '连接手机',
               access: '设备与权限',
               web: '在网页上打开',
@@ -899,7 +1098,9 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                     <strong>从本机共享</strong>
                     {ticket && ticket.expires > now ? (
                       <>
-                        <p>邀请 90 秒内有效，只能用一次。请私下交给你信任的电脑，任何拿到邀请的人都可能接入。</p>
+                        <p>
+                          邀请 90 秒内有效，只能用一次。请私下交给你信任的电脑，任何拿到邀请的人都可能接入。
+                        </p>
                         <button
                           className="secondary"
                           onClick={() =>
@@ -941,7 +1142,11 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                           </select>
                         )}
                         <label className="check">
-                          <input type="checkbox" checked={allowWrite} onChange={(e) => permit(e.target.checked)} />
+                          <input
+                            type="checkbox"
+                            checked={allowWrite}
+                            onChange={(e) => permit(e.target.checked)}
+                          />
                           允许发送指令
                         </label>
                         <p>共享包括历史和工具结果，审批保留在本机。可在「设备与权限」随时撤销。</p>
@@ -950,10 +1155,14 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                           disabled={!destination}
                           onClick={() =>
                             run(async () => {
-                              const t = sessions.find((t) => identity(t) === destination)!;
+                              const t = writableSources.find((t) => identity(t) === destination);
+                              if (!t) return warn('对话暂时不可用，请重新选择。');
                               issued(
                                 await api<{ invitation: string; expires: number; id: string }>('offer', {
                                   ip,
+                                  scope: destination,
+                                  epoch: lookup(t).epoch,
+                                  connections: approvalVersion.current,
                                   id: t.id,
                                   key: t.key,
                                   write: allowWrite,
@@ -977,6 +1186,23 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             {modal === 'nav' && <div className="mini">{nav}</div>}
             {modal === 'devices' && (
               <>
+                <div className="deviceLinks">
+                  {!!locals.length && (
+                    <button onClick={() => panel('invite')}>
+                      <QrCode />
+                      连接手机
+                    </button>
+                  )}
+                  <button onClick={() => panel('web')}>
+                    <Globe />
+                    在网页上打开
+                  </button>
+                  <button onClick={() => panel('computers')}>
+                    <Monitor />
+                    其他电脑
+                  </button>
+                </div>
+                <p className="deviceLabel">这台电脑</p>
                 {devices}
                 <button
                   className="secondary"
@@ -993,7 +1219,9 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             )}
             {modal === 'web' && (
               <>
-                <p>在浏览器中申请访问，再回到这里核对数字。只分享你选中的对话，默认只读，30 分钟后自动结束。</p>
+                <p>
+                  在浏览器中申请访问，再回到这里核对数字。只分享你选中的对话，默认只读，30 分钟后自动结束。
+                </p>
                 <p className="address">{data.url}</p>
                 {data.url?.startsWith('http:') && (
                   <p>当前网址仅限这台电脑。要从其他地方访问，请先配置专用 HTTPS 入口。</p>
@@ -1089,8 +1317,18 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                             className="primary"
                             onClick={() =>
                               run(async () => {
-                                const t = sessions.find((t) => identity(t) === target)!;
-                                await api('grant', { grant: g.id, id: t.id, key: t.key, write, additional });
+                                const t = writableSources.find((t) => identity(t) === target);
+                                if (!t) return warn('对话暂时不可用，请重新选择。');
+                                await api('grant', {
+                                  grant: g.id,
+                                  scope: target,
+                                  epoch: lookup(t).epoch,
+                                  connections: approvalVersion.current,
+                                  id: t.id,
+                                  key: t.key,
+                                  write,
+                                  additional,
+                                });
                                 permit(false);
                                 await refresh();
                               })
@@ -1126,7 +1364,8 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               ) : (
                 <>
                   <p>
-                    选择手机要连接的 Agent。连接后请保持电脑唤醒，Mac 上关掉窗口仍可使用，退出应用会断开内嵌服务。
+                    选择手机要连接的 Agent。连接后请保持电脑唤醒，Mac
+                    上关掉窗口仍可使用，退出应用会断开内嵌服务。
                   </p>
                   {locals.map((a) => (
                     <button
@@ -1144,14 +1383,15 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                     </button>
                   ))}
                   <p>
-                    生成新码会让上一个未使用的码失效。官方服务最多保留 8 台设备的凭据，超出后最早的设备需重新配对。
+                    生成新码会让上一个未使用的码失效。官方服务最多保留 8
+                    台设备的凭据，超出后最早的设备需重新配对。
                   </p>
                   <button
                     className="primary wide"
                     disabled={!chosen}
                     onClick={() =>
                       run(async () => {
-                        qr(await api<Invite>('invite', { id: which }));
+                        qr(await api<Invite>('invite', { id: which, epoch: chosen?.epoch }));
                         time(Date.now());
                       })
                     }
@@ -1178,6 +1418,18 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                       aria-label="搜索其他会话"
                       value={otherQuery}
                       onChange={(e) => searchOthers(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === 'Enter' &&
+                          !e.nativeEvent.isComposing &&
+                          e.keyCode !== 229 &&
+                          otherQuery.trim() &&
+                          others[0]
+                        ) {
+                          e.preventDefault();
+                          openChat(others[0]);
+                        }
+                      }}
                     />
                   </label>
                 )}
@@ -1194,7 +1446,18 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                 ))}
               </>
             )}
-            {modal === 'create' && (
+            {modal === 'create' && chosen?.create && !!chosen.projects.length && (
+              <ChooseProject
+                key={chosen.id}
+                agent={chosen}
+                back={() => {
+                  warn('');
+                  select('');
+                }}
+                create={create}
+              />
+            )}
+            {modal === 'create' && (!chosen?.create || !chosen.projects.length) && (
               <>
                 {direct.map((t) => (
                   <div className="directChoice" key={identity(t)}>
@@ -1224,36 +1487,24 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                   </button>
                 ))}
                 {choices.map((a) => (
-                  <button className="choice" aria-pressed={which === a.id} key={a.id} onClick={() => select(a.id)}>
+                  <button
+                    className="choice"
+                    key={a.id}
+                    onClick={() => (a.projects.length ? select(a.id) : create(undefined, a))}
+                  >
                     <Avatar agent={a} />
                     <span className="fill">
                       {names[a.backend]}
                       {a.project ? ' · ' + a.project : ''}
                       <small>{a.projects.length ? '选择项目' : '开始新对话'}</small>
                     </span>
-                    {which === a.id ? <Check /> : <ChevronRight />}
+                    {a.projects.length ? <ChevronRight /> : <Plus />}
                   </button>
                 ))}
                 <button className="secondary" onClick={() => panel('devices')}>
                   <Plus />
                   连接其他 Agent
                 </button>
-                {chosen &&
-                  (chosen.projects.length ? (
-                    <>
-                      <p>选择{hostName}上的项目</p>
-                      {chosen.projects.map((p) => (
-                        <button className="choice" disabled={!p.available} key={p.id} onClick={() => create(p.id)}>
-                          <Folder />
-                          {p.name}
-                        </button>
-                      ))}
-                    </>
-                  ) : (
-                    <button className="primary wide" onClick={() => create()}>
-                      开始对话
-                    </button>
-                  ))}
               </>
             )}
             {modal === 'forward' && (
@@ -1261,7 +1512,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                 <p>只带上这段文字，到目标对话后可以编辑和发送。</p>
                 <textarea rows={4} value={text} onChange={(e) => pass(e.target.value)} />
                 {[...direct, ...sessions.filter((t) => !direct.includes(t))]
-                  .filter((t) => t !== thread && t.mode !== 'watch')
+                  .filter((t) => t !== thread && lookup(t).connected && t.mode !== 'watch')
                   .map((t) => (
                     <button
                       key={identity(t)}
@@ -1269,11 +1520,12 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                       disabled={!text.trim()}
                       onClick={() => {
                         const before = drafts.current.get(identity(t));
-                        if (before?.pending || before?.receipt === 'unknown') {
+                        if (before?.pending || (before && unresolved(before))) {
                           warn('目标对话还有消息待核对。');
                           return;
                         }
                         drafts.current.set(identity(t), {
+                          epoch: lookup(t).epoch ?? 0,
                           ...before,
                           text: [
                             before?.text,
