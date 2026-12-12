@@ -65,7 +65,7 @@ const styles = StyleSheet.create({
   filters: { marginHorizontal: Space.lg, marginBottom: Space.sm, gap: Space.sm },
   tabs: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
   tab: {
-    minHeight: HitSize.lg, minWidth: HitSize.md, maxWidth: '100%', paddingHorizontal: Space.sm,
+    minHeight: HitSize.lg, minWidth: HitSize.md, maxWidth: '100%', paddingHorizontal: Space.xs,
     borderRadius: Radius.full, justifyContent: 'center', alignItems: 'center',
   },
   indicator: { position: 'absolute', bottom: Space.xs, width: Space.xl, height: Space.xs, borderRadius: Radius.full },
