@@ -1,3 +1,5 @@
+import { NativeQueue } from './NativeQueue';
+import { nativeQueueAdapter, unconfirmedQueue } from './native-queue';
 import { AgentQuestions } from './AgentQuestions';
 import { ConversationEntry } from './ConversationEntry';
 import { SessionPreferencesService } from '../../services/session-preferences';
@@ -985,40 +987,15 @@ function ThreadScreenContent({
   const agentPlatform = connections.connections.find((connection) => connection.id === connectionId)?.backendKind ?? null;
   // The product holding a conversation, named where the reader must quit it to continue here.
   const continuationProduct = productFaceBrand(agentPlatform);
-
-  return (
-    <>
-      <ThreadView
-        artifactOperations={focused && !locked && !sessionPreview && routeIsActive ? adapter?.artifacts : undefined}
-        connectionFailure={{
-          scope: `${connectionId}:${agentId}`,
-          name: connections.connections.find((item) => item.id === connectionId)?.label ?? agentName,
-          lastReadyAt: connections.connectionDetails[connectionId]?.lastReadyAt,
-          onManage: () => navigation.navigate('Connection', { connectionId }),
-          message: paused ? t('Connection paused', { ns: 'config' }) : undefined,
-        }}
-        connectingLabel={controller.connectionState !== 'ready' ? t('Connecting', { ns: 'common' }) : undefined}
-        chatAppearance={app.chatAppearance}
-        chatFontSize={app.chatFontSize}
-        showAgentAvatar={app.showAgentAvatar}
-        onOpenModelPicker={!sessionPreview && capabilities.models ? () => { controller.composerRef.current?.blur(); Keyboard.dismiss(); controller.openModelPicker(); } : undefined}
-        agentId={agentId}
-        agentName={agentName}
-        sessionKey={controller.sessionKey ?? sessionKey}
-        scrollToBottomRequestAt={controller.scrollToBottomRequestAt}
-        messageSubmittedAt={controller.messageSubmittedAt}
-        agentEmoji={agentEmoji}
-        agentAvatarUrl={agentAvatarUrl}
-        agentPlatform={agentPlatform}
-        sessionTitle={currentSession?.title ?? currentSession?.label}
-        isMainSession={mainConversation}
-        model={controller.currentModelHeaderLabel}
-        modelDisplayName={controller.currentModelDisplayName}
-        activityLabel={controller.activityLabel}
-        runWorkIdentity={controller.runWorkIdentity}
-        interactionAttention={rosterSession ? rosterSession.attention : currentSession?.attention}
-        capabilities={timelineCapabilities}
-        readOnlyFooter={nativeReadOnly && !sessionPreview ? <View style={{ padding: Space.lg, paddingBottom: Math.max(insets.bottom, Space.lg), gap: Space.md }}>
+  const queueAdapter = nativeReadOnly && !sessionPreview && !locked ? nativeQueueAdapter(connections, route.params) : null;
+  const queueScope = JSON.stringify([connectionId, agentId, sessionKey]);
+  const receiptAdapter = !locked && !sessionPreview ? nativeQueueAdapter(connections, route.params, 'receipt') : null;
+  const [offeredQueue, setOfferedQueue] = useState<string | null>(null);
+  // Keep the draft and any uncertain receipt through a transport interruption within this chat.
+  useEffect(() => {
+    setOfferedQueue(previous => queueAdapter ? queueScope : previous === queueScope ? previous : null);
+  }, [queueAdapter, queueScope]);
+  const readOnlyFooter = nativeReadOnly && !sessionPreview ? <View style={{ padding: Space.lg, paddingBottom: Math.max(insets.bottom, Space.lg), gap: Space.md }}>
           <Text testID="native-session-read-only-hint" style={{ fontSize: FontSize.secondary, color: theme.colors.inkSecondary, textAlign: 'center' }}>
             {blockedReason === 'in_use' && !nativeBranch && continuationProduct
               ? stillOpenAfterCheck
@@ -1064,7 +1041,49 @@ function ThreadScreenContent({
             ? t('{{app}} on your computer is running a task. Try again when it finishes, or continue in a copy.', { app: holderApp })
             : t('{{app}} on your computer didn’t quit. Try again, or continue in a copy.', { app: holderApp })} /> : null}
           {branchError ? <Banner tone="bad" message={t('Could not update this request. Try again.')} /> : null}
-        </View> : undefined}
+        </View> : undefined;
+
+
+  return (
+    <>
+      <ThreadView
+        artifactOperations={focused && !locked && !sessionPreview && routeIsActive ? adapter?.artifacts : undefined}
+        connectionFailure={{
+          scope: `${connectionId}:${agentId}`,
+          name: connections.connections.find((item) => item.id === connectionId)?.label ?? agentName,
+          lastReadyAt: connections.connectionDetails[connectionId]?.lastReadyAt,
+          onManage: () => navigation.navigate('Connection', { connectionId }),
+          message: paused ? t('Connection paused', { ns: 'config' }) : undefined,
+        }}
+        connectingLabel={controller.connectionState !== 'ready' ? t('Connecting', { ns: 'common' }) : undefined}
+        chatAppearance={app.chatAppearance}
+        chatFontSize={app.chatFontSize}
+        showAgentAvatar={app.showAgentAvatar}
+        onOpenModelPicker={!sessionPreview && capabilities.models ? () => { controller.composerRef.current?.blur(); Keyboard.dismiss(); controller.openModelPicker(); } : undefined}
+        agentId={agentId}
+        agentName={agentName}
+        sessionKey={controller.sessionKey ?? sessionKey}
+        scrollToBottomRequestAt={controller.scrollToBottomRequestAt}
+        messageSubmittedAt={controller.messageSubmittedAt}
+        agentEmoji={agentEmoji}
+        agentAvatarUrl={agentAvatarUrl}
+        agentPlatform={agentPlatform}
+        sessionTitle={currentSession?.title ?? currentSession?.label}
+        isMainSession={mainConversation}
+        model={controller.currentModelHeaderLabel}
+        modelDisplayName={controller.currentModelDisplayName}
+        activityLabel={controller.activityLabel}
+        runWorkIdentity={controller.runWorkIdentity}
+        interactionAttention={rosterSession ? rosterSession.attention : currentSession?.attention}
+        capabilities={timelineCapabilities}
+        readOnlyFooter={(queueAdapter || offeredQueue === queueScope || unconfirmedQueue(receiptAdapter, route.params)) && !locked && !sessionPreview ? (
+          <NativeQueue key={queueScope}
+            adapter={queueAdapter} receiptAdapter={receiptAdapter} target={route.params}
+            onQueued={controller.onNativeQueueAccepted} bottomInset={insets.bottom}
+            enabled={focused && !checkingNative && !branching && !quittingHolder && !holderQuitConfirm}>
+            {readOnlyFooter}
+          </NativeQueue>
+        ) : readOnlyFooter}
         state={state}
         messages={visibleMessages}
         sessionPreview={sessionPreview ? {

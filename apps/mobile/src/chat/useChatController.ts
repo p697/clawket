@@ -1140,7 +1140,8 @@ export function useChatController({
   const requestVisibleHistoryReload = useCallback(
     async (sessionKey: string, reason: string) => {
       const scope = sendScopeRef.current;
-      const afterNativeWrite = reason === 'post-stream' || reason === 'steer-accepted';
+      const acceptedInput = reason === 'steer-accepted' || reason === 'queue-accepted';
+      const afterNativeWrite = reason === 'post-stream' || acceptedInput;
       const inFlight = historyReloadInFlightRef.current;
       if (inFlight && inFlight.sessionKey === sessionKey) {
         if (afterNativeWrite) {
@@ -1149,11 +1150,11 @@ export function useChatController({
           await inFlight.promise.catch(() => 0);
           if (sessionKeyRef.current !== sessionKey
             || (reason === 'post-stream' && currentRunIdRef.current)
-            || (reason === 'steer-accepted' && (!scope.active || sendScopeRef.current !== scope))) return 0;
+            || (acceptedInput && (!scope.active || sendScopeRef.current !== scope))) return 0;
           // Multiple accepted inputs may have waited for this same older read.
           // The first fresh read already follows all of those native writes.
           const following = historyReloadInFlightRef.current;
-          if (reason === 'steer-accepted' && following?.sessionKey === sessionKey
+          if (acceptedInput && following?.sessionKey === sessionKey
             && following.promise !== inFlight.promise) return following.promise;
         } else {
           if (showDebug) dbg(`historyReload:reuse session=${sessionKey} reason=${reason}`);
@@ -1187,6 +1188,24 @@ export function useChatController({
     },
     [dbg, history, showDebug],
   );
+
+  // The native application owns execution. A short turn can finish between activity polls.
+  // Coalesce one trailing canonical read without manufacturing a run or an optimistic message.
+  const queueRead = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (queueRead.current) clearTimeout(queueRead.current);
+    queueRead.current = null;
+  }, [adapter, history.sessionKey]);
+  const onNativeQueueAccepted = useCallback((key: string) => {
+    const scope = sendScopeRef.current;
+    if (!scope.active || key !== sessionKeyRef.current || !adapter?.capabilities.sessionQueue) return;
+    if (queueRead.current) clearTimeout(queueRead.current);
+    queueRead.current = setTimeout(() => {
+      queueRead.current = null;
+      if (adapter.state !== 'ready' || !scope.active || scope !== sendScopeRef.current || key !== sessionKeyRef.current) return;
+      void requestVisibleHistoryReload(key, 'queue-accepted').catch(() => undefined);
+    }, 2_500);
+  }, [adapter, requestVisibleHistoryReload]);
 
   const restoreRunStateForSession = useCallback(
     (key: string | null) => {
@@ -3914,6 +3933,7 @@ export function useChatController({
     showDebug,
     showAgentAvatar: showAgentAvatar ?? false,
     onRefresh: handleRefresh,
+    onNativeQueueAccepted,
     onLoadMoreHistory: history.onLoadMoreHistory,
     canSend: canSend && !runtimeSettingsBusy && !runtimeSettingsUnconfirmed,
     onSend,

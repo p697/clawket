@@ -1,4 +1,5 @@
 jest.mock('../../theme', () => ({ useAppTheme: () => ({ theme: { colors: { inkSecondary: '#666666' } } }) }));
+jest.mock('./NativeQueue', () => ({ NativeQueue: () => null }));
 jest.mock('./ConversationEntry', () => ({ ConversationEntry: () => require('react').createElement('ConversationEntry') }));
 jest.mock('../../components/ui/Button', () => ({ Button: () => null }));
 jest.mock('../../components/ui/Banner', () => ({ Banner: () => null }));
@@ -401,6 +402,25 @@ describe('ThreadScreen connection container', () => {
     .filter((child): child is React.ReactElement<any> => React.isValidElement(child));
   const readOnlyFooterPart = (testID: string) => readOnlyFooterParts().find(child => child.props.testID === testID);
   const blockedNativeRoster = (sessionKey: string, blocked: Record<string, unknown>) => [{ connection: { id: 'connection-1' }, agents: [{ agent: { agentId: 'atlas' }, sessions: [{ key: sessionKey, source: 'native', ...blocked }] }] }];
+
+  it('puts the negotiated desktop queue first while retaining the copy and holder actions', () => {
+    const props = createNavigationProps();
+    const key = props.route.params.sessionKey;
+    const desktop = { ...adapter, connection: { ...adapter.connection, id: 'connection-1', backendKind: 'codex' },
+      state: 'ready', capabilities: CAPABILITY_MATRIX.codex, queuePrompt: jest.fn(), releaseSessionHolder: jest.fn() };
+    const roster = blockedNativeRoster(key, { connectionId: 'connection-1', agentId: 'atlas',
+      canContinue: false, canQueue: true, continuationBlockedReason: 'in_use', continuationHolderApp: 'ChatGPT' });
+    mockConnections = { ...mockConnections, activeConnectionId: 'connection-1', activeState: 'ready',
+      activeAdapter: desktop, roster: roster.map(group => ({ ...group, source: 'live' })) };
+    render(<ThreadScreen {...props} />);
+    const footer = mockThreadViewProps?.readOnlyFooter as React.ReactElement<any>;
+    expect(footer.props.adapter).toBe(desktop);
+    expect(footer.props.target.sessionKey).toBe(key);
+    const options = React.Children.toArray(footer.props.children.props.children).filter(React.isValidElement)
+      .map(child => (child.props as { testID?: string }).testID);
+    expect(options).toEqual(expect.arrayContaining(['native-session-copy', 'native-holder-quit']));
+    expect(desktop.queuePrompt).not.toHaveBeenCalled();
+  });
 
   it.each(['pi', 'claude-code'] as const)('explains native %s read-only history and continues it in a titled copy', async (backend) => {
     const props = createNavigationProps();

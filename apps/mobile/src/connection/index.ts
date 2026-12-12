@@ -912,7 +912,7 @@ export class ConnectionCoordinator {
           entry.readyRefresh = null;
           const roster = this.rosterInputs.get(entry.connectionId);
           if (roster?.source === 'live') {
-            this.rosterInputs.set(entry.connectionId, { ...roster, source: 'cache' });
+            this.rosterInputs.set(entry.connectionId, demoteRoster(roster));
           }
         }
         if (state === 'handshaking') entry.failureStage = 'handshake';
@@ -1150,7 +1150,15 @@ export class ConnectionCoordinator {
         agents: connectionAgentDefaultName(currentConnection.backendKind)
           ? cacheSnapshot.agents.map(agent => ({ ...agent, name: currentConnection.label }))
           : cacheSnapshot.agents,
-        sessions: cacheSnapshot.sessions,
+        // Persisted descriptors deliberately discard holder-specific queue grants.
+        // Only the very same live read may restore one after cache normalization.
+        sessions: acceptedSessions.some(row => row.canQueue === true)
+          ? cacheSnapshot.sessions.map((row, index) => {
+            const fresh = acceptedSessions[index];
+            return fresh?.canQueue === true && fresh.key === row.key
+              && fresh.agentId === row.agentId && fresh.connectionId === row.connectionId
+              ? { ...row, canQueue: true } : row;
+          }) : cacheSnapshot.sessions,
         source: 'live',
         syncedAt: cacheSnapshot.savedAt,
         watermarks,
@@ -1179,6 +1187,11 @@ export class ConnectionCoordinator {
     const previous = sessions.find(session => session.key === patch.key);
     const merged = { ...previous, ...patch, connectionId: entry.connectionId };
     if (patch.canContinue === true) delete merged.continuationBlockedReason;
+    // Queue permission is scoped to the exact native holder snapshot. Never inherit it across a recheck.
+    if (patch.canQueue !== true && (patch.canContinue !== undefined || patch.continuationBlockedReason !== undefined
+      || patch.continuationHolderApp !== undefined || patch.archived !== undefined || patch.source !== undefined)) {
+      delete merged.canQueue;
+    }
     // The holder app travels with its reason: a reason without one, or no reason, retires it.
     if (patch.canContinue === true || (patch.continuationBlockedReason !== undefined && patch.continuationHolderApp === undefined)) delete merged.continuationHolderApp;
     // Partial updates cannot invent a conversation or its permitted actions.
@@ -1247,7 +1260,7 @@ export class ConnectionCoordinator {
     }
     const roster = this.rosterInputs.get(entry.connectionId);
     if (roster?.source === 'live') {
-      this.rosterInputs.set(entry.connectionId, { ...roster, source: 'cache' });
+      this.rosterInputs.set(entry.connectionId, demoteRoster(roster));
     }
     try {
       disposeAdapter(entry.adapter);
@@ -1484,6 +1497,19 @@ function freezeConnectionDetails(
 
 function cloneAgents(agents: ReadonlyArray<AgentDescriptor>): AgentDescriptor[] {
   return agents.map((agent) => ({ ...agent }));
+}
+
+// A partial update for one chat can make its whole group live again. Strip every
+// previous holder's transient permission before that can happen on a new socket.
+function demoteRoster(roster: RosterSnapshotInput): RosterSnapshotInput {
+  const sessions = roster.sessions.some(row => row.canQueue !== undefined)
+    ? roster.sessions.map(row => {
+      if (row.canQueue === undefined) return row;
+      const copy = { ...row };
+      delete copy.canQueue;
+      return copy;
+    }) : roster.sessions;
+  return { ...roster, sessions, source: 'cache' };
 }
 
 function cloneSessions(sessions: ReadonlyArray<SessionDescriptor>): SessionDescriptor[] {

@@ -363,6 +363,28 @@ describe('useChatController contract', () => {
     consoleErrorSpy.mockRestore();
   });
 
+  it('coalesces a delayed history read after native queue acceptance without sending or inventing a run', async () => {
+    const adapter = createAdapter('ready', 'codex');
+    const { result, unmount } = renderHook(() => useChatController({ adapter, debugMode: false, showAgentAvatar: true, readOnly: true }));
+    await act(async () => { jest.mocked(useAdapterChatEvents).mock.calls.at(-1)![0].onState?.('ready'); });
+    historyMock.loadHistory.mockClear();
+    act(() => {
+      result.current.onNativeQueueAccepted('agent:main:main');
+      result.current.onNativeQueueAccepted('agent:main:main');
+      result.current.onNativeQueueAccepted('another-chat');
+    });
+    expect(historyMock.loadHistory).not.toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(2500); });
+    expect(historyMock.loadHistory).toHaveBeenCalledTimes(1);
+    expect(historyMock.loadHistory.mock.calls[0][0]).toBe('agent:main:main');
+    expect(adapter.prompt).not.toHaveBeenCalled();
+    expect(result.current.isSending).toBe(false);
+    act(() => { result.current.onNativeQueueAccepted('agent:main:main'); });
+    unmount();
+    await act(async () => { jest.advanceTimersByTime(2500); });
+    expect(historyMock.loadHistory).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['codex', 'hermes', 'pi'] as const)('keeps the chooser available but serializes pending Current acknowledgement for %s', async backend => {
     const adapter = createAdapter('ready', backend);
     const acknowledgement = deferred<void>();

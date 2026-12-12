@@ -557,6 +557,8 @@ The official Pi Preview Registry is environment-checked like OpenClaw/Hermes Pre
 
 ## Codex conversations
 
+The desktop text queue requires exact `sessionQueue: 1` health and live `canQueue: true` on a native, nonarchived conversation held by its computer. Retire the permission on ownership recheck and never restore it from disk. The normal composer stays read-only and copy/quit remain explicit alternatives. Only the separate queue action may call `chat.queue`. A timeout or disconnect permits only a receipt lookup by the original key. A queued receipt triggers a scoped history refresh and never creates an optimistic message, run or completion.
+
 Confirmed reset/delete failures use the session panel’s scoped failure notice and retain the conversation for explicit retry. Discard late errors after the panel or connection scope changes; honor backend-provided `allowedActions` rather than globally forbidding active-session actions.
 
 Tool calls with an optional initial status use that state; omission preserves existing live-start behavior. Carry `statusReported` through canonical history and UI merges so explicitly unknown tools never use the legacy Claude/Pi missing-result running hint. Unknown has no finish timestamp, completion summary, measured duration or tool-settled recovery; direct seq-gap history projections explicitly clear old completion clocks through live/history object merges; only confirmed running tools name current execution. Preserve other backends' legacy events and history behavior.

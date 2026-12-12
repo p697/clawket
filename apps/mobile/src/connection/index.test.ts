@@ -311,10 +311,29 @@ describe('ConnectionCoordinator', () => {
     await harness.coordinator.stop();
   });
 
+  it('retires all queue permissions on connection loss before a partial update can revive them', async () => {
+    const harness = await createHarness();
+    const held = { ...session('alpha', 30), canContinue: false, continuationBlockedReason: 'in_use' as const, canQueue: true };
+    const adapter = createMockAdapter({
+      connection: { ...connectionInput('alpha'), isFreeSlot: true }, agents: [agent('alpha')], sessions: [held],
+    });
+    harness.coordinator.setAdapterFactory(() => adapter);
+    await harness.coordinator.start();
+    const row = () => harness.coordinator.getSnapshot().roster[0].agents[0].sessions[0];
+    expect(row()).toMatchObject(held);
+    const cached = await harness.cache.get('alpha');
+    expect(cached?.sessions[0]).toMatchObject({ key: held.key, canContinue: false });
+    expect(cached?.sessions[0]).not.toHaveProperty('canQueue');
+    adapter.disconnect();
+    expect(row()).toMatchObject({ key: held.key, canContinue: false });
+    expect(row()).not.toHaveProperty('canQueue');
+    await harness.coordinator.stop();
+  });
+
   it('publishes scoped session patches immediately and fences stale roster polling', async () => {
     const harness = await createHarness();
     const created = { ...session('alpha', 30), key: 'new-chat', title: 'New chat', canContinue: false, continuationBlockedReason: 'in_use' as const,
-      continuationHolderApp: 'ChatGPT', project: { id: 'qa', name: 'QA', path: '/qa', available: true } };
+      canQueue: true, continuationHolderApp: 'ChatGPT', project: { id: 'qa', name: 'QA', path: '/qa', available: true } };
     const adapter = createMockAdapter({
       connection: { ...connectionInput('alpha'), isFreeSlot: true },
       agents: [agent('alpha')], sessions: [session('alpha', 20)],
@@ -340,12 +359,14 @@ describe('ConnectionCoordinator', () => {
     adapter.replayTimeline(1.5);
     expect(rows().find(row => row.key === created.key)).toMatchObject({ continuationBlockedReason: 'in_use' });
     expect(rows().find(row => row.key === created.key)).not.toHaveProperty('continuationHolderApp');
+    expect(rows().find(row => row.key === created.key)).not.toHaveProperty('canQueue');
     adapter.replayTimeline(1.6);
     expect(rows().find(row => row.key === created.key)).toMatchObject({ continuationHolderApp: 'ChatGPT' });
     adapter.replayTimeline();
     expect(rows().find(row => row.key === created.key)).toMatchObject({ title: 'Updated title', project: created.project });
     expect(rows().find(row => row.key === created.key)).not.toHaveProperty('continuationBlockedReason');
     expect(rows().find(row => row.key === created.key)).not.toHaveProperty('continuationHolderApp');
+    expect(rows().find(row => row.key === created.key)).not.toHaveProperty('canQueue');
     expect(rows()).toHaveLength(2);
     pending.resolve([session('alpha', 20)]);
     await refresh;

@@ -268,6 +268,7 @@ describe('negotiated session catalog', () => {
 
   it.each([
     ['canContinue', { canContinue: 'false' }],
+    ['canQueue', { canQueue: 'true' }],
     ['source', { source: 'other' }],
     ['attention', { attention: false }],
     ['attention enum', { attention: 'unknown' }],
