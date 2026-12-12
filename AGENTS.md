@@ -54,6 +54,7 @@ Owner decision 2026-09-30. Every agent completes this loop itself and stops only
 
 | Path | Role |
 |------|------|
+| `apps/desktop` | Electron desktop app and the scoped browser client. See `docs/4.0/desktop-web.md` and workspace rules. |
 | `apps/mobile` | Default React Native iOS and Android app |
 | `apps/ios` | Independent experimental native iOS app |
 | `packages/apple` | Swift modules for the native iOS experiment |

@@ -1,0 +1,77 @@
+import type { AgentQuestion, ApprovalRequest, ChatMessage, SessionDescriptor } from '@clawket/agent-protocol';
+
+export const names = {
+  codex: 'Codex',
+  'claude-code': 'Claude Code',
+  openclaw: 'OpenClaw',
+  hermes: 'Hermes',
+  pi: 'Pi',
+  'deepseek-harness': 'DeepSeek Harness',
+};
+export type Backend = keyof typeof names;
+export type Device = {
+  id: string;
+  backend: Backend;
+  label: string;
+  installed: boolean;
+  connected: boolean;
+  project?: string;
+  issue?: string;
+};
+export type Project = { id: string; name: string; available: boolean };
+export type Thread = {
+  id: string;
+  key: string;
+  title: string;
+  preview: string;
+  project?: Project;
+  updated: number;
+  active: boolean;
+  attention?: SessionDescriptor['attention'];
+  origin?: string;
+  mode: 'queue' | 'send' | 'watch';
+  reason?: string;
+};
+export type Agent = Device & {
+  machine?: string;
+  sessions: Thread[];
+  projects: Project[];
+  create: boolean;
+  images: boolean;
+};
+export type Grant = {
+  peer?: boolean;
+  id: string;
+  expires: number;
+  code: string;
+  thread?: string;
+  write?: boolean;
+};
+export type Workspace = {
+  local: boolean;
+  write: boolean;
+  machine: string;
+  url?: string;
+  addresses?: string[];
+  grants: Grant[];
+  agents: Agent[];
+  version: number;
+};
+export type Approval = Extract<ApprovalRequest, { kind: 'exec' }>;
+export type History = {
+  messages: ChatMessage[];
+  approvals: Approval[];
+  questions: AgentQuestion[];
+  partial: boolean;
+  run?: { runId: string; text: string; stoppable: boolean };
+  cursor?: string;
+};
+export type Receipt = { status: 'queued' | 'unknown' | 'accepted' | 'rejected' };
+export type Host = {
+  inventory(): Promise<readonly Device[]>;
+  start(id: string, project?: string): Promise<Device>;
+  invite(id: string): Promise<{ qr: string; code?: string; expiresAt?: string }>;
+  call(id: string, method: string, params: Record<string, unknown>): Promise<unknown>;
+  close(): Promise<void>;
+};
+export const identity = (t: Pick<Thread, 'id' | 'key'>) => JSON.stringify([t.id, t.key]);

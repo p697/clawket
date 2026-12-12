@@ -1,0 +1,165 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Access, Denied } from '../src/access';
+import { Chat } from '../src/chat';
+import { serve } from '../src/server';
+import { thread } from '../src/conversations';
+import { identity, type Device, type Host } from '../src/model';
+
+const device: Device = { id: 'codex', backend: 'codex', label: 'Codex', installed: true, connected: true };
+const scope = { id: 'codex', key: '1' };
+function setup() {
+  let held = false;
+  const rpc = vi.fn(async (_id: string, m: string, p: Record<string, unknown>): Promise<unknown> => {
+    switch (m) {
+      case 'health':
+        return { sessionQueue: 1 };
+      case 'projects.list':
+        return [];
+      case 'sessions.list':
+        return ['1', '2'].map((key) => ({
+          key,
+          source: held ? 'native' : 'bridge',
+          canContinue: !held,
+          canQueue: held,
+          continuationBlockedReason: held ? 'in_use' : undefined,
+        }));
+      case 'chat.history':
+        return { key: p.sessionKey, messages: [{ role: 'user', text: 'hi' }] };
+      case 'approvals.list':
+        return [{ sessionKey: '1', approval: { kind: 'exec', id: 'a', command: 'cmd' } }];
+      case 'questions.list':
+        return [{ id: 'q', kind: 'input' }];
+      case 'chat.send':
+        return { runId: 'run' };
+      case 'chat.queue':
+        return { status: 'queued' };
+      default:
+        return {};
+    }
+  });
+  const host: Host = {
+    inventory: async () => [device],
+    start: async () => device,
+    invite: async () => ({ qr: 'payload' }),
+    call: rpc,
+    close: async () => {},
+  };
+  const chat = new Chat(host, { pickDirectory: async () => undefined, openBrowser: () => {} });
+  const request = (op: string, extra = {}, token = chat.access.owner) =>
+    chat.handle(token, { op, ...scope, ...extra }, 'local');
+  const guest = (write = false) => {
+    const g = chat.access.request();
+    chat.access.allow(g.id, identity(scope), write);
+    return g;
+  };
+  return {
+    chat,
+    rpc,
+    request,
+    guest,
+    hold: () => {
+      held = true;
+      chat.invalidate();
+    },
+  };
+}
+afterEach(() => vi.restoreAllMocks());
+describe('temporary browser', () => {
+  it('does not treat the displayed six digits as access', () => {
+    const a = new Access();
+    const g = a.request(100);
+    expect(() => a.get(g.code, 110)).toThrow(Denied);
+    expect(() => a.allow(g.id, 'x', false, 90100)).toThrow(Denied);
+    expect(() => a.get(g.token, 90100)).toThrow(Denied);
+  });
+  it('cannot escalate or read another session, even on the same backend', async () => {
+    const { guest, request, chat } = setup();
+    const g = guest();
+    expect(await request('workspace', {}, g.token)).toMatchObject({
+      local: false,
+      write: false,
+      agents: [{ sessions: [{ key: '1' }] }],
+    });
+    expect(await request('history', {}, g.token)).toMatchObject({ approvals: [], questions: [] });
+    await expect(request('history', { key: '2' }, g.token)).rejects.toThrow(Denied);
+    for (const op of [
+      'invite',
+      'start',
+      'send',
+      'create',
+      'approve',
+      'answer',
+      'abort',
+      'grant',
+      'artifact',
+      'revoke',
+      'chat.send',
+    ]) {
+      await expect(request(op, {}, g.token)).rejects.toThrow();
+    }
+    expect(() => chat.access.allow(g.id, '2', true)).toThrow(Denied);
+    await request('revoke', { grant: g.id });
+    await expect(request('history', {}, g.token)).rejects.toThrow(Denied);
+  });
+  it('revalidates a grant across asynchronous reads', async () => {
+    const { guest, request, chat, rpc } = setup();
+    const g = guest(true);
+    await request('workspace');
+    rpc.mockImplementationOnce(async () => {
+      chat.access.revoke(g.id);
+      return { messages: [] };
+    });
+    await expect(request('history', {}, g.token)).rejects.toThrow(Denied);
+  });
+  it('prevents foreign origins and untrusted paths', async () => {
+    const { chat } = setup();
+    const s = await serve(chat, '.');
+    try {
+      for (const origin of ['https://other.example', s.origin]) {
+        const r = await fetch(s.origin + '/api', {
+          method: 'POST',
+          headers: { origin, 'content-type': 'application/json', 'x-clawket': '1' },
+          body: '{"op":"request"}',
+        });
+        expect(r.status).toBe(origin === s.origin ? 200 : 403);
+      }
+      expect((await fetch(s.origin + '/host.mjs')).status).toBe(403);
+    } finally {
+      s.close();
+    }
+  });
+});
+describe('actions', () => {
+  it('checks live approval IDs and never sends persistent consent', async () => {
+    const { request, rpc } = setup();
+    for (const args of [
+      { ref: 'a', decision: 'allow-always' },
+      { ref: 'x', decision: 'deny' },
+      { ref: 'a', decision: 'deny', key: '2' },
+    ]) {
+      await expect(request('approve', args)).rejects.toThrow(Denied);
+    }
+    await request('approve', { ref: 'a', decision: 'allow-once' });
+    expect(rpc).toHaveBeenLastCalledWith('codex', 'approvals.resolve', { id: 'a', decision: 'allow-once' });
+    await request('answer', { ref: 'q', answer: { value: 'ok', sessionKey: '2' } });
+    expect(rpc).toHaveBeenLastCalledWith(
+      'codex',
+      'questions.respond',
+      expect.objectContaining({ sessionKey: '1', value: 'ok' }),
+    );
+  });
+  it('negotiates queue independently of normal send and preserves the receipt', async () => {
+    const { hold, request, rpc } = setup();
+    const input = { nonce: crypto.randomUUID(), text: 'follow up' };
+    await request('send', input);
+    hold();
+    await expect(request('send', input)).rejects.toThrow(Denied);
+    expect(await request('queue', input)).toEqual({ status: 'queued' });
+    expect(rpc).toHaveBeenLastCalledWith('codex', 'chat.queue', {
+      sessionKey: '1',
+      message: 'follow up',
+      idempotencyKey: input.nonce,
+    });
+    expect(thread(device, { key: '1', source: 'native', canContinue: false } as never, false).mode).toBe('watch');
+  });
+});
