@@ -1621,6 +1621,11 @@ function AppContent({
                         }
                         navigation.navigate('Onboarding', { presentation: 'modal' });
                       }}
+                      onChatCreated={scope => {
+                        if (!canAccessRosterAgent(scope.connectionId, scope.agentId)) return;
+                        setCurrentAgentId(scope.agentId);
+                        navigation.navigate('Thread', { ...scope, from: 'roster' });
+                      }}
                       onCreateAgent={() => {
                         const target = resolveRosterCreateAgentTarget({
                           activeConnectionId: connections.activeConnectionId,

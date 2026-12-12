@@ -333,6 +333,8 @@ Bubble materials apply opacity only to the Agent's bubble; the user's solid acce
 
 ### Roster primary add action
 
+The home header shows Chats at rest. Recovery and connection actions replace that title. Compose beside Search opens the active computer’s project picker or an unlocked Agent list only when the live adapter supports creation. Do not scan projects before a tap. Check the adapter and access again before creation and before navigation. A dismissed or stale sheet cannot navigate. This action is separate from adding a connection.
+
 The roster add entry is a persistent bottom-right ink FloatingButton with the primary size (64 points, 32-point plus). Keep 24-point safe-area offsets and enough list-bottom clearance to scroll the last row fully above it. Header retains Search; preserve the existing add menu, capability checks and subscription handoff. Other floating controls retain their 44-point default.
 
 While the user is not subscribed, the header shows `ProEntryButton` directly after the account button: a 32-point component-owned ink capsule whose hitSlop restores the 44-point target (20-point `Companion` in `inverse` tone playing the `curious` loop + `Pro` in `secondary` semibold) with the shared ink floating chrome and press scale, 8 points from the account control. The Companion keeps its background, reduced-motion and unmount cancellation. It is the one text badge allowed in a header, never overlays the account button, and disappears entirely once subscribed. It opens the shared Pro paywall and never gates roster content itself.
