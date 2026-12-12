@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { object } from './conversations';
 import { Chat } from './chat';
 import { serve } from './server';
-import { createDesktopHost } from './host.mjs';
+import { processHost } from './process-host';
 
 app.setName('Clawket');
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -18,7 +18,6 @@ else
 async function boot() {
   await app.whenReady();
   app.dock?.setIcon(join(dirname(fileURLToPath(import.meta.url)), 'icon.png'));
-  process.env.ELECTRON_RUN_AS_NODE = '1';
   if (process.platform === 'darwin') {
     process.env.PATH = [
       process.env.PATH,
@@ -28,7 +27,7 @@ async function boot() {
       join(homedir(), '.npm-global/bin'),
     ].join(':');
   }
-  const host = createDesktopHost((_id, event) => {
+  const host = processHost((_id, event) => {
     chat.live.observe(_id, event);
     const kind = object(object(event).payload).type;
     if (

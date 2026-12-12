@@ -31,6 +31,12 @@ const node = {
 };
 await build({
   ...node,
+  entryPoints: ['src/child.ts'],
+  outfile: 'dist/child.mjs',
+  external: ['./host.mjs'],
+});
+await build({
+  ...node,
   entryPoints: ['src/main.ts'],
   outfile: 'dist/main.mjs',
   external: ['electron', './host.mjs'],
