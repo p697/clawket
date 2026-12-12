@@ -56,6 +56,8 @@ Optional `AgentDescriptor.entryMode: sessions` declares that an Agent has no pri
 
 `SessionDescriptor.continuationBlockedReason` optionally explains `in_use`, `ownership_unknown`, or `project_unavailable` when original-session input is blocked. Cache it with `canContinue`; it never authorizes takeover, branching or filesystem creation. Missing metadata retains legacy behavior.
 
+Optional `sessionQueue` needs positive runtime negotiation and `canQueue: true` on an unarchived native conversation with `canContinue: false` and `continuationBlockedReason: in_use`. Retire the flag with that reason. Explicit text-only `queuePrompt` and read-only `getQueueReceipt` report native queue acceptance independently of prompt receipts and run events. Never auto-queue a failed send or replay an unknown submission.
+
 Optional `continuationHolderApp` names the desktop app holding an `in_use` conversation when the backend may ask that app to quit (`isSessionHolderAppName`: one short line). It travels with its reason: a reason without it, or `canContinue: true`, retires it. Only an explicit `releaseSessionHolder` request, gated by the runtime-negotiated `sessionHolderRelease` capability and sent after the user confirmed the consequence, acts on it. Expected refusals are results (`busy`, `not_quittable`, `did_not_quit`), not errors.
 
 `SessionDescriptor.attention: input` distinguishes an unanswered Agent question from execution consent. It is display state only; answering remains governed by the exact native request and existing question/approval capabilities.

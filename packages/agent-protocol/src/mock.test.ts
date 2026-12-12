@@ -44,6 +44,15 @@ it('delegates explicit native profile fixtures only while the capability is enab
   expect(createMockAdapter({ ...data, capabilities: { profileManagement: false } }).management?.profile).toBeUndefined();
 });
 
+it('keeps queue receipts independent of runs and gated to Codex', async () => {
+  const codex = { ...connection, backendKind: 'codex' as const };
+  const adapter = createMockAdapter({ connection: codex });
+  expect(await adapter.queuePrompt!('native', 'hello', 'request')).toEqual({ status: 'unknown' });
+  expect(await adapter.getQueueReceipt!('native', 'request')).toEqual({ status: 'unknown' });
+  expect(createMockAdapter({ connection: codex, capabilities: { sessionQueue: false } }).queuePrompt).toBeUndefined();
+  expect(createMockAdapter({ connection, capabilities: { sessionQueue: true } }).getQueueReceipt).toBeUndefined();
+});
+
 it('exposes receipt lookup only where supported and never invents persistence in generic fixtures', async () => {
   for (const backendKind of ['codex', 'claude-code', 'pi'] as const) {
     const adapter = createMockAdapter({ connection: { ...connection, backendKind } });

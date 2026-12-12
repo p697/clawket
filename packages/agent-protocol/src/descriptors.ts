@@ -109,6 +109,8 @@ export interface SessionDescriptor {
   project?: ProjectDescriptor;
   /** Exact native continuation is available; absent preserves legacy read-only semantics. */
   canContinue?: boolean;
+  /** Only present while a held native session can accept explicit queued text. */
+  canQueue?: boolean;
   /** Why original-session input is unavailable; not permission to fork or take over. */
   continuationBlockedReason?: 'in_use' | 'ownership_unknown' | 'project_unavailable';
   /**
