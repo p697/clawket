@@ -194,6 +194,28 @@ function message(
 }
 // One Gateway event can contain prose, calls, or nested tool results.
 // Never stringify private reasoning or display an empty markdown bubble.
+function embeddedFiles(blocks: Row[]): NonNullable<ChatMessage['attachments']> {
+  return blocks.flatMap<NonNullable<ChatMessage['attachments']>[number]>((raw) => {
+    const kind = str(raw.type);
+    if (!['attachment', 'image', 'image_url', 'file', 'video', 'audio'].includes(kind)) return [];
+    const b = kind === 'attachment' ? object(raw.attachment) : raw;
+    const source = object(b.source);
+    const artifactId = str(b.artifactId).trim();
+    if (artifactId.length > 512) return [];
+    const mimeType = str(b.mimeType) || str(b.mime_type) || str(source.media_type) || 'application/octet-stream';
+    const name = str(b.name) || str(b.fileName) || str(b.label) || str(b.alt);
+    const content = str(b.data) || str(source.data) || str(b.content);
+    // Never forward ticket URLs or fetch remote media.
+    return [
+      {
+        type: kind === 'image' || kind === 'image_url' ? 'image' : 'file',
+        mimeType,
+        name: name || undefined,
+        ...(artifactId ? { artifactId } : content ? { content } : {}),
+      },
+    ];
+  });
+}
 function openClawRows(m: Parameters<typeof message>[0], index: number): ChatMessage[] {
   const raw = object(m);
   if (raw.display === false) return [];
@@ -202,6 +224,13 @@ function openClawRows(m: Parameters<typeof message>[0], index: number): ChatMess
   if (stable) base.id = 'gw:' + stable;
   const result: ChatMessage[] = [];
   const blocks = Array.isArray(m.content) ? m.content.map(object) : [];
+  const files = embeddedFiles(blocks).filter(
+    (f) =>
+      !base.attachments?.some((a) =>
+        f.artifactId ? a.artifactId === f.artifactId : !!f.content && f.content === a.content,
+      ),
+  );
+  if (files.length) base.attachments = [...(base.attachments ?? []), ...files];
   const tool = (b: Row, output: boolean, i: number): ChatMessage => {
     const text = output ? blockText(b.content) || str(b.text) : '';
     return {
@@ -211,18 +240,23 @@ function openClawRows(m: Parameters<typeof message>[0], index: number): ChatMess
       timestampMs: base.timestampMs,
       tool: {
         name: str(b.toolName) || str(b.name) || '工具',
-        callId: str(output ? (b.toolCallId ?? b.tool_use_id) : (b.id ?? b.toolCallId)) || undefined,
+        callId:
+          str(b.toolCallId) ||
+          str(b.tool_use_id) ||
+          str(b.tool_call_id) ||
+          (!output || b !== raw ? str(b.id) : undefined) ||
+          undefined,
         status:
           b.isError === true || b.is_error === true
             ? 'error'
-            : output && b.isError === false
+            : output && (b.isError === false || b.is_error === false)
               ? 'success'
               : 'unknown',
-        ...(output ? { output: text || b.result } : { input: b.arguments ?? b.input }),
+        ...(output ? { output: text || (b.output ?? b.result) } : { input: b.arguments ?? b.input }),
       },
     };
   };
-  if (raw.role === 'toolResult' || raw.role === 'tool_result' || (m.toolName && !m.tool)) {
+  if (str(raw.role).toLowerCase().replaceAll('_', '') === 'toolresult' || (m.toolName && !m.tool)) {
     const row = tool(raw, true, 0);
     row.attachments = base.attachments;
     return [row];
@@ -232,8 +266,9 @@ function openClawRows(m: Parameters<typeof message>[0], index: number): ChatMess
     result.push(base);
   }
   blocks.forEach((b, i) => {
-    if (b.type === 'toolCall' || b.type === 'tool_use' || b.type === 'tool_call') result.push(tool(b, false, i));
-    if (b.type === 'toolResult' || b.type === 'tool_result') result.push(tool(b, true, i));
+    const kind = str(b.type).toLowerCase().replaceAll('_', '');
+    if (kind === 'toolcall' || kind === 'tooluse') result.push(tool(b, false, i));
+    if (kind === 'toolresult') result.push(tool(b, true, i));
   });
   return result;
 }

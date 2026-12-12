@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Chat } from '../src/chat';
 import { Denied } from '../src/access';
-import { gatewayTimeline, withEcho } from '../src/transcript';
+import { gatewayOverlap, gatewayTimeline, withEcho } from '../src/transcript';
 import { catalog, history } from '../src/conversations';
 import { identity, type Device, type Host, type Workspace } from '../src/model';
 
@@ -127,6 +127,60 @@ describe('direct chat', () => {
       { role: 'tool', tool: { status: 'unknown', input: { n: 1 } } },
       { role: 'user', attachments: [{ name: 'a' }] },
     ]);
+  });
+  it('preserves embedded files and older tool block spellings without exposing ticket URLs', async () => {
+    const { host, d, call } = fixture();
+    call.mockResolvedValueOnce({
+      messages: [
+        {
+          role: 'assistant',
+          content: [{ type: 'image', artifactId: 'image-7', mimeType: 'image/png', uri: 'private-ticket' }],
+        },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'report' },
+            {
+              type: 'attachment',
+              attachment: { fileName: 'report.txt', source: { media_type: 'text/plain', data: 'eA==' } },
+            },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'toolcall', tool_call_id: 'r', name: 'read', arguments: { path: 'file' } },
+            { type: 'tool_result', tool_call_id: 'r', is_error: false, output: 'ok' },
+          ],
+        },
+      ],
+    });
+    const { messages } = await history(host, d, 'key');
+    expect(JSON.stringify(messages)).not.toContain('private-ticket');
+    expect(gatewayTimeline(messages)).toMatchObject([
+      { role: 'assistant', attachments: [{ type: 'image', artifactId: 'image-7' }] },
+      { text: 'report', attachments: [{ name: 'report.txt', content: 'eA==', mimeType: 'text/plain' }] },
+      { role: 'tool', tool: { name: 'read', input: { path: 'file' }, output: 'ok', status: 'success' } },
+    ]);
+  });
+  it('retains overlapping rows but resets paging after sleep or a transcript change', async () => {
+    const { host, d, call } = fixture();
+    const page = async (start: number, sessionId = 'a') => {
+      call.mockResolvedValueOnce({
+        sessionId,
+        messages: Array.from({ length: 50 }, (_, i) => ({
+          __openclaw: { id: String(start + i) },
+          role: 'assistant',
+          content: 'same',
+        })),
+      });
+      return history(host, d, 'key');
+    };
+    const initial = await page(51);
+    expect(gatewayOverlap(initial, await page(51))).toBe(0);
+    expect(gatewayOverlap(initial, await page(100))).toBe(49);
+    expect(gatewayOverlap(initial, await page(101))).toBe(-1);
+    expect(gatewayOverlap(initial, await page(51, 'b'))).toBe(-1);
   });
   it('joins real offset windows without sending a sessionId, merging a split tool only once', async () => {
     const { host, d, call } = fixture();

@@ -21,7 +21,7 @@ import Markdown from 'react-markdown';
 import type { ChatMessage } from '@clawket/agent-protocol';
 import { type Agent, type Thread, type History, type Receipt, identity, names, isGateway } from './model';
 import { api, Failure } from './client';
-import { gatewayTimeline, recentReply, withEcho, type Echo } from './transcript';
+import { gatewayOverlap, gatewayTimeline, recentReply, withEcho, type Echo } from './transcript';
 import { Question, ApprovalCard } from './questions';
 
 export const Avatar = ({ agent }: { agent: Agent }) => (
@@ -205,6 +205,7 @@ export function Conversation({
   const [pageError, setPageError] = useState('');
   const [loadingPage, setLoadingPage] = useState(false);
   const loaded = useRef(false);
+  const pageGeneration = useRef(0);
   const head = useRef<History | undefined>(undefined);
   const openClaw = agent.backend === 'openclaw';
   const [error, warn] = useState('');
@@ -261,14 +262,16 @@ export function Conversation({
       .then((v) => {
         if (!alive || seq !== calls.current) return;
         const previous = head.current;
-        if (previous?.transcript !== v.transcript) {
-          prepend([]);
-          loaded.current = false;
-          setPageError('');
-        } else if (openClaw && loaded.current && previous && v.messages.length) {
-          // A new reply can push old rows out of the latest 50 while reading older pages.
-          const boundary = previous.messages.findIndex((m) => m.id.startsWith('gw:') && m.id === v.messages[0].id);
-          if (boundary > 0) prepend((rows) => rows.concat(previous.messages.slice(0, boundary)));
+        if (previous && openClaw) {
+          const boundary = gatewayOverlap(previous, v);
+          if (boundary < 0 || (boundary > 0 && !loaded.current)) {
+            pageGeneration.current++;
+            prepend([]);
+            loaded.current = false;
+            setPageError('');
+          } else if (boundary > 0) {
+            prepend((rows) => rows.concat(previous.messages.slice(0, boundary)));
+          }
         }
         head.current = v;
         set(v);
@@ -396,10 +399,12 @@ export function Conversation({
   }, [h, pages, reveal, stale]);
   async function loadEarlier() {
     if (!cursor || loadingPage) return;
+    const generation = pageGeneration.current;
     setLoadingPage(true);
     setPageError('');
     try {
       const page = await api<History>('history', { ...target, cursor });
+      if (generation !== pageGeneration.current) return;
       if (page.transcript !== head.current?.transcript || page.cursor === cursor) {
         setPageError('记录已更新，请刷新后再试。');
         return;
@@ -414,6 +419,7 @@ export function Conversation({
         if (area && area === list.current) area.scrollTop = Math.max(0, area.scrollHeight - distance);
       });
     } catch (e) {
+      if (generation !== pageGeneration.current) return;
       if (e instanceof Failure && e.code === 'history_changed') void refresh().catch(() => {});
       setPageError(e instanceof Failure && e.code === 'history_changed' ? e.message : '更早的消息加载失败');
     } finally {
