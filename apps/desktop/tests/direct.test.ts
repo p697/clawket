@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Chat } from '../src/chat';
 import { Denied } from '../src/access';
-import { catalog } from '../src/conversations';
+import { withEcho } from '../src/transcript';
+import { catalog, history } from '../src/conversations';
 import { identity, type Device, type Host, type Workspace } from '../src/model';
 
 function fixture(
@@ -11,7 +12,7 @@ function fixture(
 ) {
   const d: Device = { id: backend, backend, label: backend, installed: true, connected: true };
   const sessions: Record<string, unknown>[] = [];
-  const call = vi.fn(async (_: string, method: string, params: Record<string, unknown>) => {
+  const call = vi.fn(async (_: string, method: string, params: Record<string, unknown>): Promise<unknown> => {
     switch (method) {
       case 'health':
         return { status: 'ok', capabilities: multi ? ['hermes.multi-session.v2'] : [] };
@@ -46,7 +47,7 @@ function fixture(
   const chat = new Chat(host, { pickDirectory: async () => undefined, openBrowser: () => {} });
   const request = (op: string, p = {}, token = chat.access.owner) =>
     chat.handle(token, { op, id: d.id, ...p }, '');
-  return { sessions, call, request, chat, read: () => catalog(host, d) };
+  return { host, d, sessions, call, request, chat, read: () => catalog(host, d) };
 }
 const nonce = 'abcd1234-abcd-abcd-abcd-abcd12345678';
 
@@ -67,6 +68,24 @@ describe('direct chat', () => {
     });
     expect(call.mock.calls.map((c) => c[1])).not.toContain('projects.list');
     expect(call.mock.calls.map((c) => c[1])).not.toContain('sessions.create');
+  });
+  it('matches OpenClaw transcript user IDs to one local echo without hiding a repeated prompt', async () => {
+    const { host, d, call } = fixture();
+    const key = 'agent:main:main';
+    const next = '12345678-aaaa-bbbb-cccc-000011112222';
+    const row = { role: 'user', content: 'same', idempotencyKey: nonce + ':user' };
+    const raw = {
+      messages: [row, { ...row, role: 'assistant', content: 'reply' }, { ...row, idempotencyKey: 'custom:user' }],
+    };
+    call.mockResolvedValueOnce(raw);
+    const { messages } = await history(host, d, key);
+    expect(messages.map((m) => m.idempotencyKey)).toEqual([nonce, nonce + ':user', 'custom:user']);
+    expect(withEcho(messages, { text: 'same', nonce })).toBe(messages);
+    expect(withEcho(messages, { text: 'same', nonce: next })).toHaveLength(4);
+    call.mockResolvedValueOnce(raw);
+    expect((await history(host, { ...d, backend: 'hermes' }, 'main')).messages[0].idempotencyKey).toBe(
+      nonce + ':user',
+    );
   });
   it('deduplicates a fully scoped main, preserving its state and read-only restrictions', async () => {
     const key = 'agent:one:home';
