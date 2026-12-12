@@ -218,6 +218,8 @@ Default Claude executable discovery prefers the newest runnable Desktop Code hos
 
 ## Codex App Server
 
+`health.sessionQueue: 1` is a separate opt-in for device pairings without Desktop IPC. Offer `canQueue` only after verified external writer refusal plus positive thread/cwd, direct input and queue checks. Keep `chat.queue` explicit and text-only, serialized with ordinary prompts. Persist fingerprints before the single native add. A matched ACK proves queue acceptance only. Keep `chat.queueReceipt` read-only, never turn missing evidence into permission to replay, take over or branch. See `../../docs/3.1/codex.md`.
+
 Codex owned-session reset/delete are available only while no run is pending or active. Publish that restriction through `allowedActions`; a turn-start or Stop acknowledgement does not establish idle state. Keep native imported sessions read-only for these mutations and retain server-side rejection for stale menus.
 
 Native thread provenance does not imply a remote owner after an authorized local resume. Keep subsequent turns and settings on the owning App Server, publish ownership to followers, and repeat owner discovery after process restart. Settings-only resume uses the same ownership proof as continuation. A Bridge-created thread may recover after a proven pre-dispatch Desktop-broker failure only with matching idle history and an explicitly verified native version whose atomic writer lock rejects even an idle competing owner; imported threads and unknown versions still require explicit no-owner. Uncertain dispatch never opens another writer.

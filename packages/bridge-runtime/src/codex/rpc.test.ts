@@ -17,7 +17,9 @@ beforeEach(() => {
     else if(f.method==='rejected')send({id:f.id,error:{code:-32602,message:'secret native detail'}});
     else if(f.method==='workspace-requirements')send({id:f.id,error:{code:-32603,message:'failed to load workspace requirements'}});
     else if(f.method==='workspace-lookalike')send({id:f.id,error:{code:-32603,message:'failed to load workspace requirements: private detail'}});
-    else if(f.method==='writer-busy')send({id:f.id,error:{code:-32603,message:'thread 12345678-1234-1234-1234-123456789abc already has an active writer'}});
+    else if(f.method==='thread/queue/list')send({id:f.id,error:{code:-32601,message:'Method not found'}});
+    else if(f.method==='thread/queue/add')send({id:f.id,error:{code:-32600,message:f.params.message}});
+    else if(f.method==='writer-busy'||f.method==='thread/resume')send({id:f.id,error:{code:-32603,message:'thread 12345678-1234-1234-1234-123456789abc already has an active writer'}});
     else if(f.method==='unloaded')send({id:f.id,error:{code:-32600,message:'thread not loaded: 12345678-1234-1234-1234-123456789abc'}});
     else if(f.method==='unloaded-other')send({id:f.id,error:{code:-32600,message:'thread not loaded: 12345678-1234-1234-1234-123456789abc (and more)'}});
     else if(f.method==='malformed')process.stdout.write('{broken\\n');
@@ -45,6 +47,21 @@ it('reports explicit refusal without exposing native secrets', async () => {
   const other = await rpc.request('unloaded-other').catch(error => error);
   expect(other).toMatchObject({ outcome:'rejected' }); expect(other.code).toBeUndefined();
   await expect(rpc.request('writer-busy')).rejects.not.toThrow('12345678-1234-1234-1234-123456789abc');
+});
+it('confirms a writer refusal only for the exact native resume target', async () => {
+  const threadId = '12345678-1234-1234-1234-123456789abc';
+  await expect(rpc.request('thread/resume', { threadId })).rejects.toMatchObject({ matchesRequestedWriter: true });
+  await expect(rpc.request('thread/resume', { threadId: 'another' })).rejects.toMatchObject({ matchesRequestedWriter: false });
+  await expect(rpc.request('writer-busy', { threadId })).rejects.toMatchObject({ matchesRequestedWriter: false });
+});
+it('distinguishes only definitive queue refusals from ambiguous errors', async () => {
+  const full = 'queue cannot contain more than 100 submissions';
+  await expect(rpc.request('thread/queue/list')).rejects.toMatchObject({ code: 'native_queue_unsupported' });
+  await expect(rpc.request('thread/queue/add', { message: 'Invalid request: unknown variant `thread/queue/add`, expected `thread/list`' }))
+    .rejects.toMatchObject({ code: 'native_queue_unsupported' });
+  await expect(rpc.request('thread/queue/add', { message: full })).rejects.toMatchObject({ code: 'native_queue_full' });
+  const other = await rpc.request('thread/queue/add', { message: full + ' extra' }).catch(error => error);
+  expect(other.code).toBeUndefined();
 });
 it('diagnoses a workspace requirements rejection without recycling or replaying the native process', async () => {
   const events: unknown[] = []; rpc.on('diagnostic', value => events.push(value));

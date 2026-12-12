@@ -19,6 +19,7 @@
     "test": "vitest run src --no-file-parallelism",
     "test:required": "vitest run src --exclude '**/*.integration.test.ts'",
     "test:hermes-integration": "vitest run src/hermes/*.integration.test.ts --no-file-parallelism",
+    "test:codex-queue-integration": "vitest run src/codex/native-queue.integration.test.ts --maxWorkers=1",
     "test:codex-desktop-integration": "vitest run src/codex/desktop.integration.test.ts --config vitest.native.config.ts --maxWorkers=2",
     "test:claude-desktop-integration": "vitest run src/claude-code/desktop.integration.test.ts --config vitest.native.config.ts --maxWorkers=2",
     "test:claude-model-integration": "vitest run src/claude-code/model-read.integration.test.ts --config vitest.native.config.ts --maxWorkers=2",
