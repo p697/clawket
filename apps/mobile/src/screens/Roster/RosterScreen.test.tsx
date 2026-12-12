@@ -453,6 +453,9 @@ describe('RosterScreen', () => {
     const screenProps = props({ isPro: true, onOpenRow, onOpenLockedRow, canAccessAgent: id => id !== 'cached' });
     const view = render(<RosterScreen {...screenProps} />);
     expect(view.getByText('Fieldnotes · live')).toBeTruthy();
+    expect(view.getAllByTestId(/-snapshot$/)).toHaveLength(2);
+    expect(view.queryByTestId('roster-row-chat:["live","main","ops"]-attention')).toBeNull();
+    expect(view.getByTestId('roster-row-chat:["live","main","ops"]-avatar-attention')).toBeTruthy();
     expect(view.getByText('Repair export')).toBeTruthy();
     expect(view.getByText('Run tests')).toBeTruthy();
     expect(renderedFontSizes(view)).toEqual([FontSize.secondary, FontSize.body]);

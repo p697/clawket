@@ -37,10 +37,11 @@ export function InboxFilters({ inbox, active, onChange }: InboxFilterProps): Rea
           return (
             <Pressable accessibilityRole="tab" accessibilityState={{ selected }} key={key}
               testID={`inbox-${key}`} onPress={() => choose(key)}
-              style={({ pressed }) => [styles.tab, { backgroundColor: pressed || selected ? colors.surface : colors.canvas }]}>
+              style={({ pressed }) => [styles.tab, { backgroundColor: pressed ? colors.surface : colors.canvas }]}>
               <Text style={[styles.label, { color: selected ? colors.ink : colors.inkSecondary }, selected && styles.selected]}>
                 {label}{count ? ` ${count}` : ''}
               </Text>
+              {selected ? <View style={[styles.indicator, { backgroundColor: colors.ink }]} /> : null}
             </Pressable>
           );
         })}
@@ -67,6 +68,7 @@ const styles = StyleSheet.create({
     minHeight: HitSize.lg, minWidth: HitSize.md, maxWidth: '100%', paddingHorizontal: Space.sm,
     borderRadius: Radius.full, justifyContent: 'center', alignItems: 'center',
   },
+  indicator: { position: 'absolute', bottom: Space.xs, width: Space.xl, height: Space.xs, borderRadius: Radius.full },
   label: { fontSize: FontSize.secondary, fontWeight: FontWeight.regular, lineHeight: LineHeight.secondary },
   selected: { fontWeight: FontWeight.semibold },
   updates: {

@@ -484,7 +484,7 @@ export function RosterView({
       : item.sessionKind === 'cron' ? (cronName ? t('Scheduled task: {{name}}', { name: cronName }) : t('Scheduled task'))
         : item.name === item.sessionKey ? t('New session') : item.name;
     const conversation = item.kind === 'conversation';
-    const context = conversation ? [item.context, item.cached ? t('Saved') : null].filter(Boolean).join(' · ') : undefined;
+    const context = item.context;
     const preview = conversation ? formatPreviewLine(item.preview) : item.preview;
     const row = (
       <RosterRow

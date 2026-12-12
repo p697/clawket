@@ -36,7 +36,7 @@ The home has a separate Companion membership card (56-point ink tile, static inv
 
 ## Chats home
 
-Chats opens on one list of nonarchived human sessions across connections. Its avatar identifies the Agent. A body-size task title shares its line with a secondary time, followed by project and connection, then a single plain-text message or observed activity. Use only body and secondary type, with regular and semibold weights. The saved label identifies inactive snapshots. Global Search also matches project names without indexing directory paths.
+Chats opens on one list of nonarchived human sessions across connections. Its avatar identifies the Agent. A body-size task title shares its line with a secondary time, followed by project and connection, then a single plain-text message or observed activity. Use only body and secondary type, with regular and semibold weights. A clock beside the connection identifies a snapshot. Accessibility announces its last sync time. Pending decisions have a single avatar indicator. Global Search also matches project names without indexing directory paths.
 
 Needs you lists only accessible live input or approval requests. Working shows observed activity outside pending decisions. While you were away filters to conversations beyond the existing local read position, placing unresolved requests first. Opening the filter never advances that position. Cached rows remain available in Chats without earning live counts. Agents retains the original list, pins, swipe menus, connection settings and add route. No connection is activated by filtering.
 
