@@ -18,6 +18,7 @@ export type Device = {
   project?: string;
   issue?: string;
 };
+export const isGateway = (d: Device) => d.backend === 'openclaw' || d.backend === 'hermes';
 export type Project = { id: string; name: string; available: boolean };
 export type Thread = {
   id: string;
@@ -26,6 +27,9 @@ export type Thread = {
   preview: string;
   project?: Project;
   updated: number;
+  direct?: 'main' | 'other';
+  nativeMain?: boolean;
+  canStartMain?: boolean;
   previous?: number;
   selected?: boolean;
   active: boolean;
@@ -78,4 +82,8 @@ export type Host = {
   call(id: string, method: string, params: Record<string, unknown>): Promise<unknown>;
   close(): Promise<void>;
 };
-export const identity = (t: Pick<Thread, 'id' | 'key'>) => JSON.stringify([t.id, t.key]);
+export const addressOf = (t: Pick<Thread, 'id' | 'key'>) => JSON.stringify([t.id, t.key]);
+// Hermes can replace a native main with an independent Bridge chat at the same address.
+// Never carry grants, cached history or drafts across that transition.
+export const identity = (t: Pick<Thread, 'id' | 'key' | 'nativeMain'>) =>
+  t.nativeMain ? JSON.stringify([t.id, t.key, 'native']) : addressOf(t);

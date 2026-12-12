@@ -192,9 +192,9 @@ export class Chat {
       const path =
         d.backend === 'pi' && id === 'pi' && !d.project ? await this.actions.pickDirectory() : undefined;
       if (!path && d.backend === 'pi' && id === 'pi' && !d.project) return {};
-      await this.host.start(id, path);
+      const started = await this.host.start(id, path);
       this.invalidate();
-      return {};
+      return { id: started.id };
     }
     if (!d.connected) throw Error();
     if (op === 'invite' && local) {
@@ -204,7 +204,14 @@ export class Chat {
     if (op === 'create' && local && d.create) {
       const projectId = str(body.projectId) || undefined;
       if (projectId && !d.projects.some((p) => p.id === projectId && p.available)) throw new Denied();
-      const result = await this.host.call(id, 'sessions.create', { projectId });
+      const main = d.sessions.find((t) => t.direct === 'main');
+      const agentId = main?.key.match(/^agent:([^:]+):/)?.[1];
+      if (d.backend === 'openclaw' && !agentId) throw new Denied();
+      const result = await this.host.call(
+        id,
+        'sessions.create',
+        main ? (agentId ? { agentId } : {}) : { projectId },
+      );
       this.invalidate();
       return thread(d, (object(result).session || result) as SessionDescriptor, false);
     }
@@ -268,13 +275,15 @@ export class Chat {
               : 'unknown',
         };
       }
+      const startMain = op === 'send' && local && t.canStartMain && body.startMain === true;
       const text = str(body.text).trim();
       if (
         !text ||
         text.length > 65536 ||
         generation !== this.generation ||
         this.inflight.has(scope) ||
-        t.mode !== op ||
+        (t.mode !== op && !startMain) ||
+        (body.startMain === true && !startMain) ||
         (op === 'send' && t.active)
       )
         throw new Denied();
