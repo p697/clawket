@@ -1,0 +1,152 @@
+import { describe, it, expect, vi } from 'vitest';
+import { Chat } from '../src/chat';
+import { Denied } from '../src/access';
+import { catalog } from '../src/conversations';
+import { identity, type Device, type Host, type Workspace } from '../src/model';
+
+function fixture(
+  backend: 'openclaw' | 'hermes' = 'openclaw',
+  roster: unknown = { defaultId: 'main' },
+  multi = true,
+) {
+  const d: Device = { id: backend, backend, label: backend, installed: true, connected: true };
+  const sessions: Record<string, unknown>[] = [];
+  const call = vi.fn(async (_: string, method: string, params: Record<string, unknown>) => {
+    switch (method) {
+      case 'health':
+        return { status: 'ok', capabilities: multi ? ['hermes.multi-session.v2'] : [] };
+      case 'agents.list':
+        if (!roster) throw Error();
+        return roster;
+      case 'sessions.list':
+        return { sessions };
+      case 'sessions.create': {
+        const session = { key: 'new' };
+        sessions.push(session);
+        return { session };
+      }
+      case 'chat.history':
+        return {
+          key: params.sessionKey,
+          messages: [{ role: 'assistant', content: [{ type: 'text', text: 'hello' }] }],
+        };
+      case 'chat.send':
+        return { runId: 'one' };
+      default:
+        throw Error();
+    }
+  });
+  const host: Host = {
+    inventory: async () => [d],
+    start: async () => d,
+    invite: async () => ({ qr: 'test' }),
+    call,
+    close: async () => {},
+  };
+  const chat = new Chat(host, { pickDirectory: async () => undefined, openBrowser: () => {} });
+  const request = (op: string, p = {}, token = chat.access.owner) =>
+    chat.handle(token, { op, id: d.id, ...p }, '');
+  return { sessions, call, request, chat, read: () => catalog(host, d) };
+}
+const nonce = 'abcd1234-abcd-abcd-abcd-abcd12345678';
+
+describe('direct chat', () => {
+  it('opens a fresh default target without allocating a session or requiring a directory', async () => {
+    const { request, call } = fixture('openclaw', { defaultId: 'lucy', mainKey: 'Desk' });
+    await expect(request('start')).resolves.toEqual({ id: 'openclaw' });
+    const state = (await request('workspace')) as Workspace;
+    const key = 'agent:lucy:desk';
+    expect(state.agents[0].sessions).toMatchObject([{ key, direct: 'main', mode: 'send', title: 'OpenClaw' }]);
+    await expect(request('history', { key })).resolves.toMatchObject({ messages: [{ text: 'hello' }] });
+    await expect(request('send', { key, text: 'hello', nonce })).resolves.toEqual({ status: 'accepted' });
+    expect(call).toHaveBeenCalledWith('openclaw', 'chat.send', {
+      message: 'hello',
+      sessionKey: key,
+      idempotencyKey: nonce,
+      deliver: false,
+    });
+    expect(call.mock.calls.map((c) => c[1])).not.toContain('projects.list');
+    expect(call.mock.calls.map((c) => c[1])).not.toContain('sessions.create');
+  });
+  it('deduplicates a fully scoped main, preserving its state and read-only restrictions', async () => {
+    const key = 'agent:one:home';
+    const { sessions, read } = fixture('openclaw', { defaultId: 'one', mainKey: key });
+    sessions.push(
+      { key: 'agent:two:main', updatedAt: 9 },
+      { key: 'agent:one:cron:task', updatedAt: 8 },
+      { key, title: 'Old title', lastMessagePreview: 'hi', updatedAt: 4, canContinue: false },
+    );
+    expect((await read()).sessions).toMatchObject([
+      { key, direct: 'main', title: 'OpenClaw', updated: 4, preview: 'hi', mode: 'watch' },
+      { direct: 'other' },
+      { direct: 'other', mode: 'watch' },
+    ]);
+  });
+  it('keeps main accessible beyond the recent page and never routes to a scheduled task', async () => {
+    const { sessions, read, request } = fixture();
+    for (let i = 0; i < 200; i++) sessions.push({ key: 'agent:main:cron:' + i, kind: 'cron' });
+    const rows = (await read()).sessions;
+    expect(rows.filter((t) => t.direct === 'main').map((t) => t.key)).toEqual(['agent:main:main']);
+    await expect(request('send', { key: 'agent:another:main', text: 'hi', nonce })).rejects.toThrow(Denied);
+  });
+  it('keeps listed history but never guesses the default after a roster failure', async () => {
+    const { sessions, read, request, call } = fixture('openclaw', null);
+    sessions.push({ key: 'agent:other:main', title: 'Other chat' });
+    const a = await read();
+    expect(a).toMatchObject({ issue: 'main_unavailable', create: false });
+    expect(a.sessions.map((t) => t.key)).toEqual(['agent:other:main']);
+    await expect(request('send', { key: 'agent:main:main', text: 'hello', nonce })).rejects.toThrow(Denied);
+    await expect(request('create')).rejects.toThrow(Denied);
+    expect(call.mock.calls.map((c) => c[1])).not.toContain('chat.send');
+  });
+  it('only allocates an extra session on explicit request, scoped to the configured Agent', async () => {
+    const { request, call } = fixture('openclaw', { defaultId: 'writer' });
+    await expect(request('create', { agentId: 'different' })).resolves.toMatchObject({ key: 'new' });
+    expect(call).toHaveBeenCalledWith('openclaw', 'sessions.create', { agentId: 'writer' });
+    await expect(request('create', { projectId: 'unknown' })).rejects.toThrow(Denied);
+  });
+  it.each([true, false])('uses Hermes main with multi-session=%s', async (multi) => {
+    const { read, call, request } = fixture('hermes', {}, multi);
+    const a = await read();
+    expect(a.sessions).toMatchObject([{ key: 'main', direct: 'main', mode: 'send' }]);
+    expect(a.create).toBe(multi);
+    expect(call.mock.calls.map((c) => c[1])).not.toContain('agents.list');
+    if (multi) {
+      await request('create');
+      expect(call).toHaveBeenCalledWith('hermes', 'sessions.create', {});
+    } else expect(call.mock.calls.map((c) => c[1])).not.toContain('sessions.list');
+    await request('send', { key: 'main', text: 'hello', nonce });
+    expect(call).toHaveBeenCalledWith('hermes', 'chat.send', {
+      message: 'hello',
+      sessionKey: 'main',
+      idempotencyKey: nonce,
+    });
+  });
+  it('requires an explicit local first send to start independent Hermes main, and separates old grants', async () => {
+    const { sessions, request, chat, read } = fixture('hermes');
+    sessions.push({ key: 'main', source: 'native' }, { key: 'other', source: 'native' });
+    const [main, other] = (await read()).sessions;
+    expect(main).toMatchObject({ mode: 'watch', canStartMain: true });
+    expect(other.canStartMain).toBeUndefined();
+    const g = chat.access.request();
+    chat.access.allow(g.id, identity(main), true);
+    const message = { key: 'main', text: 'hello', nonce };
+    await expect(request('send', message)).rejects.toThrow(Denied);
+    await expect(request('send', { ...message, startMain: true }, g.token)).rejects.toThrow(Denied);
+    await expect(request('send', { ...message, startMain: true, key: 'other' })).rejects.toThrow(Denied);
+    await expect(request('send', { ...message, startMain: true })).resolves.toEqual({ status: 'accepted' });
+    sessions[0].source = 'bridge';
+    await expect(request('history', { key: 'main' }, g.token)).rejects.toThrow(Denied);
+    expect((await read()).sessions[0].mode).toBe('send');
+  });
+  it('does not manufacture a main chat inside secondary-only browser grants', async () => {
+    const { sessions, chat, request } = fixture();
+    sessions.push({ key: 'other' });
+    const g = chat.access.request();
+    chat.access.allow(g.id, identity({ id: 'openclaw', key: 'other' }), true);
+    const state = (await request('workspace', {}, g.token)) as Workspace;
+    expect(state.agents[0].sessions.map((t) => t.key)).toEqual(['other']);
+    await expect(request('history', { key: 'agent:main:main' }, g.token)).rejects.toThrow(Denied);
+    await expect(request('create', {}, g.token)).rejects.toThrow(Denied);
+  });
+});

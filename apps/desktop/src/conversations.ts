@@ -7,6 +7,7 @@ import {
   type SessionFileChunk,
   type SessionHistory,
 } from '@clawket/agent-protocol';
+import { names, isGateway as gateway } from './model';
 import type { Agent, Approval, Device, History, Host, Project, Thread } from './model';
 
 type Row = Record<string, unknown>;
@@ -27,6 +28,8 @@ export function thread(
   queue: boolean,
 ): Thread {
   if (!str(s.key)) throw Error();
+  const task = gateway(d) && /:(cron|subagent):/.test(s.key);
+  const nativeMain = d.backend === 'hermes' && s.key === 'main' && s.source === 'native';
   const blocked = s.canContinue === false || (s.source === 'native' && !s.canContinue);
   const enqueue =
     d.backend === 'codex' &&
@@ -39,7 +42,16 @@ export function thread(
   return {
     id: d.id,
     key: s.key,
-    title: s.title || s.label || s.derivedTitle || s.displayName || '新对话',
+    ...(nativeMain && {
+      nativeMain: true,
+      canStartMain: s.canContinue !== false && !s.archived && s.kind !== 'cron' && s.kind !== 'subagent',
+    }),
+    title:
+      s.title ||
+      s.label ||
+      s.derivedTitle ||
+      s.displayName ||
+      (task ? (s.key.includes(':cron:') ? '定时任务' : '子任务') : '新对话'),
     updated: s.lastActivityAt === undefined ? s.updatedAt || 0 : s.lastActivityAt || 0,
     preview: s.preview || s.lastMessagePreview || '',
     active: !!s.hasActiveRun,
@@ -48,16 +60,54 @@ export function thread(
     origin: s.nativeOrigin || s.source,
     mode: enqueue
       ? 'queue'
-      : blocked || s.archived || s.kind === 'cron' || s.kind === 'subagent'
+      : nativeMain || blocked || task || s.archived || s.kind === 'cron' || s.kind === 'subagent'
         ? 'watch'
         : 'send',
     reason: s.continuationBlockedReason,
   };
 }
-const gateway = (d: Device) => d.backend === 'openclaw' || d.backend === 'hermes';
 export const approvalMethod = (d: Device) => (gateway(d) ? 'exec.approval.' : 'approvals.');
 export function prompt(d: Device, text: string) {
   return gateway(d) ? { message: text, ...(d.backend === 'openclaw' && { deliver: false }) } : { text };
+}
+// Resolve the same address as Mobile. A new or quiet main conversation
+// need not have a row in the Gateway's bounded recent history.
+function gatewayThreads(d: Device, rows: Thread[], roster: Row) {
+  const agents = Array.isArray(roster.agents) ? roster.agents.map(object) : [];
+  const id =
+    str(roster.defaultId).trim() ||
+    (agents.some((a) => a.id === 'main') ? 'main' : agents.length === 1 ? str(agents[0]?.id).trim() : '');
+  const alias = str(roster.mainKey).trim() || 'main';
+  const scoped = alias.startsWith('agent:') ? alias : `agent:${id}:${alias.toLowerCase()}`;
+  const key = d.backend === 'hermes' ? 'main' : scoped;
+  // A failed or ambiguous roster isn't evidence that this is a stock Gateway.
+  // Keep explicitly listed sessions accessible, but don't invent a writable target.
+  if (
+    d.backend === 'openclaw' &&
+    ((!id && !alias.startsWith('agent:')) || !/^agent:[^:\s]+:.+/.test(key) || /:(cron|subagent):/.test(key))
+  )
+    return rows;
+  const existing = rows.find((t) => t.key === key);
+  const main: Thread = {
+    id: d.id,
+    key,
+    updated: 0,
+    preview: '',
+    active: false,
+    mode: 'send',
+    ...existing,
+    title: names[d.backend],
+    project: undefined,
+    direct: 'main',
+  };
+  const others: Thread[] = rows
+    .filter((t) => t.key !== key)
+    .map((t) => ({
+      ...t,
+      project: undefined,
+      direct: 'other',
+    }));
+  return [main, ...others];
 }
 export async function catalog(host: Host, d: Device): Promise<Agent> {
   const caps = CAPABILITY_MATRIX[d.backend];
@@ -66,23 +116,32 @@ export async function catalog(host: Host, d: Device): Promise<Agent> {
   const rpc = (name: string) => host.call(d.id, name, {});
   try {
     const health = object(await rpc('health').catch(() => null));
-    const raw =
-      d.backend === 'openclaw'
-        ? await host.call(d.id, 'sessions.list', {
-            limit: 200,
-            includeLastMessage: true,
-            includeDerivedTitles: true,
-          })
-        : await rpc('sessions.list');
+    const multi = Array.isArray(health.capabilities) && health.capabilities.includes('hermes.multi-session.v2');
+    const legacy = d.backend === 'hermes' && !multi && health.status === 'ok';
+    const [raw, roster] = await Promise.all([
+      legacy
+        ? []
+        : gateway(d)
+          ? host.call(d.id, 'sessions.list', {
+              limit: 200,
+              ...(d.backend === 'openclaw' && { includeLastMessage: true, includeDerivedTitles: true }),
+            })
+          : rpc('sessions.list'),
+      d.backend === 'openclaw' ? rpc('agents.list').catch(() => null) : null,
+    ]);
     const sessions = Array.isArray(raw) ? raw : object(raw).sessions;
     if (!Array.isArray(sessions)) throw Error();
     const projects = caps.projects && health.projects !== false ? await rpc('projects.list').catch(() => []) : [];
+    const rows = sessions.filter((s) => !s.archived).map((s) => thread(d, s, health.sessionQueue === 1));
+    const threads = gateway(d) ? gatewayThreads(d, rows, object(roster)) : rows;
+    const missing = gateway(d) && !threads.some((t) => t.direct === 'main');
     return {
       ...d,
-      sessions: sessions.filter((s) => !s.archived).map((s) => thread(d, s, health.sessionQueue === 1)),
+      ...(missing && { issue: 'main_unavailable' }),
+      sessions: threads,
       projects: Array.isArray(projects) ? projects.map(project) : [],
       images: caps.attachments && health.vision === true,
-      create: caps.sessionCreate && d.backend !== 'openclaw',
+      create: !missing && caps.sessionCreate && (d.backend !== 'hermes' || multi),
     };
   } catch {
     return { ...empty, connected: false, issue: 'unavailable' };

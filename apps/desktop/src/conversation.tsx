@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import {
   ArrowUp,
+  History as HistoryIcon,
+  MessagesSquare,
   ArrowLeft,
   ChevronRight,
   CheckCheck,
@@ -16,7 +18,7 @@ import {
 } from 'lucide-react';
 import Markdown from 'react-markdown';
 import type { ChatMessage } from '@clawket/agent-protocol';
-import { type Agent, type Thread, type History, type Receipt, identity, names } from './model';
+import { type Agent, type Thread, type History, type Receipt, identity, names, isGateway } from './model';
 import { api, Failure } from './client';
 import { recentReply, withEcho, type Echo } from './transcript';
 import { Question, ApprovalCard } from './questions';
@@ -152,6 +154,8 @@ function Steps({ group }: { group: ChatMessage[] }) {
 export function Conversation({
   agent,
   thread: t,
+  switchChat,
+  focusRequest,
   local,
   write,
   machine,
@@ -170,6 +174,8 @@ export function Conversation({
 }: {
   agent: Agent;
   thread: Thread;
+  switchChat?: () => void;
+  focusRequest?: number;
   local: boolean;
   write: boolean;
   machine: string;
@@ -210,6 +216,10 @@ export function Conversation({
     if (!document.hidden && area.clientHeight > 0 && h && !stale && !offline) read();
   };
   const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!focusRequest || !h || document.querySelector('dialog[open], input:focus, textarea:focus')) return;
+    input.current?.focus({ preventScroll: true });
+  }, [focusRequest, !!h]);
   const upload = useRef<HTMLInputElement>(null);
   const calls = useRef(0);
   const [stale, mark] = useState(false);
@@ -301,8 +311,10 @@ export function Conversation({
   const queue = t.mode === 'queue';
   const blocked = busy || draft.pending || offline || stale || !h;
   const unknown = draft.receipt === 'unknown';
-  const gateway = ['openclaw', 'hermes'].includes(agent.backend);
-  const canWrite = write && t.mode !== 'watch';
+  const gateway = isGateway(agent);
+  const [startMain, beginMain] = useState(false);
+  const fresh = !!(local && t.canStartMain && startMain);
+  const canWrite = write && (t.mode !== 'watch' || fresh);
   function acknowledge(r: Receipt, nonce: string, queued: boolean) {
     if (drafts.get(key)?.nonce !== nonce) return;
     if (r.status === 'accepted' || r.status === 'queued') {
@@ -330,7 +342,13 @@ export function Conversation({
       stick.current = true;
       let result: Receipt;
       try {
-        result = await api<Receipt>(t.mode, { ...target, nonce, text: draft.text, image: draft.image });
+        result = await api<Receipt>(fresh ? 'send' : t.mode, {
+          ...target,
+          ...(fresh && { startMain: true }),
+          nonce,
+          text: draft.text,
+          image: draft.image,
+        });
       } catch (e) {
         result = { status: e instanceof Failure && e.status === 403 ? 'rejected' : 'unknown' };
       }
@@ -436,11 +454,21 @@ export function Conversation({
         <div className="fill">
           <h3>{t.title}</h3>
           <small>
-            {[names[agent.backend], machine, t.origin === 'desktop' ? '来自桌面应用' : null]
+            {[
+              t.direct === 'main' ? '主对话' : names[agent.backend],
+              machine,
+              t.origin === 'desktop' ? '来自桌面应用' : null,
+            ]
               .filter(Boolean)
               .join(' · ')}
           </small>
         </div>
+        {switchChat && (
+          <button className="subtle" title={t.direct === 'main' ? '其他会话' : '返回主对话'} onClick={switchChat}>
+            {t.direct === 'main' ? <HistoryIcon /> : <MessagesSquare />}
+            <span>{t.direct === 'main' ? '其他会话' : '主对话'}</span>
+          </button>
+        )}
         <button className="subtle" title="交付物" onClick={() => showFiles(true)}>
           <FolderOpen />
           <span>交付物</span>
@@ -488,20 +516,28 @@ export function Conversation({
             查看更早的消息
           </button>
         )}
-        {h && (
+        {h && (!t.direct || (all.length > 0 && t.updated > 0)) && (
           <div className="stamp">
-            {t.project?.name || names[agent.backend]}
-            {t.updated > 0 ? '　·　' + new Date(t.updated).toLocaleDateString() : ''}
+            {!t.direct && (t.project?.name || names[agent.backend])}
+            {t.updated > 0 ? (t.direct ? '' : '　·　') + new Date(t.updated).toLocaleDateString() : ''}
           </div>
         )}
         {!h && !stale && <div className="stamp">正在读取对话…</div>}
-        {h && !all.length && !active && (
-          <Empty title="想让它做点什么？">
-            <p>
-              消息会发给 {machine} 上的 {names[agent.backend]}。
-            </p>
-          </Empty>
-        )}
+        {h &&
+          !all.length &&
+          !active &&
+          (t.direct === 'main' ? (
+            <div className="empty">
+              <Avatar agent={agent} />
+              <h2>{canWrite ? '和 ' + t.title + ' 聊聊' : '还没有消息'}</h2>
+            </div>
+          ) : (
+            <Empty title="想让它做点什么？">
+              <p>
+                消息会发给 {machine} 上的 {names[agent.backend]}。
+              </p>
+            </Empty>
+          ))}
         {lines}
         {h?.run?.text && (
           <article>
@@ -612,14 +648,26 @@ export function Conversation({
               )}
             </div>
           )}
-        {!canWrite ? (
+        {local && t.canStartMain && (
           <div className="note">
-            {!write
-              ? '本次网页访问为只读'
-              : t.reason === 'in_use'
-                ? '原应用正在使用这条对话，可在这里跟进进度。'
-                : '暂时只能查看这条对话。'}
+            上方是 Hermes 原有的只读记录。发送后会开启独立主对话，不带入这些消息。
+            {!fresh && (
+              <button className="link" onClick={() => beginMain(true)}>
+                开启主对话
+              </button>
+            )}
           </div>
+        )}
+        {!canWrite ? (
+          local && t.canStartMain ? null : (
+            <div className="note">
+              {!write
+                ? '本次网页访问为只读'
+                : t.reason === 'in_use'
+                  ? '原应用正在使用这条对话，可在这里跟进进度。'
+                  : '暂时只能查看这条对话。'}
+            </div>
+          )
         ) : (
           <>
             {queue && !draft.receipt && (
@@ -684,7 +732,15 @@ export function Conversation({
                   maxLength={65536}
                   value={draft.text}
                   disabled={busy || draft.pending || unknown || (!h && !stale)}
-                  placeholder={queue ? '给原对话补一句…' : active ? '可以先写下下一条指令…' : '发消息…'}
+                  placeholder={
+                    queue
+                      ? '给原对话补一句…'
+                      : active
+                        ? '可以先写下下一条指令…'
+                        : t.direct === 'main'
+                          ? '发消息给 ' + t.title + '…'
+                          : '发消息…'
+                  }
                   aria-label="消息"
                   onChange={(e) => edit({ text: e.target.value, receipt: undefined })}
                   onKeyDown={(e) => {

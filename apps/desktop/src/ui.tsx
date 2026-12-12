@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { api, useConnection, Failure, reason } from './client';
 import { Avatar, Empty, Conversation, Popup, Drafts } from './conversation';
-import { type Agent, type Thread, type Workspace, names, identity } from './model';
+import { type Agent, type Thread, type Workspace, names, identity, isGateway, addressOf } from './model';
 import './ui.css';
 
 const filters = ['全部', '需要你', '进行中', '离开后'];
@@ -83,7 +83,9 @@ function Welcome() {
     </main>
   );
 }
-type Modal = 'library' | 'devices' | 'create' | 'invite' | 'access' | 'web' | 'forward' | 'nav' | 'computers';
+const mainChat = (a: Agent) => a.sessions.find((t) => t.direct === 'main');
+type Modal =
+  'others' | 'library' | 'devices' | 'create' | 'invite' | 'access' | 'web' | 'forward' | 'nav' | 'computers';
 type Invite = { image: string; code?: string; expiresAt?: string };
 function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConnection> }) {
   const { local, agents, machine, grants } = data;
@@ -98,6 +100,8 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const [filter, filterBy] = useState(0);
   const [project, scope] = useState('');
   const [modal, show] = useState<Modal>();
+  const navigation = useRef(0);
+  const [composer, focusComposer] = useState<{ key: string; request: number }>();
   const [selected, pick] = useState('');
   const [narrow, open] = useState(false);
   const [which, select] = useState('');
@@ -138,13 +142,27 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   }, []);
   const [now, time] = useState(Date.now());
   const [destination, sendTo] = useState('');
+  const [otherQuery, searchOthers] = useState('');
+  const availableGateways = agents.filter(
+    (a) => !a.machine && isGateway(a) && a.installed && (!a.connected || a.issue === 'main_unavailable'),
+  );
+  const direct = locals.flatMap((a) => a.sessions.filter((t) => t.direct === 'main'));
+  // A browser or peer already has an explicit, hand-picked list.
+  const secondary = (t: Thread) => local && !lookup(t).machine && t.direct === 'other';
   const thread = selected
-    ? sessions.find((t) => identity(t) === selected)
-    : (sessions.find((t) => t.selected && (local ? !lookup(t).machine : true)) ??
-      (local ? sessions[0] : undefined));
+    ? sessions.find((t) => addressOf(t) === selected)
+    : (sessions.find((t) => t.selected && !secondary(t) && (local ? !lookup(t).machine : true)) ??
+      (local ? sessions.find((t) => !secondary(t)) : undefined));
   const current = thread && lookup(thread);
   const pending = grants.filter((g) => !g.thread && g.expires > now);
-  const choices = connected.filter((a) => a.create);
+  const main = local && current && !current.machine ? mainChat(current) : undefined;
+  const others = sessions.filter(
+    (t) =>
+      t.id === main?.id &&
+      t.direct === 'other' &&
+      [t.title, t.preview].join(' ').toLowerCase().includes(otherQuery.trim().toLowerCase()),
+  );
+  const choices = locals.filter((a) => a.create && !mainChat(a));
   const chosen = connected.find((a) => a.id === which);
   const needsSetup = local && !connected.length && !computers.length;
   useEffect(() => {
@@ -154,7 +172,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     }
   }, [grants.length, invite, ticket]);
   useEffect(() => {
-    if (!selected && thread) pick(identity(thread));
+    if (!selected && thread) pick(addressOf(thread));
     for (const t of sessions) {
       const k = identity(t);
       if (!seen.current.has(k)) seen.current.set(k, t.previous ?? (baseline.current.has(t.id) ? 0 : t.updated));
@@ -195,25 +213,38 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const matches = sessions.filter(
     (t) =>
       (!project || project === projectKey(t)) &&
-      [t.title, t.project?.name, names[lookup(t).backend], lookup(t).machine || machine, t.preview]
+      (secondary(t)
+        ? [t.title, t.preview]
+        : [t.title, t.project?.name, names[lookup(t).backend], lookup(t).machine || machine, t.preview]
+      )
         .join(' ')
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
   );
+  const visible = (t: Thread) => !secondary(t) || thread === t || !!search.trim();
   const predicates = [
-    () => true,
+    visible,
     (t: Thread) => local && !lookup(t).machine && needing(t),
     (t: Thread) => t.active && !needing(t),
-    unread,
+    (t: Thread) => visible(t) && unread(t),
   ];
   const result = matches.filter(predicates[filter]);
   function go(t: Thread) {
     revealFiles('');
-    pick(identity(t));
+    pick(addressOf(t));
     open(true);
     close();
   }
+  function openChat(t: Thread) {
+    scope('');
+    filterBy(0);
+    find('');
+    go(t);
+    focusComposer({ key: identity(t), request: navigation.current });
+  }
   function close() {
+    navigation.current++;
+    searchOthers('');
     setApproval({});
     issued(undefined);
     done(false);
@@ -242,7 +273,8 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     close();
     show(m);
     if (m === 'invite' && locals.length === 1) select(locals[0].id);
-    if (m === 'create') select(choices.find((a) => a.id === current?.id)?.id || choices[0]?.id || '');
+    if (m === 'create' && !direct.length && !availableGateways.length)
+      select(choices.find((a) => a.id === current?.id)?.id || choices[0]?.id || '');
     if (m === 'access' || m === 'computers') {
       sendTo(thread && !current?.machine ? identity(thread) : '');
       address(data.addresses?.[0] || '');
@@ -250,19 +282,28 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   }
   const activate = (a: Agent) =>
     run(async () => {
-      await api('start', { id: a.id });
+      const intent = navigation.current;
+      const { id } = await api<{ id?: string }>('start', { id: a.id });
+      if (!id) return;
       const next = await refresh(true);
-      if (next.agents.some((x) => x.connected && x.backend === a.backend)) close();
+      if (intent !== navigation.current) return;
+      const connected = next.agents.find((x) => x.id === id && !x.machine);
+      if (!connected?.connected) return warn(reason(connected?.issue));
+      if (connected.issue === 'main_unavailable') return warn(reason(connected.issue));
+      const t = mainChat(connected);
+      if (t) openChat(t);
+      else close();
     });
-  function create(projectId?: string) {
-    if (!chosen) return;
+  function create(projectId?: string, agent = chosen) {
+    if (!agent) return;
     void run(async () => {
-      const created = await api<Thread>('create', { id: chosen.id, projectId });
-      await refresh(true);
-      scope('');
-      filterBy(0);
-      find('');
-      go(created);
+      const intent = navigation.current;
+      const created = await api<Thread>('create', { id: agent.id, projectId });
+      const next = await refresh(true);
+      if (intent !== navigation.current) return;
+      if (!next.agents.find((a) => a.id === created.id)?.sessions.some((t) => t.key === created.key))
+        return warn('已创建，暂时还没同步到列表。请稍后刷新查看。');
+      openChat(created);
     });
   }
   const refreshButton = (
@@ -288,40 +329,56 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             key={a.id}
             className="choice"
             disabled={working || (!a.installed && !a.connected)}
-            onClick={() => (a.connected ? (panel('invite'), select(a.id)) : activate(a))}
+            onClick={() => {
+              if (!a.connected || a.issue === 'main_unavailable') return activate(a);
+              const t = mainChat(a);
+              if (t) return openChat(t);
+              panel('invite');
+              select(a.id);
+            }}
           >
             <Avatar agent={a} />
             <span className="fill">
               {names[a.backend]}
               {a.project ? ' · ' + a.project : ''}
               <small>
-                {a.issue === 'sign_in_required'
-                  ? '请在电脑上登录 ' + names[a.backend]
-                  : a.connected
-                    ? '已连接'
-                    : !a.installed
-                      ? '未在本机找到'
-                      : a.backend === 'hermes'
-                        ? '需先启动已配对的 Hermes 服务'
-                        : a.id === 'pi'
-                          ? '选择项目目录'
-                          : a.project && a.issue === 'stopped'
-                            ? '已停止'
-                            : '已在本机找到'}
+                {a.issue === 'main_unavailable'
+                  ? '尚未确认主对话'
+                  : a.issue === 'sign_in_required'
+                    ? '请在电脑上登录 ' + names[a.backend]
+                    : a.connected
+                      ? '已连接'
+                      : !a.installed
+                        ? '未在本机找到'
+                        : a.backend === 'hermes'
+                          ? '需先启动已配对的 Hermes 服务'
+                          : a.id === 'pi'
+                            ? '选择项目目录'
+                            : a.project && a.issue === 'stopped'
+                              ? '已停止'
+                              : '已在本机找到'}
               </small>
             </span>
-            {a.connected ? <QrCode /> : a.installed ? <span className="link">连接</span> : null}
+            {a.issue === 'main_unavailable' ? (
+              <span className="link">重试</span>
+            ) : mainChat(a) ? (
+              <span className="link">聊天</span>
+            ) : a.connected ? (
+              <QrCode />
+            ) : a.installed ? (
+              <span className="link">连接</span>
+            ) : null}
           </button>
         ))}
     </div>
   );
   function picker(target: string, additional: string[], change: (target: string, additional: string[]) => void) {
-    const available = sessions.filter((t) => !lookup(t).machine);
+    const available = [...direct, ...sessions.filter((t) => !lookup(t).machine && t.direct !== 'main')];
     const other = available.filter((t) => identity(t) !== target && !additional.includes(identity(t)));
     const options = (items: Thread[]) =>
       items.map((t) => (
         <option value={identity(t)} key={identity(t)}>
-          {names[lookup(t).backend]} · {t.project?.name} {t.title}
+          {names[lookup(t).backend]} · {t.project?.name} {t.direct === 'main' ? '主对话' : t.title}
         </option>
       ));
     return (
@@ -379,7 +436,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         新对话
       </button>
       <button
-        className={!project ? 'selected' : ''}
+        className={!project && !main ? 'selected' : ''}
         onClick={() => {
           scope('');
           filterBy(0);
@@ -388,13 +445,25 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         }}
       >
         <MessagesSquare />
-        {projects.size ? '全部项目' : '所有对话'}
+        所有对话
       </button>
       <button onClick={() => panel('library')}>
         <FolderOpen />
         最近交付物
       </button>
       <div className="projects">
+        {!!direct.length && <small>直接聊天</small>}
+        {direct.map((t) => (
+          <button
+            className="contact"
+            key={identity(t)}
+            aria-pressed={!project && main === t}
+            onClick={() => openChat(t)}
+          >
+            <img alt="" src={'/' + lookup(t).backend + '.png'} />
+            <span>{t.title}</span>
+          </button>
+        ))}
         {!!projects.size && <small>项目</small>}
         {[...projects].map(([id, name]) => (
           <button
@@ -554,7 +623,8 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                       <time>{clock(t.updated)}</time>
                     </span>
                     <small>
-                      {t.project?.name || names[lookup(t).backend]} · {lookup(t).machine || hostName}
+                      {t.direct === 'main' ? '主对话' : t.project?.name || names[lookup(t).backend]} ·{' '}
+                      {lookup(t).machine || hostName}
                       {t.mode === 'watch' && <LockKeyhole />}
                     </small>
                     <span className="line">
@@ -584,7 +654,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                               previews.current.get(mark)?.time === t.updated &&
                               previews.current.get(mark)?.text) ||
                               t.preview ||
-                              (t.active ? '进行中' : '查看对话')}
+                              (t.active ? '进行中' : t.direct === 'main' ? '发送第一条消息' : '查看对话')}
                           </>
                         )}
                       </span>
@@ -640,6 +710,12 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       {thread && current ? (
         <Conversation
           key={identity(thread)}
+          focusRequest={
+            composer?.key === identity(thread) && composer.request === navigation.current
+              ? composer.request
+              : undefined
+          }
+          switchChat={main ? (thread === main ? () => panel('others') : () => openChat(main)) : undefined}
           agent={current}
           thread={thread}
           local={local}
@@ -707,6 +783,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           close={close}
           title={
             {
+              others: (main?.title || '') + ' · 其他会话',
               library: '最近交付物',
               devices: '本机 Agent',
               create: '新对话',
@@ -1062,16 +1139,77 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                   </button>
                 </>
               ))}
+            {modal === 'others' && current && main && (
+              <>
+                {current.create && (
+                  <button className="secondary" onClick={() => create(undefined, current)}>
+                    <Plus />
+                    另开会话
+                  </button>
+                )}
+                {!!current.sessions.find((t) => t.direct === 'other') && (
+                  <label className="search otherSearch">
+                    <Search />
+                    <input
+                      type="search"
+                      placeholder="搜索其他会话"
+                      aria-label="搜索其他会话"
+                      value={otherQuery}
+                      onChange={(e) => searchOthers(e.target.value)}
+                    />
+                  </label>
+                )}
+                {!others.length && <p>{otherQuery.trim() ? '没有找到匹配的会话' : '还没有其他会话'}</p>}
+                {others.map((t) => (
+                  <button className="choice" key={identity(t)} onClick={() => openChat(t)}>
+                    <span className="fill">
+                      {t.title}
+                      {t.preview && <small>{t.preview}</small>}
+                    </span>
+                    {t.mode === 'watch' && <LockKeyhole aria-label="只读" />}
+                    {!!t.updated && <time>{clock(t.updated)}</time>}
+                  </button>
+                ))}
+              </>
+            )}
             {modal === 'create' && (
               <>
+                {direct.map((t) => (
+                  <div className="directChoice" key={identity(t)}>
+                    <button className="choice" onClick={() => openChat(t)}>
+                      <Avatar agent={lookup(t)} />
+                      <span className="fill">
+                        {t.title}
+                        <small>继续主对话</small>
+                      </span>
+                    </button>
+                    {lookup(t).create && (
+                      <button
+                        className="link"
+                        aria-label={t.title + ' 另开会话'}
+                        onClick={() => create(undefined, lookup(t))}
+                      >
+                        另开会话
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {availableGateways.map((a) => (
+                  <button className="choice" key={a.id} onClick={() => activate(a)}>
+                    <Avatar agent={a} />
+                    <span className="fill">{names[a.backend]}</span>
+                    <span className="link">连接并聊天</span>
+                  </button>
+                ))}
                 {choices.map((a) => (
                   <button className="choice" aria-pressed={which === a.id} key={a.id} onClick={() => select(a.id)}>
                     <Avatar agent={a} />
                     <span className="fill">
                       {names[a.backend]}
                       {a.project ? ' · ' + a.project : ''}
+                      <small>{a.projects.length ? '选择项目' : '开始新对话'}</small>
                     </span>
-                    {which === a.id && <Check />}
+                    {which === a.id ? <Check /> : <ChevronRight />}
                   </button>
                 ))}
                 <button className="secondary" onClick={() => panel('devices')}>
@@ -1100,7 +1238,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               <>
                 <p>只带上这段文字，到目标对话后可以编辑和发送。</p>
                 <textarea rows={4} value={text} onChange={(e) => pass(e.target.value)} />
-                {sessions
+                {[...direct, ...sessions.filter((t) => !direct.includes(t))]
                   .filter((t) => t !== thread && t.mode !== 'watch')
                   .map((t) => (
                     <button
@@ -1123,7 +1261,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                             .join('\n'),
                           receipt: undefined,
                         });
-                        go(t);
+                        openChat(t);
                       }}
                     >
                       <Avatar agent={lookup(t)} />

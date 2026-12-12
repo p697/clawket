@@ -269,6 +269,7 @@ it('restores only local reading marks without storing prompts or identifiers', a
 });
 it('uses Gateway transcript offsets, derived titles and Hermes live snapshots without mixing sessions', async () => {
   const call = vi.fn(async (_id: string, m: string, _p: Record<string, unknown>) => {
+    if (m === 'agents.list') return { defaultId: 'main', agents: [] };
     if (m === 'sessions.list')
       return { sessions: [{ key: 'key', derivedTitle: 'title', lastMessagePreview: 'text' }] };
     if (m === 'chat.history')
@@ -283,7 +284,11 @@ it('uses Gateway transcript offsets, derived titles and Hermes live snapshots wi
   });
   const host = { call } as unknown as Host;
   const claw: Device = { ...device, id: 'openclaw', backend: 'openclaw' };
-  expect((await catalog(host, claw)).sessions[0]).toMatchObject({ title: 'title', preview: 'text' });
+  expect((await catalog(host, claw)).sessions.find((t) => t.key === 'key')).toMatchObject({
+    direct: 'other',
+    title: 'title',
+    preview: 'text',
+  });
   const first = await history(host, claw, 'key');
   expect(first.cursor).toBeTruthy();
   await expect(history(host, claw, 'other', first.cursor)).rejects.toThrow();
