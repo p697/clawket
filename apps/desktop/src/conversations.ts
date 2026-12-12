@@ -150,6 +150,7 @@ export async function catalog(host: Host, d: Device): Promise<Agent> {
 function message(
   m: ChatMessage & { content?: unknown; timestamp?: number; toolName?: string; isError?: boolean },
   i: number,
+  open: boolean,
 ): ChatMessage {
   const content = m.content;
   const text =
@@ -163,7 +164,12 @@ function message(
     text: m.artifactDisplayText ?? text,
     timestampMs: m.timestampMs || m.timestamp,
     tool,
-    idempotencyKey: m.idempotencyKey,
+    // OpenClaw stores the user turn as <client run ID>:user. Only normalize
+    // our UUID-shaped echoes, never collapse two distinct sends with identical text.
+    idempotencyKey:
+      open && m.role === 'user' && !tool && typeof m.idempotencyKey === 'string'
+        ? m.idempotencyKey.replace(/^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}):user$/, '$1')
+        : m.idempotencyKey,
     attachments: m.attachments?.map(({ type, name, artifactId, content, mimeType }) => ({
       type,
       name,
@@ -231,7 +237,7 @@ export async function history(
   if (raw.key && raw.key !== sessionKey) throw Error();
   const run = raw.activeRun ?? (gateway(d) ? raw.inFlightRun : undefined);
   return {
-    messages: raw.messages.map(message),
+    messages: raw.messages.map((row, i) => message(row, i, open)),
     cursor: next,
     run:
       run && str(run.runId)
