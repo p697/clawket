@@ -7,7 +7,7 @@ import {
   AdapterError, LocalSendRejectedError, resolveCapabilities,
   type AgentAdapter, type AgentDescriptor, type ConnectionDescriptor, type ConnectionRecord,
   type ConnectionState, type SessionDescriptor, type SessionHistory, type SessionUpdate,
-  type AgentQuestion, type PromptStatus, type PromptInput, type SessionHolderRelease, type ManagementOperations, type ModelSelectionState, type ModelSelectionWriteResult,
+  type AgentQuestion, type QueueReceipt, type PromptStatus, type PromptInput, type SessionHolderRelease, type ManagementOperations, type ModelSelectionState, type ModelSelectionWriteResult,
 } from '@clawket/agent-protocol';
 import { generateId } from '../../services/gateway-auth';
 import { RelayWsTransport } from '../transports/relay-ws';
@@ -59,7 +59,7 @@ export class CodexAdapter implements AgentAdapter {
   private readonly remoteUpdateOperations = bridgeUpdateOperations(method => this.rpc(method));
   get bridgeUpdate(): BridgeUpdateOperations | undefined { return this.currentState === 'ready' && this.capabilities.bridgeRemoteUpdate ? this.remoteUpdateOperations : undefined; }
   readonly connection: ConnectionDescriptor;
-  readonly capabilities = resolveCapabilities('codex', { bridgeRemoteUpdate: false, promptStatus: false, attachments: false, fastMode: false, sessionPermissions: false, sessionArchive: false, sessionHolderRelease: false, profileManagement: false });
+  readonly capabilities = resolveCapabilities('codex', { bridgeRemoteUpdate: false, promptStatus: false, attachments: false, fastMode: false, sessionPermissions: false, sessionArchive: false, sessionHolderRelease: false, sessionQueue: false, profileManagement: false });
   readonly projects = { list: () => this.rpc<import('@clawket/agent-protocol').ProjectDescriptor[]>('projects.list') };
   readonly questions = {
     list: (key: string) => this.rpc<AgentQuestion[]>('questions.list', { sessionKey: key }),
@@ -170,7 +170,7 @@ export class CodexAdapter implements AgentAdapter {
     try {
       // Relay authenticates its socket; only direct connections need connect/token.
       // A Relay connect request starts OpenClaw's challenge lifecycle.
-      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; sessionActivity?: unknown; profileVersion?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; sessionCatalogPageIndex?: unknown; backend: string; vision: boolean; model: string; projects?: boolean; fastMode?: boolean; sessionPermissions?: boolean; sessionArchive?: boolean; sessionHolderRelease?: unknown }>(this.record.transportKind === 'relay' ? 'health' : 'connect', { token: this.record.auth?.token });
+      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; sessionActivity?: unknown; profileVersion?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; sessionCatalogPageIndex?: unknown; backend: string; vision: boolean; model: string; projects?: boolean; fastMode?: boolean; sessionPermissions?: boolean; sessionArchive?: boolean; sessionHolderRelease?: unknown; sessionQueue?: unknown }>(this.record.transportKind === 'relay' ? 'health' : 'connect', { token: this.record.auth?.token });
       if (epoch !== this.epoch) return;
       if (health.backend !== 'codex') throw new AdapterError('unsupported', 'Endpoint is not a Codex Bridge');
       this.bridgeVersion = typeof health.bridgeVersion === 'string' ? health.bridgeVersion : undefined; this.capabilities.bridgeRemoteUpdate = health.remoteUpdate === 1;
@@ -182,6 +182,7 @@ export class CodexAdapter implements AgentAdapter {
       this.capabilities.attachments = true; this.capabilities.projects = health.projects === true; this.capabilities.fastMode = health.fastMode === true;
       this.capabilities.sessionPermissions = health.sessionPermissions === true; this.capabilities.sessionArchive = health.sessionArchive === true;
       this.capabilities.sessionHolderRelease = health.sessionHolderRelease === 1;
+      this.capabilities.sessionQueue = health.sessionQueue === 1;
       this.handshakeError = null; this.unavailableAttempts = 0;
       this.previouslyReady = true;
       this.transport.markReady(); this.setState('ready');
@@ -232,7 +233,7 @@ export class CodexAdapter implements AgentAdapter {
   async probe(timeoutMs = 5_000): Promise<boolean> {
     const epoch = this.epoch;
     try {
-      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; sessionActivity?: unknown; profileVersion?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; sessionCatalogPageIndex?: unknown; backend: string; vision: boolean; model: string; projects?: boolean; fastMode?: boolean; sessionPermissions?: boolean; sessionArchive?: boolean; sessionHolderRelease?: unknown }>('health', {}, timeoutMs);
+      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; sessionActivity?: unknown; profileVersion?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; sessionCatalogPageIndex?: unknown; backend: string; vision: boolean; model: string; projects?: boolean; fastMode?: boolean; sessionPermissions?: boolean; sessionArchive?: boolean; sessionHolderRelease?: unknown; sessionQueue?: unknown }>('health', {}, timeoutMs);
       if (epoch !== this.epoch || health.backend !== 'codex') return false;
       this.bridgeVersion = typeof health.bridgeVersion === 'string' ? health.bridgeVersion : undefined; this.capabilities.bridgeRemoteUpdate = health.remoteUpdate === 1;
       this.activityEnabled = health.sessionActivity === 1;
@@ -243,6 +244,7 @@ export class CodexAdapter implements AgentAdapter {
       this.capabilities.attachments = true; this.capabilities.projects = health.projects === true; this.capabilities.fastMode = health.fastMode === true;
       this.capabilities.sessionPermissions = health.sessionPermissions === true; this.capabilities.sessionArchive = health.sessionArchive === true;
       this.capabilities.sessionHolderRelease = health.sessionHolderRelease === 1;
+      this.capabilities.sessionQueue = health.sessionQueue === 1;
       return true;
     } catch (error) {
       if (epoch === this.epoch && requiresConnectionAction(error)) throw error;
@@ -287,6 +289,38 @@ export class CodexAdapter implements AgentAdapter {
     if (this.state !== 'ready') throw new AdapterError('bridge_offline', 'Codex Bridge is offline');
     return this.rpc('chat.send', codexPromptParams(key, input));
   }
+  /** The desktop owner only acknowledges queuing. Never reinterpret this as a chat.send result. */
+  async queuePrompt(key: string, message: string, idempotencyKey: string): Promise<QueueReceipt> {
+    if (!this.capabilities.sessionQueue) return { status: 'rejected', reason: 'unsupported' };
+    if (!key || !message.trim() || message.length > 128_000 || !idempotencyKey || idempotencyKey.length > 200) {
+      return { status: 'rejected', reason: 'invalid' };
+    }
+    if (this.state !== 'ready') return { status: 'rejected', reason: 'unavailable' };
+    return this.readQueueReply('chat.queue', { sessionKey: key, message, idempotencyKey });
+  }
+
+  async getQueueReceipt(key: string, idempotencyKey: string): Promise<QueueReceipt> {
+    if (this.state !== 'ready' || !this.capabilities.sessionQueue || !key || !idempotencyKey || idempotencyKey.length > 200) {
+      return { status: 'unknown' };
+    }
+    return this.readQueueReply('chat.queueReceipt', { sessionKey: key, idempotencyKey });
+  }
+
+  private async readQueueReply(method: 'chat.queue' | 'chat.queueReceipt', params: Record<string, string>): Promise<QueueReceipt> {
+    const epoch = this.epoch;
+    try {
+      const reply = await this.rpc<QueueReceipt>(method, params, method === 'chat.queue' ? 15_000 : 5_000);
+      if (epoch !== this.epoch) return { status: 'unknown' };
+      if (reply?.status === 'queued') return { status: 'queued' };
+      if (reply?.status === 'rejected' && ['unsupported', 'unavailable', 'invalid', 'conflict', 'full'].includes(reply.reason)) {
+        return { status: 'rejected', reason: reply.reason };
+      }
+    } catch {
+      // A lost response says nothing about dispatch. The only safe follow-up is a receipt read.
+    }
+    return { status: 'unknown' };
+  }
+
   async getPromptStatus(key: string, idempotencyKey: string): Promise<PromptStatus> {
     if (!this.capabilities.promptStatus) return { status: 'unknown' };
     const result = await this.rpc<PromptStatus>('chat.promptStatus', { sessionKey: key, idempotencyKey }, 5_000);

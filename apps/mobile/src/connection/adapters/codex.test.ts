@@ -427,3 +427,58 @@ it('does not infer local rejection from a socket exception or a remote frame cod
   sockets[0].onmessage?.({ data: JSON.stringify({ type: 'res', id: request.id, ok: false, error: { code: 'frame_too_large', message: 'frame_too_large' } }) });
   expect(await pending).not.toBeInstanceOf(LocalSendRejectedError);
 });
+
+describe('same-conversation queue', () => {
+  function respond(payload: unknown) {
+    const request = JSON.parse(sockets[0].sent.at(-1)!);
+    sockets[0].onmessage?.({ data: JSON.stringify({ type: 'res', id: request.id, ok: true, payload }) });
+    return request;
+  }
+  it.each([undefined, true, '1', 2])('does not queue on an unnegotiated Bridge (%j)', async version => {
+    const connected = adapter.connect(); sockets[0].open(); respond({ backend: 'codex', sessionQueue: version });
+    await connected;
+    expect(adapter.capabilities.sessionQueue).toBe(false);
+    await expect(adapter.queuePrompt('chat', 'hello', 'one')).resolves.toEqual({ status: 'rejected', reason: 'unsupported' });
+    expect(sockets[0].sent).toHaveLength(1);
+  });
+  it('validates text, sends exactly once and checks uncertain delivery with a separate read', async () => {
+    const connected = adapter.connect(); sockets[0].open(); respond({ backend: 'codex', sessionQueue: 1 }); await connected;
+    expect(adapter.capabilities.sessionQueue).toBe(true);
+    for (const message of ['  ', 'a'.repeat(128001)]) {
+      await expect(adapter.queuePrompt('chat', message, 'one')).resolves.toEqual({ status: 'rejected', reason: 'invalid' });
+    }
+    expect(sockets[0].sent).toHaveLength(1);
+    const write = adapter.queuePrompt('chat', 'hello', 'one');
+    expect(respond({ status: 'queued', extra: 'ignored' })).toMatchObject({
+      method: 'chat.queue', params: { sessionKey: 'chat', message: 'hello', idempotencyKey: 'one' },
+    });
+    await expect(write).resolves.toEqual({ status: 'queued' });
+    const pending = adapter.queuePrompt('chat', 'second', 'two');
+    jest.advanceTimersByTime(16000);
+    await expect(pending).resolves.toEqual({ status: 'unknown' });
+    const read = adapter.getQueueReceipt('chat', 'two');
+    const request = respond({ status: 'queued' });
+    expect(request.method).toBe('chat.queueReceipt');
+    expect(request.params).toEqual({ sessionKey: 'chat', idempotencyKey: 'two' });
+    await expect(read).resolves.toEqual({ status: 'queued' });
+    expect(sockets[0].sent.filter(data => JSON.parse(data).method === 'chat.queue')).toHaveLength(2);
+    const probe = adapter.probe();
+    respond({ backend: 'codex' });
+    await expect(probe).resolves.toBe(true);
+    expect(adapter.capabilities.sessionQueue).toBe(false);
+  });
+  it('fails closed on malformed replies and disconnects', async () => {
+    const connected = adapter.connect(); sockets[0].open(); respond({ backend: 'codex', sessionQueue: 1 }); await connected;
+    for (const payload of [null, { status: 'recorded', runId: 'run' }, { status: 'rejected', reason: 'untrusted' }]) {
+      const read = adapter.getQueueReceipt('chat', 'two');
+      respond(payload);
+      await expect(read).resolves.toEqual({ status: 'unknown' });
+    }
+    const rejected = adapter.queuePrompt('chat', 'hello', 'three');
+    respond({ status: 'rejected', reason: 'full' });
+    await expect(rejected).resolves.toEqual({ status: 'rejected', reason: 'full' });
+    const pending = adapter.queuePrompt('chat', 'hello', 'four');
+    adapter.disconnect();
+    await expect(pending).resolves.toEqual({ status: 'unknown' });
+  });
+});

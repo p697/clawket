@@ -1179,6 +1179,11 @@ export class ConnectionCoordinator {
     const previous = sessions.find(session => session.key === patch.key);
     const merged = { ...previous, ...patch, connectionId: entry.connectionId };
     if (patch.canContinue === true) delete merged.continuationBlockedReason;
+    // Queue permission is scoped to the exact native holder snapshot. Never inherit it across a recheck.
+    if (patch.canQueue !== true && (patch.canContinue !== undefined || patch.continuationBlockedReason !== undefined
+      || patch.continuationHolderApp !== undefined || patch.archived !== undefined || patch.source !== undefined)) {
+      delete merged.canQueue;
+    }
     // The holder app travels with its reason: a reason without one, or no reason, retires it.
     if (patch.canContinue === true || (patch.continuationBlockedReason !== undefined && patch.continuationHolderApp === undefined)) delete merged.continuationHolderApp;
     // Partial updates cannot invent a conversation or its permitted actions.

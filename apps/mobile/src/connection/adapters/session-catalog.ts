@@ -46,6 +46,7 @@ function descriptor(value: unknown): value is SessionDescriptor {
   if (actions.archive !== undefined && typeof actions.archive !== 'boolean') return false;
   if (value.lastActivityAt !== undefined && !timestamp(value.lastActivityAt)) return false;
   if (value.archived !== undefined && typeof value.archived !== 'boolean') return false;
+  if (value.canQueue !== undefined && typeof value.canQueue !== 'boolean') return false;
   if (value.canContinue !== undefined && typeof value.canContinue !== 'boolean') return false;
   if (value.source !== undefined && value.source !== 'bridge' && value.source !== 'native') return false;
   if (value.nativeOrigin !== undefined && !(NATIVE_SESSION_ORIGINS as readonly unknown[]).includes(value.nativeOrigin)) return false;

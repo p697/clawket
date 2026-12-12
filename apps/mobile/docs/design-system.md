@@ -42,6 +42,8 @@ Needs you lists only accessible live input or approval requests. Working shows o
 
 ## Active-run input
 
+For a computer-held conversation explicitly accepting native queue messages, lead with Queue in original chat. Open a text-only sheet and require an explicit second press to send. Keep the existing copy and desktop quit/recheck controls behind Other options. Explain queued, rejected and unconfirmed outcomes in place. A lost receipt leaves the text visible and read-only. Check receipt queries the original submission even if the desktop has released the chat. Never route a queue write through the ordinary composer, local outbox or steering actions.
+
 The two-action Send sheet fits its contents instead of reserving 32% of the screen. Use the grouped sheet canvas with 16-point body edges and a white comfortable SettingsGroup: 64-point minimum rows, aligned 32-point icon slots, wrapping labels and an inset divider. Shared sheet chrome owns the header gap and bottom safe area.
 
 The active-run Current/Next sheet remains reachable while a Current acknowledgement is pending. Its Current row is disabled and carries the existing localized `Sending…` trailing value; Next remains an explicit choice and the composer retains Stop. Acknowledgement settles only the submitted draft revision, never a later draft with identical text. Keep the serial send guard and scope-fenced dismissal handoff; do not infer acceptance or replay on timeout.

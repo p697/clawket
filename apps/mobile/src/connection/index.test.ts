@@ -314,7 +314,7 @@ describe('ConnectionCoordinator', () => {
   it('publishes scoped session patches immediately and fences stale roster polling', async () => {
     const harness = await createHarness();
     const created = { ...session('alpha', 30), key: 'new-chat', title: 'New chat', canContinue: false, continuationBlockedReason: 'in_use' as const,
-      continuationHolderApp: 'ChatGPT', project: { id: 'qa', name: 'QA', path: '/qa', available: true } };
+      canQueue: true, continuationHolderApp: 'ChatGPT', project: { id: 'qa', name: 'QA', path: '/qa', available: true } };
     const adapter = createMockAdapter({
       connection: { ...connectionInput('alpha'), isFreeSlot: true },
       agents: [agent('alpha')], sessions: [session('alpha', 20)],
@@ -340,12 +340,14 @@ describe('ConnectionCoordinator', () => {
     adapter.replayTimeline(1.5);
     expect(rows().find(row => row.key === created.key)).toMatchObject({ continuationBlockedReason: 'in_use' });
     expect(rows().find(row => row.key === created.key)).not.toHaveProperty('continuationHolderApp');
+    expect(rows().find(row => row.key === created.key)).not.toHaveProperty('canQueue');
     adapter.replayTimeline(1.6);
     expect(rows().find(row => row.key === created.key)).toMatchObject({ continuationHolderApp: 'ChatGPT' });
     adapter.replayTimeline();
     expect(rows().find(row => row.key === created.key)).toMatchObject({ title: 'Updated title', project: created.project });
     expect(rows().find(row => row.key === created.key)).not.toHaveProperty('continuationBlockedReason');
     expect(rows().find(row => row.key === created.key)).not.toHaveProperty('continuationHolderApp');
+    expect(rows().find(row => row.key === created.key)).not.toHaveProperty('canQueue');
     expect(rows()).toHaveLength(2);
     pending.resolve([session('alpha', 20)]);
     await refresh;
