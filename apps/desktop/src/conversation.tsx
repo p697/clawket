@@ -72,6 +72,7 @@ type Draft = {
   queue?: boolean;
   anchor?: string;
   echo?: Echo;
+  queuedText?: string;
 };
 const blank: Draft = { text: '' };
 export class Drafts extends Map<string, Draft> {
@@ -252,7 +253,7 @@ export function Conversation({
             (latest?.receipt === 'queued' || latest?.echo?.nonce === draft.nonce) &&
             latest
           ) {
-            const done = { ...latest, echo: undefined, receipt: undefined };
+            const done = { ...latest, echo: undefined, receipt: undefined, queuedText: undefined };
             drafts.set(key, done);
           }
         }
@@ -313,6 +314,7 @@ export function Conversation({
         image: undefined,
         nonce,
         queue: queued,
+        queuedText: r.status === 'queued' ? draft.text.slice(0, 180) : undefined,
         echo:
           r.status === 'accepted'
             ? { nonce, text: draft.text, image: draft.image, after: drafts.get(key)?.anchor }
@@ -362,6 +364,13 @@ export function Conversation({
       lines.push(<Steps key={m.id + start} group={all.slice(start, i + 1)} />);
       continue;
     }
+    if (
+      i === all.length - 1 &&
+      m.role === 'assistant' &&
+      !m.attachments?.length &&
+      h?.questions.some((q) => q.title === m.text)
+    )
+      continue;
     const mine = m.role === 'user';
     lines.push(
       <article key={m.id + i} className={mine ? 'mine' : ''}>
@@ -433,6 +442,14 @@ export function Conversation({
       <div
         className="timeline"
         ref={list}
+        onClickCapture={(e) => {
+          if (!stick.current || !(e.target instanceof Element) || !e.target.closest('summary')) return;
+          const previous = list.current?.scrollHeight ?? 0;
+          requestAnimationFrame(() => {
+            const area = list.current;
+            if (area && area.scrollHeight - previous < area.clientHeight * 0.45) bottom();
+          });
+        }}
         onScroll={(e) => {
           const a = e.currentTarget;
           stick.current = a.scrollHeight - a.scrollTop - a.clientHeight < 65;
@@ -531,15 +548,23 @@ export function Conversation({
         {draft.pending && <div className="note">正在发送…</div>}
         {write &&
           draft.receipt &&
-          (draft.receipt !== 'accepted' || (!active && !h?.questions.length && !h?.approvals.length)) && (
+          (draft.receipt !== 'accepted' ||
+            (!active &&
+              !h?.questions.length &&
+              !h?.approvals.length &&
+              h?.messages.at(-1)?.role !== 'assistant')) && (
             <div className="note" role="status">
-              {unknown
-                ? '发送结果待核对，未自动重发。'
-                : draft.receipt === 'rejected'
-                  ? '未发送，请刷新对话。'
-                  : draft.receipt === 'queued'
-                    ? '已加入 Codex 原队列。'
-                    : 'Agent 已接收'}
+              {unknown ? (
+                '发送待确认，未重发。'
+              ) : draft.receipt === 'rejected' ? (
+                '未发送，请刷新对话。'
+              ) : draft.receipt === 'queued' ? (
+                <span className="queueText" title={draft.queuedText}>
+                  已加入 Codex 原队列 · {draft.queuedText}
+                </span>
+              ) : (
+                'Agent 已接收'
+              )}
               {unknown && (
                 <>
                   {gateway ? (
@@ -567,14 +592,14 @@ export function Conversation({
                         })
                       }
                     >
-                      查询回执
+                      检查是否已发送
                     </button>
                   )}
                   <button
                     disabled={busy || draft.pending}
                     onClick={() => edit({ text: '', receipt: undefined, image: undefined, nonce: undefined })}
                   >
-                    清空草稿
+                    丢弃草稿
                   </button>
                 </>
               )}

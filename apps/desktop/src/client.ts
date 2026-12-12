@@ -66,6 +66,7 @@ export function useConnection() {
     bearer = '';
     set(undefined);
     setRequest(undefined);
+    disconnect(false);
     phaseTo('denied');
   }
   useEffect(() => {
@@ -87,6 +88,7 @@ export function useConnection() {
         }
         if (alive) disconnect(false);
       } catch (e) {
+        if (e instanceof Failure && e.status === 401) return;
         if (alive && e instanceof Failure && e.status === 403) phaseTo('join');
         else if (alive) disconnect(true);
       } finally {

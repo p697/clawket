@@ -68,9 +68,13 @@ function Welcome() {
           <p>正在检查本机连接…</p>
         ) : (
           <>
-            <p>由电脑上的 Clawket 确认。本次访问最长 30 分钟，关闭网页即失去访问凭据。</p>
+            <p>
+              {phase === 'denied'
+                ? '此页面已清空。继续查看需要电脑重新确认。'
+                : '由电脑上的 Clawket 确认。本次访问最长 30 分钟，关闭网页即失去访问凭据。'}
+            </p>
             <button className="primary" disabled={working} onClick={join}>
-              申请访问
+              {phase === 'denied' ? '重新申请访问' : '申请访问'}
             </button>
           </>
         )}
@@ -121,6 +125,17 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const [folded, fold] = useState(false);
   const seen = useRef(new Map<string, number>());
   const [, redraw] = useState(0);
+  useEffect(() => {
+    let timer: number | undefined;
+    const stop = drafts.current.subscribe(() => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => redraw((n) => n + 1), 150);
+    });
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, []);
   const [now, time] = useState(Date.now());
   const [destination, sendTo] = useState('');
   const thread = selected
@@ -529,7 +544,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           <div className="list">
             {result.map((t) => {
               const mark = identity(t),
-                draft = drafts.current.get(mark)?.text;
+                draft = drafts.current.get(mark);
               return (
                 <button className="entry" key={mark} aria-current={thread === t} onClick={() => go(t)}>
                   <Avatar agent={lookup(t)} />
@@ -544,10 +559,12 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                     </small>
                     <span className="line">
                       <span className={t.active && !needing(t) ? 'link' : ''}>
-                        {draft ? (
+                        {draft?.text ? (
                           <>
-                            <em>草稿</em>
-                            {draft}
+                            <em>
+                              {draft.receipt === 'unknown' ? '发送待确认' : draft.pending ? '发送中' : '草稿'}
+                            </em>
+                            {draft.text}
                           </>
                         ) : (
                           <>
@@ -1062,7 +1079,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                 {chosen &&
                   (chosen.projects.length ? (
                     <>
-                      <p>选择 {machine} 上的项目</p>
+                      <p>选择{hostName}上的项目</p>
                       {chosen.projects.map((p) => (
                         <button className="choice" disabled={!p.available} key={p.id} onClick={() => create(p.id)}>
                           <Folder />

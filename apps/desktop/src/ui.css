@@ -801,7 +801,6 @@ dialog {
 }
 dialog::backdrop {
   background: #0715294d;
-  backdrop-filter: blur(3px);
 }
 .inner {
   padding: 22px;
@@ -849,7 +848,7 @@ dialog::backdrop {
   height: 100dvh;
   overflow: auto;
   display: flex;
-  padding: 32px 20px;
+  padding: 20px;
   align-items: flex-start;
   background: var(--soft);
 }
@@ -864,11 +863,11 @@ dialog::backdrop {
   box-shadow: 0 14px 45px #07225309;
 }
 .setup .brand {
-  margin: 0 0 24px;
+  margin: 0 0 16px;
 }
 .setup .choice {
   background: var(--soft);
-  margin: 7px 0;
+  margin: 4px 0;
   border-radius: 14px;
 }
 .setup .choice:enabled:hover {
@@ -1086,4 +1085,17 @@ dialog::backdrop {
   .fold {
     display: none;
   }
+}
+
+.queueText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.note[role='status'] {
+  flex-wrap: wrap;
+}
+.note[role='status'] button:last-child:not(:first-child) {
+  color: var(--sub);
 }
