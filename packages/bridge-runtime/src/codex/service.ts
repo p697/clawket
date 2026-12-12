@@ -13,11 +13,12 @@ import { mkdirSync, readFileSync, writeFileSync, renameSync, lstatSync, realpath
 import { homedir } from 'node:os';
 import { join, basename } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
-import type { SessionDescriptor, SessionUpdate, SessionHistory, PromptInput, AgentQuestion, ApprovalRequest } from '@clawket/agent-protocol';
+import type { QueueReceipt, SessionDescriptor, SessionUpdate, SessionHistory, PromptInput, AgentQuestion, ApprovalRequest } from '@clawket/agent-protocol';
 import { nativeSettings, nativePermissionSettings, nativeTurnPermissions, matchesNativeSettings, permissionMode, permissionSelectionPatch, type NativeSettings } from './settings.js';
 import { fastServiceTier, isFastServiceTier, supportsUltrafast, hasServiceTier } from './speed.js';
 import { CodexProfile } from './profile.js';
 import { CodexRpc, CodexRpcError } from './rpc.js';
+import { checkNativeQueue, enqueueNativeText, isSubmission, queueReceipt, rejected, supportsNativeQueue, type QueueIndex } from './native-queue.js';
 import { acquireCodexOwnerLock } from './owner-lock.js';
 import { codexMessages, codexGeneratedImage, codexTool, codexTurnFailure, codexReplyTimestamp, codexFinalReplyId, codexItemClock, codexItemTimestamp,
   codexToolTiming, codexDesktopItemClock, mergeCodexLiveItems, type CodexItemClock } from './history.js';
@@ -33,7 +34,7 @@ export interface CodexRequest { type: 'req'; id: string; method: string; params?
 export interface CodexOptions { bridgeVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; command?: string; env?: NodeJS.ProcessEnv; device?: boolean; desktop?: DesktopIpc; holderSystem?: HolderSystem }
 /** Answer to a phone asking the desktop app that holds a conversation to quit; expected refusals are results. */
 export type HolderRelease = { released: true } | { released: false; reason: 'busy' | 'not_quittable' | 'did_not_quit' };
-type Entry = { permissionsUnconfirmed?: true; archived?: boolean; cwd?: string; native?: boolean; id: string; threadId?: string; title: string; created: number; activity?: number; model?: string; provider?: string; effort?: string; serviceTier?: string | null; speedPreference?: { serviceTier: string | null; provider: string }; preview?: string; keys: Record<string, { hash: string; runId: string }> };
+type Entry = QueueIndex & { permissionsUnconfirmed?: true; archived?: boolean; cwd?: string; native?: boolean; id: string; threadId?: string; title: string; created: number; activity?: number; model?: string; provider?: string; effort?: string; serviceTier?: string | null; speedPreference?: { serviceTier: string | null; provider: string }; preview?: string; keys: Record<string, { hash: string; runId: string }> };
 type Run = { desktop?: boolean;
   /** Running in another process and read from native history a step at a time: no writer, no stop, no guidance from here. */
   external?: boolean; id: string; turnId?: string; inputMessageId?: string; inputMessageKey?: string; text: string; started: number; itemId?: string; final?: string; items: Map<string, any>;
@@ -131,6 +132,8 @@ export class CodexService extends EventEmitter {
   private recoveryFailures = 0;
   private writerReleases = new Map<string, ReturnType<typeof setTimeout>>();
   private externalWatches = new Map<string, ExternalWatch>();
+  private readonly queueUnsupported = new WeakSet<CodexRpc>();
+  private readonly queueProbes = new Map<Entry, { ready: boolean }>();
   /** Imported conversations another process was last seen holding (a refused resume). Memory only. */
   private readonly heldElsewhere = new Set<string>();
   private readonly heldProbes = new Map<string, { at: number; pending: boolean; result: Promise<boolean | undefined> }>();
@@ -249,7 +252,7 @@ export class CodexService extends EventEmitter {
     });
     rpc.on('closed', () => {
       if (this.rpc !== rpc || this.stopped) return;
-      this.disconnected = true; this.loaded.clear(); this.freshThreads.clear(); this.effectiveSettings.clear(); this.invalidateDesktopHistory(); this.retireDesktopFollowers();
+      this.disconnected = true; this.queueProbes.clear(); this.loaded.clear(); this.freshThreads.clear(); this.effectiveSettings.clear(); this.invalidateDesktopHistory(); this.retireDesktopFollowers();
       this.nextRecoveryAt = Date.now() + 1000;
       for (const waiter of this.settingsWaiters.values()) { clearTimeout(waiter.timer); waiter.reject(new Error('Codex settings could not be confirmed; reconnect before sending.')); }
       this.settingsWaiters.clear();
@@ -1025,8 +1028,20 @@ export class CodexService extends EventEmitter {
     if (patch) this.emit('update', patch);
   }
   private descriptor(r: Entry): SessionDescriptor {
-    const active = this.runs.has(r.id);
-    return { connectionId: '', agentId: 'codex', key: r.id, kind: 'direct', title: r.title || basename(r.cwd ?? this.project), updatedAt: r.activity ?? r.created, lastActivityAt: r.activity ?? null, preview: r.preview, model: modelName(r.model), modelProvider: r.provider, sessionId: r.threadId, hasActiveRun: active, attention: this.attention.get(r.id), project: this.options.device ? this.projectDetails(r.cwd ?? this.project) : undefined, canContinue: r.native ? !!this.options.device && !this.heldElsewhere.has(r.id) : undefined, ...(r.native && this.heldElsewhere.has(r.id) ? { continuationBlockedReason: 'in_use' as const, ...(this.heldApps.has(r.id) ? { continuationHolderApp: this.heldApps.get(r.id)!.app.name } : {}) } : {}), source: r.native ? 'native' : 'bridge', archived: r.archived === true, allowedActions: { rename: true, reset: !r.native && !active, delete: !r.native && !active, pin: true, archive: !!r.threadId } };
+    const active = this.runs.has(r.id), held = r.native && this.heldElsewhere.has(r.id);
+    const holder = held && this.heldApps.get(r.id)?.app.name;
+    return {
+      connectionId: '', agentId: 'codex', key: r.id, kind: 'direct', title: r.title || basename(r.cwd ?? this.project),
+      updatedAt: r.activity ?? r.created, lastActivityAt: r.activity ?? null, preview: r.preview, model: modelName(r.model),
+      modelProvider: r.provider, sessionId: r.threadId, hasActiveRun: active, attention: this.attention.get(r.id),
+      project: this.options.device ? this.projectDetails(r.cwd ?? this.project) : undefined,
+      canContinue: r.native ? !!this.options.device && !held : undefined,
+      ...(held ? { continuationBlockedReason: 'in_use' as const } : {}),
+      ...(held && this.queueProbes.get(r)?.ready && this.queueEligible(r) ? { canQueue: true } : {}),
+      ...(holder ? { continuationHolderApp: holder } : {}),
+      source: r.native ? 'native' : 'bridge', archived: r.archived === true,
+      allowedActions: { rename: true, reset: !r.native && !active, delete: !r.native && !active, pin: true, archive: !!r.threadId },
+    };
   }
   private async thread(r: Entry, released = false, permissionSelection?: Record<string, unknown>): Promise<void> {
     if (r.permissionsUnconfirmed && !permissionSelection) throw new Error('Codex did not restore the conversation permissions. Select and confirm permissions before sending.');
@@ -1081,7 +1096,8 @@ export class CodexService extends EventEmitter {
       // that refusal, never a permissions question. Unknown outcomes keep the guard.
       if (error instanceof CodexRpcError && error.outcome === 'rejected') {
         if (expectedPermissions && !requiredConfirmation && r.permissionsUnconfirmed) { delete r.permissionsUnconfirmed; this.save(); }
-        if (resume && error.code === 'native_writer_busy') this.setHeld(r, true);
+        if (resume && this.rpc === rpc && error.code === 'native_writer_busy') this.setHeld(r, true, error.matchesRequestedWriter);
+        else if (resume) this.retireQueue(r);
       }
       throw error;
     }
@@ -1189,7 +1205,7 @@ export class CodexService extends EventEmitter {
     await this.recover();
     const catalog = this.catalog.length ? this.catalog : await this.refreshModels();
     const account = await this.readAccount();
-    return { backend: 'codex', ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), sessionActivity: 1, profileVersion: 1, sessionCatalogSync: 1, sessionCatalogPageIndex: 1, artifacts: true, ...(this.holderReleaseAvailable ? { sessionHolderRelease: 1 } : {}), modelReady: !!account && (account.requiresOpenaiAuth !== true || !!account.account), model: catalog.find(m => m.isDefault)?.model ?? '', vision: true, project: basename(this.project), projects: !!this.options.device, fastMode: true, sessionPermissions: true, sessionArchive: true, promptStatus: true, desktopConnected: this.desktop?.ready === true };
+    return { backend: 'codex', ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), sessionActivity: 1, profileVersion: 1, sessionCatalogSync: 1, sessionCatalogPageIndex: 1, artifacts: true, ...(this.holderReleaseAvailable ? { sessionHolderRelease: 1 } : {}), ...(this.queueAvailable ? { sessionQueue: 1 } : {}), modelReady: !!account && (account.requiresOpenaiAuth !== true || !!account.account), model: catalog.find(m => m.isDefault)?.model ?? '', vision: true, project: basename(this.project), projects: !!this.options.device, fastMode: true, sessionPermissions: true, sessionArchive: true, promptStatus: true, desktopConnected: this.desktop?.ready === true };
   }
   /**
    * A long-lived App Server keeps the login it started with. After the user
@@ -1355,6 +1371,12 @@ export class CodexService extends EventEmitter {
       case 'clawket.artifacts.open': return this.artifacts.resolve(p.sessionKey, p.artifactId, cursor => this.history(String(p.sessionKey), cursor));
       case 'clawket.artifacts.read': return this.artifacts.read(p.sessionKey, p.id, p.offset);
       case 'chat.history': return this.history(p.sessionKey, p.cursor);
+      case 'chat.queue': return this.queuePrompt(p);
+      case 'chat.queueReceipt': {
+        const key = readPromptIdentity(p.idempotencyKey);
+        const r = this.records.find(row => row.id === p.sessionKey);
+        return (r && queueReceipt(r, key)) ?? { status: 'unknown' };
+      }
       case 'chat.promptStatus': {
         const r = this.records.find(record => record.id === p.sessionKey);
         if (!r && !this.native.has(String(p.sessionKey)) && !this.archivedNative.has(String(p.sessionKey))) throw new Error('Session unavailable; refresh the conversation list');
@@ -1633,6 +1655,7 @@ export class CodexService extends EventEmitter {
       if (!Array.isArray(images) || images.length > 6 || images.some(a => !a || a.type !== 'image' || !/^image\/(png|jpeg|webp|gif)$/.test(a.mimeType) || typeof a.content !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(a.content))) throw new Error('Codex supports image attachments only');
       if (!input.text.trim() && !images.length) throw new Error('Enter a message or attach an image');
       const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+      if (r.queueReceipts && queueReceipt(r, input.idempotencyKey)) throw new Error('Prompt key already used for a queued message');
       const previous = Object.hasOwn(r.keys, input.idempotencyKey) ? r.keys[input.idempotencyKey] : undefined;
       if (previous) { if (previous.hash !== hash) throw new Error('Prompt key already used for different content'); return { runId: previous.runId }; }
       if (this.runs.get(r.id)?.external) throw new Error(EXTERNAL_BUSY);
@@ -1855,10 +1878,78 @@ export class CodexService extends EventEmitter {
     this.update({ type: 'session_info_update', session: this.descriptor(r) });
     this.armWriterRelease(r, CHAT_WRITER_RELEASE_MS);
   }
-  private setHeld(r: Entry, held: boolean): void {
-    if (!r.native || this.heldElsewhere.has(r.id) === held) return;
-    if (held) this.heldElsewhere.add(r.id); else { this.heldElsewhere.delete(r.id); this.heldApps.delete(r.id); }
-    if (this.records.includes(r)) this.update({ type: 'session_info_update', session: this.descriptor(r) });
+  private get queueAvailable(): boolean {
+    return !this.stopped && !this.disconnected && !this.queueUnsupported.has(this.rpc) && !!this.options.device && !this.desktop?.ready
+      && supportsNativeQueue(this.rpc.nativeVersion);
+  }
+  private queueEligible(r: Entry): boolean {
+    return this.queueAvailable && r.native === true && !!r.threadId && r.id === `native:${r.threadId}`
+      && !!r.activity && !!r.cwd && !r.archived && !r.permissionsUnconfirmed && !this.loaded.has(r.id)
+      && this.heldElsewhere.has(r.id) && projectDescriptor(r.cwd).available;
+  }
+  /** Read-only and off the critical path of both history and older clients' holder controls. */
+  private probeQueue(r: Entry): void {
+    if (this.queueProbes.has(r) || !this.queueEligible(r) || !r.threadId || !r.cwd) return;
+    const probe = { ready: false }, rpc = this.rpc;
+    this.queueProbes.set(r, probe);
+    void checkNativeQueue(rpc, r.threadId, r.cwd).then(reason => {
+      if (this.queueProbes.get(r) !== probe) return;
+      if (reason === 'unsupported') return this.disableQueue(rpc);
+      if (reason || !this.queueEligible(r)) { this.queueProbes.delete(r); return; }
+      probe.ready = true;
+      this.update({ type: 'session_info_update', session: this.descriptor(r) });
+    });
+  }
+  private disableQueue(rpc: CodexRpc): void {
+    if (this.rpc !== rpc) return;
+    this.queueUnsupported.add(rpc);
+    for (const entry of this.queueProbes.keys()) this.retireQueue(entry);
+  }
+  private async queuePrompt(p: Record<string, unknown>): Promise<QueueReceipt> {
+    if (!isSubmission(p)) return rejected('invalid');
+    // Do not import a session, obtain a writer or create a run on behalf of a queue request.
+    const r = this.records.find(row => row.id === p.sessionKey);
+    if (!r) return rejected('unavailable');
+    return this.serial(r, async () => {
+      const previous = queueReceipt(r, p.idempotencyKey, p.message);
+      if (previous) return previous;
+      if (Object.hasOwn(r.keys, p.idempotencyKey)) return rejected('conflict');
+      if (!this.queueAvailable) return rejected('unsupported');
+      const rpc = this.rpc, probe = this.queueProbes.get(r), threadId = r.threadId, cwd = r.cwd;
+      const current = () => !this.holderRelease && this.rpc === rpc && this.queueProbes.get(r) === probe
+        && this.records.includes(r) && r.threadId === threadId && r.cwd === cwd && this.queueEligible(r)
+        && (!this.runs.has(r.id) || this.runs.get(r.id)?.external === true);
+      if (!probe?.ready || !threadId || !cwd || !current()) return rejected('unavailable');
+      const reason = await checkNativeQueue(rpc, threadId, cwd);
+      if (!current()) return rejected('unavailable');
+      if (reason) {
+        if (reason === 'unsupported') this.disableQueue(rpc);
+        else this.retireQueue(r);
+        return rejected(reason);
+      }
+      const result = await enqueueNativeText(rpc, threadId, r, () => {
+        if (this.stopped || this.rpc !== rpc) throw new Error('Retired Codex queue writer');
+        this.save();
+      }, p);
+      if (result.status === 'rejected' && result.reason === 'unsupported') this.disableQueue(rpc);
+      else if (result.status !== 'rejected' && current()) this.watchExternalRun(r);
+      return result;
+    });
+  }
+  private retireQueue(r: Entry): void {
+    const ready = this.queueProbes.get(r)?.ready;
+    this.queueProbes.delete(r);
+    if (ready && this.records.includes(r)) this.update({ type: 'session_info_update', session: this.descriptor(r) });
+  }
+  private setHeld(r: Entry, held: boolean, matchesRequestedWriter = false): void {
+    if (!r.native) return;
+    const changed = this.heldElsewhere.has(r.id) !== held;
+    if (held) {
+      this.heldElsewhere.add(r.id);
+      if (matchesRequestedWriter) this.probeQueue(r);
+      else this.retireQueue(r);
+    } else { this.heldElsewhere.delete(r.id); this.heldApps.delete(r.id); this.queueProbes.delete(r); }
+    if (changed && this.records.includes(r)) this.update({ type: 'session_info_update', session: this.descriptor(r) });
   }
   /**
    * Without a Desktop broker, a process holding an imported conversation (Codex in
@@ -1887,8 +1978,12 @@ export class CodexService extends EventEmitter {
       if (this.rpc !== rpc || !threadId || r.threadId !== threadId || this.loaded.has(r.id) || (run && !run.external)) return undefined;
       try { await rpc.request('thread/resume', { threadId, excludeTurns: true }); }
       catch (error) {
-        if (!(error instanceof CodexRpcError && error.code === 'native_writer_busy')) return undefined;
-        this.setHeld(r, true);
+        if (this.rpc !== rpc || this.stopped || this.disconnected || r.threadId !== threadId) return undefined;
+        if (!(error instanceof CodexRpcError && error.outcome === 'rejected' && error.code === 'native_writer_busy')) {
+          this.retireQueue(r);
+          return undefined;
+        }
+        this.setHeld(r, true, error.matchesRequestedWriter);
         this.lookUpHolderApp(r);
         return true;
       }

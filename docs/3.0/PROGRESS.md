@@ -1,5 +1,7 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-12 Clawket 4.0 · Codex 原会话排队。协议和 Bridge 为被其他本地进程持有、明确允许直接输入且支持队列的原会话增加显式文字排队和只读回执。写入前持久化去重指纹，排队成功不冒充开始或完成。保留直接发送、分支和原有的确认退出流程。详见 [Codex 协议和隔离验收](../3.1/codex.md)。未发布。
+
 - 2026-12-12 Desktop 4.0：[本机连接层](../4.0/desktop-connections.md)支持复用六种后端的本机连接，Codex、Claude Code、Pi、DeepSeek Harness 可显式启动内嵌服务。复用已有授权范围和 owner 锁，手机扫码沿用现有 Registry 协议。已运行的 CLI 保留服务，刷新只替换未使用的邀请。Hermes 需已有健康 Bridge，OpenClaw 首次连接需用户同意创建设备身份。
   - 验证覆盖隔离 HOME、本机 WebSocket、离线 Pi 子进程、工具事件、交互问题、重复发送、双客户端和关闭恢复。未使用真实 Agent 账号，未改线上服务、发布包或验证生产手机推理。
 

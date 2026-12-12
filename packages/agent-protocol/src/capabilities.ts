@@ -31,6 +31,8 @@ export interface Capabilities {
    * continue it (`releaseSessionHolder`); requires positive runtime negotiation.
    */
   sessionHolderRelease?: boolean;
+  /** Explicit text submission to a native queue. Requires runtime negotiation plus canQueue. */
+  sessionQueue?: boolean;
   /** Native session-scoped execution permissions, independently of config diagnostics. */
   sessionPermissions?: boolean;
   agents: boolean;
@@ -114,6 +116,7 @@ export const CAPABILITY_KEYS = [
   'sessionDelete',
   'sessionArchive',
   'sessionHolderRelease',
+  'sessionQueue',
   'sessionPermissions',
   'agents',
   'agentEdit',
@@ -302,7 +305,7 @@ export const CAPABILITY_MATRIX: Record<BackendKind, Capabilities> = {
     sessions: true, sessionCreate: true, sessionRename: true, sessionReset: true, sessionDelete: true,
     models: true, modelPerSession: true, agentQuestions: true, execApproval: true },
   codex: { ...MINIMAL_CHAT_CAPABILITIES, bridgeRemoteUpdate: true, profileManagement: true, promptStatus: true, projects: true, chat: true, abort: true, steer: true, history: true, attachments: true,
-    sessions: true, sessionCreate: true, sessionRename: true, sessionReset: true, sessionDelete: true, sessionArchive: true, sessionHolderRelease: true, sessionPermissions: true,
+    sessions: true, sessionCreate: true, sessionRename: true, sessionReset: true, sessionDelete: true, sessionArchive: true, sessionHolderRelease: true, sessionQueue: true, sessionPermissions: true,
     models: true, modelPerSession: true, fastMode: true, thinkingLevels: true, skills: true, agentQuestions: true, sessionBranch: true, execApproval: true },
   pi: { ...MINIMAL_CHAT_CAPABILITIES, bridgeRemoteUpdate: true, promptStatus: true, chat: true, abort: true, steer: true, history: true, attachments: true,
     sessions: true, sessionCreate: true, sessionRename: true, sessionReset: true, sessionDelete: true,

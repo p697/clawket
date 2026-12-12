@@ -132,6 +132,10 @@ export interface AgentAdapter {
   prompt(key: string, input: PromptInput): Promise<{ runId: string }>;
   /** Read-only receipt lookup. Recorded proves durable Bridge receipt, not native execution. */
   getPromptStatus?(key: string, idempotencyKey: string): Promise<PromptStatus>;
+  /** Explicit text-only submission to the existing native conversation. Never a prompt fallback. */
+  queuePrompt?(key: string, message: string, idempotencyKey: string): Promise<QueueReceipt>;
+  /** Historical acceptance receipt only. An unknown outcome must not trigger a resend. */
+  getQueueReceipt?(key: string, idempotencyKey: string): Promise<QueueReceipt>;
   cancel(key: string, runId?: string): Promise<void>;
   steer?(key: string, runId: string, text: string): Promise<void>;
   createSession?(agentId: string, options?: { title?: string; fromSession?: string; projectId?: string }): Promise<SessionDescriptor>;
@@ -156,6 +160,12 @@ export interface AgentAdapter {
   on(event: 'state', listener: (state: ConnectionState, reason?: string) => void): () => void;
   on(event: 'sessions', listener: (sessions: SessionDescriptor[]) => void): () => void;
 }
+
+/** Native queue acknowledgement is independent of turn start, completion and current queue membership. */
+export type QueueReceipt =
+  | { status: 'queued' }
+  | { status: 'unknown' }
+  | { status: 'rejected'; reason: 'unsupported' | 'unavailable' | 'invalid' | 'conflict' | 'full' };
 
 export type PromptStatus = { status: 'unknown' } | { status: 'recorded'; runId: string };
 /**

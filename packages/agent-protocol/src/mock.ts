@@ -543,6 +543,10 @@ export function createMockAdapter(fixture: MockAdapterFixture): MockAgentAdapter
       // A generic fixture cannot prove persistence or native acceptance.
       return { status: 'unknown' as const };
     } } : {}),
+    ...(capabilities.sessionQueue ? {
+      async queuePrompt() { return { status: 'unknown' as const }; },
+      async getQueueReceipt() { return { status: 'unknown' as const }; },
+    } : {}),
     async cancel(key: string, runId?: string) {
       emitUpdate({
         type: 'run_finished',
@@ -624,7 +628,7 @@ export function createMockAdapter(fixture: MockAdapterFixture): MockAgentAdapter
         const session = sessions.find((candidate) => candidate.key === key);
         if (!session) throw new AdapterError('unsupported', `Unknown mock session: ${key}`);
         if (session.continuationBlockedReason === 'in_use' && !session.continuationHolderApp) return { released: false, reason: 'not_quittable' };
-        const { continuationBlockedReason: _reason, continuationHolderApp: _app, ...free } = session;
+        const { canQueue: _canQueue, continuationBlockedReason: _reason, continuationHolderApp: _app, ...free } = session;
         sessions = sessions.map((candidate) => candidate.key === key ? { ...free, canContinue: true } : candidate);
         emitSessions();
         return { released: true };

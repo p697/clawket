@@ -18,8 +18,8 @@ function enabled(backend: keyof typeof CAPABILITY_MATRIX): Capability[] {
 
 describe('canonical capability contract', () => {
   it('publishes the frozen product matrix without conflating Hermes with legacy UI flags', () => {
-    expect(enabled('openclaw')).toEqual(CAPABILITY_KEYS.filter((key) => !['profileManagement', 'projects', 'agentQuestions', 'sessionBranch', 'steer', 'documentAttachments', 'modelHealth', 'fastMode', 'sessionPermissions', 'sessionArchive', 'sessionHolderRelease', 'promptStatus'].includes(key)));
-    expect(resolveCapabilities('codex')).toMatchObject({ projects: true, agentQuestions: true, sessionBranch: true, modelPerSession: true, channels: false });
+    expect(enabled('openclaw')).toEqual(CAPABILITY_KEYS.filter((key) => !['profileManagement', 'projects', 'agentQuestions', 'sessionBranch', 'steer', 'documentAttachments', 'modelHealth', 'fastMode', 'sessionPermissions', 'sessionArchive', 'sessionHolderRelease', 'sessionQueue', 'promptStatus'].includes(key)));
+    expect(resolveCapabilities('codex')).toMatchObject({ sessionQueue: true, projects: true, agentQuestions: true, sessionBranch: true, modelPerSession: true, channels: false });
     expect(resolveCapabilities('openclaw', { projects: true }).projects).toBeFalsy();
     expect(resolveCapabilities('codex', { profileManagement: false }).profileManagement).toBe(false);
     expect(resolveCapabilities('hermes', { profileManagement: true }).profileManagement).toBeFalsy();

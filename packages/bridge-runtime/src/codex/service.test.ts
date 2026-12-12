@@ -3964,3 +3964,197 @@ describe('Asking the desktop app that holds a conversation to quit', () => {
     await expect(release()).rejects.toThrow('unavailable');
   });
 });
+
+describe('Codex explicit native queue', () => {
+  let meta: any, page: any, ack: (p: any) => any, held: boolean, matches: boolean;
+  const info = () => updates.filter(e => e.type === 'session_info_update' && e.session.key === key).at(-1)?.session;
+  const params = () => ({ sessionKey: key, message: '测试下一条 🛠️', idempotencyKey: 'private-identity' });
+  const enqueue = (patch: object = {}) => request('chat.queue', { ...params(), ...patch });
+  const receipt = () => request('chat.queueReceipt', { sessionKey: key, idempotencyKey: params().idempotencyKey });
+  const writes = () => mock.request.mock.calls.filter(([method]) => method === 'thread/queue/add');
+  const restart = async (version = '0.177.1', broker = false) => {
+    await service.stop();
+    service = new CodexService({ project, directory: join(root, 'queue'), device: true, env: { CODEX_HOME: root },
+      holderSystem: { platform: 'linux', run: vi.fn(), sleep: vi.fn() } });
+    mock.instances.at(-1).nativeVersion = version;
+    (service as any).desktop.ready = broker;
+    updates = []; service.on('update', event => updates.push(event));
+  };
+  const open = async () => {
+    await request('sessions.list');
+    await request('chat.history', { sessionKey: key });
+    await vi.waitFor(() => expect(info()).toMatchObject({ canContinue: false, continuationBlockedReason: 'in_use', canQueue: true }), { interval: 2 });
+  };
+  beforeEach(async () => {
+    await restart();
+    key = 'native:' + threadId;
+    meta = { id: threadId, cwd: project, source: 'vscode', canAcceptDirectInput: null, status: { type: 'notLoaded' }, ephemeral: false,
+      name: 'Imported', createdAt: 1, updatedAt: 2 };
+    page = { data: [] }; held = true; matches = true;
+    ack = p => ({ queuedSubmission: { id: 'submission', clientUserMessageId: p.clientUserMessageId, input: p.input } });
+    const original = mock.request.getMockImplementation()!;
+    mock.request.mockImplementation(async (method: string, p: any) => {
+      if (method === 'thread/list') return { data: [meta] };
+      if (method === 'thread/read') return { thread: meta };
+      if (method === 'thread/resume' && held) throw new CodexRpcError('Busy', 'rejected', 'native_writer_busy', matches);
+      if (method === 'thread/queue/list') return page;
+      if (method === 'thread/queue/add') return ack(p);
+      return original(method, p);
+    });
+    mock.request.mockClear();
+  });
+
+  it('queues exactly once across concurrent taps and restart without fabricating a run or retaining text', async () => {
+    expect(await request('health')).toMatchObject({ sessionQueue: 1 });
+    expect(await enqueue()).toEqual({ status: 'rejected', reason: 'unavailable' });
+    await open();
+    expect((await request('sessions.list'))[0]).toMatchObject({ source: 'native', canQueue: true });
+    mock.request.mockClear();
+    expect(await Promise.all([enqueue(), enqueue()])).toEqual([{ status: 'queued' }, { status: 'queued' }]);
+    expect(writes()).toEqual([['thread/queue/add', { threadId, input: [{ type: 'text', text: params().message, text_elements: [] }], clientUserMessageId: params().idempotencyKey }]]);
+    expect(mock.request.mock.calls.map(([method]) => method)).toEqual(['thread/read', 'thread/queue/list', 'thread/queue/add']);
+    expect(updates.some(e => e.type === 'run_started' || e.type === 'run_finished')).toBe(false);
+    expect(await request('chat.promptStatus', params())).toEqual({ status: 'unknown' });
+    expect(await enqueue({ message: 'changed' })).toEqual({ status: 'rejected', reason: 'conflict' });
+    await expect(request('chat.send', { sessionKey: key, idempotencyKey: params().idempotencyKey, text: 'next' })).rejects.toThrow('queued message');
+    const data = readFileSync(join(root, 'queue', 'sessions.json'), 'utf8');
+    expect(data).not.toContain(params().message);
+    expect(data).not.toContain(params().idempotencyKey);
+    await restart();
+    mock.request.mockClear();
+    expect(await receipt()).toEqual({ status: 'queued' });
+    expect(await enqueue()).toEqual({ status: 'queued' });
+    expect(mock.request).not.toHaveBeenCalled();
+  });
+
+  it.each(['uncertain', 'native_rejection', 'missing_id', 'other_client', 'other_input'])('blocks replay on %s', async outcome => {
+    await open();
+    ack = p => {
+      if (outcome === 'uncertain') throw new CodexRpcError('Timeout', 'uncertain');
+      if (outcome === 'native_rejection') throw new CodexRpcError('Rejected', 'rejected');
+      return { queuedSubmission: { id: outcome === 'missing_id' ? '' : 'item',
+        clientUserMessageId: outcome === 'other_client' ? 'someone-else' : p.clientUserMessageId,
+        input: outcome === 'other_input' ? [] : p.input } };
+    };
+    expect(await enqueue()).toEqual({ status: 'unknown' });
+    expect(await receipt()).toEqual({ status: 'unknown' });
+    await restart();
+    await open();
+    expect(await enqueue()).toEqual({ status: 'unknown' });
+    expect(writes()).toHaveLength(1);
+  });
+
+  it.each(['0.166.0', '1.0.0', 'invalid', ''])('does not offer or probe an unsupported version (%s)', async version => {
+    await restart(version);
+    expect(await request('health')).not.toHaveProperty('sessionQueue');
+    await request('sessions.list');
+    await request('chat.history', { sessionKey: key });
+    expect(await enqueue()).toEqual({ status: 'rejected', reason: 'unsupported' });
+    expect(mock.request.mock.calls.some(([method]) => method.startsWith('thread/queue/'))).toBe(false);
+  });
+
+  it('rejects attachments, configuration overrides and malformed text or identities before native work', async () => {
+    await open();
+    mock.request.mockClear();
+    for (const patch of [{ attachments: [] }, { model: 'different' }, { message: ' ' }, { message: 1 }, { message: 'x'.repeat(128001) },
+      { idempotencyKey: '' }, { idempotencyKey: 'x'.repeat(201) }]) {
+      expect(await enqueue(patch)).toEqual({ status: 'rejected', reason: 'invalid' });
+    }
+    expect(mock.request).not.toHaveBeenCalled();
+  });
+
+  it.each(['id', 'cwd', 'ephemeral', 'source', 'canAcceptDirectInput', 'liveNull', 'absentInput', 'parentThreadId', 'attachedToThreadId',
+    'page', 'broker', 'archived', 'permissionsUnconfirmed', 'directPrompt'])('revalidates %s before writing', async field => {
+    await open();
+    const record = (service as any).records[0];
+    switch (field) {
+      case 'id': meta.id = randomUUID(); break;
+      case 'cwd': meta.cwd = root; break;
+      case 'ephemeral': meta.ephemeral = true; break;
+      case 'source': meta.source = { subAgent: {} }; break;
+      case 'canAcceptDirectInput': meta.canAcceptDirectInput = false; break;
+      case 'liveNull': meta.status = { type: 'active' }; break;
+      case 'absentInput': delete meta.canAcceptDirectInput; break;
+      case 'parentThreadId': case 'attachedToThreadId': meta[field] = randomUUID(); break;
+      case 'page': page = { data: 'malformed' }; break;
+      case 'broker': (service as any).desktop.ready = true; break;
+      case 'directPrompt': record.keys[params().idempotencyKey] = { runId: 'direct' }; break;
+      default: record[field] = true;
+    }
+    expect(await enqueue()).toMatchObject({ status: 'rejected' });
+    expect(await receipt()).toEqual({ status: 'unknown' });
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('does not send before the fingerprint is durable, or resend after an acknowledgement save failure', async () => {
+    await open();
+    const save = (service as any).save.bind(service);
+    const fail = () => { throw new Error('Disk full'); };
+    (service as any).save = fail;
+    expect(await enqueue()).toMatchObject({ status: 'rejected' });
+    expect(writes()).toHaveLength(0);
+    (service as any).save = () => { save(); (service as any).save = fail; };
+    expect(await enqueue()).toEqual({ status: 'queued' });
+    await restart();
+    await open();
+    expect(await enqueue()).toEqual({ status: 'unknown' });
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('does not confuse a refusal about a different native writer with queue permission', async () => {
+    matches = false;
+    await request('sessions.list');
+    await request('chat.history', { sessionKey: key });
+    expect(await enqueue()).toMatchObject({ status: 'rejected' });
+    expect(info()).not.toHaveProperty('canQueue');
+    expect(mock.request.mock.calls.some(([method]) => method.startsWith('thread/queue/'))).toBe(false);
+  });
+
+  it('allows a held external run without steering, and rejects if a broker appears during preflight', async () => {
+    await open();
+    (service as any).runs.set(key, { id: 'remote', external: true });
+    expect(await enqueue()).toEqual({ status: 'queued' });
+    page = { get data() { (service as any).desktop.ready = true; return []; } };
+    expect(await enqueue({ idempotencyKey: 'another' })).toMatchObject({ status: 'rejected' });
+    expect(writes()).toHaveLength(1);
+    expect(mock.request.mock.calls.some(([method]) => method === 'turn/steer' || method === 'turn/start')).toBe(false);
+  });
+
+  it('blocks a delayed ACK from overwriting a replacement service index', async () => {
+    await open();
+    let resolveAck!: (value: unknown) => void;
+    ack = () => new Promise(resolve => { resolveAck = resolve; });
+    const pending = enqueue();
+    await vi.waitFor(() => expect(writes()).toHaveLength(1), { interval: 2 });
+    await restart();
+    const path = join(root, 'queue', 'sessions.json');
+    const reservation = readFileSync(path, 'utf8');
+    resolveAck({ queuedSubmission: { id: 'item', clientUserMessageId: params().idempotencyKey, input: [{ type: 'text', text: params().message }] } });
+    expect(await pending).toEqual({ status: 'queued' });
+    expect(readFileSync(path, 'utf8')).toBe(reservation);
+    expect(await receipt()).toEqual({ status: 'unknown' });
+  });
+
+  it('lets a user retry only a proven full queue and downgrades an unsupported add', async () => {
+    await open();
+    ack = () => { throw new CodexRpcError('Full', 'rejected', 'native_queue_full'); };
+    expect(await enqueue()).toEqual({ status: 'rejected', reason: 'full' });
+    ack = () => { throw new CodexRpcError('Unsupported', 'rejected', 'native_queue_unsupported'); };
+    expect(await enqueue()).toEqual({ status: 'rejected', reason: 'unsupported' });
+    expect(await request('health')).not.toHaveProperty('sessionQueue');
+    expect(info()).not.toHaveProperty('canQueue');
+    expect(await enqueue()).toMatchObject({ status: 'rejected' });
+    expect(writes()).toHaveLength(2);
+  });
+
+  it('removes queue eligibility with a released writer', async () => {
+    await open();
+    held = false;
+    (service as any).heldProbes.clear();
+    await request('chat.history', { sessionKey: key });
+    expect(info().canContinue).toBe(true);
+    expect(info()).not.toHaveProperty('canQueue');
+    expect(await enqueue()).toMatchObject({ status: 'rejected' });
+    expect(writes()).toHaveLength(0);
+  });
+});

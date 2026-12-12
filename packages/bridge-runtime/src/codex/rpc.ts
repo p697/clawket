@@ -4,7 +4,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { resolveCodexExecutable } from './executable.js';
 
 export class CodexRpcError extends Error {
-  constructor(message: string, readonly outcome: 'rejected' | 'uncertain', readonly code?: 'frame_too_large' | 'native_writer_busy' | 'native_thread_unloaded') { super(message); }
+  constructor(message: string, readonly outcome: 'rejected' | 'uncertain', readonly code?: 'frame_too_large' | 'native_writer_busy' | 'native_thread_unloaded' | 'native_queue_full' | 'native_queue_unsupported', readonly matchesRequestedWriter?: boolean) { super(message); }
 }
 
 export type CodexRpcDiagnostic = Readonly<{
@@ -22,7 +22,7 @@ export type CodexRpcDiagnostic = Readonly<{
 /** Owned stdio endpoint: never attach to or terminate the desktop app's process. */
 export class CodexRpc extends EventEmitter {
   private child: ChildProcessWithoutNullStreams;
-  private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  private pending = new Map<number, { resumeThreadId?: string; queueMethod?: string; resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   private sequence = 0;
   private closed = false;
   private ready: Promise<void>;
@@ -71,10 +71,24 @@ export class CodexRpc extends EventEmitter {
             if (frame.error.code === -32603 && frame.error.message === 'failed to load workspace requirements') {
               this.diagnose('workspace_requirements_unavailable');
             }
-            const busy = typeof frame.error.message === 'string' && /thread [a-f0-9-]{36} already has an active writer/.test(frame.error.message);
+            if (call.queueMethod) {
+              const { code, message } = frame.error;
+              const unknownMethod = code === -32601 || (code === -32600 && typeof message === 'string'
+                && message.startsWith('Invalid request: unknown variant `' + call.queueMethod + '`'));
+              if (unknownMethod) {
+                call.reject(new CodexRpcError('Native queue unsupported', 'rejected', 'native_queue_unsupported'));
+                continue;
+              }
+              if (call.queueMethod === 'thread/queue/add' && code === -32600 && message === 'queue cannot contain more than 100 submissions') {
+                call.reject(new CodexRpcError('Native queue full', 'rejected', 'native_queue_full'));
+                continue;
+              }
+            }
+            const busy = typeof frame.error.message === 'string' && /thread ([a-f0-9-]{36}) already has an active writer/.exec(frame.error.message);
+            const matchesRequestedWriter = !!busy && busy[1] === call.resumeThreadId;
             // A conversation that never received a message has no rollout to read.
             const unloaded = !busy && typeof frame.error.message === 'string' && /^thread not loaded: [a-f0-9-]{36}$/.test(frame.error.message);
-            call.reject(new CodexRpcError(busy ? 'This conversation is in use by Codex on your computer. Send again when it is idle there.' : `Codex rejected the operation (${Number(frame.error.code) || 'server'}). Check project trust and model configuration on your computer.`, 'rejected', busy ? 'native_writer_busy' : unloaded ? 'native_thread_unloaded' : undefined));
+            call.reject(new CodexRpcError(busy ? 'This conversation is in use by Codex on your computer. Send again when it is idle there.' : `Codex rejected the operation (${Number(frame.error.code) || 'server'}). Check project trust and model configuration on your computer.`, 'rejected', busy ? 'native_writer_busy' : unloaded ? 'native_thread_unloaded' : undefined, matchesRequestedWriter));
           }
           else call.resolve(frame.result);
         }
@@ -98,7 +112,10 @@ export class CodexRpc extends EventEmitter {
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); this.diagnose('request_timeout'); reject(new CodexRpcError('Codex request timed out; its outcome is unknown. Do not resend automatically.', 'uncertain')); }, 30000);
-      this.pending.set(id, { resolve, reject, timer });
+      const resumeThreadId = method === 'thread/resume' && 'threadId' in params && typeof params.threadId === 'string'
+        ? params.threadId : undefined;
+      const queueMethod = method === 'thread/queue/add' || method === 'thread/queue/list' ? method : undefined;
+      this.pending.set(id, { resolve, reject, timer, resumeThreadId, queueMethod });
       try { this.write({ id, method, params }); } catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error); }
     });
   }
