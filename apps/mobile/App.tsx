@@ -1601,6 +1601,8 @@ function AppContent({
                       agentPreferences={agentPreferences}
                       canAccessAgent={canAccessRosterAgent}
                       graceBanner={rosterGraceBanner}
+                      manualSessions={manualSessions}
+                      sessionHistoryGraceActive={isGraceActive(entitlement)}
                       canCreateAgent={activeCapabilities.agentCreate === true
                         && Boolean(activeAdapter?.management?.agents?.create)}
                       addConnectionLocked={!canAddSettingsConnection}

@@ -12,6 +12,8 @@ import {
   rosterBackendAccessibilityName,
 } from './model';
 
+import { buildInbox } from './inbox';
+
 const actions = { rename: true, reset: true, delete: true, pin: true };
 
 function connection(id: string): ConnectionDescriptor {
@@ -340,4 +342,66 @@ describe('backend marks', () => {
     expect(rosterBackendAccessibilityName({ backendKind: 'deepseek-harness', name: 'Work laptop' })).toBe('DeepSeek Harness');
     expect(rosterBackendAccessibilityName({ backendKind: 'local-model', name: 'Qwen' })).toBeNull();
   });
+});
+
+describe('Chats across computers', () => {
+  const options = { readyConnectionId: 'one', approvals: true, questions: true, nativeBranch: true, fullHistory: true };
+  const source = (id: string, sessions: SessionDescriptor[], cached = false): RosterConnectionGroup => {
+    const base = group(id, cached ? 'cache' : 'live');
+    return { ...base, agents: [{ ...base.agents[0], sessions, unreadSessionKeys: sessions.map(item => item.key) }] };
+  };
+  const task = (key: string, patch: Partial<SessionDescriptor> = {}) => session('one', 'main', key, {
+    kind: 'direct', channel: undefined, title: 'Export report', ...patch,
+  });
+
+  it('orders by human activity across hosts while preserving duplicate project names and exact targets', () => {
+    const project = { id: 'p', name: 'Project A', available: true, path: '/private/home/docs' };
+    const first = task('shared', { project, updatedAt: 999, lastActivityAt: 1 });
+    const other = { ...first, connectionId: 'two', lastActivityAt: 2, attention: 'approval' as const, hasActiveRun: true };
+    const inbox = buildInbox([
+      source('one', [first, first, task('cron', { kind: 'cron' }), task('child', { kind: 'subagent' }),
+        task('gone', { archived: true }), other, task('foreign', { agentId: 'other' })]),
+      source('two', [other], true),
+    ], options);
+    expect(inbox.chats.map(item => [item.context, item.connectionId, item.sessionKey])).toEqual([
+      ['Project A · two', 'two', 'shared'], ['Project A · one', 'one', 'shared'],
+    ]);
+    expect(inbox.chats[0]).toMatchObject({ cached: true, attention: null, working: false, unreadCount: 0 });
+    expect(inbox.updates.map(item => item.connectionId)).toEqual(['one']);
+    expect(JSON.stringify(inbox)).not.toContain(project.path);
+  });
+
+  it('surfaces only actionable requests and puts them first among unread chats', () => {
+    const sessions = [
+      task('question', { attention: 'input', lastActivityAt: 16, hasActiveRun: true }),
+      task('approval', { attention: 'approval', lastActivityAt: 18 }),
+      task('running', { hasActiveRun: true, lastActivityAt: 22 }), task('tool', { lastActivityAt: 24 }),
+      task('blocked', { attention: 'approval', source: 'native' }),
+      task('error', { attention: 'error' }),
+    ];
+    const input = [source('one', sessions)];
+    const result = buildInbox(input, { ...options,
+      runActivities: [{ connectionId: 'one', sessionKey: 'tool', runId: 'run', phase: 'tool' }],
+    });
+    expect(result.needs.map(item => item.sessionKey)).toEqual(['approval', 'question']);
+    expect(result.working.map(item => item.sessionKey)).toEqual(['tool', 'running']);
+    expect(result.updates.slice(0, 2)).toEqual(result.needs);
+    for (const patch of [{ readyConnectionId: null }, { canAccessAgent: () => false }]) {
+      expect(buildInbox(input, { ...options, ...patch })).toMatchObject({ needs: [], working: [], updates: [] });
+    }
+    expect(buildInbox(input, { ...options, approvals: false, questions: false }).needs).toEqual([]);
+    expect(buildInbox(input, { ...options, fullHistory: false }).needs).toEqual([]);
+    expect(buildInbox(input, { ...options, fullHistory: false,
+      manualSessions: [{ connectionId: 'one', agentId: 'main', key: 'approval' }],
+    }).needs.map(item => item.sessionKey)).toEqual(['approval']);
+  });
+
+  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'deepseek-harness', 'pi', 'local-model'] as const)(
+    'keeps %s session identities and ignores inactive live flags', backendKind => {
+      const input = source('one', [task('s', { hasActiveRun: true, attention: 'input' })]);
+      const inbox = buildInbox([{ ...input, connection: { ...input.connection, backendKind } }],
+        { ...options, readyConnectionId: 'two' });
+      expect(inbox.chats).toMatchObject([{ backendKind, connectionId: 'one', sessionKey: 's', cached: true }]);
+      expect(inbox).toMatchObject({ needs: [], updates: [], working: [] });
+    });
 });

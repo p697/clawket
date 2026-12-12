@@ -52,6 +52,8 @@ export type RosterRowProps = Readonly<{
   name: string;
   avatarName?: string;
   preview: string;
+  /** On the Chats list only, distinguish identical tasks on different computers. */
+  context?: string;
   emoji?: string | null;
   avatarUrl?: string | null;
   /** A pinned Agent: pinned Agents lead the roster and only they carry the pin glyph. */
@@ -88,6 +90,7 @@ export function RosterRow({
   name,
   avatarName,
   preview,
+  context,
   emoji,
   avatarUrl,
   pinned = false,
@@ -204,11 +207,17 @@ export function RosterRow({
           </View>
           {timeLabel ? (
             <Text testID={testID ? `${testID}-time` : undefined}
-              style={[styles.time, { color: theme.colors.inkTertiary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              style={[styles.time, context ? styles.conversationTime : null, { color: context ? theme.colors.inkSecondary : theme.colors.inkTertiary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               {timeLabel}
             </Text>
           ) : null}
         </View>
+        {context ? (
+          <Text testID={testID ? `${testID}-context` : undefined} style={[styles.context, { color: theme.colors.inkSecondary }]}
+            numberOfLines={1} ellipsizeMode="middle">
+            {context}
+          </Text>
+        ) : null}
         <View style={styles.line}>
           <Text style={[styles.preview, { color: theme.colors.inkSecondary }]} numberOfLines={1}>
             {preview}
@@ -260,6 +269,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Space.xs,
+  },
+  context: {
+    fontSize: FontSize.secondary,
+    lineHeight: LineHeight.secondary,
+    fontWeight: FontWeight.regular,
+  },
+  conversationTime: {
+    fontSize: FontSize.secondary,
+    lineHeight: LineHeight.secondary,
   },
   preview: {
     flex: 1,

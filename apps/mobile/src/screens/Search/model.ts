@@ -244,6 +244,7 @@ function buildSessionResults(
         if (!matchesQuery(
           query,
           session.title,
+          session.project?.name,
           session.preview,
           session.key,
           summary.agent.name,
@@ -257,7 +258,9 @@ function buildSessionResults(
           agentId: summary.agent.agentId,
           sessionKey: session.key,
           title: session.title,
-          subtitle: summary.agent.name,
+          subtitle: session.project?.name
+            ? [session.project.name, group.connection.label].filter(Boolean).join(' · ')
+            : summary.agent.name,
           updatedAt: sessionActivityAt(session),
           source: group.source,
           ...threadLockProperties(input, group.connection.id, summary.agent.agentId),

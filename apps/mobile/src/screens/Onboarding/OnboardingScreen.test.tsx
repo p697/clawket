@@ -840,6 +840,24 @@ describe('OnboardingScreen', () => {
     expect(view.getByTestId('onboarding-agent-prompt')).toBeTruthy();
   });
 
+  it('offers desktop QR or code entry before the platform grid and never starts a connection implicitly', () => {
+    const onScanAnyQr = jest.fn();
+    const screen = createProps({ initialBackend: undefined, onScanAnyQr });
+    const view = render(<OnboardingScreen {...screen} />);
+    const chooser = view.getByTestId('onboarding-chooser');
+    expect(chooser.props.children[0].props.testID).toBe('onboarding-connect-computer');
+    expect(chooser.props.children[1].props.testID).toBe('onboarding-backends');
+    const desktop = within(view.getByTestId('onboarding-connect-computer'));
+    expect(desktop.getByText('Open Clawket on your computer and choose “Connect phone”.')).toBeTruthy();
+    expect(onScanAnyQr).not.toHaveBeenCalled();
+    fireEvent.press(desktop.getByTestId('onboarding-scan-any-qr'));
+    expect(onScanAnyQr).toHaveBeenCalledTimes(1);
+    fireEvent.press(desktop.getByTestId('onboarding-show-code'));
+    expect(desktop.getByTestId('onboarding-change-code-backend')).toBeTruthy();
+    expect(view.queryByText('Open Clawket on your computer and choose “Connect phone”.')).toBeNull();
+    expect(view.getByTestId('onboarding-auto-detect')).toBeTruthy();
+  });
+
   it('keeps failed generic QR pairing on the home with its scan action', () => {
     const props = createProps({ initialBackend: undefined, onScanAnyQr: jest.fn() });
     const view = render(<OnboardingScreen {...props} />);

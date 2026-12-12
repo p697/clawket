@@ -1,0 +1,75 @@
+import { HUMAN_SESSION_KINDS, sessionActivityAt, type SessionDescriptor } from '@clawket/agent-protocol';
+import type { RosterConnectionGroup } from '../../connection';
+import { isFreeConversation } from '../../utils/session-preview';
+import { sessionTitle, type RosterDisplayRow, type RosterModelOptions } from './model';
+
+export type InboxTab = 'chats' | 'needs' | 'working' | 'updates' | 'agents';
+export type Inbox = Readonly<Record<Exclude<InboxTab, 'agents'>, readonly RosterDisplayRow[]>>;
+
+type InboxOptions = Pick<RosterModelOptions, 'runActivities' | 'canAccessAgent'> & Readonly<{
+  readyConnectionId: string | null;
+  fullHistory: boolean;
+  manualSessions?: ReadonlyArray<Pick<SessionDescriptor, 'connectionId' | 'agentId' | 'key'>>;
+  questions: boolean;
+  approvals: boolean;
+  nativeBranch: boolean;
+}>;
+
+function actionable(session: SessionDescriptor, options: InboxOptions): boolean {
+  if (session.canContinue === false
+    || (options.nativeBranch && session.source === 'native' && session.canContinue !== true)) return false;
+  return (session.attention === 'input' && options.questions)
+    || (session.attention === 'approval' && options.approvals);
+}
+
+/** A view of the existing roster, never a reason to activate an adapter or acknowledge a message. */
+export function buildInbox(groups: readonly RosterConnectionGroup[], options: InboxOptions): Inbox {
+  const chats: RosterDisplayRow[] = [];
+  const seen = new Set<string>();
+  const activities = new Map(options.runActivities
+    ?.filter(item => item.connectionId === options.readyConnectionId)
+    .map(item => [item.sessionKey, item.phase]));
+  for (const { connection, agents, source, syncedAt } of groups) {
+    const cached = source !== 'live' || options.readyConnectionId !== connection.id;
+    for (const { agent, sessions, unreadSessionKeys } of agents) {
+      const unread = new Set(cached ? [] : unreadSessionKeys);
+      const locked = options.canAccessAgent?.(connection.id, agent.agentId) === false;
+      for (const session of sessions) {
+        if (!session.key || session.archived || !HUMAN_SESSION_KINDS.has(session.kind)
+          || session.connectionId !== connection.id || session.agentId !== agent.agentId) continue;
+        const key = 'chat:' + JSON.stringify([connection.id, agent.agentId, session.key]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const activity = cached ? undefined : activities.get(session.key);
+        const request = session.attention === 'input' || session.attention === 'approval';
+        const attention = !cached && !locked && actionable(session, options)
+          && (options.fullHistory || isFreeConversation({ ...agent, sessionKey: session.key, kind: session.kind })
+            || options.manualSessions?.some(item => item.connectionId === connection.id
+              && item.agentId === agent.agentId && item.key === session.key))
+          ? session.attention : null;
+        const primary = session.key === agent.mainSessionKey && agent.entryMode !== 'sessions';
+        const title = primary ? agent.name : sessionTitle(session);
+        const context = [...new Set([
+          session.project?.name?.trim() || (!primary ? agent.name : ''),
+          connection.label.trim() || agent.name,
+        ].filter(Boolean))].join(' · ');
+        chats.push({
+          key, kind: 'conversation', connectionId: connection.id, backendKind: connection.backendKind,
+          agentId: agent.agentId, sessionKey: session.key, sessionKind: session.kind,
+          name: title || session.key, avatarName: agent.name, emoji: agent.emoji, avatarUrl: agent.avatarUrl,
+          context, preview: session.preview, lastActivityAt: sessionActivityAt(session),
+          syncedAt: cached ? syncedAt : null, unreadCount: !locked && unread.has(session.key) ? 1 : 0,
+          attention, activity, working: !cached && !request && !locked && (Boolean(activity) || session.hasActiveRun),
+          cached, locked, agentPinned: false,
+        });
+      }
+    }
+  }
+  chats.sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0) || a.key.localeCompare(b.key));
+  const needs = chats.filter(item => Boolean(item.attention));
+  const working = chats.filter(item => item.working);
+  // Show one entry per changed chat. Never count an approval as new solely because it is pending.
+  const updates = chats.filter(item => item.unreadCount > 0)
+    .sort((a, b) => Number(Boolean(b.attention)) - Number(Boolean(a.attention)));
+  return { chats, needs, working, updates };
+}
