@@ -912,7 +912,7 @@ export class ConnectionCoordinator {
           entry.readyRefresh = null;
           const roster = this.rosterInputs.get(entry.connectionId);
           if (roster?.source === 'live') {
-            this.rosterInputs.set(entry.connectionId, { ...roster, source: 'cache' });
+            this.rosterInputs.set(entry.connectionId, demoteRoster(roster));
           }
         }
         if (state === 'handshaking') entry.failureStage = 'handshake';
@@ -1252,7 +1252,7 @@ export class ConnectionCoordinator {
     }
     const roster = this.rosterInputs.get(entry.connectionId);
     if (roster?.source === 'live') {
-      this.rosterInputs.set(entry.connectionId, { ...roster, source: 'cache' });
+      this.rosterInputs.set(entry.connectionId, demoteRoster(roster));
     }
     try {
       disposeAdapter(entry.adapter);
@@ -1489,6 +1489,19 @@ function freezeConnectionDetails(
 
 function cloneAgents(agents: ReadonlyArray<AgentDescriptor>): AgentDescriptor[] {
   return agents.map((agent) => ({ ...agent }));
+}
+
+// A partial update for one chat can make its whole group live again. Strip every
+// previous holder's transient permission before that can happen on a new socket.
+function demoteRoster(roster: RosterSnapshotInput): RosterSnapshotInput {
+  const sessions = roster.sessions.some(row => row.canQueue !== undefined)
+    ? roster.sessions.map(row => {
+      if (row.canQueue === undefined) return row;
+      const copy = { ...row };
+      delete copy.canQueue;
+      return copy;
+    }) : roster.sessions;
+  return { ...roster, sessions, source: 'cache' };
 }
 
 function cloneSessions(sessions: ReadonlyArray<SessionDescriptor>): SessionDescriptor[] {

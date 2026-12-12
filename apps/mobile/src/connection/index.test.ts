@@ -311,6 +311,22 @@ describe('ConnectionCoordinator', () => {
     await harness.coordinator.stop();
   });
 
+  it('retires all queue permissions on connection loss before a partial update can revive them', async () => {
+    const harness = await createHarness();
+    const held = { ...session('alpha', 30), canContinue: false, continuationBlockedReason: 'in_use' as const, canQueue: true };
+    const adapter = createMockAdapter({
+      connection: { ...connectionInput('alpha'), isFreeSlot: true }, agents: [agent('alpha')], sessions: [held],
+    });
+    harness.coordinator.setAdapterFactory(() => adapter);
+    await harness.coordinator.start();
+    const row = () => harness.coordinator.getSnapshot().roster[0].agents[0].sessions[0];
+    expect(row()).toMatchObject(held);
+    adapter.disconnect();
+    expect(row()).toMatchObject({ key: held.key, canContinue: false });
+    expect(row()).not.toHaveProperty('canQueue');
+    await harness.coordinator.stop();
+  });
+
   it('publishes scoped session patches immediately and fences stale roster polling', async () => {
     const harness = await createHarness();
     const created = { ...session('alpha', 30), key: 'new-chat', title: 'New chat', canContinue: false, continuationBlockedReason: 'in_use' as const,
