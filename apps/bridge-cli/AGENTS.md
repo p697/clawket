@@ -144,3 +144,7 @@ Legacy npm `.bin/clawket` and global `bin/clawket` executable links must resolve
 ## Official service addresses
 
 Use Bridge Core's official hostname map for defaults and saved Relay URLs. Old/new official Registry aliases represent the same pairing identity; refreshing them must preserve IDs/secrets/local tokens. Do not restore the Workers challenge fallback. Community builds keep custom Registry configuration without official credentials. See `../../docs/3.1/connection-domains.md`.
+
+## Desktop host
+
+`src/desktop/host.ts` is a trusted Node entry bundled separately for Clawket Desktop. Keep it outside the published CLI graph. Inventory may authenticate to approved loopback endpoints but never launch an executable, alter a pairing or auto-enroll a new Gateway identity. A refused connection plus an explicit start may restore the exact saved coding scope using the existing runtime lock. Never restart an external owner to refresh an invitation. Preserve custom and Preview state, keep credentials out of inventory, never replay writes, and keep the host API out of renderers. See [Desktop connections](../../docs/4.0/desktop-connections.md).

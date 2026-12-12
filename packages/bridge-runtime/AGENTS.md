@@ -334,3 +334,5 @@ Codex steering stays inside its original native turn. Project bounded native `tu
 ## Official service addresses
 
 CLI normalizes exact official Relay aliases before runtime startup; retain invitation ciphertext/keys and pairing identity. Local-model Relay's optional `registryUrl` records provenance for same-Registry refresh; older configs recover it from the existing invitation. Local model keeps its isolated Preview-named resources in every App environment. See `../../docs/3.1/connection-domains.md`.
+
+Desktop discovery uses the same executable resolvers as pairing. Keep resolution read-only, expose the shared WebSocket frame limit, and run installation/version probes only on explicit start.
