@@ -162,6 +162,9 @@ export function Conversation({
   drafts,
   scrolls,
   previewReply,
+  reveal,
+  revealed,
+  indexFiles,
   read,
 }: {
   agent: Agent;
@@ -177,6 +180,9 @@ export function Conversation({
   drafts: Drafts;
   scrolls: Map<string, number>;
   previewReply: (text: string) => void;
+  reveal: boolean;
+  revealed: () => void;
+  indexFiles: (names: string[]) => void;
   read: () => void;
 }) {
   const key = identity(t);
@@ -295,6 +301,7 @@ export function Conversation({
   const queue = t.mode === 'queue';
   const blocked = busy || draft.pending || offline || stale || !h;
   const unknown = draft.receipt === 'unknown';
+  const gateway = ['openclaw', 'hermes'].includes(agent.backend);
   const canWrite = write && t.mode !== 'watch';
   function acknowledge(r: Receipt, nonce: string, queued: boolean) {
     if (drafts.get(key)?.nonce !== nonce) return;
@@ -338,6 +345,14 @@ export function Conversation({
     });
   const all = withEcho(pages.concat(h?.messages || []), echo);
   const items = all.flatMap((m) => m.attachments || []);
+  useEffect(() => {
+    if (!h || stale) return;
+    indexFiles(items.slice(-20).map((a) => (a.name || '附件').slice(0, 120)));
+    if (reveal) {
+      showFiles(true);
+      revealed();
+    }
+  }, [h, pages, reveal, stale]);
   const lines: ReactNode[] = [];
   for (let i = 0; i < all.length; i++) {
     const m = all[i];
@@ -527,23 +542,37 @@ export function Conversation({
                     : 'Agent 已接收'}
               {unknown && (
                 <>
-                  <button
-                    disabled={blocked}
-                    onClick={() =>
-                      action(async () => {
-                        acknowledge(
-                          await api<Receipt>('receipt', { ...target, nonce: draft.nonce, queue: draft.queue }),
-                          draft.nonce!,
-                          !!draft.queue,
-                        );
-                      })
-                    }
-                  >
-                    查询回执
-                  </button>
+                  {gateway ? (
+                    <button
+                      disabled={blocked}
+                      onClick={() =>
+                        action(async () => {
+                          await refresh();
+                          bottom();
+                        })
+                      }
+                    >
+                      刷新并核对历史
+                    </button>
+                  ) : (
+                    <button
+                      disabled={blocked}
+                      onClick={() =>
+                        action(async () => {
+                          acknowledge(
+                            await api<Receipt>('receipt', { ...target, nonce: draft.nonce, queue: draft.queue }),
+                            draft.nonce!,
+                            !!draft.queue,
+                          );
+                        })
+                      }
+                    >
+                      查询回执
+                    </button>
+                  )}
                   <button
                     disabled={busy || draft.pending}
-                    onClick={() => edit({ text: '', receipt: undefined, image: undefined })}
+                    onClick={() => edit({ text: '', receipt: undefined, image: undefined, nonce: undefined })}
                   >
                     清空草稿
                   </button>

@@ -1066,3 +1066,24 @@ dialog::backdrop {
     display: flex;
   }
 }
+.fold {
+  padding: 0;
+  color: var(--sub);
+  min-width: 24px;
+}
+@media (min-width: 1001px) {
+  .folded nav {
+    display: none;
+  }
+  .folded.shell {
+    grid-template-columns: clamp(308px, 29vw, 374px) minmax(0, 1fr);
+  }
+  .folded [aria-label='新对话'] {
+    display: flex;
+  }
+}
+@media (max-width: 1000px) {
+  .fold {
+    display: none;
+  }
+}

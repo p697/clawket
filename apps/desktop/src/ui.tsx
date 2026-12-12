@@ -2,8 +2,10 @@ import { createRoot } from 'react-dom/client';
 import { useEffect, useState, useRef } from 'react';
 import {
   Check,
+  PanelLeft,
   ChevronRight,
   Folder,
+  FolderOpen,
   Globe,
   LockKeyhole,
   Menu,
@@ -77,7 +79,7 @@ function Welcome() {
     </main>
   );
 }
-type Modal = 'devices' | 'create' | 'invite' | 'access' | 'web' | 'forward' | 'nav' | 'computers';
+type Modal = 'library' | 'devices' | 'create' | 'invite' | 'access' | 'web' | 'forward' | 'nav' | 'computers';
 type Invite = { image: string; code?: string; expiresAt?: string };
 function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConnection> }) {
   const { local, agents, machine, grants } = data;
@@ -108,16 +110,23 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const [incoming, paste] = useState('');
   const [copied, done] = useState(false);
   const [text, pass] = useState('');
+  const library = useRef(new Map<string, string[]>());
+  const [reveal, revealFiles] = useState('');
   const drafts = useRef<Drafts>(new Drafts());
   const previews = useRef(new Map<string, { time: number; text: string }>());
   const searchRef = useRef<HTMLInputElement>(null);
   const scrolls = useRef(new Map<string, number>());
-  const baseline = useRef(false);
+  const baseline = useRef(new Set<string>());
+  const lastRead = useRef('');
+  const [folded, fold] = useState(false);
   const seen = useRef(new Map<string, number>());
   const [, redraw] = useState(0);
   const [now, time] = useState(Date.now());
   const [destination, sendTo] = useState('');
-  const thread = sessions.find((t) => identity(t) === selected) || (!selected || !local ? sessions[0] : undefined);
+  const thread = selected
+    ? sessions.find((t) => identity(t) === selected)
+    : (sessions.find((t) => t.selected && (local ? !lookup(t).machine : true)) ??
+      (local ? sessions[0] : undefined));
   const current = thread && lookup(thread);
   const pending = grants.filter((g) => !g.thread && g.expires > now);
   const choices = connected.filter((a) => a.create);
@@ -131,15 +140,23 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   }, [grants.length, invite, ticket]);
   useEffect(() => {
     if (!selected && thread) pick(identity(thread));
-    for (const t of sessions)
-      if (!seen.current.has(identity(t))) {
-        seen.current.set(identity(t), baseline.current ? 0 : t.updated);
-      }
-    baseline.current = true;
+    for (const t of sessions) {
+      const k = identity(t);
+      if (!seen.current.has(k)) seen.current.set(k, t.previous ?? (baseline.current.has(t.id) ? 0 : t.updated));
+    }
+    for (const a of connected) baseline.current.add(a.id);
   }, [tick, selected]);
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
       if (!local || e.isComposing || modal || (!e.metaKey && !e.ctrlKey)) return;
+      if (e.key.toLowerCase() === 'n' && !needsSetup) {
+        e.preventDefault();
+        panel('create');
+      }
+      if (e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        fold((v) => !v);
+      }
       if (e.key.toLowerCase() === 'k') {
         e.preventDefault();
         open(false);
@@ -148,8 +165,9 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [local, modal]);
-  const unread = (t: Thread) => seen.current.has(identity(t)) && (seen.current.get(identity(t)) || 0) < t.updated;
+  });
+  const unread = (t: Thread) =>
+    (seen.current.get(identity(t)) ?? t.previous ?? (baseline.current.has(t.id) ? 0 : t.updated)) < t.updated;
   const projects = new Map<string, string>();
   const projectKey = (t: Thread) => {
     const a = lookup(t);
@@ -175,6 +193,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   ];
   const result = matches.filter(predicates[filter]);
   function go(t: Thread) {
+    revealFiles('');
     pick(identity(t));
     open(true);
     close();
@@ -340,7 +359,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         <img src="/cat.svg" alt="" />
         Clawket
       </div>
-      <button className="primary" onClick={() => panel('create')}>
+      <button className="primary" title="新对话  ⌘ N" onClick={() => panel('create')}>
         <SquarePen />
         新对话
       </button>
@@ -355,6 +374,10 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       >
         <MessagesSquare />
         {projects.size ? '全部项目' : '所有对话'}
+      </button>
+      <button onClick={() => panel('library')}>
+        <FolderOpen />
+        最近交付物
       </button>
       <div className="projects">
         {!!projects.size && <small>项目</small>}
@@ -437,7 +460,9 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   return (
     <main
       className={
-        'shell ' + (local ? '' : sessions.length > 1 ? 'guest multi ' : 'guest ') + (narrow ? 'showChat' : '')
+        'shell ' +
+        (local ? (folded ? 'folded ' : '') : sessions.length > 1 ? 'guest multi ' : 'guest ') +
+        (narrow ? 'showChat' : '')
       }
     >
       {local && <nav>{nav}</nav>}
@@ -447,6 +472,16 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             {local && (
               <button className="hamburger" aria-label="菜单" onClick={() => panel('nav')}>
                 <Menu />
+              </button>
+            )}
+            {local && (
+              <button
+                className="fold"
+                aria-label={folded ? '显示侧栏' : '收起侧栏'}
+                title="切换侧栏  ⌘ B"
+                onClick={() => fold(!folded)}
+              >
+                <PanelLeft />
               </button>
             )}
             <h1 className="fill">{projects.get(project) || '对话'}</h1>
@@ -518,7 +553,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                           <>
                             {needing(t) ? (
                               <em>
-                                {lookup(t).machine
+                                {lookup(t).machine || !local
                                   ? '回原电脑处理'
                                   : t.attention === 'input'
                                     ? '等你回答'
@@ -597,6 +632,13 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           back={() => open(false)}
           drafts={drafts.current}
           scrolls={scrolls.current}
+          reveal={reveal === identity(thread)}
+          revealed={() => revealFiles('')}
+          indexFiles={(names) => {
+            const key = identity(thread);
+            if (names.length) library.current.set(key, names);
+            else library.current.delete(key);
+          }}
           previewReply={(text) => {
             const k = identity(thread);
             if (
@@ -609,6 +651,13 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           }}
           read={() => {
             const k = identity(thread);
+            if (local && !current.machine && lastRead.current !== JSON.stringify([k, thread.updated])) {
+              const mark = JSON.stringify([k, thread.updated]);
+              lastRead.current = mark;
+              void api('read', { id: thread.id, key: thread.key, updated: thread.updated }).catch(() => {
+                if (lastRead.current === mark) lastRead.current = '';
+              });
+            }
             if (seen.current.get(k) !== thread.updated) {
               seen.current.set(k, thread.updated);
               redraw((n) => n + 1);
@@ -639,6 +688,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           close={close}
           title={
             {
+              library: '最近交付物',
               devices: '本机 Agent',
               create: '新对话',
               invite: '连接手机',
@@ -651,6 +701,31 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           }
         >
           <fieldset disabled={working}>
+            {modal === 'library' && (
+              <>
+                <p>这里汇总了本次打开过的对话中的附件。选择对话查看原件。</p>
+                {!sessions.some((t) => library.current.has(identity(t))) && <p>还没有收到附件。</p>}
+                {sessions
+                  .filter((t) => library.current.has(identity(t)))
+                  .map((t) => (
+                    <button
+                      className="choice"
+                      key={identity(t)}
+                      onClick={() => {
+                        go(t);
+                        revealFiles(identity(t));
+                      }}
+                    >
+                      <Avatar agent={lookup(t)} />
+                      <span className="fill">
+                        {t.title}
+                        <small>{library.current.get(identity(t))?.join(' · ')}</small>
+                      </span>
+                      <ChevronRight />
+                    </button>
+                  ))}
+              </>
+            )}
             {modal === 'computers' && (
               <>
                 {computers
@@ -932,7 +1007,9 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                 </div>
               ) : (
                 <>
-                  <p>选择手机要连接的 Agent。</p>
+                  <p>
+                    选择手机要连接的 Agent。连接后请保持电脑唤醒，Mac 上关掉窗口仍可使用，退出应用会断开内嵌服务。
+                  </p>
                   {locals.map((a) => (
                     <button
                       key={a.id}

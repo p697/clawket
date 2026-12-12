@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Access, Denied } from '../src/access';
 import { Chat } from '../src/chat';
 import { serve } from '../src/server';
-import { thread } from '../src/conversations';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { Reading } from '../src/reading';
+import { catalog, history, thread } from '../src/conversations';
 import { identity, type Device, type Host } from '../src/model';
 
 const device: Device = { id: 'codex', backend: 'codex', label: 'Codex', installed: true, connected: true };
@@ -94,6 +98,7 @@ describe('temporary browser', () => {
       'artifact',
       'revoke',
       'chat.send',
+      'read',
     ]) {
       await expect(request(op, {}, g.token)).rejects.toThrow();
     }
@@ -223,4 +228,78 @@ it('permits only additional conversations explicitly selected on the desktop', a
   );
   await request('revoke', { grant: first.id });
   await expect(request('history', { key: '2' }, first.token)).rejects.toThrow(Denied);
+});
+it('restores only local reading marks without storing prompts or identifiers', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'reading-'));
+  try {
+    const path = join(folder, 'marks.json');
+    const row = {
+      ...device,
+      sessions: [
+        {
+          id: 'codex',
+          key: 'secret-key',
+          title: 'private-title',
+          preview: 'private-message',
+          mode: 'send' as const,
+          active: false,
+          updated: 42,
+        },
+      ],
+      projects: [],
+      create: false,
+      images: false,
+    };
+    const first = new Reading(path);
+    first.project([row]);
+    first.read(row.sessions[0]);
+    first.flush();
+    const snapshot = readFileSync(path, 'utf8');
+    for (const value of ['secret-key', 'private-message', 'private-title', 'codex'])
+      expect(snapshot).not.toContain(value);
+    const reopened = new Reading(path);
+    row.sessions[0].updated = 81;
+    const [local, remote] = reopened.project([row, { ...row, machine: 'other' }]);
+    expect(local.sessions[0]).toMatchObject({ previous: 42, selected: true });
+    expect(remote.sessions[0]).not.toHaveProperty('previous');
+    reopened.flush();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+it('uses Gateway transcript offsets, derived titles and Hermes live snapshots without mixing sessions', async () => {
+  const call = vi.fn(async (_id: string, m: string, _p: Record<string, unknown>) => {
+    if (m === 'sessions.list')
+      return { sessions: [{ key: 'key', derivedTitle: 'title', lastMessagePreview: 'text' }] };
+    if (m === 'chat.history')
+      return {
+        messages: [],
+        hasMore: true,
+        nextOffset: 50,
+        sessionId: 'physical',
+        inFlightRun: { runId: 'r', text: 'busy', sessionAbortable: true },
+      };
+    return [];
+  });
+  const host = { call } as unknown as Host;
+  const claw: Device = { ...device, id: 'openclaw', backend: 'openclaw' };
+  expect((await catalog(host, claw)).sessions[0]).toMatchObject({ title: 'title', preview: 'text' });
+  const first = await history(host, claw, 'key');
+  expect(first.cursor).toBeTruthy();
+  await expect(history(host, claw, 'other', first.cursor)).rejects.toThrow();
+  await history(host, claw, 'key', first.cursor);
+  expect(call).toHaveBeenCalledWith('openclaw', 'chat.history', {
+    sessionKey: 'key',
+    sessionId: 'physical',
+    offset: 50,
+    limit: 50,
+  });
+  expect((await history(host, { ...claw, backend: 'hermes' }, 'key')).run).toMatchObject({
+    runId: 'r',
+    text: 'busy',
+    stoppable: true,
+  });
+  call.mockClear();
+  expect((await history(host, { ...claw, backend: 'pi' }, 'key', undefined, true)).partial).toBe(false);
+  expect(call).toHaveBeenCalledTimes(1);
 });

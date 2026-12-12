@@ -160,7 +160,7 @@ export class Links {
     try {
       await new Promise<void>((ok, fail) => server.once('error', fail).listen(0, ip, ok));
       const addr = server.address();
-      if (!addr || typeof addr === 'string') throw Error();
+      if (!addr || typeof addr === 'string' || this.served.size >= 4) throw Error();
       const timer = setInterval(() => {
         try {
           this.access.get(g.token);
@@ -211,6 +211,11 @@ export class Links {
       void call(addr, token, { op: 'exit' }).catch(() => {});
       throw error;
     });
+    const primary = agents.flatMap((a) => a.sessions).find((t) => t.selected);
+    if (!primary || this.peers.size >= 8) {
+      void call(addr, token, { op: 'exit' }).catch(() => {});
+      throw new Denied();
+    }
     this.peers.set(id, {
       addr,
       token,
@@ -218,7 +223,7 @@ export class Links {
       agents,
     });
     this.changed();
-    return agents[0].sessions[0];
+    return primary;
   }
 
   private async read(addr: Invitation, token: string, id: string) {
@@ -254,6 +259,7 @@ export class Links {
           throw new Denied();
         return {
           id: agentId,
+          selected: t.selected === true,
           key: t.key,
           title: t.title,
           preview: t.preview,
@@ -341,9 +347,12 @@ export class Links {
       void call(p.addr, p.token, { op: 'exit' }).catch(() => {});
       return {};
     }
+    const session = agent.sessions.find((t) => t.key === params.key);
     if (
       !agent.connected ||
-      !agent.sessions.some((t) => t.key === params.key) ||
+      !session ||
+      (params.op === 'send' && (session.mode !== 'send' || session.active)) ||
+      (params.op === 'queue' && session.mode !== 'queue') ||
       !['history', 'send', 'queue', 'receipt'].includes(str(params.op))
     )
       throw new Denied();

@@ -93,8 +93,8 @@ it('shares only a selected set of conversations across Agents and disconnects th
   });
   const sink = desktop();
   try {
-    const args = { id: 'codex', key: 'a', ip: '127.0.0.1', write: true };
-    const extras = [JSON.stringify(['codex', 'b']), JSON.stringify(['pi', 'a'])];
+    const args = { id: 'pi', key: 'a', ip: '127.0.0.1', write: true };
+    const extras = [JSON.stringify(['codex', 'b']), JSON.stringify(['codex', 'a'])];
     await expect(source.request('offer', { ...args, additional: [extras[0], extras[0]] })).rejects.toThrow();
     const offer = await source.request('offer', { ...args, additional: extras });
     const joined = (await sink.request('join', offer as object)) as Thread;
@@ -102,6 +102,7 @@ it('shares only a selected set of conversations across Agents and disconnects th
     const remote = state.agents.filter((a) => a.remoteGroup);
     expect(remote.map((a) => a.sessions.map((t) => t.key))).toEqual([['a', 'b'], ['a']]);
     expect(remote[0].id).not.toBe(remote[1].id);
+    expect(joined.id).toBe(remote[1].id);
     const target = { id: remote[1].id, key: 'a' };
     expect(await sink.request('history', target)).toMatchObject({ messages: [{ text: 'Hi' }] });
     await expect(sink.request('history', { ...target, key: 'b' })).rejects.toThrow();

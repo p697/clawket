@@ -1,3 +1,4 @@
+import type { Reading } from './reading';
 import { hostname } from 'node:os';
 import { toDataURL } from 'qrcode';
 import { Live } from './live';
@@ -7,7 +8,12 @@ import { approvalMethod, artifact, catalog, history, object, pending, prompt, st
 import { identity, type Agent, type Device, type Host, type Workspace } from './model';
 import type { SessionDescriptor } from '@clawket/agent-protocol';
 
-type Actions = { pickDirectory(): Promise<string | undefined>; openBrowser(): void };
+type Actions = {
+  reading?: Reading;
+  counts?: (active: number, pending: number) => void;
+  pickDirectory(): Promise<string | undefined>;
+  openBrowser(): void;
+};
 export class Chat {
   readonly access = new Access();
   readonly live = new Live();
@@ -142,14 +148,31 @@ export class Chat {
     if (op === 'workspace' || op === 'refresh') {
       if (grant) this.access.verify(token, grant.thread);
       if (local && this.links.list().length) this.links.sync();
+      if (local && this.actions.counts) {
+        const rows = agents.flatMap((a) => a.sessions);
+        this.actions.counts(
+          rows.filter((t) => t.active && !t.attention).length,
+          rows.filter((t) => t.attention === 'input' || t.attention === 'approval').length,
+        );
+      }
       const scoped = local
-        ? agents.concat(this.links.list())
+        ? (this.actions.reading?.project(agents) ?? agents).concat(this.links.list())
         : agents.flatMap((a) => {
             const sessions = a.sessions.filter(
               (s) => identity(s) === grant?.thread || grant?.additional?.includes(identity(s)),
             );
             if (!sessions.length) return [];
-            return [{ ...a, sessions, project: undefined, label: '', projects: [], create: false, images: false }];
+            return [
+              {
+                ...a,
+                sessions: sessions.map((t) => ({ ...t, selected: identity(t) === grant?.thread })),
+                project: undefined,
+                label: '',
+                projects: [],
+                create: false,
+                images: false,
+              },
+            ];
           });
       return {
         local,
@@ -187,6 +210,10 @@ export class Chat {
     }
     const t = d.sessions.find((t) => t.key === body.key);
     if (!t) throw new Denied();
+    if (local && op === 'read') {
+      if (body.updated === t.updated) this.actions.reading?.read(t);
+      return {};
+    }
     const scope = identity(t);
     const check = () => this.access.verify(token, scope);
     check();
@@ -207,7 +234,13 @@ export class Chat {
     }
     const sessionKey = t.key;
     if (op === 'history') {
-      const h = await history(this.host, d, sessionKey, str(body.cursor) || undefined);
+      const h = await history(
+        this.host,
+        d,
+        sessionKey,
+        str(body.cursor) || undefined,
+        d.backend === 'pi' && t.origin === 'native' && t.mode === 'watch',
+      );
       check();
       if (!body.cursor) this.live.merge(scope, h);
       if (!local) return { ...h, approvals: [], questions: [], run: h.run && { ...h.run, stoppable: false } };
@@ -220,6 +253,7 @@ export class Chat {
       if (!/^[a-f0-9-]{36}$/.test(idempotencyKey)) throw new Denied();
       const base = { sessionKey, idempotencyKey };
       if (op === 'receipt') {
+        if (d.backend === 'openclaw' || d.backend === 'hermes') return { status: 'unknown' };
         const result = object(
           await this.host.call(id, body.queue ? 'chat.queueReceipt' : 'chat.promptStatus', base),
         );

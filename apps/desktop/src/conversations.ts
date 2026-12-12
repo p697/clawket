@@ -17,7 +17,13 @@ export const str = (x: unknown) => (typeof x === 'string' ? x : '');
 const project = ({ id, name, available }: Project) => ({ id, name, available });
 export function thread(
   d: Device,
-  s: SessionDescriptor & { canQueue?: boolean; label?: string; displayName?: string; lastMessagePreview?: string },
+  s: SessionDescriptor & {
+    canQueue?: boolean;
+    label?: string;
+    derivedTitle?: string;
+    displayName?: string;
+    lastMessagePreview?: string;
+  },
   queue: boolean,
 ): Thread {
   if (!str(s.key)) throw Error();
@@ -33,7 +39,7 @@ export function thread(
   return {
     id: d.id,
     key: s.key,
-    title: s.title || s.label || s.displayName || '新对话',
+    title: s.title || s.label || s.derivedTitle || s.displayName || '新对话',
     updated: s.lastActivityAt === undefined ? s.updatedAt || 0 : s.lastActivityAt || 0,
     preview: s.preview || s.lastMessagePreview || '',
     active: !!s.hasActiveRun,
@@ -60,7 +66,14 @@ export async function catalog(host: Host, d: Device): Promise<Agent> {
   const rpc = (name: string) => host.call(d.id, name, {});
   try {
     const health = object(await rpc('health').catch(() => null));
-    const raw = await rpc('sessions.list');
+    const raw =
+      d.backend === 'openclaw'
+        ? await host.call(d.id, 'sessions.list', {
+            limit: 200,
+            includeLastMessage: true,
+            includeDerivedTitles: true,
+          })
+        : await rpc('sessions.list');
     const sessions = Array.isArray(raw) ? raw : object(raw).sessions;
     if (!Array.isArray(sessions)) throw Error();
     const projects = caps.projects && health.projects !== false ? await rpc('projects.list').catch(() => []) : [];
@@ -124,19 +137,48 @@ export async function pending(host: Host, d: Device, sessionKey: string) {
       : [];
   return { questions, approvals, partial };
 }
-export async function history(host: Host, d: Device, sessionKey: string, cursor?: string): Promise<History> {
-  const raw = (await host.call(d.id, 'chat.history', {
-    sessionKey,
-    cursor,
-    ...(d.backend === 'pi' && { artifacts: true }),
-  })) as SessionHistory;
+export async function history(
+  host: Host,
+  d: Device,
+  sessionKey: string,
+  cursor?: string,
+  readOnlyPi = false,
+): Promise<History> {
+  const open = d.backend === 'openclaw';
+  const params: Row = { sessionKey, ...(open && { limit: 50 }), ...(d.backend === 'pi' && { artifacts: true }) };
+  if (open && cursor?.startsWith('offset:')) {
+    const page = object(JSON.parse(cursor.slice(7)));
+    if (
+      page.key !== sessionKey ||
+      !str(page.sessionId) ||
+      !Number.isSafeInteger(page.offset) ||
+      Number(page.offset) <= 0
+    )
+      throw Error();
+    params.sessionId = page.sessionId;
+    params.offset = page.offset;
+  } else if (cursor) params.cursor = cursor;
+  const raw = (await host.call(d.id, 'chat.history', params)) as SessionHistory & {
+    hasMore?: boolean;
+    nextOffset?: number;
+    sessionId?: string;
+    inFlightRun?: SessionHistory['activeRun'];
+  };
+  let next = raw.nextCursor;
+  if (open && raw.hasMore === true) {
+    if (!Number.isSafeInteger(raw.nextOffset) || Number(raw.nextOffset) <= 0 || !str(raw.sessionId)) throw Error();
+    next = 'offset:' + JSON.stringify({ key: sessionKey, sessionId: raw.sessionId, offset: raw.nextOffset });
+  }
   if (raw.key && raw.key !== sessionKey) throw Error();
-  const run = raw.activeRun;
+  const run = raw.activeRun ?? (gateway(d) ? raw.inFlightRun : undefined);
   return {
     messages: raw.messages.map(message),
-    cursor: raw.nextCursor,
-    run: run && { runId: run.runId, text: run.text, stoppable: run.sessionAbortable === true },
-    ...(await pending(host, d, sessionKey)),
+    cursor: next,
+    run:
+      run && str(run.runId)
+        ? { runId: run.runId, text: str(run.text), stoppable: run.sessionAbortable === true }
+        : undefined,
+    ...(readOnlyPi ? { questions: [], approvals: [], partial: false } : await pending(host, d, sessionKey)),
   };
 }
 

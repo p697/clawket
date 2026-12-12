@@ -26,6 +26,8 @@ export type Thread = {
   preview: string;
   project?: Project;
   updated: number;
+  previous?: number;
+  selected?: boolean;
   active: boolean;
   attention?: SessionDescriptor['attention'];
   origin?: string;
