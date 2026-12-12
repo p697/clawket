@@ -28,8 +28,8 @@ const host: Host = {
   },
   close: async () => {},
 };
-function desktop() {
-  const chat = new Chat(host, { pickDirectory: async () => undefined, openBrowser: () => {} });
+function desktop(service = host) {
+  const chat = new Chat(service, { pickDirectory: async () => undefined, openBrowser: () => {} });
   return { chat, request: (op: string, p = {}) => chat.handle(chat.access.owner, { op, ...p }, '') };
 }
 describe('nearby devices over pinned TLS', () => {
@@ -81,4 +81,34 @@ describe('nearby devices over pinned TLS', () => {
       sink.chat.links.close();
     }
   });
+});
+
+it('shares only a selected set of conversations across Agents and disconnects the whole device', async () => {
+  const source = desktop({
+    ...host,
+    inventory: async () => [
+      ...(await host.inventory()),
+      { id: 'pi', backend: 'pi', installed: true, label: 'Pi', connected: true },
+    ],
+  });
+  const sink = desktop();
+  try {
+    const args = { id: 'codex', key: 'a', ip: '127.0.0.1', write: true };
+    const extras = [JSON.stringify(['codex', 'b']), JSON.stringify(['pi', 'a'])];
+    await expect(source.request('offer', { ...args, additional: [extras[0], extras[0]] })).rejects.toThrow();
+    const offer = await source.request('offer', { ...args, additional: extras });
+    const joined = (await sink.request('join', offer as object)) as Thread;
+    const state = (await sink.request('workspace')) as Workspace;
+    const remote = state.agents.filter((a) => a.remoteGroup);
+    expect(remote.map((a) => a.sessions.map((t) => t.key))).toEqual([['a', 'b'], ['a']]);
+    expect(remote[0].id).not.toBe(remote[1].id);
+    const target = { id: remote[1].id, key: 'a' };
+    expect(await sink.request('history', target)).toMatchObject({ messages: [{ text: 'Hi' }] });
+    await expect(sink.request('history', { ...target, key: 'b' })).rejects.toThrow();
+    await sink.request('disconnect', { id: joined.id });
+    await expect(sink.request('history', target)).rejects.toThrow();
+  } finally {
+    source.chat.links.close();
+    sink.chat.links.close();
+  }
 });

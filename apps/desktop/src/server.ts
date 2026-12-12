@@ -1,3 +1,4 @@
+import { diagnostic } from './diagnostics';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -43,6 +44,7 @@ export async function serve(chat: Chat, dir: string, port = 0, external?: string
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
+    let action: unknown;
     const path = req.url || '';
     const local = 'http://' + req.headers.host === origin;
     const allowed = local ? origin : remote && req.headers.host === remote.host ? remote.origin : '';
@@ -70,10 +72,13 @@ export async function serve(chat: Chat, dir: string, port = 0, external?: string
         chunks.push(chunk);
       }
       const body = object(JSON.parse(Buffer.concat(chunks).toString()));
+      action = body.op;
       const data = await chat.handle(token, body, external || origin);
       if (token && token !== chat.access.owner && body.op !== 'exit') chat.access.get(token);
+      if (action) diagnostic('accepted', action);
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
     } catch (error) {
+      if (action) diagnostic('failed', action);
       const issue = str(object(error).code);
       let status = error instanceof Denied ? 403 : 409;
       const key = req.headers.authorization?.slice(7);

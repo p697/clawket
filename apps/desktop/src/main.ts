@@ -1,3 +1,4 @@
+import { diagnostic } from './diagnostics';
 import { app, BrowserWindow, dialog, session, shell } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,7 @@ app.setName('Clawket');
 if (!app.requestSingleInstanceLock()) app.quit();
 else
   void boot().catch(() => {
+    diagnostic('boot_failed');
     dialog.showErrorBox('Clawket', '无法启动本机服务，请检查端口或重新打开应用。');
     app.quit();
   });
@@ -72,6 +74,8 @@ async function boot() {
       webviewTag: false,
     },
   });
+  diagnostic('window');
+  win.webContents.on('render-process-gone', () => diagnostic('render_failed'));
   isolated.webRequest.onBeforeSendHeaders((details, cb) => {
     if (
       details.webContentsId === win.webContents.id &&
@@ -109,4 +113,5 @@ async function boot() {
     void Promise.resolve(host.close()).finally(() => app.quit());
   });
   await win.loadURL(server.origin + '/');
+  diagnostic('ready');
 }

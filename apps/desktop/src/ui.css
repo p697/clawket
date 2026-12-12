@@ -204,7 +204,7 @@ header,
   font-size: 21px;
   letter-spacing: -1px;
   font-weight: 700;
-  margin: 6px 6px 19px;
+  margin: 1px 6px 13px;
 }
 .brand img {
   width: 34px;
@@ -255,6 +255,7 @@ nav .primary,
 .mini .primary {
   justify-content: center;
   margin-bottom: 9px;
+  min-height: 42px;
 }
 nav .selected,
 .projects [aria-pressed='true'],
@@ -293,7 +294,8 @@ nav .selected,
   border-right: 1px solid var(--line);
 }
 .roster header {
-  padding: 17px 15px 12px 19px;
+  padding: 0 14px;
+  min-height: 68px;
 }
 .roster header svg {
   width: 21px;
@@ -301,6 +303,7 @@ nav .selected,
 }
 .search {
   margin: 0 14px;
+  min-height: 42px;
   background: var(--soft);
   padding: 4px 4px 4px 12px;
   border-radius: 14px;
@@ -377,6 +380,10 @@ em {
   margin-left: auto;
 }
 em {
+  font-size: 14px;
+  background: none;
+  padding: 0;
+  font-weight: 500;
   display: inline-block;
   margin-right: 6px;
 }
@@ -400,6 +407,7 @@ em {
   padding: 13px 14px 13px 0;
 }
 .entry small {
+  font-size: 14px;
   margin: 2px 0 3px;
 }
 .entry small svg {
@@ -1035,4 +1043,26 @@ dialog::backdrop {
   background: var(--soft);
   border-radius: 24px;
   padding: 7px 16px;
+}
+
+.multi {
+  grid-template-columns: minmax(300px, 332px) minmax(0, 820px);
+}
+.multi .browser {
+  grid-column: 1/-1;
+  grid-row: 1;
+}
+.multi .roster {
+  background: var(--bg);
+}
+@media (max-width: 740px) {
+  .multi {
+    grid-template-columns: 100%;
+  }
+  .multi:not(.showChat) .conversation {
+    display: none;
+  }
+  .multi.showChat .back {
+    display: flex;
+  }
 }

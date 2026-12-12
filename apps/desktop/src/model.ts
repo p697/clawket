@@ -34,6 +34,7 @@ export type Thread = {
 };
 export type Agent = Device & {
   machine?: string;
+  remoteGroup?: string;
   sessions: Thread[];
   projects: Project[];
   create: boolean;
@@ -45,6 +46,7 @@ export type Grant = {
   expires: number;
   code: string;
   thread?: string;
+  additional?: string[];
   write?: boolean;
 };
 export type Workspace = {

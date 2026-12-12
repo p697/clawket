@@ -18,6 +18,7 @@ import Markdown from 'react-markdown';
 import type { ChatMessage } from '@clawket/agent-protocol';
 import { type Agent, type Thread, type History, type Receipt, identity, names } from './model';
 import { api, Failure } from './client';
+import { withEcho, type Echo } from './transcript';
 import { Question, ApprovalCard } from './questions';
 
 export const Avatar = ({ agent }: { agent: Agent }) => (
@@ -69,7 +70,8 @@ type Draft = {
   receipt?: Receipt['status'];
   nonce?: string;
   queue?: boolean;
-  sent?: string;
+  anchor?: string;
+  echo?: Echo;
 };
 const blank: Draft = { text: '' };
 export class Drafts extends Map<string, Draft> {
@@ -116,7 +118,25 @@ function Preview({ item }: { item: FilePart }) {
   return <p>这种文件暂不能预览，请回到原项目中查看。</p>;
 }
 function Steps({ group }: { group: ChatMessage[] }) {
+  const single = group.length === 1;
   const running = group.some((m) => m.tool?.status === 'running');
+  const details = group.map((m, i) => (
+    <details key={m.id || i} className={single ? 'steps' : undefined}>
+      <summary>
+        {m.tool?.name === 'read' ? '读取文件' : m.tool?.name || '工具'} ·{' '}
+        {{ running: '进行中', error: '出错', success: '已完成', unknown: '记录' }[m.tool?.status || 'unknown']}{' '}
+        <ChevronRight />
+      </summary>
+      <pre>
+        {[m.tool?.summary, m.tool?.input, m.tool?.output ?? m.text]
+          .filter(Boolean)
+          .map((x) => (typeof x === 'string' ? x : JSON.stringify(x, null, 2)))
+          .join('\n')}
+      </pre>
+    </details>
+  ));
+
+  if (single) return details;
   const failed = group.some((m) => m.tool?.status === 'error');
   return (
     <details className="steps">
@@ -124,21 +144,7 @@ function Steps({ group }: { group: ChatMessage[] }) {
         <CheckCheck />
         {running ? '执行中' : failed ? '有步骤出错' : '工具调用'} · {group.length} 个步骤 <ChevronRight />
       </summary>
-      {group.map((m, i) => (
-        <details key={i}>
-          <summary>
-            {m.tool?.name || '工具'} ·{' '}
-            {{ running: '进行中', error: '出错', success: '完成', unknown: '记录' }[m.tool?.status || 'unknown']}{' '}
-            <ChevronRight />
-          </summary>
-          <pre>
-            {[m.tool?.summary, m.tool?.input, m.tool?.output ?? m.text]
-              .filter(Boolean)
-              .map((x) => (typeof x === 'string' ? x : JSON.stringify(x, null, 2)))
-              .join('\n')}
-          </pre>
-        </details>
-      ))}
+      {details}
     </details>
   );
 }
@@ -155,6 +161,7 @@ export function Conversation({
   forward,
   drafts,
   scrolls,
+  previewReply,
   read,
 }: {
   agent: Agent;
@@ -169,6 +176,7 @@ export function Conversation({
   forward: (text: string) => void;
   drafts: Drafts;
   scrolls: Map<string, number>;
+  previewReply: (text: string) => void;
   read: () => void;
 }) {
   const key = identity(t);
@@ -198,7 +206,16 @@ export function Conversation({
   const upload = useRef<HTMLInputElement>(null);
   const calls = useRef(0);
   const [stale, mark] = useState(false);
-  const [echo, sent] = useState('');
+  const echo = draft.echo;
+  useEffect(() => {
+    if (draft.receipt !== 'accepted') return;
+    const expiry = setTimeout(() => {
+      const current = drafts.get(key);
+      if (current && current.nonce === draft.nonce && current.receipt === 'accepted')
+        drafts.set(key, { ...current, receipt: undefined });
+    }, 1800);
+    return () => clearTimeout(expiry);
+  }, [draft.receipt, draft.nonce, key]);
   function edit(patch: Partial<Draft>) {
     const latest = drafts.get(key) ?? blank;
     if (
@@ -217,13 +234,19 @@ export function Conversation({
       .then((v) => {
         if (!alive || seq !== calls.current) return;
         set(v);
+        const last = v.messages.at(-1);
+        if (!v.run && last?.role === 'assistant' && last.id.startsWith('reply-') && last.text)
+          previewReply(last.text);
         mark(false);
         if (!pages.length) older(v.cursor);
         if (v.messages.some((m) => m.idempotencyKey && m.idempotencyKey === draft.nonce)) {
-          sent('');
           const latest = drafts.get(key);
-          if (latest?.nonce === draft.nonce && latest?.receipt === 'queued') {
-            const done = { ...latest, receipt: undefined };
+          if (
+            latest?.nonce === draft.nonce &&
+            (latest?.receipt === 'queued' || latest?.echo?.nonce === draft.nonce) &&
+            latest
+          ) {
+            const done = { ...latest, echo: undefined, receipt: undefined };
             drafts.set(key, done);
           }
         }
@@ -276,7 +299,6 @@ export function Conversation({
   function acknowledge(r: Receipt, nonce: string, queued: boolean) {
     if (drafts.get(key)?.nonce !== nonce) return;
     if (r.status === 'accepted' || r.status === 'queued') {
-      if (r.status === 'accepted') sent(draft.text);
       edit({
         pending: false,
         receipt: r.status,
@@ -284,7 +306,10 @@ export function Conversation({
         image: undefined,
         nonce,
         queue: queued,
-        sent: draft.text,
+        echo:
+          r.status === 'accepted'
+            ? { nonce, text: draft.text, image: draft.image, after: drafts.get(key)?.anchor }
+            : undefined,
       });
     } else edit({ pending: false, receipt: r.status, nonce, queue: queued });
   }
@@ -293,7 +318,7 @@ export function Conversation({
       if (!draft.text.trim() || blocked || unknown || !canWrite || (!queue && active) || (queue && draft.image))
         return;
       const nonce = crypto.randomUUID();
-      edit({ pending: true, nonce, queue, receipt: undefined });
+      edit({ pending: true, nonce, queue, receipt: undefined, anchor: h?.messages.at(-1)?.id });
       stick.current = true;
       let result: Receipt;
       try {
@@ -311,7 +336,7 @@ export function Conversation({
         preview(await api<FilePart>('artifact', { ...target, artifactId: item.artifactId }));
       else warn('请在桌面端打开此附件。');
     });
-  const all = pages.concat(h?.messages || []);
+  const all = withEcho(pages.concat(h?.messages || []), echo);
   const items = all.flatMap((m) => m.attachments || []);
   const lines: ReactNode[] = [];
   for (let i = 0; i < all.length; i++) {
@@ -439,16 +464,6 @@ export function Conversation({
           </Empty>
         )}
         {lines}
-        {echo &&
-          !all.some(
-            (m) =>
-              m.idempotencyKey === draft.nonce ||
-              (m === all.findLast((row) => row.role === 'user') && m.text === echo),
-          ) && (
-            <article className="mine">
-              <div className="bubble">{echo}</div>
-            </article>
-          )}
         {h?.run?.text && (
           <article>
             <div className="bubble">{h.run.text}</div>
@@ -498,6 +513,44 @@ export function Conversation({
             </button>
           </div>
         )}
+        {draft.pending && <div className="note">正在发送…</div>}
+        {write &&
+          draft.receipt &&
+          (draft.receipt !== 'accepted' || (!active && !h?.questions.length && !h?.approvals.length)) && (
+            <div className="note" role="status">
+              {unknown
+                ? '发送结果待核对，未自动重发。'
+                : draft.receipt === 'rejected'
+                  ? '未发送，请刷新对话。'
+                  : draft.receipt === 'queued'
+                    ? '已加入 Codex 原队列。'
+                    : 'Agent 已接收'}
+              {unknown && (
+                <>
+                  <button
+                    disabled={blocked}
+                    onClick={() =>
+                      action(async () => {
+                        acknowledge(
+                          await api<Receipt>('receipt', { ...target, nonce: draft.nonce, queue: draft.queue }),
+                          draft.nonce!,
+                          !!draft.queue,
+                        );
+                      })
+                    }
+                  >
+                    查询回执
+                  </button>
+                  <button
+                    disabled={busy || draft.pending}
+                    onClick={() => edit({ text: '', receipt: undefined, image: undefined })}
+                  >
+                    清空草稿
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         {!canWrite ? (
           <div className="note">
             {!write
@@ -510,39 +563,6 @@ export function Conversation({
           <>
             {queue && !draft.receipt && (
               <div className="note">原应用正在使用这条对话。新消息将加入原队列，执行时间由 Codex 决定。</div>
-            )}
-            {draft.pending && <div className="note">正在发送…</div>}
-            {draft.receipt && (
-              <div className="note" role="status">
-                {unknown
-                  ? '发送结果待核对，未自动重发。'
-                  : draft.receipt === 'rejected'
-                    ? '未发送，请刷新对话。'
-                    : draft.receipt === 'queued'
-                      ? '已加入 Codex 原队列。'
-                      : 'Agent 已接收'}
-                {unknown && (
-                  <>
-                    <button
-                      disabled={blocked}
-                      onClick={() =>
-                        action(async () => {
-                          acknowledge(
-                            await api<Receipt>('receipt', { ...target, nonce: draft.nonce, queue: draft.queue }),
-                            draft.nonce!,
-                            !!draft.queue,
-                          );
-                        })
-                      }
-                    >
-                      查询回执
-                    </button>
-                    <button onClick={() => edit({ text: '', receipt: undefined, image: undefined })}>
-                      清空草稿
-                    </button>
-                  </>
-                )}
-              </div>
             )}
             {draft.image && (
               <button

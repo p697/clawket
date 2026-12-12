@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Folder,
   Globe,
-  History,
   LockKeyhole,
   Menu,
   MessagesSquare,
@@ -86,6 +85,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const connected = agents.filter((a) => a.connected);
   const locals = connected.filter((a) => !a.machine);
   const computers = agents.filter((a) => a.machine);
+  const hostName = local && !computers.length ? '本机' : machine;
   const sessions = connected.flatMap((a) => a.sessions).sort((a, b) => b.updated - a.updated);
   const lookup = (t: Thread) => connected.find((a) => a.id === t.id)!;
   const [search, find] = useState('');
@@ -97,7 +97,10 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const [which, select] = useState('');
   const [error, warn] = useState('');
   const [working, busy] = useState(false);
-  const [approvals, setApproval] = useState<Record<string, { target: string; write: boolean }>>({});
+  const [approvals, setApproval] = useState<
+    Record<string, { target: string; write: boolean; additional?: string[] }>
+  >({});
+  const [more, extras] = useState<string[]>([]);
   const [allowWrite, permit] = useState(false);
   const [invite, qr] = useState<Invite>();
   const [ip, address] = useState('');
@@ -106,6 +109,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const [copied, done] = useState(false);
   const [text, pass] = useState('');
   const drafts = useRef<Drafts>(new Drafts());
+  const previews = useRef(new Map<string, { time: number; text: string }>());
   const searchRef = useRef<HTMLInputElement>(null);
   const scrolls = useRef(new Map<string, number>());
   const baseline = useRef(false);
@@ -113,7 +117,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const [, redraw] = useState(0);
   const [now, time] = useState(Date.now());
   const [destination, sendTo] = useState('');
-  const thread = sessions.find((t) => identity(t) === selected) || (!selected ? sessions[0] : undefined);
+  const thread = sessions.find((t) => identity(t) === selected) || (!selected || !local ? sessions[0] : undefined);
   const current = thread && lookup(thread);
   const pending = grants.filter((g) => !g.thread && g.expires > now);
   const choices = connected.filter((a) => a.create);
@@ -165,8 +169,8 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   );
   const predicates = [
     () => true,
-    (t: Thread) => !lookup(t).machine && needing(t),
-    (t: Thread) => t.active,
+    (t: Thread) => local && !lookup(t).machine && needing(t),
+    (t: Thread) => t.active && !needing(t),
     unread,
   ];
   const result = matches.filter(predicates[filter]);
@@ -186,6 +190,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     permit(false);
     select('');
     sendTo('');
+    extras([]);
   }
   async function run(fn: () => Promise<void>) {
     if (working) return;
@@ -276,6 +281,54 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         ))}
     </div>
   );
+  function picker(target: string, additional: string[], change: (target: string, additional: string[]) => void) {
+    const available = sessions.filter((t) => !lookup(t).machine);
+    const other = available.filter((t) => identity(t) !== target && !additional.includes(identity(t)));
+    const options = (items: Thread[]) =>
+      items.map((t) => (
+        <option value={identity(t)} key={identity(t)}>
+          {names[lookup(t).backend]} · {t.project?.name} {t.title}
+        </option>
+      ));
+    return (
+      <>
+        <select aria-label="允许访问的对话" value={target} onChange={(e) => change(e.target.value, [])}>
+          <option value="">选择一条对话</option>
+          {options(available)}
+        </select>
+        {target && (
+          <>
+            {additional.map((k) => (
+              <button
+                className="choice"
+                key={k}
+                onClick={() =>
+                  change(
+                    target,
+                    additional.filter((x) => x !== k),
+                  )
+                }
+              >
+                <span className="fill">{available.find((t) => identity(t) === k)?.title || '对话不可用'}</span>移除
+              </button>
+            ))}
+            {additional.length < 11 && !!other.length && (
+              <select
+                aria-label="添加另一条对话"
+                value=""
+                onChange={(e) => change(target, [...additional, e.target.value])}
+              >
+                <option disabled value="">
+                  ＋ 添加另一条对话
+                </option>
+                {options(other)}
+              </select>
+            )}
+          </>
+        )}
+      </>
+    );
+  }
   const warning = error && (
     <div className="notice" role="alert">
       {error}
@@ -292,7 +345,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         新对话
       </button>
       <button
-        className={!project && filter !== 3 ? 'selected' : ''}
+        className={!project ? 'selected' : ''}
         onClick={() => {
           scope('');
           filterBy(0);
@@ -301,18 +354,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         }}
       >
         <MessagesSquare />
-        所有对话
-      </button>
-      <button
-        className={filter === 3 ? 'selected' : ''}
-        onClick={() => {
-          scope('');
-          filterBy(3);
-          close();
-        }}
-      >
-        <History />
-        离开后
+        {projects.size ? '全部项目' : '所有对话'}
       </button>
       <div className="projects">
         {!!projects.size && <small>项目</small>}
@@ -359,7 +401,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       </button>
       <button className="machine" onClick={() => panel('devices')}>
         <Monitor />
-        <span>{machine}</span>
+        <span title={machine}>这台电脑</span>
         <i className={offline ? 'off' : ''} />
       </button>
     </>
@@ -393,18 +435,26 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       </main>
     );
   return (
-    <main className={'shell ' + (local ? '' : 'guest ') + (narrow ? 'showChat' : '')}>
+    <main
+      className={
+        'shell ' + (local ? '' : sessions.length > 1 ? 'guest multi ' : 'guest ') + (narrow ? 'showChat' : '')
+      }
+    >
       {local && <nav>{nav}</nav>}
-      {local && (
+      {(local || sessions.length > 1) && (
         <section className="roster">
           <header>
-            <button className="hamburger" aria-label="菜单" onClick={() => panel('nav')}>
-              <Menu />
-            </button>
+            {local && (
+              <button className="hamburger" aria-label="菜单" onClick={() => panel('nav')}>
+                <Menu />
+              </button>
+            )}
             <h1 className="fill">{projects.get(project) || '对话'}</h1>
-            <button aria-label="新对话" className="link" onClick={() => panel('create')}>
-              <SquarePen />
-            </button>
+            {local && (
+              <button aria-label="新对话" className="hamburger link" onClick={() => panel('create')}>
+                <SquarePen />
+              </button>
+            )}
           </header>
           <label className="search">
             <Search />
@@ -454,7 +504,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                       <time>{clock(t.updated)}</time>
                     </span>
                     <small>
-                      {t.project?.name || names[lookup(t).backend]} · {lookup(t).machine || machine}
+                      {t.project?.name || names[lookup(t).backend]} · {lookup(t).machine || hostName}
                       {t.mode === 'watch' && <LockKeyhole />}
                     </small>
                     <span className="line">
@@ -471,13 +521,16 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                                 {lookup(t).machine
                                   ? '回原电脑处理'
                                   : t.attention === 'input'
-                                    ? '等回复'
+                                    ? '等你回答'
                                     : '待确认'}
                               </em>
                             ) : t.active ? (
                               <i />
                             ) : null}
-                            {t.preview || (t.active ? '进行中' : '查看对话')}
+                            {(previews.current.get(mark)?.time === t.updated &&
+                              previews.current.get(mark)?.text) ||
+                              t.preview ||
+                              (t.active ? '进行中' : '查看对话')}
                           </>
                         )}
                       </span>
@@ -537,13 +590,23 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           thread={thread}
           local={local}
           write={data.write}
-          machine={current.machine || machine}
+          machine={current.machine || hostName}
           offline={offline}
           tick={tick}
           refresh={() => refresh(true)}
           back={() => open(false)}
           drafts={drafts.current}
           scrolls={scrolls.current}
+          previewReply={(text) => {
+            const k = identity(thread);
+            if (
+              previews.current.get(k)?.text !== text.slice(0, 130) ||
+              previews.current.get(k)?.time !== thread.updated
+            ) {
+              previews.current.set(k, { text: text.slice(0, 130), time: thread.updated });
+              redraw((n) => n + 1);
+            }
+          }}
           read={() => {
             const k = identity(thread);
             if (seen.current.get(k) !== thread.updated) {
@@ -590,26 +653,34 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           <fieldset disabled={working}>
             {modal === 'computers' && (
               <>
-                {computers.map((a) => (
-                  <div className="choice" key={a.id}>
-                    <Monitor />
-                    <span className="fill">
-                      {a.machine}
-                      <small>{a.connected ? a.sessions[0]?.title || '暂无对话' : '连接中断'}</small>
-                    </span>
-                    <button
-                      onClick={() =>
-                        run(async () => {
-                          await api('disconnect', { id: a.id });
-                          await refresh();
-                        })
-                      }
-                    >
-                      断开
-                    </button>
-                  </div>
-                ))}
-                <p>两台电脑连入同一个局域网或私人网络后，可以临时共享一条对话，最长 30 分钟。</p>
+                {computers
+                  .filter((a, i) => computers.findIndex((x) => x.remoteGroup === a.remoteGroup) === i)
+                  .map((a) => (
+                    <div className="choice" key={a.id}>
+                      <Monitor />
+                      <span className="fill">
+                        {a.machine}
+                        <small>
+                          {a.connected
+                            ? computers
+                                .filter((x) => x.remoteGroup === a.remoteGroup)
+                                .reduce((n, x) => n + x.sessions.length, 0) + ' 条对话'
+                            : '连接中断'}
+                        </small>
+                      </span>
+                      <button
+                        onClick={() =>
+                          run(async () => {
+                            await api('disconnect', { id: a.id });
+                            await refresh();
+                          })
+                        }
+                      >
+                        断开
+                      </button>
+                    </div>
+                  ))}
+                <p>两台电脑连入同一个局域网或私人网络后，可以选择最多 12 条对话，临时共享 30 分钟。</p>
                 <textarea
                   rows={2}
                   aria-label="电脑邀请"
@@ -664,23 +735,11 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                       <p>暂时找不到可用的私人网络。</p>
                     ) : (
                       <>
-                        <select
-                          aria-label="共享的对话"
-                          value={destination}
-                          onChange={(e) => {
-                            sendTo(e.target.value);
-                            permit(false);
-                          }}
-                        >
-                          <option value="">选择一条对话</option>
-                          {sessions
-                            .filter((t) => !lookup(t).machine)
-                            .map((t) => (
-                              <option value={identity(t)} key={identity(t)}>
-                                {names[lookup(t).backend]} · {t.title}
-                              </option>
-                            ))}
-                        </select>
+                        {picker(destination, more, (target, other) => {
+                          sendTo(target);
+                          extras(other);
+                          permit(false);
+                        })}{' '}
                         {data.addresses.length > 1 && (
                           <select value={ip} aria-label="网络地址" onChange={(e) => address(e.target.value)}>
                             {data.addresses.map((addr) => (
@@ -705,6 +764,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                                   id: t.id,
                                   key: t.key,
                                   write: allowWrite,
+                                  additional: more,
                                 }),
                               );
                               done(false);
@@ -740,7 +800,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             )}
             {modal === 'web' && (
               <>
-                <p>在浏览器中申请访问，再回到这里核对数字。每次只分享一条对话，默认只读，30 分钟后自动结束。</p>
+                <p>在浏览器中申请访问，再回到这里核对数字。只分享你选中的对话，默认只读，30 分钟后自动结束。</p>
                 <p className="address">{data.url}</p>
                 {data.url?.startsWith('http:') && (
                   <p>当前网址仅限这台电脑。要从其他地方访问，请先配置专用 HTTPS 入口。</p>
@@ -778,12 +838,19 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                   </>
                 )}
                 {grants.map((g) => {
-                  const { target, write } = approvals[g.id] || { target: destination, write: false };
+                  const {
+                    target,
+                    write,
+                    additional = [],
+                  } = approvals[g.id] || { target: destination, write: false };
                   return (
                     <div className="grant" key={g.id}>
                       {g.thread ? (
                         <>
-                          <strong>{sessions.find((t) => identity(t) === g.thread)?.title || '对话不可用'}</strong>
+                          <strong>
+                            {sessions.find((t) => identity(t) === g.thread)?.title || '对话不可用'}
+                            {!!g.additional?.length && ' 等 ' + (g.additional.length + 1) + ' 条对话'}
+                          </strong>
                           <p>
                             {g.peer ? '电脑' : '浏览器'} {g.code} · {g.write ? '允许发送' : '只读'} · 剩余{' '}
                             {Math.max(0, Math.ceil((g.expires - now) / 60000))} 分钟
@@ -793,33 +860,23 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                         <>
                           <p>请核对浏览器上显示的数字。请勿确认陌生请求。</p>
                           <div className="code">{g.code}</div>
-                          <select
-                            aria-label="允许访问的对话"
-                            value={target}
-                            onChange={(e) =>
-                              setApproval({ ...approvals, [g.id]: { target: e.target.value, write: false } })
-                            }
-                          >
-                            <option value="">选择一条对话</option>
-                            {sessions
-                              .filter((t) => !lookup(t).machine)
-                              .map((t) => (
-                                <option value={identity(t)} key={identity(t)}>
-                                  {names[lookup(t).backend]} · {t.project?.name} {t.title}
-                                </option>
-                              ))}
-                          </select>
+                          {picker(target, additional, (target, additional) =>
+                            setApproval({ ...approvals, [g.id]: { target, additional, write: false } }),
+                          )}{' '}
                           <label className="check">
                             <input
                               type="checkbox"
                               checked={write}
                               onChange={(e) =>
-                                setApproval({ ...approvals, [g.id]: { target, write: e.target.checked } })
+                                setApproval({
+                                  ...approvals,
+                                  [g.id]: { target, additional, write: e.target.checked },
+                                })
                               }
                             />
-                            允许向这个 Agent 发送指令
+                            允许在所选对话中发送指令
                           </label>
-                          <p>将分享这条对话的历史、工具结果与后续更新。浏览器无法操作审批。</p>
+                          <p>将分享所选对话的历史、工具结果与后续更新。浏览器无法操作审批。</p>
                         </>
                       )}
                       <div className="actions">
@@ -840,7 +897,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                             onClick={() =>
                               run(async () => {
                                 const t = sessions.find((t) => identity(t) === target)!;
-                                await api('grant', { grant: g.id, id: t.id, key: t.key, write });
+                                await api('grant', { grant: g.id, id: t.id, key: t.key, write, additional });
                                 permit(false);
                                 await refresh();
                               })

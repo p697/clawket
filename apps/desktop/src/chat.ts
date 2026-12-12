@@ -145,7 +145,9 @@ export class Chat {
       const scoped = local
         ? agents.concat(this.links.list())
         : agents.flatMap((a) => {
-            const sessions = a.sessions.filter((s) => identity(s) === grant?.thread);
+            const sessions = a.sessions.filter(
+              (s) => identity(s) === grant?.thread || grant?.additional?.includes(identity(s)),
+            );
             if (!sessions.length) return [];
             return [{ ...a, sessions, project: undefined, label: '', projects: [], create: false, images: false }];
           });
@@ -188,9 +190,18 @@ export class Chat {
     const scope = identity(t);
     const check = () => this.access.verify(token, scope);
     check();
-    if (op === 'offer' && local) return this.links.offer(str(body.ip), scope, body.write === true);
-    if (op === 'grant' && local) {
-      this.access.allow(str(body.grant), scope, body.write === true);
+    if ((op === 'grant' || op === 'offer') && local) {
+      const extras = body.additional ?? [];
+      const valid = new Set(agents.filter((a) => a.connected).flatMap((a) => a.sessions.map(identity)));
+      if (
+        !Array.isArray(extras) ||
+        extras.length > 11 ||
+        extras.some((k) => !valid.has(k) || k === scope) ||
+        new Set(extras).size !== extras.length
+      )
+        throw new Denied();
+      if (op === 'offer') return this.links.offer(str(body.ip), scope, body.write === true, extras);
+      this.access.allow(str(body.grant), scope, body.write === true, Date.now(), extras);
       this.changed();
       return {};
     }

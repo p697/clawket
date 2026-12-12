@@ -8,6 +8,7 @@ type Reply = (data: Record<string, unknown>) => void;
 export function Question({ q, reply }: { q: AgentQuestion; reply: Reply }) {
   const [chosen, choose] = useState<Record<string, string[]>>({});
   const [free, edit] = useState<Record<string, string>>(q.prefill ? { simple: q.prefill } : {});
+  const [stopping, stop] = useState(false);
   const form = q.kind === 'form';
   const fields: NonNullable<AgentQuestion['fields']> = q.fields || [
     {
@@ -67,20 +68,34 @@ export function Question({ q, reply }: { q: AgentQuestion; reply: Reply }) {
             )}
           </div>
         ))}
-      <div className="actions">
-        <button onClick={() => reply(q.kind === 'confirm' ? { confirmed: false } : { cancelled: true })}>
-          {q.kind === 'confirm' ? '否' : '取消'}
-        </button>
-        <button
-          className="primary"
-          disabled={q.kind !== 'confirm' && !valid}
-          onClick={() =>
-            reply(q.kind === 'confirm' ? { confirmed: true } : form ? { answers } : { value: answers.simple[0] })
-          }
-        >
-          {q.kind === 'confirm' ? '是' : '提交回答'}
-        </button>
-      </div>
+      {stopping ? (
+        <>
+          <p>停止后，Agent 将结束当前任务。只想晚点回答的话，可以直接切换对话。</p>
+          <div className="actions">
+            <button onClick={() => stop(false)}>继续回答</button>
+            <button onClick={() => reply({ cancelled: true })}>确认停止</button>
+          </div>
+        </>
+      ) : (
+        <div className="actions">
+          <button
+            onClick={() =>
+              form ? stop(true) : reply(q.kind === 'confirm' ? { confirmed: false } : { cancelled: true })
+            }
+          >
+            {q.kind === 'confirm' ? '否' : form ? '停止当前任务' : '取消'}
+          </button>
+          <button
+            className="primary"
+            disabled={q.kind !== 'confirm' && !valid}
+            onClick={() =>
+              reply(q.kind === 'confirm' ? { confirmed: true } : form ? { answers } : { value: answers.simple[0] })
+            }
+          >
+            {q.kind === 'confirm' ? '是' : '提交回答'}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

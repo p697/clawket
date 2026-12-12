@@ -30,10 +30,10 @@ export class Access {
     return grant;
   }
 
-  allow(id: string, thread: string, write: boolean, now = Date.now()) {
+  allow(id: string, thread: string, write: boolean, now = Date.now(), additional: string[] = []) {
     const grant = this.list(now).find((g) => g.id === id && !g.thread);
-    if (!grant) throw new Denied();
-    Object.assign(grant, { thread, write, expires: now + 30 * 60_000 });
+    if (!grant || !thread || additional.length > 11) throw new Denied();
+    Object.assign(grant, { thread, additional: [...additional], write, expires: now + 30 * 60_000 });
   }
 
   revoke(id: string) {
@@ -43,6 +43,7 @@ export class Access {
   verify(token: string, thread?: string, send = false) {
     if (token === this.owner) return;
     const g = this.get(token);
-    if (!g.thread || g.thread !== thread || (send && !g.write)) throw new Denied();
+    if (!g.thread || !thread || (g.thread !== thread && !g.additional?.includes(thread)) || (send && !g.write))
+      throw new Denied();
   }
 }

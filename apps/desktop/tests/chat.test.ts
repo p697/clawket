@@ -204,3 +204,23 @@ it('isolates slow Agent catalogs without overlapping reads', async () => {
     vi.useRealTimers();
   }
 });
+
+it('permits only additional conversations explicitly selected on the desktop', async () => {
+  const { chat, request } = setup();
+  const first = chat.access.request();
+  const other = identity({ id: 'codex', key: '2' });
+  for (const additional of [[other, other], [identity(scope)], ['not-a-session'], new Array(12).fill(other)]) {
+    await expect(request('grant', { grant: first.id, additional })).rejects.toThrow(Denied);
+  }
+  await request('grant', { grant: first.id, additional: [other], write: false });
+  const w = await request('workspace', {}, first.token);
+  expect(w).toMatchObject({ agents: [{ sessions: [{ key: '1' }, { key: '2' }] }] });
+  await expect(request('history', { key: '2' }, first.token)).resolves.toMatchObject({
+    messages: [{ text: 'hi' }],
+  });
+  await expect(request('send', { key: '2', text: 'hi', nonce: crypto.randomUUID() }, first.token)).rejects.toThrow(
+    Denied,
+  );
+  await request('revoke', { grant: first.id });
+  await expect(request('history', { key: '2' }, first.token)).rejects.toThrow(Denied);
+});

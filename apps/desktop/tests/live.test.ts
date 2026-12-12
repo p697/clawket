@@ -57,3 +57,26 @@ it('supplements an empty terminal history without republishing failed or duplica
   other.live.merge(scope, h);
   expect(h.messages).toHaveLength(1);
 });
+
+import { withEcho } from '../src/transcript';
+it('anchors a local send before streamed tools and final output even for a repeated prompt', () => {
+  const rows: History['messages'] = [
+    { id: 'u', role: 'user', text: 'again' },
+    { id: 'r', role: 'assistant', text: 'first' },
+    { id: 't', role: 'tool', text: 'read' },
+    { id: 'end', role: 'assistant', text: 'done' },
+  ];
+  const echo = { text: 'again', after: 'r', nonce: 'key' };
+  expect(withEcho(rows, echo).map((m) => m.text)).toEqual(['again', 'first', 'again', 'read', 'done']);
+  expect(withEcho(rows.slice(2), { ...echo, after: undefined }).map((m) => m.text)).toEqual([
+    'again',
+    'read',
+    'done',
+  ]);
+  expect(withEcho(rows.slice(2), echo)).toHaveLength(2);
+  rows.splice(2, 0, { id: 'real', role: 'user', text: 'again' });
+  expect(withEcho(rows, echo)).toBe(rows);
+  rows[2].idempotencyKey = 'key';
+  rows[2].text = 'normalized';
+  expect(withEcho(rows, echo)).toBe(rows);
+});

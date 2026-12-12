@@ -97,23 +97,20 @@ class Expired extends Error {}
 const permitted = new Set(['history', 'workspace', 'send', 'queue', 'receipt', 'exit']);
 export class Links {
   private served = new Map<string, () => void>();
-  private peers = new Map<
-    string,
-    { addr: Invitation; token: string; agent: Agent; key: string; expires: number }
-  >();
+  private peers = new Map<string, { addr: Invitation; token: string; agents: Agent[]; expires: number }>();
   constructor(
     private access: Access,
     private handle: (token: string, data: Params) => Promise<unknown>,
     private changed: () => void,
   ) {}
 
-  async offer(ip: string, scope: string, write: boolean) {
+  async offer(ip: string, scope: string, write: boolean, additional: string[] = []) {
     if (!interfaces().includes(ip) || this.served.size >= 4) throw new Denied();
     const keys = await certificate(ip);
     const proof = secret();
     let claimed = false;
     const g = this.access.request();
-    this.access.allow(g.id, scope, write);
+    this.access.allow(g.id, scope, write, Date.now(), additional);
     const expires = Date.now() + 90000;
     const server = createServer(
       { ...keys, minVersion: 'TLSv1.3', handshakeTimeout: 5000, headersTimeout: 8000, requestTimeout: 12000 },
@@ -210,7 +207,7 @@ export class Links {
       expires = Number(result.expires);
     if (!/^[\w-]{43}$/.test(token) || !Number.isFinite(expires)) throw new Denied();
     const id = 'peer-' + randomUUID();
-    const agent = await this.read(addr, token, id).catch((error) => {
+    const agents = await this.read(addr, token, id).catch((error) => {
       void call(addr, token, { op: 'exit' }).catch(() => {});
       throw error;
     });
@@ -218,61 +215,72 @@ export class Links {
       addr,
       token,
       expires: Math.min(expires, Date.now() + 1800000),
-      agent,
-      key: agent.sessions[0].key,
+      agents,
     });
     this.changed();
-    return agent.sessions[0];
+    return agents[0].sessions[0];
   }
 
   private async read(addr: Invitation, token: string, id: string) {
     const w = (await call(addr, token, { op: 'workspace' })) as Workspace;
     if (w.agents.length === 0) throw Error('offline');
-    const a = w.agents[0];
-    if (
-      !a ||
-      w.local ||
-      w.agents.length !== 1 ||
-      a.sessions.length !== 1 ||
-      !['codex', 'claude-code', 'deepseek-harness', 'openclaw', 'pi', 'hermes'].includes(a.backend)
-    )
-      throw new Denied();
-    const t = a.sessions[0];
-    if (
-      !str(t.key) ||
-      !str(a.id) ||
-      !str(w.machine) ||
-      typeof w.machine !== 'string' ||
-      typeof t.title !== 'string' ||
-      typeof t.preview !== 'string'
-    )
-      throw new Denied();
-    const only: Thread = {
-      id,
-      key: t.key,
-      title: t.title,
-      preview: t.preview,
-      updated: Number(t.updated) || 0,
-      active: t.active === true,
-      attention: t.attention === 'input' || t.attention === 'approval' ? t.attention : null,
-      mode: w.write && (t.mode === 'send' || t.mode === 'queue') ? t.mode : 'watch',
-      project: t.project && { id: str(t.project.id), name: str(t.project.name), available: false },
-    };
-    return {
-      id,
-      backend: a.backend,
-      label: a.id,
-      machine: w.machine,
-      installed: true,
-      connected: true,
-      create: false,
-      images: false,
-      projects: [],
-      sessions: [only],
-    } satisfies Agent;
+    if (w.local || !Array.isArray(w.agents) || w.agents.length > 12) throw new Denied();
+    let count = 0;
+    const seen = new Set<string>();
+    return w.agents.map((a, index): Agent => {
+      if (
+        !a ||
+        !Array.isArray(a.sessions) ||
+        !a.sessions.length ||
+        (count += a.sessions.length) > 12 ||
+        seen.has(a.id) ||
+        !['codex', 'claude-code', 'deepseek-harness', 'openclaw', 'pi', 'hermes'].includes(a.backend)
+      )
+        throw new Denied();
+      seen.add(a.id);
+      const agentId = id + '-' + index;
+      const keys = new Set<string>();
+      const sessions = a.sessions.map((t): Thread => {
+        if (keys.has(t.key)) throw new Denied();
+        keys.add(t.key);
+        if (
+          !str(t.key) ||
+          !str(a.id) ||
+          !str(w.machine) ||
+          typeof w.machine !== 'string' ||
+          typeof t.title !== 'string' ||
+          typeof t.preview !== 'string'
+        )
+          throw new Denied();
+        return {
+          id: agentId,
+          key: t.key,
+          title: t.title,
+          preview: t.preview,
+          updated: Number(t.updated) || 0,
+          active: t.active === true,
+          attention: t.attention === 'input' || t.attention === 'approval' ? t.attention : null,
+          mode: w.write === true && (t.mode === 'send' || t.mode === 'queue') ? t.mode : 'watch',
+          project: t.project && { id: str(t.project.id), name: str(t.project.name), available: false },
+        };
+      });
+      return {
+        id: agentId,
+        remoteGroup: id,
+        backend: a.backend,
+        label: a.id,
+        machine: w.machine,
+        installed: true,
+        connected: true,
+        create: false,
+        images: false,
+        projects: [],
+        sessions,
+      };
+    });
   }
   list() {
-    return Array.from(this.peers.values(), (p) => p.agent);
+    return Array.from(this.peers.values()).flatMap((p) => p.agents);
   }
   private syncing = new Set<string>();
   private checked = new Map<string, number>();
@@ -287,22 +295,34 @@ export class Links {
       this.syncing.add(id);
       this.checked.set(id, Date.now());
       void this.read(p.addr, p.token, id)
-        .then((a) => {
+        .then((incoming) => {
           if (this.peers.get(id) !== p) return;
-          if (a.backend !== p.agent.backend || a.label !== p.agent.label || a.sessions[0]?.key !== p.key)
-            throw new Expired();
-          if (JSON.stringify(p.agent) !== JSON.stringify(a)) {
-            p.agent = a;
+          // The source may reorder projects or temporarily lose an Agent.
+          // Preserve local identities, and never silently add a new destination.
+          const next = p.agents.map((old) => {
+            const a = incoming.find((a) => a.label === old.label && a.backend === old.backend);
+            if (!a) return { ...old, connected: false };
+            if (a.machine !== old.machine || a.sessions.some((t) => !old.sessions.some((s) => s.key === t.key)))
+              throw new Expired();
+            const sessions = old.sessions.map((t) => {
+              const fresh = a.sessions.find((s) => s.key === t.key);
+              return fresh ? { ...fresh, id: old.id } : { ...t, mode: 'watch' as const };
+            });
+            return { ...old, connected: true, sessions };
+          });
+          if (JSON.stringify(next) !== JSON.stringify(p.agents)) {
+            p.agents = next;
             this.changed();
           }
         })
         .catch((e) => {
+          if (this.peers.get(id) !== p) return;
           if (e instanceof Expired) {
             this.peers.delete(id);
             this.checked.delete(id);
             this.changed();
-          } else if (p.agent.connected) {
-            p.agent = { ...p.agent, connected: false };
+          } else if (p.agents.some((a) => a.connected)) {
+            p.agents = p.agents.map((a) => ({ ...a, connected: false }));
             this.changed();
           }
         })
@@ -310,23 +330,25 @@ export class Links {
     }
   }
   async route(id: string, params: Params) {
-    const p = this.peers.get(id);
-    if (!p || p.expires <= Date.now()) throw new Denied();
+    const group = id.slice(0, id.lastIndexOf('-'));
+    const p = this.peers.get(group);
+    const agent = p?.agents.find((a) => a.id === id);
+    if (!agent || !p || p.expires <= Date.now()) throw new Denied();
     if (params.op === 'disconnect') {
-      this.peers.delete(id);
-      this.checked.delete(id);
+      this.peers.delete(group);
+      this.checked.delete(group);
       this.changed();
       void call(p.addr, p.token, { op: 'exit' }).catch(() => {});
       return {};
     }
     if (
-      !p.agent.connected ||
-      params.key !== p.key ||
+      !agent.connected ||
+      !agent.sessions.some((t) => t.key === params.key) ||
       !['history', 'send', 'queue', 'receipt'].includes(str(params.op))
     )
       throw new Denied();
-    const output = await call(p.addr, p.token, { ...params, id: p.agent.label });
-    if (this.peers.get(id) !== p || p.expires <= Date.now()) throw new Expired();
+    const output = await call(p.addr, p.token, { ...params, id: agent.label });
+    if (this.peers.get(group) !== p || p.expires <= Date.now()) throw new Expired();
     if (params.op === 'history') {
       return projectHistory(output);
     }
