@@ -1,0 +1,201 @@
+// Opt-in Electron check. Only the child with its own empty HOME/profile
+// imports the built app. No production secrets, external Agents or screenshots.
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const { once } = require('node:events');
+const { mkdtempSync, mkdirSync, realpathSync, rmSync } = require('node:fs');
+const { homedir, tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { setTimeout: wait } = require('node:timers/promises');
+
+if (!process.versions.electron) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'clawket-renderer-')));
+  try {
+    const executable = process.env.CLAWKET_TEST_ELECTRON || require('electron');
+    const result = spawnSync(
+      executable,
+      ['--disable-gpu', '--renderer-process-limit=1', '--user-data-dir=' + join(home, 'profile'), __filename],
+      {
+        cwd: home,
+        timeout: 48000,
+        stdio: 'inherit',
+        env: {
+          CLAWKET_TEST_PROFILE: home,
+          HOME: home,
+          USERPROFILE: home,
+          TMPDIR: home,
+          TEMP: home,
+          TMP: home,
+          XDG_CONFIG_HOME: home,
+          PATH: home,
+          SYSTEMROOT: process.env.SYSTEMROOT,
+          DISPLAY: process.env.DISPLAY,
+          XAUTHORITY: process.env.XAUTHORITY,
+        },
+      },
+    );
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+  } finally {
+    rmSync(home, { recursive: true, force: true, maxRetries: 4 });
+  }
+} else {
+  const { app } = require('electron');
+  const profile = process.env.CLAWKET_TEST_PROFILE;
+  let server,
+    ok = false;
+  app.on('will-quit', () => {
+    if (!ok) process.exitCode = 1;
+  });
+  smoke()
+    .then(() => {
+      ok = true;
+      console.log(
+        'Desktop renderer: connect, send, next draft, context reset, slow catalog, reconnect and reload verified',
+      );
+    })
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    })
+    .finally(() => {
+      for (const socket of server?.clients ?? []) socket.terminate();
+      server?.close();
+      if (ok) app.quit();
+      else app.exit(1);
+    });
+
+  async function smoke() {
+    assert(profile && profile === homedir() && profile === process.cwd() && process.env.PATH === profile);
+    assert.equal(app.getPath('userData'), join(profile, 'profile'));
+    const { DatabaseSync } = require('node:sqlite');
+    const { WebSocketServer } = require('ws');
+    const key = 'agent:main:main';
+    const folder = join(profile, '.openclaw/agents/main/agent');
+    mkdirSync(folder, { recursive: true });
+    const db = new DatabaseSync(join(folder, 'openclaw-agent.sqlite'));
+    db.exec(
+      'CREATE TABLE session_nodes(session_key,current_session_id,archived_at);' +
+        'CREATE TABLE transcript_event_identities(session_id,seq,event_id,event_type);' +
+        'CREATE TABLE session_transcript_active_events(session_id,event_seq,active_position,message_position);' +
+        "INSERT INTO session_nodes VALUES ('agent:main:main','test',NULL);" +
+        "INSERT INTO transcript_event_identities VALUES ('test',1,'old','message'),('test',2,'gap','message'),('test',3,'cut','reset');" +
+        "INSERT INTO session_transcript_active_events VALUES ('test',1,1,1),('test',2,2,2),('test',3,3,NULL);",
+    );
+    db.close();
+    const old = { role: 'assistant', content: 'older message', __openclaw: { id: 'old' } };
+    const gap = { role: 'assistant', content: 'before reset', __openclaw: { id: 'gap' } };
+    const cut = { role: 'system', content: 'Reset', __openclaw: { id: 'cut', kind: 'reset' } };
+    let messages = [old],
+      sends = 0,
+      slow = false;
+    server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    server.on('connection', (socket) => {
+      socket.send(
+        JSON.stringify({
+          type: 'event',
+          event: 'connect.challenge',
+          payload: { ts: Date.now(), nonce: 'local' },
+        }),
+      );
+      socket.on('message', async (raw) => {
+        const { id, method, params } = JSON.parse(raw);
+        let payload = {};
+        if (method === 'connect') payload = { type: 'hello-ok' };
+        if (method === 'agents.list') payload = { defaultId: 'main' };
+        if (method === 'sessions.list') {
+          if (slow) {
+            slow = false;
+            await wait(4900);
+          }
+          payload = { sessions: [{ key }] };
+        }
+        if (method === 'chat.history') {
+          assert.equal(params.sessionKey, key);
+          if (params.messageId) assert.equal(params.messageId, 'gap');
+          payload = {
+            sessionId: 'test',
+            key,
+            hasMore: false,
+            messages: params.messageId ? [old, gap] : messages,
+          };
+        }
+        if (method === 'chat.send') {
+          sends++;
+          assert.equal(params.sessionKey, key);
+          assert.equal(params.deliver, false);
+          await wait(550);
+          messages = [
+            cut,
+            {
+              role: 'user',
+              content: params.message,
+              idempotencyKey: params.idempotencyKey + ':user',
+              __openclaw: { id: 'new' },
+            },
+            { role: 'assistant', content: 'reply', __openclaw: { id: 'reply' } },
+          ];
+          payload = { runId: 'test' };
+        }
+        if (socket.readyState === 1) socket.send(JSON.stringify({ type: 'res', id, ok: true, payload }));
+      });
+    });
+    await once(server, 'listening');
+    process.env.OPENCLAW_GATEWAY_PORT = String(server.address().port);
+    process.env.OPENCLAW_GATEWAY_TOKEN = 'isolated';
+    const started = once(app, 'browser-window-created');
+    await import('../dist/main.mjs');
+    const [, win] = await started;
+    const view = win.webContents;
+    await once(view, 'did-finish-load');
+    const script = (source) => view.executeJavaScript(source);
+    const until = async (source) => {
+      const end = Date.now() + 12500;
+      do {
+        if (await script(source)) return;
+        await wait(50);
+      } while (Date.now() < end);
+      throw Error('Renderer did not reach expected state: ' + source);
+    };
+    await until("!!document.querySelector('.setup .choice .openclaw')");
+    await script("document.querySelector('.setup .choice .openclaw').closest('button').click()");
+    await until("document.querySelector('.timeline')?.textContent.includes('older message')");
+    await script(`
+      window.timeline=document.querySelector('.timeline');
+      window.dropped=false;
+      new MutationObserver(()=>{
+        if (!window.timeline.isConnected || !window.timeline.textContent.includes('older message') || document.querySelector('.setup'))window.dropped=true;
+      }).observe(document.body,{subtree:true,childList:true});
+      const el=document.querySelector('.composer textarea');
+      el.focus();
+      window.demoText=value=>{
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,value);
+        el.dispatchEvent(new Event('input',{bubbles:true}));
+      };
+      window.demoText('hello');
+    `);
+    await until("!document.querySelector('.send').disabled");
+    await script("document.querySelector('.send').click()");
+    await until("!!document.querySelector('.delivery.waiting')");
+    await script("window.demoText('next')");
+    await until(
+      "window.timeline.textContent.includes('before reset') && window.timeline.textContent.includes('reply')",
+    );
+    assert(
+      await script(
+        "document.querySelectorAll('.mine').length===1 && !window.timeline.textContent.includes('Reset')",
+      ),
+    );
+    slow = true;
+    await script("document.querySelector('.roster .search button').click()");
+    await until("!!document.querySelector('.recover')");
+    assert(await script("document.querySelector('.send').disabled"));
+    await until("!document.querySelector('.recover') && !document.querySelector('.send').disabled");
+    assert(await script("!window.dropped && document.querySelector('.composer textarea').value==='next'"));
+    const reloaded = once(view, 'did-finish-load');
+    view.reload();
+    await reloaded;
+    await until("document.querySelector('.timeline')?.textContent.includes('before reset')");
+    assert.equal(sends, 1);
+  }
+}

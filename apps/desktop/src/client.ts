@@ -1,7 +1,10 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { retainLocalRows } from './continuity';
 import type { Grant, Workspace } from './model';
 
 const reasons: Record<string, string> = {
+  catalog_changed: '正在同步对话，请稍后再试。',
+  archive_unavailable: '暂时无法载入之前的记录，可按关键词查找。',
   history_changed: '会话记录已更新，请刷新后再查看。',
   main_unavailable: '已连接，但还没找到 OpenClaw 主对话。请重新检查。',
   approval_required: '请先在 OpenClaw 中批准这台电脑，再点连接。',
@@ -29,6 +32,7 @@ export class Failure extends Error {
   }
 }
 export async function api<T = void>(op: string, params: Record<string, unknown> = {}): Promise<T> {
+  const atStart = bearer;
   const res = await fetch('/api', {
     method: 'POST',
     headers: {
@@ -40,6 +44,7 @@ export async function api<T = void>(op: string, params: Record<string, unknown> 
     signal: AbortSignal.timeout(60000),
   });
   const data = await res.json();
+  if (atStart !== bearer) throw new Failure(401, 'disconnected');
   if (res.status === 401) window.dispatchEvent(new Event('lost-access'));
   if (!res.ok) throw new Failure(res.status, data.error);
   return data;
@@ -51,55 +56,111 @@ export function useConnection() {
   const [offline, disconnect] = useState(false);
   const [tick, update] = useState(0);
   const [working, busy] = useState(false);
-  const serial = useRef(0);
-  const refresh = useCallback(async (force = false) => {
-    const seq = ++serial.current;
-    const fresh = await api<Workspace>(force ? 'refresh' : 'workspace');
-    if (seq === serial.current) {
-      set(fresh);
-      phaseTo('ready');
-      disconnect(false);
-      update((t) => t + 1);
-    }
-    return fresh;
-  }, []);
-  function leave() {
-    serial.current++;
+  const epoch = useRef(0);
+  const current = useRef<Workspace | undefined>(undefined);
+  const synced = useRef(0);
+  const expires = useRef(0);
+  const expiry = useRef<number | undefined>(undefined);
+  const reading = useRef<Promise<Workspace> | undefined>(undefined);
+  const queued = useRef<Promise<Workspace> | undefined>(undefined);
+  const leave = useCallback(() => {
+    epoch.current++;
     bearer = '';
+    current.current = reading.current = queued.current = undefined;
+    expires.current = 0;
+    clearTimeout(expiry.current);
     set(undefined);
     setRequest(undefined);
     disconnect(false);
     phaseTo('denied');
-  }
+  }, []);
+  const armExpiry = useCallback(
+    (start: number, remaining?: number) => {
+      if (!bearer || remaining === undefined || !Number.isFinite(remaining)) return;
+      expires.current = start + Math.min(1800000, remaining);
+      clearTimeout(expiry.current);
+      expiry.current = window.setTimeout(leave, Math.max(0, expires.current - Date.now()));
+    },
+    [leave],
+  );
+  const refresh = useCallback(
+    (force = false): Promise<Workspace> => {
+      const generation = epoch.current;
+      const read = async () => {
+        if (epoch.current !== generation) throw new Failure(401, 'disconnected');
+        const start = Date.now();
+        const fresh = await api<Workspace>(force ? 'refresh' : 'workspace');
+        if (epoch.current !== generation) throw new Failure(401, 'disconnected');
+        armExpiry(start, fresh.remainingMs);
+        synced.current = Date.now();
+        current.current = retainLocalRows(current.current, fresh);
+        set(current.current);
+        phaseTo('ready');
+        disconnect(false);
+        update((t) => t + 1);
+        return fresh;
+      };
+      const begin = () => {
+        if (epoch.current !== generation) throw new Failure(401, 'disconnected');
+        queued.current = undefined;
+        const pending = read().finally(() => {
+          if (reading.current === pending) reading.current = undefined;
+        });
+        reading.current = pending;
+        return pending;
+      };
+      if (!reading.current) return begin();
+      if (!force) return queued.current ?? reading.current;
+      return (queued.current ??= reading.current.then(begin, begin));
+    },
+    [armExpiry],
+  );
   useEffect(() => {
     window.addEventListener('lost-access', leave);
-    return () => window.removeEventListener('lost-access', leave);
-  }, []);
+    return () => {
+      clearTimeout(expiry.current);
+      window.removeEventListener('lost-access', leave);
+    };
+  }, [leave]);
   useEffect(() => {
     if (phase === 'join' || phase === 'denied') return;
     let alive = true,
-      timer: number;
-    let last = 0;
+      timer: number,
+      polling = false;
     async function poll() {
+      if (!alive || polling) return;
+      polling = true;
+      const start = Date.now();
       try {
-        const { ready, version } = await api<{ ready: boolean; version: number }>('status');
+        const { ready, version, remainingMs } = await api<{
+          ready: boolean;
+          version: number;
+          remainingMs?: number;
+        }>('status');
         if (!alive) return;
-        if (ready && (version !== state?.version || Date.now() - last > 9500)) {
+        armExpiry(start, remainingMs);
+        if (ready && (version !== current.current?.version || Date.now() - synced.current > 9500)) {
           await refresh();
-          last = Date.now();
         }
         if (alive) disconnect(false);
       } catch (e) {
-        if (e instanceof Failure && e.status === 401) return;
-        if (alive && e instanceof Failure && e.status === 403) phaseTo('join');
-        else if (alive) disconnect(true);
+        if (!alive || (e instanceof Failure && e.status === 401)) return;
+        if (e instanceof Failure && e.status === 403 && !current.current) phaseTo('join');
+        else if (!(e instanceof Failure && e.code === 'catalog_changed')) {
+          synced.current = 0;
+          disconnect(true);
+        }
       } finally {
+        polling = false;
         if (alive) timer = window.setTimeout(poll, document.hidden ? 5500 : 1500);
       }
     }
-    last = state ? Date.now() : 0;
     const wake = () => {
-      if (!document.hidden) last = 0;
+      if (document.hidden) return;
+      if (expires.current && Date.now() >= expires.current) return leave();
+      synced.current = 0;
+      clearTimeout(timer);
+      void poll();
     };
     document.addEventListener('visibilitychange', wake);
     void poll();
@@ -108,12 +169,13 @@ export function useConnection() {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', wake);
     };
-  }, [phase, state?.version, refresh]);
+  }, [phase, refresh, leave, armExpiry]);
   async function join() {
     busy(true);
     try {
       const grant = await api<Grant & { token: string }>('request');
       bearer = grant.token;
+      armExpiry(Date.now(), 90000);
       setRequest(grant);
       disconnect(false);
       phaseTo('pending');

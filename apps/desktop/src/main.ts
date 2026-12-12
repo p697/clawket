@@ -1,9 +1,9 @@
 import { diagnostic } from './diagnostics';
-import { app, BrowserWindow, dialog, session, shell, Tray, Menu, nativeImage } from 'electron';
+import { app, BrowserWindow, dialog, session, shell, Tray, Menu, nativeImage, nativeTheme } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
-import { object } from './conversations';
+import { changesCatalog } from './live';
 import { Reading } from './reading';
 import { Chat } from './chat';
 import { serve } from './server';
@@ -30,18 +30,14 @@ async function boot() {
       join(homedir(), '.npm-global/bin'),
     ].join(':');
   }
-  const host = processHost((_id, event) => {
-    chat.live.observe(_id, event);
-    const kind = object(object(event).payload).type;
-    if (
-      kind === 'session_info_update' ||
-      kind === 'run_finished' ||
-      kind === 'question_requested' ||
-      kind === 'question_resolved'
-    )
-      chat.invalidate();
-    else chat.changed();
-  });
+  const host = processHost(
+    (_id, event) => {
+      chat.live.observe(_id, event);
+      if (changesCatalog(event)) chat.invalidate();
+      else chat.changed();
+    },
+    (id) => chat.disconnected(id),
+  );
   const reading = new Reading(join(app.getPath('userData'), 'bookmarks.json'));
   let tray: Tray | undefined;
   let status = '';
@@ -87,7 +83,7 @@ async function boot() {
     height: 836,
     minWidth: 780,
     minHeight: 580,
-    backgroundColor: '#f4f6fa',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#16191e' : '#ffffff',
     webPreferences: {
       session: isolated,
       nodeIntegration: false,

@@ -1,28 +1,62 @@
-import { useState, useRef, useEffect, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useMemo,
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import {
   Pin,
   ArrowUp,
+  ArrowDown,
+  Search,
+  CloudOff,
   History as HistoryIcon,
   MessagesSquare,
   ArrowLeft,
-  ChevronRight,
-  CheckCheck,
-  Forward,
   FolderOpen,
   Paperclip,
   Square,
-  FileText,
   X,
-  Copy,
   RotateCw,
-  Reply,
 } from 'lucide-react';
-import Markdown from 'react-markdown';
-import type { ChatMessage } from '@clawket/agent-protocol';
-import { type Agent, type Thread, type History, type Receipt, identity, names, isGateway } from './model';
+import { Popup, Prose } from './elements';
+import { PendingDelivery } from './delivery';
+import { TimelineRows, Thumbnail, imageSource, type FilePart, type RowActions } from './timeline-rows';
+import {
+  type Agent,
+  type Thread,
+  type History,
+  type Receipt,
+  type HistoryMessage,
+  identity,
+  names,
+  isGateway,
+} from './model';
 import { api, Failure } from './client';
-import { gatewayOverlap, gatewayTimeline, recentReply, withEcho, type Echo } from './transcript';
-import { following, preserveReadingPosition, TimelineScroll } from './timeline-scroll';
+import {
+  bridgeReset,
+  historyOverlap,
+  sameTranscript,
+  retainDuringRun,
+  gatewayTimeline,
+  recentReply,
+  pendingTimeline,
+} from './transcript';
+import { Drafts, blank, changedSource, unresolved, type Draft } from './outbox';
+import { SingleReader } from './continuity';
+import { MessageSearch } from './message-search';
+import { listTitle } from './inbox';
+import {
+  following,
+  preserveReadingPosition,
+  TimelineScroll,
+  rememberRow,
+  returnToRow,
+  type ReadingPosition,
+} from './timeline-scroll';
 import { Question, ApprovalCard } from './questions';
 
 export const Avatar = ({ agent }: { agent: Agent }) => (
@@ -39,119 +73,19 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
     </div>
   );
 }
-export function Popup({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = ref.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      onCancel={close}
-      onClick={(e) => {
-        if (e.target === ref.current) close();
-      }}
-    >
-      <div className="inner">
-        <header>
-          <h2>{title}</h2>
-          <button aria-label="关闭" onClick={close}>
-            <X />
-          </button>
-        </header>
-        {children}
-      </div>
-    </dialog>
-  );
-}
-type FilePart = NonNullable<ChatMessage['attachments']>[number];
-type Draft = {
-  text: string;
-  pending?: boolean;
-  image?: FilePart;
-  receipt?: Receipt['status'];
-  nonce?: string;
-  queue?: boolean;
-  anchor?: string;
-  echo?: Echo;
-  queuedText?: string;
-};
-const blank: Draft = { text: '' };
-export class Drafts extends Map<string, Draft> {
-  private listeners = new Set<() => void>();
-  subscribe = (fn: () => void) => {
-    this.listeners.add(fn);
-    return () => {
-      this.listeners.delete(fn);
-    };
-  };
-  set(key: string, value: Draft) {
-    super.set(key, value);
-    for (const fn of this.listeners) fn();
-    return this;
-  }
-}
-
-function Thumbnail({ item, open }: { item: FilePart; open: () => void }) {
-  const src = imageSource(item);
-  return (
-    <button className="file" onClick={open} disabled={!src && !item.artifactId && !item.content}>
-      {src && <img loading="lazy" src={src} alt={item.name || '图片'} />}
-      <span>
-        <FileText />
-        {item.name || '附件'}
-      </span>
-    </button>
-  );
-}
-const imageSource = (i: FilePart) =>
-  i.content && /^image\/(png|jpeg|webp|gif)$/.test(i.mimeType)
-    ? 'data:' + i.mimeType + ';base64,' + i.content
-    : undefined;
 function Preview({ item }: { item: FilePart }) {
   const src = imageSource(item);
   if (src) return <img className="full" src={src} alt={item.name} />;
   if (item.content && /^(text\/|application\/json)/.test(item.mimeType)) {
     try {
-      return <pre>{new TextDecoder().decode(Uint8Array.from(atob(item.content), (c) => c.charCodeAt(0)))}</pre>;
+      return (
+        <pre>{new TextDecoder().decode(Uint8Array.from(atob(item.content), (c) => c.charCodeAt(0)))}</pre>
+      );
     } catch {
       /* invalid */
     }
   }
   return <p>这种文件暂不能预览，请回到原项目中查看。</p>;
-}
-function Steps({ group }: { group: ChatMessage[] }) {
-  const single = group.length === 1;
-  const running = group.some((m) => m.tool?.status === 'running');
-  const details = group.map((m, i) => (
-    <details key={m.id || i} className={single ? 'steps' : undefined}>
-      <summary>
-        {m.tool?.name === 'read' ? '读取文件' : m.tool?.name || '工具'} ·{' '}
-        {{ running: '进行中', error: '出错', success: '已完成', unknown: '记录' }[m.tool?.status || 'unknown']}{' '}
-        <ChevronRight />
-      </summary>
-      <pre>
-        {[m.tool?.summary, m.tool?.input, m.tool?.output ?? m.text]
-          .filter(Boolean)
-          .map((x) => (typeof x === 'string' ? x : JSON.stringify(x, null, 2)))
-          .join('\n')}
-      </pre>
-    </details>
-  ));
-
-  if (single) return details;
-  const failed = group.some((m) => m.tool?.status === 'error');
-  return (
-    <details className="steps">
-      <summary>
-        <CheckCheck />
-        {running ? '执行中' : failed ? '有步骤出错' : '工具调用'} · {group.length} 个步骤 <ChevronRight />
-      </summary>
-      {details}
-    </details>
-  );
 }
 export function Conversation({
   agent,
@@ -191,7 +125,7 @@ export function Conversation({
   back: () => void;
   forward: (text: string) => void;
   drafts: Drafts;
-  scrolls: Map<string, number>;
+  scrolls: Map<string, ReadingPosition>;
   previewReply: (text: string) => void;
   reveal: boolean;
   revealed: () => void;
@@ -199,24 +133,66 @@ export function Conversation({
   read: () => void;
 }) {
   const key = identity(t);
-  const target = { id: agent.id, key: t.key };
+  const epoch = agent.epoch ?? 0;
+  const [verified, verify] = useState(epoch);
+  const target = { id: agent.id, key: t.key, ...(!agent.machine && local && { scope: key, epoch }) };
+  const canFind = local && !agent.machine && agent.backend === 'openclaw' && t.direct === 'main';
+  const [searching, search] = useState(false);
+  useEffect(() => {
+    if (!canFind) return;
+    const find = (e: KeyboardEvent) => {
+      if (
+        e.isComposing ||
+        !(e.metaKey || e.ctrlKey) ||
+        e.key.toLowerCase() !== 'f' ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      e.preventDefault();
+      search(true);
+    };
+    window.addEventListener('keydown', find);
+    return () => window.removeEventListener('keydown', find);
+  }, [canFind]);
+  const [copied, copy] = useState('');
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => copy(''), 1200);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const priorAnchor = useRef<string | undefined>(undefined);
+  const reader = useMemo(() => new SingleReader(), [offline, epoch]);
+  const alive = useRef(true);
+  const online = useRef(!offline);
+  const freshRow = useRef(t);
+  useLayoutEffect(() => {
+    online.current = !offline;
+    freshRow.current = t;
+  });
+  useLayoutEffect(
+    () => () => {
+      alive.current = false;
+    },
+    [],
+  );
+  useLayoutEffect(() => () => reader.close(), [reader]);
   const [h, set] = useState<History>();
-  const [pages, prepend] = useState<ChatMessage[]>([]);
+  const [pages, prepend] = useState<HistoryMessage[]>([]);
   const [cursor, older] = useState<string>();
+  const [joining, join] = useState<string>();
   const [pageError, setPageError] = useState('');
   const [loadingPage, setLoadingPage] = useState(false);
   const paging = useRef(false);
   const restore = useRef<(() => void) | undefined>(undefined);
   const [scroll] = useState(() => new TimelineScroll());
   const [arrival, arrived] = useState(0);
-  const readingHead = useRef(false);
   function checkLatest() {
-    if (!offline && !document.hidden && !readingHead.current && scroll.refresh(performance.now()))
-      arrived((v) => v + 1);
+    if (!offline && !document.hidden && scroll.refresh(performance.now())) arrived((v) => v + 1);
   }
   const loaded = useRef(false);
   const pageGeneration = useRef(0);
   const head = useRef<History | undefined>(undefined);
+  const headEpoch = useRef(epoch);
   const openClaw = agent.backend === 'openclaw';
   const [error, warn] = useState('');
   const [file, preview] = useState<FilePart>();
@@ -225,7 +201,7 @@ export function Conversation({
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(key) || blank);
   const list = useRef<HTMLDivElement>(null);
   const stick = useRef(!scrolls.has(key));
-  const positioned = useRef(false);
+  const resume = useRef(scrolls.get(key));
   const [away, setAway] = useState(!stick.current);
   const bottom = () => {
     const area = list.current;
@@ -233,6 +209,7 @@ export function Conversation({
     area.scrollTop = area.scrollHeight;
     scroll.position(area);
     stick.current = true;
+    resume.current = undefined;
     scrolls.delete(key);
     setAway(false);
     if (!document.hidden && area.clientHeight > 0 && h && !stale && !offline) read();
@@ -243,9 +220,34 @@ export function Conversation({
     input.current?.focus({ preventScroll: true });
   }, [focusRequest, !!h]);
   const upload = useRef<HTMLInputElement>(null);
-  const calls = useRef(0);
+  const picking = useRef<FileReader | undefined>(undefined);
+  const [readingImage, reading] = useState(false);
+  // Keep clipboard reads and the file picker inside the selected chat.
+  // Never let a late read attach itself to the next draft.
+  useLayoutEffect(() => {
+    reading(false);
+    return () => {
+      const reader = picking.current;
+      picking.current = undefined;
+      reader?.abort();
+    };
+  }, [epoch, h?.transcript, agent.images, t.mode]);
+  const justSent = useRef('');
+  // The send acknowledgement and the first active snapshot travel
+  // independently. Keep one reply slot while the Gateway catches up.
+  const [awaiting, expectReply] = useState('');
+  useEffect(() => {
+    if (!awaiting) return;
+    const timer = setTimeout(() => expectReply(''), 4000);
+    return () => clearTimeout(timer);
+  }, [awaiting]);
+  const lastReply = useRef('');
+  // A streamed reply is already visible and must not animate a second
+  // time, but its arrival still retires the processing placeholder.
+  const completed = useRef('');
   const [stale, mark] = useState(false);
-  const echo = draft.echo;
+  const changed = changedSource(draft, epoch, h?.transcript);
+  const echo = draft.queue || t.nativeMain || changed ? undefined : draft.echo;
   useEffect(() => {
     if (draft.receipt !== 'accepted') return;
     const expiry = setTimeout(() => {
@@ -257,74 +259,116 @@ export function Conversation({
   }, [draft.receipt, draft.nonce, key]);
   function edit(patch: Partial<Draft>) {
     const latest = drafts.get(key) ?? blank;
-    if (
-      (latest.pending || latest.receipt === 'unknown') &&
-      patch.nonce !== latest.nonce &&
-      patch.receipt !== undefined
-    )
-      return;
-    if (latest.pending && !patch.nonce) return;
-    drafts.set(key, { ...latest, ...patch });
+    drafts.set(key, { ...latest, ...(!changed && { epoch, source: h?.transcript }), ...patch });
   }
   useEffect(() => {
-    let alive = true;
-    const seq = ++calls.current;
-    readingHead.current = true;
-    api<History>('history', target)
-      .then((v) => {
-        if (!alive || seq !== calls.current) return;
+    if (!offline && verified === epoch) return;
+    mark(true);
+    search(false);
+    preview(undefined);
+    pageGeneration.current++;
+  }, [offline, epoch]);
+  useEffect(() => {
+    if (offline) return;
+    reader.request(async () => {
+      if (!online.current) return;
+      try {
+        const v = await api<History>('history', target);
+        if (!alive.current || reader.closed || !online.current) return;
         const previous = head.current;
-        if (previous && openClaw) {
-          const boundary = gatewayOverlap(previous, v);
-          if (boundary < 0 || (boundary > 0 && !loaded.current)) {
+        const sameSource = previous && sameTranscript(previous, v, headEpoch.current === epoch);
+        headEpoch.current = epoch;
+        verify(epoch);
+        if (previous && !sameSource) {
+          search(false);
+          showFiles(false);
+          preview(undefined);
+          lastReply.current = '';
+          stick.current = true;
+        }
+        if (previous && sameSource) retainDuringRun(previous, v);
+        const reset =
+          canFind && v.cursor?.startsWith('archive:') && v.messages.find((m) => m.boundary === 'reset');
+        if (previous) {
+          const boundary = sameSource ? historyOverlap(previous, v) : -1;
+          if (
+            reset &&
+            previous.transcript &&
+            sameSource &&
+            !previous.messages.some((m) => m.id === reset.id) &&
+            previous.messages.length
+          ) {
+            pageGeneration.current++;
+            restore.current =
+              stick.current || !list.current ? undefined : preserveReadingPosition(list.current);
+            prepend((rows) => rows.concat(previous.messages));
+            loaded.current = true;
+            // Keep reading until the host confirms which messages precede
+            // the reset, including replies that arrived during sleep.
+            older(v.cursor);
+            join(reset.id);
+            setPageError('');
+          } else if (boundary < 0 || (boundary > 0 && !loaded.current && stick.current)) {
             pageGeneration.current++;
             restore.current = undefined;
             prepend([]);
             loaded.current = false;
+            join(reset ? reset.id : undefined);
             setPageError('');
           } else if (boundary > 0) {
+            loaded.current = true;
             prepend((rows) => rows.concat(previous.messages.slice(0, boundary)));
+          }
+        } else if (reset) join(reset.id);
+        if (!loaded.current) {
+          older(v.cursor);
+          priorAnchor.current = v.before;
+        }
+        const reply = v.messages.at(-1);
+        if (!sameSource || !freshRow.current.active || v.run || reply?.id !== completed.current)
+          completed.current = '';
+        if (
+          previous &&
+          sameSource &&
+          reply?.role === 'assistant' &&
+          previous.messages.at(-1)?.id !== reply.id
+        ) {
+          if (stick.current && !previous.run?.text) lastReply.current = reply.id;
+          if (freshRow.current.active && !v.run && !v.partial && !v.questions.length && !v.approvals.length) {
+            completed.current = reply.id;
+            // Ask once for a fresh busy flag. The catalog is still the
+            // authority for enabling a subsequent send.
+            void refresh().catch(() => {});
           }
         }
         head.current = v;
         set(v);
-        const latestReply = recentReply(t, v);
-        if (latestReply) previewReply(latestReply);
+        const latestReply = recentReply(freshRow.current, v);
+        if (latestReply && freshRow.current.updated === t.updated) previewReply(latestReply);
         mark(false);
-        if (!loaded.current) older(v.cursor);
-        if (v.messages.some((m) => m.idempotencyKey && m.idempotencyKey === draft.nonce)) {
-          const latest = drafts.get(key);
-          if (
-            latest?.nonce === draft.nonce &&
-            (latest?.receipt === 'queued' || latest?.echo?.nonce === draft.nonce) &&
-            latest
-          ) {
-            const done = { ...latest, echo: undefined, receipt: undefined, queuedText: undefined };
-            drafts.set(key, done);
-          }
-        }
-      })
-      .catch(() => {
-        if (alive) mark(true);
-      })
-      .finally(() => {
-        if (alive) readingHead.current = false;
-      });
-    return () => {
-      alive = false;
-    };
-  }, [tick, arrival]);
-  useLayoutEffect(() => {
-    const area = list.current;
-    if (!area || !h || !area.clientHeight) return;
-    if (!positioned.current) {
-      positioned.current = true;
-      const top = scrolls.get(key);
-      if (top !== undefined) area.scrollTop = top;
-      scroll.position(area);
-    }
-    if (stick.current) bottom();
-  }, [h, echo]);
+        if (!changedSource(drafts.get(key) || blank, epoch, v.transcript)) drafts.reconcile(key, v.messages);
+      } catch (e) {
+        if (!alive.current || reader.closed || (e instanceof Failure && e.code === 'catalog_changed')) return;
+        mark(true);
+      }
+    });
+  }, [tick, arrival, offline, epoch]);
+  useEffect(() => {
+    if (offline) return;
+    const waiting = !!h?.run || t.active || (!!draft.echo && !changed);
+    if (!waiting && !stale) return;
+    // An accepted turn may not be in the catalog yet. Poll the open
+    // conversation gently while live, never the entire workspace.
+    const start = Date.now();
+    const timer = setInterval(
+      () => {
+        if (!document.hidden && (t.active || h?.run || stale || Date.now() - start < 20000))
+          arrived((n) => n + 1);
+      },
+      stale ? 3500 : 1400,
+    );
+    return () => clearInterval(timer);
+  }, [!!h?.run, t.active, draft.echo, offline, stale]);
   useLayoutEffect(() => {
     const el = input.current;
     if (el) {
@@ -332,6 +376,22 @@ export function Conversation({
       el.rows = Math.max(1, Math.min(7, Math.round((el.scrollHeight - 20) / 22)));
     }
   }, [draft.text, h !== undefined]);
+  useLayoutEffect(() => {
+    const area = list.current;
+    if (!area) return;
+    const follow = () => {
+      if (!area.clientHeight) return;
+      if (stick.current) area.scrollTop = area.scrollHeight;
+      scroll.position(area);
+    };
+    const resize = new ResizeObserver(follow);
+    resize.observe(area);
+    area.addEventListener('load', follow, true);
+    return () => {
+      resize.disconnect();
+      area.removeEventListener('load', follow, true);
+    };
+  }, [scroll]);
   async function action(fn: () => Promise<void>) {
     if (busy) return;
     lock(true);
@@ -350,52 +410,83 @@ export function Conversation({
       await refresh();
     });
   const queue = t.mode === 'queue';
-  const blocked = busy || draft.pending || offline || stale || !h;
-  const unknown = draft.receipt === 'unknown';
+  const blocked = busy || readingImage || draft.pending || offline || stale || !h || epoch !== verified;
+  const unknown = unresolved(draft);
   const gateway = isGateway(agent);
   const [startMain, beginMain] = useState(false);
   const fresh = !!(local && t.canStartMain && startMain);
   const canWrite = write && (t.mode !== 'watch' || fresh);
-  function acknowledge(r: Receipt, nonce: string, queued: boolean) {
-    if (drafts.get(key)?.nonce !== nonce) return;
-    if (r.status === 'accepted' || r.status === 'queued') {
-      edit({
-        pending: false,
-        receipt: r.status,
-        text: '',
-        image: undefined,
-        nonce,
-        queue: queued,
-        queuedText: r.status === 'queued' ? draft.text.slice(0, 180) : undefined,
-        echo:
-          r.status === 'accepted'
-            ? { nonce, text: draft.text, image: draft.image, after: drafts.get(key)?.anchor }
-            : undefined,
-      });
-    } else edit({ pending: false, receipt: r.status, nonce, queue: queued });
+  const images = local && agent.images && canWrite && !queue;
+  const heldImages = useRef(images);
+  useLayoutEffect(() => {
+    if (!offline) heldImages.current = images;
+  }, [images, offline]);
+  function attach(files: FileList) {
+    if (files.length === 0) return;
+    if (!images) return warn('当前对话不支持发送图片。');
+    if (draft.pending || unknown || changed) return warn('请先确认当前对话和上一条消息。');
+    const f = files[0];
+    if (files.length !== 1) return warn('一次可以添加一张图片。');
+    if (!f.size || f.size > 5 * 1024 ** 2 || !/^image\/(png|jpeg|webp)$/.test(f.type))
+      return warn('请选择不超过 5 MB 的 PNG、JPEG 或 WebP 图片。');
+    const reader = new FileReader();
+    const prior = picking.current;
+    picking.current = reader;
+    prior?.abort();
+    reading(true);
+    warn('');
+    const before = drafts.get(key)?.nonce;
+    reader.onloadend = () => {
+      if (!alive.current || picking.current !== reader) return;
+      picking.current = undefined;
+      reading(false);
+      if (drafts.get(key)?.nonce !== before) return;
+      const content = typeof reader.result === 'string' && reader.result.split(',')[1];
+      if (!content) return warn('图片读取失败，请重新选择。');
+      edit({ image: { name: f.name || '图片', type: 'image', mimeType: f.type, content } });
+    };
+    reader.readAsDataURL(f);
+    input.current?.focus({ preventScroll: true });
   }
-  const submit = () =>
-    action(async () => {
-      if (!draft.text.trim() || blocked || unknown || !canWrite || (!queue && active) || (queue && draft.image))
-        return;
-      const nonce = crypto.randomUUID();
-      edit({ pending: true, nonce, queue, receipt: undefined, anchor: h?.messages.at(-1)?.id });
-      stick.current = true;
-      let result: Receipt;
-      try {
-        result = await api<Receipt>(fresh ? 'send' : t.mode, {
-          ...target,
-          ...(fresh && { startMain: true }),
-          nonce,
-          text: draft.text,
-          image: draft.image,
-        });
-      } catch (e) {
-        result = { status: e instanceof Failure && e.status === 403 ? 'rejected' : 'unknown' };
-      }
-      acknowledge(result, nonce, queue);
-      await refresh();
+  const submit = async () => {
+    if (
+      !draft.text.trim() ||
+      !!picking.current ||
+      blocked ||
+      changed ||
+      unknown ||
+      !canWrite ||
+      (!queue && (active || deciding)) ||
+      (queue && draft.image)
+    )
+      return;
+    const sent = drafts.begin(key, queue, h?.messages.at(-1)?.id, h?.transcript);
+    if (!sent) return;
+    const { nonce } = sent;
+    justSent.current = nonce;
+    if (!queue && !fresh) expectReply(nonce);
+    stick.current = true;
+    warn('');
+    input.current?.focus({ preventScroll: true });
+    let result: Receipt;
+    try {
+      result = await api<Receipt>(fresh ? 'send' : t.mode, {
+        ...target,
+        ...(fresh && { startMain: true }),
+        nonce,
+        text: sent.text,
+        image: sent.image,
+      });
+    } catch (e) {
+      result = { status: e instanceof Failure && e.status === 403 ? 'rejected' : 'unknown' };
+    }
+    drafts.settle(key, nonce, result.status);
+    if (!alive.current) return;
+    if (!fresh) arrived((n) => n + 1);
+    void refresh().catch(() => {
+      if (alive.current) mark(true);
     });
+  };
   const open = (item: FilePart) =>
     action(async () => {
       if (item.content) preview(item);
@@ -403,8 +494,15 @@ export function Conversation({
         preview(await api<FilePart>('artifact', { ...target, artifactId: item.artifactId }));
       else warn('请在桌面端打开此附件。');
     });
-  const combined = pages.concat(h?.messages || []);
-  const all = withEcho(openClaw ? gatewayTimeline(combined) : combined, echo);
+  const all = useMemo(() => {
+    const combined = pages.concat(h?.messages || []);
+    return pendingTimeline(
+      openClaw ? gatewayTimeline(combined) : combined,
+      h?.transcript,
+      changed ? undefined : draft.previous,
+      echo,
+    );
+  }, [h, pages, echo, draft.previous, openClaw, changed]);
   const items = all.flatMap((m) => m.attachments || []);
   useEffect(() => {
     if (!h || stale) return;
@@ -429,27 +527,56 @@ export function Conversation({
       }
       restore.current = stick.current ? undefined : preserveReadingPosition(list.current);
       loaded.current = true;
-      prepend((rows) => page.messages.concat(rows));
-      older(page.cursor);
+      if (joining) {
+        const merged = bridgeReset(pages, page.messages);
+        prepend(merged.rows);
+        older(merged.keptPrefix ? priorAnchor.current : page.cursor);
+        if (!merged.keptPrefix) priorAnchor.current = page.before;
+        join(undefined);
+      } else {
+        priorAnchor.current = page.before;
+        prepend((rows) => page.messages.concat(rows));
+        older(page.cursor);
+      }
     } catch (e) {
       if (!list.current || generation !== pageGeneration.current) return;
       if (e instanceof Failure && e.code === 'history_changed') void refresh().catch(() => {});
-      setPageError(e instanceof Failure && e.code === 'history_changed' ? e.message : '更早的消息加载失败');
+      setPageError(
+        e instanceof Failure && ['history_changed', 'archive_unavailable'].includes(e.code)
+          ? e.message
+          : '更早的消息加载失败',
+      );
     } finally {
       paging.current = false;
       setLoadingPage(false);
     }
   }
+  const visibleRows = useRef(all);
   useLayoutEffect(() => {
     const area = list.current;
-    if (!area || !loaded.current) return;
+    if (!area) return;
+    return () => {
+      if (!stick.current && !resume.current && area.clientHeight) {
+        scrolls.delete(key);
+        scrolls.set(key, rememberRow(area, visibleRows.current, head.current?.transcript));
+        if (scrolls.size > 80) scrolls.delete(scrolls.keys().next().value!);
+      }
+    };
+  }, []);
+  useLayoutEffect(() => {
+    visibleRows.current = all;
+    const area = list.current;
+    if (!area || !h || !area.clientHeight) return;
+    if (resume.current && resume.current.transcript !== h.transcript) stick.current = true;
     if (stick.current) bottom();
     else {
-      restore.current?.();
+      if (resume.current) {
+        if (returnToRow(area, resume.current, all, !!cursor && scroll.canFill)) resume.current = undefined;
+      } else restore.current?.();
       scroll.position(area);
     }
     restore.current = undefined;
-  }, [pages]);
+  }, [h, echo, pages]);
   useEffect(() => {
     const area = list.current;
     if (
@@ -461,120 +588,147 @@ export function Conversation({
       !loadingPage &&
       !pageError &&
       !document.hidden &&
-      scroll.fill(area)
+      (joining || scroll.fill(area))
     )
       void loadEarlier();
-  }, [h, cursor, offline, stale, loadingPage, pageError]);
-  const lines: ReactNode[] = [];
-  const dateFor = (m: ChatMessage) =>
-    openClaw && m.timestampMs ? new Date(m.timestampMs).toLocaleDateString() : '';
-  let date = '';
-  for (let i = 0; i < all.length; i++) {
-    const m = all[i];
-    const stamp = dateFor(m);
-    if (stamp && stamp !== date) {
-      lines.push(
-        <div className="stamp" key={'date-' + m.id}>
-          {stamp}
-        </div>,
-      );
-      date = stamp;
-    }
-    if (m.role === 'tool') {
-      const start = i;
-      while (all[i + 1]?.role === 'tool' && (!dateFor(all[i + 1]) || dateFor(all[i + 1]) === stamp)) i++;
-      lines.push(<Steps key={openClaw ? m.id : m.id + start} group={all.slice(start, i + 1)} />);
-      continue;
-    }
-    if (
-      i === all.length - 1 &&
-      m.role === 'assistant' &&
-      !m.attachments?.length &&
-      h?.questions.some((q) => q.title === m.text)
-    )
-      continue;
-    const mine = m.role === 'user';
-    lines.push(
-      <article
-        key={openClaw ? m.id : m.id + i}
-        className={mine ? 'mine' : ''}
-        tabIndex={-1}
-        onClick={(e) => {
-          if (e.target instanceof Element && e.target.closest('.bubble') && !window.getSelection()?.toString())
-            e.currentTarget.focus({ preventScroll: true });
-        }}
-      >
-        {m.text.trim() && (
-          <div className="bubble" dir="auto">
-            {mine ? (
-              m.text
-            ) : (
-              <Markdown
-                skipHtml
-                components={{ img: ({ alt }) => <span>{alt}</span>, a: ({ children }) => <span>{children}</span> }}
-              >
-                {m.text}
-              </Markdown>
-            )}
-          </div>
-        )}
-        {m.attachments?.map((a, i) => (
-          <Thumbnail key={i} item={a} open={() => open(a)} />
-        ))}
-        {m.text.trim() && (
-          <div className="tools">
-            <button title="复制" onClick={() => action(() => navigator.clipboard.writeText(m.text))}>
-              <Copy />
-            </button>
-            {canWrite && (
-              <button
-                title="引用回复"
-                disabled={busy || draft.pending || unknown}
-                onClick={() => {
-                  edit({ text: '> ' + m.text.replaceAll('\n', '\n> ') + '\n\n' + draft.text });
-                  input.current?.focus();
-                }}
-              >
-                <Reply />
-              </button>
-            )}
-            {local && (
-              <button title="转交其他 Agent" onClick={() => forward(m.text)}>
-                <Forward />
-              </button>
-            )}
-          </div>
-        )}
-      </article>,
-    );
-  }
+  }, [h, cursor, joining, offline, stale, loadingPage, pageError]);
+  const events: RowActions = {
+    retry: () => void loadEarlier(),
+    find: () => search(true),
+    dismiss: () => {
+      if (input.current) input.current.focus({ preventScroll: true });
+      else (document.activeElement as HTMLElement)?.blur?.();
+    },
+    open,
+    forward,
+    copy: (m) =>
+      action(async () => {
+        await navigator.clipboard.writeText(m.text);
+        copy(m.id);
+      }),
+    reply: (text) => {
+      const quote = '> ' + text.replaceAll('\n', '\n> ') + '\n\n' + draft.text;
+      if (quote.length > 65536) return warn('这段引用太长，请复制需要的部分。');
+      edit({ text: quote });
+      input.current?.focus();
+    },
+  };
+  const actions = useRef(events);
+  useLayoutEffect(() => {
+    actions.current = events;
+  });
   const active = t.active || !!h?.run;
+  const deciding = !!(h?.questions.length || h?.approvals.length);
+  const tail = all.at(-1);
+  const inHistory = tail?.role === 'assistant' && !!h?.run?.text && tail.text === h.run.text;
+  const awaitingSnapshot =
+    !!awaiting && awaiting === tail?.idempotencyKey && tail.role === 'user' && !unknown;
+  const replySaved = !h?.run && tail?.role === 'assistant' && tail.id === completed.current;
+  const progress =
+    !offline &&
+    !stale &&
+    !deciding &&
+    !replySaved &&
+    (active || awaitingSnapshot || (!!draft.pending && !!echo));
+
+  // A footer appearing or a reply slot collapsing can shrink the scroll
+  // range without a new history object. Register the clamped position
+  // before the browser emits its scroll event. Otherwise it looks like
+  // the user scrolled up and triggers an older page or a stray down arrow.
+  useLayoutEffect(() => {
+    const area = list.current;
+    if (!area || !area.clientHeight || !stick.current) return;
+    area.scrollTop = area.scrollHeight;
+    scroll.position(area);
+  }, [
+    scroll,
+    progress,
+    active,
+    deciding,
+    offline,
+    stale,
+    changed,
+    error,
+    draft.pending,
+    draft.receipt,
+    draft.image,
+  ]);
   return (
-    <section className="conversation">
+    <section
+      className="conversation"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = images ? 'copy' : 'none';
+        }
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        attach(e.dataTransfer.files);
+      }}
+    >
       <header className="chatbar">
         <button className="back" aria-label="返回对话" onClick={back}>
           <ArrowLeft />
         </button>
         <Avatar agent={agent} />
         <div className="fill">
-          <h3>{t.title}</h3>
+          <h3>{listTitle(t, agent)}</h3>
           <small>
-            {[
-              t.direct === 'main' ? '主对话' : names[agent.backend],
-              machine,
-              t.origin === 'desktop' ? '来自桌面应用' : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+            {offline || stale ? (
+              <button
+                className="recover"
+                disabled={busy}
+                onClick={() =>
+                  action(async () => {
+                    await refresh();
+                  })
+                }
+              >
+                <RotateCw />
+                正在自动重连 <span>重试</span>
+              </button>
+            ) : (
+              [
+                t.direct === 'main' ? '主对话' : names[agent.backend],
+                t.project?.name || machine,
+                agent.machine && t.project ? machine : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            )}
           </small>
         </div>
+        {progress && local && h?.run?.stoppable && (
+          <button
+            className="subtle stopRun"
+            title="停止当前任务"
+            aria-label="停止当前任务"
+            disabled={blocked}
+            onClick={() => perform('abort', { runId: h.run!.runId })}
+          >
+            <Square />
+          </button>
+        )}
+        {canFind && (
+          <button
+            className="subtle"
+            disabled={offline || stale}
+            aria-label="查找聊天记录"
+            title="查找聊天记录"
+            onClick={() => search(true)}
+          >
+            <Search />
+          </button>
+        )}
         {togglePin && (
           <button
             className="subtle pinChat"
             aria-pressed={pinned}
             title={(pinned ? '取消置顶' : '置顶对话') + (local && !agent.machine ? '' : '（仅本次访问）')}
             aria-label={pinned ? '取消置顶' : '置顶对话'}
-            disabled={busy}
+            disabled={busy || offline}
             onClick={() =>
               action(async () => {
                 try {
@@ -589,194 +743,243 @@ export function Conversation({
           </button>
         )}
         {switchChat && (
-          <button className="subtle" title={t.direct === 'main' ? '其他会话' : '返回主对话'} onClick={switchChat}>
+          <button
+            className="subtle"
+            title={t.direct === 'main' ? '其他会话' : '返回主对话'}
+            disabled={offline}
+            onClick={switchChat}
+          >
             {t.direct === 'main' ? <HistoryIcon /> : <MessagesSquare />}
             <span>{t.direct === 'main' ? '其他会话' : '主对话'}</span>
           </button>
         )}
         <button className="subtle" title="交付物" onClick={() => showFiles(true)}>
           <FolderOpen />
-          <span>交付物</span>
+          <span className="fileLabel">交付物</span>
         </button>
       </header>
-      <div
-        className="timeline"
-        ref={list}
-        onClickCapture={(e) => {
-          if (!stick.current || !(e.target instanceof Element) || !e.target.closest('summary')) return;
-          const previous = list.current?.scrollHeight ?? 0;
-          requestAnimationFrame(() => {
-            const area = list.current;
-            if (area && area.scrollHeight - previous < area.clientHeight * 0.45) bottom();
-          });
-        }}
-        onScroll={(e) => {
-          const a = e.currentTarget;
-          const edge = scroll.move(a);
-          stick.current = following(a) && edge !== 'older';
-          if (edge === 'older' && !pageError && !stale) void loadEarlier();
-          if (edge === 'latest') checkLatest();
-          setAway(!stick.current);
-          if (!stick.current) scrolls.set(key, a.scrollTop);
-          else {
-            scrolls.delete(key);
-            if (!document.hidden && a.clientHeight > 0 && h && !stale && !offline) read();
-          }
-        }}
-      >
-        {cursor && (
-          <div className="historyNav">
-            {pageError && <span role="status">{pageError}</span>}
-            <button
-              className="older"
-              disabled={loadingPage || offline}
-              onClick={() => {
-                stick.current = false;
-                void loadEarlier();
-              }}
-            >
-              {loadingPage ? '正在加载…' : pageError ? '重试' : '查看更早的消息'}
-            </button>
-          </div>
-        )}
-        {h && !openClaw && (!t.direct || (all.length > 0 && t.updated > 0)) && (
-          <div className="stamp">
-            {!t.direct && (t.project?.name || names[agent.backend])}
-            {t.updated > 0 ? (t.direct ? '' : '　·　') + new Date(t.updated).toLocaleDateString() : ''}
-          </div>
-        )}
-        {!h && !stale && <div className="stamp">正在读取对话…</div>}
-        {h &&
-          !all.length &&
-          !active &&
-          (t.direct === 'main' ? (
-            <div className="empty">
-              <Avatar agent={agent} />
-              <h2>{canWrite ? '和 ' + t.title + ' 聊聊' : '还没有消息'}</h2>
-            </div>
-          ) : (
-            <Empty title="想让它做点什么？">
-              <p>
-                消息会发给 {machine} 上的 {names[agent.backend]}。
-              </p>
-            </Empty>
-          ))}
-        {lines}
-        {h?.run?.text && (
-          <article>
-            <div className="bubble">{h.run.text}</div>
-          </article>
-        )}
-        {active && !offline && !stale && !h?.questions.length && !h?.approvals.length && (
-          <div className="live">
-            <i />
-            正在处理
-            {h?.run?.stoppable && local && (
-              <button disabled={blocked} onClick={() => perform('abort', { runId: h.run!.runId })}>
-                <Square />
-                停止
-              </button>
-            )}
-          </div>
-        )}
-        {(!local || agent.machine) && t.attention && <p className="note">请回到 {machine} 处理这条请求。</p>}
-        {h?.partial && <p className="note">未能核对全部待办，请查看原应用。</p>}
-        <fieldset disabled={blocked}>
-          {h?.questions.map((q) => (
-            <Question key={q.id} q={q} reply={(answer) => perform('answer', { answer, ref: q.id })} />
-          ))}
-          {h?.approvals.map((a) => (
-            <ApprovalCard key={a.id} item={a} decide={(decision) => perform('approve', { ref: a.id, decision })} />
-          ))}
-        </fieldset>
-      </div>
-      {away && (
-        <button
-          className="latest"
-          onClick={() => {
-            bottom();
-            checkLatest();
+      <div className="timelineWrap">
+        <div
+          className="timeline"
+          ref={list}
+          onClickCapture={(e) => {
+            if (!stick.current || !(e.target instanceof Element) || !e.target.closest('summary')) return;
+            const previous = list.current?.scrollHeight ?? 0;
+            requestAnimationFrame(() => {
+              const area = list.current;
+              if (area && area.scrollHeight - previous < area.clientHeight * 0.45) bottom();
+            });
+          }}
+          onScroll={(e) => {
+            const a = e.currentTarget;
+            if (!a.clientHeight || scroll.atPosition(a)) return;
+            // Electron can deliver a clamped scroll before ResizeObserver
+            // when resizing the window, sidebar or multi-line composer.
+            if (scroll.resized(a)) {
+              if (stick.current) a.scrollTop = a.scrollHeight;
+              scroll.position(a);
+              return;
+            }
+            resume.current = undefined;
+            const edge = scroll.move(a);
+            stick.current = following(a) && edge !== 'older';
+            if (edge === 'older' && !pageError && !stale) void loadEarlier();
+            if (edge === 'latest') checkLatest();
+            setAway(!stick.current);
+            if (stick.current) {
+              scrolls.delete(key);
+              if (!document.hidden && a.clientHeight > 0 && h && !stale && !offline) read();
+            }
           }}
         >
-          回到最新消息
-        </button>
-      )}
+          {cursor && !joining && (
+            <div className="historyNav">
+              {pageError && <span role="status">{pageError}</span>}
+              <button
+                className="older"
+                disabled={loadingPage || offline}
+                onClick={() => {
+                  stick.current = false;
+                  resume.current = undefined;
+                  setAway(true);
+                  void loadEarlier();
+                }}
+              >
+                {loadingPage ? '正在加载…' : pageError ? '重试' : '查看更早的消息'}
+              </button>
+            </div>
+          )}
+          {!h && !offline && !stale && <div className="stamp loading">正在读取对话…</div>}
+          {!h && (offline || stale) && (
+            <div className="empty">
+              <CloudOff />
+              <p>连接恢复后会自动加载消息</p>
+            </div>
+          )}
+          {h &&
+            !all.length &&
+            !active &&
+            !deciding &&
+            !t.attention &&
+            (t.direct === 'main' ? (
+              <div className="empty">
+                <Avatar agent={agent} />
+                <h2>{canWrite ? '和 ' + t.title + ' 聊聊' : '还没有消息'}</h2>
+              </div>
+            ) : (
+              <Empty title="想让它做点什么？">
+                <p>
+                  消息会发给 {machine} 上的 {names[agent.backend]}。
+                </p>
+              </Empty>
+            ))}
+          <TimelineRows
+            all={all}
+            questions={h?.questions}
+            actions={actions}
+            local={local}
+            canWrite={canWrite}
+            canFind={canFind}
+            copied={copied}
+            retryId={pageError ? joining : undefined}
+            retryDisabled={offline || loadingPage}
+            replyDisabled={!!(busy || draft.pending || unknown)}
+            sentId={justSent.current}
+            replyId={lastReply.current}
+            delivery={
+              draft.pending
+                ? 'sending'
+                : !unknown
+                  ? 'sent'
+                  : draft.receipt === 'rejected'
+                    ? 'rejected'
+                    : 'unknown'
+            }
+          />
+          {h?.run?.text && !inHistory && (
+            <article className="stream" aria-label="正在回复">
+              <div className="bubble" dir="auto">
+                <Prose text={h.run.text} />
+              </div>
+            </article>
+          )}
+          {progress && !h?.run?.text && (
+            <div className={'live' + (!active ? ' sending' : '')} role="status">
+              <span className="typing" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              {active ? '正在处理' : draft.pending ? '正在发送' : '等待回复'}
+            </div>
+          )}
+          {(!local || agent.machine) && t.attention && (
+            <p className="note">请回到 {machine} 处理这条请求。</p>
+          )}
+          {h?.partial && <p className="note">未能核对全部待办，请查看原应用。</p>}
+          <fieldset disabled={blocked}>
+            {h?.questions.map((q) => (
+              <Question key={q.id} q={q} reply={(answer) => perform('answer', { answer, ref: q.id })} />
+            ))}
+            {h?.approvals.map((a) => (
+              <ApprovalCard
+                key={a.id}
+                item={a}
+                decide={(decision) => perform('approve', { ref: a.id, decision })}
+              />
+            ))}
+          </fieldset>
+        </div>
+        {away && (
+          <button
+            className="latest"
+            title="回到最新消息"
+            aria-label="回到最新消息"
+            onClick={() => {
+              bottom();
+              checkLatest();
+            }}
+          >
+            <ArrowDown />
+          </button>
+        )}
+      </div>
       <footer className="composer">
-        {(stale || offline || error) && (
+        {error && (
           <div role="alert" className="notice">
-            {offline ? '电脑暂时离线，已保留草稿。' : stale ? '未能更新对话，请重新核对。' : error}
-            <button
-              onClick={() =>
-                action(async () => {
-                  await refresh();
-                })
-              }
-            >
-              <RotateCw />
-              刷新
+            {error}
+            <button aria-label="关闭提示" onClick={() => warn('')}>
+              <X />
             </button>
           </div>
         )}
-        {draft.pending && <div className="note">正在发送…</div>}
+        {draft.pending && (queue || fresh) && (
+          <div className="note" role="status">
+            {queue ? '正在加入队列…' : '正在发送…'}
+          </div>
+        )}
+        {write && changed && !offline && !stale && (
+          <div role="status" className="note">
+            连接已更换，请先核对这条对话。
+            <button disabled={blocked} onClick={() => edit({ epoch, source: h?.transcript })}>
+              继续使用草稿
+            </button>
+            <button disabled={blocked} onClick={() => drafts.set(key, blank)}>
+              清除草稿
+            </button>
+          </div>
+        )}
         {write &&
           draft.receipt &&
-          (draft.receipt !== 'accepted' ||
-            (!active &&
-              !h?.questions.length &&
-              !h?.approvals.length &&
-              h?.messages.at(-1)?.role !== 'assistant')) && (
+          draft.receipt !== 'accepted' &&
+          !changed &&
+          (unknown ? (
+            <PendingDelivery
+              key={draft.nonce}
+              draft={draft}
+              blocked={!!blocked}
+              busy={busy}
+              check={() =>
+                action(async () => {
+                  if (!gateway) {
+                    const r = await api<Receipt>('receipt', {
+                      ...target,
+                      nonce: draft.nonce,
+                      queue: draft.queue,
+                    });
+                    drafts.settle(key, draft.nonce!, r.status);
+                  }
+                  await refresh();
+                  if (!alive.current) return;
+                  checkLatest();
+                  const at = visibleRows.current.findIndex(
+                    (m) => m.role === 'user' && m.idempotencyKey === draft.nonce,
+                  );
+                  const row = at >= 0 && list.current?.querySelector<HTMLElement>('[data-at="' + at + '"]');
+                  if (row) row.scrollIntoView({ block: 'nearest' });
+                  else bottom();
+                })
+              }
+              release={() => {
+                edit({ receipt: undefined, echo: undefined, nonce: undefined });
+                input.current?.focus();
+              }}
+              restore={() => {
+                drafts.restore(key);
+                input.current?.focus();
+              }}
+            />
+          ) : (
             <div className="note" role="status">
-              {unknown ? (
-                '发送待确认，未重发。'
-              ) : draft.receipt === 'rejected' ? (
-                '未发送，请刷新对话。'
-              ) : draft.receipt === 'queued' ? (
+              {draft.receipt === 'rejected' ? (
+                '未发送，已放回输入框。'
+              ) : (
                 <span className="queueText" title={draft.queuedText}>
                   已加入 Codex 原队列 · {draft.queuedText}
                 </span>
-              ) : (
-                'Agent 已接收'
-              )}
-              {unknown && (
-                <>
-                  {gateway ? (
-                    <button
-                      disabled={blocked}
-                      onClick={() =>
-                        action(async () => {
-                          await refresh();
-                          bottom();
-                        })
-                      }
-                    >
-                      刷新并核对历史
-                    </button>
-                  ) : (
-                    <button
-                      disabled={blocked}
-                      onClick={() =>
-                        action(async () => {
-                          acknowledge(
-                            await api<Receipt>('receipt', { ...target, nonce: draft.nonce, queue: draft.queue }),
-                            draft.nonce!,
-                            !!draft.queue,
-                          );
-                        })
-                      }
-                    >
-                      检查是否已发送
-                    </button>
-                  )}
-                  <button
-                    disabled={busy || draft.pending}
-                    onClick={() => edit({ text: '', receipt: undefined, image: undefined, nonce: undefined })}
-                  >
-                    丢弃草稿
-                  </button>
-                </>
               )}
             </div>
-          )}
+          ))}
         {local && t.canStartMain && (
           <div className="note">
             上方是 Hermes 原有的只读记录。发送后会开启独立主对话，不带入这些消息。
@@ -803,17 +1006,32 @@ export function Conversation({
               <div className="note">原应用正在使用这条对话。新消息将加入原队列，执行时间由 Codex 决定。</div>
             )}
             {draft.image && (
-              <button
-                className="remove"
-                disabled={busy || draft.pending || unknown}
-                onClick={() => edit({ image: undefined })}
-              >
-                {draft.image.name}
-                <X />
-              </button>
+              <div className="attachment">
+                <button
+                  className="inspect"
+                  title="预览图片"
+                  aria-label="预览图片"
+                  onClick={() => preview(draft.image)}
+                >
+                  <img alt="" src={imageSource(draft.image)} />
+                  <span>{draft.image.name}</span>
+                </button>
+                <button
+                  className="remove"
+                  title="移除图片"
+                  aria-label="移除图片"
+                  disabled={busy || draft.pending || unknown || readingImage}
+                  onClick={() => {
+                    edit({ image: undefined });
+                    input.current?.focus();
+                  }}
+                >
+                  <X />
+                </button>
+              </div>
             )}
             <div className="row">
-              {local && agent.images && !queue && (
+              {(images || (offline && heldImages.current)) && (
                 <>
                   <input
                     hidden
@@ -821,32 +1039,13 @@ export function Conversation({
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
                     onChange={(e) => {
-                      const f = e.currentTarget.files?.[0];
+                      if (e.currentTarget.files) attach(e.currentTarget.files);
                       e.currentTarget.value = '';
-                      if (!f) return;
-                      if (f.size > 5 * 1024 ** 2 || !/^image\/(png|jpeg|webp)$/.test(f.type)) {
-                        warn('请选择不超过 5 MB 的 PNG、JPEG 或 WebP 图片。');
-                        return;
-                      }
-                      const reader = new FileReader();
-                      const before = drafts.get(key)?.nonce;
-                      reader.onload = () => {
-                        if (drafts.get(key)?.nonce === before)
-                          edit({
-                            image: {
-                              name: f.name,
-                              type: 'image',
-                              mimeType: f.type,
-                              content: String(reader.result).split(',')[1],
-                            },
-                          });
-                      };
-                      reader.readAsDataURL(f);
                     }}
                   />
                   <button
                     className="round"
-                    disabled={busy || draft.pending || unknown}
+                    disabled={!images || busy || draft.pending || unknown}
                     aria-label="添加图片"
                     onClick={() => upload.current?.click()}
                   >
@@ -860,22 +1059,36 @@ export function Conversation({
                   rows={1}
                   maxLength={65536}
                   value={draft.text}
-                  disabled={busy || draft.pending || unknown || (!h && !stale)}
+                  disabled={!h && !stale && !offline}
+                  onPaste={(e) => {
+                    if (!e.clipboardData.files.length) return;
+                    e.preventDefault();
+                    attach(e.clipboardData.files);
+                  }}
                   placeholder={
-                    queue
-                      ? '给原对话补一句…'
-                      : active
-                        ? '可以先写下下一条指令…'
-                        : t.direct === 'main'
-                          ? '发消息给 ' + t.title + '…'
-                          : '发消息…'
+                    draft.image
+                      ? '说说想让它看什么…'
+                      : queue
+                        ? '给原对话补一句…'
+                        : deciding
+                          ? '可以先写草稿，处理完上方请求后再发…'
+                          : active
+                            ? '可以先写下下一条指令…'
+                            : t.direct === 'main'
+                              ? '发消息给 ' + t.title + '…'
+                              : '发消息…'
                   }
                   aria-label="消息"
-                  onChange={(e) => edit({ text: e.target.value, receipt: undefined })}
+                  onChange={(e) =>
+                    edit({
+                      text: e.target.value,
+                      ...(draft.receipt === 'rejected' && !draft.echo && { receipt: undefined }),
+                    })
+                  }
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                       e.preventDefault();
-                      void submit();
+                      if (!e.repeat) void submit();
                     }
                   }}
                 />
@@ -883,8 +1096,14 @@ export function Conversation({
                   className="primary send"
                   aria-label={queue ? '加入原队列' : '发送'}
                   disabled={
-                    blocked || !draft.text.trim() || unknown || (!queue && active) || !!(queue && draft.image)
+                    blocked ||
+                    changed ||
+                    !draft.text.trim() ||
+                    unknown ||
+                    (!queue && (active || deciding)) ||
+                    !!(queue && draft.image)
                   }
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={submit}
                 >
                   {queue ? '加入原队列' : <ArrowUp />}
@@ -894,6 +1113,11 @@ export function Conversation({
           </>
         )}
       </footer>
+      {searching && canFind && (
+        <Popup stable title="查找聊天记录" close={() => search(false)}>
+          <MessageSearch target={target} />
+        </Popup>
+      )}
       {file ? (
         <Popup title={file.name || '预览'} close={() => preview(undefined)}>
           <Preview item={file} />

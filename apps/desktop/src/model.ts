@@ -40,6 +40,8 @@ export type Thread = {
   reason?: string;
 };
 export type Agent = Device & {
+  epoch?: number;
+  reconnecting?: boolean;
   machine?: string;
   remoteGroup?: string;
   sessions: Thread[];
@@ -65,25 +67,40 @@ export type Workspace = {
   grants: Grant[];
   agents: Agent[];
   version: number;
+  connections?: number;
+  sidebar?: boolean;
+  remainingMs?: number;
 };
 export type Approval = Extract<ApprovalRequest, { kind: 'exec' }>;
+export type HistoryMessage = ChatMessage & { boundary?: 'reset' | 'compaction'; temporaryId?: boolean };
 export type History = {
-  messages: ChatMessage[];
+  messages: HistoryMessage[];
+  persistedCount?: number;
   approvals: Approval[];
   questions: AgentQuestion[];
   partial: boolean;
   run?: { runId: string; text: string; stoppable: boolean };
   cursor?: string;
+  before?: string;
   transcript?: string;
+};
+export type HistoryMatches = {
+  hits: Array<{ ref: string; text: string; mine: boolean; time: number }>;
+  incomplete: boolean;
 };
 export type Receipt = { status: 'queued' | 'unknown' | 'accepted' | 'rejected' };
 export type Host = {
+  previous?(key: string, sessionId: string, before: string): Promise<string[] | undefined>;
+  current?(id: string): Promise<Device>;
   inventory(): Promise<readonly Device[]>;
   start(id: string, project?: string): Promise<Device>;
   invite(id: string): Promise<{ qr: string; code?: string; expiresAt?: string }>;
   call(id: string, method: string, params: Record<string, unknown>): Promise<unknown>;
   close(): Promise<void>;
 };
+// All thread identities start with the JSON-encoded connection ID.
+export const fromConnection = (scope: string, id?: string) =>
+  !id || scope.startsWith('[' + JSON.stringify(id) + ',');
 export const addressOf = (t: Pick<Thread, 'id' | 'key'>) => JSON.stringify([t.id, t.key]);
 // Hermes can replace a native main with an independent Bridge chat at the same address.
 // Never carry grants, cached history or drafts across that transition.

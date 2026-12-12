@@ -1,9 +1,25 @@
 import type { ChatMessage, SessionUpdate } from '@clawket/agent-protocol';
 import { object, str } from './conversations';
-import { identity, type History } from './model';
+import { fromConnection, identity, type History } from './model';
+
+// Gateway chat events use payload.state. Keep token traffic cheap, but
+// retire a cached active flag immediately when the terminal event arrives.
+export function changesCatalog(event: unknown) {
+  const frame = object(event);
+  const { state, type } = object(frame.payload);
+  if (frame.event === 'chat' && (state === 'final' || state === 'error' || state === 'aborted')) return true;
+  return (
+    type === 'session_info_update' ||
+    type === 'run_finished' ||
+    type === 'question_requested' ||
+    type === 'question_resolved'
+  );
+}
 
 type Run = {
   id: string;
+  generation: number;
+  transcript?: string;
   time: number;
   tools: Map<string, ChatMessage>;
   reply: string;
@@ -14,6 +30,13 @@ type Run = {
 // Transient gaps only. Never use an event to authorize a write or a decision.
 export class Live {
   private recent = new Map<string, Run>();
+  private sequence = 0;
+  generation(scope: string) {
+    return this.recent.get(scope)?.generation ?? 0;
+  }
+  forget(id?: string) {
+    for (const scope of this.recent.keys()) if (fromConnection(scope, id)) this.recent.delete(scope);
+  }
   observe(id: string, frame: unknown) {
     const update = object(frame).payload as SessionUpdate | undefined;
     if (
@@ -33,6 +56,7 @@ export class Live {
       if (this.recent.size >= 24) this.recent.delete(this.recent.keys().next().value!);
       this.recent.set(scope, {
         id: update.runId,
+        generation: ++this.sequence,
         time: Date.now(),
         reply: '',
         finished: false,
@@ -68,6 +92,7 @@ export class Live {
       }
     }
     if (update.type === 'run_finished') {
+      run.generation = ++this.sequence;
       run.finished = true;
       run.comment = '';
       if (update.stopReason !== 'end_turn') run.reply = '';
@@ -78,16 +103,26 @@ export class Live {
   merge(scope: string, h: History) {
     const run = this.recent.get(scope);
     if (!run) return;
-    if (Date.now() - run.time > 90000 || (h.run && h.run.runId !== run.id)) {
+    if (Date.now() - run.time > 90000) {
       this.recent.delete(scope);
       return;
     }
-    if (h.run?.runId !== run.id && (!run.finished || h.messages.length)) return;
+    // A delayed snapshot is not evidence that a newer stream has ended.
+    if (h.run && h.run.runId !== run.id) return;
+    if (run.transcript && run.transcript !== h.transcript) return;
+    if (h.run) run.transcript = h.transcript;
+    if (run.finished) {
+      if (h.run) delete h.run;
+      if (h.messages.length || h.transcript !== run.transcript) return;
+    } else if (!h.run) return;
     if (h.run && run.reply.startsWith(h.run.text)) h.run.text = run.reply;
+    const persisted = h.messages.length;
     const known = new Set(h.messages.map((m) => m.tool?.callId));
     for (const [id, tool] of run.tools) if (!known.has(id)) h.messages.push(tool);
     if (run.comment) h.messages.push({ role: 'system', text: run.comment, id: 'comment-' + run.id });
-    if (run.finished && run.reply) h.messages.push({ role: 'assistant', text: run.reply, id: 'reply-' + run.id });
+    if (run.finished && run.reply)
+      h.messages.push({ role: 'assistant', text: run.reply, id: 'reply-' + run.id });
+    if (h.messages.length > persisted) h.persistedCount ??= persisted;
   }
 }
 function clip(value: unknown) {

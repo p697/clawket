@@ -16,6 +16,7 @@ let home: string;
 let root: string;
 let host: ReturnType<typeof createDesktopHost>;
 let events: Frame[];
+let lost: string[];
 const servers: WebSocketServer[] = [];
 
 beforeEach(() => {
@@ -26,7 +27,8 @@ beforeEach(() => {
   for (const key of ['OPENCLAW_GATEWAY_TOKEN', 'CLAWDBOT_GATEWAY_TOKEN', 'OPENCLAW_GATEWAY_PASSWORD',
     'CLAWDBOT_GATEWAY_PASSWORD', 'OPENCLAW_GATEWAY_PORT', 'OPENCLAW_CONFIG_PATH']) vi.stubEnv(key, '');
   events = [];
-  host = createDesktopHost((_id, frame) => events.push(frame));
+  lost = [];
+  host = createDesktopHost((_id, frame) => events.push(frame), id => lost.push(id));
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('No network allowed'))));
 });
 
@@ -75,6 +77,8 @@ it('discovers all production scopes without reading preview as production or sta
   const rows = await host.inventory();
   expect(rows.map(row => row.backend)).toEqual(['codex', 'claude-code', 'pi', 'deepseek-harness', 'hermes', 'openclaw']);
   expect(rows.filter(row => row.connected)).toHaveLength(3);
+  await expect(host.current('codex')).resolves.toEqual(rows.find(row => row.id === 'codex'));
+  await expect(host.current('pi')).rejects.toMatchObject({ code: 'disconnected' });
   expect(JSON.stringify(rows)).not.toMatch(/private-|not-a-destination|not-installed/);
   expect(JSON.stringify(rows)).not.toContain(home);
   await host.inventory();
@@ -109,8 +113,45 @@ it('correlates responses, filters unauthenticated events and never replays a wri
   await expect(host.call('codex', 'chat.send', { text: 'x'.repeat(8 * 1024 * 1024) }))
     .rejects.toMatchObject({ code: 'frame_too_large' });
   await expect(host.call('codex', 'chat.send')).rejects.toMatchObject({ code: 'disconnected' });
+  await expect(host.current('codex')).rejects.toMatchObject({ code: 'disconnected' });
   await host.inventory();
+  expect(lost).toEqual(['codex']);
   expect(sent).toEqual(['connect', 'sessions.list', 'questions.list', 'chat.send', 'connect']);
+});
+
+it('keeps the verified socket and pending writes during local congestion, then retires a failed probe', async () => {
+  const held: Array<() => void> = [];
+  let probes = 0;
+  let connections = 0;
+  const port = await listen(socket => {
+    connections++;
+    socket.on('message', raw => {
+      const { id, method } = JSON.parse(raw.toString());
+      if (method === 'connect') reply(socket, id, { backend: 'codex' });
+      else if (method === 'health') reply(socket, id, { backend: ++probes === 1 ? 'codex' : 'pi' });
+      else held.push(() => reply(socket, id, { runId: 'r' }));
+    });
+  });
+  save(port);
+  await host.inventory();
+  const clock = vi.spyOn(Date, 'now');
+  const start = Date.now();
+  const writes = Promise.allSettled(Array.from({ length: 15 }, () => host.call('codex', 'chat.send')));
+  try {
+    await expect(host.call('codex', 'chat.send')).rejects.toMatchObject({ code: 'busy' });
+    clock.mockReturnValue(start + 21000);
+    expect((await host.inventory()).find(row => row.id === 'codex')?.connected).toBe(true);
+    await expect(host.current('codex')).resolves.toMatchObject({ connected: true });
+    expect([connections, probes, held.length]).toEqual([1, 1, 15]);
+    expect(lost).toEqual([]);
+    for (const done of held) done();
+    expect((await writes).every(result => result.status === 'fulfilled')).toBe(true);
+    clock.mockReturnValue(start + 42000);
+    await expect(host.current('codex')).rejects.toMatchObject({ code: 'unverified' });
+    expect(lost).toEqual(['codex']);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it('rejects a mismatched endpoint without overwriting state, stopping it or disclosing errors', async () => {
@@ -123,6 +164,7 @@ it('rejects a mismatched endpoint without overwriting state, stopping it or disc
   await expect(host.start('codex')).rejects.toMatchObject({ code: 'unverified', message: 'unverified' });
   expect(readFileSync(path, 'utf8')).toBe(before);
   await expect(host.invite('codex')).rejects.toMatchObject({ code: 'disconnected' });
+  expect(lost).toEqual([]);
   expect(fetch).not.toHaveBeenCalled();
 });
 

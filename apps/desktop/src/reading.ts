@@ -8,6 +8,7 @@ export class Reading {
   private salt = randomBytes(32).toString('hex');
   private marks = new Map<string, number>();
   private last = '';
+  private expanded = false;
   private pins = new Set<string>();
   private dirty = false;
   private timer?: ReturnType<typeof setTimeout>;
@@ -16,6 +17,7 @@ export class Reading {
       const data = JSON.parse(readFileSync(path, 'utf8'));
       if (!/^[0-9a-f]{64}$/.test(data.salt) || !Array.isArray(data.marks)) return;
       this.salt = data.salt;
+      this.expanded = data.sidebar === true;
       if (Array.isArray(data.pins))
         for (const pin of data.pins.slice(-2000))
           if (typeof pin === 'string' && /^[0-9a-f]{64}$/.test(pin)) this.pins.add(pin);
@@ -28,6 +30,14 @@ export class Reading {
     }
   }
 
+  get sidebar() {
+    return this.expanded;
+  }
+  setSidebar(expanded: boolean) {
+    this.expanded = expanded;
+    this.dirty = true;
+    this.flush();
+  }
   private key(t: Thread) {
     return createHmac('sha256', this.salt).update(identity(t)).digest('hex');
   }
@@ -80,7 +90,13 @@ export class Reading {
     try {
       writeFileSync(
         temp,
-        JSON.stringify({ salt: this.salt, last: this.last, pins: [...this.pins], marks: [...this.marks] }),
+        JSON.stringify({
+          sidebar: this.expanded,
+          salt: this.salt,
+          last: this.last,
+          pins: [...this.pins],
+          marks: [...this.marks],
+        }),
         {
           flag: 'wx',
           mode: 0o600,

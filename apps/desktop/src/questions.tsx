@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MessageCircleQuestion, ShieldCheck } from 'lucide-react';
+import { Check, MessageCircleQuestion, ShieldCheck } from 'lucide-react';
 import type { AgentQuestion } from '@clawket/agent-protocol';
 import type { Approval } from './model';
 
@@ -39,6 +39,7 @@ export function Question({ q, reply }: { q: AgentQuestion; reply: Reply }) {
               <button
                 key={o.label}
                 className="option"
+                aria-label={o.label}
                 aria-pressed={chosen[f.id]?.includes(o.label) || false}
                 onClick={() => {
                   const list = chosen[f.id] || [];
@@ -51,12 +52,18 @@ export function Question({ q, reply }: { q: AgentQuestion; reply: Reply }) {
                   if (!f.multiSelect) edit({ ...free, [f.id]: '' });
                 }}
               >
-                {o.label}
-                {o.description && <small>{o.description}</small>}
+                <span className={'indicator' + (f.multiSelect ? ' multiple' : '')} aria-hidden="true">
+                  {f.multiSelect && <Check />}
+                </span>
+                <span>
+                  {o.label}
+                  {o.description && <small>{o.description}</small>}
+                </span>
               </button>
             ))}
             {f.allowCustom && (
               <textarea
+                aria-label={f.title || q.title || '输入你的回答'}
                 placeholder={q.placeholder || (f.options.length ? '其他想法' : '输入你的回答')}
                 rows={q.kind === 'editor' ? 6 : 2}
                 value={free[f.id] ?? q.prefill ?? ''}
@@ -79,6 +86,7 @@ export function Question({ q, reply }: { q: AgentQuestion; reply: Reply }) {
       ) : (
         <div className="actions">
           <button
+            className={form ? 'cancelTask' : undefined}
             onClick={() =>
               form ? stop(true) : reply(q.kind === 'confirm' ? { confirmed: false } : { cancelled: true })
             }
@@ -89,7 +97,13 @@ export function Question({ q, reply }: { q: AgentQuestion; reply: Reply }) {
             className="primary"
             disabled={q.kind !== 'confirm' && !valid}
             onClick={() =>
-              reply(q.kind === 'confirm' ? { confirmed: true } : form ? { answers } : { value: answers.simple[0] })
+              reply(
+                q.kind === 'confirm'
+                  ? { confirmed: true }
+                  : form
+                    ? { answers }
+                    : { value: answers.simple[0] },
+              )
             }
           >
             {q.kind === 'confirm' ? '是' : '提交回答'}

@@ -1,0 +1,123 @@
+import type { Receipt, HistoryMessage } from './model';
+import type { Echo } from './transcript';
+
+export type Draft = {
+  text: string;
+  epoch?: number;
+  source?: string;
+  image?: Echo['image'];
+  pending?: boolean;
+  receipt?: Receipt['status'];
+  nonce?: string;
+  queue?: boolean;
+  echo?: Echo;
+  previous?: Echo[];
+  queuedText?: string;
+};
+export function changedSource(draft: Draft, epoch: number, transcript?: string) {
+  return (
+    !!(draft.text || draft.image || draft.echo) &&
+    draft.epoch !== undefined &&
+    ((draft.epoch !== epoch && (!transcript || draft.source !== transcript)) ||
+      (!!draft.source && !!transcript && draft.source !== transcript))
+  );
+}
+export function draftPreview(d: Draft | undefined) {
+  if (!d) return;
+  if (d.echo && (d.pending || unresolved(d)))
+    return {
+      label: d.pending ? '发送中' : d.receipt === 'unknown' ? '发送待确认' : '未发送',
+      text: d.echo.text,
+    };
+  if (d.text || d.image)
+    return { label: d.receipt === 'rejected' ? '未发送' : '草稿', text: d.text || '[图片]' };
+}
+
+export const blank: Draft = { text: '' };
+export const unresolved = (d: Draft) => d.receipt === 'unknown' || (d.receipt === 'rejected' && !!d.echo);
+
+// The submitted turn and the next draft have independent lifetimes. A
+// delayed HTTP response may update its own turn only, even after navigation.
+export class Drafts extends Map<string, Draft> {
+  private listeners = new Set<() => void>();
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+  set(key: string, value: Draft) {
+    super.set(key, value);
+    for (const fn of this.listeners) fn();
+    return this;
+  }
+  begin(key: string, queue: boolean, after?: string, transcript?: string) {
+    const before = this.get(key);
+    if (!before?.text.trim() || before.pending || unresolved(before)) return;
+    const nonce = crypto.randomUUID();
+    const sentAt = Date.now();
+    const echo = { nonce, after, transcript, text: before.text.trim(), image: before.image, sentAt };
+    const previous = [...(before.previous || []), ...(!before.queue && before.echo ? [before.echo] : [])]
+      .filter((old) => old.transcript === transcript && sentAt - (old.sentAt ?? 0) < 90000)
+      .slice(-4);
+    this.set(key, {
+      text: '',
+      epoch: before.epoch,
+      source: transcript,
+      nonce,
+      queue,
+      pending: true,
+      echo,
+      previous: previous.length ? previous : undefined,
+    });
+    return echo;
+  }
+  settle(key: string, nonce: string, status: Receipt['status']) {
+    const current = this.get(key);
+    if (!current || current.nonce !== nonce || !current.echo) return;
+    const next = { ...current, pending: false, receipt: status };
+    if (status === 'rejected' && !current.text && !current.image) {
+      next.text = current.echo.text;
+      next.image = current.echo.image;
+      next.echo = undefined;
+    }
+    if (status === 'queued') {
+      next.queuedText = current.echo.text.slice(0, 180);
+      next.echo = undefined;
+    }
+    this.set(key, next);
+  }
+  reconcile(key: string, messages: HistoryMessage[]) {
+    const draft = this.get(key);
+    if (!draft?.previous && !draft?.nonce) return;
+    const actual = new Map(
+      messages.filter((m) => m.role === 'user' && m.idempotencyKey).map((m) => [m.idempotencyKey, m]),
+    );
+    const confirmed = !!draft.nonce && actual.has(draft.nonce);
+    const previous = draft.previous?.filter((item) => !actual.has(item.nonce));
+    if (!confirmed && previous?.length === draft.previous?.length) return;
+    const next: Draft = confirmed
+      ? { text: draft.text, image: draft.image, epoch: draft.epoch, source: draft.source }
+      : { ...draft };
+    if (previous?.length) next.previous = previous;
+    else delete next.previous;
+    if (next.echo) {
+      for (const old of draft.previous ?? []) {
+        const row = actual.get(old.nonce);
+        if (row && old.after === draft.echo?.after) next.echo = { ...next.echo, after: row.id };
+      }
+    }
+    this.set(key, next);
+  }
+  restore(key: string) {
+    const draft = this.get(key);
+    if (!draft?.echo || draft.receipt !== 'rejected' || draft.pending || draft.text || draft.image) return;
+    this.set(key, {
+      text: draft.echo.text,
+      image: draft.echo.image,
+      previous: draft.previous,
+      epoch: draft.epoch,
+      source: draft.source,
+    });
+  }
+}

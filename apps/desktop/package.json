@@ -9,7 +9,8 @@
     "build": "node build.mjs",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --maxWorkers=2"
+    "test": "vitest run --maxWorkers=2",
+    "test:renderer": "node tests/renderer-smoke.cjs"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.283",

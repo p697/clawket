@@ -16,6 +16,8 @@ const assets: Record<string, string> = {
 for (const name of Object.keys(names)) assets['/' + name + '.png'] = 'image/png';
 const issues = new Set([
   'history_changed',
+  'archive_unavailable',
+  'catalog_changed',
   'in_use',
   'approval_required',
   'sign_in_required',
@@ -35,7 +37,8 @@ const issues = new Set([
 
 export async function serve(chat: Chat, dir: string, port = 0, external?: string) {
   const remote = external && new URL(external);
-  if (remote && (remote.protocol !== 'https:' || remote.origin !== external)) throw Error('HTTPS origin required');
+  if (remote && (remote.protocol !== 'https:' || remote.origin !== external))
+    throw Error('HTTPS origin required');
   let origin = '';
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
     res.setHeader(
@@ -95,7 +98,9 @@ export async function serve(chat: Chat, dir: string, port = 0, external?: string
         .end(JSON.stringify({ error: issues.has(issue) ? issue : 'unavailable' }));
     }
   });
-  await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve));
+  await new Promise<void>((resolve, reject) =>
+    server.once('error', reject).listen(port, '127.0.0.1', resolve),
+  );
   const address = server.address();
   if (!address || typeof address === 'string') throw Error();
   origin = 'http://127.0.0.1:' + address.port;

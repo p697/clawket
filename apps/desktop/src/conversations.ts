@@ -9,7 +9,8 @@ import {
 } from '@clawket/agent-protocol';
 import { names, isGateway as gateway } from './model';
 import { createHash } from 'node:crypto';
-import type { Agent, Approval, Device, History, Host, Project, Thread } from './model';
+import type { Archive } from './archive';
+import type { Agent, Approval, Device, History, HistoryMessage, Host, Project, Thread } from './model';
 
 type Row = Record<string, unknown>;
 export function object(value: unknown): Row {
@@ -117,7 +118,8 @@ export async function catalog(host: Host, d: Device): Promise<Agent> {
   const rpc = (name: string) => host.call(d.id, name, {});
   try {
     const health = object(await rpc('health').catch(() => null));
-    const multi = Array.isArray(health.capabilities) && health.capabilities.includes('hermes.multi-session.v2');
+    const multi =
+      Array.isArray(health.capabilities) && health.capabilities.includes('hermes.multi-session.v2');
     const legacy = d.backend === 'hermes' && !multi && health.status === 'ok';
     const [raw, roster] = await Promise.all([
       legacy
@@ -132,7 +134,8 @@ export async function catalog(host: Host, d: Device): Promise<Agent> {
     ]);
     const sessions = Array.isArray(raw) ? raw : object(raw).sessions;
     if (!Array.isArray(sessions)) throw Error();
-    const projects = caps.projects && health.projects !== false ? await rpc('projects.list').catch(() => []) : [];
+    const projects =
+      caps.projects && health.projects !== false ? await rpc('projects.list').catch(() => []) : [];
     const rows = sessions.filter((s) => !s.archived).map((s) => thread(d, s, health.sessionQueue === 1));
     const threads = gateway(d) ? gatewayThreads(d, rows, object(roster)) : rows;
     const missing = gateway(d) && !threads.some((t) => t.direct === 'main');
@@ -170,7 +173,9 @@ function message(
       : str(content) || (Array.isArray(content) ? content.map((b) => str(b?.text)).join('\n') : ''));
   const tool =
     m.tool ||
-    (m.toolName ? { name: m.toolName, status: m.isError ? ('error' as const) : ('unknown' as const) } : undefined);
+    (m.toolName
+      ? { name: m.toolName, status: m.isError ? ('error' as const) : ('unknown' as const) }
+      : undefined);
   return {
     id: m.id || [m.timestamp, m.role, i].join('-'),
     role: tool ? 'tool' : m.role,
@@ -181,7 +186,10 @@ function message(
     // our UUID-shaped echoes, never collapse two distinct sends with identical text.
     idempotencyKey:
       open && m.role === 'user' && !tool && typeof m.idempotencyKey === 'string'
-        ? m.idempotencyKey.replace(/^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}):user$/, '$1')
+        ? m.idempotencyKey.replace(
+            /^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}):user$/,
+            '$1',
+          )
         : m.idempotencyKey,
     attachments: m.attachments?.map(({ type, name, artifactId, content, mimeType }) => ({
       type,
@@ -202,7 +210,8 @@ function embeddedFiles(blocks: Row[]): NonNullable<ChatMessage['attachments']> {
     const source = object(b.source);
     const artifactId = str(b.artifactId).trim();
     if (artifactId.length > 512) return [];
-    const mimeType = str(b.mimeType) || str(b.mime_type) || str(source.media_type) || 'application/octet-stream';
+    const mimeType =
+      str(b.mimeType) || str(b.mime_type) || str(source.media_type) || 'application/octet-stream';
     const name = str(b.name) || str(b.fileName) || str(b.label) || str(b.alt);
     const content = str(b.data) || str(source.data) || str(b.content);
     // Never forward ticket URLs or fetch remote media.
@@ -216,12 +225,40 @@ function embeddedFiles(blocks: Row[]): NonNullable<ChatMessage['attachments']> {
     ];
   });
 }
-function openClawRows(m: Parameters<typeof message>[0], index: number): ChatMessage[] {
+type GatewayRow = Parameters<typeof message>[0];
+export function gatewayMessages(rows: unknown[]): HistoryMessage[] {
+  // One transcript event can project multiple text siblings and tool calls.
+  const siblings = new Map<string, number>();
+  return rows.flatMap((value, index) => {
+    const m = value as GatewayRow;
+    const raw = object(m);
+    const stable = str(object(raw.__openclaw).id) || str(raw.id);
+    const order = siblings.get(stable) ?? 0;
+    if (stable) siblings.set(stable, order + 1);
+    return openClawRows(m, index, stable && order ? stable + ':row:' + order : stable);
+  });
+}
+export const fingerprint = (session: string) => createHash('sha256').update(session).digest('hex');
+
+function openClawRows(m: GatewayRow, index: number, stable: string): HistoryMessage[] {
   const raw = object(m);
   if (raw.display === false) return [];
   const base = message(m, index, true);
-  const stable = str(object(raw.__openclaw).id) || str(m.id);
+  const meta = object(raw.__openclaw);
   if (stable) base.id = 'gw:' + stable;
+  if (!base.timestampMs && typeof meta.recordTimestampMs === 'number')
+    base.timestampMs = meta.recordTimestampMs;
+  if (base.role === 'system' && (meta.kind === 'reset' || meta.kind === 'compaction')) {
+    return [
+      {
+        id: base.id,
+        role: 'system',
+        timestampMs: base.timestampMs,
+        boundary: meta.kind,
+        text: meta.kind === 'reset' ? 'OpenClaw 已开始新的上下文' : 'OpenClaw 已压缩上下文',
+      },
+    ];
+  }
   const result: ChatMessage[] = [];
   const blocks = Array.isArray(m.content) ? m.content.map(object) : [];
   const files = embeddedFiles(blocks).filter(
@@ -302,10 +339,20 @@ export async function history(
   sessionKey: string,
   cursor?: string,
   readOnlyPi = false,
+  archive?: Archive,
 ): Promise<History> {
   const open = d.backend === 'openclaw';
-  const params: Row = { sessionKey, ...(open && { limit: 50 }), ...(d.backend === 'pi' && { artifacts: true }) };
+  const params: Row = {
+    sessionKey,
+    ...(open && { limit: 50 }),
+    ...(d.backend === 'pi' && { artifacts: true }),
+  };
   let expectedSession: string | undefined;
+  let resetRef: string | undefined;
+  if (cursor?.startsWith('archive:') && open) {
+    if (!archive) throw Error();
+    return archive.earlier(sessionKey, cursor);
+  }
   if (open && cursor?.startsWith('offset:')) {
     const page = object(JSON.parse(cursor.slice(7)));
     if (
@@ -317,6 +364,8 @@ export async function history(
       throw Error();
     // Gateway requires a messageId when a wire sessionId is present; offset
     // cannot be combined with messageId. Verify the physical transcript on return.
+    if (page.reset && !archive) throw Error();
+    resetRef = str(page.reset) || undefined;
     expectedSession = str(page.sessionId);
     params.offset = page.offset;
   } else if (cursor) params.cursor = cursor;
@@ -328,10 +377,19 @@ export async function history(
   };
   if (
     open &&
-    ((expectedSession && raw.sessionId !== expectedSession) ||
+    ((expectedSession &&
+      (raw.sessionId !== expectedSession ||
+        object(raw).windowReset === true ||
+        (object(raw).offset !== undefined && object(raw).offset !== params.offset))) ||
       (object(raw).sessionKey && object(raw).sessionKey !== sessionKey))
   )
     throw Object.assign(Error(), { code: 'history_changed' });
+  if (raw.key && raw.key !== sessionKey) throw Error();
+  if (open && !cursor && archive) archive.resume(sessionKey, str(raw.sessionId));
+  const { before, reset } =
+    open && archive && str(raw.sessionId)
+      ? archive.window(sessionKey, str(raw.sessionId), raw.messages, resetRef)
+      : { before: undefined, reset: undefined };
   let next = open && raw.hasMore === false ? undefined : raw.nextCursor;
   if (open && raw.hasMore === true) {
     if (
@@ -340,14 +398,31 @@ export async function history(
       !str(raw.sessionId)
     )
       throw Error();
-    next = 'offset:' + JSON.stringify({ key: sessionKey, sessionId: raw.sessionId, offset: raw.nextOffset });
+    next =
+      'offset:' +
+      JSON.stringify({ key: sessionKey, sessionId: raw.sessionId, offset: raw.nextOffset, reset });
   }
-  if (raw.key && raw.key !== sessionKey) throw Error();
+  const messages: HistoryMessage[] = open
+    ? gatewayMessages(raw.messages)
+    : raw.messages.map((row, i) => ({
+        ...message(row, i, false),
+        ...(!row.id && { temporaryId: true }),
+      }));
+  // DeepSeek Harness projects the first matching text fingerprint from
+  // the entire log, even if that prompt is no longer on this page. It
+  // cannot confirm a send. Only the explicit prompt receipt can do so.
+  const seen = new Set<string>();
+  for (const row of messages) {
+    if (row.role !== 'user' || !row.idempotencyKey) continue;
+    if (d.backend === 'deepseek-harness' || seen.has(row.idempotencyKey)) delete row.idempotencyKey;
+    else seen.add(row.idempotencyKey);
+  }
+  if (reset && !next) next = reset;
   const run = raw.activeRun ?? (gateway(d) ? raw.inFlightRun : undefined);
   return {
-    messages: open ? raw.messages.flatMap(openClawRows) : raw.messages.map((row, i) => message(row, i, false)),
-    transcript:
-      open && str(raw.sessionId) ? createHash('sha256').update(str(raw.sessionId)).digest('hex') : undefined,
+    messages,
+    before,
+    transcript: str(raw.sessionId) ? fingerprint(str(raw.sessionId)) : undefined,
     cursor: next,
     run:
       run && str(run.runId)
@@ -358,7 +433,13 @@ export async function history(
 }
 
 // Only handles backed by the selected conversation are accepted. Never open a path or URI.
-export async function artifact(host: Host, d: Device, sessionKey: string, artifactId: string, check: () => void) {
+export async function artifact(
+  host: Host,
+  d: Device,
+  sessionKey: string,
+  artifactId: string,
+  check: () => void,
+) {
   const file = (await host.call(d.id, 'clawket.artifacts.open', { sessionKey, artifactId })) as SessionFile;
   if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > 8 * 1024 ** 2) throw Error();
   const chunks: Buffer[] = [];

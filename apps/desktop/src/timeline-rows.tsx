@@ -1,0 +1,298 @@
+import { memo, type ReactNode, type RefObject } from 'react';
+import {
+  Check,
+  Clock3,
+  Ellipsis,
+  CloudOff,
+  ChevronRight,
+  CheckCheck,
+  Forward,
+  FileText,
+  Copy,
+  Reply,
+} from 'lucide-react';
+import type { ChatMessage } from '@clawket/agent-protocol';
+import type { History, HistoryMessage } from './model';
+import { Prose } from './elements';
+import { shortTime, shortDay } from './inbox';
+
+export type FilePart = NonNullable<ChatMessage['attachments']>[number];
+export function Thumbnail({ item, open }: { item: FilePart; open: () => void }) {
+  const src = imageSource(item);
+  return (
+    <button className="file" onClick={open} disabled={!src && !item.artifactId && !item.content}>
+      {src && <img loading="lazy" src={src} alt={item.name || '图片'} />}
+      <span>
+        <FileText />
+        {item.name || '附件'}
+      </span>
+    </button>
+  );
+}
+export const imageSource = (i: FilePart) =>
+  i.content && /^image\/(png|jpeg|webp|gif)$/.test(i.mimeType)
+    ? 'data:' + i.mimeType + ';base64,' + i.content
+    : undefined;
+function Steps({ group }: { group: ChatMessage[] }) {
+  const single = group.length === 1;
+  const running = group.some((m) => m.tool?.status === 'running');
+  const details = group.map((m, i) => (
+    <details key={m.id || i} className={single ? 'steps' : undefined}>
+      <summary>
+        {m.tool?.name === 'read' ? '读取文件' : m.tool?.name || '工具'} ·{' '}
+        {
+          { running: '进行中', error: '出错', success: '已完成', unknown: '记录' }[
+            m.tool?.status || 'unknown'
+          ]
+        }{' '}
+        <ChevronRight />
+      </summary>
+      <pre>
+        {[m.tool?.summary, m.tool?.input, m.tool?.output ?? m.text]
+          .filter(Boolean)
+          .map((x) => (typeof x === 'string' ? x : JSON.stringify(x, null, 2)))
+          .join('\n')}
+      </pre>
+    </details>
+  ));
+
+  if (single) return details;
+  const failed = group.some((m) => m.tool?.status === 'error');
+  return (
+    <details className="steps">
+      <summary>
+        <CheckCheck />
+        {running ? '执行中' : failed ? '有步骤出错' : '工具调用'} · {group.length} 个步骤 <ChevronRight />
+      </summary>
+      {details}
+    </details>
+  );
+}
+// Keep actions beside short bubbles and inside the visible part of tall
+// replies. A menu outside this scrollport is unreachable on a touch screen.
+function placeActions(row: HTMLElement, y?: number) {
+  const menu = row.querySelector<HTMLElement>('.tools');
+  const viewport = row.closest('.timeline')?.getBoundingClientRect();
+  if (!menu || !viewport) return;
+  const bounds = row.getBoundingClientRect();
+  const mine = row.classList.contains('mine');
+  const beside = (mine ? bounds.left - viewport.left : viewport.right - bounds.right) > menu.offsetWidth + 20;
+  const height = menu.offsetHeight;
+  const above = bounds.top - height - 6;
+  const desired = beside
+    ? (y ?? bounds.top + 22) - height / 2
+    : above >= viewport.top + 6
+      ? above
+      : bounds.bottom + 6;
+  const top = Math.max(viewport.top + 6, Math.min(desired, viewport.bottom - height - 6));
+  menu.classList.toggle('beside', beside);
+  menu.style.top = top - bounds.top + 'px';
+}
+
+export type RowActions = {
+  retry(): void;
+  find(): void;
+  dismiss(): void;
+  open(item: FilePart): void;
+  forward(text: string): void;
+  copy(message: ChatMessage): void;
+  reply(text: string): void;
+};
+type Props = {
+  all: HistoryMessage[];
+  questions?: History['questions'];
+  actions: RefObject<RowActions>;
+  local: boolean;
+  canWrite: boolean;
+  canFind: boolean;
+  retryId?: string;
+  retryDisabled: boolean;
+  replyDisabled: boolean;
+  sentId: string;
+  replyId: string;
+  copied: string;
+  delivery: 'sending' | 'rejected' | 'unknown' | 'sent';
+};
+// Typing, resizing the input and scrolling do not need a fresh render of
+// hundreds of messages. Read the current draft and action targets on click.
+export const TimelineRows = memo(function TimelineRows({
+  all,
+  questions,
+  actions,
+  local,
+  canWrite,
+  canFind,
+  retryId,
+  retryDisabled,
+  replyDisabled,
+  sentId,
+  replyId,
+  copied,
+  delivery,
+}: Props) {
+  const lines: ReactNode[] = [];
+  const today = new Date(),
+    yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const dateFor = (m: ChatMessage) => {
+    if (!m.timestampMs) return '';
+    const d = new Date(m.timestampMs);
+    if (d.toDateString() === today.toDateString()) return '今天';
+    if (d.toDateString() === yesterday.toDateString()) return '昨天';
+    return shortDay(d, today);
+  };
+  const occurrences = new Map<string, number>();
+  const rowKey = (id: string) => {
+    const n = occurrences.get(id) ?? 0;
+    occurrences.set(id, n + 1);
+    return JSON.stringify([id, n]);
+  };
+  let date = '';
+  for (let i = 0; i < all.length; i++) {
+    const m = all[i];
+    const stamp = dateFor(m);
+    if (stamp && stamp !== date) {
+      lines.push(
+        <div className="stamp" key={rowKey('date-' + m.id)}>
+          {stamp}
+        </div>,
+      );
+      date = stamp;
+    }
+    if (m.boundary) {
+      lines.push(
+        <div className="boundary" key={m.id}>
+          <span>{m.text}</span>
+          {m.id === retryId && (
+            <button className="link" disabled={retryDisabled} onClick={() => actions.current.retry()}>
+              重试加载旧消息
+            </button>
+          )}
+          {canFind && m.boundary === 'reset' && (
+            <button className="link" onClick={() => actions.current.find()}>
+              查找旧消息
+            </button>
+          )}
+        </div>,
+      );
+      continue;
+    }
+    if (m.role === 'tool') {
+      const start = i;
+      while (all[i + 1]?.role === 'tool' && (!dateFor(all[i + 1]) || dateFor(all[i + 1]) === stamp)) i++;
+      lines.push(<Steps key={rowKey(m.id)} group={all.slice(start, i + 1)} />);
+      continue;
+    }
+    if (
+      i === all.length - 1 &&
+      m.role === 'assistant' &&
+      !m.attachments?.length &&
+      questions?.some((q) => q.title === m.text)
+    )
+      continue;
+    const mine = m.role === 'user';
+    const sent = mine && !!sentId && sentId === m.idempotencyKey;
+    const arriving = sent || (!mine && m.id === replyId);
+    const same =
+      !!i &&
+      all[i - 1].role === m.role &&
+      !all[i - 1].boundary &&
+      dateFor(all[i - 1]) === stamp &&
+      Math.abs((m.timestampMs || 0) - (all[i - 1].timestampMs || 0)) < 180000;
+    const clock = m.timestampMs ? shortTime(new Date(m.timestampMs)) : undefined;
+    lines.push(
+      <article
+        data-at={i}
+        key={rowKey(mine && m.idempotencyKey ? 'sent-' + m.idempotencyKey : m.id)}
+        className={[mine ? 'mine' : '', arriving ? 'arriving' : '', same ? 'grouped' : ''].join(' ')}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            actions.current.dismiss();
+          }
+        }}
+        tabIndex={-1}
+        onFocus={(e) => {
+          if (e.target === e.currentTarget || e.target.closest('.more')) placeActions(e.currentTarget);
+        }}
+        onContextMenu={(e) => {
+          if (
+            !window.getSelection()?.toString() &&
+            e.target instanceof Element &&
+            e.target.closest('.bubble')
+          ) {
+            e.preventDefault();
+            e.currentTarget.focus({ preventScroll: true });
+            placeActions(e.currentTarget, e.clientY);
+          }
+        }}
+        onClick={(e) => {
+          if (
+            e.target instanceof Element &&
+            e.target.closest('.bubble') &&
+            !window.getSelection()?.toString()
+          ) {
+            e.currentTarget.focus({ preventScroll: true });
+            placeActions(e.currentTarget, e.clientY);
+          }
+        }}
+      >
+        {m.text.trim() && (
+          <div className="bubble" dir="auto" title={clock}>
+            {mine ? m.text : <Prose text={m.text} />}
+            {sent && (
+              <span
+                className={
+                  'delivery ' +
+                  (delivery === 'sending' ? 'waiting' : delivery !== 'sent' ? 'unconfirmed' : 'delivered')
+                }
+                role="status"
+              >
+                {delivery === 'sending' ? (
+                  <Clock3 aria-label="正在发送" />
+                ) : delivery !== 'sent' ? (
+                  <CloudOff aria-label={delivery === 'rejected' ? '未发送' : '发送待确认'} />
+                ) : (
+                  <Check aria-label="已发送" />
+                )}
+              </span>
+            )}
+          </div>
+        )}
+        {m.attachments?.map((a, i) => (
+          <Thumbnail key={i} item={a} open={() => actions.current.open(a)} />
+        ))}
+        {m.text.trim() && (
+          <>
+            <button
+              className="more"
+              aria-label="消息操作"
+              onClick={(e) => e.currentTarget.closest('article')?.focus({ preventScroll: true })}
+            >
+              <Ellipsis />
+            </button>
+            <div className="tools">
+              <button title={copied === m.id ? '已复制' : '复制'} onClick={() => actions.current.copy(m)}>
+                {copied === m.id ? <Check /> : <Copy />}
+              </button>
+              {canWrite && (
+                <button
+                  title="引用回复"
+                  disabled={replyDisabled}
+                  onClick={() => actions.current.reply(m.text)}
+                >
+                  <Reply />
+                </button>
+              )}
+              {local && (
+                <button title="转交其他 Agent" onClick={() => actions.current.forward(m.text)}>
+                  <Forward />
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </article>,
+    );
+  }
+  return lines;
+});
