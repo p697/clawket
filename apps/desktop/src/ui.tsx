@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { useEffect, useState, useRef } from 'react';
 import {
+  Bell,
   CloudOff,
   ArrowLeft,
   Check,
@@ -30,6 +31,8 @@ import { Popup } from './elements';
 import { Drafts, draftPreview, unresolved } from './outbox';
 import { type Agent, type Thread, type Workspace, names, identity, isGateway, addressOf } from './model';
 import {
+  needing,
+  canRespond,
   orders,
   type InboxPreferences,
   shortTime,
@@ -42,8 +45,7 @@ import {
 import type { ReadingPosition } from './timeline-scroll';
 import './ui.css';
 
-const filters = ['全部', '待处理', '进行中', '未读'];
-const needing = (t: Thread) => t.attention === 'input' || t.attention === 'approval';
+const filters = ['全部', '进行中', '未读'];
 function clock(ts: number) {
   const d = new Date(ts);
   if (!ts) return '';
@@ -101,6 +103,7 @@ function Welcome() {
 }
 const mainChat = (a: Agent) => a.sessions.find((t) => t.direct === 'main');
 type Modal =
+  | 'attention'
   | 'filters'
   | 'others'
   | 'library'
@@ -206,7 +209,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     }
   }, [data.connections, modal]);
   const navigation = useRef(0);
-  const [composer, focusComposer] = useState<{ key: string; request: number }>();
+  const [composer, focusComposer] = useState<{ key: string; request: number; review: boolean }>();
   const [selected, pick] = useState('');
   const [narrow, open] = useState(false);
   const [which, select] = useState('');
@@ -352,9 +355,15 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         .includes(search.trim().toLowerCase()),
   );
   const visible = (t: Thread) => !secondary(t) || pinned(t) || thread === t || !!search.trim() || needing(t);
+  const waiting = sessions.filter(
+    (t) => (showRuns || !hidden(t)) && canRespond(t, lookup(t), local && !offline),
+  );
+  useEffect(() => {
+    if (modal === 'attention' && !waiting.length) close();
+  }, [modal, waiting.length]);
+  const requestLabel = (t: Thread) => (t.attention === 'input' ? '等你回答' : '等你确认');
   const predicates = [
     visible,
-    (t: Thread) => local && !lookup(t).machine && lookup(t).connected && needing(t),
     (t: Thread) => lookup(t).connected && t.active && !needing(t),
     (t: Thread) => visible(t) && unread(t),
   ];
@@ -395,22 +404,22 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       close();
     });
   }
-  function go(t: Thread) {
+  function go(t: Thread, review = false) {
     revealFiles('');
     pick(addressOf(t));
     open(true);
     close();
-    if (local && window.matchMedia('(pointer: fine)').matches)
-      focusComposer({ key: identity(t), request: navigation.current });
+    if (local && (review || window.matchMedia('(pointer: fine)').matches))
+      focusComposer({ key: identity(t), request: navigation.current, review });
   }
   // A newly connected agent is not yet in this render's roster.
-  function openChat(t: Thread, agent = lookup(t)) {
+  function openChat(t: Thread, agent = lookup(t), review = false) {
     byAgent('');
     scope('');
     toggleRuns(options.hideRuns && isMirror(t, agent));
     filterBy(0);
     find('');
-    go(t);
+    go(t, review);
   }
   function close() {
     navigation.current++;
@@ -828,19 +837,30 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           )}
           <div className="filters">
             {filters.map((name, i) => {
-              if (!local && i === 1) return null;
               const count = matches.filter(predicates[i]).length;
               return (
                 <button key={name} aria-pressed={i === filter} onClick={() => filterBy(i)}>
                   {name}
-                  {i > 0 && !!count && (
-                    <b className={i === 1 ? 'pendingCount' : undefined} aria-label={count + ' 条'}>
-                      {count > 99 ? '99+' : count}
-                    </b>
-                  )}
+                  {i > 0 && !!count && <b aria-label={count + ' 条'}>{count > 99 ? '99+' : count}</b>}
                 </button>
               );
             })}
+          </div>
+          <div aria-live="polite" aria-atomic="true">
+            {!!waiting.length && (
+              <button
+                className="banner attention"
+                onClick={() =>
+                  waiting.length === 1 ? openChat(waiting[0], lookup(waiting[0]), true) : panel('attention')
+                }
+              >
+                <Bell aria-hidden="true" />
+                {waiting.length === 1
+                  ? names[lookup(waiting[0]).backend] + ' ' + requestLabel(waiting[0])
+                  : waiting.length + ' 条对话在等你'}
+                <ChevronRight aria-hidden="true" />
+              </button>
+            )}
           </div>
           {!!pending.length && (
             <button className="banner" onClick={() => panel('access')}>
@@ -916,7 +936,9 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               </Empty>
             )}
             {!!sessions.length && !result.length && (
-              <Empty title={filter === 1 ? '暂时没有待办' : filter === 3 ? '暂时没有新变化' : '没有找到对话'}>
+              <Empty
+                title={filter === 1 ? '暂时没有进行中的对话' : filter === 2 ? '没有未读对话' : '没有找到对话'}
+              >
                 {!showRuns &&
                 options.hideRuns &&
                 runCount > 0 &&
@@ -925,7 +947,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                 !filter &&
                 (!backend || backend === 'codex') ? (
                   <button onClick={() => viewRuns(true)}>查看已隐藏的运行记录（{runCount}）</button>
-                ) : filter === 3 && !search && !project && !backend ? (
+                ) : filter === 2 && !search && !project && !backend ? (
                   <p>新消息会出现在这里。</p>
                 ) : (
                   <button onClick={() => viewRuns(false)}>查看全部</button>
@@ -977,7 +999,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           key={identity(thread)}
           focusRequest={
             composer?.key === identity(thread) && composer.request === navigation.current
-              ? composer.request
+              ? composer
               : undefined
           }
           switchChat={main ? (thread === main ? () => panel('others') : () => openChat(main)) : undefined}
@@ -1069,6 +1091,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               access: '设备与权限',
               web: '在网页上打开',
               forward: '转交给另一条对话',
+              attention: '等你处理的对话',
               filters: '排序和筛选',
               nav: '菜单',
               computers: '其他电脑',
@@ -1076,6 +1099,24 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           }
         >
           <fieldset disabled={working}>
+            {modal === 'attention' && (
+              <div className="waitingList">
+                {waiting.map((t) => (
+                  <button className="choice" key={identity(t)} onClick={() => openChat(t, lookup(t), true)}>
+                    <Avatar agent={lookup(t)} />
+                    <span className="fill">
+                      {listTitle(t, lookup(t))}
+                      <small>
+                        {[names[lookup(t).backend], t.project?.name, requestLabel(t)]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                ))}
+              </div>
+            )}
             {modal === 'filters' && (
               <form
                 className="inboxOptions"

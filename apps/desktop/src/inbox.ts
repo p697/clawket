@@ -7,6 +7,11 @@ export const shortTime = (d: Date) => (Number.isFinite(d.getTime()) ? time.forma
 export const shortDay = (d: Date, today: Date) =>
   Number.isFinite(d.getTime()) ? (d.getFullYear() === today.getFullYear() ? day : date).format(d) : '';
 
+export const needing = (t: Thread) => t.attention === 'input' || t.attention === 'approval';
+export function canRespond(t: Thread, agent: Agent, local: boolean) {
+  return local && !agent.machine && agent.connected && needing(t);
+}
+
 export const orders = {
   standard: '默认排序',
   recent: '最近更新',
