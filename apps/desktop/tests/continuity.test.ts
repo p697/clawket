@@ -370,7 +370,7 @@ describe('outbox', () => {
     expect(only.get(key)).toMatchObject({ text: 'first', echo: undefined, receipt: 'rejected' });
   });
 });
-it('keeps pins ahead of direct contacts, hides only read-only Codex mirrors and flattens markdown previews', () => {
+it('keeps pins ahead of direct contacts, recognizes Codex runs in every mode and flattens markdown previews', () => {
   const mirror = {
     ...thread,
     direct: undefined,
@@ -380,9 +380,37 @@ it('keeps pins ahead of direct contacts, hides only read-only Codex mirrors and 
   };
   const coding = { ...local, backend: 'codex' as const };
   expect(isMirror(mirror, coding)).toBe(true);
-  expect(isMirror({ ...mirror, mode: 'send' }, coding)).toBe(false);
+  expect(isMirror({ ...mirror, mode: 'send' }, coding)).toBe(true);
+  expect(isMirror({ ...mirror, mode: 'queue', title: '  OpenClaw Conversation — test' }, coding)).toBe(true);
+  expect(isMirror({ ...mirror, title: ' [OPENCLAW conversation info: sender={}] test' }, coding)).toBe(true);
+  for (const title of [
+    'Discuss OpenClaw Conversation',
+    'OpenClaw conversations',
+    'OpenClaw ConversationKit',
+    '普通对话',
+  ]) {
+    expect(isMirror({ ...mirror, title, preview: mirror.title }, coding)).toBe(false);
+  }
   expect(isMirror(mirror, local)).toBe(false);
   const pin = { ...mirror, pinned: true, updated: 1 };
   expect([mirror, pin, thread].sort(listOrder((t) => !!t.pinned, true))).toEqual([pin, thread, mirror]);
   expect(previewText('**Done**\n\nNext')).toBe('Done Next');
+});
+
+it('sorts the visible list without displacing pins or forcing direct contacts ahead of recent chats', () => {
+  const pin = { ...thread, pinned: true, updated: 6 };
+  const newChat = { ...thread, direct: undefined, updated: 90 };
+  const older = { ...newChat, updated: 2 };
+  const order = (by: 'recent' | 'oldest' | 'unread') =>
+    [thread, pin, newChat, older].sort(
+      listOrder(
+        (t) => !!t.pinned,
+        true,
+        by,
+        (t) => t === older,
+      ),
+    );
+  expect(order('recent')).toEqual([pin, newChat, thread, older]);
+  expect(order('oldest')).toEqual([pin, older, thread, newChat]);
+  expect(order('unread')).toEqual([pin, older, newChat, thread]);
 });

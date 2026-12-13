@@ -1,5 +1,6 @@
 import { randomBytes, createHmac } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { preferences, type InboxPreferences } from './inbox';
 import { identity, type Thread, type Agent } from './model';
 
 // The trusted process only persists opaque local bookmarks, never session keys,
@@ -8,6 +9,20 @@ export class Reading {
   private salt = randomBytes(32).toString('hex');
   private marks = new Map<string, number>();
   private last = '';
+  private options?: InboxPreferences;
+  get inbox() {
+    return this.options;
+  }
+  setInbox(value: InboxPreferences) {
+    const previous = this.options;
+    this.options = value;
+    this.dirty = true;
+    this.flush();
+    if (this.dirty) {
+      this.options = previous;
+      throw Error();
+    }
+  }
   private expanded = false;
   private pins = new Set<string>();
   private dirty = false;
@@ -17,6 +32,7 @@ export class Reading {
       const data = JSON.parse(readFileSync(path, 'utf8'));
       if (!/^[0-9a-f]{64}$/.test(data.salt) || !Array.isArray(data.marks)) return;
       this.salt = data.salt;
+      this.options = preferences(data.inbox);
       this.expanded = data.sidebar === true;
       if (Array.isArray(data.pins))
         for (const pin of data.pins.slice(-2000))
@@ -92,6 +108,7 @@ export class Reading {
         temp,
         JSON.stringify({
           sidebar: this.expanded,
+          inbox: this.options,
           salt: this.salt,
           last: this.last,
           pins: [...this.pins],

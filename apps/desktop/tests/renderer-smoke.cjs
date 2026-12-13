@@ -186,8 +186,15 @@ if (!process.versions.electron) {
         "document.querySelectorAll('.mine').length===1 && !window.timeline.textContent.includes('Reset')",
       ),
     );
+    await script("document.querySelector('.roster [aria-label=排序和筛选]').click()");
+    await until("!!document.querySelector('.inboxOptions [role=switch]')?.checked");
+    await script(`
+      document.querySelector('.inboxOptions [role=switch]').click();
+      document.querySelector('.inboxOptions button[type=submit]').click();
+    `);
+    await until("!document.querySelector('dialog') && !!document.querySelector('.listFilter.changed')");
     slow = true;
-    await script("document.querySelector('.roster .search button').click()");
+    await script("document.querySelector('.roster [aria-label=重新检查]').click()");
     await until("!!document.querySelector('.recover')");
     assert(await script("document.querySelector('.send').disabled"));
     await until("!document.querySelector('.recover') && !document.querySelector('.send').disabled");
@@ -196,6 +203,9 @@ if (!process.versions.electron) {
     view.reload();
     await reloaded;
     await until("document.querySelector('.timeline')?.textContent.includes('before reset')");
+    await script("document.querySelector('.roster [aria-label=排序和筛选]').click()");
+    await until("!!document.querySelector('.inboxOptions [role=switch]')");
+    assert.equal(await script("document.querySelector('.inboxOptions [role=switch]').checked"), false);
     assert.equal(sends, 1);
   }
 }

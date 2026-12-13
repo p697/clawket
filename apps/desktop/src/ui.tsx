@@ -10,6 +10,8 @@ import {
   Folder,
   FolderOpen,
   Globe,
+  X,
+  ListFilter,
   LockKeyhole,
   Menu,
   MessagesSquare,
@@ -27,7 +29,16 @@ import { Avatar, Empty, Conversation } from './conversation';
 import { Popup } from './elements';
 import { Drafts, draftPreview, unresolved } from './outbox';
 import { type Agent, type Thread, type Workspace, names, identity, isGateway, addressOf } from './model';
-import { shortTime, shortDay, isMirror, listOrder, listTitle, previewText } from './inbox';
+import {
+  orders,
+  type InboxPreferences,
+  shortTime,
+  shortDay,
+  isMirror,
+  listOrder,
+  listTitle,
+  previewText,
+} from './inbox';
 import type { ReadingPosition } from './timeline-scroll';
 import './ui.css';
 
@@ -90,7 +101,17 @@ function Welcome() {
 }
 const mainChat = (a: Agent) => a.sessions.find((t) => t.direct === 'main');
 type Modal =
-  'others' | 'library' | 'devices' | 'create' | 'invite' | 'access' | 'web' | 'forward' | 'nav' | 'computers';
+  | 'filters'
+  | 'others'
+  | 'library'
+  | 'devices'
+  | 'create'
+  | 'invite'
+  | 'access'
+  | 'web'
+  | 'forward'
+  | 'nav'
+  | 'computers';
 type Invite = { image: string; code?: string; expiresAt?: string };
 function ChooseProject({
   agent,
@@ -166,6 +187,10 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     if (value) roster.current?.scrollTo({ top: 0 });
   }
   const lookup = (t: Thread) => rostered.find((a) => a.id === t.id)!;
+  const defaults: InboxPreferences = { order: 'standard', hideRuns: local };
+  const [options, setOptions] = useState(data.inbox ?? defaults);
+  const [backend, byAgent] = useState<Agent['backend'] | ''>('');
+  const [editing, editOptions] = useState({ ...options, backend });
   const [search, find] = useState('');
   const [filter, filterBy] = useState(0);
   const [project, scope] = useState('');
@@ -231,17 +256,17 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     (a) => !a.machine && isGateway(a) && a.installed && (!a.connected || a.issue === 'main_unavailable'),
   );
   const direct = sessions.filter((t) => t.direct === 'main' && !lookup(t).machine && lookup(t).connected);
-  // A browser or peer already has an explicit, hand-picked list.
-  const hasClaw = rostered.some((a) => !a.machine && a.backend === 'openclaw' && mainChat(a));
-  const mirror = (t: Thread) => local && hasClaw && !lookup(t).machine && isMirror(t, lookup(t));
-  const secondary = (t: Thread) => local && !lookup(t).machine && (t.direct === 'other' || mirror(t));
+  const mirror = (t: Thread) => isMirror(t, lookup(t));
+  const runCount = sessions.filter(mirror).length;
+  const hidden = (t: Thread) => options.hideRuns && mirror(t);
+  const secondary = (t: Thread) => local && !lookup(t).machine && t.direct === 'other';
+  const initial = (t: Thread) => !hidden(t) && (!secondary(t) || pinned(t));
   const writableSources = sessions.filter((t) => lookup(t).connected && !lookup(t).machine);
   const [showRuns, toggleRuns] = useState(false);
   const thread = selected
     ? sessions.find((t) => addressOf(t) === selected)
-    : (sessions.find(
-        (t) => t.selected && (!secondary(t) || pinned(t)) && (local ? !lookup(t).machine : true),
-      ) ?? (local ? sessions.find((t) => !secondary(t) || pinned(t)) : undefined));
+    : (sessions.find((t) => t.selected && initial(t) && (local ? !lookup(t).machine : true)) ??
+      (local ? sessions.find(initial) : undefined));
   const current = thread && lookup(thread);
   const pending = grants.filter((g) => !g.thread && g.expires > now);
   const main = local && current && !current.machine ? mainChat(current) : undefined;
@@ -316,6 +341,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       projects.set(projectKey(t), [t.project.name, lookup(t).machine].filter(Boolean).join(' · '));
   const matches = sessions.filter(
     (t) =>
+      (showRuns ? mirror(t) : !hidden(t) && (!backend || lookup(t).backend === backend)) &&
       (!project || project === projectKey(t)) &&
       (secondary(t)
         ? [t.title, t.preview]
@@ -325,20 +351,50 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
   );
-  const visible = (t: Thread) =>
-    !secondary(t) ||
-    pinned(t) ||
-    thread === t ||
-    !!search.trim() ||
-    needing(t) ||
-    (mirror(t) && (!!project || showRuns));
+  const visible = (t: Thread) => !secondary(t) || pinned(t) || thread === t || !!search.trim() || needing(t);
   const predicates = [
     visible,
     (t: Thread) => local && !lookup(t).machine && lookup(t).connected && needing(t),
     (t: Thread) => lookup(t).connected && t.active && !needing(t),
     (t: Thread) => visible(t) && unread(t),
   ];
-  const result = matches.filter((t) => (!showRuns || mirror(t)) && predicates[filter](t));
+  const result = matches.filter(predicates[filter]);
+  if (options.order !== 'standard') result.sort(listOrder(pinned, local, options.order, unread));
+  function viewRuns(value: boolean) {
+    byAgent('');
+    scope('');
+    find('');
+    filterBy(0);
+    toggleRuns(value);
+    roster.current?.scrollTo({ top: 0 });
+    close();
+  }
+  function filterPanel() {
+    editOptions({ ...options, backend });
+    panel('filters');
+  }
+  function applyFilters() {
+    const { backend: agent, ...next } = editing;
+    void run(async () => {
+      if (local && (options.order !== next.order || options.hideRuns !== next.hideRuns)) {
+        try {
+          await api('inbox', { options: next });
+        } catch {
+          return warn('未能保存筛选设置，请重试。');
+        }
+      }
+      setOptions(next);
+      byAgent(agent);
+      if (thread && next.hideRuns && !options.hideRuns && mirror(thread) && !showRuns) {
+        const replacement = matches.find(
+          (t) => !mirror(t) && (!agent || lookup(t).backend === agent) && predicates[filter](t),
+        );
+        pick(replacement ? addressOf(replacement) : '');
+      }
+      roster.current?.scrollTo({ top: 0 });
+      close();
+    });
+  }
   function go(t: Thread) {
     revealFiles('');
     pick(addressOf(t));
@@ -347,9 +403,11 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     if (local && window.matchMedia('(pointer: fine)').matches)
       focusComposer({ key: identity(t), request: navigation.current });
   }
-  function openChat(t: Thread) {
+  // A newly connected agent is not yet in this render's roster.
+  function openChat(t: Thread, agent = lookup(t)) {
+    byAgent('');
     scope('');
-    toggleRuns(false);
+    toggleRuns(options.hideRuns && isMirror(t, agent));
     filterBy(0);
     find('');
     go(t);
@@ -401,10 +459,13 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   }
   function showAgent(a: Agent) {
     const main = mainChat(a);
-    if (main) return openChat(main);
+    if (main) return openChat(main, a);
     if (isGateway(a)) return warn(reason('main_unavailable'));
-    const recent = a.sessions.slice().sort((x, y) => y.updated - x.updated)[0];
-    if (recent) return openChat(recent);
+    const recent = a.sessions
+      .filter((t) => !options.hideRuns || !isMirror(t, a))
+      .sort((x, y) => y.updated - x.updated)[0];
+    if (recent) return openChat(recent, a);
+    if (a.sessions.length && !a.create) return viewRuns(true);
     if (!a.create) return warn('还没有可用的对话，请在原应用里打开一条对话。');
     panel('create');
     select(a.id);
@@ -430,7 +491,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       if (intent !== navigation.current) return;
       if (!next.agents.find((a) => a.id === created.id)?.sessions.some((t) => t.key === created.key))
         return warn('已创建，暂时还没同步到列表。请稍后刷新查看。');
-      openChat(created);
+      openChat(created, agent);
     });
   }
   const refreshButton = (
@@ -577,16 +638,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         <img src="/cat.svg" alt="" />
         Clawket
       </div>
-      <button
-        className={!project && !showRuns && !main ? 'selected' : ''}
-        onClick={() => {
-          scope('');
-          toggleRuns(false);
-          filterBy(0);
-          find('');
-          close();
-        }}
-      >
+      <button className={!project && !showRuns && !main ? 'selected' : ''} onClick={() => viewRuns(false)}>
         <MessagesSquare />
         所有对话
       </button>
@@ -615,6 +667,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               key={id}
               aria-pressed={project === id}
               onClick={() => {
+                byAgent('');
                 scope(project === id ? '' : id);
                 toggleRuns(false);
                 filterBy(0);
@@ -634,17 +687,11 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             </button>
           ))}
       </div>
-      {sessions.some(mirror) && (
+      {runCount > 0 && (
         <button
           className={'runs' + (showRuns ? ' selected' : '')}
           aria-pressed={showRuns}
-          onClick={() => {
-            scope('');
-            find('');
-            filterBy(0);
-            toggleRuns(!showRuns);
-            close();
-          }}
+          onClick={() => viewRuns(!showRuns)}
         >
           <HistoryIcon />
           OpenClaw 运行记录
@@ -720,15 +767,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             )}
             <h1 className="fill">{showRuns ? '运行记录' : projects.get(project) || '对话'}</h1>
             {(project || showRuns) && (
-              <button
-                className="subtle"
-                onClick={() => {
-                  scope('');
-                  toggleRuns(false);
-                  filterBy(0);
-                  find('');
-                }}
-              >
+              <button className="subtle" onClick={() => viewRuns(false)}>
                 全部对话
               </button>
             )}
@@ -766,12 +805,31 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                 }
               }}
             />
+            <button
+              className={
+                'listFilter' +
+                (backend || options.order !== 'standard' || options.hideRuns !== defaults.hideRuns
+                  ? ' changed'
+                  : '')
+              }
+              onClick={filterPanel}
+              aria-haspopup="dialog"
+              title="排序和筛选"
+              aria-label="排序和筛选"
+            >
+              <ListFilter />
+            </button>
             {refreshButton}
           </div>
+          {backend && (
+            <button className="agentChip" aria-label="清除 Agent 筛选" onClick={() => byAgent('')}>
+              {names[backend]} <X />
+            </button>
+          )}
           <div className="filters">
             {filters.map((name, i) => {
-              if ((!local && i === 1) || (showRuns && i === 1)) return null;
-              const count = matches.filter((t) => (!showRuns || mirror(t)) && predicates[i](t)).length;
+              if (!local && i === 1) return null;
+              const count = matches.filter(predicates[i]).length;
               return (
                 <button key={name} aria-pressed={i === filter} onClick={() => filterBy(i)}>
                   {name}
@@ -859,19 +917,18 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             )}
             {!!sessions.length && !result.length && (
               <Empty title={filter === 1 ? '暂时没有待办' : filter === 3 ? '暂时没有新变化' : '没有找到对话'}>
-                {filter === 3 && !search && !project ? (
+                {!showRuns &&
+                options.hideRuns &&
+                runCount > 0 &&
+                !search &&
+                !project &&
+                !filter &&
+                (!backend || backend === 'codex') ? (
+                  <button onClick={() => viewRuns(true)}>查看已隐藏的运行记录（{runCount}）</button>
+                ) : filter === 3 && !search && !project && !backend ? (
                   <p>新消息会出现在这里。</p>
                 ) : (
-                  <button
-                    onClick={() => {
-                      find('');
-                      filterBy(0);
-                      scope('');
-                      toggleRuns(false);
-                    }}
-                  >
-                    查看全部
-                  </button>
+                  <button onClick={() => viewRuns(false)}>查看全部</button>
                 )}
               </Empty>
             )}
@@ -1012,12 +1069,91 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               access: '设备与权限',
               web: '在网页上打开',
               forward: '转交给另一条对话',
+              filters: '排序和筛选',
               nav: '菜单',
               computers: '其他电脑',
             }[modal]
           }
         >
           <fieldset disabled={working}>
+            {modal === 'filters' && (
+              <form
+                className="inboxOptions"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  applyFilters();
+                }}
+              >
+                <label>
+                  排序
+                  <select
+                    value={editing.order}
+                    onChange={(e) =>
+                      editOptions({ ...editing, order: e.target.value as InboxPreferences['order'] })
+                    }
+                  >
+                    {Object.entries(orders).map(([id, text]) => (
+                      <option key={id} value={id}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!showRuns && (
+                  <>
+                    <label>
+                      Agent
+                      <select
+                        value={editing.backend}
+                        onChange={(e) =>
+                          editOptions({ ...editing, backend: e.target.value as typeof backend })
+                        }
+                      >
+                        <option value="">全部 Agent</option>
+                        {Object.entries(names)
+                          .filter(([id]) => editing.backend === id || rostered.some((a) => a.backend === id))
+                          .map(([id, name]) => (
+                            <option value={id} key={id}>
+                              {name}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <label>
+                      隐藏 OpenClaw 生成的 Codex 对话
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        checked={editing.hideRuns}
+                        onChange={(e) => editOptions({ ...editing, hideRuns: e.target.checked })}
+                      />
+                    </label>
+                    {runCount > 0 && (
+                      <button type="button" className="link" onClick={() => viewRuns(true)}>
+                        查看 OpenClaw 运行记录（{runCount}）<ChevronRight />
+                      </button>
+                    )}
+                  </>
+                )}
+                <div className="actions">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      editOptions({
+                        ...defaults,
+                        hideRuns: showRuns ? options.hideRuns : defaults.hideRuns,
+                        backend: '',
+                      })
+                    }
+                  >
+                    恢复默认
+                  </button>
+                  <button type="submit" className="primary">
+                    应用
+                  </button>
+                </div>
+              </form>
+            )}
             {modal === 'library' && (
               <>
                 <p>这里汇总了本次打开过的对话中的附件。选择对话查看原件。</p>

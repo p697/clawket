@@ -298,6 +298,19 @@ it('pins by opaque local identity across restarts without sharing pins or accept
         openBrowser: () => {},
       });
     const chat = open();
+    const preference = {
+      op: 'inbox',
+      options: { order: 'oldest', hideRuns: false, ignored: 'private-value' },
+    };
+    await chat.handle(chat.access.owner, preference, '');
+    await expect(
+      chat.handle(
+        chat.access.owner,
+        { ...preference, options: { order: 'constructor', hideRuns: true } },
+        '',
+      ),
+    ).rejects.toThrow(Denied);
+    expect(readFileSync(path, 'utf8')).not.toContain('private-value');
     const pin = { op: 'pin', ...scope, pinned: true };
     await chat.handle(chat.access.owner, pin, '');
     const g = chat.access.request();
@@ -306,9 +319,12 @@ it('pins by opaque local identity across restarts without sharing pins or accept
     await expect(chat.handle(chat.access.owner, { ...pin, key: 'missing' }, '')).rejects.toThrow(Denied);
     const guest = await chat.handle(g.token, { op: 'workspace' }, '');
     expect(JSON.stringify(guest)).not.toContain('"pinned"');
+    expect(guest).not.toHaveProperty('inbox');
+    await expect(chat.handle(g.token, preference, '')).rejects.toThrow(Denied);
     expect(readFileSync(path, 'utf8')).not.toContain('codex');
     const next = open();
     expect(await next.handle(next.access.owner, { op: 'workspace' }, '')).toMatchObject({
+      inbox: { order: 'oldest', hideRuns: false },
       agents: [{ sessions: [{ pinned: true }, { pinned: false }] }],
     });
     await next.handle(next.access.owner, { ...pin, pinned: false }, '');
