@@ -5,10 +5,15 @@ export const secret = () => randomBytes(32).toString('base64url');
 export class Denied extends Error {}
 export class Access {
   readonly owner = secret();
+  onRevoke?: (id: string) => void;
   private clients = new Map<string, Grant>();
 
   list(now = Date.now()) {
-    for (const [key, g] of this.clients) if (g.expires <= now) this.clients.delete(key);
+    for (const [key, g] of this.clients)
+      if (g.expires <= now) {
+        this.clients.delete(key);
+        this.onRevoke?.(g.id);
+      }
     return Array.from(this.clients.values());
   }
 
@@ -37,13 +42,22 @@ export class Access {
   }
 
   revoke(id: string) {
-    for (const [key, g] of this.clients) if (g.id === id) this.clients.delete(key);
+    for (const [key, g] of this.clients)
+      if (g.id === id) {
+        this.clients.delete(key);
+        this.onRevoke?.(g.id);
+      }
   }
 
   verify(token: string, thread?: string, send = false) {
     if (token === this.owner) return;
     const g = this.get(token);
-    if (!g.thread || !thread || (g.thread !== thread && !g.additional?.includes(thread)) || (send && !g.write))
+    if (
+      !g.thread ||
+      !thread ||
+      (g.thread !== thread && !g.additional?.includes(thread)) ||
+      (send && !g.write)
+    )
       throw new Denied();
   }
 }

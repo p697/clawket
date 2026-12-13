@@ -5,6 +5,8 @@ node_modules.hoisted-reset.*/
 .DS_Store
 coverage/
 .wrangler/
+apps/desktop/web/worker-configuration.d.ts
+apps/desktop/web/wrangler.*.local.jsonc
 *.tgz
 *.xcarchive
 *.tsbuildinfo

@@ -190,6 +190,7 @@ import { CLAWKET_GITHUB_REPO_URL } from './src/config/app-links';
 import type { PaywallEntry, ProFeature } from './src/utils/pro';
 
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
+import { WebAccessScreen } from './src/screens/Connection/WebAccessScreen';
 import { ConnectionsScreen } from './src/screens/Connection/ConnectionsScreen';
 import { DesignSystemScreen } from './src/screens/AccountSettings/DesignSystemScreen';
 import { ConnectionScreen } from './src/screens/Connection/ConnectionScreen';
@@ -1944,6 +1945,9 @@ function AppContent({
                     );
                   }}
                 </RootStack.Screen>
+                <RootStack.Screen name="WebAccess">
+                  {({ navigation }) => <WebAccessScreen onBack={navigation.goBack} />}
+                </RootStack.Screen>
                 <RootStack.Screen name="Connections">
                   {({ navigation }) => <ConnectionsScreen onBack={navigation.goBack}
                     onAdd={() => navigation.navigate('Onboarding', { presentation: 'modal' })}
@@ -1987,6 +1991,7 @@ function AppContent({
                 <RootStack.Screen name="AccountSettings" listeners={{ focus: checkBridgeRelease }}>
                   {({ navigation }) => (
                     <AccountSettingsScreen
+                      onOpenWeb={() => navigation.navigate('WebAccess')}
                       onUpgradeBridge={() => navigation.navigate('BridgeUpgrade')} bridgeUpdateAvailable={bridgeUpgradeIds.length > 0}
                       status={accountSettingsStatus}
                       connections={settingsConnections}

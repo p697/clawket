@@ -1,4 +1,3 @@
-import { createRoot } from 'react-dom/client';
 import { useEffect, useState, useRef } from 'react';
 import {
   Bell,
@@ -23,9 +22,12 @@ import {
   SlidersHorizontal,
   SquarePen,
 } from 'lucide-react';
-import { api, useConnection, Failure, reason } from './client';
+import type { ReactNode } from 'react';
+import type { Guest } from '../../mobile/src/web-access/guest';
+import { useConnection, Failure, reason } from './client';
 import { Avatar, Empty, Conversation } from './conversation';
 import { Popup } from './elements';
+import { WebPanel, LinkedPhone } from './web-panel';
 import { Brand, WelcomePanel } from './brand';
 import { AgentFilters, InboxEntry } from './inbox-view';
 import { Drafts, draftPreview, unresolved } from './outbox';
@@ -48,16 +50,18 @@ import './reading.css';
 
 const filters = ['全部', '进行中', '未读'];
 const commandKey = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl';
-function Welcome() {
-  const link = useConnection();
-  const { state, phase, offline, request, join, working } = link;
-  if (state) return <Home data={state} link={link} />;
+type WebMenu = (data: Workspace) => ReactNode;
+export function Welcome({ guest, menu }: { guest?: Guest; menu?: WebMenu }) {
+  const link = useConnection(guest);
+  const { api, state, phase, offline, request, join, working } = link;
+  if (state) return <Home data={state} link={link} menu={menu} />;
   if (phase === 'initial')
     return (
       <main className="welcome">
         <div className="locating" role="status">
           <Brand />
-          正在检查本机连接…
+          {offline ? '连接暂时中断，正在重试…' : link.hosted ? '正在载入对话…' : '正在检查本机连接…'}
+          {link.hosted && <button onClick={link.leave}>结束访问</button>}
         </div>
       </main>
     );
@@ -165,9 +169,17 @@ function ChooseProject({
   );
 }
 
-function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConnection> }) {
+function Home({
+  data,
+  link,
+  menu,
+}: {
+  data: Workspace;
+  link: ReturnType<typeof useConnection>;
+  menu?: WebMenu;
+}) {
   const { local, agents, machine, grants } = data;
-  const { offline, refresh, tick } = link;
+  const { api, offline, refresh, tick } = link;
   const connected = agents.filter((a) => a.connected);
   const locals = connected.filter((a) => !a.machine);
   const computers = agents.filter((a) => a.machine);
@@ -206,7 +218,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const approvalVersion = useRef(data.connections ?? 0);
   useEffect(() => {
     if (
-      (modal === 'access' || modal === 'computers' || modal === 'invite') &&
+      (modal === 'access' || modal === 'computers' || modal === 'invite' || modal === 'web') &&
       approvalVersion.current !== (data.connections ?? 0)
     ) {
       close();
@@ -292,11 +304,12 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   }, [rostered.length, computers.length]);
   const needsSetup = local && !started.current && !rostered.length && !computers.length;
   useEffect(() => {
-    if (grants.length || invite || ticket) {
+    if (grants.length || invite || ticket || data.webPhones?.length) {
+      time(Date.now());
       const id = setInterval(() => time(Date.now()), 1000);
       return () => clearInterval(id);
     }
-  }, [grants.length, invite, ticket]);
+  }, [grants.length, invite, ticket, data.webPhones?.length]);
   useEffect(() => {
     if (!selected && thread) pick(addressOf(thread));
     for (const t of sessions) {
@@ -475,7 +488,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       choices[0].projects.length
     )
       select(choices[0].id);
-    if (m === 'access' || m === 'computers') {
+    if (m === 'access' || m === 'computers' || m === 'web') {
       sendTo(thread && current?.connected && !current.machine ? identity(thread) : '');
       address(data.addresses?.[0] || '');
     }
@@ -650,6 +663,8 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       </>
     );
   }
+  const shareable = writableSources.find((t) => identity(t) === destination);
+  const validSelection = shareable && more.every((k) => writableSources.some((t) => identity(t) === k));
   const warning = error && (
     <div className="notice" role="alert">
       {error}
@@ -988,9 +1003,13 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       )}
       {!local && (
         <header className="browser">
-          <h1>
-            <Brand />
-          </h1>
+          {menu ? (
+            menu(data)
+          ) : (
+            <h1>
+              <Brand />
+            </h1>
+          )}
           <small>{data.write ? '允许发送' : '只读'} · 临时访问</small>
           <button
             onClick={() => {
@@ -1004,6 +1023,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       )}
       {thread && current ? (
         <Conversation
+          api={api}
           key={identity(thread)}
           focusRequest={
             composer?.key === identity(thread) && composer.request === navigation.current
@@ -1407,28 +1427,30 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                 </button>
               </>
             )}
-            {modal === 'web' && (
-              <>
-                <p>
-                  在浏览器中申请访问，再回到这里核对数字。只分享你选中的对话，默认只读，30 分钟后自动结束。
-                </p>
-                <p className="address">{data.url}</p>
-                {data.url?.startsWith('http:') && (
-                  <p>当前网址仅限这台电脑。要从其他地方访问，请先配置专用 HTTPS 入口。</p>
-                )}
-                <button
-                  className="primary wide"
-                  onClick={() =>
-                    run(async () => {
-                      await api('browser');
-                      panel('access');
-                    })
-                  }
-                >
-                  <Globe />
-                  打开本机浏览器
-                </button>
-              </>
+            {modal === 'web' && local && (
+              <WebPanel
+                phones={data.webPhones ?? []}
+                localUrl={data.url}
+                run={run}
+                refresh={refresh}
+                manage={() => panel('access')}
+                scope={
+                  validSelection && shareable
+                    ? {
+                        id: shareable.id,
+                        key: shareable.key,
+                        scope: destination,
+                        connections: approvalVersion.current,
+                        epoch: lookup(shareable).epoch,
+                        additional: more,
+                      }
+                    : undefined
+                }
+                selection={picker(destination, more, (target, other) => {
+                  sendTo(target);
+                  extras(other);
+                })}
+              />
             )}
             {modal === 'access' && (
               <>
@@ -1440,14 +1462,24 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                   </span>
                   <ChevronRight />
                 </button>
-                {!grants.length && (
-                  <>
-                    <p>当前没有浏览器访问这台电脑。</p>
-                    <button className="secondary" onClick={() => panel('web')}>
-                      在网页上打开
-                    </button>
-                  </>
-                )}
+                <button className="secondary" onClick={() => panel('web')}>
+                  <Globe />
+                  在网页上打开
+                </button>
+                {data.webPhones?.map((phone) => (
+                  <LinkedPhone
+                    key={phone.id}
+                    phone={phone}
+                    now={now}
+                    remove={() =>
+                      void run(async () => {
+                        await api('forgetPhone', { phone: phone.id });
+                        await refresh();
+                      })
+                    }
+                  />
+                ))}
+                {!grants.length && <p>当前没有浏览器访问这台电脑。</p>}
                 {grants.map((g) => {
                   const {
                     target,
@@ -1463,7 +1495,8 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                             {!!g.additional?.length && ' 等 ' + (g.additional.length + 1) + ' 条对话'}
                           </strong>
                           <p>
-                            {g.peer ? '电脑' : '浏览器'} {g.code} · {g.write ? '允许发送' : '只读'} · 剩余{' '}
+                            {g.peer ? '电脑' : '浏览器'} {g.webCode ?? g.code} ·{' '}
+                            {g.write ? '允许发送' : '只读'} · 剩余{' '}
                             {Math.max(0, Math.ceil((g.expires - now) / 60000))} 分钟
                           </p>
                         </>
@@ -1751,4 +1784,3 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     </main>
   );
 }
-createRoot(document.getElementById('root')!).render(<Welcome />);

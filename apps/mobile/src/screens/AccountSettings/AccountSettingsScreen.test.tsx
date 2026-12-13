@@ -425,3 +425,10 @@ describe('AccountSettingsScreen', () => {
     ]);
   });
 });
+
+it('opens web access from settings before any agent is connected', () => {
+  const onOpenWeb = jest.fn();
+  const view = render(<AccountSettingsScreen {...createProps({ connections: [], onOpenWeb })} />);
+  fireEvent.press(view.getByTestId('account-settings-web'));
+  expect(onOpenWeb).toHaveBeenCalledTimes(1);
+});

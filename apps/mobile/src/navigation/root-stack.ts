@@ -69,6 +69,7 @@ export type RootStackParamList = {
     profileDocument?: { id: string; name: string };
   };
   Connections: undefined;
+  WebAccess: undefined;
   Connection: { connectionId: string };
   AccountSettings: undefined;
   DesignSystem: undefined;
@@ -94,6 +95,7 @@ export const ROOT_ROUTE_NAMES = [
   'AgentSettings',
   'AgentSettingsSection',
   'Connections',
+  'WebAccess',
   'Connection',
   'AccountSettings',
   'DesignSystem',

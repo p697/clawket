@@ -49,7 +49,16 @@ export type Agent = Device & {
   create: boolean;
   images: boolean;
 };
+export type WebPhone = {
+  id: string;
+  code: string;
+  count: number;
+  write: boolean;
+  expires: number;
+  online: boolean;
+};
 export type Grant = {
+  webCode?: string;
   peer?: boolean;
   id: string;
   expires: number;
@@ -65,6 +74,7 @@ export type Workspace = {
   url?: string;
   addresses?: string[];
   grants: Grant[];
+  webPhones?: WebPhone[];
   agents: Agent[];
   version: number;
   connections?: number;

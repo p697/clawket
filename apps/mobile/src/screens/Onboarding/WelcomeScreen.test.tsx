@@ -49,8 +49,10 @@ jest.mock('lucide-react-native', () => ({ ArrowUpRight: () => null, ChevronUp: (
 
 jest.mock('../../services/analytics/events', () => ({ analyticsEvents: { onboardingDemo: jest.fn() } }));
 
+let mockScheme = 'light';
 jest.mock('../../theme', () => ({
   useAppTheme: () => ({
+    resolvedScheme: mockScheme,
     theme: { colors: { canvas: '#ffffff', ink: '#111113', inkSecondary: '#6b6b72', line: '#e6e6ea' } },
   }),
 }));
@@ -111,7 +113,7 @@ describe('WelcomeScreen', () => {
     expect(WELCOME_AGENTS.map((agent) => agent.platform)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness']);
     const discs = view.UNSAFE_getAllByType('PlatformDisc' as unknown as React.ComponentType);
     expect(discs.map((disc) => disc.props.platform)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness']);
-    expect(view.getByTestId('welcome-train', { includeHiddenElements: true }).props.resizeMode).toBe('cover');
+    expect(view.getByTestId('welcome-breeze', { includeHiddenElements: true }).props.resizeMode).toBe('cover');
     expect(view.queryByTestId('welcome-agent-names')).toBeNull();
     expect(view.getByTestId('welcome-agents').props.accessibilityLabel).toContain('DeepSeek Harness');
     fireEvent.press(view.getByTestId('welcome-agents'));
@@ -140,6 +142,22 @@ describe('WelcomeScreen', () => {
     expect(isWide()).toBe(false);
     fireEvent(view.getByTestId('welcome-screen'), 'layout', { nativeEvent: { layout: { width: 568, height: 320 } } });
     expect(isWide()).toBe(true);
+  });
+
+  it('keeps the welcome action in place as the artwork changes with the appearance', () => {
+    const props = { onConnect: jest.fn() };
+    const view = render(<WelcomeScreen {...props} />);
+    const artwork = () => view.getByTestId('welcome-breeze', {includeHiddenElements: true}).props.source;
+    const action = view.getByTestId('welcome-connect');
+    expect(artwork()).toBe(311);
+    try {
+      mockScheme = 'dark';
+      view.rerender(<WelcomeScreen {...props} />);
+      expect(artwork()).toBe(312);
+      expect(view.getByTestId('welcome-connect')).toBe(action);
+    } finally {
+      mockScheme = 'light';
+    }
   });
 
   it('gives the connect button room on a short phone and restores the full cover on resize', () => {

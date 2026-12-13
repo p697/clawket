@@ -4,7 +4,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { Languages, Cable, Palette, CircleHelp, Info, SunMoon, Image, MonitorUp } from 'lucide-react-native';
+import { Languages, Cable, Globe, Palette, CircleHelp, Info, SunMoon, Image, MonitorUp } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -50,6 +50,7 @@ export type AccountSettingsScreenProps = Readonly<{
   onRetry?: () => void;
   onOpenAction: (action: AccountSettingsAction) => void;
   onOpenConnection: (connectionId: string) => void;
+  onOpenWeb?: () => void;
   /** Opens the permanent Bridge version and update guide. */
   onUpgradeBridge?: () => void;
   bridgeUpdateAvailable?: boolean;
@@ -171,6 +172,7 @@ export function AccountSettingsScreen({
   debugMode = false,
   onBack,
   onOpenSection,
+  onOpenWeb,
   onUpgradeBridge,
   bridgeUpdateAvailable,
   onRetry,
@@ -238,6 +240,14 @@ export function AccountSettingsScreen({
                   <SettingsRow testID={entry.section === 'language' ? 'account-settings-app-language' : `account-settings-category-${entry.section}`} title={entry.title}
                     value={entry.value} leading={<SettingsIcon icon={entry.icon} tone="neutral" size={20} strokeWidth={1.75} />}
                     showChevron onPress={() => entry.section === 'language' ? setPreference('app-language') : onOpenSection?.(entry.section)} />
+                  {entry.section === 'connections' && onOpenWeb ? (
+                    <>
+                      <SettingsDivider inset="icon" />
+                      <SettingsRow testID="account-settings-web" title={t('Clawket Web')}
+                        leading={<SettingsIcon icon={Globe} tone="neutral" size={20} strokeWidth={1.75} />}
+                        showChevron onPress={onOpenWeb} />
+                    </>
+                  ) : null}
                   {entry.section === 'connections' && onUpgradeBridge ? (
                     <>
                       <SettingsDivider inset="icon" />

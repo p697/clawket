@@ -44,7 +44,7 @@ import {
   names,
   isGateway,
 } from './model';
-import { api, Failure } from './client';
+import { type api as call, Failure } from './client';
 import {
   bridgeReset,
   historyOverlap,
@@ -97,6 +97,7 @@ function Preview({ item }: { item: FilePart }) {
   return <p>这种文件暂不能预览，请回到原项目中查看。</p>;
 }
 export function Conversation({
+  api,
   agent,
   thread: t,
   pinned,
@@ -119,6 +120,7 @@ export function Conversation({
   indexFiles,
   read,
 }: {
+  api: typeof call;
   agent: Agent;
   thread: Thread;
   pinned: boolean;
@@ -170,21 +172,27 @@ export function Conversation({
     return () => clearTimeout(timer);
   }, [copied]);
   const priorAnchor = useRef<string | undefined>(undefined);
-  const reader = useMemo(() => new SingleReader(), [offline, epoch]);
-  const alive = useRef(true);
+  const historyReader = useRef<SingleReader | undefined>(undefined);
+  const alive = useRef(false);
   const online = useRef(!offline);
   const freshRow = useRef(t);
   useLayoutEffect(() => {
     online.current = !offline;
     freshRow.current = t;
   });
-  useLayoutEffect(
-    () => () => {
+  // Activity preserves drafts and the scroll position while disconnecting
+  // effects. A reader closed during a switch must never receive new work,
+  // and replies from its last in-flight request cannot replace fresh history.
+  useLayoutEffect(() => {
+    alive.current = true;
+    const reader = new SingleReader();
+    historyReader.current = reader;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
-  useLayoutEffect(() => () => reader.close(), [reader]);
+      reader.close();
+      historyReader.current = undefined;
+    };
+  }, [offline, epoch]);
   const [h, set] = useState<History>();
   const [pages, prepend] = useState<HistoryMessage[]>([]);
   const [cursor, older] = useState<string>();
@@ -301,7 +309,8 @@ export function Conversation({
     pageGeneration.current++;
   }, [offline, epoch]);
   useEffect(() => {
-    if (offline) return;
+    const reader = historyReader.current;
+    if (offline || !reader) return;
     reader.request(async () => {
       if (!online.current) return;
       try {

@@ -57,7 +57,7 @@ type IntroLayout = 'wide' | 'stack' | 'short' | 'landscape';
 
 export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Props): React.JSX.Element {
   const { t } = useTranslation('config');
-  const { theme: { colors } } = useAppTheme();
+  const { theme: { colors }, resolvedScheme } = useAppTheme();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const [layoutMode, setLayoutMode] = React.useState<IntroLayout>('stack');
@@ -86,7 +86,7 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
           <Companion size={IconSize.lg} />
           <Text style={[styles.brand, { color: colors.ink }]}>{t('Clawket')}</Text>
         </View>
-        {onSettings && !onClose ? <FloatingButton icon={Settings} appearance="plain" onPress={onSettings} accessibilityLabel={t('Settings')} /> : null}
+        {onSettings && !onClose ? <FloatingButton testID="welcome-settings" icon={Settings} appearance="plain" onPress={onSettings} accessibilityLabel={t('Settings')} /> : null}
         {onClose ? <FloatingButton icon={X} appearance="plain" onPress={onClose} accessibilityLabel={t('Close', { ns: 'common' })} /> : null}
       </View>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Space.lg) }]} showsVerticalScrollIndicator={false}>
@@ -100,7 +100,10 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
             style={[styles.artwork, wide && styles.column, layoutMode === 'short' && styles.shortArt,
               layoutMode === 'landscape' && styles.sideArt, { backgroundColor: colors.surface }]}
           >
-            <Image testID="welcome-train" source={require('../../../assets/companion/last-train.jpg')}
+            <Image testID="welcome-breeze"
+              source={resolvedScheme === 'dark'
+                ? require('../../../assets/companion/breeze-dusk.jpg')
+                : require('../../../assets/companion/breeze.jpg')}
               resizeMode="cover" style={styles.image} fadeDuration={0} />
           </Animated.View>
           <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(Motion.duration.slow)}
@@ -233,13 +236,15 @@ const styles = StyleSheet.create({
   brand: { fontSize: FontSize.title, lineHeight: LineHeight.title, fontWeight: FontWeight.semibold },
   content: { flexGrow: 1, alignItems: 'center', paddingHorizontal: Space.xl, paddingTop: Space.sm },
   introduction: { flexGrow: 1, width: '100%', maxWidth: 480, gap: Space.xl },
-  shortIntro: { gap: Space.lg },
-  shortArt: { aspectRatio: 1.85 },
+  shortIntro: { gap: Space.md },
+  // Keep both the cat and the plane in the centre crop and make room
+  // for the demo, setup guide and open-source link on a 320 × 568 screen.
+  shortArt: { aspectRatio: 2.32 },
   // Short landscape phones keep the six marks together in the wider column.
-  sideArt: { aspectRatio: 1.15 },
+  sideArt: { aspectRatio: 1.32 },
   sideCopy: { minWidth: 272 },
   shortCopy: { gap: Space.sm },
-  shortActions: { paddingTop: Space.sm },
+  shortActions: { paddingTop: Space.xs },
   wide: { flexDirection: 'row', maxWidth: 960, alignItems: 'center', gap: Space.xxl },
   column: { flex: 1, width: undefined },
   artwork: { width: '100%', aspectRatio: 1.36, borderRadius: Radius.xl, overflow: 'hidden' },

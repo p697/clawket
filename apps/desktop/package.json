@@ -8,7 +8,12 @@
   "scripts": {
     "build": "node build.mjs",
     "start": "npm run build && electron .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && npm run web:typecheck",
+    "web:types": "wrangler types web/worker-configuration.d.ts --config web/wrangler.jsonc --no-install-skills",
+    "web:typecheck": "npm run web:types && tsc -p web/tsconfig.json",
+    "web:build": "node build.mjs --web",
+    "web:smoke": "npm run web:build && node tests/web-smoke.mjs",
+    "web:renderer": "npm run web:build && node tests/web-renderer.cjs",
     "test": "vitest run --maxWorkers=2",
     "test:renderer": "node tests/renderer-smoke.cjs"
   },

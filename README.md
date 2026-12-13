@@ -31,7 +31,7 @@ Clawket is an open-source iOS and Android app for the AI agents running on your 
 
 The screenshots above show Clawket 3.0. Store versions may differ.
 
-**Clawket 4.0 in development.** Open a conversation on your phone or desktop, select an agent by its avatar, and jump to a chapter in a long reply. Questions and approvals stay visible until you handle them. You can also let a browser view selected chats temporarily. Access starts read-only. See the [desktop and browser guide](./docs/4.0/desktop-web.md) and [interface design](./docs/4.0/monochrome.md) in Chinese.
+**Clawket 4.0 in development.** Open a conversation on your phone or desktop, select an agent by its avatar, and jump to a chapter in a long reply. Questions and approvals stay visible until you handle them. Open [Clawket Web](https://web.clawket.ai/) to continue selected chats for up to 30 minutes. Access starts read-only. See the [desktop and browser guide](./docs/4.0/desktop-web.md) and [interface design](./docs/4.0/monochrome.md) in Chinese.
 
 ## What you can do
 
@@ -89,7 +89,7 @@ npm exec --workspace apps/mobile -- expo prebuild --platform android
 npm run mobile:dev:android
 ```
 
-To try the Electron desktop app, run `npm run desktop:start` after `npm ci` from the repository root. Sign in to the agent you want to use on that computer. To continue in a browser, open the browser option under Devices and Connections, then confirm the browser request and select the chats on the desktop.
+To try the Electron desktop app, run `npm run desktop:start` after `npm ci` from the repository root. Sign in to the agent you want to use on that computer. Copy the one-time code from Clawket Web. On the desktop, open Devices & Access → Open on web, paste the code, compare the digits and choose the chats. You can also link a phone here to approve future visits within that selection.
 
 Optional public configuration is documented in [`apps/mobile/.env.example`](./apps/mobile/.env.example). Copy it to `apps/mobile/.env.local` to configure your build. Provider secrets belong on the server, never in `EXPO_PUBLIC_*` values.
 
