@@ -3,7 +3,7 @@ import { SingleReader, retainLocalRows } from '../src/continuity';
 import { pendingTimeline, historyOverlap, sameTranscript } from '../src/transcript';
 import { history } from '../src/conversations';
 import { Drafts, changedSource, draftPreview } from '../src/outbox';
-import { isMirror, listOrder, previewText } from '../src/inbox';
+import { canRespond, isMirror, listOrder, previewText } from '../src/inbox';
 import { Chat } from '../src/chat';
 import { Denied } from '../src/access';
 import { identity, type Workspace, type Agent, type Host, type Thread } from '../src/model';
@@ -36,6 +36,16 @@ const host = (agents: Agent[], local = true): Workspace => ({
   write: true,
   version: 1,
   grants: [],
+});
+
+it('only reminds the owner about connected, local questions and approvals regardless of read time', () => {
+  const question = { ...thread, attention: 'input' as const, previous: thread.updated };
+  expect(canRespond(question, local, true)).toBe(true);
+  expect(canRespond({ ...thread, attention: 'approval' }, local, true)).toBe(true);
+  expect(canRespond({ ...thread, previous: 0, active: true }, local, true)).toBe(false);
+  expect(canRespond(question, local, false)).toBe(false);
+  expect(canRespond(question, { ...local, machine: 'Other' }, true)).toBe(false);
+  expect(canRespond(question, { ...local, connected: false }, true)).toBe(false);
 });
 
 describe('retaining the local reading surface', () => {

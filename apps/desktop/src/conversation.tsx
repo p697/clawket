@@ -115,7 +115,7 @@ export function Conversation({
   pinned: boolean;
   togglePin?: () => Promise<void>;
   switchChat?: () => void;
-  focusRequest?: number;
+  focusRequest?: { request: number; review: boolean };
   local: boolean;
   write: boolean;
   machine: string;
@@ -216,7 +216,12 @@ export function Conversation({
   };
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (!focusRequest || !h || document.querySelector('dialog[open], input:focus, textarea:focus')) return;
+    if (!focusRequest || !h) return;
+    if (focusRequest.review) {
+      list.current?.querySelector('fieldset .request')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (document.querySelector('dialog[open], input:focus, textarea:focus')) return;
     input.current?.focus({ preventScroll: true });
   }, [focusRequest, !!h]);
   const upload = useRef<HTMLInputElement>(null);

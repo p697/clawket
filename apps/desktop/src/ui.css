@@ -520,7 +520,8 @@ dialog:has(.inboxOptions) {
   width: 16px;
 }
 .filters {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1.25fr 1fr;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
@@ -538,13 +539,6 @@ dialog:has(.inboxOptions) {
   white-space: nowrap;
   border-radius: 10px;
 }
-.filters:has(> :nth-child(4)) {
-  display: grid;
-  grid-template-columns: 0.9fr 1.5fr 1.5fr 1.2fr;
-}
-.filters:has(> :nth-child(4)) button {
-  padding-inline: 2px;
-}
 .filters button[aria-pressed='true'] {
   background: var(--pale);
   font-weight: 550;
@@ -555,8 +549,13 @@ dialog:has(.inboxOptions) {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.filters .pendingCount {
+.banner.attention {
+  width: calc(100% - 20px);
+  background: var(--cream);
   color: var(--warn);
+  margin: 0 10px 6px;
+  padding: 10px 12px;
+  font-size: 14px;
 }
 .badge,
 .entry em {
