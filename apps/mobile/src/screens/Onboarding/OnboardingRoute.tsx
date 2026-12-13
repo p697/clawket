@@ -71,7 +71,7 @@ export type OnboardingRouteProps = NavigationProps & Readonly<{
     backendKind: PairableBackendKind;
     lengthOk: boolean;
   }) => void;
-  onScanQrTapped?: (backendKind: PairableBackendKind) => void;
+  onScanQrTapped?: (backendKind: PairableBackendKind | 'any') => void;
   /** A pairing started here ended in an error the page shows. Fixed categories only. */
   onPairingFailed?: (input: {
     backendKind: PairableBackendKind;
@@ -135,6 +135,7 @@ export function OnboardingRoute({
   const { isPro, requirePro } = useProPaywall();
   const environment: RelayServiceEnvironment = debugMode ? 'preview' : 'production';
   const initialBackend = normalizePairableBackendKind(route.params?.initialBackend);
+  const [showGuides, setShowGuides] = useState(false);
   const [setupVisible, setSetupVisible] = useState(Boolean(route.params?.presentation === 'modal' || route.params?.initialBackend || route.params?.pairingUrl));
   const [operation, setOperation] = useState<PairingOperation>(() => ({
     ...INITIAL_OPERATION,
@@ -148,6 +149,7 @@ export function OnboardingRoute({
   const lastActionKindRef = useRef<PairingActionKind | null>(null);
   // The scanner entry that delivered the last QR: a backend step's scoped scan, or the home's.
   const lastScanEntryRef = useRef<'backend' | 'any'>('backend');
+  const [cameraDenied, setCameraDenied] = useState(0);
   const [freshAttempt, setFreshAttempt] = useState(0);
 
   const canBeginPairing = useCallback((onContinue?: () => void): boolean => {
@@ -325,6 +327,7 @@ export function OnboardingRoute({
         pairingReason: undefined,
       }));
       void openGatewayScanner({
+        onPermissionDenied: () => setCameraDenied(count => count + 1),
         onScanned: (result) => {
           lastScanEntryRef.current = 'backend';
           return connectScannedPayloadRef.current(result, expectedBackendKind);
@@ -340,8 +343,10 @@ export function OnboardingRoute({
   const scanAnyQr = useCallback(() => {
     const perform = () => {
       if (pairingRequestInFlightRef.current) return;
+      onScanQrTapped?.('any');
       setOperation((current) => ({ ...current, active: false, errorCode: undefined }));
       void openGatewayScanner({
+        onPermissionDenied: () => setCameraDenied(count => count + 1),
         onScanned: (result) => {
           const backendKind = resolvePairingPayloadBackend(result);
           if (!backendKind) {
@@ -355,7 +360,7 @@ export function OnboardingRoute({
     };
     if (!canBeginPairing(perform)) return;
     perform();
-  }, [canBeginPairing, openGatewayScanner, t]);
+  }, [canBeginPairing, onScanQrTapped, openGatewayScanner, t]);
 
   const connectFromPairingLink = useCallback(async (url: string, expectedBackendKind = initialBackend) => {
     const perform = async () => {
@@ -491,7 +496,8 @@ export function OnboardingRoute({
     ?? (route.params?.presentation === 'modal' ? navigation.goBack : undefined);
 
   if (!setupVisible && !operation.active && !operation.errorCode && !route.params?.pairingUrl) {
-    return <WelcomeScreen onSettings={() => navigation.navigate('AccountSettings')} onConnect={() => setSetupVisible(true)} onClose={close} />;
+    return <WelcomeScreen onSettings={() => navigation.navigate('AccountSettings')} onConnect={() => setSetupVisible(true)}
+      onGuides={() => { setShowGuides(true); setSetupVisible(true); }} onClose={close} />;
   }
 
   return (
@@ -500,11 +506,14 @@ export function OnboardingRoute({
       status={status}
       environment={environment}
       pairingCommand={getOnboardingPairingCommand(environment)}
+      showGuidesFirst={showGuides}
+      cameraDenied={cameraDenied}
       freshAttempt={freshAttempt}
       onViewed={onViewed}
       onClose={close ?? (() => {
         requestIdRef.current += 1;
         setOperation({ ...INITIAL_OPERATION, backendKind: initialBackend });
+        setShowGuides(false);
         setSetupVisible(false);
       })}
       onCopyCommand={async (command, copied) => {

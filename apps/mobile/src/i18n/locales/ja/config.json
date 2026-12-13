@@ -1,4 +1,11 @@
 {
+  "Try a demo": "デモを試す",
+  "Demo · No files will change": "デモ · ファイルは変更されません",
+  "Organize my screenshots.": "スクリーンショットを整理して。",
+  "Send this sample task to the demo agent.": "このタスクをデモ用のエージェントに送ってみましょう。",
+  "I found 12 screenshots. Move them into a new folder?": "スクリーンショットが12枚あります。新しいフォルダに移動しますか？",
+  "Done. All 12 screenshots are in one folder.": "12枚のスクリーンショットを1つのフォルダにまとめました。",
+  "Copy pairing command": "ペアリングコマンドをコピー",
   "This project is open source.": "このプロジェクトはオープンソースです",
   "Clawket will not store your data on its servers.": "Clawket はあなたのデータをサーバーに保存しません。",
   "Tools": "ツール",

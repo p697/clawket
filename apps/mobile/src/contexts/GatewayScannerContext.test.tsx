@@ -234,6 +234,20 @@ describe('GatewayScannerProvider pairing persistence', () => {
     expect(mockHideOverlay).toHaveBeenCalledTimes(1);
   });
 
+  it('distinguishes denied permission from a cancelled photo and never claims a QR', async () => {
+    const step = jest.spyOn(analyticsEvents, 'gatewayScanStep').mockImplementation(() => undefined);
+    const onScanned = jest.fn();
+    render(<GatewayScannerProvider><CaptureScanner /></GatewayScannerProvider>);
+    mockGetCameraPermissions.mockResolvedValueOnce({ granted: false, canAskAgain: false });
+    const onPermissionDenied = jest.fn();
+    await act(async () => { await scanner?.openGatewayScanner({ onScanned, onPermissionDenied }); });
+    expect(onPermissionDenied).toHaveBeenCalledTimes(1);
+    expect(step.mock.calls).toEqual([['denied']]);
+    expect(onScanned).not.toHaveBeenCalled();
+    expect(mockClaimRelayPairing).not.toHaveBeenCalled();
+    step.mockRestore();
+  });
+
   it('closes the camera before the photo library opens and keeps the opener callbacks', async () => {
     mockScanFromUrl.mockResolvedValue([{
       data: JSON.stringify({

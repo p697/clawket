@@ -1,4 +1,11 @@
 {
+  "Try a demo": "Попробовать демо",
+  "Demo · No files will change": "Демо · Файлы не изменятся",
+  "Organize my screenshots.": "Разбери мои скриншоты.",
+  "Send this sample task to the demo agent.": "Отправьте пример задания демо-агенту.",
+  "I found 12 screenshots. Move them into a new folder?": "Нашлось 12 скриншотов. Переместить их в новую папку?",
+  "Done. All 12 screenshots are in one folder.": "Готово. Все 12 скриншотов в одной папке.",
+  "Copy pairing command": "Скопировать команду сопряжения",
   "This project is open source.": "Это проект с открытым исходным кодом.",
   "Clawket will not store your data on its servers.": "Clawket не будет хранить ваши данные на своих серверах.",
   "Tools": "Инструменты",

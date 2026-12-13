@@ -23,6 +23,9 @@ const SPEC_EVENT_PROPERTIES: Readonly<Record<string, ReadonlyArray<string>>> = {
   channel_dm_scope_changed: ['scope'],
   channel_account_toggled: ['channel', 'enabled'],
   onboarding_viewed: ['source'],
+  onboarding_demo: ['action'],
+  gateway_scan_step: ['step'],
+  chat_live_reply_completed: [],
   pairing_code_submitted: ['length_ok'],
   onboarding_agent_prompt_copied: ['backend'],
   onboarding_docs_opened: ['backend', 'target'],
@@ -537,3 +540,10 @@ test('paywall entry and gate exposure keep fixed categories only', () => {
   expect(sanitizeAnalyticsEventProperties('pro_gate_viewed', { feature: 'agent:main:secret' })).toEqual({ feature: 'other' });
 });
 
+
+it('records only bounded setup categories and no chat or QR data', () => {
+  expect(sanitizeAnalyticsEventProperties('gateway_scan_step', { step: 'invalid', data: 'private' })).toEqual({ step: 'invalid' });
+  expect(sanitizeAnalyticsEventProperties('gateway_scan_step', { step: 'private' })).toEqual({ step: 'other' });
+  expect(sanitizeAnalyticsEventProperties('onboarding_demo', { action: 'private' })).toEqual({ action: 'other' });
+  expect(sanitizeAnalyticsEventProperties('chat_live_reply_completed', { text: 'private' })).toEqual({});
+});

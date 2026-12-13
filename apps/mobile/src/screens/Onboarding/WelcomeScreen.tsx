@@ -1,7 +1,7 @@
 import React from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Platform, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-reanimated';
-import { ArrowUpRight, ChevronDown, ChevronUp, Settings, X } from 'lucide-react-native';
+import { ArrowUpRight, ChevronDown, ChevronUp, FolderCheck, Images, Settings, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../../theme';
@@ -11,13 +11,17 @@ import { Button } from '../../components/ui/Button';
 import { FloatingButton } from '../../components/ui/FloatingButton';
 import { PlatformDisc, type PlatformKind } from '../../components/ui/PlatformMark';
 import { CLAWKET_GITHUB_REPO_URL } from '../../config/app-links';
+import { analyticsEvents } from '../../services/analytics/events';
 import { openExternalUrl } from '../../utils/openExternalUrl';
 
 type Props = {
   onConnect: () => void;
+  onGuides?: () => void;
   onClose?: () => void;
   onSettings?: () => void;
 };
+
+const DEMO_AGENT = { platform: 'codex', name: 'Codex' } as const;
 
 /**
  * The agent products a new user can pair, in the backend chooser's order (owner decision
@@ -26,7 +30,7 @@ type Props = {
 export const WELCOME_AGENTS: ReadonlyArray<Readonly<{ platform: PlatformKind; name: string }>> = [
   { platform: 'openclaw', name: 'OpenClaw' },
   { platform: 'hermes', name: 'Hermes' },
-  { platform: 'codex', name: 'Codex' },
+  DEMO_AGENT,
   { platform: 'claude-code', name: 'Claude Code' },
   { platform: 'pi', name: 'Pi' },
   { platform: 'deepseek-harness', name: 'DeepSeek Harness' },
@@ -51,7 +55,7 @@ const SHORT_INTRO = 620;
 const COMPACT_SPLIT = 480;
 type IntroLayout = 'wide' | 'stack' | 'short' | 'landscape';
 
-export function WelcomeScreen({ onConnect, onClose, onSettings }: Props): React.JSX.Element {
+export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Props): React.JSX.Element {
   const { t } = useTranslation('config');
   const { theme: { colors } } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -61,6 +65,12 @@ export function WelcomeScreen({ onConnect, onClose, onSettings }: Props): React.
   const short = layoutMode === 'short' || layoutMode === 'landscape';
   const [expanded, setExpanded] = React.useState(false);
   const Disclosure = expanded ? ChevronUp : ChevronDown;
+  const [demo, setDemo] = React.useState(false);
+  const closeDemo = React.useCallback(() => {
+    analyticsEvents.onboardingDemo('close');
+    setDemo(false);
+  }, []);
+  if (demo) return <PairingDemo onClose={closeDemo} onConnect={onConnect} />;
   return (
     <View testID="welcome-screen"
       onLayout={({ nativeEvent: { layout } }) => {
@@ -132,6 +142,9 @@ export function WelcomeScreen({ onConnect, onClose, onSettings }: Props): React.
             </Text> : null}
             <View style={[styles.actions, short && styles.shortActions]}>
               <Button testID="welcome-connect" size="lg" multiline label={t('Connect a computer')} onPress={onConnect} />
+              <Button testID="welcome-demo" variant="secondary" multiline label={t('Try a demo')}
+                onPress={() => { analyticsEvents.onboardingDemo('open'); setDemo(true); }} />
+              {onGuides && <Button testID="welcome-guides" variant="text" multiline label={t('No agent yet?')} onPress={onGuides} />}
               <Button
                 testID="welcome-open-source"
                 label={t('Clawket is open source')}
@@ -149,7 +162,71 @@ export function WelcomeScreen({ onConnect, onClose, onSettings }: Props): React.
   );
 }
 
+/** A local example, deliberately outside the runtime, permissions and conversation history. */
+function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: () => void }) {
+  const { t } = useTranslation('config');
+  const { theme: { colors } } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const [step, setStep] = React.useState<'task' | 'approval' | 'done'>('task');
+  React.useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
+    return () => subscription.remove();
+  }, [onClose]);
+  return (
+    <View testID="welcome-example" style={[styles.screen, { backgroundColor: colors.canvas, paddingTop: insets.top,
+      paddingLeft: insets.left, paddingRight: insets.right }]}>
+      <View style={styles.header}>
+        <View style={styles.wordmark}>
+          <Companion size={IconSize.lg} />
+          <Text style={[styles.brand, { color: colors.ink }]}>{t('Clawket')}</Text>
+        </View>
+        <FloatingButton icon={X} appearance="plain" onPress={onClose} accessibilityLabel={t('Close', { ns: 'common' })} />
+      </View>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Space.lg) }]}>
+        <View style={styles.introduction}>
+          <Text accessibilityRole="header" style={[styles.subtitle, { color: colors.inkSecondary }]}>{t('Demo · No files will change')}</Text>
+          <View style={[styles.bubble, { backgroundColor: colors.surface }]}>
+            <Text style={[styles.body, { color: colors.ink }]}>{t('Organize my screenshots.')}</Text>
+          </View>
+          {step !== 'task' && <View style={styles.answer}>
+            <PlatformDisc platform={DEMO_AGENT.platform} size={MARK_SIZE} glyph={MARK_GLYPH} />
+            <Text style={[styles.brand, { color: colors.ink }]}>{DEMO_AGENT.name}</Text>
+          </View>}
+          {step !== 'task' && (
+            <View style={[styles.answer, styles.files, { backgroundColor: colors.surface }]} accessible={false}
+              accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              {step === 'done' ? <FolderCheck size={IconSize.lg} color={colors.ink} />
+                : <Images size={IconSize.lg} color={colors.ink} />}
+              <Text style={[styles.body, { color: colors.ink }]}>{step === 'done' ? 'PNG/' : '*.png'}</Text>
+              <Text style={[styles.count, { color: colors.inkSecondary }]}>{12}</Text>
+            </View>
+          )}
+          <Text accessibilityLiveRegion="polite" style={[styles.body, { color: colors.ink }]}>
+            {step === 'task' ? t('Send this sample task to the demo agent.') : step === 'approval'
+              ? t('I found 12 screenshots. Move them into a new folder?') : t('Done. All 12 screenshots are in one folder.')}
+          </Text>
+          <View style={styles.actions}>
+            {step === 'task' ? <Button testID="demo-send" size="lg" multiline label={t('Send', { ns: 'chat' })} onPress={() => setStep('approval')} />
+              : step === 'approval' ? <>
+                <Button testID="demo-approve" size="lg" multiline label={t('Approve', { ns: 'settings' })}
+                  onPress={() => { analyticsEvents.onboardingDemo('approve'); setStep('done'); }} />
+                <Button testID="demo-deny" variant="text" label={t('Deny')} onPress={onClose} />
+              </> : <Button testID="demo-connect" size="lg" multiline label={t('Connect a computer')}
+                onPress={() => { analyticsEvents.onboardingDemo('connect'); onConnect(); }} />}
+          </View>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  files: { padding: Space.md, borderRadius: Radius.card },
+  count: { marginStart: 'auto', fontSize: FontSize.secondary, lineHeight: LineHeight.secondary },
+  answer: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
+  bubble: { alignSelf: 'flex-end', maxWidth: '88%', padding: Space.lg, borderRadius: Radius.xl },
+  body: { fontSize: FontSize.title, lineHeight: LineHeight.title },
   screen: { flex: 1 },
   header: { minHeight: 60, paddingHorizontal: Space.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   wordmark: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },

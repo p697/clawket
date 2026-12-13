@@ -217,6 +217,15 @@ export function normalizeAnalyticsEventString(
   property: string,
   value: string,
 ): string {
+  if (event === 'gateway_scan_step' && property === 'step') {
+    return ['camera', 'denied', 'cancel', 'invalid', 'parsed', 'photo', 'error'].includes(value) ? value : 'other';
+  }
+  if (event === 'gateway_scan_qr_tapped' && property === 'entry') {
+    return value === 'any' || value === 'backend' ? value : 'other';
+  }
+  if (event === 'onboarding_demo' && property === 'action') {
+    return ['open', 'approve', 'connect', 'close'].includes(value) ? value : 'other';
+  }
   if (event === 'app_review_request') {
     const values: Record<string, readonly string[]> = {
       outcome: ['requested', 'skipped', 'unavailable', 'error'],

@@ -15,7 +15,7 @@ function serial<T>(work: () => Promise<T>): Promise<T> {
   return task;
 }
 function reportRequest(properties: Parameters<typeof analyticsEvents.appReviewRequest>[0]): void {
-  try { analyticsEvents.appReviewRequest(properties); } catch { /* Telemetry cannot gate StoreKit. */ }
+  try { analyticsEvents.appReviewRequest(properties); } catch { /* Telemetry cannot gate invitations. */ }
 }
 async function readState(): Promise<AutoAppReviewState> {
   return await StorageService.getAutoAppReviewState() ?? emptyReviewState();
@@ -23,7 +23,8 @@ async function readState(): Promise<AutoAppReviewState> {
 
 /** Only a scoped, phone-initiated live turn with a normal, nonempty reply qualifies. */
 export async function recordCompletedTurnForAutomaticReview(): Promise<void> {
-  if (Platform.OS !== 'ios' || __DEV__) return;
+  if (__DEV__ || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return;
+  analyticsEvents.chatLiveReplyCompleted();
   try {
     await serial(async () => {
       await StorageService.setAutoAppReviewState(completedReviewTurn(await readState(), Date.now()));
@@ -33,7 +34,7 @@ export async function recordCompletedTurnForAutomaticReview(): Promise<void> {
 
 /** The caller owns a cancellable quiet window and revalidates it after each await. */
 export async function requestAutomaticAppReview(isSafe: () => boolean): Promise<void> {
-  if (Platform.OS !== 'ios' || __DEV__) return;
+  if (__DEV__ || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return;
   await serial(async () => {
     const safe = () => !attemptedThisProcess && AppState.currentState === 'active' && isSafe();
     if (!safe()) return;
@@ -64,7 +65,14 @@ export async function requestAutomaticAppReview(isSafe: () => boolean): Promise<
 }
 
 export async function requestManualAppReview(): Promise<ManualAppReviewResult> {
-  // Keep Android's existing manual native flow; this change targets App Store growth.
+  attemptedThisProcess = true;
+  // Suppress automatic requests even when storage is temporarily unavailable.
+  try {
+    await serial(async () => {
+      const state = await readState();
+      await StorageService.setAutoAppReviewState({ ...state, lastManualAtMs: Date.now() });
+    });
+  } catch { /* A manual store link must remain usable. */ }
   if (Platform.OS !== 'ios') {
     try {
       if (await StoreReview.isAvailableAsync()) { await StoreReview.requestReview(); return 'review_prompt'; }
@@ -80,14 +88,6 @@ export async function requestManualAppReview(): Promise<ManualAppReviewResult> {
     if (!base) return 'unavailable';
     url = `${base}${base.includes('?') ? '&' : '?'}action=write-review`;
   } catch { return 'error'; }
-  attemptedThisProcess = true;
-  // Suppress automatic requests even when storage is temporarily unavailable.
-  try {
-    await serial(async () => {
-      const state = await readState();
-      await StorageService.setAutoAppReviewState({ ...state, lastManualAtMs: Date.now() });
-    });
-  } catch { /* A manual store link must remain usable. */ }
   try { await Linking.openURL(url); return 'store_page'; } catch { return 'error'; }
 }
 

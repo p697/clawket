@@ -45,7 +45,9 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('lucide-react-native', () => ({ ArrowUpRight: () => null, ChevronUp: () => null, ChevronDown: () => null, Settings: () => null, X: () => null }));
+jest.mock('lucide-react-native', () => ({ ArrowUpRight: () => null, ChevronUp: () => null, Images: () => null, FolderCheck: () => null, ChevronDown: () => null, Settings: () => null, X: () => null }));
+
+jest.mock('../../services/analytics/events', () => ({ analyticsEvents: { onboardingDemo: jest.fn() } }));
 
 jest.mock('../../theme', () => ({
   useAppTheme: () => ({
@@ -160,6 +162,27 @@ describe('WelcomeScreen', () => {
     expect(ratio()).toBe(regular);
     expect(view.getByText(description)).toBeTruthy();
     expect(view.getByTestId('welcome-connect')).toBe(action);
+  });
+
+  it('keeps the demo local through send and approval, then offers real setup', () => {
+    const onConnect = jest.fn();
+    const onGuides = jest.fn();
+    const view = render(<WelcomeScreen onConnect={onConnect} onGuides={onGuides} />);
+    const press = (id: string) => fireEvent.press(view.getByTestId(id));
+    press('welcome-guides');
+    expect(onGuides).toHaveBeenCalledTimes(1);
+    press('welcome-demo');
+    expect(view.getByText('Demo · No files will change')).toBeTruthy();
+    press('demo-send');
+    press('demo-deny');
+    expect(view.queryByTestId('welcome-example')).toBeNull();
+    press('welcome-demo');
+    press('demo-send');
+    press('demo-approve');
+    expect(view.getByText('Done. All 12 screenshots are in one folder.')).toBeTruthy();
+    expect(onConnect).not.toHaveBeenCalled();
+    press('demo-connect');
+    expect(onConnect).toHaveBeenCalledTimes(1);
   });
 
   it('starts pairing from the single primary action', () => {

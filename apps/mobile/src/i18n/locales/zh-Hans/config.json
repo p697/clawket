@@ -1,4 +1,11 @@
 {
+  "Try a demo": "先体验一下",
+  "Demo · No files will change": "演示 · 不会改动文件",
+  "Organize my screenshots.": "帮我整理一下截图。",
+  "Send this sample task to the demo agent.": "把这条示例任务发给演示助手。",
+  "I found 12 screenshots. Move them into a new folder?": "找到了 12 张截图。要把它们移到新文件夹吗？",
+  "Done. All 12 screenshots are in one folder.": "已整理好，12 张截图都在同一个文件夹里了。",
+  "Copy pairing command": "复制配对命令",
   "This project is open source.": "本项目开源",
   "Clawket will not store your data on its servers.": "Clawket 不会在服务器保存你的数据",
   "Tools": "工具",

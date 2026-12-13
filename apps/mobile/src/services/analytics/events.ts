@@ -71,6 +71,9 @@ export const ANALYTICS_GLOBAL_EVENT_PROPERTIES = Object.freeze([
 export const ANALYTICS_EVENT_PROPERTY_WHITELIST = Object.freeze({
   agent_file_activity: ['action', 'backend', 'document'],
   onboarding_viewed: ['source'],
+  onboarding_demo: ['action'],
+  gateway_scan_step: ['step'],
+  chat_live_reply_completed: [],
   pairing_code_submitted: ['length_ok'],
   onboarding_docs_opened: ['backend', 'target'],
   onboarding_install_guide_opened: ['backend'],
@@ -78,7 +81,7 @@ export const ANALYTICS_EVENT_PROPERTY_WHITELIST = Object.freeze({
   onboarding_platform_chosen: ['backend', 'source'],
   onboarding_command_copied: ['backend', 'command'],
   gateway_connect_saved: ['backend', 'transport', 'source'],
-  gateway_scan_qr_tapped: ['source'],
+  gateway_scan_qr_tapped: ['source', 'entry'],
   gateway_secure_pairing_finished: ['method', 'environment', 'connected', 'reason'],
   onboarding_pairing_failed: ['backend', 'method', 'code', 'reason'],
   connect_attempt: ['backend', 'transport', 'reason'],
@@ -319,6 +322,15 @@ export const analyticsEvents = {
   agentFileActivity(properties: { action: 'edit' | 'saved' | 'failed'; backend: AnalyticsBackend; document: AnalyticsAgentDocument }): void {
     try { captureAnalyticsEvent('agent_file_activity', properties); } catch { /* Telemetry cannot interrupt editing. */ }
   },
+  onboardingDemo(action: 'open' | 'approve' | 'connect' | 'close'): void {
+    try { captureAnalyticsEvent('onboarding_demo', { action }); } catch { /* Optional measurement. */ }
+  },
+  gatewayScanStep(step: 'camera' | 'denied' | 'cancel' | 'invalid' | 'parsed' | 'photo' | 'error'): void {
+    try { captureAnalyticsEvent('gateway_scan_step', { step }); } catch { /* Keep scanning available. */ }
+  },
+  chatLiveReplyCompleted(): void {
+    try { captureAnalyticsEvent('chat_live_reply_completed'); } catch { /* Keep delivery independent. */ }
+  },
   onboardingViewed(properties: { source: 'first_run' | 'add_connection' }): void {
     captureAnalyticsEvent('onboarding_viewed', properties);
   },
@@ -371,8 +383,8 @@ export const analyticsEvents = {
     });
   },
 
-  gatewayScanQrTapped(properties: { source: string }): void {
-    captureAnalyticsEvent('gateway_scan_qr_tapped', properties);
+  gatewayScanQrTapped(properties: { source: string; entry?: 'any' | 'backend' }): void {
+    try { captureAnalyticsEvent('gateway_scan_qr_tapped', properties); } catch { /* Keep scanning available. */ }
   },
 
   gatewaySecurePairingFinished(properties: {

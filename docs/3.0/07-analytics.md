@@ -27,6 +27,10 @@ PostHog 项目 337268；SDK 与集中式 `src/services/analytics/events.ts` 沿�
 | 事件 | 属性 | 触发 |
 |---|---|---|
 | `onboarding_viewed` | `source: first_run|add_connection` | 引导页显示 |
+| `onboarding_demo` | `action: open/approve/connect/close` | 本地演示。connect 仅打开配对页，拒绝示例任务也计为关闭。 |
+| `gateway_scan_qr_tapped` | `source: first_run/add_connection`, `entry: any/backend` | 通过准入后点通用或指定平台扫码，早于相机权限判断。 |
+| `gateway_scan_step` | `step: camera/denied/cancel/invalid/parsed/photo/error` | 打开扫码页、权限受阻、取消、无效、解析出载荷、选图或异常。一次尝试可以有多个步骤。解析成功不代表连接成功。 |
+| `chat_live_reply_completed` | 无业务参数 | 前台手机发起的普通对话收到有效回复，沿用评价资格中的单轮判断，与是否弹窗无关。 |
 | `pairing_code_submitted` | `length_ok` | 提交六位码 |
 | `gateway_connect_saved`（现有） | `backend`, `transport`, `source` | 保存连接 |
 | `gateway_secure_pairing_finished`（现有） | `method: link|code`, `environment`, `connected`, `reason: connected|declined|network|invalid_code|rate_limited|expired|handshake|invalid_invitation|claim_failed|unknown` | 安全邀请（链接 / 六位码）结束；`reason` 是固定类别，不含码、链接或错误原文 |
@@ -76,7 +80,7 @@ PostHog 项目 337268；SDK 与集中式 `src/services/analytics/events.ts` 沿�
 | `release_notes_opened` | `release_count` | 账户设置 → 更新日志页打开 |
 | `grace_banner_viewed` / `grace_expired` | `days_left` | |
 | `app_rating_tapped`（现有） | `source`, `result` | iOS 手动入口直接打开商店；`store_page` 仅表示打开调用成功，不证明评分提交。Android 保留现有行为。 |
-| `app_review_request` | `outcome: requested/skipped/unavailable/error`, `reason: eligible/experience/stale/cooldown/annual_limit/version/native/operation` | iOS 从线程回首页的空闲机会；requested 仅指持久化后调用原生 API，不是展示或评分成功；未知字符串归 other，无消息、身份、星数。 |
+| `app_review_request` | `outcome: requested/skipped/unavailable/error`, `reason: eligible/experience/stale/cooldown/annual_limit/version/native/operation` | iOS 和 Android 从线程回首页的空闲机会；requested 仅指持久化后调用原生 API，不是展示或评分成功；未知字符串归 other，无消息、身份、星数。 |
 
 ## 4. 删除的事件
 

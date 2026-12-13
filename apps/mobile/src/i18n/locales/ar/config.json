@@ -1,4 +1,11 @@
 {
+  "Try a demo": "جرّب العرض التوضيحي",
+  "Demo · No files will change": "عرض توضيحي · لن تتغير أي ملفات",
+  "Organize my screenshots.": "رتّب لقطات الشاشة لديّ.",
+  "Send this sample task to the demo agent.": "أرسل هذه المهمة إلى الوكيل التجريبي.",
+  "I found 12 screenshots. Move them into a new folder?": "وجدت 12 لقطة شاشة. هل أنقلها إلى مجلد جديد؟",
+  "Done. All 12 screenshots are in one folder.": "تم جمع لقطات الشاشة الـ 12 في مجلد واحد.",
+  "Copy pairing command": "نسخ أمر الاقتران",
   "This project is open source.": "هذا المشروع مفتوح المصدر.",
   "Clawket will not store your data on its servers.": "لن يحفظ Clawket بياناتك على خوادمه.",
   "Tools": "الأدوات",

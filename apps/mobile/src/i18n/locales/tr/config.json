@@ -1,4 +1,11 @@
 {
+  "Try a demo": "Demoyu dene",
+  "Demo · No files will change": "Demo · Dosyalar değişmeyecek",
+  "Organize my screenshots.": "Ekran görüntülerimi düzenle.",
+  "Send this sample task to the demo agent.": "Bu örnek görevi demo aracısına gönder.",
+  "I found 12 screenshots. Move them into a new folder?": "12 ekran görüntüsü buldum. Yeni bir klasöre taşıyayım mı?",
+  "Done. All 12 screenshots are in one folder.": "Tamam. 12 ekran görüntüsü aynı klasörde.",
+  "Copy pairing command": "Eşleştirme komutunu kopyala",
   "This project is open source.": "Bu proje açık kaynaklıdır.",
   "Clawket will not store your data on its servers.": "Clawket verilerinizi sunucularında saklamaz.",
   "Tools": "Araçlar",

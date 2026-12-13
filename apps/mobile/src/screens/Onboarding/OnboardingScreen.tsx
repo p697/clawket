@@ -66,12 +66,14 @@ import type { InstallableBackendKind } from './install-guide';
 type MaybePromise<T> = T | Promise<T>;
 
 export type OnboardingScreenProps = Readonly<{
+  showGuidesFirst?: boolean;
   initialBackend?: PairableBackendKind;
   status?: OnboardingStatus;
   environment?: 'production' | 'preview';
   pairingCommand?: string;
   /** Bumped when the last code is spent: the field empties and takes focus for a new one. */
   freshAttempt?: number;
+  cameraDenied?: number;
   onViewed?: () => void;
   onClose?: () => void;
   onOpenDesignSystem?: () => void;
@@ -138,10 +140,12 @@ const PAIRING_INPUT_PRESENTATION: Readonly<Record<PairableBackendKind, {
 
 export function OnboardingScreen({
   initialBackend,
+  showGuidesFirst = false,
   status = { kind: 'idle' },
   environment = 'production',
   pairingCommand = PAIRING_COMMAND,
   freshAttempt = 0,
+  cameraDenied = 0,
   onViewed,
   onClose,
   onOpenDesignSystem,
@@ -183,7 +187,7 @@ export function OnboardingScreen({
   const [codeBackendSelected, setCodeBackendSelected] = useState(false);
   const [localModelEngine, setLocalModelEngine] = useState<LocalModelEngine>('llamacpp');
   const [localError, setLocalError] = useState(false);
-  const [docsExpanded, setDocsExpanded] = useState(false);
+  const [docsExpanded, setDocsExpanded] = useState(showGuidesFirst);
   // The install sheet keeps its product while it slides away; the revision restarts it on its recommended method.
   const [installBackend, setInstallBackend] = useState<InstallableBackendKind | null>(null);
   const [installOpen, setInstallOpen] = useState(false);
@@ -267,6 +271,14 @@ export function OnboardingScreen({
     setPairingCode('');
     codeInputRef.current?.focus();
   }, [freshAttempt]);
+
+  // Offer the code field without changing the platform, clipboard or pairing request.
+  const lastDenial = useRef(cameraDenied);
+  useEffect(() => {
+    if (lastDenial.current === cameraDenied) return;
+    lastDenial.current = cameraDenied;
+    if (status.kind === 'idle' || status.kind === 'error') setCodeExpanded(true);
+  }, [cameraDenied, status.kind]);
 
   const environmentRef = useRef(environment);
   useEffect(() => {
@@ -384,6 +396,12 @@ export function OnboardingScreen({
   const methodAction = agentMethodAvailable ? (agentMethod
     ? <Button testID="onboarding-pairing-method-terminal" label={t('Run it myself')} variant="text" size="sm" multiline style={styles.methodSwitch} onPress={() => { Keyboard.dismiss(); setPairingMethod('terminal'); }} />
     : <Button testID="onboarding-pairing-method-agent" label={t('Send to my agent')} variant="text" size="sm" multiline style={styles.methodSwitch} onPress={() => setPairingMethod('agent')} />) : undefined;
+  const guides = (
+    <View style={styles.secondaryActions}>
+      <Button testID="onboarding-docs-toggle" label={t('No agent yet?')} variant="text" onPress={() => setDocsExpanded((expanded) => !expanded)} />
+      {docsExpanded ? <View testID="onboarding-doc-options" style={styles.docsList}>{installOptions.map((backend) => <Button key={backend.kind} testID={`onboarding-doc-${backend.kind}`} label={backend.label} variant="text" onPress={() => openInstallGuide(backend.kind)} />)}</View> : null}
+    </View>
+  );
   const pairingControls = <>
     {!codeVisible ? <Button testID={choosing ? 'onboarding-scan-any-qr' : 'onboarding-scan-qr'} label={t('Scan to connect')}
       icon={ScanLine} variant="neutral" size="lg" multiline haptic disabled={!scan} onPress={scan} /> : null}
@@ -431,8 +449,14 @@ export function OnboardingScreen({
         {shownError ? <ErrorBanner code={shownError.code} pairingReason={shownError.pairingReason} backendKind={backendKind}
           // Its action stays drawn during the attempt, so the banner keeps its size, but never starts a second one.
           onAction={onErrorAction ? (code) => { if (!pairingInFlight) onErrorAction(code); } : undefined} /> : null}
+        {shownError?.code === 'pairing_expired' && onCopyCommand && !agentMethod && (choosing ? environment === 'production' : backendKind !== 'pi') ? (
+          <Button testID="onboarding-fresh-command" disabled={pairingInFlight} variant="secondary" multiline label={copied ? t('Copied') : t('Copy pairing command')}
+            onPress={() => { void Promise.resolve(onCopyCommand(effectiveCommand, choosing
+              ? { command: 'detect' } : { command: 'pair', backendKind })).then(flashCopied, () => setLocalError(true)); }} />
+        ) : null}
         {localError ? <Banner tone="bad" message={t('Please try again later.', { ns: 'common' })} /> : null}
         {choosing ? <>
+          {showGuidesFirst && guides}
           <View testID="onboarding-chooser" style={styles.chooser}>
             <View testID="onboarding-connect-computer" style={styles.computer}>
               {environment === 'production' && !codeVisible
@@ -455,10 +479,7 @@ export function OnboardingScreen({
                   onCopy={onCopyCommand ? () => { void Promise.resolve(onCopyCommand(PAIRING_CHOOSE_COMMAND, { command: 'detect' })).then(flashCopied, () => setLocalError(true)); } : undefined} />
               </View> : null}
             </View>
-            <View style={styles.secondaryActions}>
-              <Button testID="onboarding-docs-toggle" label={t('No agent yet?')} variant="text" onPress={() => setDocsExpanded((expanded) => !expanded)} />
-              {docsExpanded ? <View testID="onboarding-doc-options" style={styles.docsList}>{installOptions.map((backend) => <Button key={backend.kind} testID={`onboarding-doc-${backend.kind}`} label={backend.label} variant="text" onPress={() => openInstallGuide(backend.kind)} />)}</View> : null}
-            </View>
+            {!showGuidesFirst && guides}
           </View>
           <View testID="onboarding-open-source" style={styles.openSource}>
             <Text style={styles.openSourceTitle}>{t('This project is open source.')}</Text>
