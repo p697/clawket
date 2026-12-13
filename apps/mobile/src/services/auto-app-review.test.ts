@@ -1,7 +1,7 @@
 jest.mock('react-native', () => ({ AppState: { currentState: 'active' }, Linking: { openURL: jest.fn(), canOpenURL: jest.fn() }, Platform: { OS: 'ios' } }));
 jest.mock('expo-store-review', () => ({ isAvailableAsync: jest.fn(), requestReview: jest.fn(), storeUrl: jest.fn() }));
 jest.mock('../config/public', () => ({ publicAppLinks: { iosAppStoreId: '123' } }));
-jest.mock('./analytics/events', () => ({ analyticsEvents: { appReviewRequest: jest.fn() } }));
+jest.mock('./analytics/events', () => ({ analyticsEvents: { appReviewRequest: jest.fn(), chatLiveReplyCompleted: jest.fn() } }));
 jest.mock('./storage', () => ({ StorageService: { getAutoAppReviewState: jest.fn(), setAutoAppReviewState: jest.fn() } }));
 import { AppState, Linking, Platform } from 'react-native';
 import * as StoreReview from 'expo-store-review';
@@ -38,8 +38,25 @@ it('serializes concurrent completions without losing counts and contains storage
   jest.mocked(StorageService.setAutoAppReviewState).mockRejectedValue(new Error('disk'));
   await expect(recordCompletedTurnForAutomaticReview()).resolves.toBeUndefined();
 });
-it.each(['android', 'development', 'background', 'unsafe'])('does not request when %s', async mode => {
-  if (mode === 'android') (Platform as any).OS = 'android';
+it('counts Android turns and requests Play only after a second day', async () => {
+  (Platform as any).OS = 'android';
+  state = null;
+  await recordCompletedTurnForAutomaticReview();
+  await recordCompletedTurnForAutomaticReview();
+  await recordCompletedTurnForAutomaticReview();
+  await requestAutomaticAppReview(() => true);
+  expect(StoreReview.requestReview).not.toHaveBeenCalled();
+  expect(analyticsEvents.chatLiveReplyCompleted).toHaveBeenCalledTimes(3);
+  jest.setSystemTime(now + 86_400_000);
+  await recordCompletedTurnForAutomaticReview();
+  await requestAutomaticAppReview(() => true);
+  __resetAutomaticAppReviewRuntimeForTests();
+  await requestAutomaticAppReview(() => true);
+  expect(StoreReview.requestReview).toHaveBeenCalledTimes(1);
+  expect(Linking.openURL).not.toHaveBeenCalled();
+});
+it.each(['web', 'development', 'background', 'unsafe'])('does not request when %s', async mode => {
+  if (mode === 'web') (Platform as any).OS = 'web';
   if (mode === 'development') (globalThis as any).__DEV__ = true;
   if (mode === 'background') (AppState as any).currentState = 'background';
   await requestAutomaticAppReview(() => mode !== 'unsafe');
@@ -93,6 +110,9 @@ it('manual store link survives persistence failure and reports link failure hone
 it('preserves Android manual native behavior', async () => {
   (Platform as any).OS = 'android';
   await expect(requestManualAppReview()).resolves.toBe('review_prompt');
+  expect(state?.lastManualAtMs).toBe(now);
+  __resetAutomaticAppReviewRuntimeForTests();
+  await requestAutomaticAppReview(() => true);
   expect(StoreReview.requestReview).toHaveBeenCalledTimes(1);
 });
 

@@ -1,4 +1,11 @@
 {
+  "Try a demo": "데모 체험하기",
+  "Demo · No files will change": "데모 · 실제 파일은 변경되지 않아요",
+  "Organize my screenshots.": "스크린샷을 정리해 줘.",
+  "Send this sample task to the demo agent.": "예시 작업을 데모 에이전트에게 보내 보세요.",
+  "I found 12 screenshots. Move them into a new folder?": "스크린샷 12개를 찾았어요. 새 폴더로 옮길까요?",
+  "Done. All 12 screenshots are in one folder.": "스크린샷 12개를 한 폴더에 모았어요.",
+  "Copy pairing command": "페어링 명령어 복사",
   "This project is open source.": "이 프로젝트는 오픈 소스입니다",
   "Clawket will not store your data on its servers.": "Clawket은 사용자 데이터를 서버에 저장하지 않습니다.",
   "Tools": "도구",

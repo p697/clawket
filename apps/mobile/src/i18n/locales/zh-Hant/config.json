@@ -1,4 +1,11 @@
 {
+  "Try a demo": "先體驗看看",
+  "Demo · No files will change": "示範 · 不會變更檔案",
+  "Organize my screenshots.": "幫我整理螢幕截圖。",
+  "Send this sample task to the demo agent.": "把這個範例任務傳給示範助理。",
+  "I found 12 screenshots. Move them into a new folder?": "找到 12 張截圖，要移到新資料夾嗎？",
+  "Done. All 12 screenshots are in one folder.": "整理好了，12 張截圖都在同一個資料夾裡。",
+  "Copy pairing command": "複製配對指令",
   "This project is open source.": "本專案開源",
   "Clawket will not store your data on its servers.": "Clawket 不會在伺服器儲存你的資料",
   "Tools": "工具",

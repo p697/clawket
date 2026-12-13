@@ -116,11 +116,13 @@ it('ignores invalid QR data outside the frame without showing an alert', () => {
 
 it('retains the invalid QR retry inside the frame', () => {
   const onScanned = jest.fn();
-  const view = render(<QRScannerScreen onScanned={onScanned} onCancel={jest.fn()} />);
+  const onInvalid = jest.fn();
+  const view = render(<QRScannerScreen onInvalid={onInvalid} onScanned={onScanned} onCancel={jest.fn()} />);
   measure(view);
   emit(view, barcode('not a pairing code'));
   expect(Alert.alert).toHaveBeenCalledTimes(1);
   emit(view, barcode('another invalid code'));
+  expect(onInvalid.mock.calls).toEqual([[]]);
   emit(view, barcode(productionCodex));
   expect(Alert.alert).toHaveBeenCalledTimes(1);
   expect(onScanned).not.toHaveBeenCalled();

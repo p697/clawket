@@ -1,4 +1,11 @@
 {
+  "Try a demo": "Testar a demonstração",
+  "Demo · No files will change": "Demonstração · Nenhum arquivo será alterado",
+  "Organize my screenshots.": "Organize minhas capturas de tela.",
+  "Send this sample task to the demo agent.": "Envie esta tarefa ao agente de demonstração.",
+  "I found 12 screenshots. Move them into a new folder?": "Encontrei 12 capturas de tela. Posso movê-las para uma nova pasta?",
+  "Done. All 12 screenshots are in one folder.": "Pronto. As 12 capturas estão na mesma pasta.",
+  "Copy pairing command": "Copiar comando de pareamento",
   "This project is open source.": "Este projeto é de código aberto.",
   "Clawket will not store your data on its servers.": "O Clawket não armazenará seus dados nos próprios servidores.",
   "Tools": "Ferramentas",

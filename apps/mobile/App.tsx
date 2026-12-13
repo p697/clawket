@@ -1745,7 +1745,8 @@ function AppContent({
                       onAgentPromptCopied={(backend) => analyticsEvents.onboardingAgentPromptCopied({ backend })}
                       onPlatformChosen={(backend, source) => analyticsEvents.onboardingPlatformChosen({ backend, source })}
                       onCommandCopied={(command, backend) => analyticsEvents.onboardingCommandCopied(backend ? { backend, command } : { command })}
-                      onScanQrTapped={() => analyticsEvents.gatewayScanQrTapped({
+                      onScanQrTapped={(kind) => analyticsEvents.gatewayScanQrTapped({
+                        entry: kind === 'any' ? 'any' : 'backend',
                         source: props.route.params?.presentation === 'modal'
                           ? 'add_connection'
                           : 'first_run',

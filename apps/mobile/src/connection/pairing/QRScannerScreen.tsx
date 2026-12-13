@@ -12,11 +12,12 @@ import { availableScannerRect, type ScannerRegionsSnapshot } from './scanner-ava
 type Props = {
   onScanned: (result: QRScanResult) => void;
   onCancel: () => void;
+  onInvalid?: () => void;
   /** Reads the QR from a saved image instead; the scanner stops before handing over. */
   onChoosePhoto?: () => void;
 };
 
-export function QRScannerScreen({ onScanned, onCancel, onChoosePhoto }: Props): React.JSX.Element {
+export function QRScannerScreen({ onScanned, onCancel, onInvalid, onChoosePhoto }: Props): React.JSX.Element {
   const { t } = useTranslation('config');
   const frame = useSafeAreaFrame();
   const insets = useSafeAreaInsets();
@@ -122,6 +123,7 @@ export function QRScannerScreen({ onScanned, onCancel, onChoosePhoto }: Props): 
         setScanned(true);
         onScanned(parsed);
       } else {
+        onInvalid?.();
         Alert.alert(
           t('Invalid QR Code'),
           t('This QR code does not contain valid connection info.'),
@@ -133,7 +135,7 @@ export function QRScannerScreen({ onScanned, onCancel, onChoosePhoto }: Props): 
         );
       }
     },
-    [onScanned, scanned, t],
+    [onInvalid, onScanned, scanned, t],
   );
 
   return (

@@ -488,9 +488,11 @@ describe('OnboardingRoute', () => {
 
   it('pairs a header-scanned QR with the backend the QR names', async () => {
     const props = createProps({ route: { key: 'Onboarding-key', name: 'Onboarding', params: { presentation: 'modal' } } } as Partial<OnboardingRouteProps>);
-    render(<OnboardingRoute {...props} />);
+    const tapped = jest.fn();
+    render(<OnboardingRoute {...props} onScanQrTapped={tapped} />);
     expect(mockScreenProps?.initialBackend).toBeUndefined();
     act(() => mockScreenProps?.onScanAnyQr?.());
+    expect(tapped).toHaveBeenCalledWith('any');
     const options = mockScanner.openGatewayScanner.mock.calls[0][0];
     const qr = {
       url: 'wss://relay.example/ws',

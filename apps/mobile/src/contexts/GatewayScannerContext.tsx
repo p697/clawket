@@ -35,6 +35,7 @@ import type { RelayServiceEnvironment } from '../types';
 type GatewayScannerOptions = {
   onScanned: (result: QRScanResult) => void | Promise<void>;
   onCancel?: () => void;
+  onPermissionDenied?: () => void;
 };
 
 type PendingPairingConfirmation = Readonly<{
@@ -255,13 +256,21 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
   const importGatewayQrImage = useCallback(async (options?: GatewayScannerOptions) => {
     const resolvedOptions: GatewayScannerOptions = options ?? { onScanned: createFromScan };
 
+    analyticsEvents.gatewayScanStep('photo');
     const pickerResult = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: false,
       quality: 1,
-    });
+    }).catch(() => null);
+    if (!pickerResult) {
+      analyticsEvents.gatewayScanStep('error');
+      resolvedOptions.onCancel?.();
+      showNoticeAlert(i18n.t('Scan Failed', { ns: 'config' }), i18n.t('Please try again later.', { ns: 'common' }));
+      return;
+    }
 
     if (pickerResult.canceled || !pickerResult.assets?.[0]?.uri) {
+      analyticsEvents.gatewayScanStep('cancel');
       resolvedOptions.onCancel?.();
       return;
     }
@@ -269,6 +278,7 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
     try {
       const barcodes = await Camera.scanFromURLAsync(pickerResult.assets[0].uri, ['qr']);
       if (barcodes.length === 0) {
+        analyticsEvents.gatewayScanStep('invalid');
         showNoticeAlert(
           i18n.t('No QR Code Found', { ns: 'config' }),
           i18n.t('The selected image does not contain a recognizable QR code.', { ns: 'config' }),
@@ -278,6 +288,7 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
 
       const parsed = parseQRPayload(barcodes[0].data);
       if (!parsed) {
+        analyticsEvents.gatewayScanStep('invalid');
         showNoticeAlert(
           i18n.t('Invalid QR Code', { ns: 'config' }),
           i18n.t('This QR code does not contain valid connection info.', { ns: 'config' }),
@@ -285,8 +296,10 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
         return;
       }
 
+      analyticsEvents.gatewayScanStep('parsed');
       await resolvedOptions.onScanned(parsed);
     } catch {
+      analyticsEvents.gatewayScanStep('error');
       showNoticeAlert(
         i18n.t('Scan Failed', { ns: 'config' }),
         i18n.t('Could not decode the QR code from this image.', { ns: 'config' }),
@@ -300,10 +313,18 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
       return;
     }
 
-    const currentPermission = await Camera.getCameraPermissionsAsync();
+    const permissionError = () => {
+      analyticsEvents.gatewayScanStep('error');
+      options.onCancel?.();
+      showNoticeAlert(i18n.t('Scan Failed', { ns: 'config' }), i18n.t('Please try again later.', { ns: 'common' }));
+    };
+    const currentPermission = await Camera.getCameraPermissionsAsync().catch(() => null);
+    if (!currentPermission) return permissionError();
     const action = getGatewayCameraPermissionAction(currentPermission);
 
     if (action === 'show-settings') {
+      analyticsEvents.gatewayScanStep('denied');
+      options.onPermissionDenied?.();
       Alert.alert(
         i18n.t('Camera Access Required', { ns: 'config' }),
         i18n.t('Camera access is required to scan a pairing QR code. Enable Camera in Settings and try again.', { ns: 'config' }),
@@ -328,13 +349,17 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
     }
 
     if (action === 'request-system-permission') {
-      const requestedPermission = await Camera.requestCameraPermissionsAsync();
+      const requestedPermission = await Camera.requestCameraPermissionsAsync().catch(() => null);
+      if (!requestedPermission) return permissionError();
       if (!requestedPermission.granted) {
+        analyticsEvents.gatewayScanStep('denied');
+        options.onPermissionDenied?.();
         options.onCancel?.();
         return;
       }
     }
 
+    analyticsEvents.gatewayScanStep('camera');
     setScannerOptions(options);
     setScannerVisible(true);
   }, [importGatewayQrImage]);
@@ -352,11 +377,13 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
     setScannerOptions(null);
     setTimeout(() => {
       if (!options) return;
+      analyticsEvents.gatewayScanStep('parsed');
       void options.onScanned(result);
     }, SCANNER_DISMISS_MS);
   }, [scannerOptions]);
 
   const handleCancel = useCallback(() => {
+    analyticsEvents.gatewayScanStep('cancel');
     const options = scannerOptions;
     setScannerVisible(false);
     setScannerOptions(null);
@@ -385,9 +412,9 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
   return (
     <GatewayScannerContext.Provider value={value}>
       {children}
-      <Modal visible={scannerVisible} animationType="slide" presentationStyle="fullScreen">
+      <Modal onRequestClose={handleCancel} visible={scannerVisible} animationType="slide" presentationStyle="fullScreen">
         <PresentationSafeAreaProvider>
-          <QRScannerScreen onScanned={handleScanned} onCancel={handleCancel} onChoosePhoto={handleChoosePhoto} />
+          <QRScannerScreen onInvalid={() => analyticsEvents.gatewayScanStep('invalid')} onScanned={handleScanned} onCancel={handleCancel} onChoosePhoto={handleChoosePhoto} />
         </PresentationSafeAreaProvider>
       </Modal>
       <ConfirmationModal

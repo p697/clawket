@@ -221,6 +221,32 @@ function createProps(overrides: Partial<OnboardingScreenProps> = {}): Onboarding
 }
 
 describe('OnboardingScreen', () => {
+  it('opens installation choices from the welcome shortcut', () => {
+    const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, showGuidesFirst: true })} />);
+    expect(view.getByTestId('onboarding-doc-codex')).toBeTruthy();
+    expect(view.getByTestId('onboarding-doc-hermes')).toBeTruthy();
+    expect(view.queryByTestId('onboarding-doc-local-model')).toBeNull();
+  });
+
+  it('offers a code instead of asking again after camera denial without guessing the platform', () => {
+    const props = createProps({ initialBackend: undefined });
+    const view = render(<OnboardingScreen {...props} />);
+    view.rerender(<OnboardingScreen {...props} cameraDenied={1} />);
+    expect(view.getByTestId('onboarding-change-code-backend')).toBeTruthy();
+    expect(view.queryByTestId('onboarding-pairing-code')).toBeNull();
+    expect(props.onSubmitPairing).not.toHaveBeenCalled();
+  });
+
+  it('copies the selected terminal command after expiry without resubmitting the old code', async () => {
+    const onCopyCommand = jest.fn();
+    const props = createProps({ initialBackend: 'hermes', onCopyAgentPrompt: undefined, onCopyCommand,
+      status: { kind: 'error', code: 'pairing_expired' } });
+    const view = render(<OnboardingScreen {...props} />);
+    await act(async () => { fireEvent.press(view.getByTestId('onboarding-fresh-command')); });
+    expect(onCopyCommand).toHaveBeenCalledWith(expect.stringContaining('--backend hermes'), { command: 'pair', backendKind: 'hermes' });
+    expect(props.onSubmitPairing).not.toHaveBeenCalled();
+  });
+
   it('opens the advanced OpenClaw page from its bottom entry', () => {
     const onOpenCustomConnection = jest.fn();
     const view = render(<OnboardingScreen {...createProps({ onOpenCustomConnection })} />);

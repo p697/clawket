@@ -1,4 +1,11 @@
 {
+  "Try a demo": "ลองใช้เดโม",
+  "Demo · No files will change": "เดโม · ไม่มีการแก้ไขไฟล์จริง",
+  "Organize my screenshots.": "ช่วยจัดระเบียบภาพหน้าจอให้หน่อย",
+  "Send this sample task to the demo agent.": "ส่งงานตัวอย่างนี้ให้เอเจนต์เดโม",
+  "I found 12 screenshots. Move them into a new folder?": "พบภาพหน้าจอ 12 ภาพ ย้ายไปไว้ในโฟลเดอร์ใหม่ไหม",
+  "Done. All 12 screenshots are in one folder.": "เรียบร้อยแล้ว ภาพหน้าจอทั้ง 12 ภาพอยู่ในโฟลเดอร์เดียวกัน",
+  "Copy pairing command": "คัดลอกคำสั่งจับคู่",
   "This project is open source.": "โปรเจกต์นี้เป็นโอเพนซอร์ส",
   "Clawket will not store your data on its servers.": "Clawket จะไม่จัดเก็บข้อมูลของคุณบนเซิร์ฟเวอร์ของเรา",
   "Tools": "เครื่องมือ",

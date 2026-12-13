@@ -1,4 +1,11 @@
 {
+  "Try a demo": "Thử bản demo",
+  "Demo · No files will change": "Bản demo · Không thay đổi tệp",
+  "Organize my screenshots.": "Sắp xếp ảnh chụp màn hình giúp tôi.",
+  "Send this sample task to the demo agent.": "Gửi tác vụ mẫu này cho trợ lý demo.",
+  "I found 12 screenshots. Move them into a new folder?": "Tôi tìm thấy 12 ảnh chụp màn hình. Chuyển vào thư mục mới nhé?",
+  "Done. All 12 screenshots are in one folder.": "Xong rồi. Cả 12 ảnh đều nằm trong cùng thư mục.",
+  "Copy pairing command": "Sao chép lệnh ghép nối",
   "This project is open source.": "Dự án này có mã nguồn mở.",
   "Clawket will not store your data on its servers.": "Clawket sẽ không lưu dữ liệu của bạn trên máy chủ của mình.",
   "Tools": "Công cụ",
