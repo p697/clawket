@@ -104,6 +104,7 @@ export async function exercise(origin) {
       parseComputer,
       webOrigin,
     } = await fixtureModule(dir);
+    assert.notEqual(origin, webOrigin, 'Use web:renderer -- --production with a browser on the public site');
     const request = (path, init) =>
       fetch(origin + path, { ...init, redirect: 'error', signal: AbortSignal.timeout(15000) });
     const health = await request('/health');
@@ -149,9 +150,8 @@ export async function exercise(origin) {
         return [];
       },
     };
-    // Test the runtime's real unmodified desktop and phone endpoints in
-    // production. Only local and isolated preview require a socket factory.
-    const socket = origin === webOrigin ? undefined : (path) => new globalThis.WebSocket(url + path);
+    // A local or isolated preview deployment uses one origin for both roles.
+    const socket = (path) => new globalThis.WebSocket(url + path);
     chat = new Chat(host, { socket, pickDirectory: async () => undefined, openBrowser: () => {} });
     const owner = (op, additional = {}) => chat.handle(chat.access.owner, { ...additional, op }, 'local');
     const one = { id: 'codex', key: 'one' },

@@ -375,7 +375,7 @@ function Pairing({ state, phone }: { state: Extract<State, { phase: 'waiting' }>
         </>
       ) : (
         <>
-          <p>在桌面端「设备与权限」→「在网页上打开」粘贴连接码，核对两边的数字。</p>
+          <p>在电脑左下角点「设备与连接」→「在网页上打开」，粘贴连接码并核对数字。</p>
           <button className="primary" disabled={!seconds} onClick={() => void copyCode()}>
             {copy === 'copied' ? (
               <>

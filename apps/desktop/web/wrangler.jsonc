@@ -6,6 +6,8 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
+  // Set only for a separate, isolated test deployment.
+  "vars": { "PREVIEW_ORIGIN": "" },
   "assets": {
     "directory": "../dist/web",
     "binding": "ASSETS",

@@ -2,8 +2,9 @@
 // or API selectors travel in a pairing ticket. The rendezvous only sees a
 // domain-separated digest, ephemeral socket roles and opaque binary frames.
 import nacl from 'tweetnacl';
+import { deviceOrigin, webOrigin } from './origins';
 
-export const webOrigin = 'https://web.clawket.ai';
+export { webOrigin };
 export const authWindow = 90_000;
 export const visitWindow = 30 * 60_000;
 export const phoneWindow = 12 * 60 * 60_000;
@@ -164,7 +165,9 @@ export function connectLink(
   side: Side,
   callbacks: Callbacks,
   socketFactory: (path: string) => WebSocket = (path) =>
-    new WebSocket(webOrigin.replace(/^https:/, 'wss:') + path),
+    new WebSocket(
+      (lane === 'visit' && side === 'guest' ? webOrigin : deviceOrigin).replace(/^https:/, 'wss:') + path,
+    ),
 ): Link {
   const cipher = new Cipher(key, lane, side);
   const path = '/wire/1/' + lane + '/' + side + '/' + address(key, lane);

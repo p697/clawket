@@ -1,5 +1,5 @@
 // Opt-in browser UI regression. Two offline Agent fixtures with the same
-// host, backend and session key talk to the real web build over loopback.
+// host, backend and session key use loopback unless --production is explicit.
 // No codes are printed, photographed or written to the system clipboard.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -14,14 +14,15 @@ async function start() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ck-web-render-')));
   let worker;
   try {
-    await fixtureModule(dir);
-    worker = await localWorker();
+    const { webOrigin } = await fixtureModule(dir);
+    const live = process.argv.slice(2).includes('--production');
+    if (!live) worker = await localWorker();
     const executable = process.env.CLAWKET_TEST_ELECTRON || require('electron');
     const child = spawn(
       executable,
       ['--disable-gpu', '--renderer-process-limit=1', '--user-data-dir=' + join(dir, 'profile'), __filename],
       {
-        timeout: 55000,
+        timeout: live ? 90000 : 55000,
         cwd: dir,
         stdio: 'inherit',
         env: {
@@ -36,7 +37,8 @@ async function start() {
           DISPLAY: process.env.DISPLAY,
           XAUTHORITY: process.env.XAUTHORITY,
           CLAWKET_TEST_PROFILE: dir,
-          CLAWKET_TEST_WEB: worker.origin,
+          CLAWKET_TEST_WEB: live ? webOrigin : worker.origin,
+          CLAWKET_TEST_SITE: live ? 'production' : 'local',
         },
       },
     );
@@ -55,8 +57,10 @@ async function test() {
   assert.equal(process.cwd(), dir);
   assert.equal(process.env.PATH, dir);
   assert.equal(app.getPath('userData'), join(dir, 'profile'));
-  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
-  const { Chat, identity } = require(join(dir, 'web-fixture.cjs'));
+  const { Chat, identity, webOrigin } = require(join(dir, 'web-fixture.cjs'));
+  const live = process.env.CLAWKET_TEST_SITE === 'production';
+  if (live) assert.equal(origin, webOrigin);
+  else assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
   const base = { id: 'codex', key: 'one' };
   function machine(name) {
     const messages = [{ role: 'assistant', text: name, id: 'start' }];
@@ -86,7 +90,7 @@ async function test() {
           return [];
         },
       },
-      { socket: (path) => new WebSocket(origin.replace('http:', 'ws:') + path) },
+      { socket: live ? undefined : (path) => new WebSocket(origin.replace('http:', 'ws:') + path) },
     );
     const owner = (op, data) => chat.handle(chat.access.owner, { op, ...data }, 'local');
     return {
@@ -104,7 +108,7 @@ async function test() {
   browser.setPermissionRequestHandler((_wc, _perm, respond) => respond(false));
   browser.webRequest.onBeforeRequest((req, respond) => {
     const url = new URL(req.url);
-    respond({ cancel: url.origin.replace(/^ws:/, 'http:') !== origin || url.pathname === '/api' });
+    respond({ cancel: url.origin.replace(/^ws/, 'http') !== origin || url.pathname === '/api' });
   });
   const win = new BrowserWindow({
     width: 1160,
@@ -187,7 +191,11 @@ if (process.versions.electron) {
   test().then(
     () => app.exit(0),
     (e) => {
-      console.error(String(e.message).slice(0, 120));
+      console.error(
+        String(e.message)
+          .replace(/[A-Za-z0-9_-]{28,}/g, '[redacted]')
+          .slice(0, 120),
+      );
       app.exit(1);
     },
   );

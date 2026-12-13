@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { acceptsSocket, entryFor } from './entry';
 
 const paths = new Set([
   '/',
@@ -30,8 +31,9 @@ const deny = (status = 403) =>
 
 async function handle(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  const local = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
-  if (!local && url.protocol !== 'https:') return deny();
+  const entry = entryFor(url, env.PREVIEW_ORIGIN);
+  if (!entry) return deny();
+  const local = url.protocol === 'http:';
   if (!['GET', 'HEAD'].includes(request.method)) return deny(405);
   const match = wire.exec(url.pathname);
   if (match) {
@@ -41,8 +43,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       url.search ||
       request.method !== 'GET' ||
       request.headers.get('Upgrade')?.toLowerCase() !== 'websocket' ||
-      (browser && !origin) ||
-      (origin && origin !== url.origin)
+      !acceptsSocket(entry, browser, origin, url.origin)
     )
       return deny();
     const source = request.headers.get('CF-Connecting-IP');
@@ -60,6 +61,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (request.headers.has('Upgrade')) return deny(404);
   if (url.pathname === '/health')
     return Response.json({ service: 'clawket-browser', protocol: 1 }, { headers: noStore });
+  // The device address never serves an HTML document or an application asset.
+  if (entry === 'device') return deny(404);
   if (url.pathname === '/robots.txt')
     return new Response('User-agent: *\nDisallow: /\n', {
       headers: { ...noStore, 'Content-Type': 'text/plain; charset=utf-8' },
