@@ -51,7 +51,7 @@ if (!process.versions.electron) {
     .then(() => {
       ok = true;
       console.log(
-        'Desktop renderer: connect, send, next draft, context reset, slow catalog, reconnect and reload verified',
+        'Desktop renderer: setup art, outline, connect, send, next draft, context reset, slow catalog, reconnect and reload verified',
       );
     })
     .catch((error) => {
@@ -83,7 +83,12 @@ if (!process.versions.electron) {
         "INSERT INTO session_transcript_active_events VALUES ('test',1,1,1),('test',2,2,2),('test',3,3,NULL);",
     );
     db.close();
-    const old = { role: 'assistant', content: 'older message', __openclaw: { id: 'old' } };
+    const old = {
+      role: 'assistant',
+      content:
+        '## First\n\nolder message\n\n~~~\n# From code\n~~~\n\n> # Quoted\n\n### Next\n\nLast paragraph',
+      __openclaw: { id: 'old' },
+    };
     const gap = { role: 'assistant', content: 'before reset', __openclaw: { id: 'gap' } };
     const cut = { role: 'system', content: 'Reset', __openclaw: { id: 'cut', kind: 'reset' } };
     let messages = [old],
@@ -158,6 +163,11 @@ if (!process.versions.electron) {
       throw Error('Renderer did not reach expected state: ' + source);
     };
     await until("!!document.querySelector('.setup .choice .openclaw')");
+    await until("document.querySelector('.setup .windowSeat img')?.naturalWidth === 1200");
+    assert.equal(
+      await script("document.querySelector('meta[name=robots]')?.content"),
+      'noindex, nofollow, noarchive',
+    );
     await script("document.querySelector('.setup .choice .openclaw').closest('button').click()");
     await until("document.querySelector('.timeline')?.textContent.includes('older message')");
     await script(`
@@ -175,6 +185,23 @@ if (!process.versions.electron) {
       window.demoText('hello');
     `);
     await until("!document.querySelector('.send').disabled");
+    assert(await script("document.querySelector('.contentsButton').getBoundingClientRect().width > 0"));
+    await script("document.querySelector('.contentsButton').click()");
+    await until("!!document.querySelector('dialog[open] .contents')");
+    assert.deepEqual(
+      await script("Array.from(document.querySelectorAll('.contents bdi'), b => b.textContent)"),
+      ['First', 'Next'],
+    );
+    await script(`
+      const query=document.querySelector('dialog input[type=search]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(query,'Last paragraph');
+      query.dispatchEvent(new Event('input',{bubbles:true}));
+    `);
+    await until("document.querySelectorAll('.contents button').length === 1");
+    await script("document.querySelector('.contents button').click()");
+    await until("!document.querySelector('dialog') && document.activeElement?.textContent === 'Next'");
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'hello');
+    assert.equal(sends, 0);
     await script("document.querySelector('.send').click()");
     await until("!!document.querySelector('.delivery.waiting')");
     await script("window.demoText('next')");

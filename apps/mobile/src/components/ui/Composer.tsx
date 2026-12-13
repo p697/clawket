@@ -120,7 +120,10 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   const glassChrome = useMemo(() => (appearance === 'glass' ? createChatGlassStyle(theme) : null), [appearance, theme]);
   // Over the canvas the capsule and circles take the neutral surface; over a wallpaper, glass.
   const capsuleSurface = useMemo(() => ({ backgroundColor: theme.colors.surface }), [theme.colors.surface]);
+  const { plainMono } = useChatSurfaces();
+  const unified = plainMono && appearance === 'surface' && !expanded;
   const compactTray = !expanded && Boolean(attachments);
+  const sharedBody = compactTray || unified;
   const [accessoryWidth, setAccessoryWidth] = useState(0);
   const [shellWidth, setShellWidth] = useState(0);
   const [placeholderWidth, setPlaceholderWidth] = useState(0);
@@ -238,7 +241,7 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   const leadingAction = voiceActive && onVoiceCancel ? <ComposerAction icon={X} label={t('Cancel', { ns: 'common' })} onPress={onVoiceCancel}
     tone={expanded || compactTray ? 'plain' : 'chrome'} chrome={glassChrome} testID={testID ? `${testID}-voice-cancel` : undefined} />
     : onAddPress ? <ComposerAction icon={Plus} label={accessibilityLabels.add} onPress={onAddPress}
-      tone={compactTray ? 'plain' : expanded ? 'secondary' : 'chrome'} chrome={glassChrome} disabled={addDisabled || !editable} testID={testID ? `${testID}-add` : undefined} /> : null;
+      tone={unified && !compactTray ? 'secondary' : compactTray ? 'plain' : expanded ? 'secondary' : 'chrome'} chrome={glassChrome} disabled={addDisabled || !editable} testID={testID ? `${testID}-add` : undefined} /> : null;
   const trailingActions = (voiceActive || showVoice) ? <>
     {voiceActive && !voiceGesture.holding && !voiceGesture.pressing && voiceState === 'listening' ? <SlotMorph slot="voice-stop" ready={slotReady}>
       <ComposerAction icon={Square}
@@ -254,7 +257,7 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
           only the surface morphs, the touch target stays mounted. */}
       <SlotMorph slot={voiceActive ? 'voice-send' : 'mic'} ready={slotReady} inert>
         <View style={[actionStyles.surface, voiceActive ? { backgroundColor: theme.colors.ink }
-          : expanded ? { backgroundColor: theme.colors.canvas } : compactTray ? styles.clearSurface : [capsuleSurface, glassChrome]]}>
+          : expanded || (unified && !compactTray) ? { backgroundColor: theme.colors.canvas } : compactTray ? styles.clearSurface : [capsuleSurface, glassChrome]]}>
           {voiceState === 'transcribing' ? <ActivityIndicator color={theme.colors.canvas} />
             : voiceActive ? <ArrowUp size={IconSize.md} color={theme.colors.canvas} /> : <Mic size={IconSize.md} color={theme.colors.ink} strokeWidth={1.75} />}
         </View>
@@ -277,9 +280,9 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
     </SlotMorph>;
   const dismissHandlers = expanded ? null : keyboardDismissResponder.panHandlers;
 
-  // Empty composition keeps the A+ row. Pending attachments share one surface
-  // with that row and use its full width. The body, row and editor remain in
-  // one parent chain across attachment changes and full-screen editing.
+  // The monochrome canvas and pending attachments share a single surface.
+  // Keep one parent chain through tray changes and expansion so IME composition,
+  // focus, pasted files and the native selection belong to the same editor.
   return (
     <View testID={testID} style={[styles.composer, style, expanded ? styles.expanded : null]}>
       {expanded ? <View testID={testID ? `${testID}-editor-header` : undefined} style={styles.editorHeader}>
@@ -296,13 +299,13 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
       </Pressable> : null}
       {notice}
       <View testID={testID ? `${testID}-body` : undefined}
-        style={expanded ? styles.editorBody : compactTray ? [styles.attachmentBody, capsuleSurface, glassChrome] : null}>
+        style={expanded ? styles.editorBody : sharedBody ? [styles.attachmentBody, unified && !compactTray && styles.unifiedBody, capsuleSurface, glassChrome] : null}>
       <View testID={testID ? `${testID}-attachments` : undefined}>{attachments}</View>
-      <View testID={testID ? `${testID}-row` : undefined} style={expanded ? styles.editorBody : styles.row}>
+      <View testID={testID ? `${testID}-row` : undefined} style={expanded ? styles.editorBody : [styles.row, unified && styles.unifiedRow]}>
         {expanded ? null : <View testID={testID ? `${testID}-leading` : undefined} style={styles.side} {...dismissHandlers}>{leadingAction}</View>}
         <View testID={testID ? `${testID}-capsule` : undefined}
           collapsable={false}
-          style={expanded ? styles.editorCapsule : [styles.capsule, compactTray ? styles.integratedCapsule : [capsuleSurface, glassChrome]]}>
+          style={expanded ? styles.editorCapsule : [styles.capsule, unified && styles.unifiedInput, sharedBody ? styles.integratedCapsule : [capsuleSurface, glassChrome]]}>
           <Animated.View testID={testID ? `${testID}-input-shell` : undefined}
             collapsable={false}
             onLayout={({ nativeEvent }) => {
@@ -444,6 +447,9 @@ function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors'])
     row: { flexDirection: 'row', alignItems: 'flex-end', gap: Space.sm },
     side: { flexDirection: 'row', alignItems: 'flex-end', gap: Space.xs },
     capsule: { flex: 1, minWidth: 0, minHeight: ControlSize.floatingButton, borderRadius: Radius.xl, paddingVertical: 2, paddingLeft: Space.sm, paddingRight: Space.xs, justifyContent: 'center', overflow: 'hidden' },
+    unifiedBody: { borderRadius: Radius.bottomSheet },
+    unifiedRow: { gap: Space.xs },
+    unifiedInput: { paddingLeft: 0 },
     attachmentBody: { borderRadius: Radius.xl, padding: Space.xs },
     clearSurface: { backgroundColor: 'transparent' },
     // The shared body owns the attachment surface's corners. The inner shell

@@ -83,6 +83,7 @@ const mockProbeActive = jest.fn(async () => true);
 const mockReconnectConnection = jest.fn(async (_id: string): Promise<void> => undefined);
 
 // The Companion scenes have their own suite; this screen only has to host the loading state.
+jest.mock('../../components/ui/Companion', () => ({ Companion: () => null }));
 jest.mock('../../components/ui/companion/CompanionScene', () => ({ CompanionScene: () => null }));
 jest.mock('react-native', () => {
   const ReactRuntime = require('react');
@@ -458,10 +459,14 @@ describe('RosterScreen', () => {
 
   it('offers new chat only for the ready live adapter, without disturbing Search or Add', () => {
     const { view, screen } = compose();
-    expect(view.getByText('Chats')).toBeTruthy();
+    expect(view.getByText('Clawket')).toBeTruthy();
+    expect(view.getAllByRole('tab')).toHaveLength(3);
     expect(view.getByTestId('roster-header').findAllByProps({ testID: 'roster-compose' }).length).toBeGreaterThan(0);
     expect(view.getByTestId('roster-search')).toBeTruthy();
+    expect(view.queryByTestId('roster-add')).toBeNull();
+    fireEvent.press(view.getByTestId('inbox-agents'));
     expect(view.getByTestId('roster-add')).toBeTruthy();
+    fireEvent.press(view.getByTestId('inbox-agents'));
     view.rerender(<RosterScreen {...screen} canAccessAgent={() => false} />);
     expect(view.queryByTestId('roster-compose')).toBeNull();
     mockConnections = { ...mockConnections, roster: [group('live', 'cache')] };
@@ -545,13 +550,17 @@ describe('RosterScreen', () => {
     const onOpenLockedRow = jest.fn();
     const screenProps = props({ isPro: true, onOpenRow, onOpenLockedRow, canAccessAgent: id => id !== 'cached' });
     const view = render(<RosterScreen {...screenProps} />);
+    expect(view.queryByText('Fieldnotes · live')).toBeNull();
+    expect(view.getAllByTestId(/-snapshot$/)).toHaveLength(2);
+    expect(view.getByTestId('roster-row-chat:["live","main","ops"]').props.accessibilityLabel).toContain('Fieldnotes · live');
+    fireEvent.press(view.getByTestId('inbox-sources'));
     expect(view.getByText('Fieldnotes · live')).toBeTruthy();
     expect(view.getAllByTestId(/-snapshot$/)).toHaveLength(2);
     expect(view.queryByTestId('roster-row-chat:["live","main","ops"]-attention')).toBeNull();
     expect(view.getByTestId('roster-row-chat:["live","main","ops"]-avatar-attention')).toBeTruthy();
     expect(view.getByText('Repair export')).toBeTruthy();
     expect(view.getByText('Run tests')).toBeTruthy();
-    expect(renderedFontSizes(view)).toEqual([FontSize.secondary, FontSize.body]);
+    expect(renderedFontSizes(view)).toEqual([FontSize.caption, FontSize.secondary, FontSize.body, FontSize.title]);
     expect(view.queryByTestId('roster-row-agent:live:main')).toBeNull();
     fireEvent.press(view.getByTestId('inbox-updates'));
     expect(view.queryByText('Run tests')).toBeNull();
@@ -561,17 +570,73 @@ describe('RosterScreen', () => {
     expect(view.queryByText('Repair export')).toBeNull();
     expect(onOpenRow).not.toHaveBeenCalled();
     fireEvent.press(view.getByTestId('inbox-needs'));
-    fireEvent.press(view.getByText('Repair export'));
+    expect(onOpenRow).toHaveBeenCalledTimes(1);
     expect(onOpenRow).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'live', sessionKey: 'ops', agentId: 'main' }));
     mockConnections = snapshot({ activeState: 'reconnecting', recovering: true });
     view.rerender(<RosterScreen {...screenProps} />);
-    expect(view.getByText('No requests to display')).toBeTruthy();
+    expect(view.queryByTestId('inbox-needs')).toBeNull();
+    fireEvent.press(view.getByTestId('inbox-updates'));
+    expect(view.getByText('No unread chats')).toBeTruthy();
     fireEvent.press(view.getByTestId('inbox-chats'));
-    expect(view.queryByTestId('inbox-updates')).toBeNull();
+    expect(view.getByTestId('inbox-updates')).toBeTruthy();
     fireEvent.press(view.getByText('Operations'));
     expect(onOpenLockedRow).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'cached', locked: true }));
     fireEvent.press(view.getByTestId('inbox-agents'));
     expect(view.getByTestId('roster-row-agent:live:main')).toBeTruthy();
+  });
+
+  it('separates pinned chats once and gives today the same clock as the thread', () => {
+    const base = group('live');
+    const now = Date.now();
+    mockRoster = [{ ...base, agents: [{ ...base.agents[0], sessions: [
+      session('live', 'main', 'project', { kind: 'direct', updatedAt: now, title: 'Pinned project' }),
+      session('live', 'main', 'unread', { kind: 'direct', updatedAt: now, title: 'Next task' }),
+    ] }] }];
+    mockConnections = snapshot({ roster: mockRoster });
+    const view = render(<RosterScreen {...props({ isPro: true, pinnedSessionKeys: { 'live:main': ['project'] } })} />);
+    const row = 'roster-row-chat:["live","main","project"]';
+    expect(view.getByTestId(row).props.accessibilityLabel).toContain(', Pinned,');
+    expect(view.getByTestId(row).props.accessibilityLabel).toContain('Latest work');
+    expect(view.getByTestId(row + '-pin-icon')).toBeTruthy();
+    expect(view.getByTestId(row + '-time').props.children).toMatch(/^\d{2}:\d{2}$/);
+    expect(view.getAllByTestId('inbox-pin-divider')).toHaveLength(1);
+    fireEvent.press(view.getByTestId('inbox-working'));
+    expect(view.queryByTestId('inbox-pin-divider')).toBeNull();
+  });
+
+  it('filters two identically named Agents by connection and keeps live approvals independent', () => {
+    const live = group('live');
+    const cached = group('cached', 'cache');
+    mockRoster = [live, cached].map((item, index) => ({
+      ...item,
+      agents: [{
+        ...item.agents[0],
+        unreadSessionKeys: ['a'],
+        sessions: ['a', 'b'].map(key => session(item.connection.id, 'main', key, {
+          kind: 'direct', title: (index === 0 ? 'Live ' : 'Cached ') + key, attention: 'approval',
+        })),
+      }],
+    }));
+    mockConnections = snapshot({ roster: mockRoster,
+      activeAdapter: { capabilities: { execApproval: true } } as ConnectionRuntimeSnapshot['activeAdapter'],
+    });
+    const onOpenRow = jest.fn();
+    const view = render(<RosterScreen {...props({ isPro: true, onOpenRow })} />);
+    const cachedFilter = view.getByTestId('inbox-agent-0');
+    expect(cachedFilter.props.accessibilityLabel).toBe('Main · cached');
+    expect(view.getByTestId('inbox-agent-1').props.accessibilityLabel).toContain('Unread messages');
+    fireEvent.press(cachedFilter);
+    expect(view.queryByText('Live a')).toBeNull();
+    expect(view.getByText('Cached a')).toBeTruthy();
+    expect(view.getByText('Needs you · 2')).toBeTruthy();
+    fireEvent.press(view.getByTestId('inbox-updates'));
+    expect(view.getByText('No unread chats')).toBeTruthy();
+    fireEvent.press(view.getByTestId('inbox-needs'));
+    expect(view.queryByText('Cached a')).toBeNull();
+    expect(view.getByText('Live b')).toBeTruthy();
+    expect(onOpenRow).not.toHaveBeenCalled();
+    fireEvent.press(view.getByText('Live a'));
+    expect(onOpenRow).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'live', agentId: 'main', sessionKey: 'a' }));
   });
 
   it.each(['light', 'dark'] as const)('keeps page rows unselected after opening a thread; scopes sidebar selection (%s)', (scheme) => {
@@ -953,6 +1018,7 @@ describe('RosterScreen', () => {
       onCreateAgent: jest.fn(),
     })} />);
 
+    fireEvent.press(view.getByTestId('inbox-agents'));
     fireEvent.press(view.getByTestId('roster-add'));
     expect(view.getByTestId('roster-action-add_connection-lock-icon')).toBeTruthy();
     expect(view.getByTestId('roster-action-add_connection').props.accessibilityLabel).toBe(
@@ -968,6 +1034,7 @@ describe('RosterScreen', () => {
     mockConnections = snapshot({ roster: mockRoster });
     const view = render(<RosterScreen {...props({ canCreateAgent: true, onCreateAgent: jest.fn() })} />);
 
+    fireEvent.press(view.getByTestId('inbox-agents'));
     fireEvent.press(view.getByTestId('roster-add'));
     expect(view.getByText('Create another agent on this connection')).toBeTruthy();
   });
@@ -1086,6 +1153,7 @@ describe('RosterScreen', () => {
       </RosterController>
     );
     const view = render(tree('page'));
+    fireEvent.press(view.getByTestId('inbox-agents'));
     fireEvent.press(view.getByTestId('roster-add'));
     fireEvent.press(view.getByTestId('roster-action-add_connection'));
     view.rerender(tree('sidebar'));
@@ -1248,6 +1316,27 @@ describe('RosterScreen', () => {
     expect(onOpenPro).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the retry action usable on narrow free headers without moving list controls', () => {
+    mockRoster = [group('live', 'cache')];
+    mockConnections = snapshot({ activeState: 'offline', roster: mockRoster });
+    const view = render(<RosterScreen {...props({ onOpenPro: jest.fn() })} />);
+    const resize = (width: number) => fireEvent(view.getByTestId('roster-header'), 'layout', {
+      nativeEvent: { layout: { width, height: 44 } },
+    });
+    resize(288);
+    expect(view.getByTestId('roster-offline-banner-action')).toBeTruthy();
+    expect(view.queryByTestId('roster-pro')).toBeNull();
+    // Reserve enough room for longer translations such as “Erneut verbinden”.
+    resize(343);
+    expect(view.queryByTestId('roster-pro')).toBeNull();
+    expect(view.getByTestId('roster-search')).toBeTruthy();
+    fireEvent.press(view.getByTestId('inbox-agents'));
+    expect(view.queryByTestId('roster-pro')).toBeNull();
+    resize(520);
+    expect(view.getByTestId('roster-pro')).toBeTruthy();
+    expect(view.getByTestId('roster-offline-banner-action')).toBeTruthy();
+  });
+
   it('shows the recovery window as a quiet header capsule that keeps the list and grace banner in place', () => {
     mockRoster = [group('live', 'cache')];
     mockConnections = snapshot({ activeState: 'reconnecting', recovering: true, roster: mockRoster });
@@ -1327,6 +1416,7 @@ describe('RosterScreen', () => {
     mockRightInset = 64;
     const screenProps = props();
     const view = render(<WorkspaceContext.Provider value={{ paneWidth: 656, constrainContent: true }}><RosterScreen {...screenProps} /></WorkspaceContext.Provider>);
+    fireEvent.press(view.getByTestId('inbox-agents'));
     expect(flattenStyle(view.getByTestId('roster-add').props.style)).toMatchObject({ end: Space.xl, right: undefined, bottom: 16 + Space.xl });
     view.rerender(<WorkspaceContext.Provider value={{ constrainContent: false }}><RosterScreen {...screenProps} /></WorkspaceContext.Provider>);
     expect(flattenStyle(view.getByTestId('roster-add').props.style)).toMatchObject({ end: undefined, right: 64 + Space.xl, bottom: 16 + Space.xl });

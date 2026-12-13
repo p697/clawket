@@ -52,7 +52,7 @@ const OUTGOING_TAIL_FLUSH = 'M0 5V14H5C2.5 12.5 0.5 9.5 0 5Z';
 /**
  * Message typography for anything rendered inside a bubble: the saved text
  * size with the body leading, in the color drawn on that speaker's bubble
- * (ink on the Agent's, white on the user's solid accent).
+ * (ink on the Agent’s, contrasting foreground on the user’s).
  */
 export function useBubbleTypography(role: BubbleRole = 'assistant'): TextStyle {
   const surfaces = useChatSurfaces();
@@ -104,7 +104,8 @@ export function Bubble({
   const typography = useBubbleTypography(role);
   const surface = role === 'user' ? surfaces.outgoing : surfaces.incoming;
   const tail = surface.tail && !joinsNewer;
-  const corners = useMemo(() => resolveBubbleCorners(role, joinsOlder, joinsNewer, tail), [joinsNewer, joinsOlder, role, tail]);
+  const corners = useMemo(() => resolveBubbleCorners(role, joinsOlder, joinsNewer || surfaces.plainMono, tail),
+    [joinsNewer, joinsOlder, role, tail, surfaces.plainMono]);
   const opaque = (parseColor(surface.backgroundColor)?.a ?? 1) >= 1;
   const tailPath = role === 'user'
     ? opaque ? OUTGOING_TAIL : OUTGOING_TAIL_FLUSH

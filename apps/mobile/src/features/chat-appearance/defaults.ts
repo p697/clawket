@@ -19,8 +19,8 @@ function normalizeBubbleStyle(value: unknown): ChatBubbleStyle {
 
 /**
  * Settings saved before the built-in wallpaper existed carry no kind: a saved
- * photo stays the photo, everything else gets the built-in pattern, which is
- * the conversation's default look (owner decision 2026-09-30). A photo kind
+ * photo stays the photo, everything else gets the built-in pattern from 3.0.
+ * Only new preferences start on the plain canvas. A photo kind
  * without an image to draw falls back to the pattern too.
  */
 function normalizeWallpaperKind(value: unknown, hasPhoto: boolean): ChatWallpaperKind {
@@ -33,7 +33,7 @@ function normalizeWallpaperKind(value: unknown, hasPhoto: boolean): ChatWallpape
 export const DEFAULT_CHAT_APPEARANCE: ChatAppearanceSettings = {
   version: 1,
   background: {
-    kind: 'pattern',
+    kind: 'plain',
     enabled: false,
     imagePath: undefined,
     blur: DEFAULT_BLUR,

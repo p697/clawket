@@ -1592,10 +1592,14 @@ describe('ThreadScreen connection container', () => {
     expect(mockThreadViewProps?.capabilities.sessions).toBe(false);
   });
 
-  it('shows the saved messages of an inactive route while it connects, still with no optimistic capabilities', async () => {
+  it('keeps the saved messages and original source while switching, still with no optimistic capabilities', async () => {
     mockConnections = {
       ...mockConnections,
       switching: true,
+      connections: [
+        { id: 'connection-2', backendKind: 'codex', label: 'Other computer' },
+        { id: 'connection-1', backendKind: 'openclaw', label: 'Studio' },
+      ],
       activeConnectionId: 'connection-2',
       activeAdapter: null,
     };
@@ -1604,6 +1608,8 @@ describe('ThreadScreen connection container', () => {
 
     await waitFor(() => expect(mockRuntime.activate).toHaveBeenCalledWith('connection-1'));
     expect(mockThreadViewProps?.state).toEqual({ kind: 'reconnecting', connecting: true });
+    expect(mockThreadViewProps?.connectionLabel).toBe('Studio');
+    expect(mockThreadViewProps?.agentPlatform).toBe('openclaw');
     expect(mockThreadViewProps?.capabilities.chat).toBe(false);
     expect(mockThreadViewProps?.capabilities.sessions).toBe(false);
   });

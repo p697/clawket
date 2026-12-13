@@ -1,4 +1,4 @@
-import { memo, type ReactNode, type RefObject } from 'react';
+import { memo, useState, type ReactNode, type RefObject } from 'react';
 import {
   Check,
   Clock3,
@@ -8,6 +8,8 @@ import {
   CheckCheck,
   Forward,
   FileText,
+  ImageIcon,
+  Maximize2,
   Copy,
   Reply,
 } from 'lucide-react';
@@ -16,15 +18,36 @@ import type { History, HistoryMessage } from './model';
 import { Prose } from './elements';
 import { shortTime, shortDay } from './inbox';
 
+export const readingClass = (text: string) => (text.length >= 560 ? 'reply long' : 'reply');
+
 export type FilePart = NonNullable<ChatMessage['attachments']>[number];
 export function Thumbnail({ item, open }: { item: FilePart; open: () => void }) {
   const src = imageSource(item);
+  const [size, setSize] = useState('');
   return (
-    <button className="file" onClick={open} disabled={!src && !item.artifactId && !item.content}>
-      {src && <img loading="lazy" src={src} alt={item.name || '图片'} />}
+    <button
+      className={src ? 'file photo' : 'file'}
+      title={item.name}
+      onClick={open}
+      disabled={!src && !item.artifactId && !item.content}
+    >
+      {src && (
+        <img
+          loading="lazy"
+          src={src}
+          alt=""
+          onLoad={({ currentTarget: image }) => setSize(image.naturalWidth + ' × ' + image.naturalHeight)}
+        />
+      )}
       <span>
-        <FileText />
-        {item.name || '附件'}
+        {src ? <ImageIcon aria-hidden="true" /> : <FileText aria-hidden="true" />}
+        <bdi>{item.name || (src ? '图片' : '附件')}</bdi>
+        {src && (
+          <>
+            <small>{size}</small>
+            <Maximize2 aria-label="放大查看" />
+          </>
+        )}
       </span>
     </button>
   );
@@ -33,41 +56,47 @@ export const imageSource = (i: FilePart) =>
   i.content && /^image\/(png|jpeg|webp|gif)$/.test(i.mimeType)
     ? 'data:' + i.mimeType + ';base64,' + i.content
     : undefined;
-function Steps({ group }: { group: ChatMessage[] }) {
-  const single = group.length === 1;
-  const running = group.some((m) => m.tool?.status === 'running');
-  const details = group.map((m, i) => (
-    <details key={m.id || i} className={single ? 'steps' : undefined}>
+// Keep large outputs and JSON serialization out of the collapsed timeline.
+function Step({ message, single }: { message: ChatMessage; single: boolean }) {
+  const [open, setOpen] = useState(false);
+  const { tool } = message;
+  return (
+    <details className={single ? 'steps' : undefined} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
-        {m.tool?.name === 'read' ? '读取文件' : m.tool?.name || '工具'} ·{' '}
-        {
-          { running: '进行中', error: '出错', success: '已完成', unknown: '记录' }[
-            m.tool?.status || 'unknown'
-          ]
-        }{' '}
+        {tool?.name === 'read' ? '读取文件' : tool?.name || '工具'} ·{' '}
+        {{ running: '进行中', error: '出错', success: '已完成', unknown: '记录' }[tool?.status || 'unknown']}
         <ChevronRight />
       </summary>
-      <pre>
-        {[m.tool?.summary, m.tool?.input, m.tool?.output ?? m.text]
-          .filter(Boolean)
-          .map((x) => (typeof x === 'string' ? x : JSON.stringify(x, null, 2)))
-          .join('\n')}
-      </pre>
-    </details>
-  ));
-
-  if (single) return details;
-  const failed = group.some((m) => m.tool?.status === 'error');
-  return (
-    <details className="steps">
-      <summary>
-        <CheckCheck />
-        {running ? '执行中' : failed ? '有步骤出错' : '工具调用'} · {group.length} 个步骤 <ChevronRight />
-      </summary>
-      {details}
+      {open && (
+        <pre>
+          {[tool?.summary, tool?.input, tool?.output ?? message.text]
+            .filter(Boolean)
+            .map((x) => (typeof x === 'string' ? x : JSON.stringify(x, null, 2)))
+            .join('\n')}
+        </pre>
+      )}
     </details>
   );
 }
+
+function Steps({ group }: { group: ChatMessage[] }) {
+  const [open, setOpen] = useState(false);
+  if (group.length === 1) return <Step message={group[0]} single />;
+  const failed = group.some((m) => m.tool?.status === 'error');
+  const running = group.some((m) => m.tool?.status === 'running');
+  const done = group.every((m) => m.tool?.status === 'success');
+  return (
+    <details className="steps" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        {done ? <CheckCheck /> : running ? <span className="pulse" /> : null}
+        {failed ? '有步骤出错 · ' : running ? '执行中 · ' : done ? '已完成 ' : '工具调用 · '}
+        {group.length} 个步骤 <ChevronRight />
+      </summary>
+      {open && group.map((m, i) => <Step key={m.id + ':' + i} message={m} single={false} />)}
+    </details>
+  );
+}
+
 // Keep actions beside short bubbles and inside the visible part of tall
 // replies. A menu outside this scrollport is unreachable on a touch screen.
 function placeActions(row: HTMLElement, y?: number) {
@@ -154,7 +183,7 @@ export const TimelineRows = memo(function TimelineRows({
     if (stamp && stamp !== date) {
       lines.push(
         <div className="stamp" key={rowKey('date-' + m.id)}>
-          {stamp}
+          {stamp} {m.timestampMs && <time>{shortTime(new Date(m.timestampMs))}</time>}
         </div>,
       );
       date = stamp;
@@ -204,7 +233,11 @@ export const TimelineRows = memo(function TimelineRows({
       <article
         data-at={i}
         key={rowKey(mine && m.idempotencyKey ? 'sent-' + m.idempotencyKey : m.id)}
-        className={[mine ? 'mine' : '', arriving ? 'arriving' : '', same ? 'grouped' : ''].join(' ')}
+        className={[
+          mine ? 'mine' : m.role === 'assistant' ? readingClass(m.text) : '',
+          arriving ? 'arriving' : '',
+          same ? 'grouped' : '',
+        ].join(' ')}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             actions.current.dismiss();

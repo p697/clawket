@@ -33,6 +33,7 @@ function buildPosterTheme(id: BuiltInAccentColorId): PosterTheme {
 }
 
 const ACCENT_IDS: BuiltInAccentColorId[] = [
+  'mono',
   'iceBlue',
   'jadeGreen',
   'oceanTeal',
@@ -45,7 +46,7 @@ export const POSTER_THEMES: PosterTheme[] = ACCENT_IDS.map(buildPosterTheme);
 
 const themeById = new Map(POSTER_THEMES.map((t) => [t.id, t]));
 
-/** Resolve the poster theme matching an accent ID, falling back to iceBlue. */
+/** Resolve the poster theme matching an accent ID, falling back to monochrome. */
 export function getPosterThemeForAccent(accentId: string): PosterTheme {
   return themeById.get(accentId as BuiltInAccentColorId) ?? POSTER_THEMES[0]!;
 }

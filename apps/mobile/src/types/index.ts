@@ -96,7 +96,7 @@ export interface GatewayConfigsState {
 }
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type AccentColorId = 'iceBlue' | 'jadeGreen' | 'oceanTeal' | 'sunsetOrange' | 'rosePink' | 'royalPurple';
+export type AccentColorId = 'mono' | 'iceBlue' | 'jadeGreen' | 'oceanTeal' | 'sunsetOrange' | 'rosePink' | 'royalPurple';
 export type {
   ChatAppearanceSettings,
   ChatBackgroundFillMode,

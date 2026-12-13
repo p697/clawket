@@ -17,14 +17,23 @@ import {
   MessagesSquare,
   ArrowLeft,
   FolderOpen,
-  Paperclip,
+  Plus,
+  List,
   Square,
   X,
   RotateCw,
 } from 'lucide-react';
+import { Outline, visibleOutline } from './outline';
 import { Popup, Prose } from './elements';
 import { PendingDelivery } from './delivery';
-import { TimelineRows, Thumbnail, imageSource, type FilePart, type RowActions } from './timeline-rows';
+import {
+  readingClass,
+  TimelineRows,
+  Thumbnail,
+  imageSource,
+  type FilePart,
+  type RowActions,
+} from './timeline-rows';
 import {
   type Agent,
   type Thread,
@@ -196,6 +205,7 @@ export function Conversation({
   const openClaw = agent.backend === 'openclaw';
   const [error, warn] = useState('');
   const [file, preview] = useState<FilePart>();
+  const [outline, showOutline] = useState<ReturnType<typeof visibleOutline>>([]);
   const [files, showFiles] = useState(false);
   const [busy, lock] = useState(false);
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(key) || blank);
@@ -214,6 +224,23 @@ export function Conversation({
     setAway(false);
     if (!document.hidden && area.clientHeight > 0 && h && !stale && !offline) read();
   };
+  function jumpTo(heading: HTMLElement) {
+    showOutline([]);
+    requestAnimationFrame(() => {
+      const area = list.current;
+      if (!area?.contains(heading)) return;
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      area.scrollTop += heading.getBoundingClientRect().top - area.getBoundingClientRect().top - 16;
+      // A chapter jump isn't a user scroll into the previous page.
+      resume.current = undefined;
+      scroll.position(area);
+      // Keep the exact chapter where it landed even just above the live
+      // edge. The ordinary scrolling threshold would snap it to the bottom.
+      stick.current = area.scrollHeight - area.clientHeight - area.scrollTop <= 1;
+      setAway(!following(area));
+    });
+  }
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!focusRequest || !h) return;
@@ -286,6 +313,7 @@ export function Conversation({
         verify(epoch);
         if (previous && !sameSource) {
           search(false);
+          showOutline([]);
           showFiles(false);
           preview(undefined);
           lastReply.current = '';
@@ -314,6 +342,7 @@ export function Conversation({
             join(reset.id);
             setPageError('');
           } else if (boundary < 0 || (boundary > 0 && !loaded.current && stick.current)) {
+            if (boundary < 0) showOutline([]);
             pageGeneration.current++;
             restore.current = undefined;
             prepend([]);
@@ -376,7 +405,9 @@ export function Conversation({
   }, [!!h?.run, t.active, draft.echo, offline, stale]);
   useLayoutEffect(() => {
     const el = input.current;
-    if (el) {
+    // Native field sizing also reflows a draft when the pane resizes.
+    // Older browsers still size the editor from its line height and padding.
+    if (el && !CSS.supports('field-sizing', 'content')) {
       el.rows = 1;
       el.rows = Math.max(1, Math.min(7, Math.round((el.scrollHeight - 20) / 22)));
     }
@@ -576,7 +607,10 @@ export function Conversation({
     if (stick.current) bottom();
     else {
       if (resume.current) {
-        if (returnToRow(area, resume.current, all, !!cursor && scroll.canFill)) resume.current = undefined;
+        if (returnToRow(area, resume.current, all, !!cursor && scroll.canFill)) {
+          resume.current = undefined;
+          setAway(!following(area));
+        }
       } else restore.current?.();
       scroll.position(area);
     }
@@ -661,6 +695,7 @@ export function Conversation({
   return (
     <section
       className="conversation"
+      aria-labelledby="chat-title"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -679,7 +714,7 @@ export function Conversation({
         </button>
         <Avatar agent={agent} />
         <div className="fill">
-          <h3>{listTitle(t, agent)}</h3>
+          <h2 id="chat-title">{listTitle(t, agent)}</h2>
           <small>
             {offline || stale ? (
               <button
@@ -695,11 +730,7 @@ export function Conversation({
                 正在自动重连 <span>重试</span>
               </button>
             ) : (
-              [
-                t.direct === 'main' ? '主对话' : names[agent.backend],
-                t.project?.name || machine,
-                agent.machine && t.project ? machine : null,
-              ]
+              [t.direct === 'main' ? '主对话' : names[agent.backend], t.project?.name, machine]
                 .filter(Boolean)
                 .join(' · ')
             )}
@@ -716,6 +747,18 @@ export function Conversation({
             <Square />
           </button>
         )}
+        <button
+          className="subtle contentsButton"
+          aria-label="对话目录"
+          title="对话目录"
+          aria-haspopup="dialog"
+          onClick={() => {
+            if (list.current) showOutline(visibleOutline(list.current, names[agent.backend]));
+          }}
+        >
+          <List />
+          <span>目录</span>
+        </button>
         {canFind && (
           <button
             className="subtle"
@@ -766,6 +809,9 @@ export function Conversation({
       <div className="timelineWrap">
         <div
           className="timeline"
+          role="region"
+          aria-label="聊天记录"
+          tabIndex={0}
           ref={list}
           onClickCapture={(e) => {
             if (!stick.current || !(e.target instanceof Element) || !e.target.closest('summary')) return;
@@ -862,7 +908,7 @@ export function Conversation({
             }
           />
           {h?.run?.text && !inHistory && (
-            <article className="stream" aria-label="正在回复">
+            <article className={'stream ' + readingClass(h.run.text)} aria-label="正在回复">
               <div className="bubble" dir="auto">
                 <Prose text={h.run.text} />
               </div>
@@ -870,11 +916,7 @@ export function Conversation({
           )}
           {progress && !h?.run?.text && (
             <div className={'live' + (!active ? ' sending' : '')} role="status">
-              <span className="typing" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
+              <span className="pulse" aria-hidden="true" />
               {active ? '正在处理' : draft.pending ? '正在发送' : '等待回复'}
             </div>
           )}
@@ -1054,7 +1096,7 @@ export function Conversation({
                     aria-label="添加图片"
                     onClick={() => upload.current?.click()}
                   >
-                    <Paperclip />
+                    <Plus />
                   </button>
                 </>
               )}
@@ -1081,7 +1123,7 @@ export function Conversation({
                             ? '可以先写下下一条指令…'
                             : t.direct === 'main'
                               ? '发消息给 ' + t.title + '…'
-                              : '发消息…'
+                              : '发消息给 ' + names[agent.backend] + '…'
                   }
                   aria-label="消息"
                   onChange={(e) =>
@@ -1118,6 +1160,7 @@ export function Conversation({
           </>
         )}
       </footer>
+      {outline.length > 0 && <Outline entries={outline} close={() => showOutline([])} jump={jumpTo} />}
       {searching && canFind && (
         <Popup stable title="查找聊天记录" close={() => search(false)}>
           <MessageSearch target={target} />

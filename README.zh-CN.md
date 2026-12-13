@@ -29,7 +29,9 @@ Clawket 是开源的 iOS / Android App，用手机连接你在自己电脑或服
   </tr>
 </table>
 
-图片展示的是全新的 3.0 界面。新版本审核期间，商店中的可下载版本可能有所不同。
+上图展示 Clawket 3.0 界面，商店版本可能有所不同。
+
+**开发中的 Clawket 4.0** 支持在手机和电脑上点头像筛选对话，用目录跳到长回复中的某一节。需要回答的问题和审批会保留到处理完为止。还可以为浏览器临时开放选定的对话，默认只读。详见[桌面与网页使用指南](./docs/4.0/desktop-web.md)及[黑白交互设计](./docs/4.0/monochrome.md)。
 
 ## 你可以做什么
 
@@ -87,6 +89,8 @@ npm exec --workspace apps/mobile -- expo prebuild --platform android
 npm run mobile:dev:android
 ```
 
+体验 Electron 桌面端，在仓库根目录执行 `npm ci` 后运行 `npm run desktop:start`。请先在电脑上登录要使用的 Agent。如需在浏览器中继续，打开「设备与连接」中的网页入口，然后在桌面端确认访问请求并选择对话。
+
 可选的公开配置见 [`apps/mobile/.env.example`](./apps/mobile/.env.example)。复制到 `apps/mobile/.env.local` 后即可配置自己的构建。服务商密钥应保留在服务端，不要放入 `EXPO_PUBLIC_*`。
 
 社区的 Debug 和 Release 构建都可以不配置统计、付费或语音。保持 `CLAWKET_OFFICIAL_BUILD` 未设置；EAS 的 `production`/`testflight` profile 用于 Clawket 官方发行。真机签名使用自己的 Apple 开发团队，云构建使用自己的 EAS 项目，详见[自托管指南](./docs/self-hosting.md)。iOS 还需要 CocoaPods，Android 需要 JDK 17 并设置 `ANDROID_HOME`。
@@ -128,6 +132,7 @@ Relay 转发流量，不持久化消息正文。App 在本机缓存消息，删�
 | 路径 | 用途 |
 | --- | --- |
 | `apps/mobile` | Expo / React Native 移动端 |
+| `apps/desktop` | Electron 桌面端与临时网页访问 |
 | `apps/bridge-cli` | 发布到 npm 的 `@p697/clawket` CLI |
 | `apps/relay-registry` | 配对 Registry Worker |
 | `apps/relay-worker` | WebSocket Relay Worker |

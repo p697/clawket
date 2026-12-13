@@ -73,6 +73,7 @@ function translateAccentLabel(
   id: BuiltInAccentColorId,
   t: ReturnType<typeof useTranslation>['t'],
 ): string {
+  if (id === 'mono') return t('Monochrome');
   if (id === 'iceBlue') return t('Ice Blue');
   if (id === 'jadeGreen') return t('Jade Green');
   if (id === 'oceanTeal') return t('Ocean Teal');

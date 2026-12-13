@@ -17,7 +17,8 @@ const mockCreate = jest.fn(async (..._args: any[]) => ({ key: 'created' }));
 jest.mock('../../connection', () => ({ useConnections: () => mockSnapshot, getConnectionRuntime: () => mockRuntime }));
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
-jest.mock('../../theme', () => ({ useAppTheme: () => ({ theme: { colors: { canvas: '#fff', surface: '#f2f2f4', inkSecondary: '#888' } } }) }));
+let mockAccentId = 'mono';
+jest.mock('../../theme', () => ({ useAppTheme: () => ({ accentId: mockAccentId, theme: { colors: { canvas: '#fff', surface: '#f2f2f4', inkSecondary: '#888' } } }) }));
 jest.mock('../../contexts/ProPaywallContext', () => ({ useProPaywall: () => ({ showPaywall: jest.fn() }) }));
 let mockWallpaperKind = 'pattern';
 jest.mock('../../contexts/AppContext', () => ({ useAppContext: () => ({ chatAppearance: {
@@ -39,6 +40,8 @@ const navigation = { replace: jest.fn(), goBack: jest.fn(), navigate: jest.fn() 
 const props = { navigation, route: { params: { connectionId: 'c', agentId: 'codex', sessionKey: '', from: 'roster' } } } as any;
 beforeEach(() => {
   jest.clearAllMocks(); mockLoading = null; mockPill = null;
+  mockAccentId = 'mono';
+  mockWallpaperKind = 'pattern';
   Object.assign(mockSnapshot, { initialized: true, activeConnectionId: 'c', activeAdapter: mockAdapter, activeState: 'connecting', error: null,
     roster: [{ connection: { id: 'c', backendKind: 'codex' }, source: 'live', agents: [{ agent: { agentId: 'codex', name: 'Codex' }, sessions: [{ key: 'existing' }] }] }] });
   mockRuntime.activate.mockReset().mockImplementation(async () => {
@@ -119,8 +122,11 @@ it('waits on the thread\'s own wallpaper and glass header, or the plain canvas w
   expect(mockLoading.surface).toBe('#FFFFFF');
   mockWallpaperKind = 'plain';
   view.rerender(<ConversationEntry {...props} />);
-  expect(mockPill).toMatchObject({ material: 'surface' });
+  expect(mockPill).toMatchObject({ material: 'plain' });
   expect(mockLoading.surface).toBe('#f2f2f4');
+  mockAccentId = 'iceBlue';
+  view.rerender(<ConversationEntry {...props} />);
+  expect(mockPill).toMatchObject({ material: 'surface' });
   mockWallpaperKind = 'pattern';
   await waitFor(() => expect(mockPanel.visible).toBe(true));
 });

@@ -15,7 +15,7 @@ import { SessionPreferencesService } from '../../services/session-preferences';
 import { useAppTheme } from '../../theme';
 import { useAppContext } from '../../contexts/AppContext';
 import { ChatBackgroundLayer } from '../../components/chat/ChatBackgroundLayer';
-import { isChatWallpaperActive, resolveChatSurfaces } from '../../features/chat-appearance/resolver';
+import { resolveChatSurfaces } from '../../features/chat-appearance/resolver';
 import { ControlSize, Space } from '../../theme/tokens';
 import { useProPaywall } from '../../contexts/ProPaywallContext';
 import type { ThreadScreenProps } from './ThreadScreen';
@@ -30,9 +30,8 @@ export function ConversationEntry({ navigation, route, locked, lockedReason = 'a
   const connections = useConnections();
   const { theme, accentId } = useAppTheme();
   const { chatAppearance } = useAppContext();
-  // The thread's own wallpaper and glass controls, so opening it never swaps the page underneath.
-  const wallpaperActive = isChatWallpaperActive(chatAppearance);
-  const cardSurface = useMemo(() => resolveChatSurfaces(theme, chatAppearance, accentId).card, [accentId, chatAppearance, theme]);
+  const surfaces = useMemo(() => resolveChatSurfaces(theme, chatAppearance, accentId), [accentId, chatAppearance, theme]);
+  const wallpaperActive = surfaces.wallpaper !== 'plain';
   const { t } = useTranslation('common');
   const insets = useSafeAreaInsets();
   const { showPaywall } = useProPaywall();
@@ -146,17 +145,17 @@ export function ConversationEntry({ navigation, route, locked, lockedReason = 'a
   return <View testID="conversation-entry" style={[styles.page, { backgroundColor: theme.colors.canvas }]}>
     <ChatBackgroundLayer appearance={chatAppearance} />
     {/* The chat's own header and loading state, so entry, picker and thread never swap chrome. */}
-    <View style={[styles.header, { paddingTop: insets.top + Space.sm }]}>
+    <View style={[styles.header, surfaces.plainMono && styles.plainHeader, { paddingTop: insets.top + Space.sm }]}>
       <FloatingButton testID="conversation-entry-back" icon={ChevronLeft} appearance={wallpaperActive ? 'glass' : 'plain'}
         accessibilityLabel={t('Back')} onPress={() => navigation.goBack()} />
       <View style={styles.pillSlot}>
         <HeaderPill testID="conversation-entry-header-pill" agentId={agentId} name={title} subtitle=""
           emoji={rosterAgent?.emoji} avatarUrl={rosterAgent?.avatarUrl}
-          platform={rosterGroup?.connection.backendKind} material={wallpaperActive ? 'glass' : 'surface'} />
+          platform={rosterGroup?.connection.backendKind} material={wallpaperActive ? 'glass' : surfaces.plainMono ? 'plain' : 'surface'} />
       </View>
       <View style={styles.headerSpacer} pointerEvents="none" />
     </View>
-    {loaderPhase ? <LoadingState testID="conversation-entry-loading" pose="connecting" phase={loaderPhase} surface={cardSurface}
+    {loaderPhase ? <LoadingState testID="conversation-entry-loading" pose="connecting" phase={loaderPhase} surface={surfaces.card}
       message={stage === 'connecting' ? t('Connecting') : t('Loading sessions')}
       slowAfterMs={slowAfterMs} waitKey={`${connectionId}:${stage}`}
       slowAction={{ label: t('Manage connection', { ns: 'config' }), onPress: () => navigation.navigate('Connection', { connectionId }) }} /> : null}
@@ -196,6 +195,7 @@ export function ConversationEntry({ navigation, route, locked, lockedReason = 'a
 const styles = StyleSheet.create({
   page: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, paddingHorizontal: Space.lg, paddingBottom: Space.sm },
+  plainHeader: { gap: Space.xs, paddingHorizontal: Space.sm },
   pillSlot: { flex: 1, alignItems: 'center', minWidth: 0 },
   headerSpacer: { width: ControlSize.floatingButton },
 });

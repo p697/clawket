@@ -127,6 +127,7 @@ it('reserves the user clock with nonbreaking whitespace, never another visible t
   }
 });
 
+let mockAccent: 'mono' | 'iceBlue' = 'iceBlue';
 let mockScheme: 'light' | 'dark' = 'light';
 let mockReducedMotion = false;
 let mockPacedText: string | undefined;
@@ -137,6 +138,7 @@ let mockRecycledTimelineMessageId: string | null = null;
 let mockHistoryWindowTracker: any = null;
 let mockHistoryWindowRows: number[] = [];
 const mockScrollToEnd = jest.fn();
+const mockScrollToIndex = jest.fn();
 /** Geometry the FlashList mock reports from its imperative handle. */
 const mockListLayout = { content: 0, viewport: 0 };
 let mockHistoryGeometry: { first: number; offset: number; header: number; positions: number[] } | null = null;
@@ -291,6 +293,7 @@ jest.mock('@shopify/flash-list', () => {
       // reach the same scroll spy through the native scroll view.
       ReactRuntime.useImperativeHandle(ref, () => ({
         scrollToEnd: mockScrollToEnd,
+        scrollToIndex: mockScrollToIndex,
         getNativeScrollRef: () => ({ scrollToEnd: mockScrollToEnd }),
         getChildContainerDimensions: () => ({ width: 393, height: mockListLayout.content }),
         getWindowSize: () => ({ width: 393, height: mockListLayout.viewport }),
@@ -409,7 +412,8 @@ jest.mock('lucide-react-native', () => {
 
 jest.mock('../../theme', () => ({
   useAppTheme: () => ({
-    theme: buildTheme(mockScheme, mockScheme, builtInAccents.iceBlue),
+    theme: buildTheme(mockScheme, mockScheme, builtInAccents[mockAccent]),
+    accentId: mockAccent,
   }),
 }));
 
@@ -636,6 +640,8 @@ describe('ThreadView', () => {
   beforeEach(() => {
     mockHistoryGeometry = null;
     mockScrollToOffset.mockClear();
+    mockScrollToIndex.mockClear();
+    mockAccent = 'iceBlue';
     mockScheme = 'light';
     mockPacedText = undefined;
     mockReducedMotion = false;
@@ -652,8 +658,92 @@ describe('ThreadView', () => {
   });
 
   afterEach(() => {
+    mockAccent = 'iceBlue';
     jest.useRealTimers();
     consoleErrorSpy.mockRestore();
+  });
+
+  it.each(['light', 'dark'] as const)('keeps the %s plain chat, provenance and input together', (scheme) => {
+    mockScheme = scheme;
+    mockAccent = 'mono';
+    const theme = buildTheme(scheme, scheme, builtInAccents.mono);
+    const props = createProps({
+      agentPlatform: 'codex', agentName: 'Codex', sessionTitle: 'Train', isMainSession: false,
+      projectName: 'Illustration', connectionLabel: 'Codex · Studio', input: 'Draft',
+      messages: [
+        { id: 'question', role: 'user', text: 'Question' },
+        { id: 'short', role: 'assistant', text: 'Short answer.' },
+        { id: 'long', role: 'assistant', text: 'Long text. '.repeat(40) },
+      ],
+    });
+    const view = render(<ThreadView {...props} />);
+    const style = (id: string) => flattenStyle(view.getByTestId(id).props.style);
+    expect(view.getByText('Train')).toBeTruthy();
+    expect(view.getByTestId('thread-screen-header-pill-subtitle').props.children).toBe('Codex · Illustration · Studio');
+    expect(style('thread-bubble-short')).toMatchObject({ backgroundColor: theme.colors.surface, borderBottomLeftRadius: Radius.bubbleJoined });
+    expect(style('thread-bubble-long')).toMatchObject({ backgroundColor: theme.colors.canvas, maxWidth: '100%' });
+    expect(style('thread-bubble-question').backgroundColor).toBe(chatWallpaperPalettes.mono[scheme].outgoing);
+    expect(view.queryByTestId('thread-bubble-question-tail')).toBeNull();
+    expect(style('thread-screen-composer-body').backgroundColor).toBe(theme.colors.surface);
+    const input = view.getByTestId('thread-screen-composer-input');
+    view.rerender(<ThreadView {...props} interactionAttention="input" pendingAttachments={[
+      { uri: 'file:///one.jpg', base64: 'YQ==', mimeType: 'image/jpeg', fileName: 'one.jpg' },
+    ]} />);
+    expect(view.getByTestId('thread-screen-composer-input')).toBe(input);
+    expect(input.props.defaultValue).toBe('Draft');
+    expect(view.getByTestId('thread-screen-header-pill-subtitle').props.children).toBe('Agent needs your input');
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('searches the visible outline, reads a section and finds the original row even after prepending history', () => {
+    mockAccent = 'mono';
+    const text = 'Introduction\n# One\n' + 'A'.repeat(100) + '\n## Second\nSpecific text.';
+    // The controller supplies newest first. FlashList renders in reading order.
+    const props = createProps({ topInset: Space.xl, messages: [
+      { id: 'reply', role: 'assistant', text }, { id: 'ask', role: 'user', text: 'Question' },
+    ] });
+    const view = render(<ThreadView {...props} />);
+    fireEvent.press(view.getByTestId('thread-screen-outline'));
+    const sheet = () => view.getByTestId('thread-outline-sheet');
+    const search = () => view.getByTestId('thread-outline-search-input');
+    fireEvent.changeText(search(), 'specific');
+    expect(view.queryByText('One')).toBeNull();
+    expect(within(view.getByTestId('thread-outline-list')).getByText('Specific text.')).toBeTruthy();
+    fireEvent.press(view.getByText('Second'));
+    expect(view.getByTestId('thread-outline-section').props.markdown).toBe('## Second\nSpecific text.');
+    act(() => sheet().props.headerLeading.props.onPress());
+    expect(search().props.defaultValue).toBe('specific');
+    fireEvent.press(view.getByText('Second'));
+    view.rerender(<ThreadView {...props} messages={[...props.messages, { id: 'older', role: 'user', text: 'Prepend' }]} />);
+    const finish = sheet().props.onAfterClose;
+    const rows = view.getByTestId('thread-screen-timeline').props.data;
+    const keys = rows.map((row: { key: string }) => row.key);
+    expect(keys).toEqual(['message:older', 'message:ask', 'message:reply']);
+    const index = keys.indexOf('message:reply');
+    fireEvent.press(view.getByTestId('thread-outline-locate'));
+    act(() => finish());
+    expect(mockScrollToIndex).toHaveBeenCalledWith({
+      index, animated: true, viewPosition: 0, viewOffset: -resolveThreadHeaderHeight(Space.xl) - Space.lg,
+    });
+    expect(view.queryByTestId('thread-outline-sheet')).toBeNull();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('discards a reading sheet on scope changes and keeps previews outside its index', () => {
+    const props = createProps({ historyScope: 'one', messages: [{ id: 'reply', role: 'assistant', text: 'reading '.repeat(55) }] });
+    const view = render(<ThreadView {...props} />);
+    fireEvent.press(view.getByTestId('thread-screen-outline'));
+    const delayedDismiss = view.getByTestId('thread-outline-sheet').props.onAfterClose;
+    fireEvent.press(view.getByTestId('thread-outline-entry-message:reply'));
+    view.rerender(<ThreadView {...props} historyScope="two" />);
+    expect(view.queryByTestId('thread-outline-sheet')).toBeNull();
+    fireEvent.press(view.getByTestId('thread-screen-outline'));
+    act(() => delayedDismiss());
+    expect(view.getByTestId('thread-outline-sheet')).toBeTruthy();
+    expect(mockScrollToIndex).not.toHaveBeenCalled();
+    view.rerender(<ThreadView {...props} sessionPreview={{ hasHiddenHistory: true, onMain: jest.fn(), onUpgrade: jest.fn() }} />);
+    expect(view.queryByTestId('thread-screen-outline')).toBeNull();
+    expect(mockScrollToIndex).not.toHaveBeenCalled();
   });
 
   it('shows the companion loader and honest footer copy while a preview is pending', () => {
@@ -733,7 +823,9 @@ describe('ThreadView', () => {
     jest.useFakeTimers();
     const timestampMs = new Date(2026, 8, 7, 23, 59).getTime();
     jest.setSystemTime(timestampMs);
-    const props = createProps({ locale: 'zh-Hans', messages: [
+    const props = createProps({ locale: 'zh-Hans', chatAppearance: {
+      ...DEFAULT_CHAT_APPEARANCE, background: { ...DEFAULT_CHAT_APPEARANCE.background, kind: 'pattern' },
+    }, messages: [
       { id: 'timed', role: 'user', text: 'Hello', timestampMs },
     ] });
     const view = render(<ThreadView {...props} />);
@@ -762,12 +854,12 @@ describe('ThreadView', () => {
       flex: 1,
       backgroundColor: theme.colors.canvas,
     });
-    // The built-in wallpaper is on by default, so the header floats on glass.
+    // No wallpaper or glass is mounted for a fresh install.
     expect(flattenStyle(view.getByTestId('thread-screen-header-pill').props.style)).toMatchObject({
       borderRadius: Radius.full,
-      backgroundColor: resolveChatChromeAppearance(theme).backgroundColor,
+      backgroundColor: theme.colors.surface,
     });
-    expect(view.getByTestId('chat-background-layer-pattern')).toBeTruthy();
+    expect(view.queryByTestId('chat-background-layer-pattern')).toBeNull();
     // Idle reads "Online"; context left lives in the model sheet.
     expect(view.getByText('Online')).toBeTruthy();
     expect(view.queryByText('Context remaining: 54%')).toBeNull();
@@ -3862,9 +3954,11 @@ describe.each(['light', 'dark'] as const)('immersive wallpaper in %s', (scheme) 
     background: { ...DEFAULT_CHAT_APPEARANCE.background, kind: 'plain' },
   });
 
-  it('draws the built-in wallpaper by default and melts the scrims into its own colors', () => {
+  it('retains a selected wallpaper and melts the scrims into its own colors', () => {
     jest.useFakeTimers();
-    const view = render(<ThreadView {...createProps({ topInset: Space.xl })} />);
+    const view = render(<ThreadView {...createProps({ topInset: Space.xl, chatAppearance: {
+      ...DEFAULT_CHAT_APPEARANCE, background: { ...DEFAULT_CHAT_APPEARANCE.background, kind: 'pattern' },
+    } })} />);
     const palette = chatWallpaperPalettes.iceBlue[scheme];
     expect(view.getByTestId('chat-background-layer-pattern')).toBeTruthy();
     const stops = (testID: string) => view.getByTestId(testID).findAll((node) => (node.type as unknown) === 'Stop')
@@ -4011,9 +4105,9 @@ it.each(['light', 'dark'] as const)('distinguishes participants from the Agent i
   expect(flattenStyle(view.getByTestId('chat-agent-role').props.style).backgroundColor).toBe(colors.accentSoft);
   // A participant speaks on the same incoming bubble as the Agent.
   expect(flattenStyle(view.getByTestId('thread-bubble-alice').props.style).backgroundColor)
-    .toBe(chatWallpaperPalettes.iceBlue[scheme].incoming);
+    .toBe(colors.surface);
   expect(flattenStyle(view.getByTestId('thread-bubble-reply').props.style).backgroundColor)
-    .toBe(chatWallpaperPalettes.iceBlue[scheme].incoming);
+    .toBe(colors.surface);
   expect(flattenStyle(view.getByText('A').props.style).color).toBe(palette.color);
   view.rerender(<ThreadView {...createProps({ showAgentAvatar: true, messages: [
     { id: 'reply', role: 'assistant', text: 'Reply', timestampMs: 102000 },

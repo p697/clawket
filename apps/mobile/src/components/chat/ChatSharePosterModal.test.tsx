@@ -67,6 +67,19 @@ function measure(view: ReturnType<typeof render>, width?: number) {
   fireEvent(target, 'layout', { nativeEvent: { layout: { x: -9999, y: 0, ...mockNativeCaptureSize } } });
 }
 
+it('names the selected poster color when the palette is closed and marks it on reopening', () => {
+  const view = render(<ChatSharePosterModal {...props} />);
+  const trigger = view.getByTestId('poster-theme-trigger');
+  expect(trigger.props.accessibilityValue.text).toBe('Ice Blue');
+  fireEvent.press(trigger);
+  fireEvent.press(view.getByTestId('poster-theme-mono'));
+  expect(view.queryByTestId('poster-theme-palette')).toBeNull();
+  expect(trigger.props.accessibilityValue.text).toBe('Monochrome');
+  fireEvent.press(trigger);
+  expect(view.getByTestId('poster-theme-mono').props.accessibilityState.selected).toBe(true);
+  expect(view.getByTestId('poster-theme-iceBlue').props.accessibilityState.selected).toBe(false);
+});
+
 it.each([false, true])('keeps local safe edges, full export content and theme/model state through short and narrow windows (RTL=%s)', (rtl) => {
   I18nManager.isRTL = rtl;
   const view = render(<ChatSharePosterModal {...props} />);

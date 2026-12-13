@@ -3,7 +3,16 @@ import { SingleReader, retainLocalRows } from '../src/continuity';
 import { pendingTimeline, historyOverlap, sameTranscript } from '../src/transcript';
 import { history } from '../src/conversations';
 import { Drafts, changedSource, draftPreview } from '../src/outbox';
-import { canRespond, isMirror, listOrder, previewText } from '../src/inbox';
+import {
+  agentChoices,
+  canRespond,
+  faceKey,
+  faceLabel,
+  isMirror,
+  listOrder,
+  matchesAgent,
+  previewText,
+} from '../src/inbox';
 import { Chat } from '../src/chat';
 import { Denied } from '../src/access';
 import { identity, type Workspace, type Agent, type Host, type Thread } from '../src/model';
@@ -36,6 +45,31 @@ const host = (agents: Agent[], local = true): Workspace => ({
   write: true,
   version: 1,
   grants: [],
+});
+
+it('keeps a product filter separate from two faces on different computers', () => {
+  const peer: Agent = { ...local, id: 'remote', machine: 'Studio' };
+  const other: Agent = { ...local, id: 'pi', backend: 'pi' };
+  const agents = [local, peer, other];
+  const matching = (filter: string) => agents.filter((a) => matchesAgent(a, filter));
+  expect(matching('')).toEqual(agents);
+  expect(matching('openclaw')).toEqual([local, peer]);
+  expect(matching(faceKey(peer))).toEqual([peer]);
+  expect(matching(faceKey(local))).toEqual([local]);
+  expect(matching('@missing')).toEqual([]);
+  expect(faceLabel(peer, agents, 'Home')).toBe('OpenClaw · Studio');
+  expect(faceLabel(local, agents, 'Home')).toBe('OpenClaw · Home');
+  expect(faceLabel(other, agents, 'Home')).toBe('Pi');
+  expect(agentChoices([peer], faceKey(peer), 'Home')).toEqual([{ value: faceKey(peer), label: 'OpenClaw' }]);
+  expect(agentChoices([local, peer], faceKey(peer), 'Home')).toEqual([
+    { value: 'openclaw', label: '全部 OpenClaw' },
+    { value: faceKey(local), label: 'OpenClaw · Home' },
+    { value: faceKey(peer), label: 'OpenClaw · Studio' },
+  ]);
+  expect(agentChoices([local], faceKey(peer), 'Home').at(-1)).toEqual({
+    value: faceKey(peer),
+    label: '已断开的 Agent',
+  });
 });
 
 it('only reminds the owner about connected, local questions and approvals regardless of read time', () => {

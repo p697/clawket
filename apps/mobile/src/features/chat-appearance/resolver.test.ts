@@ -56,10 +56,11 @@ function backdrops(kind: ChatWallpaperKind, accentId: AccentId, scheme: 'light' 
 }
 
 describe('wallpaper kind', () => {
-  it('defaults to the built-in pattern and treats it as immersive', () => {
-    expect(DEFAULT_CHAT_APPEARANCE.background.kind).toBe('pattern');
-    expect(resolveChatWallpaperKind(DEFAULT_CHAT_APPEARANCE)).toBe('pattern');
-    expect(isChatWallpaperActive(DEFAULT_CHAT_APPEARANCE)).toBe(true);
+  it('starts with a plain canvas and keeps explicit immersive choices', () => {
+    expect(DEFAULT_CHAT_APPEARANCE.background.kind).toBe('plain');
+    expect(resolveChatWallpaperKind(DEFAULT_CHAT_APPEARANCE)).toBe('plain');
+    expect(isChatWallpaperActive(DEFAULT_CHAT_APPEARANCE)).toBe(false);
+    expect(isChatWallpaperActive(appearance('pattern'))).toBe(true);
   });
 
   it('draws a photo only when there is an image, and nothing on the plain canvas', () => {
@@ -84,9 +85,26 @@ describe('wallpaper kind', () => {
 });
 
 describe('resolveChatSurfaces', () => {
-  it('keeps default bubbles solid and unoutlined, with tails on both sides', () => {
-    const theme = buildTheme('light', 'light', builtInAccents[defaultAccentId]);
-    const surfaces = resolveChatSurfaces(theme, DEFAULT_CHAT_APPEARANCE, defaultAccentId);
+  it.each(['light', 'dark'] as const)('inverts the two inks on the default %s canvas', (scheme) => {
+    const theme = buildTheme(scheme, scheme, builtInAccents[defaultAccentId]);
+    expect(defaultAccentId).toBe('mono');
+    const surfaces = resolveChatSurfaces(theme, DEFAULT_CHAT_APPEARANCE);
+    expect(surfaces.wallpaper).toBe('plain');
+    expect(contrastOn(surfaces.incoming.metaColor, surfaces.incoming.backgroundColor, theme.colors.canvas)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastOn(surfaces.incoming.metaColor, theme.colors.canvas, theme.colors.canvas)).toBeGreaterThanOrEqual(4.5);
+    expect(surfaces.outgoing).toMatchObject({
+      backgroundColor: scheme === 'dark' ? '#F4F4F3' : '#1D1D1E',
+      textColor: scheme === 'dark' ? '#151515' : '#FFFFFF',
+      borderWidth: 0, tail: false,
+    });
+    expect(surfaces.incoming).toMatchObject({
+      backgroundColor: theme.colors.surface, textColor: theme.colors.ink, borderWidth: 0, tail: false,
+    });
+  });
+
+  it('keeps saved pattern bubbles solid and unoutlined, with tails on both sides', () => {
+    const theme = buildTheme('light', 'light', builtInAccents.iceBlue);
+    const surfaces = resolveChatSurfaces(theme, appearance('pattern'), 'iceBlue');
     const palette = chatWallpaperPalettes.iceBlue.light;
     expect(surfaces.wallpaper).toBe('pattern');
     expect(surfaces.outgoing).toMatchObject({ backgroundColor: palette.outgoing, textColor: palette.onOutgoing, borderWidth: 0, tail: true });
@@ -111,7 +129,7 @@ describe('resolveChatSurfaces', () => {
     const glass = resolveChatSurfaces(theme, appearance('photo', { style: 'glass', opacity: 0.9 }), defaultAccentId);
     expect(glass.incoming).toMatchObject({ borderWidth: 1, shadow: true, tail: false });
     expect(glass.incoming.backgroundColor).toContain('rgba(');
-    expect(glass.outgoing).toMatchObject({ backgroundColor: chatWallpaperPalettes.iceBlue.dark.outgoing, borderWidth: 0, tail: true });
+    expect(glass.outgoing).toMatchObject({ backgroundColor: chatWallpaperPalettes[defaultAccentId].dark.outgoing, borderWidth: 0, tail: true });
     expect(glass.service.backgroundColor).toBe(CHAT_PHOTO_SERVICE.service);
     const soft = resolveChatSurfaces(theme, appearance('pattern', { style: 'soft', opacity: 0.9 }), defaultAccentId);
     expect(soft.incoming).toMatchObject({ borderWidth: 0, tail: true });

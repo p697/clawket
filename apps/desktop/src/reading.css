@@ -1,0 +1,110 @@
+/* The message author is the same in both layouts. Deciding from the
+   rendered Markdown keeps quoted headings and fenced code out of the index. */
+.reply:is(.long, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) {
+  width: 100%;
+  max-width: min(100%, 672px);
+  margin-block-end: 26px;
+}
+.reply:is(.long, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) > .bubble {
+  background: transparent;
+  width: 100%;
+  padding: 3px 0;
+  border-radius: 0;
+  line-height: 1.8;
+  text-wrap: pretty;
+}
+.reply .bubble > :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 620;
+  line-height: 1.4;
+  margin: 24px 0 9px;
+}
+.reply .bubble > :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+/* A focused chapter keeps its place in the margin. Keep the rule and
+   bookmark out of layout so focus can't change the measured reading position. */
+.reply .bubble > :is(h1, h2, h3, h4, h5, h6):focus {
+  position: relative;
+  outline: 0;
+  border-color: transparent;
+}
+.reply .bubble > :is(h1, h2, h3, h4, h5, h6):focus::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: -2px;
+  height: 2px;
+  background: var(--ink);
+}
+.reply .bubble > :is(h1, h2, h3, h4, h5, h6):focus::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: -10px;
+  inset-block-start: -2px;
+  width: 6px;
+  height: 15px;
+  background: var(--ink);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 77%, 0 100%);
+  transform-origin: top;
+  animation: locate 0.24s ease-out;
+}
+@media (forced-colors: active), (prefers-contrast: more) {
+  .reply .bubble > :is(h1, h2, h3, h4, h5, h6):focus {
+    outline: 2px solid currentColor;
+    outline-offset: 4px;
+  }
+  .reply .bubble > :is(h1, h2, h3, h4, h5, h6):focus::after {
+    display: none;
+  }
+}
+.reply .bubble > h1,
+.reply .bubble > h2:first-of-type:not(h1 ~ h2) {
+  font-size: clamp(21px, 3.5cqw, 28px);
+  letter-spacing: -0.6px;
+}
+.reply .bubble > :is(h2, h3) {
+  font-size: 18px;
+}
+.reply .bubble > :is(h2, h3):where(:not(:first-child)) {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 15px;
+}
+.reply .bubble > h3 .chapterNumber {
+  margin-inline-end: 4px;
+  color: var(--sub);
+  font:
+    14px ui-monospace,
+    monospace;
+}
+.reply .bubble pre {
+  background: var(--panel);
+  text-wrap: wrap;
+}
+.reply .bubble p + p {
+  margin-top: 12px;
+}
+@keyframes locate {
+  from {
+    transform: scaleY(0);
+  }
+}
+@container chat (min-width: 770px) {
+  .conversation:has(
+      .timeline > article.long:last-of-type,
+      .timeline
+        > article.reply:last-of-type
+        > .bubble
+        > :is(h1, h2, h3, h4, h5, h6)
+        ~ :is(h1, h2, h3, h4, h5, h6)
+    )
+    :is(.timeline, .composer) {
+    padding-inline: calc((100% - 672px) / 2);
+  }
+}
+@container chat (max-width: 769px) {
+  .reply:is(.long, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) .more {
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+    background: var(--surfaceFloating);
+  }
+}

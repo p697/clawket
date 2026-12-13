@@ -1,3 +1,4 @@
+import monochrome from './monochrome.json';
 import { ThemeMode } from '../types';
 import { AccentScale, AccentToneScale } from './accents';
 
@@ -47,16 +48,12 @@ export type AppTheme = {
 
 type FixedPalette = Omit<AppThemeColors, 'accent' | 'accentSoft'>;
 
+function interfaceColors({ canvas, canvasGrouped, surface, surfaceFloating, ink, inkSecondary, inkTertiary, line, onAccent }: typeof monochrome.light) {
+  return { canvas, canvasGrouped, surface, surfaceFloating, ink, inkSecondary, inkTertiary, line, onAccent };
+}
+
 const lightCanonical = {
-  canvas: '#FFFFFF',
-  canvasGrouped: '#F5F5F7',
-  surface: '#F2F2F4',
-  surfaceFloating: '#FFFFFF',
-  ink: '#111113',
-  inkSecondary: '#6B6B72',
-  inkTertiary: '#A3A3AB',
-  line: '#E6E6EA',
-  onAccent: '#FFFFFF',
+  ...interfaceColors(monochrome.light),
   scrim: 'rgba(0,0,0,0.4)',
   good: '#178A6A',
   goodSoft: 'rgba(23,138,106,0.12)',
@@ -67,15 +64,7 @@ const lightCanonical = {
 } as const;
 
 const darkCanonical = {
-  canvas: '#0C0C0D',
-  canvasGrouped: '#0C0C0D',
-  surface: '#1A1A1D',
-  surfaceFloating: '#222225',
-  ink: '#F3F3F5',
-  inkSecondary: '#9A9AA3',
-  inkTertiary: '#6A6A73',
-  line: '#2A2A2F',
-  onAccent: '#0C0C0D',
+  ...interfaceColors(monochrome.dark),
   scrim: 'rgba(0,0,0,0.4)',
   good: '#2FA07C',
   goodSoft: 'rgba(47,160,124,0.2)',

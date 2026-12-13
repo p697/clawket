@@ -21,8 +21,8 @@ type Props = {
 /**
  * The wallpaper. It fills whatever region hosts it edge to edge (the whole
  * Thread, or the appearance preview card) and never takes touches. The
- * default is the built-in accent-colored gradient with Clawket doodles; a
- * photo replaces it, softened by the saved blur, with the theme canvas laid
+ * plain default mounts no gradient or image. Users may choose a pattern
+ * with Clawket doodles or a photo, softened by the saved blur, with the theme canvas laid
  * over it at the saved dim so text and translucent chrome keep their
  * contrast on a busy or bright picture; the plain choice draws nothing.
  */

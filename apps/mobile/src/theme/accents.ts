@@ -1,4 +1,5 @@
 import { AccentColorId } from '../types';
+import monochrome from './monochrome.json';
 
 export type AccentScheme = 'light' | 'dark';
 
@@ -18,6 +19,22 @@ export type AccentScale = {
 export type BuiltInAccentColorId = AccentColorId;
 
 export const builtInAccents: Record<BuiltInAccentColorId, AccentScale> = {
+  mono: {
+    light: {
+      accent50: monochrome.light.surface,
+      accent100: '#EBEBEA',
+      accent200: monochrome.light.line,
+      accent500: monochrome.light.ink,
+      accent700: monochrome.dark.onAccent,
+    },
+    dark: {
+      accent50: monochrome.dark.surface,
+      accent100: '#303031',
+      accent200: monochrome.dark.line,
+      accent500: monochrome.dark.ink,
+      accent700: monochrome.light.canvas,
+    },
+  },
   iceBlue: {
     light: {
       accent50: '#EEF3FF',
@@ -116,10 +133,10 @@ export const builtInAccents: Record<BuiltInAccentColorId, AccentScale> = {
   },
 };
 
-export const defaultAccentId: BuiltInAccentColorId = 'iceBlue';
+export const defaultAccentId: BuiltInAccentColorId = 'mono';
 
 export function isBuiltInAccentId(value: string): value is BuiltInAccentColorId {
-  return value === 'iceBlue' || value === 'jadeGreen' || value === 'oceanTeal' || value === 'sunsetOrange' || value === 'rosePink' || value === 'royalPurple';
+  return Object.prototype.hasOwnProperty.call(builtInAccents, value);
 }
 
 export function resolveAccentScale(

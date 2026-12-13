@@ -2,6 +2,7 @@ import { useWorkspaceLayout } from '../../navigation/workspace-context';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
+  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
@@ -30,10 +31,12 @@ import {
   useRoster,
 } from '../../connection';
 import { ConnectionUnavailable, type ConnectionUnavailableProps } from '../../components/ui/ConnectionUnavailable';
+import { Companion } from '../../components/ui/Companion';
+import { ArrowLeft } from '../../components/ui/DirectionalIcon';
 import { Banner } from '../../components/ui/Banner';
 import { ConnectionStatusPill } from '../../components/ui/ConnectionStatusPill';
 import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
-import { FloatingButton, FLOATING_PRIMARY_BUTTON_SIZE, type FloatingButtonBadge } from '../../components/ui/FloatingButton';
+import { FloatingButton, FLOATING_PRIMARY_BUTTON_SIZE, formatFloatingButtonBadgeCount, type FloatingButtonBadge } from '../../components/ui/FloatingButton';
 import { ProEntryButton } from '../../components/ui/ProEntryButton';
 import { RenameSheet } from '../../components/ui/RenameSheet';
 import { RosterRow } from '../../components/ui/RosterRow';
@@ -56,7 +59,9 @@ import {
   ControlSize,
   FontSize,
   FontWeight,
+  IconSize,
   LineHeight,
+  Radius,
   Space,
 } from '../../theme/tokens';
 import {
@@ -65,8 +70,9 @@ import {
   relativeTime,
   type RelativeTimeTranslator,
 } from '../../utils/chat-message';
+import { formatThreadClockTime, localDayNumber } from '../Thread/timestamps';
 import { NewChatSheet, chatTargets } from './NewChatSheet';
-import { buildInbox, type InboxTab } from './inbox';
+import { buildInbox, inboxAgents, scopeInbox, type InboxTab } from './inbox';
 import { InboxFilters, type InboxFilterProps } from './InboxFilters';
 import {
   buildRosterRows,
@@ -247,6 +253,7 @@ function resolveAccountBadge(attentionCount: number): FloatingButtonBadge | unde
 }
 
 function RosterHeader({
+  filters,
   accountBadge,
   showProEntry,
   status,
@@ -256,24 +263,55 @@ function RosterHeader({
   onCompose,
 }: Pick<
   RosterViewProps,
-  'accountBadge' | 'showProEntry' | 'onOpenAccount' | 'onOpenPro' | 'onSearch' | 'onCompose'
+  'filters' | 'accountBadge' | 'showProEntry' | 'onOpenAccount' | 'onOpenPro' | 'onSearch' | 'onCompose'
 > & Readonly<{ status?: React.ReactNode }>): React.JSX.Element {
   const { t } = useTranslation(['common', 'config']);
   const { theme } = useAppTheme();
+  const chats = Boolean(filters && filters.active !== 'agents');
+  const [headerWidth, setHeaderWidth] = useState<number>();
+  // Reserve the largest supported wordmark, then drop the whole word on narrow panes.
+  // Measuring the row (not the word itself) avoids oscillating after it disappears.
+  const buttons = 1 + Number(Boolean(filters)) + Number(Boolean(onCompose));
+  const toolsWidth = buttons * (ControlSize.floatingButton + Space.xs);
+  const proWidth = showProEntry && onOpenPro ? ControlSize.settingsRow + Space.sm : 0;
+  // Keep an actionable reconnect label between Account and Search. On
+  // compact panes a transient recovery action takes priority over Pro.
+  const statusWidth = headerWidth === undefined ? Infinity
+    : headerWidth - toolsWidth - ControlSize.floatingButton - Space.lg;
+  const roomForPro = !status || statusWidth >= ControlSize.settingsRow * 3
+    + (chats ? proWidth : ControlSize.rosterRow + Space.sm);
+  const badgeWidth = accountBadge?.count ? Space.xxl : 0;
+  const iconOnly = headerWidth !== undefined
+    && headerWidth - toolsWidth - proWidth - badgeWidth < IconSize.lg + Space.sm + FontSize.title * 5;
 
   return (
-    <View testID="roster-header" pointerEvents="box-none" style={styles.headerRow}>
+    <View testID="roster-header" pointerEvents="box-none" style={styles.headerRow}
+      onLayout={({ nativeEvent }) => setHeaderWidth(nativeEvent.layout.width)}>
       <View style={styles.accountActions}>
-        <FloatingButton
+        {chats && !status ? (
+          <Pressable testID="roster-account" onPress={onOpenAccount} accessibilityRole="button"
+            accessibilityLabel={[t('Account settings'), accountBadge?.count].filter(Boolean).join(', ')}
+            style={({ pressed }) => [styles.homeBrand, pressed && { opacity: 0.72 }]}>
+            <Companion size={IconSize.lg} />
+            {!iconOnly && <Text testID="roster-title" numberOfLines={1} maxFontSizeMultiplier={1.25}
+              style={[styles.wordmark, { color: theme.colors.ink }]}>{t('Clawket', { ns: 'config' })}</Text>}
+            {accountBadge?.count ? (
+              <Text testID="roster-account-badge" style={[styles.accountCount, { backgroundColor: theme.colors.ink, color: theme.colors.canvas }]}>
+                {formatFloatingButtonBadgeCount(accountBadge.count)}
+              </Text>
+            ) : null}
+          </Pressable>
+        ) : <FloatingButton
           testID="roster-account"
           icon={UserRound}
           badge={accountBadge}
           accessibilityLabel={t('Account settings')}
           onPress={onOpenAccount}
-        />
-        {showProEntry && onOpenPro ? (
+        />}
+        {showProEntry && onOpenPro && roomForPro ? (
           <ProEntryButton
             testID="roster-pro"
+            besideBrand={chats}
             label={t('Pro', { ns: 'config' })}
             accessibilityLabel={t('View Pro', { ns: 'common' })}
             onPress={onOpenPro}
@@ -283,7 +321,7 @@ function RosterHeader({
       {/* Connection state sits in the spare width, trailing against Search
           (owner feedback 2026-09-19: a centred capsule floated between the
           groups); it never pushes the list. */}
-      <View testID="roster-header-status" pointerEvents="box-none" style={styles.headerStatusSlot}>
+      <View testID="roster-header-status" pointerEvents="box-none" style={[styles.headerStatusSlot, (chats && !status || statusWidth < ControlSize.settingsRow * 3) && styles.compactSlot]}>
         {status}
       </View>
       <View style={styles.headerActions}>
@@ -293,11 +331,16 @@ function RosterHeader({
           accessibilityLabel={t('Search')}
           onPress={onSearch}
         />
-        {onCompose ? <FloatingButton testID="roster-compose" icon={SquarePen}
+        {filters ? (
+          <FloatingButton testID="inbox-agents" icon={chats ? MonitorSmartphone : ArrowLeft}
+            accessibilityLabel={chats ? t('Agents') : t('Show all chats')}
+            onPress={() => filters.onChange(chats ? 'agents' : 'chats')} />
+        ) : null}
+        {onCompose ? <FloatingButton testID="roster-compose" appearance="ink" icon={SquarePen}
           accessibilityLabel={t('New session')} onPress={onCompose} /> : null}
       </View>
-      {!status ? <Text testID="roster-title" accessibilityRole="header" pointerEvents="none" numberOfLines={1}
-        style={[styles.headerTitle, { color: theme.colors.ink }]}>{t('Chats')}</Text> : null}
+      {!status && !chats && !filters ? <Text testID="roster-title" accessibilityRole="header" pointerEvents="none" numberOfLines={1}
+        style={[styles.headerTitle, { color: theme.colors.ink }]}>{t('Agents')}</Text> : null}
     </View>
   );
 }
@@ -445,15 +488,20 @@ export function RosterView({
   onGraceAction,
   onOpenPro,
 }: RosterViewProps): React.JSX.Element {
-  const { t } = useTranslation('common');
+  const { t, i18n } = useTranslation('common');
+  const locale = i18n?.resolvedLanguage;
   const { dismissRoster, paneWidth } = useWorkspaceLayout();
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
   const swipeGroup = useSwipeableRowGroup();
+  const tab = filters?.active ?? 'agents';
+  const chats = tab !== 'agents';
+  const showSource = filters?.showSource === true;
+  const canvas = chats ? theme.colors.canvasGrouped : theme.colors.canvas;
   const contentInsets = useMemo(() => ({
     paddingTop: insets.top + ControlSize.floatingButton + Space.xl,
-    paddingBottom: insets.bottom + Space.xl + FLOATING_PRIMARY_BUTTON_SIZE + Space.lg,
-  }), [insets.bottom, insets.top]);
+    paddingBottom: insets.bottom + Space.xl + (chats ? 0 : FLOATING_PRIMARY_BUTTON_SIZE + Space.lg),
+  }), [chats, insets.bottom, insets.top]);
   const headerInsets = useMemo(() => ({
     paddingTop: insets.top + Space.sm,
     paddingBottom: Space.sm,
@@ -478,26 +526,46 @@ export function RosterView({
   }, [t]);
   // A roster that mixes backends marks each Agent's own avatar with its product (owner decision 2026-09-27).
   const backendMarks = useMemo(() => resolveRosterBackendMarks(rows), [rows]);
-  const tab = filters?.active ?? 'agents';
   const visibleRows = filters && tab !== 'agents' ? filters.inbox[tab] : rows;
+  const firstAfterPins = tab === 'chats' && visibleRows[0]?.sessionPinned
+    ? visibleRows.find(row => !row.sessionPinned)?.key : undefined;
   const renderRow = useCallback<ListRenderItem<RosterDisplayRow>>(({ item }) => {
     const activeConnectionOffline = item.connectionId === activeConnectionId
       && (showOfflineBanner ?? state === 'offline');
     const live = liveConnectionId !== null && item.connectionId === liveConnectionId;
     const open = item.locked ? onOpenLockedRow : onOpenRow;
-    const timeLabel = relativeTime(
-      item.lastActivityAt,
-      translateRelativeTime,
-    );
+    const timestamp = item.lastActivityAt;
+    const conversation = item.kind === 'conversation';
+    const timeLabel = conversation && timestamp && localDayNumber(timestamp) === localDayNumber(Date.now())
+      ? formatThreadClockTime(timestamp, locale)
+      : relativeTime(timestamp, translateRelativeTime);
     // A conversation shown on home reads as in the Session Panel: scheduled runs lose the Gateway's
     // English `Automation:` prefix and an untitled conversation never shows its internal key.
     const cronName = item.kind === 'pinned_session' && item.sessionKind === 'cron' ? cronSessionName(item.name) : '';
     const name = item.kind === 'agent' ? item.name
       : item.sessionKind === 'cron' ? (cronName ? t('Scheduled task: {{name}}', { name: cronName }) : t('Scheduled task'))
         : item.name === item.sessionKey ? t('New session') : item.name;
-    const conversation = item.kind === 'conversation';
     const context = item.context;
     const preview = conversation ? formatPreviewLine(item.preview) : item.preview;
+    const attention = item.attention === 'input' ? t('Agent needs your input', { ns: 'chat' })
+      : item.attention === 'approval' ? t('Needs attention') : null;
+    const activity = !item.working ? null : item.activity === 'thinking' ? t('Thinking…', { ns: 'chat' })
+      : item.activity === 'tool' ? t('Using tool', { ns: 'chat' }) : t('Working');
+    const status = activeConnectionOffline ? null
+      : attention && (conversation || item.working || item.attention === 'input') ? attention
+        : activity;
+    const label = [
+      name,
+      conversation && item.sessionPinned ? t('Pinned') : null,
+      context,
+      backendMarks ? rosterBackendAccessibilityName(item) : null,
+      live ? t('Connected', { ns: 'settings' }) : null,
+      timeLabel,
+      item.cached && item.syncedAt ? `${t('Last synced')} ${relativeTime(item.syncedAt, translateRelativeTime)}` : null,
+      attention ?? (item.working ? t('Working') : null),
+      item.unreadCount > 0 ? t('Unread messages') : null,
+      conversation && !item.locked && !status ? preview?.slice(0, 140) : null,
+    ].filter(Boolean).join(', ');
     const row = (
       <RosterRow
         testID={`roster-row-${item.key}`}
@@ -505,17 +573,13 @@ export function RosterView({
           && selectedThread.agentId === item.agentId && selectedThread.sessionKey === item.sessionKey}
         agentId={item.agentId}
         name={name}
-        context={context}
+        compact={conversation}
+        context={conversation && !showSource ? undefined : context}
         avatarName={item.avatarName}
         emoji={item.emoji}
         avatarUrl={item.avatarUrl}
-        preview={!activeConnectionOffline && item.attention === 'input' ? t('Agent needs your input', { ns: 'chat' })
-          : !activeConnectionOffline && (conversation || item.working) && item.attention === 'approval' ? t('Needs attention')
-          : !activeConnectionOffline && item.working
-          ? item.activity === 'thinking' ? t('Thinking…', { ns: 'chat' })
-            : item.activity === 'tool' ? t('Using tool', { ns: 'chat' }) : t('Working')
-          : preview || t('No activity yet')}
-        pinned={item.kind === 'agent' && item.agentPinned}
+        preview={status || preview || t('No activity yet')}
+        pinned={conversation ? item.sessionPinned : item.kind === 'agent' && item.agentPinned}
         platform={item.backendKind}
         platformBadge={backendMarks && item.kind !== 'pinned_session'}
         sessionIcon={item.kind === 'pinned_session' && item.sessionKind ? resolveSessionTileIcon({
@@ -528,16 +592,22 @@ export function RosterView({
         unreadCount={item.unreadCount}
         unreadIndicator="dot"
         attention={item.attention !== null}
-        attentionTone="bad"
+        attentionTone={conversation ? 'ink' : 'bad'}
         cached={item.cached}
         locked={item.locked}
-        live={live}
-        accessibilityLabel={[name, context, backendMarks ? rosterBackendAccessibilityName(item) : null, live ? t('Connected', { ns: 'settings' }) : null, timeLabel, item.cached && item.syncedAt ? `${t('Last synced')} ${relativeTime(item.syncedAt, translateRelativeTime)}` : null, item.attention === 'input' ? t('Agent needs your input', { ns: 'chat' }) : item.attention === 'approval' ? t('Needs attention') : item.working ? t('Working') : null, item.unreadCount > 0 ? t('Unread messages') : null].filter(Boolean).join(', ')}
+        live={live && !conversation}
+        accessibilityLabel={label}
         onPress={() => { dismissRoster?.(); open(item); }}
         {...(!conversation && onLongPressRow ? { onLongPress: () => onLongPressRow(item) } : {})}
       />
     );
-    if (conversation) return row;
+    if (conversation) {
+      if (item.key !== firstAfterPins) return row;
+      return <>
+        <View testID="inbox-pin-divider" style={[styles.pinDivider, { backgroundColor: theme.colors.line }]} />
+        {row}
+      </>;
+    }
     const swipeActions = rowSwipeActions?.(item) ?? [];
     if (swipeActions.length === 0) return row;
     return (
@@ -553,8 +623,12 @@ export function RosterView({
   }, [
     activeConnectionId,
     backendMarks,
+    firstAfterPins,
+    locale,
+    theme.colors.line,
     liveConnectionId,
     selectedThread,
+    showSource,
     dismissRoster,
     onLongPressRow,
     onOpenLockedRow,
@@ -573,9 +647,10 @@ export function RosterView({
   const loaderPhase = useLoadingHandoff(rosterLoading, rows.length > 0);
 
   return (
-    <View testID="roster-screen" onTouchStart={onReviewInteraction} style={[styles.screen, { backgroundColor: theme.colors.canvas }]}>
-      <View style={[styles.header, headerInsets, { backgroundColor: theme.colors.canvas }]}>
+    <View testID="roster-screen" onTouchStart={onReviewInteraction} style={[styles.screen, { backgroundColor: canvas }]}>
+      <View style={[styles.header, headerInsets, { backgroundColor: canvas }]}>
         <RosterHeader
+          filters={filters}
           accountBadge={accountBadge}
           showProEntry={showProEntry}
           onCompose={onCompose}
@@ -616,7 +691,12 @@ export function RosterView({
           ]}
           ListHeaderComponent={(
             <>
-              {filters ? <InboxFilters {...filters} /> : null}
+              {filters && chats ? (
+                <InboxFilters {...filters} onOpenRequest={(item) => {
+                  dismissRoster?.();
+                  onOpenRow(item);
+                }} />
+              ) : null}
               {connectionFailure ? <ConnectionUnavailable {...connectionFailure} compact testID="roster-connection-unavailable" /> : null}
               <RosterBanners
                 state={state}
@@ -629,7 +709,7 @@ export function RosterView({
           ListEmptyComponent={(
             <Text testID="roster-empty" style={[styles.emptyText, { color: theme.colors.inkSecondary }]}>
               {tab === 'needs' ? t('No requests to display') : tab === 'working' ? t('No active chats to display')
-                : t('No agents on this connection')}
+                : tab === 'updates' ? t('No unread chats') : t('No agents on this connection')}
             </Text>
           )}
           refreshControl={(
@@ -650,7 +730,7 @@ export function RosterView({
           <RosterLoading connecting={connecting} phase={loaderPhase} />
         </View>
       ) : null}
-      <FloatingButton
+      {!chats ? <FloatingButton
         testID="roster-add"
         icon={Plus}
         size="primary"
@@ -662,7 +742,7 @@ export function RosterView({
           end: paneWidth !== undefined ? Space.xl : undefined,
           bottom: insets.bottom + Space.xl,
         }]}
-      />
+      /> : null}
     </View>
   );
 }
@@ -748,10 +828,13 @@ export function RosterController({
   }), [agentPreferences, canAccessAgent, pinnedSessionKeys, roster, connections.runActivities]);
   // The controller survives iPad host changes. An empty installation still lands on Agents.
   const [tab, setTab] = useState<InboxTab>('chats');
+  const [agentFilter, selectAgent] = useState<string | null>(null);
+  const [showSource, setShowSource] = useState(false);
   const capabilities = connections.activeAdapter?.capabilities;
   const readyConnectionId = connections.activeState === 'ready' && !connections.recovering
     && !connections.recoveryFailed && !connections.switching ? connections.activeConnectionId : null;
   const inbox = useMemo(() => buildInbox(roster, {
+    pinnedSessionKeys,
     readyConnectionId,
     canAccessAgent,
     runActivities: connections.runActivities,
@@ -760,12 +843,16 @@ export function RosterController({
     questions: capabilities?.agentQuestions === true,
     approvals: capabilities?.execApproval === true,
     nativeBranch: capabilities?.sessionBranch === true,
-  }), [roster, readyConnectionId, canAccessAgent, connections.runActivities, isPro, sessionHistoryGraceActive, manualSessions,
+  }), [roster, pinnedSessionKeys, readyConnectionId, canAccessAgent, connections.runActivities, isPro, sessionHistoryGraceActive, manualSessions,
     capabilities?.agentQuestions, capabilities?.execApproval, capabilities?.sessionBranch]);
-  const active = tab === 'updates' && !inbox.updates.length ? 'chats' : tab;
+  const agents = useMemo(() => inboxAgents(inbox), [inbox]);
+  const selectedAgent = agents.length > 1 ? agents.find((entry) => entry.key === agentFilter) : undefined;
+  const scoped = useMemo(() => scopeInbox(inbox, selectedAgent?.key ?? null), [inbox, selectedAgent]);
+  const active = tab === 'needs' && !inbox.needs.length ? 'chats' : tab;
   useEffect(() => {
     if (tab !== active) setTab(active);
-  }, [active, tab]);
+    if (agentFilter && !selectedAgent) selectAgent(null);
+  }, [active, tab, agentFilter, selectedAgent]);
   const allRowsLocked = rows.length > 0 && rows.every((row) => row.locked);
   const state = resolveRosterPageState({
     initialized: connections.initialized,
@@ -951,7 +1038,19 @@ export function RosterController({
         connectionFailure: shownFailure ? { ...shownFailure, retrying: heldForActive !== undefined } : undefined,
         state,
         rows,
-        filters: inbox.chats.length ? { inbox, active, onChange: setTab } : undefined,
+        filters: inbox.chats.length ? {
+          inbox: scoped,
+          agents,
+          selectedAgent,
+          active,
+          showSource,
+          onSelectAgent: selectAgent,
+          onToggleSource: () => setShowSource(value => !value),
+          onChange: (next) => {
+            if (next === 'agents' || next === 'needs') selectAgent(null);
+            setTab(next);
+          },
+        } : undefined,
         activeConnectionId: connections.activeConnectionId,
         liveConnectionId,
         refreshing,
@@ -1063,6 +1162,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  compactSlot: { paddingHorizontal: 0 },
+  homeBrand: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    minHeight: ControlSize.floatingButton, minWidth: ControlSize.floatingButton,
+    flexShrink: 1, gap: Space.sm,
+  },
+  wordmark: {
+    flexShrink: 1, fontSize: FontSize.title, lineHeight: LineHeight.title, fontWeight: FontWeight.semibold,
+  },
+  accountCount: {
+    fontSize: FontSize.secondary, fontWeight: FontWeight.semibold, lineHeight: LineHeight.secondary,
+    borderRadius: Radius.full, minWidth: LineHeight.secondary, textAlign: 'center', overflow: 'hidden',
+  },
   headerTitle: {
     position: 'absolute',
     left: ControlSize.floatingButton * 2 + Space.lg,
@@ -1075,7 +1187,7 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Space.sm,
+    gap: Space.xs,
   },
   headerStatusSlot: {
     flex: 1,
@@ -1085,12 +1197,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: Space.sm,
   },
   accountActions: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Space.sm,
   },
   list: {
     flex: 1,
+  },
+  pinDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: Space.lg + Space.xs,
+    marginVertical: Space.sm,
   },
   listContent: {
     flexGrow: 1,

@@ -1,4 +1,5 @@
 import type { AccentColorId } from '../types';
+import monochrome from './monochrome.json';
 import { defaultAccentId, isBuiltInAccentId } from './accents';
 import { mixColors } from './color';
 import type { ThemeScheme } from './theme';
@@ -7,14 +8,14 @@ import type { ThemeScheme } from './theme';
  * The conversation's own colors for one accent and scheme (owner-approved
  * A+ chat design, 2026-09-30). The built-in wallpaper is a 165° gradient of
  * three same-family stops under faint Clawket doodles; the user's own bubble
- * is a solid accent-family color with white text, halfway in perceived
+ * uses contrasting ink on an opaque fill. The colored variants sit halfway in perceived
  * lightness and chroma between the accent (a deeper step in dark) and the
  * lighter canvas option B (owner choice 2026-10-01: the accent read too deep,
  * B too light); the Agent's bubble is white (a tinted charcoal in dark);
  * centred service pills are a deep accent-family tint.
  *
  * Every value is checked by `features/chat-appearance/resolver.test.ts`:
- * white text stays at least 4.3:1 on the outgoing bubble (17-point message
+ * message ink stays at least 4.3:1 on the outgoing bubble (17-point message
  * text) and 4.5:1 on a service pill over every gradient stop.
  */
 export type ChatWallpaperPalette = Readonly<{
@@ -49,6 +50,29 @@ function lightService(rgb: string): string {
 }
 
 export const chatWallpaperPalettes: Readonly<Record<AccentColorId, AccentWallpaperPalettes>> = {
+  mono: {
+    light: {
+      gradient: ['#E7E7E5', '#F1F1EF', '#E1E1DF'],
+      doodle: monochrome.light.ink,
+      doodleOpacity: LIGHT_DOODLE_OPACITY,
+      outgoing: monochrome.light.outgoing,
+      onOutgoing: monochrome.light.onOutgoing,
+      incoming: monochrome.light.canvas,
+      service: lightService('29,29,30'),
+      onService: WHITE,
+    },
+    dark: {
+      gradient: ['#1C1C1E', '#232325', '#131314'],
+      doodle: monochrome.dark.ink,
+      doodleOpacity: DARK_DOODLE_OPACITY,
+      outgoing: monochrome.dark.outgoing,
+      onOutgoing: monochrome.dark.onOutgoing,
+      // Keep the glass variant legible even over a white photograph.
+      incoming: monochrome.dark.canvas,
+      service: DARK_SERVICE,
+      onService: monochrome.dark.ink,
+    },
+  },
   iceBlue: {
     light: {
       gradient: ['#DCE7FE', '#E8EEFD', '#F1E9FB'],

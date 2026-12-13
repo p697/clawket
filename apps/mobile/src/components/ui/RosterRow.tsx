@@ -48,6 +48,7 @@ export const ROSTER_ROW_MIN_HEIGHT = ControlSize.rosterRow - Space.xs;
 
 export type RosterRowProps = Readonly<{
   selected?: boolean;
+  compact?: boolean;
   agentId: string;
   name: string;
   avatarName?: string;
@@ -56,7 +57,7 @@ export type RosterRowProps = Readonly<{
   context?: string;
   emoji?: string | null;
   avatarUrl?: string | null;
-  /** A pinned Agent: pinned Agents lead the roster and only they carry the pin glyph. */
+  /** A pinned chat or Agent leads its own list. */
   pinned?: boolean;
   /** A conversation row's badge glyph (`resolveSessionTileIcon`); Agent rows have none. */
   sessionIcon?: LucideIcon;
@@ -86,6 +87,7 @@ export type RosterRowProps = Readonly<{
 
 export function RosterRow({
   selected = false,
+  compact = false,
   agentId,
   name,
   avatarName,
@@ -114,13 +116,13 @@ export function RosterRow({
 }: RosterRowProps): React.JSX.Element {
   const { theme } = useAppTheme();
   const pressProgress = useSharedValue(0);
+  const base = compact
+    ? selected ? theme.colors.surfaceFloating : theme.colors.canvasGrouped
+    : selected ? theme.colors.surface : theme.colors.canvas;
+  const pressed = compact ? theme.colors.canvas : theme.colors.surface;
   const pressedStyle = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(
-      pressProgress.value,
-      [0, 1],
-      [selected ? theme.colors.surface : theme.colors.canvas, theme.colors.surface],
-    ),
-  }), [selected ? theme.colors.surface : theme.colors.canvas, theme.colors.surface]);
+    backgroundColor: interpolateColor(pressProgress.value, [0, 1], [base, pressed]),
+  }), [base, pressed]);
   // A locked row mutes its avatar and ends in one trailing lock; the avatar
   // corner keeps attention, then the live dot; cached rows otherwise stay quiet.
   const resolvedAvatarStatus: AgentAvatarStatus = locked
@@ -133,11 +135,16 @@ export function RosterRow({
           ? 'idle'
           : avatarStatus;
 
+  const pin = pinned ? (
+    <Pin testID={testID ? `${testID}-pin-icon` : undefined}
+      size={IconSize.sm}
+      color={theme.colors.inkTertiary} strokeWidth={BorderWidth.strong} />
+  ) : null;
   // The Chats list already marks a request on the avatar. Keep the second dot for legacy Agents only.
   const marker = locked ? (
     <Lock testID={testID ? `${testID}-lock-icon` : undefined} size={IconSize.sm}
       color={theme.colors.inkTertiary} strokeWidth={BorderWidth.strong} />
-  ) : !cached && attention && !context ? (
+  ) : !cached && attention && !context && !compact ? (
     <View testID={testID ? `${testID}-attention` : undefined}
       style={[styles.attentionDot, { backgroundColor: theme.colors.bad }]} />
   ) : !cached && !attention && unreadCount > 0 ? (
@@ -167,11 +174,12 @@ export function RosterRow({
       }}
       style={[
         styles.row,
+        compact && styles.compact,
         pressedStyle,
         style,
       ]}
     >
-      <View style={styles.avatarSlot}>
+      <View style={compact ? styles.compactAvatar : styles.avatarSlot}>
         <AgentAvatar
           testID={testID ? `${testID}-avatar` : undefined}
           agentId={agentId}
@@ -184,7 +192,7 @@ export function RosterRow({
           platform={platform}
           platformBadge={platformBadge}
           lockBadge={false}
-          variant="roster"
+          variant={compact ? 'panel' : 'roster'}
         />
       </View>
       {/* Two lines, each with its own trailing slot (owner decision 2026-09-27): the time sits on the
@@ -193,21 +201,18 @@ export function RosterRow({
       <View style={styles.copy}>
         <View style={styles.line}>
           <View style={styles.nameRow}>
-            {pinned ? (
-              <Pin
-                testID={testID ? `${testID}-pin-icon` : undefined}
-                size={IconSize.sm}
-                color={theme.colors.inkTertiary}
-                strokeWidth={BorderWidth.strong}
-              />
-            ) : null}
+            {!compact && pin}
             <Text style={[styles.name, { color: theme.colors.ink }]} numberOfLines={1}>
               {name}
             </Text>
+            {compact && pin}
           </View>
+          {cached && compact && !context ? (
+            <Clock3 testID={testID ? `${testID}-snapshot` : undefined} color={theme.colors.inkSecondary} size={IconSize.sm} />
+          ) : null}
           {timeLabel ? (
             <Text testID={testID ? `${testID}-time` : undefined}
-              style={[styles.time, context ? styles.conversationTime : null, { color: context ? theme.colors.inkSecondary : theme.colors.inkTertiary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              style={[styles.time, context && !compact ? styles.conversationTime : null, { color: compact || context ? theme.colors.inkSecondary : theme.colors.inkTertiary }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               {timeLabel}
             </Text>
           ) : null}
@@ -222,6 +227,12 @@ export function RosterRow({
           </View>
         ) : null}
         <View style={styles.line}>
+          {compact && avatarStatus === 'working' && !cached && !locked ? (
+            <View style={styles.pulse} accessible={false}>
+              <View style={[styles.bar, { backgroundColor: theme.colors.ink }]} />
+              <View style={[styles.bar, { height: Space.sm, backgroundColor: theme.colors.ink }]} />
+            </View>
+          ) : null}
           <Text style={[styles.preview, { color: theme.colors.inkSecondary }]} numberOfLines={1}>
             {preview}
           </Text>
@@ -245,6 +256,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Space.md,
   },
+  compact: {
+    minHeight: ControlSize.rosterRow - Space.md,
+    paddingHorizontal: Space.md, paddingVertical: Space.md,
+    marginHorizontal: Space.sm, borderRadius: Radius.card,
+  },
+  compactAvatar: {
+    width: AGENT_AVATAR_METRICS.panel.size, height: AGENT_AVATAR_METRICS.panel.size,
+  },
+  pulse: { flexDirection: 'row', alignItems: 'center', gap: BorderWidth.strong },
+  bar: { width: BorderWidth.emphasis, height: Space.md, borderRadius: Radius.full },
   avatarSlot: {
     width: AGENT_AVATAR_METRICS.roster.size,
     height: AGENT_AVATAR_METRICS.roster.size,
