@@ -60,6 +60,7 @@
 }
 @media (max-width: 740px) {
   .online .welcomePanel {
+    max-width: 520px;
     grid-template-columns: 1fr;
     gap: 10px;
   }
@@ -85,6 +86,29 @@
   }
   .online .webGuide {
     min-height: 44px;
+  }
+}
+@media (max-height: 640px) and (max-width: 740px) {
+  .online .welcomePanel {
+    padding-block: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+  .online .windowSeat img {
+    height: max(114px, 38vw);
+    min-height: 0;
+  }
+  .online .firstAction h1 {
+    margin-bottom: 10px;
+  }
+  .online .connectModes {
+    margin-bottom: 10px;
+  }
+  .pairing .compareCode {
+    margin-top: 9px;
+  }
+  .online .webPrivacy {
+    margin-top: 9px;
+    padding-top: 8px;
   }
 }
 @media (max-height: 460px) and (max-width: 740px) {
@@ -125,9 +149,20 @@
   margin-top: 8px;
   overflow-wrap: anywhere;
 }
+.deviceAction {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
 @media (max-width: 600px) {
   .deviceName {
-    display: none;
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
   }
 }
 @media (max-width: 395px) {

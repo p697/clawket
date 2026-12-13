@@ -2201,7 +2201,8 @@ dialog:has(.full) {
   color: var(--sub);
   border-radius: 11px;
 }
-.connectModes button[aria-pressed='true'] {
+.connectModes button[aria-pressed='true'],
+.welcome .firstAction .connectModes button[aria-pressed='true'] {
   background: var(--selected);
   box-shadow: var(--lift);
   color: var(--ink);

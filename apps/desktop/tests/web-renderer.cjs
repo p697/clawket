@@ -1,0 +1,199 @@
+// Opt-in browser UI regression. Two offline Agent fixtures with the same
+// host, backend and session key talk to the real web build over loopback.
+// No codes are printed, photographed or written to the system clipboard.
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { mkdtempSync, realpathSync, rmSync } = require('node:fs');
+const { homedir, tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { setTimeout: wait } = require('node:timers/promises');
+
+async function start() {
+  const { fixtureModule, localWorker } = await import('./web-smoke.mjs');
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ck-web-render-')));
+  let worker;
+  try {
+    await fixtureModule(dir);
+    worker = await localWorker();
+    const executable = process.env.CLAWKET_TEST_ELECTRON || require('electron');
+    const child = spawn(
+      executable,
+      ['--disable-gpu', '--renderer-process-limit=1', '--user-data-dir=' + join(dir, 'profile'), __filename],
+      {
+        timeout: 55000,
+        cwd: dir,
+        stdio: 'inherit',
+        env: {
+          HOME: dir,
+          USERPROFILE: dir,
+          PATH: dir,
+          TMPDIR: dir,
+          TEMP: dir,
+          TMP: dir,
+          XDG_CONFIG_HOME: dir,
+          SYSTEMROOT: process.env.SYSTEMROOT,
+          DISPLAY: process.env.DISPLAY,
+          XAUTHORITY: process.env.XAUTHORITY,
+          CLAWKET_TEST_PROFILE: dir,
+          CLAWKET_TEST_WEB: worker.origin,
+        },
+      },
+    );
+    const [code] = await once(child, 'close');
+    assert.equal(code, 0, 'web renderer did not finish');
+  } finally {
+    await worker?.stop();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+async function test() {
+  const { app, BrowserWindow, session } = require('electron');
+  const { CLAWKET_TEST_PROFILE: dir, CLAWKET_TEST_WEB: origin } = process.env;
+  assert.equal(realpathSync(homedir()), dir);
+  assert.equal(process.cwd(), dir);
+  assert.equal(process.env.PATH, dir);
+  assert.equal(app.getPath('userData'), join(dir, 'profile'));
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const { Chat, identity } = require(join(dir, 'web-fixture.cjs'));
+  const base = { id: 'codex', key: 'one' };
+  function machine(name) {
+    const messages = [{ role: 'assistant', text: name, id: 'start' }];
+    const sent = [];
+    const chat = new Chat(
+      {
+        inventory: async () => [
+          { id: base.id, backend: base.id, label: 'Codex', connected: true, installed: true },
+        ],
+        async call(id, method, params) {
+          assert.equal(id, base.id);
+          if (method === 'sessions.list')
+            return [{ key: base.key, title: name, source: 'bridge', canContinue: true }];
+          if (method === 'chat.history') return { key: base.key, messages };
+          if (method === 'chat.send') {
+            assert.equal(params.sessionKey, base.key);
+            sent.push(params.text);
+            messages.push({
+              id: 'sent',
+              role: 'user',
+              text: params.text,
+              idempotencyKey: params.idempotencyKey,
+            });
+            messages.push({ id: 'reply', role: 'assistant', text: name + ' replied' });
+            return { runId: 'test' };
+          }
+          return [];
+        },
+      },
+      { socket: (path) => new WebSocket(origin.replace('http:', 'ws:') + path) },
+    );
+    const owner = (op, data) => chat.handle(chat.access.owner, { op, ...data }, 'local');
+    return {
+      chat,
+      sent,
+      authorize: (ticket) =>
+        owner('webAllow', { ...base, scope: identity(base), connections: 0, write: true, ticket }),
+      revoke: (grant) => owner('revoke', { grant }),
+    };
+  }
+  await app.whenReady();
+  app.dock?.hide();
+  const browser = session.fromPartition('web-test');
+  browser.setPermissionCheckHandler(() => false);
+  browser.setPermissionRequestHandler((_wc, _perm, respond) => respond(false));
+  browser.webRequest.onBeforeRequest((req, respond) => {
+    const url = new URL(req.url);
+    respond({ cancel: url.origin.replace(/^ws:/, 'http:') !== origin || url.pathname === '/api' });
+  });
+  const win = new BrowserWindow({
+    width: 1160,
+    height: 760,
+    show: false,
+    webPreferences: {
+      session: browser,
+      sandbox: true,
+      nodeIntegration: false,
+      contextIsolation: true,
+      backgroundThrottling: false,
+    },
+  });
+  const js = (script) => win.webContents.executeJavaScript(script);
+  const until = async (check, step) => {
+    const end = Date.now() + 12000;
+    while (!(await check())) {
+      if (Date.now() > end) throw Error('timed out at ' + step);
+      await wait(50);
+    }
+  };
+  const see = (expr, step) => until(() => js('Boolean(' + expr + ')'), step);
+  const click = async (selector, index = 0) => {
+    const item = 'visible(' + JSON.stringify(selector) + ')[' + index + ']';
+    await see(item + ' && !' + item + '.disabled', selector);
+    await js(item + '.click()');
+  };
+  const connect = async (host) => {
+    await click('.pairing .primary');
+    await see('one(".pairing input")?.readOnly', 'manual copy');
+    const grant = await host.authorize(await js('one(".pairing input").value'));
+    await see('one(".composer textarea") && one(".timeline article")', 'connected');
+    return grant;
+  };
+  const left = machine('West'),
+    right = machine('East');
+  try {
+    await win.loadURL(origin + '/');
+    await js(
+      [
+        'window.visible=s=>Array.from(document.querySelectorAll(s)).filter(e=>e.getClientRects().length)',
+        'window.one=s=>visible(s)[0]',
+        'window.draft=text=>{const el=one(".composer textarea");Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,text);el.dispatchEvent(new Event("input",{bubbles:true}))}',
+        'Object.defineProperty(navigator,"clipboard",{value:{writeText:async()=>{throw Error("denied")}}})',
+        'true',
+      ].join(';'),
+    );
+    const grant = await connect(left);
+    await js('draft("west draft")');
+    await click('.deviceBrand button');
+    await click('dialog .secondary');
+    await connect(right);
+    assert.equal(await js('one(".composer textarea").value'), '');
+    await js('draft("east draft")');
+    for (const [i, name] of ['west', 'east'].entries()) {
+      await click('.deviceBrand button');
+      await click('dialog .choice', i);
+      await see('one(".composer textarea")?.value==="' + name + ' draft"', 'restored ' + name);
+    }
+    await left.revoke(grant.id);
+    await see('document.querySelectorAll(".timeline").length===1', 'inactive room removed');
+    await click('.composer .send');
+    await see('one(".timeline")?.innerText.includes("East replied")', 'new history after resuming');
+    assert.deepEqual(left.sent, []);
+    assert.deepEqual(right.sent, ['east draft']);
+    assert.equal(left.chat.access.list().length, 0);
+    console.log(
+      'PASS web renderer: isolated drafts, hidden revocation, one send and fresh history after switching',
+    );
+  } finally {
+    left.chat.disconnected();
+    right.chat.disconnected();
+    win.destroy();
+  }
+}
+
+if (process.versions.electron) {
+  const { app } = require('electron');
+  app.on('window-all-closed', () => {});
+  test().then(
+    () => app.exit(0),
+    (e) => {
+      console.error(String(e.message).slice(0, 120));
+      app.exit(1);
+    },
+  );
+} else {
+  start().catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  });
+}

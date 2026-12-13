@@ -106,7 +106,6 @@ function DeviceMenu({
     <>
       <h1 className="deviceBrand">
         <button
-          aria-label="管理已连接的电脑"
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => show(true)}
@@ -114,6 +113,7 @@ function DeviceMenu({
         >
           <Brand />
           <span className="deviceName">{name}</span>
+          <span className="deviceAction">管理已连接的电脑</span>
           <ChevronDown />
         </button>
       </h1>
@@ -309,7 +309,7 @@ function Room(controls: Controls) {
             返回 {other.name}
           </button>
         )}
-        <small className="webPrivacy">仅共享选中的对话，默认只读，最长 30 分钟。请保持电脑端在线。</small>
+        <small className="webPrivacy">只共享选中的对话，默认只读，最长 30 分钟。请保持电脑在线。</small>
         <a
           className="webGuide"
           href="https://github.com/p697/clawket/blob/main/docs/4.0/desktop-web.md"
@@ -375,7 +375,7 @@ function Pairing({ state, phone }: { state: Extract<State, { phase: 'waiting' }>
         </>
       ) : (
         <>
-          <p>复制连接码，在 Clawket 桌面端的「设备与权限」中选择「在网页上打开」，粘贴后核对数字。</p>
+          <p>在桌面端「设备与权限」→「在网页上打开」粘贴连接码，核对两边的数字。</p>
           <button className="primary" disabled={!seconds} onClick={() => void copyCode()}>
             {copy === 'copied' ? (
               <>

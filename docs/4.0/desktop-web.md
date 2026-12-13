@@ -90,6 +90,7 @@ OpenClaw 向前翻页使用 `sessionKey`、`offset` 和 `limit`。网关要求 `
 
 - `npm run -w @clawket/desktop typecheck` 验证组件与服务类型。
 - `npm run -w @clawket/desktop web:smoke` 构建网页版，在本机启动临时 Worker，使用示例对话和真实 WebSocket 验证权限、单次发送、手机关联、重连和撤销。
+- `npm run -w @clawket/desktop web:renderer` 在临时 Electron 用户目录中打开本机 Worker，连接两台同名的测试电脑，检查切换后草稿独立、后台撤销、发送目标与回复更新。需要图形环境，支持 `CLAWKET_TEST_ELECTRON`。
 - `npm run -w @clawket/desktop build` 从仓库源码打包，保留官方 Claude SDK 作为外部运行依赖。
 - 开发构建完成后可用 `npm run -w @clawket/desktop test:renderer` 在单独的 Electron 用户目录和回环网关验证真实界面。覆盖发消息、下一条草稿、跨重置回看、慢列表恢复与重新打开。需图形桌面和已安装的 Electron，可用 `CLAWKET_TEST_ELECTRON` 指定本机开发版可执行文件。不使用真实账号或当前用户历史。
 - 从 apps/desktop 用 Vitest 单文件验证 tests/chat.test.ts、tests/links.test.ts、tests/web-link.test.ts、tests/live.test.ts、tests/continuity.test.ts、tests/archive.test.ts、tests/direct.test.ts、tests/timeline-scroll.test.ts 和 tests/process-host.test.ts。按全机规则串行执行，限制两个 worker。网络测试使用隔离的回环服务，无需真实账号。
