@@ -1,4 +1,4 @@
-import { memo, useRef, useEffect, Children, type ReactNode } from 'react';
+import { memo, useRef, useLayoutEffect, Children, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import Markdown from 'react-markdown';
 
@@ -14,7 +14,9 @@ export function Popup({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // Close while the dialog is still attached. The browser can then return
+  // keyboard focus to its trigger, unless navigation removed that trigger.
+  useLayoutEffect(() => {
     const el = ref.current!;
     el.showModal();
     if (window.matchMedia('(pointer: fine)').matches)

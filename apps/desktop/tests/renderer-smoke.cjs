@@ -186,6 +186,14 @@ if (!process.versions.electron) {
     `);
     await until("!document.querySelector('.send').disabled");
     assert(await script("document.querySelector('.contentsButton').getBoundingClientRect().width > 0"));
+    await script(`
+      const trigger = document.querySelector('.contentsButton');
+      trigger.focus();
+      trigger.click();
+    `);
+    await until("!!document.querySelector('dialog[open] .contents')");
+    await script("document.querySelector('dialog header button').click()");
+    await until("!document.querySelector('dialog') && document.activeElement?.matches('.contentsButton')");
     await script("document.querySelector('.contentsButton').click()");
     await until("!!document.querySelector('dialog[open] .contents')");
     assert.deepEqual(
