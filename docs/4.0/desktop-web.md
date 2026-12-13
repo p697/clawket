@@ -7,7 +7,7 @@
 先在电脑上打开 Clawket 4.0 桌面端，连接一个 Agent，确认能看见要继续的对话。使用源码时，在仓库根目录运行 `npm ci` 和 `npm run desktop:start`。网页版需要电脑保持在线，可以在另一台设备上打开。
 
 1. 打开 [web.clawket.ai](https://web.clawket.ai/)，选择「电脑连接」，点「复制连接码」。如果浏览器不允许访问剪贴板，可以手动复制完整代码。
-2. 在 Clawket 桌面端打开「设备与权限」→「在网页上打开」。粘贴连接码，再核对两个屏幕上的六位数字。只确认自己刚打开的页面。连接码 90 秒内有效，过期后重新生成。
+2. 在 Clawket 桌面端左下角点「设备与连接」→「在网页上打开」。粘贴连接码，再核对两个屏幕上的六位数字。只确认自己刚打开的页面。连接码 90 秒内有效，过期后重新生成。
 3. 选择要共享的对话，最多 12 条。默认只读，勾选「允许网页发送指令」后才能在可写的对话里发送。改变共享范围后须重新勾选。点击「允许访问 30 分钟」。
 4. 如果要接入另一台电脑，点击网页版左上角的电脑名称，再点「连接另一台电脑」。同一页最多保留四台。每一台都需要单独授权，同名时用核对数字区分。
 5. 在网页点「结束访问」，在电脑的「设备与权限」点「撤销访问」，或从网页的电脑列表结束全部访问。刷新、断开或退出后需要重新连接，未发送的草稿随访问结束清除。发送时断线，先到原对话核对结果。
@@ -90,8 +90,8 @@ OpenClaw 向前翻页使用 `sessionKey`、`offset` 和 `limit`。网关要求 `
 
 - `npm run -w @clawket/desktop typecheck` 验证组件与服务类型。
 - `npm run -w @clawket/desktop web:smoke` 构建网页版，在本机启动临时 Worker，使用示例对话和真实 WebSocket 验证权限、单次发送、手机关联、重连和撤销。
-- `npm run -w @clawket/desktop web:renderer` 在临时 Electron 用户目录中打开本机 Worker，连接两台同名的测试电脑，检查切换后草稿独立、后台撤销、发送目标与回复更新。需要图形环境，支持 `CLAWKET_TEST_ELECTRON`。
+- `npm run -w @clawket/desktop web:renderer` 在临时 Electron 用户目录中打开本机 Worker，连接两台同名的测试电脑，检查切换后草稿独立、后台撤销、发送目标与回复更新。需要图形环境，支持 `CLAWKET_TEST_ELECTRON`。显式授权后的线上验收方式见[网页版运行说明](web-service.md)。
 - `npm run -w @clawket/desktop build` 从仓库源码打包，保留官方 Claude SDK 作为外部运行依赖。
 - 开发构建完成后可用 `npm run -w @clawket/desktop test:renderer` 在单独的 Electron 用户目录和回环网关验证真实界面。覆盖发消息、下一条草稿、跨重置回看、慢列表恢复与重新打开。需图形桌面和已安装的 Electron，可用 `CLAWKET_TEST_ELECTRON` 指定本机开发版可执行文件。不使用真实账号或当前用户历史。
-- 从 apps/desktop 用 Vitest 单文件验证 tests/chat.test.ts、tests/links.test.ts、tests/web-link.test.ts、tests/live.test.ts、tests/continuity.test.ts、tests/archive.test.ts、tests/direct.test.ts、tests/timeline-scroll.test.ts 和 tests/process-host.test.ts。按全机规则串行执行，限制两个 worker。网络测试使用隔离的回环服务，无需真实账号。
+- 从 apps/desktop 用 Vitest 单文件验证 tests/chat.test.ts、tests/links.test.ts、tests/web-entry.test.ts、tests/web-link.test.ts、tests/live.test.ts、tests/continuity.test.ts、tests/archive.test.ts、tests/direct.test.ts、tests/timeline-scroll.test.ts 和 tests/process-host.test.ts。按全机规则串行执行，限制两个 worker。网络测试使用隔离的回环服务，无需真实账号。
 - 独立进程验证使用临时 HOME、独立用户资料及离线 Pi 进程。运行 `node apps/bridge-cli/scripts/desktop-smoke.mjs apps/desktop/dist/host.mjs`。验证本机结果时，应分别记录实际连接和受控 Agent 输入。此检查不能证明生产 Relay 或真实模型已执行。
