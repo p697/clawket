@@ -7,18 +7,37 @@ export const shortTime = (d: Date) => (Number.isFinite(d.getTime()) ? time.forma
 export const shortDay = (d: Date, today: Date) =>
   Number.isFinite(d.getTime()) ? (d.getFullYear() === today.getFullYear() ? day : date).format(d) : '';
 
-// OpenClaw can drive Codex internally. Keep the original read-only records
-// reachable in search and by project without filling the inbox with mirrors.
+export const orders = {
+  standard: '默认排序',
+  recent: '最近更新',
+  oldest: '最早更新',
+  unread: '未读优先',
+};
+export type InboxPreferences = { order: keyof typeof orders; hideRuns: boolean };
+export function preferences(value: unknown): InboxPreferences | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { order, hideRuns } = value as InboxPreferences;
+  if (typeof order === 'string' && Object.hasOwn(orders, order) && typeof hideRuns === 'boolean')
+    return { order, hideRuns };
+}
+
+// Codex can make these records writable or queueable after OpenClaw releases them.
 export const isMirror = (t: Thread, a: Agent) =>
-  a.backend === 'codex' && t.mode === 'watch' && /^\[OpenClaw conversation info\b/i.test(t.title);
+  a.backend === 'codex' && /^\[?\s*openclaw\s+conversation\b/i.test(t.title.trimStart());
 export const listTitle = (t: Thread, a: Agent) => (isMirror(t, a) ? 'OpenClaw 运行记录' : t.title);
-export function listOrder(pinned: (t: Thread) => boolean, local: boolean) {
-  const group = (t: Thread) => (pinned(t) ? 0 : local && t.direct === 'main' ? 1 : 2);
+export function listOrder(
+  pinned: (t: Thread) => boolean,
+  local: boolean,
+  order: InboxPreferences['order'] = 'standard',
+  unread: (t: Thread) => boolean = () => false,
+) {
+  const group = (t: Thread) => (pinned(t) ? 0 : order === 'standard' && local && t.direct === 'main' ? 1 : 2);
   return (a: Thread, b: Thread) =>
     group(a) - group(b) ||
     (group(a) === 1
       ? Number(b.id === 'openclaw') - Number(a.id === 'openclaw') || a.title.localeCompare(b.title)
-      : b.updated - a.updated);
+      : (order === 'unread' ? Number(unread(b)) - Number(unread(a)) : 0) ||
+        (order === 'oldest' ? a.updated - b.updated : b.updated - a.updated));
 }
 export function previewText(text: string) {
   return text

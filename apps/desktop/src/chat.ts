@@ -1,3 +1,4 @@
+import { preferences } from './inbox';
 import type { Reading } from './reading';
 import { hostname } from 'node:os';
 import { toDataURL } from 'qrcode';
@@ -196,6 +197,12 @@ export class Chat {
       this.cache = undefined;
       this.routes.clear();
     }
+    if (op === 'inbox') {
+      const options = preferences(body.options);
+      if (!local || !options || !this.actions.reading) throw new Denied();
+      this.actions.reading.setInbox(options);
+      return {};
+    }
     if (local && op === 'sidebar' && typeof body.expanded === 'boolean') {
       this.actions.reading?.setSidebar(body.expanded);
       return {};
@@ -271,7 +278,7 @@ export class Chat {
         version,
         ...(local && { connections: this.connections }),
         ...(local
-          ? { sidebar: this.actions.reading?.sidebar }
+          ? { sidebar: this.actions.reading?.sidebar, inbox: this.actions.reading?.inbox }
           : { remainingMs: Math.max(0, grant!.expires - Date.now()) }),
       } satisfies Workspace;
     }

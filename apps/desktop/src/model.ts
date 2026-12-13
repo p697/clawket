@@ -69,6 +69,7 @@ export type Workspace = {
   version: number;
   connections?: number;
   sidebar?: boolean;
+  inbox?: import('./inbox').InboxPreferences;
   remainingMs?: number;
 };
 export type Approval = Extract<ApprovalRequest, { kind: 'exec' }>;

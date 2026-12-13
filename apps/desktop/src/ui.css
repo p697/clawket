@@ -439,6 +439,86 @@ p.deviceLabel {
 .input textarea:focus {
   outline: 0;
 }
+.roster > .search {
+  gap: 2px;
+}
+.roster > .search input {
+  padding-right: 5px;
+}
+.listFilter.changed,
+.agentChip {
+  color: var(--accent);
+  background: var(--pale);
+}
+.agentChip {
+  align-self: flex-start;
+  margin: 10px 16px 0;
+  padding: 4px 10px;
+  font-size: 14px;
+  gap: 6px;
+}
+.agentChip svg {
+  width: 15px;
+  height: 15px;
+}
+dialog:has(.inboxOptions) {
+  max-width: min(400px, 95vw);
+}
+.inboxOptions label {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 10px 0;
+  min-height: 58px;
+}
+.inboxOptions select {
+  margin: 0;
+  width: 60%;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+.inboxOptions label:has(input) {
+  cursor: pointer;
+}
+.inboxOptions input {
+  flex: none;
+  appearance: none;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  cursor: pointer;
+  border-radius: 16px;
+  background: var(--sub);
+  padding: 3px;
+}
+.inboxOptions input:checked {
+  background: var(--blue);
+}
+.inboxOptions input::after {
+  content: '';
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .inboxOptions input::after {
+    transition: transform 0.15s ease;
+  }
+}
+.inboxOptions input:checked::after {
+  transform: translateX(16px);
+}
+.inboxOptions .link {
+  padding: 6px 0;
+  gap: 3px;
+  font-size: 14px;
+}
+.inboxOptions .link svg {
+  width: 16px;
+}
 .filters {
   display: flex;
   align-items: center;
