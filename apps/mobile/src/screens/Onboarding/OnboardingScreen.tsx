@@ -456,8 +456,8 @@ export function OnboardingScreen({
         ) : null}
         {localError ? <Banner tone="bad" message={t('Please try again later.', { ns: 'common' })} /> : null}
         {choosing ? <>
+          {showGuidesFirst && guides}
           <View testID="onboarding-chooser" style={styles.chooser}>
-            {showGuidesFirst && guides}
             <View testID="onboarding-connect-computer" style={styles.computer}>
               {environment === 'production' && !codeVisible
                 ? <Text style={styles.subtitle}>{t('Open Clawket on your computer and choose “Connect phone”.')}</Text>

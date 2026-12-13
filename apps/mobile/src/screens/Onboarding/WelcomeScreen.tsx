@@ -190,7 +190,7 @@ function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: (
             <Text style={[styles.body, { color: colors.ink }]}>{t('Organize my screenshots.')}</Text>
           </View>
           {step !== 'task' && <View style={styles.answer}>
-            <PlatformDisc platform={DEMO_AGENT.platform} size={MARK_SIZE} />
+            <PlatformDisc platform={DEMO_AGENT.platform} size={MARK_SIZE} glyph={MARK_GLYPH} />
             <Text style={[styles.brand, { color: colors.ink }]}>{DEMO_AGENT.name}</Text>
           </View>}
           {step !== 'task' && (
@@ -222,11 +222,11 @@ function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: (
 }
 
 const styles = StyleSheet.create({
-  files: { padding: Space.md, borderRadius: Radius.lg },
+  files: { padding: Space.md, borderRadius: Radius.card },
   count: { marginStart: 'auto', fontSize: FontSize.secondary, lineHeight: LineHeight.secondary },
   answer: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
   bubble: { alignSelf: 'flex-end', maxWidth: '88%', padding: Space.lg, borderRadius: Radius.xl },
-  body: { fontSize: FontSize.body, lineHeight: LineHeight.body },
+  body: { fontSize: FontSize.title, lineHeight: LineHeight.title },
   screen: { flex: 1 },
   header: { minHeight: 60, paddingHorizontal: Space.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   wordmark: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
