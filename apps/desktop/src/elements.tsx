@@ -1,4 +1,4 @@
-import { memo, useRef, useEffect, Children, type ReactNode } from 'react';
+import { memo, useRef, useLayoutEffect, Children, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import Markdown from 'react-markdown';
 
@@ -14,7 +14,9 @@ export function Popup({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  // Close while the dialog is still attached. The browser can then return
+  // keyboard focus to its trigger, unless navigation removed that trigger.
+  useLayoutEffect(() => {
     const el = ref.current!;
     el.showModal();
     if (window.matchMedia('(pointer: fine)').matches)
@@ -23,6 +25,7 @@ export function Popup({
   }, []);
   return (
     <dialog
+      aria-label={title}
       className={stable ? 'stable' : undefined}
       ref={ref}
       onCancel={close}
@@ -62,11 +65,31 @@ export function Highlight({ children, match }: { children: ReactNode; match?: st
     );
   });
 }
+// Preserve the author's numbering and text when copying a chapter title.
+function ChapterHeading({ children }: { children?: ReactNode }) {
+  return (
+    <h3>
+      {Children.map(children, (part, index) => {
+        if (index || typeof part !== 'string') return part;
+        const prefix = /^\d{1,3}[.)、．]?\s+(?=\S|$)/u.exec(part)?.[0];
+        if (!prefix) return part;
+        return (
+          <>
+            <span className="chapterNumber">{prefix}</span>
+            {part.slice(prefix.length)}
+          </>
+        );
+      })}
+    </h3>
+  );
+}
+
 export const Prose = memo(function Prose({ text, match }: { text: string; match?: string }) {
   return (
     <Markdown
       skipHtml
       components={{
+        h3: ChapterHeading,
         img: ({ alt }) => <span>{alt}</span>,
         a: ({ children }) => <span>{children}</span>,
         ...(match && {

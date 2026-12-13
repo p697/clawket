@@ -13,6 +13,9 @@ export type RosterDisplayRow = Readonly<{
   sessionKey: string;
   name: string;
   context?: string;
+  /** Chats only. Never used to identify or authorize a session. */
+  connectionLabel?: string;
+  sessionPinned?: boolean;
   avatarName?: string;
   emoji?: string;
   avatarUrl?: string;

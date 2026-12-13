@@ -30,6 +30,8 @@ export const PRO_ENTRY_COMPANION_SIZE = IconSize.md;
 const PRESSED_OPACITY = 0.88;
 
 export type ProEntryButtonProps = Readonly<{
+  /** The Chats wordmark already carries the Companion. */
+  besideBrand?: boolean;
   label: string;
   onPress: () => void;
   accessibilityLabel: string;
@@ -44,6 +46,7 @@ export type ProEntryButtonProps = Readonly<{
  * a page header and is rendered only while the user is not subscribed.
  */
 export function ProEntryButton({
+  besideBrand = false,
   label,
   onPress,
   accessibilityLabel,
@@ -54,8 +57,10 @@ export function ProEntryButton({
   const scale = useSharedValue(1);
   const pressedOpacity = useSharedValue(1);
   const chrome = useMemo(
-    () => resolveFloatingButtonChrome(theme.colors, theme.scheme, 'ink'),
-    [theme.colors, theme.scheme],
+    () => besideBrand
+      ? { surface: { backgroundColor: theme.colors.surfaceFloating }, iconColor: theme.colors.ink }
+      : resolveFloatingButtonChrome(theme.colors, theme.scheme, 'ink'),
+    [besideBrand, theme.colors, theme.scheme],
   );
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: pressedOpacity.value,
@@ -81,15 +86,16 @@ export function ProEntryButton({
       onPress={onPress}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
-      style={[styles.pill, chrome.surface, animatedStyle]}
+      style={[styles.pill, besideBrand && styles.compact, chrome.surface, animatedStyle]}
     >
-      <Companion
+      {!besideBrand && <Companion
         testID={testID ? `${testID}-companion` : undefined}
         size={PRO_ENTRY_COMPANION_SIZE}
         pose="curious"
         tone="inverse"
-      />
-      <Text style={[styles.label, { color: chrome.iconColor }]} numberOfLines={1}>
+      />}
+      <Text style={[styles.label, besideBrand && styles.smallLabel, { color: chrome.iconColor }]} numberOfLines={1}
+        maxFontSizeMultiplier={besideBrand ? 1.2 : undefined}>
         {label}
       </Text>
     </AnimatedPressable>
@@ -106,6 +112,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Space.sm,
   },
+  compact: {
+    minWidth: ControlSize.floatingButton,
+    justifyContent: 'center',
+    paddingLeft: Space.sm,
+    paddingRight: Space.sm,
+  },
+  smallLabel: { fontSize: FontSize.caption, lineHeight: LineHeight.caption },
   label: {
     fontSize: FontSize.secondary,
     lineHeight: LineHeight.secondary,

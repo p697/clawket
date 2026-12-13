@@ -57,7 +57,7 @@ export type HeaderPillProps = Readonly<{
   status?: AgentAvatarStatus;
   attentionTone?: AgentAttentionTone;
   /** `glass` floats the pill over a chat wallpaper on translucent chrome. */
-  material?: 'surface' | 'glass';
+  material?: 'surface' | 'glass' | 'plain';
   onPress?: () => void;
   accessibilityLabel?: string;
   accessibilityHint?: string;
@@ -95,7 +95,7 @@ export function HeaderPill({
   const [subtitleReady, setSubtitleReady] = useState(false);
   useEffect(() => { setSubtitleReady(true); }, []);
   const chrome = useMemo(
-    () => (material === 'glass' ? createChatGlassStyle(theme) : { backgroundColor: theme.colors.surface }),
+    () => material === 'glass' ? createChatGlassStyle(theme) : material === 'plain' ? styles.plain : { backgroundColor: theme.colors.surface },
     [material, theme],
   );
   const content = (
@@ -193,6 +193,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Space.sm,
+  },
+  plain: {
+    alignSelf: 'stretch',
+    height: ControlSize.floatingButton,
+    paddingLeft: 0,
+    paddingRight: 0,
+    borderRadius: Radius.card,
   },
   avatarSlot: {
     width: HEADER_AVATAR_SIZE,

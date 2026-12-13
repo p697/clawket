@@ -35,7 +35,7 @@ function contrastRatio(foreground: string, background: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-describe('Clawket 3.0 theme tokens', () => {
+describe('Clawket 4.0 theme tokens', () => {
   it('exposes the canonical light and dark semantic palettes', () => {
     const accent = builtInAccents[defaultAccentId];
     const light = buildTheme('light', 'dark', accent);
@@ -43,15 +43,15 @@ describe('Clawket 3.0 theme tokens', () => {
 
     expect(light.colors).toMatchObject({
       canvas: '#FFFFFF',
-      canvasGrouped: '#F5F5F7',
-      surface: '#F2F2F4',
+      canvasGrouped: '#F4F4F3',
+      surface: '#F2F2F1',
       surfaceFloating: '#FFFFFF',
-      ink: '#111113',
-      inkSecondary: '#6B6B72',
-      inkTertiary: '#A3A3AB',
-      line: '#E6E6EA',
-      accent: '#1F5EFF',
-      accentSoft: 'rgba(31,94,255,0.1)',
+      ink: '#171718',
+      inkSecondary: '#616164',
+      inkTertiary: '#69696B',
+      line: '#DEDEDD',
+      accent: '#171718',
+      accentSoft: 'rgba(23,23,24,0.1)',
       onAccent: '#FFFFFF',
       scrim: 'rgba(0,0,0,0.4)',
       good: '#178A6A',
@@ -62,17 +62,17 @@ describe('Clawket 3.0 theme tokens', () => {
       badSoft: 'rgba(214,69,69,0.12)',
     });
     expect(dark.colors).toMatchObject({
-      canvas: '#0C0C0D',
-      canvasGrouped: '#0C0C0D',
-      surface: '#1A1A1D',
-      surfaceFloating: '#222225',
-      ink: '#F3F3F5',
-      inkSecondary: '#9A9AA3',
-      inkTertiary: '#6A6A73',
-      line: '#2A2A2F',
-      accent: '#6B95FF',
-      accentSoft: 'rgba(107,149,255,0.16)',
-      onAccent: '#0C0C0D',
+      canvas: '#19191A',
+      canvasGrouped: '#111112',
+      surface: '#29292B',
+      surfaceFloating: '#252526',
+      ink: '#F7F7F6',
+      inkSecondary: '#B1B1B4',
+      inkTertiary: '#A4A4A7',
+      line: '#39393B',
+      accent: '#F7F7F6',
+      accentSoft: 'rgba(247,247,246,0.16)',
+      onAccent: '#111112',
       scrim: 'rgba(0,0,0,0.4)',
       good: '#2FA07C',
       goodSoft: 'rgba(47,160,124,0.2)',
@@ -134,7 +134,10 @@ describe('Clawket 3.0 theme tokens', () => {
     for (const scheme of ['light', 'dark'] as const) {
       const colors = buildTheme(scheme, scheme, accent).colors;
       expect(contrastRatio(colors.ink, colors.canvas)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(colors.inkSecondary, colors.canvas)).toBeGreaterThanOrEqual(4.5);
+      for (const surface of [colors.canvas, colors.canvasGrouped, colors.surface, colors.surfaceFloating]) {
+        expect(contrastRatio(colors.inkSecondary, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(colors.inkTertiary, surface)).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 

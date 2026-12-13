@@ -79,6 +79,7 @@ jest.mock('../../components/ui/Banner', () => {
 
 jest.mock('../../theme', () => ({
   builtInAccents: {
+    mono: { light: { accent500: '#171718' }, dark: { accent500: '#F7F7F6' } },
     iceBlue: { light: { accent500: '#1F5EFF' }, dark: { accent500: '#6B95FF' } },
     jadeGreen: { light: { accent500: '#147A5B' }, dark: { accent500: '#52C49A' } },
     oceanTeal: { light: { accent500: '#0F7180' }, dark: { accent500: '#55C2D0' } },

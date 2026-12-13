@@ -35,7 +35,7 @@ import { circleBadgeInset, StatusDot } from './StatusDot';
 export type AgentAvatarVariant = 'roster' | 'header' | 'settings' | 'sheet' | 'panel';
 /** `live` marks an Agent on the connection the phone is live on (owner decision 2026-09-26). */
 export type AgentAvatarStatus = 'idle' | 'working' | 'attention' | 'done' | 'live' | 'offline' | 'locked';
-export type AgentAttentionTone = 'warn' | 'bad';
+export type AgentAttentionTone = 'warn' | 'bad' | 'ink';
 
 type AvatarMetrics = Readonly<{
   size: number;
@@ -210,7 +210,8 @@ export function AgentAvatar({
   const badgePlatform = platformBadge && !productFace && !showLock && status !== 'attention'
     ? platform ?? null
     : null;
-  const statusDotColor = attentionTone === 'bad' ? theme.colors.bad : theme.colors.warn;
+  const statusDotColor = attentionTone === 'ink' ? theme.colors.ink
+    : attentionTone === 'bad' ? theme.colors.bad : theme.colors.warn;
   // The lock badge shares the dots' corner: centred on the circle at 45°.
   const lockPosition = useMemo(() => {
     const inset = circleBadgeInset(metrics.size, Space.lg);

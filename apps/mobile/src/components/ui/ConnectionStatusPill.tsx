@@ -130,6 +130,7 @@ export function ConnectionStatusPill({
   const Glyph = status === 'offline' ? WifiOff : status === 'error' ? CircleAlert : null;
   const glyphColor = status === 'error' ? theme.colors.bad : theme.colors.inkSecondary;
   const actionable = Boolean(actionLabel && onAction);
+  const loneAction = placement === 'inline' && !message;
   const resolvedAccessibilityLabel = accessibilityLabel
     ?? [message, actionLabel].filter(Boolean).join(', ');
 
@@ -157,6 +158,8 @@ export function ConnectionStatusPill({
         <Text
           testID={testID ? `${testID}-label` : undefined}
           numberOfLines={1}
+          adjustsFontSizeToFit={loneAction}
+          minimumFontScale={loneAction ? 0.9 : undefined}
           // With a message the action word stays whole and the message truncates first; a
           // lone action word (narrow header slots) must be able to shrink itself.
           style={[styles.action, message ? null : styles.messageSlot, { color: theme.colors.ink }]}
@@ -175,7 +178,7 @@ export function ConnectionStatusPill({
       accessibilityLiveRegion="polite"
       hitSlop={{ top: CONNECTION_STATUS_PILL_HIT_SLOP, bottom: CONNECTION_STATUS_PILL_HIT_SLOP }}
       onPress={onAction}
-      style={({ pressed }) => [styles.pill, chrome, pressed ? styles.pressed : null]}
+      style={({ pressed }) => [styles.pill, chrome, loneAction && styles.loneAction, pressed ? styles.pressed : null]}
     >
       {content}
     </Pressable>
@@ -236,6 +239,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Space.sm,
   },
+  loneAction: { paddingHorizontal: Space.sm, gap: Space.xs },
   messageSlot: {
     flexShrink: 1,
     minWidth: 0,

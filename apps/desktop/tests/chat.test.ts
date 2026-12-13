@@ -166,6 +166,8 @@ describe('temporary browser', () => {
           body: '{"op":"request"}',
         });
         expect(r.status).toBe(origin === s.origin ? 200 : 403);
+        expect(r.headers.get('x-robots-tag')).toBe('noindex, nofollow, noarchive');
+        expect(r.headers.get('cache-control')).toBe('no-store');
       }
       expect((await fetch(s.origin + '/host.mjs')).status).toBe(403);
     } finally {
@@ -300,13 +302,20 @@ it('pins by opaque local identity across restarts without sharing pins or accept
     const chat = open();
     const preference = {
       op: 'inbox',
-      options: { order: 'oldest', hideRuns: false, ignored: 'private-value' },
+      options: { order: 'oldest', hideRuns: false, showSource: true, ignored: 'private-value' },
     };
     await chat.handle(chat.access.owner, preference, '');
     await expect(
       chat.handle(
         chat.access.owner,
         { ...preference, options: { order: 'constructor', hideRuns: true } },
+        '',
+      ),
+    ).rejects.toThrow(Denied);
+    await expect(
+      chat.handle(
+        chat.access.owner,
+        { ...preference, options: { ...preference.options, showSource: 'private-value' } },
         '',
       ),
     ).rejects.toThrow(Denied);
@@ -324,7 +333,7 @@ it('pins by opaque local identity across restarts without sharing pins or accept
     expect(readFileSync(path, 'utf8')).not.toContain('codex');
     const next = open();
     expect(await next.handle(next.access.owner, { op: 'workspace' }, '')).toMatchObject({
-      inbox: { order: 'oldest', hideRuns: false },
+      inbox: { order: 'oldest', hideRuns: false, showSource: true },
       agents: [{ sessions: [{ pinned: true }, { pinned: false }] }],
     });
     await next.handle(next.access.owner, { ...pin, pinned: false }, '');

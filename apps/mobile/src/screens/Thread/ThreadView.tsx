@@ -58,6 +58,7 @@ import {
   Globe,
   MonitorSmartphone,
   Paperclip,
+  List,
   MessagesSquare,
   Server,
   Star,
@@ -122,6 +123,8 @@ import {
 } from '../../components/chat/turn-work';
 import { liveTurnHasWords, resolveWorkDockPhase, WORK_DOCK_GRACE_MS } from '../../components/chat/work-dock-model';
 import { ServicePill } from '../../components/chat/ServicePill';
+import { ThreadOutline } from './components/ThreadOutline';
+import { hasChatOutline, readingReply } from './outline';
 import { WorkRecordSheet } from '../../components/chat/WorkRecordSheet';
 import { CronDigest } from '../../components/chat/CronDigest';
 import { Sheet } from '../../components/ui/Sheet';
@@ -338,6 +341,8 @@ export type ThreadViewProps = Readonly<{
   /** The Agent's backend, so a product Agent wears its official mark in the header and signatures. */
   agentPlatform?: PlatformKind | null;
   sessionTitle?: string | null;
+  projectName?: string | null;
+  connectionLabel?: string | null;
   isMainSession?: boolean;
   model?: string | null;
   modelDisplayName?: string | null;
@@ -487,6 +492,8 @@ export function ThreadView({
   agentAvatarUrl,
   agentPlatform,
   sessionTitle,
+  projectName,
+  connectionLabel,
   isMainSession = true,
   model,
   modelDisplayName,
@@ -659,11 +666,19 @@ export function ThreadView({
   const cronName = isCronSession && !untitledSession ? cronSessionName(sessionTitle) : '';
   const cronTitle = cronName ? t('Scheduled task: {{name}}', { name: cronName }) : t('Scheduled task');
   const headerNameLine = resolveHeaderPillNameLine((screenSize?.width ?? windowSize.width) - HEADER_SLOT_INSET, windowSize.fontScale);
-  const headerName = fitThreadHeaderName(resolveThreadHeaderName(
+  const headerParts = resolveThreadHeaderName(
     threadHeaderAgentLabel(agentName, productFaceBrand(agentPlatform)),
     sessionTitle && (isCronSession ? cronTitle : untitledSession ? t('New session') : sessionTitle),
     isMainSession,
-  ), headerNameLine.width, headerNameLine.fontSize);
+  );
+  const headerName = surfaces.plainMono
+    ? headerParts.session || headerParts.agent
+    : fitThreadHeaderName(headerParts, headerNameLine.width, headerNameLine.fontSize);
+  const source = surfaces.plainMono ? [...new Set([
+    headerParts.session ? productFaceBrand(agentPlatform) || headerParts.agent : '',
+    projectName?.trim(),
+    threadHeaderAgentLabel(connectionLabel?.trim() || '', productFaceBrand(agentPlatform)),
+  ].filter(part => part && part !== headerName))].join(' · ') : '';
   const replyEntrance = useReplyEntranceDelay(messages, sessionKey, messageSubmittedAt, reduceMotion);
   const presentedRunning = isRunning && !replyEntrance.holding;
   const awaitingInput = interactionAttention === 'input' || interactionAttention === 'approval';
@@ -687,6 +702,7 @@ export function ThreadView({
     onlineLabel: t('Online', { ns: 'common' }),
   });
   const headerOnline = !headerPresence && !presentedRunning && (state.kind === 'ready' || state.kind === 'empty');
+  const headerDetail = headerOnline && source ? source : headerSubtitle;
   const modelChipLabel = shortModelLabel(modelDisplayName || model) || copy.chooseModel || t('Models', { ns: 'settings' });
   const avatarStatus = locked ? 'locked' : offline ? 'offline' : 'idle';
   const canOpenSessions = capabilities.sessions && Boolean(onOpenSessionPanel);
@@ -850,6 +866,12 @@ export function ThreadView({
   const stableRowsRef = useRef<ReadonlyArray<ThreadTimelineRow>>(EMPTY_TIMELINE_ROWS);
   const timelineItems = stabilizeThreadRows(stableRowsRef.current, rhythmRows);
   stableRowsRef.current = timelineItems;
+  const [outlineScope, setOutlineScope] = useState<string>();
+  const canReadOutline = useMemo(() => !locked && !sessionPreview && state.kind === 'ready' && hasChatOutline(timelineItems),
+    [locked, sessionPreview, state.kind, timelineItems]);
+  useEffect(() => {
+    if (outlineScope !== displayScope || !canReadOutline) setOutlineScope(undefined);
+  }, [canReadOutline, displayScope, outlineScope]);
   // Read in the list's commit phase, which follows this render's commit.
   const committedRowsRef = useRef({ tailKey: null as string | null, rows: 0 });
   committedRowsRef.current = { tailKey: timelineItems.at(-1)?.key ?? null, rows: timelineItems.length };
@@ -1469,6 +1491,16 @@ export function ThreadView({
     returningToBottomRef.current = false;
     followNewMessagesRef.current = false;
   }, [cancelBottomFollow, cancelReaderSettle, endFollowGlide]);
+  const finishOutline = (key?: string) => {
+    setOutlineScope(undefined);
+    if (!key || !canReadOutline || outlineScope !== displayScope) return;
+    const index = timelineItemsRef.current.findIndex(row => row.key === key);
+    if (index < 0) return;
+    pauseMessageFollow();
+    observeViewport({ kind: 'index_command', anchorIndex: index });
+    // FlashList adds viewOffset. Keep the top of the answer below the floating band.
+    void timelineRef.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition: 0, viewOffset: -timelineTopClearance });
+  };
   const pauseHistoryFollow = useCallback((manual: boolean) => {
     // A short conversation keeps its top in view, so FlashList asks for older
     // history on any layout change (the work dock rising, the keyboard): a
@@ -1554,7 +1586,7 @@ export function ThreadView({
         testID={`${testID}-header`}
         // The band owns its touches: rows scrolled under the header stay out of reach.
         pointerEvents="auto"
-        style={[styles.header, { paddingTop: topInset + Space.sm }, wallpaperActive ? null : { backgroundColor: theme.colors.canvas }]}
+        style={[styles.header, surfaces.plainMono && styles.plainHeader, { paddingTop: topInset + Space.sm }, wallpaperActive ? null : { backgroundColor: theme.colors.canvas }]}
       >
         {/* Over a wallpaper the whole band is a soft canvas scrim; over the canvas only the 24-point tail fades the timeline out. */}
         <ChatWallpaperScrim
@@ -1578,19 +1610,25 @@ export function ThreadView({
             agentId={agentId}
             name={headerName}
             avatarName={agentName}
-            subtitle={headerSubtitle}
+            subtitle={headerDetail}
             presence={headerPresence}
-            online={headerOnline}
+            online={headerOnline && !source}
             icon={isCronSession ? CalendarClock : undefined}
             emoji={agentEmoji}
             avatarUrl={agentAvatarUrl}
             platform={agentPlatform}
             status={avatarStatus}
-            material={wallpaperActive ? 'glass' : 'surface'}
-            accessibilityLabel={copy.settings}
+            material={wallpaperActive ? 'glass' : surfaces.plainMono ? 'plain' : 'surface'}
+            accessibilityLabel={surfaces.plainMono ? [headerName, headerDetail, copy.settings].filter(Boolean).join(', ') : copy.settings}
             onPress={!locked ? onOpenSettings : undefined}
           />
         </View>
+        {canReadOutline ? <FloatingButton
+          testID={`${testID}-outline`} icon={List}
+          appearance={wallpaperActive ? 'glass' : 'plain'}
+          accessibilityLabel={t('Chat outline', { ns: 'chat' })}
+          onPress={() => { Keyboard.dismiss(); setOutlineScope(displayScope); }}
+        /> : null}
         {canOpenSessions ? <FloatingButton
           testID={`${testID}-sessions`}
           icon={MessagesSquare}
@@ -1886,6 +1924,9 @@ export function ThreadView({
         title={selectedRun?.title ?? ''} snapPoints={RUN_RESULT_SNAP_POINTS} testID="thread-run-result">
         {selectedRun ? <RunResult presentation="sheet" summary={selectedRun.summary} statusLabel={copy.formatRunDetail(selectedRun.statusLabel, selectedRun.timeLabel)} /> : null}
       </Sheet>
+      {canReadOutline && outlineScope === displayScope ? (
+        <ThreadOutline key={displayScope} rows={timelineItems} agent={agentName} onDone={finishOutline} />
+      ) : null}
       <WorkRecordSheet
         visible={workRecord.entries.length > 0}
         work={workRecord}
@@ -2767,7 +2808,8 @@ function AssistantBubble({
   onOpenReceipt?: (receipt: TurnReceipt) => void;
 }): React.JSX.Element | null {
   const theme = useConversationTheme();
-  const { fontSize, identity } = useChatPresentation();
+  const { fontSize, identity, appearance } = useChatPresentation();
+  const { plainMono } = useChatSurfaces();
   const time = useMessageClock(message);
   const selectionMenu = useMarkdownSelectionMenu();
   const reduceMotion = useReducedMotion();
@@ -2806,6 +2848,7 @@ function AssistantBubble({
   // Until the first words show the reply draws nothing: the header and the
   // work dock say the Agent is working (owner decision 2026-10-05).
   if (thinking) return null;
+  const reading = plainMono && appearance.bubbles.style === 'solid' && readingReply(displayText);
 
   return (
     <View>
@@ -2815,6 +2858,7 @@ function AssistantBubble({
       role="assistant"
       joinsOlder={joinsOlder}
       joinsNewer={joinsNewer}
+      style={reading ? [stylesStatic.reading, { backgroundColor: theme.colors.canvas }] : undefined}
     >
       <View>
         {/* Native Markdown keeps painted text while parsing in the background.
@@ -2958,6 +3002,11 @@ const stylesStatic = StyleSheet.create({
     fontSize: FontSize.meta,
     fontVariant: ['tabular-nums'],
   },
+  reading: {
+    alignSelf: 'stretch',
+    maxWidth: '100%',
+    paddingHorizontal: 0,
+  },
   metaRowAssistant: {
     alignSelf: 'flex-end',
     marginTop: Space.xs,
@@ -3008,6 +3057,10 @@ function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors'])
       gap: Space.sm,
       paddingHorizontal: Space.lg,
       paddingBottom: Space.sm,
+    },
+    plainHeader: {
+      gap: Space.xs,
+      paddingHorizontal: Space.sm,
     },
     headerScrimImmersive: {
       bottom: -HEADER_FADE_HEIGHT,

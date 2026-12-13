@@ -1,5 +1,6 @@
 import { Platform, StyleSheet, type ViewStyle } from 'react-native';
 import type { AppTheme } from '../../theme';
+import { defaultAccentId } from '../../theme/accents';
 import { Shadow } from '../../theme/tokens';
 import { blendOntoBacking, withAlpha } from '../../theme/color';
 import {
@@ -47,6 +48,8 @@ export type ChatServiceSurface = {
  * owner decision 2026-09-30).
  */
 export type ChatSurfaces = {
+  /** Quiet canvas, continuous composer and reading layout in the monochrome theme. */
+  plainMono: boolean;
   /** What is actually drawn behind the conversation. */
   wallpaper: ChatWallpaperKind;
   palette: ChatWallpaperPalette;
@@ -82,7 +85,7 @@ export type ResolvedChatChromeAppearance = {
 
 /** Incoming meta sits between secondary and tertiary ink: present, never competing with the text. */
 const INCOMING_META_ALPHA = 0.8;
-/** Time and ticks on the user's solid bubble: the bubble's own white, softened. */
+/** Time and ticks use the bubble's own foreground, softened. */
 const OUTGOING_META_ALPHA = 0.78;
 
 /**
@@ -117,12 +120,16 @@ export function resolveChatSurfaces(
   const wallpaper = resolveChatWallpaperKind(settings, imageUri);
   const onWallpaper = wallpaper !== 'plain';
   const photo = wallpaper === 'photo';
+  const plainMono = (accentId ?? defaultAccentId) === 'mono' && !onWallpaper;
   // Over a wallpaper the Agent speaks on white (a tinted charcoal in dark);
   // on the plain canvas the neutral surface keeps the bubble visible.
   const incomingBase = onWallpaper ? palette.incoming : colors.surface;
   const softOpacity = clamp(settings.bubbles.opacity, 0.78, 1);
   const glassOpacity = clamp(softOpacity - 0.16, 0.66, 0.84);
-  const incomingText = { textColor: colors.ink, metaColor: withAlpha(colors.inkSecondary, INCOMING_META_ALPHA) };
+  const incomingText = {
+    textColor: colors.ink,
+    metaColor: plainMono ? colors.inkTertiary : withAlpha(colors.inkSecondary, INCOMING_META_ALPHA),
+  };
   let incoming: ChatBubbleSurface;
   switch (settings.bubbles.style) {
     case 'soft':
@@ -148,10 +155,9 @@ export function resolveChatSurfaces(
       break;
     case 'solid':
     default:
-      incoming = { ...incomingText, backgroundColor: incomingBase, borderColor: 'transparent', borderWidth: 0, shadow: false, tail: true };
+      incoming = { ...incomingText, backgroundColor: incomingBase, borderColor: 'transparent', borderWidth: 0, shadow: false, tail: !plainMono };
   }
-  // The user's own words are always the solid accent with white text: a
-  // translucent accent would lose the text contrast over a photo.
+  // The foreground flips with the monochrome fill. Preserve both on photographs.
   const outgoing: ChatBubbleSurface = {
     backgroundColor: palette.outgoing,
     borderColor: 'transparent',
@@ -159,7 +165,7 @@ export function resolveChatSurfaces(
     shadow: settings.bubbles.style === 'glass',
     textColor: palette.onOutgoing,
     metaColor: withAlpha(palette.onOutgoing, OUTGOING_META_ALPHA),
-    tail: true,
+    tail: !plainMono,
   };
   const service: ChatServiceSurface = wallpaper === 'pattern'
     ? {
@@ -172,10 +178,11 @@ export function resolveChatSurfaces(
         textColor: CHAT_PHOTO_SERVICE.onService,
       }
       : {
-        backgroundColor: colors.surface,
+        backgroundColor: plainMono ? colors.canvas : colors.surface,
         textColor: colors.inkSecondary,
       };
   return {
+    plainMono,
     wallpaper,
     palette,
     incoming,

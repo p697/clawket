@@ -1,0 +1,33 @@
+import type { ReactNode } from 'react';
+import cat from '../../mobile/src/brand/companion.json';
+
+export function Brand() {
+  return (
+    <span className="brand">
+      <svg viewBox={`0 0 ${cat.width} ${cat.height}`} aria-hidden="true" fill="currentColor">
+        {cat.parts.map(({ role, d, transform }) => (
+          <path key={role} d={d} transform={transform} />
+        ))}
+        {cat.eyes.map((eye) => (
+          <rect key={eye.x} {...eye} fill="var(--eyes, var(--canvasGrouped))" />
+        ))}
+      </svg>
+      Clawket
+    </span>
+  );
+}
+
+export function WelcomePanel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="welcomePanel">
+      <div className="windowSeat">
+        <Brand />
+        <img src="/last-train.jpg" alt="" width={1200} height={800} decoding="async" />
+      </div>
+      <div className="firstAction">
+        <h1>{title}</h1>
+        {children}
+      </div>
+    </div>
+  );
+}

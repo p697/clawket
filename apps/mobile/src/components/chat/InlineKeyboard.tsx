@@ -27,14 +27,13 @@ export type InlineKeyboardProps = Readonly<{
 }>;
 
 /**
- * Buttons hanging under a message, Telegram's inline keyboard (A+ chat
- * design, owner decision 2026-09-30): what the message asks you to do sits
- * right under it on the same translucent tint as the service pills, and the
- * action it is asking for wears the solid accent. The row takes the width of
- * its message.
+ * Keep actions under their message. In monochrome the date label has no
+ * fill, so secondary actions use the card surface to stay distinguishable.
+ * Always show the full action, including longer translations of decisions.
  */
 export function InlineKeyboard({ buttons, style, testID }: InlineKeyboardProps): React.JSX.Element {
-  const { service, outgoing } = useChatSurfaces();
+  const { service, outgoing, card, plainMono } = useChatSurfaces();
+  const secondary = plainMono ? card : service.backgroundColor;
   return (
     <View testID={testID} style={[styles.row, style]}>
       {buttons.map((button) => {
@@ -54,7 +53,7 @@ export function InlineKeyboard({ buttons, style, testID }: InlineKeyboardProps):
             onLongPress={button.onLongPress}
             style={({ pressed }) => [
               styles.button,
-              { backgroundColor: primary ? outgoing.backgroundColor : service.backgroundColor },
+              { backgroundColor: primary ? outgoing.backgroundColor : secondary },
               pressed && !inactive ? styles.pressed : null,
               button.disabled === true ? styles.disabled : null,
             ]}
@@ -62,7 +61,7 @@ export function InlineKeyboard({ buttons, style, testID }: InlineKeyboardProps):
             {button.busy ? (
               <ActivityIndicator size="small" color={textColor} testID={button.testID ? `${button.testID}-busy` : undefined} />
             ) : (
-              <Text style={[styles.label, { color: textColor }]} numberOfLines={1}>{button.label}</Text>
+              <Text style={[styles.label, { color: textColor }]}>{button.label}</Text>
             )}
           </Pressable>
         );
@@ -83,8 +82,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Space.md,
+    paddingVertical: Space.sm,
   },
   label: {
+    textAlign: 'center',
     fontSize: FontSize.secondary,
     lineHeight: LineHeight.secondary,
     fontWeight: FontWeight.semibold,

@@ -486,6 +486,8 @@
   "Editing {{detail}}": "جارٍ تعديل {{detail}}",
   "Searching {{detail}}": "جارٍ البحث عن {{detail}}",
   "Opening {{detail}}": "جارٍ فتح {{detail}}",
+  "Chat outline": "فهرس المحادثة",
+  "You": "أنت",
   "Work record": "سجل العمل",
   "1 step": "خطوة واحدة",
   "{{count}} steps": "عدد الخطوات: {{count}}",

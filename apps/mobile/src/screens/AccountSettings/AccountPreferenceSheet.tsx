@@ -122,6 +122,7 @@ export function AccountPreferenceSheet({
     }
     if (preference === 'accent') {
       const labels: Readonly<Record<BuiltInAccentColorId, string>> = {
+        mono: t('Monochrome'),
         iceBlue: t('Blue'),
         jadeGreen: t('Green'),
         oceanTeal: t('Teal'),

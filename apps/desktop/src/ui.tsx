@@ -2,11 +2,9 @@ import { createRoot } from 'react-dom/client';
 import { useEffect, useState, useRef } from 'react';
 import {
   Bell,
-  CloudOff,
   ArrowLeft,
   Check,
   PanelLeft,
-  Pin,
   ChevronRight,
   Folder,
   FolderOpen,
@@ -28,45 +26,50 @@ import {
 import { api, useConnection, Failure, reason } from './client';
 import { Avatar, Empty, Conversation } from './conversation';
 import { Popup } from './elements';
+import { Brand, WelcomePanel } from './brand';
+import { AgentFilters, InboxEntry } from './inbox-view';
 import { Drafts, draftPreview, unresolved } from './outbox';
 import { type Agent, type Thread, type Workspace, names, identity, isGateway, addressOf } from './model';
 import {
+  clock,
+  agentChoices,
+  matchesAgent,
   needing,
   canRespond,
   orders,
   type InboxPreferences,
-  shortTime,
-  shortDay,
   isMirror,
   listOrder,
   listTitle,
-  previewText,
 } from './inbox';
 import type { ReadingPosition } from './timeline-scroll';
 import './ui.css';
+import './reading.css';
 
 const filters = ['全部', '进行中', '未读'];
-function clock(ts: number) {
-  const d = new Date(ts);
-  if (!ts) return '';
-  const today = new Date();
-  return d.toDateString() === today.toDateString() ? shortTime(d) : shortDay(d, today);
-}
+const commandKey = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl';
 function Welcome() {
   const link = useConnection();
   const { state, phase, offline, request, join, working } = link;
   if (state) return <Home data={state} link={link} />;
+  if (phase === 'initial')
+    return (
+      <main className="welcome">
+        <div className="locating" role="status">
+          <Brand />
+          正在检查本机连接…
+        </div>
+      </main>
+    );
   return (
     <main className="welcome">
-      <Empty
+      <WelcomePanel
         title={
-          phase === 'initial'
-            ? 'Clawket'
-            : phase === 'pending'
-              ? '请在桌面端核对数字'
-              : phase === 'denied'
-                ? '本次访问已结束'
-                : '在浏览器里继续聊'
+          phase === 'pending'
+            ? '请在桌面端核对数字'
+            : phase === 'denied'
+              ? '本次访问已结束'
+              : '在网页上继续聊'
         }
       >
         {phase === 'pending' ? (
@@ -82,14 +85,12 @@ function Welcome() {
               取消请求
             </button>
           </>
-        ) : phase === 'initial' ? (
-          <p>正在检查本机连接…</p>
         ) : (
           <>
             <p>
               {phase === 'denied'
                 ? '此页面已清空。继续查看需要电脑重新确认。'
-                : '由电脑上的 Clawket 确认。本次访问最长 30 分钟，关闭网页即失去访问凭据。'}
+                : '由原电脑选择对话，默认只读。访问最长 30 分钟，关闭网页后需重新申请。'}
             </p>
             <button className="primary" disabled={working} onClick={join}>
               {phase === 'denied' ? '重新申请访问' : '申请访问'}
@@ -97,7 +98,7 @@ function Welcome() {
           </>
         )}
         {offline && <p>未能连接，请检查电脑上的 Clawket 是否仍在运行。</p>}
-      </Empty>
+      </WelcomePanel>
     </main>
   );
 }
@@ -170,7 +171,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const connected = agents.filter((a) => a.connected);
   const locals = connected.filter((a) => !a.machine);
   const computers = agents.filter((a) => a.machine);
-  const hostName = local && !computers.length ? '本机' : machine;
+  const hostName = machine || (local ? '本机' : '原电脑');
   const [temporaryPins, setTemporaryPins] = useState(new Set<string>());
   const pinned = (t: Thread) => t.pinned === true || temporaryPins.has(identity(t));
   const rostered = agents.filter((a) => a.connected || a.reconnecting);
@@ -192,9 +193,13 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   const lookup = (t: Thread) => rostered.find((a) => a.id === t.id)!;
   const defaults: InboxPreferences = { order: 'standard', hideRuns: local };
   const [options, setOptions] = useState(data.inbox ?? defaults);
-  const [backend, byAgent] = useState<Agent['backend'] | ''>('');
-  const [editing, editOptions] = useState({ ...options, backend });
+  const [agentFilter, byAgent] = useState('');
+  const [editing, editOptions] = useState({ ...options, agentFilter });
   const [search, find] = useState('');
+  function quickFilter(value: string) {
+    byAgent(value);
+    roster.current?.scrollTo({ top: 0 });
+  }
   const [filter, filterBy] = useState(0);
   const [project, scope] = useState('');
   const [modal, show] = useState<Modal>();
@@ -303,14 +308,12 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   }, [tick, selected]);
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
-      if (
-        !local ||
-        e.isComposing ||
-        modal ||
-        (!e.metaKey && !e.ctrlKey) ||
-        document.querySelector('dialog[open]')
-      )
+      if (e.isComposing || e.defaultPrevented || modal || document.querySelector('dialog[open]')) return;
+      if (e.key === 'Escape' && agentFilter && !(e.target instanceof HTMLTextAreaElement)) {
+        quickFilter('');
         return;
+      }
+      if (!local || (!e.metaKey && !e.ctrlKey)) return;
       if (e.key.toLowerCase() === 'n' && !needsSetup) {
         e.preventDefault();
         panel('create');
@@ -322,7 +325,13 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       if (e.key.toLowerCase() === 'k') {
         e.preventDefault();
         open(false);
-        requestAnimationFrame(() => searchRef.current?.focus());
+        // Focus synchronously so quickly typed text goes to Search, even
+        // when the composer was focused. A hidden phone pane needs a frame.
+        const search = searchRef.current;
+        search?.focus();
+        if (search && document.activeElement !== search) {
+          requestAnimationFrame(() => searchRef.current?.focus());
+        }
       }
     };
     window.addEventListener('keydown', shortcut);
@@ -344,7 +353,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       projects.set(projectKey(t), [t.project.name, lookup(t).machine].filter(Boolean).join(' · '));
   const matches = sessions.filter(
     (t) =>
-      (showRuns ? mirror(t) : !hidden(t) && (!backend || lookup(t).backend === backend)) &&
+      (showRuns ? mirror(t) : !hidden(t) && matchesAgent(lookup(t), agentFilter)) &&
       (!project || project === projectKey(t)) &&
       (secondary(t)
         ? [t.title, t.preview]
@@ -379,13 +388,18 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
     close();
   }
   function filterPanel() {
-    editOptions({ ...options, backend });
+    editOptions({ ...options, agentFilter });
     panel('filters');
   }
   function applyFilters() {
-    const { backend: agent, ...next } = editing;
+    const { agentFilter: agent, ...next } = editing;
     void run(async () => {
-      if (local && (options.order !== next.order || options.hideRuns !== next.hideRuns)) {
+      if (
+        local &&
+        (options.order !== next.order ||
+          options.hideRuns !== next.hideRuns ||
+          !!options.showSource !== !!next.showSource)
+      ) {
         try {
           await api('inbox', { options: next });
         } catch {
@@ -396,7 +410,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       byAgent(agent);
       if (thread && next.hideRuns && !options.hideRuns && mirror(thread) && !showRuns) {
         const replacement = matches.find(
-          (t) => !mirror(t) && (!agent || lookup(t).backend === agent) && predicates[filter](t),
+          (t) => !mirror(t) && matchesAgent(lookup(t), agent) && predicates[filter](t),
         );
         pick(replacement ? addressOf(replacement) : '');
       }
@@ -558,7 +572,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
           </span>
           {a.reconnecting || a.issue === 'main_unavailable' ? (
             <span className="link">重试</span>
-          ) : mainChat(a) ? (
+          ) : a.connected && mainChat(a) ? (
             <span className="link">聊天</span>
           ) : a.connected ? (
             <ChevronRight />
@@ -643,10 +657,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   );
   const nav = (
     <>
-      <div className="brand">
-        <img src="/cat.svg" alt="" />
-        Clawket
-      </div>
+      <Brand />
       <button className={!project && !showRuns && !main ? 'selected' : ''} onClick={() => viewRuns(false)}>
         <MessagesSquare />
         所有对话
@@ -711,12 +722,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
   if (needsSetup && modal !== 'computers')
     return (
       <main className="setup">
-        <div>
-          <div className="brand">
-            <img src="/cat.svg" alt="" />
-            Clawket
-          </div>
-          <h1>{available.length ? '连接你的 Agent' : '从这台电脑开始'}</h1>
+        <WelcomePanel title={available.length ? '连接你的 Agent' : '从这台电脑开始'}>
           <p>
             {available.length
               ? '连接后可以查看已有对话，不会自动发送消息。'
@@ -744,9 +750,10 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               </button>
             )}
           </div>
-        </div>
+        </WelcomePanel>
       </main>
     );
+  const InboxTitle = local ? 'h1' : 'h2';
   return (
     <main
       className={
@@ -755,9 +762,9 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
         (narrow ? 'showChat' : '')
       }
     >
-      {local && <nav>{nav}</nav>}
+      {local && <nav aria-label="项目与设备">{nav}</nav>}
       {(local || sessions.length > 1) && (
-        <section className="roster">
+        <section className="roster" aria-label="对话列表">
           <header>
             {local && (
               <button className="hamburger" aria-label="菜单" onClick={() => panel('nav')}>
@@ -768,13 +775,15 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               <button
                 className="fold"
                 aria-label={folded ? '显示侧栏' : '收起侧栏'}
-                title="切换侧栏  ⌘ B"
+                title={'切换侧栏  ' + commandKey + ' B'}
                 onClick={() => fold(!folded)}
               >
                 <PanelLeft />
               </button>
             )}
-            <h1 className="fill">{showRuns ? '运行记录' : projects.get(project) || '对话'}</h1>
+            <InboxTitle className="fill">
+              {showRuns ? '运行记录' : projects.get(project) || (local && folded ? <Brand /> : '对话')}
+            </InboxTitle>
             {(project || showRuns) && (
               <button className="subtle" onClick={() => viewRuns(false)}>
                 全部对话
@@ -783,15 +792,23 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             {local && (
               <button
                 aria-label="新对话"
-                className="composeButton link"
-                title="新对话  ⌘ N"
+                className="composeButton"
+                title={'新对话  ' + commandKey + ' N'}
                 onClick={() => panel('create')}
               >
                 <SquarePen />
-                <span>新对话</span>
               </button>
             )}
           </header>
+          {!showRuns && (
+            <AgentFilters
+              agents={rostered}
+              selected={agentFilter}
+              hostName={hostName}
+              unread={(t) => !offline && !hidden(t) && visible(t) && unread(t)}
+              change={quickFilter}
+            />
+          )}
           <div className="search">
             <Search />
             <input
@@ -799,25 +816,35 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               type="search"
               placeholder="搜索项目或对话"
               aria-label="搜索项目或对话"
+              aria-keyshortcuts={local ? 'Meta+K Control+K' : undefined}
               value={search}
               onChange={(e) => find(e.target.value)}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                if (e.key === 'Enter' && search.trim() && result[0]) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  const rows = roster.current?.querySelectorAll<HTMLButtonElement>('.entry');
+                  if (rows?.length) rows[e.key === 'ArrowDown' ? 0 : rows.length - 1].focus();
+                } else if (e.key === 'Enter' && search.trim() && result[0]) {
                   e.preventDefault();
                   e.currentTarget.blur();
                   openChat(result[0]);
                 } else if (e.key === 'Escape') {
                   e.preventDefault();
-                  find('');
+                  if (search) find('');
+                  else quickFilter('');
                   e.currentTarget.blur();
                 }
               }}
             />
+            {local && !search && <kbd aria-hidden="true">{commandKey} K</kbd>}
             <button
               className={
                 'listFilter' +
-                (backend || options.order !== 'standard' || options.hideRuns !== defaults.hideRuns
+                (agentFilter ||
+                options.showSource ||
+                options.order !== 'standard' ||
+                options.hideRuns !== defaults.hideRuns
                   ? ' changed'
                   : '')
               }
@@ -828,20 +855,20 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
             >
               <ListFilter />
             </button>
-            {refreshButton}
+            {!local && refreshButton}
           </div>
-          {backend && (
-            <button className="agentChip" aria-label="清除 Agent 筛选" onClick={() => byAgent('')}>
-              {names[backend]} <X />
-            </button>
-          )}
-          <div className="filters">
+          <div className="filters" role="group" aria-label="对话状态">
             {filters.map((name, i) => {
               const count = matches.filter(predicates[i]).length;
               return (
-                <button key={name} aria-pressed={i === filter} onClick={() => filterBy(i)}>
+                <button
+                  key={name}
+                  aria-pressed={i === filter}
+                  aria-label={i > 0 && count ? name + '，' + count + ' 条' : undefined}
+                  onClick={() => filterBy(i)}
+                >
                   {name}
-                  {i > 0 && !!count && <b aria-label={count + ' 条'}>{count > 99 ? '99+' : count}</b>}
+                  {i > 0 && !!count && <b aria-hidden="true">{count > 99 ? '99+' : count}</b>}
                 </button>
               );
             })}
@@ -869,65 +896,46 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
               <ChevronRight />
             </button>
           )}
-          <div ref={roster} className="list">
+          <div
+            ref={roster}
+            className="list"
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || !(e.target instanceof HTMLButtonElement)) return;
+              if (!e.target.matches('.entry')) return;
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const next =
+                  e.key === 'ArrowDown' ? e.target.nextElementSibling : e.target.previousElementSibling;
+                if (next instanceof HTMLButtonElement) next.focus();
+                else if (e.key === 'ArrowUp') searchRef.current?.focus();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                searchRef.current?.focus();
+              }
+            }}
+          >
             {result.map((t) => {
-              const mark = identity(t),
-                draft = draftPreview(drafts.current.get(mark));
+              const mark = identity(t);
               const agent = lookup(t);
-              const title = listTitle(t, agent);
-              const origin = [t.project?.name, agent.machine].filter(Boolean).join(' · ');
+              const last = previews.current.get(mark);
               return (
-                <button className="entry" key={mark} aria-current={thread === t} onClick={() => go(t)}>
-                  <Avatar agent={agent} />
-                  <span className="fill">
-                    <span className="line">
-                      <strong title={title}>{title}</strong>
-                      {t.mode === 'watch' && <LockKeyhole aria-label="只读" className="watch" />}
-                      {pinned(t) && <Pin className="pinMark" aria-label="已置顶" />}
-                      {agent.reconnecting ? (
-                        <CloudOff className="watch" aria-label="正在重新连接" />
-                      ) : (
-                        <time>{clock(t.updated)}</time>
-                      )}
-                    </span>
-                    <span className="line preview">
-                      {origin && (
-                        <span className="origin" title={origin}>
-                          {origin}
-                        </span>
-                      )}
-                      <span className={t.active && !needing(t) && agent.connected ? 'link' : ''}>
-                        {draft ? (
-                          <>
-                            <em>{draft.label}</em>
-                            {draft.text}
-                          </>
-                        ) : (
-                          <>
-                            {needing(t) ? (
-                              <em>
-                                {lookup(t).machine || !local
-                                  ? '回原电脑处理'
-                                  : t.attention === 'input'
-                                    ? '等你回答'
-                                    : '待确认'}
-                              </em>
-                            ) : t.active && agent.connected ? (
-                              <i />
-                            ) : null}
-                            {(!needing(t) &&
-                              !t.active &&
-                              previews.current.get(mark)?.time === t.updated &&
-                              previews.current.get(mark)?.text) ||
-                              previewText(t.preview) ||
-                              (t.active ? '进行中' : t.direct === 'main' ? '发送第一条消息' : '查看对话')}
-                          </>
-                        )}
-                      </span>
-                      {unread(t) && !agent.reconnecting && <i aria-label="未读" />}
-                    </span>
-                  </span>
-                </button>
+                <InboxEntry
+                  key={mark}
+                  thread={t}
+                  agent={agent}
+                  current={t === thread}
+                  draft={draftPreview(drafts.current.get(mark))}
+                  reply={last?.time === t.updated ? last.text : undefined}
+                  local={local}
+                  pinned={pinned(t)}
+                  unread={unread(t)}
+                  source={
+                    options.showSource
+                      ? [t.project?.name, agent.machine || hostName].filter(Boolean).join(' · ')
+                      : undefined
+                  }
+                  open={() => go(t)}
+                />
               );
             })}
             {!sessions.length && (
@@ -945,9 +953,9 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                 !search &&
                 !project &&
                 !filter &&
-                (!backend || backend === 'codex') ? (
+                rostered.some((a) => a.backend === 'codex' && matchesAgent(a, agentFilter)) ? (
                   <button onClick={() => viewRuns(true)}>查看已隐藏的运行记录（{runCount}）</button>
-                ) : filter === 2 && !search && !project && !backend ? (
+                ) : filter === 2 && !search && !project && !agentFilter ? (
                   <p>新消息会出现在这里。</p>
                 ) : (
                   <button onClick={() => viewRuns(false)}>查看全部</button>
@@ -962,6 +970,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                 设备与连接
                 <i className={offline || !locals.length ? 'off' : ''} />
               </button>
+              {refreshButton}
               <button
                 className="libraryButton"
                 aria-label="最近交付物"
@@ -979,10 +988,9 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
       )}
       {!local && (
         <header className="browser">
-          <div className="brand">
-            <img src="/cat.svg" alt="" />
-            Clawket
-          </div>
+          <h1>
+            <Brand />
+          </h1>
           <small>{data.write ? '允许发送' : '只读'} · 临时访问</small>
           <button
             onClick={() => {
@@ -1145,19 +1153,15 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                     <label>
                       Agent
                       <select
-                        value={editing.backend}
-                        onChange={(e) =>
-                          editOptions({ ...editing, backend: e.target.value as typeof backend })
-                        }
+                        value={editing.agentFilter}
+                        onChange={(e) => editOptions({ ...editing, agentFilter: e.target.value })}
                       >
                         <option value="">全部 Agent</option>
-                        {Object.entries(names)
-                          .filter(([id]) => editing.backend === id || rostered.some((a) => a.backend === id))
-                          .map(([id, name]) => (
-                            <option value={id} key={id}>
-                              {name}
-                            </option>
-                          ))}
+                        {agentChoices(rostered, editing.agentFilter, hostName).map(({ value, label }) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
                       </select>
                     </label>
                     <label>
@@ -1176,6 +1180,15 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                     )}
                   </>
                 )}
+                <label>
+                  显示项目和设备来源
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={!!editing.showSource}
+                    onChange={(e) => editOptions({ ...editing, showSource: e.target.checked })}
+                  />
+                </label>
                 <div className="actions">
                   <button
                     type="button"
@@ -1183,7 +1196,7 @@ function Home({ data, link }: { data: Workspace; link: ReturnType<typeof useConn
                       editOptions({
                         ...defaults,
                         hideRuns: showRuns ? options.hideRuns : defaults.hideRuns,
-                        backend: '',
+                        agentFilter: '',
                       })
                     }
                   >

@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, session, shell, Tray, Menu, nativeImage, na
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
+import monochrome from '../../mobile/src/theme/monochrome.json';
 import { changesCatalog } from './live';
 import { Reading } from './reading';
 import { Chat } from './chat';
@@ -83,7 +84,7 @@ async function boot() {
     height: 836,
     minWidth: 780,
     minHeight: 580,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#16191e' : '#ffffff',
+    backgroundColor: monochrome[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].canvasGrouped,
     webPreferences: {
       session: isolated,
       nodeIntegration: false,

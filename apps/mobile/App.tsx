@@ -1041,6 +1041,7 @@ function AppContent({
       dark: i18n.t('Dark', { ns: 'config' }),
     } as const;
     const accentLabels = {
+      mono: i18n.t('Monochrome', { ns: 'config' }),
       iceBlue: i18n.t('Blue', { ns: 'config' }),
       jadeGreen: i18n.t('Green', { ns: 'config' }),
       oceanTeal: i18n.t('Teal', { ns: 'config' }),
@@ -1764,7 +1765,9 @@ function AppContent({
                 <RootStack.Screen name="Roster">
                   {({ navigation }) => wideRoster ? (
                     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Space.lg }}>
-                      <Text style={{ color: theme.colors.inkSecondary, fontSize: FontSize.body }}>{translate('Select an Agent', { ns: 'common' })}</Text>
+                      <Text style={{ color: theme.colors.inkSecondary, fontSize: FontSize.body }}>{rosterViewProps?.filters && rosterViewProps.filters.active !== 'agents'
+                        ? translate('Select a chat', { ns: 'common' })
+                        : translate('Select an Agent', { ns: 'common' })}</Text>
                     </View>
                   ) : rosterViewProps ? <RosterView {...rosterViewProps} selectedThread={undefined} /> : renderRoster(navigation)}
                 </RootStack.Screen>

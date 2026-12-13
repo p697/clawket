@@ -24,7 +24,7 @@ describe('StorageService chat appearance', () => {
     await expect(StorageService.getChatAppearance()).resolves.toEqual({
       version: 1,
       background: {
-        kind: 'pattern',
+        kind: 'plain',
         enabled: false,
         imagePath: undefined,
         blur: 8,

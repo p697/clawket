@@ -1,11 +1,11 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-reanimated';
-import { ArrowUpRight, Settings, X } from 'lucide-react-native';
+import { ArrowUpRight, ChevronDown, ChevronUp, Settings, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../../theme';
-import { FontSize, FontWeight, IconSize, LineHeight, Motion, Radius, Space } from '../../theme/tokens';
+import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Motion, Radius, Space } from '../../theme/tokens';
 import { Companion } from '../../components/ui/Companion';
 import { Button } from '../../components/ui/Button';
 import { FloatingButton } from '../../components/ui/FloatingButton';
@@ -36,25 +36,41 @@ export const WELCOME_AGENTS: ReadonlyArray<Readonly<{ platform: PlatformKind; na
  * Stacked official marks: large enough to recognise at a glance, overlapping like a group of faces.
  * Each mark paints over its left neighbour in document order (Android ignores sibling zIndex here).
  */
-const MARK_SIZE = 48;
+const MARK_SIZE = 40;
 /** Canvas ring cut around each disc so an overlapped neighbour reads as a separate face. */
 const MARK_RING = 3;
-const MARK_OVERLAP = Space.md;
+const MARK_OVERLAP = Space.sm;
 /** Share of the circle a bare mark spans, matching an Agent's product face on the roster. */
 const MARK_GLYPH = 0.54;
 
-/**
- * First screen of a fresh install (owner request 2026-09-27): what Clawket connects to is the
- * message, so the supported agents take the centre and the open-source repository sits under the
- * one action. Setup instructions belong to the next step.
- */
+const AGENT_NAMES = WELCOME_AGENTS.map((agent) => agent.name).join(' · ');
+// Measure the available pane, not the device. iPad multitasking can show a phone-sized welcome.
+const WIDE_INTRO = 700;
+// Leave the connect action above the bottom inset on short phones.
+const SHORT_INTRO = 620;
+const COMPACT_SPLIT = 480;
+type IntroLayout = 'wide' | 'stack' | 'short' | 'landscape';
+
 export function WelcomeScreen({ onConnect, onClose, onSettings }: Props): React.JSX.Element {
   const { t } = useTranslation('config');
   const { theme: { colors } } = useAppTheme();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
+  const [layoutMode, setLayoutMode] = React.useState<IntroLayout>('stack');
+  const wide = layoutMode === 'wide' || layoutMode === 'landscape';
+  const short = layoutMode === 'short' || layoutMode === 'landscape';
+  const [expanded, setExpanded] = React.useState(false);
+  const Disclosure = expanded ? ChevronUp : ChevronDown;
   return (
-    <View testID="welcome-screen" style={[styles.screen, { backgroundColor: colors.canvas, paddingTop: insets.top }]}>
+    <View testID="welcome-screen"
+      onLayout={({ nativeEvent: { layout } }) => {
+        const width = layout.width - insets.left - insets.right;
+        const height = layout.height - insets.top - insets.bottom;
+        if (width >= WIDE_INTRO) setLayoutMode('wide');
+        else if (height < SHORT_INTRO) setLayoutMode(width >= COMPACT_SPLIT ? 'landscape' : 'short');
+        else setLayoutMode('stack');
+      }}
+      style={[styles.screen, { backgroundColor: colors.canvas, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
       <View style={styles.header}>
         <View style={styles.wordmark}>
           <Companion size={IconSize.lg} />
@@ -63,20 +79,29 @@ export function WelcomeScreen({ onConnect, onClose, onSettings }: Props): React.
         {onSettings && !onClose ? <FloatingButton icon={Settings} appearance="plain" onPress={onSettings} accessibilityLabel={t('Settings')} /> : null}
         {onClose ? <FloatingButton icon={X} appearance="plain" onPress={onClose} accessibilityLabel={t('Close', { ns: 'common' })} /> : null}
       </View>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Space.lg) + Space.lg }]} showsVerticalScrollIndicator={false}>
-        <View style={styles.introduction}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Space.lg) }]} showsVerticalScrollIndicator={false}>
+        <View testID="welcome-intro" style={[styles.introduction, wide && styles.wide, short && styles.shortIntro]}>
           <Animated.View
+            testID="welcome-cover"
             accessible={false}
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
             entering={reducedMotion ? undefined : FadeIn.duration(Motion.duration.slow)}
-            style={styles.artwork}
+            style={[styles.artwork, wide && styles.column, layoutMode === 'short' && styles.shortArt,
+              layoutMode === 'landscape' && styles.sideArt, { backgroundColor: colors.surface }]}
           >
-            <Companion size={120} pose="curious" />
+            <Image testID="welcome-train" source={require('../../../assets/companion/last-train.jpg')}
+              resizeMode="cover" style={styles.image} fadeDuration={0} />
           </Animated.View>
-          <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(Motion.duration.slow)} style={styles.copy}>
-            <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>{t('The agents on your computer,\nall in one app')}</Text>
-            <View testID="welcome-agents" style={styles.agents}>
+          <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(Motion.duration.slow)}
+            style={[styles.copy, wide && styles.column, short && styles.shortCopy,
+              layoutMode === 'landscape' && styles.sideCopy]}>
+            <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>{t('Away from your computer?\nKeep chatting.')}</Text>
+            {(!short || expanded) && (
+              <Text style={[styles.subtitle, { color: colors.inkSecondary }]}>{t('Continue talking to your agents on your phone.')}</Text>
+            )}
+            <Pressable testID="welcome-agents" accessibilityRole="button" accessibilityLabel={AGENT_NAMES}
+              accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} style={styles.agents}>
               <View
                 testID="welcome-agent-marks"
                 accessible={false}
@@ -100,23 +125,24 @@ export function WelcomeScreen({ onConnect, onClose, onSettings }: Props): React.
                   </View>
                 ))}
               </View>
-              <Text testID="welcome-agent-names" style={[styles.names, { color: colors.inkSecondary }]}>
-                {WELCOME_AGENTS.map((agent) => agent.name).join(' · ')}
-              </Text>
+              <Disclosure size={IconSize.sm} color={colors.inkTertiary} />
+            </Pressable>
+            {expanded ? <Text testID="welcome-agent-names" accessible={false} style={[styles.names, { color: colors.inkSecondary }]}>
+              {AGENT_NAMES}
+            </Text> : null}
+            <View style={[styles.actions, short && styles.shortActions]}>
+              <Button testID="welcome-connect" size="lg" multiline label={t('Connect a computer')} onPress={onConnect} />
+              <Button
+                testID="welcome-open-source"
+                label={t('Clawket is open source')}
+                variant="text"
+                icon={ArrowUpRight}
+                accessibilityRole="link"
+                multiline
+                onPress={() => { void openExternalUrl(CLAWKET_GITHUB_REPO_URL, () => undefined); }}
+              />
             </View>
           </Animated.View>
-        </View>
-        <View style={styles.actions}>
-          <Button testID="welcome-connect" size="lg" label={t('Connect an agent')} onPress={onConnect} />
-          <Button
-            testID="welcome-open-source"
-            label={t('Clawket is open source')}
-            variant="text"
-            icon={ArrowUpRight}
-            accessibilityRole="link"
-            multiline
-            onPress={() => { void openExternalUrl(CLAWKET_GITHUB_REPO_URL, () => undefined); }}
-          />
         </View>
       </ScrollView>
     </View>
@@ -127,13 +153,24 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { minHeight: 60, paddingHorizontal: Space.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   wordmark: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
-  brand: { fontSize: FontSize.body, lineHeight: LineHeight.body, fontWeight: FontWeight.semibold },
-  content: { flexGrow: 1, paddingHorizontal: Space.xl, gap: Space.xxl },
-  introduction: { flex: 1, justifyContent: 'center', paddingVertical: Space.xl, gap: Space.lg },
-  artwork: { height: 168, alignItems: 'center', justifyContent: 'center' },
-  copy: { alignItems: 'center', gap: Space.xl },
-  title: { fontSize: FontSize.display, lineHeight: LineHeight.display, fontWeight: FontWeight.semibold, textAlign: 'center' },
-  agents: { alignItems: 'center', gap: Space.md },
+  brand: { fontSize: FontSize.title, lineHeight: LineHeight.title, fontWeight: FontWeight.semibold },
+  content: { flexGrow: 1, alignItems: 'center', paddingHorizontal: Space.xl, paddingTop: Space.sm },
+  introduction: { flexGrow: 1, width: '100%', maxWidth: 480, gap: Space.xl },
+  shortIntro: { gap: Space.lg },
+  shortArt: { aspectRatio: 1.85 },
+  // Short landscape phones keep the six marks together in the wider column.
+  sideArt: { aspectRatio: 1.15 },
+  sideCopy: { minWidth: 272 },
+  shortCopy: { gap: Space.sm },
+  shortActions: { paddingTop: Space.sm },
+  wide: { flexDirection: 'row', maxWidth: 960, alignItems: 'center', gap: Space.xxl },
+  column: { flex: 1, width: undefined },
+  artwork: { width: '100%', aspectRatio: 1.36, borderRadius: Radius.xl, overflow: 'hidden' },
+  image: { width: '100%', height: '100%' },
+  copy: { flexGrow: 1, gap: Space.md },
+  title: { fontSize: FontSize.display, lineHeight: LineHeight.display, fontWeight: FontWeight.semibold },
+  subtitle: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary },
+  agents: { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', minHeight: ControlSize.floatingButton, gap: Space.xs },
   // Always left to right, like the names line under it, including in Arabic.
   marks: { flexDirection: 'row', alignItems: 'center', direction: 'ltr' },
   markRing: { padding: MARK_RING, borderRadius: Radius.full },
@@ -147,6 +184,6 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  names: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary, fontWeight: FontWeight.regular, textAlign: 'center' },
-  actions: { gap: Space.xs, paddingBottom: Space.sm },
+  names: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary, writingDirection: 'ltr' },
+  actions: { marginTop: 'auto', gap: Space.xs, paddingTop: Space.xl },
 });

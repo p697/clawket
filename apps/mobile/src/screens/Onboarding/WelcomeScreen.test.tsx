@@ -13,6 +13,7 @@ jest.mock('react-native', () => {
   return {
     Platform: { OS: 'ios', select: (options: Record<string, unknown>) => options.ios ?? options.default },
     ScrollView: host('ScrollView'),
+    Image: host('Image'),
     Pressable: host('Pressable'),
     Text: host('Text'),
     View: host('View'),
@@ -44,7 +45,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('lucide-react-native', () => ({ ArrowUpRight: () => null, Settings: () => null, X: () => null }));
+jest.mock('lucide-react-native', () => ({ ArrowUpRight: () => null, ChevronUp: () => null, ChevronDown: () => null, Settings: () => null, X: () => null }));
 
 jest.mock('../../theme', () => ({
   useAppTheme: () => ({
@@ -108,8 +109,14 @@ describe('WelcomeScreen', () => {
     expect(WELCOME_AGENTS.map((agent) => agent.platform)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness']);
     const discs = view.UNSAFE_getAllByType('PlatformDisc' as unknown as React.ComponentType);
     expect(discs.map((disc) => disc.props.platform)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness']);
+    expect(view.getByTestId('welcome-train', { includeHiddenElements: true }).props.resizeMode).toBe('cover');
+    expect(view.queryByTestId('welcome-agent-names')).toBeNull();
+    expect(view.getByTestId('welcome-agents').props.accessibilityLabel).toContain('DeepSeek Harness');
+    fireEvent.press(view.getByTestId('welcome-agents'));
     expect(view.getByTestId('welcome-agent-names').props.children).toBe('OpenClaw · Hermes · Codex · Claude Code · Pi · DeepSeek Harness');
-    expect(view.getByText('The agents on your computer,\nall in one app')).toBeTruthy();
+    expect(view.getByText('Away from your computer?\nKeep chatting.')).toBeTruthy();
+    fireEvent.press(view.getByTestId('welcome-agents'));
+    expect(view.queryByTestId('welcome-agent-names')).toBeNull();
     // Marks overlap their left neighbour and keep the names' left-to-right order in every locale.
     const styleOf = (testID: string) => Object.assign({}, ...[view.getByTestId(testID, { includeHiddenElements: true }).props.style].flat().filter(Boolean));
     expect(styleOf('welcome-agent-marks')).toMatchObject({ flexDirection: 'row', direction: 'ltr' });
@@ -121,10 +128,45 @@ describe('WelcomeScreen', () => {
     expect(view.queryByTestId('welcome-agent-openclaw')).toBeNull();
   });
 
+  it('responds to the space available inside a tablet window', () => {
+    const view = render(<WelcomeScreen onConnect={jest.fn()} />);
+    const isWide = () => view.getByTestId('welcome-intro').props.style.some((v?: { flexDirection?: string }) => v?.flexDirection === 'row');
+    const layout = (width: number) => fireEvent(view.getByTestId('welcome-screen'), 'layout', { nativeEvent: { layout: { width } } });
+    layout(840);
+    expect(isWide()).toBe(true);
+    layout(340);
+    expect(isWide()).toBe(false);
+    fireEvent(view.getByTestId('welcome-screen'), 'layout', { nativeEvent: { layout: { width: 568, height: 320 } } });
+    expect(isWide()).toBe(true);
+  });
+
+  it('gives the connect button room on a short phone and restores the full cover on resize', () => {
+    const view = render(<WelcomeScreen onConnect={jest.fn()} />);
+    const resize = (height: number) => fireEvent(view.getByTestId('welcome-screen'), 'layout', {
+      nativeEvent: { layout: { width: 320, height } },
+    });
+    const ratio = () => Object.assign({}, ...view.getByTestId('welcome-cover', { includeHiddenElements: true })
+      .props.style.filter(Boolean)).aspectRatio;
+    const regular = ratio();
+    resize(568);
+    expect(ratio()).toBeGreaterThan(regular);
+    const description = 'Continue talking to your agents on your phone.';
+    expect(view.queryByText(description)).toBeNull();
+    fireEvent.press(view.getByTestId('welcome-agents'));
+    expect(view.getByText(description)).toBeTruthy();
+    fireEvent.press(view.getByTestId('welcome-agents'));
+    const action = view.getByTestId('welcome-connect');
+    resize(800);
+    expect(ratio()).toBe(regular);
+    expect(view.getByText(description)).toBeTruthy();
+    expect(view.getByTestId('welcome-connect')).toBe(action);
+  });
+
   it('starts pairing from the single primary action', () => {
     const onConnect = jest.fn();
     const view = render(<WelcomeScreen onConnect={onConnect} />);
 
+    expect(view.getByTestId('welcome-connect').props.accessibilityLabel).toBe('Connect a computer');
     fireEvent.press(view.getByTestId('welcome-connect'));
     expect(onConnect).toHaveBeenCalledTimes(1);
   });

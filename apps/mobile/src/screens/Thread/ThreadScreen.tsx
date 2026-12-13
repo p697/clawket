@@ -980,11 +980,9 @@ function ThreadScreenContent({
     || Boolean(addSheetActions.onCreateScheduledTask)
     || Boolean(addSheetActions.onOpenTools);
 
-  const shareProductLabel = connections.connections.find((connection) => (
-    connection.id === connectionId
-  ))?.label;
-  // The route's own connection names the product, never the active adapter mid-switch.
-  const agentPlatform = connections.connections.find((connection) => connection.id === connectionId)?.backendKind ?? null;
+  // Read the title, provenance and shared product from the route's own connection even mid-switch.
+  const routeConnection = connections.connections.find((connection) => connection.id === connectionId);
+  const agentPlatform = routeConnection?.backendKind ?? null;
   // The product holding a conversation, named where the reader must quit it to continue here.
   const continuationProduct = productFaceBrand(agentPlatform);
   const queueAdapter = nativeReadOnly && !sessionPreview && !locked ? nativeQueueAdapter(connections, route.params) : null;
@@ -1068,7 +1066,9 @@ function ThreadScreenContent({
         agentEmoji={agentEmoji}
         agentAvatarUrl={agentAvatarUrl}
         agentPlatform={agentPlatform}
-        sessionTitle={currentSession?.title ?? currentSession?.label}
+        sessionTitle={currentSession?.title ?? currentSession?.label ?? rosterSession?.title}
+        projectName={rosterSession?.project?.name}
+        connectionLabel={routeConnection?.label}
         isMainSession={mainConversation}
         model={controller.currentModelHeaderLabel}
         modelDisplayName={controller.currentModelDisplayName}
@@ -1236,7 +1236,7 @@ function ThreadScreenContent({
         agentEmoji={agent?.identity?.emoji}
         agentAvatarUri={controller.agentAvatarUri ?? undefined}
         agentPlatform={agentPlatform}
-        shareProductLabel={shareProductLabel}
+        shareProductLabel={routeConnection?.label}
         onCloseShare={() => setShareMessage(null)}
         preview={{
           visible: controller.preview.previewVisible && (!sessionPreview || visibleMessages.some((message) => message.imageUris?.some((uri) => controller.preview.previewUris.includes(uri)))),

@@ -70,8 +70,16 @@ describe.each(['light', 'dark'] as const)('ChatBackgroundLayer in %s', (scheme) 
     expect(render(<ChatBackgroundLayer appearance={plain} />).toJSON()).toBeNull();
   });
 
-  it('draws the built-in wallpaper by default and when a photo choice has no image', () => {
-    const view = render(<ChatBackgroundLayer appearance={DEFAULT_CHAT_APPEARANCE} />);
+  const pattern: ChatAppearanceSettings = {
+    ...DEFAULT_CHAT_APPEARANCE, background: { ...DEFAULT_CHAT_APPEARANCE.background, kind: 'pattern' },
+  };
+
+  it('mounts no gradient or image on first launch', () => {
+    expect(render(<ChatBackgroundLayer appearance={DEFAULT_CHAT_APPEARANCE} />).toJSON()).toBeNull();
+  });
+
+  it('draws a selected pattern and uses it when a photo choice has no image', () => {
+    const view = render(<ChatBackgroundLayer appearance={pattern} />);
     expect(view.getByTestId('chat-background-layer').props.pointerEvents).toBe('none');
     expect(view.getByTestId('chat-background-layer-pattern')).toBeTruthy();
     expect(view.queryByTestId('chat-background-layer-image')).toBeNull();
@@ -82,7 +90,7 @@ describe.each(['light', 'dark'] as const)('ChatBackgroundLayer in %s', (scheme) 
   it('colors the built-in wallpaper from the conversation accent', () => {
     mockAccentId = 'jadeGreen';
     const palette = chatWallpaperPalettes.jadeGreen[scheme];
-    const view = render(<ChatBackgroundLayer appearance={DEFAULT_CHAT_APPEARANCE} />);
+    const view = render(<ChatBackgroundLayer appearance={pattern} />);
     // One native gradient three screens wide and tall: each send slides it to the next window.
     expect(flattenStyle(view.getByTestId('chat-background-layer-pattern-gradient').props.style)).toMatchObject({
       position: 'absolute', left: 0, top: 0, width: '300%', height: '300%',

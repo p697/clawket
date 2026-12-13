@@ -216,6 +216,10 @@ describe.each(['light', 'dark'] as const)('%s ConnectionStatusPill', (scheme) =>
       />,
     );
     expect(view.queryByTestId('pill-message')).toBeNull();
+    expect(flattenStyle(view.getByTestId('pill-action').props.style)).toMatchObject({
+      height: ControlSize.pill, paddingHorizontal: Space.sm, gap: Space.xs,
+    });
+    expect(view.getByTestId('pill-label').props.minimumFontScale).toBe(0.9);
     expect(view.getByTestId('pill-action').props.accessibilityLabel).toBe('Offline · reconnecting, Reconnect');
   });
 

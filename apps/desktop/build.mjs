@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import palette from '../mobile/src/theme/monochrome.json' with { type: 'json' };
 import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,11 +12,24 @@ for (const file of ['codex', 'claude-code', 'deepseek-harness', 'hermes', 'openc
   await copyFile('../mobile/assets/brands/' + file + '.png', join(out, file + '.png'));
 }
 await copyFile('../mobile/assets/companion/light.svg', join(out, 'cat.svg'));
+await copyFile('../mobile/assets/companion/last-train.jpg', join(out, 'last-train.jpg'));
 await copyFile('index.html', join(out, 'index.html'));
+
+// Deliver the same neutral colors as Mobile before the renderer starts, even with script disabled.
+function tokens(colors) {
+  return (
+    ':root{' +
+    Object.entries(colors)
+      .map(([key, value]) => '--' + key + ':' + value)
+      .join(';') +
+    '}'
+  );
+}
 await build({
   entryPoints: ['src/ui.tsx'],
   bundle: true,
   outdir: out,
+  banner: { css: tokens(palette.light) + '@media(prefers-color-scheme:dark){' + tokens(palette.dark) + '}' },
   minify: true,
   jsx: 'automatic',
   target: 'es2022',

@@ -21,6 +21,8 @@ import {
 import { triggerLightImpact, triggerMediumImpact } from '../../services/haptics';
 import { ApprovalCard } from './ApprovalCard';
 import { BUBBLE_TAIL_WIDTH, Bubble } from './Bubble';
+import { ChatPresentationProvider } from '../chat/ChatPresentation';
+import { DEFAULT_CHAT_APPEARANCE } from '../../features/chat-appearance/defaults';
 import { chatWallpaperPalettes } from '../../theme/chat-wallpaper';
 import { Composer } from './Composer';
 import { FloatingButton } from './FloatingButton';
@@ -193,15 +195,33 @@ function activeTheme(scheme: 'light' | 'dark') {
   return buildTheme(scheme, scheme, builtInAccents.iceBlue);
 }
 
+// Saved wallpapers still have their own tints, joins and approval surfaces.
+function renderPattern(element: React.ReactElement) {
+  return render(element, {
+    wrapper: ({ children }) => (
+      <ChatPresentationProvider value={{
+        fontSize: FontSize.body,
+        appearance: {
+          ...DEFAULT_CHAT_APPEARANCE,
+          background: { ...DEFAULT_CHAT_APPEARANCE.background, kind: 'pattern' },
+        },
+        accentId: 'iceBlue',
+      }}>
+        {children}
+      </ChatPresentationProvider>
+    ),
+  });
+}
+
 describe.each(['light', 'dark'] as const)('%s thread primitives', (scheme) => {
   beforeEach(() => {
     mockScheme = scheme;
   });
 
-  it('renders the two canonical bubble variants without surface borders', () => {
+  it('renders both bubble variants without surface borders on a pattern', () => {
     const theme = activeTheme(scheme);
     const palette = chatWallpaperPalettes.iceBlue[scheme];
-    const assistant = render(<Bubble testID="assistant" role="assistant">Hello</Bubble>);
+    const assistant = renderPattern(<Bubble testID="assistant" role="assistant">Hello</Bubble>);
     const assistantStyle = flattenStyle(assistant.getByTestId('assistant').props.style);
     // Over the built-in wallpaper the Agent speaks on white (tinted charcoal in dark).
     expect(assistantStyle).toMatchObject({
@@ -220,7 +240,7 @@ describe.each(['light', 'dark'] as const)('%s thread primitives', (scheme) => {
     });
 
     // The user's own words: the solid accent with white text.
-    const user = render(<Bubble testID="user" role="user">Hi</Bubble>);
+    const user = renderPattern(<Bubble testID="user" role="user">Hi</Bubble>);
     expect(flattenStyle(user.getByTestId('user').props.style)).toMatchObject({
       backgroundColor: palette.outgoing,
       alignSelf: 'flex-end',
@@ -231,7 +251,7 @@ describe.each(['light', 'dark'] as const)('%s thread primitives', (scheme) => {
 
   it('joins a speaker\'s bubbles and gives only the last of a group a tail', () => {
     const palette = chatWallpaperPalettes.iceBlue[scheme];
-    const alone = render(<Bubble testID="alone" role="assistant">One</Bubble>);
+    const alone = renderPattern(<Bubble testID="alone" role="assistant">One</Bubble>);
     expect(flattenStyle(alone.getByTestId('alone').props.style)).toMatchObject({
       borderTopLeftRadius: Radius.bubble, borderBottomLeftRadius: Radius.bubbleTail,
     });
@@ -239,13 +259,13 @@ describe.each(['light', 'dark'] as const)('%s thread primitives', (scheme) => {
     expect(flattenStyle(tail.props.style)).toMatchObject({ position: 'absolute', bottom: 0, left: -BUBBLE_TAIL_WIDTH });
     expect(tail.findAll((node) => (node.type as unknown) === 'Path')[0]?.props.fill).toBe(palette.incoming);
 
-    const first = render(<Bubble testID="first" role="user" joinsNewer>One</Bubble>);
+    const first = renderPattern(<Bubble testID="first" role="user" joinsNewer>One</Bubble>);
     expect(flattenStyle(first.getByTestId('first').props.style)).toMatchObject({
       borderTopRightRadius: Radius.bubble, borderBottomRightRadius: Radius.bubbleJoined,
     });
     expect(first.queryByTestId('first-tail')).toBeNull();
 
-    const last = render(<Bubble testID="last" role="user" joinsOlder>Two</Bubble>);
+    const last = renderPattern(<Bubble testID="last" role="user" joinsOlder>Two</Bubble>);
     expect(flattenStyle(last.getByTestId('last').props.style)).toMatchObject({
       borderTopRightRadius: Radius.bubbleJoined, borderBottomRightRadius: Radius.bubbleTail,
     });
@@ -292,7 +312,7 @@ describe.each(['light', 'dark'] as const)('%s thread primitives', (scheme) => {
     const allow = jest.fn();
     const alwaysAllow = jest.fn();
     const reject = jest.fn();
-    const result = render(
+    const result = renderPattern(
       <ApprovalCard
         testID="approval"
         icon={Glyph}
@@ -351,7 +371,7 @@ describe.each(['light', 'dark'] as const)('%s thread primitives', (scheme) => {
 
   it('spins only the pressed approval button and releases both after a failed resolution', () => {
     const theme = activeTheme(scheme);
-    const palette = chatWallpaperPalettes.iceBlue[scheme];
+    const palette = chatWallpaperPalettes.mono[scheme];
     const props = {
       testID: 'approval',
       title: 'Allow exec?',
@@ -361,6 +381,10 @@ describe.each(['light', 'dark'] as const)('%s thread primitives', (scheme) => {
       secondaryAction: { label: 'Reject', onPress: jest.fn() },
     };
     const result = render(<ApprovalCard {...props} />);
+    expect(flattenStyle(result.getByTestId('approval-primary').props.style).backgroundColor).toBe(palette.outgoing);
+    expect(flattenStyle(result.getByTestId('approval-secondary').props.style).backgroundColor).toBe(theme.colors.surface);
+    expect(result.getByText('Reject').props.numberOfLines).toBeUndefined();
+    expect(result.queryByTestId('approval-bubble-tail')).toBeNull();
     fireEvent.press(result.getByTestId('approval-primary'));
     result.rerender(<ApprovalCard {...props} busy />);
 
@@ -435,7 +459,7 @@ describe.each(['light', 'dark'] as const)('%s thread primitives', (scheme) => {
     const onPasteFiles = jest.fn();
     const onPasteFailed = jest.fn();
     const labels = { add: 'Add', voice: 'Voice', send: 'Send', stop: 'Stop' };
-    const result = render(
+    const result = renderPattern(
       <Composer
         testID="composer"
         value="Draft"
@@ -517,7 +541,7 @@ describe.each(['light', 'dark'] as const)('%s thread primitives', (scheme) => {
       testID: 'composer', placeholder: 'Ask Main', accessibilityLabels: labels,
       onChangeText: jest.fn(), onSend: send, onStop: stop, onVoicePress: jest.fn(), isRunning: true,
     };
-    const view = render(<Composer {...props} value="" />);
+    const view = renderPattern(<Composer {...props} value="" />);
     // No draft: Stop stays the single primary control, no dictation entry.
     expect(view.queryByTestId('composer-stop')).toBeNull();
     expect(view.queryByTestId('composer-voice')).toBeNull();
@@ -1241,15 +1265,21 @@ describe.each(['light', 'dark'] as const)('%s glass chrome over a wallpaper', (s
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('leaves attachment corners to the shared surface while retaining the editor height clip', () => {
+  it.each([true, false])('keeps the input clip through attachment changes, wallpaper=%s', (wallpaper) => {
     const props = { testID: 'composer', value: 'Unsent draft', placeholder: 'Message',
+      appearance: wallpaper ? 'glass' as const : 'surface' as const,
       accessibilityLabels: { add: 'Add', voice: 'Voice', send: 'Send', stop: 'Stop' },
       onChangeText: jest.fn(), onSend: jest.fn(), onPasteFiles: jest.fn() };
-    const result = render(<Composer {...props} />);
+    const mount = wallpaper ? renderPattern : render;
+    const result = mount(<Composer {...props} />);
     const capsule = result.getByTestId('composer-capsule');
     const shell = result.getByTestId('composer-input-shell');
     const input = result.getByTestId('composer-input');
-    expect(flattenStyle(capsule.props.style)).toMatchObject({ borderRadius: Radius.xl, overflow: 'hidden' });
+    const expected = wallpaper
+      ? { borderRadius: Radius.xl, overflow: 'hidden' }
+      : { borderRadius: undefined, overflow: 'visible' };
+    expect(flattenStyle(capsule.props.style)).toMatchObject(expected);
+    expect(flattenStyle(shell.props.style).overflow).toBe('hidden');
     result.rerender(<Composer {...props} hasAttachments attachments={<Text>Attachment</Text>} />);
     // This is a host/style contract, not proof of an Android draw or clip path.
     expect(result.getByTestId('composer-capsule')).toBe(capsule);
@@ -1265,7 +1295,8 @@ describe.each(['light', 'dark'] as const)('%s glass chrome over a wallpaper', (s
     expect(flattenStyle(capsule.props.style)).toMatchObject({ flex: 1, minHeight: 0 });
     expect(flattenStyle(capsule.props.style).overflow).toBeUndefined();
     result.rerender(<Composer {...props} />);
-    expect(flattenStyle(capsule.props.style)).toMatchObject({ borderRadius: Radius.xl, overflow: 'hidden' });
+    expect(flattenStyle(capsule.props.style)).toMatchObject(expected);
+    expect(flattenStyle(shell.props.style).overflow).toBe('hidden');
     expect(result.getByTestId('composer-input')).toBe(input);
   });
 

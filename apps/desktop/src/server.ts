@@ -11,6 +11,7 @@ const assets: Record<string, string> = {
   '/': 'text/html',
   '/ui.js': 'text/javascript',
   '/ui.css': 'text/css',
+  '/last-train.jpg': 'image/jpeg',
   '/cat.svg': 'image/svg+xml',
 };
 for (const name of Object.keys(names)) assets['/' + name + '.png'] = 'image/png';
@@ -48,6 +49,7 @@ export async function serve(chat: Chat, dir: string, port = 0, external?: string
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
     let action: unknown;
     const path = req.url || '';
     const local = 'http://' + req.headers.host === origin;

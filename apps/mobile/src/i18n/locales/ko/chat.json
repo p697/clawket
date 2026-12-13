@@ -486,6 +486,8 @@
   "Editing {{detail}}": "{{detail}} 수정 중",
   "Searching {{detail}}": "{{detail}} 검색 중",
   "Opening {{detail}}": "{{detail}} 여는 중",
+  "Chat outline": "대화 목차",
+  "You": "나",
   "Work record": "작업 기록",
   "1 step": "1단계",
   "{{count}} steps": "{{count}}단계",

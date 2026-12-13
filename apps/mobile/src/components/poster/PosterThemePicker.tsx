@@ -18,7 +18,7 @@ type Props = {
 export function PosterThemePicker({ current, onSelect, disabled = false }: Props) {
   const { t } = useTranslation('config');
   const labels: Record<PosterTheme['id'], string> = {
-    iceBlue: t('Ice Blue'), jadeGreen: t('Jade Green'), oceanTeal: t('Ocean Teal'),
+    mono: t('Monochrome'), iceBlue: t('Ice Blue'), jadeGreen: t('Jade Green'), oceanTeal: t('Ocean Teal'),
     sunsetOrange: t('Sunset Orange'), rosePink: t('Rose Pink'), royalPurple: t('Royal Purple'),
   };
   const [expanded, setExpanded] = useState(false);
@@ -57,8 +57,9 @@ export function PosterThemePicker({ current, onSelect, disabled = false }: Props
   return (
     <View testID="poster-theme-picker" style={s.root}>
       <TouchableOpacity testID="poster-theme-trigger" accessibilityRole="button" accessibilityLabel={t('Color')}
+        accessibilityValue={{ text: labels[current.id] }}
         accessibilityState={{ expanded, disabled }} disabled={disabled} style={s.trigger} onPress={toggle} activeOpacity={0.7}>
-        <View style={[s.triggerDot, { backgroundColor: current.swatch }]} />
+        <View style={[s.triggerDot, { backgroundColor: current.swatch }, current.id === 'mono' && s.monoRim]} />
       </TouchableOpacity>
       {expanded && (
         <Animated.View testID="poster-theme-palette" style={[s.palette, paletteStyle]}>
@@ -76,11 +77,9 @@ export function PosterThemePicker({ current, onSelect, disabled = false }: Props
                 onPress={() => handleSelect(theme)}
                 style={s.dotTouch}
               >
-                <View style={[
-                  s.dot,
-                  { backgroundColor: theme.swatch },
-                  isActive && s.dotActive,
-                ]} />
+                <View style={[s.ring, isActive && s.activeRing]}>
+                  <View style={[s.dot, { backgroundColor: theme.swatch }, theme.id === 'mono' && s.monoRim]} />
+                </View>
               </TouchableOpacity>
             );
           })}
@@ -132,7 +131,12 @@ const s = StyleSheet.create({
     height: 20,
     borderRadius: Radius.full,
   },
-  dotActive: {
+  monoRim: {
+    borderWidth: BorderWidth.hairline,
+    borderColor: PresentationColor.onMedia,
+  },
+  ring: { padding: Space.xs, borderRadius: Radius.full },
+  activeRing: {
     borderWidth: BorderWidth.strong,
     borderColor: PresentationColor.onMedia,
   },

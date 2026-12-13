@@ -259,7 +259,7 @@ describe('ChatAppearanceScreen', () => {
     ].forEach((testID) => {
       expect(flattenStyle(view.getByTestId(testID).props.style).borderWidth).toBeUndefined();
     });
-    // The built-in wallpaper is the default; photo controls wait for a photo.
+    // This user saved the built-in wallpaper. Photo controls wait for a photo.
     expect(view.getByTestId('chat-appearance-wallpaper-kind')).toBeTruthy();
     expect(view.getByTestId('chat-appearance-preview-card').props.appearance.background.kind).toBe('pattern');
     ['chat-appearance-background', 'chat-appearance-blur', 'chat-appearance-dim'].forEach((testID) => {
@@ -453,6 +453,29 @@ it('previews the Agent the person is chatting with, preferring the live roster i
   mockUseConnections.mockReturnValue({ activeConnectionId: null, roster: [] });
   const none = render(<ChatAppearanceScreen onBack={jest.fn()} />);
   expect(none.getByTestId('chat-appearance-preview-card').props.agent).toBeNull();
+});
+
+it('lets an existing user choose the monochrome canvas without resetting their other chat preferences', async () => {
+  mockSetAccentId.mockClear();
+  mockUseAppContext.mockReturnValue(createContext());
+  const onBack = jest.fn();
+  const view = render(<ChatAppearanceScreen onBack={onBack} />);
+  const color = () => view.getByTestId('chat-theme-color-mono');
+  const preview = () => view.getByTestId('chat-appearance-preview-card').props;
+  const font = preview().chatFontSize;
+  const bubbles = preview().appearance.bubbles;
+  expect(color().props.accessibilityState.checked).toBe(false);
+  fireEvent.press(color());
+  fireEvent.press(view.getByTestId('chat-appearance-wallpaper-kind-plain'));
+  expect(color().props.accessibilityState.checked).toBe(true);
+  expect(view.getByTestId('chat-theme-color-iceBlue').props.accessibilityState.checked).toBe(false);
+  expect(preview()).toMatchObject({
+    accentId: 'mono', chatFontSize: font, appearance: { background: { kind: 'plain' }, bubbles },
+  });
+  expect(mockSetAccentId).not.toHaveBeenCalled();
+  fireEvent.press(view.getByText('Save'));
+  await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1));
+  expect(mockSetAccentId).toHaveBeenCalledWith('mono');
 });
 
 it('previews a color draft locally and commits it only on Save', async () => {
