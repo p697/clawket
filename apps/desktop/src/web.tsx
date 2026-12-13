@@ -364,7 +364,7 @@ function Pairing({ state, phone }: { state: Extract<State, { phase: 'waiting' }>
     <div className="pairing">
       {phone ? (
         <>
-          <p>在 Clawket 手机端打开「网页版」，扫描下方二维码。首次使用需先关联电脑。</p>
+          <p>在手机端打开「设置」→「网页版」扫码。首次使用请先在桌面端关联手机。</p>
           {image === 'failed' ? (
             <p role="alert">二维码暂不可用，请使用电脑连接。</p>
           ) : (

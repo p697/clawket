@@ -19,6 +19,8 @@ OpenClaw may be inspected at `../../../../openclaw` or `/Users/developer/Desktop
 
 ## Product architecture
 
+The Web Access screen uses the measured QR cutout with a separate callback. Accept only the fixed web pairing formats. Clipboard, camera and confirmation require user actions. Keep controller keys in device-local SecureStore with a bounded expiry. On blur or background retire the socket and fence scanner, storage and RPC callbacks. Do not record codes or session data in navigation or analytics. See `../../docs/4.0/web-service.md`.
+
 Mobile 4.0 places the existing any-platform scan and code controls before the platform grid. Desktop instructions appear only for Production, one Agent per code. Preserve legacy QR, invitation handling and the explicit platform picker for manual codes.
 
 Mobile 4.0 opens Chats from the existing roster snapshots, falling back to Agents if there are no ordinary sessions. Keep connection, Agent and session keys scoped together. All, In progress and Unread are the permanent tabs. Avatar filters use the exact connection and Agent. Only a ready live source may drive the global request row, activity or unread counts. Filtering is read-only and never hides a live request. Hide stale or unsupported actions during recovery and keep opening a conversation behind the existing access guards. See `docs/design-system.md` for the home recipe.

@@ -31,7 +31,7 @@ Clawket 是开源的 iOS / Android App，用手机连接你在自己电脑或服
 
 上图展示 Clawket 3.0 界面，商店版本可能有所不同。
 
-**开发中的 Clawket 4.0** 支持在手机和电脑上点头像筛选对话，用目录跳到长回复中的某一节。需要回答的问题和审批会保留到处理完为止。还可以为浏览器临时开放选定的对话，默认只读。详见[桌面与网页使用指南](./docs/4.0/desktop-web.md)及[黑白交互设计](./docs/4.0/monochrome.md)。
+**开发中的 Clawket 4.0** 支持在手机和电脑上点头像筛选对话，用目录跳到长回复中的某一节。需要回答的问题和审批会保留到处理完为止。打开 [Clawket 网页版](https://web.clawket.ai/) 可以继续选定的对话，默认只读，单次最长 30 分钟。详见[桌面与网页使用指南](./docs/4.0/desktop-web.md)及[黑白交互设计](./docs/4.0/monochrome.md)。
 
 ## 你可以做什么
 
@@ -89,7 +89,7 @@ npm exec --workspace apps/mobile -- expo prebuild --platform android
 npm run mobile:dev:android
 ```
 
-体验 Electron 桌面端，在仓库根目录执行 `npm ci` 后运行 `npm run desktop:start`。请先在电脑上登录要使用的 Agent。如需在浏览器中继续，打开「设备与连接」中的网页入口，然后在桌面端确认访问请求并选择对话。
+体验 Electron 桌面端，在仓库根目录执行 `npm ci` 后运行 `npm run desktop:start`。请先在电脑上登录要使用的 Agent。复制网页版的一次性连接码，在桌面端「设备与权限」→「在网页上打开」中粘贴，核对数字，选择对话并确认。这里也可以关联手机，之后用手机扫码批准所选范围内的网页访问。
 
 可选的公开配置见 [`apps/mobile/.env.example`](./apps/mobile/.env.example)。复制到 `apps/mobile/.env.local` 后即可配置自己的构建。服务商密钥应保留在服务端，不要放入 `EXPO_PUBLIC_*`。
 

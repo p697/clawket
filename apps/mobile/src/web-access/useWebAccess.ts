@@ -12,6 +12,7 @@ import {
   parseComputer,
   reviewComputer,
   reviewVisits,
+  VisitUnavailable,
   type Association,
   type Computer,
   type Review,
@@ -37,6 +38,9 @@ export function useWebAccess() {
   const focused = useRef(false);
   const foreground = useRef(true);
   const generation = useRef(0);
+  // Handlers retained by a native camera, modal or press belong only to
+  // the screen that produced them, even if another link is already open.
+  const rendered = generation.current;
   const room = useRef<Guest | undefined>(undefined);
   const sending = useRef(false);
   const systemPrompt = useRef(false);
@@ -108,8 +112,11 @@ export function useWebAccess() {
     }, [home, retire]),
   );
 
-  function connect(input: { desk: Computer; target?: Target } | { key: string; code: string }) {
-    if (!active(generation.current)) return;
+  function connect(
+    input: { desk: Computer; target?: Target } | { key: string; code: string },
+    expected = rendered,
+  ) {
+    if (!active(expected)) return;
     const id = retire();
     const desk = 'desk' in input ? input.desk : undefined;
     const key = 'key' in input ? input.key : input.desk.key;
@@ -140,30 +147,30 @@ export function useWebAccess() {
       fail();
     }
   }
-  function read(token: string) {
-    if (!active(generation.current)) return;
+  function read(token: string, expected = rendered) {
+    if (!active(expected)) return;
     const parsed = parseTicket(token);
     if (!parsed) return finish({ kind: 'error', issue: 'invalid' });
     const code = checkDigits(parsed.key);
     const available = devices.filter((item) => item.expires > Date.now());
     if (parsed.lane === 'enroll') {
       if (available.length >= maxComputers) return finish({ kind: 'error', issue: 'full' });
-      connect({ key: parsed.key, code });
+      connect({ key: parsed.key, code }, expected);
     } else {
       const target = { code, token };
       if (!available.length) return finish({ kind: 'error', issue: 'invalid' });
       if (available.length > 1) finish({ kind: 'pick', target });
-      else connect({ desk: available[0], target });
+      else connect({ desk: available[0], target }, expected);
     }
   }
   async function input(source: 'scan' | 'paste') {
-    if (systemPrompt.current || !active(generation.current)) return;
+    if (systemPrompt.current || !active(rendered)) return;
     const id = retire();
     systemPrompt.current = true;
     try {
       if (source === 'paste') {
         const text = await Clipboard.getStringAsync();
-        if (active(id)) read(text);
+        if (active(id)) read(text, id);
         return;
       }
       const permission = await Camera.getCameraPermissionsAsync();
@@ -184,17 +191,17 @@ export function useWebAccess() {
 
   async function change(task: (guest: Guest, id: number) => Promise<void>, mutation = true) {
     const guest = room.current,
-      id = generation.current;
+      id = rendered;
     if (!active(id) || !guest || sending.current) return;
     sending.current = true;
     showWork(true);
     try {
       await task(guest, id);
-    } catch {
+    } catch (error) {
       if (active(id))
         finish({
           kind: 'error',
-          issue: mutation ? 'uncertain' : 'link',
+          issue: mutation && !(error instanceof VisitUnavailable) ? 'uncertain' : 'link',
           desk: 'desk' in page ? page.desk : undefined,
         });
     } finally {
@@ -225,7 +232,7 @@ export function useWebAccess() {
   function allow(picks: number[], write: boolean) {
     if (page.kind !== 'allow' || !picks.length || (write && !page.review.write)) return;
     void change(async (guest, id) => {
-      if (page.desk.expires <= Date.now()) throw Error('expired');
+      if (page.desk.expires <= Date.now()) throw new VisitUnavailable();
       await ask(guest, 'allow', { ticket: page.target.token, picks, write });
       if (!active(id)) return;
       const review = await reviewVisits(guest);
@@ -246,7 +253,7 @@ export function useWebAccess() {
       (page.kind !== 'error' && page.kind !== 'manage') ||
       !page.desk ||
       sending.current ||
-      !active(generation.current)
+      !active(rendered)
     )
       return;
     const desk = page.desk;
@@ -274,5 +281,8 @@ export function useWebAccess() {
     });
   }
 
-  return { page, devices, working, home, read, input, connect, enroll, allow, refresh, unlink, retire };
+  const back = useCallback(() => {
+    if (active(rendered)) home();
+  }, [active, rendered, home]);
+  return { page, devices, working, home: back, read, input, connect, enroll, allow, refresh, unlink, retire };
 }

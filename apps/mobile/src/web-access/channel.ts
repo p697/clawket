@@ -163,7 +163,8 @@ export function connectLink(
   lane: Lane,
   side: Side,
   callbacks: Callbacks,
-  socketFactory: (path: string) => WebSocket = (path) => new WebSocket('wss://web.clawket.ai' + path),
+  socketFactory: (path: string) => WebSocket = (path) =>
+    new WebSocket(webOrigin.replace(/^https:/, 'wss:') + path),
 ): Link {
   const cipher = new Cipher(key, lane, side);
   const path = '/wire/1/' + lane + '/' + side + '/' + address(key, lane);
@@ -202,6 +203,17 @@ export function connectLink(
     },
   };
   socket.onopen = () => {
+    // On native platforms the Upgrade may complete after close(). Never
+    // let the retired socket occupy the next scan's room.
+    if (phase === 'closed') {
+      socket.onopen = null;
+      try {
+        socket.close();
+      } catch {
+        // Already closed by the native transport.
+      }
+      return;
+    }
     if (phase !== 'wait') return;
     clearTimeout(timeout);
     seen = Date.now();

@@ -177,6 +177,21 @@ function fixture() {
 }
 
 describe('public rendezvous', () => {
+  it('retires a native socket whose upgrade arrives after leaving the page', () => {
+    const socket = new Endpoint([]);
+    socket.close = vi.fn();
+    const events = { waiting: vi.fn(), opened: vi.fn(), closed: vi.fn() };
+    const guest = joinRoom(newKey(), 'phone', events, () => socket as unknown as WebSocket);
+    guest.close();
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.onclose?.({ code: 4000 });
+    expect(socket.close).toHaveBeenCalledTimes(2);
+    expect(events.closed).toHaveBeenCalledTimes(1);
+    expect(events.waiting).not.toHaveBeenCalled();
+    expect(events.opened).not.toHaveBeenCalled();
+  });
+
   it('uses strict capability tickets, separate addresses and comparison digits', () => {
     const key = newKey();
     const code = ticket('visit', key);

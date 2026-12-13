@@ -240,3 +240,44 @@ it('stops before any network call on camera denial, an unlinked visit, or an arb
   await view.findByTestId('web-scan');
   expect(joinRoom).not.toHaveBeenCalled();
 });
+
+it('ignores callbacks from the retired scanner after another computer opens', async () => {
+  saved = JSON.stringify([desk()]);
+  const view = render(<WebAccessScreen onBack={jest.fn()} />);
+  fireEvent.press(await view.findByTestId('web-scan'));
+  const stale = (await view.findByTestId('scanner')).props.onWebCode;
+  act(() => mockChange?.('background'));
+  act(() => mockChange?.('active'));
+  fireEvent.press(await view.findByTestId('web-computer-0'));
+  await view.findByTestId('web-forget');
+  act(() => stale(ticket('enroll', newKey())));
+  expect(joinRoom).toHaveBeenCalledTimes(1);
+  expect(active.close).not.toHaveBeenCalled();
+  expect(view.getByTestId('web-forget')).toBeTruthy();
+});
+
+it('clears a lost write and never repeats it on resume', async () => {
+  saved = JSON.stringify([desk()]);
+  const view = render(<WebAccessScreen onBack={jest.fn()} />);
+  fireEvent.press(await view.findByTestId('web-paste'));
+  fireEvent.press(await view.findByTestId('web-choice-0'));
+  calls.mockRejectedValueOnce(Error('disconnected'));
+  fireEvent.press(view.getByTestId('web-confirm'));
+  await view.findByText('The connection was interrupted. Check access on your computer before trying again.');
+  act(() => mockChange?.('background'));
+  act(() => mockChange?.('active'));
+  await view.findByTestId('web-scan');
+  expect(view.queryByText('Garden')).toBeNull();
+  expect(calls.mock.calls.map(([op]) => op)).toEqual(['review', 'allow']);
+});
+
+it('offers a fresh code after the computer confirms that the web code expired', async () => {
+  saved = JSON.stringify([desk()]);
+  const view = render(<WebAccessScreen onBack={jest.fn()} />);
+  fireEvent.press(await view.findByTestId('web-paste'));
+  fireEvent.press(await view.findByTestId('web-choice-0'));
+  calls.mockResolvedValueOnce({ status: 409, data: { error: 'web_expired' } });
+  fireEvent.press(view.getByTestId('web-confirm'));
+  await view.findByText('Check that Clawket is open on your computer and use a fresh code.');
+  expect(calls.mock.calls.map(([op]) => op)).toEqual(['review', 'allow']);
+});

@@ -86,7 +86,7 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
           <Companion size={IconSize.lg} />
           <Text style={[styles.brand, { color: colors.ink }]}>{t('Clawket')}</Text>
         </View>
-        {onSettings && !onClose ? <FloatingButton icon={Settings} appearance="plain" onPress={onSettings} accessibilityLabel={t('Settings')} /> : null}
+        {onSettings && !onClose ? <FloatingButton testID="welcome-settings" icon={Settings} appearance="plain" onPress={onSettings} accessibilityLabel={t('Settings')} /> : null}
         {onClose ? <FloatingButton icon={X} appearance="plain" onPress={onClose} accessibilityLabel={t('Close', { ns: 'common' })} /> : null}
       </View>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Space.lg) }]} showsVerticalScrollIndicator={false}>

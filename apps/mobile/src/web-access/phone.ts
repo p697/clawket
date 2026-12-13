@@ -48,8 +48,14 @@ export function parseComputers(raw: string | null, now: number): Computer[] {
   }
 }
 
+// A verified refusal to open an expired visit is different from losing
+// contact after a request. Neither case should retry an approval.
+export class VisitUnavailable extends Error {}
+
 export async function ask(guest: Guest, op: string, body: Packet = {}): Promise<Packet> {
   const reply = await guest.call(op, body);
+  if (op === 'allow' && reply.status === 409 && isPacket(reply.data) && reply.data.error === 'web_expired')
+    throw new VisitUnavailable();
   if (reply.status !== 200 || !isPacket(reply.data)) throw Error('unavailable');
   return reply.data;
 }

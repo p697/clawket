@@ -102,7 +102,7 @@ export function WebPanel({ phones, localUrl, scope, selection, run, refresh, man
           </>
         ) : issued.expires > now ? (
           <>
-            <p>在手机端打开「网页版」，扫描下方二维码并确认。请勿转发或截图。</p>
+            <p>在手机端打开「设置」→「网页版」，扫码并确认。请勿转发或截图。</p>
             <div className="webQr">
               <img src={issued.image} width={208} height={208} alt="关联手机的一次性二维码" />
             </div>
