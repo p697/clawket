@@ -236,13 +236,15 @@ const styles = StyleSheet.create({
   brand: { fontSize: FontSize.title, lineHeight: LineHeight.title, fontWeight: FontWeight.semibold },
   content: { flexGrow: 1, alignItems: 'center', paddingHorizontal: Space.xl, paddingTop: Space.sm },
   introduction: { flexGrow: 1, width: '100%', maxWidth: 480, gap: Space.xl },
-  shortIntro: { gap: Space.lg },
-  shortArt: { aspectRatio: 1.85 },
+  shortIntro: { gap: Space.md },
+  // Keep both the cat and the plane in the centre crop and make room
+  // for the demo, setup guide and open-source link on a 320 × 568 screen.
+  shortArt: { aspectRatio: 2.32 },
   // Short landscape phones keep the six marks together in the wider column.
   sideArt: { aspectRatio: 1.32 },
   sideCopy: { minWidth: 272 },
   shortCopy: { gap: Space.sm },
-  shortActions: { paddingTop: Space.sm },
+  shortActions: { paddingTop: Space.xs },
   wide: { flexDirection: 'row', maxWidth: 960, alignItems: 'center', gap: Space.xxl },
   column: { flex: 1, width: undefined },
   artwork: { width: '100%', aspectRatio: 1.36, borderRadius: Radius.xl, overflow: 'hidden' },

@@ -341,10 +341,12 @@ it('rejects old same-size positions and delayed region generations while preserv
 });
 
 it('keeps the web scanner inside the measured cutout without invoking normal pairing', () => {
+  mockMeasureLayout.mockImplementationOnce(() => {});
   const onWebCode = jest.fn();
   const view = render(<QRScannerScreen onWebCode={onWebCode} onCancel={jest.fn()} />);
   const code = 'CKW1-' + Array(8).fill('ABCD').join('-');
   emit(view, barcode(code));
+  expect(onWebCode).not.toHaveBeenCalled();
   measure(view);
   emit(view, barcode(code, 5, 30));
   expect(onWebCode).not.toHaveBeenCalled();

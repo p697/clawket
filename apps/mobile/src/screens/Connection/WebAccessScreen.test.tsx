@@ -241,6 +241,26 @@ it('stops before any network call on camera denial, an unlinked visit, or an arb
   expect(joinRoom).not.toHaveBeenCalled();
 });
 
+it('does not loop on a locked keychain when going back to Settings', async () => {
+  const onBack = jest.fn();
+  jest.mocked(SecureStore.getItemAsync).mockRejectedValue(Error('locked'));
+  const view = render(<WebAccessScreen onBack={onBack} />);
+  await view.findByTestId('web-problem');
+  fireEvent.press(view.getByTestId('web-back'));
+  expect(onBack).toHaveBeenCalledTimes(1);
+  expect(SecureStore.getItemAsync).toHaveBeenCalledTimes(1);
+  expect(joinRoom).not.toHaveBeenCalled();
+});
+
+it('rechecks storage only when the person asks to try again', async () => {
+  jest.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(Error('locked'));
+  const view = render(<WebAccessScreen onBack={jest.fn()} />);
+  fireEvent.press(await view.findByText('Try Again'));
+  await view.findByTestId('web-scan');
+  expect(SecureStore.getItemAsync).toHaveBeenCalledTimes(2);
+  expect(joinRoom).not.toHaveBeenCalled();
+});
+
 it('ignores callbacks from the retired scanner after another computer opens', async () => {
   saved = JSON.stringify([desk()]);
   const view = render(<WebAccessScreen onBack={jest.fn()} />);

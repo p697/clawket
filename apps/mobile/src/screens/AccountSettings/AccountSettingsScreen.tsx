@@ -50,8 +50,8 @@ export type AccountSettingsScreenProps = Readonly<{
   onRetry?: () => void;
   onOpenAction: (action: AccountSettingsAction) => void;
   onOpenConnection: (connectionId: string) => void;
-  /** Opens the permanent Bridge version and update guide. */
   onOpenWeb?: () => void;
+  /** Opens the permanent Bridge version and update guide. */
   onUpgradeBridge?: () => void;
   bridgeUpdateAvailable?: boolean;
   onOpenPaywall: (

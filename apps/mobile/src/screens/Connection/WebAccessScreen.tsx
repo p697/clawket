@@ -134,23 +134,26 @@ export function WebAccessScreen({ onBack }: { onBack: () => void }): React.JSX.E
   const control = useWebAccess();
   const { page, home, working, devices, retire } = control;
   const [confirmation, ask] = useState<Confirmation>();
+  // Opening the list needs SecureStore. Keep Back independent of a failed
+  // keychain read so the person can leave without granting access or retrying.
+  const backToSettings = page.kind === 'home' || (page.kind === 'error' && page.issue === 'storage');
   useEffect(() => {
     ask(undefined);
   }, [page]);
   useEffect(() => {
-    if (!focused || page.kind === 'home') return;
+    if (!focused || backToSettings) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       home();
       return true;
     });
     return () => sub.remove();
-  }, [page.kind, focused, home]);
+  }, [backToSettings, focused, home]);
 
   if (page.kind === 'scan' && focused) {
     return <QRScannerScreen onWebCode={control.read} onCancel={home} />;
   }
   const close = () => {
-    if (page.kind !== 'home') return home();
+    if (!backToSettings) return home();
     retire();
     onBack();
   };
@@ -356,8 +359,8 @@ const styles = StyleSheet.create({
   content: { paddingTop: Space.lg, gap: Space.lg },
   verify: { alignItems: 'center', gap: Space.sm, paddingVertical: Space.lg, paddingHorizontal: Space.md },
   title: {
-    fontSize: FontSize.title,
-    lineHeight: LineHeight.title,
+    fontSize: FontSize.body,
+    lineHeight: LineHeight.body,
     fontWeight: FontWeight.semibold,
     textAlign: 'center',
   },

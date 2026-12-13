@@ -67,11 +67,13 @@ it('serializes updates within this device and retires the final key', async () =
     second = desk();
   await Promise.all([rememberComputer(first), rememberComputer(second), removeComputer(first.key)]);
   expect(await computers()).toEqual([second]);
-  expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
-    'clawket.web.computers.v1',
-    JSON.stringify([second]),
-    { keychainAccessible: 6 },
-  );
+  const writes = jest.mocked(SecureStore.setItemAsync).mock.calls;
+  expect(writes).toHaveLength(3);
+  for (const [key, , options] of writes) {
+    expect(key).toBe('clawket.web.computers.v1');
+    expect(options).toEqual({ keychainAccessible: 6 });
+  }
+  expect(writes.map(([, data]) => JSON.parse(data))).toEqual([[first], [second, first], [second]]);
   await removeComputer(second.key);
   expect(raw).toBeNull();
   expect(SecureStore.deleteItemAsync).toHaveBeenCalledTimes(1);
