@@ -940,14 +940,14 @@ export function Conversation({
         {away && (
           <button
             className="latest"
-            title="回到最新消息"
-            aria-label="回到最新消息"
-            onClick={() => {
+            onClick={(e) => {
+              if (!e.detail) list.current?.focus({ preventScroll: true });
               bottom();
               checkLatest();
             }}
           >
             <ArrowDown />
+            回到最新消息
           </button>
         )}
       </div>

@@ -825,14 +825,18 @@ dialog:has(.inboxOptions) {
   width: 13px;
   height: 13px;
 }
+/* Keep the return action outside the text, including when a reply
+   uses the full measure. Only the lower edge moves as the action appears. */
 .timelineWrap {
-  position: relative;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-  flex: auto;
+  flex: 1;
 }
 .timeline {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  min-height: 0;
+  flex: 1;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 23px max(22px, calc((100% - 784px) / 2)) 6px;
@@ -1895,17 +1899,20 @@ dialog:has(.full) {
   }
 }
 .latest {
-  position: absolute;
-  right: max(24px, calc((100% - 784px) / 2));
-  bottom: 12px;
-  width: 38px;
-  height: 38px;
-  border: 1px solid var(--line);
-  box-shadow: 0 4px 18px #0002;
-  background: var(--bg);
-  color: var(--accent);
-  border-radius: 50%;
-  animation: appear 0.18s ease;
+  flex: none;
+  align-self: center;
+  min-height: 44px;
+  padding-inline: 15px;
+  gap: 5px;
+  font-size: 14px;
+  color: var(--sub);
+}
+.latest:hover {
+  color: var(--ink);
+}
+.latest svg {
+  width: 16px;
+  height: 16px;
 }
 .excerpt {
   max-height: 54dvh;
@@ -2030,7 +2037,6 @@ dialog:has(.full) {
 @media (pointer: coarse) {
   .browser button,
   .chatbar > button,
-  .latest,
   .search button,
   .agentChip,
   .filters button,
