@@ -604,7 +604,8 @@ jest.mock('./assets/brands/pi.png', () => 307);
 jest.mock('./assets/brands/codex.png', () => 308);
 jest.mock('./assets/brands/claude-code.png', () => 309);
 jest.mock('./assets/brands/deepseek-harness.png', () => 310);
-jest.mock('./assets/companion/last-train.jpg', () => 311);
+jest.mock('./assets/companion/breeze.jpg', () => 311);
+jest.mock('./assets/companion/breeze-dusk.jpg', () => 312);
 
 jest.mock('./assets/icon.png', () => 304);
 jest.mock('./assets/app-icons/black/app-icon-black-1024.png', () => 305);

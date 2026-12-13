@@ -1,3 +1,4 @@
+import { webOrigin } from '../../mobile/src/web-access/channel';
 import { diagnostic } from './diagnostics';
 import { app, BrowserWindow, dialog, session, shell, Tray, Menu, nativeImage, nativeTheme } from 'electron';
 import { dirname, join } from 'node:path';
@@ -65,6 +66,7 @@ async function boot() {
       const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
       return result.filePaths[0];
     },
+    openOnline: () => shell.openExternal(webOrigin),
     openBrowser() {
       void shell.openExternal(server.origin);
     },
@@ -139,6 +141,7 @@ async function boot() {
     reading.flush();
     tray?.destroy();
     tray = undefined;
+    chat.web.disconnected();
     chat.links.close();
     server.close();
     void Promise.resolve(host.close()).finally(() => app.quit());

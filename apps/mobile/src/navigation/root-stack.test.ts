@@ -10,6 +10,7 @@ describe('3.0 root navigation', () => {
       'AgentSettings',
       'AgentSettingsSection',
       'Connections',
+      'WebAccess',
       'Connection',
       'AccountSettings',
       'DesignSystem',

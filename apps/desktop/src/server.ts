@@ -1,3 +1,4 @@
+import { knownIssues } from './issues';
 import { diagnostic } from './diagnostics';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -11,31 +12,11 @@ const assets: Record<string, string> = {
   '/': 'text/html',
   '/ui.js': 'text/javascript',
   '/ui.css': 'text/css',
-  '/last-train.jpg': 'image/jpeg',
+  '/breeze.jpg': 'image/jpeg',
+  '/breeze-dusk.jpg': 'image/jpeg',
   '/cat.svg': 'image/svg+xml',
 };
 for (const name of Object.keys(names)) assets['/' + name + '.png'] = 'image/png';
-const issues = new Set([
-  'history_changed',
-  'archive_unavailable',
-  'catalog_changed',
-  'in_use',
-  'approval_required',
-  'sign_in_required',
-  'project_required',
-  'project_unavailable',
-  'busy',
-  'unavailable',
-  'unverified',
-  'timeout',
-  'stopped',
-  'unsupported',
-  'pairing_unavailable',
-  'update_required',
-  'frame_too_large',
-  'disconnected',
-]);
-
 export async function serve(chat: Chat, dir: string, port = 0, external?: string) {
   const remote = external && new URL(external);
   if (remote && (remote.protocol !== 'https:' || remote.origin !== external))
@@ -97,7 +78,7 @@ export async function serve(chat: Chat, dir: string, port = 0, external?: string
       }
       res
         .writeHead(status, { 'Content-Type': 'application/json' })
-        .end(JSON.stringify({ error: issues.has(issue) ? issue : 'unavailable' }));
+        .end(JSON.stringify({ error: knownIssues.has(issue) ? issue : 'unavailable' }));
     }
   });
   await new Promise<void>((resolve, reject) =>

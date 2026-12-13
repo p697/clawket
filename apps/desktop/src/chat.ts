@@ -6,6 +6,8 @@ import { Archive } from './archive';
 import { Live } from './live';
 import { Links, interfaces } from './links';
 import { Access, Denied } from './access';
+import { WebDevices } from './web-devices';
+import type { SocketFactory } from '../../mobile/src/web-access/guest';
 import {
   approvalMethod,
   artifact,
@@ -22,13 +24,16 @@ import type { SessionDescriptor } from '@clawket/agent-protocol';
 
 type Actions = {
   reading?: Reading;
+  socket?: SocketFactory;
   counts?: (active: number, pending: number) => void;
   pickDirectory(): Promise<string | undefined>;
   openBrowser(): void;
+  openOnline?(): Promise<void>;
 };
 export class Chat {
   readonly access = new Access();
   readonly live = new Live();
+  readonly web: WebDevices;
   readonly links: Links = new Links(
     this.access,
     (token, params) => this.handle(token, params, ''),
@@ -52,6 +57,12 @@ export class Chat {
     private actions: Actions,
   ) {
     this.archive = new Archive(host);
+    this.web = new WebDevices(this.access, {
+      changed: () => this.changed(),
+      route: (token, params) => this.handle(token, params, ''),
+      socket: actions.socket,
+    });
+    this.access.onRevoke = (id) => this.web.revoked(id);
   }
 
   // A slow catalog is not a disconnect. Only the trusted host can report
@@ -59,6 +70,7 @@ export class Chat {
   // before a replacement can reuse the same connection and session names.
   disconnected(id?: string) {
     this.connections++;
+    this.web.disconnected(id);
     if (id) this.epochs.set(id, this.connections);
     else {
       this.epochs.clear();
@@ -207,6 +219,10 @@ export class Chat {
       this.actions.reading?.setSidebar(body.expanded);
       return {};
     }
+    if (op === 'openOnline' && local && this.actions.openOnline) {
+      await this.actions.openOnline();
+      return {};
+    }
     if (op === 'browser' && local) {
       this.actions.openBrowser();
       return {};
@@ -216,11 +232,20 @@ export class Chat {
       return {};
     }
 
+    if (local && op === 'cancelEnrollment') {
+      this.web.cancel(str(body.enrollment));
+      return {};
+    }
+    if (local && op === 'forgetPhone') {
+      this.web.forget(str(body.phone));
+      return {};
+    }
+    const sharing = ['grant', 'offer', 'webAllow', 'enrollPhone'].includes(op);
     if (local && op === 'join') return this.links.join(str(body.invitation));
     if (local && str(body.id).startsWith('peer-')) return this.links.route(str(body.id), body);
     let generation = this.generation;
     let version = this.version;
-    const single = str(body.id) && !['workspace', 'refresh', 'start', 'grant', 'offer'].includes(op);
+    const single = str(body.id) && !sharing && !['workspace', 'refresh', 'start'].includes(op);
     if (!local && single && grant) {
       const address = { id: str(body.id), key: str(body.key) };
       const bound = [grant.thread, ...(grant.additional || [])];
@@ -274,7 +299,12 @@ export class Chat {
         agents: scoped,
         write: local || !!grant?.write,
         addresses: local ? interfaces() : [],
-        grants: local ? this.access.list().map((g) => ({ ...g, peer: this.links.hosting(g.id) })) : [],
+        grants: local
+          ? this.access
+              .list()
+              .map((g) => ({ ...g, peer: this.links.hosting(g.id), webCode: this.web.code(g.id) }))
+          : [],
+        ...(local && { webPhones: this.web.list() }),
         version,
         ...(local && { connections: this.connections }),
         ...(local
@@ -283,7 +313,7 @@ export class Chat {
       } satisfies Workspace;
     }
     if (generation !== this.generation && op !== 'start') {
-      if (['send', 'queue', 'grant', 'offer', 'create'].includes(op)) throw new Denied();
+      if (sharing || ['send', 'queue', 'create'].includes(op)) throw new Denied();
       throw Object.assign(Error(), { code: 'catalog_changed' });
     }
     const d = agents.find((a) => a.id === body.id);
@@ -342,7 +372,7 @@ export class Chat {
       this.access.verify(token, scope);
     };
     check();
-    if ((op === 'grant' || op === 'offer') && local) {
+    if (sharing && local) {
       const verify = () => {
         if (body.scope !== scope || (body.connections ?? 0) !== this.connections) throw new Denied();
       };
@@ -356,6 +386,18 @@ export class Chat {
         new Set(extras).size !== extras.length
       )
         throw new Denied();
+      if (op === 'webAllow' || op === 'enrollPhone') {
+        const threads = [scope, ...extras].map((key: string) => {
+          for (const agent of agents) {
+            const item = agent.connected && agent.sessions.find((row) => identity(row) === key);
+            if (item) return { scope: key, backend: agent.backend, title: item.title.slice(0, 144) };
+          }
+          throw new Denied();
+        });
+        const selection = { threads, write: body.write === true };
+        if (op === 'enrollPhone') return this.web.enroll(selection);
+        return this.web.allow(str(body.ticket), selection);
+      }
       if (op === 'offer') return this.links.offer(str(body.ip), scope, body.write === true, extras, verify);
       this.access.allow(str(body.grant), scope, body.write === true, Date.now(), extras);
       this.changed();

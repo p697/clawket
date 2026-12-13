@@ -1,0 +1,141 @@
+.online .welcomePanel {
+  max-width: 1020px;
+  grid-template-columns: 1.18fr 1fr;
+}
+.online .windowSeat img {
+  aspect-ratio: 1.34;
+  object-position: 38% center;
+}
+.online .firstAction h1 {
+  margin-bottom: 20px;
+  font-weight: 660;
+  letter-spacing: -0.035em;
+}
+.online .firstAction .pairing button {
+  margin-top: 4px;
+}
+.online .preparing {
+  min-height: 167px;
+}
+.pairing .compareCode {
+  margin: 15px 1px 0;
+}
+.pairing button + small {
+  margin: 8px 0;
+}
+.webPrivacy {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 16px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.webGuide {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.webGuide svg {
+  width: 15px;
+  height: 15px;
+}
+.webGuide:hover {
+  text-decoration: underline;
+}
+.webGuide:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+@media (max-width: 860px) {
+  .online .welcomePanel {
+    grid-template-columns: 0.97fr 1fr;
+    gap: 24px;
+  }
+}
+@media (max-width: 740px) {
+  .online .welcomePanel {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .online .windowSeat {
+    gap: 12px;
+  }
+  .online .windowSeat img {
+    height: min(24dvh, 60vw);
+    min-height: 120px;
+  }
+  .online .firstAction h1 {
+    margin: 0 0 14px;
+  }
+  .online .firstAction {
+    padding: 8px 0 0;
+  }
+  .online .connectModes {
+    margin: 8px 0 14px;
+  }
+  .online .webPrivacy {
+    margin-top: 16px;
+    padding-top: 12px;
+  }
+  .online .webGuide {
+    min-height: 44px;
+  }
+}
+@media (max-height: 460px) and (max-width: 740px) {
+  .online .windowSeat .breeze {
+    display: none;
+  }
+}
+
+.deviceBrand {
+  flex-shrink: 1;
+  overflow-wrap: anywhere;
+}
+.deviceBrand button {
+  padding: 3px 5px;
+  gap: 7px;
+}
+.deviceBrand button > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--sub);
+}
+.deviceName {
+  font-size: 14px;
+  max-width: min(28vw, 210px);
+  color: var(--sub);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.browser > small,
+.browser > button {
+  flex: none;
+}
+.online .firstAction .returnDesk {
+  font-size: 14px;
+  min-height: 40px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .deviceName {
+    display: none;
+  }
+}
+@media (max-width: 395px) {
+  .deviceBrand .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .deviceBrand button {
+    gap: 4px;
+  }
+}

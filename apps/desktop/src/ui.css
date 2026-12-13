@@ -1639,14 +1639,16 @@ dialog:has(.full) {
   align-self: stretch;
   gap: 24px;
 }
+.windowSeat .breeze {
+  display: flex;
+  margin-block: auto;
+}
 .windowSeat img {
   width: 100%;
-  height: 0;
-  flex: 1;
-  min-height: 290px;
-  max-height: 590px;
+  height: auto;
+  aspect-ratio: 1.32;
   object-fit: cover;
-  object-position: 37% 50%;
+  object-position: 30% 50%;
   border-radius: 20px;
   background: var(--soft);
 }
@@ -2177,5 +2179,157 @@ dialog:has(.full) {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Connection method control for the app and the public entry page. */
+.connectModes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  background: var(--soft);
+  border-radius: 15px;
+  margin-block: 12px 18px;
+}
+.connectModes button,
+.welcome .firstAction .connectModes button {
+  margin: 0;
+  min-height: 42px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--sub);
+  border-radius: 11px;
+}
+.connectModes button[aria-pressed='true'] {
+  background: var(--selected);
+  box-shadow: var(--lift);
+  color: var(--ink);
+}
+.connectModes button svg {
+  width: 17px;
+  height: 17px;
+}
+.compareCode {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  line-height: 1.45;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+}
+.compareCode strong {
+  color: var(--ink);
+  font-size: 21px;
+  letter-spacing: 0.11em;
+}
+.compareCode span[role='timer'] {
+  margin-left: auto;
+  font-size: 13px;
+}
+.webQr {
+  display: flex;
+  width: 176px;
+  height: 176px;
+  background: #fff;
+  border-radius: 15px;
+  box-shadow: 0 0 0 1px var(--line);
+  margin: 18px auto;
+}
+.webQr img {
+  border-radius: inherit;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.webControl .webQr {
+  width: 208px;
+  height: 208px;
+}
+.webControl .compareCode {
+  margin-top: 8px;
+}
+.webControl input[type='text'],
+.pairing input {
+  width: 100%;
+  background: var(--soft);
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 16px;
+  margin: 4px 0;
+}
+.webControl .webAddress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 7px 9px 7px 13px;
+  margin-block: 8px 12px;
+}
+.webControl .webAddress button {
+  font-size: 14px;
+  min-height: 36px;
+}
+.webControl .webAddress strong {
+  overflow-wrap: anywhere;
+}
+.webControl details {
+  margin-top: 16px;
+  color: var(--sub);
+  font-size: 14px;
+}
+.webControl summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+.webControl .grant {
+  padding: 13px;
+  margin-top: 12px;
+}
+.webControl .grant .primary {
+  margin-top: 6px;
+}
+.webControl .grant p {
+  margin: 8px 0;
+  font-size: 14px;
+}
+.webControl label.check {
+  min-height: 38px;
+}
+.webControl .capability {
+  padding: 9px 0 0;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+.webPhone {
+  margin: 8px 0;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.webPhone button {
+  font-weight: 550;
+  flex: none;
+}
+.webPhone small {
+  margin-top: 3px;
+}
+@media (max-width: 360px) {
+  .connectModes button svg {
+    display: none;
+  }
+  .webControl .webAddress {
+    flex-wrap: wrap;
+  }
+}
+@media (forced-colors: active) {
+  .connectModes button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+  }
+  .webQr {
+    forced-color-adjust: none;
   }
 }

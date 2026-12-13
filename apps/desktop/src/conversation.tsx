@@ -44,7 +44,7 @@ import {
   names,
   isGateway,
 } from './model';
-import { api, Failure } from './client';
+import { type api as call, Failure } from './client';
 import {
   bridgeReset,
   historyOverlap,
@@ -97,6 +97,7 @@ function Preview({ item }: { item: FilePart }) {
   return <p>这种文件暂不能预览，请回到原项目中查看。</p>;
 }
 export function Conversation({
+  api,
   agent,
   thread: t,
   pinned,
@@ -119,6 +120,7 @@ export function Conversation({
   indexFiles,
   read,
 }: {
+  api: typeof call;
   agent: Agent;
   thread: Thread;
   pinned: boolean;

@@ -10,14 +10,16 @@ import { ScannerReservedRegions, hasScannerReservedRegions } from './ScannerRese
 import { availableScannerRect, type ScannerRegionsSnapshot } from './scanner-available-rect';
 
 type Props = {
-  onScanned: (result: QRScanResult) => void;
   onCancel: () => void;
   onInvalid?: () => void;
   /** Reads the QR from a saved image instead; the scanner stops before handing over. */
   onChoosePhoto?: () => void;
-};
+} & (
+  | { onScanned: (result: QRScanResult) => void; onWebCode?: never }
+  | { onWebCode: (raw: string) => void; onScanned?: never }
+);
 
-export function QRScannerScreen({ onScanned, onCancel, onInvalid, onChoosePhoto }: Props): React.JSX.Element {
+export function QRScannerScreen({ onScanned, onWebCode, onCancel, onInvalid, onChoosePhoto }: Props): React.JSX.Element {
   const { t } = useTranslation('config');
   const frame = useSafeAreaFrame();
   const insets = useSafeAreaInsets();
@@ -117,8 +119,13 @@ export function QRScannerScreen({ onScanned, onCancel, onInvalid, onChoosePhoto 
       if (result.data === lastScanRef.current) return;
       lastScanRef.current = result.data;
 
-      const parsed = parseQRPayload(result.data);
       scanAcceptedRef.current = true;
+      if (onWebCode) {
+        setScanned(true);
+        onWebCode(result.data);
+        return;
+      }
+      const parsed = parseQRPayload(result.data);
       if (parsed) {
         setScanned(true);
         onScanned(parsed);
@@ -135,7 +142,7 @@ export function QRScannerScreen({ onScanned, onCancel, onInvalid, onChoosePhoto 
         );
       }
     },
-    [onInvalid, onScanned, scanned, t],
+    [onInvalid, onScanned, onWebCode, scanned, t],
   );
 
   return (

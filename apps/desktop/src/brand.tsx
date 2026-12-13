@@ -17,12 +17,21 @@ export function Brand() {
   );
 }
 
+export function Breeze() {
+  return (
+    <picture className="breeze">
+      <source media="(prefers-color-scheme: dark)" srcSet="/breeze-dusk.jpg" />
+      <img src="/breeze.jpg" alt="" width={1200} height={800} decoding="async" />
+    </picture>
+  );
+}
+
 export function WelcomePanel({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="welcomePanel">
       <div className="windowSeat">
         <Brand />
-        <img src="/last-train.jpg" alt="" width={1200} height={800} decoding="async" />
+        <Breeze />
       </div>
       <div className="firstAction">
         <h1>{title}</h1>
