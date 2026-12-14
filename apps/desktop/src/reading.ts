@@ -24,6 +24,15 @@ export class Reading {
     }
   }
   private expanded = false;
+  private alerts = true;
+  get notify() {
+    return this.alerts;
+  }
+  setNotify(value: boolean) {
+    this.alerts = value;
+    this.dirty = true;
+    this.flush();
+  }
   private pins = new Set<string>();
   private dirty = false;
   private timer?: ReturnType<typeof setTimeout>;
@@ -34,6 +43,7 @@ export class Reading {
       this.salt = data.salt;
       this.options = preferences(data.inbox);
       this.expanded = data.sidebar === true;
+      this.alerts = data.notify !== false;
       if (Array.isArray(data.pins))
         for (const pin of data.pins.slice(-2000))
           if (typeof pin === 'string' && /^[0-9a-f]{64}$/.test(pin)) this.pins.add(pin);
@@ -84,7 +94,9 @@ export class Reading {
       throw Error();
     }
   }
-  project(agents: Agent[]) {
+  // `mark: false` reads for the tray. It must not record a baseline before
+  // the window has shown a new conversation as unread.
+  project(agents: Agent[], mark = true) {
     return agents.map((a) => {
       if (a.machine || !a.connected) return a;
       return {
@@ -92,7 +104,7 @@ export class Reading {
         sessions: a.sessions.map((t) => {
           const key = this.key(t);
           const previous = this.marks.get(key);
-          if (previous === undefined && this.marks.size < 2000) this.put(key, t.updated);
+          if (mark && previous === undefined && this.marks.size < 2000) this.put(key, t.updated);
           return { ...t, previous, pinned: this.pins.has(key), selected: key === this.last };
         }),
       };
@@ -108,6 +120,7 @@ export class Reading {
         temp,
         JSON.stringify({
           sidebar: this.expanded,
+          notify: this.alerts,
           inbox: this.options,
           salt: this.salt,
           last: this.last,

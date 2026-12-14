@@ -1,0 +1,181 @@
+import { canRespond, faceLabel, isMirror, listOrder, listTitle, needing } from './inbox';
+import { addressOf, identity, names, type Agent, type Thread } from './model';
+
+// The Clawket cat as a butler: one summary of what every visible Agent is
+// doing. Pure and derived only from the rows the caller may already see,
+// so a guest's sentence never counts a conversation outside its grant.
+export type Mood = 'needs_you' | 'trouble' | 'working' | 'quiet' | 'away';
+export type Need = 'approval' | 'input' | 'trouble' | 'elsewhere';
+export type ButlerRow = {
+  /** `identity` of the conversation: what the window needs to open it. */
+  scope: string;
+  address: string;
+  connection: string;
+  remote: boolean;
+  state: 'waiting' | 'elsewhere' | 'trouble' | 'working' | 'idle';
+  need?: 'approval' | 'input';
+  title: string;
+  agent: string;
+};
+export type ButlerItem = { scope: string; id: string; key: string; need: Need; label: string };
+export type Butler = {
+  mood: Mood;
+  sentence: string;
+  /** Conversations this viewer can answer or approve here. */
+  waiting: number;
+  /** Conversations that wait for someone at their own computer. */
+  elsewhere: number;
+  trouble: number;
+  working: number;
+  /** Most urgent first, at most five. */
+  items: ButlerItem[];
+  /** The conversation a click on the cat opens. */
+  lead?: string;
+  /** A catalog is still loading or reconnecting; counts may be short. */
+  unsettled: boolean;
+  rows: ButlerRow[];
+  connections: string[];
+  /** Changes only when something a person can see changes. */
+  signature: string;
+};
+export type ButlerOptions = {
+  /** The owner's own desktop window or tray, not a temporary guest. */
+  local?: boolean;
+  /** Leave out hidden OpenClaw run records, as the inbox does. */
+  hideRuns?: boolean;
+  /** The viewer lost its own link, so every row is stale. */
+  offline?: boolean;
+};
+
+const limit = 5;
+const needs: Record<Need, string> = {
+  approval: '等你确认',
+  input: '等你回答',
+  trouble: '出了问题',
+  elsewhere: '回原电脑处理',
+};
+const rank: Need[] = ['approval', 'input', 'trouble', 'elsewhere'];
+
+// Titles come from conversation records. Keep one short line.
+function line(value: string) {
+  const text = value.replace(/\s+/g, ' ').trim();
+  return text.length > 40 ? text.slice(0, 39) + '…' : text;
+}
+function agentsOf(value: unknown): Agent[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (a): a is Agent =>
+      !!a &&
+      typeof a === 'object' &&
+      typeof a.id === 'string' &&
+      Object.hasOwn(names, a.backend) &&
+      Array.isArray(a.sessions),
+  );
+}
+function threadsOf(agent: Agent): Thread[] {
+  const rows: Thread[] = [];
+  for (const t of agent.sessions as unknown[]) {
+    if (!t || typeof t !== 'object') continue;
+    const thread = t as Thread;
+    if (typeof thread.id !== 'string' || typeof thread.key !== 'string' || !thread.key) continue;
+    rows.push({
+      ...thread,
+      title: typeof thread.title === 'string' ? thread.title : '',
+      updated: Number.isFinite(thread.updated) ? thread.updated : 0,
+    });
+  }
+  return rows;
+}
+
+export function butler(input: unknown, options: ButlerOptions = {}): Butler {
+  const local = options.local === true;
+  const agents = agentsOf(input);
+  const online = options.offline ? [] : agents.filter((a) => a.connected === true);
+  const rows: ButlerRow[] = [];
+  const urgent: { thread: Thread; row: ButlerRow; need: Need }[] = [];
+  let busiest: Thread | undefined;
+  const count = { waiting: 0, elsewhere: 0, trouble: 0, working: 0, idle: 0 };
+  for (const agent of online) {
+    const name = faceLabel(agent, agents, '');
+    for (const thread of threadsOf(agent)) {
+      if (options.hideRuns && isMirror(thread, agent)) continue;
+      const asked = needing(thread);
+      const state: ButlerRow['state'] = asked
+        ? canRespond(thread, agent, local)
+          ? 'waiting'
+          : 'elsewhere'
+        : thread.attention === 'error' || thread.attention === 'cron_failed'
+          ? 'trouble'
+          : thread.active === true
+            ? 'working'
+            : 'idle';
+      count[state]++;
+      const row: ButlerRow = {
+        scope: identity(thread),
+        address: addressOf(thread),
+        connection: agent.id,
+        remote: !!agent.machine,
+        state,
+        ...(asked && { need: thread.attention === 'input' ? 'input' : 'approval' }),
+        title: line(listTitle(thread, agent)) || name,
+        agent: name,
+      };
+      rows.push(row);
+      if (state === 'working' && (!busiest || thread.updated > busiest.updated)) busiest = thread;
+      if (state === 'waiting') urgent.push({ thread, row, need: row.need! });
+      else if (state === 'trouble' || state === 'elsewhere') urgent.push({ thread, row, need: state });
+    }
+  }
+  const order = listOrder((t) => t.pinned === true, local);
+  urgent.sort((a, b) => rank.indexOf(a.need) - rank.indexOf(b.need) || order(a.thread, b.thread));
+  const items = urgent.slice(0, limit).map(({ thread, row, need }) => ({
+    scope: row.scope,
+    id: thread.id,
+    key: thread.key,
+    need,
+    label: [row.agent !== row.title && row.agent, row.title, needs[need]].filter(Boolean).join(' · '),
+  }));
+  const unsettled = agents.some((a) => a.reconnecting === true || a.issue === 'timeout');
+  const { waiting, elsewhere, trouble, working } = count;
+  const facts = [
+    waiting && waiting + ' 个在等你',
+    trouble && trouble + ' 个出了问题',
+    elsewhere && elsewhere + ' 个要回原电脑处理',
+    working && working + ' 个在干活',
+  ].filter(Boolean);
+  const mood: Mood = !online.length
+    ? 'away'
+    : waiting
+      ? 'needs_you'
+      : trouble
+        ? 'trouble'
+        : elsewhere
+          ? 'needs_you'
+          : working
+            ? 'working'
+            : 'quiet';
+  const sentence = options.offline
+    ? '暂时连不上'
+    : !online.length
+      ? unsettled
+        ? 'Agent 暂时没回应'
+        : local && !agents.some((a) => a.installed === true)
+          ? '电脑上还没有 Agent'
+          : 'Agent 都不在线'
+      : facts.slice(0, 2).join(' · ') || '都歇着呢';
+  const lead = items[0]?.scope ?? (busiest && identity(busiest));
+  return {
+    mood,
+    sentence,
+    waiting,
+    elsewhere,
+    trouble,
+    working,
+    items,
+    lead,
+    unsettled,
+    rows,
+    connections: online.map((a) => a.id),
+    signature: JSON.stringify([mood, sentence, waiting, lead, items.map((item) => [item.scope, item.label])]),
+  };
+}
