@@ -9,6 +9,7 @@ import { useGatewayOverlay } from './GatewayOverlayContext';
 import { PresentationSafeAreaProvider } from '../components/ui/PresentationSafeAreaProvider';
 import { ConfirmationModal } from '../components/ui/ConfirmationModal';
 import { QRScannerScreen } from '../connection/pairing/QRScannerScreen';
+import { desktopKey } from '../web-access/desktop-ticket';
 import { parseQRPayload, type QRScanResult } from '../connection/pairing/qrPayload';
 import {
   assessPairingPayload,
@@ -33,6 +34,7 @@ import { analyticsEvents, type SecurePairingOutcomeReason } from '../services/an
 import type { RelayServiceEnvironment } from '../types';
 
 type GatewayScannerOptions = {
+  onDesktop?: (key: string) => void;
   onScanned: (result: QRScanResult) => void | Promise<void>;
   onCancel?: () => void;
   onPermissionDenied?: () => void;
@@ -286,6 +288,12 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
         return;
       }
 
+      const key = resolvedOptions.onDesktop && desktopKey(barcodes[0].data);
+      if (key && resolvedOptions.onDesktop) {
+        analyticsEvents.gatewayScanStep('parsed');
+        resolvedOptions.onDesktop(key);
+        return;
+      }
       const parsed = parseQRPayload(barcodes[0].data);
       if (!parsed) {
         analyticsEvents.gatewayScanStep('invalid');
@@ -371,14 +379,15 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
     void openPendingFlow({ onScanned: createFromScan });
   }, [clearPendingAddGateway, createFromScan, importGatewayQrImage, openGatewayScanner, pendingAddGateway, scannerVisible]);
 
-  const handleScanned = useCallback((result: QRScanResult) => {
+  const handleScanned = useCallback((result: QRScanResult | string) => {
     const options = scannerOptions;
     setScannerVisible(false);
     setScannerOptions(null);
     setTimeout(() => {
       if (!options) return;
       analyticsEvents.gatewayScanStep('parsed');
-      void options.onScanned(result);
+      if (typeof result === 'string') options.onDesktop?.(result);
+      else void options.onScanned(result);
     }, SCANNER_DISMISS_MS);
   }, [scannerOptions]);
 
@@ -414,7 +423,7 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
       {children}
       <Modal onRequestClose={handleCancel} visible={scannerVisible} animationType="slide" presentationStyle="fullScreen">
         <PresentationSafeAreaProvider>
-          <QRScannerScreen onInvalid={() => analyticsEvents.gatewayScanStep('invalid')} onScanned={handleScanned} onCancel={handleCancel} onChoosePhoto={handleChoosePhoto} />
+          <QRScannerScreen onInvalid={() => analyticsEvents.gatewayScanStep('invalid')} onScanned={handleScanned} onDesktop={scannerOptions?.onDesktop ? handleScanned : undefined} onCancel={handleCancel} onChoosePhoto={handleChoosePhoto} />
         </PresentationSafeAreaProvider>
       </Modal>
       <ConfirmationModal

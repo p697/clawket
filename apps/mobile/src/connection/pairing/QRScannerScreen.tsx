@@ -4,6 +4,7 @@ import { CameraView, BarcodeScanningResult } from 'expo-camera';
 import { useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { BorderWidth, ControlSize, FontSize, FontWeight, LineHeight, Motion, PresentationColor, Radius, Space } from '../../theme/tokens';
+import { desktopKey } from '../../web-access/desktop-ticket';
 import { parseQRPayload, QRScanResult } from './qrPayload';
 import { isBarcodeInsideScanFrame, type QrScanFrame } from './qr-scan-frame';
 import { ScannerReservedRegions, hasScannerReservedRegions } from './ScannerReservedRegions';
@@ -15,11 +16,11 @@ type Props = {
   /** Reads the QR from a saved image instead; the scanner stops before handing over. */
   onChoosePhoto?: () => void;
 } & (
-  | { onScanned: (result: QRScanResult) => void; onWebCode?: never }
-  | { onWebCode: (raw: string) => void; onScanned?: never }
+  | { onScanned: (result: QRScanResult) => void; onDesktop?: (key: string) => void; onWebCode?: never }
+  | { onWebCode: (raw: string) => void; onScanned?: never; onDesktop?: never }
 );
 
-export function QRScannerScreen({ onScanned, onWebCode, onCancel, onInvalid, onChoosePhoto }: Props): React.JSX.Element {
+export function QRScannerScreen({ onScanned, onDesktop, onWebCode, onCancel, onInvalid, onChoosePhoto }: Props): React.JSX.Element {
   const { t } = useTranslation('config');
   const frame = useSafeAreaFrame();
   const insets = useSafeAreaInsets();
@@ -125,6 +126,12 @@ export function QRScannerScreen({ onScanned, onWebCode, onCancel, onInvalid, onC
         onWebCode(result.data);
         return;
       }
+      const key = onDesktop && desktopKey(result.data);
+      if (key && onDesktop) {
+        setScanned(true);
+        onDesktop(key);
+        return;
+      }
       const parsed = parseQRPayload(result.data);
       if (parsed) {
         setScanned(true);
@@ -142,7 +149,7 @@ export function QRScannerScreen({ onScanned, onWebCode, onCancel, onInvalid, onC
         );
       }
     },
-    [onInvalid, onScanned, onWebCode, scanned, t],
+    [onInvalid, onScanned, onDesktop, onWebCode, scanned, t],
   );
 
   return (

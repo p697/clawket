@@ -4,6 +4,9 @@ import { ControlSize, FontSize, Motion, Radius, Space } from '../../theme/tokens
 import { ChoiceRow } from '../../components/ui/SetupPrimitives';
 import { OnboardingScreen, type OnboardingScreenProps } from './OnboardingScreen';
 
+const mockOpenGuide = jest.fn();
+jest.mock('../../utils/openExternalUrl', () => ({ openExternalUrl: (...args: unknown[]) => mockOpenGuide(...args) }));
+
 const mockLightColors = {
   canvas: '#FFFFFF',
   canvasGrouped: '#F5F5F7',
@@ -227,6 +230,18 @@ function createProps(overrides: Partial<OnboardingScreenProps> = {}): Onboarding
 }
 
 describe('OnboardingScreen', () => {
+  it('takes only the full desktop code and keeps the ordinary platform picker', () => {
+    const onDesktop = jest.fn();
+    const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onDesktop })} />);
+    fireEvent.press(view.getByTestId('onboarding-show-code'));
+    fireEvent.changeText(view.getByTestId('onboarding-desktop-code'), '123456');
+    expect(view.getByTestId('onboarding-desktop-submit').props.disabled).toBe(true);
+    fireEvent.changeText(view.getByTestId('onboarding-desktop-code'), 'ckd1-' + Array(8).fill('abcd').join('-'));
+    fireEvent.press(view.getByTestId('onboarding-desktop-submit'));
+    expect(onDesktop).toHaveBeenCalledWith('ABCD'.repeat(8));
+    expect(view.getByTestId('onboarding-change-code-backend')).toBeTruthy();
+  });
+
   it('opens installation choices from the welcome shortcut', () => {
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, showGuidesFirst: true })} />);
     expect(view.getByTestId('onboarding-doc-codex')).toBeTruthy();
@@ -363,7 +378,8 @@ describe('OnboardingScreen', () => {
 
   it('separates backend selection from pairing and returns without retaining a stale code', () => {
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined })} />);
-    expect(view.getByText('Connect your agent')).toBeTruthy();
+    fireEvent.press(view.getByTestId('onboarding-other-methods'));
+    expect(view.getByText('Connect a computer')).toBeTruthy();
     expect(view.queryByTestId('onboarding-pairing-code')).toBeNull();
     fireEvent.press(view.getByTestId('onboarding-backend-openclaw'));
     expect(view.getByTestId('onboarding-agent-prompt')).toBeTruthy();
@@ -391,6 +407,7 @@ describe('OnboardingScreen', () => {
   it('submits normalized manual codes with separate Hermes and Relay identities', () => {
     const onSubmitPairing = jest.fn();
     const view = render(<OnboardingScreen {...createProps({ onSubmitPairing, initialBackend: undefined })} />);
+    fireEvent.press(view.getByTestId('onboarding-other-methods'));
 
     fireEvent.press(view.getByTestId('onboarding-backend-hermes'));
     fireEvent.changeText(view.getByTestId('onboarding-pairing-code'), 'abc-234');
@@ -409,6 +426,7 @@ describe('OnboardingScreen', () => {
     // Production, no Debug Mode: the local model row is a first-class backend (owner decision 2026-09-19).
     const onPlatformChosen = jest.fn();
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onSubmitPairing, onPlatformChosen })} />);
+    fireEvent.press(view.getByTestId('onboarding-other-methods'));
     // Chooser order (owner decision 2026-09-26): products first, the user's own model server last.
     expect(view.getByTestId('onboarding-backends').props.children.map((cell: { props: { children: { props: { testID: string } } } }) => cell.props.children.props.testID))
       .toEqual(['onboarding-backend-openclaw', 'onboarding-backend-hermes', 'onboarding-backend-codex', 'onboarding-backend-claude-code', 'onboarding-backend-pi', 'onboarding-backend-deepseek-harness', 'onboarding-backend-local-model']);
@@ -762,6 +780,7 @@ describe('OnboardingScreen', () => {
     fireEvent.press(view.getByTestId('onboarding-scan-any-qr'));
     expect(onScanAnyQr).toHaveBeenCalledTimes(1);
 
+    fireEvent.press(view.getByTestId('onboarding-other-methods'));
     // A backend's own step keeps its footer scan; the header scan leaves with the chooser.
     fireEvent.press(view.getByTestId('onboarding-backend-hermes'));
     expect(view.queryByTestId('onboarding-scan-any-qr')).toBeNull();
@@ -786,6 +805,7 @@ describe('OnboardingScreen', () => {
 
   it('restores each backend default after switching platforms and preserves a draft across pairing methods', () => {
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined })} />);
+    fireEvent.press(view.getByTestId('onboarding-other-methods'));
     fireEvent.press(view.getByTestId('onboarding-backend-codex'));
     fireEvent.press(view.getByTestId('onboarding-show-code'));
     fireEvent.changeText(view.getByTestId('onboarding-pairing-code'), '123');
@@ -809,6 +829,7 @@ describe('OnboardingScreen', () => {
     const onSubmitPairing = jest.fn();
     const onPlatformChosen = jest.fn();
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onCopyCommand, onScanAnyQr, onSubmitPairing, onPlatformChosen })} />);
+    fireEvent.press(view.getByTestId('onboarding-other-methods'));
     expect(view.getByText('npx @p697/clawket@latest pair choose')).toBeTruthy();
     expect(view.queryByTestId('onboarding-pairing-method-agent')).toBeNull();
     fireEvent.press(view.getByTestId('onboarding-copy-command'));
@@ -834,6 +855,7 @@ describe('OnboardingScreen', () => {
   it('keeps a discovery code form intact when route progress echoes its selected backend', () => {
     const props = createProps({ initialBackend: undefined, onScanAnyQr: jest.fn() });
     const view = render(<OnboardingScreen {...props} />);
+    fireEvent.press(view.getByTestId('onboarding-other-methods'));
     fireEvent.press(view.getByTestId('onboarding-show-code'));
     fireEvent.press(view.getByTestId('onboarding-change-code-backend'));
     fireEvent.press(view.getByTestId('onboarding-code-backend-hermes'));
@@ -848,6 +870,8 @@ describe('OnboardingScreen', () => {
   it('keeps discovery out of Preview while preserving generic scanning', () => {
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, environment: 'preview', onScanAnyQr: jest.fn() })} />);
     expect(view.queryByTestId('onboarding-auto-detect')).toBeNull();
+    expect(view.queryByTestId('onboarding-desktop-setup')).toBeNull();
+    expect(view.getByTestId('onboarding-backends')).toBeTruthy();
     expect(view.getByTestId('onboarding-scan-any-qr')).toBeTruthy();
     const props = createProps({ initialBackend: undefined, onScanAnyQr: jest.fn() });
     view.rerender(<OnboardingScreen {...props} />);
@@ -859,7 +883,7 @@ describe('OnboardingScreen', () => {
   it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi'] as const)('pairs %s from the home code form without entering a platform guide', (kind) => {
     const onSubmitPairing = jest.fn();
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onSubmitPairing })} />);
-    expect(view.getByTestId('onboarding-auto-detect')).toBeTruthy();
+    expect(view.queryByTestId('onboarding-auto-detect')).toBeNull();
     expect(view.queryByTestId('onboarding-computer-choose')).toBeNull();
     fireEvent.press(view.getByTestId('onboarding-show-code'));
     expect(view.queryByTestId('onboarding-connect')).toBeNull();
@@ -875,6 +899,7 @@ describe('OnboardingScreen', () => {
 
   it('retains the home code draft across disclosure and clears it when entering a platform guide', () => {
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined })} />);
+    fireEvent.press(view.getByTestId('onboarding-other-methods'));
     fireEvent.press(view.getByTestId('onboarding-show-code'));
     fireEvent.press(view.getByTestId('onboarding-change-code-backend'));
     fireEvent.press(view.getByTestId('onboarding-code-backend-hermes'));
@@ -894,15 +919,20 @@ describe('OnboardingScreen', () => {
     const view = render(<OnboardingScreen {...screen} />);
     const chooser = view.getByTestId('onboarding-chooser');
     expect(chooser.props.children[0].props.testID).toBe('onboarding-connect-computer');
-    expect(chooser.props.children[1].props.testID).toBe('onboarding-backends');
+    expect(view.queryByTestId('onboarding-backends')).toBeNull();
+    expect(view.queryByTestId('onboarding-auto-detect')).toBeNull();
     const desktop = within(view.getByTestId('onboarding-connect-computer'));
-    expect(desktop.getByText('Open Clawket on your computer and choose “Connect phone”.')).toBeTruthy();
+    expect(desktop.getByText('Install Clawket Desktop')).toBeTruthy();
+    expect(desktop.getByText('On your computer, go to Devices & Connections → Connect phone and generate a code.')).toBeTruthy();
+    fireEvent.press(desktop.getByTestId('onboarding-desktop-setup'));
+    expect(mockOpenGuide).toHaveBeenCalledWith('https://github.com/p697/clawket/blob/main/docs/4.0/desktop-setup.md', expect.any(Function));
     expect(onScanAnyQr).not.toHaveBeenCalled();
     fireEvent.press(desktop.getByTestId('onboarding-scan-any-qr'));
     expect(onScanAnyQr).toHaveBeenCalledTimes(1);
     fireEvent.press(desktop.getByTestId('onboarding-show-code'));
     expect(desktop.getByTestId('onboarding-change-code-backend')).toBeTruthy();
-    expect(view.queryByText('Open Clawket on your computer and choose “Connect phone”.')).toBeNull();
+    expect(view.queryByTestId('onboarding-desktop-setup')).toBeNull();
+    fireEvent.press(view.getByTestId('onboarding-other-methods'));
     expect(view.getByTestId('onboarding-auto-detect')).toBeTruthy();
   });
 
@@ -918,6 +948,7 @@ describe('OnboardingScreen', () => {
 
   it('keeps the home detection block to a heading, the command and where to run it', () => {
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onScanAnyQr: jest.fn(), onCopyCommand: jest.fn() })} />);
+    fireEvent.press(view.getByTestId('onboarding-other-methods'));
     const detection = view.getByTestId('onboarding-auto-detect');
     // The heading names an alternative to the platforms above; the terminal itself asks which Agent to pair.
     const heading = within(detection).getByText('Or detect automatically');
@@ -1024,7 +1055,8 @@ describe('OnboardingScreen', () => {
       mockTheme = { scheme, colors: scheme === 'light' ? mockLightColors : mockDarkColors };
       const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined })} />);
       expect(flattenStyle(view.getByTestId('onboarding-screen').props.style).backgroundColor).toBe(mockTheme.colors.canvas);
-      expect(flattenStyle(view.getByText('Connect your agent').props.style)).toMatchObject({ fontSize: FontSize.display, color: mockTheme.colors.ink });
+      expect(flattenStyle(view.getByText('Connect a computer').props.style)).toMatchObject({ fontSize: FontSize.display, color: mockTheme.colors.ink });
+      fireEvent.press(view.getByTestId('onboarding-other-methods'));
       const choiceStyle = flattenStyle(view.getByTestId('onboarding-backend-openclaw').props.style);
       expect(choiceStyle.borderRadius).toBe(Radius.card);
       expect(choiceStyle).not.toHaveProperty('borderWidth');
@@ -1037,6 +1069,7 @@ describe('OnboardingScreen', () => {
 
   it('keeps title-only choices compact, the help under them and the open-source note after it', () => {
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined })} />);
+    fireEvent.press(view.getByTestId('onboarding-other-methods'));
     // Two columns of 52-point rows keep the official platforms above the home pairing actions.
     expect(flattenStyle(view.getByTestId('onboarding-backends').props.style)).not.toHaveProperty('gap');
     for (const kind of ['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model']) {

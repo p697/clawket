@@ -21,6 +21,7 @@ import {
   ScanLine,
   ChevronDown,
 } from 'lucide-react-native';
+import { desktopKey } from '../../web-access/desktop-ticket';
 import { CodePasteButton } from '../../connection/pairing/CodePasteButton';
 import { CLAWKET_GITHUB_REPO_URL } from '../../config/app-links';
 import { openExternalUrl } from '../../utils/openExternalUrl';
@@ -89,6 +90,7 @@ export type OnboardingScreenProps = Readonly<{
   onScanQr: (expectedBackendKind: PairableBackendKind) => void;
   /** The scanned QR names its own backend. */
   onScanAnyQr?: () => void;
+  onDesktop?: (key: string) => void;
   /** A product name under "No agent yet?" opened its install sheet. */
   onInstallGuideOpened?: (backendKind: InstallableBackendKind) => void;
   /** The product's own Windows install guide, for installers that run only on macOS and Linux. */
@@ -157,6 +159,7 @@ export function OnboardingScreen({
   onSubmitPairing,
   onScanQr,
   onScanAnyQr,
+  onDesktop,
   onInstallGuideOpened,
   onOpenWindowsInstall,
   onErrorAction,
@@ -188,6 +191,9 @@ export function OnboardingScreen({
   const [codeBackendSelected, setCodeBackendSelected] = useState(false);
   const [localModelEngine, setLocalModelEngine] = useState<LocalModelEngine>('llamacpp');
   const [localError, setLocalError] = useState(false);
+  const [desktopCode, setDesktopCode] = useState('');
+  const [otherMethods, setOtherMethods] = useState(false);
+  const desktopFirst = environment === 'production' && !showGuidesFirst;
   const [docsExpanded, setDocsExpanded] = useState(showGuidesFirst);
   // The install sheet keeps its product while it slides away; the revision restarts it on its recommended method.
   const [installBackend, setInstallBackend] = useState<InstallableBackendKind | null>(null);
@@ -257,7 +263,7 @@ export function OnboardingScreen({
       if (!keepForm) {
         formRevisionRef.current += 1;
         setPairingMethod(getDefaultPairingMethod(initialBackend));
-        setPairingCode(''); setCodeExpanded(false); setCodeBackendSelected(false);
+        setPairingCode(''); setDesktopCode(''); setCodeExpanded(false); setCodeBackendSelected(false);
       }
     }
   }, [initialBackend]);
@@ -286,7 +292,7 @@ export function OnboardingScreen({
     if (environmentRef.current === environment) return;
     environmentRef.current = environment;
     formRevisionRef.current += 1;
-    setPairingCode(''); setCodeExpanded(false); setCodeBackendSelected(false);
+    setPairingCode(''); setDesktopCode(''); setCodeExpanded(false); setCodeBackendSelected(false);
     setPlatformPickerOpen(false); Keyboard.dismiss();
   }, [environment]);
 
@@ -375,7 +381,7 @@ export function OnboardingScreen({
 
   const resetPairingStep = () => {
     formRevisionRef.current += 1;
-    setPairingCode(''); setLocalError(false); setAgentPromptExpanded(false);
+    setPairingCode(''); setDesktopCode(''); setLocalError(false); setAgentPromptExpanded(false);
     setCodeExpanded(false); setCodeBackendSelected(false); setPlatformPickerOpen(false); Keyboard.dismiss();
   };
   const goBack = () => {
@@ -413,9 +419,19 @@ export function OnboardingScreen({
   const pairingControls = <>
     {!codeVisible ? <Button testID={choosing ? 'onboarding-scan-any-qr' : 'onboarding-scan-qr'} label={t('Scan to connect')}
       icon={ScanLine} variant="neutral" size="lg" multiline haptic disabled={!scan} onPress={scan} /> : null}
+    {choosing && desktopFirst && codeExpanded && !codeBackendSelected && onDesktop ? <>
+      <FormTextInput testID="onboarding-desktop-code" value={desktopCode} onChangeText={setDesktopCode}
+        accessibilityLabel={t('Pairing code')} placeholder="CKD1-…" autoCapitalize="characters"
+        maxLength={64} autoCorrect={false} surface="quiet" />
+      <Button testID="onboarding-desktop-submit" label={t('Connect')} variant="neutral"
+        disabled={!desktopKey(desktopCode)} onPress={() => {
+          const key = desktopKey(desktopCode);
+          if (key) { setDesktopCode(''); Keyboard.dismiss(); onDesktop(key); }
+        }} />
+    </> : null}
     {choosing && codeExpanded ? <Button testID="onboarding-change-code-backend"
       label={codeBackendSelected ? backendLabel : t('Select platform')} variant="card" size="lg" multiline
-      icon={ChevronDown} disabled={pairingInFlight} onPress={() => { formRevisionRef.current += 1; Keyboard.dismiss(); setPlatformPickerOpen(true); }} /> : null}
+      icon={ChevronDown} disabled={pairingInFlight} onPress={() => { formRevisionRef.current += 1; Keyboard.dismiss(); setDesktopCode(''); setPlatformPickerOpen(true); }} /> : null}
     {codeVisible && (!choosing || codeBackendSelected) ? <View ref={keyboardReveal.anchorRef} testID="onboarding-keyboard-anchor" style={styles.keyboardAnchor} onLayout={keyboardReveal.measureAnchor}>
       <FormTextInput ref={codeInputRef} testID="onboarding-pairing-code" accessibilityLabel={t('Pairing code')} surface="quiet"
         trailing={choosing ? pasteButton : undefined}
@@ -433,7 +449,7 @@ export function OnboardingScreen({
     <View style={styles.alternatives}>
       {codeVisible
         ? <Button testID={choosing ? 'onboarding-hide-code' : 'onboarding-scan-qr'} label={choosing ? t('Back to scanning') : t('Scan to connect')} icon={ScanLine} variant="text"
-            onPress={choosing ? () => { formRevisionRef.current += 1; Keyboard.dismiss(); setCodeExpanded(false); } : scan} />
+            onPress={choosing ? () => { formRevisionRef.current += 1; Keyboard.dismiss(); setDesktopCode(''); setCodeExpanded(false); } : scan} />
         : <Button testID="onboarding-show-code" label={t('Enter pairing code')} variant="text" onPress={() => setCodeExpanded(true)} />}
     </View>
   </>;
@@ -453,7 +469,7 @@ export function OnboardingScreen({
         automaticallyAdjustContentInsets={false} keyboardDismissMode={isIPad ? 'on-drag' : 'interactive'}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Space.xl }]}
         keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <PageIntro title={choosing ? t('Connect your agent') : t('Connect {{backend}}', { backend: backendLabel })} />
+        <PageIntro title={choosing ? (desktopFirst ? t('Connect a computer') : t('Connect your agent')) : t('Connect {{backend}}', { backend: backendLabel })} />
         {shownError ? <ErrorBanner code={shownError.code} pairingReason={shownError.pairingReason} backendKind={backendKind}
           // Its action stays drawn during the attempt, so the banner keeps its size, but never starts a second one.
           onAction={onErrorAction ? (code) => { if (!pairingInFlight) onErrorAction(code); } : undefined} /> : null}
@@ -467,26 +483,41 @@ export function OnboardingScreen({
           {showGuidesFirst && guides}
           <View testID="onboarding-chooser" style={styles.chooser}>
             <View testID="onboarding-connect-computer" style={styles.computer}>
-              {environment === 'production' && !codeVisible
-                ? <Text style={styles.subtitle}>{t('Open Clawket on your computer and choose “Connect phone”.')}</Text>
-                : null}
+              {desktopFirst && !codeVisible ? <>
+                <FormStep number="01" title={t('Install Clawket Desktop')}>
+                  <Text style={styles.subtitle}>{t('Open Clawket on your computer and connect the agents it finds.')}</Text>
+                  <Button testID="onboarding-desktop-setup" variant="secondary" icon={ArrowUpRight} multiline
+                    accessibilityRole="link" label={t('Desktop setup guide')}
+                    onPress={() => { setLocalError(false); void openExternalUrl(
+                      CLAWKET_GITHUB_REPO_URL + '/blob/main/docs/4.0/desktop-setup.md', () => setLocalError(true),
+                    ); }} />
+                </FormStep>
+                <FormStep number="02" title={t('Connect your phone')}>
+                  <Text style={styles.subtitle}>{t('On your computer, go to Devices & Connections → Connect phone and generate a code.')}</Text>
+                </FormStep>
+              </> : null}
               {pairingControls}
             </View>
-            <View testID="onboarding-backends" style={styles.platformGrid}>
-              {chooserRows.map((row) => {
-                const kind = row.kind;
-                return <View key={kind} style={styles.platformCell}><ChoiceRow compact testID={`onboarding-backend-${kind}`} leading={<PlatformMark platform={kind} balanced size={Space.xxl} />} title={row.label} onPress={() => chooseBackend(kind)} /></View>;
-              })}
-            </View>
-            <View style={styles.chooserActions}>
-              {/* An alternative to the platforms above, not a next step: one heading, the command and where
-                  to run it (owner decision 2026-10-06); the terminal itself asks which Agent to pair. */}
-              {environment === 'production' ? <View testID="onboarding-auto-detect" style={styles.autoDetect}>
-                <Text accessibilityRole="header" style={styles.autoDetectTitle}>{t('Or detect automatically')}</Text>
-                <CommandBlock stacked command={PAIRING_CHOOSE_COMMAND} footer={t('Run in your computer’s terminal')} copied={copied}
-                  onCopy={onCopyCommand ? () => { void Promise.resolve(onCopyCommand(PAIRING_CHOOSE_COMMAND, { command: 'detect' })).then(flashCopied, () => setLocalError(true)); } : undefined} />
-              </View> : null}
-            </View>
+            {desktopFirst && <Button testID="onboarding-other-methods" label={t('Other ways to connect')}
+              accessibilityState={{ expanded: otherMethods }} icon={ChevronDown} variant="text" multiline
+              onPress={() => setOtherMethods((visible) => !visible)} />}
+            {(!desktopFirst || otherMethods) && <>
+              <View testID="onboarding-backends" style={styles.platformGrid}>
+                {chooserRows.map((row) => {
+                  const kind = row.kind;
+                  return <View key={kind} style={styles.platformCell}><ChoiceRow compact testID={`onboarding-backend-${kind}`} leading={<PlatformMark platform={kind} balanced size={Space.xxl} />} title={row.label} onPress={() => chooseBackend(kind)} /></View>;
+                })}
+              </View>
+              <View style={styles.chooserActions}>
+                {/* An alternative to the platforms above, not a next step: one heading, the command and where
+                    to run it (owner decision 2026-10-06); the terminal itself asks which Agent to pair. */}
+                {environment === 'production' ? <View testID="onboarding-auto-detect" style={styles.autoDetect}>
+                  <Text accessibilityRole="header" style={styles.autoDetectTitle}>{t('Or detect automatically')}</Text>
+                  <CommandBlock stacked command={PAIRING_CHOOSE_COMMAND} footer={t('Run in your computer’s terminal')} copied={copied}
+                    onCopy={onCopyCommand ? () => { void Promise.resolve(onCopyCommand(PAIRING_CHOOSE_COMMAND, { command: 'detect' })).then(flashCopied, () => setLocalError(true)); } : undefined} />
+                </View> : null}
+              </View>
+            </>}
             {!showGuidesFirst && guides}
           </View>
           <View testID="onboarding-open-source" style={styles.openSource}>

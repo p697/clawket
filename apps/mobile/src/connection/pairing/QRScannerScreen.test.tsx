@@ -356,3 +356,18 @@ it('keeps the web scanner inside the measured cutout without invoking normal pai
   expect(onWebCode).toHaveBeenCalledTimes(1);
   expect(onWebCode).toHaveBeenCalledWith(code);
 });
+
+it('delivers a desktop ticket once through the generic scanner inside the cutout', () => {
+  const onDesktop = jest.fn();
+  const onScanned = jest.fn();
+  const view = render(<QRScannerScreen onScanned={onScanned} onDesktop={onDesktop} onCancel={jest.fn()} />);
+  measure(view);
+  const code = 'CKD1-' + Array(8).fill('ABCD').join('-');
+  emit(view, barcode(code, 5, 30));
+  expect(onDesktop).not.toHaveBeenCalled();
+  emit(view, barcode(code));
+  emit(view, barcode(code));
+  expect(onDesktop).toHaveBeenCalledTimes(1);
+  expect(onDesktop).toHaveBeenCalledWith('ABCD'.repeat(8));
+  expect(onScanned).not.toHaveBeenCalled();
+});

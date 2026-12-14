@@ -2,6 +2,23 @@
 
 The trusted main process bundles `apps/bridge-cli/src/desktop/host.ts` separately from the published CLI. It shares the installed Bridge’s state layout, native owner locks, protocol and phone pairing format. A fresh installation needs no global Clawket CLI. The selected Agent must be installed and signed in on that computer. Claude Desktop’s own sign-in does not authenticate the Claude Code SDK.
 
+## Desktop-first pairing (2026-12-14)
+
+[Setup guide](desktop-setup.md). The old phone chooser routed to one Registry. The host already discovers six backends and binds per-project and per-device owners. A computer is now the entry point for authorizing a set of those connections. It is not a new backend, a shared credential, or an entitlement identifier. Desktop and web have no subscription gate. The phone keeps its existing one free connection and Pro for additional connections.
+
+1. Discovery attaches to healthy existing owners. One explicit action starts eligible local scopes serially. Skip unknown ownership, unavailable login, missing Pi project, remote peers and reconnecting rows. Check the new inventory after attempts. No implicit invitation, chat send or widening of saved project scope.
+2. The owner selects up to 12 connected local scopes. The trusted main process checks the catalog and connection generation and creates a random 160-bit CKD1 ticket. Scan or enter the full ticket within 90 seconds. Six digits compare screens only. The existing encrypted single-guest device rendezvous uses the fixed device origin and the enroll lane. A joined room lasts at most five minutes. The browser never receives this authority.
+3. The only allowed calls are desktop.list once (backend and optional project basename) and desktop.invite once per listed index, serialized. No paths, conversation history or reusable secrets. A web delegation cannot invoke these operations. Closing the panel, replacement, renderer loss, expiry, quit or loss of a selected socket retires the room. Discard late results. Closing cannot undo an invitation already delivered or revoke an already claimed connection.
+4. The phone confirms the set. Free users choose one available slot. Pro users can deselect any item. Recheck before requesting each invitation and before dispatching its claim. Require the expected official production Registry, transport and backend. Each result follows the existing validate, claim, validate, save, activate and probe path. Keep partial successes. Never replay an uncertain claim. The existing [foreground watcher limits](live-connections.md) still apply. A saved connection is not proof of live inference.
+5. Web access retains the separate [temporary grant](web-service.md). One explicit selection suggests one concrete main or recent conversation per eligible local connection. Recheck the list before authorization. Changes clear send permission. Never infer permission for other or future chats. No Pro check on desktop or web.
+
+### Remaining gaps
+
+- This is a snapshot. Newly installed Agents require a new invitation. Durable computer trust, per-phone removal across unrelated Registries and automatic enrollment of future projects would need a separate device identity and revocation design.
+- OpenClaw and Hermes still require configured official Relay owners for phone access. A clean computer needs guided owner bootstrap and health verification before those paths can match packaged coding Agents. Never replace a CLI owner or infer permission to restart Hermes from inventory. Local model servers remain in the manual flow.
+- A desktop installer needs a separate distribution decision. The mobile link targets checked-in setup instructions. Preserve CLI and individual QR fallback for existing installations.
+- Verify with the desktop local-agents and web-link tests, mobile desktop-pairing, QRScannerScreen, GatewayScannerContext and Onboarding tests. Local web:smoke uses real WebSockets with simulated Agents and no live claims. For device acceptance use a new profile and two authorized Agents, verify one free choice, partial success, Pro multi-select, reconnection after restart and browser revocation.
+
 ## Recovery
 
 A local client admits up to 15 ordinary requests plus one serialized health probe. A probe rejected locally by backpressure leaves the socket intact without extending its health deadline. A failed or timed-out round trip still retires it. A lost host child rejects pending RPCs, retires all device epochs and revokes outgoing grants. After confirmed exit, only inventory can start a fresh child. Repeated early exits use a 1–30 second backoff. Discovery never restarts an Agent or repeats an interrupted send. Hiding or quitting the window never initiates recovery.

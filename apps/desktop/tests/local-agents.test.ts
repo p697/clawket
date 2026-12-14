@@ -1,0 +1,39 @@
+import { it, expect } from 'vitest';
+import { startLocal, webSelection } from '../src/local-agents';
+import { type Agent, type Thread, identity } from '../src/model';
+
+const device = (id: string, extra: Partial<Agent> = {}): Agent => ({
+  id, backend: 'codex', label: 'Codex', installed: true, connected: false, issue: 'stopped',
+  sessions: [], projects: [], create: false, images: false, ...extra,
+});
+const row = (id: string, key: string, updated: number, extra: Partial<Thread> = {}): Thread => ({
+  id, key, updated, active: false, preview: '', title: key, mode: 'send', ...extra,
+});
+it('starts only eligible local scopes, serially, even when one refuses', async () => {
+  const events: string[] = [];
+  await startLocal([device('codex'), device('pi', { backend: 'pi' }),
+    device('peer-x', { machine: 'elsewhere' }), device('broken', { issue: 'unverified' }),
+    device('running', { connected: true }), device('missing', { installed: false }),
+    device('recovering', { reconnecting: true }), device('pi:saved', { backend: 'pi', project: 'work' }),
+    device('openclaw', { backend: 'openclaw' })], async id => {
+    events.push(id);
+    await Promise.resolve();
+    events.push('end');
+    if (id === 'codex') throw Error();
+  });
+  expect(events).toEqual(['codex', 'end', 'pi:saved', 'end', 'openclaw', 'end']);
+});
+it('suggests only actual local main and recent scopes without silently truncating a grant', () => {
+  const here = { connected: true, issue: undefined };
+  const recent = row('codex', 'new', 2);
+  const main = row('hermes', 'main', 0, { direct: 'main', nativeMain: true });
+  expect(webSelection([
+    device('codex', { ...here, sessions: [row('codex', 'old', 1), recent, row('codex', 'OpenClaw conversation x', 3)] }),
+    device('hermes', { ...here, backend: 'hermes', sessions: [row('hermes', 'other', 10), main] }),
+    device('openclaw', { ...here, backend: 'openclaw', sessions: [row('openclaw', 'other', 1)] }),
+    device('peer-x', { ...here, machine: 'elsewhere', sessions: [row('peer-x', 'private', 1)] }),
+    device('cached', { sessions: [row('cached', 'private', 1)] }),
+  ])).toEqual([identity(recent), identity(main)]);
+  expect(webSelection(Array.from({ length: 13 }, (_, i) =>
+    device(String(i), { ...here, sessions: [row(String(i), 'x', 1)] })))).toEqual([]);
+});

@@ -26,6 +26,8 @@ import type { Guest } from '../../mobile/src/web-access/guest';
 import { useConnection, Failure, reason } from './client';
 import { Avatar, Empty, Conversation } from './conversation';
 import { Popup } from './elements';
+import { startable, startLocal, webSelection } from './local-agents';
+import { PhonePanel } from './phone-panel';
 import { WebPanel, LinkedPhone } from './web-panel';
 import { Brand, WelcomePanel } from './brand';
 import { AgentFilters, InboxEntry } from './inbox-view';
@@ -121,7 +123,6 @@ type Modal =
   | 'forward'
   | 'nav'
   | 'computers';
-type Invite = { image: string; code?: string; expiresAt?: string };
 function ChooseProject({
   agent,
   back,
@@ -238,7 +239,6 @@ function Home({
   >({});
   const [more, extras] = useState<string[]>([]);
   const [allowWrite, permit] = useState(false);
-  const [invite, qr] = useState<Invite>();
   const [ip, address] = useState('');
   const [ticket, issued] = useState<{ invitation: string; expires: number; id: string }>();
   const [incoming, paste] = useState('');
@@ -313,12 +313,12 @@ function Home({
   }, [rostered.length, computers.length]);
   const needsSetup = local && !started.current && !rostered.length && !computers.length;
   useEffect(() => {
-    if (grants.length || invite || ticket || data.webPhones?.length) {
+    if (grants.length || ticket || data.webPhones?.length) {
       time(Date.now());
       const id = setInterval(() => time(Date.now()), 1000);
       return () => clearInterval(id);
     }
-  }, [grants.length, invite, ticket, data.webPhones?.length]);
+  }, [grants.length, ticket, data.webPhones?.length]);
   useEffect(() => {
     if (!selected && thread) pick(addressOf(thread));
     for (const t of sessions) {
@@ -471,7 +471,6 @@ function Home({
     paste('');
     show(undefined);
     warn('');
-    qr(undefined);
     permit(false);
     select('');
     sendTo('');
@@ -493,7 +492,6 @@ function Home({
     approvalVersion.current = data.connections ?? 0;
     close();
     show(m);
-    if (m === 'invite' && locals.length === 1) select(locals[0].id);
     if (
       m === 'create' &&
       !direct.length &&
@@ -561,8 +559,25 @@ function Home({
   const here = agents.filter((a) => !a.machine);
   const available = here.filter((a) => a.connected || a.installed || a.reconnecting);
   const missing = here.filter((a) => !available.includes(a));
+  const candidates = startable(available);
   const devices = (
     <div className="stack">
+      {candidates.length > 1 && (
+        <button className="primary wide" disabled={working} onClick={() => run(async () => {
+          const intent = navigation.current;
+          await startLocal(candidates, (id) => api('start', { id }));
+          const next = await refresh(true);
+          if (intent !== navigation.current) return;
+          const pending = candidates.filter(a => !next.agents.some(b =>
+            !b.machine && a.id === b.id && b.connected && !b.issue));
+          if (pending.length) {
+            if (next.agents.some(a => a.connected)) panel('devices');
+            warn(pending.map(a => names[a.backend]).join('、') + ' 还没就绪，请逐项检查。');
+          } else if (modal === 'devices') close();
+        })}>
+          连接本机的 {candidates.length} 个 Agent
+        </button>
+      )}
       {available.map((a) => (
         <button
           key={a.id}
@@ -628,15 +643,22 @@ function Home({
     change: (target: string, additional: string[]) => void,
   ) {
     const available = [...direct, ...writableSources.filter((t) => t.direct !== 'main')];
+    const suggested = modal === 'web' ? webSelection(locals) : [];
     const other = available.filter((t) => identity(t) !== target && !additional.includes(identity(t)));
+    const describe = (t?: Thread) => t
+      ? [names[lookup(t).backend], t.project?.name, t.direct === 'main' ? '主对话' : t.title].filter(Boolean).join(' · ')
+      : '对话不可用';
     const options = (items: Thread[]) =>
       items.map((t) => (
         <option value={identity(t)} key={identity(t)}>
-          {names[lookup(t).backend]} · {t.project?.name} {t.direct === 'main' ? '主对话' : t.title}
+          {describe(t)}
         </option>
       ));
     return (
       <>
+        {suggested.length > 1 && <button className="secondary" onClick={() => change(suggested[0], suggested.slice(1))}>
+          选取 {suggested.length} 个 Agent 的主对话或最近对话（各一条）
+        </button>}
         <select aria-label="允许访问的对话" value={target} onChange={(e) => change(e.target.value, [])}>
           <option value="">选择一条对话</option>
           {options(available)}
@@ -655,7 +677,7 @@ function Home({
                 }
               >
                 <span className="fill">
-                  {available.find((t) => identity(t) === k)?.title || '对话不可用'}
+                  {describe(available.find(t => identity(t) === k))}
                 </span>
                 移除
               </button>
@@ -754,7 +776,7 @@ function Home({
         <WelcomePanel title={available.length ? '连接你的 Agent' : '从这台电脑开始'}>
           <p>
             {available.length
-              ? '连接后可以查看已有对话，不会自动发送消息。'
+              ? '已检测到本机的 Agent。连接后就能聊天，手机和网页需要另行授权。'
               : '先打开 ChatGPT 里的 Codex，或在 Claude 里进入 Code 并登录。也可以接入另一台电脑。'}
           </p>
           {devices}
@@ -1582,63 +1604,9 @@ function Home({
                 )}
               </>
             )}
-            {modal === 'invite' &&
-              (invite ? (
-                <div className="scan">
-                  <p>在手机打开 Clawket，选择扫码连接 {chosen && names[chosen.backend]}。</p>
-                  {invite.expiresAt && Date.parse(invite.expiresAt) <= now ? (
-                    <button onClick={() => qr(undefined)}>已过期，重新生成</button>
-                  ) : (
-                    <>
-                      <img alt="配对二维码" src={invite.image} />
-                      {invite.code && <div className="code">{invite.code}</div>}
-                    </>
-                  )}
-                  {invite.code && <p>无法扫码？在手机上选择相同的 Agent，输入上方配对码。</p>}
-                  <button className="secondary" onClick={close}>
-                    关闭配对码
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <p>
-                    选择手机要连接的 Agent。连接后请保持电脑唤醒，Mac
-                    上关掉窗口仍可使用，退出应用会断开内嵌服务。
-                  </p>
-                  {locals.map((a) => (
-                    <button
-                      key={a.id}
-                      className="choice"
-                      aria-pressed={which === a.id}
-                      onClick={() => select(a.id)}
-                    >
-                      <Avatar agent={a} />
-                      <span className="fill">
-                        {names[a.backend]}
-                        {a.project ? ' · ' + a.project : ''}
-                      </span>
-                      {which === a.id && <Check />}
-                    </button>
-                  ))}
-                  <p>
-                    生成新码会让上一个未使用的码失效。官方服务最多保留 8
-                    台设备的凭据，超出后最早的设备需重新配对。
-                  </p>
-                  <button
-                    className="primary wide"
-                    disabled={!chosen}
-                    onClick={() =>
-                      run(async () => {
-                        qr(await api<Invite>('invite', { id: which, epoch: chosen?.epoch }));
-                        time(Date.now());
-                      })
-                    }
-                  >
-                    <QrCode />
-                    生成配对码
-                  </button>
-                </>
-              ))}
+            {modal === 'invite' && local && (
+              <PhonePanel status={data.pairing} agents={locals} connections={approvalVersion.current} run={run} close={close} />
+            )}
             {modal === 'others' && current && main && (
               <>
                 {current.create && (

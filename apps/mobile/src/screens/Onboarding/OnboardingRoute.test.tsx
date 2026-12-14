@@ -23,6 +23,9 @@ const mockClipboardGetString = jest.fn(async () => '123456');
 const mockOpenUrl = jest.fn(async (_url: string) => true);
 const mockShowNoticeAlert = jest.fn();
 
+const mockDesktop = jest.fn();
+jest.mock('./DesktopPairing', () => ({ DesktopPairing: (props: unknown) => { mockDesktop(props); return null; } }));
+
 jest.mock('./WelcomeScreen', () => ({ WelcomeScreen: () => null }));
 
 jest.mock('react-native', () => {
@@ -120,6 +123,23 @@ function connectionSnapshot(input: {
 }
 
 describe('OnboardingRoute', () => {
+  it('opens desktop review only in Production and drops a scanner result delivered in Preview', () => {
+    const props = createProps();
+    const view = render(<OnboardingRoute {...props} />);
+    act(() => mockScreenProps!.onScanAnyQr!());
+    const deliver = mockScanner.openGatewayScanner.mock.calls[0][0].onDesktop;
+    mockApp.debugMode = true;
+    view.rerender(<OnboardingRoute {...props} />);
+    act(() => deliver('ABCD'.repeat(8)));
+    expect(mockDesktop).not.toHaveBeenCalled();
+    mockApp.debugMode = false;
+    view.rerender(<OnboardingRoute {...props} />);
+    act(() => mockScreenProps!.onScanAnyQr!());
+    act(() => mockScanner.openGatewayScanner.mock.calls[1][0].onDesktop('ABCD'.repeat(8)));
+    expect(mockDesktop).toHaveBeenCalledWith(expect.objectContaining({ isPro: false }));
+    expect(mockConnectBackendPairingPayload).not.toHaveBeenCalled();
+  });
+
   it('navigates to the independent direct setup page', () => {
     const props = createProps();
     render(<OnboardingRoute {...props} />);

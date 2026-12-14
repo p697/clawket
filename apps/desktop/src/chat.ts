@@ -6,6 +6,7 @@ import { Archive } from './archive';
 import { Live } from './live';
 import { Links, interfaces } from './links';
 import { Access, Denied } from './access';
+import { PhonePairing } from './phone-pairing';
 import { WebDevices } from './web-devices';
 import type { SocketFactory } from '../../mobile/src/web-access/guest';
 import {
@@ -35,6 +36,7 @@ export class Chat {
   readonly access = new Access();
   readonly live = new Live();
   readonly web: WebDevices;
+  readonly pairing = new PhonePairing(() => this.changed());
   readonly links: Links = new Links(
     this.access,
     (token, params) => this.handle(token, params, ''),
@@ -88,6 +90,7 @@ export class Chat {
   // before a replacement can reuse the same connection and session names.
   disconnected(id?: string) {
     this.connections++;
+    this.pairing.disconnected(id);
     this.web.disconnected(id);
     if (id) this.epochs.set(id, this.connections);
     else {
@@ -255,6 +258,16 @@ export class Chat {
       return {};
     }
 
+    if (local && op === 'cancelDesktopPair') {
+      this.pairing.cancel(body.pairing);
+      return {};
+    }
+    if (local && op === 'desktopPair') {
+      const generation = this.generation;
+      const agents = await this.agents();
+      if (generation !== this.generation || body.connections !== this.connections) throw new Denied();
+      return this.pairing.open(body.ids, agents, this.host, this.actions.socket);
+    }
     if (local && op === 'cancelEnrollment') {
       this.web.cancel(str(body.enrollment));
       return {};
@@ -321,7 +334,7 @@ export class Chat {
               .list()
               .map((g) => ({ ...g, peer: this.links.hosting(g.id), webCode: this.web.code(g.id) }))
           : [],
-        ...(local && { webPhones: this.web.list() }),
+        ...(local && { webPhones: this.web.list(), pairing: this.pairing.status() }),
         version,
         ...(local && { connections: this.connections }),
         ...(local
