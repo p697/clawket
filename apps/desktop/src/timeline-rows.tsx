@@ -4,8 +4,7 @@ import {
   Clock3,
   Ellipsis,
   CloudOff,
-  ChevronRight,
-  CheckCheck,
+  RotateCcw,
   Forward,
   FileText,
   ImageIcon,
@@ -20,6 +19,17 @@ import { shortTime, shortDay } from './inbox';
 import { PacedBubble, type StreamSeed } from './stream';
 import { THREAD_TIME_GAP_MS, formatThreadTimestamp } from '../../mobile/src/screens/Thread/timestamps';
 import { timeLineBefore, type TimeCursor } from './rhythm';
+import type { Turn } from './work';
+import { WorkReceipt } from './work-record';
+
+/** Where turns fold into the timeline: hidden rows, receipts and system events, by row index. */
+export type WorkLayout = {
+  folded: Set<number>;
+  after: Map<number, Turn>;
+  events: Map<number, { label: string; turn: Turn }>;
+  open?: string;
+  earlier: boolean;
+};
 
 export const readingClass = (text: string) => (text.length >= 560 ? 'reply long' : 'reply');
 
@@ -92,54 +102,6 @@ export const imageSource = (i: FilePart) =>
   i.content && /^image\/(png|jpeg|webp|gif)$/.test(i.mimeType)
     ? 'data:' + i.mimeType + ';base64,' + i.content
     : undefined;
-// Keep large outputs and JSON serialization out of the collapsed timeline.
-function Step({ message, single }: { message: ChatMessage; single: boolean }) {
-  const [open, setOpen] = useState(false);
-  const { tool } = message;
-  return (
-    <details className={single ? 'steps' : undefined} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        {tool?.name === 'read' ? '读取文件' : tool?.name || '工具'} ·{' '}
-        {
-          {
-            running: '进行中',
-            error: '出错',
-            success: '已完成',
-            unknown: '记录',
-          }[tool?.status || 'unknown']
-        }
-        <ChevronRight />
-      </summary>
-      {open && (
-        <pre>
-          {[tool?.summary, tool?.input, tool?.output ?? message.text]
-            .filter(Boolean)
-            .map((x) => (typeof x === 'string' ? x : JSON.stringify(x, null, 2)))
-            .join('\n')}
-        </pre>
-      )}
-    </details>
-  );
-}
-
-function Steps({ group }: { group: ChatMessage[] }) {
-  const [open, setOpen] = useState(false);
-  if (group.length === 1) return <Step message={group[0]} single />;
-  const failed = group.some((m) => m.tool?.status === 'error');
-  const running = group.some((m) => m.tool?.status === 'running');
-  const done = group.every((m) => m.tool?.status === 'success');
-  return (
-    <details className="steps" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        {done ? <CheckCheck /> : running ? <span className="pulse" /> : null}
-        {failed ? '有步骤出错 · ' : running ? '执行中 · ' : done ? '已完成 ' : '工具调用 · '}
-        {group.length} 个步骤 <ChevronRight />
-      </summary>
-      {open && group.map((m, i) => <Step key={m.id + ':' + i} message={m} single={false} />)}
-    </details>
-  );
-}
-
 // Show actions beside a short bubble's last line, or under a reply that
 // fills the reading measure. Keep them inside the visible scrollport, where
 // a pointer or a touch can still reach them.
@@ -167,6 +129,7 @@ export type RowActions = {
   forward(text: string): void;
   copy(message: ChatMessage): void;
   reply(text: string): void;
+  record(turn: Turn): void;
 };
 type Props = {
   all: HistoryMessage[];
@@ -174,6 +137,7 @@ type Props = {
   seed: RefObject<StreamSeed>;
   /** The newest saved reply is still being written. */
   liveTail: boolean;
+  work: WorkLayout;
   questions?: History['questions'];
   actions: RefObject<RowActions>;
   local: boolean;
@@ -193,6 +157,7 @@ export const TimelineRows = memo(function TimelineRows({
   all,
   seed,
   liveTail,
+  work,
   questions,
   actions,
   local,
@@ -224,8 +189,36 @@ export const TimelineRows = memo(function TimelineRows({
     return JSON.stringify([id, n]);
   };
   const cursor: TimeCursor = { day: '', time: 0 };
+  const receiptAfter = (i: number) => {
+    const turn = work.after.get(i);
+    if (!turn) return;
+    lines.push(
+      <WorkReceipt
+        key={rowKey('work-' + turn.key)}
+        turn={turn}
+        earlier={work.earlier}
+        open={work.open === turn.key}
+        toggle={() => actions.current.record(turn)}
+      />,
+    );
+  };
   for (let i = 0; i < all.length; i++) {
+    receiptAfter(i - 1);
     const m = all[i];
+    // Steps and narration live in the work record; only what was said stays here.
+    if (work.folded.has(i) || m.role === 'tool') continue;
+    const event = work.events.get(i);
+    if (event) {
+      lines.push(
+        <div className="sysEvent" key={rowKey(m.id)}>
+          <button onClick={() => actions.current.record(event.turn)} title="查看原文和工作记录">
+            <RotateCcw aria-hidden="true" />
+            {event.label}
+          </button>
+        </div>,
+      );
+      continue;
+    }
     const stamp = dateFor(m);
     if (timeLineBefore(cursor, m, stamp)) {
       lines.push(
@@ -250,12 +243,6 @@ export const TimelineRows = memo(function TimelineRows({
           )}
         </div>,
       );
-      continue;
-    }
-    if (m.role === 'tool') {
-      const start = i;
-      while (all[i + 1]?.role === 'tool' && (!dateFor(all[i + 1]) || dateFor(all[i + 1]) === stamp)) i++;
-      lines.push(<Steps key={rowKey(m.id)} group={all.slice(start, i + 1)} />);
       continue;
     }
     if (
@@ -383,5 +370,6 @@ export const TimelineRows = memo(function TimelineRows({
       </article>,
     );
   }
+  receiptAfter(all.length - 1);
   return lines;
 });

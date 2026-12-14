@@ -70,6 +70,9 @@ import {
 } from './timeline-scroll';
 import { Question, ApprovalCard } from './questions';
 import { PacedBubble, type StreamSeed } from './stream';
+import { buildTurns, findTurn, type Turn } from './work';
+import { LiveWork, WorkRecord } from './work-record';
+import type { WorkLayout } from './timeline-rows';
 
 export const Avatar = ({ agent }: { agent: Agent }) => (
   <span className={'avatar ' + agent.backend}>
@@ -204,6 +207,9 @@ export function Conversation({
   const [h, set] = useState<History>();
   const [pages, prepend] = useState<HistoryMessage[]>([]);
   const [cursor, older] = useState<string>();
+  // The work record follows one turn by every identity its rows are known by.
+  const recordPin = useRef<Set<string>>(new Set());
+  const [recording, setRecording] = useState(0);
   const [joining, join] = useState<string>();
   const [pageError, setPageError] = useState('');
   const [loadingPage, setLoadingPage] = useState(false);
@@ -682,6 +688,11 @@ export function Conversation({
         await navigator.clipboard.writeText(m.text);
         copy(m.id);
       }),
+    record: (turn) => {
+      if (recording && recordTurn?.key === turn.key) return setRecording(0);
+      recordPin.current = new Set(turn.ids);
+      setRecording((n) => (n < 0 ? 1 : n) + 1);
+    },
     reply: (text) => {
       const quote = '> ' + text.replaceAll('\n', '\n> ') + '\n\n' + draft.text;
       if (quote.length > 65536) return warn('这段引用太长，请复制需要的部分。');
@@ -694,6 +705,29 @@ export function Conversation({
     actions.current = events;
   });
   const active = t.active || !!h?.run;
+  const turns = useMemo(() => buildTurns(all, active), [all, active]);
+  const liveTurn = active ? turns.find((turn) => turn.live) : undefined;
+  const recordTurn = recording ? findTurn(turns, recordPin.current) : undefined;
+  useEffect(() => {
+    if (recordTurn) for (const id of recordTurn.ids) recordPin.current.add(id);
+    else if (recording && h) setRecording(0);
+  }, [recordTurn, recording, h]);
+  const work = useMemo<WorkLayout>(() => {
+    const layout: WorkLayout = {
+      folded: new Set(),
+      after: new Map(),
+      events: new Map(),
+      open: recordTurn?.key,
+      earlier: !!cursor,
+    };
+    for (const turn of turns) {
+      turn.folded.forEach((row) => layout.folded.add(row));
+      for (const e of turn.entries) if (e.type === 'event') layout.events.set(e.row, { label: e.label, turn });
+      if (!turn.live) layout.after.set(turn.anchor >= 0 ? turn.anchor : turn.last, turn);
+    }
+    return layout;
+  }, [turns, recordTurn?.key, cursor]);
+  const liveStepRunning = !!liveTurn?.steps.some((step) => step.status === 'running');
   const deciding = !!(h?.questions.length || h?.approvals.length);
   const tail = all.at(-1);
   const streaming = h?.run?.text ? withoutAppDirectives(h.run.text) : '';
@@ -732,7 +766,7 @@ export function Conversation({
   ]);
   return (
     <section
-      className="conversation"
+      className={'conversation' + (recordTurn ? ' recording' : '')}
       aria-labelledby="chat-title"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
@@ -746,6 +780,7 @@ export function Conversation({
         attach(e.dataTransfer.files);
       }}
     >
+      <div className="chatMain">
       <header className="chatbar">
         <button className="back" aria-label="返回对话" onClick={back}>
           <ArrowLeft />
@@ -915,6 +950,7 @@ export function Conversation({
             ))}
           <TimelineRows
             all={all}
+            work={work}
             questions={h?.questions}
             actions={actions}
             local={local}
@@ -938,17 +974,23 @@ export function Conversation({
                     : 'unknown'
             }
           />
-          {streaming && !inHistory && (
+          {streaming && !inHistory && !liveStepRunning && (
             <article className={'stream ' + readingClass(streaming)} aria-label="正在回复">
               <PacedBubble text={streaming} live seed={seed} />
             </article>
           )}
-          {progress && !streaming && (
-            <div className={'live' + (!active ? ' sending' : '')} role="status">
-              <span className="pulse" aria-hidden="true" />
-              {active ? '正在处理' : draft.pending ? '正在发送' : '等待回复'}
-            </div>
-          )}
+          {(progress || (active && deciding && !offline && !stale)) &&
+            (!streaming || inHistory || liveStepRunning) && (
+              <LiveWork
+                turn={liveTurn}
+                all={all}
+                said={liveStepRunning ? streaming : undefined}
+                thought={h?.run?.thought}
+                waiting={deciding}
+                sending={!active}
+                open={liveTurn ? () => actions.current.record(liveTurn) : undefined}
+              />
+            )}
           {(!local || agent.machine) && t.attention && (
             <p className="note">请回到 {machine} 处理这条请求。</p>
           )}
@@ -1202,6 +1244,16 @@ export function Conversation({
           </>
         )}
       </footer>
+      </div>
+      {recordTurn && (
+        <WorkRecord
+          key={recording}
+          turn={recordTurn}
+          all={all}
+          earlier={!!cursor}
+          close={() => setRecording(0)}
+        />
+      )}
       {outline.length > 0 && <Outline entries={outline} close={() => showOutline([])} jump={jumpTo} />}
       {searching && canFind && (
         <Popup stable title="查找聊天记录" close={() => search(false)}>

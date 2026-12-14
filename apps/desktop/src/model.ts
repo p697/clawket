@@ -101,7 +101,7 @@ export type History = {
   approvals: Approval[];
   questions: AgentQuestion[];
   partial: boolean;
-  run?: { runId: string; text: string; stoppable: boolean };
+  run?: { runId: string; text: string; stoppable: boolean; thought?: string };
   cursor?: string;
   before?: string;
   transcript?: string;
