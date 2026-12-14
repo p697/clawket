@@ -85,7 +85,11 @@ async function boot() {
     },
   });
   diagnostic('window');
-  win.webContents.on('render-process-gone', () => diagnostic('render_failed'));
+  win.webContents.on('render-process-gone', () => {
+    chat.pairing.disconnected();
+    diagnostic('render_failed');
+  });
+  win.webContents.on('did-start-loading', () => chat.pairing.disconnected());
   isolated.webRequest.onBeforeSendHeaders((details, cb) => {
     if (
       details.webContentsId === win.webContents.id &&
@@ -134,6 +138,7 @@ async function boot() {
     reading.flush();
     cat?.close();
     cat = undefined;
+    chat.pairing.disconnected();
     chat.web.disconnected();
     chat.links.close();
     server.close();

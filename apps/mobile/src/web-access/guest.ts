@@ -40,7 +40,7 @@ export function joinRoom(
       if (!opened || !active || pending.size >= 16) throw Error('unavailable');
       const id = ++next;
       return new Promise<Reply>((resolve, reject) => {
-        const timeout = setTimeout(() => fail(id), lane === 'visit' ? 60_000 : 20_000);
+        const timeout = setTimeout(() => fail(id), lane === 'visit' || (lane === 'enroll' && op === 'desktop.invite') ? 60_000 : 20_000);
         pending.set(id, { resolve, reject, timeout });
         try {
           active!.send({ id, op, args });

@@ -14,6 +14,8 @@ import {
   visitWindow,
   type Lane,
 } from '../../mobile/src/web-access/channel';
+import { desktopKey, desktopChoices } from '../../mobile/src/web-access/desktop-ticket';
+import { pairDesktop } from '../../mobile/src/connection/pairing/desktop-pairing';
 import { joinRoom, type Guest } from '../../mobile/src/web-access/guest';
 import { ask, parseComputer, reviewComputer, reviewVisits } from '../../mobile/src/web-access/phone';
 
@@ -161,6 +163,7 @@ function fixture() {
     return { id, key, page, client: await page.ready };
   }
   return {
+    host,
     wire,
     chat,
     owner,
@@ -393,5 +396,67 @@ describe('public rendezvous', () => {
     expect(f.chat.web.list()).toEqual([]);
     expect(f.chat.access.list()).toHaveLength(0);
     expect(visit.closed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('one desktop ticket for a reviewed set of local Agents', () => {
+  it('carries independent single-use invitations across the encrypted device lane only', async () => {
+    const { guest, owner, host, wire, chat } = fixture();
+    host.inventory = async () => [
+      { id: 'codex', backend: 'codex', installed: true, connected: true, label: 'Codex' },
+      { id: 'pi:project', backend: 'pi', installed: true, connected: true, label: 'Pi', project: 'work' },
+    ];
+    const issued: string[] = [];
+    host.invite = async id => {
+      issued.push(id);
+      const backend = id === 'codex' ? 'codex' : 'pi';
+      return { qr: JSON.stringify({ k: 'cp', v: 2, b: backend, g: 'fixture', a: 'temporary-access',
+        s: 'https://' + backend + '-registry.clawket.ai' }) };
+    };
+    const info = await owner('desktopPair', { ids: ['codex', 'pi:project'], connections: 0 }) as {
+      manual: string; id: string; image: string; code: string;
+    };
+    expect(parseTicket(info.manual)).toBeUndefined();
+    const key = desktopKey(info.manual)!;
+    expect(info.code).toEqual(checkDigits(key));
+    expect(info.image.startsWith('data:image/png;base64,')).toBe(true);
+    const room = await guest(key, 'enroll').ready;
+    expect((await room.call('desktop.invite', { index: 0 })).status).toBe(403);
+    const choices = await desktopChoices(room, key);
+    expect(choices).toEqual([{ backend: 'codex', title: '' }, { backend: 'pi', title: 'work' }]);
+    expect(issued).toEqual([]);
+    for (const op of ['accept', 'workspace', 'send', 'desktop.list', 'allow'])
+      expect((await room.call(op)).status).toBe(403);
+    expect((await room.call('desktop.invite', { index: 2 })).status).toBe(403);
+    const connect = vi.fn(async () => 'online' as const);
+    await pairDesktop({ room, choices, selected: [0, 1], current: () => true, allowed: () => true,
+      pro: () => true, progress: vi.fn(), connect });
+    expect(issued).toEqual(['codex', 'pi:project']);
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect((await room.call('desktop.invite', { index: 1 })).status).toBe(403);
+    expect(chat.web.list()).toEqual([]);
+    expect(chat.access.list()).toEqual([]);
+    expect(Buffer.concat(wire.frames).toString()).not.toContain('temporary-access');
+    expect(wire.paths.join('')).not.toContain(key);
+    await owner('cancelDesktopPair', { pairing: info.id });
+    await expect(room.call('desktop.invite', { index: 0 })).rejects.toThrow();
+  });
+
+  it('rejects stale, duplicate, unselected or guest scopes and retires pending delivery on disconnect', async () => {
+    const { owner, guest, chat, host, visit } = fixture();
+    for (const ids of [[], ['codex', 'codex'], ['unknown'], ['peer-1']])
+      await expect(owner('desktopPair', { ids, connections: 0 })).rejects.toThrow(Denied);
+    await expect(owner('desktopPair', { ids: ['codex'], connections: 1 })).rejects.toThrow(Denied);
+    const { client } = await visit();
+    expect((await client.call('desktopPair', { ids: ['codex'], connections: 0 })).status).toBe(403);
+    const { manual } = await owner('desktopPair', { ids: ['codex'], connections: 0 }) as { manual: string };
+    const key = desktopKey(manual)!;
+    const room = await guest(key, 'enroll').ready;
+    await desktopChoices(room, key);
+    host.invite = async () => {
+      chat.disconnected('codex');
+      return { qr: 'retired' };
+    };
+    await expect(room.call('desktop.invite', { index: 0 })).rejects.toThrow();
   });
 });

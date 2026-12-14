@@ -31,6 +31,7 @@ import type { RelayServiceEnvironment } from '../../types';
 import { triggerSuccessHaptic, triggerWarningHaptic } from '../../services/haptics';
 import { showNoticeAlert } from '../../utils/notice-alert';
 import { OnboardingScreen } from './OnboardingScreen';
+import { DesktopPairing } from './DesktopPairing';
 import { WelcomeScreen } from './WelcomeScreen';
 import type {
   OnboardingConnectionPhase,
@@ -135,6 +136,7 @@ export function OnboardingRoute({
   const { isPro, requirePro } = useProPaywall();
   const environment: RelayServiceEnvironment = debugMode ? 'preview' : 'production';
   const initialBackend = normalizePairableBackendKind(route.params?.initialBackend);
+  const [desktop, setDesktop] = useState<string>();
   const [showGuides, setShowGuides] = useState(false);
   const [setupVisible, setSetupVisible] = useState(Boolean(route.params?.presentation === 'modal' || route.params?.initialBackend || route.params?.pairingUrl));
   const [operation, setOperation] = useState<PairingOperation>(() => ({
@@ -338,8 +340,19 @@ export function OnboardingRoute({
     perform();
   }, [canBeginPairing, onScanQrTapped, openGatewayScanner]);
 
-  // The chooser's generic scan (owner request 2026-09-28): every pairing QR names its backend, so
-  // the scanned payload selects the step and then runs the same backend-checked claim path.
+  const openDesktop = useCallback((key: string) => {
+    if (debugMode || !setupVisible || navigation.isFocused?.() === false ||
+        pairingRequestInFlightRef.current || !canBeginPairing()) return;
+    setDesktop(key);
+  }, [debugMode, setupVisible, navigation, canBeginPairing]);
+  const desktopRef = useRef(openDesktop);
+  useLayoutEffect(() => { desktopRef.current = openDesktop; }, [openDesktop]);
+  useEffect(() => {
+    if (debugMode || !setupVisible || operation.active || route.params?.pairingUrl) setDesktop(undefined);
+  }, [debugMode, setupVisible, operation.active, route.params?.pairingUrl]);
+  useEffect(() => navigation.addListener?.('blur', () => setDesktop(undefined)), [navigation]);
+
+  // Only the generic production scanner can accept a desktop ticket.
   const scanAnyQr = useCallback(() => {
     const perform = () => {
       if (pairingRequestInFlightRef.current) return;
@@ -347,6 +360,7 @@ export function OnboardingRoute({
       setOperation((current) => ({ ...current, active: false, errorCode: undefined }));
       void openGatewayScanner({
         onPermissionDenied: () => setCameraDenied(count => count + 1),
+        onDesktop: debugMode ? undefined : key => desktopRef.current(key),
         onScanned: (result) => {
           const backendKind = resolvePairingPayloadBackend(result);
           if (!backendKind) {
@@ -360,7 +374,7 @@ export function OnboardingRoute({
     };
     if (!canBeginPairing(perform)) return;
     perform();
-  }, [canBeginPairing, onScanQrTapped, openGatewayScanner, t]);
+  }, [canBeginPairing, debugMode, onScanQrTapped, openGatewayScanner, t]);
 
   const connectFromPairingLink = useCallback(async (url: string, expectedBackendKind = initialBackend) => {
     const perform = async () => {
@@ -500,6 +514,12 @@ export function OnboardingRoute({
       onGuides={() => { setShowGuides(true); setSetupVisible(true); }} onClose={close} />;
   }
 
+  if (desktop && !debugMode && !operation.active && !route.params?.pairingUrl) {
+    return <DesktopPairing pairingKey={desktop} isPro={isPro} onClose={() => setDesktop(undefined)}
+      onPro={() => onOpenPaywall ? onOpenPaywall('gatewayConnections') : requirePro('gatewayConnections')}
+      onDone={() => navigation.reset({ index: 0, routes: [{ name: 'Roster' }] })} />;
+  }
+
   return (
     <OnboardingScreen
       initialBackend={operation.active || operation.errorCode ? operation.backendKind : route.params?.initialBackend ? initialBackend : undefined}
@@ -537,6 +557,7 @@ export function OnboardingRoute({
       onSubmitPairing={submitPairing}
       onScanQr={scanQr}
       onScanAnyQr={() => scanAnyQr()}
+      onDesktop={openDesktop}
       onInstallGuideOpened={onInstallGuideOpened}
       onOpenWindowsInstall={openWindowsInstall}
       onErrorAction={(code) => {

@@ -45,6 +45,8 @@ export async function fixtureModule(dir) {
         "export * from '../mobile/src/web-access/channel';",
         "export * from '../mobile/src/web-access/guest';",
         "export * from '../mobile/src/web-access/phone';",
+        "export * from '../mobile/src/web-access/desktop-ticket';",
+        "export {pairDesktop} from '../mobile/src/connection/pairing/desktop-pairing';",
       ].join('\n'),
       resolveDir: base,
     },
@@ -102,6 +104,7 @@ export async function exercise(origin) {
       reviewComputer,
       reviewVisits,
       parseComputer,
+      desktopKey, desktopChoices, pairDesktop,
       webOrigin,
     } = await fixtureModule(dir);
     assert.notEqual(origin, webOrigin, 'Use web:renderer -- --production with a browser on the public site');
@@ -178,6 +181,36 @@ export async function exercise(origin) {
       guests.push(entry.guest);
       return entry;
     }
+    // Use the real worker and phone decoder. The host and final claim are
+    // fixtures, so this never consumes an actual Registry invitation.
+    const other = { ...device, id: 'pi:demo', backend: 'pi', label: 'Pi', project: 'Example' };
+    const sample = new Chat({
+      ...host,
+      inventory: async () => [device, other],
+      invite: async id => {
+        const b = id === device.id ? device.backend : other.backend;
+        return { qr: JSON.stringify({ v: 2, k: 'cp', b, s: 'https://' + b + '-registry.clawket.ai',
+          g: 'fixture', a: 'sample' }) };
+      },
+    }, { socket, pickDirectory: async () => undefined, openBrowser: () => {} });
+    try {
+      const group = await sample.handle(sample.access.owner,
+        { op: 'desktopPair', ids: [device.id, other.id], connections: 0 }, 'local');
+      const pairKey = desktopKey(group.manual);
+      assert.equal(checkDigits(pairKey), group.code);
+      const pairing = connect(pairKey, 'enroll');
+      await until(() => pairing.ready, 'desktop pairing');
+      const offered = await desktopChoices(pairing.guest, pairKey);
+      const results = [];
+      await pairDesktop({ room: pairing.guest, choices: offered, selected: [0, 1],
+        pro: () => true, current: () => true, allowed: () => true, progress() {},
+        async connect(payload, kind) { results.push(kind); return 'saved'; },
+      });
+      assert.deepEqual(results, ['codex', 'pi']);
+      assert.equal((await pairing.guest.call('desktop.invite', { index: 0 })).status, 403);
+      pairing.guest.close();
+      console.log('PASS one desktop code, two mobile invitations, no replay');
+    } finally { sample.disconnected(); }
     const key = newKey();
     const browser = connect(key, 'visit');
     await until(() => browser.waiting, 'browser');

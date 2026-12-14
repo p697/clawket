@@ -75,6 +75,7 @@ export type Workspace = {
   addresses?: string[];
   grants: Grant[];
   webPhones?: WebPhone[];
+  pairing?: { id: string; joined: boolean };
   agents: Agent[];
   version: number;
   connections?: number;
