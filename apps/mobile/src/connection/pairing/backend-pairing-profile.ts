@@ -76,6 +76,7 @@ export type BackendPairingPayload = GatewayScanPayload;
 
 export type BackendPayloadPairingInput = BackendPairingContext & Readonly<{
   payload: BackendPairingPayload;
+  syncCurrent?: () => boolean;
   /** Registry which supplied a decrypted invitation, when applicable. */
   sourceServerUrl?: string;
 }>;
@@ -293,6 +294,7 @@ export async function connectBackendPairingPayload(
     payload: resolved,
     debugMode: input.debugMode,
     source: 'pairing_qr',
+    ...(input.syncCurrent && { syncCurrent: input.syncCurrent }),
   });
   try {
     return requireExpectedConnection(input.backendKind, saved.connection);

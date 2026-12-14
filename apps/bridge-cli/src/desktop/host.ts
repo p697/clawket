@@ -4,7 +4,8 @@ import {
   AGENT_BACKENDS, agentLabels, discoverAgentTargets, selectAgentTarget,
   type AgentBackend, type AgentTarget,
 } from '../agent-inventory.js';
-import { gatewayEndpoint, gatewayInstalled } from './gateways.js';
+import { GatewayOwners } from './gateway-owner.js';
+import { gatewayInstalled } from './gateways.js';
 import { invite, restoreRelay, validateOfficialRelay, type Invitation } from './invite.js';
 import { configFor, installed, OwnedBridge, targetId, type Config } from './runtime.js';
 import { DesktopError, LocalBridge, issue, type Backend, type Endpoint, type Frame, type Issue } from './transport.js';
@@ -49,6 +50,7 @@ function select(id: string, project?: string): Entry {
 export function createDesktopHost(onEvent: (id: string, event: Frame) => void,
   onDisconnect?: (id: string) => void) {
   const peers = new Map<string, Peer>();
+  const gateways = new GatewayOwners();
   const owners = new Map<string, OwnedBridge>();
   const pending = new Map<string, Promise<unknown>>();
   const inviting = new Map<string, Promise<Invitation>>();
@@ -99,7 +101,10 @@ export function createDesktopHost(onEvent: (id: string, event: Frame) => void,
         peer?.link.close();
         if (gateway) {
           if (!result.installed) throw new DesktopError('unavailable');
-          await open(row, gatewayEndpoint(backend, start));
+          const endpoint = await gateways.endpoint(backend, start);
+          await open(row, endpoint);
+          // A broken saved relay must not take down healthy local chat.
+          await gateways.connected(backend, endpoint).catch(() => {});
         } else if (config && target) {
           const connect = () => open(row, { url: 'ws://127.0.0.1:' + config!.port + '/v1/' + backend + '/ws',
             token: config!.token }, config);
@@ -204,7 +209,7 @@ export function createDesktopHost(onEvent: (id: string, event: Frame) => void,
         if (peer.link.issue) throw new DesktopError(peer.link.issue);
         const owner = owners.get(id);
         try {
-          const result = await invite(peer.backend, owner?.config ?? peer.config, owner);
+          const result = await invite(peer.backend, owner?.config ?? peer.config, owner, gateways);
           connected(id);
           return result;
         } catch (error) { throw new DesktopError(issue(error, 'pairing_unavailable')); }
@@ -216,6 +221,7 @@ export function createDesktopHost(onEvent: (id: string, event: Frame) => void,
       return closing ??= Promise.resolve().then(async () => {
         for (const peer of peers.values()) peer.link.close('closed');
         await Promise.allSettled(pending.values());
+        await gateways.stop();
         await Promise.all([...owners.values()].map(owner => owner.stop()));
         owners.clear();
         peers.clear();

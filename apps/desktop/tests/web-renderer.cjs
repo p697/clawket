@@ -90,14 +90,14 @@ async function test() {
           return [];
         },
       },
-      { socket: live ? undefined : (path) => new WebSocket(origin.replace('http:', 'ws:') + path) },
+      { vault: { read: () => [], save() {} }, socket: live ? undefined : (path) => new WebSocket(origin.replace('http:', 'ws:') + path) },
     );
     const owner = (op, data) => chat.handle(chat.access.owner, { op, ...data }, 'local');
     return {
       chat,
       sent,
       authorize: (ticket) =>
-        owner('webAllow', { ...base, scope: identity(base), connections: 0, write: true, ticket }),
+        !live && name === 'West' ? owner('webComputer', {write:true,ticket}) : owner('webAllow', { ...base, scope: identity(base), connections: 0, write: true, ticket }),
       revoke: (grant) => owner('revoke', { grant }),
     };
   }
@@ -147,7 +147,7 @@ async function test() {
     right = machine('East');
   try {
     await win.loadURL(origin + '/');
-    await js(
+    const init = () => js(
       [
         'window.visible=s=>Array.from(document.querySelectorAll(s)).filter(e=>e.getClientRects().length)',
         'window.one=s=>visible(s)[0]',
@@ -156,7 +156,21 @@ async function test() {
         'true',
       ].join(';'),
     );
+    await init();
     const grant = await connect(left);
+    if (!live) {
+      await see('document.body.innerText.includes("在此浏览器记住电脑")', 'remember computer');
+      await js('Array.from(document.querySelectorAll("button")).find(b => b.textContent === "在此浏览器记住电脑").click()');
+      await see('!document.body.innerText.includes("在此浏览器记住电脑")', 'save browser key');
+      await win.loadURL(origin + '/');
+      await init();
+      await see('one(".composer textarea") && one(".timeline article")', 'restore without new code');
+      await win.loadURL(origin + '/');
+      await init();
+      await see('one(".composer textarea") && one(".timeline article")', 'reload rejoined computer');
+      grant.id = left.chat.access.list().find(g => g.computer).id;
+      console.log('PASS web browser key restored after reload');
+    }
     await js('draft("west draft")');
     await click('.deviceBrand button');
     await click('dialog .secondary');
@@ -179,6 +193,7 @@ async function test() {
       'PASS web renderer: isolated drafts, hidden revocation, one send and fresh history after switching',
     );
   } finally {
+    left.chat.trusted.close();
     left.chat.disconnected();
     right.chat.disconnected();
     win.destroy();

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
@@ -176,7 +176,7 @@ export async function exercise(origin) {
             entry.closed = true;
           },
         },
-        lane === 'visit' ? (path) => new WebSocket(url + path, { origin }) : socket,
+        lane === 'visit' || lane === 'computer' ? (path) => new WebSocket(url + path, { origin }) : socket,
       );
       guests.push(entry.guest);
       return entry;
@@ -184,18 +184,21 @@ export async function exercise(origin) {
     // Use the real worker and phone decoder. The host and final claim are
     // fixtures, so this never consumes an actual Registry invitation.
     const other = { ...device, id: 'pi:demo', backend: 'pi', label: 'Pi', project: 'Example' };
+    let savedDevices = [];
+    const vault = { read: () => savedDevices, save: rows => { savedDevices = structuredClone(rows); } };
+    const localAgents = [device, other];
     const sample = new Chat({
       ...host,
-      inventory: async () => [device, other],
+      inventory: async () => localAgents,
       invite: async id => {
         const b = id === device.id ? device.backend : other.backend;
         return { qr: JSON.stringify({ v: 2, k: 'cp', b, s: 'https://' + b + '-registry.clawket.ai',
           g: 'fixture', a: 'sample' }) };
       },
-    }, { socket, pickDirectory: async () => undefined, openBrowser: () => {} });
+    }, { vault, socket, pickDirectory: async () => undefined, openBrowser: () => {} });
     try {
       const group = await sample.handle(sample.access.owner,
-        { op: 'desktopPair', ids: [device.id, other.id], connections: 0 }, 'local');
+        { op: 'desktopPair', follow: true, ids: [device.id, other.id], connections: 0 }, 'local');
       const pairKey = desktopKey(group.manual);
       assert.equal(checkDigits(pairKey), group.code);
       const pairing = connect(pairKey, 'enroll');
@@ -208,9 +211,45 @@ export async function exercise(origin) {
       });
       assert.deepEqual(results, ['codex', 'pi']);
       assert.equal((await pairing.guest.call('desktop.invite', { index: 0 })).status, 403);
+      const phoneKey = (await ask(pairing.guest, 'desktop.follow')).key;
       pairing.guest.close();
+      const visitKey = newKey();
+      const visitor = connect(visitKey, 'visit');
+      await until(() => visitor.waiting, 'computer visit');
+      await sample.handle(sample.access.owner, {op:'webComputer', ticket:ticket('visit',visitKey)}, '');
+      await until(() => visitor.ready, 'computer permission');
+      const workspace = await ask(visitor.guest, 'workspace');
+      assert.equal(workspace.agents.length, 2);
+      assert.equal(workspace.agents[0].create,false);
+      assert.equal((await visitor.guest.call('create', {id:device.id})).status,403);
+      assert.equal(workspace.agents[0].sessions.length, 3);
+      assert.equal((await visitor.guest.call('start', one)).status, 403);
+      assert.equal((await visitor.guest.call('send', {...one,text:'private', nonce:randomUUID()})).status, 403);
+      assert.equal((await visitor.guest.call('desktop.invite',{index:0})).status,403);
+      const seed = (await ask(visitor.guest,'remember')).key;
+      const webKey = Array.from(createHmac('sha256',seed).update('clawket.browser.v1').digest(),
+        byte => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[byte & 31]).join('');
+      localAgents.push({...other,id:'pi:extra'});
+      sample.invalidate();
+      assert.equal((await ask(visitor.guest, 'workspace')).agents.length,3);
+      visitor.guest.close();
+      await pause(150);
+      const restored = connect(webKey,'computer');
+      await until(() => restored.ready, 'browser restore');
+      assert.equal((await ask(restored.guest,'workspace')).agents.length,3);
+      const sync = connect(phoneKey,'phone');
+      await until(() => sync.ready, 'phone sync');
+      assert.deepEqual((await ask(sync.guest,'desktop.list')).items, [{backend:'pi',title:''}]);
+      assert.equal((await sync.guest.call('workspace')).status,403);
+      await ask(sync.guest,'desktop.invite',{index:0});
+      await ask(sync.guest,'desktop.saved',{index:0});
+      assert.equal(savedDevices.find(d => d.kind === 'phone').seen.length,3);
+      for (const d of sample.trusted.list()) sample.trusted.remove(d.id);
+      await until(() => restored.closed && sync.closed,'remove paired devices');
+      assert.deepEqual(savedDevices,[]);
+      console.log('PASS whole computer, live additions, browser reconnect, phone delta, revoke');
       console.log('PASS one desktop code, two mobile invitations, no replay');
-    } finally { sample.disconnected(); }
+    } finally { sample.trusted.close(); sample.disconnected(); }
     const key = newKey();
     const browser = connect(key, 'visit');
     await until(() => browser.waiting, 'browser');

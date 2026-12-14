@@ -23,6 +23,15 @@ export class Reading {
       throw Error();
     }
   }
+  private automatic = false;
+  get autoConnect() { return this.automatic; }
+  setAutoConnect(enabled: boolean) {
+    const before = this.automatic;
+    this.automatic = enabled;
+    this.dirty = true;
+    this.flush();
+    if (this.dirty) { this.automatic = before; throw Error(); }
+  }
   private expanded = false;
   private alerts = true;
   get notify() {
@@ -43,6 +52,7 @@ export class Reading {
       this.salt = data.salt;
       this.options = preferences(data.inbox);
       this.expanded = data.sidebar === true;
+      this.automatic = data.autoConnect === true;
       this.alerts = data.notify !== false;
       if (Array.isArray(data.pins))
         for (const pin of data.pins.slice(-2000))
@@ -120,6 +130,7 @@ export class Reading {
         temp,
         JSON.stringify({
           sidebar: this.expanded,
+          ...(this.automatic && { autoConnect: true }),
           notify: this.alerts,
           inbox: this.options,
           salt: this.salt,

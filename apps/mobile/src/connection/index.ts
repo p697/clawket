@@ -279,6 +279,7 @@ export class ConnectionCoordinator {
   private watchedMemo: ReadonlyArray<WatchedConnection> = EMPTY_WATCHED;
   /** The user asked to reconnect this connection: its live watcher must not be taken over as it is. */
   private freshHandshakeFor: string | null = null;
+  private readonly synced = new Set<string>();
   /** When each connection was last the one in use, to rank watchers at the cap. */
   private readonly watchRecency = new Map<string, number>();
   private readonly watchers: ConnectionWatchers = new ConnectionWatchers({
@@ -540,8 +541,15 @@ export class ConnectionCoordinator {
     return descriptor;
   }
 
-  async upsertConnection(input: NewConnectionRecord): Promise<ConnectionUpsertResult> {
-    const result = await this.store.upsert(input);
+  async upsertConnection(input: NewConnectionRecord, insertOnly?: () => boolean): Promise<ConnectionUpsertResult> {
+    const result = insertOnly ? await this.store.upsert(input, insertOnly) : await this.store.upsert(input);
+    if (insertOnly) {
+      if (result.created && input.backendKind !== 'openclaw' && insertOnly()) {
+        this.synced.add(result.connection.id);
+        this.scheduleWatchReconcile(false);
+      }
+      return result;
+    }
     if (!result.created) this.watchers.retire(result.connection.id);
     if (!result.created && this.active?.connectionId === result.connection.id) {
       this.disconnectActiveImmediately();
@@ -1658,7 +1666,7 @@ export class ConnectionCoordinator {
    * Chooses which connections stay live beside the active one. Existing
    * watchers keep their place; new ones wait until the active connection has
    * finished its own handshake, and only for connections this phone has
-   * already reached, so a watcher never raises a first pairing request.
+   * already reached or just enrolled by computer sync. OpenClaw first pairing stays interactive.
    */
   private reconcileWatchers(): void {
     if (!this.started || this.retired) {
@@ -1671,6 +1679,9 @@ export class ConnectionCoordinator {
     const eligible = storeSnapshot.connections
       .filter(({ id }) => id !== inUse && this.watchEligible(id, storeSnapshot))
       .map(({ id }) => id);
+    for (const id of this.synced) {
+      if (!storeSnapshot.connections.some(connection => connection.id === id)) this.synced.delete(id);
+    }
     for (const id of [...this.watchRecency.keys()]) {
       if (!storeSnapshot.connections.some((connection) => connection.id === id)) this.watchRecency.delete(id);
     }
@@ -1686,7 +1697,7 @@ export class ConnectionCoordinator {
         };
       })
       .filter((candidate) => candidate.watching
-        || (!holdNew && candidate.id !== storeSnapshot.activeConnectionId && candidate.readyAt > 0
+        || (!holdNew && candidate.id !== storeSnapshot.activeConnectionId && (candidate.readyAt > 0 || this.synced.has(candidate.id))
           // One that waits for the user takes no place until the user opens it.
           && !this.watchers.needsUser(candidate.id)))
       .sort((a, b) => Number(b.watching) - Number(a.watching) || b.recency - a.recency || a.id.localeCompare(b.id))

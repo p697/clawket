@@ -17,6 +17,7 @@ export function PhonePanel({ status, agents, connections, run, close }: {
 }) {
   const [ids, choose] = useState(() => agents.filter(a => !a.issue).map(a => a.id));
   const [invite, show] = useState<Single | Group>();
+  const [follow, sync] = useState(true);
   const [legacy, single] = useState(false);
   const seen = useRef('');
   if (status) seen.current = status.id;
@@ -39,13 +40,14 @@ export function PhonePanel({ status, agents, connections, run, close }: {
     };
   }, []);
   const picked = agents.filter(a => ids.includes(a.id) && !a.issue);
+  const all = picked.length === agents.filter(a => !a.issue).length;
   async function issue() {
     if (legacy) {
       const a = picked[0];
       const result = await api<Single>('invite', { id: a.id, epoch: a.epoch });
       if (alive.current) show(result);
     } else {
-      const result = await api<Group>('desktopPair', { ids, connections });
+      const result = await api<Group>('desktopPair', { ids, connections, follow: follow && all });
       pending.current = result.id;
       if (!alive.current) return cancel();
       show(result);
@@ -90,8 +92,7 @@ export function PhonePanel({ status, agents, connections, run, close }: {
       </span>
       {ids.includes(a.id) && <Check />}
     </button>)}
-    {picked.some(a => a.backend === 'hermes' || a.backend === 'openclaw') &&
-      <p>OpenClaw 和 Hermes 需先在这台电脑上配置官方中继。仅在本机可聊时，请先用「其他连接方式」完成配对。</p>}
+    {!legacy && all && <label className="check"><input type="checkbox" checked={follow} onChange={e => sync(e.target.checked)} />向这台 Pro 手机自动同步今后接入的本地 Agent</label>}
     <p>请保持电脑唤醒。生成单独配对码或手机领取新码时，原来未使用的码将失效。每个连接最多保留 8 台设备，超出后最早的设备需要重新配对。</p>
     {ids.length > desktopLimit && <p>一次最多选择 {desktopLimit} 个连接。</p>}
     <button className="primary wide" disabled={!ids.length || ids.length > desktopLimit || picked.length !== ids.length}

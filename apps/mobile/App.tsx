@@ -190,6 +190,7 @@ import { CLAWKET_GITHUB_REPO_URL } from './src/config/app-links';
 import type { PaywallEntry, ProFeature } from './src/utils/pro';
 
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
+import { useDesktopSync } from './src/web-access/desktop-sync';
 import { WebAccessScreen } from './src/screens/Connection/WebAccessScreen';
 import { ConnectionsScreen } from './src/screens/Connection/ConnectionsScreen';
 import { DesignSystemScreen } from './src/screens/AccountSettings/DesignSystemScreen';
@@ -550,6 +551,7 @@ function AppContent({
     connections.connections.length,
     entitlement,
   );
+  useDesktopSync(connections.initialized && !debugMode && isPro && !permissionsLoading && canAddConnectionWithEntitlement);
   const canAccessConnection = useCallback((connectionId: string) => {
     const connection = connections.connections.find(({ id }) => id === connectionId);
     return Boolean(connection && canUseConnection(connection, entitlement));

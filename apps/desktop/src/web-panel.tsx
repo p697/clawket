@@ -24,6 +24,7 @@ type Props = {
 };
 
 export function WebPanel({ phones, localUrl, scope, selection, run, refresh, manage }: Props) {
+  const [limited, limit] = useState(false);
   const [phone, mode] = useState(false);
   const [text, set] = useState('');
   const [writable, permit] = useState('');
@@ -34,8 +35,9 @@ export function WebPanel({ phones, localUrl, scope, selection, run, refresh, man
   const visit = parseTicket(text);
   const digits = visit?.lane === 'visit' ? checkDigits(visit.key) : undefined;
   const accepted = issued && phones.some((p) => p.id === issued.id);
-  const context = JSON.stringify([scope?.scope, scope?.additional, phone, phone ? '' : text]);
-  const write = !!scope && writable === context;
+  const computer = !phone && !limited;
+  const context = JSON.stringify(computer ? ['computer', text] : [scope?.scope, scope?.additional, phone, phone ? '' : text]);
+  const write = (computer || !!scope) && writable === context;
 
   const cancel = () => {
     const enrollment = pending.current;
@@ -65,6 +67,13 @@ export function WebPanel({ phones, localUrl, scope, selection, run, refresh, man
     mode(next);
   }
   async function authorize() {
+    if (computer && digits) {
+      await api('webComputer', { ticket: text, write });
+      set('');
+      await refresh();
+      if (alive.current) manage();
+      return;
+    }
     if (!scope) return;
     if (phone) {
       const next = await api<Enrollment>('enrollPhone', { ...scope, write });
@@ -186,20 +195,24 @@ export function WebPanel({ phones, localUrl, scope, selection, run, refresh, man
             </>
           )}
           <div className="grant">
-            {selection}
+            {!phone && <>
+              <p>{computer ? '连接这台电脑上的所有本地 Agent，包括今后接入的 Agent 和对话。浏览器可选择记住这台电脑，直到你移除授权。' : '仅临时分享以下对话，30 分钟后失效。'}</p>
+              <label className="check"><input type="checkbox" checked={limited} onChange={e => limit(e.target.checked)} />只分享指定对话</label>
+            </>}
+            {!computer && selection}
             <label className="check">
               <input
                 type="checkbox"
-                disabled={!scope}
+                disabled={!computer && !scope}
                 checked={write}
                 onChange={(event) => permit(event.target.checked ? context : '')}
               />
-              {phone ? '允许手机授予发送权限' : '允许网页发送指令'}
+              {phone ? '允许手机授予发送权限' : computer ? '允许网页新建对话和发送指令' : '允许网页发送指令'}
             </label>
             <p>包含历史消息和工具结果。审批仍在本机进行。</p>
             <button
               className="primary wide"
-              disabled={!scope || (!phone && !digits)}
+              disabled={!computer && !scope || (!phone && !digits)}
               onClick={() => void run(authorize)}
             >
               {phone ? (
@@ -210,7 +223,7 @@ export function WebPanel({ phones, localUrl, scope, selection, run, refresh, man
               ) : (
                 <>
                   <Check />
-                  允许访问 30 分钟
+                  {computer ? '连接这台电脑' : '允许访问 30 分钟'}
                 </>
               )}
             </button>

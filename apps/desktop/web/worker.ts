@@ -15,7 +15,7 @@ const paths = new Set([
   '/pi.png',
   '/hermes.png',
 ]);
-const wire = /^\/wire\/1\/(visit|enroll|phone)\/(desk|guest)\/([a-f0-9]{64})$/;
+const wire = /^\/wire\/1\/(computer|visit|enroll|phone)\/(desk|guest)\/([a-f0-9]{64})$/;
 const noStore = {
   'Cache-Control': 'private, no-store, max-age=0',
   'X-Content-Type-Options': 'nosniff',
@@ -38,7 +38,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   const match = wire.exec(url.pathname);
   if (match) {
     const origin = request.headers.get('Origin');
-    const browser = match[1] === 'visit' && match[2] === 'guest';
+    const browser = (match[1] === 'visit' || match[1] === 'computer') && match[2] === 'guest';
     if (
       url.search ||
       request.method !== 'GET' ||
@@ -104,7 +104,7 @@ export default {
 
 type Member = {
   side: 'desk' | 'guest';
-  lane: 'visit' | 'phone' | 'enroll';
+  lane: 'computer' | 'visit' | 'phone' | 'enroll';
   pair: string;
   joined: boolean;
   deadline: number;
@@ -136,7 +136,7 @@ export class BrowserRoom extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
-    const match = /^\/(visit|phone|enroll)\/(desk|guest)$/.exec(new URL(request.url).pathname);
+    const match = /^\/(computer|visit|phone|enroll)\/(desk|guest)$/.exec(new URL(request.url).pathname);
     if (!match || request.headers.get('Upgrade') !== 'websocket') return deny();
     const lane = match[1] as Member['lane'];
     const side = match[2] as Member['side'];
@@ -152,7 +152,7 @@ export class BrowserRoom extends DurableObject<Env> {
     if (!peer && (lane === 'visit') !== (side === 'guest')) return deny(409);
     const pair = old?.pair ?? crypto.randomUUID();
     const deadline =
-      now + (peer ? (lane === 'visit' ? 1_800_000 : 300_000) : lane === 'phone' ? 43_200_000 : 90_000);
+      now + (peer ? (lane === 'visit' || lane === 'computer' ? 1_800_000 : 300_000) : lane === 'phone' || lane === 'computer' ? 43_200_000 : 90_000);
     const { 0: client, 1: socket } = new WebSocketPair();
     const meta: Member = { side, lane, pair, joined: !!peer, deadline, bucket: now, frames: 0, bytes: 0 };
     this.ctx.acceptWebSocket(socket, [side]);
@@ -187,9 +187,10 @@ export class BrowserRoom extends DurableObject<Env> {
       this.closePair(socket);
       return;
     }
-    const owner = meta.side === 'desk' && meta.lane === 'visit';
+    const web = meta.lane === 'visit' || meta.lane === 'computer';
+    const owner = meta.side === 'desk' && web;
     // 65,536 UTF-16 units may need six bytes each in escaped JSON.
-    const max = owner ? 8 * 1024 * 1024 + 16 : meta.lane === 'visit' ? 512 * 1024 : 128 * 1024;
+    const max = owner ? 8 * 1024 * 1024 + 16 : web ? 512 * 1024 : 128 * 1024;
     if (typeof message === 'string' || message.byteLength > max || message.byteLength < 16) {
       this.closePair(socket, 4002);
       return;

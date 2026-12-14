@@ -315,3 +315,19 @@ it('starts the bundled Pi service, reuses one owner and carries an interactive t
   expect(readFileSync(path, 'utf8')).toBe(saved);
   expect(fetch).not.toHaveBeenCalled();
 }, 20000);
+
+it.each(['hermes','openclaw'] as const)('registers a separate %s desktop owner only on explicit invitation', async backend => {
+  const { registryUrl, relayUrl } = officialRelayEndpoints(backend);
+  const key = backend === 'hermes' ? 'bridgeId' : 'gatewayId';
+  const result = { [key]: 'sample', relaySecret:'private-secret', relayUrl, accessCode:'temporary' };
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(result));
+  const ready = vi.fn();
+  const owners = { useCli: () => false, previous: () => undefined, ready } as unknown as
+    import('./gateway-owner.js').GatewayOwners;
+  const invitation = await invite(backend, undefined, undefined, owners);
+  expect(vi.mocked(fetch).mock.calls[0][0]).toBe(registryUrl + (backend === 'hermes' ? '/v1/hermes' : '/v1') + '/pair/register');
+  expect(ready).toHaveBeenCalledWith(backend, { registryUrl, relayUrl, relaySecret:'private-secret', gatewayId:'sample' });
+  expect(invitation.qr).toContain('temporary');
+  expect(invitation.qr).not.toContain('private-secret');
+  expect(existsSync(join(root,backend === 'hermes' ? 'hermes-relay.json' : 'bridge-cli.json'))).toBe(false);
+});

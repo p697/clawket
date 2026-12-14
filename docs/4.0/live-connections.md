@@ -16,7 +16,7 @@ Opening a watched connection swaps roles. The watcher's adapter becomes the conn
 | --- | --- |
 | Watched connections | at most 4, most recently used or reached first; the connection just left stays |
 | Opening at once | 2 |
-| Eligible | named by the app from the entitlement, not paused, reached before on this device |
+| Eligible | named by the app from the entitlement, not paused, reached before on this device or just imported by Pro desktop sync (OpenClaw still requires first interactive connection) |
 | First watcher | only after the connection in use has finished starting |
 | Failed watcher | quiet; retried after 30 seconds, doubling to 5 minutes |
 | Needs the user (pairing, authentication) | never retried until the user opens that connection, through later switches and reconnects; a connection left in that state is not watched |

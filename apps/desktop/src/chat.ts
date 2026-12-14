@@ -1,3 +1,4 @@
+import { startable } from './local-agents';
 import { preferences } from './inbox';
 import type { Reading } from './reading';
 import { hostname } from 'node:os';
@@ -7,6 +8,7 @@ import { Live } from './live';
 import { Links, interfaces } from './links';
 import { Access, Denied } from './access';
 import { PhonePairing } from './phone-pairing';
+import { Trusted, type Vault } from './trusted';
 import { WebDevices } from './web-devices';
 import type { SocketFactory } from '../../mobile/src/web-access/guest';
 import {
@@ -24,6 +26,7 @@ import { fromConnection, identity, type Agent, type Device, type Host, type Work
 import type { SessionDescriptor } from '@clawket/agent-protocol';
 
 type Actions = {
+  vault?: Vault;
   reading?: Reading;
   socket?: SocketFactory;
   /** The owner's own view, for the tray and notifications of the trusted process. */
@@ -35,6 +38,7 @@ type Actions = {
 export class Chat {
   readonly access = new Access();
   readonly live = new Live();
+  readonly trusted: Trusted;
   readonly web: WebDevices;
   readonly pairing = new PhonePairing(() => this.changed());
   readonly links: Links = new Links(
@@ -72,17 +76,41 @@ export class Chat {
     this.actions.butler((this.actions.reading?.project(agents, false) ?? agents).concat(this.links.list()));
   }
 
+  private starting = false;
+  private attempted = new Set<string>();
+  // Called by the owner timer, never by a guest inventory request. No project
+  // selection and no restart loop after a refusal, crash or manual stop.
+  async discover() {
+    if (this.starting || !this.actions.reading?.autoConnect) return;
+    this.starting = true;
+    try {
+      const rows = await this.agents();
+      for (const a of rows) if (a.connected) this.attempted.add(a.id);
+      for (const a of startable(rows)) {
+        if (!this.actions.reading.autoConnect) return;
+        if (a.id !== a.backend || this.attempted.has(a.id)) continue;
+        this.attempted.add(a.id);
+        try { await this.host.start(a.id); this.invalidate(); } catch { /* manual retry */ }
+      }
+    } finally { this.starting = false; }
+  }
+
   constructor(
     private host: Host,
     private actions: Actions,
   ) {
     this.archive = new Archive(host);
+    this.trusted = new Trusted(actions.vault, this.access, host, {
+      changed: () => this.changed(), agents: () => this.agents(),
+      route: (token, params) => this.handle(token, params, ''), socket: actions.socket,
+    });
     this.web = new WebDevices(this.access, {
+      remember: (code, write, id) => this.trusted.add(code, write, id),
       changed: () => this.changed(),
       route: (token, params) => this.handle(token, params, ''),
       socket: actions.socket,
     });
-    this.access.onRevoke = (id) => this.web.revoked(id);
+    this.access.onRevoke = (id) => { this.web.revoked(id); this.trusted.expired(id); };
   }
 
   // A slow catalog is not a disconnect. Only the trusted host can report
@@ -221,11 +249,11 @@ export class Chat {
     }
     if (op === 'status')
       return {
-        ready: local || !!grant?.thread,
-        version: local || grant?.thread ? this.version : 0,
+        ready: local || !!grant?.computer || !!grant?.thread,
+        version: local || grant?.computer || grant?.thread ? this.version : 0,
         ...(grant && { remainingMs: Math.max(0, grant.expires - Date.now()) }),
       };
-    if (!local && !grant?.thread) throw new Denied();
+    if (!local && !grant?.computer && !grant?.thread) throw new Denied();
     if (op === 'refresh' && local) {
       this.cache = undefined;
       this.routes.clear();
@@ -234,6 +262,12 @@ export class Chat {
       const options = preferences(body.options);
       if (!local || !options || !this.actions.reading) throw new Denied();
       this.actions.reading.setInbox(options);
+      return {};
+    }
+    if (local && op === 'autoConnect' && typeof body.enabled === 'boolean' && this.actions.reading) {
+      this.actions.reading.setAutoConnect(body.enabled);
+      this.changed();
+      await this.discover();
       return {};
     }
     if (local && op === 'sidebar' && typeof body.expanded === 'boolean') {
@@ -254,10 +288,17 @@ export class Chat {
       return {};
     }
     if (op === 'revoke' && local) {
+      this.trusted.revoke(str(body.grant));
       this.links.stop(str(body.grant));
       return {};
     }
 
+    if (local && op === 'webComputer')
+      return this.web.allow(str(body.ticket), { computer: true, threads: [], write: body.write === true });
+    if (local && op === 'untrust') {
+      this.trusted.remove(str(body.device));
+      return {};
+    }
     if (local && op === 'cancelDesktopPair') {
       this.pairing.cancel(body.pairing);
       return {};
@@ -266,7 +307,8 @@ export class Chat {
       const generation = this.generation;
       const agents = await this.agents();
       if (generation !== this.generation || body.connections !== this.connections) throw new Denied();
-      return this.pairing.open(body.ids, agents, this.host, this.actions.socket);
+      return this.pairing.open(body.ids, agents, this.host, this.actions.socket,
+        body.follow === true && this.trusted.available ? (code, ids) => this.trusted.add(code, false, undefined, ids) : undefined);
     }
     if (local && op === 'cancelEnrollment') {
       this.web.cancel(str(body.enrollment));
@@ -282,13 +324,13 @@ export class Chat {
     let generation = this.generation;
     let version = this.version;
     const single = str(body.id) && !sharing && !['workspace', 'refresh', 'start'].includes(op);
-    if (!local && single && grant) {
+    if (!local && single && grant && !grant.computer) {
       const address = { id: str(body.id), key: str(body.key) };
       const bound = [grant.thread, ...(grant.additional || [])];
       if (!bound.includes(identity(address)) && !bound.includes(identity({ ...address, nativeMain: true })))
         throw new Denied();
     }
-    let agents = single ? await this.target(str(body.id), generation) : await this.agents();
+    let agents = single && !grant?.computer ? await this.target(str(body.id), generation) : await this.agents();
     if (op === 'workspace' || op === 'refresh') {
       // Don't publish placeholders stamped with a newer catalog's version.
       // One catch-up read is sufficient; the poller coalesces the next burst.
@@ -298,25 +340,27 @@ export class Chat {
         agents = await this.agents();
         if (generation !== this.generation) throw Object.assign(Error(), { code: 'catalog_changed' });
       }
-      if (grant) this.access.verify(token, grant.thread);
+      if (grant?.computer) this.access.get(token);
+      else if (grant) this.access.verify(token, grant.thread);
       if (local && this.links.list().length) this.links.sync();
       const scoped = local
         ? (this.actions.reading?.project(agents) ?? agents)
             .map((a) => (this.epoch(a.id) ? { ...a, epoch: this.epoch(a.id) } : a))
             .concat(this.links.list())
         : agents.flatMap((a) => {
-            const sessions = a.sessions.filter(
+            if (grant?.computer && (!a.connected || a.machine || a.remoteGroup || a.issue)) return [];
+            const sessions = grant?.computer ? a.sessions : a.sessions.filter(
               (s) => identity(s) === grant?.thread || grant?.additional?.includes(identity(s)),
             );
-            if (!sessions.length) return [];
+            if (!sessions.length && !grant?.computer) return [];
             return [
               {
                 ...a,
                 sessions: sessions.map((t) => ({ ...t, selected: identity(t) === grant?.thread })),
                 project: undefined,
                 label: '',
-                projects: [],
-                create: false,
+                projects: grant?.computer && grant.write ? a.projects : [],
+                create: !!(grant?.computer && grant.write && a.create),
                 images: false,
               },
             ];
@@ -334,11 +378,13 @@ export class Chat {
               .list()
               .map((g) => ({ ...g, peer: this.links.hosting(g.id), webCode: this.web.code(g.id) }))
           : [],
-        ...(local && { webPhones: this.web.list(), pairing: this.pairing.status() }),
+        ...(grant?.computer && { computer: true }),
+        ...(local && { trusted: this.trusted.list(), webPhones: this.web.list(), pairing: this.pairing.status() }),
         version,
         ...(local && { connections: this.connections }),
         ...(local
           ? {
+              autoConnect: this.actions.reading?.autoConnect,
               sidebar: this.actions.reading?.sidebar,
               inbox: this.actions.reading?.inbox,
               notify: this.actions.reading?.notify,
@@ -355,7 +401,7 @@ export class Chat {
       throw Object.assign(Error(), { code: 'catalog_changed' });
     }
     const d = agents.find((a) => a.id === body.id);
-    if (!d) throw new Denied();
+    if (!d || (grant?.computer && (d.machine || d.remoteGroup || d.issue))) throw new Denied();
     const id = d.id;
     if (op === 'start' && local) {
       const path =
@@ -377,8 +423,10 @@ export class Chat {
       if (epoch !== this.epoch(id)) throw new Denied();
       return { image, code, expiresAt };
     }
-    if (op === 'create' && local && d.create) {
+    if (op === 'create' && (local || (grant?.computer && grant.write)) && d.create) {
+      if (grant) this.access.get(token);
       const projectId = str(body.projectId) || undefined;
+      if (!local && d.projects.length && !projectId) throw new Denied();
       if (projectId && !d.projects.some((p) => p.id === projectId && p.available)) throw new Denied();
       const main = d.sessions.find((t) => t.direct === 'main');
       const agentId = main?.key.match(/^agent:([^:]+):/)?.[1];
@@ -388,6 +436,10 @@ export class Chat {
         'sessions.create',
         main ? (agentId ? { agentId } : {}) : { projectId },
       );
+      if (grant) {
+        this.access.get(token);
+        if (epoch !== this.epoch(id)) throw new Denied();
+      }
       this.invalidate();
       return thread(d, (object(result).session || result) as SessionDescriptor, false);
     }

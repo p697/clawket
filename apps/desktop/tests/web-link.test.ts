@@ -460,3 +460,34 @@ describe('one desktop ticket for a reviewed set of local Agents', () => {
     await expect(room.call('desktop.invite', { index: 0 })).rejects.toThrow();
   });
 });
+
+it('binds a computer to current connected Agents without admitting owner RPC or static thread widening', async () => {
+  const f = fixture();
+  const key = newKey();
+  const browser = f.guest(key);
+  const grant = await f.owner('webComputer', { ticket: ticket('visit',key), write:true }) as {id:string};
+  const guest = await browser.ready;
+  const first = await ask(guest,'workspace') as unknown as Workspace;
+  expect(first.agents[0].sessions).toHaveLength(3);
+  expect(first.computer).toBe(true);
+  expect(first.write).toBe(true);
+  expect(first.agents[0].create).toBe(true);
+  expect(first.trusted).toBeUndefined();
+  expect((await guest.call('invite',f.thread)).status).toBe(403);
+  expect((await guest.call('autoConnect',{enabled:true})).status).toBe(403);
+  const extra = {...first.agents[0], id:'codex:additional'};
+  f.host.inventory = async () => [extra];
+  f.chat.disconnected('codex');
+  expect((await guest.call('history',f.thread)).status).toBe(403);
+  const second = await ask(guest,'workspace') as unknown as Workspace;
+  expect(second.agents.map(a => a.id)).toEqual([extra.id]);
+  await f.owner('revoke',{grant:grant.id});
+  await expect(guest.call('workspace')).rejects.toThrow();
+});
+
+it('keeps an ordinary limited visit unable to request future access', async () => {
+  const {client} = await fixture().visit(true);
+  for (const op of ['remember','webComputer','desktop.follow','desktop.invite']) {
+    expect((await client.call(op)).status).toBe(403);
+  }
+});

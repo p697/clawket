@@ -8,6 +8,7 @@ import {
 import type { CodexRelayConfig } from '@clawket/bridge-runtime';
 import { agentLabels } from '../agent-inventory.js';
 import { DesktopError, type Backend } from './transport.js';
+import type { GatewayOwners } from './gateway-owner.js';
 import type { Config, OwnedBridge } from './runtime.js';
 
 export type Invitation = { qr: string; code?: string; expiresAt?: string };
@@ -48,14 +49,19 @@ async function post(url: string, body: object) {
 }
 
 /** Reuse the running CLI's identity without restarting it or modifying its files. */
-export async function invite(backend: Backend, config?: Config, owner?: OwnedBridge): Promise<Invitation> {
+export async function invite(backend: Backend, config?: Config, owner?: OwnedBridge, gateways?: GatewayOwners): Promise<Invitation> {
   const { registryUrl } = officialRelayEndpoints(backend);
   const hermes = backend === 'hermes';
   const base = registryUrl + (hermes ? '/v1/hermes/pair' : '/v1/pair');
   const key = hermes ? 'bridgeId' : 'gatewayId';
   let previous = config?.relay;
   let displayName = config?.displayName;
-  if (hermes || backend === 'openclaw') {
+  const gateway = hermes || backend === 'openclaw' ? backend : undefined;
+  const managed = gateway && gateways && !gateways.useCli(gateway);
+  if (managed) {
+    previous = gateways.previous(gateway);
+    displayName = hermes ? 'Hermes' : 'OpenClaw';
+  } else if (hermes || backend === 'openclaw') {
     const saved = readLocalFile(hermes ? 'hermes-relay.json' : 'bridge-cli.json');
     previous = { registryUrl: saved.serverUrl, gatewayId: saved[key], relayUrl: saved.relayUrl, relaySecret: saved.relaySecret };
     displayName = saved.displayName;
@@ -63,7 +69,7 @@ export async function invite(backend: Backend, config?: Config, owner?: OwnedBri
     displayName ||= agentLabels[backend] + (config && !config.device ? ' · ' + basename(config.project) : '');
   }
   if (previous) validateOfficialRelay(backend, previous);
-  else if (!owner) throw new DesktopError('unsupported');
+  else if (!owner && !managed) throw new DesktopError('unsupported');
   const answer = previous
     ? await post(base + '/access-code', { [key]: previous.gatewayId, relaySecret: previous.relaySecret, displayName })
     : await post(base + '/register', { displayName });
@@ -76,6 +82,7 @@ export async function invite(backend: Backend, config?: Config, owner?: OwnedBri
   const next = { registryUrl, gatewayId, relaySecret, relayUrl };
   validateOfficialRelay(backend, next);
   const expiresAt = typeof accessCodeExpiresAt === 'string' ? accessCodeExpiresAt : undefined;
+  if (managed) await gateways.ready(gateway, next);
   if (hermes) return { qr: buildHermesRelayPairingQrPayload({ server: registryUrl, bridgeId: gatewayId,
     accessCode, displayName, relayUrl }), expiresAt };
   // Relay bootstrap deliberately omits any reusable Gateway token or password.

@@ -1,6 +1,7 @@
 import { webOrigin } from '../../mobile/src/web-access/channel';
 import { diagnostic } from './diagnostics';
-import { app, BrowserWindow, dialog, session, shell, nativeTheme } from 'electron';
+import { deviceVault } from './trusted';
+import { safeStorage, app, BrowserWindow, dialog, session, shell, nativeTheme } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -49,6 +50,7 @@ async function boot() {
   );
   const reading = new Reading(join(app.getPath('userData'), 'bookmarks.json'));
   const chat: Chat = new Chat(host, {
+    vault: deviceVault(join(app.getPath('userData'), 'paired-devices.bin'), safeStorage),
     reading,
     butler: (agents) => cat?.observe(agents),
     async pickDirectory() {
@@ -130,16 +132,21 @@ async function boot() {
       win.hide();
     }
   });
+  const discover = () => { void chat.discover().catch(() => {}); };
+  discover();
+  const discovery = setInterval(discover, 30000);
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', (e) => {
     if (quitting) return;
     quitting = true;
     e.preventDefault();
+    clearInterval(discovery);
     reading.flush();
     cat?.close();
     cat = undefined;
     chat.pairing.disconnected();
     chat.web.disconnected();
+    chat.trusted.close();
     chat.links.close();
     server.close();
     void Promise.resolve(host.close()).finally(() => app.quit());

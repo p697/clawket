@@ -181,6 +181,7 @@ function Home({
   menu?: WebMenu;
 }) {
   const { local, agents, machine, grants } = data;
+  const canCompose = local || (data.computer && data.write);
   const { api, offline, refresh, tick } = link;
   const connected = agents.filter((a) => a.connected);
   const locals = connected.filter((a) => !a.machine);
@@ -295,9 +296,9 @@ function Home({
   const thread = selected
     ? sessions.find((t) => addressOf(t) === selected)
     : (sessions.find((t) => t.selected && initial(t) && (local ? !lookup(t).machine : true)) ??
-      (local ? sessions.find(initial) : undefined));
+      (local || data.computer ? sessions.find(initial) : undefined));
   const current = thread && lookup(thread);
-  const pending = grants.filter((g) => !g.thread && g.expires > now);
+  const pending = grants.filter((g) => !g.computer && !g.thread && g.expires > now);
   const main = local && current && !current.machine ? mainChat(current) : undefined;
   const others = sessions.filter(
     (t) =>
@@ -562,6 +563,13 @@ function Home({
   const candidates = startable(available);
   const devices = (
     <div className="stack">
+      {local && data.autoConnect !== undefined && <label className="check">
+        <input type="checkbox" checked={data.autoConnect} disabled={working} onChange={e => {
+          const enabled = e.target.checked;
+          void run(async () => { await api('autoConnect', { enabled }); await refresh(true); });
+        }} />
+        启动时和发现新 Agent 时自动连接本机服务（项目需手选）
+      </label>}
       {candidates.length > 1 && (
         <button className="primary wide" disabled={working} onClick={() => run(async () => {
           const intent = navigation.current;
@@ -840,7 +848,7 @@ function Home({
                 全部对话
               </button>
             )}
-            {local && (
+            {canCompose && (
               <button
                 aria-label="新对话"
                 className="composeButton"
@@ -979,9 +987,11 @@ function Home({
                 />
               );
             })}
+            {data.computer && agents.filter(a => !a.sessions.length).map(a =>
+              <p key={a.id}>{names[a.backend]} · 已连接，{a.create ? '可开始新对话' : '请先在电脑上开始对话'}</p>)}
             {!sessions.length && (
               <Empty title="还没有对话">
-                {local && <button onClick={() => panel('create')}>开始新对话</button>}
+                {canCompose && <button onClick={() => panel('create')}>开始新对话</button>}
               </Empty>
             )}
             {!!sessions.length && !result.length && (
@@ -1036,7 +1046,7 @@ function Home({
               <Brand />
             </h1>
           )}
-          <small>{data.write ? '允许发送' : '只读'} · 临时访问</small>
+          <small>{data.write ? '允许发送' : '只读'} · {data.computer ? '全部本地 Agent' : '临时访问'}</small>
           <button
             onClick={() => {
               void api('exit').catch(() => {});
@@ -1113,8 +1123,8 @@ function Home({
         />
       ) : (
         <section className="conversation">
-          <Empty title={local ? '选择一条对话' : '这条对话暂时不可用'}>
-            {local && (
+          <Empty title={local || data.computer ? '选择一条对话' : '这条对话暂时不可用'}>
+            {canCompose && (
               <button className="primary" onClick={() => panel('create')}>
                 <Plus />
                 开始新对话
@@ -1505,6 +1515,11 @@ function Home({
                     }
                   />
                 ))}
+                {data.trusted?.map(device => <div className="grant" key={device.id}>
+                  <strong>{device.kind === 'phone' ? '手机' : '浏览器'} {device.code}</strong>
+                  <p>{device.kind === 'phone' ? '同步新增 Agent。移除后，已领取的连接仍需单独撤销。' : '所有本地 Agent · ' + (device.write ? '允许发送' : '只读')}</p>
+                  <button onClick={() => run(async () => { await api('untrust', { device: device.id }); await refresh(); })}>移除授权</button>
+                </div>)}
                 {!grants.length && <p>当前没有浏览器访问这台电脑。</p>}
                 {grants.map((g) => {
                   const {
@@ -1514,10 +1529,10 @@ function Home({
                   } = approvals[g.id] || { target: destination, write: false };
                   return (
                     <div className="grant" key={g.id}>
-                      {g.thread ? (
+                      {g.computer || g.thread ? (
                         <>
                           <strong>
-                            {sessions.find((t) => identity(t) === g.thread)?.title || '对话不可用'}
+                            {g.computer ? '这台电脑的所有本地 Agent' : sessions.find((t) => identity(t) === g.thread)?.title || '对话不可用'}
                             {!!g.additional?.length && ' 等 ' + (g.additional.length + 1) + ' 条对话'}
                           </strong>
                           <p>
@@ -1558,9 +1573,9 @@ function Home({
                             })
                           }
                         >
-                          {g.thread ? '撤销访问' : '拒绝'}
+                          {g.computer || g.thread ? '撤销访问' : '拒绝'}
                         </button>
-                        {!g.thread && (
+                        {!g.computer && !g.thread && (
                           <button
                             disabled={!target || g.expires <= now}
                             className="primary"
@@ -1707,10 +1722,10 @@ function Home({
                     {a.projects.length ? <ChevronRight /> : <Plus />}
                   </button>
                 ))}
-                <button className="secondary" onClick={() => panel('devices')}>
+                {local && <button className="secondary" onClick={() => panel('devices')}>
                   <Plus />
                   连接其他 Agent
-                </button>
+                </button>}
               </>
             )}
             {modal === 'forward' && (

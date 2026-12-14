@@ -618,9 +618,15 @@ export class ConnectionStore {
     });
   }
 
-  async upsert(input: NewConnectionRecord): Promise<ConnectionUpsertResult> {
+  async upsert(input: NewConnectionRecord, insertOnly?: () => boolean): Promise<ConnectionUpsertResult> {
     return this.mutate<ConnectionUpsertResult>((state) => {
+      if (insertOnly && !insertOnly()) throw Error('sync_cancelled');
       const index = findConnectionIdentityIndex(state.records, input);
+      if (index >= 0 && insertOnly) {
+        return { state, changed: false, result: () => ({
+          connection: createDescriptor(state.records[index], state.freeConnectionId, false), created: false,
+        }) };
+      }
       if (index < 0) {
         let id = readNonEmptyString(input.id) ?? createConnectionId(this.now(), this.random());
         let suffix = 2;
