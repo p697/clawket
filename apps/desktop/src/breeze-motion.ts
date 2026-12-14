@@ -1,7 +1,8 @@
 /**
  * The welcome illustration as a living painting: wind moves the grass, clouds and sea, and a
  * pointer brushes the paint, which heals back within a couple of seconds. A gust sweeps across
- * once when the painting appears.
+ * when the painting appears and again every so often while it is on screen, and scrolling the page
+ * drags the paint behind the card for a moment, like wet paint with some weight.
  *
  * Plain DOM and WebGL 1 without imports: Mobile runs this same file inside a WebView through
  * `breeze-motion-script.mjs`, which writes `apps/mobile/src/brand/breezeMotionScript.generated.ts`.
@@ -14,6 +15,14 @@ export type BreezeMotionOptions = {
   touchAction?: string;
   /** Called once the first frame is on screen. */
   onReady?: () => void;
+};
+
+/** Teardown, plus inputs the host page can feed in. Both do nothing on a static picture. */
+export type BreezeMotion = (() => void) & {
+  /** Sends a gust across the painting; `strength` 1 is the entrance gust. */
+  gust: (strength?: number) => void;
+  /** Scroll velocity of the painting's box in CSS pixels per second, positive when it moves up. */
+  drift: (pixelsPerSecond: number) => void;
 };
 
 /** Visible part of the painting in texture coordinates (y up): offset and size. */
@@ -86,6 +95,8 @@ const PAINT = `${HEADER}
 uniform sampler2D uImage,uFlow;
 uniform vec4 uCrop;
 uniform float uTime,uAspect;
+uniform vec2 uBlow;
+uniform float uLag;
 float oval(vec2 p,vec2 c,vec2 r){return 1.-smoothstep(.55,1.,length((p-c)/r));}
 void main(){
 vec2 uv=uCrop.xy+v*uCrop.zw;
@@ -101,7 +112,9 @@ float sway=n(p*vec2(9.,4.)+vec2(-t*1.1,t*.2))-.5;
 vec2 wind=grass*vec2(.006*(.3+gust)*(sway+.3),.0025*sway);
 wind+=sky*vec2(.004*(n(p*2.+vec2(t*.06,0.))-.5),.0015*(n(p*2.3-vec2(0.,t*.05))-.5));
 wind+=sea*vec2(0.,.0007*sin(y*240.+t*2.1+n(p*18.)*6.));
-wind*=1.-calm;
+wind*=(1.-calm)*(1.+1.8*uBlow.y*exp(-pow((x-uBlow.x)/.16,2.)));
+// Scroll inertia: loose strokes (grass, then sky) trail further than the calm cat and plane.
+wind.y+=uLag*(.45+.55*grass+.2*sky)*(.55+.9*n(p*vec2(2.5,7.)+3.))*(1.-.75*calm);
 vec2 f=dec(texture2D(uFlow,uv));
 float m=length(f);
 vec2 dir=m>1e-4?f/m:vec2(1.,0.);
@@ -115,29 +128,49 @@ const FLOW_WIDTH = 128;
 const GUST_MS = 1900;
 const IDLE_FRAME_MS = 30;
 const BUSY_MS = 2600;
+/** Quiet time between passing breezes, so a painting left alone still moves now and then. */
+const BREEZE_MIN_MS = 6500;
+const BREEZE_MAX_MS = 11000;
+const ENTRANCE_GUST = 0.035;
+/** Paint lag, in painting heights, for one card height per second of scrolling, and its cap. */
+const LAG_GAIN = 0.006;
+const LAG_MAX = 0.035;
+/** The lag springs back with a little overshoot once the page stops (stiffness, damping per s). */
+const LAG_STIFFNESS = 160;
+const LAG_DAMPING = 11;
+/** Scroll samples further apart than this mean the page has stopped. */
+const SCROLL_STILL_MS = 90;
 
 function easeInOut(t: number) {
   return t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
 }
 
 /** Brings `image` to life inside `host` and returns its teardown. */
-export function mountBreezeMotion(host: HTMLElement, image: HTMLImageElement, options: BreezeMotionOptions = {}): () => void {
-  if (typeof window === 'undefined' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return () => {};
-  let stop: (() => void) | undefined;
+export function mountBreezeMotion(host: HTMLElement, image: HTMLImageElement, options: BreezeMotionOptions = {}): BreezeMotion {
+  const still = () => {};
+  if (typeof window === 'undefined' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    return Object.assign(() => {}, { gust: still, drift: still });
+  }
+  let live: Live | undefined;
   let cancelled = false;
   const begin = () => {
-    if (!cancelled && !stop && image.naturalWidth > 0) stop = start(host, image, options);
+    if (!cancelled && !live && image.naturalWidth > 0) live = start(host, image, options);
   };
   if (image.complete && image.naturalWidth > 0) begin();
   else image.addEventListener('load', begin, { once: true });
-  return () => {
+  return Object.assign(() => {
     cancelled = true;
     image.removeEventListener('load', begin);
-    stop?.();
-  };
+    live?.stop();
+  }, {
+    gust: (strength?: number) => live?.gust(strength),
+    drift: (pixelsPerSecond: number) => live?.drift(pixelsPerSecond),
+  });
 }
 
-function start(host: HTMLElement, image: HTMLImageElement, options: BreezeMotionOptions): (() => void) | undefined {
+type Live = { stop: () => void; gust: (strength?: number) => void; drift: (pixelsPerSecond: number) => void };
+
+function start(host: HTMLElement, image: HTMLImageElement, options: BreezeMotionOptions): Live | undefined {
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false });
@@ -212,7 +245,7 @@ function start(host: HTMLElement, image: HTMLImageElement, options: BreezeMotion
   const uniforms = (made: WebGLProgram, names: string[]) =>
     Object.fromEntries(names.map((name) => [name, gl.getUniformLocation(made, name)]));
   const flowAt = uniforms(flowProgram, ['uFlow', 'uA', 'uB', 'uForce', 'uRadius', 'uAspect', 'uDecay', 'uBurst', 'uGust']);
-  const paintAt = uniforms(paintProgram, ['uImage', 'uFlow', 'uCrop', 'uTime', 'uAspect']);
+  const paintAt = uniforms(paintProgram, ['uImage', 'uFlow', 'uCrop', 'uTime', 'uAspect', 'uBlow', 'uLag']);
 
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   Object.assign(canvas.style, {
@@ -229,8 +262,10 @@ function start(host: HTMLElement, image: HTMLImageElement, options: BreezeMotion
   host.appendChild(canvas);
 
   let crop = coverCrop(1, 1, 1, 1);
+  let boxHeight = 1;
   const measure = () => {
     const box = canvas.getBoundingClientRect();
+    boxHeight = Math.max(box.height, 1);
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const scale = Math.min(ratio, 1600 / Math.max(box.width, box.height, 1));
     canvas.width = Math.max(1, Math.round(box.width * scale));
@@ -277,6 +312,32 @@ function start(host: HTMLElement, image: HTMLImageElement, options: BreezeMotion
   });
 
   const began = performance.now();
+  // The gust in flight: when it set off, how long it takes to cross and how hard it blows.
+  let gustAt = began;
+  let gustMs = GUST_MS;
+  let gustStrength = 1;
+  const breezeDelay = () => BREEZE_MIN_MS + Math.random() * (BREEZE_MAX_MS - BREEZE_MIN_MS);
+  let nextBreeze = began + GUST_MS + breezeDelay();
+  // Scroll inertia: where the paint is pulled to, where it is and how fast it moves.
+  let lagTarget = 0;
+  let lag = 0;
+  let lagSpeed = 0;
+  let lastDrift = -Infinity;
+  const gust = (strength = 1, at = performance.now()) => {
+    gustAt = at;
+    gustStrength = Math.min(1.5, Math.max(0, strength));
+    gustMs = GUST_MS * (1.25 - 0.25 * Math.min(1, gustStrength));
+    nextBreeze = at + gustMs + breezeDelay();
+    lastInput = Math.max(lastInput, at);
+    run();
+  };
+  const push = (pixelsPerSecond: number) => {
+    if (!Number.isFinite(pixelsPerSecond)) return;
+    // Moving up leaves the paint trailing down; texture y points up.
+    lagTarget = Math.min(LAG_MAX, Math.max(-LAG_MAX, (-pixelsPerSecond / boxHeight) * LAG_GAIN));
+    lastDrift = performance.now();
+    lastInput = lastDrift;
+  };
   let current = 0;
   let frame = 0;
   let previous = 0;
@@ -286,15 +347,25 @@ function start(host: HTMLElement, image: HTMLImageElement, options: BreezeMotion
 
   const step = (now: number) => {
     frame = requestAnimationFrame(step);
-    const gusting = now - began < GUST_MS;
+    if (now >= nextBreeze) gust(0.55 + Math.random() * 0.35, now);
+    const gusting = now - gustAt < gustMs;
     if (!gusting && now - lastInput > BUSY_MS && now - previous < IDLE_FRAME_MS) return;
+    const elapsed = Math.min(0.05, Math.max(0, (now - previous) / 1000));
     previous = now;
+    if (now - lastDrift > SCROLL_STILL_MS) lagTarget = 0;
+    lagSpeed += (LAG_STIFFNESS * (lagTarget - lag) - LAG_DAMPING * lagSpeed) * elapsed;
+    lag += lagSpeed * elapsed;
+    if (Math.abs(lag) + Math.abs(lagSpeed) > 1e-4) lastInput = Math.max(lastInput, now - BUSY_MS + 200);
+    else lag = lagSpeed = 0;
 
     const [ax, ay] = pointer ?? [-1, -1];
     const [bx, by] = stroke ?? pointer ?? [-1, -1];
     const length = Math.hypot((bx - ax) * aspect, by - ay);
     const gain = length > 0 ? Math.min(1, length * 26) / length : 0;
-    const progress = easeInOut(Math.min(1, (now - began) / GUST_MS));
+    const progress = easeInOut(Math.min(1, (now - gustAt) / gustMs));
+    const band = -0.3 + 1.6 * progress;
+    // The gust swells in and dies away instead of switching on and off at the edges.
+    const blow = gusting ? gustStrength * Math.sin(Math.PI * Math.min(1, (now - gustAt) / gustMs)) : 0;
 
     gl.viewport(0, 0, flowWidth, flowHeight);
     gl.useProgram(flowProgram);
@@ -309,7 +380,7 @@ function start(host: HTMLElement, image: HTMLImageElement, options: BreezeMotion
     gl.uniform1f(flowAt.uAspect, aspect);
     gl.uniform1f(flowAt.uDecay, 0.955);
     gl.uniform3f(flowAt.uBurst, burst?.[0] ?? -1, burst?.[1] ?? -1, burst ? 0.55 : 0);
-    gl.uniform2f(flowAt.uGust, -0.3 + 1.6 * progress, gusting ? 0.035 : 0);
+    gl.uniform2f(flowAt.uGust, band, gusting ? ENTRANCE_GUST * gustStrength : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     current = 1 - current;
     pointer = stroke;
@@ -327,6 +398,8 @@ function start(host: HTMLElement, image: HTMLImageElement, options: BreezeMotion
     gl.uniform4f(paintAt.uCrop, crop.x, crop.y, crop.width, crop.height);
     gl.uniform1f(paintAt.uTime, (now - began) / 1000);
     gl.uniform1f(paintAt.uAspect, aspect);
+    gl.uniform2f(paintAt.uBlow, band, blow);
+    gl.uniform1f(paintAt.uLag, lag);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     if (!ready) {
@@ -352,6 +425,18 @@ function start(host: HTMLElement, image: HTMLImageElement, options: BreezeMotion
     run();
   };
   document.addEventListener('visibilitychange', hidden);
+  // Any scroll container that carries the painting: follow the box on screen, not one element.
+  let lastTop = canvas.getBoundingClientRect().top;
+  let lastScroll = performance.now();
+  const scrolled = () => {
+    const now = performance.now();
+    const top = canvas.getBoundingClientRect().top;
+    const elapsed = Math.max(now - lastScroll, 8);
+    if (now - lastScroll < 120) push(((lastTop - top) / elapsed) * 1000);
+    lastTop = top;
+    lastScroll = now;
+  };
+  window.addEventListener('scroll', scrolled, { capture: true, passive: true });
   const reload = () => {
     if (!upload()) teardown();
   };
@@ -364,11 +449,12 @@ function start(host: HTMLElement, image: HTMLImageElement, options: BreezeMotion
     resize?.disconnect();
     sight?.disconnect();
     document.removeEventListener('visibilitychange', hidden);
+    window.removeEventListener('scroll', scrolled, { capture: true });
     image.removeEventListener('load', reload);
     canvas.remove();
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   };
   canvas.addEventListener('webglcontextlost', teardown);
   run();
-  return teardown;
+  return { stop: teardown, gust: (strength?: number) => { if (!done) gust(strength); }, drift: push };
 }

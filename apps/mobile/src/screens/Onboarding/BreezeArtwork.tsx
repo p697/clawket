@@ -37,9 +37,15 @@ export function buildBreezePage(painting: string): string {
     + '<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent;-webkit-user-select:none;user-select:none}'
     + 'picture,img{display:block;width:100%;height:100%}img{object-fit:cover;object-position:50% 50%}</style></head>'
     + `<body><picture id="breeze"><img src="${painting}" alt=""></picture><script>${BREEZE_MOTION_SCRIPT}\n`
-    + 'var host=document.getElementById("breeze");ClawketBreeze.mountBreezeMotion(host,host.querySelector("img"),'
+    + 'var host=document.getElementById("breeze");window.breeze=ClawketBreeze.mountBreezeMotion(host,host.querySelector("img"),'
     + `{touchAction:"none",onReady:function(){window.ReactNativeWebView.postMessage("${READY}")}});`
     + '</script></body></html>';
+}
+
+/** The page call that hands the welcome scroll's velocity to the paint. Finite numbers only. */
+export function buildBreezeDrift(pixelsPerSecond: number): string | null {
+  if (!Number.isFinite(pixelsPerSecond)) return null;
+  return `window.breeze&&window.breeze.drift(${Math.round(pixelsPerSecond)});true;`;
 }
 
 /** Only the page this component wrote may load; links and redirects never open. */
@@ -56,17 +62,31 @@ function useAppActive(): boolean {
   return active;
 }
 
+export type BreezeArtworkHandle = {
+  /** Scroll velocity of the artwork in points per second, positive while it moves up. */
+  drift: (pointsPerSecond: number) => void;
+};
+
 /**
  * The welcome illustration. The static picture always paints first; once the WebView has drawn its
- * first frame, the living painting fades in over it (wind in the grass, a brush under the finger).
- * Reduced motion, the background or any failure keep the static picture.
+ * first frame, the living painting fades in over it (wind in the grass, a brush under the finger,
+ * a breeze now and then and paint that trails the page as it scrolls). Reduced motion, the
+ * background or any failure keep the static picture.
  */
-export function BreezeArtwork({ dusk }: { dusk: boolean }): React.JSX.Element {
+export const BreezeArtwork = React.forwardRef<BreezeArtworkHandle, { dusk: boolean }>(function BreezeArtwork({ dusk }, ref) {
   const reducedMotion = useReducedMotion();
   const active = useAppActive();
   const source = dusk ? DUSK : DAY;
   const [page, setPage] = React.useState<{ source: number; html: string } | null>(null);
   const opacity = useSharedValue(0);
+  const web = React.useRef<WebView>(null);
+  const ready = React.useRef(false);
+  React.useImperativeHandle(ref, () => ({
+    drift: (pointsPerSecond) => {
+      const call = ready.current ? buildBreezeDrift(pointsPerSecond) : null;
+      if (call) web.current?.injectJavaScript(call);
+    },
+  }), []);
   const fade = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
   React.useEffect(() => {
@@ -80,10 +100,15 @@ export function BreezeArtwork({ dusk }: { dusk: boolean }): React.JSX.Element {
 
   const live = !reducedMotion && active && page?.source === source;
   React.useEffect(() => {
-    if (!live) opacity.value = 0;
+    if (!live) {
+      ready.current = false;
+      opacity.value = 0;
+    }
   }, [live, opacity]);
   const onMessage = React.useCallback((event: WebViewMessageEvent) => {
-    if (event.nativeEvent.data === READY) opacity.value = withTiming(1, { duration: Motion.duration.normal });
+    if (event.nativeEvent.data !== READY) return;
+    ready.current = true;
+    opacity.value = withTiming(1, { duration: Motion.duration.normal });
   }, [opacity]);
 
   return (
@@ -92,6 +117,7 @@ export function BreezeArtwork({ dusk }: { dusk: boolean }): React.JSX.Element {
       {live && page ? (
         <Animated.View style={[StyleSheet.absoluteFill, fade]}>
           <WebView
+            ref={web}
             key={source}
             testID="welcome-breeze-motion"
             source={{ html: page.html }}
@@ -114,7 +140,7 @@ export function BreezeArtwork({ dusk }: { dusk: boolean }): React.JSX.Element {
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   fill: { width: '100%', height: '100%' },

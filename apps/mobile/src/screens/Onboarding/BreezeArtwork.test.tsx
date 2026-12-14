@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, render } from '@testing-library/react-native';
 import { BREEZE_MOTION_SCRIPT } from '../../brand/breezeMotionScript.generated';
-import { BreezeArtwork, buildBreezePage, isBreezePageRequest } from './BreezeArtwork';
+import { BreezeArtwork, buildBreezeDrift, buildBreezePage, isBreezePageRequest, type BreezeArtworkHandle } from './BreezeArtwork';
 
 let mockReducedMotion = false;
 let mockAppStateListener: ((state: string) => void) | undefined;
@@ -26,6 +26,7 @@ jest.mock('react-native', () => {
   };
 });
 const mockDownload = jest.fn(async () => undefined);
+const mockInject = jest.fn();
 const mockRead = jest.fn(async (_uri: string) => 'UEFJTlQ=');
 
 jest.mock('react-native-reanimated', () => {
@@ -42,7 +43,11 @@ jest.mock('react-native-reanimated', () => {
 
 jest.mock('react-native-webview', () => {
   const ReactRuntime = require('react');
-  return { __esModule: true, default: (props: object) => ReactRuntime.createElement('WebView', props) };
+  class WebView extends ReactRuntime.Component {
+    injectJavaScript(script: string) { mockInject(script); }
+    render() { return ReactRuntime.createElement('WebView', this.props); }
+  }
+  return { __esModule: true, default: WebView };
 });
 
 jest.mock('expo-asset', () => ({
@@ -104,6 +109,25 @@ describe('BreezeArtwork', () => {
     expect(view.getByTestId('welcome-breeze-motion')).toBeTruthy();
   });
 
+  it('hands scroll velocity to the painting only once it is drawing', async () => {
+    mockInject.mockClear();
+    const artwork = React.createRef<BreezeArtworkHandle>();
+    const view = render(<BreezeArtwork ref={artwork} dusk={false} />);
+    await settle();
+    artwork.current?.drift(900);
+    expect(mockInject).not.toHaveBeenCalled();
+    act(() => view.getByTestId('welcome-breeze-motion').props.onMessage({ nativeEvent: { data: 'breeze-ready' } }));
+    artwork.current?.drift(-412.6);
+    artwork.current?.drift(Number.NaN);
+    expect(mockInject.mock.calls).toEqual([['window.breeze&&window.breeze.drift(-413);true;']]);
+    expect(buildBreezeDrift(Infinity)).toBeNull();
+    // A painting retired in the background takes no calls until it draws again.
+    act(() => mockAppStateListener?.('background'));
+    act(() => mockAppStateListener?.('active'));
+    artwork.current?.drift(300);
+    expect(mockInject).toHaveBeenCalledTimes(1);
+  });
+
   it('only lets its own page load', () => {
     expect(isBreezePageRequest({ url: 'about:blank' })).toBe(true);
     expect(isBreezePageRequest({ url: 'data:text/html,x' })).toBe(true);
@@ -115,7 +139,7 @@ describe('BreezeArtwork', () => {
   it('builds a page that mounts the shared script and reports its first frame', () => {
     const page = buildBreezePage('data:image/jpeg;base64,AA==');
     expect(page.startsWith('<!doctype html>')).toBe(true);
-    expect(page).toContain('ClawketBreeze.mountBreezeMotion(host,host.querySelector("img")');
+    expect(page).toContain('window.breeze=ClawketBreeze.mountBreezeMotion(host,host.querySelector("img")');
     expect(page).toContain('touchAction:"none"');
     expect(page).toContain('window.ReactNativeWebView.postMessage("breeze-ready")');
     expect(page).not.toMatch(/https?:\/\//);

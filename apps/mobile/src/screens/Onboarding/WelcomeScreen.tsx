@@ -1,7 +1,7 @@
 import React from 'react';
-import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-reanimated';
-import { ArrowUpRight, ChevronDown, ChevronUp, FolderCheck, Images, Settings, X } from 'lucide-react-native';
+import { ArrowUpRight, FolderCheck, Images, Settings, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../../theme';
@@ -13,7 +13,7 @@ import { PlatformDisc, type PlatformKind } from '../../components/ui/PlatformMar
 import { CLAWKET_GITHUB_REPO_URL } from '../../config/app-links';
 import { analyticsEvents } from '../../services/analytics/events';
 import { openExternalUrl } from '../../utils/openExternalUrl';
-import { BreezeArtwork } from './BreezeArtwork';
+import { BreezeArtwork, type BreezeArtworkHandle } from './BreezeArtwork';
 
 type Props = {
   onConnect: () => void;
@@ -54,6 +54,8 @@ const WIDE_INTRO = 700;
 // Leave the connect action above the bottom inset on short phones.
 const SHORT_INTRO = 620;
 const COMPACT_SPLIT = 480;
+/** Scroll samples closer than this are merged; the paint needs a velocity, not every frame. */
+const DRIFT_SAMPLE_MS = 32;
 type IntroLayout = 'wide' | 'stack' | 'short' | 'landscape';
 
 export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Props): React.JSX.Element {
@@ -64,8 +66,17 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
   const [layoutMode, setLayoutMode] = React.useState<IntroLayout>('stack');
   const wide = layoutMode === 'wide' || layoutMode === 'landscape';
   const short = layoutMode === 'short' || layoutMode === 'landscape';
-  const [expanded, setExpanded] = React.useState(false);
-  const Disclosure = expanded ? ChevronUp : ChevronDown;
+  const artwork = React.useRef<BreezeArtworkHandle>(null);
+  const lastScroll = React.useRef<{ y: number; at: number } | null>(null);
+  // Velocity from offsets: Android reports no scroll velocity, and the bounce past the top counts too.
+  const onScroll = React.useCallback(({ nativeEvent }: { nativeEvent: { contentOffset: { y: number } } }) => {
+    const y = nativeEvent.contentOffset.y;
+    const at = Date.now();
+    const last = lastScroll.current;
+    if (last && at - last.at < DRIFT_SAMPLE_MS) return;
+    lastScroll.current = { y, at };
+    if (last && at - last.at < 200) artwork.current?.drift(((y - last.y) / (at - last.at)) * 1000);
+  }, []);
   const [demo, setDemo] = React.useState(false);
   const closeDemo = React.useCallback(() => {
     analyticsEvents.onboardingDemo('close');
@@ -90,7 +101,8 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
         {onSettings && !onClose ? <FloatingButton testID="welcome-settings" icon={Settings} appearance="plain" onPress={onSettings} accessibilityLabel={t('Settings')} /> : null}
         {onClose ? <FloatingButton icon={X} appearance="plain" onPress={onClose} accessibilityLabel={t('Close', { ns: 'common' })} /> : null}
       </View>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Space.lg) }]} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Space.lg) }]} showsVerticalScrollIndicator={false}
+        onScroll={reducedMotion ? undefined : onScroll} scrollEventThrottle={16}>
         <View testID="welcome-intro" style={[styles.introduction, wide && styles.wide, short && styles.shortIntro]}>
           <Animated.View
             testID="welcome-cover"
@@ -101,17 +113,16 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
             style={[styles.artwork, wide && styles.column, layoutMode === 'short' && styles.shortArt,
               layoutMode === 'landscape' && styles.sideArt, { backgroundColor: colors.surface }]}
           >
-            <BreezeArtwork dusk={resolvedScheme === 'dark'} />
+            <BreezeArtwork ref={artwork} dusk={resolvedScheme === 'dark'} />
           </Animated.View>
           <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(Motion.duration.slow)}
             style={[styles.copy, wide && styles.column, short && styles.shortCopy,
               layoutMode === 'landscape' && styles.sideCopy]}>
             <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>{t('Away from your computer?\nKeep chatting.')}</Text>
-            {(!short || expanded) && (
+            {!short && (
               <Text style={[styles.subtitle, { color: colors.inkSecondary }]}>{t('Continue talking to your agents on your phone.')}</Text>
             )}
-            <Pressable testID="welcome-agents" accessibilityRole="button" accessibilityLabel={AGENT_NAMES}
-              accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} style={styles.agents}>
+            <View testID="welcome-agents" accessible accessibilityLabel={AGENT_NAMES} style={styles.agents}>
               <View
                 testID="welcome-agent-marks"
                 accessible={false}
@@ -135,15 +146,13 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
                   </View>
                 ))}
               </View>
-              <Disclosure size={IconSize.sm} color={colors.inkTertiary} />
-            </Pressable>
-            {expanded ? <Text testID="welcome-agent-names" accessible={false} style={[styles.names, { color: colors.inkSecondary }]}>
-              {AGENT_NAMES}
-            </Text> : null}
+            </View>
             <View style={[styles.actions, short && styles.shortActions]}>
-              <Button testID="welcome-connect" size="lg" multiline label={t('Connect a computer')} onPress={onConnect} />
-              <Button testID="welcome-demo" variant="secondary" multiline label={t('Try a demo')}
-                onPress={() => { analyticsEvents.onboardingDemo('open'); setDemo(true); }} />
+              <View testID="welcome-primary-actions" style={styles.primaryActions}>
+                <Button testID="welcome-connect" size="lg" multiline label={t('Connect a computer')} onPress={onConnect} />
+                <Button testID="welcome-demo" size="lg" variant="secondary" multiline label={t('Try a demo')}
+                  onPress={() => { analyticsEvents.onboardingDemo('open'); setDemo(true); }} />
+              </View>
               {onGuides && <Button testID="welcome-guides" variant="text" multiline label={t('No agent yet?')} onPress={onGuides} />}
               <Button
                 testID="welcome-open-source"
@@ -248,7 +257,7 @@ const styles = StyleSheet.create({
   copy: { flexGrow: 1, gap: Space.md },
   title: { fontSize: FontSize.display, lineHeight: LineHeight.display, fontWeight: FontWeight.semibold },
   subtitle: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary },
-  agents: { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', minHeight: ControlSize.floatingButton, gap: Space.xs },
+  agents: { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', minHeight: ControlSize.floatingButton },
   // Always left to right, like the names line under it, including in Arabic.
   marks: { flexDirection: 'row', alignItems: 'center', direction: 'ltr' },
   markRing: { padding: MARK_RING, borderRadius: Radius.full },
@@ -262,6 +271,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  names: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary, writingDirection: 'ltr' },
   actions: { marginTop: 'auto', gap: Space.xs, paddingTop: Space.xl },
+  // The two filled actions share one height and keep clear of each other; text links stay tight.
+  primaryActions: { gap: Space.md, marginBottom: Space.sm },
 });

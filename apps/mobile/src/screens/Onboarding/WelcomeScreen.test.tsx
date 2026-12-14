@@ -51,7 +51,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('lucide-react-native', () => ({ ArrowUpRight: () => null, ChevronUp: () => null, Images: () => null, FolderCheck: () => null, ChevronDown: () => null, Settings: () => null, X: () => null }));
+jest.mock('lucide-react-native', () => ({ ArrowUpRight: () => null, Images: () => null, FolderCheck: () => null, Settings: () => null, X: () => null }));
 
 jest.mock('../../services/analytics/events', () => ({ analyticsEvents: { onboardingDemo: jest.fn() } }));
 
@@ -120,13 +120,12 @@ describe('WelcomeScreen', () => {
     const discs = view.UNSAFE_getAllByType('PlatformDisc' as unknown as React.ComponentType);
     expect(discs.map((disc) => disc.props.platform)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness']);
     expect(view.getByTestId('welcome-breeze', { includeHiddenElements: true }).props.dusk).toBe(false);
-    expect(view.queryByTestId('welcome-agent-names')).toBeNull();
-    expect(view.getByTestId('welcome-agents').props.accessibilityLabel).toContain('DeepSeek Harness');
-    fireEvent.press(view.getByTestId('welcome-agents'));
-    expect(view.getByTestId('welcome-agent-names').props.children).toBe('OpenClaw · Hermes · Codex · Claude Code · Pi · DeepSeek Harness');
+    // The marks are a still row: no disclosure, names only for assistive technology.
+    const agents = view.getByTestId('welcome-agents');
+    expect(agents.props.accessibilityLabel).toBe('OpenClaw · Hermes · Codex · Claude Code · Pi · DeepSeek Harness');
+    expect(agents.props.onPress).toBeUndefined();
+    expect(agents.props.accessibilityRole).toBeUndefined();
     expect(view.getByText('Away from your computer?\nKeep chatting.')).toBeTruthy();
-    fireEvent.press(view.getByTestId('welcome-agents'));
-    expect(view.queryByTestId('welcome-agent-names')).toBeNull();
     // Marks overlap their left neighbour and keep the names' left-to-right order in every locale.
     const styleOf = (testID: string) => Object.assign({}, ...[view.getByTestId(testID, { includeHiddenElements: true }).props.style].flat().filter(Boolean));
     expect(styleOf('welcome-agent-marks')).toMatchObject({ flexDirection: 'row', direction: 'ltr' });
@@ -136,6 +135,14 @@ describe('WelcomeScreen', () => {
     // The marks are decoration for the names line, not separate accessibility stops.
     expect(view.getByTestId('welcome-agent-marks', { includeHiddenElements: true }).props.importantForAccessibility).toBe('no-hide-descendants');
     expect(view.queryByTestId('welcome-agent-openclaw')).toBeNull();
+  });
+
+  it('gives both filled actions the same height with room between them', () => {
+    const view = render(<WelcomeScreen onConnect={jest.fn()} />);
+    const pair = view.getByTestId('welcome-primary-actions');
+    const sizes = pair.props.children.map((button: React.ReactElement<{ size?: string }>) => button.props.size);
+    expect(sizes).toEqual(['lg', 'lg']);
+    expect(Object.assign({}, ...[pair.props.style].flat()).gap).toBeGreaterThanOrEqual(12);
   });
 
   it('responds to the space available inside a tablet window', () => {
@@ -178,9 +185,6 @@ describe('WelcomeScreen', () => {
     expect(ratio()).toBeGreaterThan(regular);
     const description = 'Continue talking to your agents on your phone.';
     expect(view.queryByText(description)).toBeNull();
-    fireEvent.press(view.getByTestId('welcome-agents'));
-    expect(view.getByText(description)).toBeTruthy();
-    fireEvent.press(view.getByTestId('welcome-agents'));
     const action = view.getByTestId('welcome-connect');
     resize(800);
     expect(ratio()).toBe(regular);
