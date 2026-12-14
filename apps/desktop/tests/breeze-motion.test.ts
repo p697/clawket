@@ -34,6 +34,9 @@ describe('living welcome painting', () => {
   it('stays a static picture without a browser', () => {
     const stop = mountBreezeMotion({} as HTMLElement, {} as HTMLImageElement);
     expect(stop).toBeTypeOf('function');
+    // Gusts and scroll drift fed to a static picture change nothing.
+    expect(() => stop.gust(1)).not.toThrow();
+    expect(() => stop.drift(1200)).not.toThrow();
     expect(() => stop()).not.toThrow();
   });
 
