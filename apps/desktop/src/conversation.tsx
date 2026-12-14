@@ -53,7 +53,9 @@ import {
   gatewayTimeline,
   recentReply,
   pendingTimeline,
+  withoutDirectiveRows,
 } from './transcript';
+import { withoutAppDirectives } from './directives';
 import { Drafts, blank, changedSource, unresolved, type Draft } from './outbox';
 import { SingleReader } from './continuity';
 import { MessageSearch } from './message-search';
@@ -541,11 +543,13 @@ export function Conversation({
     });
   const all = useMemo(() => {
     const combined = pages.concat(h?.messages || []);
-    return pendingTimeline(
-      openClaw ? gatewayTimeline(combined) : combined,
-      h?.transcript,
-      changed ? undefined : draft.previous,
-      echo,
+    return withoutDirectiveRows(
+      pendingTimeline(
+        openClaw ? gatewayTimeline(combined) : combined,
+        h?.transcript,
+        changed ? undefined : draft.previous,
+        echo,
+      ),
     );
   }, [h, pages, echo, draft.previous, openClaw, changed]);
   const items = all.flatMap((m) => m.attachments || []);
@@ -668,7 +672,8 @@ export function Conversation({
   const active = t.active || !!h?.run;
   const deciding = !!(h?.questions.length || h?.approvals.length);
   const tail = all.at(-1);
-  const inHistory = tail?.role === 'assistant' && !!h?.run?.text && tail.text === h.run.text;
+  const streaming = h?.run?.text ? withoutAppDirectives(h.run.text) : '';
+  const inHistory = tail?.role === 'assistant' && !!streaming && tail.text === streaming;
   const awaitingSnapshot =
     !!awaiting && awaiting === tail?.idempotencyKey && tail.role === 'user' && !unknown;
   const replySaved = !h?.run && tail?.role === 'assistant' && tail.id === completed.current;
@@ -916,14 +921,14 @@ export function Conversation({
                     : 'unknown'
             }
           />
-          {h?.run?.text && !inHistory && (
-            <article className={'stream ' + readingClass(h.run.text)} aria-label="正在回复">
+          {streaming && !inHistory && (
+            <article className={'stream ' + readingClass(streaming)} aria-label="正在回复">
               <div className="bubble" dir="auto">
-                <Prose text={h.run.text} />
+                <Prose text={streaming} />
               </div>
             </article>
           )}
-          {progress && !h?.run?.text && (
+          {progress && !streaming && (
             <div className={'live' + (!active ? ' sending' : '')} role="status">
               <span className="pulse" aria-hidden="true" />
               {active ? '正在处理' : draft.pending ? '正在发送' : '等待回复'}

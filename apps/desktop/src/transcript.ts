@@ -1,5 +1,6 @@
 import type { History, Thread, HistoryMessage } from './model';
 import type { ChatMessage } from '@clawket/agent-protocol';
+import { withoutAppDirectives } from './directives';
 
 // Some runtimes stream tools and a reply before writing the user's prompt to history.
 // Place the local copy at the original send boundary, never after the agent's response.
@@ -161,4 +162,22 @@ export function gatewayTimeline(messages: ChatMessage[]) {
     };
   }
   return out;
+}
+
+// Codex app directives are not prose (see directives.ts). Copying, search
+// and reading marks see the same text as the bubble. A progress note that was
+// only a directive has nothing to show, and dropping it lets the steps around
+// it read as one group.
+export function withoutDirectiveRows(messages: HistoryMessage[]) {
+  let changed = false;
+  const kept: HistoryMessage[] = [];
+  for (const m of messages) {
+    const text = m.role === 'assistant' ? withoutAppDirectives(m.text) : m.text;
+    if (text === m.text) kept.push(m);
+    else {
+      changed = true;
+      if (text.trim() || m.attachments?.length) kept.push({ ...m, text });
+    }
+  }
+  return changed ? kept : messages;
 }
