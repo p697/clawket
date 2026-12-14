@@ -92,6 +92,9 @@ describe('resolveConnectionPresence', () => {
     for (const state of ['ready', 'offline', 'idle']) {
       expect(resolveConnectionPresence({ active: false, paused: false, state })).toBe('not_connected');
     }
+    // A connection kept live beside the active one is online; a pause still wins.
+    expect(resolveConnectionPresence({ active: false, paused: false, state: 'idle', watching: true })).toBe('online');
+    expect(resolveConnectionPresence({ active: false, paused: true, state: 'idle', watching: true })).toBe('paused');
     expect(resolveConnectionPresence({ active: true, paused: true, state: 'ready' })).toBe('paused');
     expect(resolveConnectionPresence({ active: false, paused: true, state: 'idle' })).toBe('paused');
   });

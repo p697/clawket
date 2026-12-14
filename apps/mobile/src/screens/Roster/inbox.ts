@@ -1,5 +1,5 @@
 import { HUMAN_SESSION_KINDS, sessionActivityAt, type SessionDescriptor } from '@clawket/agent-protocol';
-import type { RosterConnectionGroup } from '../../connection';
+import type { RosterConnectionGroup, WatchedConnection } from '../../connection';
 import { isFreeConversation } from '../../utils/session-preview';
 import { sessionTitle, type RosterDisplayRow, type RosterModelOptions } from './model';
 
@@ -10,12 +10,17 @@ type InboxOptions = Pick<RosterModelOptions, 'runActivities' | 'canAccessAgent' 
   readyConnectionId: string | null;
   fullHistory: boolean;
   manualSessions?: ReadonlyArray<Pick<SessionDescriptor, 'connectionId' | 'agentId' | 'key'>>;
+  /** What the active connection's backend can ask for. */
   questions: boolean;
   approvals: boolean;
   nativeBranch: boolean;
+  /** Connections live beside the active one, each with what its own backend can ask for. */
+  watched?: ReadonlyArray<WatchedConnection>;
 }>;
 
-function actionable(session: SessionDescriptor, options: InboxOptions): boolean {
+type RequestSupport = Pick<InboxOptions, 'questions' | 'approvals' | 'nativeBranch'>;
+
+function actionable(session: SessionDescriptor, options: RequestSupport): boolean {
   if (session.canContinue === false
     || (options.nativeBranch && session.source === 'native' && session.canContinue !== true)) return false;
   return (session.attention === 'input' && options.questions)
@@ -26,11 +31,15 @@ function actionable(session: SessionDescriptor, options: InboxOptions): boolean 
 export function buildInbox(groups: readonly RosterConnectionGroup[], options: InboxOptions): Inbox {
   const chats: RosterDisplayRow[] = [];
   const seen = new Set<string>();
+  const watched = new Map(options.watched?.map(item => [item.connectionId, item]));
+  const activityKey = (connectionId: string, sessionKey: string) => JSON.stringify([connectionId, sessionKey]);
   const activities = new Map(options.runActivities
-    ?.filter(item => item.connectionId === options.readyConnectionId)
-    .map(item => [item.sessionKey, item.phase]));
+    ?.filter(item => item.connectionId === options.readyConnectionId || watched.has(item.connectionId))
+    .map(item => [activityKey(item.connectionId, item.sessionKey), item.phase]));
   for (const { connection, agents, source, syncedAt } of groups) {
-    const cached = source !== 'live' || options.readyConnectionId !== connection.id;
+    // A watched connection is as current as the active one; it only has no adapter to act through.
+    const support = source === 'watch' ? watched.get(connection.id) : undefined;
+    const cached = support ? false : source !== 'live' || options.readyConnectionId !== connection.id;
     for (const { agent, sessions, unreadSessionKeys } of agents) {
       const unread = new Set(cached ? [] : unreadSessionKeys);
       const pins = new Set(options.pinnedSessionKeys?.[`${connection.id}:${agent.agentId}`]);
@@ -41,9 +50,9 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
         const key = 'chat:' + JSON.stringify([connection.id, agent.agentId, session.key]);
         if (seen.has(key)) continue;
         seen.add(key);
-        const activity = cached ? undefined : activities.get(session.key);
+        const activity = cached ? undefined : activities.get(activityKey(connection.id, session.key));
         const request = session.attention === 'input' || session.attention === 'approval';
-        const attention = !cached && !locked && actionable(session, options)
+        const attention = !cached && !locked && actionable(session, support ?? options)
           && (options.fullHistory || isFreeConversation({ ...agent, sessionKey: session.key, kind: session.kind })
             || options.manualSessions?.some(item => item.connectionId === connection.id
               && item.agentId === agent.agentId && item.key === session.key))

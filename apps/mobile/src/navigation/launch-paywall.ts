@@ -91,7 +91,7 @@ export function resolveStartupNavigation(
 
 /** True only when roster evidence was refreshed after the current ready transition. */
 export function isApprovalScanFresh(
-  source: 'live' | 'cache' | undefined,
+  source: 'live' | 'watch' | 'cache' | undefined,
   syncedAt: number | undefined,
   lastReadyAt: number | null | undefined,
 ): boolean {

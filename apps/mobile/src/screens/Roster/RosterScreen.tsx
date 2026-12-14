@@ -72,12 +72,13 @@ import {
 } from '../../utils/chat-message';
 import { formatThreadClockTime, localDayNumber } from '../Thread/timestamps';
 import { NewChatSheet, chatTargets } from './NewChatSheet';
+import { buildButler } from './butler';
 import { buildInbox, inboxAgents, scopeInbox, type InboxTab } from './inbox';
-import { InboxFilters, type InboxFilterProps } from './InboxFilters';
+import { BUTLER_POSE, InboxFilters, type InboxFilterProps } from './InboxFilters';
 import {
   buildRosterRows,
   resolveRosterBackendMarks,
-  resolveRosterLiveConnectionId,
+  resolveRosterLiveConnectionIds,
   resolveRosterPageState,
   rosterBackendAccessibilityName,
   type RosterDisplayRow,
@@ -110,8 +111,8 @@ export type RosterViewProps = Readonly<{
   rows: ReadonlyArray<RosterDisplayRow>;
   filters?: InboxFilterProps;
   activeConnectionId: string | null;
-  /** Rows of this connection carry the live dot; see `resolveRosterLiveConnectionId`. */
-  liveConnectionId?: string | null;
+  /** Rows of these connections carry the live dot; see `resolveRosterLiveConnectionIds`. */
+  liveConnectionIds?: ReadonlySet<string>;
   refreshing?: boolean;
   graceBanner?: RosterGraceBanner;
   accountBadge?: FloatingButtonBadge;
@@ -292,7 +293,7 @@ function RosterHeader({
           <Pressable testID="roster-account" onPress={onOpenAccount} accessibilityRole="button"
             accessibilityLabel={[t('Account settings'), accountBadge?.count].filter(Boolean).join(', ')}
             style={({ pressed }) => [styles.homeBrand, pressed && { opacity: 0.72 }]}>
-            <Companion size={IconSize.lg} />
+            <Companion testID="roster-brand-cat" size={IconSize.lg} pose={filters ? BUTLER_POSE[filters.butler.mood] : 'idle'} />
             {!iconOnly && <Text testID="roster-title" numberOfLines={1} maxFontSizeMultiplier={1.25}
               style={[styles.wordmark, { color: theme.colors.ink }]}>{t('Clawket', { ns: 'config' })}</Text>}
             {accountBadge?.count ? (
@@ -465,7 +466,7 @@ export function RosterView({
   rows,
   filters,
   activeConnectionId,
-  liveConnectionId = null,
+  liveConnectionIds,
   refreshing = false,
   graceBanner,
   accountBadge,
@@ -532,7 +533,7 @@ export function RosterView({
   const renderRow = useCallback<ListRenderItem<RosterDisplayRow>>(({ item }) => {
     const activeConnectionOffline = item.connectionId === activeConnectionId
       && (showOfflineBanner ?? state === 'offline');
-    const live = liveConnectionId !== null && item.connectionId === liveConnectionId;
+    const live = liveConnectionIds?.has(item.connectionId) === true;
     const open = item.locked ? onOpenLockedRow : onOpenRow;
     const timestamp = item.lastActivityAt;
     const conversation = item.kind === 'conversation';
@@ -626,7 +627,7 @@ export function RosterView({
     firstAfterPins,
     locale,
     theme.colors.line,
-    liveConnectionId,
+    liveConnectionIds,
     selectedThread,
     showSource,
     dismissRoster,
@@ -843,8 +844,15 @@ export function RosterController({
     questions: capabilities?.agentQuestions === true,
     approvals: capabilities?.execApproval === true,
     nativeBranch: capabilities?.sessionBranch === true,
+    watched: connections.watchedConnections,
   }), [roster, pinnedSessionKeys, readyConnectionId, canAccessAgent, connections.runActivities, isPro, sessionHistoryGraceActive, manualSessions,
-    capabilities?.agentQuestions, capabilities?.execApproval, capabilities?.sessionBranch]);
+    capabilities?.agentQuestions, capabilities?.execApproval, capabilities?.sessionBranch, connections.watchedConnections]);
+  const watched = connections.watchedConnections;
+  const watchedConnectionIds = useMemo(() => watched?.map((item) => item.connectionId) ?? [], [watched]);
+  // The butler speaks for every computer connected right now, whatever filter is on.
+  const butler = useMemo(() => buildButler(inbox, rows, (connectionId) => (
+    connectionId === readyConnectionId || watchedConnectionIds.includes(connectionId)
+  )), [inbox, rows, readyConnectionId, watchedConnectionIds]);
   const agents = useMemo(() => inboxAgents(inbox), [inbox]);
   const selectedAgent = agents.length > 1 ? agents.find((entry) => entry.key === agentFilter) : undefined;
   const scoped = useMemo(() => scopeInbox(inbox, selectedAgent?.key ?? null), [inbox, selectedAgent]);
@@ -866,13 +874,14 @@ export function RosterController({
   });
   const offline = !connections.recovering && (connections.recoveryFailed || connections.activeState === 'offline'
     || connections.activeState === 'reconnecting');
-  const liveConnectionId = resolveRosterLiveConnectionId({
+  const liveConnectionIds = useMemo(() => resolveRosterLiveConnectionIds({
     rows,
     activeConnectionId: connections.activeConnectionId,
     activeState: connections.activeState,
     recovering: connections.recovering === true,
     offline,
-  });
+    watchedConnectionIds,
+  }), [rows, connections.activeConnectionId, connections.activeState, connections.recovering, offline, watchedConnectionIds]);
   const activeConnection = connections.connections.find((item) => item.id === connections.activeConnectionId);
   const connectionError = connections.error
     && (connections.error.operation === 'connect' || connections.error.operation === 'probe')
@@ -1040,6 +1049,7 @@ export function RosterController({
         rows,
         filters: inbox.chats.length ? {
           inbox: scoped,
+          butler,
           agents,
           selectedAgent,
           active,
@@ -1052,7 +1062,7 @@ export function RosterController({
           },
         } : undefined,
         activeConnectionId: connections.activeConnectionId,
-        liveConnectionId,
+        liveConnectionIds,
         refreshing,
         graceBanner,
         accountBadge,

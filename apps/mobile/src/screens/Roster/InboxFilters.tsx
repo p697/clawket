@@ -1,20 +1,24 @@
 import React from 'react';
-import { Bell, ListFilter, X } from 'lucide-react-native';
+import { ListFilter, X } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar } from '../../components/ui/AgentAvatar';
+import { Companion, type CompanionPose } from '../../components/ui/Companion';
 import { ChevronRight } from '../../components/ui/DirectionalIcon';
 import { triggerLightImpact } from '../../services/haptics';
 import { useAppTheme } from '../../theme';
 import {
   BorderWidth, FontSize, FontWeight, HitSize, IconSize, LineHeight, Radius, Space, StatusSize,
 } from '../../theme/tokens';
+import type { Butler, ButlerFact } from './butler';
 import type { Inbox, InboxAgent, InboxTab } from './inbox';
 import type { RosterDisplayRow } from './model';
 
 export type InboxFilterProps = Readonly<{
   inbox: Inbox;
+  /** What the Companion reports about every connected computer. */
+  butler: Butler;
   agents: readonly InboxAgent[];
   selectedAgent?: InboxAgent;
   showSource: boolean;
@@ -30,8 +34,16 @@ function agentName({ row }: InboxAgent): string {
     ? `${name} · ${row.connectionLabel}` : name;
 }
 
+/** The cat wears the mood of everything it watches: in the home header and beside its report. */
+export const BUTLER_POSE: Readonly<Record<Butler['mood'], CompanionPose>> = {
+  needs_you: 'alert',
+  trouble: 'error',
+  working: 'busy',
+  quiet: 'idle',
+};
+
 export function InboxFilters({
-  inbox, agents, selectedAgent, active, onChange, onSelectAgent, onOpenRequest, showSource, onToggleSource,
+  inbox, butler, agents, selectedAgent, active, onChange, onSelectAgent, onOpenRequest, showSource, onToggleSource,
 }: InboxFilterProps & { onOpenRequest: (item: RosterDisplayRow) => void }): React.JSX.Element {
   const { t } = useTranslation('common');
   const { theme: { colors } } = useAppTheme();
@@ -45,7 +57,33 @@ export function InboxFilters({
     { key: 'working', label: t('In progress'), count: inbox.working.length },
     { key: 'updates', label: t('Unread'), count: inbox.updates.length },
   ] as const;
-  const request = inbox.needs.length === 1 ? inbox.needs[0] : undefined;
+  const [lead, second] = butler.facts;
+  const rowName = (item: RosterDisplayRow) => item.avatarName || item.name;
+  // The cat names the one it is about; from two on, or as the second thing, it counts.
+  const say = (fact: ButlerFact, named: boolean): string => {
+    const { count } = fact;
+    const name = rowName(fact.row);
+    if (fact.kind === 'needs_you') {
+      return named
+        ? [name, fact.row.attention === 'input' ? t('Waiting for your answer') : t('Waiting for your approval', { ns: 'chat' })].join(' · ')
+        : t('{{count}} waiting for you', { count });
+    }
+    if (fact.kind === 'trouble') return named ? t('{{name}} hit a snag', { name }) : t('{{count}} hit a snag', { count });
+    return named ? t('{{name}} is working', { name }) : t('{{count}} working', { count });
+  };
+  const report = lead
+    ? [say(lead, lead.count === 1), second ? say(second, false) : ''].filter(Boolean).join(' · ')
+    : '';
+  const openLead = () => {
+    if (!lead) return;
+    if (lead.count === 1) onOpenRequest(lead.row);
+    else if (lead.kind === 'needs_you') choose(active === 'needs' ? 'chats' : 'needs');
+    else {
+      // The cat counts every computer; an Agent filter would show fewer than it said.
+      onSelectAgent(null);
+      onChange(lead.kind === 'trouble' ? 'agents' : 'working');
+    }
+  };
   return (
     <View style={styles.filters}>
       {agents.length > 1 && active !== 'needs' ? (
@@ -103,22 +141,18 @@ export function InboxFilters({
           <ListFilter size={IconSize.md} color={showSource ? colors.ink : colors.inkSecondary} />
         </Pressable>
       </View>
-      {inbox.needs.length ? (
-        <Pressable testID="inbox-needs" accessibilityRole="button" accessibilityState={{ selected: active === 'needs' }}
-          onPress={() => {
-            if (request) onOpenRequest(request);
-            else choose(active === 'needs' ? 'chats' : 'needs');
-          }}
+      {lead ? (
+        <Pressable testID={lead.kind === 'needs_you' ? 'inbox-needs' : 'inbox-butler'} accessibilityRole="button"
+          accessibilityState={{ selected: active === 'needs' }}
+          onPress={openLead}
           style={({ pressed }) => [
             styles.request,
             { backgroundColor: colors.surfaceFloating, borderColor: active === 'needs' ? colors.ink : colors.line },
             pressed && styles.pressed,
           ]}>
-          <Bell size={IconSize.sm} color={colors.ink} />
+          <Companion testID="inbox-butler-cat" size={IconSize.lg} pose={BUTLER_POSE[lead.kind]} />
           <Text numberOfLines={2} style={[styles.label, styles.selected, styles.requestLabel, { color: colors.ink }]}>
-            {request
-              ? [request.avatarName || request.name, request.attention === 'input' ? t('Waiting for your answer') : t('Waiting for your approval', { ns: 'chat' })].join(' · ')
-              : active === 'needs' ? t('Show all chats') : `${t('Needs you')} · ${inbox.needs.length}`}
+            {active === 'needs' && lead.kind === 'needs_you' && lead.count > 1 ? t('Show all chats') : report}
           </Text>
           <ChevronRight size={IconSize.sm} color={colors.inkSecondary} />
         </Pressable>

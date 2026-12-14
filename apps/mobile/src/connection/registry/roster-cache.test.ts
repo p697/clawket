@@ -342,6 +342,25 @@ describe('aggregateRoster', () => {
     expect(flattenRoster(groups).map((entry) => entry.agent.connectionId)).toEqual(['c', 'a', 'a', 'b']);
   });
 
+  it('gives a connection kept live beside the active one its unread and attention signals', () => {
+    const watched = (source: 'watch' | 'cache' | 'live') => aggregateRoster([{
+      connection: connection('b', 2),
+      source,
+      syncedAt: 90,
+      agents: [agent('b', 'main')],
+      sessions: [session('b', 'main', 'main:main', 200, { attention: 'approval' })],
+      watermarks: { 'main:main': 100 },
+    }], 'a')[0];
+
+    expect(watched('watch')).toMatchObject({ source: 'watch', unreadCount: 1, attentionCount: 1 });
+    expect(watched('watch').agents[0]).toMatchObject({ hasUnread: true, attention: 'approval' });
+    // A saved copy, or a live snapshot of a connection that is no longer the active one, stays silent.
+    for (const source of ['cache', 'live'] as const) {
+      expect(watched(source)).toMatchObject({ unreadCount: 0, attentionCount: 0 });
+      expect(watched(source).agents[0]).toMatchObject({ hasUnread: false, attention: null });
+    }
+  });
+
   it('does not move or unread-mark an Agent whose record was only touched by housekeeping', () => {
     const build = (mainUpdatedAt: number) => aggregateRoster([{
       connection: connection('a', 1),

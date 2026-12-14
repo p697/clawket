@@ -45,6 +45,8 @@ The Companion wordmark opens the account. The device button leads to Agents, whe
 
 Agent faces filter one connection and Agent without changing the open chat. All, In progress and Unread remain available at zero. In progress excludes pending decisions. Unread follows the read watermark. Neither opening a filter nor viewing a cached snapshot advances that watermark. Only accessible live questions and approvals appear in the request row across filters. One opens the exact chat. Multiple requests open a list. Resolving a request requires its own explicit action.
 
+The request row is the Companion's report on every computer the phone is connected to. The cat leads the line in place of an icon and holds a pose for the most pressing thing: ears up when someone waits for you, a frown for a failure, eyes down while Agents work. It says at most two things, waiting first, then failures, then work. It names the Agent when there is one and counts from two. With nothing to report there is no row. The header cat holds the same pose, so a glance at the wordmark is enough. Poses are still; do not animate them.
+
 ## Active-run input
 
 For a computer-held conversation explicitly accepting native queue messages, lead with Queue in original chat. Open a text-only sheet and require an explicit second press to send. Keep the existing copy and desktop quit/recheck controls behind Other options. Explain queued, rejected and unconfirmed outcomes in place. A lost receipt leaves the text visible and read-only. Check receipt queries the original submission even if the desktop has released the chat. Never route a queue write through the ordinary composer, local outbox or steering actions.
