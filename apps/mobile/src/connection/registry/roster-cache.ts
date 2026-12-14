@@ -51,11 +51,18 @@ export type RosterCacheSnapshot = Readonly<{
   sessions: ReadonlyArray<SessionDescriptor>;
 }>;
 
+/**
+ * Where a connection's rows come from: the one live connection, a read-only
+ * watcher of another connection (current data, no adapter to act through), or
+ * the saved copy.
+ */
+export type RosterSource = 'live' | 'watch' | 'cache';
+
 export type RosterSnapshotInput = Readonly<{
   connection: ConnectionDescriptor;
   agents: ReadonlyArray<AgentDescriptor>;
   sessions: ReadonlyArray<SessionDescriptor>;
-  source: 'live' | 'cache';
+  source: RosterSource;
   syncedAt: number;
   watermarks?: SessionWatermarks;
 }>;
@@ -76,7 +83,7 @@ export type RosterAgentSummary = Readonly<{
 
 export type RosterConnectionGroup = Readonly<{
   connection: ConnectionDescriptor;
-  source: 'live' | 'cache';
+  source: RosterSource;
   syncedAt: number;
   agents: ReadonlyArray<RosterAgentSummary>;
   unreadCount: number;
@@ -324,8 +331,8 @@ export function aggregateRoster(
   activeConnectionId: string | null,
 ): ReadonlyArray<RosterConnectionGroup> {
   const groups = inputs.map((input): RosterConnectionGroup => {
-    const liveSignalsEnabled = input.source === 'live'
-      && input.connection.id === activeConnectionId;
+    const liveSignalsEnabled = input.source === 'watch'
+      || (input.source === 'live' && input.connection.id === activeConnectionId);
     const watermarks = input.watermarks ?? {};
     const agents = input.agents
       .filter((agent) => agent.connectionId === input.connection.id)

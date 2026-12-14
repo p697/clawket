@@ -8,7 +8,11 @@ export { CURIOUS_CHOREOGRAPHY, choreographyLength, type CompanionStep } from '..
 import { useAppTheme } from '../../theme';
 import { Motion } from '../../theme/tokens';
 
-export type CompanionPose = 'idle' | 'connecting' | 'loading' | 'curious' | 'error';
+/**
+ * `alert` (ears up, eyes wide) and `busy` (eyes on its work) are still poses for
+ * the butler line: they hold an expression and never loop.
+ */
+export type CompanionPose = 'idle' | 'connecting' | 'loading' | 'curious' | 'error' | 'alert' | 'busy';
 
 /** `ink` draws the cat in ink on canvas; `inverse` draws it in canvas for ink chrome such as the Pro entry. */
 export type CompanionTone = 'ink' | 'inverse';
@@ -49,6 +53,11 @@ export function Companion({ size = 94, pose = 'idle', tone = 'ink', testID }: { 
     const stop = () => values.forEach(value => cancelAnimation(value));
     stop();
     breath.value = 0; gaze.value = 0; gazeY.value = 0; blink.value = 1; tilt.value = 0; earLeftTurn.value = 0; earRightTurn.value = 0; widen.value = 0;
+    if (pose === 'alert') {
+      earLeftTurn.value = -12; earRightTurn.value = 12; widen.value = 1;
+    } else if (pose === 'busy') {
+      gaze.value = 0.9; gazeY.value = 0.9;
+    }
     if (!active || reducedMotion) return stop;
     if (pose === 'connecting' || pose === 'loading') {
       breath.value = withRepeat(withTiming(1, { duration: Motion.companionBreath, easing: Easing.inOut(Easing.ease) }), -1, true);

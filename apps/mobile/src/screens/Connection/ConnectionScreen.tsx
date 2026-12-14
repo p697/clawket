@@ -37,6 +37,8 @@ type Props = {
   /** Whether this is the active connection; `state` describes only the active one. */
   active: boolean;
   state: ConnectionState;
+  /** Kept live beside the active connection. */
+  watching?: boolean;
   paused: boolean;
   agentNames: string[];
   details?: ConnectionRuntimeDetails;
@@ -74,6 +76,7 @@ export function ConnectionScreen({
   connection,
   active,
   state,
+  watching,
   paused,
   agentNames,
   details,
@@ -105,7 +108,7 @@ export function ConnectionScreen({
     try { await action(); setFailed(false); } catch { setFailed(true); }
     finally { inFlight.current = false; setBusy(false); }
   };
-  const presence = resolveConnectionPresence({ active, paused, state });
+  const presence = resolveConnectionPresence({ active, paused, state, watching });
   const agentSummary = summarizeConnectionAgents(connection.label, agentNames);
   const status = translateConnectionPresence(t, presence);
   // Healthy connections keep Reconnect quiet (an ink button read as "something is wrong", device

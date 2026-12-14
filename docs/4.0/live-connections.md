@@ -1,0 +1,60 @@
+# Live connections and the butler
+
+Owner decision 2026-12-14: Clawket puts every Agent on every computer in one place. The 3.0 rule "connect only the active connection" (`../3.0/00-decisions.md` §3) is overturned for the phone. Remote push and a Relay-side activity summary remain out of scope.
+
+## What the phone holds open
+
+One connection is in use. It is the only adapter that screens can reach, send through, recover or show errors for. Nothing about it changes.
+
+Every other connection the account may use stays live beside it as a watcher while the app is in the foreground. A watcher connects, lists Agents and sessions, and listens for session and run events. Its data reaches the home screen as `source: 'watch'`: unread, requests, work in progress and the live dot are as current as the connection in use.
+
+Opening a watched connection swaps roles. The watcher's adapter becomes the connection in use in the same tick, and the previous one becomes a watcher. No socket is closed or opened, so there is no connecting state to wait through. The socket taken over is probed at once behind the switch, so one that died quietly enters the usual recovery before the first message. A connection that is not live when opened connects as before, and an explicit Reconnect always opens a new handshake.
+
+## Limits
+
+| Rule | Value |
+| --- | --- |
+| Watched connections | at most 4, most recently used or reached first; the connection just left stays |
+| Opening at once | 2 |
+| Eligible | named by the app from the entitlement, not paused, reached before on this device |
+| First watcher | only after the connection in use has finished starting |
+| Failed watcher | quiet; retried after 30 seconds, doubling to 5 minutes |
+| Needs the user (pairing, authentication) | never retried until the user opens that connection, through later switches and reconnects; a connection left in that state is not watched |
+| Live watcher whose list fails | probed; kept if it answers, otherwise closed and retried on the schedule above |
+| Network change | each watcher is probed; one that no longer answers is replaced |
+| Dropped watcher | 20 seconds to recover, then closed and retried on the schedule above |
+| Background | sockets kept 30 seconds, then closed; a short trip probes each on return, a long one reopens them |
+
+A phone that has never reached a connection does not watch it, so a watcher cannot raise a first pairing request on a computer. The Relay admits 120 connects per address per minute; the retry floor keeps a broken watcher far below it.
+
+## Safety
+
+- A watcher is read-only. It is never returned by `getAdapter`, so no screen can send, approve, stop or change settings through it. The test suite records every call a watcher makes and fails on any write.
+- A watcher reports nothing: no connection telemetry, no error banner, no recovery state. Funnel numbers keep meaning "the connection the user opened".
+- Each connection keeps its own credentials, cache, unread watermarks and capability flags. A request on a watched computer is shown only if that computer's backend supports it.
+- Losing access, pausing, removing or editing a connection closes its watcher at once. Subscription re-checks keep the last answer instead of dropping watchers.
+- The default is no watchers. A client that never names watchable connections behaves exactly as 3.x did. Bridges, Relays and older apps see one socket per connection per phone, as before.
+
+## The butler, tier 1
+
+The Companion reports what all connected computers are doing. It needs no model and never acts.
+
+| Mood | Meaning | Order |
+| --- | --- | --- |
+| waiting | an approval or question waits for the user | first |
+| trouble | an Agent failed or a scheduled task failed | second |
+| working | a run is in progress | third |
+| quiet | nothing to report | no line |
+
+It says at most two things in one short sentence, names the Agent when there is one, and counts from two. Tapping opens the single conversation or the matching list.
+
+- Phone: the home header cat holds the mood as a still pose, and the request row is the report (`apps/mobile/src/screens/Roster/butler.ts`).
+- Desktop: the menu-bar cat, the home status line and system notifications are specified in `desktop-web.md`.
+
+Notifications never carry message text, prompts, paths or identifiers.
+
+## Not done
+
+- Remote push when the app is closed. It needs APNs and FCM credentials, a native build and a production deployment, all of which are owner decisions (`HT-PUSH-1214`).
+- Tier 2 (the cat summarises) and tier 3 (the cat acts for the user).
+- A device check on real networks. Tests cover the coordinator and screens; see `HT-LIVE-1214`.

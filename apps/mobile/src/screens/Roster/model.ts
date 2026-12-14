@@ -214,27 +214,35 @@ export function rosterBackendAccessibilityName(row: Pick<RosterDisplayRow, 'back
   return row.name.toLocaleLowerCase().startsWith(brand.toLocaleLowerCase()) ? null : brand;
 }
 
+const NO_LIVE_CONNECTIONS: ReadonlySet<string> = new Set();
+
 /**
- * The connection whose rows carry the live dot (owner decision 2026-09-26).
- * Only the active connection has a live adapter; the dot tells its Agents
- * apart from the cached rows of other connections, so a roster drawn from a
- * single connection shows none. The recovery window keeps the dot steady
+ * The connections whose rows carry the live dot (owner decisions 2026-09-26
+ * and 2026-12-14): every computer the phone is connected to right now, the
+ * active connection and the ones kept live beside it. The dot tells their
+ * Agents apart from saved rows, so a roster drawn from a single connection
+ * shows none. The recovery window keeps the active connection's dot steady
  * while the header reports the reconnect; offline, paused or still connecting
  * shows none.
  */
-export function resolveRosterLiveConnectionId(input: Readonly<{
+export function resolveRosterLiveConnectionIds(input: Readonly<{
   rows: ReadonlyArray<Pick<RosterDisplayRow, 'connectionId'>>;
   activeConnectionId: string | null;
   activeState: string;
   recovering: boolean;
   offline: boolean;
-}>): string | null {
-  const { activeConnectionId } = input;
-  if (!activeConnectionId || input.offline) return null;
-  if (input.activeState !== 'ready' && !input.recovering) return null;
+  watchedConnectionIds?: ReadonlyArray<string>;
+}>): ReadonlySet<string> {
   const connectionIds = new Set(input.rows.map((row) => row.connectionId));
-  if (connectionIds.size < 2 || !connectionIds.has(activeConnectionId)) return null;
-  return activeConnectionId;
+  if (connectionIds.size < 2) return NO_LIVE_CONNECTIONS;
+  const live = new Set<string>();
+  const { activeConnectionId } = input;
+  if (activeConnectionId && !input.offline && (input.activeState === 'ready' || input.recovering)
+    && connectionIds.has(activeConnectionId)) live.add(activeConnectionId);
+  for (const id of input.watchedConnectionIds ?? []) {
+    if (connectionIds.has(id)) live.add(id);
+  }
+  return live.size ? live : NO_LIVE_CONNECTIONS;
 }
 
 export function resolveRosterPageState(input: Readonly<{

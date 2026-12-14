@@ -4,10 +4,11 @@ import { getConnectionValueKeys } from '../AccountSettings/model';
 import type { AccountSettingsNamespace, AccountSettingsTranslator } from '../AccountSettings/translation';
 
 /**
- * How a connection stands for the person reading it. Only the active
- * connection owns a live adapter, so every other connection is "not
- * connected" rather than offline (owner decision 2026-09-26); "offline" is
- * kept for the active connection when it cannot be reached.
+ * How a connection stands for the person reading it. The active connection
+ * and the ones kept live beside it are online; a connection the phone is not
+ * holding open is "not connected" rather than offline (owner decision
+ * 2026-09-26), and "offline" is kept for the active connection when it cannot
+ * be reached.
  */
 export type ConnectionPresence = 'paused' | 'online' | 'connecting' | 'offline' | 'not_connected';
 
@@ -18,9 +19,11 @@ export function resolveConnectionPresence(input: Readonly<{
   paused: boolean;
   /** The runtime's active adapter state; ignored for an inactive connection. */
   state: string;
+  /** Kept live beside the active connection (`watchedConnections`). */
+  watching?: boolean;
 }>): ConnectionPresence {
   if (input.paused) return 'paused';
-  if (!input.active) return 'not_connected';
+  if (!input.active) return input.watching ? 'online' : 'not_connected';
   if (input.state === 'ready') return 'online';
   return CONNECTING_STATES.has(input.state) ? 'connecting' : 'offline';
 }

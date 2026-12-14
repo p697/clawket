@@ -554,6 +554,15 @@ function AppContent({
     const connection = connections.connections.find(({ id }) => id === connectionId);
     return Boolean(connection && canUseConnection(connection, entitlement));
   }, [connections.connections, entitlement]);
+  // The connections this account may use stay live beside the active one. A
+  // re-check of the subscription keeps the last answer instead of dropping them.
+  const watchableConnectionIds = useMemo(() => connections.connections
+    .filter((connection) => canUseConnection(connection, entitlement))
+    .map(({ id }) => id), [connections.connections, entitlement]);
+  useEffect(() => {
+    if (permissionsLoading) return;
+    getConnectionRuntime().setWatchableConnections(watchableConnectionIds);
+  }, [permissionsLoading, watchableConnectionIds]);
   const canAccessRosterAgent = useCallback((connectionId: string, targetAgentId: string) => {
     const connection = connections.connections.find(({ id }) => id === connectionId);
     if (!connection) return false;
@@ -1281,7 +1290,9 @@ function AppContent({
 
   const cancelReviewOpportunity = useAutomaticAppReview(activeRouteName,
     navigationReady && approvalScanReady && connections.activeState === 'ready'
-    && !connections.recovering && !connections.error && !connections.runActivities?.length
+    && !connections.recovering && !connections.error
+    // Work on a computer kept live beside this one does not hold the invitation back.
+    && !connections.runActivities?.some(activity => activity.connectionId === connections.activeConnectionId)
     && !activeRosterGroup?.agents.some(agent => agent.sessions.some(session => session.hasActiveRun || session.attention === 'input' || session.attention === 'approval'))
     && !permissionsLoading && !pendingApprovalTarget && !pendingAutoOpen
     && launchAnnouncement === null && !announcementPresentation && !paywallVisible
@@ -1977,6 +1988,7 @@ function AppContent({
                     return <ConnectionScreen connection={connection}
                       active={connections.activeConnectionId === connection.id}
                       state={connections.activeConnectionId === connection.id ? connections.activeState : 'idle'}
+                      watching={connections.watchedConnections?.some((item) => item.connectionId === connection.id)}
                       paused={connections.pausedConnectionIds?.includes(connection.id) ?? false}
                       agentNames={connections.roster.find((group) => group.connection.id === connection.id)?.agents.map(({ agent }) => agent.name) ?? []}
                       details={connections.connectionDetails[connection.id]}

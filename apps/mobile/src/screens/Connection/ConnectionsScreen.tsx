@@ -61,6 +61,7 @@ export function ConnectionsScreen({ onBack, onAdd, onOpen, onPause, onResume, on
             active: runtime.activeConnectionId === connection.id,
             paused,
             state: runtime.activeState,
+            watching: runtime.watchedConnections?.some((item) => item.connectionId === connection.id),
           });
           return <SettingsGroup density="comfortable" key={connection.id}>
             <SwipeableRow rowKey={connection.id} testID={`connection-swipe-${connection.id}`}

@@ -208,7 +208,7 @@ function buildAgentResults(
         title: agent.name,
         subtitle: connections.get(group.connection.id)?.label,
         updatedAt: summary.lastActivityAt,
-        source: group.source,
+        source: group.source === 'cache' ? 'cache' : 'live',
         ...(agent.emoji ? { emoji: agent.emoji } : {}),
         ...(agent.avatarUrl ? { avatarUrl: agent.avatarUrl } : {}),
         ...threadLockProperties(input, group.connection.id, agent.agentId),
@@ -262,7 +262,7 @@ function buildSessionResults(
             ? [session.project.name, group.connection.label].filter(Boolean).join(' · ')
             : summary.agent.name,
           updatedAt: sessionActivityAt(session),
-          source: group.source,
+          source: group.source === 'cache' ? 'cache' : 'live',
           ...threadLockProperties(input, group.connection.id, summary.agent.agentId),
         });
       }

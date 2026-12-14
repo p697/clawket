@@ -7,7 +7,7 @@ import type { RosterConnectionGroup } from '../../connection';
 import {
   buildRosterRows,
   resolveRosterBackendMarks,
-  resolveRosterLiveConnectionId,
+  resolveRosterLiveConnectionIds,
   resolveRosterPageState,
   rosterBackendAccessibilityName,
 } from './model';
@@ -281,34 +281,43 @@ describe('Roster model', () => {
   });
 });
 
-describe('resolveRosterLiveConnectionId', () => {
+describe('resolveRosterLiveConnectionIds', () => {
   const mixed = [{ connectionId: 'one' }, { connectionId: 'two' }, { connectionId: 'one' }];
-  const live = (patch: Partial<Parameters<typeof resolveRosterLiveConnectionId>[0]> = {}) => (
-    resolveRosterLiveConnectionId({
+  const live = (patch: Partial<Parameters<typeof resolveRosterLiveConnectionIds>[0]> = {}) => (
+    [...resolveRosterLiveConnectionIds({
       rows: mixed,
       activeConnectionId: 'one',
       activeState: 'ready',
       recovering: false,
       offline: false,
       ...patch,
-    })
+    })]
   );
 
   it('marks the ready active connection only when the roster mixes connections', () => {
-    expect(live()).toBe('one');
-    expect(live({ rows: [{ connectionId: 'one' }, { connectionId: 'one' }] })).toBeNull();
+    expect(live()).toEqual(['one']);
+    expect(live({ rows: [{ connectionId: 'one' }, { connectionId: 'one' }] })).toEqual([]);
     // Rows of another connection alone never borrow the dot.
-    expect(live({ rows: [{ connectionId: 'two' }, { connectionId: 'three' }] })).toBeNull();
-    expect(live({ rows: [] })).toBeNull();
-    expect(live({ activeConnectionId: null })).toBeNull();
+    expect(live({ rows: [{ connectionId: 'two' }, { connectionId: 'three' }] })).toEqual([]);
+    expect(live({ rows: [] })).toEqual([]);
+    expect(live({ activeConnectionId: null })).toEqual([]);
   });
 
   it('holds the dot through the recovery window and drops it offline, paused or connecting', () => {
-    expect(live({ activeState: 'reconnecting', recovering: true })).toBe('one');
-    expect(live({ activeState: 'reconnecting' })).toBeNull();
-    expect(live({ activeState: 'connecting' })).toBeNull();
-    expect(live({ activeState: 'idle' })).toBeNull();
-    expect(live({ activeState: 'ready', offline: true })).toBeNull();
+    expect(live({ activeState: 'reconnecting', recovering: true })).toEqual(['one']);
+    expect(live({ activeState: 'reconnecting' })).toEqual([]);
+    expect(live({ activeState: 'connecting' })).toEqual([]);
+    expect(live({ activeState: 'idle' })).toEqual([]);
+    expect(live({ activeState: 'ready', offline: true })).toEqual([]);
+  });
+
+  it('marks every connection kept live beside the active one', () => {
+    expect(live({ watchedConnectionIds: ['two'] })).toEqual(['one', 'two']);
+    // A watched computer stays marked while the active one is offline.
+    expect(live({ offline: true, watchedConnectionIds: ['two'] })).toEqual(['two']);
+    // A watched connection without rows, or a roster of one connection, shows none.
+    expect(live({ watchedConnectionIds: ['three'] })).toEqual(['one']);
+    expect(live({ rows: [{ connectionId: 'two' }], watchedConnectionIds: ['two'] })).toEqual([]);
   });
 });
 
@@ -369,6 +378,29 @@ describe('Chats across computers', () => {
     expect(inbox.chats[0]).toMatchObject({ cached: true, attention: null, working: false, unreadCount: 0 });
     expect(inbox.updates.map(item => item.connectionId)).toEqual(['one']);
     expect(JSON.stringify(inbox)).not.toContain(project.path);
+  });
+
+  it('treats a connection kept live beside the active one as current, by its own backend', () => {
+    const waiting = { ...task('ask', { attention: 'input', lastActivityAt: 30 }), connectionId: 'two' };
+    const running = { ...task('run', { hasActiveRun: true, lastActivityAt: 20 }), connectionId: 'two' };
+    const watching = (sessions: SessionDescriptor[]): RosterConnectionGroup => ({ ...source('two', sessions), source: 'watch' });
+    const input = [source('one', [task('idle')]), watching([waiting, running])];
+    const watched = [{ connectionId: 'two', questions: true, approvals: false, nativeBranch: false }];
+
+    const inbox = buildInbox(input, { ...options, questions: false, watched,
+      runActivities: [{ connectionId: 'two', sessionKey: 'run', runId: 'r', phase: 'tool' }] });
+
+    expect(inbox.needs.map(item => [item.connectionId, item.sessionKey])).toEqual([['two', 'ask']]);
+    expect(inbox.working.map(item => [item.connectionId, item.sessionKey, item.activity])).toEqual([['two', 'run', 'tool']]);
+    expect(inbox.chats.filter(item => item.connectionId === 'two').every(item => !item.cached && item.unreadCount === 1)).toBe(true);
+    // The watched backend decides what it can ask for, not the active one.
+    expect(buildInbox(input, { ...options, watched: [{ ...watched[0]!, questions: false }] }).needs).toEqual([]);
+    // Without the runtime naming it as watched, the group stays a saved copy.
+    expect(buildInbox(input, options).chats.filter(item => item.connectionId === 'two').every(item => item.cached)).toBe(true);
+    // An activity of the same session key on another connection never leaks across.
+    expect(buildInbox(input, { ...options, watched,
+      runActivities: [{ connectionId: 'one', sessionKey: 'run', runId: 'r', phase: 'tool' }] })
+      .working.map(item => item.activity)).toEqual([undefined]);
   });
 
   it('surfaces only actionable requests and puts them first among unread chats', () => {

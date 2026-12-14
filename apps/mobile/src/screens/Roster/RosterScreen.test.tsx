@@ -532,6 +532,40 @@ describe('RosterScreen', () => {
     expect(onChatCreated).not.toHaveBeenCalled();
   });
 
+  it('lets the Companion report a computer kept live beside the active one', () => {
+    const quiet = (id: string, sessions: SessionDescriptor[], source: RosterConnectionGroup['source']): RosterConnectionGroup => {
+      const base = group(id);
+      return { ...base, source, attentionCount: 0, agents: [{ ...base.agents[0]!, attention: null, attentionCount: 0, sessions }] };
+    };
+    const live = quiet('live', [session('live', 'main', 'notes', { kind: 'direct', title: 'Notes' })], 'live');
+    const studio = (source: RosterConnectionGroup['source']) => quiet('studio', [
+      session('studio', 'main', 'build', { kind: 'direct', title: 'Build app', hasActiveRun: true }),
+    ], source);
+    const connections = [connection('live'), connection('studio', false)];
+    const watchedConnections = [{ connectionId: 'studio', questions: true, approvals: true, nativeBranch: false }];
+    mockRoster = [live, studio('watch')];
+    mockConnections = snapshot({ roster: mockRoster, connections, watchedConnections });
+    const onOpenRow = jest.fn();
+    const screenProps = props({ isPro: true, onOpenRow });
+    const view = render(<RosterScreen {...screenProps} />);
+
+    expect(view.queryByTestId('inbox-needs')).toBeNull();
+    expect(view.getByText('Main is working')).toBeTruthy();
+    fireEvent.press(view.getByTestId('inbox-butler'));
+    expect(onOpenRow).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'studio', sessionKey: 'build' }));
+
+    // The active connection dropping does not silence a computer that is still connected.
+    mockConnections = snapshot({ roster: mockRoster, connections, watchedConnections, activeState: 'reconnecting', recovering: true });
+    view.rerender(<RosterScreen {...screenProps} />);
+    expect(view.getByText('Main is working')).toBeTruthy();
+
+    // A saved copy of the same computer is not news.
+    mockRoster = [live, studio('cache')];
+    mockConnections = snapshot({ roster: mockRoster, connections });
+    view.rerender(<RosterScreen {...screenProps} />);
+    expect(view.queryByTestId('inbox-butler')).toBeNull();
+  });
+
   it.each(['light', 'dark'] as const)('opens the exact recent chat, filters without reading and keeps the Agents route (%s)', scheme => {
     mockTheme = { scheme, colors: scheme === 'light' ? lightColors : darkColors };
     const base = group('live');
@@ -628,7 +662,7 @@ describe('RosterScreen', () => {
     fireEvent.press(cachedFilter);
     expect(view.queryByText('Live a')).toBeNull();
     expect(view.getByText('Cached a')).toBeTruthy();
-    expect(view.getByText('Needs you · 2')).toBeTruthy();
+    expect(view.getByText('2 waiting for you')).toBeTruthy();
     fireEvent.press(view.getByTestId('inbox-updates'));
     expect(view.getByText('No unread chats')).toBeTruthy();
     fireEvent.press(view.getByTestId('inbox-needs'));
