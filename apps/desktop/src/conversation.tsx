@@ -24,7 +24,7 @@ import {
   RotateCw,
 } from 'lucide-react';
 import { Outline, visibleOutline } from './outline';
-import { Popup, Prose } from './elements';
+import { Popup } from './elements';
 import { PendingDelivery } from './delivery';
 import {
   readingClass,
@@ -69,6 +69,7 @@ import {
   type ReadingPosition,
 } from './timeline-scroll';
 import { Question, ApprovalCard } from './questions';
+import { PacedBubble, type StreamSeed } from './stream';
 
 export const Avatar = ({ agent }: { agent: Agent }) => (
   <span className={'avatar ' + agent.backend}>
@@ -148,7 +149,11 @@ export function Conversation({
   const key = identity(t);
   const epoch = agent.epoch ?? 0;
   const [verified, verify] = useState(epoch);
-  const target = { id: agent.id, key: t.key, ...(!agent.machine && local && { scope: key, epoch }) };
+  const target = {
+    id: agent.id,
+    key: t.key,
+    ...(!agent.machine && local && { scope: key, epoch }),
+  };
   const canFind = local && !agent.machine && agent.backend === 'openclaw' && t.direct === 'main';
   const [searching, search] = useState(false);
   useEffect(() => {
@@ -173,6 +178,7 @@ export function Conversation({
     const timer = setTimeout(() => copy(''), 1200);
     return () => clearTimeout(timer);
   }, [copied]);
+  const seed = useRef<StreamSeed>({ text: '', open: false });
   const priorAnchor = useRef<string | undefined>(undefined);
   const historyReader = useRef<SingleReader | undefined>(undefined);
   const alive = useRef(false);
@@ -301,7 +307,11 @@ export function Conversation({
   }, [draft.receipt, draft.nonce, key]);
   function edit(patch: Partial<Draft>) {
     const latest = drafts.get(key) ?? blank;
-    drafts.set(key, { ...latest, ...(!changed && { epoch, source: h?.transcript }), ...patch });
+    drafts.set(key, {
+      ...latest,
+      ...(!changed && { epoch, source: h?.transcript }),
+      ...patch,
+    });
   }
   useEffect(() => {
     if (!offline && verified === epoch) return;
@@ -490,7 +500,14 @@ export function Conversation({
       if (drafts.get(key)?.nonce !== before) return;
       const content = typeof reader.result === 'string' && reader.result.split(',')[1];
       if (!content) return warn('图片读取失败，请重新选择。');
-      edit({ image: { name: f.name || '图片', type: 'image', mimeType: f.type, content } });
+      edit({
+        image: {
+          name: f.name || '图片',
+          type: 'image',
+          mimeType: f.type,
+          content,
+        },
+      });
     };
     reader.readAsDataURL(f);
     input.current?.focus({ preventScroll: true });
@@ -525,7 +542,9 @@ export function Conversation({
         image: sent.image,
       });
     } catch (e) {
-      result = { status: e instanceof Failure && e.status === 403 ? 'rejected' : 'unknown' };
+      result = {
+        status: e instanceof Failure && e.status === 403 ? 'rejected' : 'unknown',
+      };
     }
     drafts.settle(key, nonce, result.status);
     if (!alive.current) return;
@@ -538,7 +557,12 @@ export function Conversation({
     action(async () => {
       if (item.content) preview(item);
       else if (item.artifactId && local)
-        preview(await api<FilePart>('artifact', { ...target, artifactId: item.artifactId }));
+        preview(
+          await api<FilePart>('artifact', {
+            ...target,
+            artifactId: item.artifactId,
+          }),
+        );
       else warn('请在桌面端打开此附件。');
     });
   const all = useMemo(() => {
@@ -726,7 +750,9 @@ export function Conversation({
         <button className="back" aria-label="返回对话" onClick={back}>
           <ArrowLeft />
         </button>
-        <Avatar agent={agent} />
+        <span className={'presence' + (active && !offline && !stale ? ' running' : '')}>
+          <Avatar agent={agent} />
+        </span>
         <div className="fill">
           <h2 id="chat-title">{listTitle(t, agent)}</h2>
           <small>
@@ -750,17 +776,6 @@ export function Conversation({
             )}
           </small>
         </div>
-        {progress && local && h?.run?.stoppable && (
-          <button
-            className="subtle stopRun"
-            title="停止当前任务"
-            aria-label="停止当前任务"
-            disabled={blocked}
-            onClick={() => perform('abort', { runId: h.run!.runId })}
-          >
-            <Square />
-          </button>
-        )}
         <button
           className="subtle contentsButton"
           aria-label="对话目录"
@@ -909,6 +924,8 @@ export function Conversation({
             retryId={pageError ? joining : undefined}
             retryDisabled={offline || loadingPage}
             replyDisabled={!!(busy || draft.pending || unknown)}
+            seed={seed}
+            liveTail={inHistory}
             sentId={justSent.current}
             replyId={lastReply.current}
             delivery={
@@ -923,9 +940,7 @@ export function Conversation({
           />
           {streaming && !inHistory && (
             <article className={'stream ' + readingClass(streaming)} aria-label="正在回复">
-              <div className="bubble" dir="auto">
-                <Prose text={streaming} />
-              </div>
+              <PacedBubble text={streaming} live seed={seed} />
             </article>
           )}
           {progress && !streaming && (
@@ -1153,22 +1168,35 @@ export function Conversation({
                     }
                   }}
                 />
-                <button
-                  className="primary send"
-                  aria-label={queue ? '加入原队列' : '发送'}
-                  disabled={
-                    blocked ||
-                    changed ||
-                    !draft.text.trim() ||
-                    unknown ||
-                    (!queue && (active || deciding)) ||
-                    !!(queue && draft.image)
-                  }
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={submit}
-                >
-                  {queue ? '加入原队列' : <ArrowUp />}
-                </button>
+                {progress && local && h?.run?.stoppable && !queue ? (
+                  <button
+                    className="primary send stop"
+                    title="停止当前任务"
+                    aria-label="停止当前任务"
+                    disabled={blocked}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => perform('abort', { runId: h.run!.runId })}
+                  >
+                    <Square />
+                  </button>
+                ) : (
+                  <button
+                    className="primary send"
+                    aria-label={queue ? '加入原队列' : '发送'}
+                    disabled={
+                      blocked ||
+                      changed ||
+                      !draft.text.trim() ||
+                      unknown ||
+                      (!queue && (active || deciding)) ||
+                      !!(queue && draft.image)
+                    }
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={submit}
+                  >
+                    {queue ? '加入原队列' : <ArrowUp />}
+                  </button>
+                )}
               </div>
             </div>
           </>

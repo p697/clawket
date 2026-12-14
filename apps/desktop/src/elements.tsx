@@ -1,5 +1,15 @@
-import { memo, useRef, useLayoutEffect, Children, createElement, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import {
+  memo,
+  useRef,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  Children,
+  createElement,
+  isValidElement,
+  type ReactNode,
+} from 'react';
+import { X, Copy, Check } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { withoutAppDirectives } from './directives';
@@ -94,6 +104,46 @@ const marked = (tag: 'p' | 'li' | 'td' | 'th', match: string) =>
   function Marked({ node: _, children, ...rest }: { node?: unknown; children?: ReactNode }) {
     return createElement(tag, rest, <Highlight match={match}>{children}</Highlight>);
   };
+
+// A fenced block names its language and copies its own text.
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const body = useRef<HTMLPreElement>(null);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => setDone(false), 1400);
+    return () => clearTimeout(timer);
+  }, [done]);
+  const code = Children.toArray(children).find(isValidElement) as
+    { props: { className?: string } } | undefined;
+  const language = /language-([\w+#.-]{1,24})/.exec(code?.props.className ?? '')?.[1];
+  return (
+    <div className="codeBlock">
+      <div className="codeBar">
+        <span>{language || '代码'}</span>
+        <button
+          className={done ? 'done' : undefined}
+          aria-label={done ? '已复制代码' : '复制代码'}
+          onClick={async () => {
+            const text = body.current?.textContent?.replace(/\n$/, '');
+            if (!text) return;
+            try {
+              await navigator.clipboard.writeText(text);
+              setDone(true);
+            } catch {
+              /* The clipboard stays unchanged; nothing else depends on it. */
+            }
+          }}
+        >
+          {done ? <Check /> : <Copy />}
+          {done ? '已复制' : '复制'}
+        </button>
+      </div>
+      <pre ref={body}>{children}</pre>
+    </div>
+  );
+}
+
 export const Prose = memo(function Prose({ text, match }: { text: string; match?: string }) {
   return (
     <Markdown
@@ -101,6 +151,7 @@ export const Prose = memo(function Prose({ text, match }: { text: string; match?
       remarkPlugins={plugins}
       components={{
         h3: ChapterHeading,
+        pre: CodeBlock,
         img: ({ alt }) => <span>{alt}</span>,
         a: ({ children }) => <span>{children}</span>,
         table: ({ children }) => (

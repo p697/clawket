@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode, type RefObject } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   Check,
   Clock3,
@@ -17,6 +17,9 @@ import type { ChatMessage } from '@clawket/agent-protocol';
 import type { History, HistoryMessage } from './model';
 import { Prose } from './elements';
 import { shortTime, shortDay } from './inbox';
+import { PacedBubble, type StreamSeed } from './stream';
+import { THREAD_TIME_GAP_MS, formatThreadTimestamp } from '../../mobile/src/screens/Thread/timestamps';
+import { timeLineBefore, type TimeCursor } from './rhythm';
 
 export const readingClass = (text: string) => (text.length >= 560 ? 'reply long' : 'reply');
 
@@ -52,6 +55,39 @@ export function Thumbnail({ item, open }: { item: FilePart; open: () => void }) 
     </button>
   );
 }
+// A long message of one's own folds after six lines, as on mobile.
+function OwnText({ text }: { text: string }) {
+  const body = useRef<HTMLSpanElement>(null);
+  const [folded, fold] = useState(true);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || !folded) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [text, folded]);
+  return (
+    <>
+      <span ref={body} className={folded ? 'said folded' : 'said'}>
+        {text}
+      </span>
+      {long && folded && (
+        <button
+          className="unfold"
+          onClick={(e) => {
+            e.stopPropagation();
+            fold(false);
+          }}
+        >
+          展开全文
+        </button>
+      )}
+    </>
+  );
+}
 export const imageSource = (i: FilePart) =>
   i.content && /^image\/(png|jpeg|webp|gif)$/.test(i.mimeType)
     ? 'data:' + i.mimeType + ';base64,' + i.content
@@ -64,7 +100,14 @@ function Step({ message, single }: { message: ChatMessage; single: boolean }) {
     <details className={single ? 'steps' : undefined} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         {tool?.name === 'read' ? '读取文件' : tool?.name || '工具'} ·{' '}
-        {{ running: '进行中', error: '出错', success: '已完成', unknown: '记录' }[tool?.status || 'unknown']}
+        {
+          {
+            running: '进行中',
+            error: '出错',
+            success: '已完成',
+            unknown: '记录',
+          }[tool?.status || 'unknown']
+        }
         <ChevronRight />
       </summary>
       {open && (
@@ -97,22 +140,20 @@ function Steps({ group }: { group: ChatMessage[] }) {
   );
 }
 
-// Keep actions beside short bubbles and inside the visible part of tall
-// replies. A menu outside this scrollport is unreachable on a touch screen.
-function placeActions(row: HTMLElement, y?: number) {
+// Show actions beside a short bubble's last line, or under a reply that
+// fills the reading measure. Keep them inside the visible scrollport, where
+// a pointer or a touch can still reach them.
+function placeActions(row: HTMLElement) {
   const menu = row.querySelector<HTMLElement>('.tools');
   const viewport = row.closest('.timeline')?.getBoundingClientRect();
   if (!menu || !viewport) return;
   const bounds = row.getBoundingClientRect();
+  const bubble = (row.querySelector('.bubble') ?? row).getBoundingClientRect();
   const mine = row.classList.contains('mine');
-  const beside = (mine ? bounds.left - viewport.left : viewport.right - bounds.right) > menu.offsetWidth + 20;
+  const beside = (mine ? bubble.left - viewport.left : viewport.right - bubble.right) > menu.offsetWidth + 16;
   const height = menu.offsetHeight;
-  const above = bounds.top - height - 6;
-  const desired = beside
-    ? (y ?? bounds.top + 22) - height / 2
-    : above >= viewport.top + 6
-      ? above
-      : bounds.bottom + 6;
+  let desired = beside ? bubble.bottom - height : bubble.bottom + 4;
+  if (!beside && desired + height > viewport.bottom - 6) desired = bubble.top - height - 4;
   const top = Math.max(viewport.top + 6, Math.min(desired, viewport.bottom - height - 6));
   menu.classList.toggle('beside', beside);
   menu.style.top = top - bounds.top + 'px';
@@ -129,6 +170,10 @@ export type RowActions = {
 };
 type Props = {
   all: HistoryMessage[];
+  /** Drains the saved reply from where the live reply stopped. */
+  seed: RefObject<StreamSeed>;
+  /** The newest saved reply is still being written. */
+  liveTail: boolean;
   questions?: History['questions'];
   actions: RefObject<RowActions>;
   local: boolean;
@@ -146,6 +191,8 @@ type Props = {
 // hundreds of messages. Read the current draft and action targets on click.
 export const TimelineRows = memo(function TimelineRows({
   all,
+  seed,
+  liveTail,
   questions,
   actions,
   local,
@@ -176,17 +223,16 @@ export const TimelineRows = memo(function TimelineRows({
     occurrences.set(id, n + 1);
     return JSON.stringify([id, n]);
   };
-  let date = '';
+  const cursor: TimeCursor = { day: '', time: 0 };
   for (let i = 0; i < all.length; i++) {
     const m = all[i];
     const stamp = dateFor(m);
-    if (stamp && stamp !== date) {
+    if (timeLineBefore(cursor, m, stamp)) {
       lines.push(
         <div className="stamp" key={rowKey('date-' + m.id)}>
-          {stamp} {m.timestampMs && <time>{shortTime(new Date(m.timestampMs))}</time>}
+          <time>{formatThreadTimestamp(m.timestampMs!, 'zh-CN', today.getTime(), '昨天')}</time>
         </div>,
       );
-      date = stamp;
     }
     if (m.boundary) {
       lines.push(
@@ -227,7 +273,7 @@ export const TimelineRows = memo(function TimelineRows({
       all[i - 1].role === m.role &&
       !all[i - 1].boundary &&
       dateFor(all[i - 1]) === stamp &&
-      Math.abs((m.timestampMs || 0) - (all[i - 1].timestampMs || 0)) < 180000;
+      Math.abs((m.timestampMs || 0) - (all[i - 1].timestampMs || 0)) < THREAD_TIME_GAP_MS;
     const clock = m.timestampMs ? shortTime(new Date(m.timestampMs)) : undefined;
     lines.push(
       <article
@@ -244,6 +290,7 @@ export const TimelineRows = memo(function TimelineRows({
           }
         }}
         tabIndex={-1}
+        onMouseEnter={(e) => placeActions(e.currentTarget)}
         onFocus={(e) => {
           if (e.target === e.currentTarget || e.target.closest('.more')) placeActions(e.currentTarget);
         }}
@@ -255,7 +302,7 @@ export const TimelineRows = memo(function TimelineRows({
           ) {
             e.preventDefault();
             e.currentTarget.focus({ preventScroll: true });
-            placeActions(e.currentTarget, e.clientY);
+            placeActions(e.currentTarget);
           }
         }}
         onClick={(e) => {
@@ -265,31 +312,39 @@ export const TimelineRows = memo(function TimelineRows({
             !window.getSelection()?.toString()
           ) {
             e.currentTarget.focus({ preventScroll: true });
-            placeActions(e.currentTarget, e.clientY);
+            placeActions(e.currentTarget);
           }
         }}
       >
-        {m.text.trim() && (
-          <div className="bubble" dir="auto" title={clock}>
-            {mine ? m.text : <Prose text={m.text} />}
-            {sent && (
-              <span
-                className={
-                  'delivery ' +
-                  (delivery === 'sending' ? 'waiting' : delivery !== 'sent' ? 'unconfirmed' : 'delivered')
-                }
-                role="status"
-              >
-                {delivery === 'sending' ? (
-                  <Clock3 aria-label="正在发送" />
-                ) : delivery !== 'sent' ? (
-                  <CloudOff aria-label={delivery === 'rejected' ? '未发送' : '发送待确认'} />
-                ) : (
-                  <Check aria-label="已发送" />
-                )}
-              </span>
-            )}
-          </div>
+        {m.text.trim() &&
+        !mine &&
+        i === all.length - 1 &&
+        m.role === 'assistant' &&
+        (liveTail || (seed.current.open && m.text.startsWith(seed.current.text))) ? (
+          <PacedBubble text={m.text} live={liveTail} seed={seed} />
+        ) : (
+          m.text.trim() && (
+            <div className="bubble" dir="auto">
+              {mine ? <OwnText text={m.text} /> : <Prose text={m.text} />}
+              {sent && (
+                <span
+                  className={
+                    'delivery ' +
+                    (delivery === 'sending' ? 'waiting' : delivery !== 'sent' ? 'unconfirmed' : 'delivered')
+                  }
+                  role="status"
+                >
+                  {delivery === 'sending' ? (
+                    <Clock3 aria-label="正在发送" />
+                  ) : delivery !== 'sent' ? (
+                    <CloudOff aria-label={delivery === 'rejected' ? '未发送' : '发送待确认'} />
+                  ) : (
+                    <Check aria-label="已发送" />
+                  )}
+                </span>
+              )}
+            </div>
+          )
         )}
         {m.attachments?.map((a, i) => (
           <Thumbnail key={i} item={a} open={() => actions.current.open(a)} />
@@ -304,6 +359,7 @@ export const TimelineRows = memo(function TimelineRows({
               <Ellipsis />
             </button>
             <div className="tools">
+              {clock && <time>{clock}</time>}
               <button title={copied === m.id ? '已复制' : '复制'} onClick={() => actions.current.copy(m)}>
                 {copied === m.id ? <Check /> : <Copy />}
               </button>
