@@ -21,6 +21,7 @@ import {
   ScanLine,
   ChevronDown,
 } from 'lucide-react-native';
+import { CodePasteButton } from '../../connection/pairing/CodePasteButton';
 import { CLAWKET_GITHUB_REPO_URL } from '../../config/app-links';
 import { openExternalUrl } from '../../utils/openExternalUrl';
 import { useAppTheme } from '../../theme';
@@ -82,7 +83,7 @@ export type OnboardingScreenProps = Readonly<{
   /** `install`: "I've installed it" in the install sheet opened the platform's guide. */
   onPlatformChosen?: (backendKind: PairableBackendKind, source: 'home' | 'code' | 'install') => void;
   onCopyAgentPrompt?: (prompt: string, backendKind: PairableBackendKind) => MaybePromise<void>;
-  onPastePairingCode?: (backendKind: PairableBackendKind, isCurrent?: () => boolean) => MaybePromise<string | null>;
+  onPastePairingCode?: (backendKind: PairableBackendKind, isCurrent?: () => boolean, nativeText?: string) => MaybePromise<string | null>;
   onSubmitPairing: (submission: PairingSubmission) => MaybePromise<void>;
   /** Opens the scanner, which also reads a QR from a saved photo. */
   onScanQr: (expectedBackendKind: PairableBackendKind) => void;
@@ -356,14 +357,21 @@ export function OnboardingScreen({
     }
   };
 
-  const pastePairingCode = async () => {
+  const pastePairingCode = async (nativeText?: string) => {
+    if (pairingInFlight || submitInFlightRef.current || platformPickerOpen) return;
     const revision = formRevisionRef.current;
-    const pasted = await onPastePairingCode?.(backendKind, () => revision === formRevisionRef.current);
-    if (revision !== formRevisionRef.current) return;
-    if (pasted !== null && pasted !== undefined) {
-      setPairingCode(normalizeVerificationCode(pasted, backendKind));
+    const isCurrent = () => revision === formRevisionRef.current && !submitInFlightRef.current;
+    try {
+      const pasted = await onPastePairingCode?.(backendKind, isCurrent, nativeText);
+      if (isCurrent() && pasted != null) setPairingCode(normalizeVerificationCode(pasted, backendKind));
+    } catch {
+      if (isCurrent()) setLocalError(true);
     }
   };
+  const pasteButton = onPastePairingCode ? (
+    <CodePasteButton key={backendKind} testID="onboarding-paste-code" label={t('Paste')} purpose="pairing"
+      disabled={pairingInFlight || platformPickerOpen} onPaste={pastePairingCode} />
+  ) : undefined;
 
   const resetPairingStep = () => {
     formRevisionRef.current += 1;
@@ -410,7 +418,7 @@ export function OnboardingScreen({
       icon={ChevronDown} disabled={pairingInFlight} onPress={() => { formRevisionRef.current += 1; Keyboard.dismiss(); setPlatformPickerOpen(true); }} /> : null}
     {codeVisible && (!choosing || codeBackendSelected) ? <View ref={keyboardReveal.anchorRef} testID="onboarding-keyboard-anchor" style={styles.keyboardAnchor} onLayout={keyboardReveal.measureAnchor}>
       <FormTextInput ref={codeInputRef} testID="onboarding-pairing-code" accessibilityLabel={t('Pairing code')} surface="quiet"
-        trailing={choosing && onPastePairingCode ? <Button testID="onboarding-paste-code" label={t('Paste')} variant="text" disabled={pairingInFlight} onPress={() => { void pastePairingCode().catch(() => setLocalError(true)); }} /> : undefined}
+        trailing={choosing ? pasteButton : undefined}
         autoComplete="one-time-code" autoCapitalize="characters" autoCorrect={false} editable={!pairingInFlight}
         keyboardType={pairingInput.keyboardType} maxLength={backendKind === 'openclaw' ? 14 : 7}
         onChangeText={(value) => { formRevisionRef.current += 1; setPairingCode(normalizeVerificationCode(value, backendKind)); }}
@@ -504,7 +512,7 @@ export function OnboardingScreen({
             } : undefined} />
           </FormStep>}
           <FormStep number="02" style={styles.secondStep} title={agentMethod ? t('Enter the code it replies with') : codeExpanded ? t('Enter the pairing code') : t('Scan the QR code in your terminal')}
-            action={codeVisible && onPastePairingCode ? <Button testID="onboarding-paste-code" label={t('Paste')} variant="text" disabled={pairingInFlight} onPress={() => { void pastePairingCode().catch(() => setLocalError(true)); }} /> : undefined}>
+            action={codeVisible ? pasteButton : undefined}>
             {pairingControls}
           </FormStep>
           {backendKind === 'openclaw' && onOpenCustomConnection ? <Button testID="onboarding-custom-connection" label={t('Local or custom connection')} variant="text" disabled={pairingInFlight} onPress={onOpenCustomConnection} /> : null}

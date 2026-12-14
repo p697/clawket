@@ -525,9 +525,9 @@ export function OnboardingRoute({
         await Clipboard.setStringAsync(prompt);
         onAgentPromptCopied?.(backend);
       }}
-      onPastePairingCode={async (backend, isCurrent) => {
-        const pasted = (await Clipboard.getStringAsync()).trim();
-        if (isCurrent && !isCurrent()) return null;
+      onPastePairingCode={async (backend, isCurrent, nativeText) => {
+        const pasted = (nativeText ?? (await Clipboard.getStringAsync())).trim();
+        if (!pasted || (isCurrent && !isCurrent())) return null;
         if (/^(https?:\/\/|clawket:\/\/)/i.test(pasted)) {
           await connectFromPairingLink(pasted, backend);
           return null;
