@@ -22,16 +22,16 @@ describe('butler notices', () => {
     expect(notices.observe([row('a', 'waiting'), row('b', 'working')], live, 0)).toEqual([]);
     expect(notices.observe([row('a', 'waiting'), row('b', 'working')], live, 1000)).toEqual([]);
     expect(notices.observe([row('a', 'waiting'), row('b', 'idle')], live, 2000)).toEqual([
-      { title: 'Codex · Chat b', body: '干完了', scope: row('b', 'idle').scope },
+      { title: 'Codex', body: '干完了', scope: row('b', 'idle').scope },
     ]);
     // The same item in the same state never repeats.
     expect(notices.observe([row('a', 'waiting'), row('b', 'idle')], live, 3000)).toEqual([]);
     expect(notices.observe([row('a', 'working'), row('b', 'idle')], live, 4000)).toEqual([]);
     expect(notices.observe([row('a', 'waiting', { need: 'input' }), row('b', 'idle')], live, 5000)).toEqual([
-      { title: 'Codex · Chat a', body: '在等你回答', scope: row('a', 'idle').scope },
+      { title: 'Codex', body: '在等你回答', scope: row('a', 'idle').scope },
     ]);
     expect(notices.observe([row('a', 'trouble'), row('b', 'idle')], live, 6000)).toEqual([
-      { title: 'Codex · Chat a', body: '出了问题', scope: row('a', 'idle').scope },
+      { title: 'Codex', body: '出了问题', scope: row('a', 'idle').scope },
     ]);
   });
 
@@ -143,8 +143,8 @@ describe('butler notices', () => {
     expect(quiet.observe([row('d', 'idle')], live, 1000).map((n) => n.body)).toEqual(['干完了']);
     const next = [row('a', 'idle'), row('b', 'idle'), row('c', 'idle'), row('d', 'working')];
     expect(notices.observe(next, live, 1000).map((n) => [n.title, n.body])).toEqual([
-      ['Codex · Chat a', '出了问题'],
-      ['Codex · Chat c', '出了问题'],
+      ['Codex', '出了问题'],
+      ['Codex', '出了问题'],
     ]);
     // An answered request that ends normally is not announced as finished.
     const plain = new Notices();

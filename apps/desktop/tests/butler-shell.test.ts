@@ -231,7 +231,7 @@ describe('butler notifications', () => {
     expect(electron.state.notices).toHaveLength(0);
     shell.observe(agents([thread('a', { active: true }), thread('b', { attention: 'input', active: true })]));
     expect(electron.state.notices.map((n) => [n.options, n.shown])).toEqual([
-      [{ title: 'Codex · Chat b', body: '在等你回答' }, true],
+      [{ title: 'Codex', body: '在等你回答' }, true],
     ]);
     electron.state.notices[0].handlers.get('click')!();
     expect(calls.open).toEqual([JSON.stringify(['codex', 'b'])]);

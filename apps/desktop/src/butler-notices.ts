@@ -1,8 +1,10 @@
 import type { ButlerRow } from './butler';
 import { addressOf } from './model';
 
-// Butler notifications: rows in, notices out. A notice carries display names
-// and a fixed phrase only, never message text, tool output, paths or secrets.
+// Butler notifications: rows in, notices out. A notice carries the Agent's
+// name and a fixed phrase only. A conversation title can repeat the first
+// prompt and a notification can show on a locked screen, so it stays out,
+// along with message text, tool output, paths and secrets.
 export type Notice = { title: string; body: string; scope?: string };
 type Kind = 'approval' | 'input' | 'failed' | 'done';
 type Change = { kind: Kind; row: ButlerRow };
@@ -51,7 +53,7 @@ export function outcome(
 
 function single({ kind, row }: Change): Notice {
   return {
-    title: row.title === row.agent ? row.agent : row.agent + ' · ' + row.title,
+    title: row.agent,
     body: phrases[kind],
     scope: row.scope,
   };
