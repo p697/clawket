@@ -3,20 +3,28 @@
 .reply:is(.long, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) {
   width: 100%;
   max-width: min(100%, 672px);
-  margin-block-end: 26px;
+  margin-block-start: 18px;
 }
 .reply:is(.long, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) > .bubble {
   background: transparent;
   width: 100%;
   padding: 3px 0;
   border-radius: 0;
-  line-height: 1.8;
+  line-height: 1.75;
   text-wrap: pretty;
 }
+/* A long reply keeps its time and actions on a line of its own below the
+   text, where they never cover the next message. */
+.reply:is(.long, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) > .tools {
+  position: static;
+  margin-inline-start: -7px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
 .reply .bubble > :is(h1, h2, h3, h4, h5, h6) {
-  font-weight: 620;
   line-height: 1.4;
-  margin: 24px 0 9px;
+  margin: 26px 0 8px;
 }
 .reply .bubble > :is(h1, h2, h3, h4, h5, h6):first-child {
   margin-top: 0;
@@ -57,18 +65,6 @@
     display: none;
   }
 }
-.reply .bubble > h1,
-.reply .bubble > h2:first-of-type:not(h1 ~ h2) {
-  font-size: clamp(21px, 3.5cqw, 28px);
-  letter-spacing: -0.6px;
-}
-.reply .bubble > :is(h2, h3) {
-  font-size: 18px;
-}
-.reply .bubble > :is(h2, h3):where(:not(:first-child)) {
-  border-block-start: 1px solid var(--line);
-  padding-block-start: 15px;
-}
 .reply .bubble > h3 .chapterNumber {
   margin-inline-end: 4px;
   color: var(--sub);
@@ -77,11 +73,13 @@
     monospace;
 }
 .reply .bubble pre {
-  background: var(--panel);
   text-wrap: wrap;
 }
-.reply .bubble p + p {
-  margin-top: 12px;
+.reply .bubble > :where(p, ul, ol, blockquote, .codeBlock, .table):where(:not(:first-child)) {
+  margin-block-start: 12px;
+}
+.reply .bubble > :is(h1, h2, h3, h4, h5, h6) + * {
+  margin-block-start: 0;
 }
 @keyframes locate {
   from {

@@ -512,9 +512,13 @@ p.deviceLabel {
   color: var(--ink);
   font-size: 14px;
 }
-.search:focus-within,
-.composer .row:focus-within {
+.search:focus-within {
   box-shadow: 0 0 0 1.5px var(--ink);
+}
+/* As on mobile, the caret marks a focused composer. A keyboard user still
+   gets a quiet ring. */
+.composer .row:has(textarea:focus-visible) {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
 }
 .search input:focus,
 .input textarea:focus {
@@ -842,10 +846,28 @@ button.butler:not(.attention):hover {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
 }
 .chatbar {
-  padding: 10px 22px;
-  min-height: 74px;
+  position: relative;
+  z-index: 2;
+  padding: 10px 20px;
+  min-height: 66px;
   flex-shrink: 0;
-  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+/* While the Agent works, a ring turns around its face, as on mobile. */
+.presence {
+  position: relative;
+  display: grid;
+  flex: none;
+}
+.presence.running::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  border-top-color: var(--ink);
+  border-right-color: color-mix(in srgb, var(--ink) 30%, transparent);
+  animation: spin 1.4s linear infinite;
 }
 .chatbar .fill {
   margin-left: 3px;
@@ -884,10 +906,21 @@ button.butler:not(.attention):hover {
 /* Keep the return action outside the text, including when a reply
    uses the full measure. Only the lower edge moves as the action appears. */
 .timelineWrap {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
   flex: 1;
+}
+/* Messages pass under the title and fade out instead of meeting a rule. */
+.timelineWrap::before {
+  content: '';
+  position: absolute;
+  inset: 0 12px auto 0;
+  height: 22px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 0%, transparent));
 }
 .timeline {
   position: relative;
@@ -895,7 +928,7 @@ button.butler:not(.attention):hover {
   flex: 1;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 23px max(22px, calc((100% - 784px) / 2)) 6px;
+  padding: 14px max(22px, calc((100% - 784px) / 2)) 10px;
   scrollbar-gutter: stable both-edges;
 }
 /* Keep short conversations near the composer. Extra history arriving
@@ -912,13 +945,22 @@ button.butler:not(.attention):hover {
   margin-top: auto;
 }
 .stamp time {
-  display: inline;
-  margin-inline-start: 4px;
   font-variant-numeric: tabular-nums;
 }
+/* Mobile's quiet time line: a new day or three minutes of silence. */
 .stamp {
   text-align: center;
-  margin: 3px 0 18px;
+  margin: 22px 0 10px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--sub);
+}
+.timeline > .stamp:first-of-type {
+  margin-top: 4px;
+}
+.stamp + article {
+  margin-top: 0;
 }
 .loading {
   animation: reveal 0.2s 0.22s both;
@@ -944,38 +986,76 @@ button.butler:not(.attention):hover {
   height: 1px;
   background: var(--line);
 }
+/* Bubble geometry follows mobile's monochrome thread: 18 px corners, the
+   speaker's lower corner at 6 px, and its upper corner too inside a run.
+   Each row owns the gap above it: 2 px within a run, 14 px between voices. */
 article {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   width: fit-content;
-  max-width: min(calc(100% - 37px), 680px);
-  margin-bottom: 15px;
-  gap: 8px;
+  max-width: min(92%, 680px);
+  margin-top: 14px;
+  gap: 4px;
   outline: none;
 }
 article.grouped {
-  margin-top: -8px;
+  margin-top: 2px;
+}
+.timeline > article:last-of-type {
+  margin-bottom: 4px;
 }
 .mine {
   align-items: flex-end;
   margin-left: auto;
+  max-width: min(80%, 600px);
 }
 .bubble {
   background: var(--soft);
-  border-radius: 21px 21px 21px 6px;
+  border-radius: 18px 18px 18px 6px;
   max-width: 100%;
-  padding: 10px 15px;
+  padding: 8px 14px;
   font-size: 16px;
-  line-height: 1.6;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+.stream:not(:has(> .bubble:not([hidden]))) {
+  display: none;
+}
+.grouped > .bubble {
+  border-start-start-radius: 6px;
 }
 .mine .bubble {
   position: relative;
   background: var(--outgoing);
   color: var(--onOutgoing);
   white-space: pre-wrap;
-  border-radius: 21px 21px 6px 21px;
+  border-radius: 18px 18px 6px 18px;
+}
+.said {
+  display: block;
+}
+.said.folded {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+.unfold {
+  display: block;
+  padding: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: color-mix(in srgb, currentColor 78%, transparent);
+}
+.unfold:hover:enabled {
+  background: none;
+  color: inherit;
+}
+.mine.grouped > .bubble {
+  border-start-start-radius: 18px;
+  border-start-end-radius: 6px;
 }
 .delivery {
   position: absolute;
@@ -1005,23 +1085,60 @@ article.grouped {
     opacity: 0;
   }
 }
+/* A reply rises 8 px; a sent message flies up out of the composer along
+   mobile's two curves (MessageEntrance), clipped by the timeline. */
 .arriving .bubble,
 .stream .bubble {
-  transform-origin: left bottom;
-  animation: appear 0.23s cubic-bezier(0.2, 0.86, 0.34, 1) both;
+  animation: rise 0.2s cubic-bezier(0.33, 1, 0.68, 1) both;
+}
+@keyframes rise {
+  from {
+    transform: translateY(8px);
+  }
+}
+@property --fly-x {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fly-y {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fly-scale {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
 }
 .mine.arriving .bubble {
   transform-origin: right bottom;
+  transform: translate(var(--fly-x), var(--fly-y)) scale(var(--fly-scale));
+  animation:
+    fly-x 0.3s cubic-bezier(0.23, 1, 0.32, 1) both,
+    fly-y 0.3s cubic-bezier(0.199, 0.011, 0.279, 0.91) both;
 }
-@keyframes appear {
+@keyframes fly-x {
   from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.97);
+    --fly-x: -118px;
   }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+}
+@keyframes fly-y {
+  from {
+    --fly-y: 148px;
+    --fly-scale: 0.94;
+    opacity: 0.35;
   }
+}
+/* Words that just arrived in a live reply (stream.tsx). */
+::highlight(ck-fresh-1) {
+  color: color-mix(in srgb, currentColor 18%, transparent);
+}
+::highlight(ck-fresh-2) {
+  color: color-mix(in srgb, currentColor 48%, transparent);
+}
+::highlight(ck-fresh-3) {
+  color: color-mix(in srgb, currentColor 78%, transparent);
 }
 @keyframes reveal {
   from {
@@ -1031,13 +1148,38 @@ article.grouped {
     opacity: 1;
   }
 }
-.bubble p + p,
-.bubble pre {
-  margin-top: 9px;
+/* Reply Markdown, on mobile's scale (chatMarkdown.ts) at the desktop's
+   16 px body: headings 21 / 19 / 17 / 16 at weight 600. */
+.bubble :where(p, ul, ol, blockquote, .codeBlock, .table, hr) {
+  margin-block: 10px 0;
 }
 .bubble :is(h1, h2, h3, h4, h5, h6) {
-  font-size: 1em;
-  margin: 10px 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 16px 0 6px;
+}
+.bubble h1 {
+  font-size: 21px;
+}
+.bubble h2 {
+  font-size: 19px;
+}
+.bubble h3 {
+  font-size: 17px;
+}
+.bubble :where(h1, h2, h3, h4, h5, h6) + * {
+  margin-top: 0;
+}
+.bubble strong {
+  font-weight: 600;
+}
+.bubble li + li,
+.bubble li > :is(ul, ol) {
+  margin-top: 4px;
+}
+.bubble li::marker {
+  color: var(--sub);
 }
 .bubble *:first-child {
   margin-top: 0;
@@ -1055,28 +1197,87 @@ dialog pre {
   max-height: 350px;
   overflow: auto;
 }
+/* Code blocks: mobile's floating card with a 1 px rule, plus the
+   language and a copy button that a pointer expects on a computer. */
+.bubble .codeBlock {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surfaceFloating);
+  overflow: hidden;
+  white-space: normal;
+}
+.bubble .codeBlock pre {
+  margin: 0;
+  padding: 2px 14px 13px;
+  border-radius: 0;
+  background: none;
+  max-height: 420px;
+  font:
+    13px/20px ui-monospace,
+    'SF Mono',
+    Menlo,
+    Consolas,
+    monospace;
+  tab-size: 2;
+}
+.bubble .codeBlock pre code {
+  font: inherit;
+}
+.codeBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 6px 0 14px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.codeBar button {
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--sub);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.codeBlock:hover .codeBar button,
+.codeBar button:focus-visible,
+.codeBar button.done {
+  opacity: 1;
+}
+.codeBar button:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.codeBar svg {
+  width: 13px;
+  height: 13px;
+}
 .bubble blockquote {
-  border-inline-start: 2px solid var(--ink);
-  padding-inline-start: 16px;
+  border-inline-start: 3px solid var(--line);
+  padding-inline-start: 13px;
   margin-inline: 0;
   color: var(--sub);
 }
 .bubble :not(pre) > code {
   font:
-    0.88em ui-monospace,
+    0.875em ui-monospace,
+    'SF Mono',
+    Menlo,
     monospace;
-  background: var(--pale);
-  padding: 0.1em 0.32em;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  padding: 0.12em 0.36em;
   border-radius: 5px;
 }
 .bubble hr {
   border: none;
   border-top: 1px solid var(--line);
+  margin-block: 18px;
 }
 .bubble .table {
   max-width: 100%;
   overflow-x: auto;
-  margin-block: 10px;
 }
 .bubble table {
   min-width: 100%;
@@ -1150,61 +1351,97 @@ dialog pre {
 .bubble ul {
   padding-left: 1.4em;
 }
+/* Keyboard entry to the actions; a pointer gets them on hover. */
 .more {
   position: absolute;
-  inset: 6px auto auto calc(100% + 3px);
+  inset: 4px auto auto calc(100% + 3px);
   padding: 6px;
   color: var(--sub);
   opacity: 0;
-  transition: opacity 0.12s;
 }
 .mine .more {
   left: auto;
   right: calc(100% + 3px);
 }
-article:hover .more,
 .more:focus-visible {
   opacity: 1;
 }
+/* Time and actions: beside a short bubble's last line, or a floating bar
+   when there is no room beside it. Hidden but measurable, so placement is
+   ready when the pointer arrives. */
 .tools {
   position: absolute;
   left: 0;
   top: 0;
   width: max-content;
   z-index: 2;
-  background: var(--bg);
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px;
+  background: var(--surfaceFloating);
   border-radius: 12px;
-  border: 1px solid var(--line);
-  box-shadow: 0 4px 22px #10182724;
-  display: none;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 6px 20px -8px #10101029;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.12s,
+    visibility 0s 0.12s;
 }
 .mine .tools {
   left: auto;
   right: 0;
 }
 .tools.beside {
-  left: calc(100% + 7px);
+  left: calc(100% + 4px);
+  padding: 0;
+  background: none;
+  box-shadow: none;
 }
 .mine .tools.beside {
   left: auto;
-  right: calc(100% + 7px);
+  right: calc(100% + 4px);
+  flex-direction: row-reverse;
 }
-article:focus-within:not(:has(.bubble :focus)) .tools {
-  display: flex;
-  animation: reveal 0.13s both;
+@media (hover: hover) {
+  article:hover > .tools {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.12s 0.06s;
+  }
+}
+article:focus-within:not(:has(.bubble :focus)) > .tools {
+  opacity: 1;
+  visibility: visible;
+  transition: none;
 }
 article:focus-within .more:not(:focus-visible) {
   opacity: 0;
 }
+.tools time {
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--inkTertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .tools svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 .tools button {
-  padding: 9px;
+  padding: 7px;
+  border-radius: 9px;
+  color: var(--sub);
+}
+.tools button:hover:enabled {
+  color: var(--ink);
+  background: var(--hover);
 }
 .steps {
-  margin: 0 3px 15px;
+  margin: 10px 3px 0;
   color: var(--sub);
   font-size: 14px;
 }
@@ -1450,15 +1687,15 @@ select {
   margin-top: 10px;
 }
 .composer {
-  padding: 10px max(28px, calc((100% - 784px) / 2)) 21px;
+  padding: 6px max(28px, calc((100% - 784px) / 2)) 18px;
   flex: none;
 }
 .row {
   align-items: flex-end;
 }
 .composer .row {
-  padding: 6px 8px;
-  border-radius: 27px;
+  padding: 6px;
+  border-radius: 26px;
   background: var(--soft);
   transition: box-shadow 0.15s ease;
 }
@@ -1490,17 +1727,31 @@ select {
   border-radius: 20px;
   font-size: 14px;
   flex: none;
+  background: var(--outgoing);
+  color: var(--onOutgoing);
 }
-.send:not(:disabled) svg {
-  animation: pop 0.2s ease;
+/* Send and stop swap in from 60 % with a fade, as on mobile. */
+.send:not(:disabled) svg,
+.send.stop {
+  animation: pop 0.15s ease-out;
 }
 @keyframes pop {
   from {
-    transform: translateY(2px) scale(0.8);
+    opacity: 0;
+    transform: scale(0.6);
   }
 }
+.send.stop {
+  background: var(--ink);
+  color: var(--bg);
+}
+.send.stop svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
 .send:disabled {
-  color: var(--sub);
+  color: var(--inkTertiary);
   background: var(--line);
   opacity: 1;
 }
@@ -1994,14 +2245,22 @@ dialog:has(.full) {
 .latest {
   flex: none;
   align-self: center;
-  min-height: 44px;
-  padding-inline: 15px;
+  min-height: 32px;
+  margin: 2px 0 6px;
+  padding-inline: 12px 14px;
   gap: 5px;
-  font-size: 14px;
+  font-size: 13px;
+  border-radius: 16px;
   color: var(--sub);
+  background: var(--surfaceFloating);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 4px 14px -6px #10101026;
+  animation: reveal 0.2s both;
 }
-.latest:hover {
+.latest:hover:enabled {
   color: var(--ink);
+  background: var(--surfaceFloating);
 }
 .latest svg {
   width: 16px;
