@@ -423,3 +423,44 @@ it('uses Gateway transcript offsets, derived titles and Hermes live snapshots wi
   expect((await history(host, { ...claw, backend: 'pi' }, 'key', undefined, true)).partial).toBe(false);
   expect(call).toHaveBeenCalledTimes(1);
 });
+
+it('saves automatic connect at once and reports each start in place, owner only', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'auto-'));
+  try {
+    const { rpc } = setup();
+    const waiting: Array<() => void> = [];
+    const devices: Device[] = ['codex', 'claude-code'].map((id) => ({
+      id, backend: id as Device['backend'], label: id, installed: true, connected: false,
+    }));
+    const host: Host = {
+      inventory: async () => devices,
+      start: (id) => new Promise<Device>((done) => waiting.push(() => {
+        const d = devices.find((x) => x.id === id)!;
+        d.connected = true;
+        done(d);
+      })),
+      invite: async () => ({ qr: '' }),
+      call: rpc,
+      close: async () => {},
+    };
+    const chat = new Chat(host, {
+      reading: new Reading(join(folder, 'bookmarks.json')),
+      pickDirectory: async () => undefined,
+      openBrowser: () => {},
+    });
+    const owner = () => chat.handle(chat.access.owner, { op: 'workspace' }, '') as Promise<Record<string, unknown>>;
+    await chat.handle(chat.access.owner, { op: 'autoConnect', enabled: true }, '');
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    expect(await owner()).toMatchObject({ autoConnect: true, connecting: ['codex', 'claude-code'] });
+    const g = chat.access.request();
+    chat.access.allow(g.id, identity(scope), false);
+    expect(await chat.handle(g.token, { op: 'workspace' }, '')).not.toHaveProperty('connecting');
+    waiting[0]();
+    await vi.waitFor(() => expect(waiting).toHaveLength(2));
+    expect((await owner()).connecting).toEqual(['claude-code']);
+    waiting[1]();
+    await vi.waitFor(async () => expect(await owner()).not.toHaveProperty('connecting'));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

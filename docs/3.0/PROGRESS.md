@@ -1,5 +1,8 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-14 桌面端首次连接体验（负责人反馈：勾选自动连接后整页置灰像卡死、悬停按钮变透明、「正在连接…」像在连另一台电脑）。[自动连接](../4.0/desktop-connections.md)勾选后立即保存，不再锁住窗口；正在连接的 Agent 在自己那一行转圈并显示「正在连接…」，排队的显示「等待连接」，整批连完才进入主界面。去掉页脚的「正在连接…」，主按钮只在批量或自动连接时转圈。禁用按钮悬停时保留原底色。勾选项移到主按钮下方，文案改为「自动连接本机 Agent」。
+  - 验证：`chat` 16（新增：勾选立即返回、按顺序报告连接进度、访客看不到）；桌面 `tsc` 与开发构建通过；Electron 渲染冒烟脚本（隔离 HOME）走完设置页到聊天，并截图核对连接中与悬停状态。
+
 - 2026-12-14 [整机配对和新增 Agent 同步](../4.0/desktop-connections.md)。桌面可开启自动连接本机服务，支持首次建立独立的 OpenClaw、Hermes 官方中继。Web 默认授权这台电脑的全部本地 Agent，可记住主电脑。临时分享、手机代批继续限制对话。Pro 手机全选并开启同步后在前台领取新增连接，不抢占当前对话。移除信任停止后续同步，已领取的连接单独管理。
   - 本地验证覆盖桌面 web-link、chat、Bridge desktop/host、移动 DesktopPairing、desktop-pairing、save-paired-connection、live-connections、connection-store。开发构建、类型检查、19 种语言、UI 规范通过。本地 Worker 验证了新增 Agent、权限和撤销，隔离 Chromium 验证记住电脑与刷新后恢复，独立主机通过 Pi 双客户端样例。未走真实公网领取、真机或模型。无打包、部署和发布。见 HT-DESKTOP-PAIR-1214。
 
