@@ -1,6 +1,8 @@
-import { memo, useRef, useLayoutEffect, Children, type ReactNode } from 'react';
+import { memo, useRef, useLayoutEffect, Children, createElement, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { withoutAppDirectives } from './directives';
 
 export function Popup({
   title,
@@ -84,24 +86,37 @@ function ChapterHeading({ children }: { children?: ReactNode }) {
   );
 }
 
+// Agents write GitHub-flavored Markdown (tables, task lists, strikethrough).
+// Links stay text: chat content never navigates or fetches.
+const plugins = [remarkGfm];
+// Search marks text inside each block, keeping its alignment and task state.
+const marked = (tag: 'p' | 'li' | 'td' | 'th', match: string) =>
+  function Marked({ node: _, children, ...rest }: { node?: unknown; children?: ReactNode }) {
+    return createElement(tag, rest, <Highlight match={match}>{children}</Highlight>);
+  };
 export const Prose = memo(function Prose({ text, match }: { text: string; match?: string }) {
   return (
     <Markdown
       skipHtml
+      remarkPlugins={plugins}
       components={{
         h3: ChapterHeading,
         img: ({ alt }) => <span>{alt}</span>,
         a: ({ children }) => <span>{children}</span>,
+        table: ({ children }) => (
+          <div className="table">
+            <table>{children}</table>
+          </div>
+        ),
         ...(match && {
-          p: ({ children }: { children?: ReactNode }) => (
-            <p>
-              <Highlight match={match}>{children}</Highlight>
-            </p>
-          ),
+          p: marked('p', match),
+          li: marked('li', match),
+          td: marked('td', match),
+          th: marked('th', match),
         }),
       }}
     >
-      {text}
+      {withoutAppDirectives(text)}
     </Markdown>
   );
 });

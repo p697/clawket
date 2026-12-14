@@ -1,0 +1,112 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { withoutAppDirectives } from '../src/directives';
+import { Prose } from '../src/elements';
+import { previewText } from '../src/inbox';
+import { withoutDirectiveRows } from '../src/transcript';
+import type { HistoryMessage } from '../src/model';
+
+const html = (text: string, match?: string) => renderToStaticMarkup(createElement(Prose, { text, match }));
+
+// The reply that rendered as one run of pipes before GFM parsing.
+const reply = [
+  '已经准备好了。',
+  '',
+  '### 电脑端',
+  '',
+  '[打开 Clawket QA](/Users/example/Applications/Clawket%20QA.app)',
+  '',
+  '| Agent | 当前状态 |',
+  '|---|:---:|',
+  '| Codex | 已检测到 |',
+  '| Hermes | 提示需要启动服务 |',
+  '',
+  '- [x] 已安装',
+  '- [ ] ~~已打开~~',
+].join('\n');
+
+describe('Prose', () => {
+  it('renders GitHub-flavored tables, task lists and strikethrough', () => {
+    const out = html(reply);
+    expect(out).toContain('<div class="table"><table>');
+    expect(out).toContain('<th>Agent</th>');
+    expect(out).toContain('<td style="text-align:center">提示需要启动服务</td>');
+    expect(out).not.toContain('| Agent |');
+    expect(out).toContain('type="checkbox"');
+    expect(out).toContain('<del>已打开</del>');
+  });
+
+  it('keeps links as text and never emits a navigable anchor', () => {
+    const out = html(reply + '\n\nhttps://example.com/path');
+    expect(out).toContain('<span>打开 Clawket QA</span>');
+    expect(out).not.toContain('<a');
+    expect(out).not.toContain('href=');
+  });
+
+  it('marks search hits inside table cells and list items', () => {
+    const out = html(reply, 'Hermes');
+    expect(out).toContain('<mark>Hermes</mark>');
+    expect(html('- 一项 Hermes', 'Hermes')).toContain('<li>一项 <mark>Hermes</mark></li>');
+  });
+
+  it('hides Codex app directives', () => {
+    expect(html('::browser-complete{title="Verified"}\n\n完成')).toBe('<p>完成</p>');
+  });
+});
+
+describe('withoutAppDirectives', () => {
+  it('drops whole-line directives, including an unfinished streaming tail', () => {
+    expect(withoutAppDirectives('::browser-complete{title="Verified desktop onboarding screen"}')).toBe('');
+    expect(withoutAppDirectives('完成\n\n::git-commit{cwd="/repo"}\n')).toBe('完成');
+    expect(withoutAppDirectives('完成\r\n::code-comment[note]{file="a.ts"}\r\n')).toBe('完成');
+    expect(withoutAppDirectives('正在核对\n\n::browser-complete{title="Veri')).toBe('正在核对');
+    expect(withoutAppDirectives('::')).toBe('');
+  });
+
+  it('keeps directive-like text in code fences, inline and mid-text', () => {
+    const fenced = '```css\n::before{content:""}\n```';
+    expect(withoutAppDirectives(fenced)).toBe(fenced);
+    const tilde = '~~~~\n::a{}\n~~~\n::b{}\n~~~~';
+    expect(withoutAppDirectives(tilde)).toBe(tilde);
+    expect(withoutAppDirectives('use `::after{}` here')).toBe('use `::after{}` here');
+    expect(withoutAppDirectives('std::vector{1}')).toBe('std::vector{1}');
+    expect(withoutAppDirectives('::Note{x}\nmore')).toBe('::Note{x}\nmore');
+  });
+});
+
+describe('withoutDirectiveRows', () => {
+  const row = (id: string, role: HistoryMessage['role'], text: string): HistoryMessage => ({ id, role, text });
+
+  it('removes directive-only progress notes and strips mixed replies', () => {
+    const tools = row('t1', 'tool', '');
+    const messages = [
+      row('u', 'user', '::browser-complete{title="mine"}'),
+      tools,
+      row('c', 'assistant', '::browser-complete{title="Verified"}'),
+      row('t2', 'tool', ''),
+      row('a', 'assistant', '已经准备好了。\n\n::git-commit{cwd="/repo"}'),
+    ];
+    const out = withoutDirectiveRows(messages);
+    expect(out.map((m) => m.id)).toEqual(['u', 't1', 't2', 'a']);
+    expect(out[0].text).toBe('::browser-complete{title="mine"}');
+    expect(out[1]).toBe(tools);
+    expect(out[3].text).toBe('已经准备好了。');
+  });
+
+  it('returns the same array when nothing changes', () => {
+    const messages = [row('a', 'assistant', 'std::vector{1}')];
+    expect(withoutDirectiveRows(messages)).toBe(messages);
+  });
+
+  it('keeps a directive-only row that carries an attachment', () => {
+    const messages: HistoryMessage[] = [
+      { ...row('a', 'assistant', '::browser-complete{}'), attachments: [{ type: 'image', mimeType: 'image/png', content: 'AA' }] },
+    ];
+    expect(withoutDirectiveRows(messages)[0].text).toBe('');
+  });
+});
+
+it('previews the reply without directives', () => {
+  expect(previewText('::browser-complete{title="x"}\n\n**已经**准备好了')).toBe('已经准备好了');
+});

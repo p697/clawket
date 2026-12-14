@@ -1,3 +1,4 @@
+import { withoutAppDirectives } from './directives';
 import { names, type Agent, type Thread } from './model';
 
 const time = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
@@ -92,7 +93,7 @@ export function listOrder(
         (order === 'oldest' ? a.updated - b.updated : b.updated - a.updated));
 }
 export function previewText(text: string) {
-  return text
+  return withoutAppDirectives(text)
     .replace(/^[#>]+\s+/, '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')

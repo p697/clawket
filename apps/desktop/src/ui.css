@@ -1035,7 +1035,7 @@ article.grouped {
 .bubble pre {
   margin-top: 9px;
 }
-.bubble :is(h1, h2, h3, h4) {
+.bubble :is(h1, h2, h3, h4, h5, h6) {
   font-size: 1em;
   margin: 10px 0 4px;
 }
@@ -1072,6 +1072,41 @@ dialog pre {
 .bubble hr {
   border: none;
   border-top: 1px solid var(--line);
+}
+.bubble .table {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-block: 10px;
+}
+.bubble table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.bubble :is(th, td) {
+  padding: 8px 16px 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.bubble :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+.bubble th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bubble tbody tr:last-child td {
+  border-bottom: none;
+}
+.bubble .contains-task-list {
+  padding-left: 0;
+  list-style: none;
+}
+.bubble .task-list-item input {
+  margin: 0 8px 0 0;
+  vertical-align: -1px;
 }
 .contentsButton {
   display: none;
