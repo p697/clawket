@@ -128,12 +128,32 @@ button {
     color 0.14s ease,
     transform 0.12s ease;
 }
-button:hover {
+/* A disabled button keeps its own fill under the pointer. */
+button:where(:enabled):hover {
   background: var(--hover);
 }
 button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+/* The Agent being started, or waiting its turn, stays readable. */
+.choice[aria-busy='true']:disabled,
+.primary:disabled:has(.spin) {
+  opacity: 1;
+}
+.spin {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-top-color: currentColor;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 button:focus-visible,
 input:focus-visible,

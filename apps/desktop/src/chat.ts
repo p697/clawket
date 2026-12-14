@@ -78,6 +78,9 @@ export class Chat {
 
   private starting = false;
   private attempted = new Set<string>();
+  // Owner-only progress of automatic starts: the Agent being started first,
+  // then the ones still waiting. Shown in place so the window never looks stuck.
+  private queue: string[] = [];
   // Called by the owner timer, never by a guest inventory request. No project
   // selection and no restart loop after a refusal, crash or manual stop.
   async discover() {
@@ -86,13 +89,27 @@ export class Chat {
     try {
       const rows = await this.agents();
       for (const a of rows) if (a.connected) this.attempted.add(a.id);
-      for (const a of startable(rows)) {
+      this.queue = startable(rows)
+        .filter((a) => a.id === a.backend && !this.attempted.has(a.id))
+        .map((a) => a.id);
+      if (this.queue.length) this.changed();
+      while (this.queue.length) {
         if (!this.actions.reading.autoConnect) return;
-        if (a.id !== a.backend || this.attempted.has(a.id)) continue;
-        this.attempted.add(a.id);
-        try { await this.host.start(a.id); this.invalidate(); } catch { /* manual retry */ }
+        const id = this.queue[0];
+        this.attempted.add(id);
+        let started = false;
+        try { await this.host.start(id); started = true; } catch { /* manual retry */ }
+        this.queue.shift();
+        if (started) this.invalidate();
+        else this.changed();
       }
-    } finally { this.starting = false; }
+    } finally {
+      this.starting = false;
+      if (this.queue.length) {
+        this.queue = [];
+        this.changed();
+      }
+    }
   }
 
   constructor(
@@ -267,7 +284,9 @@ export class Chat {
     if (local && op === 'autoConnect' && typeof body.enabled === 'boolean' && this.actions.reading) {
       this.actions.reading.setAutoConnect(body.enabled);
       this.changed();
-      await this.discover();
+      // The preference is saved now. Starting can take a while and reports
+      // its progress through the workspace instead of holding this request.
+      void this.discover().catch(() => {});
       return {};
     }
     if (local && op === 'sidebar' && typeof body.expanded === 'boolean') {
@@ -385,6 +404,7 @@ export class Chat {
         ...(local
           ? {
               autoConnect: this.actions.reading?.autoConnect,
+              ...(this.queue.length && { connecting: [...this.queue] }),
               sidebar: this.actions.reading?.sidebar,
               inbox: this.actions.reading?.inbox,
               notify: this.actions.reading?.notify,

@@ -83,6 +83,8 @@ export type Workspace = {
   version: number;
   connections?: number;
   autoConnect?: boolean;
+  /** Owner only: automatic starts in progress, the current one first. */
+  connecting?: string[];
   sidebar?: boolean;
   inbox?: import('./inbox').InboxPreferences;
   /** Owner only: whether the cat may show system notifications. */

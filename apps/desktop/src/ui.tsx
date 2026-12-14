@@ -235,6 +235,10 @@ function Home({
   const [which, select] = useState('');
   const [error, warn] = useState('');
   const [working, busy] = useState(false);
+  // Agents this window is starting, the current one first.
+  const [starting, queueStarts] = useState<string[]>([]);
+  const [batch, startBatch] = useState(false);
+  const [autoChoice, chooseAuto] = useState<boolean>();
   const [approvals, setApproval] = useState<
     Record<string, { target: string; write: boolean; additional?: string[] }>
   >({});
@@ -308,11 +312,19 @@ function Home({
   );
   const choices = locals.filter((a) => a.create && !mainChat(a));
   const chosen = connected.find((a) => a.id === which);
+  // Starts from this window or the desktop's automatic connect, shown in
+  // place on each Agent. Setup stays until the whole batch has finished.
+  const queue = starting.length ? starting : (local && data.connecting) || [];
   const started = useRef(false);
   useEffect(() => {
-    if (rostered.length || computers.length) started.current = true;
-  }, [rostered.length, computers.length]);
-  const needsSetup = local && !started.current && !rostered.length && !computers.length;
+    if ((rostered.length || computers.length) && !queue.length) started.current = true;
+  }, [rostered.length, computers.length, queue.length]);
+  const setupShown = useRef(false);
+  const needsSetup =
+    local &&
+    !started.current &&
+    ((!rostered.length && !computers.length) || (setupShown.current && !!queue.length));
+  if (needsSetup) setupShown.current = true;
   useEffect(() => {
     if (grants.length || ticket || data.webPhones?.length) {
       time(Date.now());
@@ -522,7 +534,8 @@ function Home({
   const activate = (a: Agent) =>
     run(async () => {
       const intent = navigation.current;
-      const { id } = await api<{ id?: string }>('start', { id: a.id });
+      queueStarts([a.id]);
+      const { id } = await api<{ id?: string }>('start', { id: a.id }).finally(() => queueStarts([]));
       if (!id) return;
       const next = await refresh(true);
       if (intent !== navigation.current) return;
@@ -561,19 +574,98 @@ function Home({
   const available = here.filter((a) => a.connected || a.installed || a.reconnecting);
   const missing = here.filter((a) => !available.includes(a));
   const candidates = startable(available);
+  const status = (a: Agent) =>
+    a.reconnecting
+      ? '正在重新连接…'
+      : a.issue === 'main_unavailable'
+        ? '尚未确认主对话'
+        : a.issue === 'sign_in_required'
+          ? '请在电脑上登录 ' + names[a.backend]
+          : a.connected
+            ? '已连接'
+            : !a.installed
+              ? '未在本机找到'
+              : a.backend === 'hermes'
+                ? '需先启动已配对的 Hermes 服务'
+                : a.id === 'pi'
+                  ? '需要项目文件夹'
+                  : a.project && a.issue === 'stopped'
+                    ? '已停止'
+                    : '已在本机找到';
+  const connecting = working || !!queue.length;
+  // Saving the preference is immediate. Any starts it triggers report their
+  // progress on the rows and never lock the rest of the window.
+  const automatic = local && data.autoConnect !== undefined && (
+    <label className="check">
+      <input
+        type="checkbox"
+        checked={autoChoice ?? data.autoConnect}
+        disabled={autoChoice !== undefined}
+        onChange={(e) => {
+          const enabled = e.target.checked;
+          chooseAuto(enabled);
+          warn('');
+          api('autoConnect', { enabled })
+            .then(() => refresh(true))
+            .catch(() => warn('未能保存自动连接设置，请重试。'))
+            .finally(() => chooseAuto(undefined));
+        }}
+      />
+      自动连接本机 Agent
+    </label>
+  );
   const devices = (
     <div className="stack">
-      {local && data.autoConnect !== undefined && <label className="check">
-        <input type="checkbox" checked={data.autoConnect} disabled={working} onChange={e => {
-          const enabled = e.target.checked;
-          void run(async () => { await api('autoConnect', { enabled }); await refresh(true); });
-        }} />
-        启动时和发现新 Agent 时自动连接本机服务（项目需手选）
-      </label>}
+      {available.map((a) => {
+        const active = queue[0] === a.id;
+        const waiting = !active && queue.includes(a.id);
+        return (
+          <button
+            key={a.id}
+            className="choice"
+            aria-busy={active || waiting || undefined}
+            disabled={connecting || (!a.installed && !a.connected)}
+            onClick={() => {
+              if (!a.connected || a.issue === 'main_unavailable') return activate(a);
+              showAgent(a);
+            }}
+          >
+            <Avatar agent={a} />
+            <span className="fill">
+              {names[a.backend]}
+              {a.project ? ' · ' + a.project : ''}
+              <small>{active ? '正在连接…' : waiting ? '等待连接' : status(a)}</small>
+            </span>
+            {active ? (
+              <span className="spin" aria-hidden="true" />
+            ) : waiting ? null : a.reconnecting || a.issue === 'main_unavailable' ? (
+              <span className="link">重试</span>
+            ) : a.connected && mainChat(a) ? (
+              <span className="link">聊天</span>
+            ) : a.connected ? (
+              <ChevronRight />
+            ) : a.installed ? (
+              <span className="link">
+                {isGateway(a) ? '连接并聊天' : a.id === 'pi' && !a.project ? '选择目录' : '连接并查看'}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
       {candidates.length > 1 && (
-        <button className="primary wide" disabled={working} onClick={() => run(async () => {
+        <button className="primary wide" disabled={connecting} onClick={() => run(async () => {
           const intent = navigation.current;
-          await startLocal(candidates, (id) => api('start', { id }));
+          const order = candidates.map((a) => a.id);
+          startBatch(true);
+          try {
+            await startLocal(candidates, (id) => {
+              queueStarts(order.slice(order.indexOf(id)));
+              return api('start', { id });
+            });
+          } finally {
+            queueStarts([]);
+            startBatch(false);
+          }
           const next = await refresh(true);
           if (intent !== navigation.current) return;
           const pending = candidates.filter(a => !next.agents.some(b =>
@@ -583,56 +675,17 @@ function Home({
             warn(pending.map(a => names[a.backend]).join('、') + ' 还没就绪，请逐项检查。');
           } else if (modal === 'devices') close();
         })}>
-          连接本机的 {candidates.length} 个 Agent
+          {batch || (!starting.length && queue.length) ? (
+            <>
+              <span className="spin" aria-hidden="true" />
+              正在连接…
+            </>
+          ) : (
+            <>连接本机的 {candidates.length} 个 Agent</>
+          )}
         </button>
       )}
-      {available.map((a) => (
-        <button
-          key={a.id}
-          className="choice"
-          disabled={working || (!a.installed && !a.connected)}
-          onClick={() => {
-            if (!a.connected || a.issue === 'main_unavailable') return activate(a);
-            showAgent(a);
-          }}
-        >
-          <Avatar agent={a} />
-          <span className="fill">
-            {names[a.backend]}
-            {a.project ? ' · ' + a.project : ''}
-            <small>
-              {a.reconnecting
-                ? '正在重新连接…'
-                : a.issue === 'main_unavailable'
-                  ? '尚未确认主对话'
-                  : a.issue === 'sign_in_required'
-                    ? '请在电脑上登录 ' + names[a.backend]
-                    : a.connected
-                      ? '已连接'
-                      : !a.installed
-                        ? '未在本机找到'
-                        : a.backend === 'hermes'
-                          ? '需先启动已配对的 Hermes 服务'
-                          : a.id === 'pi'
-                            ? '需要项目文件夹'
-                            : a.project && a.issue === 'stopped'
-                              ? '已停止'
-                              : '已在本机找到'}
-            </small>
-          </span>
-          {a.reconnecting || a.issue === 'main_unavailable' ? (
-            <span className="link">重试</span>
-          ) : a.connected && mainChat(a) ? (
-            <span className="link">聊天</span>
-          ) : a.connected ? (
-            <ChevronRight />
-          ) : a.installed ? (
-            <span className="link">
-              {isGateway(a) ? '连接并聊天' : a.id === 'pi' && !a.project ? '选择目录' : '连接并查看'}
-            </span>
-          ) : null}
-        </button>
-      ))}
+      {automatic}
       {!!missing.length && (
         <details className="supported">
           <summary>
@@ -794,20 +847,17 @@ function Home({
           </button>
           {warning}
           <div className="note">
-            {working ? (
-              '正在连接…'
-            ) : (
-              <button
-                onClick={() =>
-                  run(async () => {
-                    await refresh(true);
-                  })
-                }
-              >
-                <RotateCw />
-                重新检查
-              </button>
-            )}
+            <button
+              disabled={connecting}
+              onClick={() =>
+                run(async () => {
+                  await refresh(true);
+                })
+              }
+            >
+              <RotateCw />
+              重新检查
+            </button>
           </div>
         </WelcomePanel>
       </main>
