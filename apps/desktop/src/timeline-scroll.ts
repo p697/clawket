@@ -102,7 +102,7 @@ export function returnToRow(area: HTMLElement, mark: ReadingPosition, rows: Rows
 export function preserveReadingPosition(area: HTMLElement) {
   const top = area.getBoundingClientRect().top;
   const anchor = Array.from(area.children).find(
-    (node) => node.matches('article, .steps') && node.getBoundingClientRect().bottom > top,
+    (node) => node.matches('article, .workReceipt, .sysEvent') && node.getBoundingClientRect().bottom > top,
   );
   const before = anchor?.getBoundingClientRect().top ?? 0;
   const distance = area.scrollHeight - area.scrollTop;
