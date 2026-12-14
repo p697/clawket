@@ -9,7 +9,7 @@ export const authWindow = 90_000;
 export const visitWindow = 30 * 60_000;
 export const phoneWindow = 12 * 60 * 60_000;
 export const payloadLimit = 8 * 1024 * 1024;
-export type Lane = 'visit' | 'enroll' | 'phone';
+export type Lane = 'computer' | 'visit' | 'enroll' | 'phone';
 type Side = 'desk' | 'guest';
 export type Packet = Record<string, unknown>;
 const symbols = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -166,7 +166,7 @@ export function connectLink(
   callbacks: Callbacks,
   socketFactory: (path: string) => WebSocket = (path) =>
     new WebSocket(
-      (lane === 'visit' && side === 'guest' ? webOrigin : deviceOrigin).replace(/^https:/, 'wss:') + path,
+      ((lane === 'visit' || lane === 'computer') && side === 'guest' ? webOrigin : deviceOrigin).replace(/^https:/, 'wss:') + path,
     ),
 ): Link {
   const cipher = new Cipher(key, lane, side);
@@ -222,7 +222,7 @@ export function connectLink(
     seen = Date.now();
     timeout = setTimeout(
       () => end('expired'),
-      lane === 'phone' && side === 'desk'
+      (lane === 'phone' || lane === 'computer') && side === 'desk'
         ? phoneWindow
         : (lane === 'visit' && side === 'guest') || (lane === 'enroll' && side === 'desk')
           ? authWindow

@@ -63,6 +63,7 @@ export type Grant = {
   id: string;
   expires: number;
   code: string;
+  computer?: boolean;
   thread?: string;
   additional?: string[];
   write?: boolean;
@@ -74,11 +75,14 @@ export type Workspace = {
   url?: string;
   addresses?: string[];
   grants: Grant[];
+  computer?: boolean;
+  trusted?: {id:string; code:string; kind:"phone"|"computer"; write:boolean}[];
   webPhones?: WebPhone[];
   pairing?: { id: string; joined: boolean };
   agents: Agent[];
   version: number;
   connections?: number;
+  autoConnect?: boolean;
   sidebar?: boolean;
   inbox?: import('./inbox').InboxPreferences;
   /** Owner only: whether the cat may show system notifications. */

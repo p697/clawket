@@ -19,7 +19,8 @@ npm run desktop:start
 
 - Codex、Claude Code、DeepSeek Harness 需要本机运行环境和对应的登录。Claude 桌面应用的登录不一定能用于 Claude Code。
 - Pi 第一次连接需要选择项目文件夹，请只选择你希望授权的目录。
-- OpenClaw 需要本机网关，可能会要求批准这台电脑。Hermes 需要正在运行的本机 Bridge 和可用的 Hermes API。要在手机配对这两类 Agent，还需要已有的官方中继配置。
+- OpenClaw 需要本机网关，可能要求批准新设备。首次连接 Hermes 时桌面端可以启动本机 Bridge。两者都能在手机首次配对时建立官方中继。已有 CLI 服务请保持运行。
+- 在「设备与连接」勾选自动连接，桌面端会在启动时和发现新 Agent 时尝试连接。项目目录仍需手选。
 - 找不到本地模型时，在手机「其他连接方式」选择「本地模型」。
 
 ## 用手机扫描电脑
@@ -27,14 +28,14 @@ npm run desktop:start
 1. 在电脑左下角点「设备与连接」→「连接手机」。核对每个 Agent 和项目，取消不想开放的项目，点「生成配对码」。任何拿到完整码的人都可能连接这些 Agent，请勿转发或截图。
 2. 在新版手机端点「连接电脑」→「扫码连接」。也可以在电脑上复制完整配对码，在手机的「输入配对码」里粘贴以 `CKD1-` 开头的内容。90 秒内使用。屏幕上的六位数字只用于核对。
 3. 核对数字后，在手机上确认要连接的 Agent。免费用户可以连接一个，Pro 可以同时选择多个。直到手机显示结果前，请保持配对窗口打开。「已保存」仅表示已添加连接。失败时检查对应 Agent 的登录、中继与授权，只为失败项重新生成码。
-4. 保持电脑唤醒。退出 Clawket 会中断它启动的服务。旧版手机请在电脑选择「单独配对一个 Agent」。
+4. 电脑和 Pro 手机都全选并保留自动同步后，手机每次回到前台和使用期间约每分钟检查新增连接。连接时保留原对话。桌面「设备与权限」可移除同步授权，之前已领取的连接需要单独撤销。请保持电脑唤醒。旧版手机使用「单独配对一个 Agent」。
 
 ## 在浏览器继续
 
-打开 [Clawket Web](https://web.clawket.ai/)，选择「电脑连接」。复制网页连接码，在桌面端「设备与连接」→「在网页上打开」粘贴。可以一次选取多个 Agent 各一条对话。核对清单和数字后确认。默认只读，授权最长 30 分钟。详见[网页版和手机代为确认](desktop-web.md)。
+打开 [Clawket Web](https://web.clawket.ai/)，选择「电脑连接」。复制网页连接码，在桌面端「设备与连接」→「在网页上打开」粘贴。核对数字并连接整台电脑，当前和以后接入的本地 Agent 会自动出现。默认只读。在自己的浏览器上可选择记住电脑。详见[网页版和手机代为确认](desktop-web.md)。
 
 ## Getting started in English
 
-Run the commands above on your computer with Git, Node.js 22 and npm. Sign in to the agents you use and open Clawket. Select the detected agents to connect locally. For Pi, choose a project folder. OpenClaw and Hermes need an existing official relay setup for phone pairing.
+Run the commands above on your computer with Git, Node.js 22 and npm. Sign in to the agents you use and open Clawket. Select the detected agents to connect locally. For Pi, choose a project folder. Desktop can set up an official relay for OpenClaw and Hermes. Approve new devices if prompted. Pair the entire computer to follow additions on the web or a Pro phone.
 
 Under **设备与连接** (Devices & Connections), choose **连接手机** (Connect phone), review the agents and generate a code. Scan within 90 seconds or paste the full code beginning with `CKD1-`. Compare the six digits on both screens. Confirm one agent for free or multiple with mobile Pro. Keep the computer awake. Older phones can still use individual agent codes.

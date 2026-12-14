@@ -15,6 +15,7 @@ import { pairDesktop, type PairOutcome } from '../../connection/pairing/desktop-
 import { useAppTheme } from '../../theme';
 import { FontSize, IconSize, LineHeight, Space } from '../../theme/tokens';
 import { checkDigits } from '../../web-access/channel';
+import { followDesktop } from '../../web-access/desktop-sync';
 import { desktopChoices } from '../../web-access/desktop-ticket';
 import { joinRoom, type Guest } from '../../web-access/guest';
 import type { Choice } from '../../web-access/phone';
@@ -36,6 +37,8 @@ export function DesktopPairing({ pairingKey, isPro, onClose, onDone, onPro }: Pr
   const room = useRef<Guest | null>(null);
   const sending = useRef(false);
   const accepted = useRef(false);
+  const [offered, offer] = useState(false);
+  const [follow, sync] = useState(true);
   const [choices, list] = useState<Choice[]>([]);
   const [selected, pick] = useState<number[]>([]);
   const [status, update] = useState<Record<number, PairOutcome | 'connecting'>>({});
@@ -55,7 +58,7 @@ export function DesktopPairing({ pairingKey, isPro, onClose, onDone, onPro }: Pr
     try {
       room.current = joinRoom(pairingKey, 'enroll', {
         opened(guest) {
-          void desktopChoices(guest, pairingKey).then(rows => {
+          void desktopChoices(guest, pairingKey, offer).then(rows => {
             if (room.current !== guest) return;
             list(rows);
             pick(pro.current ? rows.map((_, i) => i) : rows.length === 1 ? [0] : []);
@@ -85,6 +88,7 @@ export function DesktopPairing({ pairingKey, isPro, onClose, onDone, onPro }: Pr
     sending.current = true;
     set('working');
     let failed = false;
+    const anchors: string[] = [];
     try {
       await pairDesktop({
         room: guest, choices, selected, allowed, pro: () => pro.current,
@@ -96,12 +100,16 @@ export function DesktopPairing({ pairingKey, isPro, onClose, onDone, onPro }: Pr
           const result = await connectBackendPairingPayload({
             payload, backendKind, runtime, environment: 'production', debugMode: false,
           });
+          anchors.push(result.connectionId);
           accepted.current = true;
           const snapshot = runtime.getSnapshot();
           return snapshot.activeConnectionId === result.connectionId && snapshot.activeState === 'ready'
             ? 'online' : 'saved';
         },
       });
+      if (room.current === guest && offered && follow && pro.current && anchors.length === choices.length) {
+        await followDesktop(guest, anchors, () => room.current === guest && pro.current);
+      }
     } catch { failed = true; }
     if (room.current !== guest) return;
     room.current = null;
@@ -137,6 +145,10 @@ export function DesktopPairing({ pairingKey, isPro, onClose, onDone, onPro }: Pr
             </Fragment>;
           })}
         </SettingsGroup>}
+        {phase === 'review' && offered && isPro && selected.length === choices.length &&
+          <SettingsGroup><SettingsRow title={t('Sync new agents from this computer')} selected={follow}
+            trailing={follow ? <CircleCheck color={colors.ink} size={IconSize.md} /> : <Circle color={colors.inkSecondary} size={IconSize.md} />}
+            onPress={() => sync(!follow)} /></SettingsGroup>}
         {phase === 'review' && !isPro && choices.length > 1 && <>
           <Text style={[styles.hint, { color: colors.inkSecondary }]}>{t('Choose one agent for free. Connect more with Pro.')}</Text>
           <Button label={t('View Pro')} variant="text" onPress={onPro} />

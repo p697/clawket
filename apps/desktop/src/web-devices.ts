@@ -17,7 +17,7 @@ import { fromConnection, type WebPhone } from './model';
 import { serveLink } from './web-host';
 
 type Choice = { scope: string; title: string; backend: string };
-type Scope = { threads: Choice[]; write: boolean };
+type Scope = { computer?: true; threads: Choice[]; write: boolean };
 type Phone = Scope & {
   id: string;
   key: string;
@@ -39,11 +39,12 @@ type Visit = {
   link: Link;
 };
 type Hooks = {
+  remember?(code: string, write: boolean, id: string): unknown;
   changed(): void;
   route(token: string, body: Packet): Promise<unknown>;
   socket?: SocketFactory;
 };
-const allowed = new Set(['status', 'workspace', 'refresh', 'history', 'send', 'queue', 'receipt', 'exit']);
+export const allowed = new Set(['status', 'create', 'workspace', 'refresh', 'history', 'send', 'queue', 'receipt', 'exit']);
 const problem = (code = 'web_unavailable') => Object.assign(Error(), { code });
 const now = () => Date.now();
 const onMachine = (scope: Scope, connection?: string) =>
@@ -79,6 +80,9 @@ export class WebDevices {
   }
 
   disconnected(id?: string) {
+    if (!id) {
+      for (const v of this.visits.values()) this.access.revoke(v.id);
+    }
     if (this.enrollment && onMachine(this.enrollment.scope, id)) this.enrollment.cancel();
     for (const item of this.opening.values()) if (onMachine(item.scope, id)) item.cancel();
     for (const p of this.phones.values()) if (onMachine(p, id)) this.forget(p.id);
@@ -99,7 +103,7 @@ export class WebDevices {
 
   async allow(raw: string, scope: Scope, phone?: Phone) {
     const visit = parseTicket(raw);
-    if (!visit || visit.lane !== 'visit' || !scope.threads.length || scope.threads.length > 12)
+    if (!visit || visit.lane !== 'visit' || (scope.computer ? !!phone || !!scope.threads.length : !scope.threads.length) || scope.threads.length > 12)
       throw new Denied();
     const { key } = visit;
     if (
@@ -110,6 +114,7 @@ export class WebDevices {
       throw problem('web_busy');
     return new Promise<{ id: string }>((resolve, reject) => {
       const code = checkDigits(key);
+      let remembered = false;
       let grant: ReturnType<Access['request']> | undefined;
       let timer: ReturnType<typeof setTimeout>;
       const start = now();
@@ -120,10 +125,10 @@ export class WebDevices {
           opened: () => {
             if (!this.opening.delete(key) || now() - start >= authWindow || (phone && !this.live(phone)))
               throw new Denied();
-            grant = this.access.request();
+            grant = scope.computer ? this.access.computer(scope.write) : this.access.request();
             const [first, ...rest] = scope.threads;
             const end = now() + visitWindow;
-            this.access.allow(
+            if (!scope.computer) this.access.allow(
               grant.id,
               first.scope,
               scope.write,
@@ -146,10 +151,15 @@ export class WebDevices {
             resolve({ id: grant.id });
           },
           request: async (op, args) => {
+            if (op === 'remember' && grant && scope.computer && !remembered && this.hooks.remember) {
+              this.access.get(grant.token);
+              remembered = true;
+              return this.hooks.remember(code, scope.write, grant.id);
+            }
             if (!grant || !allowed.has(op) || (phone && !this.live(phone))) throw new Denied();
             const { token } = grant;
             const active = this.access.get(token);
-            if (!active.thread) throw new Denied();
+            if (!active.thread && !active.computer) throw new Denied();
             const result = await this.hooks.route(token, { ...args, op });
             if (op !== 'exit' && (active !== this.access.get(token) || (phone && !this.live(phone))))
               throw new Denied();
@@ -173,7 +183,7 @@ export class WebDevices {
   }
   async enroll(scope: Scope) {
     if (this.phones.size >= 4) throw problem('web_busy');
-    if (!scope.threads.length || scope.threads.length > 12) throw new Denied();
+    if (scope.computer || !scope.threads.length || scope.threads.length > 12) throw new Denied();
     this.enrollment?.cancel();
     const id = secret(),
       key = newKey(),

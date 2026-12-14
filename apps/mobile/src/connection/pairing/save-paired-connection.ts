@@ -88,6 +88,7 @@ export async function savePairedConnection(input: Readonly<{
   payload: GatewayScanPayload;
   debugMode: boolean;
   source?: string;
+  syncCurrent?: () => boolean;
 }>): Promise<SavePairedConnectionResult> {
   const backendKind = resolveGatewayBackendKind(input.payload);
   const transportKind = resolveGatewayTransportKind(input.payload);
@@ -99,6 +100,11 @@ export async function savePairedConnection(input: Readonly<{
     debugMode: input.debugMode,
     connectionCount: input.runtime.getSnapshot().connections.length,
   });
+  if (input.syncCurrent) {
+    if (!input.syncCurrent() || !record.relay) throw Error('sync_cancelled');
+    const saved = await input.runtime.upsertConnection(record, input.syncCurrent);
+    return { ...saved, probeSucceeded: false };
+  }
   const saved = await input.runtime.upsertConnection(record);
   await input.runtime.activate(saved.connection.id);
   const probeSucceeded = await input.runtime.probeActive();

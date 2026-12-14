@@ -36,9 +36,15 @@ export class Access {
   }
 
   allow(id: string, thread: string, write: boolean, now = Date.now(), additional: string[] = []) {
-    const grant = this.list(now).find((g) => g.id === id && !g.thread);
+    const grant = this.list(now).find((g) => g.id === id && !g.thread && !g.computer);
     if (!grant || !thread || additional.length > 11) throw new Denied();
     Object.assign(grant, { thread, additional: [...additional], write, expires: now + 30 * 60_000 });
+  }
+
+  computer(write: boolean) {
+    const grant = this.request();
+    Object.assign(this.get(grant.token), { computer: true, write, expires: Date.now() + 30 * 60_000 });
+    return grant;
   }
 
   revoke(id: string) {
@@ -53,9 +59,8 @@ export class Access {
     if (token === this.owner) return;
     const g = this.get(token);
     if (
-      !g.thread ||
       !thread ||
-      (g.thread !== thread && !g.additional?.includes(thread)) ||
+      (!g.computer && g.thread !== thread && !g.additional?.includes(thread)) ||
       (send && !g.write)
     )
       throw new Denied();

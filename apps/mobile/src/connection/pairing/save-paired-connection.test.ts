@@ -190,3 +190,22 @@ describe('native device connection names', () => {
     expect(build('Native-only label')).toBe(build());
   });
 });
+
+it('only inserts an authorized desktop addition and leaves the active chat alone', async () => {
+  const runtime = {
+    getSnapshot: () => ({ connections: [descriptor('active')] }),
+    activate: jest.fn(), probeActive: jest.fn(),
+    upsertConnection: jest.fn(async () => ({ connection: descriptor('added'), created: true })),
+  };
+  const input = {
+    runtime: runtime as unknown as PairingConnectionRuntime, debugMode: false, syncCurrent: () => true,
+    payload: {url:'wss://relay.example/ws', backendKind:'openclaw' as const, transportKind:'relay' as const,
+      relay: { serverUrl:'https://registry.example', gatewayId:'fixture', clientToken:'fixture' }},
+  };
+  await savePairedConnection(input);
+  expect(runtime.upsertConnection).toHaveBeenCalledWith(expect.objectContaining({backendKind:'openclaw'}), input.syncCurrent);
+  expect(runtime.activate).not.toHaveBeenCalled();
+  expect(runtime.probeActive).not.toHaveBeenCalled();
+  await expect(savePairedConnection({...input, syncCurrent:() => false})).rejects.toThrow('sync_cancelled');
+  expect(runtime.upsertConnection).toHaveBeenCalledTimes(1);
+});

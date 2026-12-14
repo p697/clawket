@@ -199,6 +199,15 @@ describe('ConnectionStore', () => {
     await expect(store.setActive('missing')).rejects.toBeInstanceOf(ConnectionNotFoundError);
   });
 
+  it('checks sync permission at insertion and preserves credentials on duplicate import', async () => {
+    const store = new ConnectionStore({secureStorage: new MemorySecureStorage(), legacyStorage: legacyStorage()});
+    const first = await store.upsert(openClawInput('First', 'keep'));
+    await expect(store.upsert(openClawInput('Second'), () => false)).rejects.toThrow('sync_cancelled');
+    expect((await store.upsert(openClawInput('First', 'ignore'), () => true)).created).toBe(false);
+    expect((await store.getRuntimeRecord(first.connection.id)).auth?.token).toBe('keep');
+    expect(store.getSnapshot().connections).toHaveLength(1);
+  });
+
   it('upserts a Relay identity without duplicating it or dropping existing credentials', async () => {
     const secureStorage = new MemorySecureStorage();
     const store = new ConnectionStore({

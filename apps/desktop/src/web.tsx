@@ -14,6 +14,7 @@ import {
 import { toDataURL } from 'qrcode';
 import { authWindow, checkDigits, newKey, ticket, visitWindow } from '../../mobile/src/web-access/channel';
 import { joinRoom, type Guest, type CloseReason } from '../../mobile/src/web-access/guest';
+import { remember, recall, forget } from './browser-key';
 import { disableLoopback } from './client';
 import { Popup } from './elements';
 import type { Workspace } from './model';
@@ -24,7 +25,7 @@ import './web.css';
 type State =
   | { phase: 'opening' }
   | { phase: 'waiting'; token: string; digits: string; until: number }
-  | { phase: 'connected'; guest: Guest; code: string; until: number }
+  | { phase: 'connected'; guest: Guest; restored: boolean; code: string; until: number }
   | { phase: 'stopped'; reason: CloseReason | 'unsupported' };
 
 type Device = { id: number; name: string; code: string; write: boolean; until: number };
@@ -87,6 +88,7 @@ function DeviceMenu({
   const [open, show] = useState(false);
   const { id, state, report, select, endAll } = controls;
   const [now, tick] = useState(Date.now());
+  const [saved, setSaved] = useState<'yes'|'no'|'busy'|'error'>(session.restored ? 'yes' : 'no');
   const name = workspace.machine || '已连接的电脑';
   useLayoutEffect(() => {
     const until = Math.min(session.until, Date.now() + (workspace.remainingMs ?? visitWindow));
@@ -104,6 +106,10 @@ function DeviceMenu({
   }
   return (
     <>
+      {id === 1 && workspace.computer && saved !== 'yes' && <button disabled={saved === 'busy'} onClick={() => {
+        setSaved('busy');
+        void remember(session.guest).then(() => setSaved('yes'), () => setSaved('error'));
+      }}>{saved === 'error' ? '无法记住，仅本次访问' : '在此浏览器记住电脑'}</button>}
       <h1 className="deviceBrand">
         <button
           aria-haspopup="dialog"
@@ -143,6 +149,7 @@ function DeviceMenu({
               连接另一台电脑
             </button>
           )}
+          {saved === 'yes' && <button onClick={() => void forget().then(() => session.guest.close(), () => setSaved('error'))}>在此浏览器忘记电脑</button>}
           <p>每台电脑单独授权。结束访问会清除对应的对话和未发送的草稿。</p>
           {state.devices.length > 1 && (
             <button
@@ -162,10 +169,10 @@ function DeviceMenu({
   );
 }
 
-// The first page load never requests an account, the local server, or
-// persistent storage. A reload always gets a separate, single-use room.
+// Restore only the explicitly remembered primary computer, with a fresh encrypted socket.
 function Room(controls: Controls) {
   const { id, report } = controls;
+  const [known, stored] = useState(false);
   const [attempt, retry] = useState(0);
   const [state, set] = useState<State>({ phase: 'opening' });
   const [phone, scan] = useState(false);
@@ -186,19 +193,23 @@ function Room(controls: Controls) {
     const offline = () => stop('offline');
     window.addEventListener('pagehide', clear);
     window.addEventListener('offline', offline);
-    try {
+    async function connect(retries = 0) {
       const local = ['localhost', '127.0.0.1'].includes(location.hostname) && location.protocol === 'http:';
       if (!window.isSecureContext || (!local && location.protocol !== 'https:')) throw Error();
       const url = (local ? 'ws://' : 'wss://') + location.host;
-      const key = newKey();
+      const previous = id === 1 ? await recall().catch(() => undefined) : undefined;
+      if (!live) return;
+      stored(!!previous);
+      const key = previous ?? newKey();
       const until = Date.now() + authWindow;
       timeout = window.setTimeout(() => stop('expired'), authWindow);
       socket = joinRoom(
         key,
-        'visit',
+        previous ? 'computer' : 'visit',
         {
           waiting() {
             if (!live || Date.now() >= until) return stop('expired');
+            if (previous) return;
             set({ phase: 'waiting', digits: checkDigits(key), token: ticket('visit', key), until });
           },
           opened(guest) {
@@ -206,17 +217,23 @@ function Room(controls: Controls) {
             visiting = true;
             clearTimeout(timeout);
             timeout = window.setTimeout(() => stop('ended'), visitWindow);
-            set({ phase: 'connected', guest, code: checkDigits(key), until: Date.now() + visitWindow });
+            set({ phase: 'connected', guest, restored: !!previous, code: checkDigits(key), until: Date.now() + visitWindow });
           },
           closed(reason) {
+            // A reload can beat the desktop listener back to its rendezvous.
+            // Retry just the pre-authentication handshake, never a command.
+            if (live && previous && !visiting && retries < 3) {
+              clearTimeout(timeout);
+              timeout = window.setTimeout(() => void connect(retries + 1).catch(() => stop('offline')), 1000 * (retries + 1));
+              return;
+            }
             stop(visiting && reason === 'expired' ? 'ended' : reason);
           },
         },
         (path) => new WebSocket(url + path),
       );
-    } catch {
-      stop('unsupported');
     }
+    void connect().catch(() => stop('unsupported'));
     return () => {
       live = false;
       clearTimeout(timeout);
@@ -256,7 +273,7 @@ function Room(controls: Controls) {
   const problem =
     state.phase === 'stopped'
       ? {
-          ended: ['本次访问已结束', '对话已从此页面清除。如需继续，请重新连接。'],
+          ended: ['本次访问已结束', known ? '点击重新连接，无需再次配对。' : '对话已从此页面清除。如需继续，请重新连接。'],
           expired: ['连接码已过期', '旧码已经失效。准备好桌面端或手机后，再获取一个。'],
           offline: ['暂时无法连接', '请检查网络以及电脑上的 Clawket。已发出的指令不会自动重试。'],
           unsupported: [
@@ -271,6 +288,10 @@ function Room(controls: Controls) {
         {problem ? (
           <>
             <p role="status">{problem[1]}</p>
+            {known && <button onClick={() => void forget().then(() => {
+              set({ phase: 'opening' });
+              retry(v => v + 1);
+            })}>忘记电脑，使用新连接码</button>}
             <button
               className="primary"
               onClick={() => {
@@ -309,7 +330,7 @@ function Room(controls: Controls) {
             返回 {other.name}
           </button>
         )}
-        <small className="webPrivacy">只共享选中的对话，默认只读，最长 30 分钟。请保持电脑在线。</small>
+        <small className="webPrivacy">电脑确认后可同步所有本地 Agent。默认只读，每次访问最长 30 分钟。</small>
         <a
           className="webGuide"
           href="https://github.com/p697/clawket/blob/main/docs/4.0/desktop-web.md"

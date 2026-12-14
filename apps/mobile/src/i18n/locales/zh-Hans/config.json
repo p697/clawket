@@ -360,6 +360,7 @@
   "Connect your phone": "连接手机",
   "On your computer, go to Devices & Connections → Connect phone and generate a code.": "在电脑上点「设备与连接」→「连接手机」，选择 Agent 并生成配对码。",
   "Choose one agent for free. Connect more with Pro.": "免费连接一个 Agent，升级 Pro 即可同时连接多个。",
+  "Sync new agents from this computer": "自动同步这台电脑新增的 Agent",
   "Other ways to connect": "其他连接方式",
   "Scan to connect": "扫码连接",
   "Choose from photos": "从相册选择",

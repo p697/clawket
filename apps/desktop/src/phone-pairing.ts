@@ -24,7 +24,7 @@ export class PhonePairing {
     if (!id || this.active?.ids.includes(id)) this.active?.close();
   }
 
-  open(ids: unknown, agents: Agent[], host: Host, socket?: SocketFactory) {
+  open(ids: unknown, agents: Agent[], host: Host, socket?: SocketFactory, follow?: (code: string, ids:string[]) => { key: string }) {
     if (!Array.isArray(ids) || !ids.length || ids.length > desktopLimit || new Set(ids).size !== ids.length)
       throw new Denied();
     const selected = ids.map(id => {
@@ -32,6 +32,8 @@ export class PhonePairing {
       if (!agent) throw new Denied();
       return agent;
     });
+    if (follow && agents.some(a => a.connected && !a.issue && !a.machine && !a.remoteGroup && !ids.includes(a.id)))
+      throw new Denied();
     this.active?.close();
     const id = secret();
     const manual = desktopTicket();
@@ -41,6 +43,7 @@ export class PhonePairing {
     let deadline = expires;
     const used = new Set<number>();
     let listed = false;
+    let followed = false;
     let busy = false;
     return new Promise<{ id: string; manual: string; code: string; expires: number; image: string }>((resolve, reject) => {
       const current = () => this.active?.id === id && Date.now() < deadline;
@@ -64,7 +67,11 @@ export class PhonePairing {
           if (!current() || busy) throw new Denied();
           if (op === 'desktop.list' && !listed) {
             listed = true;
-            return { code, items: selected.map(a => ({ backend: a.backend, title: (a.project ?? '').slice(0, 96) })) };
+            return { code, ...(follow && { follow:true }), items: selected.map(a => ({ backend: a.backend, title: (a.project ?? '').slice(0, 96) })) };
+          }
+          if (op === 'desktop.follow' && listed && follow && !followed && used.size === selected.length) {
+            followed = true;
+            return follow(code, selected.map(a => a.id));
           }
           const index = args.index;
           if (op !== 'desktop.invite' || !listed || typeof index !== 'number' ||
