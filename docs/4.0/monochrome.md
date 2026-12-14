@@ -23,7 +23,7 @@
 
 [共享色值](../../apps/mobile/src/theme/monochrome.json) 同时供移动端主题和桌面构建使用。桌面构建把两套变量写进 CSS，首帧即可响应系统外观。手机的全局外观、对话颜色、背景和字号仍可分别调整。已保存的主题与照片不做批量迁移。正文使用系统字体，手机默认 17 pt，桌面 16 px。保留减少动态效果、键盘焦点、触控目标和分屏支持。
 
-使用 [Companion 的原始几何](../../apps/mobile/src/brand/companion.json)。欢迎插画[晴天](../../apps/mobile/assets/companion/breeze.jpg)和[晚霞](../../apps/mobile/assets/companion/breeze-dusk.jpg)是为本次设计生成的 Clawket 原创画面，使用本地 1200 × 800 JPEG。换肤时保持主按钮和插画的布局不变。插画不承载操作提示，辅助技术可直接读到标题与主动作。手机版的示例体验只在本地运行。Agent 图像来源见[标识记录](../../apps/mobile/assets/brands/SOURCES.md)。
+使用 [Companion 的原始几何](../../apps/mobile/src/brand/companion.json)。欢迎插画[晴天](../../apps/mobile/assets/companion/breeze.jpg)和[晚霞](../../apps/mobile/assets/companion/breeze-dusk.jpg)是为本次设计生成的 Clawket 原创画面，使用本地 1200 × 800 JPEG。换肤时保持主按钮和插画的布局不变。插画是“活的画”（2026-12-14 负责人要求）：草地、云和海面随风轻动，出现时有一阵风掠过，指针或手指划过会像画笔一样把笔触搅开，随后自行复原。三端共用桌面端的 [WebGL 引擎](../../apps/desktop/src/breeze-motion.ts)，手机端在透明 WebView 中运行同一份脚本；静态图始终先显示，减少动态效果、后台、不可见或 WebGL 不可用时只保留静态图。插画不承载操作提示，辅助技术可直接读到标题与主动作。手机版的示例体验只在本地运行。Agent 图像来源见[标识记录](../../apps/mobile/assets/brands/SOURCES.md)。
 
 ## 交互边界
 

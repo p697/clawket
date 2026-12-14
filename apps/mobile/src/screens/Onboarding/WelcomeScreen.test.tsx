@@ -25,6 +25,12 @@ jest.mock('react-native', () => {
   };
 });
 
+// The living painting has its own tests; here it only needs to follow the appearance.
+jest.mock('./BreezeArtwork', () => {
+  const ReactRuntime = require('react');
+  return { BreezeArtwork: (props: { dusk: boolean }) => ReactRuntime.createElement('BreezeArtwork', { testID: 'welcome-breeze', ...props }) };
+});
+
 jest.mock('react-native-reanimated', () => {
   const ReactRuntime = require('react');
   const animation = { duration: () => animation };
@@ -113,7 +119,7 @@ describe('WelcomeScreen', () => {
     expect(WELCOME_AGENTS.map((agent) => agent.platform)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness']);
     const discs = view.UNSAFE_getAllByType('PlatformDisc' as unknown as React.ComponentType);
     expect(discs.map((disc) => disc.props.platform)).toEqual(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness']);
-    expect(view.getByTestId('welcome-breeze', { includeHiddenElements: true }).props.resizeMode).toBe('cover');
+    expect(view.getByTestId('welcome-breeze', { includeHiddenElements: true }).props.dusk).toBe(false);
     expect(view.queryByTestId('welcome-agent-names')).toBeNull();
     expect(view.getByTestId('welcome-agents').props.accessibilityLabel).toContain('DeepSeek Harness');
     fireEvent.press(view.getByTestId('welcome-agents'));
@@ -147,13 +153,13 @@ describe('WelcomeScreen', () => {
   it('keeps the welcome action in place as the artwork changes with the appearance', () => {
     const props = { onConnect: jest.fn() };
     const view = render(<WelcomeScreen {...props} />);
-    const artwork = () => view.getByTestId('welcome-breeze', {includeHiddenElements: true}).props.source;
+    const artwork = () => view.getByTestId('welcome-breeze', {includeHiddenElements: true}).props.dusk;
     const action = view.getByTestId('welcome-connect');
-    expect(artwork()).toBe(311);
+    expect(artwork()).toBe(false);
     try {
       mockScheme = 'dark';
       view.rerender(<WelcomeScreen {...props} />);
-      expect(artwork()).toBe(312);
+      expect(artwork()).toBe(true);
       expect(view.getByTestId('welcome-connect')).toBe(action);
     } finally {
       mockScheme = 'light';

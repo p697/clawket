@@ -1,5 +1,5 @@
 import React from 'react';
-import { BackHandler, Platform, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { ArrowUpRight, ChevronDown, ChevronUp, FolderCheck, Images, Settings, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,7 @@ import { PlatformDisc, type PlatformKind } from '../../components/ui/PlatformMar
 import { CLAWKET_GITHUB_REPO_URL } from '../../config/app-links';
 import { analyticsEvents } from '../../services/analytics/events';
 import { openExternalUrl } from '../../utils/openExternalUrl';
+import { BreezeArtwork } from './BreezeArtwork';
 
 type Props = {
   onConnect: () => void;
@@ -100,11 +101,7 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
             style={[styles.artwork, wide && styles.column, layoutMode === 'short' && styles.shortArt,
               layoutMode === 'landscape' && styles.sideArt, { backgroundColor: colors.surface }]}
           >
-            <Image testID="welcome-breeze"
-              source={resolvedScheme === 'dark'
-                ? require('../../../assets/companion/breeze-dusk.jpg')
-                : require('../../../assets/companion/breeze.jpg')}
-              resizeMode="cover" style={styles.image} fadeDuration={0} />
+            <BreezeArtwork dusk={resolvedScheme === 'dark'} />
           </Animated.View>
           <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(Motion.duration.slow)}
             style={[styles.copy, wide && styles.column, short && styles.shortCopy,
@@ -248,7 +245,6 @@ const styles = StyleSheet.create({
   wide: { flexDirection: 'row', maxWidth: 960, alignItems: 'center', gap: Space.xxl },
   column: { flex: 1, width: undefined },
   artwork: { width: '100%', aspectRatio: 1.36, borderRadius: Radius.xl, overflow: 'hidden' },
-  image: { width: '100%', height: '100%' },
   copy: { flexGrow: 1, gap: Space.md },
   title: { fontSize: FontSize.display, lineHeight: LineHeight.display, fontWeight: FontWeight.semibold },
   subtitle: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary },

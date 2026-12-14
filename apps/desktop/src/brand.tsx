@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { mountBreezeMotion } from './breeze-motion';
 import cat from '../../mobile/src/brand/companion.json';
 
 export function Brand() {
@@ -18,8 +19,14 @@ export function Brand() {
 }
 
 export function Breeze() {
+  const ref = useRef<HTMLPictureElement>(null);
+  useEffect(() => {
+    const host = ref.current;
+    const image = host?.querySelector('img');
+    return host && image ? mountBreezeMotion(host, image) : undefined;
+  }, []);
   return (
-    <picture className="breeze">
+    <picture className="breeze" ref={ref}>
       <source media="(prefers-color-scheme: dark)" srcSet="/breeze-dusk.jpg" />
       <img src="/breeze.jpg" alt="" width={1200} height={800} decoding="async" />
     </picture>
