@@ -1,0 +1,286 @@
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { butler, type ButlerOptions } from '../src/butler';
+import { Chat } from '../src/chat';
+import { Reading } from '../src/reading';
+import { identity, type Agent, type Device, type Host, type Thread, type Workspace } from '../src/model';
+
+const thread = (key: string, extra: Partial<Thread> = {}, id = 'codex'): Thread => ({
+  id,
+  key,
+  title: 'Chat ' + key,
+  preview: '',
+  updated: 10,
+  active: false,
+  mode: 'send',
+  ...extra,
+});
+const agent = (id: string, backend: Agent['backend'], sessions: Thread[], extra: Partial<Agent> = {}): Agent => ({
+  id,
+  backend,
+  label: id,
+  installed: true,
+  connected: true,
+  sessions: sessions.map((t) => ({ ...t, id })),
+  projects: [],
+  create: true,
+  images: false,
+  ...extra,
+});
+
+describe('butler summary', () => {
+  it('leads with what waits for the owner and joins at most two facts', () => {
+    const state = butler(
+      [
+        agent('codex', 'codex', [
+          thread('ask', { attention: 'input', active: true, updated: 30 }),
+          thread('approve', { attention: 'approval', active: true, updated: 20 }),
+          thread('run', { active: true }),
+          thread('idle'),
+        ]),
+        agent('pi', 'pi', [thread('broken', { attention: 'error' }), thread('busy', { active: true })]),
+      ],
+      { local: true },
+    );
+    expect(state).toMatchObject({ mood: 'needs_you', waiting: 2, trouble: 1, working: 2, elsewhere: 0 });
+    expect(state.sentence).toBe('2 个在等你 · 1 个出了问题');
+    // Approvals block a run and come first, then questions, then failures.
+    expect(state.items.map((item) => [item.key, item.need])).toEqual([
+      ['approve', 'approval'],
+      ['ask', 'input'],
+      ['broken', 'trouble'],
+    ]);
+    expect(state.items[0]).toMatchObject({
+      scope: identity({ id: 'codex', key: 'approve' }),
+      id: 'codex',
+      label: 'Codex · Chat approve · 等你确认',
+    });
+    expect(state.lead).toBe(state.items[0].scope);
+    expect(state.rows).toHaveLength(6);
+    expect(state.connections).toEqual(['codex', 'pi']);
+  });
+
+  it('follows the priority of moods down to a quiet or absent roster', () => {
+    const one = (t: Thread[], options: ButlerOptions = { local: true }) =>
+      butler([agent('codex', 'codex', t)], options);
+    expect(one([thread('a', { attention: 'cron_failed' }), thread('b', { active: true })])).toMatchObject({
+      mood: 'trouble',
+      sentence: '1 个出了问题 · 1 个在干活',
+    });
+    const working = one([thread('a', { active: true, updated: 5 }), thread('b', { active: true, updated: 9 })]);
+    expect(working).toMatchObject({ mood: 'working', sentence: '2 个在干活', items: [] });
+    // With nothing urgent the cat leads to the run that moved last.
+    expect(working.lead).toBe(identity({ id: 'codex', key: 'b' }));
+    expect(one([thread('a')])).toMatchObject({ mood: 'quiet', sentence: '都歇着呢', lead: undefined });
+    expect(butler([], { local: true })).toMatchObject({ mood: 'away', sentence: '电脑上还没有 Agent' });
+    expect(butler([agent('codex', 'codex', [], { connected: false })], { local: true })).toMatchObject({
+      mood: 'away',
+      sentence: 'Agent 都不在线',
+    });
+    const slow = butler([agent('codex', 'codex', [], { connected: false, issue: 'timeout' })], { local: true });
+    expect(slow).toMatchObject({ mood: 'away', sentence: 'Agent 暂时没回应', unsettled: true });
+    expect(one([thread('a', { attention: 'input' })], { local: true, offline: true })).toMatchObject({
+      mood: 'away',
+      sentence: '暂时连不上',
+      waiting: 0,
+      rows: [],
+    });
+  });
+
+  it('bounds the list, keeps pinned rows first and shortens long titles to one line', () => {
+    const rows = Array.from({ length: 8 }, (_, i) =>
+      thread('q' + i, { attention: 'input', updated: i, pinned: i === 0 }),
+    );
+    rows.push(thread('long', { attention: 'approval', title: 'x'.repeat(90) + '\n second line' }));
+    const state = butler([agent('codex', 'codex', rows)], { local: true });
+    expect(state.waiting).toBe(9);
+    expect(state.items).toHaveLength(5);
+    expect(state.items.map((item) => item.key)).toEqual(['long', 'q0', 'q7', 'q6', 'q5']);
+    expect(state.items[0].label).toBe('Codex · ' + 'x'.repeat(39) + '… · 等你确认');
+    expect(state.sentence).toBe('9 个在等你');
+  });
+
+  it('counts what a guest or another computer shows without calling it answerable', () => {
+    const waiting = thread('ask', { attention: 'approval', active: true });
+    const guest = butler([agent('codex', 'codex', [waiting, thread('run', { active: true })])], { local: false });
+    expect(guest).toMatchObject({ mood: 'needs_you', waiting: 0, elsewhere: 1, working: 1 });
+    expect(guest.sentence).toBe('1 个要回原电脑处理 · 1 个在干活');
+    expect(guest.items[0]).toMatchObject({ need: 'elsewhere', label: 'Codex · Chat ask · 回原电脑处理' });
+    const peer = agent('peer-1', 'codex', [waiting], { machine: 'Studio' });
+    const owner = butler([agent('codex', 'codex', [thread('idle')]), peer], { local: true });
+    expect(owner).toMatchObject({ waiting: 0, elsewhere: 1, sentence: '1 个要回原电脑处理' });
+    expect(owner.rows.find((row) => row.connection === 'peer-1')).toMatchObject({
+      remote: true,
+      agent: 'Codex · Studio',
+    });
+    expect(butler([], { local: false }).sentence).toBe('Agent 都不在线');
+  });
+
+  it('applies the inbox rule for hidden OpenClaw run records', () => {
+    const mirror = thread('m', { title: '[OpenClaw conversation] nightly', attention: 'approval' });
+    const agents = [agent('codex', 'codex', [mirror])];
+    expect(butler(agents, { local: true, hideRuns: true })).toMatchObject({ waiting: 0, mood: 'quiet' });
+    const shown = butler(agents, { local: true });
+    expect(shown.waiting).toBe(1);
+    expect(shown.items[0].label).toBe('Codex · OpenClaw 运行记录 · 等你确认');
+  });
+
+  it('changes its signature only when something visible changes', () => {
+    const before = butler([agent('codex', 'codex', [thread('a', { active: true, updated: 1 })])], { local: true });
+    const later = butler([agent('codex', 'codex', [thread('a', { active: true, updated: 1, preview: 'new' })])], {
+      local: true,
+    });
+    expect(later.signature).toBe(before.signature);
+    const asked = butler([agent('codex', 'codex', [thread('a', { attention: 'input' })])], { local: true });
+    expect(asked.signature).not.toBe(before.signature);
+  });
+
+  it('treats empty and malformed input as an absent roster instead of throwing', () => {
+    for (const input of [undefined, null, 'agents', 7, {}, [null, 3, 'x', { id: 'codex' }]])
+      expect(butler(input, { local: true })).toMatchObject({ mood: 'away', rows: [], items: [], waiting: 0 });
+    const broken = {
+      ...agent('codex', 'codex', []),
+      sessions: [
+        null,
+        'row',
+        { id: 'codex' },
+        { id: 'codex', key: '' },
+        { id: 7, key: 'a' },
+        { id: 'codex', key: 'ok', title: 9, updated: 'soon', attention: 'surprise', active: 'yes' },
+        { id: 'codex', key: 'ask', title: 'Ask', updated: NaN, attention: 'input' },
+      ],
+    };
+    const state = butler([broken, { ...broken, backend: 'unknown' }, { ...broken, sessions: 'none' }], {
+      local: true,
+    });
+    expect(state.rows.map((row) => [row.address, row.state, row.title])).toEqual([
+      [JSON.stringify(['codex', 'ok']), 'idle', 'Codex'],
+      [JSON.stringify(['codex', 'ask']), 'waiting', 'Ask'],
+    ]);
+    expect(state).toMatchObject({ mood: 'needs_you', sentence: '1 个在等你', working: 0 });
+  });
+});
+
+describe('butler feed from the owner workspace', () => {
+  function fixture() {
+    const dir = mkdtempSync(join(tmpdir(), 'clawket-butler-'));
+    const device: Device = { id: 'pi', backend: 'pi', label: 'pi', installed: true, connected: true };
+    const sessions = [
+      { key: 'a', title: 'A', updatedAt: 5, hasActiveRun: true, attention: 'approval' },
+      { key: 'b', title: 'B', updatedAt: 4, hasActiveRun: false },
+    ];
+    const host: Host = {
+      inventory: async () => [device],
+      start: async () => device,
+      invite: async () => ({ qr: '' }),
+      close: async () => {},
+      call: async (_id, method) => {
+        if (method === 'health') return { status: 'ok' };
+        if (method === 'sessions.list') return sessions;
+        return [];
+      },
+    };
+    const feed = vi.fn();
+    const reading = new Reading(join(dir, 'bookmarks.json'));
+    const chat = new Chat(host, { reading, butler: feed, pickDirectory: async () => undefined, openBrowser() {} });
+    const owner = (op: string, extra = {}) => chat.handle(chat.access.owner, { op, ...extra }, '');
+    return { chat, feed, owner, reading, dir, done: () => rmSync(dir, { recursive: true, force: true }) };
+  }
+
+  it('feeds the owner view only, and asks only the owner window to open a conversation', async () => {
+    const { chat, feed, owner, done } = fixture();
+    try {
+      const first = (await owner('workspace')) as Workspace;
+      expect(feed).toHaveBeenCalledTimes(1);
+      expect(butler(feed.mock.calls[0][0], { local: true })).toMatchObject({ waiting: 1, sentence: '1 个在等你' });
+      expect(first).toMatchObject({ notify: true });
+      expect(first.open).toBeUndefined();
+
+      const scope = identity({ id: 'pi', key: 'a' });
+      const version = chat.version;
+      chat.focus(scope);
+      expect(chat.version).toBeGreaterThan(version);
+      expect(((await owner('workspace')) as Workspace).open).toEqual({ scope, n: 1 });
+
+      const grant = chat.access.request();
+      chat.access.allow(grant.id, identity({ id: 'pi', key: 'b' }), false);
+      feed.mockClear();
+      const guest = (await chat.handle(grant.token, { op: 'workspace' }, '')) as Workspace;
+      expect(feed).not.toHaveBeenCalled();
+      expect(guest.open).toBeUndefined();
+      expect(guest.notify).toBeUndefined();
+      // The guest sees one granted, idle conversation and nothing of the approval elsewhere.
+      expect(butler(guest.agents, { local: false })).toMatchObject({
+        sentence: '都歇着呢',
+        waiting: 0,
+        elsewhere: 0,
+        working: 0,
+        rows: [{ address: JSON.stringify(['pi', 'b']) }],
+      });
+      await expect(chat.handle(grant.token, { op: 'notify', enabled: false }, '')).rejects.toThrow();
+
+      vi.useFakeTimers({ now: Date.now() + 16000 });
+      expect(((await owner('workspace')) as Workspace).open).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+      done();
+    }
+  });
+
+  it('keeps the notification preference with the other local preferences, on by default', async () => {
+    const { owner, reading, dir, done } = fixture();
+    try {
+      expect(reading.notify).toBe(true);
+      await expect(owner('notify', { enabled: 'no' })).rejects.toThrow();
+      expect(reading.notify).toBe(true);
+      await owner('notify', { enabled: false });
+      expect(((await owner('workspace')) as Workspace).notify).toBe(false);
+      expect(new Reading(join(dir, 'bookmarks.json')).notify).toBe(false);
+      await owner('notify', { enabled: true });
+      expect(new Reading(join(dir, 'bookmarks.json')).notify).toBe(true);
+    } finally {
+      done();
+    }
+  });
+
+  it('reads for the tray without recording a reading baseline', async () => {
+    const { chat, feed, owner, done } = fixture();
+    try {
+      await chat.survey();
+      expect(feed).toHaveBeenCalledTimes(1);
+      expect(butler(feed.mock.calls[0][0], { local: true }).waiting).toBe(1);
+      // The window has not shown these conversations yet: no marks, so they can still appear unread.
+      const first = (await owner('workspace')) as Workspace;
+      expect(first.agents[0].sessions.map((t) => t.previous)).toEqual([undefined, undefined]);
+      const second = (await owner('workspace')) as Workspace;
+      expect(second.agents[0].sessions.map((t) => t.previous)).toEqual([5, 4]);
+    } finally {
+      done();
+    }
+  });
+});
+
+describe('tray artwork', () => {
+  const size = (file: string) => {
+    const data = readFileSync(new URL('../assets/tray/' + file, import.meta.url));
+    expect(data.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(data.subarray(12, 16).toString('latin1')).toBe('IHDR');
+    return [data.readUInt32BE(16), data.readUInt32BE(20)];
+  };
+  it('ships every mood for the macOS menu bar and for Windows and Linux trays', () => {
+    const files = readdirSync(new URL('../assets/tray/', import.meta.url)).sort();
+    const expected = ['calm', 'alert', 'away'].flatMap((name) => [
+      name + '.png',
+      name + 'Template.png',
+      name + 'Template@2x.png',
+    ]);
+    expect(files).toEqual(expected.sort());
+    for (const name of ['calm', 'alert', 'away']) {
+      expect(size(name + 'Template.png')).toEqual([18, 18]);
+      expect(size(name + 'Template@2x.png')).toEqual([36, 36]);
+      expect(size(name + '.png')).toEqual([32, 32]);
+    }
+  });
+});

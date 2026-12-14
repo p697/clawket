@@ -528,7 +528,7 @@ p.deviceLabel {
   width: 15px;
   height: 15px;
 }
-dialog:has(.inboxOptions) {
+dialog:has(form.inboxOptions) {
   max-width: min(400px, 95vw);
 }
 .inboxOptions label {
@@ -635,6 +635,42 @@ dialog:has(.inboxOptions) {
 }
 .banner.attention svg:last-child {
   color: var(--sub);
+}
+/* The cat's status line. With a request to answer it is the reminder above. */
+.butler span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.butler.attention {
+  --eyes: var(--surfaceFloating);
+}
+.butler:not(.attention) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: calc(100% - 2 * var(--inset));
+  margin: 0 var(--inset) 8px;
+  padding: 5px 3px;
+  min-height: 30px;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+}
+.butler:not(.attention) svg {
+  width: 16px;
+  height: 16px;
+}
+.butler:not(.attention) svg:last-child {
+  width: 14px;
+  height: 14px;
+}
+button.butler:not(.attention):hover {
+  background: none;
+  color: var(--ink);
 }
 .badge,
 .entry em {

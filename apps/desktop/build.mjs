@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
 import palette from '../mobile/src/theme/monochrome.json' with { type: 'json' };
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +9,8 @@ const web = process.argv.includes('--web');
 const out = web ? 'dist/web' : 'dist/public';
 await mkdir(out, { recursive: true });
 if (!web) await copyFile('../mobile/assets/icon-512.png', 'dist/icon.png');
+// The menu-bar and tray cat, drawn by tray-icons.mjs.
+if (!web) await cp('assets/tray', 'dist/tray', { recursive: true });
 for (const file of ['codex', 'claude-code', 'deepseek-harness', 'hermes', 'openclaw', 'pi']) {
   await copyFile('../mobile/assets/brands/' + file + '.png', join(out, file + '.png'));
 }

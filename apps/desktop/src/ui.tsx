@@ -1,6 +1,5 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import {
-  Bell,
   ArrowLeft,
   Check,
   PanelLeft,
@@ -30,6 +29,8 @@ import { Popup } from './elements';
 import { WebPanel, LinkedPhone } from './web-panel';
 import { Brand, WelcomePanel } from './brand';
 import { AgentFilters, InboxEntry } from './inbox-view';
+import { butler } from './butler';
+import { ButlerLine, NotifySwitch, useOpenRequest, useSettled } from './butler-view';
 import { Drafts, draftPreview, unresolved } from './outbox';
 import { type Agent, type Thread, type Workspace, names, identity, isGateway, addressOf } from './model';
 import {
@@ -283,6 +284,14 @@ function Home({
   const initial = (t: Thread) => !hidden(t) && (!secondary(t) || pinned(t));
   const writableSources = sessions.filter((t) => lookup(t).connected && !lookup(t).machine);
   const [showRuns, toggleRuns] = useState(false);
+  // Derived from the rows this viewer was given. A guest's sentence covers its grant only.
+  const cat = useSettled(
+    useMemo(
+      () => butler(agents, { local, offline, hideRuns: options.hideRuns && !showRuns }),
+      [agents, local, offline, options.hideRuns, showRuns],
+    ),
+  );
+  useOpenRequest(local ? data.open : undefined, followCat, tick, local ? refresh : undefined);
   const thread = selected
     ? sessions.find((t) => addressOf(t) === selected)
     : (sessions.find((t) => t.selected && initial(t) && (local ? !lookup(t).machine : true)) ??
@@ -447,6 +456,11 @@ function Home({
     filterBy(0);
     find('');
     go(t, review);
+  }
+  function followCat(scope = cat.lead) {
+    const t = sessions.find((t) => identity(t) === scope);
+    if (t) openChat(t, lookup(t), canRespond(t, lookup(t), local && !offline));
+    return !!t;
   }
   function close() {
     navigation.current++;
@@ -888,22 +902,12 @@ function Home({
               );
             })}
           </div>
-          <div aria-live="polite" aria-atomic="true">
-            {!!waiting.length && (
-              <button
-                className="banner attention"
-                onClick={() =>
-                  waiting.length === 1 ? openChat(waiting[0], lookup(waiting[0]), true) : panel('attention')
-                }
-              >
-                <Bell aria-hidden="true" />
-                {waiting.length === 1
-                  ? names[lookup(waiting[0]).backend] + ' ' + requestLabel(waiting[0])
-                  : waiting.length + ' 条对话在等你'}
-                <ChevronRight aria-hidden="true" />
-              </button>
-            )}
-          </div>
+          <ButlerLine
+            state={cat}
+            open={
+              waiting.length > 1 ? () => panel('attention') : cat.lead ? () => void followCat() : undefined
+            }
+          />
           {!!pending.length && (
             <button className="banner" onClick={() => panel('access')}>
               <Globe />
@@ -1565,6 +1569,17 @@ function Home({
                     </div>
                   );
                 })}
+                {local && (
+                  <NotifySwitch
+                    enabled={data.notify !== false}
+                    change={(enabled) =>
+                      run(async () => {
+                        await api('notify', { enabled });
+                        await refresh();
+                      })
+                    }
+                  />
+                )}
               </>
             )}
             {modal === 'invite' &&

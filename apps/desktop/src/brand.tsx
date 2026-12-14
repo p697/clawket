@@ -2,17 +2,23 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { mountBreezeMotion } from './breeze-motion';
 import cat from '../../mobile/src/brand/companion.json';
 
+export function CatMark() {
+  return (
+    <svg viewBox={`0 0 ${cat.width} ${cat.height}`} aria-hidden="true" fill="currentColor">
+      {cat.parts.map(({ role, d, transform }) => (
+        <path key={role} d={d} transform={transform} />
+      ))}
+      {cat.eyes.map((eye) => (
+        <rect key={eye.x} {...eye} fill="var(--eyes, var(--canvasGrouped))" />
+      ))}
+    </svg>
+  );
+}
+
 export function Brand() {
   return (
     <span className="brand">
-      <svg viewBox={`0 0 ${cat.width} ${cat.height}`} aria-hidden="true" fill="currentColor">
-        {cat.parts.map(({ role, d, transform }) => (
-          <path key={role} d={d} transform={transform} />
-        ))}
-        {cat.eyes.map((eye) => (
-          <rect key={eye.x} {...eye} fill="var(--eyes, var(--canvasGrouped))" />
-        ))}
-      </svg>
+      <CatMark />
       Clawket
     </span>
   );

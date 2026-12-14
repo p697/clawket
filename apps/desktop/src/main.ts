@@ -1,6 +1,6 @@
 import { webOrigin } from '../../mobile/src/web-access/channel';
 import { diagnostic } from './diagnostics';
-import { app, BrowserWindow, dialog, session, shell, Tray, Menu, nativeImage, nativeTheme } from 'electron';
+import { app, BrowserWindow, dialog, session, shell, nativeTheme } from 'electron';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -10,6 +10,7 @@ import { Reading } from './reading';
 import { Chat } from './chat';
 import { serve } from './server';
 import { processHost } from './process-host';
+import { butlerShell } from './butler-shell';
 
 app.setName('Clawket');
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -32,36 +33,24 @@ async function boot() {
       join(homedir(), '.npm-global/bin'),
     ].join(':');
   }
+  let cat: ReturnType<typeof butlerShell> | undefined;
   const host = processHost(
     (_id, event) => {
       chat.live.observe(_id, event);
-      if (changesCatalog(event)) chat.invalidate();
+      const catalog = changesCatalog(event);
+      if (catalog) chat.invalidate();
       else chat.changed();
+      cat?.event(_id, event, catalog);
     },
-    (id) => chat.disconnected(id),
+    (id) => {
+      chat.disconnected(id);
+      cat?.forget(id);
+    },
   );
   const reading = new Reading(join(app.getPath('userData'), 'bookmarks.json'));
-  let tray: Tray | undefined;
-  let status = '';
-  const menu = (active: number, pending: number) => {
-    if (!tray) return;
-    const title =
-      (pending ? pending + ' 条等你处理 · ' : '') + (active ? active + ' 条进行中' : '暂无进行中的任务');
-    if (status === title) return;
-    status = title;
-    tray.setToolTip('Clawket · ' + title);
-    tray.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: '打开 Clawket', click: show },
-        { label: title, enabled: false },
-        { type: 'separator' },
-        { label: '退出并断开本机连接', click: () => app.quit() },
-      ]),
-    );
-  };
   const chat: Chat = new Chat(host, {
     reading,
-    counts: menu,
+    butler: (agents) => cat?.observe(agents),
     async pickDirectory() {
       const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
       return result.filePaths[0];
@@ -115,15 +104,19 @@ async function boot() {
     win.show();
     win.focus();
   };
-  if (process.platform === 'darwin') {
-    const image = nativeImage
-      .createFromPath(join(dirname(fileURLToPath(import.meta.url)), 'icon.png'))
-      .resize({ width: 18, height: 18 });
-    if (!image.isEmpty()) {
-      tray = new Tray(image);
-      menu(0, 0);
-    }
-  }
+  cat = butlerShell({
+    dir: dirname(fileURLToPath(import.meta.url)),
+    window: () => win,
+    show,
+    open(scope) {
+      chat.focus(scope);
+      show();
+    },
+    refresh: () => chat.survey(),
+    notify: () => reading.notify,
+    hideRuns: () => reading.inbox?.hideRuns ?? true,
+    quit: () => app.quit(),
+  });
   app.on('second-instance', show);
   app.on('activate', show);
   let quitting = false;
@@ -139,8 +132,8 @@ async function boot() {
     quitting = true;
     e.preventDefault();
     reading.flush();
-    tray?.destroy();
-    tray = undefined;
+    cat?.close();
+    cat = undefined;
     chat.web.disconnected();
     chat.links.close();
     server.close();

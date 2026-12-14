@@ -25,7 +25,8 @@ import type { SessionDescriptor } from '@clawket/agent-protocol';
 type Actions = {
   reading?: Reading;
   socket?: SocketFactory;
-  counts?: (active: number, pending: number) => void;
+  /** The owner's own view, for the tray and notifications of the trusted process. */
+  butler?: (agents: Agent[]) => void;
   pickDirectory(): Promise<string | undefined>;
   openBrowser(): void;
   openOnline?(): Promise<void>;
@@ -51,6 +52,23 @@ export class Chat {
   private routes = new Map<string, { agent: Agent; expires: number }>();
   private archive: Archive;
   private inflight = new Set<string>();
+  private opening?: { scope: string; n: number; expires: number };
+  private opened = 0;
+
+  // The tray or a notification asks the owner's window to show one
+  // conversation. The request rides on that window's next workspace read
+  // and expires quickly. It grants nothing and reaches no guest.
+  focus(scope: string) {
+    this.opening = { scope, n: ++this.opened, expires: Date.now() + 15000 };
+    this.changed();
+  }
+  // Feed the butler while the window is hidden and its poll is throttled.
+  // Uses the cached owner catalog and leaves reading marks untouched.
+  async survey() {
+    if (!this.actions.butler) return;
+    const agents = await this.agents();
+    this.actions.butler((this.actions.reading?.project(agents, false) ?? agents).concat(this.links.list()));
+  }
 
   constructor(
     private host: Host,
@@ -219,6 +237,11 @@ export class Chat {
       this.actions.reading?.setSidebar(body.expanded);
       return {};
     }
+    if (local && op === 'notify' && typeof body.enabled === 'boolean') {
+      this.actions.reading?.setNotify(body.enabled);
+      this.changed();
+      return {};
+    }
     if (op === 'openOnline' && local && this.actions.openOnline) {
       await this.actions.openOnline();
       return {};
@@ -264,13 +287,6 @@ export class Chat {
       }
       if (grant) this.access.verify(token, grant.thread);
       if (local && this.links.list().length) this.links.sync();
-      if (local && this.actions.counts) {
-        const rows = agents.flatMap((a) => a.sessions);
-        this.actions.counts(
-          rows.filter((t) => t.active && !t.attention).length,
-          rows.filter((t) => t.attention === 'input' || t.attention === 'approval').length,
-        );
-      }
       const scoped = local
         ? (this.actions.reading?.project(agents) ?? agents)
             .map((a) => (this.epoch(a.id) ? { ...a, epoch: this.epoch(a.id) } : a))
@@ -292,6 +308,7 @@ export class Chat {
               },
             ];
           });
+      if (local) this.actions.butler?.(scoped);
       return {
         local,
         machine: hostname().replace(/\.local$/i, ''),
@@ -308,7 +325,15 @@ export class Chat {
         version,
         ...(local && { connections: this.connections }),
         ...(local
-          ? { sidebar: this.actions.reading?.sidebar, inbox: this.actions.reading?.inbox }
+          ? {
+              sidebar: this.actions.reading?.sidebar,
+              inbox: this.actions.reading?.inbox,
+              notify: this.actions.reading?.notify,
+              ...(this.opening &&
+                this.opening.expires > Date.now() && {
+                  open: { scope: this.opening.scope, n: this.opening.n },
+                }),
+            }
           : { remainingMs: Math.max(0, grant!.expires - Date.now()) }),
       } satisfies Workspace;
     }

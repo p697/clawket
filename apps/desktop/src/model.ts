@@ -80,6 +80,10 @@ export type Workspace = {
   connections?: number;
   sidebar?: boolean;
   inbox?: import('./inbox').InboxPreferences;
+  /** Owner only: whether the cat may show system notifications. */
+  notify?: boolean;
+  /** Owner only: a conversation the tray or a notification asked this window to open. */
+  open?: { scope: string; n: number };
   remainingMs?: number;
 };
 export type Approval = Extract<ApprovalRequest, { kind: 'exec' }>;
