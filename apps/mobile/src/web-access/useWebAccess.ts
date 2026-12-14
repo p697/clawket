@@ -20,7 +20,7 @@ import {
 import { computers, rememberComputer, removeComputer } from './storage';
 
 type Target = { token: string; code: string };
-type Issue = 'link' | 'permission' | 'invalid' | 'storage' | 'full' | 'uncertain';
+type Issue = 'link' | 'permission' | 'invalid' | 'clipboard' | 'storage' | 'full' | 'uncertain';
 type Page =
   | { kind: 'loading' }
   | { kind: 'home'; notice?: 'linked' | 'removed' }
@@ -163,14 +163,16 @@ export function useWebAccess() {
       else connect({ desk: available[0], target }, expected);
     }
   }
-  async function input(source: 'scan' | 'paste') {
+  async function input(source: 'scan' | 'paste', nativeText?: string) {
     if (systemPrompt.current || !active(rendered)) return;
     const id = retire();
     systemPrompt.current = true;
     try {
       if (source === 'paste') {
-        const text = await Clipboard.getStringAsync();
-        if (active(id)) read(text, id);
+        const text = nativeText ?? (await Clipboard.getStringAsync());
+        if (!active(id)) return;
+        if (!text.trim()) return finish({ kind: 'error', issue: 'clipboard' });
+        read(text, id);
         return;
       }
       const permission = await Camera.getCameraPermissionsAsync();
@@ -183,7 +185,7 @@ export function useWebAccess() {
       if (enabled) set({ kind: 'scan' });
       else finish({ kind: 'error', issue: 'permission' });
     } catch {
-      if (active(id)) finish({ kind: 'error', issue: source === 'paste' ? 'invalid' : 'permission' });
+      if (active(id)) finish({ kind: 'error', issue: source === 'paste' ? 'clipboard' : 'permission' });
     } finally {
       if (id === generation.current) systemPrompt.current = false;
     }

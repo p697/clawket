@@ -321,6 +321,7 @@
   "This phone can grant permission to send instructions.": "このスマホから指示の送信を許可できます。",
   "Link for up to 12 hours": "最長12時間連携",
   "Share for up to 30 minutes": "最長30分間共有",
+  "Copy the connection code again or scan the QR code.": "接続コードをもう一度コピーするか、QRコードをスキャンしてください。",
   "Scan a code from Clawket Desktop or web.clawket.ai. Link a computer first.": "先にパソコンを連携してください。Clawket デスクトップ版か web.clawket.ai のコードのみを読み取れます。",
   "You can link up to four computers. Remove one first.": "連携できるパソコンは4台までです。先に1台削除してください。",
   "Check that Clawket is open on your computer and use a fresh code.": "パソコンで Clawket が開いていることを確認し、新しいコードを使ってください。",

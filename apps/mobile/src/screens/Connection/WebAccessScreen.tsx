@@ -3,7 +3,7 @@ import { BackHandler, Linking, ScrollView, StyleSheet, Text, View } from 'react-
 import { useIsFocused } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, Circle, CircleCheck, ClipboardPaste, Globe, Monitor, ScanLine } from 'lucide-react-native';
+import { Check, Circle, CircleCheck, Globe, Monitor, ScanLine } from 'lucide-react-native';
 import { getGatewayBackendDescriptor } from '@clawket/agent-protocol';
 import { Banner } from '../../components/ui/Banner';
 import { Button } from '../../components/ui/Button';
@@ -12,6 +12,7 @@ import { LoadingState } from '../../components/ui/LoadingState';
 import { PlatformMark } from '../../components/ui/PlatformMark';
 import { SettingsDivider, SettingsGroup, SettingsRow } from '../../components/ui/SettingsGroup';
 import { ThemedSwitch } from '../../components/ui/ThemedSwitch';
+import { CodePasteButton } from '../../connection/pairing/CodePasteButton';
 import { QRScannerScreen } from '../../connection/pairing/QRScannerScreen';
 import { useAppTheme } from '../../theme';
 import { FontSize, FontWeight, IconSize, LineHeight, Space } from '../../theme/tokens';
@@ -162,6 +163,7 @@ export function WebAccessScreen({ onBack }: { onBack: () => void }): React.JSX.E
     page.kind === 'error'
       ? {
           storage: t('Could not save this connection. Try again.'),
+          clipboard: t('Copy the connection code again or scan the QR code.'),
           invalid: t('Scan a code from Clawket Desktop or web.clawket.ai. Link a computer first.'),
           permission: t(
             'Camera access is required to scan a pairing QR code. Enable Camera in Settings and try again.',
@@ -220,12 +222,11 @@ export function WebAccessScreen({ onBack }: { onBack: () => void }): React.JSX.E
                     multiline
                     onPress={() => void control.input('scan')}
                   />
-                  <Button
+                  <CodePasteButton
                     testID="web-paste"
-                    variant="card"
-                    icon={ClipboardPaste}
+                    purpose="web"
                     label={t('Paste')}
-                    onPress={() => void control.input('paste')}
+                    onPaste={(text) => void control.input('paste', text)}
                   />
                 </>
               )}

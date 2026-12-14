@@ -7,6 +7,15 @@ import { checkDigits, newKey, ticket } from '../../web-access/channel';
 import { joinRoom, type Guest, type Reply } from '../../web-access/guest';
 import { WebAccessScreen } from './WebAccessScreen';
 
+let mockNativePaste = false;
+jest.mock('expo-clipboard', () => ({
+  get isPasteButtonAvailable() {
+    return mockNativePaste;
+  },
+  getStringAsync: jest.fn(),
+  ClipboardPasteButton: (props: Record<string, unknown>) => require('react').createElement('Pressable', props),
+}));
+
 let mockChange: ((state: string) => void) | undefined;
 jest.mock('react-native', () => {
   const ReactRuntime = require('react');
@@ -102,6 +111,7 @@ let events: Parameters<typeof joinRoom>[2];
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockNativePaste = false;
   saved = null;
   let visits: unknown[] = [];
   calls = jest.fn(async (op: string) => {
@@ -148,6 +158,51 @@ it('never touches the clipboard on mount, scans a link, waits for confirmation, 
   expect(saved).not.toContain('Atlas');
   expect(saved).not.toContain(qr);
   expect(calls.mock.calls.map((row) => row[0])).toEqual(['review', 'accept']);
+});
+
+it('uses only the selected system paste item and waits for consent before linking', async () => {
+  mockNativePaste = true;
+  const view = render(<WebAccessScreen onBack={jest.fn()} />);
+  const button = await view.findByTestId('web-paste');
+  expect(button.props.acceptedContentTypes).toEqual(['plain-text']);
+  fireEvent.press(button, { type: 'image' });
+  fireEvent.press(button, { type: 'text' });
+  expect(joinRoom).not.toHaveBeenCalled();
+  const key = newKey();
+  fireEvent.press(button, { type: 'text', text: ticket('enroll', key) });
+  await view.findByTestId('web-confirm');
+  expect(view.getByText(checkDigits(key))).toBeTruthy();
+  expect(Clipboard.getStringAsync).not.toHaveBeenCalled();
+  expect(calls.mock.calls.map(([op]) => op)).toEqual(['review']);
+  expect(saved).toBeNull();
+});
+
+it('discards a delayed system paste from a previous foreground session', async () => {
+  mockNativePaste = true;
+  const view = render(<WebAccessScreen onBack={jest.fn()} />);
+  const paste = (await view.findByTestId('web-paste')).props.onPress;
+  act(() => mockChange?.('background'));
+  act(() => mockChange?.('active'));
+  await view.findByTestId('web-scan');
+  act(() => paste({ type: 'text', text: ticket('enroll', newKey()) }));
+  expect(joinRoom).not.toHaveBeenCalled();
+  expect(Clipboard.getStringAsync).not.toHaveBeenCalled();
+});
+
+it('offers copy or scan for an empty or blocked clipboard, and checks the format only after a read', async () => {
+  const view = render(<WebAccessScreen onBack={jest.fn()} />);
+  jest.mocked(Clipboard.getStringAsync)
+    .mockResolvedValueOnce('   ')
+    .mockRejectedValueOnce(Error('read denied'))
+    .mockResolvedValueOnce('not a code');
+  for (const _ of [0, 1]) {
+    fireEvent.press(await view.findByTestId('web-paste'));
+    await view.findByText('Copy the connection code again or scan the QR code.');
+    fireEvent.press(view.getByText('Try Again'));
+  }
+  fireEvent.press(await view.findByTestId('web-paste'));
+  await view.findByText('Scan a code from Clawket Desktop or web.clawket.ai. Link a computer first.');
+  expect(joinRoom).not.toHaveBeenCalled();
 });
 
 it('requires a choice, resets send on a scope change, and revokes one browser only after confirmation', async () => {

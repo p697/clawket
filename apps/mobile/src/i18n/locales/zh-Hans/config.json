@@ -321,6 +321,7 @@
   "This phone can grant permission to send instructions.": "这台手机可以授予网页发送指令的权限。",
   "Link for up to 12 hours": "关联手机，最长 12 小时",
   "Share for up to 30 minutes": "共享对话，最长 30 分钟",
+  "Copy the connection code again or scan the QR code.": "请重新复制连接码，或扫描二维码。",
   "Scan a code from Clawket Desktop or web.clawket.ai. Link a computer first.": "请先关联电脑。只扫描 Clawket 桌面端或 web.clawket.ai 上的二维码。",
   "You can link up to four computers. Remove one first.": "最多关联四台电脑，请先移除一台。",
   "Check that Clawket is open on your computer and use a fresh code.": "请确认电脑上的 Clawket 正在运行，再用新码连接。",

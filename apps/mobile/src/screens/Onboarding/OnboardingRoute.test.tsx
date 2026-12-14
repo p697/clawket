@@ -558,9 +558,14 @@ describe('OnboardingRoute', () => {
   });
 
   it('resumes the exact pairing-code submission after the host Pro gate succeeds', async () => {
-    mockRuntime = connectionSnapshot();
+    mockRuntime = connectionSnapshot({ id: 'existing' });
+    const target = { id: 'added-hermes', backendKind: 'hermes' } as const;
+    mockConnectBackendPairingCode.mockResolvedValue({ connectionId: target.id, backendKind: target.backendKind });
+    mockCoordinator.getSnapshot.mockReturnValue(connectionSnapshot({ ...target, state: 'idle' }));
+    const onConnected = jest.fn();
     const onOpenPaywall = jest.fn();
-    render(<OnboardingRoute {...createProps({ onOpenPaywall })} />);
+    const props = createProps({ onOpenPaywall, onConnected });
+    const view = render(<OnboardingRoute {...props} />);
 
     await act(async () => {
       await mockScreenProps?.onSubmitPairing({
@@ -572,13 +577,20 @@ describe('OnboardingRoute', () => {
     expect(mockConnectBackendPairingCode).not.toHaveBeenCalled();
     expect(onOpenPaywall).toHaveBeenCalledWith('gatewayConnections', expect.any(Function));
 
-    act(() => onOpenPaywall.mock.calls[0]?.[1]?.());
-    await waitFor(() => expect(mockConnectBackendPairingCode).toHaveBeenCalledWith(
+    await act(async () => { onOpenPaywall.mock.calls[0][1](); });
+    expect(mockConnectBackendPairingCode).toHaveBeenCalledTimes(1);
+    expect(mockConnectBackendPairingCode).toHaveBeenCalledWith(
       expect.objectContaining({
         backendKind: 'hermes',
         pairingCode: 'ABC234',
       }),
-    ));
+    );
+    expect(onConnected).not.toHaveBeenCalled();
+
+    mockRuntime = connectionSnapshot(target);
+    view.rerender(<OnboardingRoute {...props} />);
+    expect(onConnected).toHaveBeenCalledTimes(1);
+    expect(onConnected).toHaveBeenCalledWith({ connectionId: target.id, backendKind: target.backendKind });
   });
 
   it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi'] as const)('routes a pasted invitation through the selected %s backend without putting it in the code field', async (backend) => {
@@ -592,6 +604,23 @@ describe('OnboardingRoute', () => {
     expect(pasted).toBeNull();
     expect(mockConnectBackendPairingLink).toHaveBeenCalledWith(expect.objectContaining({ url: invitation, backendKind: backend }));
     expect(mockConnectBackendPairingCode).not.toHaveBeenCalled();
+  });
+
+  it('uses native paste values verbatim without reading the general clipboard a second time', async () => {
+    const link = 'https://clawket.ai/pair/example#test-fragment';
+    render(<OnboardingRoute {...createProps()} />);
+    await act(async () => {
+      const paste = mockScreenProps!.onPastePairingCode!;
+      expect(await paste('hermes', () => true, ' ABC234 ')).toBe('ABC234');
+      expect(await paste('hermes', () => true, '')).toBeNull();
+      expect(await paste('hermes', () => false, link)).toBeNull();
+      expect(mockConnectBackendPairingLink).not.toHaveBeenCalled();
+      expect(await paste('hermes', () => true, link)).toBeNull();
+    });
+    expect(mockClipboardGetString).not.toHaveBeenCalled();
+    expect(mockConnectBackendPairingCode).not.toHaveBeenCalled();
+    expect(mockConnectBackendPairingLink).toHaveBeenCalledTimes(1);
+    expect(mockConnectBackendPairingLink).toHaveBeenCalledWith(expect.objectContaining({ url: link, backendKind: 'hermes' }));
   });
 
   it('does not claim a pasted invitation after the form scope changes during the clipboard read', async () => {

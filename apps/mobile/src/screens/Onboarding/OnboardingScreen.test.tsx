@@ -34,6 +34,12 @@ const mockDarkColors = {
   line: '#2A2A2F',
 };
 
+let mockNativePaste = false;
+jest.mock('expo-clipboard', () => ({
+  get isPasteButtonAvailable() { return mockNativePaste; },
+  ClipboardPasteButton: (props: Record<string, unknown>) => require('react').createElement('Pressable', props),
+}));
+
 let mockIPad = false;
 jest.mock('../../utils/platform', () => ({ get isIPad() { return mockIPad; } }));
 
@@ -271,6 +277,7 @@ describe('OnboardingScreen', () => {
   let consoleErrorSpy: jest.SpyInstance;
 
   beforeEach(() => {
+    mockNativePaste = false;
     mockIPad = false;
     mockTheme = { scheme: 'light', colors: mockLightColors };
     consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation((message?: unknown) => {
@@ -572,6 +579,21 @@ describe('OnboardingScreen', () => {
     });
     fireEvent.press(view.getByTestId('onboarding-connect'));
     expect(onSubmitPairing).toHaveBeenCalledWith(expect.objectContaining({ code: '987654' }));
+  });
+
+  it('uses system paste for codes and links and leaves submission to the person pairing', async () => {
+    mockNativePaste = true;
+    const onPastePairingCode = jest.fn(async (_backend, _current, text) => text);
+    const onSubmitPairing = jest.fn();
+    const view = render(<OnboardingScreen {...createProps({ initialBackend: 'hermes', onPastePairingCode, onSubmitPairing })} />);
+    const paste = view.getByTestId('onboarding-paste-code');
+    expect(paste.props.acceptedContentTypes).toEqual(['plain-text', 'url']);
+    fireEvent.press(paste, { type: 'image' });
+    expect(onPastePairingCode).not.toHaveBeenCalled();
+    fireEvent.press(paste, { type: 'text', text: 'ABC234' });
+    await waitFor(() => expect(view.getByTestId('onboarding-pairing-code').props.value).toBe('ABC 234'));
+    expect(onPastePairingCode).toHaveBeenCalledWith('hermes', expect.any(Function), 'ABC234');
+    expect(onSubmitPairing).not.toHaveBeenCalled();
   });
 
   it('anchors the pairing code and Connect action for keyboard reveal without the number-pad accessory bar', () => {
@@ -931,7 +953,7 @@ describe('OnboardingScreen', () => {
     fireEvent.press(view.getByTestId('onboarding-change-code-backend'));
     fireEvent.press(view.getByTestId('onboarding-code-backend-hermes'));
     fireEvent.press(view.getByTestId('onboarding-paste-code'));
-    expect(onPastePairingCode).toHaveBeenCalledWith('hermes', expect.any(Function));
+    expect(onPastePairingCode).toHaveBeenCalledWith('hermes', expect.any(Function), undefined);
     fireEvent.press(view.getByTestId('onboarding-change-code-backend'));
     fireEvent.press(view.getByTestId('onboarding-code-backend-codex'));
     await act(async () => { completePaste('ABC234'); });
