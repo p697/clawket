@@ -1872,7 +1872,7 @@ export function ThreadView({
         message={sendFailure}
         actionLabel={reviewHeld ? t('Review message', { ns: 'chat' }) : currentDetails ? t('Details', { ns: 'chat' }) : copy.close}
         onAction={reviewHeld ?? (currentDetails ? openFailureDetails : onDismissSendFailure)}
-        dismiss={reviewHeld && onDismissSendFailure ? { label: copy.close, onPress: onDismissSendFailure } : undefined}
+        dismiss={reviewHeld && onDismissSendFailure ? { label: copy.close ?? t('Close'), onPress: onDismissSendFailure } : undefined}
         style={styles.banner}
       /> : null}
 

@@ -47,7 +47,7 @@ describe('returning queued images to a draft', () => {
   });
 
   it('retires a queued edit over A → B → A and unmount', () => {
-    const { result, rerender, unmount } = renderHook(scope => useChatImagePicker(2, scope), { initialProps: 'A' });
+    const { result, rerender, unmount } = renderHook((scope: string) => useChatImagePicker(2, scope), { initialProps: 'A' });
     const before = result.current.prependIfFits;
     rerender('B');
     rerender('A');

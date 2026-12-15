@@ -2777,7 +2777,9 @@ describe('ThreadView', () => {
     const view = render(<ThreadView {...props} />);
     const review = view.getByTestId('thread-screen-send-error-action');
     expect(review.props.accessibilityLabel).toBe('Message not sent. Check your connection. Review message');
-    expect(view.getByTestId('thread-screen-send-error-dismiss').props.accessibilityLabel).toBe(copy.close);
+    expect(view.getByTestId('thread-screen-send-error-dismiss').props.accessibilityLabel).toBe('Close');
+    view.rerender(<ThreadView {...props} copy={{ ...copy, close: 'Dismiss notice' }} />);
+    expect(view.getByTestId('thread-screen-send-error-dismiss').props.accessibilityLabel).toBe('Dismiss notice');
     fireEvent.press(review);
     const overlay = view.getByTestId('thread-message-actions');
     expect(overlay.props.selection).toEqual({ messageId: first.id, role: 'user', anchor: null, remeasure: null });
