@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { CheckCircle2, Circle, Copy, QrCode, Smartphone, TimerOff } from 'lucide-react';
+import { ArrowDown, CheckCircle2, Circle, Copy, QrCode, Smartphone, TimerOff } from 'lucide-react';
 import { desktopLimit } from '../../mobile/src/web-access/desktop-ticket';
 import { desktopReviewNames } from '../../mobile/src/web-access/desktop-review';
 import { api, reason } from './client';
@@ -121,7 +121,7 @@ export function PhonePanel({ status, agents, connections, offline, run, devices,
         <p>
           {legacy
             ? '旧版手机也能扫码。此码只用于连接选中的 Agent。'
-            : '免费可连接一个，Pro 可连接多个。只向自己的手机展示配对码。'}
+            : '免费连接 1 个，Pro 可连接多个。只向自己的手机展示配对码。'}
         </p>
         {offline && (
           <div className="notice" role="status">
@@ -192,7 +192,7 @@ export function PhonePanel({ status, agents, connections, offline, run, devices,
               checked={all && consent === scope}
               onChange={(e) => allow(e.target.checked ? scope : '')}
             />
-            {all ? '允许 Pro 手机自动同步今后新增的本机 Agent' : '全选后可让 Pro 手机同步新增的本机 Agent'}
+            {all ? '允许 Pro 手机自动同步本机新增的 Agent' : '全选后可让 Pro 手机同步本机新增的 Agent'}
           </label>
         )}
         <button className="primary wide" disabled={!valid || offline} onClick={() => run(issue)}>
@@ -228,6 +228,7 @@ function PhoneCode({
   const [now, tick] = useState(Date.now);
   const [copied, mark] = useState<'copied' | 'failed'>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   // Workspace polling may still show the last ticket while a new one is issued.
   // A join only confirms the phone reached us. Only the phone knows which claims succeeded.
   const [seen, observe] = useState<'waiting' | 'joined'>();
@@ -276,6 +277,24 @@ function PhoneCode({
         expired: '配对码已过期',
         closed: '配对码已失效',
       }[phase];
+  // A full inventory or even a pair of long titles can push the QR off screen.
+  // Keep both short names by the heading. Longer lists stay open below the instructions.
+  const detailed = ticket.selection.length > 2 || ticket.selection.some((item) => item.name.length > 32);
+  const selection = (
+    <ul
+      className={detailed ? 'phoneSelection detailed' : 'phoneSelection'}
+      aria-label="本次配对的 Agent"
+      ref={list}
+      tabIndex={detailed ? -1 : undefined}
+    >
+      {ticket.selection.map((item) => (
+        <li key={item.id}>
+          <bdi>{item.name}</bdi>
+          {unavailable.includes(item) && !finished && '（暂不可用）'}
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <section
       className={group ? 'phonePair scan connectionScroll' : 'phonePair scan connectionScroll individual'}
@@ -285,18 +304,26 @@ function PhoneCode({
       ) : (
         !scanning && <Smartphone className="phoneIcon" />
       )}
-      <h3 tabIndex={-1} ref={heading}>
-        {title}
-      </h3>
-      <p className="phoneSelection">
-        {ticket.selection.map((item, i) => (
-          <bdi key={item.id}>
-            {i > 0 && '、'}
-            {item.name}
-            {unavailable.includes(item) && !finished && '（暂不可用）'}
-          </bdi>
-        ))}
-      </p>
+      <div className="phoneCodeHeading">
+        <h3 tabIndex={-1} ref={heading}>
+          {title}
+        </h3>
+        {detailed && (
+          <button
+            type="button"
+            className="phoneScope"
+            aria-label={`查看已选的 ${ticket.selection.length} 个 Agent`}
+            onClick={() => {
+              list.current?.focus({ preventScroll: true });
+              list.current?.scrollIntoView({ block: 'start' });
+            }}
+          >
+            已选 {ticket.selection.length} 个 Agent
+            <ArrowDown aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {!detailed && selection}
       {interrupted ? (
         <p>请保持窗口打开，恢复后继续。如果已扫码，请先在手机上查看结果。</p>
       ) : reviewNeeded ? (
@@ -373,6 +400,7 @@ function PhoneCode({
           )}
         </>
       )}
+      {detailed && selection}
       <div className="phoneActions">
         <button
           className={reviewNeeded || (finished && phase !== 'ended') ? 'primary' : undefined}

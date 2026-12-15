@@ -109,6 +109,9 @@ it('only copies the complete ticket on request and never displays it in place of
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+const scopeNames = () =>
+  [...document.querySelectorAll('ul[aria-label="本次配对的 Agent"] li')].map((row) => row.textContent);
+
 it('maps duplicate local projects to the issued order even after a refresh and reselection', async () => {
   const first = agent('pi:private-z', { backend: 'pi', project: '海报设计' });
   const second = agent('pi:private-a', { backend: 'pi', project: '海报设计' });
@@ -124,9 +127,10 @@ it('maps duplicate local projects to the issued order even after a refresh and r
     connections: 3,
     follow: true,
   });
-  expect(text()).toContain('Pi #1 · 海报设计（本机 Pi #2）、Pi #2 · 海报设计（本机 Pi #1）');
+  const expected = ['Pi #1 · 海报设计（本机 Pi #2）', 'Pi #2 · 海报设计（本机 Pi #1）'];
+  expect(scopeNames()).toEqual(expected);
   render([second, first], joined);
-  expect(text()).toContain('Pi #1 · 海报设计（本机 Pi #2）');
+  expect(scopeNames()).toEqual(expected);
   expect(text()).not.toContain('private-');
 });
 
@@ -139,6 +143,48 @@ it('names only the chosen duplicate when issuing a subset', async () => {
   expect(request).toHaveBeenCalledWith('desktopPair', { ids: [pi.id], connections: 3, follow: false });
   expect(text()).toContain('Pi · 春日市集（本机 Pi #2）');
   expect(text()).not.toContain('Pi #1');
+});
+
+it('keeps short choices next to the heading and gives each authorized project its own list item', async () => {
+  request.mockResolvedValueOnce(group());
+  render();
+  await click('生成配对码');
+  const scope = document.querySelector('ul[aria-label="本次配对的 Agent"]')!;
+  expect(scopeNames()).toEqual(['Codex', 'Pi · 春日市集']);
+  expect(document.querySelector('ul, img')).toBe(scope);
+  expect(document.querySelector('.phoneScope')).toBeNull();
+});
+
+it.each([2, 12])('keeps the QR before a long %i-project list and all names available on review', async (n) => {
+  const agents = Array.from({ length: n }, (_, i) =>
+    agent('private-' + i, { project: (n === 2 ? '春日市集'.repeat(14) : '项目') + i }),
+  );
+  const expected = agents.map((a) => 'Codex · ' + a.project);
+  request.mockResolvedValueOnce(group());
+  render(agents);
+  act(() => field()!.click());
+  await click('生成配对码');
+  expect(request).toHaveBeenCalledWith('desktopPair', {
+    ids: agents.map((a) => a.id),
+    connections: 3,
+    follow: false,
+  });
+  expect(text()).toContain('已选 ' + n + ' 个 Agent');
+  expect(text()).not.toContain('private-');
+  expect(scopeNames()).toEqual(expected);
+  expect(document.querySelector('ul, img')?.tagName).toBe('IMG');
+  expect(document.querySelector('details, [hidden]')).toBeNull();
+  const list = document.querySelector('ul')!;
+  list.scrollIntoView = vi.fn();
+  await click('已选 ' + n + ' 个 Agent');
+  expect(document.activeElement).toBe(list);
+  expect(list.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+  expect(request).toHaveBeenCalledTimes(1);
+  render([...agents].reverse(), joined);
+  expect(scopeNames()).toEqual(expected);
+  expect(document.querySelector('img')).toBeNull();
+  expect(text()).toContain('核对数字012345');
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it('expires an unscanned code even when the workspace then forgets it, without issuing another', async () => {
