@@ -257,6 +257,15 @@ describe('v1 compatibility live replay', () => {
     }
   });
 
+  it('does not consume a heartbeat or capability advertisement as a client echo', () => {
+    const tick = frameWire(openClawFixture, 'capable.tick');
+    const ready = CONTROL_PREFIX + JSON.stringify({
+      type: 'control', event: 'relay.ready', payload: { capabilities: ['relay.client-pong.v1'] },
+    });
+    expect(isClientPong(tick)).toBe(false);
+    expect(isClientPong(ready)).toBe(false);
+  });
+
   it.each(['openclaw', 'hermes'] as const)('negotiates isolated owner/client echoes without changing legacy %s ready frames', async backend => {
     const paired = backend === 'openclaw' ? await pairOpenClaw('Owner Echo Replay') : await pairHermes('Owner Echo Replay');
     if ('gatewayId' in paired) ownerEchoPair = paired;
@@ -303,7 +312,7 @@ describe('v1 compatibility live replay', () => {
         client.socket.send(clientPing); // An old client is never silently opted in.
         owner.socket.send(clientPing); // Owner credentials cannot use client controls.
         current.socket.send(clientPing);
-        expect(await current.nextText(text => text.includes('relay.client-pong'))).toBe(clientPing.replace('relay.client-ping', 'relay.client-pong'));
+        expect(await current.nextText(isClientPong)).toBe(clientPing.replace('relay.client-ping', 'relay.client-pong'));
         // The legacy OpenClaw owner still requires a connect from a second
         // phone before ordinary RPCs; client echo must not bypass that rule.
         current.socket.send(JSON.stringify({ type: 'req', id: 'echo-current-list', method: 'connect', params: {} }));
@@ -757,6 +766,12 @@ function legacyOwnerConnectionPayload(actual: JsonValue): JsonValue {
   expect(String(query.capabilities).split(',').sort()).toEqual(['relay.owner-pong.v1', 'relay.transfer-hint.v1']);
   delete query.capabilities;
   return value as JsonValue;
+}
+
+function isClientPong(text: string): boolean {
+  if (!text.startsWith(CONTROL_PREFIX)) return false;
+  const frame = parseJson(text.slice(CONTROL_PREFIX.length));
+  return frame?.type === 'control' && frame.event === 'relay.client-pong';
 }
 
 async function expectRelayReadyFirst(inbox: WebSocketInbox): Promise<void> {
