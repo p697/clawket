@@ -71,6 +71,21 @@ describe('FormTextInput', () => {
     });
   });
 
+  it('keeps the same native field while showing and clearing a correction', () => {
+    const field = (value: string, errorMessage?: string) => (
+      <FormTextInput testID="address" value={value} errorMessage={errorMessage} />
+    );
+    const view = render(field(''));
+    const input = view.getByTestId('address');
+    view.rerender(field('', 'Enter an address'));
+    expect(view.getByTestId('address')).toBe(input);
+    expect(input.props.accessibilityHint).toBe('Enter an address');
+    view.rerender(field('1'));
+    expect(view.getByTestId('address')).toBe(input);
+    expect(input.props.accessibilityHint).toBeUndefined();
+    expect(view.queryByText('Enter an address')).toBeNull();
+  });
+
   it('retains explicit leading for multiline fields', () => {
     const view = render(<FormTextInput testID="multiline" multiline value="First line\nSecond line" />);
     expect(flattenStyle(view.getByTestId('multiline').props.style).lineHeight).toBe(LineHeight.secondary);

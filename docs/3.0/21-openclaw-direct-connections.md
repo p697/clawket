@@ -12,6 +12,14 @@ Pending device approval is an explicit adapter event, not necessarily a runtime 
 
 The coordinator's optional save callback reports the persisted descriptor before waiting for native readiness. This gives setup its exact target for cancellation and for the approval deadline. A late save callback cannot reclaim a successor attempt's ownership.
 
+## Phone form
+
+On a short screen, keep all three steps and shorten the introduction. Next in the address field focuses the masked credential. Go submits once. Show local input errors beside their field until the user edits that field. Put connection errors beside the action.
+
+Token mode keeps AutoFill off. On iOS the native field stays empty from submission through navigation. The form restores the masked value on failure. Password mode keeps the platform password manager available. Switching methods clears the previous credential.
+
+Phone implemented. Desktop and web do not use this form. They connect through the desktop host or a paired browser.
+
 ## Code history
 
 The transport selector disappeared in the 2.1.0 code on 2026-04-18 (`bd69e3e0`); manual address/authentication still survived. The 3.0 shell removed the ConfigTab navigation on 2026-09-05 (`3b7d70d5`), and the same day's cleanup deleted ConfigScreen/manual configuration (`f97c52a2`). These are source commit dates, not verified store release dates. DirectWsTransport, the local QR parser and CLI local pairing remained, so recovery extends their existing runtime rather than introducing another protocol.

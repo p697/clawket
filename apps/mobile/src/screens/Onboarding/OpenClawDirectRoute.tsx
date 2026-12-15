@@ -1,5 +1,4 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Keyboard } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
@@ -50,7 +49,8 @@ export function OpenClawDirectRoute({ navigation, onConnected, onOpenPaywall }: 
     const connect = async () => {
       if (!focused.current || current !== generation.current || inFlight.current !== null) return;
       inFlight.current = current;
-      setBusy(true); setError(undefined); Keyboard.dismiss();
+      setBusy(true); setError(undefined);
+      let completed = false;
       const isCurrent = () => focused.current && current === generation.current;
       timer.current = setTimeout(() => {
         if (!isCurrent()) return;
@@ -70,6 +70,7 @@ export function OpenClawDirectRoute({ navigation, onConnected, onOpenPaywall }: 
           // A completed Gateway handshake is required; a raw websocket open cannot finish setup.
           target.current = undefined;
           onConnected({ connectionId: connection.id, backendKind: 'openclaw' });
+          completed = true;
         } else {
           setError(snapshot.activeConnectionId === connection.id && snapshot.activePairingRequired
             ? 'pairing_required' : classifyOpenClawDirectFailure(snapshot.error));
@@ -82,8 +83,14 @@ export function OpenClawDirectRoute({ navigation, onConnected, onOpenPaywall }: 
               ? 'pairing_required' : classifyOpenClawDirectFailure(failure));
         }
       } finally {
-        if (inFlight.current === current) inFlight.current = null;
-        if (isCurrent()) { if (timer.current) clearTimeout(timer.current); timer.current = null; setBusy(false); }
+        // On success navigation removes this form. Re-enabling it here
+        // would restore a token to the native field just before removal.
+        if (!completed && inFlight.current === current) inFlight.current = null;
+        if (isCurrent()) {
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = null;
+          if (!completed) setBusy(false);
+        }
       }
     };
     if (runtime.connections.length > 0 && !isPro && !retryId.current) {
@@ -110,6 +117,12 @@ export function OpenClawDirectRoute({ navigation, onConnected, onOpenPaywall }: 
 
   return <OpenClawDirectScreen busy={busy} error={error} onSubmit={submit}
     onBack={() => { retire(); navigation.goBack(); }}
-    onDraftChanged={() => { if (inFlight.current === null) retire(); }}
+    onDraftChanged={(field) => {
+      if (inFlight.current !== null) return;
+      retire();
+      setError((current) => current === 'url' || current === 'credential'
+        ? current === field ? undefined : current
+        : undefined);
+    }}
     onCopyCommand={(command) => { void Clipboard.setStringAsync(command).catch(() => setError('server')); }} />;
 }
