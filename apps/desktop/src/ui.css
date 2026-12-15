@@ -1845,7 +1845,8 @@ dialog.stable {
   height: min(566px, 87dvh);
 }
 dialog.stable:has(.connectionScroll) {
-  height: auto;
+  /* The native modal is fixed to both block edges. Auto would stretch it. */
+  height: fit-content;
 }
 .stable .inner:has(.connectionScroll) {
   height: auto;
