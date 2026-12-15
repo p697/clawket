@@ -1,6 +1,6 @@
 import { Menu, Notification, Tray, nativeImage, type BrowserWindow, type MenuItemConstructorOptions } from 'electron';
 import { join } from 'node:path';
-import { butler, type Butler, type Mood } from './butler';
+import { butler, statusLine, type Butler, type Mood } from './butler';
 import { Notices, outcome, type Notice } from './butler-notices';
 
 // The cat in the menu bar or tray, and its system notifications. Lives in
@@ -27,9 +27,6 @@ const icons: Record<Mood, Icon> = {
   quiet: 'calm',
   away: 'away',
 };
-// A slow catalog looks like an absent Agent for a moment. Wait this long
-// before the icon and menu say so.
-const settle = 15_000;
 const nudge = 1500;
 
 export function butlerShell(options: Options) {
@@ -39,7 +36,8 @@ export function butlerShell(options: Options) {
   let tray: Tray | undefined;
   let icon: Icon | undefined;
   let signature = '';
-  let unsettledSince = 0;
+  let line: ReturnType<typeof statusLine> | undefined;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reading = false;
   let closed = false;
@@ -119,9 +117,16 @@ export function butlerShell(options: Options) {
         const state = butler(agents, { local: true, hideRuns: options.hideRuns() });
         const now = Date.now();
         announce(notices.observe(state.rows, state.connections, now, looking() || !options.notify()));
-        if (!state.unsettled) unsettledSince = 0;
-        else if (!unsettledSince) unsettledSince = now;
-        if (!state.unsettled || !signature || now - unsettledSince >= settle) paint(state);
+        line = statusLine(state, line, now);
+        clearTimeout(expiry);
+        if (line.until === undefined) paint(state);
+        else expiry = setTimeout(() => {
+          try {
+            paint(state);
+          } catch {
+            /* The tray can disappear while waiting for the catalog. */
+          }
+        }, line.until - now);
       } catch {
         /* The tray and notifications are optional. */
       }
@@ -151,6 +156,7 @@ export function butlerShell(options: Options) {
     close() {
       closed = true;
       clearTimeout(timer);
+      clearTimeout(expiry);
       for (const item of shown) item.close();
       shown.clear();
       try {

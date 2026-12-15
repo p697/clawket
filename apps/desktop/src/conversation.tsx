@@ -1227,7 +1227,7 @@ export function Conversation({
                 open={liveTurn ? () => actions.current.record(liveTurn) : undefined}
               />
             )}
-          {(!local || agent.machine) && t.attention && (
+          {(!local || agent.machine) && !offline && needing(t) && (
             <p className="note">请回到 {machine} 处理这条请求。</p>
           )}
           {h?.partial && <p className="note">未能核对全部待办，请查看原应用。</p>}
@@ -1413,7 +1413,7 @@ export function Conversation({
                       : queue
                         ? '给原对话补一句…'
                         : deciding
-                          ? '可以先写草稿，处理完上方请求后再发…'
+                          ? '先写草稿，处理后再发…'
                           : active
                             ? '可以先写下下一条指令…'
                             : t.direct === 'main'

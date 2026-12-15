@@ -1,12 +1,26 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { CatMark } from './brand';
-import type { Butler } from './butler';
+import { statusLine, type Butler } from './butler';
 import type { Workspace } from './model';
 
 // One line above the list: the cat says what the visible Agents are doing.
 // A request this viewer can answer shows it as the attention reminder.
 export function ButlerLine({ state, open }: { state: Butler; open?: () => void }) {
+  const previous = useRef<ReturnType<typeof statusLine> | undefined>(undefined);
+  const [, refresh] = useState(0);
+  const line = statusLine(state, previous.current, Date.now());
+  useEffect(() => {
+    previous.current = line;
+  }, [line]);
+  useEffect(() => {
+    if (line.until === undefined) return;
+    const id = window.setTimeout(() => {
+      previous.current = undefined;
+      refresh((n) => n + 1);
+    }, Math.max(0, line.until - Date.now()));
+    return () => window.clearTimeout(id);
+  }, [line.until]);
   const urgent = state.waiting > 0;
   const className = urgent ? 'butler banner attention' : 'butler';
   return (
@@ -14,26 +28,17 @@ export function ButlerLine({ state, open }: { state: Butler; open?: () => void }
       {open ? (
         <button className={className} onClick={open}>
           <CatMark />
-          <span>{state.sentence}</span>
+          <span>{line.sentence}</span>
           <ChevronRight aria-hidden="true" />
         </button>
       ) : (
         <p className={className}>
           <CatMark />
-          <span>{state.sentence}</span>
+          <span>{line.sentence}</span>
         </p>
       )}
     </div>
   );
-}
-
-// A slow catalog hides an Agent for a moment. Keep the last settled line
-// briefly instead of flickering to an absent roster.
-export function useSettled(state: Butler, hold = 15000) {
-  const last = useRef({ state, at: Date.now() });
-  if (!state.unsettled) last.current = { state, at: Date.now() };
-  const kept = last.current;
-  return state.unsettled && !kept.state.unsettled && Date.now() - kept.at < hold ? kept.state : state;
 }
 
 export function NotifySwitch({ enabled, change }: { enabled: boolean; change: (value: boolean) => void }) {

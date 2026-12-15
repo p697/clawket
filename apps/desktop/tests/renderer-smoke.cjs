@@ -108,6 +108,7 @@ if (!process.versions.electron) {
       sends = 0,
       unconfirmed,
       updatedAt,
+      mainAttention,
       holdHistory = false,
       slow = false;
     const pendingHistory = [];
@@ -130,7 +131,7 @@ if (!process.versions.electron) {
             slow = false;
             await wait(4900);
           }
-          payload = { sessions: [{ key, updatedAt }, second] };
+          payload = { sessions: [{ key, updatedAt, attention: mainAttention }, second] };
         }
         if (method === 'chat.history' && params.sessionKey === second.key) {
           payload = { sessionId: 'budget', key: second.key, hasMore: false, messages: [] };
@@ -374,10 +375,13 @@ if (!process.versions.electron) {
     assert.equal(sends, 2);
     console.log('Desktop renderer: uncertain delivery, exact history receipt, no replay and next draft verified');
 
-    const appendReply = async (id, content) => {
-      messages.push({ role: 'assistant', content, __openclaw: { id } });
+    const refreshList = async () => {
       await until("!!document.querySelector('.roster [aria-label=重新检查]:enabled')");
       await script("document.querySelector('.roster [aria-label=重新检查]').click()");
+    };
+    const appendReply = async (id, content) => {
+      messages.push({ role: 'assistant', content, __openclaw: { id } });
+      await refreshList();
     };
     await appendReply('plan', 'Earlier plan\n\n' + 'Check the location.\n\n'.repeat(40));
     await until("document.querySelector('.timeline').textContent.includes('Earlier plan')");
@@ -475,5 +479,32 @@ if (!process.versions.electron) {
     assert.equal(await script('document.activeElement.value'), '見積もり');
     assert.equal(sends, 2);
     console.log('Desktop renderer: delayed history preserves keyboard selection, IME confirmation and both drafts');
+
+    // Another conversation needs the owner while the inbox is narrowed to
+    // the budget. Opening a request must not displace that search or draft.
+    const summary = "document.querySelector('.roster .butler')";
+    const query = "document.querySelector('.roster .search input').value";
+    mainAttention = 'approval';
+    second.attention = 'approval';
+    await refreshList();
+    await until(summary + "?.textContent.includes('2 个在等你')");
+    await script(summary + '.click()');
+    await until("document.querySelectorAll('.waitingList button').length === 2");
+    await script(`[...document.querySelectorAll('.waitingList button')]
+      .find(button => button.querySelector('.fill').textContent.startsWith('OpenClaw')).click()`);
+    await until("document.querySelector('#chat-title').textContent === 'OpenClaw'");
+    assert.equal(await script(query), second.title);
+    mainAttention = null;
+    await refreshList();
+    await until(summary + "?.textContent.includes('1 个在等你')");
+    await script(summary + '.click()');
+    await until("document.querySelector('#chat-title').textContent === " + JSON.stringify(second.title));
+    second.attention = null;
+    await refreshList();
+    await until(summary + "?.textContent.includes('都歇着呢')");
+    assert.equal(await script(query), second.title);
+    assert.equal(await script("document.querySelector('.composer textarea').value"), '見積もり');
+    assert.equal(sends, 2);
+    console.log('Desktop renderer: two requests, last request, restored search and draft verified');
   }
 }
