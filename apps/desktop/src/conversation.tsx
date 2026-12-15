@@ -222,10 +222,21 @@ export function Conversation({
   const alive = useRef(false);
   const online = useRef(!offline);
   const freshRow = useRef(t);
+  const [stale, mark] = useState(false);
+  const [snapshot, setSnapshot] = useState<{ history: History; updated: number }>();
+  const h = snapshot?.history;
+  const readCurrent = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
     online.current = !offline;
     freshRow.current = t;
+    // The list can advance while the previous history is still in flight.
+    // The resize observer and deferred scrolls must use the committed pair.
+    readCurrent.current =
+      !offline && !stale && verified === epoch && snapshot?.updated === t.updated ? read : undefined;
   });
+  function readVisible(area: HTMLElement) {
+    if (!document.hidden && area.clientHeight > 0) readCurrent.current?.();
+  }
   // Activity preserves drafts and the scroll position while disconnecting
   // effects. A reader closed during a switch must never receive new work,
   // and replies from its last in-flight request cannot replace fresh history.
@@ -241,7 +252,6 @@ export function Conversation({
       historyReader.current = undefined;
     };
   }, [offline, epoch]);
-  const [h, set] = useState<History>();
   const [pages, prepend] = useState<HistoryMessage[]>([]);
   const [cursor, older] = useState<string>();
   // The work record follows one turn by every identity its rows are known by.
@@ -286,7 +296,7 @@ export function Conversation({
     resume.current = undefined;
     scrolls.delete(key);
     setAway(false);
-    if (!document.hidden && area.clientHeight > 0 && h && !stale && !offline) read();
+    readVisible(area);
   };
   function jumpTo(heading: HTMLElement) {
     showOutline([]);
@@ -337,8 +347,19 @@ export function Conversation({
     });
   }
   const input = useRef<HTMLTextAreaElement>(null);
+  const cancelledFocus = useRef<typeof focusRequest>(undefined);
+  useLayoutEffect(() => {
+    if (!focusRequest || focusRequest.review || h) return;
+    // A later keyboard selection owns Enter. Even a brief move to search
+    // cancels this request, including when the user returns to the same row.
+    const cancel = () => {
+      cancelledFocus.current = focusRequest;
+    };
+    document.addEventListener('focusin', cancel, { once: true });
+    return () => document.removeEventListener('focusin', cancel);
+  }, [focusRequest, !!h]);
   useEffect(() => {
-    if (!focusRequest || !h) return;
+    if (!focusRequest || !h || cancelledFocus.current === focusRequest) return;
     if (focusRequest.review) {
       list.current?.querySelector('fieldset .request')?.scrollIntoView({ block: 'nearest' });
       return;
@@ -372,7 +393,6 @@ export function Conversation({
   // A streamed reply is already visible and must not animate a second
   // time, but its arrival still retires the processing placeholder.
   const completed = useRef('');
-  const [stale, mark] = useState(false);
   const [confirmed, confirmSend] = useState('');
   useEffect(() => {
     if (!confirmed) return;
@@ -490,7 +510,7 @@ export function Conversation({
           }
         }
         head.current = v;
-        set(v);
+        setSnapshot({ history: v, updated: t.updated });
         const latestReply = recentReply(freshRow.current, v);
         if (latestReply && freshRow.current.updated === t.updated) previewReply(latestReply);
         mark(false);
@@ -536,9 +556,16 @@ export function Conversation({
   useLayoutEffect(() => {
     const area = list.current;
     if (!area) return;
+    let visible = area.clientHeight > 0;
     const follow = () => {
-      if (!area.clientHeight) return;
-      if (stick.current) area.scrollTop = area.scrollHeight;
+      const wasVisible = visible;
+      visible = area.clientHeight > 0;
+      if (!visible) return;
+      if (stick.current) {
+        area.scrollTop = area.scrollHeight;
+        // Reopening the same narrow chat reveals the already loaded history.
+        if (!wasVisible) readVisible(area);
+      }
       scroll.position(area);
     };
     const resize = new ResizeObserver(follow);
@@ -1098,7 +1125,7 @@ export function Conversation({
             setAway(!stick.current);
             if (stick.current) {
               scrolls.delete(key);
-              if (!document.hidden && a.clientHeight > 0 && h && !stale && !offline) read();
+              readVisible(a);
             }
           }}
         >
