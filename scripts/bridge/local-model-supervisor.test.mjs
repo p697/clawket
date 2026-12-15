@@ -34,12 +34,14 @@ test('start rereads a replaced control credential without launching another owne
   const state = join(dir, 'control.json');
   writeFileSync(state, JSON.stringify({ token: 'old-generation' }));
   let requests = 0;
+  const probes = [];
   const server = createServer(socket => {
     let input = '';
     socket.on('data', chunk => {
       input += chunk;
       if (!input.includes('\n')) return;
       const request = JSON.parse(input);
+      probes.push([request.action, request.waitForStop]);
       requests++;
       if (requests === 1) {
         assert.equal(request.token, 'old-generation');
@@ -59,10 +61,21 @@ test('start rereads a replaced control credential without launching another owne
   assert.equal((await once(child, 'close'))[0], 0);
   assert.equal(JSON.parse(output).pid, process.pid);
   assert.equal(requests, 2);
+  assert.deepEqual(probes, [['status', true], ['status', true]]);
   // An unchanged credential with a malformed reply is still an immediate failure.
   server.removeAllListeners('connection');
   server.on('connection', socket => { socket.on('data', () => socket.end('invalid')); });
   await assert.rejects(control(config, 'status'), /Invalid control response/);
+  await assert.rejects(control(config, 'status', { startDeadline: Date.now() + 15000 }), /Invalid control response/);
+  server.removeAllListeners('connection');
+  server.on('connection', socket => { socket.on('data', () => socket.end('{}')); });
+  await assert.rejects(control(config, 'status', { startDeadline: Date.now() + 15000 }), /Invalid control response/);
+  server.removeAllListeners('connection');
+  server.on('connection', socket => { socket.on('data', () => {}); });
+  await assert.rejects(control(config, 'status', { startDeadline: Date.now() - 1 }), /Control timeout/);
+  const started = Date.now();
+  await assert.rejects(control(config, 'status', { startDeadline: Date.now() + 100 }), /Control timeout/);
+  assert.ok(Date.now() - started < 2500, 'Start used the ordinary status timeout past its deadline');
 });
 test('real processes: exclusive owner, ready-only reset, graceful stop and no retry after stop', async t => {
   const root = mkdtempSync(join(tmpdir(), 'ck-sup-'));
@@ -128,18 +141,36 @@ test('stop completion and immediate/concurrent start never leave the service off
   const command = action => new Promise((resolve, reject) => {
     const p = spawn(process.execPath, [fileURLToPath(supervisor), action, config]);
     let output = ''; p.stdout.on('data', b => { output += b; });
-    p.on('error', reject); p.on('close', code => code === 0 ? resolve(JSON.parse(output)) : reject(new Error(`command failed: ${code}`)));
+    p.stderr.resume();
+    p.on('error', reject);
+    p.on('close', code => {
+      if (code !== 0) return reject(new Error(`${action} command failed: ${code}`));
+      try { resolve(JSON.parse(output)); } catch { reject(new Error(`Invalid ${action} response`)); }
+    });
   });
   t.after(async () => { try { await control(config, 'stop'); } catch {} await pause(200); rmSync(root, { recursive: true, force: true }); });
   await command('start');
   const original = await until(async () => { const s = await control(config, 'status'); return s.ready && s; });
   const stopping = control(config, 'stop');
-  await until(async () => (await control(config, 'status')).stopping);
-  const starts = Promise.all([command('start'), command('start')]);
-  const stopped = await stopping;
+  const during = await until(async () => {
+    const status = await control(config, 'status');
+    return status.stopping && status;
+  });
+  assert.equal(during.childPid, original.childPid);
+  // Observe all the starts as soon as they begin. If one fails, wait for
+  // the other before cleaning up its process and configuration.
+  const outcomes = await Promise.allSettled([
+    stopping,
+    control(config, 'status', { startDeadline: Date.now() + 15000 }),
+    command('start'), command('start'),
+  ]);
+  const [stopped, observed, a, b] = outcomes.map(result => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value;
+  });
   assert.equal(stopped.childPid, null);
+  assert.deepEqual(observed, stopped);
   assert.throws(() => process.kill(original.childPid, 0));
-  const [a, b] = await starts;
   assert.equal(a.pid, b.pid); assert.notEqual(a.pid, original.pid);
   await until(async () => (await control(config, 'status')).ready);
   // The documented sequential Stop -> Start flow must also restore a fresh owner.
