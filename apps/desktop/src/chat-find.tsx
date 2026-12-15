@@ -27,11 +27,13 @@ export function ChatFind({
   area,
   initial,
   locate,
+  release,
   close,
 }: {
   area: HTMLElement;
   initial: string;
   locate: (range: Range) => void;
+  release: () => void;
   close: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -87,13 +89,17 @@ export function ChatFind({
       attributeFilter: ['data-live'],
     });
     return () => {
+      release();
       window.clearTimeout(timer);
       observer.disconnect();
     };
   }, [area, term]);
 
   useLayoutEffect(() => {
-    if (!hit || !area.contains(hit.node)) return;
+    if (!hit || !area.contains(hit.node)) {
+      release();
+      return;
+    }
     const clear = markResults(hits, hit);
     if (sameHit(last.current, hit)) return clear;
     last.current = hit;

@@ -98,6 +98,13 @@ async function test() {
     return {
       chat,
       sent,
+      longReply() {
+        messages.push({
+          id: 'market',
+          role: 'assistant',
+          text: 'Morning shift.\n\n'.repeat(22) + 'North gate\n\n' + 'Afternoon shift.\n\n'.repeat(22),
+        });
+      },
       setWritable(value) {
         canContinue = value;
         chat.invalidate();
@@ -337,10 +344,36 @@ async function test() {
       await click('.online .primary');
       await click('.pairing .primary');
       await see('one(".pairing input")?.readOnly', 'retry with a fresh code');
+      right.longReply();
       await right.readOnly(await js('one(".pairing input").value'));
       await see('one(".timeline article") && one("header.browser > small")?.innerText.includes("只读")', 'additional read-only computer');
       assert.equal(await js('!!one(".composer textarea, .chatbar [aria-label=新对话]")'), false);
       assert.equal(await js('one(".composer").innerText.includes("草稿已保留")'), false);
+      await click('.findChat');
+      await see('one(".chatFind input")', 'read-only search');
+      await js('window.findText("North gate")');
+      const visibleMatch = `(() => {
+        const range = CSS.highlights.get('ck-current')?.values().next().value;
+        if (range?.toString() !== 'North gate') return false;
+        const line = range.getBoundingClientRect();
+        const view = one('.timeline').getBoundingClientRect();
+        return line.height > 0 && line.top >= view.top && line.bottom <= view.bottom;
+      })()`;
+      await see(visibleMatch, 'initial match in a long reply');
+      win.setContentSize(800, 320);
+      await see('innerHeight <= 340 && ' + visibleMatch, 'same match after changing window size');
+      assert.equal(await js('one("header.browser > small").innerText.includes("只读")'), true);
+      const afterLayout = () =>
+        js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+      await js('one(".timeline").scrollTop += 320');
+      await see('!' + visibleMatch, 'read beyond the selected line');
+      await afterLayout();
+      win.setContentSize(800, 400);
+      await see('innerHeight >= 380', 'expand reading space');
+      await afterLayout();
+      assert.equal(await js(visibleMatch), false, 'manual reading takes precedence over search');
+      await click('.chatFind [aria-label="结束查找"]');
+      win.setContentSize(1160, 760);
       await click('.deviceBrand button');
       await see('one("dialog .choice")?.innerText.includes("全部本地 Agent")', 'read-only scope');
       assert.equal(await js('!!one(".webRemember")'), false);
