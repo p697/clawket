@@ -87,5 +87,5 @@ export function useKeyboardRevealScroll({ clearance, enabled = true }: Readonly<
     },
   }, [clearance, enabled, windowHeight]);
 
-  return { scrollRef, anchorRef, measureAnchor };
+  return { scrollRef, offset, anchorRef, measureAnchor };
 }

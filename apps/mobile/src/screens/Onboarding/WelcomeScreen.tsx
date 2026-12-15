@@ -3,7 +3,7 @@ import { BackHandler, Platform, ScrollView, StyleSheet, Text, View } from 'react
 import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { ArrowUp, ArrowUpRight, Settings, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSetupInsets } from './useSetupInsets';
 import { useAppTheme } from '../../theme';
 import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Motion, Radius, Space } from '../../theme/tokens';
 import { Companion } from '../../components/ui/Companion';
@@ -63,12 +63,23 @@ const COMPACT_SPLIT = 480;
 const DRIFT_SAMPLE_MS = 32;
 type IntroLayout = 'wide' | 'stack' | 'compact' | 'short' | 'landscape';
 
+function introLayout(width: number, height: number): IntroLayout {
+  if (width >= WIDE_INTRO) return 'wide';
+  if (height < SHORT_INTRO) return width >= COMPACT_SPLIT ? 'landscape' : 'short';
+  // The regular cover grows with the width. A three-button navigation bar
+  // can leave less than two screen widths for the illustration and actions.
+  if (Platform.OS === 'android' && height < width * 2) return 'compact';
+  return height < COMPACT_INTRO ? 'compact' : 'stack';
+}
+
 export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Props): React.JSX.Element {
   const { t } = useTranslation('config');
   const { theme: { colors }, resolvedScheme } = useAppTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useSetupInsets();
   const reducedMotion = useReducedMotion();
-  const [layoutMode, setLayoutMode] = React.useState<IntroLayout>('stack');
+  const [pane, setPane] = React.useState<{ width: number; height: number }>();
+  const layoutMode = pane ? introLayout(pane.width - insets.left - insets.right,
+    pane.height - insets.top - insets.bottom) : 'stack';
   const wide = layoutMode === 'wide' || layoutMode === 'landscape';
   const short = layoutMode === 'short' || layoutMode === 'landscape';
   const compact = short || layoutMode === 'compact';
@@ -91,14 +102,8 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
   if (demo) return <PairingDemo onClose={closeDemo} onConnect={onConnect} />;
   return (
     <View testID="welcome-screen"
-      onLayout={({ nativeEvent: { layout } }) => {
-        const width = layout.width - insets.left - insets.right;
-        const height = layout.height - insets.top - insets.bottom;
-        if (width >= WIDE_INTRO) setLayoutMode('wide');
-        else if (height < SHORT_INTRO) setLayoutMode(width >= COMPACT_SPLIT ? 'landscape' : 'short');
-        else setLayoutMode(height < COMPACT_INTRO ? 'compact' : 'stack');
-      }}
-      style={[styles.screen, { backgroundColor: colors.canvas, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
+      onLayout={({ nativeEvent: { layout } }) => setPane({ width: layout.width, height: layout.height })}
+      style={[styles.screen, insets.frame, { backgroundColor: colors.canvas }]}>
       <View style={styles.header}>
         <View style={styles.wordmark}>
           <Companion size={IconSize.lg} />
@@ -107,7 +112,7 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
         {onSettings && !onClose ? <FloatingButton testID="welcome-settings" icon={Settings} appearance="plain" onPress={onSettings} accessibilityLabel={t('Settings')} /> : null}
         {onClose ? <FloatingButton icon={X} appearance="plain" onPress={onClose} accessibilityLabel={t('Close', { ns: 'common' })} /> : null}
       </View>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Space.lg) }]} showsVerticalScrollIndicator={false}
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.footer }]} showsVerticalScrollIndicator={false}
         onScroll={reducedMotion ? undefined : onScroll} scrollEventThrottle={16}>
         <View testID="welcome-intro" style={[styles.introduction, wide && styles.wide, compact && styles.shortIntro]}>
           <Animated.View
@@ -182,7 +187,7 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
 function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: () => void }) {
   const { t } = useTranslation('config');
   const { theme: { colors } } = useAppTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useSetupInsets();
   const [step, setStep] = React.useState<'task' | 'approval' | 'done'>('task');
   const task = t('Organize my screenshots.');
   const approve = t('Allow', { ns: 'chat' });
@@ -192,8 +197,7 @@ function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: (
     return () => subscription.remove();
   }, [onClose]);
   return (
-    <View testID="welcome-example" style={[styles.screen, { backgroundColor: colors.canvas, paddingTop: insets.top,
-      paddingLeft: insets.left, paddingRight: insets.right }]}>
+    <View testID="welcome-example" style={[styles.screen, insets.frame, { backgroundColor: colors.canvas }]}>
       <View style={styles.header}>
         <View style={[styles.wordmark, styles.demoIdentity]}>
           <PlatformDisc platform={DEMO_AGENT.platform} size={MARK_SIZE} glyph={MARK_GLYPH} />
@@ -204,7 +208,7 @@ function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: (
         </View>
         <FloatingButton icon={X} appearance="plain" onPress={onClose} accessibilityLabel={t('Close', { ns: 'common' })} />
       </View>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Space.lg) }]}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.footer }]}>
         <View style={[styles.introduction, styles.demoThread]}>
           {step === 'task' ? <>
             <View style={styles.demoPrompt}>

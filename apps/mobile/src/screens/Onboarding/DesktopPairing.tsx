@@ -2,7 +2,7 @@ import React, { Fragment, useEffect, useRef, useState } from 'react';
 import { AppState, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSetupInsets } from './useSetupInsets';
 import { Circle, CircleAlert, CircleCheck, Clock } from 'lucide-react-native';
 import { AgentAvatar } from '../../components/ui/AgentAvatar';
 import { Banner } from '../../components/ui/Banner';
@@ -70,7 +70,7 @@ type Props = {
 export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClose, onDone, onPro }: Props) {
   const { t } = useTranslation('config');
   const { theme: { colors } } = useAppTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useSetupInsets();
   const { height, fontScale } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
   const pro = useRef(isPro);
@@ -217,7 +217,7 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
   // keep comfortable's unlimited title lines for long project names.
   const compactChoice = available < 720 && choices.length > 4 ? styles.compactChoice : undefined;
   const actions = phase !== 'loading' && <View testID="desktop-actions" style={[styles.actions,
-    dock && { paddingHorizontal: Space.lg, paddingBottom: Math.max(Space.lg, insets.bottom) }]}>
+    dock && { paddingHorizontal: Space.lg, paddingBottom: insets.footer }]}>
     {showSync && <SettingsGroup density="comfortable">
       <SettingsRow style={compactChoice} title={syncLabel}
         trailing={<ThemedSwitch testID="desktop-sync" accessibilityLabel={syncLabel}
@@ -235,12 +235,11 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
         accessibilityLabel={project && chosen ? t('Connect {{backend}}', { backend: chosen.name }) : label}
         disabled={!selected.length} loading={phase === 'working'} onPress={() => void submit()} />}
   </View>;
-  return <View style={[styles.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
-    backgroundColor: colors.canvasGrouped }]}>
+  return <View style={[styles.screen, insets.frame, { backgroundColor: colors.canvasGrouped }]}>
     <FlowHeader title={t('Connect a computer')} onBack={exit} />
     {phase === 'loading' ? <LoadingState message={t('Connecting', { ns: 'common' })} /> :
       <ScrollView key={phase} testID="desktop-review-scroll"
-        contentContainerStyle={[styles.body, (ready || disconnected) && styles.center, { paddingBottom: dock ? Space.lg : insets.bottom + Space.xl }]}>
+        contentContainerStyle={[styles.body, (ready || disconnected) && styles.center, { paddingBottom: dock ? Space.lg : insets.scrollEnd }]}>
         {reviewing && <PageIntro title={checkDigits(pairingKey)}
           description={[t('Connect only if the digits match those on your own computer.'),
             freeChoice && t('Choose one agent for free. Connect more with Pro.')].filter(Boolean).join('\n')} />}
