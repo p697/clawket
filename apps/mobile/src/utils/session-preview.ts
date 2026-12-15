@@ -33,6 +33,17 @@ export function isFreeConversation(input: {
   return input.entryMode === 'sessions' || isMainConversation(input);
 }
 
+/** Phone list and search share a compact source line using visible names only. */
+export function conversationSource(input: {
+  project?: string;
+  agent: string;
+  connection: string;
+  showAgent: boolean;
+}): string {
+  const context = input.project?.trim() || (input.showAgent ? input.agent : '');
+  return [...new Set([context, input.connection.trim() || input.agent].filter(Boolean))].join(' · ');
+}
+
 function isBody(message: UiMessage): boolean {
   return (message.role === 'user' || message.role === 'assistant')
     && !message.toolName && !message.approval

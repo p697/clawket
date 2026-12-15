@@ -11,6 +11,7 @@ import {
   type ConnectionDescriptor,
 } from '@clawket/agent-protocol';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
 
 import {
   getConnectionRuntime,
@@ -29,8 +30,12 @@ import {
 } from '../../services/message-favorites';
 import { analyticsEvents } from '../../services/analytics/events';
 import { useManualSessions } from '../../services/manual-sessions';
+import { useComposerDraftPresence } from '../../services/composer-drafts';
+import { draftCopy } from '../../chat/draft-copy';
+import { buildInbox, inboxSources } from '../Roster/inbox';
 import {
   buildSearchModel,
+  searchSessionId,
   resolveSearchPageState,
   type CachedMessageMatches,
   type ResolveSearchThreadLockedReason,
@@ -53,6 +58,7 @@ type NavigationProps = NativeStackScreenProps<RootStackParamList, 'Search'>;
 export type SearchScreenProps = NavigationProps & Readonly<{
   permissionGranted?: boolean;
   isProOverride?: boolean;
+  sessionHistoryGraceActive?: boolean;
   resolveThreadLockedReason?: ResolveSearchThreadLockedReason;
   /** @deprecated Prefer resolveThreadLockedReason so the paywall shows the exact quota. */
   canOpenThread?: (connectionId: string, agentId: string) => boolean;
@@ -86,11 +92,13 @@ export function SearchScreen({
   route,
   permissionGranted = true,
   isProOverride,
+  sessionHistoryGraceActive = false,
   resolveThreadLockedReason,
   canOpenThread,
   onOpenPaywall,
 }: SearchScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation('chat');
   const runtime = useConnections();
   const roster = useRoster();
   const manualSessions = useManualSessions();
@@ -189,6 +197,23 @@ export function SearchScreen({
     };
   }, [query, searchingMessages]);
 
+  const { readyConnectionId, chat, nativeBranch, watched } = inboxSources(runtime);
+  const hasDraft = useComposerDraftPresence(permissionGranted && Boolean(query.trim())
+    && Boolean(resolveThreadLockedReason || canOpenThread) && (chat || Boolean(watched?.length)));
+  const drafts = useMemo(() => {
+    if (!hasDraft) return undefined;
+    const { chats } = buildInbox(roster, {
+      readyConnectionId, chat, nativeBranch, watched, questions: false, approvals: false,
+      manualSessions, fullHistory: isPro || sessionHistoryGraceActive,
+      canAccessAgent: (connectionId, agentId) => resolveThreadLockedReason
+        ? resolveThreadLockedReason(connectionId, agentId) === null
+        : canOpenThread?.(connectionId, agentId) === true,
+    });
+    const ids = new Set(chats.filter(hasDraft).map(row => searchSessionId(row.connectionId, row.agentId, row.sessionKey)));
+    return ids.size ? { ids, ...draftCopy(t) } : undefined;
+  }, [hasDraft, roster, readyConnectionId, chat, nativeBranch, watched, manualSessions, isPro,
+    sessionHistoryGraceActive, resolveThreadLockedReason, canOpenThread, t]);
+
   const model = useMemo(() => buildSearchModel({
     query,
     filter,
@@ -200,6 +225,7 @@ export function SearchScreen({
     capabilitiesByConnection,
     isPro,
     manualSessions,
+    drafts,
     resolveThreadLockedReason,
     canOpenThread,
   }), [
@@ -207,6 +233,7 @@ export function SearchScreen({
     canOpenThread,
     capabilitiesByConnection,
     connections,
+    drafts,
     favorites,
     filter,
     isPro,

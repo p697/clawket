@@ -78,6 +78,8 @@ export type ConnectionRuntimeFailure = Readonly<{
  */
 export type WatchedConnection = Readonly<{
   connectionId: string;
+  /** Negotiated on this watcher's own connection. A write still needs activation. */
+  chat?: boolean;
   questions: boolean;
   approvals: boolean;
   nativeBranch: boolean;
@@ -1713,6 +1715,7 @@ export class ConnectionCoordinator {
       if (!adapter || this.rosterInputs.get(id)?.source !== 'watch') continue;
       next.push({
         connectionId: id,
+        chat: adapter.connection.id === id && !this.pausedIds.includes(id) && adapter.capabilities.chat === true,
         questions: adapter.capabilities.agentQuestions === true,
         approvals: adapter.capabilities.execApproval === true,
         nativeBranch: adapter.capabilities.sessionBranch === true,
@@ -1721,7 +1724,7 @@ export class ConnectionCoordinator {
     const previous = this.watchedMemo;
     if (next.length === previous.length && next.every((item, index) => {
       const old = previous[index]!;
-      return old.connectionId === item.connectionId && old.questions === item.questions
+      return old.connectionId === item.connectionId && old.chat === item.chat && old.questions === item.questions
         && old.approvals === item.approvals && old.nativeBranch === item.nativeBranch;
     })) return previous;
     this.watchedMemo = next.length ? Object.freeze(next.map((item) => Object.freeze(item))) : EMPTY_WATCHED;

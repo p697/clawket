@@ -1,6 +1,8 @@
 import React from 'react';
 import { View } from 'react-native';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { composerDraftStorage } from '../../services/composer-drafts';
 import type {
   AgentDescriptor,
   ConnectionDescriptor,
@@ -441,6 +443,89 @@ describe('RosterScreen', () => {
     mockRefreshRoster.mockClear();
     mockProbeActive.mockClear();
     mockReconnectConnection.mockReset().mockResolvedValue(undefined);
+  });
+
+  it.each(['light', 'dark'] as const)('marks only local drafts and removes the scoped filter after the last clear (%s)', async scheme => {
+    mockTheme = { scheme, colors: scheme === 'light' ? lightColors : darkColors };
+    mockCommonTranslations = { Draft: '草稿', Drafts: '草稿', 'Continue writing': '继续编辑' };
+    const base = group('live');
+    const sessions = [
+      session('live', 'main', 'untouched', { kind: 'direct', title: 'Unchanged', updatedAt: 3000 }),
+      session('live', 'main', 'approval', { kind: 'direct', title: 'Approval', updatedAt: 2000, attention: 'input' }),
+      session('live', 'main', 'mine', { kind: 'direct', title: 'Draft here', updatedAt: 1000, preview: undefined }),
+    ];
+    mockRoster = [{ ...base, agents: [{ ...base.agents[0]!, sessions, unreadSessionKeys: ['approval'] }] }, group('cached', 'cache')];
+    const activeAdapter = { connection: connection('live'), state: 'ready',
+      capabilities: { chat: true, agentQuestions: true } } as unknown as ConnectionRuntimeSnapshot['activeAdapter'];
+    mockConnections = snapshot({ activeAdapter });
+    const screen = props({ isPro: true, canAccessAgent: () => true });
+    jest.mocked(AsyncStorage.getAllKeys).mockResolvedValueOnce([
+      composerDraftStorage._draftKey('main', 'mine', 'live'),
+      composerDraftStorage._draftKey('other', 'untouched', 'live'),
+      composerDraftStorage._draftKey('main', 'agent:main:main', 'cached'),
+    ]);
+    const view = render(<RosterScreen {...screen} />);
+    const mine = 'roster-row-chat:["live","main","mine"]';
+    const approval = 'roster-row-chat:["live","main","approval"]';
+    await waitFor(() => expect(view.getByText('草稿 1')).toBeTruthy());
+    expect(flattenStyle(view.getByTestId('inbox-tabs').props.style)).toMatchObject({ flex: 1, flexWrap: 'wrap' });
+    expect(view.getByTestId('inbox-sources').props.accessibilityState.checked).toBe(false);
+    expect(view.getByTestId(mine + '-draft')).toBeTruthy();
+    expect(view.getByText('继续编辑')).toBeTruthy();
+    expect(view.getByTestId(mine).props.accessibilityLabel).toContain('草稿');
+    expect(view.getAllByTestId(/-draft$/)).toHaveLength(1);
+    await act(async () => { await composerDraftStorage.setComposerDraft('main', 'approval', 'private note', 'live'); });
+    expect(view.getByText('草稿 2')).toBeTruthy();
+    expect(view.queryByText('private note')).toBeNull();
+    expect(view.getByTestId(approval).props.accessibilityLabel).toContain('Unread messages');
+    expect(view.getByTestId(approval).props.accessibilityLabel).toContain('Agent needs your input');
+    expect(view.getByTestId(approval + '-avatar-attention')).toBeTruthy();
+    fireEvent.press(view.getByTestId('inbox-drafts'));
+    expect(view.getByTestId('inbox-sources').props.accessibilityState.checked).toBe(false);
+    expect(view.getByTestId('inbox-drafts').props.accessibilityState.selected).toBe(true);
+    expect(view.queryByText('Unchanged')).toBeNull();
+    expect(view.getByText('Approval')).toBeTruthy();
+    expect(view.getByText('Draft here')).toBeTruthy();
+    fireEvent.press(view.getByTestId('inbox-drafts'));
+    expect(view.getByText('Unchanged')).toBeTruthy();
+    fireEvent.press(view.getByTestId('inbox-drafts'));
+    await act(async () => {
+      await composerDraftStorage.setComposerDraft('main', 'approval', '', 'live');
+      await composerDraftStorage.setComposerDraft('main', 'mine', '', 'live');
+    });
+    expect(view.queryByTestId('inbox-drafts')).toBeNull();
+    expect(view.getByTestId('inbox-chats').props.accessibilityState.selected).toBe(true);
+    expect(view.getByText('Unchanged')).toBeTruthy();
+    expect(screen.onOpenRow).not.toHaveBeenCalled();
+    expect(mockProbeActive).not.toHaveBeenCalled();
+  });
+
+  it('hides drafts immediately when access, the connection, or the selected Agent changes', async () => {
+    const activeAdapter = { connection: connection('live'), state: 'ready',
+      capabilities: { chat: true } } as unknown as ConnectionRuntimeSnapshot['activeAdapter'];
+    mockConnections = snapshot({ activeAdapter });
+    const screen = props({ isPro: true, canAccessAgent: () => true });
+    jest.mocked(AsyncStorage.getAllKeys).mockResolvedValueOnce([
+      composerDraftStorage._draftKey('main', 'agent:main:main', 'live'),
+    ]);
+    const view = render(<RosterScreen {...screen} />);
+    await waitFor(() => expect(view.getByTestId('inbox-drafts')).toBeTruthy());
+    fireEvent.press(view.getByTestId('inbox-drafts'));
+    fireEvent.press(view.getByTestId('inbox-agent-0')); // Builder, alphabetically before Main.
+    expect(view.queryByTestId('inbox-drafts')).toBeNull();
+    expect(view.getByTestId('inbox-chats').props.accessibilityState.selected).toBe(true);
+    fireEvent.press(view.getByTestId('inbox-clear-agent'));
+    expect(view.getByTestId('inbox-drafts')).toBeTruthy();
+    view.rerender(<RosterScreen {...screen} canAccessAgent={(_, agentId) => agentId === 'builder'} />);
+    expect(view.queryByTestId('inbox-drafts')).toBeNull();
+    for (const patch of [
+      { switching: true }, { activeState: 'offline' as const }, { pausedConnectionIds: ['live'] },
+      { recovering: true }, { recoveryFailed: true }, { activePairingRequired: true },
+    ]) {
+      mockConnections = snapshot({ activeAdapter, ...patch });
+      view.rerender(<RosterScreen {...screen} />);
+      expect(view.queryByTestId('inbox-drafts')).toBeNull();
+    }
   });
 
   function compose(projects = false) {

@@ -247,7 +247,7 @@ describe('connections that stay live beside the active one', () => {
     expect(group('alpha')?.source).toBe('live');
     expect(group('beta')?.source).toBe('watch');
     expect(coordinator.getSnapshot().watchedConnections).toEqual([
-      { connectionId: 'beta', questions: true, approvals: true, nativeBranch: false },
+      { connectionId: 'beta', chat: true, questions: true, approvals: true, nativeBranch: false },
     ]);
     // A watcher is never the adapter a screen can act through.
     expect(coordinator.getAdapter('beta')).toBeNull();

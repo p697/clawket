@@ -1,9 +1,18 @@
 import type { UiMessage } from '../types/chat';
-import { isFreeConversation, isMainConversation, projectSessionPreview } from './session-preview';
+import { conversationSource, isFreeConversation, isMainConversation, projectSessionPreview } from './session-preview';
 
 const body = (id: string, role: UiMessage['role'] = 'assistant'): UiMessage => ({ id, role, text: id });
 
 describe('session preview policy', () => {
+  it('keeps the useful source beside a draft without repeating the title or project', () => {
+    const input = { agent: 'Kite', connection: 'Studio', showAgent: false };
+    expect(conversationSource(input)).toBe('Studio');
+    expect(conversationSource({ ...input, showAgent: true })).toBe('Kite · Studio');
+    expect(conversationSource({ ...input, project: ' Park ' })).toBe('Park · Studio');
+    expect(conversationSource({ ...input, project: 'Studio' })).toBe('Studio');
+    expect(conversationSource({ ...input, connection: '' })).toBe('Kite');
+  });
+
   it.each([
     ['agent:lucy:main', undefined, undefined, true],
     ['main', undefined, undefined, true],

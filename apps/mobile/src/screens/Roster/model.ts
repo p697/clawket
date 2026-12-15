@@ -33,6 +33,8 @@ export type RosterDisplayRow = Readonly<{
   working: boolean;
   cached: boolean;
   locked: boolean;
+  /** Only a currently usable conversation. Does not grant permission to send. */
+  canCompose?: boolean;
   agentPinned: boolean;
   allowedActions?: SessionDescriptor['allowedActions'];
 }>;

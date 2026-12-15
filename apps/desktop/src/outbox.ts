@@ -1,5 +1,9 @@
 import type { Receipt, HistoryMessage, Thread } from './model';
 import type { Echo } from './transcript';
+import { draftCopy } from '../../mobile/src/chat/draft-copy';
+import { t } from './copy';
+
+const draftLabel = draftCopy(t).label;
 
 export type Draft = {
   text: string;
@@ -44,7 +48,7 @@ export function draftLines(d: Draft | undefined) {
     });
   if (d.text.trim() || d.image)
     lines.push({
-      label: d.receipt === 'rejected' && !d.echo ? '未发送' : '草稿',
+      label: d.receipt === 'rejected' && !d.echo ? '未发送' : draftLabel,
       text: d.text.trim() || '[图片]',
     });
   if (d.receipt === 'queued' && d.queuedText) lines.push({ label: '已入队', text: d.queuedText });

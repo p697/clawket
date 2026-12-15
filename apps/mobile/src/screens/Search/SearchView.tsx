@@ -168,7 +168,8 @@ function SearchResultRow({
     <Pressable
       testID={`search-result-${result.kind}-${result.id}`}
       accessibilityRole="button"
-      accessibilityLabel={title || fallbackTitle}
+      accessibilityLabel={(result.kind === 'session' || result.kind === 'agent') && result.draft
+        ? [title || fallbackTitle, secondary].filter(Boolean).join(', ') : title || fallbackTitle}
       onPress={onPress}
       style={({ pressed }) => [styles.resultRow, pressed ? themedStyles.resultPressed : null]}
     >

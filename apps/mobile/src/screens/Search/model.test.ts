@@ -15,6 +15,7 @@ import {
   buildSearchModel,
   normalizeRecentSearches,
   resolveSearchPageState,
+  searchSessionId,
   shouldShowSearchFilters,
   splitHighlightSegments,
 } from './model';
@@ -159,6 +160,70 @@ function buildInput() {
 }
 
 describe('global Search model', () => {
+  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model'] as const)(
+    'returns one matching draft in the supported %s search section',
+    backend => {
+      const host = connection('home', backend);
+      const key = 'agent:main:main';
+      const ids = new Set([searchSessionId(host.id, 'main', key)]);
+      const rows = buildSearchModel({
+        ...buildInput(), query: 'drafts', connections: [host], drafts: { ids, label: 'Draft', filter: 'Drafts' },
+        roster: [rosterGroup(host, 'live', [session(host.id, key, 'Launch room', 300)])],
+        capabilitiesByConnection: { home: resolveCapabilities(backend) },
+      }).sections.flatMap(section => section.results);
+      expect(rows).toMatchObject([{ kind: backend === 'local-model' ? 'agent' : 'session',
+        connectionId: host.id, agentId: 'main', sessionKey: key, draft: true }]);
+    },
+  );
+
+  it('matches localized draft labels only in their exact live connection, Agent and session', () => {
+    const input = buildInput();
+    const [home, travel] = input.roster;
+    const main = home.agents[0]!;
+    const item = main.sessions[0]!;
+    const sibling = { ...main, agent: { ...main.agent, agentId: 'peer' },
+      sessions: [{ ...item, agentId: 'peer' }] };
+    const roster = [{ ...home, agents: [main, sibling] }, travel];
+    const ids = new Set([searchSessionId('home', 'peer', item.key), searchSessionId('travel', 'main', 'main')]);
+    const drafts = { ids, label: '草稿', filter: 'Drafts' };
+    const search = (query: string, allowed = true) => buildSearchModel({
+      ...input, query, drafts, roster, canOpenThread: () => allowed,
+    }).sections.flatMap(section => section.results).filter(row => row.kind === 'session');
+    for (const query of ['草稿', 'drafts', 'Draft']) {
+      expect(search(query)).toMatchObject([{ connectionId: 'home', agentId: 'peer', sessionKey: item.key,
+        source: 'live', draft: true, subtitle: '草稿 · Launch Agent · Home server' }]);
+    }
+    expect(search('草稿', false)).toHaveLength(0);
+    expect(search('Launch').filter(row => row.connectionId === 'home')).toHaveLength(2);
+    expect(search('Launch').filter(row => row.draft).map(row => row.agentId)).toEqual(['peer']);
+    expect(search('Launch', false).some(row => row.draft)).toBe(false);
+  });
+
+  it('distinguishes matching names by the same visible context as the inbox', () => {
+    const input = buildInput();
+    const key = 'agent:main:main';
+    const hosts = input.connections;
+    const ids = new Set(hosts.map(host => searchSessionId(host.id, 'main', key)));
+    const rows = buildSearchModel({
+      ...input, query: 'draft', drafts: { ids, label: 'Draft', filter: 'Drafts' },
+      roster: hosts.map(host => rosterGroup(host, 'live', [session(host.id, key, 'Launch Agent', 300)])),
+    }).sections.flatMap(section => section.results);
+    expect(rows.map(row => row.subtitle).sort()).toEqual(['Draft · Home server', 'Draft · Travel server']);
+  });
+
+  it('finds a chat-only Agent through its existing result without unlocking session lists or duplicate rows', () => {
+    const input = buildInput();
+    const ids = new Set([searchSessionId('home', 'main', 'agent:main:main')]);
+    const results = (chat: boolean, sessions: boolean) => buildSearchModel({
+      ...input, query: 'draft', drafts: { ids, label: 'Draft', filter: 'Drafts' },
+      capabilitiesByConnection: { home: resolveCapabilities('openclaw', { chat, sessions }) },
+    }).sections.flatMap(section => section.results);
+    expect(results(true, false)).toMatchObject([{ kind: 'agent', sessionKey: 'agent:main:main',
+      draft: true, subtitle: 'Draft · Home server' }]);
+    expect(results(true, true)).toMatchObject([{ kind: 'session', draft: true }]);
+    expect(results(false, true)).toHaveLength(0);
+  });
+
   it('finds sessions by project name without indexing private directories', () => {
     const input = buildInput();
     const remote = { ...session('travel', 'remote', 'Fix export', 90),
