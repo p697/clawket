@@ -25,6 +25,7 @@ import { Banner } from '../../components/ui/Banner';
 import { CONNECTION_STATUS_FLOATING_CLEARANCE, ConnectionStatusPill } from '../../components/ui/ConnectionStatusPill';
 import { FloatingButton } from '../../components/ui/FloatingButton';
 import { SearchInput } from '../../components/ui/SearchInput';
+import { scrollInsets } from '../../components/ui/scrollInsets';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { useAppTheme } from '../../theme';
@@ -511,9 +512,10 @@ export function SearchView({
   ], [t]);
   // While a status floats over the bottom, the results can still scroll their last row above it.
   const statusShown = hasSearchConnectionStatus(state);
+  const { fixed, scrollEnd } = scrollInsets(bottomInset);
   const contentInsets = useMemo(() => ({
-    paddingBottom: bottomInset + Space.xl + (statusShown ? CONNECTION_STATUS_FLOATING_CLEARANCE : 0),
-  }), [bottomInset, statusShown]);
+    paddingBottom: scrollEnd + (statusShown ? CONNECTION_STATUS_FLOATING_CLEARANCE : 0),
+  }), [scrollEnd, statusShown]);
   const headerInsets = useMemo(() => ({ paddingTop: topInset + Space.sm }), [topInset]);
   const hasQuery = query.trim().length > 0;
   const showFilters = hasQuery && shouldShowSearchFilters(availableResultCount);
@@ -545,6 +547,7 @@ export function SearchView({
       <View style={styles.results}>
         <ScrollView
           testID="search-scroll"
+          style={{ marginBottom: fixed }}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.content, contentInsets]}
         >

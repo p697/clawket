@@ -185,7 +185,7 @@ Every page owns a symmetric header contract:
 - center: a title or `HeaderPill`; while the connection is recovering, offline or failed, the title yields this slot to `ConnectionStatusPill` (Roster's spare header width hosts it trailing against Search, Thread's `HeaderPill` subtitle already carries the state);
 - right: one 44-point `FloatingButton` or an empty 44-point slot.
 
-Content begins below the safe area plus floating header. Full-screen pages use the same safe-area treatment on iOS and Android and reserve 16 points above Android's gesture area.
+Content begins below the safe area plus floating header. In setup, Chats, Agents and search, `scrollInsets` reserves Android's system bar outside the scroll viewport and keeps 16 points of trailing space inside. Floating buttons and status controls still use the full safe inset. On iOS the bottom inset stays inside the scroller.
 
 Backend identity and transport identity never select a visual route directly. Route availability and controls come from capability metadata.
 

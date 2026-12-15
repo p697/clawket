@@ -491,6 +491,25 @@ describe('SearchView', () => {
     expect(view.getByTestId(testID)).toBeTruthy();
   });
 
+  it('clips Android results above system buttons and keeps the offline action above the keyboard', () => {
+    const { Platform } = require('react-native');
+    const previous = Platform.OS;
+    Platform.OS = 'android';
+    try {
+      const view = render(<SearchView {...props({ state: 'offline', reconnecting: true, sections })} />);
+      const scroll = () => view.getByTestId('search-scroll').props;
+      expect(flattenStyle(scroll().style).marginBottom).toBe(16);
+      expect(flattenStyle(scroll().contentContainerStyle).paddingBottom).toBe(Space.xl + CONNECTION_STATUS_FLOATING_CLEARANCE);
+      expect(flattenStyle(view.getByTestId('search-reconnecting').props.style).bottom).toBe(16 + Space.sm);
+      expect(view.UNSAFE_getByType('KeyboardStickyView' as never).props.offset.opened).toBe(16);
+      view.rerender(<SearchView {...props({ state: 'ready', bottomInset: 0, sections })} />);
+      expect(flattenStyle(scroll().style).marginBottom).toBe(0);
+      expect(flattenStyle(scroll().contentContainerStyle).paddingBottom).toBe(Space.xl);
+    } finally {
+      Platform.OS = previous;
+    }
+  });
+
   it('floats connection state over the bottom of the results and above the keyboard, never moving them', () => {
     const view = render(<SearchView {...props({ state: 'offline', reconnecting: true, sections })} />);
     const scroll = view.getByTestId('search-scroll');

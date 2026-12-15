@@ -1566,6 +1566,25 @@ describe('RosterScreen', () => {
     expect(mockReconnectConnection).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps Android system buttons outside Chats and Agents without double spacing the last row', () => {
+    const { Platform } = require('react-native');
+    const previous = Platform.OS;
+    Platform.OS = 'android';
+    try {
+      const view = render(<RosterScreen {...props()} />);
+      const list = () => view.getByTestId('roster-list').props;
+      expect(flattenStyle(list().style).marginBottom).toBe(16);
+      expect(flattenStyle(list().contentContainerStyle).paddingBottom).toBe(Space.xl);
+      fireEvent.press(view.getByTestId('inbox-agents'));
+      const add = flattenStyle(view.getByTestId('roster-add').props.style);
+      expect(add.bottom).toBe(16 + Space.xl);
+      expect(flattenStyle(list().style).marginBottom).toBe(16);
+      expect(flattenStyle(list().contentContainerStyle).paddingBottom).toBe(Space.xl + Number(add.height) + Space.lg);
+    } finally {
+      Platform.OS = previous;
+    }
+  });
+
   it('does not apply the workspace horizontal inset twice to Add while preserving bottom and standalone spacing', () => {
     mockRightInset = 64;
     const screenProps = props();
