@@ -1,5 +1,6 @@
 import { originalRunUserIndex } from './turnIdentity';
 import { canFillStarter } from './conversation-starters';
+import { requestExpired } from './request-deadline';
 import { sameLiveToolCall, withToolMessage } from './liveToolMessages';
 import { hasBackendEcho, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
 import { deepSeekReplyFailureNotice } from "./agentSystemNotice";
@@ -3817,7 +3818,7 @@ export function useChatController({
       }
       const operation = adapter?.management?.approvals?.resolveExec;
       const request = history.messages.find((message) => message.approval?.id === id)?.approval;
-      if (!operation || !request || request.kind === 'pair' || request.status !== 'pending' || (request.expiresAtMs !== null && request.expiresAtMs <= Date.now())) return;
+      if (!operation || !request || request.kind === 'pair' || request.status !== 'pending' || requestExpired(request.expiresAtMs, Date.now())) return;
       const execDecision = decision === 'approve' ? 'allow-once' : decision === 'reject' ? 'deny' : decision;
       if (request.decisions && !request.decisions.includes(execDecision)) return;
       const scope = sendScopeRef.current;

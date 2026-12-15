@@ -1,5 +1,6 @@
 export const knownIssues = new Set([
   'history_changed',
+  'request_ended',
   'archive_unavailable',
   'catalog_changed',
   'in_use',

@@ -14,6 +14,7 @@ import {
   type OpenClawSessionMapOptions,
 } from '../../mobile/src/connection/adapters/gateway-activity';
 import { names, isGateway as gateway } from './model';
+import { requestExpired } from '../../mobile/src/chat/request-deadline';
 import { createHash } from 'node:crypto';
 import type { Archive } from './archive';
 import type { Agent, Approval, Device, History, HistoryMessage, Host, Project, Thread } from './model';
@@ -342,7 +343,13 @@ export async function pending(host: Host, d: Device, sessionKey: string) {
           .map((x) => x.approval ?? x)
           .filter((x) => x.kind === 'exec')
       : [];
-  return { questions, approvals, partial };
+  // A host can keep returning a timed-out request while it cleans up.
+  const now = Date.now();
+  return {
+    questions: questions.filter((q) => !requestExpired(q.expiresAtMs, now)),
+    approvals: approvals.filter((a) => !requestExpired(a.expiresAtMs, now)),
+    partial,
+  };
 }
 export async function history(
   host: Host,

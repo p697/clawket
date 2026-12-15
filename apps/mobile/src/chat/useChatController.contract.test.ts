@@ -1565,6 +1565,17 @@ describe('useChatController contract', () => {
     expect(adapter.management.approvals.resolveExec).toHaveBeenCalledWith('approval-1', 'allow-once');
   });
 
+  it('does not decide an expired approval even if its card is still mounted', async () => {
+    const adapter = createAdapter('ready');
+    historyMock.messages = [{ id: 'approval_a', role: 'system', text: '', approval: {
+      id: 'a', command: 'pwd', expiresAtMs: Date.now() - 1, status: 'pending',
+    } }];
+    const { result } = renderHook(() => useChatController({ adapter: adapter as any, debugMode: false, showAgentAvatar: true } as any));
+    await act(async () => { await result.current.resolveApproval('a', 'allow-once'); });
+    expect(adapter.management.approvals.resolveExec).not.toHaveBeenCalled();
+    expect(mockedAnalytics.approvalResolved).not.toHaveBeenCalled();
+  });
+
   it('keeps failed exec approval pending and refuses an unavailable permanent scope', async () => {
     const adapter = createAdapter('ready');
     adapter.management.approvals.resolveExec.mockRejectedValue(new Error('offline'));

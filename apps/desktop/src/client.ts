@@ -7,6 +7,7 @@ const reasons: Record<string, string> = {
   catalog_changed: '正在同步对话，请稍后再试。',
   archive_unavailable: '暂时无法载入之前的记录，可按关键词查找。',
   history_changed: '会话记录已更新，请刷新后再查看。',
+  request_ended: '原请求已失效，请核对待办。',
   main_unavailable: '已连接，但还没找到 OpenClaw 主对话。请重新检查。',
   approval_required: '请先在 OpenClaw 中批准这台电脑，再点连接。',
   in_use: '原应用正在使用这条对话，请先核对状态。',
