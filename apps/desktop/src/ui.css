@@ -2699,10 +2699,42 @@ dialog .checkAgain {
 }
 .note.prior {
   padding: 0 0 6px;
+  gap: 3px 10px;
+  flex-wrap: wrap;
+}
+.deliveryResult {
+  color: var(--warn);
+  animation: reveal 160ms ease-out;
+}
+.priorActions {
+  display: flex;
   gap: 5px;
 }
-.note.prior span {
-  color: var(--warn);
+.priorActions button {
+  min-height: 36px;
+  gap: 2px;
+}
+.priorActions button:first-child:not(:last-child) {
+  background: var(--soft);
+  padding-inline: 12px;
+  min-inline-size: calc(5em + 24px);
+  font-weight: 550;
+}
+.priorActions button:first-child:not(:last-child):enabled:hover {
+  background: var(--pale);
+}
+.priorActions button:last-child {
+  color: var(--sub);
+}
+.priorActions svg {
+  width: 15px;
+  height: 15px;
+}
+@media (pointer: coarse) {
+  .priorActions button,
+  .copyPrevious {
+    min-height: 44px;
+  }
 }
 @media (prefers-contrast: more) {
   :root {

@@ -187,6 +187,7 @@ export function Conversation({
   const seed = useRef<StreamSeed>({ text: '', open: false });
   const priorAnchor = useRef<string | undefined>(undefined);
   const historyReader = useRef<SingleReader | undefined>(undefined);
+  const nextReview = useRef<((read: boolean) => void) | undefined>(undefined);
   const alive = useRef(false);
   const online = useRef(!offline);
   const freshRow = useRef(t);
@@ -204,6 +205,8 @@ export function Conversation({
     return () => {
       alive.current = false;
       reader.close();
+      nextReview.current?.(false);
+      nextReview.current = undefined;
       historyReader.current = undefined;
     };
   }, [offline, epoch]);
@@ -303,6 +306,12 @@ export function Conversation({
   // time, but its arrival still retires the processing placeholder.
   const completed = useRef('');
   const [stale, mark] = useState(false);
+  const [confirmed, confirmSend] = useState('');
+  useEffect(() => {
+    if (!confirmed) return;
+    const timer = setTimeout(() => confirmSend(''), 2400);
+    return () => clearTimeout(timer);
+  }, [confirmed]);
   const changed = changedSource(draft, epoch, h?.transcript);
   const echo = draft.queue || t.nativeMain || changed ? undefined : draft.echo;
   useEffect(() => {
@@ -325,6 +334,7 @@ export function Conversation({
   useEffect(() => {
     if (!offline && verified === epoch) return;
     mark(true);
+    confirmSend('');
     search(false);
     preview(undefined);
     pageGeneration.current++;
@@ -334,6 +344,11 @@ export function Conversation({
     if (offline || !reader) return;
     reader.request(async () => {
       if (!online.current) return;
+      // Only a read started after the click can answer it. Use the existing
+      // coalescing reader so a slow poll cannot race a second history request.
+      const review = nextReview.current;
+      nextReview.current = undefined;
+      let reviewed = false;
       try {
         const v = await api<History>('history', target);
         if (!alive.current || reader.closed || !online.current) return;
@@ -410,10 +425,17 @@ export function Conversation({
         const latestReply = recentReply(freshRow.current, v);
         if (latestReply && freshRow.current.updated === t.updated) previewReply(latestReply);
         mark(false);
-        if (!changedSource(drafts.get(key) || blank, epoch, v.transcript)) drafts.reconcile(key, v.messages);
+        const before = drafts.get(key) || blank;
+        if (!changedSource(before, epoch, v.transcript)) {
+          const nonce = drafts.reconcile(key, v.messages);
+          if (nonce && before.receipt === 'unknown') confirmSend(nonce);
+          reviewed = true;
+        }
       } catch (e) {
         if (!alive.current || reader.closed || (e instanceof Failure && e.code === 'catalog_changed')) return;
         mark(true);
+      } finally {
+        review?.(reviewed);
       }
     });
   }, [tick, arrival, offline, epoch]);
@@ -479,6 +501,33 @@ export function Conversation({
   const blocked = busy || readingImage || draft.pending || offline || stale || !h || epoch !== verified;
   const unknown = unresolved(draft);
   const gateway = isGateway(agent);
+  async function checkPrevious() {
+    const reader = historyReader.current;
+    const { nonce, queue } = draft;
+    if (!reader || !nonce || blocked) return 'unavailable' as const;
+    const result = await drafts.review(key, nonce, {
+      current: () =>
+        !reader.closed && !changedSource(drafts.get(key) || blank, epoch, head.current?.transcript),
+      receipt: gateway ? undefined : () => api<Receipt>('receipt', { ...target, nonce, queue }),
+      history: () =>
+        new Promise<boolean>((resolve) => {
+          nextReview.current = resolve;
+          arrived((v) => v + 1);
+        }),
+    });
+    const latest = drafts.get(key);
+    if (!reader.closed && latest?.nonce === nonce && latest.receipt === 'accepted') {
+      confirmSend(nonce);
+      arrived((v) => v + 1);
+    }
+    return result;
+  }
+  function returnToDraft() {
+    // A modal dialog makes the composer inert until it has closed.
+    requestAnimationFrame(() => {
+      if (alive.current) input.current?.focus({ preventScroll: true });
+    });
+  }
   const [startMain, beginMain] = useState(false);
   const fresh = !!(local && t.canStartMain && startMain);
   const canWrite = write && (t.mode !== 'watch' || fresh);
@@ -535,6 +584,7 @@ export function Conversation({
       return;
     const sent = drafts.begin(key, queue, h?.messages.at(-1)?.id, h?.transcript);
     if (!sent) return;
+    confirmSend('');
     const { nonce } = sent;
     justSent.current = nonce;
     if (!queue && !fresh) expectReply(nonce);
@@ -557,6 +607,10 @@ export function Conversation({
     }
     drafts.settle(key, nonce, result.status);
     if (!alive.current) return;
+    // An uncertain turn may be confirmed while the four-second placeholder
+    // is still alive. Don't bring back “sending” when the real row appears.
+    if (result.status === 'unknown' || result.status === 'rejected')
+      expectReply((waiting) => (waiting === nonce ? '' : waiting));
     if (!fresh) arrived((n) => n + 1);
     void refresh().catch(() => {
       if (alive.current) mark(true);
@@ -1065,6 +1119,11 @@ export function Conversation({
             {queue ? '正在加入队列…' : '正在发送…'}
           </div>
         )}
+        {confirmed && !changed && !offline && !stale && (!draft.nonce || draft.nonce === confirmed) && (
+          <div className="note" role="status">
+            已确认上一条发送成功
+          </div>
+        )}
         {write && changed && !offline && !stale && (
           <div role="status" className="note">
             连接已更换，请先核对这条对话。
@@ -1082,38 +1141,18 @@ export function Conversation({
           !changed &&
           (unknown ? (
             <PendingDelivery
-              key={draft.nonce}
+              key={JSON.stringify([draft.nonce, epoch, offline])}
               draft={draft}
               blocked={!!blocked}
               busy={busy}
-              check={() =>
-                action(async () => {
-                  if (!gateway) {
-                    const r = await api<Receipt>('receipt', {
-                      ...target,
-                      nonce: draft.nonce,
-                      queue: draft.queue,
-                    });
-                    drafts.settle(key, draft.nonce!, r.status);
-                  }
-                  await refresh();
-                  if (!alive.current) return;
-                  checkLatest();
-                  const at = visibleRows.current.findIndex(
-                    (m) => m.role === 'user' && m.idempotencyKey === draft.nonce,
-                  );
-                  const row = at >= 0 && list.current?.querySelector<HTMLElement>('[data-at="' + at + '"]');
-                  if (row) row.scrollIntoView({ block: 'nearest' });
-                  else bottom();
-                })
-              }
+              check={checkPrevious}
               release={() => {
-                edit({ receipt: undefined, echo: undefined, nonce: undefined });
-                input.current?.focus();
+                drafts.dismiss(key, draft.nonce!);
+                returnToDraft();
               }}
               restore={() => {
                 drafts.restore(key);
-                input.current?.focus();
+                returnToDraft();
               }}
             />
           ) : (

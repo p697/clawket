@@ -35,6 +35,9 @@ export function draftPreview(d: Draft | undefined) {
 
 export const blank: Draft = { text: '' };
 export const unresolved = (d: Draft) => d.receipt === 'unknown' || (d.receipt === 'rejected' && !!d.echo);
+// Only a still-unresolved turn needs feedback here. A real receipt changes
+// the draft itself, and a check that outlived its chat has nothing to report.
+export type DeliveryReview = 'missing' | 'unavailable' | undefined;
 
 // The submitted turn and the next draft have independent lifetimes. A
 // delayed HTTP response may update its own turn only, even after navigation.
@@ -87,11 +90,54 @@ export class Drafts extends Map<string, Draft> {
     }
     this.set(key, next);
   }
+  // An absent or unreadable receipt is never a rejection. A current history
+  // read may still resolve the original request while its receipt is in flight.
+  async review(
+    key: string,
+    nonce: string,
+    reads: {
+      current: () => boolean;
+      history: () => Promise<boolean>;
+      receipt?: () => Promise<Receipt>;
+    },
+  ): Promise<DeliveryReview> {
+    const active = () => {
+      const d = this.get(key);
+      return (
+        reads.current() &&
+        d?.nonce === nonce &&
+        !d.pending &&
+        d.receipt === 'unknown' &&
+        d.echo?.nonce === nonce
+      );
+    };
+    if (!active()) return;
+    let status: Receipt['status'] | undefined;
+    if (reads.receipt) {
+      try {
+        status = (await reads.receipt()).status;
+      } catch {
+        // History may already include the user message despite this error.
+      }
+      if (!active()) return;
+      if (status === 'rejected' || status === (this.get(key)?.queue ? 'queued' : 'accepted')) {
+        this.settle(key, nonce, status);
+        return;
+      }
+    }
+    const ok = await reads.history().catch(() => false);
+    if (!active()) return;
+    return ok && (!reads.receipt || status === 'unknown') ? 'missing' : 'unavailable';
+  }
   reconcile(key: string, messages: HistoryMessage[]) {
     const draft = this.get(key);
     if (!draft?.previous && !draft?.nonce) return;
     const actual = new Map(
-      messages.filter((m) => m.role === 'user' && m.idempotencyKey).map((m) => [m.idempotencyKey, m]),
+      messages
+        .filter(
+          (m) => m.role === 'user' && !m.sentLocally && m.idempotencyKey && m.id !== 'local-' + m.idempotencyKey,
+        )
+        .map((m) => [m.idempotencyKey, m]),
     );
     const confirmed = !!draft.nonce && actual.has(draft.nonce);
     const previous = draft.previous?.filter((item) => !actual.has(item.nonce));
@@ -108,6 +154,12 @@ export class Drafts extends Map<string, Draft> {
       }
     }
     this.set(key, next);
+    if (confirmed) return draft.nonce;
+  }
+  dismiss(key: string, nonce: string) {
+    const d = this.get(key);
+    if (!d || d.nonce !== nonce || d.echo?.nonce !== nonce || d.pending || !unresolved(d)) return;
+    this.set(key, { text: d.text, image: d.image, epoch: d.epoch, source: d.source, previous: d.previous });
   }
   restore(key: string) {
     const draft = this.get(key);

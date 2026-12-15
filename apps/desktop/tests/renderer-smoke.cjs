@@ -105,6 +105,7 @@ if (!process.versions.electron) {
     const cut = { role: 'system', content: 'Reset', __openclaw: { id: 'cut', kind: 'reset' } };
     let messages = [old],
       sends = 0,
+      unconfirmed,
       slow = false;
     server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     server.on('connection', (socket) => {
@@ -137,7 +138,13 @@ if (!process.versions.electron) {
             messages: params.messageId ? [old, gap] : messages,
           };
         }
-        if (method === 'chat.send') {
+        if (method === 'chat.send' && params.message === 'check me') {
+          sends++;
+          assert.equal(params.sessionKey, key);
+          assert.equal(params.deliver, false);
+          unconfirmed = params.idempotencyKey;
+          // The Gateway answers without a run id. No history proof yet.
+        } else if (method === 'chat.send') {
           sends++;
           assert.equal(params.sessionKey, key);
           assert.equal(params.deliver, false);
@@ -294,5 +301,36 @@ if (!process.versions.electron) {
     await until("!!document.querySelector('.inboxOptions [role=switch]')");
     assert.equal(await script("document.querySelector('.inboxOptions [role=switch]').checked"), false);
     assert.equal(sends, 1);
+    await script("document.querySelector('dialog header button').click()");
+    await until("!document.querySelector('dialog') && !!document.querySelector('.composer textarea')");
+    await script(`
+      window.draft = value => {
+        const el = document.querySelector('.composer textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      window.draft('check me');
+    `);
+    await until("!document.querySelector('.send').disabled");
+    await script("document.querySelector('.send').click()");
+    await until("document.querySelector('.note.prior button')?.disabled === false");
+    await script("window.draft('keep me')");
+    await script("document.querySelector('.note.prior button').click()");
+    await until("document.querySelector('.note.prior')?.textContent.includes('没查到回执')");
+    assert(await script("document.querySelector('.send').disabled"));
+    assert.equal(sends, 2);
+    assert(unconfirmed);
+    messages.push({
+      role: 'user',
+      content: 'check me',
+      idempotencyKey: unconfirmed + ':user',
+      __openclaw: { id: 'confirmed' },
+    });
+    await script("document.querySelector('.note.prior button')?.click()");
+    await until("document.querySelector('.composer')?.textContent.includes('已确认上一条发送成功')");
+    assert(await script("!document.querySelector('.liveWork.sending')"));
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
+    assert.equal(sends, 2);
+    console.log('Desktop renderer: uncertain delivery, exact history receipt, no replay and next draft verified');
   }
 }
