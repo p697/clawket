@@ -60,11 +60,13 @@ import { withoutAppDirectives } from './directives';
 import { Drafts, blank, changedSource, unresolved, type Draft } from './outbox';
 import { SingleReader } from './continuity';
 import { MessageSearch } from './message-search';
-import { listTitle } from './inbox';
+import { listTitle, needing } from './inbox';
 import {
   following,
+  hasNewReply,
   preserveReadingPosition,
   TimelineScroll,
+  rememberEnd,
   rememberRow,
   returnToRow,
   type ReadingPosition,
@@ -250,6 +252,7 @@ export function Conversation({
   const list = useRef<HTMLDivElement>(null);
   const stick = useRef(!scrolls.has(key));
   const resume = useRef(scrolls.get(key));
+  const readEnd = useRef(resume.current?.end);
   const [away, setAway] = useState(!stick.current);
   const bottom = () => {
     const area = list.current;
@@ -704,7 +707,10 @@ export function Conversation({
     return () => {
       if (!stick.current && !resume.current && area.clientHeight) {
         scrolls.delete(key);
-        scrolls.set(key, rememberRow(area, visibleRows.current, head.current?.transcript));
+        scrolls.set(key, {
+          ...rememberRow(area, visibleRows.current, head.current?.transcript),
+          end: readEnd.current,
+        });
         if (scrolls.size > 80) scrolls.delete(scrolls.keys().next().value!);
       }
     };
@@ -721,7 +727,12 @@ export function Conversation({
           resume.current = undefined;
           setAway(!following(area));
         }
-      } else restore.current?.();
+      } else {
+        restore.current?.();
+        // A chapter jump can land just inside the normal scroll threshold
+        // without following. Show the return cue once the reply grows.
+        if (!away && !following(area)) setAway(true);
+      }
       scroll.position(area);
     }
     restore.current = undefined;
@@ -799,6 +810,23 @@ export function Conversation({
   const tail = all.at(-1);
   const streaming = h?.run?.text ? withoutAppDirectives(h.run.text) : '';
   const inHistory = tail?.role === 'assistant' && !!streaming && tail.text === streaming;
+  const showingStream = !!streaming && !inHistory && !liveStepRunning;
+  useLayoutEffect(() => {
+    if (!h || offline || stale || verified !== epoch) return;
+    const end = readEnd.current;
+    if ((!away && stick.current) || end?.epoch !== epoch || end.transcript !== h.transcript)
+      readEnd.current = rememberEnd(all, work.folded, epoch, h.transcript);
+  }, [h, all, work.folded, away, offline, stale, verified, epoch]);
+  function latestNotice() {
+    if (!away || !h || offline || stale || verified !== epoch) return;
+    if (!local || agent.machine) {
+      if (needing(t)) return '原设备有待办';
+    } else if (h.approvals.length) return '查看审批请求';
+    else if (h.questions.length) return '查看提问';
+    if (hasNewReply(readEnd.current, all, work.folded, epoch, h.transcript)) return '查看新回复';
+    if (showingStream && streaming.trim()) return '查看实时回复';
+  }
+  const notice = latestNotice();
   const awaitingSnapshot =
     !!awaiting && awaiting === tail?.idempotencyKey && tail.role === 'user' && !unknown;
   const replySaved = !h?.run && tail?.role === 'assistant' && tail.id === completed.current;
@@ -1060,7 +1088,7 @@ export function Conversation({
                     : 'unknown'
             }
           />
-          {streaming && !inHistory && !liveStepRunning && (
+          {showingStream && (
             <article className={'stream ' + readingClass(streaming)} aria-label="正在回复">
               <PacedBubble text={streaming} live seed={seed} />
             </article>
@@ -1096,15 +1124,17 @@ export function Conversation({
         </div>
         {away && (
           <button
-            className="latest"
+            className={notice ? 'latest updated' : 'latest'}
+            aria-live="polite"
+            aria-atomic="true"
             onClick={(e) => {
               if (!e.detail) list.current?.focus({ preventScroll: true });
               bottom();
               checkLatest();
             }}
           >
-            <ArrowDown />
-            回到最新消息
+            <ArrowDown aria-hidden="true" />
+            {notice ?? '回到最新消息'}
           </button>
         )}
       </div>

@@ -332,5 +332,25 @@ if (!process.versions.electron) {
     assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
     assert.equal(sends, 2);
     console.log('Desktop renderer: uncertain delivery, exact history receipt, no replay and next draft verified');
+
+    const appendReply = async (id, content) => {
+      messages.push({ role: 'assistant', content, __openclaw: { id } });
+      await until("!!document.querySelector('.roster [aria-label=重新检查]:enabled')");
+      await script("document.querySelector('.roster [aria-label=重新检查]').click()");
+    };
+    await appendReply('plan', 'Earlier plan\n\n' + 'Check the location.\n\n'.repeat(40));
+    await until("document.querySelector('.timeline').textContent.includes('Earlier plan')");
+    await script("document.querySelector('.timeline').scrollTop -= 600");
+    await until("document.querySelector('.latest')?.textContent === '回到最新消息'");
+    const top = await script("document.querySelector('.timeline').scrollTop");
+    await appendReply('follow-up', 'New arrival');
+    await until("document.querySelector('.latest[aria-live=polite]')?.textContent === '查看新回复'");
+    assert.equal(await script("document.querySelector('.timeline').scrollTop"), top);
+    await script("document.querySelector('.latest').click()");
+    await until("!document.querySelector('.latest')");
+    assert(await script("((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2)(document.querySelector('.timeline'))"));
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
+    assert.equal(sends, 2);
+    console.log('Desktop renderer: visible new reply, stable reading position and return with the draft verified');
   }
 }

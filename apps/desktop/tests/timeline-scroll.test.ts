@@ -1,8 +1,13 @@
 import { expect, it } from 'vitest';
+import type { HistoryMessage } from '../src/model';
+import { withoutDirectiveRows } from '../src/transcript';
+import { buildTurns } from '../src/work';
 import {
   following,
+  hasNewReply,
   preserveReadingPosition,
   TimelineScroll,
+  rememberEnd,
   rememberRow,
   returnToRow,
 } from '../src/timeline-scroll';
@@ -111,4 +116,55 @@ it('uses the height difference if a tool group was replaced while paging', () =>
   area.scrollHeight += 230;
   restore();
   expect(area.scrollTop).toBe(290);
+});
+
+const prompt: HistoryMessage = { id: 'u', role: 'user', text: 'the plan', idempotencyKey: 'send-1' };
+const answer: HistoryMessage = { id: 'a', role: 'assistant', text: 'ready' };
+const visible = new Set<number>();
+
+it('keeps the return cue across a send id swap, additional replies and a chat switch', () => {
+  const end = rememberEnd([{ ...prompt, id: 'local-send-1' }], visible, 1);
+  const first = [prompt, answer];
+  const more = first.concat({ ...answer, id: 'another' });
+  expect(hasNewReply(end, [prompt], visible, 1)).toBe(false);
+  expect(hasNewReply(end, first, visible, 1)).toBe(true);
+  expect(hasNewReply(end, more, visible, 1)).toBe(true);
+  expect(hasNewReply(rememberEnd(first, visible, 1), more, visible, 1)).toBe(true);
+  expect(hasNewReply(rememberEnd(more, visible, 1), more, visible, 1)).toBe(false);
+  expect(JSON.stringify(end)).not.toContain(prompt.text);
+});
+
+it('requires a known line on the same connection and physical conversation', () => {
+  const end = rememberEnd([prompt], visible, 1, 'main');
+  const rows = [prompt, answer];
+  expect(hasNewReply(undefined, rows, visible, 1, 'main')).toBe(false);
+  expect(hasNewReply(end, rows, visible, 2, 'main')).toBe(false);
+  expect(hasNewReply(end, rows, visible, 1, 'reset')).toBe(false);
+  expect(hasNewReply(end, [answer], visible, 1, 'main')).toBe(false);
+  expect(hasNewReply(end, [answer, prompt], visible, 1, 'main')).toBe(false);
+  expect(hasNewReply(end, rows, visible, 1, 'main')).toBe(true);
+  expect(rememberEnd([{ ...answer, temporaryId: true }], visible, 1)).toBeUndefined();
+  expect(hasNewReply(rememberEnd([answer], visible, 1), [{ ...answer, id: 'new-id' }], visible, 1)).toBe(false);
+});
+
+it('ignores narration folded by the shared turn model, system rows and empty directives', () => {
+  const rows = withoutDirectiveRows([
+    prompt,
+    { ...answer, text: 'Checking the plan.' },
+    { id: 'tool', role: 'tool', text: '', tool: { name: 'read', status: 'running' } },
+    { id: 'comment-progress', role: 'system', text: 'Checking' },
+    { ...answer, id: 'empty', text: '::browser-complete{}' },
+  ]);
+  const end = rememberEnd([prompt], visible, 1);
+  const folded = new Set(buildTurns(rows, true).flatMap((turn) => turn.folded));
+  expect(rememberEnd(rows, folded, 1)).toEqual(end);
+  expect(hasNewReply(end, rows, folded, 1)).toBe(false);
+  expect(hasNewReply(end, rows.concat({ ...answer, id: 'empty', text: ' ' }), folded, 1)).toBe(false);
+  const file: HistoryMessage = {
+    id: 'file',
+    role: 'assistant',
+    text: '',
+    attachments: [{ type: 'file', mimeType: 'text/plain', name: 'plan.txt' }],
+  };
+  expect(hasNewReply(end, rows.concat(file), folded, 1)).toBe(true);
 });
