@@ -106,7 +106,10 @@ if (!process.versions.electron) {
     let messages = [old],
       sends = 0,
       unconfirmed,
+      updatedAt,
+      holdHistory = false,
       slow = false;
+    const pendingHistory = [];
     server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     server.on('connection', (socket) => {
       socket.send(
@@ -126,7 +129,7 @@ if (!process.versions.electron) {
             slow = false;
             await wait(4900);
           }
-          payload = { sessions: [{ key }] };
+          payload = { sessions: [{ key, updatedAt }] };
         }
         if (method === 'chat.history') {
           assert.equal(params.sessionKey, key);
@@ -135,8 +138,10 @@ if (!process.versions.electron) {
             sessionId: 'test',
             key,
             hasMore: false,
-            messages: params.messageId ? [old, gap] : messages,
+            messages: params.messageId ? [old, gap] : messages.slice(),
           };
+          if (holdHistory && !params.messageId)
+            await new Promise((resume) => pendingHistory.push(resume));
         }
         if (method === 'chat.send' && params.message === 'check me') {
           sends++;
@@ -181,10 +186,10 @@ if (!process.versions.electron) {
     const view = win.webContents;
     await once(view, 'did-finish-load');
     const script = (source) => view.executeJavaScript(source);
-    const until = async (source) => {
-      const end = Date.now() + 12500;
+    const until = async (source, timeout = 12500) => {
+      const end = Date.now() + timeout;
       do {
-        if (await script(source)) return;
+        if (typeof source === 'function' ? source() : await script(source)) return;
         await wait(50);
       } while (Date.now() < end);
       throw Error('Renderer did not reach expected state: ' + source);
@@ -376,14 +381,50 @@ if (!process.versions.electron) {
     await script("document.querySelector('.timeline').scrollTop -= 600");
     await until("document.querySelector('.latest')?.textContent === '回到最新消息'");
     const top = await script("document.querySelector('.timeline').scrollTop");
+    const unread = "!!document.querySelector('.entry [aria-label=未读]')";
+    updatedAt = Date.now();
     await appendReply('follow-up', 'New arrival');
     await until("document.querySelector('.latest[aria-live=polite]')?.textContent === '查看新回复'");
     assert.equal(await script("document.querySelector('.timeline').scrollTop"), top);
+    assert(await script(unread));
     await script("document.querySelector('.latest').click()");
     await until("!document.querySelector('.latest')");
+    await until('!(' + unread + ')');
     assert(await script("((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 2)(document.querySelector('.timeline'))"));
     assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
     assert.equal(sends, 2);
     console.log('Desktop renderer: visible new reply, stable reading position and return with the draft verified');
+
+    // The narrow inbox keeps the same conversation mounted, hidden by CSS.
+    const displayed = (text) =>
+      "document.querySelector('.timeline').textContent.includes(" + JSON.stringify(text) + ")";
+    await script("document.querySelector('.conversation').style.display = 'none'");
+    updatedAt = Date.now();
+    await appendReply('inbox', 'While in the inbox');
+    await until(displayed('While in the inbox'));
+    assert(await script(unread));
+    await script("document.querySelector('.conversation').style.display = ''");
+    await until('!(' + unread + ')', 2500);
+
+    // Release a prior history after the list announces another arrival.
+    // Keep the current response in flight until the old one is rendered.
+    holdHistory = true;
+    await appendReply('earlier', 'Earlier history');
+    await until(() => pendingHistory.length === 1);
+    updatedAt++;
+    await appendReply('later', 'Newest reply');
+    await until(unread);
+    pendingHistory.shift()();
+    await until(() => pendingHistory.length === 1);
+    await until(displayed('Earlier history'));
+    assert.equal(await script(displayed('Newest reply')), false);
+    assert(await script(unread));
+    holdHistory = false;
+    pendingHistory.shift()();
+    await until(displayed('Newest reply'));
+    await until('!(' + unread + ')');
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
+    assert.equal(sends, 2);
+    console.log('Desktop renderer: unread until the current history is visible, including reopening the same pane');
   }
 }
