@@ -67,6 +67,18 @@ describe('local chat outline', () => {
     expect(stepOutline([], target.search!, -1)).toBeUndefined();
   });
 
+  it('searches the visible attribution, quote and note, but validates the original message before navigating', () => {
+    const text = '🌿 Park\r\n> First\r\n> Park walk\r\n\r\nPark again';
+    const message = row('q', text, { role: 'user' });
+    const entries = chatOutline([message], 'Kite', 'You');
+    const hits = findOutline(entries, 'park').results.map(result => outlineDestination(result, 'park'));
+    expect(entries[0].source).toBe('🌿 Park\nFirst\nPark walk\nPark again');
+    expect(findOutline(entries, '>').results).toHaveLength(0);
+    expect(hits.map(hit => hit.start)).toEqual([24, 14, 3]);
+    expect(hits.every(hit => isOutlineTarget(message, hit))).toBe(true);
+    expect(isOutlineTarget(row('q', entries[0].source, { role: 'user' }), hits[0])).toBe(false);
+  });
+
   it('keeps the latest 500 occurrences across messages and reports overflow only if necessary', () => {
     const entries = chatOutline([row('old', 'y'), row('new', 'y'.repeat(500))], 'Agent', 'You');
     const { results, more } = findOutline(entries, 'Y');

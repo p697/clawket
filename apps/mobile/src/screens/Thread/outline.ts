@@ -1,5 +1,6 @@
 import { literalMatches, matchExcerpt, MAX_CHAT_MATCHES, stepChatMatch, type MatchExcerpt } from '../../chat/text-matches';
 import { isIncomingParticipant, messageSenderLabel } from '../../chat/messageAttribution';
+import { visibleQuote } from '../../chat/messageQuote';
 import { nextFence } from '../../utils/markdown-fence';
 import type { ThreadTimelineItem } from './model';
 
@@ -70,7 +71,7 @@ export function chatOutline(rows: readonly ThreadTimelineItem[], agent: string, 
     const author = message.role === 'assistant' ? agent
       : isIncomingParticipant(message) && attribution ? messageSenderLabel(attribution) : self;
     const headings = message.role === 'assistant' ? replyHeadings(text) : [];
-    const intro = text.slice(0, headings[0]?.offset);
+    const intro = message.role === 'user' ? visibleQuote(text)?.plain ?? text : text.slice(0, headings[0]?.offset);
     const startsWithHeading = headings.length > 0 && !intro.trim();
     if (!startsWithHeading) {
       entries.push({

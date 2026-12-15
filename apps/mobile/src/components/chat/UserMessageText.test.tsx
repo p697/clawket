@@ -173,6 +173,36 @@ it('folds short-character multiline messages and updates only the affected row',
   expect(view.getByTestId('user-message-text-prompt').props.numberOfLines).toBeUndefined();
 });
 
+it('locates repeated hits inside the displayed quote and the comment despite their independent layout', () => {
+  const text = '🌿 Park\r\n> First\r\n> Park walk\r\n\r\nPark again';
+  const onPosition = jest.fn();
+  const tree = (start: number) => <UserMessageText {...props()} text={text}
+    find={{ start, end: start + 4, inverse: 'black', onPosition }} />;
+  const view = render(tree(24));
+  measure(view, 1);
+  fireEvent(view.getByTestId('user-message-quote-measure-prompt', { includeHiddenElements: true }),
+    'textLayout', { nativeEvent: { lines: [{}, {}, {}] } });
+  const block = (name: string) => view.getByTestId('user-message-' + name + '-prompt');
+  const layout = (name: string, y: number) => fireEvent(block(name), 'layout', { nativeEvent: { layout: { y } } });
+  expect(view.getByTestId('user-message-hit').props.children).toBe('Park');
+  expect(block('quote').props.numberOfLines).toBeUndefined();
+  fireEvent(block('text'), 'textLayout', { nativeEvent: { lines: [{ text: 'Park again', y: 0 }] } });
+  expect(onPosition).not.toHaveBeenCalled();
+  layout('text', 176);
+  expect(onPosition).toHaveBeenLastCalledWith(176);
+  view.rerender(tree(14));
+  expect(view.getByTestId('user-message-hit').props.children).toBe('Park');
+  layout('quote', 32);
+  fireEvent(block('quote'), 'textLayout', { nativeEvent: { lines: [{ text: 'First\n', y: 0 }, { text: 'Park', y: 20 }] } });
+  expect(onPosition).toHaveBeenLastCalledWith(52);
+  view.rerender(tree(3));
+  expect(view.getByTestId('user-message-hit').props.children).toBe('Park');
+  fireEvent(block('source'), 'textLayout', { nativeEvent: { lines: [{ text: '🌿 Park', y: 0 }] } });
+  expect(onPosition).toHaveBeenLastCalledWith(0);
+  press(view);
+  expect(block('quote').props.numberOfLines).toBe(2);
+});
+
 it('reveals a match below the fold once, locates its actual line and still allows manual collapse', () => {
   const onPosition = jest.fn();
   const text = 'one\ntwo\nthree\nfour\nfive\nsix\n🌿 Shanghai';

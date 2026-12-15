@@ -1,8 +1,8 @@
 import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type TextLayoutEventData, type NativeSyntheticEvent } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type TextLayoutEventData, type NativeSyntheticEvent } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
-import { QUOTE_PREVIEW_LINES, quotedMessage } from '../../chat/messageQuote';
+import { QUOTE_PREVIEW_LINES, visibleQuote } from '../../chat/messageQuote';
 import { ControlSize, FontSize, FontWeight, LineHeight, Space } from '../../theme/tokens';
 
 export const USER_MESSAGE_PREVIEW_LINES = 6;
@@ -66,7 +66,7 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
   const fallbackStore = useMemo(createDisclosureStore, []);
   const store = context?.store ?? fallbackStore;
   const { t } = useTranslation('chat');
-  const quoted = useMemo(() => quotedMessage(text), [text]);
+  const quoted = useMemo(() => visibleQuote(text), [text]);
   const note = quoted?.note ?? text;
   const quoteSize = Math.round(fontSize * FontSize.secondary / FontSize.body);
   const quoteStyle = useMemo(() => [textStyle, {
@@ -92,6 +92,37 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
     revealed.current = find.onPosition;
     if (!disclosure.expanded) store.write(id, { ...disclosure, expanded: true });
   }, [disclosure, find, id, store]);
+  // A quote's source, reference and note each start at their own native y.
+  // Either layout event can arrive first. Only measure the selected block.
+  const hit = find && find.end > find.start && disclosure && (!long || expanded) ? find : undefined;
+  const position = useMemo(() => {
+    if (!hit) return;
+    const { start, end, onPosition } = hit;
+    const offset = !quoted || start < quoted.referenceAt ? 0
+      : start < quoted.noteAt ? quoted.referenceAt : quoted.noteAt;
+    let blockTop: number | undefined = offset ? undefined : 0;
+    let lineTop: number | undefined;
+    const report = () => {
+      if (blockTop !== undefined && lineTop !== undefined) onPosition(blockTop + lineTop);
+    };
+    return { offset, start: start - offset, end: end - offset, events: {
+      onLayout: (event: LayoutChangeEvent) => { blockTop = event.nativeEvent.layout.y; report(); },
+      onTextLayout: (event: NativeSyntheticEvent<TextLayoutEventData>) => {
+        let length = 0;
+        for (const line of event.nativeEvent.lines) {
+          length += line.text.length;
+          if (length > start - offset) { lineTop = line.y; report(); break; }
+        }
+      },
+    } };
+  }, [hit?.start, hit?.end, hit?.onPosition, quoted]);
+  const highlight = (body: string, at: number) => {
+    if (!hit || !position || position.offset !== at) return body;
+    const { start, end } = position;
+    return <>{body.slice(0, start)}<Text testID="user-message-hit"
+      style={{ backgroundColor: color, color: hit.inverse }}>{body.slice(start, end)}</Text>{body.slice(end)}</>;
+  };
+  const noteAt = quoted?.noteAt ?? 0;
   // The quote and the comment wrap independently. A single disclosure opens
   // both. Ignore delayed probes for a recycled row or a different text size.
   const probes = useRef<{ measurement: Measurement; note?: boolean; reference?: boolean } | null>(null);
@@ -121,19 +152,23 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
       {quoted ? (
         <View style={[styles.quote, { borderStartColor: color }]}>
           {quoted.source ? <Text testID={`user-message-source-${id}`} selectable={selectable}
-            style={[quoteStyle, styles.source]}>{quoted.source}</Text> : null}
+            key={position?.offset === 0 ? hit?.start : undefined} {...(position?.offset === 0 ? position.events : {})}
+            style={[quoteStyle, styles.source]}>{highlight(quoted.source, 0)}</Text> : null}
           <Text testID={`user-message-quote-${id}`} selectable={selectable} style={quoteStyle}
+            key={position?.offset === quoted.referenceAt ? hit?.start : undefined}
+            {...(position?.offset === quoted.referenceAt ? position.events : {})}
             accessibilityActions={onLongPress ? [{ name: 'longpress' }] : undefined}
             onAccessibilityAction={onLongPress ? event => { if (event.nativeEvent.actionName === 'longpress') onLongPress(); } : undefined}
             textBreakStrategy="simple" numberOfLines={expanded ? undefined : QUOTE_PREVIEW_LINES}
-            ellipsizeMode="tail">{quoted.reference}</Text>
+            ellipsizeMode="tail">{highlight(quoted.reference, quoted.referenceAt)}</Text>
         </View>
       ) : null}
       <Text testID={`user-message-text-${id}`} selectable={selectable} style={textStyle}
+        key={position?.offset === noteAt ? hit?.start : undefined} {...(position?.offset === noteAt ? position.events : {})}
         accessibilityActions={onLongPress ? [{ name: 'longpress' }] : undefined}
         onAccessibilityAction={onLongPress ? event => { if (event.nativeEvent.actionName === 'longpress') onLongPress(); } : undefined}
         textBreakStrategy="simple" numberOfLines={expanded || disclosure?.long === false ? undefined : USER_MESSAGE_PREVIEW_LINES} ellipsizeMode="tail">
-        {note}{long ? null : metaSpacer}
+        {highlight(note, noteAt)}{long ? null : metaSpacer}
       </Text>
       {!disclosure ? <Text testID={`user-message-measure-${id}`} accessible={false} accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants" pointerEvents="none"
