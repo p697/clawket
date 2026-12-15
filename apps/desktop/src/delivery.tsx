@@ -25,6 +25,7 @@ export function PendingDelivery({
   const [copyStatus, copy] = useState('');
   const unknown = draft.receipt === 'unknown';
   const checking = result === 'checking';
+  const hasDraft = !!(draft.text || draft.image || draft.quote);
   const action = result && !checking ? '再次核对' : '核对上一条';
   const status = !unknown
     ? '上一条未发送'
@@ -63,21 +64,24 @@ export function PendingDelivery({
   return (
     <>
       <div className="note prior">
-        <span role="status">{feedback}</span>
+        <span role="status">
+          {feedback}
+          {hasDraft && ' · 草稿暂不能发送'}
+        </span>
         <div className="priorActions">
           {unknown && checkButton()}
-          {!unknown && !draft.text && !draft.image && !draft.quote && (
+          {!unknown && !hasDraft && (
             <button disabled={busy} onClick={restore}>
               放回输入框
             </button>
           )}
           <button aria-haspopup="dialog" onClick={() => show('details')}>
-            查看详情 <ChevronRight aria-hidden="true" />
+            处理上一条 <ChevronRight aria-hidden="true" />
           </button>
         </div>
       </div>
       {panel === 'details' && (
-        <Popup title="上一条消息" close={() => show(undefined)}>
+        <Popup title="处理上一条消息" close={() => show(undefined)}>
           <p role="status">{feedback}</p>
           <pre>{draft.echo?.text}</pre>
           {draft.echo?.image && <p>含图片 · {draft.echo.image.name || '附件'}</p>}
@@ -95,17 +99,20 @@ export function PendingDelivery({
             {copyStatus || '复制文字'}
           </button>
           <p>
-            {unknown
-              ? '核对不会重发。要继续发送下一条，可以移除这份暂存。'
-              : '可以复制这条消息。输入框为空时，也可以放回编辑。'}
+            {unknown && '核对不会重发。'}
+            {hasDraft
+              ? '移除上一条暂存后，当前草稿会保留。'
+              : unknown
+                ? '移除上一条暂存后，可发送新消息。'
+                : '可以放回输入框继续编辑。'}
           </p>
-          <div className="actions">
+          <div className="actions priorChoices">
             <button disabled={busy || checking} onClick={() => show('removing')}>
-              移除暂存
+              移除上一条暂存
             </button>
             {unknown ? (
               checkButton(true)
-            ) : !draft.text && !draft.image && !draft.quote ? (
+            ) : !hasDraft ? (
               <button className="primary" disabled={busy} onClick={restore}>
                 放回输入框
               </button>

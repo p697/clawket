@@ -3102,6 +3102,9 @@ dialog .checkAgain {
   width: 15px;
   height: 15px;
 }
+.priorChoices button {
+  flex-basis: auto;
+}
 @media (pointer: coarse) {
   .priorActions button,
   .copyPrevious {
