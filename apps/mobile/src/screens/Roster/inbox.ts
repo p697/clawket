@@ -1,6 +1,8 @@
 import { HUMAN_SESSION_KINDS, sessionActivityAt, type SessionDescriptor } from '@clawket/agent-protocol';
 import type { ConnectionRuntimeSnapshot, RosterConnectionGroup, WatchedConnection } from '../../connection';
 import { conversationSource, isFreeConversation } from '../../utils/session-preview';
+import { recipientLabels } from '../../chat/recipientLabels';
+import { numberedAgent, rosterAgentKey, rosterAgentNumbers } from '../../chat/rosterLabels';
 import { sessionTitle, type RosterDisplayRow, type RosterModelOptions } from './model';
 
 export type InboxTab = 'chats' | 'needs' | 'working' | 'updates' | 'agents' | 'drafts';
@@ -53,7 +55,8 @@ const inboxChatKey = (connectionId: string, agentId: string, key: string) =>
 
 /** A view of the existing roster, never a reason to activate an adapter or acknowledge a message. */
 export function buildInbox(groups: readonly RosterConnectionGroup[], options: InboxOptions): Inbox {
-  const chats: RosterDisplayRow[] = [];
+  const rows: RosterDisplayRow[] = [];
+  const agentNumber = rosterAgentNumbers(groups);
   const seen = new Set<string>();
   const watched = new Map(options.watched?.map(item => [item.connectionId, item]));
   const manual = !options.fullHistory && options.manualSessions?.length
@@ -91,10 +94,11 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
         const context = conversationSource({
           project: session.project?.name, agent: agent.name, connection: connection.label, showAgent: !primary,
         });
-        chats.push({
+        rows.push({
           key, kind: 'conversation', connectionId: connection.id, backendKind: connection.backendKind,
           agentId: agent.agentId, sessionKey: session.key, sessionKind: session.kind,
           name: title || session.key, avatarName: agent.name, emoji: agent.emoji, avatarUrl: agent.avatarUrl,
+          agentNumber: agentNumber(connection.id, agent.agentId),
           context, connectionLabel: connection.label.trim(),
           sessionPinned: session.allowedActions.pin && pins.has(session.key),
           preview: session.preview, lastActivityAt: sessionActivityAt(session),
@@ -105,6 +109,16 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
       }
     }
   }
+  // Label before filtering: Unread, Drafts and the Companion must agree with All.
+  const labels = recipientLabels(rows, row => row.name === row.sessionKey ? '' : row.name, inboxAgentName, row => row.key);
+  const chats = rows.map(row => {
+    const label = labels.get(row);
+    const recipient = [
+      label?.ordinal && '#' + label.ordinal,
+      row.name === row.avatarName && !label?.ordinal ? row.agentNumber && '#' + row.agentNumber : label?.text,
+    ].filter(Boolean).join(' · ');
+    return recipient ? { ...row, recipient } : row;
+  });
   chats.sort((a, b) => Number(Boolean(b.sessionPinned)) - Number(Boolean(a.sessionPinned))
     || (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0) || a.key.localeCompare(b.key));
   const needs = chats.filter(item => Boolean(item.attention));
@@ -122,7 +136,11 @@ export type InboxAgent = Readonly<{
 }>;
 
 export function inboxAgentKey(row: RosterDisplayRow): string {
-  return JSON.stringify([row.connectionId, row.agentId]);
+  return rosterAgentKey(row.connectionId, row.agentId);
+}
+
+export function inboxAgentName(row: RosterDisplayRow): string {
+  return numberedAgent(row.avatarName || row.name, row.agentNumber);
 }
 
 /** Preserve positions during live activity, even when the most recent chat changes. */

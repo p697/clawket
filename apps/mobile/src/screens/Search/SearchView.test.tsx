@@ -254,6 +254,24 @@ describe('SearchView', () => {
     expect(onSelectResult).toHaveBeenCalledWith(expect.objectContaining({ kind: 'agent' }));
   });
 
+  it('keeps a namesake number with the Agent across conversations, internal keys and saved messages', () => {
+    const agent = { agentName: 'Aoi', agentNumber: 2 };
+    const view = render(<SearchView {...props({
+      query: 'guide',
+      sections: [{ kind: 'sessions', results: [
+        result('session', { id: 'a', title: 'agent:a:secret', sessionKey: 'agent:a:secret', ...agent }),
+        result('session', { id: 'b', title: 'Weekend market', subtitle: 'Draft · Studio', draft: true, ...agent }),
+        result('session', { id: 'c', title: 'Aoi', subtitle: 'Studio', ...agent }),
+      ] }, { kind: 'favorites', results: [result('favorite', { id: 'd', title: 'Trip', ...agent })] }],
+    })} />);
+    expect(view.getByTestId('search-result-session-a').props.accessibilityLabel).toBe('New session, Aoi #2');
+    expect(view.getByTestId('search-result-session-b').props.accessibilityLabel).toBe('Weekend market, Aoi #2, Draft · Studio');
+    expect(view.getByTestId('search-result-session-c').props.accessibilityLabel).toBe('Aoi #2');
+    expect(view.getByTestId('search-result-favorite-d').props.accessibilityLabel).toBe('Trip, Aoi #2');
+    expect(view.getAllByText('#2')).toHaveLength(4);
+    expect(view.queryByText('agent:a:secret')).toBeNull();
+  });
+
   it('includes the draft and Agent in the spoken result for identical conversation titles', () => {
     const view = render(<SearchView {...props({
       query: 'draft',

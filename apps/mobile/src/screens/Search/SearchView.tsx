@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { numberedAgent } from '../../chat/rosterLabels';
 import {
   Pressable,
   ScrollView,
@@ -163,29 +164,56 @@ function SearchResultRow({
   // Session titles read as in the Session Panel and Thread header: a scheduled run drops the
   // Gateway's English `Automation:` prefix and an untitled session never shows its internal key.
   const title = result.kind === 'session' ? displaySessionTitle(result, t) : result.title;
+  const agentContext = result.agentNumber && result.agentName && result.agentName !== title
+    ? result.agentName : undefined;
+  const spokenTitle = agentContext
+    ? [title || fallbackTitle, numberedAgent(agentContext, result.agentNumber)].join(', ')
+    : numberedAgent(title || fallbackTitle, result.agentNumber);
 
   return (
     <Pressable
       testID={`search-result-${result.kind}-${result.id}`}
       accessibilityRole="button"
       accessibilityLabel={(result.kind === 'session' || result.kind === 'agent') && result.draft
-        ? [title || fallbackTitle, secondary].filter(Boolean).join(', ') : title || fallbackTitle}
+        ? [spokenTitle, secondary].filter(Boolean).join(', ') : spokenTitle}
       onPress={onPress}
       style={({ pressed }) => [styles.resultRow, pressed ? themedStyles.resultPressed : null]}
     >
       <SearchResultLeading result={result} />
       <View style={styles.resultCopy}>
-        <HighlightedText
-          value={title || fallbackTitle}
-          query={query}
-          style={[styles.resultTitle, { color: theme.colors.ink }]}
-        />
-        {secondary ? (
+        <View style={styles.titleLine}>
           <HighlightedText
-            value={secondary}
+            value={title || fallbackTitle}
             query={query}
-            style={[styles.resultSubtitle, { color: theme.colors.inkSecondary }]}
+            style={[styles.resultTitle, { color: theme.colors.ink }]}
           />
+          {result.agentNumber && !agentContext ? (
+            <Text numberOfLines={1} style={[styles.resultSubtitle, { color: theme.colors.inkSecondary }]}>
+              #{result.agentNumber}
+            </Text>
+          ) : null}
+        </View>
+        {secondary || agentContext ? (
+          <View style={styles.titleLine}>
+            {agentContext ? (
+              <>
+                <Text numberOfLines={1} ellipsizeMode="middle"
+                  style={[styles.resultSubtitle, styles.detail, secondary ? styles.context : null, { color: theme.colors.inkSecondary }]}>
+                  {agentContext}
+                </Text>
+                <Text numberOfLines={1} style={[styles.resultSubtitle, { color: theme.colors.inkSecondary }]}>
+                  #{result.agentNumber}
+                </Text>
+              </>
+            ) : null}
+            {secondary ? (
+              <HighlightedText
+                value={agentContext ? `· ${secondary}` : secondary}
+                query={query}
+                style={[styles.resultSubtitle, styles.detail, { color: theme.colors.inkSecondary }]}
+              />
+            ) : null}
+          </View>
         ) : null}
       </View>
       <View style={styles.resultTail}>
@@ -615,7 +643,11 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  titleLine: { flexDirection: 'row', gap: Space.xs, alignItems: 'center' },
+  context: { maxWidth: '48%' },
+  detail: { flexShrink: 1 },
   resultTitle: {
+    flexShrink: 1,
     fontSize: FontSize.body,
     lineHeight: LineHeight.body,
     fontWeight: FontWeight.semibold,

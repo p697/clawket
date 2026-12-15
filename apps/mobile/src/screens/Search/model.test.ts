@@ -160,6 +160,21 @@ function buildInput() {
 }
 
 describe('global Search model', () => {
+  it('keeps the same Agent number when the search narrows to one connection', () => {
+    const input = buildInput();
+    const query = 'launch agent #2';
+    const rows = buildSearchModel({ ...input, query, roster: [...input.roster].reverse() })
+      .sections.flatMap(section => section.results);
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.some(row => row.kind === 'agent')).toBe(true);
+    expect(rows.some(row => row.kind === 'session')).toBe(true);
+    for (const row of rows) {
+      expect(row).toMatchObject({ connectionId: 'travel', agentId: 'main', agentNumber: 2, agentName: 'Launch Agent' });
+      if (row.kind === 'session') expect(row.subtitle).toBe('Travel server');
+    }
+    expect(buildSearchModel({ ...input, query, roster: [input.roster[1]] }).availableResultCount).toBe(0);
+  });
+
   it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model'] as const)(
     'returns one matching draft in the supported %s search section',
     backend => {
@@ -191,7 +206,7 @@ describe('global Search model', () => {
     }).sections.flatMap(section => section.results).filter(row => row.kind === 'session');
     for (const query of ['草稿', 'drafts', 'Draft']) {
       expect(search(query)).toMatchObject([{ connectionId: 'home', agentId: 'peer', sessionKey: item.key,
-        source: 'live', draft: true, subtitle: '草稿 · Launch Agent · Home server' }]);
+        source: 'live', draft: true, agentName: 'Launch Agent', agentNumber: 2, subtitle: '草稿 · Home server' }]);
     }
     expect(search('草稿', false)).toHaveLength(0);
     expect(search('Launch').filter(row => row.connectionId === 'home')).toHaveLength(2);

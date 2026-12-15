@@ -14,6 +14,7 @@ import { useAppTheme } from '../../theme';
 import { Alert, Keyboard, Text, View } from 'react-native';
 import { createReplyConversation, replyConversationDraft } from '../../services/reply-conversation';
 import { readSkillDraft } from '../../chat/skill-draft';
+import { rosterAgentNumbers } from '../../chat/rosterLabels';
 import { ManualSessions, useManualSession } from '../../services/manual-sessions';
 import { FreshSessions } from '../../services/fresh-sessions';
 import { StorageService } from '../../services/storage';
@@ -470,6 +471,8 @@ function ThreadScreenContent({
     analyticsOpenedKeyRef.current = openedKey;
     analyticsEvents.threadOpened({ backend: analyticsBackend, kind, from });
   }, [analyticsBackend, connectionId, currentSession?.kind, from, sessionKey]);
+  const agentNumber = useMemo(() => rosterAgentNumbers(connections.roster)(connectionId, agentId),
+    [connections.roster, connectionId, agentId]);
   const currentRosterAgent = connections.roster
     .find((group) => group.connection.id === connectionId)
     ?.agents.find((candidate) => candidate.agent.agentId === agentId)
@@ -1067,6 +1070,7 @@ function ThreadScreenContent({
         onOpenModelPicker={!sessionPreview && capabilities.models ? () => { controller.composerRef.current?.blur(); Keyboard.dismiss(); controller.openModelPicker(); } : undefined}
         agentId={agentId}
         agentName={agentName}
+        agentNumber={agentNumber}
         sessionKey={controller.sessionKey ?? sessionKey}
         scrollToBottomRequestAt={controller.scrollToBottomRequestAt}
         messageSubmittedAt={controller.messageSubmittedAt}

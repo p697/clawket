@@ -2,6 +2,7 @@ import type { RunActivity } from '../../connection/run-activity';
 import { sessionActivityAt, type BackendKind, type SessionDescriptor } from '@clawket/agent-protocol';
 import { compareAgentSummaries, type RosterConnectionGroup } from '../../connection';
 import { formatPreviewLine } from '../../utils/chat-message';
+import { rosterAgentNumbers } from '../../chat/rosterLabels';
 
 export type RosterDisplayRow = Readonly<{
   key: string;
@@ -17,6 +18,9 @@ export type RosterDisplayRow = Readonly<{
   connectionLabel?: string;
   sessionPinned?: boolean;
   avatarName?: string;
+  /** Display hints only. Keep the original name for edits, avatars and navigation. */
+  agentNumber?: number;
+  recipient?: string;
   emoji?: string;
   avatarUrl?: string;
   preview?: string;
@@ -135,6 +139,7 @@ export function buildRosterRows(
 ): ReadonlyArray<RosterDisplayRow> {
   const canAccessAgent = options.canAccessAgent ?? (() => true);
   const rows: RosterDisplayRow[] = [];
+  const agentNumber = rosterAgentNumbers(groups);
 
   const agents = groups.flatMap((group) => group.agents.map((summary) => ({ group, summary })));
   agents.sort((left, right) => (
@@ -160,6 +165,7 @@ export function buildRosterRows(
       sessionKey: agent.mainSessionKey,
       name: agent.name,
       avatarName: agent.name,
+      agentNumber: agentNumber(group.connection.id, agent.agentId),
       ...(agent.emoji ? { emoji: agent.emoji } : {}),
       ...(agent.avatarUrl ? { avatarUrl: agent.avatarUrl } : {}),
       ...optionalPreview(summary.preview),

@@ -51,6 +51,7 @@ export type RosterRowProps = Readonly<{
   compact?: boolean;
   agentId: string;
   name: string;
+  recipient?: string;
   draftLabel?: string;
   avatarName?: string;
   preview: string;
@@ -91,6 +92,7 @@ export function RosterRow({
   compact = false,
   agentId,
   name,
+  recipient,
   draftLabel,
   avatarName,
   preview,
@@ -207,6 +209,12 @@ export function RosterRow({
             <Text style={[styles.name, { color: theme.colors.ink }]} numberOfLines={1}>
               {name}
             </Text>
+            {recipient ? (
+              <Text testID={testID ? `${testID}-recipient` : undefined} numberOfLines={1} ellipsizeMode="middle"
+                maxFontSizeMultiplier={1.3} style={[styles.recipient, { color: theme.colors.inkSecondary }]}>
+                {recipient}
+              </Text>
+            ) : null}
             {compact && pin}
             {draftLabel && compact && !cached && !locked ? (
               <Text testID={testID ? `${testID}-draft` : undefined} numberOfLines={1} maxFontSizeMultiplier={1.3}
@@ -302,6 +310,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Space.xs,
   },
+  recipient: { maxWidth: '42%', fontSize: FontSize.caption, lineHeight: LineHeight.caption },
   draft: {
     maxWidth: '44%',
     paddingHorizontal: Space.sm,

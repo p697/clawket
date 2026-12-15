@@ -500,6 +500,40 @@ describe('RosterScreen', () => {
     expect(mockProbeActive).not.toHaveBeenCalled();
   });
 
+  it('keeps identical faces, unread chats and the open action tied to their original Agent', () => {
+    const people = ['west', 'east'].map(id => ({ ...agent('live', id), name: 'Aoi', emoji: '☕' }));
+    const base = group('live', 'live', people);
+    const peopleWithChats = base.agents.map(row => ({
+      ...row, unreadSessionKeys: [row.agent.mainSessionKey],
+      sessions: [row.sessions[0]!, session('live', row.agent.agentId, 'weekend', { title: 'Market', kind: 'direct' })],
+    }));
+    mockRoster = [{ ...base, agents: peopleWithChats }];
+    mockConnections = snapshot({ roster: mockRoster });
+    const screen = props({ isPro: true, onOpenRow: jest.fn() });
+    const view = render(<RosterScreen {...screen} />);
+    const market = (id: string) => `roster-row-chat:["live","${id}","weekend"]`;
+    expect(view.getByTestId('inbox-agent-0').props.accessibilityLabel).toContain('Aoi #1');
+    expect(view.getByTestId('inbox-agent-1').props.accessibilityLabel).toContain('Aoi #2');
+    expect(view.getByTestId(market('west') + '-recipient').props.children).toBe('Aoi #2');
+    expect(view.getByTestId(market('east') + '-recipient').props.children).toBe('Aoi #1');
+    fireEvent.press(view.getByTestId('inbox-agent-1'));
+    expect(view.queryByTestId('roster-title')).toBeNull();
+    expect(view.getByTestId('inbox-clear-agent').props.accessibilityLabel).toContain('Aoi #2');
+    expect(view.queryByTestId(market('east'))).toBeNull();
+    mockRoster = [{ ...base, agents: [...peopleWithChats].reverse() }];
+    mockConnections = snapshot({ roster: mockRoster });
+    view.rerender(<RosterScreen {...screen} />);
+    expect(view.getByTestId('inbox-agent-1').props.accessibilityState.selected).toBe(true);
+    expect(screen.onOpenRow).not.toHaveBeenCalled();
+    fireEvent.press(view.getByTestId(market('west')));
+    expect(screen.onOpenRow).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'west', sessionKey: 'weekend' }));
+    fireEvent.press(view.getByTestId('inbox-updates'));
+    fireEvent.press(view.getByTestId('inbox-clear-agent'));
+    expect(view.getByTestId('inbox-updates').props.accessibilityState.selected).toBe(true);
+    expect(view.queryByTestId('inbox-clear-agent')).toBeNull();
+    expect(screen.onOpenRow).toHaveBeenCalledTimes(1);
+  });
+
   it('hides drafts immediately when access, the connection, or the selected Agent changes', async () => {
     const activeAdapter = { connection: connection('live'), state: 'ready',
       capabilities: { chat: true } } as unknown as ConnectionRuntimeSnapshot['activeAdapter'];
@@ -568,6 +602,7 @@ describe('RosterScreen', () => {
     fireEvent.press(view.getByTestId('roster-compose'));
     expect(mockCreateSession).not.toHaveBeenCalled();
     expect(view.queryByTestId('roster-create-builder')).toBeNull();
+    expect(view.getByTestId('roster-create-face-main')).toBeTruthy();
     const target = view.getByTestId('roster-create-main');
     await act(async () => { fireEvent.press(target); fireEvent.press(target); });
     expect(mockCreateSession).toHaveBeenCalledTimes(1);
@@ -635,14 +670,14 @@ describe('RosterScreen', () => {
     const view = render(<RosterScreen {...screenProps} />);
 
     expect(view.queryByTestId('inbox-needs')).toBeNull();
-    expect(view.getByText('Main is working')).toBeTruthy();
+    expect(view.getByText('Main #2 is working')).toBeTruthy();
     fireEvent.press(view.getByTestId('inbox-butler'));
     expect(onOpenRow).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'studio', sessionKey: 'build' }));
 
     // The active connection dropping does not silence a computer that is still connected.
     mockConnections = snapshot({ roster: mockRoster, connections, watchedConnections, activeState: 'reconnecting', recovering: true });
     view.rerender(<RosterScreen {...screenProps} />);
-    expect(view.getByText('Main is working')).toBeTruthy();
+    expect(view.getByText('Main #2 is working')).toBeTruthy();
 
     // A saved copy of the same computer is not news.
     mockRoster = [live, studio('cache')];
@@ -742,7 +777,7 @@ describe('RosterScreen', () => {
     const onOpenRow = jest.fn();
     const view = render(<RosterScreen {...props({ isPro: true, onOpenRow })} />);
     const cachedFilter = view.getByTestId('inbox-agent-0');
-    expect(cachedFilter.props.accessibilityLabel).toBe('Main · cached');
+    expect(cachedFilter.props.accessibilityLabel).toBe('Main #1 · cached');
     expect(view.getByTestId('inbox-agent-1').props.accessibilityLabel).toContain('Unread messages');
     fireEvent.press(cachedFilter);
     expect(view.queryByText('Live a')).toBeNull();
@@ -841,7 +876,7 @@ describe('RosterScreen', () => {
     expect(view.queryByTestId('roster-row-agent:cached:main-attention')).toBeNull();
     expect(view.queryByTestId('roster-row-agent:cached:builder-unread')).toBeNull();
     expect(view.getByTestId('roster-row-agent:cached:main').props.accessibilityLabel).toBe(
-      'Main, 1h ago, Last synced just now',
+      'Main, #1, 1h ago, Last synced just now',
     );
     expect(view.queryByTestId('roster-row-agent:cached:main-avatar-working-ring')).toBeNull();
 
@@ -900,7 +935,7 @@ describe('RosterScreen', () => {
     expect(view.getByTestId('roster-row-agent:live:builder').props.accessibilityLabel)
       .toBe('Builder, Connected, 1h ago, Unread messages');
     expect(view.getByTestId('roster-row-agent:other:main').props.accessibilityLabel)
-      .toBe('Main, 1h ago, Last synced just now');
+      .toBe('Main, #2, 1h ago, Last synced just now');
 
     // The recovery window serves live rows from cache and keeps the dot steady.
     mockRoster = [group('live', 'cache', [agent('live', 'main'), agent('live', 'builder')]), mixed()[1]];
@@ -1024,9 +1059,9 @@ describe('RosterScreen', () => {
     expect(proStyle.position).toBeUndefined();
     expect(pro.parent?.parent?.props.testID ?? pro.parent?.props.testID).not.toBe('roster-account');
     const header = view.getByTestId('roster-header');
-    const accountGroup = header.props.children[0];
-    expect(accountGroup.props.children[0].props.testID).toBe('roster-account');
-    expect(accountGroup.props.children[1].props.testID).toBe('roster-pro');
+    const accountActions = header.props.children[0].props.children.filter(Boolean);
+    expect(accountActions[0].props.testID).toBe('roster-account');
+    expect(accountActions[1].props.testID).toBe('roster-pro');
     fireEvent.press(view.getByTestId('roster-account'));
     fireEvent.press(view.getByTestId('roster-pro'));
     expect(onOpenAccount).toHaveBeenCalledTimes(1);

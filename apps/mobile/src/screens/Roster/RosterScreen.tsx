@@ -21,6 +21,7 @@ import {
   SquarePen,
   Settings2,
   UserRound,
+  X,
 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -75,8 +76,9 @@ import { NewChatSheet, chatTargets } from './NewChatSheet';
 import { buildButler } from './butler';
 import { buildInbox, inboxAgents, inboxSources, scopeInbox, type InboxTab } from './inbox';
 import { useComposerDraftPresence } from '../../services/composer-drafts';
+import { rosterAgentNumbers } from '../../chat/rosterLabels';
 import { draftCopy } from '../../chat/draft-copy';
-import { BUTLER_POSE, InboxFilters, type InboxFilterProps } from './InboxFilters';
+import { agentFilterLabel, BUTLER_POSE, InboxFilters, type InboxFilterProps } from './InboxFilters';
 import {
   buildRosterRows,
   resolveRosterBackendMarks,
@@ -271,6 +273,7 @@ function RosterHeader({
   const { t } = useTranslation(['common', 'config']);
   const { theme } = useAppTheme();
   const chats = Boolean(filters && filters.active !== 'agents');
+  const selected = chats && !status ? filters?.selectedAgent : undefined;
   const [headerWidth, setHeaderWidth] = useState<number>();
   // Reserve the largest supported wordmark, then drop the whole word on narrow panes.
   // Measuring the row (not the word itself) avoids oscillating after it disappears.
@@ -296,7 +299,7 @@ function RosterHeader({
             accessibilityLabel={[t('Account settings'), accountBadge?.count].filter(Boolean).join(', ')}
             style={({ pressed }) => [styles.homeBrand, pressed && { opacity: 0.72 }]}>
             <Companion testID="roster-brand-cat" size={IconSize.lg} pose={filters ? BUTLER_POSE[filters.butler.mood] : 'idle'} />
-            {!iconOnly && <Text testID="roster-title" numberOfLines={1} maxFontSizeMultiplier={1.25}
+            {!iconOnly && !selected && <Text testID="roster-title" numberOfLines={1} maxFontSizeMultiplier={1.25}
               style={[styles.wordmark, { color: theme.colors.ink }]}>{t('Clawket', { ns: 'config' })}</Text>}
             {accountBadge?.count ? (
               <Text testID="roster-account-badge" style={[styles.accountCount, { backgroundColor: theme.colors.ink, color: theme.colors.canvas }]}>
@@ -311,7 +314,21 @@ function RosterHeader({
           accessibilityLabel={t('Account settings')}
           onPress={onOpenAccount}
         />}
-        {showProEntry && onOpenPro && roomForPro ? (
+        {selected && filters ? (
+          <Pressable testID="inbox-clear-agent" accessibilityRole="button"
+            accessibilityLabel={[agentFilterLabel(selected), t('Show all chats')].join(', ')}
+            onPress={() => filters.onSelectAgent(null)}
+            style={({ pressed }) => [styles.clearFilter, pressed && { opacity: 0.72 }]}>
+            <Text numberOfLines={1} ellipsizeMode="middle" maxFontSizeMultiplier={1.25}
+              style={[styles.filterName, { color: theme.colors.ink }]}>
+              {selected.row.avatarName || selected.row.name}
+            </Text>
+            {selected.row.agentNumber ? <Text numberOfLines={1} maxFontSizeMultiplier={1.25}
+              style={[styles.filterNumber, { color: theme.colors.ink }]}>#{selected.row.agentNumber}</Text> : null}
+            <X size={IconSize.sm} color={theme.colors.inkSecondary} />
+          </Pressable>
+        ) : null}
+        {showProEntry && onOpenPro && roomForPro && (!selected || statusWidth >= ControlSize.settingsRow * 2 + proWidth) ? (
           <ProEntryButton
             testID="roster-pro"
             besideBrand={chats}
@@ -500,6 +517,7 @@ export function RosterView({
   const tab = filters?.active ?? 'agents';
   const chats = tab !== 'agents';
   const showSource = filters?.showSource === true;
+  const showStatus = Boolean(recovering || (showOfflineBanner ?? state === 'offline') || (showErrorBanner ?? state === 'error'));
   const canvas = chats ? theme.colors.canvasGrouped : theme.colors.canvas;
   const contentInsets = useMemo(() => ({
     paddingTop: insets.top + ControlSize.floatingButton + Space.xl,
@@ -553,6 +571,7 @@ export function RosterView({
       : item.sessionKind === 'cron' ? (cronName ? t('Scheduled task: {{name}}', { name: cronName }) : t('Scheduled task'))
         : item.name === item.sessionKey ? t('New session') : item.name;
     const context = item.context;
+    const recipient = item.kind === 'agent' && item.agentNumber ? '#' + item.agentNumber : item.recipient;
     const draftLabel = conversation && item.canCompose && draftRows.has(item) ? draft.label : undefined;
     const preview = conversation ? formatPreviewLine(item.preview) : item.preview;
     const attention = item.attention === 'input' ? t('Agent needs your input', { ns: 'chat' })
@@ -564,6 +583,7 @@ export function RosterView({
         : activity;
     const label = [
       name,
+      recipient,
       draftLabel,
       conversation && item.sessionPinned ? t('Pinned') : null,
       context,
@@ -582,6 +602,7 @@ export function RosterView({
           && selectedThread.agentId === item.agentId && selectedThread.sessionKey === item.sessionKey}
         agentId={item.agentId}
         name={name}
+        recipient={recipient}
         compact={conversation}
         context={conversation && !showSource ? undefined : context}
         avatarName={item.avatarName}
@@ -666,7 +687,7 @@ export function RosterView({
           accountBadge={accountBadge}
           showProEntry={showProEntry}
           onCompose={onCompose}
-          status={(recovering || (showOfflineBanner ?? state === 'offline') || (showErrorBanner ?? state === 'error')) ? (
+          status={showStatus ? (
             <RosterConnectionStatus
               state={state}
               recovering={recovering}
@@ -704,7 +725,7 @@ export function RosterView({
           ListHeaderComponent={(
             <>
               {filters && chats ? (
-                <InboxFilters {...filters} onOpenRequest={(item) => {
+                <InboxFilters {...filters} recovering={showStatus} onOpenRequest={(item) => {
                   dismissRoster?.();
                   onOpenRow(item);
                 }} />
@@ -1094,6 +1115,7 @@ export function RosterController({
       })}
       {composing && composing === connections.activeAdapter && targets.length && onChatCreated && canAccessAgent ? (
         <NewChatSheet adapter={composing} targets={targets} allowed={canAccessAgent}
+          agentNumber={rosterAgentNumbers(roster)}
           onClose={() => setComposing(null)} onCreated={onChatCreated} />
       ) : null}
       <Sheet
@@ -1189,6 +1211,12 @@ const styles = StyleSheet.create({
   wordmark: {
     flexShrink: 1, fontSize: FontSize.title, lineHeight: LineHeight.title, fontWeight: FontWeight.semibold,
   },
+  clearFilter: {
+    minHeight: ControlSize.floatingButton, minWidth: ControlSize.floatingButton,
+    flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: Space.xs,
+  },
+  filterName: { flexShrink: 1, fontSize: FontSize.body, fontWeight: FontWeight.semibold, lineHeight: LineHeight.body },
+  filterNumber: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary, fontWeight: FontWeight.semibold },
   accountCount: {
     fontSize: FontSize.secondary, fontWeight: FontWeight.semibold, lineHeight: LineHeight.secondary,
     borderRadius: Radius.full, minWidth: LineHeight.secondary, textAlign: 'center', overflow: 'hidden',

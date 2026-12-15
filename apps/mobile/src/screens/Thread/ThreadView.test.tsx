@@ -681,6 +681,11 @@ describe('ThreadView', () => {
     const style = (id: string) => flattenStyle(view.getByTestId(id).props.style);
     expect(view.getByText('Train')).toBeTruthy();
     expect(view.getByTestId('thread-screen-header-pill-subtitle').props.children).toBe('Codex · Illustration · Studio');
+    view.rerender(<ThreadView {...props} agentNumber={2} />);
+    expect(view.getByTestId('thread-screen-header-pill-subtitle').props.children).toBe('Codex #2 · Illustration · Studio');
+    view.rerender(<ThreadView {...props} isMainSession agentNumber={2} />);
+    expect(view.getByText('Codex #2')).toBeTruthy();
+    view.rerender(<ThreadView {...props} />);
     expect(style('thread-bubble-short')).toMatchObject({ backgroundColor: theme.colors.surface, borderBottomLeftRadius: Radius.bubbleJoined });
     expect(style('thread-bubble-long')).toMatchObject({ backgroundColor: theme.colors.canvas, maxWidth: '100%' });
     expect(style('thread-bubble-question').backgroundColor).toBe(chatWallpaperPalettes.mono[scheme].outgoing);

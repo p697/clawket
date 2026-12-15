@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 import type { AgentAdapter, AgentDescriptor, ProjectDescriptor } from '@clawket/agent-protocol';
 import { getConnectionRuntime, type ConnectionRuntimeSnapshot } from '../../connection';
 import { Banner } from '../../components/ui/Banner';
+import { AgentAvatar } from '../../components/ui/AgentAvatar';
+import { numberedAgent } from '../../chat/rosterLabels';
 import { SettingsGroup, SettingsRow } from '../../components/ui/SettingsGroup';
 import { Sheet } from '../../components/ui/Sheet';
 import { useAppTheme } from '../../theme';
@@ -27,9 +29,10 @@ export function chatTargets(snapshot: ConnectionRuntimeSnapshot, allowed: Access
 }
 
 /** Only a deliberate Agent or project selection can create a conversation. */
-export function NewChatSheet({ adapter, targets, allowed, onClose, onCreated }: Readonly<{
+export function NewChatSheet({ adapter, targets, agentNumber, allowed, onClose, onCreated }: Readonly<{
   adapter: AgentAdapter;
   targets: AgentDescriptor[];
+  agentNumber: (connectionId: string, agentId: string) => number | undefined;
   allowed: Access;
   onClose: () => void;
   onCreated: (scope: Scope) => void;
@@ -99,10 +102,12 @@ export function NewChatSheet({ adapter, targets, allowed, onClose, onCreated }: 
     <Text accessibilityLiveRegion="polite" style={[styles.loading, { color: colors.inkSecondary }]}>{t('Loading...')}</Text>
   ) : null;
   const { backendKind, label } = adapter.connection;
+  const name = (target: AgentDescriptor) => numberedAgent(target.name, agentNumber(target.connectionId, target.agentId));
   const context = [rosterBackendAccessibilityName({ backendKind, name: label }), label].filter(Boolean).join(' · ');
   if (selectingProject && agent) return (
     <ProjectPicker visible projects={projects ?? []} creating selected={null} onClose={close}
-      context={context} status={status} disabled={busy}
+      context={agentNumber(agent.connectionId, agent.agentId) ? [name(agent), context].filter(Boolean).join(' · ') : context}
+      status={status} disabled={busy}
       onSelect={id => { if (id) void create(agent, id); }} />
   );
   return (
@@ -111,7 +116,10 @@ export function NewChatSheet({ adapter, targets, allowed, onClose, onCreated }: 
       <BottomSheetScrollView contentContainerStyle={styles.body}>
         {status}
         <SettingsGroup chrome="plain">
-          {targets.map(target => <SettingsRow key={target.agentId} title={target.name} subtitle={context}
+          {targets.map(target => <SettingsRow key={target.agentId} title={name(target)} subtitle={context}
+            leading={<AgentAvatar variant="sheet" agentId={target.agentId} name={target.name}
+              emoji={target.emoji} avatarUrl={target.avatarUrl} platform={backendKind}
+              testID={`roster-create-face-${target.agentId}`} />}
             disabled={busy} testID={`roster-create-${target.agentId}`}
             onPress={() => { if (adapter.capabilities.projects) setChosen(target.agentId); else void create(target); }} />)}
         </SettingsGroup>

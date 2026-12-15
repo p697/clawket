@@ -39,6 +39,8 @@ The home has a separate Companion membership card (56-point ink tile, static inv
 
 ## Chats home
 
+Keep [Agent labels](../../../docs/4.0/monochrome.md#同名-agent) separate from editable names. Keep the avatar, unread dot and ordinal in their own slots. The current filter takes the wordmark's place so selecting it keeps the tabs and first row at the same height.
+
 The [4.0 monochrome design](../../../docs/4.0/monochrome.md) opens Chats on nonarchived human sessions across connections. Keep task and time above one line of preview. Show today's local thread clock, with relative dates for older activity. In All, place the pin after the title, announce it and separate the end of the pinned group once. The source switch reveals the project and connection. Announce them even while hidden. A clock indicates a snapshot and accessibility includes the last sync time. Search project names without indexing paths.
 
 The Companion wordmark opens the account. The device button leads to Agents, where connection settings, pin and swipe actions and Add remain available. The compose action follows actual capabilities. In narrow panes or during recovery, preserve actions and connection status before the full wordmark. Give recovery room for translated actions before showing the Pro shortcut. On short phones, keep Connect in reach by reducing the welcome illustration height and showing its extra explanation when the user expands the Agent names. Use a narrow illustration column in landscape.

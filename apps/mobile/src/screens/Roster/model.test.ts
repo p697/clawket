@@ -13,6 +13,7 @@ import {
 } from './model';
 
 import { buildInbox } from './inbox';
+import { numberedAgent, rosterAgentNumbers } from '../../chat/rosterLabels';
 
 const actions = { rename: true, reset: true, delete: true, pin: true };
 
@@ -99,6 +100,29 @@ function group(id: string, source: 'live' | 'cache' = 'live'): RosterConnectionG
 }
 
 describe('Roster model', () => {
+  it('numbers equal visible Agent names once across snapshots, ignoring sort order and foreign entries', () => {
+    const a = group('one');
+    const b = group('two');
+    const numberFor = rosterAgentNumbers([b, { ...a, connection: connection('foreign') }, a, group('one', 'cache')]);
+    expect(numberFor('foreign', 'main')).toBeUndefined();
+    expect(numberFor('one', 'main')).toBe(1);
+    expect(numberFor('two', 'main')).toBe(2);
+    expect(numberFor('two', 'builder')).toBe(2);
+    expect(numberedAgent('Main', numberFor('two', 'main'))).toBe('Main #2');
+    expect(numberedAgent('Main', rosterAgentNumbers([b])('two', 'main'))).toBe('Main');
+  });
+
+  it('labels separate conversations with the same title on the same Agent without exposing a session key', () => {
+    const source = group('one');
+    const chats = ['hidden-b', 'hidden-a'].map(key => session('one', 'main', key, { title: 'Market', kind: 'direct' }));
+    const base = { ...source, agents: [{ ...source.agents[0]!, sessions: chats }] };
+    const inbox = buildInbox([base], {
+      readyConnectionId: 'one', fullHistory: true, questions: true, approvals: true, nativeBranch: false,
+    });
+    expect(inbox.chats.find(row => row.sessionKey === 'hidden-b')?.recipient).toBe('#2 · Main');
+    expect(inbox.chats.find(row => row.sessionKey === 'hidden-a')?.recipient).toBe('#1 · Main');
+  });
+
   it('keeps pinned sessions with their Agent while interleaving connections by activity', () => {
     const cachedSource = group('two', 'cache');
     const cachedGroup: RosterConnectionGroup = {
