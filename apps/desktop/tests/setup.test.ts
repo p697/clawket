@@ -51,12 +51,29 @@ it('separates exactly the eligible scopes from manual setup and explains each ne
   expect(direct).toContain('Codex');
   expect(direct).toContain('Hermes');
   expect(direct).not.toMatch(/Claude Code|需先启动|OpenClaw|选择文件夹/);
-  expect(manual).toContain('请先登录 Claude Code');
-  expect(devices(agents, [], new Map([['claude-code', 'sign_in_required']]))).toContain(
-    '请在 Claude Code 里登录',
-  );
+  expect(manual).toContain('请先在本机终端登录');
+  expect(manual).toContain('如何登录');
+  expect(manual).toContain('aria-expanded="false"');
+  expect(manual).not.toContain('claude auth login');
   expect(manual).toContain('批准');
   expect(manual).toContain('选择文件夹');
+});
+
+it('offers only a fixed command for a failed local Claude login, with distinct Gateway advice', () => {
+  const failed = new Map([['claude-code', 'sign_in_required']]);
+  const retry = devices(agents, [], failed);
+  expect(retry).toContain('仍需在本机终端登录');
+  expect(retry).toContain('aria-expanded="true"');
+  expect(retry).toContain('登录后重试');
+  expect(retry).toContain('登录命令');
+  expect(retry).toContain('value="claude auth login"');
+  expect(retry).toContain('若终端能识别');
+  expect(devices([agent('claude-code', { machine: 'Desk 2' })], [], failed)).not.toContain('claude auth login');
+  expect(devices([agent('claude-code', { installed: false })], [], failed)).not.toContain('claude auth login');
+  const gateway = devices([agent('openclaw', { issue: 'sign_in_required' })]);
+  expect(gateway).toContain('网关的认证配置');
+  expect(gateway).toContain('配置后重试');
+  expect(gateway).not.toContain('登录后重试');
 });
 
 it('keeps the exact group and progress visible after a partial catalog arrives', () => {

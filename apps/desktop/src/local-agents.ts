@@ -8,6 +8,24 @@ export function startable(agents: Agent[]) {
     !a.reconnecting && a.id !== 'pi' && (!a.issue || a.issue === 'stopped'));
 }
 
+export type ManualStart = Pick<Agent, 'id' | 'backend'>;
+
+export function needsFolder(a: Agent) {
+  return a.backend === 'pi' && a.id === 'pi' && !a.project && !a.connected;
+}
+
+// Only remind people about steps visible at first setup. A refresh may
+// resolve a step, but shouldn't add another product or revive a closed one.
+export function manualStarts(agents: Agent[], original?: ManualStart[]) {
+  const here = agents.filter(a => !a.machine && !a.remoteGroup);
+  const hasPi = here.some(a => a.backend === 'pi' && a.connected);
+  return here.filter(a => {
+    if (!a.installed || a.connected || a.reconnecting || (needsFolder(a) && hasPi)) return false;
+    if (original) return original.some(item => item.id === a.id && item.backend === a.backend);
+    return needsFolder(a) || a.issue === 'sign_in_required' || a.issue === 'approval_required';
+  });
+}
+
 export async function startLocal(agents: Agent[], start: (id: string) => Promise<unknown>) {
   const failures = new Map<string, unknown>();
   for (const agent of startable(agents)) {
