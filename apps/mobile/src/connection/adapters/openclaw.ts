@@ -229,16 +229,26 @@ export class OpenClawAdapter extends GatewayAdapterBase {
   }
 
   public async listAgents(): Promise<AgentDescriptor[]> {
-    const { agents, identities } = await this.listRosterAgents();
-    return identities ?? agents;
+    const scope = this.identities;
+    let read = await this.listRosterAgents();
+    for (;;) {
+      const agents = await (read.identities ?? read.agents);
+      if (scope !== this.identities) return [];
+      if (agents.length || !this.latestRoster || this.latestRoster === read) return agents;
+      // A pull replaced these labels. Chat still needs the current default
+      // Agent and main key. Join the newer result without another request.
+      read = this.latestRoster;
+    }
   }
 
   private identities = new Map<string, IdentityEntry>();
   private pendingAgentList?: Promise<AgentsListResult>;
+  private latestRoster?: RosterAgents;
 
   private invalidateIdentities(): void {
     this.identities = new Map();
     this.pendingAgentList = undefined;
+    this.latestRoster = undefined;
   }
 
   public async listRosterAgents(refresh = false): Promise<RosterAgents> {
@@ -302,12 +312,12 @@ export class OpenClawAdapter extends GatewayAdapterBase {
     const preferred = agents.find((agent) => agent.isMain) ?? agents[0];
     if (preferred) this.setFallbackSessionKey(preferred.mainSessionKey);
     const pending = entries.flatMap(entry => entry.pending ?? []);
-    if (!pending.length) return { agents };
-    const identities = Promise.all(pending).then(() => {
+    const identities = pending.length ? Promise.all(pending).then(() => {
       if (scope !== this.identities || rawAgents.some((agent, i) => scope.get(agent.id) !== entries[i])) return [];
       return describe();
-    }).catch(() => []); // An optional profile must not fail discovery or block a later read.
-    return { agents, identities };
+    }).catch(() => []) : undefined; // An optional profile must not fail discovery or block a later read.
+    this.latestRoster = { agents, identities };
+    return this.latestRoster;
   }
 
   private readonly activityClock = new OpenClawActivityClock();

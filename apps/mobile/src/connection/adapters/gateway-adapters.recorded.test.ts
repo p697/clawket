@@ -279,6 +279,35 @@ describe('OpenClawAdapter recorded v1 boundary', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['pull', 'disconnect'] as const)('keeps a non-main default scoped to the chat socket during a %s', async action => {
+    const fake = new RecordedGateway();
+    let mainKey = 'morning';
+    const list = jest.spyOn(fake, 'listAgents').mockImplementation(async () => ({
+      defaultId: 'north', mainKey, agents: [{ id: 'north', name: 'From list' }],
+    }));
+    let start!: () => void;
+    let finish!: (result: { name: string }) => void;
+    const started = new Promise<void>(resolve => { start = resolve; });
+    const slow = new Promise<{ name: string }>(resolve => { finish = resolve; });
+    const details = jest.spyOn(fake, 'fetchIdentity')
+      .mockImplementationOnce(() => { start(); return slow; })
+      .mockResolvedValueOnce({ name: 'Updated' });
+    const adapter = new OpenClawAdapter(connection('openclaw'), { gateway: gateway(fake), historyCache: null });
+    const chat = adapter.listAgents();
+    await started;
+    mainKey = 'evening';
+    if (action === 'disconnect') adapter.disconnect();
+    const refresh = await adapter.listRosterAgents(true);
+    const current = await refresh.identities;
+    expect(current?.[0]).toMatchObject({
+      agentId: 'north', isMain: true, name: 'Updated', mainSessionKey: 'agent:north:evening',
+    });
+    finish({ name: 'Outdated' });
+    expect(await chat).toEqual(action === 'pull' ? current : []);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(details).toHaveBeenCalledTimes(2);
+  });
+
   it('shares an in-flight list only until the owning socket retires', async () => {
     const fake = new RecordedGateway();
     let finish!: () => void;
