@@ -120,14 +120,14 @@ export function InboxFilters({
         </Pressable>
       ) : null}
       <View style={styles.controls}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" accessibilityLabel={t('Chats')} contentContainerStyle={styles.tabs}>
+        <View testID="inbox-tabs" accessibilityRole="tablist" accessibilityLabel={t('Chats')} style={styles.tabs}>
           {tabs.map(({ key, label, count }) => {
             const selected = key === active;
             return (
               <Pressable accessible accessibilityRole="tab" accessibilityState={{ selected }} key={key}
                 testID={`inbox-${key}`} onPress={() => choose(key)}
                 style={({ pressed }) => [styles.target, pressed && styles.pressed]}>
-                <View style={[styles.tab, selected && { backgroundColor: colors.ink }]}>
+                <View style={[styles.tab, drafts?.length ? styles.compactTab : null, selected && { backgroundColor: colors.ink }]}>
                   <Text style={[styles.label, selected && styles.selected, { color: selected ? colors.canvas : colors.inkSecondary }]}>
                     {label}{count ? ` ${count > 99 ? '99+' : count}` : ''}
                   </Text>
@@ -135,7 +135,7 @@ export function InboxFilters({
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
         <Pressable testID="inbox-sources" accessibilityRole="switch" accessibilityState={{ checked: showSource }}
           accessibilityLabel={t('Show project and device')} onPress={onToggleSource}
           style={({ pressed }) => [
@@ -181,14 +181,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: Space.sm, borderRadius: Radius.full,
   },
   name: { flexShrink: 1 },
-  controls: { paddingHorizontal: Space.lg, flexDirection: 'row', alignItems: 'center', gap: Space.xs },
-  tabs: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
-  target: { justifyContent: 'center', alignItems: 'center', minHeight: HitSize.md, minWidth: HitSize.md },
+  controls: { paddingHorizontal: Space.lg, flexDirection: 'row', alignItems: 'flex-start', gap: Space.xs },
+  tabs: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Space.xs },
+  target: { justifyContent: 'center', alignItems: 'center', minHeight: HitSize.md, minWidth: HitSize.md, maxWidth: '100%' },
   source: { borderRadius: Radius.full },
   tab: {
-    minHeight: HitSize.sm, paddingHorizontal: Space.md, paddingVertical: Space.xs,
+    minHeight: HitSize.sm, maxWidth: '100%', paddingHorizontal: Space.md, paddingVertical: Space.xs,
     borderRadius: Radius.full, justifyContent: 'center', alignItems: 'center',
   },
+  compactTab: { paddingHorizontal: Space.sm },
   label: { fontSize: FontSize.secondary, fontWeight: FontWeight.regular, lineHeight: LineHeight.secondary },
   selected: { fontWeight: FontWeight.semibold },
   request: {

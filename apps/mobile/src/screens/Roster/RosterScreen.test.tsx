@@ -468,6 +468,8 @@ describe('RosterScreen', () => {
     const mine = 'roster-row-chat:["live","main","mine"]';
     const approval = 'roster-row-chat:["live","main","approval"]';
     await waitFor(() => expect(view.getByText('草稿 1')).toBeTruthy());
+    expect(flattenStyle(view.getByTestId('inbox-tabs').props.style)).toMatchObject({ flex: 1, flexWrap: 'wrap' });
+    expect(view.getByTestId('inbox-sources').props.accessibilityState.checked).toBe(false);
     expect(view.getByTestId(mine + '-draft')).toBeTruthy();
     expect(view.getByText('继续编辑')).toBeTruthy();
     expect(view.getByTestId(mine).props.accessibilityLabel).toContain('草稿');
@@ -479,6 +481,8 @@ describe('RosterScreen', () => {
     expect(view.getByTestId(approval).props.accessibilityLabel).toContain('Agent needs your input');
     expect(view.getByTestId(approval + '-avatar-attention')).toBeTruthy();
     fireEvent.press(view.getByTestId('inbox-drafts'));
+    expect(view.getByTestId('inbox-sources').props.accessibilityState.checked).toBe(false);
+    expect(view.getByTestId('inbox-drafts').props.accessibilityState.selected).toBe(true);
     expect(view.queryByText('Unchanged')).toBeNull();
     expect(view.getByText('Approval')).toBeTruthy();
     expect(view.getByText('Draft here')).toBeTruthy();
