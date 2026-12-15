@@ -83,6 +83,7 @@ if (!process.versions.electron) {
     const { DatabaseSync } = require('node:sqlite');
     const { WebSocketServer } = require('ws');
     const key = 'agent:main:main';
+    const second = { key: 'agent:main:budget', title: 'Budget plan' };
     const folder = join(profile, '.openclaw/agents/main/agent');
     mkdirSync(folder, { recursive: true });
     const db = new DatabaseSync(join(folder, 'openclaw-agent.sqlite'));
@@ -129,9 +130,11 @@ if (!process.versions.electron) {
             slow = false;
             await wait(4900);
           }
-          payload = { sessions: [{ key, updatedAt }] };
+          payload = { sessions: [{ key, updatedAt }, second] };
         }
-        if (method === 'chat.history') {
+        if (method === 'chat.history' && params.sessionKey === second.key) {
+          payload = { sessionId: 'budget', key: second.key, hasMore: false, messages: [] };
+        } else if (method === 'chat.history') {
           assert.equal(params.sessionKey, key);
           if (params.messageId) assert.equal(params.messageId, 'gap');
           payload = {
@@ -426,5 +429,51 @@ if (!process.versions.electron) {
     assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
     assert.equal(sends, 2);
     console.log('Desktop renderer: unread until the current history is visible, including reopening the same pane');
+
+    const searchFor = async (query) => {
+      await script(`
+        window.inbox = document.querySelector('.roster .search input');
+        window.inbox.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(window.inbox, ${JSON.stringify(query)});
+        window.inbox.dispatchEvent(new Event('input', { bubbles: true }));
+      `);
+      await until("document.querySelector('.entry')?.textContent.includes(" + JSON.stringify(query) + ")");
+    };
+    const inSearch = (key) => script(`window.inbox.dispatchEvent(new KeyboardEvent('keydown', {
+      key: ${JSON.stringify(key)}, bubbles: true, cancelable: true
+    }))`);
+    await searchFor(second.title);
+    await inSearch('Enter');
+    await until("document.activeElement === document.querySelector('.composer textarea:enabled')");
+    assert.equal(await script("document.querySelector('#chat-title').textContent"), second.title);
+
+    // Enter must stay with the IME, including browsers that end composition
+    // before dispatching the candidate confirmation key.
+    for (const [text, ime] of [['确认预算', { isComposing: true }], ['見積もり', { keyCode: 229 }]]) {
+      await script('window.draft(' + JSON.stringify(text) + ')');
+      await until('!document.querySelector(".send").disabled');
+      assert(await script(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter', bubbles: true, cancelable: true, ...${JSON.stringify(ime)}
+      }))`));
+      assert.equal(await script('document.activeElement.value'), text);
+    }
+    holdHistory = true;
+    await searchFor('keep me');
+    await inSearch('Enter');
+    await until(() => pendingHistory.length === 1);
+    assert.equal(await script("document.querySelector('.composer textarea:disabled').value"), 'keep me');
+    await searchFor(second.title);
+    await inSearch('ArrowDown');
+    await until("!!document.querySelector('.entry:focus')");
+    holdHistory = false;
+    pendingHistory.shift()();
+    await until(displayed('Newest reply'));
+    await script("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    assert(await script("document.activeElement.matches('.entry')"));
+    await script("document.activeElement.click()");
+    await until("document.activeElement === document.querySelector('.composer textarea:enabled')");
+    assert.equal(await script('document.activeElement.value'), '見積もり');
+    assert.equal(sends, 2);
+    console.log('Desktop renderer: delayed history preserves keyboard selection, IME confirmation and both drafts');
   }
 }

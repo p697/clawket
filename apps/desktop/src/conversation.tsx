@@ -347,8 +347,19 @@ export function Conversation({
     });
   }
   const input = useRef<HTMLTextAreaElement>(null);
+  const cancelledFocus = useRef<typeof focusRequest>(undefined);
+  useLayoutEffect(() => {
+    if (!focusRequest || focusRequest.review || h) return;
+    // A later keyboard selection owns Enter. Even a brief move to search
+    // cancels this request, including when the user returns to the same row.
+    const cancel = () => {
+      cancelledFocus.current = focusRequest;
+    };
+    document.addEventListener('focusin', cancel, { once: true });
+    return () => document.removeEventListener('focusin', cancel);
+  }, [focusRequest, !!h]);
   useEffect(() => {
-    if (!focusRequest || !h) return;
+    if (!focusRequest || !h || cancelledFocus.current === focusRequest) return;
     if (focusRequest.review) {
       list.current?.querySelector('fieldset .request')?.scrollIntoView({ block: 'nearest' });
       return;
