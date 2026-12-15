@@ -1407,7 +1407,13 @@ export function ThreadView({
   const heldTarget = heldFailureId && !locked && !sessionPreview && capabilities.chat && queuedTapOpensActions
     ? messages.find(message => message.id === heldFailureId && message.role === 'user' && message.delivery === 'held')
     : undefined;
+  const heldReview = useRef<HeldReview | null>(null);
   const reviewHeld = heldTarget && onDismissSendFailure ? () => {
+    // Reuse the bubble's current position and return animation when it is mounted.
+    if (heldReview.current?.id === heldTarget.id) {
+      heldReview.current.open();
+      return;
+    }
     Keyboard.dismiss();
     // This specific message may have scrolled offscreen. Open the same
     // review menu without inventing a frame for the lifting animation.
@@ -1495,6 +1501,7 @@ export function ThreadView({
           onLongPress={hasMessageActions ? handleMessageLongPress : undefined}
           onQuickReply={quickReply}
           queuedTapOpensActions={queuedTapOpensActions}
+          heldReviewRef={target === 'Cell' && item.message.id === heldTarget?.id ? heldReview : undefined}
           favorited={favoriteMessageIds?.has(item.message.id) ?? false}
           onResolveApproval={onResolveApproval}
           receipt={item.receipt}
@@ -1510,6 +1517,7 @@ export function ThreadView({
       favoriteMessageIds,
       handleMessageLongPress,
       hasMessageActions,
+      heldTarget?.id,
       mark,
       quickReply,
       messageStatuses,
@@ -2237,6 +2245,8 @@ function ThreadRunTimelineItem({
   );
 }
 
+type HeldReview = Readonly<{ id: string; open: () => void }>;
+
 type ThreadMessageTimelineItemProps = Readonly<{
   message: UiMessage;
   find?: OutlineLocation;
@@ -2267,6 +2277,7 @@ type ThreadMessageTimelineItemProps = Readonly<{
   favorited: boolean;
   /** A queued bubble opens its actions on a plain tap as well. */
   queuedTapOpensActions?: boolean;
+  heldReviewRef?: React.Ref<HeldReview>;
   onQuickReply?: (message: UiMessage) => void;
   onResolveApproval?: ThreadViewProps['onResolveApproval'];
 }>;
@@ -2303,6 +2314,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
   onLongPress,
   favorited,
   queuedTapOpensActions = false,
+  heldReviewRef,
   onQuickReply,
   onResolveApproval,
   receipt,
@@ -2343,6 +2355,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
       if (rowMountedRef.current && rowRef.current === expectedNode && messageIdRef.current === expectedId) onLongPress(message, anchor, remeasure);
     });
   }, [measureRow, message, onLongPress]);
+  React.useImperativeHandle(heldReviewRef, () => ({ id: message.id, open: handleLongPress }), [handleLongPress, message.id]);
 
   let content: React.ReactNode;
   if (message.approval) {
@@ -2533,7 +2546,14 @@ function ThreadMessageRowContent({
         <UserMessageMeta message={message} status={status} copy={copy} />
       ) : null}
       {message.role === 'user' && message.delivery === 'held' ? (
-        onReviewHeld && copy.heldHint ? (
+        // The lifted bubble covers its original row. Reserve the caption's exact
+        // wrapping height without drawing or announcing a second label over it.
+        selectable ? (
+          <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+            style={stylesStatic.heldTarget}>
+            <Text style={[stylesStatic.heldCaption, stylesStatic.heldSpacer]}>{copy.heldHint ?? copy.notSent}</Text>
+          </View>
+        ) : onReviewHeld && copy.heldHint ? (
           <Pressable accessibilityRole="button" accessibilityLabel={copy.heldHint}
             onPress={onReviewHeld} testID={`thread-held-${message.id}`}
             style={({ pressed }) => [stylesStatic.heldTarget, { opacity: pressed ? 0.7 : 1 }]}>
@@ -3157,6 +3177,7 @@ const stylesStatic = StyleSheet.create({
   },
   heldTarget: { alignSelf: 'flex-end', minHeight: ControlSize.floatingButton, justifyContent: 'center' },
   heldCaption: { fontSize: FontSize.caption, lineHeight: LineHeight.caption },
+  heldSpacer: { opacity: 0 },
   deliveryFrame: {
     gap: Space.xs,
   },

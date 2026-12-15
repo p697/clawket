@@ -2774,7 +2774,10 @@ describe('ThreadView', () => {
       queuedMessageActions: queue,
       sendFailure: 'Message not sent. Check your connection.', onDismissSendFailure: dismiss,
     });
-    const view = render(<ThreadView {...props} />);
+    const row = { measureInWindow: jest.fn(callback => callback(0, 170, 393, 90)) };
+    const view = render(<ThreadView {...props} />, {
+      createNodeMock: element => (element.props as { testID?: string }).testID === 'thread-message-earlier' ? row : null,
+    });
     const review = view.getByTestId('thread-screen-send-error-action');
     expect(review.props.accessibilityLabel).toBe('Message not sent. Check your connection. Review message');
     expect(view.getByTestId('thread-screen-send-error-dismiss').props.accessibilityLabel).toBe('Close');
@@ -2782,9 +2785,17 @@ describe('ThreadView', () => {
     expect(view.getByTestId('thread-screen-send-error-dismiss').props.accessibilityLabel).toBe('Dismiss notice');
     fireEvent.press(review);
     const overlay = view.getByTestId('thread-message-actions');
-    expect(overlay.props.selection).toEqual({ messageId: first.id, role: 'user', anchor: null, remeasure: null });
+    expect(row.measureInWindow).toHaveBeenCalledTimes(1);
+    expect(overlay.props.selection).toEqual({
+      messageId: first.id, role: 'user', anchor: { x: 0, y: 170, width: 393, height: 90 }, remeasure: expect.any(Function),
+    });
     expect(overlay.props.message).toEqual(first);
     expect(overlay.props.queuedActions).toMatchObject({ editable: true, canSendNow: true });
+    const lifted = render(<>{overlay.props.renderMessage(first, 393)}</>);
+    expect(lifted.queryByText('Not sent')).toBeNull();
+    expect(lifted.queryByText('Not sent · tap to review')).toBeNull();
+    const spacer = lifted.getByText('Not sent · tap to review', { includeHiddenElements: true });
+    expect(flattenStyle(spacer.props.style).opacity).toBe(0);
     act(() => overlay.props.onClosed());
     fireEvent.press(view.getByTestId('thread-screen-send-error-dismiss'));
     expect(dismiss).toHaveBeenCalledTimes(1);
@@ -2794,6 +2805,16 @@ describe('ThreadView', () => {
     expect(queue.onRemove).not.toHaveBeenCalled();
     expect(props.onChangeInput).not.toHaveBeenCalled();
     expect(props.onSend).not.toHaveBeenCalled();
+    // A recycled cell for an identical prompt may no longer own the review anchor.
+    mockRecycledTimelineMessageId = second.id;
+    view.rerender(<ThreadView {...props} messages={[second, first]} />);
+    fireEvent.press(view.getByTestId('thread-screen-send-error-action'));
+    expect(view.getByTestId('thread-message-actions').props.selection).toEqual({
+      messageId: first.id, role: 'user', anchor: null, remeasure: null,
+    });
+    expect(row.measureInWindow).toHaveBeenCalledTimes(1);
+    act(() => view.getByTestId('thread-message-actions').props.onClosed());
+    mockRecycledTimelineMessageId = null;
     view.rerender(<ThreadView {...props} messages={[second]} />);
     expect(view.queryByTestId('thread-screen-send-error')).toBeNull();
     view.rerender(<ThreadView {...props} messages={[{ ...first, delivery: 'sending' }]} />);
