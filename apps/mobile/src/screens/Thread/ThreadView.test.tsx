@@ -1609,6 +1609,27 @@ describe('ThreadView', () => {
     expect(props.onSend).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])('waits for the loader to leave before showing the empty hint or starters (choices %s)', choices => {
+    jest.useFakeTimers();
+    const props = createProps({
+      state: { kind: 'loading' }, messages: [], input: '', onChooseStarter: choices ? jest.fn() : undefined,
+    });
+    const view = render(<ThreadView {...props} />);
+    const input = view.getByTestId('thread-screen-composer-input');
+    act(() => { jest.advanceTimersByTime(Motion.loadingGrace + 1); });
+    view.rerender(<ThreadView {...props} state={{ kind: 'empty' }} />);
+    expect(view.getByTestId('thread-history-loading', { includeHiddenElements: true })).toBeTruthy();
+    expect(view.queryByTestId('thread-screen-empty', { includeHiddenElements: true })).toBeNull();
+    expect(view.getByTestId('thread-screen-composer-input')).toBe(input);
+
+    act(() => { jest.advanceTimersByTime(Motion.loadingExit + 1); });
+    expect(view.queryByTestId('thread-history-loading', { includeHiddenElements: true })).toBeNull();
+    expect(view.getByTestId('thread-screen-empty')).toBeTruthy();
+    expect(Boolean(view.queryByTestId('thread-starter-0'))).toBe(choices);
+    expect(view.getByTestId('thread-screen-composer-input')).toBe(input);
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
   it('leaves the empty hint when wrapped suggestions do not fit, then restores them on resize', () => {
     const props = createProps({ state: { kind: 'empty' }, messages: [], input: '', onChooseStarter: jest.fn() });
     const view = render(<ThreadView {...props} />);
