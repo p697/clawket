@@ -1,6 +1,6 @@
 import type { History, Thread, HistoryMessage } from './model';
 import type { ChatMessage } from '@clawket/agent-protocol';
-import { withoutAppDirectives } from './directives';
+import { formatPreviewLine, sanitizeDisplayText } from '../../mobile/src/utils/message-display';
 
 // Some runtimes stream tools and a reply before writing the user's prompt to history.
 // Place the local copy at the original send boundary, never after the agent's response.
@@ -81,7 +81,8 @@ export function recentReply(t: Pick<Thread, 'active' | 'attention' | 'updated'>,
   )
     return;
   if (m.timestampMs && m.timestampMs < t.updated && !m.id.startsWith('reply-')) return;
-  return m.text.trim().replace(/\s+/g, ' ').slice(0, 130) || undefined;
+  // Keep line boundaries until the shared formatter has removed block markers.
+  return formatPreviewLine(m.text.slice(0, 4096))?.slice(0, 130);
 }
 
 // Only stitch adjacent history windows when the seam is still visible.
@@ -172,7 +173,7 @@ export function withoutDirectiveRows(messages: HistoryMessage[]) {
   let changed = false;
   const kept: HistoryMessage[] = [];
   for (const m of messages) {
-    const text = m.role === 'assistant' ? withoutAppDirectives(m.text) : m.text;
+    const text = m.role === 'assistant' ? sanitizeDisplayText(m.text) : m.text;
     if (text === m.text) kept.push(m);
     else {
       changed = true;

@@ -1,5 +1,7 @@
-import { withoutAppDirectives } from './directives';
-import { names, type Agent, type Thread } from './model';
+import { formatPreviewLine } from '../../mobile/src/utils/message-display';
+import { recipientLabels } from '../../mobile/src/chat/recipientLabels';
+import { identity, names, type Agent, type Thread } from './model';
+import { draftLines, scopedDraft, type Draft } from './outbox';
 
 const time = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
 const day = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' });
@@ -21,11 +23,36 @@ export function faceKey(a: Agent) {
   return '@' + a.id;
 }
 
-export function faceLabel(a: Agent, siblings: Agent[], hostName: string) {
+export function faceName(a: Agent, siblings: Agent[], hostName: string): {
+  label: string;
+  short: string;
+  ordinal?: number;
+} {
   const name = names[a.backend];
-  if (siblings.filter((item) => item.backend === a.backend).length === 1) return name;
-  const device = a.machine || hostName;
-  return [name, device].filter(Boolean).join(' · ');
+  const peers = siblings.filter((item) => item.backend === a.backend);
+  // Small avatar captions use the brand. The tooltip, filter, search and
+  // recipient text retain the full product name.
+  if (peers.length === 1) return { label: name, short: name.split(' ')[0]! };
+  const device = (item: Agent) => item.machine || hostName;
+  const counts = new Map<string, number>();
+  for (const item of peers) counts.set(device(item), (counts.get(device(item)) || 0) + 1);
+  // Pi and project-scoped installations may share both name and computer.
+  // A display ordinal disambiguates equal basenames without exposing a path or ID.
+  const project = (item: Agent) => item.project?.split(/[\\/]/).filter(Boolean).at(-1);
+  const caption = (item: Agent) =>
+    ((counts.get(device(item)) || 0) > 1 && project(item)) || device(item) || name;
+  const short = caption(a);
+  // A refresh may reorder agents. Keep equal captions distinct in the same
+  // order and put the number outside the label's ellipsis on small screens.
+  const same = peers.filter((item) => caption(item) === short).map((item) => item.id).sort();
+  const ordinal = same.length > 1 ? same.indexOf(a.id) + 1 : undefined;
+  const host = counts.size > 1 && short !== device(a) ? device(a) : '';
+  const label = [name, short + (ordinal ? ' ' + ordinal : ''), host].filter(Boolean).join(' · ');
+  return { label, short, ordinal };
+}
+
+export function faceLabel(a: Agent, siblings: Agent[], hostName: string) {
+  return faceName(a, siblings, hostName).label;
 }
 
 export function matchesAgent(a: Agent, value: string) {
@@ -78,6 +105,21 @@ export function preferences(value: unknown): InboxPreferences | undefined {
 export const isMirror = (t: Thread, a: Agent) =>
   a.backend === 'codex' && /^\[?\s*openclaw\s+conversation\b/i.test(t.title.trimStart());
 export const listTitle = (t: Thread, a: Agent) => (isMirror(t, a) ? 'OpenClaw 运行记录' : t.title);
+
+export function inboxLabels(sessions: Thread[], agents: Agent[], host: string) {
+  const faces = new Map(agents.map((a) => [a.id, a]));
+  const context = new Map<string, string>();
+  return recipientLabels(
+    sessions,
+    (t) => listTitle(t, faces.get(t.id)!),
+    (t) => {
+      if (!context.has(t.id)) context.set(t.id, faceLabel(faces.get(t.id)!, agents, host));
+      return context.get(t.id)!;
+    },
+    identity,
+  );
+}
+
 export function listOrder(
   pinned: (t: Thread) => boolean,
   local: boolean,
@@ -93,10 +135,23 @@ export function listOrder(
         (order === 'oldest' ? a.updated - b.updated : b.updated - a.updated));
 }
 export function previewText(text: string) {
-  return withoutAppDirectives(text)
-    .replace(/^[#>]+\s+/, '')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return formatPreviewLine(text) || '';
+}
+
+// The same display line backs search, the inbox and a contact's other sessions.
+// The caller supplies only the draft and reply for this exact granted identity.
+export function inboxPreview(t: Thread, agent: Agent, draft?: Draft, last?: { time: number; text: string }) {
+  const drafts = draftLines(draft && scopedDraft(draft, t.mode, agent.epoch));
+  const reply = !t.attention && !t.active && last?.time === t.updated && last.text;
+  return { message: reply || previewText(t.preview), drafts };
+}
+
+// The submission, next draft and latest reply may coexist. If the search hit
+// isn't the usual preview, show the match separately without masking a receipt.
+export function matchingLine({ message, drafts }: ReturnType<typeof inboxPreview>, query: string) {
+  if (!query) return;
+  const contains = (value: string) => value.replace(/\s+/g, ' ').toLowerCase().includes(query);
+  const draft = drafts.find((row) => contains(row.label) || contains(row.text));
+  if (draft) return draft;
+  if (contains(message)) return { label: '消息', text: message };
 }

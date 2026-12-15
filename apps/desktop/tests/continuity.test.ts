@@ -2,20 +2,27 @@ import { describe, it, expect, vi } from 'vitest';
 import { SingleReader, retainLocalRows } from '../src/continuity';
 import { pendingTimeline, historyOverlap, sameTranscript } from '../src/transcript';
 import { history } from '../src/conversations';
-import { Drafts, changedSource, draftPreview } from '../src/outbox';
+import { Drafts, changedSource, draftLines, scopedDraft } from '../src/outbox';
 import {
   agentChoices,
   canRespond,
   faceKey,
   faceLabel,
+  faceName,
+  inboxLabels,
+  inboxPreview,
   isMirror,
   listOrder,
   matchesAgent,
+  matchingLine,
   previewText,
 } from '../src/inbox';
 import { Chat } from '../src/chat';
 import { Denied } from '../src/access';
 import { identity, type Workspace, type Agent, type Host, type Thread } from '../src/model';
+
+const draftPreview = (draft: Parameters<typeof draftLines>[0]) => draftLines(draft)[0];
+const matchesPreview = (preview: ReturnType<typeof inboxPreview>, query: string) => !!matchingLine(preview, query);
 
 const thread: Thread = {
   id: 'openclaw',
@@ -47,6 +54,32 @@ const host = (agents: Agent[], local = true): Workspace => ({
   grants: [],
 });
 
+it('distinguishes repeated chat titles by recipient in the authorized list only', () => {
+  const writer: Agent = { ...local, backend: 'claude-code', id: 'writer' };
+  const planner: Agent = { ...local, backend: 'codex', id: 'planner' };
+  const a = { ...thread, id: writer.id, title: '本周安排' };
+  const b = { ...a, id: planner.id };
+  const c = { ...a, title: '其他任务', key: 'other' };
+  const agents = [writer, planner];
+  expect(inboxLabels([a, c], agents, 'Home').size).toBe(0);
+  const hints = inboxLabels([a, b, c], agents, 'Home');
+  expect(hints.get(a)).toEqual({ text: 'Claude Code' });
+  expect(hints.get(b)).toEqual({ text: 'Codex' });
+  expect(hints.has(c)).toBe(false);
+  const d = { ...a, key: 'another' };
+  expect(inboxLabels([a, d], agents, 'Home').get(a)?.ordinal)
+    .toEqual(inboxLabels([d, a], agents, 'Home').get(a)?.ordinal);
+});
+
+it('fits the brand under a single avatar without shortening its accessible name', () => {
+  const writer: Agent = { ...local, backend: 'claude-code', id: 'writer' };
+  const coder: Agent = { ...local, backend: 'deepseek-harness', id: 'coder' };
+  const agents = [local, writer, coder];
+  expect(faceName(writer, agents, 'Home')).toEqual({ label: 'Claude Code', short: 'Claude' });
+  expect(faceName(coder, agents, 'Home')).toEqual({ label: 'DeepSeek Harness', short: 'DeepSeek' });
+  expect(faceName(local, agents, 'Home')).toEqual({ label: 'OpenClaw', short: 'OpenClaw' });
+});
+
 it('keeps a product filter separate from two faces on different computers', () => {
   const peer: Agent = { ...local, id: 'remote', machine: 'Studio' };
   const other: Agent = { ...local, id: 'pi', backend: 'pi' };
@@ -70,6 +103,93 @@ it('keeps a product filter separate from two faces on different computers', () =
     value: faceKey(peer),
     label: '已断开的 Agent',
   });
+});
+
+it('labels project-scoped connections on the same machine without their paths or connection IDs', () => {
+  const a: Agent = { ...local, backend: 'pi', id: 'pi:opaque-a', project: '/private/a/海报' };
+  const b = { ...a, id: 'pi:opaque-b', project: '日历' };
+  const c = { ...a, id: 'pi:opaque-c', project: 'C:\\private\\海报' };
+  expect(faceLabel(a, [a, b], 'Home')).toBe('Pi · 海报');
+  expect(agentChoices([a, b, c], faceKey(c), 'Home').map((item) => item.label))
+    .toEqual(['全部 Pi', 'Pi · 海报 1', 'Pi · 日历', 'Pi · 海报 2']);
+  expect([a, b, c].filter((peer) => matchesAgent(peer, faceKey(c)))).toEqual([c]);
+  const remote = { ...b, id: 'other', machine: 'Studio' };
+  const result = { label: 'Pi · 海报 2 · Home', short: '海报', ordinal: 2 };
+  expect(faceName(c, [a, b, c, remote], 'Home')).toEqual(result);
+  expect(faceName(c, [remote, c, a, b], 'Home')).toEqual(result);
+  const d = { ...remote, id: 'pi:opaque-d', project: '/another/path/海报' };
+  expect(faceName(d, [a, b, remote, d], 'Home')).toEqual({
+    label: 'Pi · 海报 2 · Studio', short: '海报', ordinal: 2,
+  });
+});
+
+it('matches an unconfirmed submission and the next draft without treating the draft as its receipt', () => {
+  const data = new Drafts();
+  data.set('a', { text: 'submit me' });
+  const sent = data.begin('a', false)!;
+  data.settle('a', sent.nonce, 'unknown');
+  data.set('a', { ...data.get('a')!, text: '  Next\nidea  ' });
+  const line = inboxPreview(thread, local, data.get('a'));
+  expect(line.drafts[0]).toEqual({ label: '发送待确认', text: 'submit me' });
+  expect(matchingLine(line, 'next idea')?.label).toBe('草稿');
+  expect(matchingLine(line, 'submit')?.label).toBe('发送待确认');
+  for (const query of ['submit', '发送待确认', '草稿', 'next idea', 'hello'])
+    expect(matchesPreview(line, query)).toBe(true);
+  expect(matchesPreview(line, sent.nonce)).toBe(false);
+  expect(matchesPreview(inboxPreview(thread, local), 'next idea')).toBe(false);
+});
+
+it('shows a queued message only for its current queue and gives a later draft precedence', () => {
+  const t = { ...thread, mode: 'queue' as const };
+  const agent = { ...local, backend: 'codex' as const, epoch: 7 };
+  const data = new Drafts();
+  data.set('a', { text: 'check status', epoch: 7 });
+  data.settle('a', data.begin('a', true)!.nonce, 'queued');
+  const d = data.get('a')!;
+  expect(inboxPreview(t, agent, d).drafts[0]).toEqual({ label: '已入队', text: 'check status' });
+  expect(inboxPreview(t, local, { ...d, epoch: 0 }).drafts[0]?.label).toBe('已入队');
+  const line = inboxPreview(t, agent, { ...d, text: 'draft' });
+  expect(line.drafts[0]).toEqual({ label: '草稿', text: 'draft' });
+  expect(matchesPreview(line, 'check status')).toBe(true);
+  expect(matchingLine(line, '已入队')).toEqual({ label: '已入队', text: 'check status' });
+  expect(matchesPreview(inboxPreview(t, { ...agent, epoch: 8 }, d), 'check status')).toBe(false);
+  expect(inboxPreview(thread, agent, d).drafts[0]).toBeUndefined();
+  expect(inboxPreview(thread, agent, { text: '  ' }).drafts[0]).toBeUndefined();
+});
+
+it('retires an old queue receipt before the next edit can give it a different source', () => {
+  const original = {
+    text: '', source: 'source-one', epoch: 1, receipt: 'queued' as const,
+    queue: true, queuedText: 'old admission', nonce: 'before',
+  };
+  expect(scopedDraft(original, 'queue', 1, 'source-one')).toBe(original);
+  for (const item of [
+    scopedDraft(original, 'queue', 2, 'source-one'),
+    scopedDraft(original, 'queue', 1, 'source-two'),
+    scopedDraft(original, 'send', 1),
+    scopedDraft(original, 'watch', 1),
+  ]) {
+    expect(item.receipt).toBeUndefined();
+    expect(item.queuedText).toBeUndefined();
+    expect(item.nonce).toBeUndefined();
+    expect(draftLines({ ...item, text: 'next', epoch: 2 })).toEqual([{ label: '草稿', text: 'next' }]);
+  }
+  expect(scopedDraft({ ...original, text: 'keep' }, 'queue', 2)).toMatchObject({
+    text: 'keep', source: 'source-one', epoch: 1,
+  });
+  const unknown = { ...original, receipt: 'unknown' as const };
+  expect(scopedDraft(unknown, 'send', 2)).toBe(unknown);
+});
+
+it('uses the visible reply and falls back to the sanitized catalog for older or busy conversations', () => {
+  const t = { ...thread, preview: '::ui{hidden}\n## 计划\n- **清单** [详情](https://private.test)' };
+  const last = { time: t.updated, text: '最新回复' };
+  expect(inboxPreview(t, local, undefined, last).message).toBe('最新回复');
+  for (const row of [{ ...t, updated: t.updated + 1 }, { ...t, active: true }, { ...t, attention: 'input' as const }]) {
+    const line = inboxPreview(row, local, undefined, last);
+    expect(line.message).toBe('计划 清单 详情');
+    for (const term of ['hidden', 'private', '最新回复', '**']) expect(matchesPreview(line, term)).toBe(false);
+  }
 });
 
 it('only reminds the owner about connected, local questions and approvals regardless of read time', () => {

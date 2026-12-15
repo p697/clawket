@@ -1,4 +1,4 @@
-import type { Receipt, HistoryMessage } from './model';
+import type { Receipt, HistoryMessage, Thread } from './model';
 import type { Echo } from './transcript';
 
 export type Draft = {
@@ -22,15 +22,33 @@ export function changedSource(draft: Draft, epoch: number, transcript?: string) 
       (!!draft.source && !!transcript && draft.source !== transcript))
   );
 }
-export function draftPreview(d: Draft | undefined) {
-  if (!d) return;
+// A queue receipt records admission by one instance, not the next use of the
+// same address. Never rebind it while editing or confirming a later draft.
+export function scopedDraft(d: Draft, mode: Thread['mode'], epoch = 0, transcript?: string): Draft {
+  if (
+    d.receipt !== 'queued' ||
+    (mode === 'queue' && (d.epoch ?? 0) === epoch && (!d.source || !transcript || d.source === transcript))
+  )
+    return d;
+  const { text, image, epoch: original, source, previous } = d;
+  return { text, image, epoch: original, source, previous };
+}
+
+export function draftLines(d: Draft | undefined) {
+  const lines: { label: string; text: string }[] = [];
+  if (!d) return lines;
   if (d.echo && (d.pending || unresolved(d)))
-    return {
+    lines.push({
       label: d.pending ? '发送中' : d.receipt === 'unknown' ? '发送待确认' : '未发送',
       text: d.echo.text,
-    };
-  if (d.text || d.image)
-    return { label: d.receipt === 'rejected' ? '未发送' : '草稿', text: d.text || '[图片]' };
+    });
+  if (d.text.trim() || d.image)
+    lines.push({
+      label: d.receipt === 'rejected' && !d.echo ? '未发送' : '草稿',
+      text: d.text.trim() || '[图片]',
+    });
+  if (d.receipt === 'queued' && d.queuedText) lines.push({ label: '已入队', text: d.queuedText });
+  return lines;
 }
 
 export const blank: Draft = { text: '' };

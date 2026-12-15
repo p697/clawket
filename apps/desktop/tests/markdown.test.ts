@@ -99,6 +99,15 @@ describe('withoutDirectiveRows', () => {
     expect(withoutDirectiveRows(messages)).toBe(messages);
   });
 
+  it('keeps control envelopes out of replies, previews and searches while preserving the user example', () => {
+    const example = '<think>hidden `example` private</think><final>**answer**</final>';
+    const out = withoutDirectiveRows([row('u', 'user', example), row('a', 'assistant', example)]);
+    expect(out[0].text).toBe(example);
+    expect(out[1].text).toBe('**answer**');
+    expect(previewText(example)).toBe('answer');
+    expect(previewText('<think>secret `example`')).toBe('');
+  });
+
   it('keeps a directive-only row that carries an attachment', () => {
     const messages: HistoryMessage[] = [
       { ...row('a', 'assistant', '::browser-complete{}'), attachments: [{ type: 'image', mimeType: 'image/png', content: 'AA' }] },
