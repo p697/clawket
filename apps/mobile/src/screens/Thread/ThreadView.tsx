@@ -117,6 +117,7 @@ import {
   collectTurnWorkAround,
   EMPTY_TURN_WORK,
   foldTurnSteps,
+  withSystemEvents,
   opensTurn,
   renderKeyOf,
   type TurnReceipt,
@@ -856,7 +857,7 @@ export function ThreadView({
   // last reply (or in a bubble of its own), the open turn's steps live in the work dock.
   const foldedTurns = useMemo(() => foldTurnSteps(timelineMessages, liveTurnOpen, activeWork), [liveTurnOpen, timelineMessages, activeWork]);
   const rhythmRows = useMemo(() => withThreadRhythm(groupThreadRuns(placeTurnReceipts(buildThreadTimelineItems({
-    messages: foldedTurns.messages,
+    messages: withSystemEvents(foldedTurns.messages),
     runs: runCards,
     locale,
     yesterdayLabel: t('Yesterday', { lng: locale }),

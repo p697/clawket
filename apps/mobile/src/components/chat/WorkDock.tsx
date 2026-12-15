@@ -19,6 +19,7 @@ import { formatToolActivity, resolveToolTitle } from '../../utils/tool-display';
 import { PresenceRing } from '../ui/PresenceRing';
 import { SwapEntrance } from '../ui/SwapEntrance';
 import { useConversationTheme } from './ChatPresentation';
+import { spokenText } from '../../chat/turn-model';
 import { describeLiveStep, effectiveTool } from './tool-activity-model';
 import { toolIcon } from './toolIcon';
 import { useElapsed } from './useElapsed';
@@ -74,7 +75,9 @@ function stepTitle(step: NonNullable<TurnWork['current']>, t: Translate): Readon
  * — the step running now, how far along, how long — so the conversation keeps
  * only what was said. Tapping it opens every step so far. A request waiting
  * for the user turns it amber and takes the user there. A failure the Agent
- * moved past is one quiet clause, never red.
+ * moved past is one quiet clause, never red. Between steps it shows the
+ * Agent's latest narration (owner decision 2026-12-14), which no longer
+ * stays in the conversation.
  */
 export function WorkDock({
   phase,
@@ -126,9 +129,12 @@ export function WorkDock({
       title = t('Connection lost. Reconnecting…');
       Icon = WifiOff;
       break;
-    default:
-      title = t('Thinking…');
-      Icon = Ellipsis;
+    default: {
+      // Between steps the Agent's latest words lead: they left the conversation for the record.
+      const words = work.said ? spokenText(work.said).replace(/\s+/g, ' ') : '';
+      title = words || t('Thinking…');
+      Icon = words ? MessageSquare : Ellipsis;
+    }
   }
 
   const subtitle = formatWorkDockCaption({ phase, work, elapsed, detail, t });

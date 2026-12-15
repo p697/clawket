@@ -41,8 +41,8 @@ it('keeps one receipt per turn and folds narration between steps', () => {
   expect(turn.failed).toBe(1);
   expect(turn.entries.filter((e) => e.type === 'steps')).toHaveLength(2);
   const line = receipt(turn);
-  expect(line.text).toMatch(/^工作了 \d+ 秒 · 跑了 2 条命令，读了 1 个文件$/);
-  expect(line.failed).toBe(1);
+  expect(line.text).toMatch(/^工作了 \d+ 秒 · 运行了 2 个命令，读了 1 个文件$/);
+  expect(line.failed).toBe('1 步出错');
 });
 
 it('keeps a finished turn’s last words visible even when a step followed them', () => {
@@ -141,7 +141,7 @@ it('names edits first and counts distinct files once', () => {
     describe(tool('e', 'exec', { command: 'z' }), 4),
     describe(tool('f', 'edit', { path: '/b' }), 5),
   ];
-  expect(stepsPhrase(steps)).toBe('改了 1 个文件，跑了 3 条命令');
+  expect(stepsPhrase(steps)).toBe('改了 1 个文件，运行了 3 个命令');
 });
 
 it('ignores turns without steps and never crosses a reset boundary', () => {
@@ -158,7 +158,7 @@ it('ignores turns without steps and never crosses a reset boundary', () => {
     [4, 4],
   ]);
   expect(turns[1].prompt).toBeUndefined();
-  expect(receipt(turns[1], true).text).toBe('跑了 1 条命令 · 更早的步骤在旧消息里');
+  expect(receipt(turns[1], true).text).toBe('运行了 1 个命令 · 更早的步骤在旧消息里');
 });
 
 it('drops a live note that only held a Codex app directive', () => {

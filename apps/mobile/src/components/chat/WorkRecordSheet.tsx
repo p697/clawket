@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Sheet } from '../ui/Sheet';
 import type { UiMessage } from '../../types/chat';
 import { Space } from '../../theme/tokens';
-import { formatTurnReceipt } from './tool-activity-model';
+import { formatReceipt } from '../../chat/turn-model';
 import type { TurnWork } from './turn-work';
 import { WorkSheetHeading } from './WorkPanel';
 import { WorkTimeline } from './WorkTimeline';
@@ -38,7 +38,8 @@ export function WorkRecordSheet({ visible, work, locale, onClose, onOpenStep }: 
   const shown = useRef(work);
   useEffect(() => { if (visible && work.entries.length > 0) shown.current = work; }, [visible, work]);
   const turn = visible && work.entries.length > 0 ? work : shown.current;
-  const subtitle = turn.steps.length > 0 ? formatTurnReceipt(turn.steps, t) : '';
+  const receipt = turn.shape && turn.steps.length > 0 ? formatReceipt(turn.shape, t) : undefined;
+  const subtitle = receipt ? [receipt.text, receipt.failed].filter(Boolean).join(' · ') : '';
   const title = t('Work record');
   return (
     <Sheet

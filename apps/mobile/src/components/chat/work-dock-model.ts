@@ -1,3 +1,4 @@
+import { formatElapsedClock } from '../../chat/turn-model';
 import type { UiMessage } from '../../types/chat';
 import { unwrapShellCommand } from '../../utils/tool-display';
 
@@ -62,14 +63,8 @@ export function resolveWorkDockPhase({
   return { kind: 'thinking' };
 }
 
-/** "0:42", "2:40", "1:05:03": the turn's elapsed time on the dock. */
-export function formatElapsedClock(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = String(total % 60).padStart(2, '0');
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
-}
+/** "0:42", "2:40", "1:05:03": the turn's elapsed time on the dock, shared with the desktop. */
+export { formatElapsedClock };
 
 function stepIndex(work: TurnWork, step: NonNullable<TurnWork['current']>): number {
   const index = work.steps.indexOf(step);

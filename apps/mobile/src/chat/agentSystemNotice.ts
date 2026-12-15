@@ -55,6 +55,11 @@ export function localizeAgentSystemNotice(
       return t('Session reset', { ns: 'chat' });
     case 'Context compacted':
       return t('Context compacted', { ns: 'chat' });
+    // OpenClaw's `[System]` continuation prompts, normalized by `withSystemEvents`.
+    case 'The Agent carried on after the Gateway restarted':
+      return t('The Agent carried on after the Gateway restarted', { ns: 'chat' });
+    case 'System message':
+      return t('System message', { ns: 'chat' });
     default:
       return text;
   }

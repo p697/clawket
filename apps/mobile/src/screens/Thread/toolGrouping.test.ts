@@ -15,9 +15,9 @@ const timeline = (messages: UiMessage[], live = false): ThreadTimelineItem[] => 
 };
 const keys = (items: ThreadTimelineItem[]) => items.map((item) => item.key);
 
-it('takes a finished turn out of the conversation and leaves its receipt on the last reply', () => {
+it('takes a finished turn and its narration out of the conversation and leaves its receipt on the last reply', () => {
   const items = timeline(newestFirst(prompt('ask'), tool('a'), reply('said'), tool('b', 'error'), tool('c'), reply('answer')));
-  expect(keys(items)).toEqual(['message:answer', 'message:said', 'message:ask']);
+  expect(keys(items)).toEqual(['message:answer', 'message:ask']);
   const answer = items[0];
   expect(answer?.type === 'message' ? answer.receipt?.steps.map((step) => step.id) : null).toEqual(['a', 'b', 'c']);
 });
@@ -35,7 +35,7 @@ it('puts the receipt on words said before the last step, a final failure include
   const failed = timeline(newestFirst(prompt('ask'), reply('trying'), tool('a', 'error')));
   expect(keys(failed)).toEqual(['message:trying', 'message:ask']);
   const trying = failed[0];
-  expect(trying?.type === 'message' ? trying.receipt : null).toEqual({ steps: [expect.objectContaining({ id: 'a', toolStatus: 'error' })] });
+  expect(trying?.type === 'message' ? trying.receipt?.steps : null).toEqual([expect.objectContaining({ id: 'a', toolStatus: 'error' })]);
   expect(failed.some((item) => item.type === 'receipt')).toBe(false);
 });
 
@@ -50,9 +50,9 @@ it('keeps the newest step as the receipt placement when an earlier native page s
     .toEqual(['toolcall_c', ['a', 'b', 'toolresult_c']]);
 });
 
-it('shows nothing for the running turn steps: the work dock does', () => {
+it('shows nothing for the running turn steps or narration: the work dock does', () => {
   const items = timeline(newestFirst(prompt('ask'), tool('a'), reply('said'), tool('b', 'running')), true);
-  expect(keys(items)).toEqual(['message:said', 'message:ask']);
+  expect(keys(items)).toEqual(['message:ask']);
   expect(items.some((item) => item.type === 'message' && item.receipt)).toBe(false);
 });
 

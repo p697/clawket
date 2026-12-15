@@ -47,9 +47,9 @@ export const DYNAMIC_KEY_ORIGINS = Object.freeze([
     argument: 'label',
     origin: 'src/components/chat/ChatColorPicker.tsx',
   }),
-  // Tool activity pills pick their phrase from literal tables in the same module.
-  Object.freeze({ file: 'src/components/chat/tool-activity-model.ts', argument: 'one', origin: 'src/components/chat/tool-activity-model.ts' }),
-  Object.freeze({ file: 'src/components/chat/tool-activity-model.ts', argument: 'many', origin: 'src/components/chat/tool-activity-model.ts' }),
+  // Receipts and live pills pick their phrase from literal tables in the same module.
+  Object.freeze({ file: 'src/chat/turn-model.ts', argument: 'one', origin: 'src/chat/turn-model.ts' }),
+  Object.freeze({ file: 'src/chat/turn-model.ts', argument: 'many', origin: 'src/chat/turn-model.ts' }),
   Object.freeze({ file: 'src/components/chat/tool-activity-model.ts', argument: 'template', origin: 'src/components/chat/tool-activity-model.ts' }),
   Object.freeze({
     file: 'src/screens/AgentSettings/AgentSettingsScreen.tsx',

@@ -5,7 +5,7 @@ import { Layers } from 'lucide-react-native';
 import { ChevronRight } from '../ui/DirectionalIcon';
 import { FontSize, LineHeight, Motion, Space } from '../../theme/tokens';
 import { useChatSurfaces } from './ChatPresentation';
-import { formatTurnReceipt } from './tool-activity-model';
+import { formatReceipt } from '../../chat/turn-model';
 import type { TurnReceipt } from './turn-work';
 
 const CHIP_HEIGHT = 24;
@@ -15,10 +15,10 @@ const CHEVRON = 12;
 /**
  * A finished turn's receipt (tool process design C, owner decision
  * 2026-10-02): one small chip at the foot of the Agent's last reply, beside
- * its time, like a Telegram reaction — "Edited a file · 6 steps · 2 min 40 s".
- * A turn that ended on a failed step reads the same (owner decision
- * 2026-10-06: no red); the record marks the step "Failed". It opens the
- * turn's work record.
+ * its time, like a Telegram reaction. Its sentence is shared with the desktop
+ * (owner decision 2026-12-14): "Worked 2 min 40 s · Ran 6 commands, edited a
+ * file · 1 step failed". Failures are named in the same quiet color (owner
+ * decision 2026-10-06: no red). It opens the turn's work record.
  */
 export function TurnReceiptChip({ receipt, onPress, testID }: Readonly<{
   receipt: TurnReceipt;
@@ -27,7 +27,8 @@ export function TurnReceiptChip({ receipt, onPress, testID }: Readonly<{
 }>): React.JSX.Element {
   const { t } = useTranslation('chat');
   const surfaces = useChatSurfaces();
-  const label = formatTurnReceipt(receipt.steps, t);
+  const { text, failed } = formatReceipt(receipt.shape, t);
+  const label = failed ? `${text} · ${failed}` : text;
   const color = surfaces.incoming.metaColor;
   return (
     <Pressable
