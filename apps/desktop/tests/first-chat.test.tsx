@@ -101,6 +101,21 @@ it('leaves the current chat alone when filtering and offers only the exact unuse
   expect(link.api).toHaveBeenCalledExactlyOnceWith('create', { id: b.id, epoch: 8, projectId: undefined });
 });
 
+it('keeps the number separate and the full screen-reader labels for long names and search', async () => {
+  const project = 'MarketPosterSpringEditionWithIllustrations';
+  const peer = { ...a, id: 'peer', machine: 'Studio' };
+  await render([current, { ...b, project }, { ...a, project }, peer]);
+  const name = 'Pi · ' + project + ' 2 · 电脑';
+  await click(`.agentFilters [aria-label="${name}"]`);
+  expect(get('.agentChip')?.getAttribute('aria-label')).toBe('清除 ' + name + ' 筛选');
+  expect(get('.agentChip .number')?.textContent).toBe('2');
+  expect(get('.agentChip .source')?.textContent).toContain('电脑');
+  expect(get('.roster input')?.getAttribute('aria-label')).toBe('搜索对话、项目或草稿');
+  await click('.composeButton');
+  expect(items()).toContain(name);
+  expect(link.api).not.toHaveBeenCalled();
+});
+
 it('offers no direct creation for a status or search miss', async () => {
   await render([current, a]);
   await click('.agentFilters [aria-label="Pi"]');
@@ -141,6 +156,7 @@ it('uses the browser projection and shows only the selected read-only hint', asy
   await render([current, projected(b), projected(a)], { local: false, computer: true, write: false });
   await click('.agentFilters [aria-label="Pi · 电脑 2"]');
   expect(get('.list')?.textContent).toBe('Pi · 电脑 2请先在电脑上开始对话。');
+  expect(get('.roster input')?.getAttribute('aria-label')).toBe('搜索对话或项目');
   expect(get('.composeButton, .list .firstStep button')).toBeNull();
   expect(link.api).not.toHaveBeenCalled();
 });

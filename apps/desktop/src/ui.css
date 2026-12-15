@@ -1017,10 +1017,12 @@ button.butler:not(.attention):hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.chatContact .number {
+.chatContact .number,
+.agentChip .number {
   flex: none;
 }
-.chatContact .source {
+.chatContact .source,
+.agentChip .source {
   flex-shrink: 12;
 }
 .subtle {
@@ -2966,6 +2968,7 @@ dialog .checkAgain {
     width: 44px;
   }
   .browser button,
+  .roster header .composeButton,
   .chatbar > button,
   .tools button,
   .unfold,
@@ -2987,6 +2990,16 @@ dialog .checkAgain {
   dialog input,
   dialog select {
     font-size: 16px;
+  }
+  @container inbox (max-width: 360px) {
+    /* Fit the entire hint between the lens and two 44px buttons.
+       Keep typed text at 16px so focusing never zooms the page. */
+    .roster > .search {
+      gap: 4px;
+    }
+    .roster > .search input::placeholder {
+      font-size: 14px;
+    }
   }
 }
 @media (max-height: 580px) {

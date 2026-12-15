@@ -31,6 +31,7 @@ export function faceName(a: Agent, siblings: Agent[], hostName: string): {
   label: string;
   short: string;
   ordinal?: number;
+  host?: string;
 } {
   const name = names[a.backend];
   const peers = siblings.filter((item) => item.backend === a.backend);
@@ -51,7 +52,7 @@ export function faceName(a: Agent, siblings: Agent[], hostName: string): {
   const ordinal = same.length > 1 ? same.indexOf(a.id) + 1 : undefined;
   const host = counts.size > 1 && short !== device(a) ? device(a) : '';
   const label = [name, short + (ordinal ? ' ' + ordinal : ''), host].filter(Boolean).join(' · ');
-  return { label, short, ordinal };
+  return { label, short, ordinal, host: host || undefined };
 }
 
 export function faceLabel(a: Agent, siblings: Agent[], hostName: string) {

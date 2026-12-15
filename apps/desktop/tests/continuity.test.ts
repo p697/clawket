@@ -114,12 +114,12 @@ it('labels project-scoped connections on the same machine without their paths or
     .toEqual(['全部 Pi', 'Pi · 海报 1', 'Pi · 日历', 'Pi · 海报 2']);
   expect([a, b, c].filter((peer) => matchesAgent(peer, faceKey(c)))).toEqual([c]);
   const remote = { ...b, id: 'other', machine: 'Studio' };
-  const result = { label: 'Pi · 海报 2 · Home', short: '海报', ordinal: 2 };
+  const result = { label: 'Pi · 海报 2 · Home', short: '海报', ordinal: 2, host: 'Home' };
   expect(faceName(c, [a, b, c, remote], 'Home')).toEqual(result);
   expect(faceName(c, [remote, c, a, b], 'Home')).toEqual(result);
   const d = { ...remote, id: 'pi:opaque-d', project: '/another/path/海报' };
   expect(faceName(d, [a, b, remote, d], 'Home')).toEqual({
-    label: 'Pi · 海报 2 · Studio', short: '海报', ordinal: 2,
+    label: 'Pi · 海报 2 · Studio', short: '海报', ordinal: 2, host: 'Studio',
   });
 });
 

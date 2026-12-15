@@ -7,7 +7,6 @@ import {
   clock,
   draftSnippet,
   faceKey,
-  faceLabel,
   faceName,
   listTitle,
   matchesAgent,
@@ -26,9 +25,9 @@ type AgentScope = {
 
 export function AgentChip({ agents, selected, change, hostName }: AgentScope) {
   const chosen = agents.find((a) => faceKey(a) === selected);
-  const selectedLabel = chosen
-    ? faceLabel(chosen, agents, hostName)
-    : Object.entries(names).find(([id]) => id === selected)?.[1] || '已断开的 Agent';
+  const face = chosen && faceName(chosen, agents, hostName);
+  const selectedLabel =
+    face?.label || Object.entries(names).find(([id]) => id === selected)?.[1] || '已断开的 Agent';
   return (
     <button
       className="agentChip"
@@ -36,7 +35,15 @@ export function AgentChip({ agents, selected, change, hostName }: AgentScope) {
       aria-label={`清除 ${selectedLabel} 筛选`}
       onClick={() => change('')}
     >
-      <span>只看 {selectedLabel}</span>
+      {chosen && face?.ordinal ? (
+        <>
+          <span>只看 {names[chosen.backend]} · <bdi>{face.short}</bdi></span>
+          <span className="number">{face.ordinal}</span>
+          {face.host && <span className="source">· <bdi>{face.host}</bdi></span>}
+        </>
+      ) : (
+        <span>只看 {selectedLabel}</span>
+      )}
       <X />
     </button>
   );
