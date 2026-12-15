@@ -17,6 +17,9 @@
 .online .preparing {
   min-height: 167px;
 }
+.pairing:has(.webQr) > p {
+  text-wrap: balance;
+}
 .pairing .compareCode {
   margin: 15px 1px 0;
 }
@@ -203,9 +206,14 @@
 }
 .webRemember button {
   min-height: 42px;
-  width: 100%;
   font-size: 15px;
   font-weight: 550;
+}
+.webRemember > button {
+  width: 100%;
+}
+.webRemember .actions {
+  margin-block: 10px 5px;
 }
 .webDevices [role='alert'],
 .online [role='alert'] {

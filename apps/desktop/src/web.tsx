@@ -107,6 +107,7 @@ function DeviceMenu({
   remove(): void;
 }) {
   const [open, show] = useState(false);
+  const [confirming, confirmForget] = useState(false);
   const { id, state, report, select, endAll } = controls;
   const [now, tick] = useState(Date.now());
   const name = workspace.machine || '已连接的电脑';
@@ -133,7 +134,10 @@ function DeviceMenu({
         <button
           aria-haspopup="dialog"
           aria-expanded={open}
-          onClick={() => show(true)}
+          onClick={() => {
+            confirmForget(false);
+            show(true);
+          }}
           title={name + number + ' · 管理已连接的电脑'}
         >
           <Brand />
@@ -177,10 +181,21 @@ function DeviceMenu({
               <div className="webRemember">
                 {hasKey(stored) ? (
                   <>
-                    <small role="status">已记住这台电脑。要移除授权，请到电脑上的「设备与权限」。</small>
-                    <button disabled={forgetting} onClick={remove}>
-                      {forgetting ? '正在忘记…' : '忘记电脑并结束访问'}
-                    </button>
+                    <small role="status">
+                      {confirming
+                        ? '从此浏览器忘记这台电脑？本次访问将结束，网页对话和草稿会清除。电脑上的授权会保留。'
+                        : '已记住这台电脑。要移除授权，请到电脑上的「设备与权限」。'}
+                    </small>
+                    <div className="actions">
+                      <button disabled={forgetting} onClick={() => confirmForget(!confirming)}>
+                        {confirming ? '取消' : '忘记电脑并结束访问'}
+                      </button>
+                      {confirming && (
+                        <button disabled={forgetting} onClick={remove}>
+                          {forgetting ? '正在忘记…' : '确认忘记'}
+                        </button>
+                      )}
+                    </div>
                     {stored === 'forgetFailed' && <small role="alert">{forgetFailure}</small>}
                   </>
                 ) : stored === 'unavailable' ? (
@@ -197,8 +212,8 @@ function DeviceMenu({
                 )}
               </div>
             )}
-            <p>{id !== 1 && '另加的电脑仅限本次。'}结束访问会清除对应的网页对话和草稿。</p>
-            {state.devices.length > 1 && (
+            {!confirming && <p>{id !== 1 && '另加的电脑仅限本次。'}结束访问会清除对应的网页对话和草稿。</p>}
+            {!confirming && state.devices.length > 1 && (
               <button
                 className="wide"
                 onClick={() => {

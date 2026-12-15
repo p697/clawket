@@ -172,6 +172,12 @@ async function test() {
       await see('one(".webRemember button")?.textContent === "在此浏览器记住电脑"', 'remember computer');
       await click('.webRemember button');
       await see('one(".webRemember button")?.textContent.includes("忘记")', 'save browser key');
+      await js('draft("keep this draft")');
+      await click('.webRemember button');
+      await see('one(".webRemember .actions")?.innerText.includes("确认忘记")', 'ask before clearing drafts');
+      await click('.webRemember .actions button');
+      await see('one(".webRemember button")?.textContent.startsWith("忘记电脑")', 'cancel forget');
+      assert.equal(await js('one(".composer textarea").value'), 'keep this draft');
       await js(`
         const remove = IDBObjectStore.prototype.delete;
         IDBObjectStore.prototype.delete = function(key) {
@@ -181,7 +187,9 @@ async function test() {
         true;
       `);
       await click('.webRemember button');
-      await see('one(".webRemember [role=alert]") && one(".webRemember button")?.textContent.includes("忘记")', 'keep key after denied deletion');
+      await click('.webRemember .actions button', 1);
+      await see('one(".webRemember [role=alert]") && one(".webRemember .actions")?.innerText.includes("确认忘记")', 'keep key after denied deletion');
+      assert.equal(await js('one(".composer textarea").value'), 'keep this draft');
       await click('dialog header button');
       await click('header.browser > button');
       await see('!one(".timeline") && one(".online")?.innerText.includes("忘记电脑")', 'end preserves browser key');
