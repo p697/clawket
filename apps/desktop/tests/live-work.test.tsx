@@ -99,6 +99,20 @@ it('keeps a real work-record button and stable accessible description through a 
   expect(open).toHaveBeenCalledOnce();
 });
 
+it('distinguishes concurrent work, an earlier step still running and completed work', () => {
+  const second = { ...step, id: 'second', tool: { ...step.tool!, input: { path: 'plan.csv' } } };
+  const finished = (row: HistoryMessage): HistoryMessage => ({ ...row, tool: { ...row.tool!, status: 'success' } });
+  show([prompt, step, second]);
+  expect(record().textContent).toContain('同时进行 2 步');
+  expect(record().textContent).toContain('plan.csv');
+  show([prompt, step, finished(second)]);
+  expect(record().textContent).toContain('第 1 步');
+  expect(record().textContent).toContain('list.csv');
+  show([prompt, finished(step), finished(second)]);
+  expect(record().textContent).toContain('2 步');
+  expect(record().textContent).not.toContain('第 2 步');
+});
+
 it('compresses a waiting record with no narration while keeping its steps reachable', () => {
   show([prompt, step], true);
   expect(record().querySelector('.l1')).toBeNull();

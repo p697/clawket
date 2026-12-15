@@ -1,8 +1,6 @@
-import { formatElapsedClock, formatElapsedLabel, stepCountLabel } from '../../chat/turn-model';
+import { formatElapsedClock, formatElapsedLabel, stepCountLabel, type Translate } from '../../chat/turn-model';
 import type { UiMessage } from '../../types/chat';
 import { unwrapShellCommand } from '../../utils/tool-display';
-
-type Translate = (key: string, options?: Record<string, unknown>) => string;
 import { liveTurnMessages, type TurnWork } from './turn-work';
 import type { RunWorkIdentity } from '../../chat/turnIdentity';
 
@@ -66,11 +64,6 @@ export function resolveWorkDockPhase({
 /** "0:42", "2:40", "1:05:03": the turn's elapsed time on the dock, shared with the desktop. */
 export { formatElapsedClock };
 
-function stepIndex(work: TurnWork, step: NonNullable<TurnWork['current']>): number {
-  const index = work.steps.indexOf(step);
-  return index >= 0 ? index + 1 : work.steps.length;
-}
-
 /**
  * The dock's second line, shared with the work panel: which step and how far
  * along, and the turn's time. An approval shows
@@ -91,9 +84,12 @@ export function formatWorkDockCaption({ phase, work, elapsed, detail, t }: Reado
   }
   if (phase.kind === 'question') return detail?.replace(/\s+/g, ' ').trim() ?? '';
   const parts: string[] = [];
-  if (work.running > 1) parts.push(t('{{count}} steps at once', { ns: 'chat', count: work.running }));
-  else if (phase.kind === 'step') parts.push(t('Step {{count}}', { ns: 'chat', count: stepIndex(work, phase.step) }));
-  else if (work.steps.length > 0) parts.push(stepCountLabel(work.steps.length, t));
+  const label = stepCountLabel({
+    steps: work.steps,
+    current: phase.kind === 'step' ? phase.step : undefined,
+    running: work.running,
+  }, t);
+  if (label) parts.push(label);
   // Failures are not counted here (owner decision 2026-10-06): the panel marks each failed step.
   const elapsedLabel = formatElapsedLabel(elapsed, t);
   if (elapsedLabel) parts.push(elapsedLabel);

@@ -62,6 +62,10 @@ describe('formatWorkDockCaption', () => {
       .toBe('Step 3 · Elapsed 2:40');
     expect(caption([step('c', 'running'), step('b', 'running'), step('a', 'error'), step('z', 'error'), prompt]))
       .toBe('2 steps at once');
+    expect(caption([step('b', 'success'), step('a', 'running'), prompt], 3_903_000))
+      .toBe('Step 1 · Elapsed 1:05:03');
+    expect(caption([step('b', 'success'), step('a', 'success'), prompt], 3_905_000))
+      .toBe('2 steps · Elapsed 1:05:05');
     expect(caption([step('a', 'success'), prompt], 500)).toBe('1 step');
   });
 

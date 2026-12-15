@@ -94,17 +94,9 @@ function Elapsed({ start }: { start?: number }) {
   return label ? <span role="timer">{label}</span> : null;
 }
 
-function activity(steps: Step[], thought?: string) {
-  const running = steps.filter((s) => s.status === 'running');
-  const current = running.at(-1);
-  if (!current) return thought ? '正在思考' : '正在处理';
-  return (
-    <>
-      {running.length > 1 && `同时 ${running.length} 步 · `}
-      {VERB[current.kind]} <code>{current.target ?? current.title ?? current.name}</code>
-      {running.length > 1 && '等'}
-    </>
-  );
+function activity(step?: Step, thought?: string) {
+  if (!step) return thought ? '正在思考' : '正在处理';
+  return <>{VERB[step.kind]} <code>{step.target ?? step.title ?? step.name}</code></>;
 }
 
 /** Running turns reserve two lines. A request already has its own action. */
@@ -133,6 +125,9 @@ export function LiveWork({
   const line = said?.trim() || (lastSaid && spokenText(all[lastSaid.row])) || '';
   // Only folded narration can be absent from the timeline without a step.
   if (waiting && !steps.length) return line ? <p className="workNote" dir="auto">{line}</p> : null;
+  const running = waiting ? [] : steps.filter((step) => step.status === 'running');
+  const current = running.at(-1);
+  const count = stepCountLabel({ steps, current, running: running.length }, t);
   const action = steps.length ? open : undefined;
   const compact = waiting && !line;
   const className = 'liveWork' + (sending ? ' sending' : '') + (compact ? ' compact' : '');
@@ -146,14 +141,10 @@ export function LiveWork({
       <span className="l2">
         {waiting ? <PanelRight aria-hidden="true" /> : <span className="spin" aria-hidden="true" />}
         <span id={detail} role={action ? undefined : 'status'}>
-          {waiting ? t('Work record') : sending ? '正在发送' : activity(steps, thought)}
+          {waiting ? t('Work record') : sending ? '正在发送' : activity(current, thought)}
         </span>
         <span className="time">
-          {steps.length > 0 && (
-            <span id={detail + '-count'}>
-              {waiting ? stepCountLabel(steps.length, t) : t('Step {{count}}', { count: steps.length })}
-            </span>
-          )}
+          {count && <span id={detail + '-count'}>{count}</span>}
           <Elapsed start={turn?.startedAt} />
           {action && <ChevronRight aria-hidden="true" />}
         </span>
@@ -344,7 +335,7 @@ export function WorkRecord({
         <p className="meta">
           {[
             start && (end && !turn.live ? `${shortTime(new Date(start))} – ${shortTime(new Date(end))}` : `${shortTime(new Date(start))} 开始`),
-            stepCountLabel(turn.steps.length, t),
+            stepCountLabel(turn, t),
             groupsList.length > 1 && `${groupsList.length} 个阶段`,
             turn.live && !waiting && '进行中',
             earlier && turn.prompt === undefined && '更早的步骤在旧消息里',

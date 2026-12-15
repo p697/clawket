@@ -39,9 +39,13 @@ describe('a running turn', () => {
     expect(formatElapsedLabel(3_903_999, t)).toBe('Elapsed 1:05:03');
   });
 
-  it('counts the steps on record without claiming one is still running', () => {
-    expect(stepCountLabel(1, t)).toBe('1 step');
-    expect(stepCountLabel(12, t)).toBe('12 steps');
+  it('uses the active step, concurrent count or recorded total as appropriate', () => {
+    const steps = ['first', 'second', 'third'];
+    expect(stepCountLabel({ steps: [] }, t)).toBe('');
+    expect(stepCountLabel({ steps: ['first'] }, t)).toBe('1 step');
+    expect(stepCountLabel({ steps }, t)).toBe('3 steps');
+    expect(stepCountLabel({ steps, current: 'first', running: 1 }, t)).toBe('Step 1');
+    expect(stepCountLabel({ steps, current: 'second', running: 2 }, t)).toBe('2 steps at once');
   });
 });
 
