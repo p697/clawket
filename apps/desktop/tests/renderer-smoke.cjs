@@ -297,6 +297,21 @@ if (!process.versions.electron) {
     assert.equal(sends, 0);
     await script("document.querySelector('.send').click()");
     await until("!!document.querySelector('.delivery.waiting')");
+    // Compare the two ends of the real flight at the same layout. Waiting
+    // for a snapshot after it lands would miss a transient scroll range.
+    assert(await script(`(() => {
+      const bubble = document.querySelector('.delivery.waiting')?.closest('.bubble');
+      const area = bubble?.closest('.timeline');
+      if (!area) return false;
+      const flight = bubble.getAnimations();
+      for (const step of flight) step.currentTime = 0;
+      const start = bubble.getBoundingClientRect();
+      const bounds = area.getBoundingClientRect();
+      const {scrollWidth, scrollHeight} = area;
+      for (const step of flight) step.finish();
+      return start.left >= bounds.left - 1 && start.bottom <= bounds.bottom + 1 &&
+        scrollWidth === area.scrollWidth && scrollHeight === area.scrollHeight;
+    })()`));
     await script("window.demoText('next')");
     await until(
       "window.timeline.textContent.includes('before reset') && window.timeline.textContent.includes('reply')",
@@ -412,6 +427,8 @@ if (!process.versions.electron) {
     assert(await script(unread));
     await script("document.querySelector('.conversation').style.display = ''");
     await until('!(' + unread + ')', 2500);
+    assert(await script(`Array.from(document.querySelectorAll('.timeline .mine .bubble'))
+      .every(node => node.getAnimations().length === 0)`));
 
     // Release a prior history after the list announces another arrival.
     // Keep the current response in flight until the old one is rendered.
