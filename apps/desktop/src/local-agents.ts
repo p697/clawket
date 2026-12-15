@@ -9,11 +9,36 @@ export function startable(agents: Agent[]) {
 }
 
 export async function startLocal(agents: Agent[], start: (id: string) => Promise<unknown>) {
+  const failures = new Map<string, unknown>();
   for (const agent of startable(agents)) {
     // One owner at a time. A refusal is local to that Agent. The fresh
     // inventory, not the return value of start, determines what is usable.
-    try { await start(agent.id); } catch { /* continue with independent owners */ }
+    try {
+      await start(agent.id);
+    } catch (error) {
+      failures.set(agent.id, error);
+    }
   }
+  return failures;
+}
+
+// A single successful start must not obscure a refusal on another scope.
+// Prefer the new inventory. A failed attempt can still report a more
+// specific reason than a subsequent "stopped" inventory.
+export function remainingStarts(
+  requested: Agent[],
+  fresh: Agent[],
+  failures: Map<string, unknown>,
+  code: (failure: unknown) => string | undefined,
+) {
+  const issues = new Map<string, string>();
+  for (const a of requested) {
+    const current = fresh.find(b => b.id === a.id && !b.machine && !b.remoteGroup);
+    if (current?.connected && !current.issue) continue;
+    const issue = current?.issue;
+    issues.set(a.id, (issue && issue !== 'stopped' ? issue : code(failures.get(a.id))) || 'unavailable');
+  }
+  return issues;
 }
 
 // A suggested, reviewable set of exact conversations. Never grant an

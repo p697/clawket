@@ -26,7 +26,8 @@ import type { Guest } from '../../mobile/src/web-access/guest';
 import { useConnection, Failure, reason } from './client';
 import { Avatar, Empty, Conversation } from './conversation';
 import { Popup } from './elements';
-import { startable, startLocal, webSelection } from './local-agents';
+import { remainingStarts, startable, startLocal, webSelection } from './local-agents';
+import { DeviceList, InstallHelp, TryDemo } from './setup';
 import { PhonePanel } from './phone-panel';
 import { WebPanel, LinkedPhone } from './web-panel';
 import { Brand, WelcomePanel } from './brand';
@@ -125,10 +126,12 @@ type Modal =
   | 'computers';
 function ChooseProject({
   agent,
+  local,
   back,
   create,
 }: {
   agent: Agent;
+  local: boolean;
   back: () => void;
   create: (id?: string) => void;
 }) {
@@ -153,7 +156,7 @@ function ChooseProject({
           />
         </label>
       )}
-      {!query.trim() && (
+      {local && !query.trim() && (
         <button className="choice" onClick={() => create()}>
           <MessagesSquare />
           在默认目录开始对话
@@ -181,7 +184,7 @@ function Home({
   menu?: WebMenu;
 }) {
   const { local, agents, machine, grants } = data;
-  const canCompose = local || (data.computer && data.write);
+  const canCompose = local || (data.computer && data.write && agents.some(a => a.create));
   const { api, offline, refresh, tick } = link;
   const connected = agents.filter((a) => a.connected);
   const locals = connected.filter((a) => !a.machine);
@@ -237,7 +240,8 @@ function Home({
   const [working, busy] = useState(false);
   // Agents this window is starting, the current one first.
   const [starting, queueStarts] = useState<string[]>([]);
-  const [batch, startBatch] = useState(false);
+  const [batch, startBatch] = useState<string[]>();
+  const [issues, report] = useState(new Map<string, string>());
   const [autoChoice, chooseAuto] = useState<boolean>();
   const [approvals, setApproval] = useState<
     Record<string, { target: string; write: boolean; additional?: string[] }>
@@ -333,14 +337,14 @@ function Home({
     }
   }, [grants.length, ticket, data.webPhones?.length]);
   useEffect(() => {
-    if (!selected && thread) pick(addressOf(thread));
+    if (!selected && thread && !needsSetup) pick(addressOf(thread));
     for (const t of sessions) {
       const k = identity(t);
       if (!seen.current.has(k))
         seen.current.set(k, t.previous ?? (baseline.current.has(t.id) ? 0 : t.updated));
     }
     for (const a of connected) baseline.current.add(a.id);
-  }, [tick, selected]);
+  }, [tick, selected, needsSetup]);
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented || modal || document.querySelector('dialog[open]')) return;
@@ -348,7 +352,8 @@ function Home({
         quickFilter('');
         return;
       }
-      if (!local || (!e.metaKey && !e.ctrlKey)) return;
+      if ((!local && !data.computer) || (!e.metaKey && !e.ctrlKey)) return;
+      if (!local && e.key.toLowerCase() !== 'k') return;
       if (e.key.toLowerCase() === 'n' && !needsSetup) {
         e.preventDefault();
         panel('create');
@@ -357,7 +362,7 @@ function Home({
         e.preventDefault();
         fold(!folded);
       }
-      if (e.key.toLowerCase() === 'k') {
+      if (e.key.toLowerCase() === 'k' && searchRef.current) {
         e.preventDefault();
         open(false);
         // Focus synchronously so quickly typed text goes to Search, even
@@ -458,7 +463,7 @@ function Home({
     pick(addressOf(t));
     open(true);
     close();
-    if (local && (review || window.matchMedia('(pointer: fine)').matches))
+    if ((local || data.write) && (review || window.matchMedia('(pointer: fine)').matches))
       focusComposer({ key: identity(t), request: navigation.current, review });
   }
   // A newly connected agent is not yet in this render's roster.
@@ -535,14 +540,32 @@ function Home({
     run(async () => {
       const intent = navigation.current;
       queueStarts([a.id]);
-      const { id } = await api<{ id?: string }>('start', { id: a.id }).finally(() => queueStarts([]));
-      if (!id) return;
-      const next = await refresh(true);
-      if (intent !== navigation.current) return;
-      const connected = next.agents.find((x) => x.id === id && !x.machine);
-      if (!connected?.connected) return warn(reason(connected?.issue));
-      if (connected.issue === 'main_unavailable') return warn(reason(connected.issue));
-      showAgent(connected);
+      try {
+        const { id } = await api<{ id?: string }>('start', { id: a.id });
+        if (!id) return;
+        const next = await refresh(true);
+        if (intent !== navigation.current) return;
+        const connected = next.agents.find((x) => x.id === id && !x.machine && !x.remoteGroup);
+        if (!connected?.connected || connected.issue) {
+          if ((connected?.connected && needsSetup) || modal === 'create') panel('devices');
+          report((previous) => new Map(previous).set(connected?.id ?? a.id, connected?.issue || 'unavailable'));
+          return;
+        }
+        report((previous) => {
+          const resolved = new Map(previous);
+          resolved.delete(a.id);
+          resolved.delete(id);
+          return resolved;
+        });
+        showAgent(connected);
+      } catch (e) {
+        if (intent !== navigation.current) return;
+        if (!needsSetup && modal !== 'devices' && modal !== 'create') throw e;
+        if (modal === 'create') panel('devices');
+        report((previous) => new Map(previous).set(a.id, e instanceof Failure ? e.code : 'unavailable'));
+      } finally {
+        queueStarts([]);
+      }
     });
   function create(projectId?: string, agent = chosen) {
     if (!agent) return;
@@ -570,37 +593,50 @@ function Home({
       <RotateCw />
     </button>
   );
-  const here = agents.filter((a) => !a.machine);
+  const here = agents.filter((a) => !a.machine && !a.remoteGroup);
   const available = here.filter((a) => a.connected || a.installed || a.reconnecting);
-  const missing = here.filter((a) => !available.includes(a));
-  const candidates = startable(available);
-  const status = (a: Agent) =>
-    a.reconnecting
-      ? '正在重新连接…'
-      : a.issue === 'main_unavailable'
-        ? '尚未确认主对话'
-        : a.issue === 'sign_in_required'
-          ? '请在电脑上登录 ' + names[a.backend]
-          : a.connected
-            ? '已连接'
-            : !a.installed
-              ? '未在本机找到'
-              : a.backend === 'hermes'
-                ? '需先启动已配对的 Hermes 服务'
-                : a.id === 'pi'
-                  ? '需要项目文件夹'
-                  : a.project && a.issue === 'stopped'
-                    ? '已停止'
-                    : '已在本机找到';
+  const installed = new Set(available.map((a) => a.backend));
+  const missing = [
+    ...new Map(here.filter((a) => !installed.has(a.backend)).map((a) => [a.backend, a])).values(),
+  ];
+  const hints = new Map(issues);
+  for (const a of available) if (a.connected && !a.issue) hints.delete(a.id);
+  const candidates = startable(available.filter((a) => !hints.has(a.id)));
+  const order = candidates.map((a) => a.id);
+  const together = () =>
+    run(async () => {
+      const intent = navigation.current;
+      startBatch(order);
+      try {
+        const failures = await startLocal(candidates, (id) => {
+          queueStarts(order.slice(order.indexOf(id)));
+          return api('start', { id });
+        });
+        const next = await refresh(true);
+        if (intent !== navigation.current) return;
+        const pending = remainingStarts(candidates, next.agents, failures, (e) =>
+          e instanceof Failure ? e.code : undefined,
+        );
+        report(new Map([...hints, ...pending]));
+        if (pending.size) {
+          if (needsSetup && next.agents.some((a) => a.connected)) panel('devices');
+          const count = candidates.length - pending.size;
+          warn(`本次已连接 ${count} / ${candidates.length} 个，可单独重试未连接的 Agent。`);
+        } else if (modal === 'devices') close();
+      } finally {
+        queueStarts([]);
+        startBatch(undefined);
+      }
+    });
   const connecting = working || !!queue.length;
   // Saving the preference is immediate. Any starts it triggers report their
   // progress on the rows and never lock the rest of the window.
   const automatic = local && data.autoConnect !== undefined && (
-    <label className="check">
+    <label className="check autoConnect">
       <input
         type="checkbox"
         checked={autoChoice ?? data.autoConnect}
-        disabled={autoChoice !== undefined}
+        disabled={autoChoice !== undefined || !!starting.length}
         onChange={(e) => {
           const enabled = e.target.checked;
           chooseAuto(enabled);
@@ -615,88 +651,46 @@ function Home({
     </label>
   );
   const devices = (
-    <div className="stack">
-      {available.map((a) => {
-        const active = queue[0] === a.id;
-        const waiting = !active && queue.includes(a.id);
-        return (
-          <button
-            key={a.id}
-            className="choice"
-            aria-busy={active || waiting || undefined}
-            disabled={connecting || (!a.installed && !a.connected)}
-            onClick={() => {
-              if (!a.connected || a.issue === 'main_unavailable') return activate(a);
-              showAgent(a);
-            }}
-          >
-            <Avatar agent={a} />
-            <span className="fill">
-              {names[a.backend]}
-              {a.project ? ' · ' + a.project : ''}
-              <small>{active ? '正在连接…' : waiting ? '等待连接' : status(a)}</small>
-            </span>
-            {active ? (
-              <span className="spin" aria-hidden="true" />
-            ) : waiting ? null : a.reconnecting || a.issue === 'main_unavailable' ? (
-              <span className="link">重试</span>
-            ) : a.connected && mainChat(a) ? (
-              <span className="link">聊天</span>
-            ) : a.connected ? (
-              <ChevronRight />
-            ) : a.installed ? (
-              <span className="link">
-                {isGateway(a) ? '连接并聊天' : a.id === 'pi' && !a.project ? '选择目录' : '连接并查看'}
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
-      {candidates.length > 1 && (
-        <button className="primary wide" disabled={connecting} onClick={() => run(async () => {
-          const intent = navigation.current;
-          const order = candidates.map((a) => a.id);
-          startBatch(true);
-          try {
-            await startLocal(candidates, (id) => {
-              queueStarts(order.slice(order.indexOf(id)));
-              return api('start', { id });
-            });
-          } finally {
-            queueStarts([]);
-            startBatch(false);
-          }
-          const next = await refresh(true);
-          if (intent !== navigation.current) return;
-          const pending = candidates.filter(a => !next.agents.some(b =>
-            !b.machine && a.id === b.id && b.connected && !b.issue));
-          if (pending.length) {
-            if (next.agents.some(a => a.connected)) panel('devices');
-            warn(pending.map(a => names[a.backend]).join('、') + ' 还没就绪，请逐项检查。');
-          } else if (modal === 'devices') close();
-        })}>
-          {batch || (!starting.length && queue.length) ? (
-            <>
-              <span className="spin" aria-hidden="true" />
-              正在连接…
-            </>
-          ) : (
-            <>连接本机的 {candidates.length} 个 Agent</>
-          )}
-        </button>
+    <>
+      {!!available.length && (
+        <DeviceList
+          agents={available}
+          group={batch ?? order}
+          batch={!!batch}
+          queue={queue}
+          issues={hints}
+          busy={connecting}
+          start={(a) => (!a.connected || a.issue ? activate(a) : showAgent(a))}
+          together={together}
+        />
       )}
+      {!available.length && !!missing.length && <InstallHelp missing={missing} />}
       {automatic}
-      {!!missing.length && (
+      {!!available.length && !!missing.length && (
         <details className="supported">
           <summary>
-            {available.length ? '其他支持的 Agent' : '支持哪些 Agent？'}
+            添加其他 Agent
             <ChevronRight />
           </summary>
-          <p>{missing.map((a) => names[a.backend]).join('、')}</p>
-          <p>在这台电脑上安装并登录后，点「重新检查」。</p>
+          <InstallHelp missing={missing} />
         </details>
       )}
-    </div>
+    </>
+  );
+  const checkAgain = (
+    <button
+      className={available.length ? 'checkAgain' : 'primary wide'}
+      disabled={connecting}
+      onClick={() =>
+        run(async () => {
+          await refresh(true);
+          report(new Map());
+        })
+      }
+    >
+      <RotateCw />
+      重新检查
+    </button>
   );
   function picker(
     target: string,
@@ -834,30 +828,20 @@ function Home({
   if (needsSetup && modal !== 'computers')
     return (
       <main className="setup">
-        <WelcomePanel title={available.length ? '连接你的 Agent' : '从这台电脑开始'}>
+        <WelcomePanel title={available.length ? '连接你的 Agent' : '还没找到 Agent'} extra={<TryDemo />}>
           <p>
             {available.length
-              ? '已检测到本机的 Agent。连接后就能聊天，手机和网页需要另行授权。'
-              : '先打开 ChatGPT 里的 Codex，或在 Claude 里进入 Code 并登录。也可以接入另一台电脑。'}
+              ? '先在本机聊天，再到「设备与连接」授权手机或网页。'
+              : '选一个查看安装方法，登录后点「重新检查」。'}
           </p>
           {devices}
-          <button className="secondary" onClick={() => panel('computers')}>
-            <Monitor />
-            连接另一台电脑
-          </button>
           {warning}
-          <div className="note">
-            <button
-              disabled={connecting}
-              onClick={() =>
-                run(async () => {
-                  await refresh(true);
-                })
-              }
-            >
-              <RotateCw />
-              重新检查
+          <div className="setupLinks">
+            <button onClick={() => panel('computers')} disabled={connecting}>
+              <Monitor />
+              连接另一台电脑
             </button>
+            {checkAgain}
           </div>
         </WelcomePanel>
       </main>
@@ -902,7 +886,7 @@ function Home({
               <button
                 aria-label="新对话"
                 className="composeButton"
-                title={'新对话  ' + commandKey + ' N'}
+                title={local ? '新对话  ' + commandKey + ' N' : '新对话'}
                 onClick={() => panel('create')}
               >
                 <SquarePen />
@@ -1111,6 +1095,7 @@ function Home({
         <Conversation
           api={api}
           key={identity(thread)}
+          newChat={!local && canCompose && sessions.length === 1 ? () => panel('create') : undefined}
           focusRequest={
             composer?.key === identity(thread) && composer.request === navigation.current
               ? composer
@@ -1190,6 +1175,7 @@ function Home({
         <Popup
           close={close}
           stable={
+            modal === 'devices' ||
             (modal === 'create' &&
               (direct.length + choices.length + availableGateways.length > 4 ||
                 choices.some((a) => a.projects.length > 6))) ||
@@ -1500,17 +1486,7 @@ function Home({
                 </div>
                 <p className="deviceLabel">这台电脑</p>
                 {devices}
-                <button
-                  className="secondary"
-                  onClick={() =>
-                    run(async () => {
-                      await refresh(true);
-                    })
-                  }
-                >
-                  <RotateCw />
-                  重新检查
-                </button>
+                {checkAgain}
               </>
             )}
             {modal === 'web' && local && (
@@ -1721,6 +1697,7 @@ function Home({
               <ChooseProject
                 key={chosen.id}
                 agent={chosen}
+                local={local}
                 back={() => {
                   warn('');
                   select('');
@@ -1825,7 +1802,7 @@ function Home({
               </>
             )}
           </fieldset>
-          {working && <p className="note">正在处理…</p>}
+          {working && !queue.length && <p className="note">正在处理…</p>}
           {warning}
         </Popup>
       )}

@@ -39,12 +39,21 @@ export function Breeze() {
   );
 }
 
-export function WelcomePanel({ title, children }: { title: string; children: ReactNode }) {
+export function WelcomePanel({
+  title,
+  children,
+  extra,
+}: {
+  title: string;
+  children: ReactNode;
+  extra?: ReactNode;
+}) {
   return (
     <div className="welcomePanel">
       <div className="windowSeat">
         <Brand />
         <Breeze />
+        {extra}
       </div>
       <div className="firstAction">
         <h1>{title}</h1>

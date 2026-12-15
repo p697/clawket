@@ -86,19 +86,6 @@
     transform: scaleY(0);
   }
 }
-@container chat (min-width: 770px) {
-  .conversation:has(
-      .timeline > article.long:last-of-type,
-      .timeline
-        > article.reply:last-of-type
-        > .bubble
-        > :is(h1, h2, h3, h4, h5, h6)
-        ~ :is(h1, h2, h3, h4, h5, h6)
-    )
-    :is(.timeline, .composer) {
-    padding-inline: calc((100% - 672px) / 2);
-  }
-}
 @container chat (max-width: 769px) {
   .reply:is(.long, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) .more {
     inset-inline-start: auto;

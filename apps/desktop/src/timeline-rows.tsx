@@ -102,9 +102,8 @@ export const imageSource = (i: FilePart) =>
   i.content && /^image\/(png|jpeg|webp|gif)$/.test(i.mimeType)
     ? 'data:' + i.mimeType + ';base64,' + i.content
     : undefined;
-// Show actions beside a short bubble's last line, or under a reply that
-// fills the reading measure. Keep them inside the visible scrollport, where
-// a pointer or a touch can still reach them.
+// Prefer the last line. A floating strip below a wide reply must never
+// intercept a click intended for its work receipt.
 function placeActions(row: HTMLElement) {
   const menu = row.querySelector<HTMLElement>('.tools');
   const viewport = row.closest('.timeline')?.getBoundingClientRect();
@@ -113,11 +112,19 @@ function placeActions(row: HTMLElement) {
   const bubble = (row.querySelector('.bubble') ?? row).getBoundingClientRect();
   const mine = row.classList.contains('mine');
   const beside = (mine ? bubble.left - viewport.left : viewport.right - bubble.right) > menu.offsetWidth + 16;
+  menu.classList.toggle('beside', beside);
   const height = menu.offsetHeight;
   let desired = beside ? bubble.bottom - height : bubble.bottom + 4;
-  if (!beside && desired + height > viewport.bottom - 6) desired = bubble.top - height - 4;
+  if (!beside) {
+    const next = row.nextElementSibling;
+    const receipt = next?.matches('.workReceipt') ? next.getBoundingClientRect() : undefined;
+    if (receipt || desired + height > viewport.bottom - 6) desired = bubble.top - height - 4;
+    // A nearly scrolled-out bubble may have no room above it, even
+    // after clipping to the viewport. In that case skip the whole receipt.
+    if (receipt && Math.max(desired, viewport.top + 6) + height > receipt.top)
+      desired = receipt.bottom + 4;
+  }
   const top = Math.max(viewport.top + 6, Math.min(desired, viewport.bottom - height - 6));
-  menu.classList.toggle('beside', beside);
   menu.style.top = top - bounds.top + 'px';
 }
 
@@ -295,6 +302,7 @@ export const TimelineRows = memo(function TimelineRows({
         onClick={(e) => {
           if (
             e.target instanceof Element &&
+            !e.target.closest('button') &&
             e.target.closest('.bubble') &&
             !window.getSelection()?.toString()
           ) {

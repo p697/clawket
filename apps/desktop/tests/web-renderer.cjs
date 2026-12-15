@@ -74,6 +74,7 @@ async function test() {
           assert.equal(id, base.id);
           if (method === 'sessions.list')
             return [{ key: base.key, title: name, source: 'bridge', canContinue: true }];
+          if (method === 'projects.list') return [{ id: 'studio', name: 'Studio', available: true }];
           if (method === 'chat.history') return { key: base.key, messages };
           if (method === 'chat.send') {
             assert.equal(params.sessionKey, base.key);
@@ -159,6 +160,13 @@ async function test() {
     await init();
     const grant = await connect(left);
     if (!live) {
+      // Even one chat needs a way to create the next one. A browser
+      // with explicit projects must not offer the desktop default scope.
+      await click('.chatbar [aria-label="新对话"]');
+      await see('one("dialog")?.innerText.includes("Studio")', 'explicit project choice');
+      assert.equal(await js('one("dialog").innerText.includes("默认目录")'), false);
+      await click('dialog header button');
+      await see('!one("dialog")', 'back from new chat');
       await see('document.body.innerText.includes("在此浏览器记住电脑")', 'remember computer');
       await js('Array.from(document.querySelectorAll("button")).find(b => b.textContent === "在此浏览器记住电脑").click()');
       await see('!document.body.innerText.includes("在此浏览器记住电脑")', 'save browser key');
@@ -175,6 +183,7 @@ async function test() {
     await click('.deviceBrand button');
     await click('dialog .secondary');
     await connect(right);
+    assert.equal(await js('!!one(".chatbar [aria-label=新对话]")'), false);
     assert.equal(await js('one(".composer textarea").value'), '');
     await js('draft("east draft")');
     for (const [i, name] of ['west', 'east'].entries()) {

@@ -15,13 +15,19 @@ npm run desktop:start
 
 ## 先在电脑上聊天
 
-登录要使用的 Agent，再点「重新检查」。本机已运行的连接通过验证后会自动出现。可以一次连接多个已检测到的 Agent，也可以逐个连接。Clawket 不会替你登录或发送第一条消息。
+可以先点「先体验一下」，试着发一条整理截图的示例任务，再选择允许或拒绝。整个示例只在界面上演示，不读取文件，不启动 Agent。
+
+还没安装 Agent 时，点名称查看适合这台电脑的安装方法。已有其他 Agent 时，展开「添加其他 Agent」。登录后点「重新检查」。本机已运行的连接通过验证后会自动出现。
+
+同一组里的 Agent 可以逐个连接，也可以点组内的「一起连接」。需要登录、批准或选择项目的 Agent 单独列出。部分连接失败时，已连上的可以继续用。按出错行里的提示处理后，单独重试这一项。Clawket 不会替你登录或发送第一条消息。
 
 - Codex、Claude Code、DeepSeek Harness 需要本机运行环境和对应的登录。Claude 桌面应用的登录不一定能用于 Claude Code。
 - Pi 第一次连接需要选择项目文件夹，请只选择你希望授权的目录。
 - OpenClaw 需要本机网关，可能要求批准新设备。首次连接 Hermes 时桌面端可以启动本机 Bridge。两者都能在手机首次配对时建立官方中继。已有 CLI 服务请保持运行。
 - 在「设备与连接」勾选自动连接，桌面端会在启动时和发现新 Agent 时尝试连接。项目目录仍需手选。
 - 找不到本地模型时，在手机「其他连接方式」选择「本地模型」。
+
+桌面已完成。手机已有同一示例和安装引导，发现与启动本机服务仅适用于电脑。网页版通过电脑授权访问，不检测本机安装。
 
 ## 用手机扫描电脑
 
@@ -36,6 +42,6 @@ npm run desktop:start
 
 ## Getting started in English
 
-Run the commands above on your computer with Git, Node.js 22 and npm. Sign in to the agents you use and open Clawket. Select the detected agents to connect locally. For Pi, choose a project folder. Desktop can set up an official relay for OpenClaw and Hermes. Approve new devices if prompted. Pair the entire computer to follow additions on the web or a Pro phone.
+Run the commands above on your computer with Git, Node.js 22 and npm. Try the offline demo or select a missing agent for installation instructions. Sign in to the agents you use and check again. Connect the group of ready agents or choose one at a time. A failed connection can be retried separately. For Pi, choose a project folder. Desktop can set up an official relay for OpenClaw and Hermes. Approve new devices if prompted. Pair the entire computer to follow additions on the web or a Pro phone.
 
 Under **设备与连接** (Devices & Connections), choose **连接手机** (Connect phone), review the agents and generate a code. Scan within 90 seconds or paste the full code beginning with `CKD1-`. Compare the six digits on both screens. Confirm one agent for free or multiple with mobile Pro. Keep the computer awake. Older phones can still use individual agent codes.
