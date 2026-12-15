@@ -1,0 +1,165 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { chatName, newChatChoices } from '../src/inbox';
+import type { Agent, Thread, Workspace } from '../src/model';
+import { Welcome } from '../src/ui';
+
+const link = vi.hoisted(() => ({
+  state: {} as Workspace, tick: 0, offline: false, api: vi.fn(), refresh: vi.fn(),
+}));
+vi.mock('../src/client', async (original) => ({
+  ...(await original<typeof import('../src/client')>()),
+  useConnection: () => link,
+}));
+// Keep history, reads and the composer out of a test about choosing a target.
+vi.mock('../src/conversation', async (original) => ({
+  ...(await original<typeof import('../src/conversation')>()),
+  Conversation: ({ thread }: { thread: Thread }) => <h2 id="chat-title">{thread.title}</h2>,
+}));
+
+const a: Agent = {
+  id: 'pi:a', backend: 'pi', project: '/private/a/海报', label: 'Pi',
+  connected: true, installed: true, create: true, images: false, sessions: [], projects: [], epoch: 3,
+};
+const b: Agent = { ...a, id: 'pi:b', project: 'C:\\private\\b\\海报', epoch: 8 };
+const codex: Agent = {
+  ...a, id: 'codex', backend: 'codex', label: 'Codex', project: undefined,
+  projects: [{ id: 'print', name: '印刷', available: true }],
+};
+const current: Agent = {
+  ...codex,
+  sessions: ['出行', '预算'].map((title) => ({
+    title, id: 'codex', key: title, preview: '', active: false, updated: 1, mode: 'send',
+  })),
+};
+let root: Root;
+const get = (selector: string) => document.querySelector<HTMLButtonElement>(selector);
+const click = async (selector: string) => act(async () => {
+  const button = get(selector);
+  if (!button || button.disabled) throw Error('Unavailable ' + selector);
+  button.click();
+});
+const render = async (agents: Agent[], options: Partial<Workspace> = {}) => act(async () => {
+  link.state = { agents, machine: '电脑', local: true, write: true, version: ++link.tick, grants: [], ...options };
+  link.refresh.mockResolvedValue(link.state);
+  root.render(<Welcome />);
+});
+const items = () => Array.from(document.querySelectorAll('dialog .choice bdi'), (el) => el.textContent);
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) { this.open = true; },
+    close(this: HTMLDialogElement) { this.open = false; },
+  });
+  HTMLElement.prototype.scrollTo = vi.fn();
+  link.api.mockReset().mockResolvedValue({ id: b.id, key: 'new' });
+  link.refresh.mockReset();
+  link.offline = false;
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+it('keeps the visible folder only, numbers by roster and excludes unavailable or peer connections', () => {
+  expect(chatName(a, [a], '电脑').label).toBe('Pi · 海报');
+  const rows = [b, { ...a, create: false }];
+  expect(chatName(b, rows, '电脑').label).toBe('Pi · 海报 2');
+  const spaced = { ...b, project: '  海报  ' };
+  expect(chatName(spaced, [a, spaced], '电脑').label).toBe('Pi · 海报 2');
+  expect(newChatChoices([...rows, { ...a, machine: '其他' }, { ...a, remoteGroup: 'x' },
+    { ...a, issue: 'unavailable' }, { ...a, connected: false }, { ...a, reconnecting: true }])).toEqual([b]);
+});
+
+it('keeps equal labels in the same order on refresh and creates only in the chosen connection', async () => {
+  await render([b, a]);
+  expect(get('.conversation .firstStep')?.textContent).toContain('还没有对话');
+  expect(document.body.textContent).not.toContain('选择一条对话');
+  await click('.composeButton');
+  expect(items()).toEqual(['Pi · 海报 1', 'Pi · 海报 2']);
+  await render([a, b]);
+  expect(items()).toEqual(['Pi · 海报 1', 'Pi · 海报 2']);
+  expect(link.api).not.toHaveBeenCalled();
+  await click('dialog .choice + .choice');
+  expect(link.api).toHaveBeenCalledExactlyOnceWith('create', { id: b.id, epoch: 8, projectId: undefined });
+});
+
+it('leaves the current chat alone when filtering and offers only the exact unused target', async () => {
+  await render([current, a, b]);
+  await click('.agentFilters [aria-label="Pi · 海报 2"]');
+  expect(get('#chat-title')?.textContent).toBe('出行');
+  expect(get('.list')?.textContent).toBe('Pi · 海报 2开始新对话');
+  expect(link.api).not.toHaveBeenCalled();
+  await click('.list .firstStep button');
+  expect(link.api).toHaveBeenCalledExactlyOnceWith('create', { id: b.id, epoch: 8, projectId: undefined });
+});
+
+it('offers no direct creation for a status or search miss', async () => {
+  await render([current, a]);
+  await click('.agentFilters [aria-label="Pi"]');
+  await click('.filters button:nth-child(2)');
+  expect(get('.list .firstStep')).toBeNull();
+  await click('.filters button:first-child');
+  await act(async () => {
+    const field = document.querySelector<HTMLInputElement>('.roster input[type=search]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '市集');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(get('.list .firstStep')).toBeNull();
+  expect(get('.list')?.textContent).toContain('清除关键词');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('preserves the hidden-run recovery action for an otherwise empty Codex list', async () => {
+  const run = { ...current.sessions[0], title: '[OpenClaw conversation] 归档' };
+  await render([{ ...codex, sessions: [run] }, a]);
+  await click('.agentFilters [aria-label="Codex"]');
+  expect(get('.list .firstStep')).toBeNull();
+  expect(get('.list')?.textContent).toContain('查看已隐藏的运行记录（1）');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('requires an explicit approved project on a writable computer without a conversation yet', async () => {
+  await render([codex], { local: false, computer: true });
+  await click('.conversation .firstStep button.primary');
+  expect(get('dialog')?.textContent).toContain('印刷');
+  expect(get('dialog')?.textContent).not.toContain('默认目录');
+  expect(link.api).not.toHaveBeenCalled();
+  await click('dialog .choice');
+  expect(link.api).toHaveBeenCalledExactlyOnceWith('create', { id: 'codex', epoch: 3, projectId: 'print' });
+});
+
+it('uses the browser projection and shows only the selected read-only hint', async () => {
+  const projected = (agent: Agent) => ({ ...agent, project: undefined, create: false });
+  await render([current, projected(b), projected(a)], { local: false, computer: true, write: false });
+  await click('.agentFilters [aria-label="Pi · 电脑 2"]');
+  expect(get('.list')?.textContent).toBe('Pi · 电脑 2请先在电脑上开始对话。');
+  expect(get('.composeButton, .list .firstStep button')).toBeNull();
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('keeps scoped shares out of creation even when write=%s', async (write) => {
+  await render([current, a], { local: false, computer: false, write });
+  await click('.agentFilters [aria-label="Pi"]');
+  expect(get('.composeButton, .firstStep')).toBeNull();
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('does not create from stale inventory or an unavailable project', async () => {
+  link.offline = true;
+  await render([a]);
+  expect(get('.firstStep button.primary')).toBeNull();
+  link.offline = false;
+  await render([{ ...codex, projects: [{ id: 'offline', available: false, name: '归档' }] }],
+    { local: false, computer: true });
+  await click('.conversation .firstStep button.primary');
+  expect(get('dialog .choice')?.disabled).toBe(true);
+  expect(link.api).not.toHaveBeenCalled();
+});

@@ -67,7 +67,7 @@ import { sanitizeDisplayText } from '../../mobile/src/utils/message-display';
 import { Drafts, blank, changedSource, outgoingText, scopedDraft, unresolved, type Draft } from './outbox';
 import { SingleReader } from './continuity';
 import { MessageSearch } from './message-search';
-import { listTitle, needing } from './inbox';
+import { listTitle, needing, type chatName } from './inbox';
 import {
   following,
   hasNewReply,
@@ -163,6 +163,7 @@ export function Conversation({
   local,
   write,
   machine,
+  contact,
   offline,
   tick,
   refresh,
@@ -187,6 +188,7 @@ export function Conversation({
   local: boolean;
   write: boolean;
   machine: string;
+  contact?: ReturnType<typeof chatName>;
   offline: boolean;
   tick: number;
   refresh: () => Promise<unknown>;
@@ -201,6 +203,9 @@ export function Conversation({
   read: () => void;
 }) {
   const key = identity(t);
+  const peer = contact && contact.label !== names[agent.backend] ? contact : undefined;
+  const source = [t.project?.name, machine].filter((part) => part && part !== peer?.short).join(' · ');
+  const product = t.direct === 'main' ? '主对话' : names[agent.backend];
   const epoch = agent.epoch ?? 0;
   const [verified, verify] = useState(epoch);
   const target = {
@@ -1045,11 +1050,13 @@ export function Conversation({
                 <RotateCw />
                 正在自动重连 <span>重试</span>
               </button>
-            ) : (
-              [t.direct === 'main' ? '主对话' : names[agent.backend], t.project?.name, machine]
-                .filter(Boolean)
-                .join(' · ')
-            )}
+            ) : peer ? (
+              <span className="chatContact" title={[peer.label, source].filter(Boolean).join(' · ')}>
+                <span>{product} · <bdi>{peer.short}</bdi></span>
+                {peer.ordinal && <span className="number">{' ' + peer.ordinal}</span>}
+                {source && <span className="source"> · {source}</span>}
+              </span>
+            ) : [product, source].filter(Boolean).join(' · ')}
           </small>
         </div>
         <button
