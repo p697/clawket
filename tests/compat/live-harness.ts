@@ -1,21 +1,33 @@
-import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, execFile, type ChildProcessByStdio } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { connect, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
 import WebSocket, { WebSocketServer, type RawData } from 'ws';
 
 export type CompatWranglerDevParams = {
   cwd: string;
   configPath: string;
-  port: number;
+  port?: number;
   inspectorPort?: number;
   persistencePath?: string;
   envVars?: Record<string, string>;
 };
 
+export function wranglerReadyPort(message: unknown, expected = 0): number | undefined {
+  const ready = typeof message === 'string' ? parseJson(message) : null;
+  if (ready?.event !== 'DEV_SERVER_READY' || ready.ip !== '127.0.0.1') return;
+  const port = ready.port;
+  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return;
+  return expected === 0 || expected === port ? port : undefined;
+}
+
 export class CompatWranglerDevProcess {
-  private process: ChildProcessWithoutNullStreams | null = null;
+  private process: ChildProcessByStdio<null, Readable, Readable> | null = null;
+  private listeningPort?: number;
   private logs = '';
 
   private constructor(
@@ -39,7 +51,7 @@ export class CompatWranglerDevProcess {
     const runner = new CompatWranglerDevProcess(
       params.cwd,
       params.configPath,
-      params.port,
+      params.port ?? 0,
       params.inspectorPort ?? 0,
       tempDirectory,
       envFilePath,
@@ -55,7 +67,8 @@ export class CompatWranglerDevProcess {
   }
 
   get baseUrl(): string {
-    return `http://127.0.0.1:${this.port}`;
+    if (!this.listeningPort) throw new Error('Wrangler has not reported a listening port');
+    return `http://127.0.0.1:${this.listeningPort}`;
   }
 
   get output(): string {
@@ -65,7 +78,7 @@ export class CompatWranglerDevProcess {
   async stop(): Promise<void> {
     const child = this.process;
     this.process = null;
-    if (child && child.exitCode == null) {
+    if (child && child.exitCode == null && child.signalCode == null) {
       if (process.platform === 'win32' && child.pid) {
         // Stop only this test's Wrangler tree, including workerd holding SQLite files.
         await new Promise<void>((resolve) => execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => resolve()));
@@ -93,8 +106,6 @@ export class CompatWranglerDevProcess {
       '--cwd', this.cwd,
       '--port', String(this.port),
       '--ip', '127.0.0.1',
-      // Port 0 is allocated atomically by the OS; a probe-then-close port can
-      // be taken by another Wrangler/workerd before this child binds it.
       '--inspector-port', String(this.inspectorPort),
       '--inspector-ip', '127.0.0.1',
       '--local',
@@ -106,37 +117,115 @@ export class CompatWranglerDevProcess {
       windowsHide: true,
       cwd: this.cwd,
       env: process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    });
+    // Only the child can tell us which port it bound. A different local
+    // listener can answer a health probe on a previously free port.
+    this.process.on('message', message => {
+      this.listeningPort ??= wranglerReadyPort(message, this.port);
     });
     this.process.stdout.on('data', (data) => { this.logs += data.toString('utf8'); });
     this.process.stderr.on('data', (data) => { this.logs += data.toString('utf8'); });
 
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline) {
-      if (this.process.exitCode != null) {
-        throw new Error(`wrangler dev exited early (${this.process.exitCode})\n${this.logs}`);
+      if (this.process.exitCode != null || this.process.signalCode != null) {
+        throw new Error(`wrangler dev exited early (${this.process.exitCode ?? this.process.signalCode})\n${this.output}`);
+      }
+      if (!this.listeningPort) {
+        await delay(100);
+        continue;
       }
       try {
-        const health = await fetch(`${this.baseUrl}/v1/health`);
+        const health = await fetch(`${this.baseUrl}/v1/health`, { signal: AbortSignal.timeout(2_000) });
+        await health.body?.cancel();
         if (health.ok || health.status === 404) return;
       } catch {
         // Continue until the process is listening.
       }
       await delay(100);
     }
-    throw new Error(`wrangler dev did not start in time\n${this.logs}`);
+    throw new Error(`wrangler dev did not start in time\n${this.output}`);
   }
 }
 
-export async function startCompatWranglerDevProcesses(
-  params: readonly CompatWranglerDevParams[],
-): Promise<CompatWranglerDevProcess[]> {
-  const settled = await Promise.allSettled(params.map((entry) => CompatWranglerDevProcess.start(entry)));
+async function startGroup<T extends { stop(): Promise<void> }>(starts: Promise<T>[]): Promise<T[]> {
+  const settled = await Promise.allSettled(starts);
   const started = settled.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
   const failure = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
   if (!failure) return started;
   await Promise.allSettled(started.map((process) => process.stop()));
   throw failure.reason;
+}
+
+export function startCompatWranglerDevProcesses(params: readonly CompatWranglerDevParams[]) {
+  return startGroup(params.map(entry => CompatWranglerDevProcess.start(entry)));
+}
+
+type ReplayServices = {
+  persistencePath: string;
+  registry: Pick<CompatWranglerDevParams, 'configPath' | 'envVars'>;
+  relay: Pick<CompatWranglerDevParams, 'configPath' | 'envVars'>;
+};
+
+/** Relay needs a Registry verification address at startup. Registry needs the
+ * final Relay URL for register/claim. Hold the verification listener for the
+ * entire test and pipe its bytes unchanged to the corresponding real Registry.
+ * Both Workers and both inspectors can then bind port 0. Clients, Gateway and
+ * Bridge still talk directly to the advertised Relay and Registry. */
+async function startReplayServices({ persistencePath, registry, relay }: ReplayServices) {
+  const host = '127.0.0.1';
+  const sockets = new Set<Socket>();
+  let registration: CompatWranglerDevProcess | undefined;
+  let routing: CompatWranglerDevProcess | undefined;
+  const verification = createServer(client => {
+    if (!registration) return client.destroy();
+    const upstream = connect(Number(new URL(registration.baseUrl).port), host);
+    const close = () => {
+      sockets.delete(client);
+      sockets.delete(upstream);
+      client.destroy();
+      upstream.destroy();
+    };
+    for (const socket of [client, upstream]) {
+      sockets.add(socket);
+      socket.once('error', close).once('close', close);
+    }
+    client.pipe(upstream).pipe(client);
+  });
+  const stop = async () => {
+    const closed = new Promise<void>(resolve => verification.close(() => resolve()));
+    for (const socket of sockets) socket.destroy();
+    await Promise.all([closed, routing?.stop(), registration?.stop()]);
+  };
+  try {
+    verification.listen(0, host);
+    await once(verification, 'listening');
+    const address = verification.address();
+    if (!address || typeof address === 'string') throw new Error('Missing verification listener');
+    const options = { cwd: process.cwd(), persistencePath };
+    const verifyUrl = `http://${host}:${address.port}`;
+    routing = await CompatWranglerDevProcess.start({
+      ...options, configPath: relay.configPath,
+      envVars: { ...relay.envVars, REGISTRY_VERIFY_URL: verifyUrl },
+    });
+    const url = wsUrl(routing.baseUrl, {});
+    registration = await CompatWranglerDevProcess.start({
+      ...options, configPath: registry.configPath,
+      envVars: { ...registry.envVars, RELAY_REGION_MAP: JSON.stringify({ us: url, sg: url, eu: url, cn: url }) },
+    });
+    const health = await fetch(`${verifyUrl}/v1/health`, { signal: AbortSignal.timeout(5_000) });
+    await health.body?.cancel();
+    if (!health.ok) throw new Error(`Registry verification listener returned ${health.status}`);
+    return { registry: registration, relay: routing, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+export function startReplayGroups(groups: readonly ReplayServices[]) {
+  return startGroup(groups.map(startReplayServices));
 }
 
 export class WebSocketInbox {

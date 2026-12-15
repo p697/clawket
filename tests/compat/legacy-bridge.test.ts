@@ -13,6 +13,7 @@ import {
   isRecord,
   openWebSocket,
   parseJson,
+  startReplayGroups,
   startWebSocketServer,
   waitFor,
   type WebSocketInbox,
@@ -32,8 +33,7 @@ import {
   type JsonValue,
 } from './schema';
 
-let registry: CompatWranglerDevProcess | undefined;
-let relay: CompatWranglerDevProcess | undefined;
+let services: Awaited<ReturnType<typeof startReplayGroups>> = [];
 let fixture: CompatFixture;
 let prepared: PreparedLegacyBridge[] = [];
 let isolatedOpenClawState = '';
@@ -65,45 +65,28 @@ beforeAll(async () => {
   }
   process.env.OPENCLAW_STATE_DIR = isolatedOpenClawState;
 
-  const [registryPort, relayPort, registryInspectorPort, relayInspectorPort] = await Promise.all([
-    getFreePort(),
-    getFreePort(),
-    getFreePort(),
-    getFreePort(),
-  ]);
-  const relayUrl = `ws://127.0.0.1:${relayPort}/ws`;
-  registry = await CompatWranglerDevProcess.start({
-    cwd: process.cwd(),
-    configPath: 'apps/relay-registry/wrangler.toml',
-    port: registryPort,
-    inspectorPort: registryInspectorPort,
+  services = await startReplayGroups([{
     persistencePath: servicePersistence,
-    envVars: {
-      RELAY_REGION_MAP: relayMap(relayUrl),
-      PAIR_ACCESS_CODE_TTL_SEC: '600',
-      PAIR_CLIENT_TOKEN_MAX: '16',
+    registry: {
+      configPath: 'apps/relay-registry/wrangler.toml',
+      envVars: { PAIR_ACCESS_CODE_TTL_SEC: '600', PAIR_CLIENT_TOKEN_MAX: '16' },
     },
-  });
-  relay = await CompatWranglerDevProcess.start({
-    cwd: process.cwd(),
-    configPath: 'apps/relay-worker/wrangler.toml',
-    port: relayPort,
-    inspectorPort: relayInspectorPort,
-    persistencePath: servicePersistence,
-    envVars: {
-      REGISTRY_VERIFY_URL: registry.baseUrl,
-      MAX_MESSAGES_PER_10S: '120',
-      MAX_CLIENT_MESSAGES_PER_10S: '120',
-      HEARTBEAT_INTERVAL_MS: '30000',
-      CLIENT_PONG_TIMEOUT_MS: '30000',
-      AWAITING_CHALLENGE_TTL_MS: '10000',
-      GATEWAY_OWNER_LEASE_MS: '30000',
+    relay: {
+      configPath: 'apps/relay-worker/wrangler.toml',
+      envVars: {
+        MAX_MESSAGES_PER_10S: '120',
+        MAX_CLIENT_MESSAGES_PER_10S: '120',
+        HEARTBEAT_INTERVAL_MS: '30000',
+        CLIENT_PONG_TIMEOUT_MS: '30000',
+        AWAITING_CHALLENGE_TTL_MS: '10000',
+        GATEWAY_OWNER_LEASE_MS: '30000',
+      },
     },
-  });
+  }]);
 }, 300_000);
 
 afterAll(async () => {
-  await Promise.allSettled([relay?.stop(), registry?.stop()]);
+  await Promise.allSettled(services.map(service => service.stop()));
   if (isolatedOpenClawState) await rm(isolatedOpenClawState, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   if (servicePersistence) await rm(servicePersistence, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   for (const name of isolatedEnvNames) {
@@ -342,10 +325,6 @@ async function postJson(path: string, body: unknown): Promise<{ status: number; 
   return { status: response.status, body: await response.json() as JsonValue };
 }
 
-function relayMap(relayUrl: string): string {
-  return JSON.stringify({ us: relayUrl, sg: relayUrl, eu: relayUrl, cn: relayUrl });
-}
-
 function frameObject(label: string): Record<string, unknown> {
   return requireRecord(materializeFixtureValue(findFrame(fixture, label).payload), `fixture frame ${label}`);
 }
@@ -393,6 +372,7 @@ function requirePrepared(key: string): PreparedLegacyBridge {
 }
 
 function requireRegistry(): CompatWranglerDevProcess {
+  const registry = services[0]?.registry;
   if (!registry) throw new Error('Historical Bridge Registry worker did not start.');
   return registry;
 }

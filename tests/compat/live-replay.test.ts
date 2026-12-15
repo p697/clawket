@@ -18,7 +18,7 @@ import {
   openWebSocket,
   parseJson,
   rejectWebSocketUpgrade,
-  startCompatWranglerDevProcesses,
+  startReplayGroups,
   startWebSocketServer,
   waitFor,
   WebSocketInbox,
@@ -36,6 +36,7 @@ import {
 
 const CONTROL_PREFIX = '__clawket_relay_control__:';
 
+let services: Awaited<ReturnType<typeof startReplayGroups>> = [];
 let openClawRegistry: CompatWranglerDevProcess;
 let openClawRelay: CompatWranglerDevProcess;
 let hermesRegistry: CompatWranglerDevProcess;
@@ -81,84 +82,43 @@ beforeAll(async () => {
   }
   process.env.OPENCLAW_STATE_DIR = isolatedOpenClawState;
 
-  const [
-    openClawRegistryPort,
-    openClawRelayPort,
-    hermesRegistryPort,
-    hermesRelayPort,
-  ] = await Promise.all([
-    getFreePort(),
-    getFreePort(),
-    getFreePort(),
-    getFreePort(),
-  ]);
-  const openClawRelayUrl = `ws://127.0.0.1:${openClawRelayPort}/ws`;
-  const hermesRelayUrl = `ws://127.0.0.1:${hermesRelayPort}/ws`;
-
-  [openClawRegistry, hermesRegistry] = await startCompatWranglerDevProcesses([
+  const registryVars = { PAIR_ACCESS_CODE_TTL_SEC: '600', PAIR_CLIENT_TOKEN_MAX: '8' };
+  services = await startReplayGroups([
     {
-      cwd: process.cwd(),
-      configPath: 'apps/relay-registry/wrangler.toml',
-      port: openClawRegistryPort,
       persistencePath: openClawPersistence,
-      envVars: {
-        RELAY_REGION_MAP: relayMap(openClawRelayUrl),
-        PAIR_ACCESS_CODE_TTL_SEC: '600',
-        PAIR_CLIENT_TOKEN_MAX: '8',
+      registry: { configPath: 'apps/relay-registry/wrangler.toml', envVars: registryVars },
+      relay: {
+        configPath: 'apps/relay-worker/wrangler.toml',
+        envVars: {
+          MAX_MESSAGES_PER_10S: '20',
+          MAX_CLIENT_MESSAGES_PER_10S: '20',
+          HEARTBEAT_INTERVAL_MS: '300',
+          CLIENT_PONG_TIMEOUT_MS: '1200',
+          AWAITING_CHALLENGE_TTL_MS: '5000',
+          GATEWAY_OWNER_LEASE_MS: '30000',
+        },
       },
     },
     {
-      cwd: process.cwd(),
-      configPath: 'apps/relay-registry/wrangler.hermes.toml',
-      port: hermesRegistryPort,
       persistencePath: hermesPersistence,
-      envVars: {
-        RELAY_REGION_MAP: relayMap(hermesRelayUrl),
-        PAIR_ACCESS_CODE_TTL_SEC: '600',
-        PAIR_CLIENT_TOKEN_MAX: '8',
+      registry: { configPath: 'apps/relay-registry/wrangler.hermes.toml', envVars: registryVars },
+      relay: {
+        configPath: 'apps/relay-worker/wrangler.hermes.toml',
+        envVars: {
+          HEARTBEAT_INTERVAL_MS: '30000',
+          CLIENT_PONG_TIMEOUT_MS: '30000',
+          GATEWAY_PING_TIMEOUT_MS: '12000',
+          GATEWAY_OWNER_LEASE_MS: '30000',
+        },
       },
     },
   ]);
-
-  [openClawRelay, hermesRelay] = await startCompatWranglerDevProcesses([
-    {
-      cwd: process.cwd(),
-      configPath: 'apps/relay-worker/wrangler.toml',
-      port: openClawRelayPort,
-      persistencePath: openClawPersistence,
-      envVars: {
-        REGISTRY_VERIFY_URL: openClawRegistry.baseUrl,
-        MAX_MESSAGES_PER_10S: '20',
-        MAX_CLIENT_MESSAGES_PER_10S: '20',
-        HEARTBEAT_INTERVAL_MS: '300',
-        CLIENT_PONG_TIMEOUT_MS: '1200',
-        AWAITING_CHALLENGE_TTL_MS: '5000',
-        GATEWAY_OWNER_LEASE_MS: '30000',
-      },
-    },
-    {
-      cwd: process.cwd(),
-      configPath: 'apps/relay-worker/wrangler.hermes.toml',
-      port: hermesRelayPort,
-      persistencePath: hermesPersistence,
-      envVars: {
-        REGISTRY_VERIFY_URL: hermesRegistry.baseUrl,
-        HEARTBEAT_INTERVAL_MS: '30000',
-        CLIENT_PONG_TIMEOUT_MS: '30000',
-        GATEWAY_PING_TIMEOUT_MS: '12000',
-        GATEWAY_OWNER_LEASE_MS: '30000',
-      },
-    },
-  ]);
+  ({ registry: openClawRegistry, relay: openClawRelay } = services[0]!);
+  ({ registry: hermesRegistry, relay: hermesRelay } = services[1]!);
 }, 90_000);
 
 afterAll(async () => {
-  await Promise.allSettled([
-    openClawRelay?.stop(),
-    openClawRegistry?.stop(),
-    hermesRelay?.stop(),
-    hermesRegistry?.stop(),
-  ]);
+  await Promise.allSettled(services.map(service => service.stop()));
   if (isolatedOpenClawState) await rm(isolatedOpenClawState, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   if (openClawPersistence) await rm(openClawPersistence, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   if (hermesPersistence) await rm(hermesPersistence, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
@@ -997,10 +957,6 @@ async function postJson(baseUrl: string, path: string, body: unknown): Promise<{
 
 function httpRequest(path: string, body: JsonValue): JsonValue {
   return { method: 'POST', path, body };
-}
-
-function relayMap(relayUrl: string): string {
-  return JSON.stringify({ us: relayUrl, sg: relayUrl, eu: relayUrl, cn: relayUrl });
 }
 
 function frameObject(fixture: CompatFixture, label: string): Record<string, unknown> {

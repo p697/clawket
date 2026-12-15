@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import nacl from 'tweetnacl';
 import { describe, expect, it } from 'vitest';
 import { SOCKET_CLOSE_CODES } from '../../apps/relay-worker/src/relay/types';
 import { getFreePort } from '../integration/harness';
-import { startCompatWranglerDevProcesses } from './live-harness';
+import { CompatWranglerDevProcess, startCompatWranglerDevProcesses, wranglerReadyPort } from './live-harness';
 import { loadAllCompatFixtures, loadCompatFixture } from './loader';
 import {
   compareCompatValues,
@@ -42,42 +44,71 @@ describe('v1 compatibility fixtures', () => {
     })).toThrow(/recordedAt.*sources.*frames/s);
   });
 
-  it('starts isolated backend workers with OS-assigned inspector ports', async () => {
-    const [openClawPort, hermesPort] = await Promise.all([getFreePort(), getFreePort()]);
+  it('only recognizes bound loopback ports reported by the Wrangler ready event', () => {
+    const ready = { event: 'DEV_SERVER_READY', ip: '127.0.0.1', port: 36063 };
+    expect(wranglerReadyPort(JSON.stringify(ready))).toBe(36063);
+    expect(wranglerReadyPort(JSON.stringify(ready), 36063)).toBe(36063);
+    expect(wranglerReadyPort(JSON.stringify(ready), 36064)).toBeUndefined();
+    for (const invalid of [
+      '', '{', ready, JSON.stringify({ ...ready, event: 'ready' }),
+      JSON.stringify({ ...ready, ip: '0.0.0.0' }),
+      ...[0, -1, 3.14, 65536, null, '36063'].map(port => JSON.stringify({ ...ready, port })),
+    ]) expect(wranglerReadyPort(invalid)).toBeUndefined();
+  });
+
+  it('starts isolated backend workers with OS-assigned service and inspector ports', async () => {
     const workers = await startCompatWranglerDevProcesses([
-      { cwd: process.cwd(), configPath: 'apps/relay-registry/wrangler.toml', port: openClawPort },
-      { cwd: process.cwd(), configPath: 'apps/relay-registry/wrangler.hermes.toml', port: hermesPort },
+      { cwd: process.cwd(), configPath: 'apps/relay-registry/wrangler.toml' },
+      { cwd: process.cwd(), configPath: 'apps/relay-registry/wrangler.hermes.toml' },
     ]);
     try {
+      expect(new Set(workers.map(worker => worker.baseUrl)).size).toBe(2);
       for (const worker of workers) {
+        expect(worker.baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:[1-9]\d*$/);
         const health = await fetch(`${worker.baseUrl}/v1/health`);
         expect(health.ok).toBe(true);
+        await health.body?.cancel();
       }
     } finally {
       await Promise.allSettled(workers.map(worker => worker.stop()));
     }
   }, 30_000);
 
+  it('does not accept an unrelated healthy listener as its own worker', async () => {
+    let requests = 0;
+    const other = createHttpServer((_request, response) => {
+      requests += 1;
+      response.end('ok');
+    });
+    other.listen(0, '127.0.0.1');
+    await once(other, 'listening');
+    let unexpected: CompatWranglerDevProcess | undefined;
+    try {
+      const address = other.address();
+      if (!address || typeof address === 'string') throw new Error('Test listener did not start');
+      await expect(CompatWranglerDevProcess.start({
+        cwd: process.cwd(), configPath: 'apps/relay-registry/wrangler.toml', port: address.port,
+      }).then(worker => { unexpected = worker; })).rejects.toThrow(/address already in use|EADDRINUSE/i);
+      expect(requests).toBe(0);
+      expect(other.listening).toBe(true);
+    } finally {
+      await unexpected?.stop();
+      await new Promise<void>(resolve => other.close(() => resolve()));
+    }
+  }, 40_000);
+
   it('cleans a partially started Wrangler group when a sibling fails closed', async () => {
-    const [healthyPort, healthyInspectorPort, failedPort, failedInspectorPort] = await Promise.all([
-      getFreePort(),
-      getFreePort(),
-      getFreePort(),
-      getFreePort(),
-    ]);
+    const healthyPort = await getFreePort();
     await expect(startCompatWranglerDevProcesses([
       {
         cwd: process.cwd(),
         configPath: 'apps/relay-registry/wrangler.toml',
         port: healthyPort,
-        inspectorPort: healthyInspectorPort,
         envVars: { RELAY_REGION_MAP: JSON.stringify({ us: 'ws://127.0.0.1:1/ws' }) },
       },
       {
         cwd: process.cwd(),
         configPath: 'tests/compat/fixtures/missing-wrangler.toml',
-        port: failedPort,
-        inspectorPort: failedInspectorPort,
       },
     ])).rejects.toThrow();
 
