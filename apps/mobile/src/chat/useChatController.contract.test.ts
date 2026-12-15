@@ -1797,6 +1797,29 @@ describe('useChatController contract', () => {
     expect(adapter.prompt).toHaveBeenCalledTimes(2);
   });
 
+  it('does not send a delayed local network check to a replacement connection', async () => {
+    const first = createAdapter('ready');
+    const second = createAdapter('ready');
+    second.connection.id = 'second';
+    const pending = deferred<boolean>();
+    first.probe.mockReturnValueOnce(pending.promise);
+    let adapter = first;
+    const { result, rerender } = renderHook(() => useChatController({
+      adapter: adapter as any, debugMode: false, showAgentAvatar: true,
+    } as any));
+    jest.mocked(Network.getNetworkStateAsync).mockResolvedValueOnce({
+      type: 'WIFI' as any, isConnected: true, isInternetReachable: false,
+    });
+    await act(async () => { result.current.setInput('only on the first computer'); });
+    await act(async () => { result.current.onSend(); });
+    expect(first.probe).toHaveBeenCalledTimes(1);
+    adapter = second;
+    rerender(undefined);
+    await act(async () => { pending.resolve(true); });
+    expect(first.prompt).not.toHaveBeenCalled();
+    expect(second.prompt).not.toHaveBeenCalled();
+  });
+
   it('blocks send when network is offline even if connection state is ready', async () => {
     const adapter = createAdapter('ready');
     jest.mocked(Network.getNetworkStateAsync).mockResolvedValueOnce({

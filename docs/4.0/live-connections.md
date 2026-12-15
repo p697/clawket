@@ -20,6 +20,14 @@ Opening a chat and polling on the same connection share in-flight profile reads.
 - Desktop — done. The catalog reads the Agent and session lists concurrently and has no separate wait for each profile.
 - Web — done through the desktop catalog within the signed-in or guest access scope.
 
+## Sending on a local network
+
+A phone on a private network can still reach the selected computer when the OS cannot validate public internet access. If the phone reports a connected interface and the adapter is ready, check that adapter through the existing bounded preflight before sending. Recent activity alone cannot pass this check. Keep the message for review when there is no network path, the adapter is unavailable or the check fails. Switching connections invalidates the result. Restoring the network never resends a held message.
+
+- Phone — done for manual sends and queued messages. The check uses the active connection only.
+- Desktop — not applicable. It checks its link to the desktop service without this phone network signal.
+- Web — not applicable. Browser offline and access revocation still close the current session. Read-only guests cannot send.
+
 ## Limits
 
 | Rule | Value |

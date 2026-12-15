@@ -1,4 +1,4 @@
-import { NetworkRecoveryHints } from './network-recovery';
+import { NetworkRecoveryHints, networkPathHint } from './network-recovery';
 
 const wifi = { type: 'WIFI', isConnected: true, isInternetReachable: true };
 const cellular = { ...wifi, type: 'CELLULAR' };
@@ -9,6 +9,21 @@ const setup = () => {
 };
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
+
+it('requires an active path to probe an unvalidated network without scheduling background recovery', () => {
+  const local = { ...wifi, isInternetReachable: false };
+  expect(networkPathHint(local)).toBe('unverified');
+  expect(networkPathHint({ ...local, type: 'NONE' })).toBe('offline');
+  expect(networkPathHint({ isInternetReachable: false })).toBe('offline');
+  expect(networkPathHint({ ...wifi, isConnected: false })).toBe('offline');
+  expect(networkPathHint({})).toBe('normal');
+  expect(networkPathHint(wifi)).toBe('normal');
+  const { hints, invalidate, recover } = setup();
+  hints.update(wifi); hints.update(local); hints.update(local);
+  jest.advanceTimersByTime(10_000);
+  expect(invalidate).toHaveBeenCalledTimes(1);
+  expect(recover).not.toHaveBeenCalled();
+});
 
 it('seeds initial availability and ignores duplicate or unknown notifications', () => {
   const { hints, recover, invalidate } = setup();
