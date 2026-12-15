@@ -450,6 +450,11 @@ jest.mock('../../components/chat/ToolDetailModal', () => {
   };
 });
 
+jest.mock('./components/SwipeReply', () => ({
+  SwipeReply: ({ children, message, onReply }: any) => require('react').createElement('View', {
+    testID: 'swipe-reply-' + message.id, onSwipe: onReply && (() => onReply(message)),
+  }, children),
+}));
 jest.mock('./components/ThreadMessageActionsOverlay', () => {
   const ReactRuntime = require('react');
   const { View } = require('react-native');
@@ -2256,6 +2261,21 @@ describe('ThreadView', () => {
     overlay = view.getByTestId('thread-message-actions');
     expect(within(overlay).getByTestId('user-message-text-long-lift').props.numberOfLines).toBeUndefined();
     expect(within(overlay).getByTestId('user-message-toggle-long-lift').props.disabled).toBe(true);
+    view.unmount();
+  });
+
+  it('routes a reply swipe to the quote action and suspends it while a message is lifted', () => {
+    const message: UiMessage = { id: 'swipe', role: 'assistant', text: 'Bring a jacket' };
+    const messageActions = { onQuote: jest.fn(), onCopy: jest.fn(), onToggleFavorite: jest.fn(), onShare: jest.fn() };
+    const props = createProps({ messages: [message], messageActions });
+    const view = render(<ThreadView {...props} />);
+    fireEvent(view.getByTestId('swipe-reply-swipe'), 'swipe');
+    expect(messageActions.onQuote).toHaveBeenCalledWith(message);
+    expect(messageActions.onShare).not.toHaveBeenCalled();
+    fireEvent(view.getByTestId('thread-message-swipe'), 'longPress');
+    expect(view.getByTestId('thread-message-actions')).toBeTruthy();
+    expect(view.getByTestId('swipe-reply-swipe').props.onSwipe).toBeUndefined();
+    expect(messageActions.onQuote).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 

@@ -153,6 +153,7 @@ jest.mock('../../components/ui/Sheet', () => ({ Sheet: ({ visible, children, ...
 jest.mock('../../components/chat/SlashSuggestions', () => ({ SlashSuggestions: () => null }));
 jest.mock('../../components/chat/ToolDetailModal', () => ({ ToolDetailModal: () => null }));
 jest.mock('./components/ThreadMessageActionsOverlay', () => ({ ThreadMessageActionsOverlay: () => null }));
+jest.mock('./components/SwipeReply', () => ({ SwipeReply: ({ children }: any) => children }));
 jest.mock('react-native-enriched-markdown', () => ({
   EnrichedMarkdownText: ({ markdown, ...props }: any) => React.createElement(require('react-native').Text, props, markdown),
 }));
