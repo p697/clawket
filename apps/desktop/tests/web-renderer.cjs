@@ -197,6 +197,11 @@ async function test() {
       assert.equal(await js('one(".composer textarea").value'), 'keep this draft');
       await click('dialog header button');
       await click('header.browser > button');
+      await see('one("dialog .actions") && one("dialog p").innerText.includes("草稿")', 'confirm before discarding the draft');
+      await click('dialog .actions button');
+      await see('!one("dialog") && one(".composer textarea")?.value==="keep this draft"', 'keep the draft on cancel');
+      await click('header.browser > button');
+      await click('dialog .actions button', 1);
       await see('!one(".timeline") && one(".online")?.innerText.includes("忘记电脑")', 'end preserves browser key');
       await click('.online .primary');
       await see('one(".composer textarea") && one(".timeline article")', 'explicit reconnect without a new code');
@@ -261,6 +266,8 @@ async function test() {
     if (!live) {
       await click('.deviceBrand button');
       await see('visible("dialog .choice").length === 2', 'both computers listed');
+      assert.deepEqual(await js('visible("dialog .choice").map(b=>b.innerText.includes("有草稿"))'), [true, false]);
+      assert.equal(await js('one("dialog").innerText.includes("west draft")'), false);
       assert.equal(await js('new Set(visible("dialog .choice bdi").map(b => b.textContent)).size'), 1);
       assert.equal(await js('visible("dialog .choice").every((b, i) => b.innerText.includes("#" + (i + 1)))'), true);
       assert.equal(await js('one("header.browser > small").innerText.includes("临时访问")'), true);
@@ -303,6 +310,14 @@ async function test() {
       await see('one(".composer textarea")?.value==="' + name + ' draft"', 'restored ' + name);
       if (!live) assert.equal(await js('!!one(".quotePreview")'), name === 'west');
     }
+    if (!live) {
+      await click('.deviceBrand button');
+      await click('dialog .wide');
+      await see('one("dialog .actions") && one("dialog .actions").parentNode.innerText.includes("2 台电脑")', 'two computer drafts would be cleared');
+      await click('dialog .actions button');
+      await click('dialog header button');
+      await see('!one("dialog") && one(".composer textarea")?.value==="east draft"', 'cancel ending both visits');
+    }
     await left.revoke(grant.id);
     await see('document.querySelectorAll(".timeline").length===1', 'inactive room removed');
     assert.equal(await js('!!document.querySelector(".quotePreview")'), false);
@@ -330,6 +345,9 @@ async function test() {
       await see('one("dialog .choice")?.innerText.includes("全部本地 Agent")', 'read-only scope');
       assert.equal(await js('!!one(".webRemember")'), false);
       assert.deepEqual(right.sent, ['east draft']);
+      await click('dialog header button');
+      await click('header.browser > button');
+      await see('!one(".timeline") && !one("dialog") && one(".online")', 'single click ends an empty visit');
       console.log('PASS web renderer: saved primary, same names, read-only retry without promotion');
     }
   } finally {

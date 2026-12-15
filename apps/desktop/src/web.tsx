@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -17,6 +17,8 @@ import { joinRoom, type Guest, type CloseReason } from '../../mobile/src/web-acc
 import { remember, recall, forget } from './browser-key';
 import { disableLoopback } from './client';
 import { Popup } from './elements';
+import { EndAccess } from './end-access';
+import { Drafts, type ExitRisk } from './outbox';
 import type { Workspace } from './model';
 import { Brand, WelcomePanel } from './brand';
 import { Welcome } from './ui';
@@ -28,7 +30,7 @@ type State =
   | { phase: 'connected'; guest: Guest; code?: string; until: number }
   | { phase: 'stopped'; reason: CloseReason | 'unsupported' };
 
-type Device = { id: number; name: string; code?: string; computer?: boolean; write: boolean; until: number };
+type Device = { id: number; name: string; code?: string; computer?: boolean; write: boolean; until: number; risk?: ExitRisk };
 type ListedDevice = Device & { number: number };
 type DeskState = { ids: number[]; current: number; devices: ListedDevice[]; back?: number };
 type Controls = {
@@ -91,31 +93,52 @@ function numberFor(devices: ListedDevice[], device?: ListedDevice) {
 type BrowserKey = 'empty' | 'unavailable' | 'saving' | 'saved' | 'saveFailed' | 'forgetting' | 'forgetFailed' | 'forgotten';
 const hasKey = (key: BrowserKey) => key === 'saved' || key === 'forgetting' || key === 'forgetFailed';
 
-function DeviceMenu({
-  controls,
-  workspace,
-  session,
-  stored,
-  save,
-  remove,
-}: {
+type Visit = {
   controls: Controls;
-  workspace: Workspace;
   session: Extract<State, { phase: 'connected' }>;
   stored: BrowserKey;
   save(): void;
   remove(): void;
+};
+
+// Activity suspends subscriptions in an inactive view. Keep this visit's
+// draft store just outside it so a late receipt can clear the marker while
+// another computer is visible. Only the flag is shared with the switcher.
+function ActiveRoom(visit: Visit) {
+  const { id, state, report } = visit.controls;
+  const [drafts] = useState(() => new Drafts());
+  const risk = useSyncExternalStore(drafts.subscribe, drafts.exitRisk);
+  const [device, describe] = useState<Device>();
+  useLayoutEffect(() => {
+    if (device) report(id, { ...device, risk });
+  }, [device, id, report, risk]);
+  return (
+    <Activity mode={state.current === id ? 'visible' : 'hidden'}>
+      <Welcome
+        guest={visit.session.guest}
+        guestDrafts={drafts}
+        menu={(workspace) => <DeviceMenu {...visit} workspace={workspace} describe={describe} />}
+      />
+    </Activity>
+  );
+}
+
+function DeviceMenu({
+  controls, workspace, session, stored, save, remove, describe,
+}: Visit & {
+  workspace: Workspace;
+  describe: (device: Device) => void;
 }) {
   const [open, show] = useState(false);
   const [confirming, confirmForget] = useState(false);
-  const { id, state, report, select, endAll } = controls;
+  const { id, state, select, endAll } = controls;
   const [now, tick] = useState(Date.now());
   const name = workspace.machine || '已连接的电脑';
   const number = numberFor(state.devices, state.devices.find((d) => d.id === id));
   useLayoutEffect(() => {
     const until = Math.min(session.until, Date.now() + (workspace.remainingMs ?? visitWindow));
-    report(id, { id, name, code: session.code, write: workspace.write, computer: workspace.computer, until });
-  }, [id, name, session, report, workspace.write, workspace.computer, workspace.remainingMs]);
+    describe({ id, name, code: session.code, write: workspace.write, computer: workspace.computer, until });
+  }, [id, name, session, describe, workspace.write, workspace.computer, workspace.remainingMs]);
   useEffect(() => {
     if (!open) return;
     tick(Date.now());
@@ -160,6 +183,11 @@ function DeviceMenu({
                 <Monitor />
                 <span className="fill">
                   <bdi>{device.name}</bdi>{numberFor(state.devices, device)}
+                  {device.risk && (
+                    <span className="deviceDraft">
+                      {device.risk === 'draft' ? '有草稿' : device.risk === 'pending' ? '发送待确认' : '有草稿 · 发送待确认'}
+                    </span>
+                  )}
                   <small>{device.computer ? '全部本地 Agent' : '临时访问'} · {device.write ? '允许发送' : '只读'}</small>
                   <small>
                     {device.code ? '核对数字 ' + device.code : '已记住'} · 剩余{' '}
@@ -214,16 +242,15 @@ function DeviceMenu({
             )}
             {!confirming && <p>{id !== 1 && '另加的电脑仅限本次。'}结束访问会清除对应的网页对话和草稿。</p>}
             {!confirming && state.devices.length > 1 && (
-              <button
-                className="wide"
-                onClick={() => {
+              <EndAccess
+                all
+                risks={() => state.devices.map((device) => device.risk)}
+                leave={() => {
                   show(false);
                   endAll();
                   session.guest.close();
                 }}
-              >
-                结束全部访问
-              </button>
+              />
             )}
           </div>
         </Popup>
@@ -350,25 +377,9 @@ function Room(controls: Controls) {
     }, () => store('forgetFailed'));
   }
 
-  // Each active computer has its own authenticated client and React state.
-  // Inactive views retain drafts but unsubscribe from timers and shortcuts.
   if (state.phase === 'connected')
     return (
-      <Activity mode={visible ? 'visible' : 'hidden'}>
-        <Welcome
-          guest={state.guest}
-          menu={(workspace) => (
-            <DeviceMenu
-              controls={controls}
-              session={state}
-              workspace={workspace}
-              stored={stored}
-              save={save}
-              remove={remove}
-            />
-          )}
-        />
-      </Activity>
+      <ActiveRoom controls={controls} session={state} stored={stored} save={save} remove={remove} />
     );
   if (!visible) return null;
   const { devices, back } = controls.state;
@@ -376,7 +387,7 @@ function Room(controls: Controls) {
   const known = hasKey(stored);
   const busy = stored === 'saving' || stored === 'forgetting';
   const expired = state.phase === 'stopped' && state.reason === 'expired' && !known;
-  const problem = state.phase === 'stopped' ? issue(state.reason, stored) : undefined;
+  const problem = state.phase === 'stopped' ? issue(state.reason, stored, !!other) : undefined;
   return (
     <main className="welcome online">
       <WelcomePanel title={problem?.[0] ?? '在网页上继续聊'}>
@@ -440,7 +451,7 @@ function Room(controls: Controls) {
   );
 }
 
-function issue(reason: CloseReason | 'unsupported', stored: BrowserKey) {
+function issue(reason: CloseReason | 'unsupported', stored: BrowserKey, another: boolean) {
   if (reason === 'unsupported') return ['请在浏览器里打开', '请使用新版 Safari、Chrome、Firefox 或 Edge，通过安全连接打开此页。'];
   if (hasKey(stored)) {
     return [
@@ -450,7 +461,10 @@ function issue(reason: CloseReason | 'unsupported', stored: BrowserKey) {
   }
   if (stored === 'forgotten') return ['已在此浏览器忘记电脑', '本次访问已结束。要移除授权，请到原电脑的「设备与权限」。'];
   if (reason === 'expired') return ['连接码已过期', '旧码已经失效。准备好桌面版或手机后，再获取一个。'];
-  if (reason === 'ended') return ['本次访问已结束', '网页中的对话和草稿已清除。如需继续，请重新连接。'];
+  if (reason === 'ended') return [
+    '本次访问已结束',
+    another ? '仅清除了这台电脑的网页对话和草稿。' : '网页中的对话和草稿已清除。如需继续，请重新连接。',
+  ];
   return ['暂时无法连接', '请检查网络以及电脑上的 Clawket。已发出的指令不会自动重试。'];
 }
 

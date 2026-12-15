@@ -134,7 +134,7 @@ export function ChatFind({
         <input
           type="search"
           aria-label="查找已加载的消息"
-          placeholder="查找已加载的消息"
+          placeholder="查找消息"
           maxLength={MAX_CHAT_QUERY_LENGTH}
           ref={input}
           value={query}
@@ -182,8 +182,9 @@ export function ChatFind({
       >
         <ChevronDown />
       </button>
-      <button aria-label={t('Close search')} title={t('Close search') + '  Esc'} onClick={close}>
+      <button className="endFind" aria-label={t('Close search')} title={t('Close search') + '  Esc'} onClick={close}>
         <X />
+        <span>{t('Close search')}</span>
       </button>
     </div>
   );

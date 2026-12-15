@@ -123,6 +123,52 @@ it('labels project-scoped connections on the same machine without their paths or
   });
 });
 
+it('distinguishes unsent work across one visit from accepted or queued messages', () => {
+  const drafts = new Drafts();
+  drafts.set('first', { text: '   ' });
+  expect(drafts.exitRisk()).toBeUndefined();
+  drafts.set('first', { text: '', quote: { text: 'quoted text' } });
+  expect(drafts.exitRisk()).toBe('draft');
+  const turn = drafts.begin('first', false)!;
+  expect(drafts.exitRisk()).toBe('pending');
+  drafts.settle('first', turn.nonce, 'unknown');
+  expect(drafts.exitRisk()).toBe('pending');
+  drafts.set('other', { text: '', image: { type: 'image', name: 'sample.png', mimeType: 'image/png', content: 'aA==' } });
+  expect(drafts.exitRisk()).toBe('both');
+  drafts.settle('first', turn.nonce, 'accepted');
+  expect(drafts.exitRisk()).toBe('draft');
+  drafts.set('other', { text: 'queue this' });
+  drafts.settle('other', drafts.begin('other', true)!.nonce, 'queued');
+  expect(drafts.exitRisk()).toBeUndefined();
+});
+
+it('keeps a rejected message at risk when the next draft is cleared', () => {
+  const drafts = new Drafts();
+  drafts.set('a', { text: 'first' });
+  const turn = drafts.begin('a', false)!;
+  drafts.set('a', { ...drafts.get('a')!, text: 'second' });
+  drafts.settle('a', turn.nonce, 'rejected');
+  drafts.set('a', { ...drafts.get('a')!, text: '' });
+  expect(drafts.exitRisk()).toBe('draft');
+  drafts.dismiss('a', turn.nonce);
+  expect(drafts.exitRisk()).toBeUndefined();
+});
+
+it('keeps the exit warning for a replaced chat until both the old request and the new draft are handled', () => {
+  const drafts = new Drafts();
+  drafts.set('a', { text: 'sent to the original chat' });
+  const turn = drafts.begin('a', false, undefined, 'original', 1)!;
+  drafts.set('a', { ...drafts.get('a')!, text: 'still editing' });
+  drafts.settle('a', turn.nonce, 'unknown');
+  drafts.set('a', scopedDraft(drafts.get('a')!, 'send', 1, 'replacement'));
+  drafts.resolveSource('a', drafts.get('a')!, 1, 'replacement', 'clear');
+  expect(drafts.exitRisk()).toBe('both');
+  drafts.dismiss('a', turn.nonce);
+  expect(drafts.exitRisk()).toBe('draft');
+  drafts.resolveSource('a', drafts.get('a')!, 1, 'replacement', 'clear');
+  expect(drafts.exitRisk()).toBeUndefined();
+});
+
 it('matches an unconfirmed submission and the next draft without treating the draft as its receipt', () => {
   const data = new Drafts();
   data.set('a', { text: 'submit me' });
