@@ -58,6 +58,16 @@ export function quotedMessage(text: string) {
   return parsed?.note.trim() ? parsed : undefined;
 }
 
+/** Phone rows render these as separate text nodes. Search the same visible
+ * characters as the browser, never the hidden Markdown prefixes or CRs. */
+export function visibleQuote(text: string) {
+  const quote = quotedMessage(text);
+  if (!quote) return;
+  const before = quote.source ? quote.source + '\n' : '';
+  const body = before + quote.reference + '\n';
+  return { ...quote, referenceAt: before.length, noteAt: body.length, plain: body + quote.note };
+}
+
 /** Recreate the editor chip only for a known draft inserted by this client.
  * The comment may still be blank. Refuse to collapse noncanonical text. */
 export function draftQuote(text: string) {

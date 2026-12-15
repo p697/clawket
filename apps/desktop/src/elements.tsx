@@ -12,6 +12,7 @@ import {
 import { X, Copy, Check } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { literalMatches } from '../../mobile/src/chat/text-matches';
 import { withoutAppDirectives } from './directives';
 
 export function Popup({
@@ -63,16 +64,16 @@ export function Popup({
 export function Highlight({ children, match }: { children: ReactNode; match?: string }) {
   const term = match?.trim();
   if (!term) return children;
-  const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+  const matches = literalMatches(term);
   return Children.map(children, (child) => {
     if (typeof child !== 'string') return child;
-    const hit = pattern.exec(child);
-    if (!hit) return child;
+    const offset = matches.first(child);
+    if (offset < 0) return child;
     return (
       <>
-        {child.slice(0, hit.index)}
-        <mark>{hit[0]}</mark>
-        {child.slice(hit.index + hit[0].length)}
+        {child.slice(0, offset)}
+        <mark>{child.slice(offset, offset + term.length)}</mark>
+        {child.slice(offset + term.length)}
       </>
     );
   });

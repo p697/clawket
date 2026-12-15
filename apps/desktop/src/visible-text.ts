@@ -1,3 +1,5 @@
+import { literalMatches, matchExcerpt, MAX_CHAT_MATCHES } from '../../mobile/src/chat/text-matches';
+
 // Work from rendered message text, never Markdown source or a host-side index.
 // Copy buttons, delivery labels, progress, work records and attachments aren't speech.
 export const bubbleSelector = 'article:is(.mine,.reply)[data-at] > .bubble:not([hidden],[data-live])';
@@ -35,23 +37,7 @@ export const visibleText = (part: Node) =>
     .map((run) => run.map((node) => node.data).join(''))
     .join(' ');
 
-export function literalMatches(query: string) {
-  const term = query.trim();
-  const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
-  // Keep the most recent matches, even in a single large code block.
-  return (text: string, limit: number) => {
-    if (!term || limit < 1) return [];
-    const offsets: number[] = [];
-    let count = 0;
-    for (const match of text.matchAll(pattern)) {
-      offsets[count++ % limit] = match.index!;
-    }
-    return count <= limit ? offsets : offsets.slice(count % limit).concat(offsets.slice(0, count % limit));
-  };
-}
-
 export type TextHit = { bubble: HTMLElement; node: Text; offset: number; range: Range; context: string };
-const MAX_HITS = 500;
 
 export function findInTimeline(area: HTMLElement, query: string) {
   const term = query.trim();
@@ -62,7 +48,7 @@ export function findInTimeline(area: HTMLElement, query: string) {
     for (const bubble of bubbles.reverse()) {
       for (const run of textRuns(bubble).reverse()) {
         const text = run.map((part) => part.data).join('');
-        const starts = matches(text, MAX_HITS + 1 - hits.length);
+        const starts = matches.latest(text, MAX_CHAT_MATCHES + 1 - hits.length);
         if (!starts.length) continue;
         let part = run.length - 1;
         let end = text.length;
@@ -74,8 +60,9 @@ export function findInTimeline(area: HTMLElement, query: string) {
           while (part && start < end - run[part].length) end -= run[part--].length;
           const offset = start - end + run[part].length;
           range.setStart(run[part], offset);
-          if (hits.length === MAX_HITS) return { hits, more: true };
-          const context = text.slice(Math.max(0, start - 16), start + term.length + 24).trim();
+          if (hits.length === MAX_CHAT_MATCHES) return { hits, more: true };
+          const { before, hit, after } = matchExcerpt(text, start, term.length);
+          const context = before + hit + after;
           hits.push({ bubble, node: run[part], offset, range, context });
         }
       }

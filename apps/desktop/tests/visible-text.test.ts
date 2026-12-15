@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { literalMatches } from '../src/visible-text';
+import { literalMatches } from '../../mobile/src/chat/text-matches';
 
-const search = (text: string, query: string, limit: number) => literalMatches(query)(text, limit);
+const search = (text: string, query: string, limit: number) => literalMatches(query).latest(text, limit);
 
 it('matches whole literal input without treating it as regex or markup', () => {
   expect(search('one... a(b) A(B) [.?] end', ' a(b) ', 10)).toEqual([7, 12]);
@@ -20,6 +20,6 @@ it('preserves text node offsets and bounds results to the latest non-overlapping
 
 it('restarts at the beginning of each paragraph even after a capped run', () => {
   const find = literalMatches('ab');
-  expect(find('Ab AB ab', 1)).toEqual([6]);
-  expect(find('AB ab', 10)).toEqual([0, 3]);
+  expect(find.latest('Ab AB ab', 1)).toEqual([6]);
+  expect(find.latest('AB ab', 10)).toEqual([0, 3]);
 });

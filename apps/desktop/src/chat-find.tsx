@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
+import { chatMatchPosition, MAX_CHAT_QUERY_LENGTH, stepChatMatch } from '../../mobile/src/chat/text-matches';
+import { t } from './copy';
 import { findInTimeline, type TextHit } from './visible-text';
 
 type Results = ReturnType<typeof findInTimeline> & { index: number };
@@ -38,7 +40,7 @@ export function ChatFind({
   const [result, update] = useState<Results>({ hits: [], more: false, index: 0 });
   const { hits, more, index } = result;
   const hit = hits[index];
-  const count = term && (hit ? `${index + 1} / ${hits.length}${more ? '+' : ''}` : '无结果');
+  const count = term && (hit ? chatMatchPosition(index, hits.length, more) : '无结果');
   const last = useRef<TextHit | undefined>(undefined);
   const composing = useRef(false);
 
@@ -110,9 +112,9 @@ export function ChatFind({
     };
   }, [area, hit, hits]);
 
-  function step(direction: number) {
+  function step(direction: 1 | -1) {
     if (hits.length === 1) locate(hits[0].range);
-    else if (hits.length) update({ ...result, index: (index + direction + hits.length) % hits.length });
+    else if (hits.length) update({ ...result, index: stepChatMatch(index, direction, hits.length) });
   }
   return (
     <div
@@ -133,7 +135,7 @@ export function ChatFind({
           type="search"
           aria-label="查找已加载的消息"
           placeholder="查找已加载的消息"
-          maxLength={256}
+          maxLength={MAX_CHAT_QUERY_LENGTH}
           ref={input}
           value={query}
           onChange={(e) => {
@@ -165,22 +167,22 @@ export function ChatFind({
         </span>
       </div>
       <button
-        aria-label="较早一处"
-        title="较早一处  Enter"
+        aria-label={t('Earlier match')}
+        title={t('Earlier match') + '  Enter'}
         disabled={hits.length < 2}
         onClick={() => step(1)}
       >
         <ChevronUp />
       </button>
       <button
-        aria-label="较新一处"
-        title="较新一处  Shift + Enter"
+        aria-label={t('Later match')}
+        title={t('Later match') + '  Shift + Enter'}
         disabled={hits.length < 2}
         onClick={() => step(-1)}
       >
         <ChevronDown />
       </button>
-      <button aria-label="结束查找" title="结束查找  Esc" onClick={close}>
+      <button aria-label={t('Close search')} title={t('Close search') + '  Esc'} onClick={close}>
         <X />
       </button>
     </div>

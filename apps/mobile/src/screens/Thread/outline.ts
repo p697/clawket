@@ -1,4 +1,6 @@
+import { literalMatches, matchExcerpt, MAX_CHAT_MATCHES, stepChatMatch, type MatchExcerpt } from '../../chat/text-matches';
 import { isIncomingParticipant, messageSenderLabel } from '../../chat/messageAttribution';
+import { visibleQuote } from '../../chat/messageQuote';
 import { nextFence } from '../../utils/markdown-fence';
 import type { ThreadTimelineItem } from './model';
 
@@ -9,7 +11,8 @@ export type OutlineEntry = Readonly<{
   author: string;
   section?: string;
   source: string;
-  search: string;
+  text: string;
+  offset: number;
 }>;
 
 function indexable(row: ThreadTimelineItem): row is Extract<ThreadTimelineItem, { type: 'message' }> {
@@ -68,12 +71,12 @@ export function chatOutline(rows: readonly ThreadTimelineItem[], agent: string, 
     const author = message.role === 'assistant' ? agent
       : isIncomingParticipant(message) && attribution ? messageSenderLabel(attribution) : self;
     const headings = message.role === 'assistant' ? replyHeadings(text) : [];
-    const intro = text.slice(0, headings[0]?.offset);
+    const intro = message.role === 'user' ? visibleQuote(text)?.plain ?? text : text.slice(0, headings[0]?.offset);
     const startsWithHeading = headings.length > 0 && !intro.trim();
     if (!startsWithHeading) {
       entries.push({
         key, messageKey: key, title: preview(intro) || preview(intro.trimStart()), author, source: intro,
-        search: (author + ' ' + intro).toLowerCase(),
+        text, offset: 0,
       });
     }
     headings.forEach(({ offset, title }, i) => {
@@ -82,22 +85,81 @@ export function chatOutline(rows: readonly ThreadTimelineItem[], agent: string, 
       const opening = startsWithHeading && i === 0;
       entries.push({
         key: opening ? key : JSON.stringify([key, offset]), messageKey: key, title: preview(title), author, section,
-        source: section.replace(/^[^\r\n]*/, '').trimStart(),
-        search: (opening ? author + ' ' + section : section).toLowerCase(),
+        text, offset, source: section.replace(/^ {0,3}#{1,6}[\t ]+/, ''),
       });
     });
   }
   return entries;
 }
 
-// The match might be well past a two-line title. Show where it was found,
-// preserving the original case and only formatting the visible result rows.
-export function outlineExcerpt(item: OutlineEntry, term: string): string | undefined {
-  if (!term || item.title.toLowerCase().includes(term)) return;
-  const index = item.source.toLowerCase().indexOf(term);
-  if (index < 0) return;
-  const start = Math.max(0, index - 16);
-  const end = index + term.length + 48;
-  return (start ? '…' : '') + item.source.slice(start, end).trim().replace(/\s+/g, ' ')
-    + (end < item.source.length ? '…' : '');
+export type OutlineResult = Readonly<{
+  key: string;
+  entry: OutlineEntry;
+  at?: number;
+}>;
+
+// Browsing follows reading order. A query starts at the latest occurrence and
+// keeps every hit addressable, even for repeated sentences in a single reply.
+export function findOutline(entries: readonly OutlineEntry[], query: string) {
+  const term = query.trim();
+  const results: OutlineResult[] = [];
+  if (!term) return { results: entries.map<OutlineResult>(entry => ({ key: entry.key, entry })), more: false };
+  const find = literalMatches(term);
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    const offsets = find.latest(entry.source, MAX_CHAT_MATCHES + 1 - results.length);
+    for (const at of offsets.reverse()) {
+      if (results.length === MAX_CHAT_MATCHES) return { results, more: true };
+      results.push({ key: JSON.stringify([entry.key, at]), entry, at });
+    }
+    if (!offsets.length && entry.messageKey === entry.key && find.first(entry.author) >= 0) {
+      if (results.length === MAX_CHAT_MATCHES) return { results, more: true };
+      results.push({ key: entry.key, entry });
+    }
+  }
+  return { results, more: false };
+}
+
+export type OutlineSearch = Readonly<{ key: string; term: string; index: number; count: number; more: boolean }>;
+
+export type OutlineDestination = Readonly<{
+  messageKey: string;
+  text: string;
+  start: number;
+  end: number;
+  label: string;
+  search?: OutlineSearch;
+}>;
+
+export function outlineExcerpt({ entry, at }: OutlineResult, term: string): (MatchExcerpt & { chapterBody: boolean }) | undefined {
+  if (at === undefined) return;
+  // The chapter title is already above its excerpt. Keep the context in the body.
+  const body = entry.section ? entry.source.search(/[\r\n]/) : -1;
+  const start = body >= 0 && at > body ? body + 1 : 0;
+  return { ...matchExcerpt(entry.source.slice(start), at - start, term.length), chapterBody: start > 0 };
+}
+
+export function outlineDestination(result: OutlineResult, term: string, position?: Pick<OutlineSearch, 'index' | 'count' | 'more'>): OutlineDestination {
+  const { entry, at } = result;
+  const { offset, text, messageKey, section, source, title } = entry;
+  const start = offset + (section ? section.length - source.length : 0) + (at ?? 0);
+  const end = start + (at === undefined ? (section ? title.length : 0) : term.length);
+  const excerpt = outlineExcerpt(result, term);
+  const label = excerpt ? excerpt.before + excerpt.hit + excerpt.after : title;
+  const search = term && position ? { key: result.key, term, ...position } : undefined;
+  return { messageKey, text, start, end, label, search };
+}
+
+// Refresh only on an explicit step. Keep no transcript index behind the chat
+// and never use an old array index after an earlier page or a new reply arrives.
+export function stepOutline(entries: readonly OutlineEntry[], selected: OutlineSearch, direction: 1 | -1) {
+  const { results, more } = findOutline(entries, selected.term);
+  const from = results.findIndex(row => row.key === selected.key);
+  if (from < 0) return;
+  const index = stepChatMatch(from, direction, results.length);
+  return outlineDestination(results[index], selected.term, { index, count: results.length, more });
+}
+
+export function isOutlineTarget(row: ThreadTimelineItem, target: OutlineDestination): boolean {
+  return row.key === target.messageKey && indexable(row) && row.message.text === target.text;
 }
