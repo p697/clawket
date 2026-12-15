@@ -22,6 +22,7 @@ import {
   Square,
   X,
   RotateCw,
+  SquarePen,
 } from 'lucide-react';
 import { Outline, visibleOutline } from './outline';
 import { Popup } from './elements';
@@ -108,6 +109,7 @@ export function Conversation({
   thread: t,
   pinned,
   togglePin,
+  newChat,
   switchChat,
   focusRequest,
   local,
@@ -131,6 +133,7 @@ export function Conversation({
   thread: Thread;
   pinned: boolean;
   togglePin?: () => Promise<void>;
+  newChat?: () => void;
   switchChat?: () => void;
   focusRequest?: { request: number; review: boolean };
   local: boolean;
@@ -811,6 +814,11 @@ export function Conversation({
             )}
           </small>
         </div>
+        {newChat && (
+          <button className="subtle" aria-label="新对话" title="新对话" onClick={newChat}>
+            <SquarePen />
+          </button>
+        )}
         <button
           className="subtle contentsButton"
           aria-label="对话目录"
@@ -936,18 +944,39 @@ export function Conversation({
             !active &&
             !deciding &&
             !t.attention &&
-            (t.direct === 'main' ? (
-              <div className="empty">
-                <Avatar agent={agent} />
-                <h2>{canWrite ? '和 ' + t.title + ' 聊聊' : '还没有消息'}</h2>
+            !cursor &&
+            !progress && (
+              <div className="empty firstChat">
+                <span aria-hidden="true">
+                  <Avatar agent={agent} />
+                </span>
+                <h2>{canWrite && !queue ? '和 ' + names[agent.backend] + ' 聊聊' : '还没有消息'}</h2>
+                {canWrite && !queue && !changed && !unknown && !agent.issue && !blocked && (
+                  <div className="starters" hidden={!!(draft.text || draft.image)}>
+                    <p>选一句放进输入框，编辑后再发送。</p>
+                    {['你能帮我做什么？', '帮我整理一个计划'].map((text) => (
+                      <button
+                        key={text}
+                        onClick={() => {
+                          const current = drafts.get(key);
+                          if (
+                            current?.text ||
+                            current?.image ||
+                            current?.pending ||
+                            (current && unresolved(current))
+                          )
+                            return;
+                          edit({ text });
+                          input.current?.focus({ preventScroll: true });
+                        }}
+                      >
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-            ) : (
-              <Empty title="想让它做点什么？">
-                <p>
-                  消息会发给 {machine} 上的 {names[agent.backend]}。
-                </p>
-              </Empty>
-            ))}
+            )}
           <TimelineRows
             all={all}
             work={work}

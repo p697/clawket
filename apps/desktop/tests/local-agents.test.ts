@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { startLocal, webSelection } from '../src/local-agents';
+import { remainingStarts, startLocal, webSelection } from '../src/local-agents';
 import { type Agent, type Thread, identity } from '../src/model';
 
 const device = (id: string, extra: Partial<Agent> = {}): Agent => ({
@@ -36,4 +36,24 @@ it('suggests only actual local main and recent scopes without silently truncatin
   ])).toEqual([identity(recent), identity(main)]);
   expect(webSelection(Array.from({ length: 13 }, (_, i) =>
     device(String(i), { ...here, sessions: [row(String(i), 'x', 1)] })))).toEqual([]);
+});
+
+it('shows only unresolved local starts and keeps the actionable cause instead of a later stopped result', async () => {
+  const requests = [device('codex'), device('pi:saved'), device('openclaw'), device('hermes')];
+  const failures = await startLocal(requests, async (id) => {
+    if (id !== 'hermes') throw new Error('private data');
+  });
+  expect([...failures.keys()]).toEqual(['codex', 'pi:saved', 'openclaw']);
+  const live = { connected: true, issue: undefined };
+  const results = remainingStarts(requests, [
+    device('codex', live),
+    device('pi:saved'),
+    device('openclaw', { ...live, issue: 'approval_required' }),
+    device('hermes', { ...live, machine: 'elsewhere' }),
+  ], failures, error => error instanceof Error ? 'sign_in_required' : undefined);
+  expect([...results]).toEqual([
+    ['pi:saved', 'sign_in_required'],
+    ['openclaw', 'approval_required'],
+    ['hermes', 'unavailable'],
+  ]);
 });

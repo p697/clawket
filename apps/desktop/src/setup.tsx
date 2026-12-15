@@ -1,0 +1,251 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { ArrowUp, Check, ChevronRight, Copy, FolderOpen, Images, Play } from 'lucide-react';
+import { AGENT_INSTALL_GUIDES } from '../../mobile/src/screens/Onboarding/install-guide';
+import demo from '../../mobile/src/i18n/locales/zh-Hans/config.json';
+import { Popup } from './elements';
+import { Avatar } from './conversation';
+import { names, type Agent, type Backend } from './model';
+import { reason } from './client';
+import { t } from './copy';
+
+// The sample can only advance through these local steps. Nothing here has
+// a host, a connection ID, an editable prompt or access to the file system.
+export function TryDemo() {
+  const [step, show] = useState<'task' | 'approval' | 'done'>();
+  const close = () => show(undefined);
+  return (
+    <>
+      <button className="tryDemo" onClick={() => show('task')} aria-haspopup="dialog">
+        <Play />
+        {demo['Try a demo']}
+      </button>
+      {step && (
+        <Popup title={demo['Demo · No files will change']} close={close}>
+          <div className="demoChat">
+            {step === 'task' ? (
+              <>
+                <p>{demo['Send this sample task to the demo agent.']}</p>
+                <div className="demoDraft">
+                  <span className="fill">{demo['Organize my screenshots.']}</span>
+                  <button
+                    autoFocus
+                    className="primary send"
+                    aria-label="发送示例任务"
+                    onClick={() => show('approval')}
+                  >
+                    <ArrowUp />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <article className="mine arriving">
+                  <div className="bubble">{demo['Organize my screenshots.']}</div>
+                </article>
+                <div className="demoAnswer" role="status" key={step}>
+                  {step === 'approval' ? <Images /> : <FolderOpen />}
+                  {step === 'approval'
+                    ? demo['I found 12 screenshots. Move them into a new folder?']
+                    : demo['Done. All 12 screenshots are in one folder.']}
+                </div>
+                {step === 'approval' ? (
+                  <div className="actions">
+                    <button onClick={close}>{t('Reject')}</button>
+                    <button className="primary" onClick={() => show('done')}>
+                      {t('Allow')}
+                    </button>
+                  </div>
+                ) : (
+                  <button autoFocus className="primary wide" onClick={close}>
+                    返回连接
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </Popup>
+      )}
+    </>
+  );
+}
+
+// Share the phone's reviewed installation targets. No shell commands run
+// from the renderer, even when the user chooses the command line.
+function InstallStep({ backend }: { backend: Backend }) {
+  const guide = AGENT_INSTALL_GUIDES[backend];
+  const mac = /^Mac/.test(navigator.platform);
+  const desktop = (mac || (backend === 'claude-code' && /^Win/.test(navigator.platform))) && guide.desktopUrl;
+  const url = desktop || guide.windowsGuideUrl;
+  const value = url || guide.command;
+  const field = useRef<HTMLInputElement>(null);
+  const details = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    details.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  const [status, set] = useState<'copied' | 'manual'>();
+  return (
+    <div className="installStep" ref={details}>
+      <p>
+        {desktop
+          ? '在浏览器打开下载页。'
+          : url
+            ? '在浏览器打开安装指南，按说明完成设置。'
+            : '在装有 Node.js 的电脑上打开终端，运行这条命令。'}
+        {backend === 'claude-code' && '安装后，在 Claude Code 里完成登录。'}
+        {backend === 'openclaw' && '请保持网关运行。'}
+        {backend === 'codex' && desktop && '安装后登录 ChatGPT 并打开 Codex。'}
+        {!url && backend !== 'claude-code' && '然后登录 ' + names[backend] + '。'}
+        {backend === 'deepseek-harness' && desktop && '安装后登录 DeepSeek Harness。'}
+      </p>
+      <div className="installSource">
+        <input
+          ref={field}
+          aria-label={url ? '官方网址' : '安装命令'}
+          readOnly
+          value={value}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        <button
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(value);
+              set('copied');
+            } catch {
+              field.current?.select();
+              set('manual');
+            }
+          }}
+        >
+          {status === 'copied' ? <Check /> : <Copy />}
+          {status === 'copied' ? '已复制' : url ? '复制网址' : '复制命令'}
+        </button>
+      </div>
+      {status === 'manual' && <small role="status">请手动复制已选中的内容。</small>}
+    </div>
+  );
+}
+
+export function InstallHelp({ missing }: { missing: Agent[] }) {
+  const [which, choose] = useState<Backend>();
+  return (
+    <div className="installHelp">
+      {missing.map((a) => (
+        <div key={a.backend}>
+          <button
+            className="choice"
+            aria-expanded={which === a.backend}
+            onClick={() => choose(which === a.backend ? undefined : a.backend)}
+          >
+            <span aria-hidden="true">
+              <Avatar agent={a} />
+            </span>
+            <span className="fill">{names[a.backend]}</span>
+            <ChevronRight />
+          </button>
+          {which === a.backend && <InstallStep backend={a.backend} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function DeviceList({
+  agents,
+  group,
+  batch,
+  queue,
+  issues,
+  busy,
+  start,
+  together,
+}: {
+  agents: Agent[];
+  group: string[];
+  batch: boolean;
+  queue: string[];
+  issues: ReadonlyMap<string, string>;
+  busy: boolean;
+  start(a: Agent): void;
+  together(): void;
+}) {
+  const ready = agents.filter((a) => group.includes(a.id));
+  const other = agents.filter((a) => !group.includes(a.id));
+  const current = batch ? group.indexOf(queue[0]) : -1;
+  const problemRow = useRef<HTMLButtonElement>(null);
+  const firstFailure = agents.find((a) => issues.has(a.id))?.id;
+  useLayoutEffect(() => {
+    if (!busy && firstFailure) problemRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [busy, firstFailure]);
+  function device(a: Agent) {
+    const active = queue[0] === a.id;
+    const waiting = !active && queue.includes(a.id);
+    const index = group.indexOf(a.id);
+    const checking = index >= 0 && index < current && !a.connected;
+    const pick = a.id === 'pi' && !a.project && !a.connected;
+    const failed = issues.has(a.id);
+    const issue = a.issue && a.issue !== 'stopped' ? a.issue : issues.get(a.id);
+    const problem = issue && issue !== 'stopped' && !(pick && issue === 'project_required');
+    const hint =
+      issue === 'sign_in_required'
+        ? failed
+          ? '请在 ' + names[a.backend] + ' 里登录'
+          : '请先登录 ' + names[a.backend]
+        : problem
+          ? reason(issue)
+          : '';
+    let action = '连接';
+    if (active) action = '正在连接';
+    else if (waiting) action = '等待连接';
+    else if (checking) action = '确认中';
+    else if (a.reconnecting) action = '重新连接';
+    else if (problem) action = '重试';
+    else if (a.connected) action = '打开';
+    else if (pick) action = '选择文件夹';
+    return (
+      <button
+        key={a.id}
+        ref={a.id === firstFailure ? problemRow : undefined}
+        className="choice"
+        aria-busy={active || waiting || undefined}
+        disabled={busy || (!a.installed && !a.connected)}
+        onClick={() => start(a)}
+      >
+        <span aria-hidden="true">
+          <Avatar agent={a} />
+        </span>
+        <span className="fill">
+          {names[a.backend]}
+          {a.project ? ' · ' + a.project : ''}
+          {hint && <small role={failed ? 'alert' : undefined}>{hint}</small>}
+        </span>
+        <span className="deviceActionLabel">
+          {active && <span className="spin" aria-hidden="true" />}
+          {a.connected && !problem && !a.reconnecting && !active && !waiting && <Check aria-label="已连接" />}
+          {action}
+        </span>
+      </button>
+    );
+  }
+  return (
+    <div className="localDevices">
+      {!!ready.length && (
+        <div className="readyAgents" role="group" aria-label="可直接连接">
+          {ready.map(device)}
+          {group.length > 1 && (
+            <button className="primary wide" aria-live="polite" disabled={busy} onClick={together}>
+              {current >= 0 ? (
+                <>
+                  <span className="spin" aria-hidden="true" />
+                  正在连接 {current + 1} / {group.length}
+                </>
+              ) : (
+                '一起连接这 ' + group.length + ' 个 Agent'
+              )}
+            </button>
+          )}
+        </div>
+      )}
+      {!!other.length && <div className="manualAgents">{other.map(device)}</div>}
+    </div>
+  );
+}

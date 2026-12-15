@@ -14,10 +14,17 @@ if (!process.versions.electron) {
     const executable = process.env.CLAWKET_TEST_ELECTRON || require('electron');
     const result = spawnSync(
       executable,
-      ['--disable-gpu', '--renderer-process-limit=1', '--user-data-dir=' + join(home, 'profile'), __filename],
+      [
+        '--disable-gpu',
+        '--renderer-process-limit=1',
+        ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
+        '--user-data-dir=' + join(home, 'profile'),
+        __filename,
+      ],
       {
         cwd: home,
         timeout: 48000,
+        killSignal: 'SIGKILL',
         stdio: 'inherit',
         env: {
           CLAWKET_TEST_PROFILE: home,
@@ -51,7 +58,7 @@ if (!process.versions.electron) {
     .then(() => {
       ok = true;
       console.log(
-        'Desktop renderer: setup art, outline, connect, send, next draft, context reset, slow catalog, reconnect and reload verified',
+        'Desktop renderer: setup art, local demo, outline, connect, send, next draft, context reset, slow catalog, reconnect and reload verified',
       );
     })
     .catch((error) => {
@@ -68,6 +75,11 @@ if (!process.versions.electron) {
   async function smoke() {
     assert(profile && profile === homedir() && profile === process.cwd() && process.env.PATH === profile);
     assert.equal(app.getPath('userData'), join(profile, 'profile'));
+    // Even with an isolated HOME, the native vault probe can bring up the
+    // operator's login keychain before the first window exists. This fixture
+    // covers a first chat on a machine without a vault. No trust is persisted.
+    const { safeStorage } = require('electron');
+    Object.defineProperty(safeStorage, 'isEncryptionAvailable', { value: () => false });
     const { DatabaseSync } = require('node:sqlite');
     const { WebSocketServer } = require('ws');
     const key = 'agent:main:main';
@@ -138,7 +150,15 @@ if (!process.versions.electron) {
               idempotencyKey: params.idempotencyKey + ':user',
               __openclaw: { id: 'new' },
             },
-            { role: 'assistant', content: 'reply', __openclaw: { id: 'reply' } },
+            {
+              role: 'toolResult', toolCallId: 'read-1', toolName: 'read', content: 'ok',
+              isError: false, __openclaw: { id: 'tool' },
+            },
+            {
+              role: 'assistant',
+              content: 'reply\n\n~~~ts\nconst people = guests.filter(guest => guest.confirmed);\n~~~',
+              __openclaw: { id: 'reply' },
+            },
           ];
           payload = { runId: 'test' };
         }
@@ -164,6 +184,22 @@ if (!process.versions.electron) {
     };
     await until("!!document.querySelector('.setup .choice .openclaw')");
     await until("document.querySelector('.setup .windowSeat img')?.naturalWidth === 1200");
+    await script("document.querySelector('.tryDemo').click()");
+    await until("!!document.querySelector('.demoDraft .send')");
+    await script("document.querySelector('.demoDraft .send').click()");
+    await until("!!document.querySelector('.demoChat .actions')");
+    await script("document.querySelector('.demoChat .actions button:first-child').click()");
+    await until("!document.querySelector('dialog')");
+    await script("document.querySelector('.tryDemo').click()");
+    await until("!!document.querySelector('.demoDraft .send')");
+    await script("document.querySelector('.demoDraft .send').click()");
+    await until("!!document.querySelector('.demoChat .actions')");
+    await script("document.querySelector('.demoChat .actions .primary').click()");
+    await until("!!document.querySelector('.demoChat > .primary')");
+    await script("document.querySelector('.demoChat > .primary').click()");
+    await until("!document.querySelector('dialog') && !!document.querySelector('.setup')");
+    assert.equal(sends, 0);
+    assert.equal(server.clients.size, 0);
     assert.equal(
       await script("document.querySelector('meta[name=robots]')?.content"),
       'noindex, nofollow, noarchive',
@@ -221,6 +257,22 @@ if (!process.versions.electron) {
         "document.querySelectorAll('.mine').length===1 && !window.timeline.textContent.includes('Reset')",
       ),
     );
+    // A focused reply uses the same menu placement as pointer hover.
+    // A cramped column previously put Quote over the work receipt.
+    await until("!!window.timeline.querySelector('.reply:has(.codeBlock) + .workReceipt button')");
+    await script(`
+      window.chatColumn = document.querySelector('.conversation');
+      window.chatColumn.style.width = '396px';
+      window.timeline.querySelector('.reply:has(.codeBlock)').focus({ preventScroll: true });
+    `);
+    await until(`getComputedStyle(window.timeline.querySelector('.reply:has(.codeBlock) .tools')).visibility === 'visible'`);
+    assert(await script(`(() => {
+      const button = window.timeline.querySelector('.reply:has(.codeBlock) + .workReceipt button');
+      const rect = button.getBoundingClientRect();
+      return [0.15, 0.5, 0.85].every(x =>
+        button.contains(document.elementFromPoint(rect.left + x * rect.width, rect.top + rect.height / 2)));
+    })()`));
+    await script("window.chatColumn.style.width = ''");
     await script("document.querySelector('.roster [aria-label=排序和筛选]').click()");
     await until("!!document.querySelector('.inboxOptions [role=switch]')?.checked");
     await script(`

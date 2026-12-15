@@ -929,15 +929,13 @@ button.butler:not(.attention):hover {
   flex: 1;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 14px max(22px, calc((100% - 784px) / 2)) 10px;
+  padding: 14px max(22px, calc((100% - 672px) / 2)) 10px;
   scrollbar-gutter: stable both-edges;
-}
-/* Keep short conversations near the composer. Extra history arriving
-   above a sent message no longer pushes that message down the screen. */
-.timeline:not(:has(> .empty)) {
   display: flex;
   flex-direction: column;
 }
+/* Keep short conversations near the composer. Extra history arriving
+   above a sent message no longer pushes that message down the screen. */
 .timeline > * {
   flex: none;
 }
@@ -1669,7 +1667,7 @@ select {
   margin-top: 10px;
 }
 .composer {
-  padding: 6px max(28px, calc((100% - 784px) / 2)) 18px;
+  padding: 6px max(28px, calc((100% - 672px) / 2)) 18px;
   flex: none;
 }
 .row {
@@ -1846,6 +1844,12 @@ dialog::backdrop {
 dialog.stable {
   height: min(566px, 87dvh);
 }
+dialog.stable:has(.deviceLinks) {
+  height: auto;
+}
+.stable .inner:has(.deviceLinks) {
+  max-height: calc(88dvh - 2px);
+}
 .stable .inner {
   height: 100%;
   display: flex;
@@ -1984,10 +1988,6 @@ dialog:has(.full) {
   letter-spacing: -0.8px;
   margin-bottom: 12px;
 }
-.welcomePanel .choice .link {
-  flex: none;
-  font-size: 14px;
-}
 .welcome .firstAction button {
   width: 100%;
   margin-top: 14px;
@@ -1999,28 +1999,244 @@ dialog:has(.full) {
   padding-inline: 7px;
   gap: 7px;
 }
+/* The always-visible group is exactly the set the primary action will start. */
+.setup .firstAction {
+  padding-block: 0;
+}
+.setup .firstAction > p {
+  text-wrap: pretty;
+}
+.setup .firstAction h1 {
+  margin-bottom: 4px;
+}
+.setup .windowSeat {
+  align-self: center;
+  gap: 20px;
+}
+.setup .windowSeat img {
+  aspect-ratio: 1.44;
+}
+.tryDemo {
+  justify-self: center;
+  align-self: center;
+  border-radius: 22px;
+  padding: 9px 16px;
+  font-size: 14px;
+  font-weight: 550;
+  background: var(--soft);
+}
+.tryDemo svg, .deviceActionLabel svg {
+  width: 15px;
+  height: 15px;
+}
+.readyAgents,
+.installHelp {
+  padding: 6px;
+  border-radius: 20px;
+  background: var(--soft);
+}
+.localDevices .choice, .installHelp .choice {
+  padding: 7px 10px;
+  min-height: 48px;
+  margin: 0;
+  gap: 12px;
+}
+.localDevices .choice small {
+  white-space: normal;
+  line-height: 1.45;
+  margin-top: 1px;
+}
+.localDevices .avatar, .installHelp .avatar {
+  width: 34px;
+  height: 34px;
+}
+.localDevices .choice:disabled {
+  opacity: 1;
+}
+.localDevices .choice:disabled:not([aria-busy]) .deviceActionLabel {
+  color: var(--sub);
+}
+.readyAgents .primary {
+  margin-top: 6px;
+  min-height: 46px;
+  border-radius: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.deviceActionLabel {
+  background: var(--bg);
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 13px;
+  flex: none;
+}
+.readyAgents .choice:only-child .deviceActionLabel {
+  background: var(--ink);
+  color: var(--onAccent);
+}
+.manualAgents {
+  margin-block: 8px;
+  padding-inline: 6px;
+}
+.manualAgents .deviceActionLabel {
+  background: var(--soft);
+}
+.check.autoConnect {
+  margin: 11px 10px 5px;
+  font-size: 14px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.check.autoConnect input {
+  margin: 0;
+}
 .supported {
   color: var(--sub);
   font-size: 14px;
-  margin: 12px 10px 0;
+  margin-top: 4px;
 }
 .supported summary {
-  min-height: 34px;
+  min-height: 36px;
   justify-content: space-between;
+  padding-inline: 10px;
 }
 .supported summary:hover {
-  color: var(--accent);
+  color: var(--ink);
 }
-.setup .choice {
+.installHelp {
+  color: var(--ink);
+  font-size: 15px;
+}
+.installHelp svg {
+  color: var(--sub);
+  width: 16px;
+  height: 16px;
+}
+.installHelp [aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.installStep {
+  padding: 0 10px 12px;
+  scroll-margin-block: 64px 14px;
+}
+.installStep p {
+  font-size: 14px;
+  margin: 4px 0 10px;
+}
+.installSource, .demoDraft, .demoAnswer, .setupLinks {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.installSource {
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 4px 4px 4px 12px;
+  font-size: 14px;
+}
+.installSource input {
+  min-width: 0;
+  flex: 1;
+}
+.installSource button {
+  flex: none;
+}
+.demoChat {
+  min-height: 188px;
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.demoChat:has(.demoDraft) {
+  justify-content: space-around;
+  text-align: center;
+}
+.demoChat .demoDraft {
+  text-align: start;
+}
+.demoChat .mine {
+  margin-top: 0;
+}
+.demoChat .demoAnswer {
+  animation-delay: 130ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open]:has(.demoChat) {
+    animation: demoOpen 170ms cubic-bezier(0.2, 0.75, 0.35, 1);
+  }
+  @keyframes demoOpen {
+    from {
+      opacity: 0;
+      transform: translateY(5px) scale(.985);
+    }
+  }
+}
+.demoDraft, .demoAnswer {
   background: var(--soft);
-  margin: 4px 0;
-  border-radius: 14px;
+  padding: 6px 9px 6px 18px;
+  border-radius: 26px;
+  font-size: 16px;
 }
-.setup .choice:enabled:hover {
-  background: var(--pale);
+.demoAnswer {
+  border-radius: 18px 18px 18px 6px;
+  gap: 12px;
+  padding: 16px;
+  margin-top: 20px;
+  animation: rise 0.24s ease-out both;
 }
-.setup .note {
-  padding-bottom: 0;
+.setupLinks {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.setupLinks .primary {
+  order: -1;
+  margin-top: 0;
+}
+.setupLinks button {
+  min-height: 40px;
+}
+.setupLinks svg {
+  width: 17px;
+  height: 17px;
+}
+dialog .checkAgain {
+  font-size: 14px;
+  margin-top: 12px;
+  width: 100%;
+  background: var(--soft);
+  min-height: 42px;
+}
+@media (min-width: 741px) and (max-height: 745px) {
+  .setup {
+    padding-block: 15px;
+  }
+  .setup .welcomePanel {
+    padding-block: 24px;
+  }
+  .setup .windowSeat {
+    gap: 16px;
+  }
+  .setupLinks {
+    margin-top: 10px;
+    padding-top: 8px;
+  }
+}
+@media (min-width: 741px) and (max-width: 940px) {
+  .setup {
+    padding-inline: 20px;
+  }
+  .setup .welcomePanel {
+    grid-template-columns: minmax(0, 1fr) minmax(330px, 1.1fr);
+    gap: 24px;
+  }
 }
 .code {
   font-size: 30px;
@@ -2062,6 +2278,33 @@ dialog:has(.full) {
 }
 .empty .primary {
   color: var(--onAccent);
+}
+.firstChat {
+  padding-block: 18px;
+  animation: rise 0.22s ease-out both;
+}
+.firstChat .avatar {
+  width: 58px;
+  height: 58px;
+  margin-bottom: 5px;
+}
+.starters {
+  color: var(--sub);
+  font-size: 14px;
+}
+.starters[hidden] {
+  display: block;
+  visibility: hidden;
+}
+.starters button {
+  background: var(--soft);
+  border-radius: 24px;
+  min-height: 44px;
+  margin: 15px 4px 0;
+  padding-inline: 16px;
+}
+.starters button:hover {
+  background: var(--pale);
 }
 .guest {
   grid-template-columns: minmax(0, 860px);
@@ -2199,8 +2442,27 @@ dialog:has(.full) {
     min-height: 135px;
     border-radius: 18px;
   }
+  .setup .windowSeat,
   .windowSeat {
-    gap: 18px;
+    gap: 12px;
+  }
+  .setup .windowSeat img {
+    height: min(21dvh, 52vw);
+    min-height: 108px;
+  }
+  .setup .windowSeat {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .setup .windowSeat .breeze {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  .tryDemo {
+    font-size: 13px;
+    padding-inline: 12px;
+    min-height: 42px;
   }
   .subtle span {
     display: none;

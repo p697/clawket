@@ -1,5 +1,7 @@
 # Desktop and browser
 
+- First use follows [desktop setup](../../docs/4.0/desktop-setup.md) and [direct chat](../../docs/4.0/desktop-web.md#直接聊天和项目). The demo has no transport. Reuse the phone's installation targets and sample wording. Group only the exact eligible local scopes, report failures by scope and recheck inventory before opening a chat. Keep the empty-chat examples draft-only.
+
 - Use the same React renderer and main-process application API. Keep Electron sandboxed with context isolation, no Node integration, no exposed generic RPC and no renderer access to local credentials. All assets are local. Never fetch URLs from chat content.
 - The public page starts untrusted. The desktop session injects owner authorization for its own exact loopback API only. Keep local reading marks bounded and opaque. Exclude message bodies, raw identifiers and temporary peers. Keep temporary access in memory, bounded by exact connection and conversation. Check both before and after asynchronous reads. Sending never grants approval, file-system, device, credential or re-sharing rights.
 - Desktop and browser access have no Pro gate. Batch local starts require an explicit action, preserve exact discovered scopes and never choose a project. Desktop phone pairing (CKD1) uses the encrypted device lane for a bounded list and one invitation per selected connection. Only the owner can issue it. Never forward a generic RPC, web permission or reusable credential. See ../../docs/4.0/desktop-connections.md.
