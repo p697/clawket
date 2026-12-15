@@ -99,6 +99,7 @@ async function test() {
       sent,
       authorize: (ticket) =>
         !live && name === 'West' ? owner('webComputer', {write:true,ticket}) : owner('webAllow', { ...base, scope: identity(base), connections: 0, write: true, ticket }),
+      readOnly: (ticket) => owner('webComputer', { ticket, write: false }),
       revoke: (grant) => owner('revoke', { grant }),
     };
   }
@@ -167,9 +168,37 @@ async function test() {
       assert.equal(await js('one("dialog").innerText.includes("默认目录")'), false);
       await click('dialog header button');
       await see('!one("dialog")', 'back from new chat');
-      await see('document.body.innerText.includes("在此浏览器记住电脑")', 'remember computer');
-      await js('Array.from(document.querySelectorAll("button")).find(b => b.textContent === "在此浏览器记住电脑").click()');
-      await see('!document.body.innerText.includes("在此浏览器记住电脑")', 'save browser key');
+      await click('.deviceBrand button');
+      await see('one(".webRemember button")?.textContent === "在此浏览器记住电脑"', 'remember computer');
+      await click('.webRemember button');
+      await see('one(".webRemember button")?.textContent.includes("忘记")', 'save browser key');
+      await js('draft("keep this draft")');
+      await click('.webRemember button');
+      await see('one(".webRemember .actions")?.innerText.includes("确认忘记")', 'ask before clearing drafts');
+      await click('.webRemember .actions button');
+      await see('one(".webRemember button")?.textContent.startsWith("忘记电脑")', 'cancel forget');
+      assert.equal(await js('one(".composer textarea").value'), 'keep this draft');
+      await js(`
+        const remove = IDBObjectStore.prototype.delete;
+        IDBObjectStore.prototype.delete = function(key) {
+          if (this.name === 'keys' && key === 'primary') throw Error('denied');
+          return remove.call(this, key);
+        };
+        true;
+      `);
+      await click('.webRemember button');
+      await click('.webRemember .actions button', 1);
+      await see('one(".webRemember [role=alert]") && one(".webRemember .actions")?.innerText.includes("确认忘记")', 'keep key after denied deletion');
+      assert.equal(await js('one(".composer textarea").value'), 'keep this draft');
+      await click('dialog header button');
+      await click('header.browser > button');
+      await see('!one(".timeline") && one(".online")?.innerText.includes("忘记电脑")', 'end preserves browser key');
+      await click('.online .primary');
+      await see('one(".composer textarea") && one(".timeline article")', 'explicit reconnect without a new code');
+      await click('.deviceBrand button');
+      await see('one("dialog .choice")?.innerText.includes("已记住")', 'identify restored computer');
+      assert.equal(await js('one("dialog .choice").innerText.includes("核对数字")'), false);
+      await click('dialog header button');
       await win.loadURL(origin + '/');
       await init();
       await see('one(".composer textarea") && one(".timeline article")', 'restore without new code');
@@ -181,6 +210,10 @@ async function test() {
     }
     await js('draft("west draft")');
     if (!live) {
+      await click('.deviceBrand button');
+      await click('dialog .secondary');
+      await click('.returnDesk');
+      await see('one(".composer textarea")?.value === "west draft"', 'cancel an invitation without losing the draft');
       await click('.findChat');
       await see('one(".chatFind input")', 'find in the current computer');
       await js(`
@@ -196,8 +229,15 @@ async function test() {
     }
     await click('.deviceBrand button');
     await click('dialog .secondary');
-    await connect(right);
+    const additional = await connect(right);
     if (!live) {
+      await click('.deviceBrand button');
+      await see('visible("dialog .choice").length === 2', 'both computers listed');
+      assert.equal(await js('new Set(visible("dialog .choice bdi").map(b => b.textContent)).size'), 1);
+      assert.equal(await js('visible("dialog .choice").every((b, i) => b.innerText.includes("#" + (i + 1)))'), true);
+      assert.equal(await js('one("header.browser > small").innerText.includes("临时访问")'), true);
+      assert.equal(await js('!!one(".webRemember")'), false);
+      await click('dialog header button');
       await see('!one(".chatFind") && !CSS.highlights.has("ck-current")', 'inactive search highlights retired');
       await click('.findChat');
       await js('window.findText("west")');
@@ -225,6 +265,23 @@ async function test() {
     console.log(
       'PASS web renderer: isolated drafts, hidden revocation, one send and fresh history after switching',
     );
+    if (!live) {
+      // An additional room remains additional after the primary is revoked,
+      // even when a retry in that same room grants whole-computer access.
+      await right.revoke(additional.id);
+      await see('!one(".timeline") && one(".online .primary")', 'active revocation');
+      await click('.online .primary');
+      await click('.pairing .primary');
+      await see('one(".pairing input")?.readOnly', 'retry with a fresh code');
+      await right.readOnly(await js('one(".pairing input").value'));
+      await see('one(".timeline article") && one("header.browser > small")?.innerText.includes("只读")', 'additional read-only computer');
+      assert.equal(await js('!!one(".composer textarea, .chatbar [aria-label=新对话]")'), false);
+      await click('.deviceBrand button');
+      await see('one("dialog .choice")?.innerText.includes("全部本地 Agent")', 'read-only scope');
+      assert.equal(await js('!!one(".webRemember")'), false);
+      assert.deepEqual(right.sent, ['east draft']);
+      console.log('PASS web renderer: saved primary, same names, read-only retry without promotion');
+    }
   } finally {
     left.chat.trusted.close();
     left.chat.disconnected();

@@ -17,11 +17,19 @@
 .online .preparing {
   min-height: 167px;
 }
+.pairing:has(.webQr) > p {
+  text-wrap: balance;
+}
 .pairing .compareCode {
   margin: 15px 1px 0;
 }
 .pairing button + small {
   margin: 8px 0;
+}
+.webFirstPhone {
+  margin-top: 10px;
+  line-height: 1.55;
+  text-wrap: pretty;
 }
 .webPrivacy {
   border-top: 1px solid var(--line);
@@ -94,8 +102,11 @@
     gap: 6px;
   }
   .online .windowSeat img {
-    height: max(114px, 38vw);
+    height: clamp(90px, 30vw, 122px);
     min-height: 0;
+  }
+  .pairing .webQr {
+    margin-block: 10px;
   }
   .online .firstAction h1 {
     margin-bottom: 10px;
@@ -121,7 +132,11 @@
   flex-shrink: 1;
   overflow-wrap: anywhere;
 }
+.deviceBrand .brand {
+  flex: none;
+}
 .deviceBrand button {
+  position: relative;
   padding: 3px 5px;
   gap: 7px;
 }
@@ -130,14 +145,20 @@
   height: 15px;
   color: var(--sub);
 }
+.deviceName,
+.deviceNumber {
+  font-size: 15px;
+  font-weight: 550;
+  white-space: nowrap;
+}
 .deviceName {
-  font-size: 14px;
   max-width: min(28vw, 210px);
-  color: var(--sub);
   text-overflow: ellipsis;
   overflow: hidden;
-  white-space: nowrap;
-  font-weight: 500;
+}
+.deviceNumber {
+  flex: none;
+  color: var(--sub);
 }
 .browser > small,
 .browser > button {
@@ -157,20 +178,81 @@
   overflow: hidden;
   white-space: nowrap;
 }
-@media (max-width: 600px) {
-  .deviceName {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
+.webDevices .choice[aria-pressed='true'] {
+  box-shadow: none;
+  background: var(--soft);
+}
+.webDevices .choice small {
+  white-space: normal;
+  line-height: 1.5;
+}
+.webDevices .choice {
+  padding: 9px 12px;
+  gap: 10px;
+}
+.webDevices > p,
+.webRemember small {
+  text-wrap: pretty;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.webDevices > p {
+  margin: 14px 0 0;
+}
+.webRemember {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.webRemember button {
+  min-height: 42px;
+  font-size: 15px;
+  font-weight: 550;
+}
+.webRemember > button {
+  width: 100%;
+}
+.webRemember .actions {
+  margin-block: 10px 5px;
+}
+.webDevices [role='alert'],
+.online [role='alert'] {
+  color: var(--ink);
+  font-weight: 550;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open]:has(.webDevices) {
+    animation: rise 160ms ease-out, reveal 140ms ease-out;
   }
 }
-@media (max-width: 395px) {
+@media (max-width: 600px) {
   .deviceBrand .brand {
     font-size: 0;
     gap: 0;
   }
   .deviceBrand button {
     gap: 4px;
+  }
+}
+@media (max-width: 480px) {
+  .browser:has(.deviceBrand) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 8px;
+    padding-bottom: 8px;
+  }
+  .deviceBrand button {
+    padding-block: 0;
+  }
+  .deviceName {
+    max-width: none;
+  }
+  .browser:has(.deviceBrand) > small {
+    grid-column: 1;
+    padding-left: 32px;
+  }
+  .browser:has(.deviceBrand) > button {
+    grid-column: 2;
+    grid-row: 1 / 3;
   }
 }
