@@ -35,6 +35,7 @@ let mockIPad = false;
 jest.mock('../../utils/platform', () => ({ get isIPad() { return mockIPad; } }));
 
 let mockTheme = { scheme: 'light' as 'light' | 'dark', colors: mockLightColors };
+let mockHeight = 874;
 
 jest.mock('react-native', () => {
   const ReactRuntime = require('react');
@@ -52,7 +53,7 @@ jest.mock('react-native', () => {
   return {
     Platform: { OS: 'ios' },
     Keyboard: { dismiss: jest.fn() },
-    useWindowDimensions: () => ({ width: 402, height: 874, scale: 3, fontScale: 1 }),
+    useWindowDimensions: () => ({ width: 402, height: mockHeight, scale: 3, fontScale: 1 }),
     Pressable: host('Pressable'),
     ScrollView: host('ScrollView'),
     Text: host('Text'),
@@ -199,6 +200,59 @@ function flattenStyle(value: unknown): Record<string, unknown> {
 
 const props = () => ({ busy: false, onBack: jest.fn(), onSubmit: jest.fn(), onCopyCommand: jest.fn() });
 describe('direct connection form', () => {
+  it('fits the short guide and moves Next to the secret field without submitting', () => {
+    const p = props();
+    const focus = jest.fn();
+    mockHeight = 667;
+    try {
+      const view = render(<OpenClawDirectScreen {...p} />, { createNodeMock: element =>
+        (element.props as { testID?: string }).testID === 'direct-credential' ? { focus } : null });
+      expect(view.queryByText('Use your own Gateway address and credentials.')).toBeNull();
+      const address = view.getByTestId('direct-url');
+      expect(address.props.returnKeyType).toBe('next');
+      expect(address.props.submitBehavior).toBe('submit');
+      fireEvent(address, 'submitEditing');
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(p.onSubmit).not.toHaveBeenCalled();
+      expect(view.getByTestId('direct-credential').props.returnKeyType).toBe('go');
+      mockHeight = 874;
+      view.rerender(<OpenClawDirectScreen {...p} />);
+      expect(view.getByText('Use your own Gateway address and credentials.')).toBeTruthy();
+    } finally { mockHeight = 874; }
+  });
+
+  it('keeps each input error next to that input without repeating the message above the form', () => {
+    const p = props();
+    const view = render(<OpenClawDirectScreen {...p} error="url" />);
+    expect(view.getByTestId('direct-url').props.errorMessage).toMatch(/Gateway address/);
+    expect(view.getByTestId('direct-credential').props.errorMessage).toBeUndefined();
+    expect(view.queryByTestId('direct-error')).toBeNull();
+    view.rerender(<OpenClawDirectScreen {...p} error="credential" />);
+    expect(view.getByTestId('direct-url').props.errorMessage).toBeUndefined();
+    expect(view.getByTestId('direct-credential').props.errorMessage).toMatch(/Gateway token/);
+    expect(view.queryByTestId('direct-error')).toBeNull();
+  });
+
+  it('empties the iOS token field during the handshake and restores it on failure without another submission', () => {
+    const p = props();
+    const changed = jest.fn();
+    const view = render(<OpenClawDirectScreen {...p} onDraftChanged={changed} />);
+    const input = () => view.getByTestId('direct-credential');
+    expect(input().props.submitBehavior).toBe('submit');
+    fireEvent.changeText(input(), 'secret');
+    expect(changed).toHaveBeenCalledWith('credential');
+    fireEvent(input(), 'submitEditing');
+    expect(p.onSubmit).toHaveBeenCalledWith(expect.objectContaining({ credential: 'secret', authMethod: 'token' }));
+    view.rerender(<OpenClawDirectScreen {...p} busy />);
+    expect(input().props.value).toBe('');
+    expect(input().props.secureTextEntry).toBe(true);
+    input().props.onChangeText('');
+    input().props.onSubmitEditing();
+    view.rerender(<OpenClawDirectScreen {...p} error="network" />);
+    expect(input().props.value).toBe('secret');
+    expect(p.onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it('submits masked credentials with a Tailnet address and the selected transport', () => {
     const p = props(); const view = render(<OpenClawDirectScreen {...p} />);
     fireEvent.press(view.getByText('Tailscale'));
@@ -217,6 +271,8 @@ describe('direct connection form', () => {
     expect(view.getByTestId('direct-credential').props.autoComplete).toBe('current-password');
     expect(view.getByTestId('direct-credential').props.secureTextEntry).toBe(true);
     fireEvent.changeText(view.getByTestId('direct-credential'), 'password');
+    view.rerender(<OpenClawDirectScreen {...p} busy />);
+    expect(view.getByTestId('direct-credential').props.value).toBe('password');
     view.rerender(<OpenClawDirectScreen {...p} error="unauthorized" />);
     expect(view.getByTestId('direct-credential').props.value).toBe('password');
     expect(view.getByTestId('direct-error')).toBeTruthy();

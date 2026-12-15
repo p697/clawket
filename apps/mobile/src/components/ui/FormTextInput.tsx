@@ -85,14 +85,15 @@ export const FormTextInput = forwardRef<TextInput, Props>(function FormTextInput
       {trailing}
     </View>
   );
-  if (!errorMessage) return field;
-  return <View style={styles.stack}>
+  // Changing a native field's parent during correction would drop focus,
+  // the composition range and the rest of a fast paste or keystroke burst.
+  return <>
     {field}
-    <View accessibilityRole="alert" style={styles.error}>
+    {errorMessage ? <View accessibilityRole="alert" style={styles.error}>
       <CircleAlert size={IconSize.sm} color={theme.colors.bad} />
       <Text style={[styles.errorText, { color: theme.colors.inkSecondary }]}>{errorMessage}</Text>
-    </View>
-  </View>;
+    </View> : null}
+  </>;
 });
 
 function createStyles(
@@ -100,7 +101,6 @@ function createStyles(
   scheme: ReturnType<typeof useAppTheme>['theme']['scheme'],
 ) {
   return StyleSheet.create({
-    stack: { gap: Space.sm },
     error: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, paddingHorizontal: Space.xs },
     errorText: { flex: 1, fontSize: FontSize.caption, lineHeight: LineHeight.caption },
     field: { borderRadius: Radius.settingsGroup, overflow: 'hidden' },

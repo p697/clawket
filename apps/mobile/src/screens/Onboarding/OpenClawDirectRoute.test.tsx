@@ -37,8 +37,19 @@ describe('direct setup lifecycle', () => {
     const p = props(); render(<OpenClawDirectRoute {...(p as unknown as React.ComponentProps<typeof OpenClawDirectRoute>)} />);
     act(() => mockProps.onSubmit({ ...draft, url: 'ftp://host' }));
     expect(mockProps.error).toBe('url'); expect(mockConnect).not.toHaveBeenCalled();
+    act(() => mockProps.onDraftChanged?.('credential'));
+    expect(mockProps.error).toBe('url');
+    act(() => mockProps.onDraftChanged?.('url'));
+    expect(mockProps.error).toBeUndefined();
+    act(() => mockProps.onSubmit({ ...draft, credential: '' }));
+    expect(mockProps.error).toBe('credential');
+    act(() => mockProps.onDraftChanged?.('credential'));
+    expect(mockProps.error).toBeUndefined();
     act(() => mockProps.onSubmit(draft));
     await waitFor(() => expect(p.onConnected).toHaveBeenCalledWith({ connectionId: 'direct', backendKind: 'openclaw' }));
+    expect(mockProps.busy).toBe(true);
+    act(() => mockProps.onSubmit(draft));
+    expect(mockConnect).toHaveBeenCalledTimes(1);
   });
   it('guards double taps and cancels a late result when the reader goes back', async () => {
     let finish!: (result: unknown) => void;
@@ -115,7 +126,7 @@ describe('direct setup lifecycle', () => {
     act(() => mockProps.onSubmit(draft));
     await waitFor(() => expect(p.onOpenPaywall).toHaveBeenCalled());
     const continuation = p.onOpenPaywall.mock.calls[0][1];
-    act(() => mockProps.onDraftChanged?.()); act(() => continuation());
+    act(() => mockProps.onDraftChanged?.('url')); act(() => continuation());
     expect(mockConnect).not.toHaveBeenCalled();
   });
 

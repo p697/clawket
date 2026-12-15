@@ -1,5 +1,7 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-15 [手机手动直连](21-openclaw-direct-connections.md#phone-form)。小屏缩短说明，键盘从地址进入凭据，错误随输入项或连接按钮显示。iOS 提交时清空原生密码框里的 Token，失败仍可原地修改，密码模式保留系统填充。验证见 PR。
+
 - 2026-12-15 [手机核对即将连接的 Agent](../4.0/desktop-connections.md#phone-setup-and-first-chat)。首次使用先说明能做什么，连接时让人看清选中的项目和自动同步范围。同名项目按整张邀请单编号，部分失败先展示恢复办法，成功后由用户决定何时进入聊天。
   - 验证见 PR。接入与失败走查使用本地模拟数据，没有连接个人电脑或真实 Agent。
 
