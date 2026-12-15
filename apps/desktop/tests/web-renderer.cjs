@@ -65,6 +65,7 @@ async function test() {
   function machine(name) {
     const messages = [{ role: 'assistant', text: name, id: 'start' }];
     const sent = [];
+    let canContinue = true;
     const chat = new Chat(
       {
         inventory: async () => [
@@ -73,7 +74,7 @@ async function test() {
         async call(id, method, params) {
           assert.equal(id, base.id);
           if (method === 'sessions.list')
-            return [{ key: base.key, title: name, source: 'bridge', canContinue: true }];
+            return [{ key: base.key, title: name, source: 'bridge', canContinue }];
           if (method === 'projects.list') return [{ id: 'studio', name: 'Studio', available: true }];
           if (method === 'chat.history') return { key: base.key, messages };
           if (method === 'chat.send') {
@@ -97,6 +98,10 @@ async function test() {
     return {
       chat,
       sent,
+      setWritable(value) {
+        canContinue = value;
+        chat.invalidate();
+      },
       authorize: (ticket) =>
         !live && name === 'West' ? owner('webComputer', {write:true,ticket}) : owner('webAllow', { ...base, scope: identity(base), connections: 0, write: true, ticket }),
       readOnly: (ticket) => owner('webComputer', { ticket, write: false }),
@@ -230,6 +235,16 @@ async function test() {
       assert.equal(await js('one(".composer textarea").placeholder'), '补充问题…');
       assert.equal(await js(`!!one('.timeline [title="加入其他对话的草稿"]')`), false);
       assert.equal(await js('one(".composer textarea").value'), 'west draft');
+      await js('draft("")');
+      await see('one(".quotePreview") && one(".composer textarea")?.value === ""', 'quote without a comment');
+      left.setWritable(false);
+      await see('one(".composer")?.innerText.includes("草稿已保留")', 'preserve a quote while watching');
+      assert.equal(await js('!!one(".composer textarea, .quotePreview, .composer .send")'), false);
+      left.setWritable(true);
+      await see('one(".quotePreview")?.textContent.includes("West") && one(".composer textarea")?.value === ""',
+        'restore a quote without sending it');
+      assert.deepEqual(left.sent, []);
+      await js('draft("west draft")');
     }
     await click('.deviceBrand button');
     await click('dialog .secondary');
@@ -283,6 +298,7 @@ async function test() {
       await right.readOnly(await js('one(".pairing input").value'));
       await see('one(".timeline article") && one("header.browser > small")?.innerText.includes("只读")', 'additional read-only computer');
       assert.equal(await js('!!one(".composer textarea, .chatbar [aria-label=新对话]")'), false);
+      assert.equal(await js('one(".composer").innerText.includes("草稿已保留")'), false);
       await click('.deviceBrand button');
       await see('one("dialog .choice")?.innerText.includes("全部本地 Agent")', 'read-only scope');
       assert.equal(await js('!!one(".webRemember")'), false);

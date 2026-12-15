@@ -1419,7 +1419,7 @@ export function Conversation({
                 : t.reason === 'in_use'
                   ? '原应用正在使用这条对话，可在这里跟进进度。'
                   : '暂时只能查看这条对话。'}
-              {write && (draft.text.trim() || draft.image) ? ' 草稿已保留，恢复发送后可继续编辑。' : null}
+              {write && (length > 0 || draft.image) ? ' 草稿已保留，恢复发送后可继续编辑。' : null}
             </div>
           )
         ) : (
