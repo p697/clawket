@@ -1470,6 +1470,47 @@ describe('useChatController message queue', () => {
     expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'second' }));
   });
 
+  it.each([
+    ['openclaw', 'local'], ['hermes', 'local'], ['openclaw', 'tailscale'],
+    ['openclaw', 'custom'], ['hermes', 'relay'], ['codex', 'relay'],
+  ] as const)('checks the live %s %s path before sending without public internet', async (backend, transport) => {
+    const { result, adapter } = renderController(backend, createAdapter(backend, transport));
+    jest.mocked(Network.getNetworkStateAsync).mockResolvedValue({
+      type: 'WIFI' as any, isConnected: true, isInternetReachable: false,
+    });
+    const check = deferred<boolean>();
+    adapter.probe.mockReturnValueOnce(check.promise);
+    await typeAndSend(result, 'From the local network');
+    expect(adapter.probe).toHaveBeenCalledTimes(1);
+    expect(adapter.probe).toHaveBeenCalledWith(1500);
+    expect(adapter.prompt).not.toHaveBeenCalled();
+    await act(async () => { check.resolve(true); });
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    expect(adapter.prompt).toHaveBeenCalledWith(SESSION_KEY, expect.objectContaining({ text: 'From the local network' }));
+  });
+
+  it('does not reuse the previous turn’s health to drain a queue after internet validation fails', async () => {
+    const { result, adapter, handlers } = renderController('openclaw', createAdapter('openclaw', 'local'));
+    await typeAndSend(result, 'first');
+    await typeAndSend(result, 'second');
+    adapter.probe.mockClear().mockResolvedValue(false);
+    jest.mocked(Network.getNetworkStateAsync).mockResolvedValue({
+      type: 'WIFI' as any, isConnected: true, isInternetReachable: false,
+    });
+    finishRun(handlers, 'run-1');
+    await flush();
+    expect(adapter.probe).toHaveBeenCalledTimes(1);
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    expect(result.current.queueHeld).toBe(true);
+    expect(result.current.queuedMessages).toHaveLength(1);
+    expect(result.current.queuedMessages[0].text).toBe('second');
+    adapter.probe.mockResolvedValue(true);
+    await act(async () => { latestAdapterHandlers().onState?.('ready'); });
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+  });
+
   it('holds the queue when delivery preflight fails instead of dropping the message', async () => {
     const { result, adapter, handlers } = renderController();
     await typeAndSend(result, 'first');

@@ -37,6 +37,8 @@ Relay capability advertisement must match the socket implementation: the shared 
 
 OS network hints only invalidate stale health and schedule a bounded recovery check; they never establish readiness or reset backoff. Explicit connection authentication rejection stops automatic recovery until user action or verified authentication. A verified same-socket recovery advances a generation and refreshes history within the current adapter/session scope; coalesce newer generations into one serial trailing read, never parallel reads or write replay.
 
+For [sending without public internet validation](../../docs/4.0/live-connections.md#sending-on-a-local-network), keep foreground hints and send preflight on the same path classification in `connection/network-recovery.ts`.
+
 OpenClaw's stored-device-token mismatch/scope repair stays inside the protocol handshake: clear only that credential scope once per connection attempt (reset after verified readiness), then retry without emitting a terminal adapter error. Cleanup failure or a repeated/non-device-token rejection stops automatic retry. Fence delayed cleanup by handshake generation and never block another Gateway's credentials. Keep the coordinator's genuine authentication-rejection gate intact; see `../../docs/3.1/openclaw-device-token-recovery.md`.
 
 Foreground recovery joins an adapter's already connecting/handshaking readiness promise with its existing deadline; it must not disconnect that attempt merely because it is not ready yet. Only confirmed readiness from the current adapter and lifecycle generation completes recovery; timeout, background and retirement retain their existing failure/fencing behavior.

@@ -57,6 +57,7 @@ import { APPROVE_COMMAND, HISTORY_PAGE_SIZE, MAX_IMAGES } from "./constants";
 import type { ChatControllerOptions } from "./types";
 import { useAppContext } from "../contexts/AppContext";
 import { onAdapterPathRecovered, recoverAdapterConnection } from '../connection/adapter-recovery';
+import { networkPathHint } from '../connection/network-recovery';
 import { onSessionReset } from '../connection/session-reset';
 import {
   AgentActivity,
@@ -220,6 +221,14 @@ function latestVisibleAssistant(history: SessionHistory): {
     return { text: message.text, timestampMs: message.timestampMs ?? 0 };
   }
   return null;
+}
+
+async function readSendNetworkHint() {
+  try {
+    return networkPathHint(await Network.getNetworkStateAsync());
+  } catch {
+    return 'normal' as const;
+  }
 }
 
 function reconnectAdapter(adapter: AgentAdapter | null): void {
@@ -2690,24 +2699,13 @@ export function useChatController({
     forceSendProbeUntilRef.current = Date.now() + SEND_FORCE_PROBE_GRACE_MS;
   }, [connectionState, SEND_FORCE_PROBE_GRACE_MS]);
 
-  const isNetworkLikelyOffline = useCallback(async (): Promise<boolean> => {
-    try {
-      const state = await Network.getNetworkStateAsync();
-      if (state.isConnected === false) return true;
-      if (state.isInternetReachable === false) return true;
-      return false;
-    } catch {
-      return false;
-    }
-  }, []);
-
   const ensureConnectionReadyForSend =
     useCallback(async (): Promise<boolean> => {
       const isCurrent = () => sendScope.active && sendScopeRef.current === sendScope;
       if (!isCurrent()) return false;
-      const offline = await isNetworkLikelyOffline();
+      const hint = await readSendNetworkHint();
       if (!isCurrent()) return false;
-      if (offline) {
+      if (hint === 'offline' || (hint === 'unverified' && (connectionState !== 'ready' || adapter?.state !== 'ready'))) {
         forceSendProbeUntilRef.current = Date.now() + SEND_FORCE_PROBE_GRACE_MS;
         return false;
       }
@@ -2718,6 +2716,7 @@ export function useChatController({
         now - lastConfirmedTransportAtRef.current <= SEND_HEALTH_WINDOW_MS;
       if (
         connectionState === "ready" &&
+        hint !== 'unverified' &&
         !inForcedProbeWindow &&
         hasRecentConfirmedTransport
       ) {
@@ -2745,7 +2744,6 @@ export function useChatController({
     }, [
       connectionState,
       adapter,
-      isNetworkLikelyOffline,
       markTransportConfirmed,
       sendScope,
       SEND_FAST_PROBE_TIMEOUT_MS,

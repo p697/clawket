@@ -8,6 +8,14 @@ export type NetworkRecoveryHint = Readonly<{
 export const NETWORK_RECOVERY_SETTLE_MS = 300;
 export const NETWORK_RECOVERY_MIN_INTERVAL_MS = 5_000;
 
+/** Internet validation can fail on a working LAN. A send still needs a
+ * fresh reply from the active adapter when the public route is unverified. */
+export function networkPathHint(hint: NetworkRecoveryHint): 'offline' | 'unverified' | 'normal' {
+  if (hint.type === 'NONE' || hint.isConnected === false) return 'offline';
+  if (hint.isInternetReachable === false) return hint.isConnected === true ? 'unverified' : 'offline';
+  return 'normal';
+}
+
 type Path = Readonly<{ available: boolean; type: string | null }>;
 
 export class NetworkRecoveryHints {
@@ -74,7 +82,7 @@ export class NetworkRecoveryHints {
 function readPath(hint: NetworkRecoveryHint): Path | null {
   const type = typeof hint.type === 'string' && hint.type !== 'NONE' && hint.type !== 'UNKNOWN'
     ? hint.type : null;
-  if (hint.isConnected === false || hint.isInternetReachable === false || hint.type === 'NONE') {
+  if (networkPathHint(hint) !== 'normal') {
     return { available: false, type };
   }
   if (hint.isConnected === true || hint.isInternetReachable === true) return { available: true, type };
