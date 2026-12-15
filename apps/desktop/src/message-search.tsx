@@ -6,7 +6,10 @@ import { api, Failure } from './client';
 import type { HistoryMatches, HistoryMessage } from './model';
 
 type Context = { messages: HistoryMessage[]; focus: string };
-export function MessageSearch({ target }: { target: { id: string; key: string } }) {
+export function MessageSearch({ target, inChat }: {
+  target: { id: string; key: string };
+  inChat?: (query: string) => void;
+}) {
   const [query, edit] = useState('');
   const [matches, show] = useState<HistoryMatches>();
   const [context, view] = useState<Context>();
@@ -115,6 +118,11 @@ export function MessageSearch({ target }: { target: { id: string; key: string } 
           </button>
         </div>
       </form>
+      {inChat && (
+        <button className="link" onClick={() => inChat(query)}>
+          只查找当前已加载的消息
+        </button>
+      )}
       <p role="status">
         {busy
           ? '正在查找…'

@@ -98,7 +98,7 @@ if (!process.versions.electron) {
     const old = {
       role: 'assistant',
       content:
-        '## First\n\nolder message\n\n~~~\n# From code\n~~~\n\n> # Quoted\n\n### Next\n\nLast paragraph',
+        '## First\n\nolder message\n\n~~~\n# From code\n~~~\n\n> # Quoted\n\n### Next\n\nLast **paragraph**',
       __openclaw: { id: 'old' },
     };
     const gap = { role: 'assistant', content: 'before reset', __openclaw: { id: 'gap' } };
@@ -228,6 +228,24 @@ if (!process.versions.electron) {
       window.demoText('hello');
     `);
     await until("!document.querySelector('.send').disabled");
+    // Keep the owner's main-history lookup. Switching to local find carries
+    // only the input, leaves the draft intact and does not submit the form.
+    await script("window.dispatchEvent(new KeyboardEvent('keydown', {key:'f', ctrlKey:true}))");
+    await until("!!document.querySelector('dialog[open] input[aria-label=查找主对话]')");
+    await script(`(() => {
+      const input = document.querySelector('dialog input[aria-label=查找主对话]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Last paragraph');
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+    })()`);
+    await until("!document.querySelector('dialog form button')?.disabled");
+    await script("Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent==='只查找当前已加载的消息').click()");
+    await until("document.activeElement?.matches('.chatFind input') && CSS.highlights.has('ck-current')");
+    assert.equal(await script("Array.from(CSS.highlights.get('ck-current'))[0].toString()"), 'Last paragraph');
+    assert.equal(await script("document.querySelector('.contentsButton').getBoundingClientRect().width"), 0);
+    await script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+    await until("!CSS.highlights.has('ck-current') && document.activeElement?.matches('.findChat')");
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'hello');
+    assert.equal(sends, 0);
     assert(await script("document.querySelector('.contentsButton').getBoundingClientRect().width > 0"));
     await script(`
       const trigger = document.querySelector('.contentsButton');

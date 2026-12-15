@@ -93,3 +93,113 @@
     background: var(--surfaceFloating);
   }
 }
+
+/* The search field uses the existing header height. It never covers a message. */
+.chatbar:has(.chatFind) > :not(.chatFind) {
+  /* The long-answer rule normally forces the outline action to be visible. */
+  display: none !important;
+}
+.chatMain:not(:has(article:is(.mine, .reply)[data-at] > .bubble:not([hidden], [data-live]))) .findChat:not(.history),
+.chatbar .headerMore,
+.inlineTools .menuLabel {
+  display: none;
+}
+.inlineTools {
+  display: contents;
+}
+.chatFind {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 4px;
+}
+.chatFind .search {
+  flex: 1;
+  margin: 0 6px 0 0;
+  padding-right: 10px;
+  color: var(--sub);
+}
+.chatFind input {
+  min-width: 2em;
+}
+.chatFind [role='status'] {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: none;
+}
+.chatFind button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+.chatFind button:disabled {
+  opacity: 0.32;
+}
+.chatMain .bubble::highlight(ck-match) {
+  background-color: color-mix(in srgb, var(--ink) 18%, var(--bg));
+  color: var(--ink);
+  text-decoration: underline;
+}
+.chatMain .bubble::highlight(ck-current) {
+  background-color: var(--ink);
+  color: var(--bg);
+}
+.chatMain .mine .bubble::highlight(ck-current) {
+  background-color: var(--bg);
+  color: var(--ink);
+}
+.chatMain .foundText {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  .chatMain :is(.mine,.reply) .bubble::highlight(ck-current) {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+@container chat (max-width: 460px) {
+  .chatbar .inlineTools {
+    display: none;
+  }
+  .chatbar .headerMore {
+    display: inline-flex;
+  }
+  .chatFind {
+    gap: 0;
+  }
+  .chatFind .search {
+    padding-inline: 9px;
+    margin-right: 2px;
+    gap: 5px;
+  }
+  .chatFind .search > svg {
+    display: none;
+  }
+}
+.chatbar .compactTools .subtle {
+  width: 100%;
+  padding-inline: 12px;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 48px;
+  color: var(--ink);
+  font-size: 15px;
+}
+.chatbar .compactTools .subtle span {
+  display: inline;
+}
+@media (pointer: coarse) {
+  .chatFind button,
+  .inlineTools button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chatFind {
+    animation: reveal 140ms ease-out;
+  }
+}
