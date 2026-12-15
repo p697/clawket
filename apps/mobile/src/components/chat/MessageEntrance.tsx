@@ -10,7 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Motion, Space } from '../../theme/tokens';
 
-export type MessageEntranceMotion = 'sent' | 'reply';
+export type MessageEntranceMotion = 'opening' | 'sent' | 'reply';
 
 const REPLY_ENTRANCE_OFFSET = Space.sm;
 const SEND = Motion.send;
@@ -38,17 +38,19 @@ export type MessageEntranceProps = Readonly<{
  * prototype 2026-09-30). The user's own message flies in from the composer:
  * it starts below the timeline's bottom edge (which clips it, so it emerges
  * from the composer), its X and Y follow separate curves to draw an arc, and
- * it grows from 94% and 35% opacity about its bottom trailing corner. A reply
- * rises a few points at full size. Under reduced motion a sent row fades in
- * place and a reply appears at once. A latched identity never replays, so
+ * it grows from 94% and 35% opacity about its bottom trailing corner. The
+ * opening message lands by the header, far from that edge, so keep it legible
+ * and travel only the last part of the arc. A reply rises a few points at full
+ * size. Reduced motion leaves the opening and replies still, and fades later
+ * sends in place. A latched identity never replays, so
  * delivery and history updates cannot hide or shrink a row that has landed.
  */
 export function MessageEntrance({ animationKey, animate, claimEntrance, motion, testID, children }: MessageEntranceProps): React.JSX.Element {
-  const playRef = useRef({ animationKey, animate });
+  const playRef = useRef({ animationKey, animate, motion });
   // FlashList reuses this instance for other rows. Latch intent here, but
   // reset shared animation state only after React commits the new identity.
   if (playRef.current.animationKey !== animationKey) {
-    playRef.current = { animationKey, animate };
+    playRef.current = { animationKey, animate, motion };
   }
   const plays = playRef.current.animate;
   // A row that enters gets its own animated view, created at the motion's
@@ -57,7 +59,7 @@ export function MessageEntrance({ animationKey, animate, claimEntrance, motion, 
   // Settled rows share one identity, so recycling them stays a plain update.
   return (
     <EntranceView key={plays ? `enter:${animationKey}` : 'settled'} animationKey={animationKey} plays={plays}
-      claimEntrance={claimEntrance} motion={motion} testID={testID}>
+      claimEntrance={claimEntrance} motion={playRef.current.motion} testID={testID}>
       {children}
     </EntranceView>
   );
@@ -72,15 +74,17 @@ function EntranceView({ animationKey, plays, claimEntrance, motion, testID, chil
   children: React.ReactNode;
 }>): React.JSX.Element {
   const reduceMotion = useReducedMotion();
-  const sent = motion === 'sent';
-  const moves = plays && (sent || !reduceMotion);
+  const sent = motion !== 'reply';
+  const opening = motion === 'opening';
+  const still = reduceMotion && motion !== 'sent';
+  const moves = plays && !still;
   const progress = useSharedValue(moves ? 0 : 1);
   const progressX = useSharedValue(moves && sent && !reduceMotion ? 0 : 1);
 
   useLayoutEffect(() => {
     cancelAnimation(progress);
     cancelAnimation(progressX);
-    if (!plays || (reduceMotion && !sent) || (claimEntrance && !claimEntrance(animationKey))) {
+    if (!plays || (claimEntrance && !claimEntrance(animationKey)) || still) {
       progress.value = 1;
       progressX.value = 1;
       return undefined;
@@ -101,22 +105,22 @@ function EntranceView({ animationKey, plays, claimEntrance, motion, testID, chil
       cancelAnimation(progress);
       cancelAnimation(progressX);
     };
-  }, [animationKey, claimEntrance, plays, sent, progress, progressX, reduceMotion]);
+  }, [animationKey, claimEntrance, plays, sent, progress, progressX, reduceMotion, still]);
 
   const animatedStyle = useAnimatedStyle(() => {
     const y = progress.value;
     if (!sent) return { opacity: 1, transform: [{ translateY: reduceMotion ? 0 : (1 - y) * REPLY_ENTRANCE_OFFSET }] };
-    if (reduceMotion) return { opacity: y, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] };
+    if (reduceMotion) return { opacity: opening ? 1 : y, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] };
     const direction = I18nManager.isRTL ? 1 : -1;
     return {
-      opacity: SEND.startOpacity + (1 - SEND.startOpacity) * y,
+      opacity: opening ? 1 : SEND.startOpacity + (1 - SEND.startOpacity) * y,
       transform: [
-        { translateX: direction * (1 - progressX.value) * SEND.offsetX },
-        { translateY: (1 - y) * SEND.offsetY },
+        { translateX: direction * (1 - progressX.value) * (opening ? Space.md : SEND.offsetX) },
+        { translateY: (1 - y) * (opening ? Space.lg : SEND.offsetY) },
         { scale: SEND.startScale + (1 - SEND.startScale) * y },
       ],
     };
-  }, [sent, reduceMotion]);
+  }, [sent, opening, reduceMotion]);
 
   return (
     <Animated.View testID={testID} style={[sent ? (I18nManager.isRTL ? styles.originLeading : styles.originTrailing) : null, animatedStyle]}>
