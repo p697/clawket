@@ -24,7 +24,7 @@ After confirmation show the selected agents and preserve partial successes. A si
 
 In direct OpenClaw setup, keep both credentials masked. Turn off autofill for a Gateway token and identify a password as the current password.
 
-**Phone** done. **Desktop** supplies the existing ticket and comparison digits. See the shared sample above. **Web** not applicable because a browser cannot redeem a phone enrollment ticket.
+**Phone** done. **Desktop** done for issuing tickets and showing the comparison digits. See the shared sample above. **Web** not applicable because a browser cannot redeem a phone enrollment ticket.
 
 ### Remaining gaps
 
