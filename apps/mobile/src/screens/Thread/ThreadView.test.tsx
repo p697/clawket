@@ -455,7 +455,8 @@ jest.mock('./components/ThreadMessageActionsOverlay', () => {
   return {
     ThreadMessageActionsOverlay: (props: Record<string, unknown>) => props.selection
       ? ReactRuntime.createElement(View, { ...props, testID: 'thread-message-actions' },
-        mockRenderMessageClone ? (props.renderMessage as Function)(props.message, 393) : null)
+        mockRenderMessageClone ? (props.renderMessage as Function)(props.message, 393,
+          props.onQuote ? (text: string) => (props.onQuote as Function)(props.message, text) : undefined) : null)
       : null,
   };
 });
@@ -1578,6 +1579,21 @@ describe('ThreadView', () => {
     ]);
   });
 
+  it('invites a note after a quote without hiding the active voice state', () => {
+    const props = createProps({ input: '', quotedReply: <></>, onVoice: jest.fn() });
+    const view = render(<ThreadView {...props} />);
+    const placeholder = () => view.getByTestId('thread-screen-composer-input').props.placeholder;
+    expect(placeholder()).toBe('Add a comment…');
+    expect(view.getByTestId('thread-screen-composer-voice-input-target').props.pointerEvents).toBe('auto');
+    view.rerender(<ThreadView {...props} voiceState="listening" />);
+    expect(view.getByText('Listening…')).toBeTruthy();
+    expect(view.getByTestId('thread-screen-composer-input', { includeHiddenElements: true }).props.placeholder).toBe('Listening…');
+    view.rerender(<ThreadView {...props} quotedReply={undefined} />);
+    expect(placeholder()).toBe('Type or hold to talk');
+    view.rerender(<ThreadView {...props} quotedReply={undefined} onVoice={undefined} />);
+    expect(placeholder()).toBe('Message');
+  });
+
   it('shows dictation progress in the composer and keeps a stop control while listening', () => {
     const onVoice = jest.fn();
     const level = { value: 0.5 } as SharedValue<number>;
@@ -2067,6 +2083,24 @@ describe('ThreadView', () => {
       view.unmount();
     },
   );
+
+  it('offers the native quote action only on a selectable lifted answer', () => {
+    mockRenderMessageClone = true;
+    const message: UiMessage = { id: 'selected', role: 'assistant', text: 'First. Selected. Last.' };
+    const messageActions = { onCopy: jest.fn(), onQuote: jest.fn(), onToggleFavorite: jest.fn(), onShare: jest.fn() };
+    const view = render(<ThreadView {...createProps({ messages: [message], messageActions })} />);
+    expect(view.getByTestId('thread-markdown-selected').props.contextMenuItems).toBeUndefined();
+    fireEvent(view.getByTestId('thread-message-selected'), 'longPress');
+    const overlay = view.getByTestId('thread-message-actions');
+    const lifted = within(overlay).getByTestId('thread-markdown-selected');
+    expect(lifted.props.selectable).toBe(true);
+    expect(lifted.props.contextMenuItems).toHaveLength(1);
+    expect(lifted.props.contextMenuItems[0].text).toBe('Quote selection');
+    act(() => lifted.props.contextMenuItems[0].onPress({ text: 'Selected.', selection: { start: 7, end: 16 } }));
+    expect(messageActions.onQuote).toHaveBeenCalledWith(message, 'Selected.');
+    expect(messageActions.onCopy).not.toHaveBeenCalled();
+    view.unmount();
+  });
 
   it('keeps the lifted user clone in the current disclosure state, with full-text actions and accessible expansion', () => {
     mockRenderMessageClone = true;

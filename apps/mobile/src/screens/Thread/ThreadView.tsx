@@ -36,7 +36,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { FlashList, type FlashListProps, type FlashListRef, type ListRenderItemInfo } from '@shopify/flash-list';
-import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
+import { EnrichedMarkdownText, type TextContextMenuItem } from 'react-native-enriched-markdown';
 import Animated, {
   Easing,
   FadeIn,
@@ -290,6 +290,7 @@ export type ThreadCopy = Readonly<{
 
 export type ThreadMessageActions = Readonly<{
   onCopy: (message: UiMessage) => void;
+  onQuote?: (message: UiMessage, passage?: string) => void;
   onToggleFavorite: (message: UiMessage) => void | Promise<MessageFavoriteToggleResult | void>;
   onShare: (message: UiMessage) => void;
   onBranch?: (message: UiMessage) => void;
@@ -344,6 +345,7 @@ export type ThreadViewProps = Readonly<{
   input: string;
   onChooseStarter?: (text: string) => void;
   selectedSkill?: React.ReactNode;
+  quotedReply?: React.ReactNode;
   pendingQuestions?: React.ReactNode;
   /** An Agent question waits above the composer; it takes the work dock's place. */
   questionPending?: boolean;
@@ -371,6 +373,7 @@ export type ThreadViewProps = Readonly<{
   onOpenSettings: () => void;
   onOpenModelPicker?: () => void;
   onChangeInput: (value: string) => void;
+  onClearInput?: () => void;
   onSend: () => void;
   composerRef?: React.Ref<ComposerHandle>;
   onCancel?: () => void;
@@ -496,6 +499,7 @@ export function ThreadView({
   input,
   onChooseStarter,
   selectedSkill,
+  quotedReply,
   pendingQuestions,
   questionPending = false,
   keyboardVisible = false,
@@ -518,6 +522,7 @@ export function ThreadView({
   onOpenSettings,
   onOpenModelPicker,
   onChangeInput,
+  onClearInput,
   onSend,
   composerRef,
   onCancel,
@@ -695,7 +700,8 @@ export function ThreadView({
   // skills, commands, thinking, cron, tools); the view only needs the handler.
   const canOpenAddMenu = Boolean(onOpenAddMenu);
   const canUseVoice = Boolean(onVoice);
-  const composerPlaceholder = canUseVoice && voiceState === 'listening' ? copy.listening : copy.placeholder;
+  const composerPlaceholder = canUseVoice && voiceState === 'listening' ? copy.listening
+    : quotedReply ? t('Add a comment…', { ns: 'chat' }) : copy.placeholder;
   const canCancel = capabilities.abort && Boolean(onCancel);
   const timelineClearance = Space.lg;
   const timelineTopClearance = headerHeight + Space.lg;
@@ -1289,7 +1295,7 @@ export function ThreadView({
   // The lifted clone keeps the row's corners and tail so it covers the original exactly.
   const timelineItemsRef = useRef(timelineItems);
   timelineItemsRef.current = timelineItems;
-  const renderSelectedMessage = useCallback((message: UiMessage, width: number) => {
+  const renderSelectedMessage = useCallback((message: UiMessage, width: number, quote?: (text: string) => void) => {
     const row = timelineItemsRef.current.find((candidate) => candidate.type === 'message' && candidate.message.id === message.id);
     return (
       <View style={[stylesStatic.timelineItem, { width }]}>
@@ -1303,10 +1309,11 @@ export function ThreadView({
           joinsNewer={row?.joinsNewer ?? false}
           receipt={row?.type === 'message' ? row.receipt : undefined}
           selectable
+          contextMenuItems={quote ? [{ text: t('Quote selection', { ns: 'chat' }), onPress: ({ text }) => quote(text) }] : undefined}
         />
       </View>
     );
-  }, [copy, favoriteMessageIds, messageStatuses]);
+  }, [copy, favoriteMessageIds, messageStatuses, t]);
 
 
   const openReceipt = useCallback((receipt: TurnReceipt) => {
@@ -1848,7 +1855,7 @@ export function ThreadView({
                 onChooseFile={onChooseFile}
               />
             ) : null}
-            notice={onReviewRuntimeSettings ? <>{selectedSkill}<Banner
+            notice={<>{quotedReply}{onReviewRuntimeSettings ? <>{selectedSkill}<Banner
               testID="thread-settings-unconfirmed"
               message={t(permissionsNeedConfirmation ? 'Choose permissions again before sending.' : 'Confirm settings before sending.', { ns: 'chat' })}
               actionLabel={t('Review settings', { ns: 'chat' })}
@@ -1856,7 +1863,7 @@ export function ThreadView({
             /></> : selectedSkill || (composerExpanded && offline ? (
               <ConnectionStatusPill placement="inline" status="offline" message={copy.offline}
                 actionLabel={onRetry ? copy.reconnect : undefined} onAction={onRetry} />
-            ) : undefined)}
+            ) : undefined)}</>}
             testID={`${testID}-composer`}
             accessory={capabilities.models ? ({ drafting, room }: ComposerAccessorySpace) => {
               // The capsule holds the model only; permissions live in the model sheet.
@@ -1881,6 +1888,8 @@ export function ThreadView({
               queue: copy.queueSend,
             }}
             onChangeText={onChangeInput}
+            onClear={onClearInput}
+            hasQuotedText={Boolean(quotedReply)}
             onSend={() => { holdComposerForSend(); setWallpaperDrift((step) => step + 1); onSend(); setComposerExpanded(false); }}
             holdHeight={holdComposerHeight}
             // While the message is still leaving there is no run to stop yet; Stop shows, dimmed.
@@ -1949,6 +1958,7 @@ export function ThreadView({
           contentInset={THREAD_ROW_INSET}
           renderMessage={renderSelectedMessage}
           onCopy={messageActions.onCopy}
+          onQuote={messageActions.onQuote}
           onToggleFavorite={messageActions.onToggleFavorite}
           onShare={messageActions.onShare}
           onBranch={messageActions.onBranch}
@@ -2316,6 +2326,7 @@ function ThreadMessageRowContent({
   joinsOlder = false,
   joinsNewer = false,
   selectable = false,
+  contextMenuItems,
   onOpenAttachments,
   onLongPress,
   receipt,
@@ -2335,6 +2346,7 @@ function ThreadMessageRowContent({
    * there opened the system menu on top of them on iOS (owner decision 2026-09-27).
    */
   selectable?: boolean;
+  contextMenuItems?: TextContextMenuItem[];
   onOpenAttachments?: (message: UiMessage, index?: number) => void;
   /** Row long-press forwarded to the album so photos open the same actions. */
   onLongPress?: () => void;
@@ -2364,7 +2376,7 @@ function ThreadMessageRowContent({
       ) : null}
       {hasBubble ? (
         message.role === 'assistant' ? (
-          <AssistantBubble message={message} showIdentity={showIdentity} selectable={selectable}
+          <AssistantBubble message={message} showIdentity={showIdentity} selectable={selectable} contextMenuItems={contextMenuItems}
             joinsOlder={joinsOlder} joinsNewer={bubbleJoinsNewer} receipt={receipt} onOpenReceipt={onOpenReceipt} />
         ) : (
           <UserBubble message={message} status={status} copy={copy} selectable={selectable}
@@ -2787,6 +2799,7 @@ function AssistantBubble({
   message,
   showIdentity = true,
   selectable = false,
+  contextMenuItems,
   joinsOlder = false,
   joinsNewer = false,
   receipt,
@@ -2795,6 +2808,7 @@ function AssistantBubble({
   message: UiMessage;
   showIdentity?: boolean;
   selectable?: boolean;
+  contextMenuItems?: TextContextMenuItem[];
   joinsOlder?: boolean;
   joinsNewer?: boolean;
   receipt?: TurnReceipt;
@@ -2863,6 +2877,7 @@ function AssistantBubble({
           textBreakStrategy={CHAT_MARKDOWN_BREAK_STRATEGY}
           onLinkPress={openChatMarkdownLink}
           selectable={selectable}
+          contextMenuItems={contextMenuItems}
           selectionMenuConfig={selectionMenu}
           streamingAnimation={streamingAnimation}
         />

@@ -253,6 +253,25 @@ if (!process.versions.electron) {
     assert.equal(await script("document.querySelector('.contentsButton').getBoundingClientRect().width"), 0);
     await script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
     await until("!CSS.highlights.has('ck-current') && document.activeElement?.matches('.findChat')");
+    // A real DOM range takes precedence over the rest of a long reply.
+    // Cancelling the quote must preserve the text already in the composer.
+    await script(`
+      const paragraph = Array.from(document.querySelectorAll('.timeline article.reply p'))
+        .find(p => p.textContent === 'older message');
+      const part = document.createRange();
+      part.setStart(paragraph.firstChild, 6);
+      part.setEnd(paragraph.firstChild, 13);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(part);
+      paragraph.closest('article').querySelector('[title="引用回复"]').click();
+    `);
+    await until("!!document.querySelector('.quotePreview')");
+    assert.equal(await script("document.querySelector('.quoteBody span[dir]').textContent"), 'message');
+    assert.equal(await script("document.querySelector('.composer textarea').placeholder"), '补充问题…');
+    assert.equal(await script("document.querySelector('.quotePreview .remove').title"), '移除引用');
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'hello');
+    await script("document.querySelector('.quotePreview .remove').click()");
+    await until("!document.querySelector('.quotePreview')");
     assert.equal(await script("document.querySelector('.composer textarea').value"), 'hello');
     assert.equal(sends, 0);
     assert(await script("document.querySelector('.contentsButton').getBoundingClientRect().width > 0"));

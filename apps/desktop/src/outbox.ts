@@ -1,12 +1,16 @@
-import type { Receipt, HistoryMessage, Thread } from './model';
+import { quoteBlock, type MessageQuote } from '../../mobile/src/chat/messageQuote';
+import { MAX_MESSAGE_CHARS, type Receipt, type HistoryMessage, type Thread } from './model';
 import type { Echo } from './transcript';
 import { draftCopy } from '../../mobile/src/chat/draft-copy';
 import { t } from './copy';
 
 const draftLabel = draftCopy(t).label;
 
-export type Draft = {
+type Composition = {
   text: string;
+  quote?: MessageQuote;
+};
+export type Draft = Composition & {
   epoch?: number;
   source?: string;
   image?: Echo['image'];
@@ -14,18 +18,27 @@ export type Draft = {
   receipt?: Receipt['status'];
   nonce?: string;
   queue?: boolean;
-  echo?: Echo;
+  echo?: Echo & { composition?: Composition };
   previous?: Echo[];
   queuedText?: string;
 };
 export function changedSource(draft: Draft, epoch: number, transcript?: string) {
   return (
-    !!(draft.text || draft.image || draft.echo) &&
+    !!(draft.text || draft.image || draft.quote || draft.echo) &&
     draft.epoch !== undefined &&
     ((draft.epoch !== epoch && (!transcript || draft.source !== transcript)) ||
       (!!draft.source && !!transcript && draft.source !== transcript))
   );
 }
+export function outgoingText({ text, quote }: Composition) {
+  return ((quote ? quoteBlock(quote) : '') + text).trim();
+}
+
+// Retain the next composition independently of the submitted turn.
+function currentDraft({ text, quote, image, epoch, source }: Draft): Draft {
+  return { text, quote, image, epoch, source };
+}
+
 // A queue receipt records admission by one instance, not the next use of the
 // same address. Never rebind it while editing or confirming a later draft.
 export function scopedDraft(d: Draft, mode: Thread['mode'], epoch = 0, transcript?: string): Draft {
@@ -34,8 +47,7 @@ export function scopedDraft(d: Draft, mode: Thread['mode'], epoch = 0, transcrip
     (mode === 'queue' && (d.epoch ?? 0) === epoch && (!d.source || !transcript || d.source === transcript))
   )
     return d;
-  const { text, image, epoch: original, source, previous } = d;
-  return { text, image, epoch: original, source, previous };
+  return { ...currentDraft(d), previous: d.previous };
 }
 
 export function draftLines(d: Draft | undefined) {
@@ -46,10 +58,10 @@ export function draftLines(d: Draft | undefined) {
       label: d.pending ? '发送中' : d.receipt === 'unknown' ? '发送待确认' : '未发送',
       text: d.echo.text,
     });
-  if (d.text.trim() || d.image)
+  if (d.text.trim() || d.image || d.quote)
     lines.push({
       label: d.receipt === 'rejected' && !d.echo ? '未发送' : draftLabel,
-      text: d.text.trim() || '[图片]',
+      text: outgoingText(d) || '[图片]',
     });
   if (d.receipt === 'queued' && d.queuedText) lines.push({ label: '已入队', text: d.queuedText });
   return lines;
@@ -78,10 +90,20 @@ export class Drafts extends Map<string, Draft> {
   }
   begin(key: string, queue: boolean, after?: string, transcript?: string) {
     const before = this.get(key);
-    if (!before?.text.trim() || before.pending || unresolved(before)) return;
+    if (!before || before.pending || unresolved(before)) return;
+    const text = outgoingText(before);
+    if (!text || text.length > MAX_MESSAGE_CHARS) return;
     const nonce = crypto.randomUUID();
     const sentAt = Date.now();
-    const echo = { nonce, after, transcript, text: before.text.trim(), image: before.image, sentAt };
+    const echo = {
+      nonce,
+      after,
+      transcript,
+      text,
+      image: before.image,
+      sentAt,
+      ...(before.quote && { composition: { text: before.text, quote: before.quote } }),
+    };
     const previous = [...(before.previous || []), ...(!before.queue && before.echo ? [before.echo] : [])]
       .filter((old) => old.transcript === transcript && sentAt - (old.sentAt ?? 0) < 90000)
       .slice(-4);
@@ -101,8 +123,8 @@ export class Drafts extends Map<string, Draft> {
     const current = this.get(key);
     if (!current || current.nonce !== nonce || !current.echo) return;
     const next = { ...current, pending: false, receipt: status };
-    if (status === 'rejected' && !current.text && !current.image) {
-      next.text = current.echo.text;
+    if (status === 'rejected' && !current.text && !current.image && !current.quote) {
+      Object.assign(next, current.echo.composition ?? { text: current.echo.text });
       next.image = current.echo.image;
       next.echo = undefined;
     }
@@ -157,16 +179,15 @@ export class Drafts extends Map<string, Draft> {
     const actual = new Map(
       messages
         .filter(
-          (m) => m.role === 'user' && !m.sentLocally && m.idempotencyKey && m.id !== 'local-' + m.idempotencyKey,
+          (m) =>
+            m.role === 'user' && !m.sentLocally && m.idempotencyKey && m.id !== 'local-' + m.idempotencyKey,
         )
         .map((m) => [m.idempotencyKey, m]),
     );
     const confirmed = !!draft.nonce && actual.has(draft.nonce);
     const previous = draft.previous?.filter((item) => !actual.has(item.nonce));
     if (!confirmed && previous?.length === draft.previous?.length) return;
-    const next: Draft = confirmed
-      ? { text: draft.text, image: draft.image, epoch: draft.epoch, source: draft.source }
-      : { ...draft };
+    const next: Draft = confirmed ? currentDraft(draft) : { ...draft };
     if (previous?.length) next.previous = previous;
     else delete next.previous;
     if (next.echo) {
@@ -181,13 +202,21 @@ export class Drafts extends Map<string, Draft> {
   dismiss(key: string, nonce: string) {
     const d = this.get(key);
     if (!d || d.nonce !== nonce || d.echo?.nonce !== nonce || d.pending || !unresolved(d)) return;
-    this.set(key, { text: d.text, image: d.image, epoch: d.epoch, source: d.source, previous: d.previous });
+    this.set(key, { ...currentDraft(d), previous: d.previous });
   }
   restore(key: string) {
     const draft = this.get(key);
-    if (!draft?.echo || draft.receipt !== 'rejected' || draft.pending || draft.text || draft.image) return;
+    if (
+      !draft?.echo ||
+      draft.receipt !== 'rejected' ||
+      draft.pending ||
+      draft.text ||
+      draft.image ||
+      draft.quote
+    )
+      return;
     this.set(key, {
-      text: draft.echo.text,
+      ...(draft.echo.composition ?? { text: draft.echo.text }),
       image: draft.echo.image,
       previous: draft.previous,
       epoch: draft.epoch,

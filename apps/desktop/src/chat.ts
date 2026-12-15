@@ -23,7 +23,7 @@ import {
   str,
   thread,
 } from './conversations';
-import { fromConnection, identity, type Agent, type Device, type Host, type Workspace } from './model';
+import { fromConnection, identity, MAX_MESSAGE_CHARS, type Agent, type Device, type Host, type Workspace } from './model';
 import type { SessionDescriptor } from '@clawket/agent-protocol';
 
 type Actions = {
@@ -608,7 +608,7 @@ export class Chat {
       const text = str(body.text).trim();
       if (
         !text ||
-        text.length > 65536 ||
+        text.length > MAX_MESSAGE_CHARS ||
         generation !== this.generation ||
         this.inflight.has(scope) ||
         (t.mode !== op && !startMain) ||

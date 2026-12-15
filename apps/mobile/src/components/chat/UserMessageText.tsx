@@ -2,9 +2,11 @@ import React, { createContext, useCallback, useContext, useMemo, useRef, useSync
 import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type TextLayoutEventData, type NativeSyntheticEvent } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
+import { QUOTE_PREVIEW_LINES, quotedMessage } from '../../chat/messageQuote';
 import { ControlSize, FontSize, FontWeight, LineHeight, Space } from '../../theme/tokens';
 
 export const USER_MESSAGE_PREVIEW_LINES = 6;
+const QUOTE_RULE = 2;
 type Measurement = Readonly<{ text: string; width: number; fontSize: number; fontScale: number }>;
 type Disclosure = Measurement & Readonly<{ long: boolean; expanded: boolean }>;
 const UNMEASURED = null;
@@ -44,7 +46,7 @@ export function UserMessageDisclosureProvider({ scope, onToggle, children }: Rea
   return <DisclosureContext.Provider value={value}>{children}</DisclosureContext.Provider>;
 }
 
-/** An offscreen seven-line native Text detects overflow even on platforms that report only clamped lines. */
+/** Each hidden probe gets one more line than its corresponding native preview. */
 export function UserMessageText({ id, text, width, fontSize, fontScale, color, textStyle, selectable = false, meta, metaSpacer, onLongPress }: Readonly<{
   id: string;
   text: string;
@@ -63,6 +65,12 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
   const fallbackStore = useMemo(createDisclosureStore, []);
   const store = context?.store ?? fallbackStore;
   const { t } = useTranslation('chat');
+  const quoted = useMemo(() => quotedMessage(text), [text]);
+  const note = quoted?.note ?? text;
+  const quoteSize = Math.round(fontSize * FontSize.secondary / FontSize.body);
+  const quoteStyle = useMemo(() => [textStyle, {
+    fontSize: quoteSize, lineHeight: Math.round(quoteSize * 1.4),
+  }], [quoteSize, textStyle]);
   const measurement = useMemo(() => ({ text, width, fontSize, fontScale }), [text, width, fontSize, fontScale]);
   const currentMeasurement = useRef(measurement);
   currentMeasurement.current = measurement;
@@ -76,15 +84,23 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
   const current = disclosure ?? (previous?.text === text ? previous : null);
   const long = current?.long ?? false;
   const expanded = long && current?.expanded === true;
-  const measure = useCallback((event: NativeSyntheticEvent<TextLayoutEventData>) => {
+  // The quote and the comment wrap independently. A single disclosure opens
+  // both. Ignore delayed probes for a recycled row or a different text size.
+  const probes = useRef<{ measurement: Measurement; note?: boolean; reference?: boolean } | null>(null);
+  const measure = useCallback((event: NativeSyntheticEvent<TextLayoutEventData>, reference = false) => {
     if (currentMeasurement.current !== measurement || !event.nativeEvent.lines.length) return;
+    if (probes.current?.measurement !== measurement) probes.current = { measurement };
+    const measured = probes.current;
+    if (reference) measured.reference = event.nativeEvent.lines.length > QUOTE_PREVIEW_LINES;
+    else measured.note = event.nativeEvent.lines.length > USER_MESSAGE_PREVIEW_LINES;
+    if (measured.note === undefined || (quoted && measured.reference === undefined)) return;
     const previous = store.read(id);
     store.write(id, {
       ...measurement,
-      long: event.nativeEvent.lines.length > USER_MESSAGE_PREVIEW_LINES,
+      long: measured.note || Boolean(measured.reference),
       expanded: previous?.text === text && previous.expanded,
     });
-  }, [id, measurement, store, text]);
+  }, [id, measurement, store, text, quoted]);
   const toggle = () => {
     if (!disclosure) return;
     context?.onToggle();
@@ -94,16 +110,31 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
   const label = expanded ? t('Collapse message') : t('Expand message');
   return (
     <View style={[styles.body, long ? { width } : null]}>
+      {quoted ? (
+        <View style={[styles.quote, { borderStartColor: color }]}>
+          {quoted.source ? <Text testID={`user-message-source-${id}`} selectable={selectable}
+            style={[quoteStyle, styles.source]}>{quoted.source}</Text> : null}
+          <Text testID={`user-message-quote-${id}`} selectable={selectable} style={quoteStyle}
+            accessibilityActions={onLongPress ? [{ name: 'longpress' }] : undefined}
+            onAccessibilityAction={onLongPress ? event => { if (event.nativeEvent.actionName === 'longpress') onLongPress(); } : undefined}
+            textBreakStrategy="simple" numberOfLines={expanded ? undefined : QUOTE_PREVIEW_LINES}
+            ellipsizeMode="tail">{quoted.reference}</Text>
+        </View>
+      ) : null}
       <Text testID={`user-message-text-${id}`} selectable={selectable} style={textStyle}
         accessibilityActions={onLongPress ? [{ name: 'longpress' }] : undefined}
         onAccessibilityAction={onLongPress ? event => { if (event.nativeEvent.actionName === 'longpress') onLongPress(); } : undefined}
         textBreakStrategy="simple" numberOfLines={expanded || disclosure?.long === false ? undefined : USER_MESSAGE_PREVIEW_LINES} ellipsizeMode="tail">
-        {text}{long ? null : metaSpacer}
+        {note}{long ? null : metaSpacer}
       </Text>
       {!disclosure ? <Text testID={`user-message-measure-${id}`} accessible={false} accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants" pointerEvents="none"
         style={[textStyle, styles.measurement, { width }]} textBreakStrategy="simple"
-        numberOfLines={USER_MESSAGE_PREVIEW_LINES + 1} onTextLayout={measure}>{text}</Text> : null}
+        numberOfLines={USER_MESSAGE_PREVIEW_LINES + 1} onTextLayout={event => measure(event)}>{note}</Text> : null}
+      {quoted && !disclosure ? <Text testID={`user-message-quote-measure-${id}`} accessible={false} accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants" pointerEvents="none" textBreakStrategy="simple"
+        style={[quoteStyle, styles.measurement, { width: Math.max(0, width - QUOTE_RULE - Space.sm) }]}
+        numberOfLines={QUOTE_PREVIEW_LINES + 1} onTextLayout={event => measure(event, true)}>{quoted.reference}</Text> : null}
       {long ? (
         <View testID={`user-message-footer-${id}`} style={styles.footer}>
           <Pressable testID={`user-message-toggle-${id}`} accessibilityRole="button" accessibilityLabel={label}
@@ -122,6 +153,8 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
 
 const styles = StyleSheet.create({
   body: { position: 'relative' },
+  quote: { borderStartWidth: QUOTE_RULE, paddingStart: Space.sm, marginBottom: Space.xs, opacity: 0.82 },
+  source: { fontWeight: FontWeight.semibold },
   measurement: { position: 'absolute', top: 0, left: 0, opacity: 0 },
   footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Space.sm },
   toggle: { minHeight: ControlSize.floatingButton, minWidth: ControlSize.floatingButton, flexDirection: 'row', alignItems: 'center', gap: Space.xs, flexShrink: 1 },

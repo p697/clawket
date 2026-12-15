@@ -186,7 +186,8 @@ describe('ThreadMessageActionsOverlay', () => {
     expect(view.getByText('Copy')).toBeTruthy();
     expect(view.getByText('Favorite')).toBeTruthy();
     expect(view.getByText('Share')).toBeTruthy();
-    expect(props.renderMessage).toHaveBeenCalledWith(message, 393);
+    expect(props.renderMessage).toHaveBeenCalledWith(message, 393, undefined);
+    expect(view.queryByTestId('thread-message-quote')).toBeNull();
     // The menu waits for its measurements before it can receive touches.
     expect(view.getByTestId('thread-message-actions-menu').props.pointerEvents).toBe('none');
   });
@@ -334,6 +335,31 @@ describe('ThreadMessageActionsOverlay', () => {
     fireEvent.press(failingView.getByTestId('thread-message-favorite'));
     await act(async () => { await Promise.resolve(); });
     expect(failing.onClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([undefined, '雨'])('quotes after closing and respects the selected passage %p', (passage) => {
+    jest.useFakeTimers();
+    const props = createProps({ onQuote: jest.fn() });
+    const view = render(<ThreadMessageActionsOverlay {...props} />);
+    layoutOverlay(view);
+    expect(view.getByTestId('thread-message-quote').props.accessibilityLabel).toBe('Quote all');
+    if (passage) {
+      const quote = (props.renderMessage as jest.Mock).mock.calls.at(-1)[2];
+      act(() => quote(passage));
+    } else fireEvent.press(view.getByTestId('thread-message-quote'));
+    expect(props.onClosed).toHaveBeenCalledTimes(1);
+    expect(props.onQuote).not.toHaveBeenCalled();
+    act(() => { jest.advanceTimersByTime(Motion.duration.fast); });
+    expect(props.onQuote).toHaveBeenCalledWith(message, passage);
+    expect(props.onCopy).not.toHaveBeenCalled();
+  });
+
+  it('does not offer quote on a changing answer or an undelivered prompt', () => {
+    const props = createProps({ onQuote: jest.fn(), message: { ...message, streaming: true } });
+    const view = render(<ThreadMessageActionsOverlay {...props} />);
+    expect(view.queryByTestId('thread-message-quote')).toBeNull();
+    view.rerender(<ThreadMessageActionsOverlay {...props} message={{ ...message, role: 'user', delivery: 'held' }} />);
+    expect(view.queryByTestId('thread-message-quote')).toBeNull();
   });
 
   it('hands share off only after the overlay has closed', () => {
