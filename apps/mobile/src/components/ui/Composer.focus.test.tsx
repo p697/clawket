@@ -88,6 +88,24 @@ it.each(['android', 'ios'])('keeps manual expansion and collapse focusing the sa
   expect(Keyboard.dismiss).not.toHaveBeenCalled();
 });
 
+it('does not carry expansion focus into a different chat that opens compact', () => {
+  const next = jest.fn();
+  const props = { value: draft, placeholder: 'Message', testID: 'composer',
+    accessibilityLabels: { add: 'Add', voice: 'Voice', stop: 'Stop', send: 'Send' },
+    onSend: jest.fn(), onChangeText: jest.fn(), onExpandedChange: next };
+  const view = render(<Composer {...props} />);
+  fireEvent.press(view.getByTestId('composer-expand'));
+  expect(next).toHaveBeenCalledWith(true);
+  view.rerender(<Composer {...props} expanded editorRecipient={{ agent: 'Kite' }} />);
+  expect(mockFocus).toHaveBeenCalledTimes(1);
+  mockFocus.mockClear();
+  // Navigation beats the expanded layout callback.
+  view.rerender(<Composer {...props} value="Another draft" />);
+  fireEvent(view.getByTestId('composer-input-shell'), 'layout', layout);
+  expect(mockFocus).not.toHaveBeenCalled();
+  expect(view.queryByTestId('composer-recipient')).toBeNull();
+});
+
 it('sends a quote with an empty note and distinguishes a submission reset from typing', () => {
   const ref = React.createRef<ComposerHandle>();
   const onSend = jest.fn(), onClear = jest.fn(), onChangeText = jest.fn();

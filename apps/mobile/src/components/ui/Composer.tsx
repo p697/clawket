@@ -14,6 +14,7 @@ import { VoiceWaveform } from './VoiceWaveform';
 import { SwapEntrance } from './SwapEntrance';
 import { editorIncludeFontPadding, editorTextRaise } from '../../chat/textCentering';
 import { countDraftLines } from '../../chat/composerDraftLines';
+import { numberedAgent } from '../../chat/rosterLabels';
 import { shouldCaptureComposerKeyboardDismiss } from '../../chat/composerKeyboardDismiss';
 import { useAppTheme } from '../../theme';
 import { createChatGlassStyle } from '../../features/chat-appearance/resolver';
@@ -69,6 +70,7 @@ export type ComposerProps = {
   autoFocus?: boolean;
   maxLength?: number;
   expanded?: boolean;
+  editorRecipient?: Readonly<{ agent: string; agentNumber?: number; session?: string; sessionNumber?: number }>;
   onExpandedChange?: (expanded: boolean) => void;
   /**
    * Keeps a cleared draft at the height it was sent with until the thread has
@@ -91,7 +93,7 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   onAddPress, onVoicePress, onVoiceStart, onVoiceStop, onVoiceCancel, onPasteFiles, onPasteFailed, editable = true, canSend = true,
   hasAttachments = false, hasQuotedText = false, isRunning = false, addDisabled = false, voiceDisabled = false,
   voiceState = 'idle', voiceLevel, onVoiceRecover, voiceRecoveryCount = 0, voiceRecordingSaved = false,
-  autoFocus = false, maxLength, expanded = false, onExpandedChange, holdHeight = false, appearance = 'surface', onFocus, onBlur, style, testID,
+  autoFocus = false, maxLength, expanded = false, editorRecipient, onExpandedChange, holdHeight = false, appearance = 'surface', onFocus, onBlur, style, testID,
 }, forwardedRef): React.JSX.Element {
   const { theme } = useAppTheme();
   const { t } = useTranslation('chat');
@@ -103,7 +105,7 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   const inputRef = useRef<TextInput>(null);
   const previousExpandedRef = useRef(expanded);
   const focusAfterLayoutRef = useRef(false);
-  const resizeFocusIntentRef = useRef(true);
+  const resizeFocusIntentRef = useRef(false);
   const retireResizeFocus = () => {
     resizeFocusIntentRef.current = false;
     focusAfterLayoutRef.current = false;
@@ -116,8 +118,10 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   useLayoutEffect(() => {
     if (previousExpandedRef.current === expanded) return;
     previousExpandedRef.current = expanded;
+    // A manual resize restores focus once. A new conversation cannot inherit that request.
     focusAfterLayoutRef.current = resizeFocusIntentRef.current;
-    if (resizeFocusIntentRef.current) inputRef.current?.focus();
+    resizeFocusIntentRef.current = false;
+    if (focusAfterLayoutRef.current) inputRef.current?.focus();
   }, [expanded]);
   const styles = useMemo(() => createStyles(theme.colors), [theme.colors]);
   const glassChrome = useMemo(() => (appearance === 'glass' ? createChatGlassStyle(theme) : null), [appearance, theme]);
@@ -239,7 +243,7 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
     onBlur: (event) => { setFocused(false); onBlur?.(event); },
   };
   useImperativeHandle(forwardedRef, () => ({
-    focus: () => { resizeFocusIntentRef.current = true; inputRef.current?.focus(); },
+    focus: () => inputRef.current?.focus(),
     blur: () => { retireResizeFocus(); inputRef.current?.blur(); },
     clear: () => {
       inputRef.current?.clear();
@@ -289,6 +293,10 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
         disabled={primaryDisabled} testID={testID ? `${testID}-primary` : undefined} />
     </SlotMorph>;
   const dismissHandlers = expanded ? null : keyboardDismissResponder.panHandlers;
+  const editorNames = expanded ? [
+    ...(editorRecipient?.session ? [{ name: editorRecipient.session, number: editorRecipient.sessionNumber }] : []),
+    { name: editorRecipient?.agent || t('Draft message'), number: editorRecipient?.agentNumber },
+  ] : [];
 
   // The monochrome canvas and pending attachments share a single surface.
   // Keep one parent chain through tray changes and expansion so IME composition,
@@ -298,7 +306,17 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
       {expanded ? <View testID={testID ? `${testID}-editor-header` : undefined} style={styles.editorHeader}>
         <ComposerAction icon={Minimize2} label={t('Collapse editor')} onPress={() => changeEditingMode(false)}
           testID={testID ? `${testID}-collapse` : undefined} />
-        <Text style={styles.editorTitle} numberOfLines={1}>{t('Draft message')}</Text>
+        <View testID={testID && `${testID}-recipient`} style={styles.editorRecipient}
+          accessible accessibilityRole="header"
+          accessibilityLabel={editorNames.map(({ name, number }) => numberedAgent(name, number)).join(', ')}>
+          {editorNames.map(({ name, number }, index) => {
+            const style = index ? styles.editorAgent : styles.editorTitle;
+            return <View key={index} style={styles.editorLine}>
+              <Text style={style} numberOfLines={1} maxFontSizeMultiplier={1.2} ellipsizeMode="middle">{name}</Text>
+              {number ? <Text style={[style, styles.editorNumber]} numberOfLines={1} maxFontSizeMultiplier={1.2}>#{number}</Text> : null}
+            </View>;
+          })}
+        </View>
         <ComposerAction icon={ChevronDown} label={t('Hide keyboard')} onPress={Keyboard.dismiss} disabled={!focused}
           testID={testID ? `${testID}-hide-keyboard` : undefined} />
       </View> : null}
@@ -493,7 +511,13 @@ function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors'])
     accessoryUnderExpand: { minWidth: ControlSize.floatingButton, alignItems: 'center' },
     toolbar: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
     editorHeader: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, paddingBottom: Space.md },
-    editorTitle: { flex: 1, textAlign: 'center', color: colors.ink, fontSize: FontSize.body, fontWeight: FontWeight.semibold },
+    editorRecipient: { flex: 1, minWidth: 0 },
+    editorLine: { flexDirection: 'row', gap: Space.xs, alignItems: 'center', justifyContent: 'center' },
+    editorTitle: { flexShrink: 1, color: colors.ink, fontSize: FontSize.secondary, fontWeight: FontWeight.semibold,
+      lineHeight: LineHeight.caption, includeFontPadding: false },
+    editorAgent: { flexShrink: 1, color: colors.inkSecondary, fontSize: FontSize.caption,
+      lineHeight: LineHeight.caption, includeFontPadding: false },
+    editorNumber: { flexShrink: 0 },
     spacer: { flex: 1 },
     disabled: { opacity: 0.6 },
   });
