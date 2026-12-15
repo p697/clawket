@@ -2146,6 +2146,10 @@ label.quoteSource > input {
 .destinations .choice .fill {
   min-width: 0;
 }
+.destinations .chatLabel {
+  font-weight: inherit;
+  align-items: baseline;
+}
 .destinations .choice:focus-visible {
   outline-offset: -2px;
 }

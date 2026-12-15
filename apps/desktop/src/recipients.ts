@@ -44,7 +44,6 @@ export function recipientChoices(order: Map<string, number>, threads: Thread[], 
       const face = faces.get(t.id)!;
       const ordinal = labels.get(t)?.ordinal;
       const context = [
-        ordinal && '#' + ordinal,
         face === title && t.direct === 'main' ? '主对话' : face,
         t.project?.name,
         agent.machine && !face.includes(agent.machine) ? agent.machine : '',
@@ -58,5 +57,7 @@ export function recipientChoices(order: Map<string, number>, threads: Thread[], 
 export function filterRecipients(choices: ReturnType<typeof recipientChoices>, search: string) {
   // Only search the preview shown for ambiguous destinations. Filtering
   // must not reveal hidden messages or change the displayed numbers.
-  return choices.filter(({ title, label, preview }) => matchesRecipient(search, title, label + ' ' + preview));
+  return choices.filter(({ title, ordinal, label, preview }) =>
+    matchesRecipient(search, ordinal ? title + ' #' + ordinal : title, label + ' ' + preview),
+  );
 }

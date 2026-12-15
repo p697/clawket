@@ -55,7 +55,17 @@ describe('choosing a destination', () => {
     const changed = [{ ...first, updated: 91 }, original, { ...reading, mode: 'send' as const }, second];
     const destinations = recipientChoices(order, changed, [agent], 'Studio');
     expect(destinations.map(({ t, ordinal }) => [t.key, ordinal])).toEqual([['two', 2], ['one', 1]]);
-    expect(destinations[0]!.label).toBe('#2 · Pi');
+    expect(destinations[0]!.label).toBe('Pi');
+    expect(filterRecipients(destinations, '计划 #2')).toEqual([destinations[0]]);
+  });
+
+  it('keeps the conversation number out of a numbered connection caption', () => {
+    const one = { ...agent, project: '/private/a/海报' };
+    const two = { ...agent, id: 'studio-two', project: '/private/b/海报' };
+    const destinations = recipientChoices(order, [second, first], [two, one], 'Studio');
+    expect(destinations[0]).toMatchObject({ title: '计划', ordinal: 2, label: 'Pi · 海报 1' });
+    expect(filterRecipients(destinations, '海报 #2')).toEqual([destinations[0]]);
+    expect(filterRecipients(destinations, '#1')).toEqual([destinations[1]]);
   });
 
   it('counts the source and read-only peers before excluding them from the picker', () => {

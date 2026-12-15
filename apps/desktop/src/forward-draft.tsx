@@ -1,6 +1,6 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
-import { Avatar } from './conversation';
+import { Avatar, ChatTitle } from './conversation';
 import { clock } from './inbox';
 import { filterRecipients, recipientChoices, recipientOrder } from './recipients';
 import { quoteProjectLabel, quoteWithProject } from '../../mobile/src/chat/messageQuote';
@@ -137,7 +137,7 @@ export function ForwardDraft({
             <button className="choice" key={key} disabled={!ready || !!issue} onClick={() => choose(t)}>
               <Avatar agent={agent} />
               <span className="fill">
-                {title}
+                <ChatTitle title={title} ordinal={ordinal} context={label} />
                 {label && <small>{label}</small>}
                 {ordinal && (
                   <small>{[clock(t.updated), preview].filter(Boolean).join(' · ')}</small>
