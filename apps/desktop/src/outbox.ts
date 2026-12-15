@@ -80,6 +80,8 @@ export function scopedDraft(
   return { ...currentDraft(d), previous: d.previous };
 }
 
+const hasContent = (d: Draft) => !!(d.text.trim() || d.image || d.quote);
+
 export function draftLines(d: Draft | undefined) {
   const lines: { label: string; text: string }[] = [];
   if (!d) return lines;
@@ -88,7 +90,7 @@ export function draftLines(d: Draft | undefined) {
       label: d.pending ? '发送中' : d.receipt === 'unknown' ? '发送待确认' : '未发送',
       text: d.echo.text,
     });
-  if (d.text.trim() || d.image || d.quote)
+  if (hasContent(d))
     lines.push({
       label: d.receipt === 'rejected' && !d.echo ? '未发送' : draftLabel,
       text: outgoingText(d) || '[图片]',
@@ -99,6 +101,7 @@ export function draftLines(d: Draft | undefined) {
 
 export const blank: Draft = { text: '' };
 export const unresolved = (d: Draft) => d.receipt === 'unknown' || (d.receipt === 'rejected' && !!d.echo);
+export type ExitRisk = 'draft' | 'pending' | 'both' | undefined;
 // Only a still-unresolved turn needs feedback here. A real receipt changes
 // the draft itself, and a check that outlived its chat has nothing to report.
 export type DeliveryReview = 'missing' | 'unavailable' | undefined;
@@ -107,6 +110,17 @@ export type DeliveryReview = 'missing' | 'unavailable' | undefined;
 // delayed HTTP response may update its own turn only, even after navigation.
 export class Drafts extends Map<string, Draft> {
   private listeners = new Set<() => void>();
+  // Only a flag leaves a guest's own workspace. Accepted and queued echoes
+  // have already been handed off, independently of a new composition.
+  exitRisk = (): ExitRisk => {
+    let draft = false;
+    let pending = false;
+    for (const item of this.values()) {
+      draft ||= hasContent(item) || (item.receipt === 'rejected' && !!item.echo);
+      pending ||= !!item.pending || item.receipt === 'unknown';
+    }
+    return draft ? (pending ? 'both' : 'draft') : pending ? 'pending' : undefined;
+  };
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
     return () => {

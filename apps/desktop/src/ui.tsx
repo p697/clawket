@@ -28,6 +28,7 @@ import { useConnection, Failure, reason } from './client';
 import { Avatar, ChatTitle, Empty, Conversation } from './conversation';
 import { fileScope, fileSource } from './deliverables';
 import { Popup } from './elements';
+import { EndAccess } from './end-access';
 import { manualStarts, needsGatewaySetup, remainingStarts, startable, startLocal, webSelection, type ManualStart } from './local-agents';
 import { ContinueSetup, DeviceList, InstallHelp, TryDemo } from './setup';
 import { PhonePanel } from './phone-panel';
@@ -65,10 +66,10 @@ import './reading.css';
 const filters = ['全部', '进行中', '未读'];
 const commandKey = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl';
 type WebMenu = (data: Workspace) => ReactNode;
-export function Welcome({ guest, menu }: { guest?: Guest; menu?: WebMenu }) {
+export function Welcome({ guest, menu, guestDrafts }: { guest?: Guest; menu?: WebMenu; guestDrafts?: Drafts }) {
   const link = useConnection(guest);
   const { api, state, phase, offline, request, join, working } = link;
-  if (state) return <Home data={state} link={link} menu={menu} />;
+  if (state) return <Home data={state} link={link} menu={menu} guestDrafts={guestDrafts} />;
   if (phase === 'initial')
     return (
       <main className="welcome">
@@ -188,10 +189,12 @@ function Home({
   data,
   link,
   menu,
+  guestDrafts,
 }: {
   data: Workspace;
   link: ReturnType<typeof useConnection>;
   menu?: WebMenu;
+  guestDrafts?: Drafts;
 }) {
   const { local, agents, machine, grants } = data;
   const canCompose = local || (data.computer && data.write && agents.some(a => a.create));
@@ -285,7 +288,7 @@ function Home({
   const [handoff, transfer] = useState<Handoff>();
   const library = useRef(new Map<string, string[]>());
   const [reveal, revealFiles] = useState('');
-  const drafts = useRef<Drafts>(new Drafts());
+  const drafts = useRef(guestDrafts ?? new Drafts());
   const previews = useRef(new Map<string, { time: number; text: string; epoch?: number }>());
   const searchRef = useRef<HTMLInputElement>(null);
   const closeRecord = useRef<() => void>(null);
@@ -336,6 +339,9 @@ function Home({
     : (sessions.find((t) => t.selected && initial(t) && (local ? !lookup(t).machine : true)) ??
       (local || data.computer ? sessions.find(initial) : undefined));
   const current = thread && lookup(thread);
+  // A writable grant can still cover a temporarily read-only conversation.
+  const chatAccess = data.write &&
+    (thread?.mode === 'watch' ? '此对话只读' : thread?.mode === 'queue' ? '仅可排队' : undefined);
   const pending = grants.filter((g) => !g.computer && !g.thread && g.expires > now);
   const main = local && current && !current.machine ? mainChat(current) : undefined;
   const lines = new Map<Thread, ReturnType<typeof inboxPreview>>();
@@ -1244,15 +1250,18 @@ function Home({
               <Brand />
             </h1>
           )}
-          <small>{data.write ? '允许发送' : '只读'} · {data.computer ? '全部本地 Agent' : '临时访问'}</small>
-          <button
-            onClick={() => {
+          <small role="status">
+            {chatAccess && <span className="chatAccess" title="本次授权允许发送">{chatAccess}</span>}
+            <span>{data.write ? '允许发送' : '只读'}</span>
+            {' · '}{data.computer ? '全部本地 Agent' : '临时访问'}
+          </small>
+          <EndAccess
+            risks={() => [drafts.current.exitRisk()]}
+            leave={() => {
               void api('exit').catch(() => {});
               link.leave();
             }}
-          >
-            结束访问
-          </button>
+          />
         </header>
       )}
       {thread && current ? (

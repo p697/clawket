@@ -366,6 +366,7 @@ export function Conversation({
       setAway(!following(area));
     });
   }
+  const firstFindJump = useRef<Range | undefined>(undefined);
   function locate(range: Range) {
     const area = list.current;
     if (!area?.clientHeight || !area.contains(range.startContainer)) return;
@@ -392,8 +393,16 @@ export function Conversation({
     resume.current = undefined;
     scroll.position(area);
     stick.current = area.scrollHeight - area.clientHeight - area.scrollTop <= 1;
+    if (!away && !stick.current) firstFindJump.current = range;
     setAway(!stick.current);
   }
+  // The first jump can add the return button below the scroll area. Center
+  // once in the remaining space, without tracking later manual scrolling.
+  useLayoutEffect(() => {
+    const range = firstFindJump.current;
+    firstFindJump.current = undefined;
+    if (away && range && finding !== undefined) locate(range);
+  }, [away]);
   function endFind() {
     find(undefined);
     const focus = returnFocus.current;
@@ -1076,7 +1085,14 @@ export function Conversation({
     >
       <div className="chatMain">
       <header className="chatbar">
-        <button className="back" aria-label="返回对话" onClick={back}>
+        <button
+          className="back"
+          aria-label="返回对话"
+          onClick={() => {
+            find(undefined);
+            back();
+          }}
+        >
           <ArrowLeft />
         </button>
         <span className={'presence' + (active && !offline && !stale ? ' running' : '')}>

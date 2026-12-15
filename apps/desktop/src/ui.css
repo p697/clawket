@@ -3098,12 +3098,21 @@ dialog .checkAgain {
 .browser {
   padding-top: max(12px, env(safe-area-inset-top));
 }
+.chatAccess + span {
+  display: none;
+}
 @media (max-width: 740px) {
   .multi {
     grid-template-columns: 100%;
   }
   .multi:not(.showChat) .conversation {
     display: none;
+  }
+  .multi:not(.showChat) .chatAccess {
+    display: none;
+  }
+  .multi:not(.showChat) .chatAccess + span {
+    display: inline;
   }
   .multi.showChat .back {
     display: flex;

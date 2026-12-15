@@ -95,10 +95,40 @@
   }
 }
 
-/* The search field uses the existing header height. It never covers a message. */
-.chatbar:has(.chatFind) > :not(.chatFind) {
+/* In a single-pane browser, Back and the current chat stay above search. */
+.chatbar:has(.chatFind) > :not(.chatFind, .back, .presence, .fill),
+.shell:not(.guest) .chatbar:has(.chatFind) > :not(.chatFind) {
   /* The long-answer rule normally forces the outline action to be visible. */
   display: none !important;
+}
+.chatFind .endFind span {
+  display: none;
+}
+@media (width > 740px) {
+  .guest .chatbar:has(.chatFind) > :not(.chatFind) {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .guest .chatbar:has(.chatFind) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding-block: 4px;
+  }
+  .guest .chatFind {
+    flex-basis: 100%;
+  }
+  .guest .chatFind .endFind {
+    width: auto;
+    padding-inline: 4px;
+    font-size: 14px;
+  }
+  .guest .chatFind .endFind svg {
+    display: none;
+  }
+  .guest .chatFind .endFind span {
+    display: inline;
+  }
 }
 .chatMain:not(:has(article:is(.mine, .reply)[data-at] > .bubble:not([hidden], [data-live]))) .findChat:not(.history),
 .chatbar .headerMore,
