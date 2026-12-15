@@ -532,14 +532,15 @@ if (!process.versions.electron) {
       role: 'user', content: '> Earlier plan\n\nWhat changed?', __openclaw: { id: 'question' },
     });
     await appendReply('later-reference', 'Earlier plan revised.');
-    await until("!!window.timeline.querySelector('.quoteLookup') && window.timeline.textContent.includes('Earlier plan revised.')");
-    const atQuestion = await script("window.timeline.querySelector('.quoteLookup').getBoundingClientRect().top");
-    await script("window.timeline.querySelector('.quoteLookup').click()");
+    const citation = "document.querySelector('.timeline .quoteLookup')";
+    await until("!!" + citation + " && document.querySelector('.timeline').textContent.includes('Earlier plan revised.')");
+    const atQuestion = await script(citation + ".getBoundingClientRect().top");
+    await script(citation + ".click()");
     await until("document.activeElement?.matches('.backToQuote') && CSS.highlights.has('ck-current')");
-    await until("window.timeline.querySelector('.quoteLookup').getBoundingClientRect().top > innerHeight");
+    await until(citation + ".getBoundingClientRect().top > innerHeight");
     assert.equal(await script("document.querySelector('.chatFind [role=status]').textContent"), '1 / 1');
     assert.equal(await script("Array.from(CSS.highlights.get('ck-current'))[0].toString()"), 'Earlier plan');
-    await script("window.timeline.focus({preventScroll:true})");
+    await script("document.querySelector('.timeline').focus({preventScroll:true})");
     await script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
     await until("!CSS.highlights.has('ck-current') && document.activeElement?.matches('.quoteLookup')");
     await until("Math.abs(document.activeElement.getBoundingClientRect().top - " + atQuestion + ") < 2");

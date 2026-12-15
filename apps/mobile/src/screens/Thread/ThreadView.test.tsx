@@ -788,10 +788,12 @@ describe('ThreadView', () => {
   });
 
   it('returns to a sent quote after manual reading even in a short chat with a draft', () => {
+    // ThreadView receives the controller's newest-first messages, then
+    // renders them in reading order. The later reply must never be a hit.
     const props = createProps({ historyScope: 'market', input: 'Tea', messages: [
-      { id: 'first', role: 'assistant', text: 'North gate. North gate.' },
-      { id: 'ask', role: 'user', renderKey: 'local', text: '> North gate\n\nBefore noon?' },
       { id: 'second', role: 'assistant', text: 'North gate again.' },
+      { id: 'ask', role: 'user', renderKey: 'local', text: '> North gate\n\nBefore noon?' },
+      { id: 'first', role: 'assistant', text: 'North gate. North gate.' },
     ] });
     const view = render(<ThreadView {...props} />);
     expect(view.queryByTestId('thread-screen-outline')).toBeNull();
@@ -815,11 +817,11 @@ describe('ThreadView', () => {
   it('keeps quote lookups in the visible read-only chat and leaves unmatched text in place', () => {
     const props = createProps({ historyScope: 'one',
       capabilities: { ...CAPABILITY_MATRIX.hermes, chat: false }, readOnlyFooter: <></>, messages: [
-        { id: 'answer', role: 'assistant', text: 'Meet before sunset.' },
-        { id: 'ask', role: 'user', text: '> sunset\n\nAt the lake?' },
-        { id: 'lost', role: 'user', text: '> North gate\n\nWhere?' },
-        { id: 'from', role: 'user', text: 'From Kite\n> sunset\n\nAgreed?' },
         { id: 'later', role: 'assistant', text: 'North gate' },
+        { id: 'from', role: 'user', text: 'From Kite\n> sunset\n\nAgreed?' },
+        { id: 'lost', role: 'user', text: '> North gate\n\nWhere?' },
+        { id: 'ask', role: 'user', text: '> sunset\n\nAt the lake?' },
+        { id: 'answer', role: 'assistant', text: 'Meet before sunset.' },
       ] });
     const view = render(<ThreadView {...props} />);
     expect(view.queryByTestId('user-message-lookup-from')).toBeNull();
