@@ -320,7 +320,9 @@ function PhoneCode({
           {group ? (
             <>
               <p>
-                {confirming ? '核对两端数字，一致后在手机上选择可用的 Agent。' : '六位数字仅供核对，不用输入。'}
+                {confirming
+                  ? '核对两端数字，一致后在手机上选择可用的 Agent。'
+                  : '六位数字仅供核对，不用输入。'}
                 请等手机显示结果再关窗。
               </p>
               {scanning && (
@@ -352,7 +354,10 @@ function PhoneCode({
             </>
           ) : (
             ticket.code && (
-              <p>在手机点「输入配对码」→「使用单个 Agent 的配对码」，选择同一 Agent 后输入这个配对码。</p>
+              <p>
+                在手机点「输入配对码」→「使用单个 Agent 的配对码」，选好同一
+                Agent，输入这个配对码后点「连接」。
+              </p>
             )
           )}
         </>
@@ -360,7 +365,7 @@ function PhoneCode({
       <div className="phoneActions">
         <button
           className={reviewNeeded || (finished && phase !== 'ended') ? 'primary' : undefined}
-          onClick={() => back(phase === 'ended')}
+          onClick={() => back(confirming || phase === 'ended')}
         >
           重新选择 Agent
         </button>

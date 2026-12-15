@@ -124,6 +124,15 @@ dialog:has(.connectionScroll) fieldset {
 .phonePair.scan .phoneActions > button {
   flex: 1;
 }
+@media (max-width: 360px) {
+  dialog:has(.connectionScroll) .inner {
+    padding-inline: 14px;
+  }
+  .connectionScroll .deviceLinks button {
+    padding-inline: 3px;
+    font-size: 13px;
+  }
+}
 @media (max-height: 630px) {
   dialog:has(.connectionScroll) .inner {
     padding-block: 14px;

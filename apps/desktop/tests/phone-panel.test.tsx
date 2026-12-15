@@ -169,6 +169,18 @@ it('waits for the matching status before interpreting closure and keeps joined p
   expect(request).toHaveBeenLastCalledWith('desktopPair', { ids: [pi.id], connections: 3, follow: false });
 });
 
+it('requires a new selection when switching back during a phone review with unknown results', async () => {
+  request.mockResolvedValueOnce(group());
+  render();
+  await click('生成配对码');
+  render(local, joined);
+  await click('重新选择 Agent');
+  expect(button('生成配对码').disabled).toBe(true);
+  expect(field()?.checked).toBe(false);
+  expect(request).toHaveBeenLastCalledWith('cancelDesktopPair', { pairing: 'fixture' });
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 it('prevents new invitations during service loss and resumes review without replaying a request', async () => {
   render(local, undefined, true);
   expect(button('生成配对码').disabled).toBe(true);
