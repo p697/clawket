@@ -8,6 +8,10 @@ export function recipientPreview(ordinal: number | undefined, preview?: string |
   return ordinal ? formatPreviewLine(preview) || '' : '';
 }
 
+export function numberedLabel(name: string, number?: number): string {
+  return number ? `${name} #${number}` : name;
+}
+
 /** Add context only where a chat title alone is ambiguous. Callers pass
  * authorized rows and display names. Private keys only determine tie order. */
 export function recipientLabels<T>(

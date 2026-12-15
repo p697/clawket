@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Guest } from '../../mobile/src/web-access/guest';
+import { numberedLabel } from '../../mobile/src/chat/recipientLabels';
 import { useConnection, Failure, reason } from './client';
 import { Avatar, ChatTitle, Empty, Conversation } from './conversation';
 import { fileScope, fileSource } from './deliverables';
@@ -45,6 +46,7 @@ import {
   clock,
   agentChoices,
   chatName,
+  contactMatch,
   newChatChoices,
   inboxPreview,
   inboxLabels,
@@ -359,15 +361,15 @@ function Home({
   function textMatch(t: Thread, query: string) {
     if (!query) return true;
     const agent = lookup(t);
-    const fields = secondary(t)
-      ? [listTitle(t, agent)]
-      : [listTitle(t, agent), t.project?.name, names[agent.backend], agent.machine || hostName];
-    return fields.join(' ').toLowerCase().includes(query) || !!matchingLine(previewFor(t), query);
+    const title = listTitle(t, agent);
+    if (numberedLabel(title, labels.get(t)?.ordinal).toLowerCase().includes(query)) return true;
+    if (!secondary(t)) {
+      const fields = [title, t.project?.name, names[agent.backend], agent.machine || hostName];
+      if (fields.join(' ').toLowerCase().includes(query) || contactMatch(query, agent, contacts.get(t.id)))
+        return true;
+    }
+    return !!matchingLine(previewFor(t), query);
   }
-  const otherTerm = otherQuery.trim().toLowerCase();
-  const others = sessions.filter(
-    (t) => t.id === main?.id && t.direct === 'other' && textMatch(t, otherTerm),
-  );
   const choices = useMemo(() => newChatChoices(rostered), [rostered]);
   const chosen = choices.find((a) => a.id === which);
   // Starts from this window or the desktop's automatic connect, shown in
@@ -458,6 +460,15 @@ function Home({
   const labelRows = sessions.filter((t) => showRuns || !hidden(t));
   const listed = showRuns ? labelRows.filter(mirror) : labelRows;
   const labels = inboxLabels(labelRows, rostered, hostName);
+  const otherTerm = otherQuery.trim().toLowerCase();
+  const otherChoices = modal === 'others'
+    ? labelRows.filter((t) => t.id === main?.id && t.direct === 'other')
+    : [];
+  const others = otherChoices.filter((t) => textMatch(t, otherTerm));
+  // A two-line .choice is 68px including padding and the gap. Reserve
+  // short lists before filtering so the input stays under the pointer.
+  const longList = otherChoices.length > 5;
+  const reservedHeight = longList ? undefined : otherChoices.length * 68;
   const fileRows =
     modal === 'library'
       ? listed.flatMap((t) => {
@@ -1369,7 +1380,7 @@ function Home({
             (modal === 'create' &&
               (direct.length + choices.length + availableGateways.length > 4 ||
                 choices.some((a) => a.projects.length > 6))) ||
-            (modal === 'others' && (current?.sessions.length ?? 0) > 6)
+            longList
           }
           title={
             {
@@ -1863,7 +1874,7 @@ function Home({
                     另开会话
                   </button>
                 )}
-                {!!current.sessions.find((t) => t.direct === 'other') && (
+                {!!otherChoices.length && (
                   <label className="search otherSearch">
                     <Search />
                     <input
@@ -1887,21 +1898,23 @@ function Home({
                     />
                   </label>
                 )}
-                {!others.length && <p>{otherQuery.trim() ? '没有找到匹配的会话' : '还没有其他会话'}</p>}
-                {others.map((t) => {
-                  const { drafts: [submitted], message } = previewFor(t);
-                  const line = submitted ? submitted.label + ' · ' + draftSnippet(submitted.text, otherTerm) : message;
-                  return (
-                    <button className="choice" key={identity(t)} onClick={() => openChat(t)}>
-                      <span className="fill">
-                        {t.title}
-                        {line && <small>{line}</small>}
-                      </span>
-                      {t.mode === 'watch' && <LockKeyhole aria-label="只读" />}
-                      {!!t.updated && <time>{clock(t.updated)}</time>}
-                    </button>
-                  );
-                })}
+                <div className="otherResults" style={{ minHeight: reservedHeight }}>
+                  {!others.length && <p>{otherTerm ? '没有找到匹配的会话' : '还没有其他会话'}</p>}
+                  {others.map((t) => {
+                    const { drafts: [submitted], message } = previewFor(t);
+                    const line = submitted ? submitted.label + ' · ' + draftSnippet(submitted.text, otherTerm) : message;
+                    return (
+                      <button className="choice otherSession" key={identity(t)} onClick={() => openChat(t)}>
+                        <span className="fill">
+                          <ChatTitle title={t.title} ordinal={labels.get(t)?.ordinal} match={otherTerm} />
+                          {line && <small>{line}</small>}
+                        </span>
+                        {t.mode === 'watch' && <LockKeyhole aria-label="只读" />}
+                        {!!t.updated && <time>{clock(t.updated)}</time>}
+                      </button>
+                    );
+                  })}
+                </div>
               </>
             )}
             {modal === 'create' && chosen?.create && !!chosen.projects.length && (
