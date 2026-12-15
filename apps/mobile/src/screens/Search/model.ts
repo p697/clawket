@@ -1,4 +1,5 @@
 import { conversationSource, isFreeConversation } from '../../utils/session-preview';
+import { numberedAgent, rosterAgentLabels } from '../../chat/rosterLabels';
 import {
   sessionActivityAt,
   type BackendKind,
@@ -32,6 +33,10 @@ type SearchResultBase = Readonly<{
   sessionKey: string;
   title: string;
   subtitle?: string;
+  /** Roster number, independent of which rows match this search. */
+  agentNumber?: number;
+  /** Only for namesakes. A project title must not inherit the Agent's number. */
+  agentName?: string;
   updatedAt: number | null;
   source: SearchDataSource;
   lockedReason?: SearchLockedReason;
@@ -203,6 +208,7 @@ function buildAgentResults(
   input: SearchModelInput,
   query: string,
   connections: ReadonlyMap<string, ConnectionDescriptor>,
+  labelFor: ReturnType<typeof rosterAgentLabels>,
 ): AgentSearchResult[] {
   const results = new Map<string, AgentSearchResult>();
   for (const group of input.roster) {
@@ -213,7 +219,8 @@ function buildAgentResults(
       const draft = input.drafts && !hasCapability(input.capabilitiesByConnection, group.connection.id, 'sessions')
         ? draftFor(input, group, agent.agentId, searchSessionId(group.connection.id, agent.agentId, agent.mainSessionKey))
         : undefined;
-      if (!matchesQuery(query, draft?.label, draft?.filter, agent.name, group.connection.label)) continue;
+      const name = numberedAgent(agent.name, labelFor(group.connection.id, agent.agentId)?.ordinal);
+      if (!matchesQuery(query, draft?.label, draft?.filter, name, group.connection.label)) continue;
       const subtitle = connections.get(group.connection.id)?.label;
       const id = resultKey(group.connection.id, `agent:${agent.agentId}`);
       const result: AgentSearchResult = {
@@ -253,12 +260,15 @@ function buildSessionResults(
   input: SearchModelInput,
   query: string,
   connections: ReadonlyMap<string, ConnectionDescriptor>,
+  labelFor: ReturnType<typeof rosterAgentLabels>,
 ): SessionSearchResult[] {
   const results = new Map<string, SessionSearchResult>();
 
   for (const group of input.roster) {
     if (!hasCapability(input.capabilitiesByConnection, group.connection.id, 'sessions')) continue;
     for (const summary of group.agents) {
+      const label = labelFor(group.connection.id, summary.agent.agentId);
+      const name = numberedAgent(summary.agent.name, label?.ordinal);
       for (const session of summary.sessions) {
         const id = searchSessionId(group.connection.id, summary.agent.agentId, session.key);
         const draft = session.connectionId === group.connection.id && session.agentId === summary.agent.agentId
@@ -271,15 +281,15 @@ function buildSessionResults(
           session.project?.name,
           session.preview,
           session.key,
-          summary.agent.name,
+          name,
           group.connection.label,
         )) continue;
         const subtitle = draft || session.project?.name
           ? conversationSource({
             project: session.project?.name, agent: summary.agent.name, connection: group.connection.label,
-            showAgent: session.title !== summary.agent.name,
+            showAgent: !label && session.title !== summary.agent.name,
           })
-          : summary.agent.name;
+          : label ? group.connection.label : summary.agent.name;
         results.set(id, {
           id,
           kind: 'session',
@@ -302,12 +312,13 @@ function buildSessionResults(
     if (!hasCapability(input.capabilitiesByConnection, meta.gatewayConfigId, 'sessions')) continue;
     const title = cachedSessionTitle(meta);
     const agentTitle = cachedAgentTitle(meta);
+    const label = labelFor(meta.gatewayConfigId, meta.agentId);
     if (!matchesQuery(
       query,
       title,
       meta.lastMessagePreview,
       meta.sessionKey,
-      agentTitle,
+      numberedAgent(label?.name ?? agentTitle, label?.ordinal),
       connections.get(meta.gatewayConfigId)?.label,
     )) continue;
     const id = searchSessionId(meta.gatewayConfigId, meta.agentId, meta.sessionKey);
@@ -318,7 +329,7 @@ function buildSessionResults(
       agentId: meta.agentId,
       sessionKey: meta.sessionKey,
       title,
-      subtitle: agentTitle,
+      subtitle: label ? connections.get(meta.gatewayConfigId)?.label : agentTitle,
       updatedAt: meta.lastMessageMs ?? meta.updatedAt,
       source: 'cache',
       ...threadLockProperties(input, meta.gatewayConfigId, meta.agentId),
@@ -433,20 +444,25 @@ export function buildSearchModel(input: SearchModelInput): SearchModel {
   const query = normalizeQuery(input.query);
   const filter = input.filter ?? 'all';
   const connections = connectionMap(input.connections, input.roster);
+  const labelFor = rosterAgentLabels(input.roster);
+  function labeled<T extends SearchResult>(result: T): T {
+    const label = labelFor(result.connectionId, result.agentId);
+    return label ? { ...result, agentName: label.name, agentNumber: label.ordinal } : result;
+  }
   if (!query) {
     return Object.freeze({
       query,
       filter,
       sections: Object.freeze([]),
-      favorites: Object.freeze(buildFavoriteResults(input, query, connections)),
+      favorites: Object.freeze(buildFavoriteResults(input, query, connections).map(labeled)),
       availableResultCount: 0,
       visibleResultCount: 0,
     });
   }
 
   const bySection: Readonly<Record<SearchSectionKind, ReadonlyArray<SearchResult>>> = {
-    agents: buildAgentResults(input, query, connections),
-    sessions: buildSessionResults(input, query, connections),
+    agents: buildAgentResults(input, query, connections, labelFor),
+    sessions: buildSessionResults(input, query, connections, labelFor),
     messages: buildMessageResults(input, query, connections),
     favorites: buildFavoriteResults(input, query, connections),
   };
@@ -458,7 +474,7 @@ export function buildSearchModel(input: SearchModelInput): SearchModel {
     .filter((section) => sectionVisible(filter, section) && bySection[section].length > 0)
     .map((section) => Object.freeze({
       kind: section,
-      results: Object.freeze([...bySection[section]]),
+      results: Object.freeze(bySection[section].map(labeled)),
     }));
 
   return Object.freeze({

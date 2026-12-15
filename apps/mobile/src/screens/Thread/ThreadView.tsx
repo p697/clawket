@@ -1,4 +1,5 @@
 import { ArtifactProvider, ArtifactAttachments } from '../../components/chat/ArtifactAttachments';
+import { numberedAgent } from '../../chat/rosterLabels';
 import { AndroidChatKeyboardAvoider } from '../../components/chat/AndroidChatKeyboardAvoider';
 import { isIncomingParticipant, messageSenderLabel } from '../../chat/messageAttribution';
 import { originalRunUserIndex, validTurnIdentity, type RunWorkIdentity } from '../../chat/turnIdentity';
@@ -317,6 +318,7 @@ export type ThreadViewProps = Readonly<{
   showAgentAvatar?: boolean;
   agentId: string;
   agentName: string;
+  agentNumber?: number;
   sessionKey?: string | null;
   scrollToBottomRequestAt?: number | null;
   messageSubmittedAt?: number | null;
@@ -471,6 +473,7 @@ export function ThreadView({
   showAgentAvatar = false,
   agentId,
   agentName,
+  agentNumber,
   sessionKey,
   artifactOperations,
   scrollToBottomRequestAt,
@@ -661,11 +664,12 @@ export function ThreadView({
     sessionTitle && (isCronSession ? cronTitle : untitledSession ? t('New session') : sessionTitle),
     isMainSession,
   );
+  const agentLabel = numberedAgent(headerParts.agent, agentNumber);
   const headerName = surfaces.plainMono
-    ? headerParts.session || headerParts.agent
-    : fitThreadHeaderName(headerParts, headerNameLine.width, headerNameLine.fontSize);
+    ? headerParts.session || agentLabel
+    : fitThreadHeaderName({ ...headerParts, agent: agentLabel }, headerNameLine.width, headerNameLine.fontSize);
   const source = surfaces.plainMono ? [...new Set([
-    headerParts.session ? productFaceBrand(agentPlatform) || headerParts.agent : '',
+    headerParts.session ? (agentNumber ? agentLabel : productFaceBrand(agentPlatform) || agentLabel) : '',
     projectName?.trim(),
     threadHeaderAgentLabel(connectionLabel?.trim() || '', productFaceBrand(agentPlatform)),
   ].filter(part => part && part !== headerName))].join(' · ') : '';

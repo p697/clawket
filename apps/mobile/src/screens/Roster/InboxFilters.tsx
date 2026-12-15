@@ -13,7 +13,7 @@ import {
   BorderWidth, FontSize, FontWeight, HitSize, IconSize, LineHeight, Radius, Space, StatusSize,
 } from '../../theme/tokens';
 import type { Butler, ButlerFact } from './butler';
-import type { Inbox, InboxAgent, InboxTab } from './inbox';
+import { inboxAgentName, type Inbox, type InboxAgent, type InboxTab } from './inbox';
 import type { RosterDisplayRow } from './model';
 
 export type InboxFilterProps = Readonly<{
@@ -30,8 +30,8 @@ export type InboxFilterProps = Readonly<{
   onToggleSource: () => void;
 }>;
 
-function agentName({ row }: InboxAgent): string {
-  const name = row.avatarName || row.name;
+export function agentFilterLabel({ row }: InboxAgent): string {
+  const name = inboxAgentName(row);
   return row.connectionLabel && !name.includes(row.connectionLabel)
     ? `${name} · ${row.connectionLabel}` : name;
 }
@@ -45,8 +45,8 @@ export const BUTLER_POSE: Readonly<Record<Butler['mood'], CompanionPose>> = {
 };
 
 export function InboxFilters({
-  inbox, drafts, butler, agents, selectedAgent, active, onChange, onSelectAgent, onOpenRequest, showSource, onToggleSource,
-}: InboxFilterProps & { onOpenRequest: (item: RosterDisplayRow) => void }): React.JSX.Element {
+  inbox, drafts, butler, agents, selectedAgent, active, onChange, onSelectAgent, onOpenRequest, showSource, onToggleSource, recovering,
+}: InboxFilterProps & { onOpenRequest: (item: RosterDisplayRow) => void; recovering: boolean }): React.JSX.Element {
   const { t } = useTranslation('common');
   const { theme: { colors } } = useAppTheme();
   const choose = (tab: InboxTab) => {
@@ -61,11 +61,10 @@ export function InboxFilters({
     ...(drafts?.length ? [{ key: 'drafts' as const, label: draftCopy(t).filter, count: drafts.length }] : []),
   ] as const;
   const [lead, second] = butler.facts;
-  const rowName = (item: RosterDisplayRow) => item.avatarName || item.name;
   // The cat names the one it is about; from two on, or as the second thing, it counts.
   const say = (fact: ButlerFact, named: boolean): string => {
     const { count } = fact;
-    const name = rowName(fact.row);
+    const name = inboxAgentName(fact.row);
     if (fact.kind === 'needs_you') {
       return named
         ? [name, fact.row.attention === 'input' ? t('Waiting for your answer') : t('Waiting for your approval', { ns: 'chat' })].join(' · ')
@@ -90,34 +89,42 @@ export function InboxFilters({
   return (
     <View style={styles.filters}>
       {agents.length > 1 && active !== 'needs' ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.avatars}>
-          {agents.map((agent, index) => {
-            const { row, unread, key } = agent;
-            const selected = key === selectedAgent?.key;
-            return (
-              <Pressable key={key} testID={`inbox-agent-${index}`} accessibilityRole="button"
-                accessibilityLabel={[agentName(agent), unread && t('Unread messages')].filter(Boolean).join(', ')}
-                accessibilityState={{ selected }}
-                onPress={() => { triggerLightImpact(); onSelectAgent(selected ? null : key); }}
-                style={({ pressed }) => [
-                  styles.avatar, { borderColor: selected ? colors.ink : colors.canvasGrouped },
-                  pressed && styles.pressed,
-                ]}>
-                <AgentAvatar variant="panel" agentId={row.agentId} name={row.avatarName ?? row.name}
-                  emoji={row.emoji} avatarUrl={row.avatarUrl} platform={row.backendKind} />
-                {unread ? <View style={[styles.dot, { backgroundColor: colors.ink, borderColor: colors.canvasGrouped }]} /> : null}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      ) : null}
-      {selectedAgent && active !== 'needs' ? (
-        <Pressable testID="inbox-clear-agent" accessibilityRole="button" accessibilityLabel={t('Show all chats')}
-          onPress={() => onSelectAgent(null)}
-          style={[styles.chip, { backgroundColor: colors.surfaceFloating }]}>
-          <Text numberOfLines={1} style={[styles.label, styles.name, { color: colors.ink }]}>{agentName(selectedAgent)}</Text>
-          <X size={IconSize.sm} color={colors.inkSecondary} />
-        </Pressable>
+        <View style={styles.rail}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.avatars}>
+            {agents.map((agent, index) => {
+              const { row, unread, key } = agent;
+              const selected = key === selectedAgent?.key;
+              return (
+                <Pressable key={key} testID={`inbox-agent-${index}`} accessibilityRole="button"
+                  accessibilityLabel={[agentFilterLabel(agent), unread && t('Unread messages')].filter(Boolean).join(', ')}
+                  accessibilityState={{ selected }}
+                  onPress={() => { triggerLightImpact(); onSelectAgent(selected ? null : key); }}
+                  style={({ pressed }) => [styles.face, pressed && styles.pressed]}>
+                  <View style={[styles.avatar, { borderColor: selected ? colors.ink : colors.canvasGrouped }]}>
+                    <AgentAvatar variant="panel" agentId={row.agentId} name={row.avatarName ?? row.name}
+                      emoji={row.emoji} avatarUrl={row.avatarUrl} platform={row.backendKind} />
+                    {unread ? <View style={[styles.dot, { backgroundColor: colors.ink, borderColor: colors.canvasGrouped }]} /> : null}
+                  </View>
+                  <View style={styles.caption}>
+                    <Text numberOfLines={1} maxFontSizeMultiplier={1.3} ellipsizeMode="middle"
+                      style={[styles.captionText, styles.name, selected && styles.selected, { color: selected ? colors.ink : colors.inkSecondary }]}>
+                      {row.avatarName || row.name}
+                    </Text>
+                    {row.agentNumber ? <Text numberOfLines={1} maxFontSizeMultiplier={1.3}
+                      style={[styles.captionText, { color: colors.ink }]}>#{row.agentNumber}</Text> : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          {selectedAgent && recovering ? (
+            <Pressable testID="inbox-clear-agent" accessibilityRole="button"
+              accessibilityLabel={[agentFilterLabel(selectedAgent), t('Show all chats')].join(', ')}
+              onPress={() => onSelectAgent(null)} style={styles.target}>
+              <X size={IconSize.md} color={colors.ink} />
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
       <View style={styles.controls}>
         <View testID="inbox-tabs" accessibilityRole="tablist" accessibilityLabel={t('Chats')} style={styles.tabs}>
@@ -166,7 +173,11 @@ export function InboxFilters({
 
 const styles = StyleSheet.create({
   filters: { marginBottom: Space.sm, gap: Space.sm },
-  avatars: { paddingHorizontal: Space.lg, gap: Space.sm, alignItems: 'center' },
+  rail: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
+  avatars: { paddingHorizontal: Space.md, gap: Space.xs, alignItems: 'center' },
+  face: { width: HitSize.lg + Space.lg, alignItems: 'center', gap: Space.xs },
+  caption: { flexDirection: 'row', alignItems: 'center', gap: Space.xs, maxWidth: '100%' },
+  captionText: { fontSize: FontSize.caption, lineHeight: LineHeight.caption },
   avatar: {
     width: HitSize.lg, height: HitSize.lg, borderRadius: Radius.full, borderWidth: BorderWidth.strong,
     justifyContent: 'center', alignItems: 'center',
@@ -176,10 +187,6 @@ const styles = StyleSheet.create({
     borderWidth: BorderWidth.strong, borderRadius: Radius.full,
   },
   pressed: { opacity: 0.72 },
-  chip: {
-    alignSelf: 'flex-start', marginHorizontal: Space.lg, paddingHorizontal: Space.md, minHeight: HitSize.md,
-    flexDirection: 'row', alignItems: 'center', gap: Space.sm, borderRadius: Radius.full,
-  },
   name: { flexShrink: 1 },
   controls: { paddingHorizontal: Space.lg, flexDirection: 'row', alignItems: 'flex-start', gap: Space.xs },
   tabs: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Space.xs },
