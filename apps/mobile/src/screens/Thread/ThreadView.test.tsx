@@ -799,6 +799,9 @@ describe('ThreadView', () => {
     await act(async () => measure().props.onLayout({ nativeEvent: { layout: { height: 832 } } }));
     expect(mockScrollToIndex.mock.calls[1][0].animated).toBe(true);
     expect(view.getByText('1 / 2')).toBeTruthy();
+    const controls = within(view.getByTestId('thread-screen-reading-controls'));
+    expect(controls.getByTestId('thread-find-bar')).toBeTruthy();
+    expect(controls.getByTestId('thread-screen-scroll-to-bottom-container', { includeHiddenElements: true })).toBeTruthy();
     fireEvent.press(view.getByTestId('thread-find-earlier'));
     expect(view.getByText('2 / 2')).toBeTruthy();
     expect(mockScrollToIndex).toHaveBeenCalledTimes(2);
@@ -3998,6 +4001,39 @@ it.each(['light', 'dark'] as const)('reveals the bottom action during scrolling 
   expect(visible()).toBe(false);
   mockScheme = 'light';
     mockPacedText = undefined;
+});
+
+it.each([320, 375])('keeps return to latest out of the text, receipts and editor at %i points', width => {
+  const props = createProps({
+    input: 'West gate',
+    messages: Array.from({ length: 10 }, (_, i) => ({
+      id: 'row-' + i, text: 'A complete message ' + i, role: i % 2 ? 'assistant' as const : 'user' as const,
+    })),
+  });
+  const view = render(<ThreadView {...props} />);
+  fireEvent(view.getByTestId('thread-screen'), 'layout', { nativeEvent: { layout: { width, height: 568 } } });
+  const header = within(view.getByTestId('thread-screen-header'));
+  const controls = within(view.getByTestId('thread-screen-reading-controls'));
+  const jump = 'thread-screen-scroll-to-bottom';
+  const list = view.getByTestId('thread-screen-timeline');
+  const editor = view.getByTestId('thread-screen-composer-input');
+  expect(controls.queryByTestId(jump)).toBeNull();
+  fireEvent(list, 'scrollBeginDrag');
+  fireEvent.scroll(list, scrollEvent(600));
+  expect(header.getByTestId('thread-screen-outline')).toBeTruthy();
+  expect(header.getByTestId('thread-screen-sessions')).toBeTruthy();
+  const bar = flattenStyle(view.getByTestId('thread-screen-reading-controls').props.style);
+  expect(bar.position).not.toBe('absolute');
+  expect(bar.justifyContent).toBe('flex-end');
+  expect(controls.getByTestId(jump).props.accessibilityLabel).toBe('Scroll to bottom');
+  expect(flattenStyle(controls.getByTestId(jump + '-container').props.style).position).not.toBe('absolute');
+  expect(view.getByTestId('thread-screen-composer-input')).toBe(editor);
+  fireEvent.press(controls.getByTestId(jump));
+  expect(controls.queryByTestId(jump)).toBeNull();
+  expect(view.getByTestId('thread-screen-composer-input')).toBe(editor);
+  expect(props.onChangeInput).not.toHaveBeenCalled();
+  expect(props.onSend).not.toHaveBeenCalled();
+  expect(props.onOpenSessionPanel).not.toHaveBeenCalled();
 });
 
 it('performs one native animated return, defers streaming snaps, then resumes bottom following', () => {
