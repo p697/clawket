@@ -1,7 +1,8 @@
-import { HUMAN_SESSION_KINDS, sessionActivityAt, type SessionDescriptor } from '@clawket/agent-protocol';
+import { getGatewayBackendDescriptor, HUMAN_SESSION_KINDS, sessionActivityAt, type SessionDescriptor } from '@clawket/agent-protocol';
 import type { ConnectionRuntimeSnapshot, RosterConnectionGroup, WatchedConnection } from '../../connection';
 import { conversationSource, isFreeConversation } from '../../utils/session-preview';
 import { recipientLabels } from '../../chat/recipientLabels';
+import { quoteSource } from '../../chat/messageQuote';
 import { numberedAgent, rosterAgentKey, rosterAgentNumbers } from '../../chat/rosterLabels';
 import { sessionTitle, type RosterDisplayRow, type RosterModelOptions } from './model';
 
@@ -53,6 +54,37 @@ export function inboxSources(runtime: ConnectionRuntimeSnapshot) {
 const inboxChatKey = (connectionId: string, agentId: string, key: string) =>
   'chat:' + JSON.stringify([connectionId, agentId, key]);
 
+type InboxOwner = RosterConnectionGroup['agents'][number];
+
+function inboxChat(connectionId: string, agent: InboxOwner['agent'], session: SessionDescriptor) {
+  if (!session.key || session.archived || !HUMAN_SESSION_KINDS.has(session.kind)
+    || session.connectionId !== connectionId || session.agentId !== agent.agentId) return;
+  const primary = session.key === agent.mainSessionKey && agent.entryMode !== 'sessions';
+  const title = primary ? agent.name : sessionTitle(session);
+  return { key: inboxChatKey(connectionId, agent.agentId, session.key), primary, name: title || session.key };
+}
+
+type RecipientTitle = Pick<RosterDisplayRow, 'name' | 'sessionKey' | 'backendKind'>;
+
+/** Number the safe names a picker can actually show. A path and a route key
+ * can both stand for the same product, even if their raw titles differ. */
+export const inboxRecipientTitle = (row: RecipientTitle) =>
+  quoteSource(row.name, row.sessionKey, getGatewayBackendDescriptor(row.backendKind).label);
+
+/** The Agent is already disambiguated by its own number. Only its other chats
+ * can change this suffix. Avoid rebuilding the inbox on live status updates. */
+export function inboxSessionNumber(connection: RosterConnectionGroup['connection'], owner: InboxOwner, sessionKey: string) {
+  if (owner.sessions.length < 2) return;
+  const rows = new Map<string, RecipientTitle & { key: string }>();
+  for (const session of owner.sessions) {
+    const chat = inboxChat(connection.id, owner.agent, session);
+    if (chat && !rows.has(session.key)) rows.set(session.key, { ...chat, sessionKey: session.key, backendKind: connection.backendKind });
+  }
+  const current = rows.get(sessionKey);
+  if (!current) return;
+  return recipientLabels([...rows.values()], inboxRecipientTitle, () => '', row => row.key).get(current)?.ordinal;
+}
+
 /** A view of the existing roster, never a reason to activate an adapter or acknowledge a message. */
 export function buildInbox(groups: readonly RosterConnectionGroup[], options: InboxOptions): Inbox {
   const rows: RosterDisplayRow[] = [];
@@ -75,10 +107,9 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
       const allowed = options.canAccessAgent?.(connection.id, agent.agentId);
       const locked = allowed === false;
       for (const session of sessions) {
-        if (!session.key || session.archived || !HUMAN_SESSION_KINDS.has(session.kind)
-          || session.connectionId !== connection.id || session.agentId !== agent.agentId) continue;
-        const key = inboxChatKey(connection.id, agent.agentId, session.key);
-        if (seen.has(key)) continue;
+        const chat = inboxChat(connection.id, agent, session);
+        if (!chat || seen.has(chat.key)) continue;
+        const { key, primary, name } = chat;
         seen.add(key);
         const activity = cached ? undefined : activities.get(activityKey(connection.id, session.key));
         const request = session.attention === 'input' || session.attention === 'approval';
@@ -89,15 +120,13 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
         const attention = live && actionable(session, support ?? options) ? session.attention : null;
         const canCompose = live && allowed === true && agent.connectionId === connection.id
           && (support ?? options).chat === true;
-        const primary = session.key === agent.mainSessionKey && agent.entryMode !== 'sessions';
-        const title = primary ? agent.name : sessionTitle(session);
         const context = conversationSource({
           project: session.project?.name, agent: agent.name, connection: connection.label, showAgent: !primary,
         });
         rows.push({
           key, kind: 'conversation', connectionId: connection.id, backendKind: connection.backendKind,
           agentId: agent.agentId, sessionKey: session.key, sessionKind: session.kind,
-          name: title || session.key, avatarName: agent.name, emoji: agent.emoji, avatarUrl: agent.avatarUrl,
+          name, avatarName: agent.name, emoji: agent.emoji, avatarUrl: agent.avatarUrl,
           agentNumber: agentNumber(connection.id, agent.agentId),
           context, connectionLabel: connection.label.trim(),
           sessionPinned: session.allowedActions.pin && pins.has(session.key),
@@ -110,14 +139,14 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
     }
   }
   // Label before filtering: Unread, Drafts and the Companion must agree with All.
-  const labels = recipientLabels(rows, row => row.name === row.sessionKey ? '' : row.name, inboxAgentName, row => row.key);
+  const labels = recipientLabels(rows, inboxRecipientTitle, inboxAgentName, row => row.key);
   const chats = rows.map(row => {
     const label = labels.get(row);
     const recipient = [
       label?.ordinal && '#' + label.ordinal,
       row.name === row.avatarName && !label?.ordinal ? row.agentNumber && '#' + row.agentNumber : label?.text,
     ].filter(Boolean).join(' · ');
-    return recipient ? { ...row, recipient } : row;
+    return recipient ? { ...row, recipient, recipientOrdinal: label?.ordinal } : row;
   });
   chats.sort((a, b) => Number(Boolean(b.sessionPinned)) - Number(Boolean(a.sessionPinned))
     || (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0) || a.key.localeCompare(b.key));

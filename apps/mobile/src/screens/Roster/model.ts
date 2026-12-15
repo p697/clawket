@@ -21,6 +21,7 @@ export type RosterDisplayRow = Readonly<{
   /** Display hints only. Keep the original name for edits, avatars and navigation. */
   agentNumber?: number;
   recipient?: string;
+  recipientOrdinal?: number;
   emoji?: string;
   avatarUrl?: string;
   preview?: string;

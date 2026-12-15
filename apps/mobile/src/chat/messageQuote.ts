@@ -35,8 +35,8 @@ export function quoteProject(project?: { name?: string; id?: string }) {
   if (name && name !== project?.id && !/[\\/]/.test(name)) return name;
 }
 
-export function matchesRecipient(query: string, title: string, detail: string) {
-  const text = (title + ' ' + detail).toLowerCase();
+export function matchesRecipient(query: string, title: string, detail: string, preview = '') {
+  const text = (title + ' ' + detail + ' ' + preview).toLowerCase();
   return query.trim().toLowerCase().split(/\s+/).every(term => text.includes(term));
 }
 

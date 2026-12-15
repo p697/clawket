@@ -1,4 +1,8 @@
 import { NativeQueue } from './NativeQueue';
+import type { ChatAccess } from './forwardTargets';
+import { inboxSessionNumber } from '../Roster/inbox';
+import { useChatForwarding } from './useChatForwarding';
+import { ForwardSheet } from './components/ForwardSheet';
 import { nativeQueueAdapter, unconfirmedQueue } from './native-queue';
 import { AgentQuestions } from './AgentQuestions';
 import { ConversationEntry } from './ConversationEntry';
@@ -151,6 +155,8 @@ function areThreadRunCardsEqual(
 type NavigationProps = NativeStackScreenProps<RootStackParamList, 'Thread'>;
 
 export type ThreadScreenProps = NavigationProps & Readonly<{
+  canAccessAgent?: ChatAccess['canAccessAgent'];
+  manualSessions?: ChatAccess['manualSessions'];
   onSessionAction?: SessionPanelProps['onSessionAction'];
   onSessionPanelAfterClose?: () => void;
   pinnedSessionKeys?: SessionPanelProps['pinnedSessionKeys'];
@@ -222,6 +228,8 @@ function ThreadScreenContent({
   navigation,
   route,
   focused,
+  canAccessAgent,
+  manualSessions,
   locked = false,
   sessionHistoryGraceActive = false,
   lockedReason = 'agents',
@@ -306,7 +314,9 @@ function ThreadScreenContent({
     setCommandsSheetVisible(false);
   }, [connectionId, sessionKey]);
 
-  const rosterSession = findRosterSession(connections.roster, connectionId, agentId, sessionKey);
+  const currentGroup = connections.roster.find(group => group.connection.id === connectionId);
+  const currentOwner = currentGroup?.agents.find(row => row.agent.agentId === agentId);
+  const rosterSession = currentOwner?.sessions?.find(session => session.key === sessionKey);
   // Without a native branch there is no copy to continue in: only an explicit refusal makes a conversation read-only.
   const nativeBranch = capabilities.sessionBranch === true;
   const nativeReadOnly = nativeBranch
@@ -334,8 +344,7 @@ function ThreadScreenContent({
   const mainConversation = isMainConversation({ sessionKey, mainSessionKey: app.mainSessionKey, kind: rosterSession?.kind });
   const manualSession = useManualSession(connectionId, agentId, sessionKey);
   const freeConversation = isFreeConversation({
-    entryMode: connections.roster.find(group => group.connection.id === connectionId)?.agents
-      .find(row => row.agent.agentId === agentId)?.agent.entryMode,
+    entryMode: currentOwner?.agent.entryMode,
     sessionKey,
     mainSessionKey: app.mainSessionKey,
     kind: rosterSession?.kind,
@@ -473,10 +482,12 @@ function ThreadScreenContent({
   }, [analyticsBackend, connectionId, currentSession?.kind, from, sessionKey]);
   const agentNumber = useMemo(() => rosterAgentNumbers(connections.roster)(connectionId, agentId),
     [connections.roster, connectionId, agentId]);
-  const currentRosterAgent = connections.roster
-    .find((group) => group.connection.id === connectionId)
-    ?.agents.find((candidate) => candidate.agent.agentId === agentId)
-    ?.agent;
+  const currentRosterAgent = currentOwner?.agent;
+  const sessionNumber = useMemo(
+    () => currentGroup && currentOwner && rosterSession && !locked && !sessionPreview
+      ? inboxSessionNumber(currentGroup.connection, currentOwner, sessionKey) : undefined,
+    [currentGroup, currentOwner, rosterSession, locked, sessionPreview, sessionKey],
+  );
   const agent = app.agents.find((candidate) => (
     candidate.id === agentId && candidate.connectionId === connectionId
   )) ?? app.agents.find((candidate) => (
@@ -891,11 +902,23 @@ function ThreadScreenContent({
     }).finally(() => { branchBusy.current = false; });
   }, [adapter, focused, locked, sessionPreview, branchScope, controller.composerRef, agentId, sessionKey, rosterSession?.project?.id, connectionId, navigation, t]);
 
+  const forwardAccess = useMemo(() => !subscriptionLoading && canAccessAgent && manualSessions
+    ? { canAccessAgent, manualSessions, fullHistory: isPro || sessionHistoryGraceActive }
+    : null, [canAccessAgent, manualSessions, isPro, sessionHistoryGraceActive, subscriptionLoading]);
+  const forwarding = useChatForwarding({
+    owner: branchScope, snapshot: connections, navigation, params: route.params, access: forwardAccess, focused,
+    blocked: locked || paused || Boolean(activationFailure) || Boolean(route.params.shareId || route.params.composerDraft || route.params.shortcut)
+      || (!subscriptionLoading && sessionPreview) || (routeIsActive && nativeReadOnly),
+    ready: targetSessionReady && controller.draftReady && routeIsActive,
+    accept: quoted.accept,
+  });
   const messageActions = useMemo(() => ({
     onCopy: handleCopyMessage,
     onQuote: quoted.insert,
     onToggleFavorite: handleToggleFavorite,
     onShare: handleShareMessage,
+    onForward: forwarding.open,
+    canForward: forwarding.canForward,
     onBranch: capabilities.sessionCreate && !sessionPreview ? handleBranchMessage : undefined,
     canBranch: (message: UiMessage) => Boolean(replyConversationDraft(message)),
     canSchedule: (message: UiMessage) => Boolean(scheduledConversationPrompt(visibleMessages, message.id)),
@@ -903,7 +926,7 @@ function ThreadScreenContent({
       const cronPrompt = scheduledConversationPrompt(visibleMessages, message.id);
       if (cronPrompt) navigation.navigate('AgentSettingsSection', { connectionId, agentId, section: 'cron', action: 'create-cron', cronPrompt });
     } : undefined,
-  }), [handleBranchMessage, capabilities.sessionCreate, handleCopyMessage, handleShareMessage, handleToggleFavorite, capabilities.cronCreate, sessionPreview, visibleMessages, navigation, connectionId, agentId, quoted.insert]);
+  }), [handleBranchMessage, capabilities.sessionCreate, handleCopyMessage, handleShareMessage, handleToggleFavorite, capabilities.cronCreate, sessionPreview, visibleMessages, navigation, connectionId, agentId, quoted.insert, forwarding.open, forwarding.canForward]);
 
   const {
     canSendQueuedNow,
@@ -1071,6 +1094,7 @@ function ThreadScreenContent({
         agentId={agentId}
         agentName={agentName}
         agentNumber={agentNumber}
+        sessionNumber={sessionNumber}
         sessionKey={controller.sessionKey ?? sessionKey}
         scrollToBottomRequestAt={controller.scrollToBottomRequestAt}
         messageSubmittedAt={controller.messageSubmittedAt}
@@ -1113,7 +1137,7 @@ function ThreadScreenContent({
         input={quoted.note}
         quotedReply={quoted.quote ? <QuotedReply text={quoted.quote} onEdit={quoted.edit} onRemove={quoted.remove} /> : undefined}
         onChooseStarter={!quoted.quote && focused && routeIsActive && targetSessionReady && !subscriptionLoading
-          && !route.params.composerDraft && !route.params.shareId && !route.params.shortcut
+          && !route.params.composerDraft && !route.params.shareId && !route.params.shortcut && !route.params.forwardDraft
           && !rosterSession?.hasActiveRun && !sharedDraft.failed ? controller.chooseStarter : undefined}
         pendingQuestions={adapter && capabilities.agentQuestions && !nativeReadOnly ? <AgentQuestions key={`${connectionId}:${sessionKey}`} adapter={adapter} sessionKey={sessionKey} onPendingChange={setQuestionPending} /> : undefined}
         questionPending={Boolean(adapter && capabilities.agentQuestions && !nativeReadOnly) && questionPending}
@@ -1208,6 +1232,7 @@ function ThreadScreenContent({
       <RunInputSheet visible={Boolean(runInputId) && !sessionPreview} scope={`${connectionId}:${agentId}:${sessionKey}`}
         onClose={() => setRunInputId(null)} onCurrent={() => { if (runInputId) controller.onSteer(runInputId); }} onNext={controller.onSend}
         canSteer={controller.canSteer && controller.activeRunId === runInputId} steeringPending={controller.steeringPending} />
+      {forwarding.sheet ? <ForwardSheet {...forwarding.sheet} /> : null}
       <SessionFilesSheet visible={sessionFilesVisible && focused && !locked && !sessionPreview && routeIsActive} adapter={adapter} sessionKey={sessionKey}
         online={adapter?.state === 'ready'} onClose={() => setSessionFilesVisible(false)} />
       <SkillPickerSheet visible={skillPickerVisible && !sessionPreview} adapter={adapter} agentId={agentId} sessionKey={sessionKey}

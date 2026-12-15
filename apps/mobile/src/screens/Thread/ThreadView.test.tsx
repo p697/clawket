@@ -689,6 +689,11 @@ describe('ThreadView', () => {
     expect(view.getByTestId('thread-screen-header-pill-subtitle').props.children).toBe('Codex · Illustration · Studio');
     view.rerender(<ThreadView {...props} agentNumber={2} />);
     expect(view.getByTestId('thread-screen-header-pill-subtitle').props.children).toBe('Codex #2 · Illustration · Studio');
+    view.rerender(<ThreadView {...props} agentNumber={2} sessionNumber={3} />);
+    expect(view.getByTestId('thread-screen-header-pill').props.accessibilityLabel).toContain('Train #3, Codex #2');
+    expect(flattenStyle(view.getByTestId('thread-screen-header-pill-number').props.style).flexShrink).toBe(0);
+    view.rerender(<ThreadView {...props} agentNumber={2} />);
+    expect(view.queryByTestId('thread-screen-header-pill-number')).toBeNull();
     view.rerender(<ThreadView {...props} isMainSession agentNumber={2} />);
     expect(view.getByText('Codex #2')).toBeTruthy();
     view.rerender(<ThreadView {...props} />);
@@ -2584,6 +2589,25 @@ describe('ThreadView', () => {
     expect(cloneStyle.paddingTop).toBeUndefined();
     expect(cloneStyle.paddingBottom).toBeUndefined();
     expect(cloneStyle.paddingVertical).toBeUndefined();
+  });
+
+  it('checks for another recipient only on long press and omits an empty forward menu action', () => {
+    const canForward = jest.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    const onForward = jest.fn();
+    const view = render(<ThreadView {...createProps({
+      messages: [{ id: 'first-reply', role: 'assistant', text: 'Hello' }],
+      messageActions: { onCopy: jest.fn(), onToggleFavorite: jest.fn(), onShare: jest.fn(), onForward, canForward },
+    })} />);
+    expect(canForward).not.toHaveBeenCalled();
+    const open = () => fireEvent(view.getByTestId('thread-message-first-reply'), 'longPress');
+    open();
+    const menu = () => view.getByTestId('thread-message-actions');
+    expect(menu().props.onForward).toBeUndefined();
+    act(() => menu().props.onClosed());
+    open();
+    expect(menu().props.onForward).toBe(onForward);
+    expect(canForward).toHaveBeenCalledTimes(2);
+    expect(onForward).not.toHaveBeenCalled();
   });
 
   it('does not arm the long-press gesture or overlay without message actions', () => {

@@ -1,4 +1,12 @@
+import { formatPreviewLine } from '../utils/message-display';
+
 export type RecipientLabel = Readonly<{ text: string; ordinal?: number }>;
+
+/** Only an unresolved tie needs a snippet. Pickers display and search this
+ * same plain line, never the raw body, markup or a destination draft. */
+export function recipientPreview(ordinal: number | undefined, preview?: string | null): string {
+  return ordinal ? formatPreviewLine(preview) || '' : '';
+}
 
 /** Add context only where a chat title alone is ambiguous. Callers pass
  * authorized rows and display names. Private keys only determine tie order. */

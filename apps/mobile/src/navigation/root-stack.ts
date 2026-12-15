@@ -48,6 +48,8 @@ export type RootStackParamList = {
     shareId?: string;
     /** One-shot reviewable input; never submitted automatically. */
     composerDraft?: { id: string; text: string; skill?: { name: string; invocation: string } };
+    /** Recheck the exact live recipient after activation and before adding any text. */
+    forwardDraft?: { identity: string; text: string; attribution: string };
     shortcut?: 'chat' | 'voice' | 'skills' | 'camera' | 'photos';
   };
   AgentSettings: { connectionId: string; agentId: string };
