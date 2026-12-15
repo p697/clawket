@@ -456,6 +456,27 @@ export function formatElapsedClock(ms: number): string {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }
 
+/** Mark elapsed time separately from message timestamps. A quick reply needs no clock. */
+export function formatElapsedLabel(ms: number | undefined, t: Translate): string {
+  return ms !== undefined && Number.isFinite(ms) && ms >= 1000
+    ? t('Elapsed {{time}}', { ns: 'chat', time: formatElapsedClock(ms) })
+    : '';
+}
+
+/** Show an ordinal only while that step is active. A pause or request leaves the total. */
+export function stepCountLabel<T>(
+  { steps, current, running = 0 }: Readonly<{ steps: readonly T[]; current?: T; running?: number }>,
+  t: Translate,
+): string {
+  if (running > 1) return t('{{count}} steps at once', { ns: 'chat', count: running });
+  if (!steps.length) return '';
+  if (current !== undefined) {
+    const index = steps.indexOf(current);
+    return t('Step {{count}}', { ns: 'chat', count: index >= 0 ? index + 1 : steps.length });
+  }
+  return steps.length === 1 ? t('1 step', { ns: 'chat' }) : t('{{count}} steps', { ns: 'chat', count: steps.length });
+}
+
 export function failedPhrase(count: number, t: Translate): string {
   return count === 1 ? t('1 step failed', { ns: 'chat' }) : t('{{count}} steps failed', { ns: 'chat', count });
 }

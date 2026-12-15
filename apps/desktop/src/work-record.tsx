@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   Bot,
   CalendarClock,
@@ -12,7 +12,6 @@ import {
   ListChecks,
   MessageCircleQuestion,
   PanelRight,
-  Pause,
   Pencil,
   Plug,
   RotateCcw,
@@ -25,7 +24,6 @@ import {
 import type { HistoryMessage } from './model';
 import { shortTime } from './inbox';
 import {
-  clock,
   groupKey,
   groupSpan,
   receipt,
@@ -38,7 +36,7 @@ import {
   type Step,
   type Turn,
 } from './work';
-import { failedPhrase } from '../../mobile/src/chat/turn-model';
+import { failedPhrase, formatElapsedLabel, stepCountLabel } from '../../mobile/src/chat/turn-model';
 import { t } from './copy';
 
 const ICON: Record<Kind, typeof Terminal> = {
@@ -84,7 +82,24 @@ export const WorkReceipt = memo(function WorkReceipt({
   );
 });
 
-/** A fixed two-line bar while the newest turn runs. */
+/** Keep second-by-second updates outside the live status and the button name. */
+function Elapsed({ start }: { start?: number }) {
+  const [now, setNow] = useState(Date.now);
+  const since = useRef(now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const label = formatElapsedLabel(now - (start ?? since.current), t);
+  return label ? <span role="timer">{label}</span> : null;
+}
+
+function activity(step?: Step, thought?: string) {
+  if (!step) return thought ? '正在思考' : '正在处理';
+  return <>{VERB[step.kind]} <code>{step.target ?? step.title ?? step.name}</code></>;
+}
+
+/** Running turns reserve two lines. A request already has its own action. */
 export function LiveWork({
   turn,
   all,
@@ -93,6 +108,7 @@ export function LiveWork({
   waiting,
   sending,
   open,
+  expanded,
 }: {
   turn?: Turn;
   all: HistoryMessage[];
@@ -101,54 +117,52 @@ export function LiveWork({
   waiting: boolean;
   sending: boolean;
   open?: () => void;
+  expanded?: boolean;
 }) {
-  const [now, setNow] = useState(Date.now());
-  const since = useRef(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const detail = useId();
   const steps = turn?.steps ?? [];
-  const running = steps.filter((s) => s.status === 'running');
-  const current = running.at(-1) ?? steps.at(-1);
   const lastSaid = [...(turn?.entries ?? [])].reverse().find((e) => e.type === 'said');
   const line = said?.trim() || (lastSaid && spokenText(all[lastSaid.row])) || '';
-  const start = turn?.startedAt ?? since.current;
-  return (
-    <button
-      className={'liveWork' + (sending ? ' sending' : '')}
-      role="status"
-      onClick={open}
-      disabled={!open || !steps.length}
-      aria-label={steps.length ? '查看工作记录' : undefined}
-    >
-      <span className={'l1' + (!line && thought ? ' thinking' : '')}>
-        {line ? lastParagraph(line) : thought ? lastSentence(thought) : ' '}
-      </span>
+  // Only folded narration can be absent from the timeline without a step.
+  if (waiting && !steps.length) return line ? <p className="workNote" dir="auto">{line}</p> : null;
+  const running = waiting ? [] : steps.filter((step) => step.status === 'running');
+  const current = running.at(-1);
+  const count = stepCountLabel({ steps, current, running: running.length }, t);
+  const action = steps.length ? open : undefined;
+  const compact = waiting && !line;
+  const className = 'liveWork' + (sending ? ' sending' : '') + (compact ? ' compact' : '');
+  const lines = (
+    <>
+      {!compact && (
+        <span id={detail + '-words'} className={'l1' + (!line && thought ? ' thinking' : '')}>
+          {line ? lastParagraph(line) : thought ? lastSentence(thought) : ' '}
+        </span>
+      )}
       <span className="l2">
-        {waiting ? <Pause aria-hidden="true" /> : <span className="spin" aria-hidden="true" />}
-        {waiting ? (
-          <span>等你处理</span>
-        ) : sending ? (
-          <span>正在发送</span>
-        ) : running.length > 1 ? (
-          <span>
-            同时 {running.length} 步 · {VERB[current!.kind]} <code>{current!.target ?? current!.name}</code> 等
-          </span>
-        ) : current && current.status === 'running' ? (
-          <span>
-            {VERB[current.kind]} <code>{current.target ?? current.title ?? current.name}</code>
-          </span>
-        ) : (
-          <span>{thought ? '正在思考' : '正在处理'}</span>
-        )}
+        {waiting ? <PanelRight aria-hidden="true" /> : <span className="spin" aria-hidden="true" />}
+        <span id={detail} role={action ? undefined : 'status'}>
+          {waiting ? t('Work record') : sending ? '正在发送' : activity(current, thought)}
+        </span>
         <span className="time">
-          {steps.length > 0 && `第 ${steps.length} 步 · `}
-          {clock(now - start)}
-          {steps.length > 0 && <ChevronRight aria-hidden="true" />}
+          {count && <span id={detail + '-count'}>{count}</span>}
+          <Elapsed start={turn?.startedAt} />
+          {action && <ChevronRight aria-hidden="true" />}
         </span>
       </span>
+    </>
+  );
+  return action ? (
+    <button
+      className={className}
+      onClick={action}
+      aria-label="查看工作记录"
+      aria-describedby={[line && detail + '-words', !waiting && detail, detail + '-count'].filter(Boolean).join(' ')}
+      aria-expanded={!!expanded}
+    >
+      {lines}
     </button>
+  ) : (
+    <div className={className}>{lines}</div>
   );
 }
 
@@ -169,11 +183,13 @@ export function WorkRecord({
   turn,
   all,
   earlier,
+  waiting,
   close,
 }: {
   turn: Turn;
   all: HistoryMessage[];
   earlier: boolean;
+  waiting: boolean;
   close: () => void;
 }) {
   const [filter, setFilter] = useState<Filter>('all');
@@ -183,7 +199,12 @@ export function WorkRecord({
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLButtonElement>(null);
   useEffect(() => {
+    const trigger = document.activeElement;
     heading.current?.focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement === document.body && trigger instanceof HTMLButtonElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
+    };
   }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -314,9 +335,9 @@ export function WorkRecord({
         <p className="meta">
           {[
             start && (end && !turn.live ? `${shortTime(new Date(start))} – ${shortTime(new Date(end))}` : `${shortTime(new Date(start))} 开始`),
-            `${turn.steps.length} 步`,
+            stepCountLabel(turn, t),
             groupsList.length > 1 && `${groupsList.length} 个阶段`,
-            turn.live && '进行中',
+            turn.live && !waiting && '进行中',
             earlier && turn.prompt === undefined && '更早的步骤在旧消息里',
           ]
             .filter(Boolean)

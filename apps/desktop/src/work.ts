@@ -1,7 +1,6 @@
 import type { HistoryMessage } from './model';
 import {
   describeStep,
-  formatElapsedClock,
   formatReceipt,
   formatSpan,
   neutralLabel,
@@ -175,8 +174,6 @@ export const VERB: Record<Kind, string> = {
 export const stepsPhrase = (steps: Step[]) => phrase_(steps, t);
 
 export const spoken = (ms: number) => formatSpan(ms, t);
-
-export const clock = formatElapsedClock;
 
 export function stepTime(ms?: number) {
   if (ms === undefined || !Number.isFinite(ms) || ms < 0) return '';
