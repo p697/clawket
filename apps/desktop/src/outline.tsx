@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Bookmark, ChevronRight, MessageCircle, Search } from 'lucide-react';
 import { Highlight, Popup } from './elements';
+import { bubbleSelector, visibleText } from './visible-text';
 
 type Entry = {
   target: HTMLElement;
@@ -13,24 +14,24 @@ type Entry = {
 // actual destinations. Code, quotes and tool payloads never supply new chapters.
 export function visibleOutline(area: HTMLElement, agent: string) {
   const entries: Entry[] = [];
-  const bubbles = area.querySelectorAll<HTMLElement>('article:is(.mine,.reply)[data-at] > .bubble');
+  const bubbles = area.querySelectorAll<HTMLElement>(bubbleSelector);
   for (const bubble of bubbles) {
     const reply = bubble.parentElement?.classList.contains('reply');
-    const text = bubble.textContent?.trim() || '';
-    if (!text) continue;
     const author = reply ? agent : '你';
     const start = entries.length;
     let entry: Entry = { target: bubble, label: '', text: '' };
     for (const part of bubble.childNodes) {
+      const text = visibleText(part);
       if (part instanceof HTMLElement && reply && part.matches('h1,h2,h3,h4,h5,h6')) {
-        const label = part.textContent?.trim();
+        const label = text.trim();
         if (label) {
           if (entry.text.trim()) entries.push(entry);
           entry = { target: part, label, text: '' };
         }
       }
-      entry.text += (part.textContent || '') + ' ';
+      entry.text += text + ' ';
     }
+    if (!entry.text.trim()) continue;
     entries.push(entry);
     // When an answer starts with a heading, the first chapter is also its
     // opening. Keep one destination and make it searchable by author.

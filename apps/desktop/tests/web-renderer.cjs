@@ -180,9 +180,33 @@ async function test() {
       console.log('PASS web browser key restored after reload');
     }
     await js('draft("west draft")');
+    if (!live) {
+      await click('.findChat');
+      await see('one(".chatFind input")', 'find in the current computer');
+      await js(`
+        window.findText = (term) => {
+          const input = one('.chatFind input');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,term);
+          input.dispatchEvent(new Event('input', {bubbles:true}));
+        };
+        window.findText('west');
+      `);
+      await see('one(".chatFind [role=status]")?.textContent==="1 / 1" && CSS.highlights.has("ck-current")', 'local word match');
+      assert.equal(await js('one(".composer textarea").value'), 'west draft');
+    }
     await click('.deviceBrand button');
     await click('dialog .secondary');
     await connect(right);
+    if (!live) {
+      await see('!one(".chatFind") && !CSS.highlights.has("ck-current")', 'inactive search highlights retired');
+      await click('.findChat');
+      await js('window.findText("west")');
+      await see('one(".chatFind [role=status]")?.textContent==="无结果"', 'no matches from the other computer');
+      await js('window.findText("east")');
+      await see('one(".chatFind [role=status]")?.textContent==="1 / 1"', 'search within a single grant');
+      await click('.chatFind [aria-label="结束查找"]');
+      await see('!CSS.highlights.has("ck-current")', 'marks cleared');
+    }
     assert.equal(await js('!!one(".chatbar [aria-label=新对话]")'), false);
     assert.equal(await js('one(".composer textarea").value'), '');
     await js('draft("east draft")');

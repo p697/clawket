@@ -19,12 +19,15 @@ import {
   FolderOpen,
   Plus,
   List,
+  Ellipsis,
   Square,
   X,
   RotateCw,
   SquarePen,
 } from 'lucide-react';
 import { Outline, visibleOutline } from './outline';
+import { ChatFind } from './chat-find';
+import { bubbleSelector } from './visible-text';
 import { Popup } from './elements';
 import { PendingDelivery } from './delivery';
 import {
@@ -115,6 +118,35 @@ function Preview({ item }: { item: FilePart }) {
   }
   return <p>这种文件暂不能预览，请回到原项目中查看。</p>;
 }
+
+// Keep the recipient readable even in the narrow pane next to a work record.
+// A single action tree supplies the inline buttons and their compact menu.
+function HeaderTools({ children }: { children: ReactNode }) {
+  const [open, show] = useState(false);
+  return (
+    <>
+      <div className="inlineTools">{children}</div>
+      <button
+        className="subtle headerMore"
+        aria-label="更多对话操作"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => show(true)}
+      >
+        <Ellipsis />
+      </button>
+      {open && (
+        <Popup title="对话操作" close={() => show(false)}>
+          <div className="compactTools" onClick={(e) => {
+            if (e.target instanceof Element && e.target.closest('button:enabled')) show(false);
+          }}>
+            {children}
+          </div>
+        </Popup>
+      )}
+    </>
+  );
+}
 export function Conversation({
   api,
   agent,
@@ -174,22 +206,9 @@ export function Conversation({
   };
   const canFind = local && !agent.machine && agent.backend === 'openclaw' && t.direct === 'main';
   const [searching, search] = useState(false);
-  useEffect(() => {
-    if (!canFind) return;
-    const find = (e: KeyboardEvent) => {
-      if (
-        e.isComposing ||
-        !(e.metaKey || e.ctrlKey) ||
-        e.key.toLowerCase() !== 'f' ||
-        document.querySelector('dialog[open]')
-      )
-        return;
-      e.preventDefault();
-      search(true);
-    };
-    window.addEventListener('keydown', find);
-    return () => window.removeEventListener('keydown', find);
-  }, [canFind]);
+  const [finding, find] = useState<string>();
+  const findTrigger = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
   const [copied, copy] = useState('');
   useEffect(() => {
     if (!copied) return;
@@ -282,6 +301,37 @@ export function Conversation({
       setAway(!following(area));
     });
   }
+  function locate(range: Range) {
+    const area = list.current;
+    if (!area?.clientHeight || !area.contains(range.startContainer)) return;
+    // Center the words themselves, including inside wide code and table cells.
+    const part = range.startContainer.parentElement?.closest<HTMLElement>('pre,.table');
+    const start = () => range.getClientRects()[0] ?? range.getBoundingClientRect();
+    if (part) {
+      const match = start();
+      const box = part.getBoundingClientRect();
+      if (match.left < box.left || match.right > box.right)
+        part.scrollLeft += match.left - box.left - Math.max(12, (part.clientWidth - match.width) / 2);
+      // Long code blocks have their own vertical scroll position.
+      if (match.top < box.top || match.bottom > box.bottom)
+        part.scrollTop += match.top - box.top - Math.max(12, (part.clientHeight - match.height) / 2);
+    }
+    const rect = start();
+    area.scrollTop +=
+      rect.top - area.getBoundingClientRect().top - Math.max(20, (area.clientHeight - rect.height) / 2);
+    resume.current = undefined;
+    scroll.position(area);
+    stick.current = area.scrollHeight - area.clientHeight - area.scrollTop <= 1;
+    setAway(!stick.current);
+  }
+  function endFind() {
+    find(undefined);
+    const focus = returnFocus.current;
+    requestAnimationFrame(() => {
+      if (list.current?.clientHeight && !document.querySelector('dialog[open]'))
+        (focus?.isConnected ? focus : findTrigger.current)?.focus({ preventScroll: true });
+    });
+  }
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!focusRequest || !h) return;
@@ -349,6 +399,7 @@ export function Conversation({
     mark(true);
     confirmSend('');
     search(false);
+    find(undefined);
     preview(undefined);
     pageGeneration.current++;
   }, [offline, epoch]);
@@ -371,6 +422,7 @@ export function Conversation({
         verify(epoch);
         if (previous && !sameSource) {
           search(false);
+          find(undefined);
           showOutline([]);
           showFiles(false);
           preview(undefined);
@@ -748,7 +800,7 @@ export function Conversation({
       !loadingPage &&
       !pageError &&
       !document.hidden &&
-      (joining || scroll.fill(area))
+      (joining || (finding === undefined && scroll.fill(area)))
     )
       void loadEarlier();
   }, [h, cursor, joining, offline, stale, loadingPage, pageError]);
@@ -786,6 +838,39 @@ export function Conversation({
   const turns = useMemo(() => buildTurns(all, active), [all, active]);
   const liveTurn = active ? turns.find((turn) => turn.live) : undefined;
   const recordTurn = recording ? findTurn(turns, recordPin.current) : undefined;
+  const historySearch = canFind && !offline && !stale;
+  function beginFind() {
+    if (historySearch) {
+      search(true);
+      return;
+    }
+    const area = list.current;
+    if (!area?.querySelector(bubbleSelector)) return;
+    const selected = window.getSelection();
+    const bubble = selected?.anchorNode?.parentElement?.closest(bubbleSelector);
+    const inChat = bubble && area.contains(bubble) && bubble.contains(selected?.focusNode ?? null);
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    find(inChat && selected ? selected.toString().trim().slice(0, 256) : '');
+  }
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      const area = list.current;
+      if (
+        !area?.clientHeight || e.defaultPrevented || e.isComposing || e.keyCode === 229 ||
+        e.altKey || e.shiftKey || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'f' ||
+        document.querySelector('dialog[open]') || document.activeElement?.closest('.record')
+      ) return;
+      if (finding === undefined && !historySearch && !area.querySelector(bubbleSelector)) return;
+      e.preventDefault();
+      if (finding !== undefined) {
+        const input = area.closest('.chatMain')?.querySelector<HTMLInputElement>('.chatFind input');
+        input?.focus();
+        input?.select();
+      } else beginFind();
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  });
   useEffect(() => {
     if (recordTurn) for (const id of recordTurn.ids) recordPin.current.add(id);
     else if (recording && h) setRecording(0);
@@ -906,11 +991,6 @@ export function Conversation({
             )}
           </small>
         </div>
-        {newChat && (
-          <button className="subtle" aria-label="新对话" title="新对话" onClick={newChat}>
-            <SquarePen />
-          </button>
-        )}
         <button
           className="subtle contentsButton"
           aria-label="对话目录"
@@ -923,52 +1003,63 @@ export function Conversation({
           <List />
           <span>目录</span>
         </button>
-        {canFind && (
-          <button
-            className="subtle"
-            disabled={offline || stale}
-            aria-label="查找聊天记录"
-            title="查找聊天记录"
-            onClick={() => search(true)}
-          >
-            <Search />
-          </button>
-        )}
-        {togglePin && (
-          <button
-            className="subtle pinChat"
-            aria-pressed={pinned}
-            title={(pinned ? '取消置顶' : '置顶对话') + (local && !agent.machine ? '' : '（仅本次访问）')}
-            aria-label={pinned ? '取消置顶' : '置顶对话'}
-            disabled={busy || offline}
-            onClick={() =>
-              action(async () => {
-                try {
-                  await togglePin();
-                } catch {
-                  warn('未能确认置顶状态，请刷新后重试。');
-                }
-              })
-            }
-          >
-            <Pin />
-          </button>
-        )}
-        {switchChat && (
-          <button
-            className="subtle"
-            title={t.direct === 'main' ? '其他会话' : '返回主对话'}
-            disabled={offline}
-            onClick={switchChat}
-          >
-            {t.direct === 'main' ? <HistoryIcon /> : <MessagesSquare />}
-            <span>{t.direct === 'main' ? '其他会话' : '主对话'}</span>
-          </button>
-        )}
-        <button className="subtle" title="交付物" onClick={() => showFiles(true)}>
-          <FolderOpen />
-          <span className="fileLabel">交付物</span>
+        <button
+          ref={findTrigger}
+          className={'subtle findChat' + (historySearch ? ' history' : '')}
+          aria-label={historySearch ? '查找聊天记录' : '查找当前对话'}
+          aria-keyshortcuts="Meta+F Control+F"
+          title={historySearch ? '查找聊天记录' : '查找已加载的消息'}
+          onClick={beginFind}
+        >
+          <Search />
         </button>
+        <HeaderTools>
+          {newChat && (
+            <button className="subtle" aria-label="新对话" title="新对话" onClick={newChat}>
+              <SquarePen />
+              <span className="menuLabel">新对话</span>
+            </button>
+          )}
+          {togglePin && (
+            <button
+              className="subtle pinChat"
+              aria-pressed={pinned}
+              title={(pinned ? '取消置顶' : '置顶对话') + (local && !agent.machine ? '' : '（仅本次访问）')}
+              aria-label={pinned ? '取消置顶' : '置顶对话'}
+              disabled={busy || offline}
+              onClick={() =>
+                action(async () => {
+                  try {
+                    await togglePin();
+                  } catch {
+                    warn('未能确认置顶状态，请刷新后重试。');
+                  }
+                })
+              }
+            >
+              <Pin />
+              <span className="menuLabel">{pinned ? '取消置顶' : '置顶对话'}</span>
+            </button>
+          )}
+          {switchChat && (
+            <button
+              className="subtle"
+              title={t.direct === 'main' ? '其他会话' : '返回主对话'}
+              disabled={offline}
+              onClick={switchChat}
+            >
+              {t.direct === 'main' ? <HistoryIcon /> : <MessagesSquare />}
+              <span>{t.direct === 'main' ? '其他会话' : '主对话'}</span>
+            </button>
+          )}
+          <button className="subtle" aria-label="交付物" title="交付物" onClick={() => showFiles(true)}>
+            <FolderOpen />
+            <span className="fileLabel">交付物</span>
+          </button>
+        </HeaderTools>
+        {finding !== undefined && list.current && (
+          <ChatFind area={list.current} initial={finding} locate={locate} close={endFind} />
+        )}
       </header>
       <div className="timelineWrap">
         <div
@@ -1358,7 +1449,13 @@ export function Conversation({
       {outline.length > 0 && <Outline entries={outline} close={() => showOutline([])} jump={jumpTo} />}
       {searching && canFind && (
         <Popup stable title="查找聊天记录" close={() => search(false)}>
-          <MessageSearch target={target} />
+          <MessageSearch target={target} inChat={list.current?.querySelector(bubbleSelector)
+            ? (query) => {
+                returnFocus.current = findTrigger.current;
+                search(false);
+                find(query);
+              }
+            : undefined} />
         </Popup>
       )}
       {file ? (

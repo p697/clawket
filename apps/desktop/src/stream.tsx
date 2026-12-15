@@ -151,7 +151,7 @@ export function PacedBubble({
 
   // The pacer holds back the last few characters; no empty bubble meanwhile.
   return (
-    <div className="bubble" dir="auto" ref={host} hidden={!shown.trim()}>
+    <div className="bubble" dir="auto" ref={host} hidden={!shown.trim()} data-live={live || shown !== text || undefined}>
       <Prose text={shown} />
     </div>
   );
