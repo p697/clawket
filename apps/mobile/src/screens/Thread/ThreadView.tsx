@@ -11,6 +11,8 @@ import { useReplyEntranceDelay } from '../../chat/useReplyEntranceDelay';
 import { messageTextRaise } from '../../chat/textCentering';
 import { SessionPreviewNotice, SessionPreviewFooter } from './components/SessionPreviewNotice';
 import { ThreadStarters } from './components/ThreadStarters';
+import { SwipeReply } from './components/SwipeReply';
+import { canSwipeToReply } from './replySwipe';
 import { useUiThreadFollow, type UiThreadFollow } from './useUiThreadFollow';
 import { useChatGeometryQa } from './useChatGeometryQa';
 import { ChatGeometryQaCell } from './ChatGeometryQaCell';
@@ -1370,6 +1372,7 @@ export function ThreadView({
   // The row renderer reads only stable values, so a streamed chunk that changes
   // one row does not hand every visible cell a new renderer.
   const hasMessageActions = Boolean(messageActions);
+  const quickReply = messageSelection ? undefined : messageActions?.onQuote;
   const queuedTapOpensActions = Boolean(messageActions && queuedMessageActions);
   // Rows ask whether their entrance is still to play without claiming it, so
   // a row that will move starts from its first frame and a played row never hides.
@@ -1452,6 +1455,7 @@ export function ThreadView({
           claimEntrance={claimEntrance}
           onOpenAttachments={onOpenAttachments}
           onLongPress={hasMessageActions ? handleMessageLongPress : undefined}
+          onQuickReply={quickReply}
           queuedTapOpensActions={queuedTapOpensActions}
           favorited={favoriteMessageIds?.has(item.message.id) ?? false}
           onResolveApproval={onResolveApproval}
@@ -1469,6 +1473,7 @@ export function ThreadView({
       handleMessageLongPress,
       hasMessageActions,
       mark,
+      quickReply,
       messageStatuses,
       openReceipt,
       queuedTapOpensActions,
@@ -2210,6 +2215,7 @@ type ThreadMessageTimelineItemProps = Readonly<{
   favorited: boolean;
   /** A queued bubble opens its actions on a plain tap as well. */
   queuedTapOpensActions?: boolean;
+  onQuickReply?: (message: UiMessage) => void;
   onResolveApproval?: ThreadViewProps['onResolveApproval'];
 }>;
 
@@ -2242,6 +2248,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
   onLongPress,
   favorited,
   queuedTapOpensActions = false,
+  onQuickReply,
   onResolveApproval,
   receipt,
   onOpenReceipt,
@@ -2340,6 +2347,9 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
         />
       </Pressable>
     );
+    if (actionable && canSwipeToReply(message, status)) {
+      content = <SwipeReply message={message} onReply={onQuickReply}>{content}</SwipeReply>;
+    }
   } else {
     return null;
   }

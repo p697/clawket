@@ -176,6 +176,8 @@ Help Center instructions must match the shipped CLI and navigation for both Open
 
 Follow [draft discovery](../../docs/4.0/desktop-web.md#找回草稿) in Roster and Search. Use `inboxSources` and `buildInbox` for current access, and `src/chat/draft-copy.ts` for the shared wording.
 
+The [quick reply gesture](../../docs/4.0/desktop-web.md#滑动引用) shares the long-press quote action. Keep the navigation edges and scrollable media available. Invalidate a gesture when FlashList recycles the row or its editor changes.
+
 Thread's [first message](../../docs/4.0/desktop-web.md#直接聊天和项目) uses `src/chat/conversation-starters.ts` on both clients. Keep suggestions in the empty overlay, outside the timeline and send pipeline.
 
 For [work records](../../docs/4.0/work-record.md), use `formatElapsedLabel` and `stepCountLabel` from `src/chat/turn-model.ts` on both clients.
