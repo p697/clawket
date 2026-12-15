@@ -173,7 +173,7 @@ jest.mock('react-native', () => {
     ...require('../../../__mocks__/native-animated'),
     DynamicColorIOS: (variants: unknown) => ({ dynamic: variants }),
     AppState: { currentState: 'active', addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
-    Keyboard: { dismiss: jest.fn() },
+    Keyboard: { dismiss: jest.fn(), isVisible: jest.fn(() => false), addListener: jest.fn(() => ({ remove: jest.fn() })) },
     AccessibilityInfo: { announceForAccessibility: jest.fn() },
     I18nManager: { isRTL: false },
     KeyboardAvoidingView: host('NativeKeyboardAvoidingView'),
@@ -769,6 +769,35 @@ describe('ThreadView', () => {
     expect(props.onChangeInput).not.toHaveBeenCalled();
     fireEvent(view.getByTestId('thread-screen-timeline'), 'scrollBeginDrag');
     expect(view.queryByTestId('thread-find-line', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it.each([false, true])('reveals a deep chapter hit once after the keyboard closes (reader already dragged: %s)', dragged => {
+    jest.useFakeTimers();
+    const keyboard = jest.mocked(Keyboard);
+    const body = '![map](https://example.test/map.png)\n\n' + '河边'.repeat(180) + 'Meet the Lantern keeper.';
+    const text = '## First\nOpening.\n## Second\n' + body;
+    const view = render(<ThreadView {...createProps({ messages: [{ id: 'answer', role: 'assistant', text }] })} />);
+    fireEvent.press(view.getByTestId('thread-screen-outline'));
+    fireEvent.changeText(view.getByTestId('thread-outline-search-input'), 'lantern');
+    fireEvent.press(view.getByText('Second'));
+    const reader = () => view.getByTestId('thread-outline-reading');
+    const measure = view.getByTestId('thread-find-measure', { includeHiddenElements: true });
+    expect(measure.props.children.props.markdown).toContain('![](#)');
+    expect(measure.props.children.props.markdown).not.toContain('example.test');
+    expect(view.getByTestId('thread-outline-section').props.markdown).toContain(body);
+    act(() => {
+      measure.props.onLayout({ nativeEvent: { layout: { height: 832 } } });
+      reader().props.onLayout({ nativeEvent: { layout: { height: 410 } } });
+    });
+    keyboard.isVisible.mockReturnValueOnce(true);
+    act(() => reader().props.onContentSizeChange(350, 902));
+    expect(reader().props.contentOffset).toBeUndefined();
+    const [event, hide] = keyboard.addListener.mock.calls.at(-1)!;
+    expect(event).toBe('keyboardDidHide');
+    if (dragged) act(() => reader().props.onScrollBeginDrag());
+    act(() => { hide({} as never); jest.advanceTimersByTime(20); });
+    expect(reader().props.contentOffset).toEqual(dragged ? undefined : { x: 0, y: 492 });
+    expect(mockScrollToIndex).not.toHaveBeenCalled();
   });
 
   it('honors read-only access and cancels delayed positioning for a locked or replaced source', async () => {

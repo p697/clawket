@@ -28,8 +28,11 @@ export function MarkdownHit({ markdown, end, markdownStyle, onPosition }: Props)
   }, []);
   const { color, lineHeight } = markdownStyle.paragraph;
   const height = Math.ceil(lineHeight * fontScale);
-  const prefix = markdown.slice(0, end);
-  const position = prefix ? top : 0;
+  // Never load a remote image for an invisible measurement. A local placeholder
+  // reserves the same fixed box. Treat reference or incomplete images as text.
+  const prefix = top === undefined ? markdown.slice(0, end)
+    .replace(/!\[[^[\]\n]*\]\([^()\n]*\)|!\[/g, token => token === '![' ? '!\\[' : '![](#)') : '';
+  const position = end ? top : 0;
   return (
     <View pointerEvents="none" accessible={false} accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>

@@ -1,7 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
-import { BottomSheetFlatList, BottomSheetScrollView, type BottomSheetScrollViewMethods } from '@gorhom/bottom-sheet';
-import { useReducedMotion } from 'react-native-reanimated';
+import { BottomSheetFlatList, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { Bookmark, MessageCircle, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
@@ -39,13 +38,10 @@ type Props = Readonly<{
 export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element {
   const { t } = useTranslation('chat');
   const { colors } = useConversationTheme();
-  const { fontSize } = useChatPresentation();
   const [visible, setVisible] = useState(true);
   const [query, setQuery] = useState('');
   const [selected, select] = useState<string>();
   const destination = useRef<OutlineDestination | undefined>(undefined);
-  const reader = useRef<BottomSheetScrollViewMethods>(null);
-  const reduceMotion = useReducedMotion();
   // A native sheet can finish dismissing after navigation. An identically
   // named row in a different conversation must never receive that jump.
   const mounted = useRef(false);
@@ -61,8 +57,6 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
   const selection = selected ? results.find(result => result.key === selected) : undefined;
   const section = selection?.entry;
   const target = selection && outlineDestination(selection, term);
-  const selectionMenu = useMarkdownSelectionMenu();
-  const markdownStyle = useMemo(() => createChatMarkdownStyle(colors, fontSize), [colors, fontSize]);
   const jump = (result: OutlineDestination) => {
     destination.current = result;
     Keyboard.dismiss();
@@ -72,7 +66,7 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
   const inThread = t('View in thread', { ns: 'common' });
   return (
     <Sheet visible={visible} title={t('Chat outline')} testID="thread-outline-sheet"
-      snapPoints={SNAP_POINTS}
+      snapPoints={SNAP_POINTS} initialIndex={SNAP_POINTS.length - 1}
       onClose={() => setVisible(false)}
       onAfterClose={() => {
         if (mounted.current) onDone(destination.current);
@@ -89,22 +83,8 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
         </View>
       ) : undefined}>
       {section?.section && target ? (
-        <BottomSheetScrollView ref={reader} key={selected} contentContainerStyle={styles.reading} testID="thread-outline-reading">
-          <View>
-            <EnrichedMarkdownText
-              testID="thread-outline-section" flavor={getChatMarkdownFlavor()}
-              markdown={section.section} markdownStyle={markdownStyle}
-              textBreakStrategy={CHAT_MARKDOWN_BREAK_STRATEGY} onLinkPress={openChatMarkdownLink}
-              selectable selectionMenuConfig={selectionMenu}
-            />
-            {term && selection?.at !== undefined ? (
-              <MarkdownHit markdown={section.section} end={target.end - section.offset} markdownStyle={markdownStyle}
-                onPosition={top => {
-                  if (top > Space.xxl * 2) reader.current?.scrollTo({ y: top - Space.xxl * 2, animated: !reduceMotion });
-                }} />
-            ) : null}
-          </View>
-        </BottomSheetScrollView>
+        <SectionReader key={selected} markdown={section.section}
+          end={term && selection?.at !== undefined ? target.end - section.offset : undefined} />
       ) : (
         <>
           <View style={styles.search}>
@@ -158,6 +138,55 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
         </>
       )}
     </Sheet>
+  );
+}
+
+// The sheet locks its scroll view while restoring from the search keyboard.
+// Set one initial offset after the text, footer and viewport have laid out.
+// A drag or Back wins over a delayed keyboard or native layout callback.
+function SectionReader({ markdown, end }: { markdown: string; end?: number }) {
+  const { colors } = useConversationTheme();
+  const { fontSize } = useChatPresentation();
+  const selectionMenu = useMarkdownSelectionMenu();
+  const markdownStyle = useMemo(() => createChatMarkdownStyle(colors, fontSize), [colors, fontSize]);
+  const [top, setTop] = useState(0);
+  const [viewport, setViewport] = useState(0);
+  const [content, setContent] = useState(0);
+  const [offset, setOffset] = useState<{ x: number; y: number }>();
+  const dragged = useRef(false);
+  React.useEffect(() => {
+    const context = Space.xxl * 2;
+    if (offset || !viewport || content < top || top <= Math.max(context, viewport - context)) return;
+    let frame: number | undefined;
+    const reveal = () => {
+      frame = requestAnimationFrame(() => {
+        if (!dragged.current) setOffset({ x: 0, y: Math.min(top - context, Math.max(0, content - viewport)) });
+      });
+    };
+    const listener = Keyboard.isVisible() ? Keyboard.addListener('keyboardDidHide', reveal) : undefined;
+    if (!listener) reveal();
+    return () => {
+      listener?.remove();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [content, offset, top, viewport]);
+  return (
+    <BottomSheetScrollView contentContainerStyle={styles.reading} testID="thread-outline-reading"
+      contentOffset={offset} onScrollBeginDrag={() => { dragged.current = true; }}
+      onLayout={event => setViewport(event.nativeEvent.layout.height)}
+      onContentSizeChange={(_, height) => setContent(height)}>
+      <View>
+        <EnrichedMarkdownText
+          testID="thread-outline-section" flavor={getChatMarkdownFlavor()}
+          markdown={markdown} markdownStyle={markdownStyle}
+          textBreakStrategy={CHAT_MARKDOWN_BREAK_STRATEGY} onLinkPress={openChatMarkdownLink}
+          selectable selectionMenuConfig={selectionMenu}
+        />
+        {end !== undefined ? (
+          <MarkdownHit markdown={markdown} end={end} markdownStyle={markdownStyle} onPosition={setTop} />
+        ) : null}
+      </View>
+    </BottomSheetScrollView>
   );
 }
 
