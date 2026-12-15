@@ -173,6 +173,14 @@ it('folds short-character multiline messages and updates only the affected row',
   expect(view.getByTestId('user-message-text-prompt').props.numberOfLines).toBeUndefined();
 });
 
+it('keeps a folded message compact when opening its author or browsing without a text hit', () => {
+  const find = { start: 0, end: 0, inverse: 'black', onPosition: jest.fn() };
+  const view = render(<UserMessageText {...props()} find={find} />);
+  measure(view, 7);
+  expect(view.getByTestId('user-message-toggle-prompt').props.accessibilityState.expanded).toBe(false);
+  expect(view.queryByTestId('user-message-hit')).toBeNull();
+});
+
 it('locates repeated hits inside the displayed quote and the comment despite their independent layout', () => {
   const text = '🌿 Park\r\n> First\r\n> Park walk\r\n\r\nPark again';
   const onPosition = jest.fn();

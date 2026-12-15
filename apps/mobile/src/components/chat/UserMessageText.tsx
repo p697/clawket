@@ -88,7 +88,7 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
   // Expand this one message once. A reader's later collapse takes precedence.
   const revealed = useRef<((top: number) => void) | null>(null);
   useLayoutEffect(() => {
-    if (!find || !disclosure?.long || revealed.current === find.onPosition) return;
+    if (!find || find.end <= find.start || !disclosure?.long || revealed.current === find.onPosition) return;
     revealed.current = find.onPosition;
     if (!disclosure.expanded) store.write(id, { ...disclosure, expanded: true });
   }, [disclosure, find, id, store]);
