@@ -1,4 +1,5 @@
 import { isIncomingParticipant, messageSenderLabel } from '../../chat/messageAttribution';
+import { nextFence } from '../../utils/markdown-fence';
 import type { ThreadTimelineItem } from './model';
 
 export type OutlineEntry = Readonly<{
@@ -42,11 +43,9 @@ export function replyHeadings(text: string): Heading[] {
   const candidates = /^ {0,3}(`{3,}|~{3,}|#{1,6}(?=[\t ]))(.*)$/gm;
   for (let match = candidates.exec(text); match; match = candidates.exec(text)) {
     const [, mark, rest] = match;
-    if (fence) {
-      if (mark.startsWith(fence) && !rest.trim()) fence = '';
-    } else if (mark[0] !== '#') {
-      if (mark[0] !== '`' || !rest.includes('`')) fence = mark;
-    } else {
+    if (mark[0] !== '#') {
+      fence = nextFence(fence, mark, rest);
+    } else if (!fence) {
       const title = rest.replace(/[\t ]+#+[\t ]*$/, '').trim();
       if (title) headings.push({ offset: match.index, title });
     }

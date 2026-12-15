@@ -1,5 +1,6 @@
 import {
   createStreamTextPacer,
+  emitStrideForLength,
   fallbackSegmentEnds,
   HOLD_BACK_CHARS,
   MAX_BACKLOG_CHARS,
@@ -7,6 +8,10 @@ import {
 } from './streamTextPacer';
 
 const TICK_MS = 33;
+
+it('uses the same publish stride at each reply length boundary', () => {
+  expect([0, 1999, 2000, 6000, 6001].map(emitStrideForLength)).toEqual([1, 1, 2, 2, 3]);
+});
 
 type Harness = {
   pacer: ReturnType<typeof createStreamTextPacer>;
@@ -65,6 +70,23 @@ function expectCleanWordCuts(outputs: string[], full: string): void {
 }
 
 describe('createStreamTextPacer', () => {
+  it('can park a frame loop while waiting for more words without ending the stream', () => {
+    const pacer = createStreamTextPacer();
+    pacer.setTarget('Hello', true);
+    expect(pacer.canAdvance()).toBe(false);
+    expect(pacer.isSettled()).toBe(false);
+    pacer.setTarget('Hello, have a wonderful day.', true);
+    expect(pacer.canAdvance()).toBe(true);
+    for (let ms = 0; ms < 1500; ms += TICK_MS) pacer.tick(ms);
+    expect(pacer.canAdvance()).toBe(false);
+    expect(pacer.isSettled()).toBe(false);
+    pacer.setTarget('Hello, have a wonderful day.', false);
+    expect(pacer.canAdvance()).toBe(true);
+    for (let ms = 1500; ms < 3000; ms += TICK_MS) pacer.tick(ms);
+    expect(pacer.canAdvance()).toBe(false);
+    expect(pacer.isSettled()).toBe(true);
+  });
+
   describe('prefix advancement', () => {
     it('advances through streamed text as monotonic prefixes and reaches the full text', () => {
       const full =

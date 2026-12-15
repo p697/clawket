@@ -1,11 +1,11 @@
 /* The message author is the same in both layouts. Deciding from the
    rendered Markdown keeps quoted headings and fenced code out of the index. */
-.reply:is(.long, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) {
+.reply:is(.long, .structured, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) {
   width: 100%;
   max-width: min(100%, 672px);
   margin-block-start: 18px;
 }
-.reply:is(.long, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) > .bubble {
+.reply:is(.long, .structured, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) > .bubble {
   background: transparent;
   width: 100%;
   padding: 3px 0;
@@ -15,7 +15,7 @@
 }
 /* A long reply keeps its time and actions on a line of its own below the
    text, where they never cover the next message. */
-.reply:is(.long, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) > .tools {
+.reply:is(.long, .structured, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) > .tools {
   position: static;
   margin-inline-start: -7px;
   padding: 0;
@@ -87,7 +87,7 @@
   }
 }
 @container chat (max-width: 769px) {
-  .reply:is(.long, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) .more {
+  .reply:is(.long, .structured, :has(> .bubble > :is(h1, h2, h3, h4, h5, h6) ~ :is(h1, h2, h3, h4, h5, h6))) .more {
     inset-inline-start: auto;
     inset-inline-end: 0;
     background: var(--surfaceFloating);

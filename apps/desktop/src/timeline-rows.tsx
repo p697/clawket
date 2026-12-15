@@ -17,6 +17,7 @@ import type { History, HistoryMessage } from './model';
 import { Prose } from './elements';
 import { shortTime, shortDay } from './inbox';
 import { PacedBubble, type StreamSeed } from './stream';
+import { startsWithHeading } from '../../mobile/src/chat/streamMarkdown';
 import { THREAD_TIME_GAP_MS, formatThreadTimestamp } from '../../mobile/src/screens/Thread/timestamps';
 import { timeLineBefore, type TimeCursor } from './rhythm';
 import type { Turn } from './work';
@@ -31,7 +32,9 @@ export type WorkLayout = {
   earlier: boolean;
 };
 
-export const readingClass = (text: string) => (text.length >= 560 ? 'reply long' : 'reply');
+// Keep the outline threshold independent of how the first line is laid out.
+export const readingClass = (text: string) =>
+  text.length >= 560 ? 'reply long' : startsWithHeading(text) ? 'reply structured' : 'reply';
 
 export type FilePart = NonNullable<ChatMessage['attachments']>[number];
 export function Thumbnail({ item, open }: { item: FilePart; open: () => void }) {

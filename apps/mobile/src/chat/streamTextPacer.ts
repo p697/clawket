@@ -23,6 +23,8 @@ export type StreamTextPacer = {
   tick: (nowMs: number) => string;
   /** True once streaming ended and the shown text fully caught up. */
   isSettled: () => boolean;
+  /** True if the clock alone can still reveal another word. */
+  canAdvance: () => boolean;
 };
 
 export type StreamTextPacerOptions = {
@@ -31,6 +33,22 @@ export type StreamTextPacerOptions = {
   /** Test hook: force the non-`Intl.Segmenter` fallback segmentation. */
   disableIntlSegmenter?: boolean;
 };
+
+export const SMOOTHED_STREAM_TEXT_TICK_MS = 33;
+
+// Every published update makes the Markdown renderer re-parse the full
+// text (O(N) per update), so publishing at 30Hz multiplies into heavy UI work
+// on long texts. Publishes are therefore decimated by target length
+// while the pacer still ticks every interval, keeping pacing state accurate:
+// short texts publish every tick, medium every 2nd, longer every 3rd.
+const EMIT_EVERY_TICK_MAX_CHARS = 2_000;
+const EMIT_EVERY_SECOND_TICK_MAX_CHARS = 6_000;
+
+export function emitStrideForLength(targetLength: number): number {
+  if (targetLength < EMIT_EVERY_TICK_MAX_CHARS) return 1;
+  if (targetLength <= EMIT_EVERY_SECOND_TICK_MAX_CHARS) return 2;
+  return 3;
+}
 
 // Sliding-window length for the arrival-rate estimate.
 const RATE_WINDOW_MS = 2_000;
@@ -332,5 +350,10 @@ export function createStreamTextPacer(options: StreamTextPacerOptions = {}): Str
     return shownPrefix();
   }
 
-  return { setTarget, tick, isSettled };
+  return {
+    setTarget,
+    tick,
+    isSettled,
+    canAdvance: () => shownLength < (streaming ? finalizedUpTo : target.length),
+  };
 }

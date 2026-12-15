@@ -6,12 +6,8 @@ jest.mock('react-native-reanimated', () => ({
   useReducedMotion: () => mockUseReducedMotion(),
 }));
 
-import {
-  EMIT_EVERY_SECOND_TICK_MAX_CHARS,
-  EMIT_EVERY_TICK_MAX_CHARS,
-  SMOOTHED_STREAM_TEXT_TICK_MS,
-  useSmoothedStreamText,
-} from './useSmoothedStreamText';
+import { emitStrideForLength, SMOOTHED_STREAM_TEXT_TICK_MS } from './streamTextPacer';
+import { useSmoothedStreamText } from './useSmoothedStreamText';
 
 type HookProps = {
   text: string;
@@ -126,6 +122,31 @@ describe('useSmoothedStreamText', () => {
     clearIntervalSpy.mockRestore();
   });
 
+  it('pauses between chunks and resumes even if the only change is committing the held word', () => {
+    const { result, rerender } = renderSmoothedStreamText({ text: '', streaming: true });
+    expect(jest.getTimerCount()).toBe(0);
+    rerender({ text: 'Short', streaming: true });
+    expect(jest.getTimerCount()).toBe(0);
+    const line = 'Short breaks should not keep waking a phone up.';
+    rerender({ text: line, streaming: true });
+    expect(jest.getTimerCount()).toBe(1);
+    act(() => { jest.advanceTimersByTime(3_000); });
+    const partial = result.current;
+    expect(partial.length).toBeGreaterThan(0);
+    expect(partial.length).toBeLessThan(line.length);
+    expect(jest.getTimerCount()).toBe(0);
+    const next = line + ' It can wait for the next word.';
+    rerender({ text: next, streaming: true });
+    act(() => { jest.advanceTimersByTime(3_000); });
+    expect(result.current.startsWith(partial)).toBe(true);
+    expect(result.current.length).toBeGreaterThan(partial.length);
+    expect(jest.getTimerCount()).toBe(0);
+    rerender({ text: next, streaming: false });
+    act(() => { jest.advanceTimersByTime(3_000); });
+    expect(result.current).toBe(next);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   it('snaps instantly when the row is recycled onto a different settled message', () => {
     const streamingText = 'Streaming answer number one that is fairly long already';
     const { result, rerender } = renderSmoothedStreamText({
@@ -155,14 +176,14 @@ describe('useSmoothedStreamText', () => {
     const tail = ' word'.repeat(78);
 
     const shortSeed = 'seed '.repeat(20).trim();
-    expect(shortSeed.length + tail.length).toBeLessThan(EMIT_EVERY_TICK_MAX_CHARS);
+    expect(emitStrideForLength(shortSeed.length + tail.length)).toBe(1);
     const short = renderSmoothedStreamText({ text: shortSeed, streaming: true });
     short.rerender({ text: shortSeed + tail, streaming: true });
     const shortChanges = runTicksCountingChanges(short.result, 30);
     short.unmount();
 
     const longSeed = 'seed '.repeat(1_400).trim();
-    expect(longSeed.length + tail.length).toBeGreaterThan(EMIT_EVERY_SECOND_TICK_MAX_CHARS);
+    expect(emitStrideForLength(longSeed.length + tail.length)).toBe(3);
     const long = renderSmoothedStreamText({ text: longSeed, streaming: true });
     long.rerender({ text: longSeed + tail, streaming: true });
     const longChanges = runTicksCountingChanges(long.result, 30);
@@ -179,7 +200,7 @@ describe('useSmoothedStreamText', () => {
     const { result, rerender } = renderSmoothedStreamText({ text: seed, streaming: true });
 
     const extended = `${seed}${' tail'.repeat(20)}`;
-    expect(extended.length).toBeGreaterThan(EMIT_EVERY_SECOND_TICK_MAX_CHARS);
+    expect(emitStrideForLength(extended.length)).toBe(3);
     rerender({ text: extended, streaming: true });
     act(() => {
       jest.advanceTimersByTime(SMOOTHED_STREAM_TEXT_TICK_MS * 3);

@@ -3,11 +3,21 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { withoutAppDirectives } from '../src/directives';
 import { Prose } from '../src/elements';
+import { PacedBubble } from '../src/stream';
+import { readingClass } from '../src/timeline-rows';
 import { previewText } from '../src/inbox';
 import { withoutDirectiveRows } from '../src/transcript';
 import type { HistoryMessage } from '../src/model';
 
 const html = (text: string, match?: string) => renderToStaticMarkup(createElement(Prose, { text, match }));
+
+it('keeps a heading-led reply on the same reading column without inventing a long transcript', () => {
+  const title = '## 周末出行';
+  expect(readingClass(title)).toBe('reply structured');
+  expect(readingClass(title + '\n\n带伞。\n\n## 回程')).toBe('reply structured');
+  expect(readingClass('> ' + title)).toBe('reply');
+  expect(readingClass(title + '\n' + '字'.repeat(560))).toBe('reply long');
+});
 
 // The reply that rendered as one run of pipes before GFM parsing.
 const reply = [
@@ -27,6 +37,30 @@ const reply = [
 ].join('\n');
 
 describe('Prose', () => {
+  it('renders an incomplete live prefix without changing the saved seed or exposing a link target', () => {
+    for (const [prefix, output] of [
+      ['**9:00', '<strong>9:00</strong>'],
+      ['请看 `order_id', '<code>order_id</code>'],
+      ['看[说明](https://example.invalid/incomplete', '看说明'],
+    ]) {
+      const seed = { current: { open: true, text: prefix } };
+      const out = renderToStaticMarkup(createElement(PacedBubble, { text: prefix, live: true, seed }));
+      expect(out).toContain(output);
+      expect(out).not.toContain('example.invalid');
+      expect(seed.current.text).toBe(prefix);
+    }
+    expect(html('**9:00')).toContain('**9:00');
+  });
+
+  it('drains a settled answer from the live source prefix without replaying it from an empty bubble', () => {
+    const seed = { current: { open: true, text: '时间是 **9:00' } };
+    const text = '时间是 **9:00**，在花店见。';
+    const out = renderToStaticMarkup(createElement(PacedBubble, { live: false, text, seed }));
+    expect(out).toContain('时间是 <strong>9:00</strong>');
+    expect(out).not.toContain('在花店见');
+    expect(html(text)).toContain('在花店见');
+  });
+
   it('renders GitHub-flavored tables, task lists and strikethrough', () => {
     const out = html(reply);
     expect(out).toContain('<div class="table"><table>');

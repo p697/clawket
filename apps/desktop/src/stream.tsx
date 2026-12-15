@@ -1,73 +1,72 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { createStreamTextPacer, type StreamTextPacer } from '../../mobile/src/chat/streamTextPacer';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { streamMarkdown } from '../../mobile/src/chat/streamMarkdown';
+import {
+  createStreamTextPacer,
+  emitStrideForLength,
+  MAX_BACKLOG_CHARS,
+  SMOOTHED_STREAM_TEXT_TICK_MS,
+} from '../../mobile/src/chat/streamTextPacer';
 import { Prose } from './elements';
 
-/**
- * What the live reply last showed. The saved reply that replaces it keeps
- * draining from there instead of jumping to its full text.
- */
+/** Only raw text crosses from the live bubble to its saved replacement. */
 export type StreamSeed = { text: string; open: boolean };
 
-const reduced = () =>
-  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const preference = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+const reduced = () => !!preference?.matches;
+function listen(changed: () => void) {
+  preference?.addEventListener('change', changed);
+  return () => preference?.removeEventListener('change', changed);
+}
 
-// Newly shown words fade in over three steps, painted with the CSS Custom
-// Highlight API so the rendered Markdown and its selection stay untouched.
-const FADE_MS = 260;
+// Keep the native tail's quarter-second rhythm. Rebind ranges only when
+// Markdown changes the DOM, never three full text walks on every frame.
+const FADE_MS = 250;
 const STEPS = ['ck-fresh-1', 'ck-fresh-2', 'ck-fresh-3'] as const;
-type Fresh = { start: number; end: number; at: number };
-const painters = new Set<(now: number) => Range[][]>();
+type Fresh = { start: number; end: number; at: number; range: Range };
+const painters = new Set<Fresh[]>();
 let frame = 0;
 function paint(now: number) {
   const buckets: Range[][] = STEPS.map(() => []);
-  for (const painter of painters) painter(now).forEach((ranges, i) => buckets[i].push(...ranges));
+  for (const spans of painters) {
+    while (spans.length && now - spans[0].at >= FADE_MS) spans.shift();
+    if (!spans.length) painters.delete(spans);
+    for (const span of spans) {
+      const step = Math.max(0, Math.floor(((now - span.at) / FADE_MS) * STEPS.length));
+      buckets[step].push(span.range);
+    }
+  }
   STEPS.forEach((name, i) => {
     if (buckets[i].length) CSS.highlights.set(name, new Highlight(...buckets[i]));
     else CSS.highlights.delete(name);
   });
   frame = painters.size ? requestAnimationFrame(paint) : 0;
 }
-function schedule() {
-  if (!frame && typeof CSS !== 'undefined' && 'highlights' in CSS) frame = requestAnimationFrame(paint);
-}
 
-/** Map character offsets of the element's text to one range per fresh span. */
-function rangesFor(el: HTMLElement, spans: Fresh[]): Range[] {
-  const out: Range[] = [];
+/** Each appended span uses rendered character offsets, never Markdown offsets. */
+function bindTail(el: HTMLElement, spans: Fresh[]) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   let offset = 0;
   let index = 0;
-  let open: Range | undefined;
   for (
     let node = walker.nextNode() as Text | null;
     node && index < spans.length;
     node = walker.nextNode() as Text | null
   ) {
-    const length = node.data.length;
+    const end = offset + node.length;
     while (index < spans.length) {
-      const { start, end } = spans[index];
-      if (!open && start < offset + length) {
-        open = document.createRange();
-        open.setStart(node, Math.max(0, start - offset));
-      }
-      if (open && end <= offset + length) {
-        open.setEnd(node, Math.max(0, end - offset));
-        out.push(open);
-        open = undefined;
-        index++;
-        continue;
-      }
-      break;
+      const span = spans[index];
+      if (span.start >= offset && span.start < end) span.range.setStart(node, span.start - offset);
+      if (span.end > end) break;
+      span.range.setEnd(node, span.end - offset);
+      index++;
     }
-    offset += length;
+    offset = end;
   }
-  return out;
 }
 
 /**
- * A reply bubble whose Markdown is revealed at the arrival rate, word by word,
- * with the mobile pacer. `live` ends the stream; the text then drains at
- * catch-up speed. Reduced motion shows text as it arrives.
+ * A reply arriving in chunks flows into its saved bubble without replaying
+ * the words already shown. The pacer keeps its state across incoming snapshots.
  */
 export function PacedBubble({
   text,
@@ -79,80 +78,107 @@ export function PacedBubble({
   seed: RefObject<StreamSeed>;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const state = useRef<{ pacer: StreamTextPacer; known: number; fresh: Fresh[] } | undefined>(undefined);
-  if (!state.current) {
+  const still = useSyncExternalStore(listen, reduced, reduced);
+  const [state] = useState(() => {
     // A reply already under way when the chat opens starts where it is.
     const from =
       seed.current.open && text.startsWith(seed.current.text)
         ? seed.current.text
-        : live && text.length > 120
+        : still || (live && text.length > 120)
           ? text
           : '';
-    state.current = {
+    return {
       pacer: createStreamTextPacer({ initialText: from }),
-      known: from ? -1 : 0,
-      fresh: [],
+      published: from,
+      known: from ? undefined : '',
+      fresh: [] as Fresh[],
+      last: -Infinity,
+      delay: 0,
+      frame: 0,
     };
-  }
-  const { pacer } = state.current;
-  const still = reduced();
-  pacer.setTarget(text, !still);
-  if (!live || still) pacer.setTarget(text, false);
-  const [shown, show] = useState(() => (still ? text : pacer.tick(performance.now())));
+  });
+  const [paced, show] = useState(state.published);
+  // A replacement can arrive after reconnect. Never flash the old answer.
+  const shown = still || !text.startsWith(paced) ? text : paced;
+  const animating = live || shown !== text;
+  const next = text[shown.length];
+  const markdown = useMemo(() => streamMarkdown(shown, animating, next), [shown, animating, next]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (still) {
+      cancelAnimationFrame(state.frame);
+      state.frame = 0;
+      state.pacer = createStreamTextPacer({ initialText: text });
+      state.published = text;
+      seed.current = { text, open: false };
       show(text);
       return;
     }
-    let next = 0;
+    const { pacer } = state;
+    // Start the last snapshot as an append so a newly mounted final bubble
+    // catches up from the previous bubble's prefix, then release the buffer.
+    pacer.setTarget(text, true);
+    if (!live) pacer.setTarget(text, false);
+    state.delay = SMOOTHED_STREAM_TEXT_TICK_MS * emitStrideForLength(text.length);
+    if (state.frame) return;
     const step = (now: number) => {
       const value = pacer.tick(now);
-      show(value);
-      seed.current.text = value;
-      seed.current.open = !pacer.isSettled();
-      if (!pacer.isSettled()) next = requestAnimationFrame(step);
+      const done = pacer.isSettled();
+      if (done || now - state.last >= state.delay || !value.startsWith(state.published)) {
+        if (state.published !== value) {
+          state.last = now;
+          state.published = value;
+          show(value);
+        }
+        seed.current = { text: value, open: !done };
+      }
+      // A paused stream may be holding only an unfinished word. Wait for its
+      // next snapshot without polling an idle renderer.
+      state.frame = pacer.canAdvance() || value !== state.published ? requestAnimationFrame(step) : 0;
     };
-    next = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(next);
-  }, [text, live, still, pacer, seed]);
+    state.frame = requestAnimationFrame(step);
+  }, [text, live, still, state, seed]);
+  useLayoutEffect(
+    () => () => {
+      cancelAnimationFrame(state.frame);
+      state.frame = 0;
+    },
+    [state],
+  );
 
-  const painter = useRef<(now: number) => Range[][]>(undefined);
-  painter.current ??= (now: number) => {
-    const s = state.current!;
-    s.fresh = s.fresh.filter((f) => now - f.at < FADE_MS);
-    const el = host.current;
-    if (!s.fresh.length || !el) {
-      painters.delete(painter.current!);
-      return [];
-    }
-    return STEPS.map((_, i) =>
-      rangesFor(
-        el,
-        s.fresh.filter(
-          (f) => Math.min(STEPS.length - 1, Math.floor(((now - f.at) / FADE_MS) * STEPS.length)) === i,
-        ),
-      ),
-    );
-  };
   useLayoutEffect(() => {
     const el = host.current;
-    const s = state.current;
-    if (!el || !s || still) return;
-    const length = el.textContent?.length ?? 0;
-    if (s.known >= 0 && length > s.known) {
-      s.fresh.push({ start: s.known, end: length, at: performance.now() });
-      painters.add(painter.current!);
-      schedule();
+    if (!el || typeof CSS === 'undefined' || !('highlights' in CSS) || typeof Highlight === 'undefined')
+      return;
+    const next = el.textContent || '';
+    const { fresh, known } = state;
+    state.known = next;
+    if (
+      still ||
+      known === undefined ||
+      !next.startsWith(known) ||
+      next.length - known.length > MAX_BACKLOG_CHARS
+    ) {
+      fresh.length = 0;
+      return;
     }
-    s.known = length;
-  }, [shown, still]);
-  useEffect(() => () => void painters.delete(painter.current!), []);
+    if (next.length > known.length)
+      fresh.push({
+        start: known.length,
+        end: next.length,
+        at: performance.now(),
+        range: document.createRange(),
+      });
+    if (!fresh.length) return;
+    bindTail(el, fresh);
+    painters.add(fresh);
+    if (!frame) frame = requestAnimationFrame(paint);
+    return () => void painters.delete(fresh);
+  }, [markdown, still, state]);
 
-  // The pacer holds back the last few characters; no empty bubble meanwhile.
   return (
-    <div className="bubble" dir="auto" ref={host} hidden={!shown.trim()} data-live={live || shown !== text || undefined}>
-      <Prose text={shown} />
+    <div className="bubble" dir="auto" ref={host} hidden={!markdown.trim()} data-live={animating || undefined}>
+      <Prose text={markdown} />
     </div>
   );
 }

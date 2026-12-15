@@ -47,7 +47,7 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import remend from 'remend';
+import { startsWithHeading, streamMarkdown } from '../../chat/streamMarkdown';
 import type { Capabilities, SessionDescriptor } from '@clawket/agent-protocol';
 import {
   PanelLeft,
@@ -183,25 +183,6 @@ import { useSmoothedStreamText } from '../../chat/useSmoothedStreamText';
 import { useStreamingSettleHold } from '../../chat/useStreamingSettleHold';
 
 const THREAD_MARKDOWN_FLAVOR = getChatMarkdownFlavor();
-// Terminates markdown syntax that is still open while tokens stream in, so a
-// half-typed `**bold` or `` `code `` never flickers between literal and styled.
-// Escapes that rewrite already complete text stay off: they would render the
-// streamed reply differently from the settled one (`- > 25` as text, then as
-// a quote) and make it change style and height the moment it ends.
-const STREAMING_REMEND_OPTIONS = {
-  bold: true,
-  italic: true,
-  boldItalic: true,
-  strikethrough: true,
-  links: true,
-  linkMode: 'text-only' as const,
-  images: true,
-  inlineCode: true,
-  katex: false,
-  setextHeadings: true,
-  comparisonOperators: false,
-  singleTilde: false,
-};
 /** Execution summaries outgrow the screen: the run sheet scrolls inside fixed detents. */
 const RUN_RESULT_SNAP_POINTS: string[] = ['68%', '92%'];
 const EMPTY_RUN_CARDS: ReadonlyArray<ThreadRunCard> = Object.freeze([]);
@@ -2846,21 +2827,19 @@ function AssistantBubble({
   // word, and at completion, when a reply that showed no words yet arrives
   // whole and the pacer publishes it a commit later (device check
   // 2026-10-01: the empty bubble, clock and tail flashed for about 30 ms).
-  const thinking = textAnimating && pacedText.trim().length === 0;
   // The final words land while the view is still in streaming mode; the mode
   // switch follows in a commit that leaves the text alone.
   const streamingAnimation = useStreamingSettleHold(textAnimating, message.renderKey ?? message.id);
-  const displayText = useMemo(() => {
-    if (!textAnimating) return message.text;
-    // No synthetic cursor: the native view animates only truly appended tail
-    // content, so a trailing glyph would absorb the fade and hide the effect.
-    return remend(pacedText, STREAMING_REMEND_OPTIONS);
-  }, [message.text, pacedText, textAnimating]);
+  const displayText = useMemo(
+    () => streamMarkdown(textAnimating ? pacedText : message.text, textAnimating, message.text[pacedText.length]),
+    [message.text, pacedText, textAnimating],
+  );
 
   // Until the first words show the reply draws nothing: the header and the
   // work dock say the Agent is working (owner decision 2026-10-05).
-  if (thinking) return null;
-  const reading = plainMono && appearance.bubbles.style === 'solid' && readingReply(displayText);
+  if (textAnimating && !displayText.trim()) return null;
+  const reading = plainMono && appearance.bubbles.style === 'solid'
+    && (startsWithHeading(message.text) || readingReply(displayText));
 
   return (
     <View>
