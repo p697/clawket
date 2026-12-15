@@ -105,6 +105,7 @@ if (!process.versions.electron) {
     const gap = { role: 'assistant', content: 'before reset', __openclaw: { id: 'gap' } };
     const cut = { role: 'system', content: 'Reset', __openclaw: { id: 'cut', kind: 'reset' } };
     let messages = [old],
+      sessionId = 'test',
       sends = 0,
       unconfirmed,
       updatedAt,
@@ -141,7 +142,7 @@ if (!process.versions.electron) {
           assert.equal(params.sessionKey, key);
           if (params.messageId) assert.equal(params.messageId, 'gap');
           payload = {
-            sessionId: 'test',
+            sessionId,
             key,
             hasMore: false,
             messages: params.messageId ? [old, gap] : messages.slice(),
@@ -457,6 +458,27 @@ if (!process.versions.electron) {
     assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
     assert.equal(sends, 2);
     assert(unconfirmed);
+    const refreshList = async () => {
+      await until("!!document.querySelector('.roster [aria-label=重新检查]:enabled')");
+      await script("document.querySelector('.roster [aria-label=重新检查]').click()");
+    };
+    // Same catalog key, different underlying conversation. Do not ask this
+    // conversation about the old send or offer to clear both messages.
+    sessionId = 'replacement';
+    await refreshList();
+    await until("document.querySelector('.note.prior')?.textContent.includes('原对话的消息待确认')");
+    assert(await script("document.querySelector('.send').disabled"));
+    assert.equal(await script("document.querySelectorAll('.priorActions button').length"), 1);
+    await script("document.querySelector('.priorActions [aria-haspopup=dialog]').click()");
+    await until("document.querySelector('dialog[open] pre')?.textContent === 'check me'");
+    assert(await script("!document.querySelector('dialog[open]').textContent.includes('核对上一条')"));
+    await script("document.querySelector('dialog[open] .actions button').click()");
+    await until("document.querySelector('dialog[open] h2')?.textContent === '移除上一条暂存？'");
+    sessionId = 'test';
+    await refreshList();
+    await until("!document.querySelector('dialog[open]') && !!document.querySelector('[aria-label=核对上一条]:enabled')");
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
+    assert.equal(sends, 2);
     messages.push({
       role: 'user',
       content: 'check me',
@@ -470,10 +492,6 @@ if (!process.versions.electron) {
     assert.equal(sends, 2);
     console.log('Desktop renderer: uncertain delivery, exact history receipt, no replay and next draft verified');
 
-    const refreshList = async () => {
-      await until("!!document.querySelector('.roster [aria-label=重新检查]:enabled')");
-      await script("document.querySelector('.roster [aria-label=重新检查]').click()");
-    };
     const appendReply = async (id, content) => {
       messages.push({ role: 'assistant', content, __openclaw: { id } });
       await refreshList();

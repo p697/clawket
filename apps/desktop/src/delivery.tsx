@@ -1,12 +1,51 @@
 import { useEffect, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Popup } from './elements';
-import type { DeliveryReview, Draft } from './outbox';
+import { outgoingText, type DeliveryReview, type Draft } from './outbox';
+
+export function ReplacedDraft({
+  draft,
+  blocked,
+  resolve,
+}: {
+  draft: Draft;
+  blocked: boolean;
+  resolve: (choice: 'use' | 'clear') => void;
+}) {
+  const [clearing, clear] = useState(false);
+  return (
+    <>
+      <div className="note prior">
+        <span role="status">对话已更换，请先核对草稿。</span>
+        <div className="priorActions">
+          <button disabled={blocked} onClick={() => resolve('use')}>
+            继续使用草稿
+          </button>
+          <button disabled={blocked} aria-haspopup="dialog" onClick={() => clear(true)}>
+            清除草稿
+          </button>
+        </div>
+      </div>
+      {clearing && (
+        <Popup title="清除这份草稿？" close={() => clear(false)}>
+          <p>草稿来自原来的对话，清除后无法恢复。</p>
+          {(draft.text || draft.quote) && <pre>{outgoingText(draft)}</pre>}
+          {draft.image && <p>含图片 · {draft.image.name || '附件'}</p>}
+          <div className="actions">
+            <button className="primary" onClick={() => clear(false)}>保留草稿</button>
+            <button disabled={blocked} onClick={() => resolve('clear')}>确认清除</button>
+          </div>
+        </Popup>
+      )}
+    </>
+  );
+}
 
 // The next draft is editable even while the prior receipt is unresolved.
 // Checking a receipt never issues another write.
 export function PendingDelivery({
   draft,
+  changed,
   blocked,
   busy,
   check,
@@ -14,6 +53,7 @@ export function PendingDelivery({
   restore,
 }: {
   draft: Draft;
+  changed: boolean;
   blocked: boolean;
   busy: boolean;
   check: () => Promise<DeliveryReview>;
@@ -42,13 +82,13 @@ export function PendingDelivery({
     return () => clearTimeout(timer);
   }, [copyStatus]);
   async function review() {
-    if (checking || blocked) return;
+    if (changed || checking || blocked) return;
     mark('checking');
     mark(await check());
   }
   const feedback = (
     <span key={result} className="deliveryResult">
-      {status}
+      {changed ? (unknown ? '原对话的消息待确认' : '原对话的消息未发送') : status}
     </span>
   );
   const checkButton = (primary = false) => (
@@ -69,8 +109,8 @@ export function PendingDelivery({
           {hasDraft && ' · 草稿暂不能发送'}
         </span>
         <div className="priorActions">
-          {unknown && checkButton()}
-          {!unknown && !hasDraft && (
+          {!changed && unknown && checkButton()}
+          {!changed && !unknown && !hasDraft && (
             <button disabled={busy} onClick={restore}>
               放回输入框
             </button>
@@ -99,10 +139,10 @@ export function PendingDelivery({
             {copyStatus || '复制文字'}
           </button>
           <p>
-            {unknown && '核对不会重发。'}
+            {changed ? '对话已更换，不能在这里核对或重发原来的消息。' : unknown && '核对不会重发。'}
             {hasDraft
               ? '移除上一条暂存后，当前草稿会保留。'
-              : unknown
+              : unknown || changed
                 ? '移除上一条暂存后，可发送新消息。'
                 : '可以放回输入框继续编辑。'}
           </p>
@@ -110,7 +150,7 @@ export function PendingDelivery({
             <button disabled={busy || checking} onClick={() => show('removing')}>
               移除上一条暂存
             </button>
-            {unknown ? (
+            {changed ? null : unknown ? (
               checkButton(true)
             ) : !hasDraft ? (
               <button className="primary" disabled={busy} onClick={restore}>

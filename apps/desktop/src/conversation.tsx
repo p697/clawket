@@ -32,7 +32,7 @@ import { ChatFind } from './chat-find';
 import { tableLayout } from './message-table';
 import { bubbleSelector } from './visible-text';
 import { Highlight, Popup } from './elements';
-import { PendingDelivery } from './delivery';
+import { PendingDelivery, ReplacedDraft } from './delivery';
 import { QuotePreview } from './quote-preview';
 import type { Handoff } from './forward-draft';
 import { fileGroups, filePreviews, imageRestriction, type FilePart } from './deliverables';
@@ -67,7 +67,9 @@ import {
   withoutDirectiveRows,
 } from './transcript';
 import { sanitizeDisplayText } from '../../mobile/src/utils/message-display';
-import { Drafts, blank, changedSource, outgoingText, scopedDraft, unresolved, type Draft } from './outbox';
+import {
+  Drafts, blank, changedSource, editDraft, outgoingText, scopedDraft, unresolved, type Draft, type DraftEdit,
+} from './outbox';
 import { SingleReader } from './continuity';
 import { MessageSearch } from './message-search';
 import { listTitle, needing, type chatName } from './inbox';
@@ -319,7 +321,9 @@ export function Conversation({
   const [files, showFiles] = useState(false);
   const [busy, lock] = useState(false);
   const stored = useSyncExternalStore(drafts.subscribe, () => drafts.get(key) || blank);
-  const draft = scopedDraft(stored, t.mode, epoch, h?.transcript);
+  const sourceReady = !!h && !offline && !stale && epoch === verified;
+  const transcript = h ? h.transcript ?? null : undefined;
+  const draft = scopedDraft(stored, t.mode, epoch, sourceReady ? transcript : undefined);
   useLayoutEffect(() => {
     if (draft !== stored && drafts.get(key) === stored) drafts.set(key, draft);
   }, [draft, stored, drafts, key]);
@@ -450,7 +454,7 @@ export function Conversation({
     const timer = setTimeout(() => confirmSend(''), 2400);
     return () => clearTimeout(timer);
   }, [confirmed]);
-  const changed = changedSource(draft, epoch, h?.transcript);
+  const changed = changedSource(draft, epoch, transcript);
   const echo = draft.queue || t.nativeMain || changed ? undefined : draft.echo;
   useEffect(() => {
     if (draft.receipt !== 'accepted') return;
@@ -461,13 +465,9 @@ export function Conversation({
     }, 1800);
     return () => clearTimeout(expiry);
   }, [draft.receipt, draft.nonce, key]);
-  function edit(patch: Partial<Draft>) {
-    const latest = scopedDraft(drafts.get(key) ?? blank, t.mode, epoch, h?.transcript);
-    drafts.set(key, {
-      ...latest,
-      ...(!changed && { epoch, source: h?.transcript }),
-      ...patch,
-    });
+  function edit(patch: DraftEdit) {
+    const latest = scopedDraft(drafts.get(key) ?? blank, t.mode, epoch, sourceReady ? transcript : undefined);
+    drafts.set(key, editDraft(latest, patch, epoch, transcript));
   }
   useEffect(() => {
     if (!offline && verified === epoch) return;
@@ -496,6 +496,7 @@ export function Conversation({
         headEpoch.current = epoch;
         verify(epoch);
         if (previous && !sameSource) {
+          confirmSend('');
           search(false);
           find(undefined);
           showOutline([]);
@@ -566,7 +567,7 @@ export function Conversation({
         if (latestReply && freshRow.current.updated === t.updated) previewReply(latestReply);
         mark(false);
         const before = drafts.get(key) || blank;
-        if (!changedSource(before, epoch, v.transcript)) {
+        if (!changedSource(before, epoch, v.transcript ?? null)) {
           const nonce = drafts.reconcile(key, v.messages);
           if (nonce && before.receipt === 'unknown') confirmSend(nonce);
           reviewed = true;
@@ -594,7 +595,7 @@ export function Conversation({
       stale ? 3500 : 1400,
     );
     return () => clearInterval(timer);
-  }, [!!h?.run, t.active, draft.echo, offline, stale]);
+  }, [!!h?.run, t.active, draft.echo, changed, offline, stale]);
   useLayoutEffect(() => {
     const el = input.current;
     // Native field sizing also reflows a draft when the pane resizes.
@@ -653,16 +654,21 @@ export function Conversation({
       await refresh();
     });
   const queue = t.mode === 'queue';
-  const blocked = busy || readingImage || draft.pending || offline || stale || !h || epoch !== verified;
+  const blocked = busy || readingImage || draft.pending || !sourceReady;
+  function stillHere() {
+    return (
+      alive.current && online.current && headEpoch.current === epoch && head.current?.transcript === h?.transcript
+    );
+  }
   const unknown = unresolved(draft);
   const gateway = isGateway(agent);
   async function checkPrevious() {
     const reader = historyReader.current;
     const { nonce, queue } = draft;
-    if (!reader || !nonce || blocked) return 'unavailable' as const;
+    if (!reader || !nonce || blocked || changed || !stillHere()) return 'unavailable' as const;
     const result = await drafts.review(key, nonce, {
       current: () =>
-        !reader.closed && !changedSource(drafts.get(key) || blank, epoch, head.current?.transcript),
+        !reader.closed && !changedSource(drafts.get(key) || blank, epoch, head.current?.transcript ?? null),
       receipt: gateway ? undefined : () => api<Receipt>('receipt', { ...target, nonce, queue }),
       history: () =>
         new Promise<boolean>((resolve) => {
@@ -671,7 +677,7 @@ export function Conversation({
         }),
     });
     const latest = drafts.get(key);
-    if (!reader.closed && latest?.nonce === nonce && latest.receipt === 'accepted') {
+    if (!reader.closed && stillHere() && latest?.nonce === nonce && latest.receipt === 'accepted') {
       confirmSend(nonce);
       arrived((v) => v + 1);
     }
@@ -731,6 +737,7 @@ export function Conversation({
       !validLength ||
       !!picking.current ||
       blocked ||
+      !stillHere() ||
       changed ||
       unknown ||
       !canWrite ||
@@ -738,7 +745,7 @@ export function Conversation({
       imageIssue
     )
       return;
-    const sent = drafts.begin(key, queue, h?.messages.at(-1)?.id, h?.transcript);
+    const sent = drafts.begin(key, queue, h?.messages.at(-1)?.id, transcript, epoch);
     if (!sent) return;
     confirmSend('');
     const { nonce } = sent;
@@ -903,11 +910,10 @@ export function Conversation({
     open,
     forward: (text) => {
       if (!local || offline || stale || !h || epoch !== verified) return warn('请等对话重新连接后再转交。');
-      const transcript = h.transcript;
       window.getSelection()?.removeAllRanges();
       forward({
         text, source: key, epoch,
-        valid: () => alive.current && online.current && head.current?.transcript === transcript,
+        valid: stillHere,
       });
     },
     copy: (m) =>
@@ -1274,7 +1280,7 @@ export function Conversation({
             copied={copied}
             retryId={pageError ? joining : undefined}
             retryDisabled={offline || loadingPage}
-            replyDisabled={!!(busy || draft.pending || unknown)}
+            replyDisabled={!!(busy || draft.pending || unknown || changed)}
             seed={seed}
             liveTail={inHistory}
             sentId={justSent.current}
@@ -1349,9 +1355,9 @@ export function Conversation({
             </button>
           </div>
         )}
-        {draft.pending && (queue || fresh) && (
+        {draft.pending && (changed || queue || fresh) && (
           <div className="note" role="status">
-            {queue ? '正在加入队列…' : '正在发送…'}
+            {changed ? '正在等待原对话的发送结果…' : queue ? '正在加入队列…' : '正在发送…'}
           </div>
         )}
         {confirmed && !changed && !offline && !stale && (!draft.nonce || draft.nonce === confirmed) && (
@@ -1359,25 +1365,27 @@ export function Conversation({
             已确认上一条发送成功
           </div>
         )}
-        {write && changed && !offline && !stale && (
-          <div role="status" className="note">
-            连接已更换，请先核对这条对话。
-            <button disabled={blocked} onClick={() => edit({ epoch, source: h?.transcript })}>
-              继续使用草稿
-            </button>
-            <button disabled={blocked} onClick={() => drafts.set(key, blank)}>
-              清除草稿
-            </button>
-          </div>
+        {canWrite && changed && sourceReady && !unknown && !draft.pending && (
+          <ReplacedDraft
+            key={JSON.stringify([epoch, h.transcript])}
+            draft={draft}
+            blocked={!!blocked}
+            resolve={(choice) => {
+              if (blocked || !stillHere()) return;
+              drafts.resolveSource(key, draft, epoch, h.transcript ?? null, choice);
+              returnToDraft();
+            }}
+          />
         )}
         {write &&
           draft.receipt &&
           draft.receipt !== 'accepted' &&
-          !changed &&
+          (!changed || unknown) &&
           (unknown ? (
             <PendingDelivery
-              key={JSON.stringify([draft.nonce, epoch, offline])}
+              key={JSON.stringify([draft.nonce, epoch, h?.transcript, offline, changed])}
               draft={draft}
+              changed={changed}
               blocked={!!blocked}
               busy={busy}
               check={checkPrevious}
@@ -1386,6 +1394,8 @@ export function Conversation({
                 returnToDraft();
               }}
               restore={() => {
+                if (changed || changedSource(drafts.get(key) || blank, epoch, head.current?.transcript ?? null))
+                  return;
                 drafts.restore(key);
                 returnToDraft();
               }}
@@ -1485,7 +1495,7 @@ export function Conversation({
                   />
                   <button
                     className="round"
-                    disabled={!images || busy || draft.pending || unknown}
+                    disabled={!images || busy || draft.pending || unknown || changed}
                     aria-label="添加图片"
                     onClick={() => upload.current?.click()}
                   >

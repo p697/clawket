@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Drafts } from '../src/outbox';
+import { Drafts, changedSource, editDraft, scopedDraft } from '../src/outbox';
 import { pendingTimeline } from '../src/transcript';
 import type { Receipt } from '../src/model';
 
@@ -16,6 +16,89 @@ function pending(queue = false, next = 'next') {
   const message = { id: 'real', role: 'user' as const, text: echo.text, idempotencyKey: echo.nonce };
   return { drafts, echo, message, reads };
 }
+
+describe('replacement conversations at the same address', () => {
+  it.each([false, true])('protects the submitted turn separately from the next draft (queue=%s)', (queue) => {
+    const { drafts, echo } = pending(queue);
+    const original = drafts.get('a')!;
+    const image = { type: 'image' as const, mimeType: 'image/png', content: 'AA==' };
+    const quote = { text: 'separate quote', attribution: 'Kite' };
+    const previous = [{ nonce: 'earlier', text: 'previous turn' }];
+    for (const state of [
+      { pending: true, receipt: undefined },
+      { pending: false, receipt: 'unknown' as const },
+      { pending: false, receipt: 'rejected' as const },
+    ]) {
+      const before = { ...original, quote, image, previous, ...state };
+      drafts.set('a', before);
+      expect(scopedDraft(before, 'send', 1, 'other')).toBe(before);
+      for (const choice of ['use', 'clear'] as const) {
+        drafts.resolveSource('a', before, 1, 'other', choice);
+        expect(drafts.get('a')).toBe(before);
+      }
+    }
+    drafts.dismiss('a', echo.nonce);
+    const next = drafts.get('a')!;
+    expect(changedSource(next, 1, 'other')).toBe(true);
+    expect(drafts.begin('a', false, 'row', 'other')).toBeUndefined();
+    expect(drafts.begin('a', false, 'row', undefined, 2)).toBeUndefined();
+    drafts.resolveSource('a', next, 2, 'other', 'use');
+    const carried = { text: 'next', epoch: 2, source: 'other', quote, image };
+    expect(drafts.get('a')).toEqual(carried);
+    drafts.settle('a', echo.nonce, 'accepted');
+    expect(drafts.get('a')).toEqual(carried);
+    const sent = drafts.begin('a', false, 'row', 'other', 2)!;
+    expect(sent.nonce).not.toBe(echo.nonce);
+    expect(sent.text).toContain('separate quote');
+    expect(sent.text).not.toContain(echo.text);
+  });
+
+  it('cannot clear a newer edit or a draft returned to its verified conversation', () => {
+    const { drafts, echo } = pending();
+    drafts.dismiss('a', echo.nonce);
+    const before = drafts.get('a')!;
+    const latest = { ...before, text: 'revised' };
+    drafts.set('a', latest);
+    drafts.resolveSource('a', before, 2, 'other', 'clear');
+    drafts.resolveSource('a', latest, 2, 'chat', 'clear');
+    expect(drafts.get('a')).toBe(latest);
+    drafts.resolveSource('a', latest, 2, 'other', 'clear');
+    expect(drafts.get('a')).toEqual({ text: '' });
+  });
+
+  it('retires a delivered echo only after replacement history is loaded', () => {
+    const { drafts, echo } = pending(false, '');
+    drafts.settle('a', echo.nonce, 'accepted');
+    const delivered = drafts.get('a')!;
+    expect(scopedDraft(delivered, 'send', 2)).toBe(delivered);
+    expect(scopedDraft(delivered, 'send', 2, 'chat')).toBe(delivered);
+    expect(scopedDraft(delivered, 'send', 2, null).echo).toBeUndefined();
+    const empty = scopedDraft(delivered, 'send', 1, 'other');
+    expect(changedSource(empty, 1, 'other')).toBe(false);
+    expect(empty.nonce).toBeUndefined();
+    const next = scopedDraft({ ...delivered, text: 'later' }, 'send', 2, 'other');
+    expect(changedSource(next, 2, 'other')).toBe(true);
+    expect(next).toEqual({ text: 'later', epoch: 1, source: 'chat' });
+  });
+
+  it('keeps the known source across an edit before history loads, even in the same epoch', () => {
+    const { drafts, echo } = pending();
+    const typed = editDraft(drafts.get('a')!, { text: 'revised offline' }, 1, undefined);
+    expect(typed).toMatchObject({ receipt: 'unknown', echo, source: 'chat', epoch: 1 });
+    expect(changedSource(typed, 1, 'chat')).toBe(false);
+    expect(changedSource(typed, 1, 'other')).toBe(true);
+    expect(changedSource(typed, 1, null)).toBe(true);
+    drafts.set('a', typed);
+    drafts.dismiss('a', echo.nonce);
+    const next = editDraft(drafts.get('a')!, { text: 'still here' }, 2, undefined);
+    drafts.set('a', next);
+    expect(drafts.begin('a', false, undefined, null, 2)).toBeUndefined();
+    expect(drafts.begin('a', false, undefined, 'other', 1)).toBeUndefined();
+    drafts.resolveSource('a', next, 2, null, 'use');
+    expect(drafts.get('a')).toEqual({ text: 'still here', epoch: 2 });
+    expect(drafts.begin('a', false, undefined, null, 2)?.text).toBe('still here');
+  });
+});
 
 describe('checking an uncertain send', () => {
   it('requires the actual user row, never the on-screen echo, matching text, or a reply', async () => {
