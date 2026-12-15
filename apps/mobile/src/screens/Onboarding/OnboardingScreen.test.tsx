@@ -89,7 +89,10 @@ jest.mock('react-native-keyboard-controller', () => ({
 }));
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, data?: Record<string, string>) => data?.devices
+      ? key.replace(/\{\{(\w+)\}\}/g, (_, name) => String(data[name])) : key,
+  }),
 }));
 
 jest.mock('lucide-react-native', () => {
@@ -1101,8 +1104,9 @@ describe('OnboardingScreen', () => {
     expect(view.queryByTestId('onboarding-auto-detect')).toBeNull();
     const desktop = within(view.getByTestId('onboarding-connect-computer'));
     expect(desktop.getByText('Open Clawket on your computer')).toBeTruthy();
-    expect(desktop.getByText('Choose the agents to connect.')).toBeTruthy();
-    expect(desktop.getByText('On your computer, go to Devices & Connections → Connect phone and generate a code.')).toBeTruthy();
+    expect(desktop.getByText('Connect at least one agent first.')).toBeTruthy();
+    expect(desktop.getByText('Create a pairing code')).toBeTruthy();
+    expect(desktop.getByText('At the bottom left, open 设备与连接 → 连接手机. Choose your agents and click 生成配对码.')).toBeTruthy();
     fireEvent.press(desktop.getByTestId('onboarding-desktop-setup'));
     expect(mockOpenGuide).toHaveBeenCalledWith('https://github.com/p697/clawket/blob/main/docs/4.0/desktop-setup.md', expect.any(Function));
     expect(onScanAnyQr).not.toHaveBeenCalled();

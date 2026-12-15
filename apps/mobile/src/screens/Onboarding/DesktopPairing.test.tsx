@@ -6,7 +6,7 @@ import { joinRoom, type Guest } from '../../web-access/guest';
 import { DesktopPairing } from './DesktopPairing';
 
 const key = 'ABCD'.repeat(8);
-const newCode = 'On your computer, go to Devices & Connections → Connect phone and generate a code.';
+const newCode = 'At the bottom left, open 设备与连接 → 连接手机. Choose your agents and click 生成配对码.';
 let mockHeight = 667;
 let mockFontScale = 1;
 let mockBackground: (state: string) => void;

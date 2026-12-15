@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, CheckCircle2, Circle, Copy, QrCode, Smartphone, TimerOff } from 'lucide-react';
 import { desktopLimit } from '../../mobile/src/web-access/desktop-ticket';
 import { ComparisonDigits } from './comparison-digits';
-import { desktopReviewNames } from '../../mobile/src/web-access/desktop-review';
+import { desktopPairingLabels, desktopReviewNames } from '../../mobile/src/web-access/desktop-review';
 import { api, reason } from './client';
 import { Avatar } from './conversation';
 import type { Agent, Workspace } from './model';
@@ -198,7 +198,7 @@ export function PhonePanel({ status, agents, connections, offline, run, devices,
         )}
         <button className="primary wide" disabled={!valid || offline} onClick={() => run(issue)}>
           <QrCode />
-          生成配对码
+          {desktopPairingLabels.generate}
         </button>
         <button
           onClick={() => selectOne(legacy ? undefined : valid && picked.length === 1 ? picked[0].id : '')}

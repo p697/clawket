@@ -20,7 +20,7 @@ import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Motion, Space 
 import { checkDigits } from '../../web-access/channel';
 import { spokenComparisonDigits } from '../../web-access/comparison-digits';
 import { followDesktop } from '../../web-access/desktop-sync';
-import { desktopReviewNames } from '../../web-access/desktop-review';
+import { desktopPairingLabels, desktopReviewNames } from '../../web-access/desktop-review';
 import { desktopChoices } from '../../web-access/desktop-ticket';
 import { joinRoom, type Guest } from '../../web-access/guest';
 import type { Choice } from '../../web-access/phone';
@@ -167,7 +167,7 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
   const failed = rows.some(row => row.outcome === 'failed');
   const syncUnavailable = phase === 'error' && accepted && !failed;
   const disconnected = finished && !accepted && rows.length === 0;
-  const newCode = t('On your computer, go to Devices & Connections → Connect phone and generate a code.');
+  const newCode = t('At the bottom left, open {{devices}} → {{phone}}. Choose your agents and click {{generate}}.', desktopPairingLabels);
   const finishLabel = open ? t('Open chat') : accepted ? t('View chats') : t('Use a new code');
   const ready = open && rows[0];
   const showProduct = ready && recipient && recipient.name !== ready.name;

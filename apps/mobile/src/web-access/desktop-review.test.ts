@@ -1,4 +1,8 @@
-import { desktopReviewNames } from './desktop-review';
+import { desktopPairingLabels, desktopReviewNames } from './desktop-review';
+
+it('names the controls on the computer in the same order as the phone instructions', () => {
+  expect(desktopPairingLabels).toEqual({ devices: '设备与连接', phone: '连接手机', generate: '生成配对码' });
+});
 
 const a = { backend: 'pi', title: '海报设计', id: 'private-b' } as const;
 const b = { ...a, id: 'private-a' };
