@@ -227,8 +227,13 @@ function Home({
       (modal === 'access' || modal === 'computers' || modal === 'invite' || modal === 'web') &&
       approvalVersion.current !== (data.connections ?? 0)
     ) {
-      close();
-      warn('连接已更换，请重新选择要共享的对话。');
+      if (modal === 'invite') {
+        panel('devices');
+        warn('连接有变化，请重新选择要连接到手机的 Agent。');
+      } else {
+        close();
+        warn('连接已更换，请重新选择要共享的对话。');
+      }
     }
   }, [data.connections, modal]);
   const navigation = useRef(0);
@@ -1176,6 +1181,7 @@ function Home({
           close={close}
           stable={
             modal === 'devices' ||
+            modal === 'invite' ||
             (modal === 'create' &&
               (direct.length + choices.length + availableGateways.length > 4 ||
                 choices.some((a) => a.projects.length > 6))) ||
@@ -1467,7 +1473,7 @@ function Home({
             )}
             {modal === 'nav' && <div className="mini">{nav}</div>}
             {modal === 'devices' && (
-              <>
+              <div className="connectionScroll">
                 <div className="deviceLinks">
                   {!!locals.length && (
                     <button onClick={() => panel('invite')}>
@@ -1487,7 +1493,7 @@ function Home({
                 <p className="deviceLabel">这台电脑</p>
                 {devices}
                 {checkAgain}
-              </>
+              </div>
             )}
             {modal === 'web' && local && (
               <WebPanel
@@ -1646,7 +1652,15 @@ function Home({
               </>
             )}
             {modal === 'invite' && local && (
-              <PhonePanel status={data.pairing} agents={locals} connections={approvalVersion.current} run={run} close={close} />
+              <PhonePanel
+                status={data.pairing}
+                offline={offline}
+                agents={locals}
+                connections={approvalVersion.current}
+                run={run}
+                devices={() => panel('devices')}
+                close={close}
+              />
             )}
             {modal === 'others' && current && main && (
               <>

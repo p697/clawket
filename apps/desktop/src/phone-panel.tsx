@@ -1,28 +1,43 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, QrCode } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { CheckCircle2, Circle, Copy, QrCode, Smartphone, TimerOff } from 'lucide-react';
 import { desktopLimit } from '../../mobile/src/web-access/desktop-ticket';
-import { api } from './client';
+import { api, reason } from './client';
 import { Avatar } from './conversation';
 import { names, type Agent, type Workspace } from './model';
+import './phone-panel.css';
 
 type Single = { image: string; code?: string; expiresAt?: string };
 type Group = { image: string; code: string; expires: number; manual: string; id: string };
-
-export function PhonePanel({ status, agents, connections, run, close }: {
+type Ticket = (Single | Group) & { selection: { id: string; name: string }[] };
+type Props = {
   status: Workspace['pairing'];
   agents: Agent[];
   connections: number;
+  offline: boolean;
   run(fn: () => Promise<void>): Promise<void>;
+  devices(): void;
   close(): void;
-}) {
-  const [ids, choose] = useState(() => agents.filter(a => !a.issue).map(a => a.id));
-  const [invite, show] = useState<Single | Group>();
-  const [follow, sync] = useState(true);
-  const [legacy, single] = useState(false);
-  const seen = useRef('');
-  if (status) seen.current = status.id;
-  const [copied, mark] = useState(false);
-  const [now, tick] = useState(Date.now());
+};
+
+const label = (a: Agent) => [names[a.backend], a.project].filter(Boolean).join(' · ');
+const eligible = (a: Agent) => a.connected && !a.issue && !a.reconnecting && !a.remoteGroup && !a.machine;
+
+export function PhonePanel({ status, agents, connections, offline, run, devices, close }: Props) {
+  const available = agents.filter(eligible);
+  const [ids, choose] = useState(() => (available.length <= desktopLimit ? available.map((a) => a.id) : []));
+  // Keep the group selection intact when trying the older, single-Agent method.
+  const [single, selectOne] = useState<string>();
+  const legacy = single !== undefined;
+  const selected = legacy ? (single ? [single] : []) : ids;
+  const picked = available.filter((a) => selected.includes(a.id));
+  const changed = picked.length !== selected.length;
+  const valid = !changed && picked.length > 0 && picked.length <= desktopLimit;
+  const all = !legacy && valid && picked.length === available.length;
+  // Losing an unselected row must never turn a subset into automatic sync consent.
+  const scope = JSON.stringify(available.map((a) => a.id).sort());
+  const [consent, allow] = useState(scope);
+  const [ticket, show] = useState<Ticket>();
+  const heading = useRef<HTMLHeadingElement>(null);
   const alive = useRef(false);
   const pending = useRef('');
   function cancel() {
@@ -32,74 +47,332 @@ export function PhonePanel({ status, agents, connections, run, close }: {
   }
   useEffect(() => {
     alive.current = true;
-    const interval = window.setInterval(() => tick(Date.now()), 1000);
     return () => {
       alive.current = false;
-      clearInterval(interval);
       cancel();
     };
   }, []);
-  const picked = agents.filter(a => ids.includes(a.id) && !a.issue);
-  const all = picked.length === agents.filter(a => !a.issue).length;
+  useLayoutEffect(() => {
+    if (!ticket) heading.current?.focus();
+  }, [ticket, legacy]);
+
   async function issue() {
+    if (!valid || offline) return;
+    const selection = picked.map((a) => ({ id: a.id, name: label(a) }));
     if (legacy) {
       const a = picked[0];
       const result = await api<Single>('invite', { id: a.id, epoch: a.epoch });
-      if (alive.current) show(result);
+      if (alive.current) show({ ...result, selection });
     } else {
-      const result = await api<Group>('desktopPair', { ids, connections, follow: follow && all });
+      const result = await api<Group>('desktopPair', {
+        ids: picked.map((a) => a.id),
+        connections,
+        follow: all && consent === scope,
+      });
       pending.current = result.id;
       if (!alive.current) return cancel();
-      show(result);
+      show({ ...result, selection });
     }
+  }
+  if (ticket)
+    return (
+      <PhoneCode
+        ticket={ticket}
+        available={available}
+        status={status}
+        offline={offline}
+        close={close}
+        back={(afterReview) => {
+          cancel();
+          // Only the phone knows the results. Require an explicit retry selection.
+          if (afterReview) {
+            choose([]);
+            allow('');
+          }
+          show(undefined);
+        }}
+      />
+    );
+
+  return (
+    <section className="phonePair choosing">
+      <div className="connectionScroll">
+        <div className="phoneHeading">
+          <h3 tabIndex={-1} ref={heading}>
+            {legacy ? '单独配对一个 Agent' : '选择要在手机上使用的 Agent'}
+          </h3>
+          {!legacy && (
+            <small role="status">
+              已选 {picked.length} 个{agents.length > desktopLimit && ' · 最多选择 ' + desktopLimit + ' 个'}
+            </small>
+          )}
+        </div>
+        <p>
+          {legacy
+            ? '旧版手机也能扫码。此码只用于连接选中的 Agent。'
+            : '免费可连接一个，Pro 可连接多个。只向自己的手机展示配对码。'}
+        </p>
+        {offline && (
+          <div className="notice" role="status">
+            正在重连本机服务，恢复后可生成配对码。
+          </div>
+        )}
+        {changed && available.length > 0 && (
+          <div className="notice" role="alert">
+            部分选择已不可用，请重新核对。
+            <button
+              onClick={() => {
+                if (legacy) selectOne('');
+                else {
+                  choose(picked.map((a) => a.id));
+                  allow('');
+                }
+                heading.current?.focus();
+              }}
+            >
+              移除不可用项
+            </button>
+          </div>
+        )}
+        {!available.length && <p role="status">请先在这台电脑上连接一个可用的 Agent。</p>}
+        <div role="group" aria-label={legacy ? '选择一个 Agent' : '选择 Agent'}>
+          {agents.map((a) => {
+            const checked = eligible(a) && selected.includes(a.id);
+            const Mark = checked ? CheckCircle2 : Circle;
+            return (
+              <button
+                className="choice"
+                key={a.id}
+                aria-pressed={checked}
+                disabled={!eligible(a)}
+                onClick={() => {
+                  if (legacy) return selectOne(a.id);
+                  choose(checked ? ids.filter((id) => id !== a.id) : [...ids, a.id]);
+                }}
+              >
+                <span aria-hidden="true">
+                  <Avatar agent={a} />
+                </span>
+                <span className="fill">
+                  <bdi>{label(a)}</bdi>
+                  {!eligible(a) && <small>{reason(a.issue)}</small>}
+                </span>
+                <Mark aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+        {(changed || !available.length || available.length < agents.length) && (
+          <button className="secondary" onClick={devices}>
+            返回设备与连接
+          </button>
+        )}
+        <p className="phoneNote">
+          请保持电脑唤醒。单独生成或手机领取新码后，未用的旧码会失效。每个连接最多 8
+          台设备，超出后最早的设备需重新配对。
+        </p>
+      </div>
+      <div className="phoneActions">
+        {!legacy && available.length > 0 && available.length <= desktopLimit && (
+          <label className="check">
+            <input
+              type="checkbox"
+              disabled={!all}
+              checked={all && consent === scope}
+              onChange={(e) => allow(e.target.checked ? scope : '')}
+            />
+            {all ? '允许 Pro 手机自动同步今后新增的本机 Agent' : '全选后可让 Pro 手机同步新增的本机 Agent'}
+          </label>
+        )}
+        <button className="primary wide" disabled={!valid || offline} onClick={() => run(issue)}>
+          <QrCode />
+          生成配对码
+        </button>
+        <button
+          onClick={() => selectOne(legacy ? undefined : valid && picked.length === 1 ? picked[0].id : '')}
+        >
+          {legacy ? '返回电脑配对' : '单独配对一个 Agent（兼容旧版）'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function PhoneCode({
+  ticket,
+  available,
+  status,
+  offline,
+  back,
+  close,
+}: Pick<Props, 'status' | 'offline' | 'close'> & {
+  ticket: Ticket;
+  available: Agent[];
+  back(afterReview: boolean): void;
+}) {
+  const group = 'manual' in ticket;
+  const unavailable = ticket.selection.filter((item) => !available.some((a) => item.id === a.id));
+  const current = group && status?.id === ticket.id ? status : undefined;
+  const expires = group ? ticket.expires : ticket.expiresAt ? Date.parse(ticket.expiresAt) : undefined;
+  const [now, tick] = useState(Date.now);
+  const [copied, mark] = useState<'copied' | 'failed'>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Workspace polling may still show the last ticket while a new one is issued.
+  // A join only confirms the phone reached us. Only the phone knows which claims succeeded.
+  const [seen, observe] = useState<'waiting' | 'joined'>();
+  useLayoutEffect(() => {
+    if (current) observe(current.joined ? 'joined' : 'waiting');
     tick(Date.now());
-  }
-  if (invite) {
-    const group = 'manual' in invite;
-    const joined = group && status?.id === invite.id && status.joined;
-    const ended = group && seen.current === invite.id && status?.id !== invite.id;
-    const expired = group ? !joined && invite.expires <= now : invite.expiresAt && Date.parse(invite.expiresAt) <= now;
-    return <div className="scan">
-      {ended ? <p>配对已结束。请在手机上查看各个 Agent 的连接结果。</p> :
-        expired ? <p>配对码已过期。</p> : joined ? <>
-          <p>请在手机上核对数字并确认连接。完成前请保持窗口打开。</p>
-          <div className="code">{invite.code}</div>
-        </> : <>
-        <p>在手机打开 Clawket，选择「连接电脑」→「扫码连接」。</p>
-        <img alt="配对二维码" src={invite.image} />
-        {invite.code && <div className="code">{invite.code}</div>}
-        {group ? <>
-          <p>请在手机核对上方数字。在 90 秒内扫码，保持此窗口打开直到配对完成。</p>
-          <button className="secondary" onClick={() => run(async () => {
-            await navigator.clipboard.writeText(invite.manual);
-            mark(true);
-          })}>{copied ? '已复制，请在手机粘贴' : '无法扫码？复制完整配对码'}</button>
-        </> : invite.code && <p>也可以在手机选择相同的 Agent，输入上方配对码。</p>}
-      </>}
-      <button onClick={() => { cancel(); show(undefined); mark(false); }}>重新选择</button>
-      <button className="secondary" onClick={close}>关闭配对码</button>
-    </div>;
-  }
-  return <>
-    <p>{legacy ? '选择一个 Agent，生成旧版手机也能使用的配对码。' :
-      '一次扫码连接选中的 Agent。仅向自己的手机展示配对码。连接多个 Agent 需要手机端 Pro。'}</p>
-    {agents.map(a => <button className="choice" key={a.id} aria-pressed={ids.includes(a.id)}
-      disabled={!!a.issue} onClick={() => choose(legacy ? [a.id] :
-        ids.includes(a.id) ? ids.filter(x => x !== a.id) : [...ids, a.id])}>
-      <Avatar agent={a} />
-      <span className="fill">{names[a.backend]}{a.project ? ' · ' + a.project : ''}
-        {a.issue && <small>请先检查本机连接</small>}
-      </span>
-      {ids.includes(a.id) && <Check />}
-    </button>)}
-    {!legacy && all && <label className="check"><input type="checkbox" checked={follow} onChange={e => sync(e.target.checked)} />向这台 Pro 手机自动同步今后接入的本地 Agent</label>}
-    <p>请保持电脑唤醒。生成单独配对码或手机领取新码时，原来未使用的码将失效。每个连接最多保留 8 台设备，超出后最早的设备需要重新配对。</p>
-    {ids.length > desktopLimit && <p>一次最多选择 {desktopLimit} 个连接。</p>}
-    <button className="primary wide" disabled={!ids.length || ids.length > desktopLimit || picked.length !== ids.length}
-      onClick={() => run(issue)}><QrCode />生成配对码</button>
-    <button className="secondary" onClick={() => {
-      choose(legacy ? agents.filter(a => !a.issue).map(a => a.id) : picked.slice(0, 1).map(a => a.id));
-      single(!legacy);
-    }}>{legacy ? '返回电脑配对' : '单独配对一个 Agent（兼容旧版）'}</button>
-  </>;
+  }, [current?.joined]);
+  const seconds =
+    expires !== undefined && Number.isFinite(expires)
+      ? Math.max(0, Math.ceil((expires - now) / 1000))
+      : undefined;
+  const phase = current?.joined
+    ? 'confirm'
+    : seen === 'joined'
+      ? 'ended'
+      : seconds === 0
+        ? 'expired'
+        : seen && !current
+          ? 'closed'
+          : 'scan';
+  const scanning = phase === 'scan';
+  const confirming = phase === 'confirm';
+  const finished = !scanning && !confirming;
+  const interrupted = group && offline && !finished;
+  const reviewNeeded = !interrupted && scanning && unavailable.length > 0;
+  useLayoutEffect(() => {
+    heading.current?.focus();
+  }, [phase, interrupted, reviewNeeded]);
+  useEffect(() => {
+    if (!scanning || !Number.isFinite(expires)) return;
+    const update = () => tick(Date.now());
+    const interval = window.setInterval(update, 1000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [scanning, expires]);
+
+  const title = interrupted
+    ? '正在重连本机服务'
+    : {
+        scan: reviewNeeded ? '请重新核对 Agent' : group ? '用手机扫码' : '单独配对',
+        confirm: '请在手机上确认',
+        ended: '配对已结束',
+        expired: '配对码已过期',
+        closed: '配对码已失效',
+      }[phase];
+  return (
+    <section
+      className={group ? 'phonePair scan connectionScroll' : 'phonePair scan connectionScroll individual'}
+    >
+      {phase === 'expired' || phase === 'closed' ? (
+        <TimerOff className="phoneIcon" />
+      ) : (
+        !scanning && <Smartphone className="phoneIcon" />
+      )}
+      <h3 tabIndex={-1} ref={heading}>
+        {title}
+      </h3>
+      <p className="phoneSelection">
+        {ticket.selection.map((item, i) => (
+          <bdi key={item.id}>
+            {i > 0 && '、'}
+            {item.name}
+            {unavailable.includes(item) && !finished && '（暂不可用）'}
+          </bdi>
+        ))}
+      </p>
+      {interrupted ? (
+        <p>请保持窗口打开，恢复后继续。如果已扫码，请先在手机上查看结果。</p>
+      ) : reviewNeeded ? (
+        <p>未扫码请重新选择可用的 Agent。已扫码请先在手机查看结果。</p>
+      ) : finished ? (
+        <p>
+          {phase === 'expired'
+            ? '请重新核对要连接的 Agent，再生成新码。'
+            : phase === 'ended'
+              ? '请在手机上查看结果，只为连接失败的 Agent 生成新码。'
+              : '未扫码可重新生成。已经扫码？请先在手机上查看结果。'}
+        </p>
+      ) : (
+        <>
+          {scanning && (
+            <>
+              <p>
+                {group
+                  ? '在手机上打开 Clawket，点「连接电脑」→「扫码连接」。'
+                  : '用手机上的 Clawket 扫描下方二维码。'}
+              </p>
+              <img alt="配对二维码" src={ticket.image} />
+            </>
+          )}
+          {ticket.code && (
+            <div className="phoneDigits">
+              <span>{group ? '核对数字' : '配对码'}</span>
+              <strong className="code">{ticket.code}</strong>
+            </div>
+          )}
+          {scanning && seconds !== undefined && <small role="timer">{seconds} 秒后失效</small>}
+          {group ? (
+            <>
+              <p>
+                {confirming
+                  ? '核对两端数字，一致后在手机上选择可用的 Agent。'
+                  : '六位数字仅供核对，不用输入。'}
+                请等手机显示结果再关窗。
+              </p>
+              {scanning && (
+                <>
+                  <button
+                    className="secondary"
+                    onClick={async () => {
+                      if (ticket.expires <= Date.now()) return tick(Date.now());
+                      try {
+                        await navigator.clipboard.writeText(ticket.manual);
+                        mark('copied');
+                      } catch {
+                        mark('failed');
+                      }
+                    }}
+                  >
+                    <Copy />
+                    {copied === 'copied' ? '已复制完整配对码' : '无法扫码？复制完整配对码'}
+                  </button>
+                  {copied && (
+                    <p role="status">
+                      {copied === 'copied'
+                        ? '在手机点「输入配对码」，粘贴完整的 CKD1- 码，点「连接」。'
+                        : '复制失败，请检查剪贴板权限或改用扫码。'}
+                    </p>
+                  )}
+                </>
+              )}
+            </>
+          ) : (
+            ticket.code && (
+              <p>
+                在手机点「输入配对码」→「使用单个 Agent 的配对码」，选好同一
+                Agent，输入这个配对码后点「连接」。
+              </p>
+            )
+          )}
+        </>
+      )}
+      <div className="phoneActions">
+        <button
+          className={reviewNeeded || (finished && phase !== 'ended') ? 'primary' : undefined}
+          onClick={() => back(confirming || phase === 'ended')}
+        >
+          重新选择 Agent
+        </button>
+        <button className={phase === 'ended' ? 'primary' : 'secondary'} onClick={close}>
+          {finished ? '关闭窗口' : '关闭配对码'}
+        </button>
+      </div>
+    </section>
+  );
 }

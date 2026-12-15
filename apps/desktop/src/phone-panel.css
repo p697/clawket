@@ -1,0 +1,150 @@
+/* A real scroll box keeps focus and its ring inside the body. A fieldset's
+   anonymous box can scroll the whole dialog when Tab moves to a low action. */
+dialog:has(.connectionScroll) fieldset {
+  display: contents;
+}
+.connectionScroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  margin: -5px;
+  scroll-padding-block: 8px;
+}
+.connectionScroll:hover::-webkit-scrollbar-thumb {
+  background-color: var(--track);
+}
+.phonePair.choosing {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.phoneHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.phonePair h3:focus {
+  outline: none;
+}
+.phonePair .choice {
+  padding: 8px 12px;
+  min-height: 50px;
+}
+.phonePair .choice[aria-pressed='true'] {
+  box-shadow: none;
+  background: var(--soft);
+}
+.phonePair .choice:enabled:hover {
+  background: var(--hover);
+}
+.phonePair .choice[aria-pressed='false'] > svg {
+  color: var(--sub);
+}
+.phonePair .choice:disabled {
+  opacity: 1;
+  color: var(--sub);
+}
+.phonePair .choice small {
+  white-space: normal;
+}
+.phonePair .notice {
+  flex-wrap: wrap;
+}
+.phonePair .notice button {
+  text-decoration: underline;
+}
+.phonePair .check {
+  margin: 8px 0 3px;
+  text-align: start;
+}
+.phonePair .check:has(:disabled) {
+  color: var(--sub);
+}
+.phonePair .check input {
+  flex: none;
+}
+.phonePair .phoneNote,
+.phonePair .phoneSelection {
+  font-size: 13px;
+  margin: 8px 0;
+}
+.phoneActions {
+  flex: none;
+  text-align: center;
+}
+.phoneActions > button {
+  margin: 6px 0 0;
+}
+.phonePair.scan img {
+  width: clamp(176px, 30dvh, 244px);
+  display: block;
+  margin: 0 auto 10px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.phonePair.individual img {
+  width: 270px;
+}
+.phonePair .phoneIcon {
+  width: 38px;
+  height: 38px;
+  stroke-width: 1.5;
+  margin: 12px auto;
+}
+.phoneDigits {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  color: var(--sub);
+}
+.phoneDigits .code {
+  color: var(--ink);
+  font-size: 23px;
+  letter-spacing: 0.12em;
+  overflow-wrap: anywhere;
+}
+.phonePair [role='timer'] {
+  font-variant-numeric: tabular-nums;
+}
+.phonePair.scan p {
+  margin: 6px 0 10px;
+  text-wrap: balance;
+}
+.phonePair.scan > .secondary {
+  margin-top: 4px;
+}
+.phonePair.scan .phoneActions {
+  display: flex;
+  gap: 8px;
+}
+.phonePair.scan .phoneActions > button {
+  flex: 1;
+}
+@media (max-width: 360px) {
+  dialog:has(.connectionScroll) .inner {
+    padding-inline: 14px;
+  }
+  .connectionScroll .deviceLinks button {
+    padding-inline: 3px;
+    font-size: 13px;
+  }
+}
+@media (max-height: 630px) {
+  dialog:has(.connectionScroll) .inner {
+    padding-block: 14px;
+  }
+  dialog:has(.connectionScroll) .inner > header {
+    margin-bottom: 8px;
+  }
+  .phonePair .choice {
+    padding-block: 5px;
+    min-height: 46px;
+  }
+  .phonePair .phoneNote {
+    margin: 4px 0;
+  }
+}
