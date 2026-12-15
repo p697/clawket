@@ -1,13 +1,16 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, Check, ChevronRight, Copy, FolderOpen, Images, Monitor, Play, X } from 'lucide-react';
 import { AGENT_INSTALL_GUIDES } from '../../mobile/src/screens/Onboarding/install-guide';
-import demo from '../../mobile/src/i18n/locales/zh-Hans/config.json';
+import { sampleTask } from '../../mobile/src/screens/Onboarding/sample-task';
+import config from '../../mobile/src/i18n/locales/zh-Hans/config.json';
 import { Popup } from './elements';
 import { Avatar } from './conversation';
 import { names, type Agent, type Backend } from './model';
 import { reason } from './client';
 import { needsFolder, needsGatewaySetup } from './local-agents';
 import { t } from './copy';
+
+const demo = sampleTask((key) => (config as Record<string, string>)[key] ?? key);
 
 // The sample can only advance through these local steps. Nothing here has
 // a host, a connection ID, an editable prompt or access to the file system.
@@ -18,20 +21,21 @@ export function TryDemo() {
     <>
       <button className="tryDemo" onClick={() => show('task')} aria-haspopup="dialog">
         <Play />
-        {demo['Try a demo']}
+        {config['Try a demo']}
       </button>
       {step && (
-        <Popup title={demo['Demo · No files will change']} close={close}>
+        <Popup title={demo.title} close={close}>
           <div className="demoChat">
             {step === 'task' ? (
               <>
-                <p>{demo['Send this sample task to the demo agent.']}</p>
+                <p id="demo-hint">{demo.hint}</p>
                 <div className="demoDraft">
-                  <span className="fill">{demo['Organize my screenshots.']}</span>
+                  <span className="fill" id="demo-task">{demo.task}</span>
                   <button
                     autoFocus
                     className="primary send"
-                    aria-label="发送示例任务"
+                    aria-label={demo.send}
+                    aria-describedby="demo-task demo-hint"
                     onClick={() => show('approval')}
                   >
                     <ArrowUp />
@@ -41,18 +45,16 @@ export function TryDemo() {
             ) : (
               <>
                 <article className="mine arriving">
-                  <div className="bubble">{demo['Organize my screenshots.']}</div>
+                  <div className="bubble">{demo.task}</div>
                 </article>
-                <div className="demoAnswer" role="status" key={step}>
+                <div className="demoAnswer" id="demo-answer" role="status" key={step}>
                   {step === 'approval' ? <Images /> : <FolderOpen />}
-                  {step === 'approval'
-                    ? demo['I found 12 screenshots. Move them into a new folder?']
-                    : demo['Done. All 12 screenshots are in one folder.']}
+                  {step === 'approval' ? demo.question : demo.result}
                 </div>
                 {step === 'approval' ? (
                   <div className="actions">
-                    <button onClick={close}>{t('Reject')}</button>
-                    <button className="primary" onClick={() => show('done')}>
+                    <button aria-describedby="demo-answer" onClick={close}>{t('Reject')}</button>
+                    <button className="primary" aria-describedby="demo-answer" onClick={() => show('done')}>
                       {t('Allow')}
                     </button>
                   </div>

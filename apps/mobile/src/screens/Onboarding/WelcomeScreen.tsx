@@ -16,6 +16,7 @@ import { CLAWKET_GITHUB_REPO_URL } from '../../config/app-links';
 import { analyticsEvents } from '../../services/analytics/events';
 import { openExternalUrl } from '../../utils/openExternalUrl';
 import { BreezeArtwork, type BreezeArtworkHandle } from './BreezeArtwork';
+import { sampleTask } from './sample-task';
 
 type Props = {
   onConnect: () => void;
@@ -189,7 +190,7 @@ function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: (
   const { theme: { colors } } = useAppTheme();
   const insets = useSetupInsets();
   const [step, setStep] = React.useState<'task' | 'approval' | 'done'>('task');
-  const task = t('Organize my screenshots.');
+  const sample = sampleTask(t);
   const approve = t('Allow', { ns: 'chat' });
   React.useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -201,9 +202,10 @@ function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: (
       <View style={styles.header}>
         <View style={[styles.wordmark, styles.demoIdentity]}>
           <PlatformDisc platform={DEMO_AGENT.platform} size={MARK_SIZE} glyph={MARK_GLYPH} />
-          <View style={styles.demoIdentity}>
-            <Text accessibilityRole="header" style={[styles.brand, { color: colors.ink }]}>{DEMO_AGENT.name}</Text>
-            <Text style={[styles.subtitle, { color: colors.inkSecondary }]}>{t('Demo · No files will change')}</Text>
+          <View style={styles.demoIdentity} accessible accessibilityRole="header"
+            accessibilityLabel={`${DEMO_AGENT.name} · ${sample.title}`}>
+            <Text style={[styles.brand, { color: colors.ink }]}>{DEMO_AGENT.name}</Text>
+            <Text style={[styles.subtitle, { color: colors.inkSecondary }]}>{sample.title}</Text>
           </View>
         </View>
         <FloatingButton icon={X} appearance="plain" onPress={onClose} accessibilityLabel={t('Close', { ns: 'common' })} />
@@ -213,35 +215,35 @@ function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: (
           {step === 'task' ? <>
             <View style={styles.demoPrompt}>
               <Companion pose="curious" />
-              <Text style={[styles.demoHint, { color: colors.inkSecondary }]}>{t('Send this sample task to the demo agent.')}</Text>
+              <Text style={[styles.demoHint, { color: colors.inkSecondary }]}>{sample.hint}</Text>
             </View>
             <View style={[styles.demoComposer, { backgroundColor: colors.surface }]}>
-              <Text testID="demo-draft" style={[styles.demoDraft, { color: colors.ink }]}>{task}</Text>
-              <FloatingButton testID="demo-send" icon={ArrowUp} appearance="ink" accessibilityLabel={t('Send', { ns: 'chat' })}
+              <Text testID="demo-draft" style={[styles.demoDraft, { color: colors.ink }]}>{sample.task}</Text>
+              <FloatingButton testID="demo-send" icon={ArrowUp} appearance="ink" accessibilityLabel={sample.send}
                 onPress={() => setStep('approval')} />
             </View>
           </> : <>
             <View accessibilityLiveRegion="polite" style={styles.demoMessages}>
               <MessageEntrance animate animationKey="demo-task" motion="sent">
-                <Bubble testID="demo-sent" role="user" selectable={false}>{task}</Bubble>
+                <Bubble testID="demo-sent" role="user" selectable={false}>{sample.task}</Bubble>
               </MessageEntrance>
               <MessageEntrance animate animationKey="demo-question" motion="reply">
-                <Bubble testID="demo-question" role="assistant" selectable={false}>{t('I found 12 screenshots. Move them into a new folder?')}</Bubble>
+                <Bubble testID="demo-question" role="assistant" selectable={false}>{sample.question}</Bubble>
               </MessageEntrance>
               {step === 'done' && <>
                 <MessageEntrance animate animationKey="demo-confirmation" motion="sent">
                   <Bubble role="user" selectable={false}>{approve}</Bubble>
                 </MessageEntrance>
                 <MessageEntrance animate animationKey="demo-result" motion="reply">
-                  <Bubble testID="demo-result" role="assistant" selectable={false}>{t('Done. All 12 screenshots are in one folder.')}</Bubble>
+                  <Bubble testID="demo-result" role="assistant" selectable={false}>{sample.result}</Bubble>
                 </MessageEntrance>
               </>}
             </View>
             {step === 'approval' ? (
               <View style={styles.demoChoices}>
                 <Button testID="demo-deny" variant="secondary" size="lg" multiline style={styles.demoChoice}
-                  label={t('Reject', { ns: 'chat' })} onPress={onClose} />
-                <Button testID="demo-approve" size="lg" multiline style={styles.demoChoice} label={approve}
+                  label={t('Reject', { ns: 'chat' })} accessibilityHint={sample.question} onPress={onClose} />
+                <Button testID="demo-approve" size="lg" multiline style={styles.demoChoice} label={approve} accessibilityHint={sample.question}
                   onPress={() => { analyticsEvents.onboardingDemo('approve'); setStep('done'); }} />
               </View>
             ) : <Button testID="demo-connect" size="lg" multiline label={t('Connect a computer')}
