@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Ellipsis } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { Popup } from './elements';
-import type { Draft } from './outbox';
+import type { DeliveryReview, Draft } from './outbox';
 
 // The next draft is editable even while the prior receipt is unresolved.
 // Checking a receipt never issues another write.
@@ -16,40 +16,56 @@ export function PendingDelivery({
   draft: Draft;
   blocked: boolean;
   busy: boolean;
-  check: () => Promise<void>;
+  check: () => Promise<DeliveryReview>;
   release: () => void;
   restore: () => void;
 }) {
-  const [details, show] = useState(false);
-  const [checked, mark] = useState(false);
+  const [panel, show] = useState<'details' | 'removing'>();
+  const [result, mark] = useState<DeliveryReview | 'checking'>();
   const [copyStatus, copy] = useState('');
   const unknown = draft.receipt === 'unknown';
+  const checking = result === 'checking';
+  const action = result && !checking ? '再次核对' : '核对上一条';
+  const status = !unknown
+    ? '上一条未发送'
+    : checking
+      ? '正在核对上一条…'
+      : result === 'missing'
+        ? '没查到回执，可能已送达'
+        : result === 'unavailable'
+          ? '暂时无法核对，请稍后再试'
+          : '上一条发送待确认';
   useEffect(() => {
     if (!copyStatus) return;
     const timer = setTimeout(() => copy(''), 1600);
     return () => clearTimeout(timer);
   }, [copyStatus]);
   async function review() {
-    show(false);
-    await check();
-    mark(true);
+    if (checking || blocked) return;
+    mark('checking');
+    mark(await check());
   }
   return (
     <>
-      <div className="note prior" role="status">
-        <span>{unknown ? (checked ? '请核对上一条的发送记录' : '上一条发送待确认') : '上一条未发送'}</span>
-        {unknown && !blocked && <button onClick={review}>核对上一条</button>}
+      <div className="note prior">
+        <span role="status">{status}</span>
+        {unknown && (
+          <button aria-label={action} disabled={blocked || checking} onClick={review}>
+            {checking ? <i className="spin" aria-hidden="true" /> : action}
+          </button>
+        )}
         {!unknown && !draft.text && !draft.image && (
           <button disabled={busy} onClick={restore}>
             放回输入框
           </button>
         )}
-        <button aria-label="上一条消息的选项" title="上一条消息的选项" onClick={() => show(true)}>
-          <Ellipsis />
+        <button aria-haspopup="dialog" onClick={() => show('details')}>
+          查看详情 <ChevronRight aria-hidden="true" />
         </button>
       </div>
-      {details && (
-        <Popup title={unknown ? '上一条发送待确认' : '上一条未发送'} close={() => show(false)}>
+      {panel === 'details' && (
+        <Popup title="上一条消息" close={() => show(undefined)}>
+          <p role="status">{status}</p>
           <pre>{draft.echo?.text}</pre>
           {draft.echo?.image && <p>含图片 · {draft.echo.image.name || '附件'}</p>}
           <button
@@ -67,23 +83,35 @@ export function PendingDelivery({
           </button>
           <p>
             {unknown
-              ? '这条消息可能已经送达。请先查看聊天记录，避免重复发送。'
-              : '可以复制这条消息，或清空输入框后放回。'}
+              ? '核对不会重发。要继续发送下一条，可以移除这份暂存。'
+              : '可以复制这条消息。输入框为空时，也可以放回编辑。'}
           </p>
-          <p>关闭提示会移除这份暂存，保留当前草稿，不会重发。</p>
           <div className="actions">
-            <button disabled={busy} onClick={release}>
-              {draft.text || draft.image ? '保留草稿并关闭' : '关闭提示'}
+            <button disabled={busy || checking} onClick={() => show('removing')}>
+              移除暂存
             </button>
             {unknown ? (
-              <button className="primary" disabled={blocked} onClick={review}>
-                查看聊天记录
+              <button className="primary" aria-label={action} disabled={blocked || checking} onClick={review}>
+                {checking ? <i className="spin" aria-hidden="true" /> : action}
               </button>
             ) : !draft.text && !draft.image ? (
               <button className="primary" disabled={busy} onClick={restore}>
                 放回输入框
               </button>
             ) : null}
+          </div>
+        </Popup>
+      )}
+      {panel === 'removing' && (
+        <Popup title="移除上一条暂存？" close={() => show(undefined)}>
+          <p>只移除上一条的本地副本，移除后无法恢复。输入框里的草稿会保留，已送达的消息不会撤回。</p>
+          <div className="actions">
+            <button className="primary" onClick={() => show('details')}>
+              保留暂存
+            </button>
+            <button disabled={busy || checking} onClick={release}>
+              确认移除
+            </button>
           </div>
         </Popup>
       )}
