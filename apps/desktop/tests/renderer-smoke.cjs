@@ -215,8 +215,14 @@ if (!process.versions.electron) {
     await until("document.querySelector('.setup .windowSeat img')?.naturalWidth === 1200");
     await script("document.querySelector('.tryDemo').click()");
     await until("!!document.querySelector('.demoDraft .send')");
+    assert.equal(await script("document.querySelector('dialog').ariaLabel"), '演示 · 不访问你的文件');
+    assert.equal(await script("document.querySelector('.demoDraft .send').ariaLabel"), '发送示例任务');
+    assert.match(await script("document.querySelector('#demo-hint').textContent"), /不会启动 Agent/);
+    assert.match(await script("document.querySelector('#demo-task').textContent"), /示例截图/);
     await script("document.querySelector('.demoDraft .send').click()");
     await until("!!document.querySelector('.demoChat .actions')");
+    assert.match(await script("document.querySelector('#demo-answer').textContent"), /12 张示例截图/);
+    assert.equal(await script(`document.querySelectorAll('.demoChat [aria-describedby="demo-answer"]').length`), 2);
     await script("document.querySelector('.demoChat .actions button:first-child').click()");
     await until("!document.querySelector('dialog')");
     await script("document.querySelector('.tryDemo').click()");
@@ -225,6 +231,7 @@ if (!process.versions.electron) {
     await until("!!document.querySelector('.demoChat .actions')");
     await script("document.querySelector('.demoChat .actions .primary').click()");
     await until("!!document.querySelector('.demoChat > .primary')");
+    assert.match(await script("document.querySelector('#demo-answer').textContent"), /12 张示例截图/);
     await script("document.querySelector('.demoChat > .primary').click()");
     await until("!document.querySelector('dialog') && !!document.querySelector('.setup')");
     assert.equal(sends, 0);

@@ -80,8 +80,10 @@ jest.mock('../../components/ui/PlatformMark', () => {
 jest.mock('../../components/ui/Button', () => {
   const ReactRuntime = require('react');
   return {
-    Button: ({ testID, label, onPress }: { testID?: string; label: string; onPress: () => void }) => (
-      ReactRuntime.createElement('Pressable', { testID, onPress, accessibilityLabel: label })
+    Button: ({ testID, label, onPress, accessibilityHint }: {
+      testID?: string; label: string; onPress: () => void; accessibilityHint?: string;
+    }) => (
+      ReactRuntime.createElement('Pressable', { testID, onPress, accessibilityLabel: label, accessibilityHint })
     ),
   };
 });
@@ -238,18 +240,24 @@ describe('WelcomeScreen', () => {
     press('welcome-guides');
     expect(onGuides).toHaveBeenCalledTimes(1);
     press('welcome-demo');
-    expect(view.getByText('Demo · No files will change')).toBeTruthy();
-    expect(view.getByTestId('demo-draft').props.children).toBe('Organize my screenshots.');
-    expect(view.getByTestId('demo-send').props.accessibilityLabel).toBe('Send');
+    expect(view.getByRole('header', { name: /Codex.*Demo · No file access/ })).toBeTruthy();
+    expect(view.getByText('Try sending this sample task. No agent will start.')).toBeTruthy();
+    expect(view.getByTestId('demo-draft').props.children).toBe('Organize these sample screenshots.');
+    expect(view.getByTestId('demo-send').props.accessibilityLabel).toBe('Send sample task');
     expect(view.queryByTestId('demo-sent')).toBeNull();
     press('demo-send');
     expect(view.queryByTestId('demo-draft')).toBeNull();
     expect(view.getByTestId('demo-sent').props.role).toBe('user');
     expect(view.getByTestId('demo-question').props.role).toBe('assistant');
+    const question = 'Move the 12 sample screenshots into a new folder?';
+    expect(view.getByTestId('demo-question').props.children).toBe(question);
     expect(view.getByTestId('demo-approve').props.accessibilityLabel).toBe('Allow');
     expect(view.getByTestId('demo-deny').props.accessibilityLabel).toBe('Reject');
+    expect(view.getByTestId('demo-approve').props.accessibilityHint).toBe(question);
+    expect(view.getByTestId('demo-deny').props.accessibilityHint).toBe(question);
     press('demo-deny');
     expect(view.queryByTestId('welcome-example')).toBeNull();
+    expect(onConnect).not.toHaveBeenCalled();
     press('welcome-demo');
     expect(view.queryByTestId('demo-question')).toBeNull();
     press('demo-send');
@@ -259,7 +267,7 @@ describe('WelcomeScreen', () => {
     expect(view.getByTestId('demo-question')).toBeTruthy();
     expect(view.UNSAFE_getAllByType('Entrance' as unknown as React.ComponentType).map(row => row.props.motion))
       .toEqual(['sent', 'reply', 'sent', 'reply']);
-    expect(view.getByText('Done. All 12 screenshots are in one folder.')).toBeTruthy();
+    expect(view.getByText('Done. All 12 sample screenshots are in one folder.')).toBeTruthy();
     expect(onConnect).not.toHaveBeenCalled();
     expect(mockOpenExternalUrl).not.toHaveBeenCalled();
     press('demo-connect');
