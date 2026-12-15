@@ -110,7 +110,13 @@ jest.mock('react-native-reanimated', () => {
     },
     useFrameCallback: () => ({ setActive: jest.fn(), isActive: false, callbackId: -1 }),
     useReducedMotion: () => mockReducedMotion,
-    useSharedValue: (value: unknown) => ReactRuntime.useRef({ value }).current,
+    // Styles in this mock read the target synchronously. Keep the identity
+    // stable across edits, as Reanimated does, while exposing the current target.
+    useSharedValue: (value: unknown) => {
+      const shared = ReactRuntime.useRef({ value }).current;
+      shared.value = value;
+      return shared;
+    },
     withSpring: jest.fn((value: unknown) => value),
     withTiming: jest.fn((value: unknown) => value),
   };
