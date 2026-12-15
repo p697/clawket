@@ -174,7 +174,7 @@ Help Center instructions must match the shipped CLI and navigation for both Open
 
 ## Design system
 
-Follow [draft discovery](../../docs/4.0/desktop-web.md#找回草稿) in Roster and Search. Use `inboxSources` and `buildInbox` for current access, and `src/chat/draft-copy.ts` for the shared wording.
+Follow [draft discovery](../../docs/4.0/desktop-web.md#找回草稿) and [Agent search](../../docs/4.0/monochrome.md#同名-agent) in Roster and Search. Use `inboxSources` and `buildInbox` for current access, and `src/chat/draft-copy.ts` for the shared wording.
 
 The [quick reply gesture](../../docs/4.0/desktop-web.md#滑动引用) shares the long-press quote action. Keep the navigation edges and scrollable media available. Invalidate a gesture when FlashList recycles the row or its editor changes.
 
