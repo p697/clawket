@@ -132,6 +132,8 @@ if (!process.versions.electron) {
             await wait(4900);
           }
           payload = { sessions: [{ key, updatedAt, attention: mainAttention }, second] };
+          // A same-name chat outside the pending list still counts for the inbox ordinal.
+          if (mainAttention) payload.sessions.push({ key: 'agent:main:archive', title: second.title });
         }
         if (method === 'chat.history' && params.sessionKey === second.key) {
           payload = { sessionId: 'budget', key: second.key, hasMore: false, messages: [] };
@@ -585,6 +587,11 @@ if (!process.versions.electron) {
     await until(summary + "?.textContent.includes('2 个在等你')");
     await script(summary + '.click()');
     await until("document.querySelectorAll('.waitingList button').length === 2");
+    const labels = await script(`[...document.querySelectorAll('.waitingList small')]
+      .map(row => row.innerText)`);
+    assert.equal(labels.length, 2);
+    assert(labels.every((label) => label.startsWith('等你确认')));
+    assert(await script("document.querySelector('.waitingList').textContent.includes('Budget plan #2')"));
     await script(`[...document.querySelectorAll('.waitingList button')]
       .find(button => button.querySelector('.fill').textContent.startsWith('OpenClaw')).click()`);
     await until("document.querySelector('#chat-title').textContent === 'OpenClaw'");

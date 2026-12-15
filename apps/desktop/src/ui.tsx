@@ -25,7 +25,7 @@ import {
 import type { ReactNode } from 'react';
 import type { Guest } from '../../mobile/src/web-access/guest';
 import { useConnection, Failure, reason } from './client';
-import { Avatar, Empty, Conversation } from './conversation';
+import { Avatar, ChatTitle, Empty, Conversation } from './conversation';
 import { fileScope, fileSource } from './deliverables';
 import { Popup } from './elements';
 import { manualStarts, remainingStarts, startable, startLocal, webSelection, type ManualStart } from './local-agents';
@@ -1371,20 +1371,29 @@ function Home({
           <fieldset disabled={working}>
             {modal === 'attention' && (
               <div className="waitingList">
-                {waiting.map((t) => (
-                  <button className="choice" key={identity(t)} onClick={() => go(t, true)}>
-                    <Avatar agent={lookup(t)} />
-                    <span className="fill">
-                      {listTitle(t, lookup(t))}
-                      <small>
-                        {[names[lookup(t).backend], t.project?.name, requestLabel(t)]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </small>
-                    </span>
-                    <ChevronRight />
-                  </button>
-                ))}
+                {waiting.map((t) => {
+                  const agent = lookup(t);
+                  const contact = contacts.get(t.id)!;
+                  const ordinal = labels.get(t)?.ordinal;
+                  const title = listTitle(t, agent);
+                  const source = title === contact.label ? undefined : contact.label;
+                  return (
+                    <button className="choice" key={identity(t)} onClick={() => go(t, true)}>
+                      <Avatar agent={agent} />
+                      <span className="fill">
+                        <ChatTitle title={title} ordinal={ordinal} context={source} />
+                        <small>
+                          <span>{requestLabel(t)}</span>
+                          {source && <span>{source}</span>}
+                          {t.project?.name && t.project.name !== contact.short && (
+                            <span>{t.project.name}</span>
+                          )}
+                        </small>
+                      </span>
+                      <ChevronRight />
+                    </button>
+                  );
+                })}
               </div>
             )}
             {modal === 'filters' && (
