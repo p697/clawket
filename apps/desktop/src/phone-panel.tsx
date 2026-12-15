@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CheckCircle2, Circle, Copy, QrCode, Smartphone, TimerOff } from 'lucide-react';
 import { desktopLimit } from '../../mobile/src/web-access/desktop-ticket';
+import { desktopReviewNames } from '../../mobile/src/web-access/desktop-review';
 import { api, reason } from './client';
 import { Avatar } from './conversation';
-import { names, type Agent, type Workspace } from './model';
+import type { Agent, Workspace } from './model';
 import './phone-panel.css';
 
 type Single = { image: string; code?: string; expiresAt?: string };
@@ -19,10 +20,12 @@ type Props = {
   close(): void;
 };
 
-const label = (a: Agent) => [names[a.backend], a.project].filter(Boolean).join(' · ');
+const choice = (a: Agent) => ({ id: a.id, backend: a.backend, title: a.project ?? '' });
 const eligible = (a: Agent) => a.connected && !a.issue && !a.reconnecting && !a.remoteGroup && !a.machine;
 
 export function PhonePanel({ status, agents, connections, offline, run, devices, close }: Props) {
+  const localNames = desktopReviewNames(agents.map(choice), (a) => a.id);
+  const names = new Map(agents.map((a, index) => [a.id, localNames[index]]));
   const available = agents.filter(eligible);
   const [ids, choose] = useState(() => (available.length <= desktopLimit ? available.map((a) => a.id) : []));
   // Keep the group selection intact when trying the older, single-Agent method.
@@ -58,7 +61,15 @@ export function PhonePanel({ status, agents, connections, offline, run, devices,
 
   async function issue() {
     if (!valid || offline) return;
-    const selection = picked.map((a) => ({ id: a.id, name: label(a) }));
+    const issued = desktopReviewNames(picked.map(choice));
+    const selection = picked.map((a, index) => {
+      const local = names.get(a.id)!;
+      const phone = issued[index];
+      // A subset or reordered inventory can change the ticket's numbering.
+      // Show the exact phone label first, retaining the local counterpart.
+      const name = legacy ? local.name : phone.name + (phone.short === local.short ? '' : '（本机 ' + local.short + '）');
+      return { id: a.id, name };
+    });
     if (legacy) {
       const a = picked[0];
       const result = await api<Single>('invite', { id: a.id, epoch: a.epoch });
@@ -154,7 +165,7 @@ export function PhonePanel({ status, agents, connections, offline, run, devices,
                   <Avatar agent={a} />
                 </span>
                 <span className="fill">
-                  <bdi>{label(a)}</bdi>
+                  <bdi>{names.get(a.id)!.name}</bdi>
                   {!eligible(a) && <small>{reason(a.issue)}</small>}
                 </span>
                 <Mark aria-hidden="true" />

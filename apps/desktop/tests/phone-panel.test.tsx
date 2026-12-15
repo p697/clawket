@@ -109,6 +109,38 @@ it('only copies the complete ticket on request and never displays it in place of
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it('maps duplicate local projects to the issued order even after a refresh and reselection', async () => {
+  const first = agent('pi:private-z', { backend: 'pi', project: '海报设计' });
+  const second = agent('pi:private-a', { backend: 'pi', project: '海报设计' });
+  request.mockResolvedValueOnce(group());
+  render([second, first]);
+  await click('Pi #1 · 海报设计');
+  render([first, second]);
+  expect(button('Pi #1 · 海报设计').getAttribute('aria-pressed')).toBe('false');
+  await click('Pi #1 · 海报设计');
+  await click('生成配对码');
+  expect(request).toHaveBeenCalledWith('desktopPair', {
+    ids: [first.id, second.id],
+    connections: 3,
+    follow: true,
+  });
+  expect(text()).toContain('Pi #1 · 海报设计（本机 Pi #2）、Pi #2 · 海报设计（本机 Pi #1）');
+  render([second, first], joined);
+  expect(text()).toContain('Pi #1 · 海报设计（本机 Pi #2）');
+  expect(text()).not.toContain('private-');
+});
+
+it('names only the chosen duplicate when issuing a subset', async () => {
+  const second = agent('pi:b', { backend: 'pi', project: pi.project });
+  request.mockResolvedValueOnce(group());
+  render([pi, second]);
+  await click('Pi #1 · 春日市集');
+  await click('生成配对码');
+  expect(request).toHaveBeenCalledWith('desktopPair', { ids: [pi.id], connections: 3, follow: false });
+  expect(text()).toContain('Pi · 春日市集（本机 Pi #2）');
+  expect(text()).not.toContain('Pi #1');
+});
+
 it('expires an unscanned code even when the workspace then forgets it, without issuing another', async () => {
   request.mockResolvedValueOnce(group());
   render();

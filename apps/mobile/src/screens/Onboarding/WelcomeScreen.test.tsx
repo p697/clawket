@@ -184,10 +184,16 @@ describe('WelcomeScreen', () => {
       .props.style.filter(Boolean)).aspectRatio;
     const regular = ratio();
     resize(568);
-    expect(ratio()).toBeGreaterThan(regular);
-    const description = 'Continue talking to your agents on your phone.';
+    const short = ratio();
+    const description = 'Send tasks to the AI assistants on your computer.';
     expect(view.queryByText(description)).toBeNull();
     const action = view.getByTestId('welcome-connect');
+    const demo = view.getByTestId('welcome-demo');
+    resize(667);
+    expect(ratio()).toBeGreaterThan(regular);
+    expect(ratio()).toBeLessThan(short);
+    expect(view.getByText(description)).toBeTruthy();
+    expect(view.getByTestId('welcome-demo')).toBe(demo);
     resize(800);
     expect(ratio()).toBe(regular);
     expect(view.getByText(description)).toBeTruthy();
@@ -199,6 +205,7 @@ describe('WelcomeScreen', () => {
     const onGuides = jest.fn();
     const view = render(<WelcomeScreen onConnect={onConnect} onGuides={onGuides} />);
     const press = (id: string) => fireEvent.press(view.getByTestId(id));
+    expect(view.getByTestId('welcome-guides').props.accessibilityLabel).toBe('How do I install an AI assistant?');
     press('welcome-guides');
     expect(onGuides).toHaveBeenCalledTimes(1);
     press('welcome-demo');
