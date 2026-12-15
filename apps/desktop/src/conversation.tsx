@@ -59,8 +59,8 @@ import {
   pendingTimeline,
   withoutDirectiveRows,
 } from './transcript';
-import { withoutAppDirectives } from './directives';
-import { Drafts, blank, changedSource, unresolved, type Draft } from './outbox';
+import { sanitizeDisplayText } from '../../mobile/src/utils/message-display';
+import { Drafts, blank, changedSource, scopedDraft, unresolved, type Draft } from './outbox';
 import { SingleReader } from './continuity';
 import { MessageSearch } from './message-search';
 import { listTitle, needing } from './inbox';
@@ -267,7 +267,11 @@ export function Conversation({
   const [outline, showOutline] = useState<ReturnType<typeof visibleOutline>>([]);
   const [files, showFiles] = useState(false);
   const [busy, lock] = useState(false);
-  const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(key) || blank);
+  const stored = useSyncExternalStore(drafts.subscribe, () => drafts.get(key) || blank);
+  const draft = scopedDraft(stored, t.mode, epoch, h?.transcript);
+  useLayoutEffect(() => {
+    if (draft !== stored && drafts.get(key) === stored) drafts.set(key, draft);
+  }, [draft, stored, drafts, key]);
   const list = useRef<HTMLDivElement>(null);
   const stick = useRef(!scrolls.has(key));
   const resume = useRef(scrolls.get(key));
@@ -387,7 +391,7 @@ export function Conversation({
     return () => clearTimeout(expiry);
   }, [draft.receipt, draft.nonce, key]);
   function edit(patch: Partial<Draft>) {
-    const latest = drafts.get(key) ?? blank;
+    const latest = scopedDraft(drafts.get(key) ?? blank, t.mode, epoch, h?.transcript);
     drafts.set(key, {
       ...latest,
       ...(!changed && { epoch, source: h?.transcript }),
@@ -893,7 +897,7 @@ export function Conversation({
   const liveStepRunning = !!liveTurn?.steps.some((step) => step.status === 'running');
   const deciding = !!(h?.questions.length || h?.approvals.length);
   const tail = all.at(-1);
-  const streaming = h?.run?.text ? withoutAppDirectives(h.run.text) : '';
+  const streaming = h?.run?.text ? sanitizeDisplayText(h.run.text) : '';
   const inHistory = tail?.role === 'assistant' && !!streaming && tail.text === streaming;
   const showingStream = !!streaming && !inHistory && !liveStepRunning;
   useLayoutEffect(() => {
@@ -1308,6 +1312,7 @@ export function Conversation({
                 : t.reason === 'in_use'
                   ? '原应用正在使用这条对话，可在这里跟进进度。'
                   : '暂时只能查看这条对话。'}
+              {write && (draft.text.trim() || draft.image) ? ' 草稿已保留，恢复发送后可继续编辑。' : null}
             </div>
           )
         ) : (

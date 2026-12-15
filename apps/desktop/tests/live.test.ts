@@ -149,6 +149,11 @@ it('refreshes a lagging list after completion without hiding a newer request', (
   expect(recentReply(t, h)).toBeUndefined();
   delete h.run;
   expect(recentReply(t, h)).toBe('12 checks passed');
+  h.messages[0].text = '::ui{secret}\n## 周六的安排\n\n**9:00** 取货\n- [ ] 带好凭证';
+  expect(recentReply(t, h)).toBe('周六的安排 9:00 取货 带好凭证');
+  h.messages[0].text = 'NO_REPLY';
+  expect(recentReply(t, h)).toBeUndefined();
+  h.messages[0].text = '12 checks passed';
   expect(recentReply({ ...t, attention: 'input' }, h)).toBeUndefined();
   h.messages[0].timestampMs = 122;
   expect(recentReply(t, h)).toBeUndefined();

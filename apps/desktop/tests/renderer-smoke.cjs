@@ -270,6 +270,21 @@ if (!process.versions.electron) {
     await script("document.querySelector('.contents button').click()");
     await until("!document.querySelector('dialog') && document.activeElement?.textContent === 'Next'");
     assert.equal(await script("document.querySelector('.composer textarea').value"), 'hello');
+    // Inbox search sees only this window's draft. Opening its first match by
+    // keyboard keeps the query, just like a click, and never sends anything.
+    await script(`
+      window.inboxSearch = document.querySelector('.roster .search input');
+      window.inboxSearch.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(window.inboxSearch, '草稿');
+      window.inboxSearch.dispatchEvent(new Event('input',{bubbles:true}));
+    `);
+    await until("document.querySelector('.list .entry .preview')?.textContent.includes('hello')");
+    await script("window.inboxSearch.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true}))");
+    await until("document.activeElement === document.querySelector('.composer textarea')");
+    assert.equal(await script("window.inboxSearch.value"), '草稿');
+    await script("document.querySelector('.roster [aria-label=清除搜索]').click()");
+    await until("!window.inboxSearch.value && document.activeElement===window.inboxSearch");
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'hello');
     assert.equal(sends, 0);
     await script("document.querySelector('.send').click()");
     await until("!!document.querySelector('.delivery.waiting')");

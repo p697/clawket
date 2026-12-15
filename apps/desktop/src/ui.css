@@ -432,30 +432,82 @@ p.deviceLabel {
 .composeButton:hover {
   opacity: 0.82;
 }
+.agentRail {
+  --arrow: 44px;
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-inline: calc(var(--inset) - 6px);
+  padding-bottom: 8px;
+}
+.agentRail > button {
+  flex: none;
+  color: var(--sub);
+  width: var(--arrow);
+  height: 44px;
+  padding: 0;
+}
+.agentRail > button:disabled {
+  opacity: 0.28;
+}
 .agentFilters {
+  --cell: 49px;
+  --gap: 4px;
   display: flex;
   overflow-x: auto;
   scrollbar-width: none;
   overscroll-behavior-inline: contain;
-  flex: none;
-  gap: clamp(4px, 1.7cqw, 8px);
+  flex: 1;
+  gap: var(--gap);
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 4px;
   align-items: center;
-  padding: 4px 4px 12px;
-  margin-inline: calc(var(--inset) - 6px);
-}
-.agentFilters button {
-  position: relative;
-  border-radius: 50%;
-  aspect-ratio: 1;
-  flex: 0 1 49px;
-  min-width: 44px;
-  min-height: 44px;
   padding: 4px;
 }
-.agentFilters button[aria-pressed='true'] {
+.agentFilters button {
+  width: var(--cell);
+  min-width: 0;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 50%;
+  scroll-snap-align: start;
+}
+.agentFilters .face {
+  position: relative;
+  display: block;
+  width: 49px;
+  height: 49px;
+  padding: 4px;
+  border-radius: 50%;
+}
+.agentFilters.labeled {
+  --cell: 60px;
+}
+.agentFilters.labeled button {
+  flex-direction: column;
+  border-radius: 14px;
+  gap: 2px;
+}
+.agentFilters small {
+  display: flex;
+  max-width: 100%;
+  gap: 3px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.agentFilters small > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agentFilters button[aria-pressed='true'] small {
+  color: var(--ink);
+  font-weight: 600;
+}
+.agentFilters button[aria-pressed='true'] .face {
   box-shadow: inset 0 0 0 2px var(--ink);
 }
-.agentFilters:has([aria-pressed='true']) button[aria-pressed='false']:not(:hover, :focus-visible) {
+.agentFilters:has([aria-pressed='true']) button[aria-pressed='false']:not(:hover, :focus-visible) .face {
   opacity: 0.64;
 }
 .agentFilters button:hover {
@@ -529,27 +581,56 @@ p.deviceLabel {
 .roster > .search input {
   padding-right: 5px;
 }
+.roster > .search input::-webkit-search-cancel-button {
+  appearance: none;
+}
 .listFilter.changed,
 .agentChip {
   color: var(--accent);
   background: var(--pale);
 }
 .agentChip {
-  max-width: calc(100% - var(--inset) * 2);
-  align-self: flex-start;
-  margin: 0 var(--inset) 12px;
-  padding: 5px 10px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 24px;
   font-size: 14px;
+  font-weight: 500;
   gap: 6px;
 }
+.scopeReset:has(span) {
+  max-width: 28%;
+  gap: 3px;
+}
+.scopeReset span,
 .agentChip span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.scopeReset svg,
 .agentChip svg {
   width: 15px;
   height: 15px;
+}
+.agentChip:focus-visible {
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agentChip {
+    animation: filterIn 140ms ease-out;
+  }
+  .agentFilters {
+    scroll-behavior: smooth;
+  }
+  .agentFilters .face {
+    transition: opacity 140ms ease, box-shadow 140ms ease;
+  }
+}
+@keyframes filterIn {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
 }
 dialog:has(form.inboxOptions) {
   max-width: min(400px, 95vw);
@@ -772,6 +853,28 @@ button.butler:not(.attention):hover {
 }
 .entry .origin {
   margin-top: 3px;
+}
+.entry .recipient {
+  display: flex;
+  gap: 3px;
+  font-size: 12px;
+  max-width: 53%;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.entry .recipient > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.entry .matchPreview {
+  margin-top: 3px;
+}
+.entry mark {
+  background: var(--pale);
+  color: var(--ink);
+  font-weight: 600;
+  border-radius: 3px;
 }
 .entry:focus-visible {
   outline-offset: -2px;
@@ -2639,6 +2742,9 @@ dialog .checkAgain {
   }
 }
 @media (pointer: coarse) {
+  .agentRail > button {
+    width: 44px;
+  }
   .browser button,
   .chatbar > button,
   .search button,
@@ -2665,7 +2771,7 @@ dialog .checkAgain {
   .roster header {
     min-height: 48px;
   }
-  .agentFilters {
+  .agentRail {
     display: none;
   }
   .filters {
@@ -2761,7 +2867,7 @@ dialog .checkAgain {
     --outgoing: Canvas;
     --onOutgoing: CanvasText;
   }
-  .agentFilters button[aria-pressed='true'],
+  .agentFilters button[aria-pressed='true'] .face,
   .entry[aria-current='true'],
   .filters button[aria-pressed='true'],
   .pinChat[aria-pressed='true'] {

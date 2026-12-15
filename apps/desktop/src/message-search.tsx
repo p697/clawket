@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Search } from 'lucide-react';
 import { Prose, Highlight } from './elements';
 import { shortDay, shortTime } from './inbox';
+import { formatSearchSnippet, sanitizeDisplayText } from '../../mobile/src/utils/message-display';
 import { api, Failure } from './client';
 import type { HistoryMatches, HistoryMessage } from './model';
 
@@ -30,10 +31,24 @@ export function MessageSearch({ target, inChat }: {
     try {
       if (ref) {
         const result = await api<Context>('messageContext', { ...target, ref });
-        if (n === seq.current) view(result);
+        if (n !== seq.current) return;
+        const messages = result.messages.flatMap((m) => {
+          const text = m.role === 'assistant' ? sanitizeDisplayText(m.text) : m.text;
+          return m.role === 'tool' || !text.trim() ? [] : [{ ...m, text }];
+        });
+        if (messages.some((m) => m.id === result.focus)) view({ ...result, messages });
+        else warn('这条记录暂无可显示的内容。');
       } else {
         const result = await api<HistoryMatches>('findMessages', { ...target, query });
-        if (n === seq.current) show(result);
+        if (n === seq.current) {
+          show({
+            ...result,
+            hits: result.hits.flatMap((hit) => {
+              const text = hit.mine ? hit.text : formatSearchSnippet(hit.text);
+              return text ? [{ ...hit, text }] : [];
+            }),
+          });
+        }
       }
     } catch (e) {
       if (n === seq.current)
@@ -60,7 +75,6 @@ export function MessageSearch({ target, inChat }: {
         </button>
         <div className="excerpt">
           {context.messages.map((m) => {
-            if (m.role === 'tool' || !m.text.trim()) return null;
             const current = m.id === context.focus;
             const time = m.timestampMs ? new Date(m.timestampMs) : undefined;
             const date = time ? formatDate(time) : '';

@@ -1,8 +1,45 @@
-import { CloudOff, LockKeyhole, Pin, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { RecipientLabel } from '../../mobile/src/chat/recipientLabels';
+import { ChevronLeft, ChevronRight, CloudOff, LockKeyhole, Pin, X } from 'lucide-react';
 import { Avatar } from './conversation';
-import { clock, faceKey, faceLabel, listTitle, matchesAgent, needing, previewText } from './inbox';
+import { Highlight } from './elements';
+import {
+  clock,
+  faceKey,
+  faceLabel,
+  faceName,
+  listTitle,
+  matchesAgent,
+  matchingLine,
+  needing,
+  type inboxPreview,
+} from './inbox';
 import { names, type Agent, type Thread } from './model';
-import type { draftPreview } from './outbox';
+
+type AgentScope = {
+  agents: Agent[];
+  hostName: string;
+  selected: string;
+  change: (filter: string) => void;
+};
+
+export function AgentChip({ agents, selected, change, hostName }: AgentScope) {
+  const chosen = agents.find((a) => faceKey(a) === selected);
+  const selectedLabel = chosen
+    ? faceLabel(chosen, agents, hostName)
+    : Object.entries(names).find(([id]) => id === selected)?.[1] || '已断开的 Agent';
+  return (
+    <button
+      className="agentChip"
+      title={`清除 ${selectedLabel} 列表筛选`}
+      aria-label={`清除 ${selectedLabel} 筛选`}
+      onClick={() => change('')}
+    >
+      <span>只看 {selectedLabel}</span>
+      <X />
+    </button>
+  );
+}
 
 export function AgentFilters({
   agents,
@@ -10,48 +47,113 @@ export function AgentFilters({
   unread,
   change,
   hostName,
-}: {
-  agents: Agent[];
-  hostName: string;
-  selected: string;
-  unread: (t: Thread) => boolean;
-  change: (filter: string) => void;
-}) {
-  const chosen = agents.find((a) => faceKey(a) === selected);
-  const selectedLabel = chosen
-    ? faceLabel(chosen, agents, hostName)
-    : Object.entries(names).find(([id]) => id === selected)?.[1] || '已断开的 Agent';
+}: AgentScope & { unread: (t: Thread) => boolean }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const [columns, setColumns] = useState(0);
+  const [left, setLeft] = useState(false);
+  const [right, setRight] = useState(false);
+  const labels = agents.length >= 4 || new Set(agents.map((a) => a.backend)).size < agents.length;
+  useLayoutEffect(() => {
+    const row = strip.current;
+    if (!row?.parentElement) return;
+    const rail = row.parentElement;
+    const edges = () => {
+      setLeft(row.scrollLeft > 1);
+      setRight(row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
+    };
+    const measure = () => {
+      // Size against the full rail. At rest each avatar and its distinguishing
+      // number must fit together, including after a resize or a keyboard jump.
+      const style = getComputedStyle(row);
+      const gap = parseFloat(style.columnGap);
+      const room = rail.clientWidth - 2 * parseFloat(style.paddingLeft) + gap;
+      const cell = parseFloat(style.getPropertyValue('--cell')) + gap;
+      const arrows = 2 * parseFloat(style.getPropertyValue('--arrow'));
+      setColumns(agents.length * cell <= room ? 0 : Math.max(1, Math.floor((room - arrows) / cell)));
+      edges();
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(rail);
+    observer.observe(row);
+    row.addEventListener('scroll', edges);
+    measure();
+    return () => {
+      row.removeEventListener('scroll', edges);
+      observer.disconnect();
+    };
+  }, [agents.length, labels, columns]);
+  function move(direction: number) {
+    const row = strip.current;
+    if (row) row.scrollBy({ left: direction * row.clientWidth });
+  }
+  if (agents.length < 2) return null;
+  const crowded = columns > 0;
   return (
-    <>
-      {agents.length > 1 && (
-        <div className="agentFilters" role="group" aria-label="按 Agent 筛选">
-          {agents.map((a) => {
-            const active =
-              selected === faceKey(a) ||
-              (selected === a.backend && !agents.some((other) => other !== a && other.backend === a.backend));
-            const label = faceLabel(a, agents, hostName);
-            const hasUnread = a.connected && a.sessions.some(unread);
-            return (
-              <button
-                key={a.id}
-                aria-label={label + (hasUnread ? '，有未读对话' : '')}
-                title={active ? '清除 ' + label + ' 筛选' : '只看 ' + label}
-                aria-pressed={Boolean(selected) && matchesAgent(a, selected)}
-                onClick={() => change(active ? '' : faceKey(a))}
-              >
-                <Avatar agent={a} />
-                {hasUnread && <i />}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {selected && (
-        <button className="agentChip" aria-label={`清除 ${selectedLabel} 筛选`} onClick={() => change('')}>
-          <span>{selectedLabel}</span> <X />
+    <div className="agentRail">
+      {crowded && (
+        <button disabled={!left} onClick={() => move(-1)} aria-label="向左查看 Agent">
+          <ChevronLeft />
         </button>
       )}
-    </>
+      <div
+        className={'agentFilters' + (labels ? ' labeled' : '')}
+        ref={strip}
+        role="group"
+        aria-label="按 Agent 筛选"
+        onKeyDown={(event) => {
+          const { key, target, currentTarget } = event;
+          if (!(target instanceof HTMLButtonElement) || event.nativeEvent.isComposing) return;
+          const item =
+            key === 'ArrowLeft'
+              ? target.previousElementSibling
+              : key === 'ArrowRight'
+                ? target.nextElementSibling
+                : key === 'Home'
+                  ? currentTarget.firstElementChild
+                  : key === 'End'
+                    ? currentTarget.lastElementChild
+                    : null;
+          if (item instanceof HTMLButtonElement) {
+            event.preventDefault();
+            item.focus();
+          }
+        }}
+      >
+        {agents.map((a) => {
+          const active =
+            selected === faceKey(a) ||
+            (selected === a.backend && !agents.some((other) => other !== a && other.backend === a.backend));
+          const { label, short, ordinal } = faceName(a, agents, hostName);
+          const hasUnread = a.connected && a.sessions.some(unread);
+          return (
+            <button
+              key={a.id}
+              style={crowded ? { flexBasis: `calc((100% + var(--gap)) / ${columns} - var(--gap))` } : undefined}
+              aria-label={label + (hasUnread ? '，有未读对话' : '')}
+              title={active ? '清除 ' + label + ' 筛选' : '只看 ' + label}
+              aria-pressed={Boolean(selected) && matchesAgent(a, selected)}
+              onClick={() => change(active ? '' : faceKey(a))}
+            >
+              <span className="face">
+                <Avatar agent={a} />
+                {hasUnread && <i />}
+              </span>
+              {labels && (
+                <small>
+                  <span>{short}</span>
+                  {ordinal}
+                </small>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {crowded && (
+        <button disabled={!right} onClick={() => move(1)} aria-label="向右查看 Agent">
+          <ChevronRight />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -59,9 +161,11 @@ export function InboxEntry({
   thread: t,
   agent,
   current,
-  draft,
-  reply,
+  preview,
+  recipient,
+  query,
   local,
+  write,
   pinned,
   unread,
   source,
@@ -70,24 +174,47 @@ export function InboxEntry({
   thread: Thread;
   agent: Agent;
   current: boolean;
-  draft: ReturnType<typeof draftPreview>;
-  reply?: string;
+  preview: ReturnType<typeof inboxPreview>;
+  recipient?: RecipientLabel;
+  query: string;
   local: boolean;
+  write: boolean;
   pinned: boolean;
   unread: boolean;
   source?: string;
   open: () => void;
 }) {
   const title = listTitle(t, agent);
+  const {
+    drafts: [draft],
+    message,
+  } = preview;
+  const match = matchingLine(preview, query);
+  const extra = draft && match !== draft ? match : undefined;
+  const snippet = (text: string) => {
+    if (!query || !text) return text;
+    const line = text.replace(/\s+/g, ' ');
+    const index = line.toLowerCase().indexOf(query);
+    return <Highlight match={query}>{index > 9 ? '…' + line.slice(index - 6) : line}</Highlight>;
+  };
   const waiting = needing(t);
   const running = t.active && !waiting && agent.connected;
+  const readOnly = !write || t.mode === 'watch';
   return (
     <button className="entry" data-pinned={pinned || undefined} aria-current={current} onClick={open}>
       <Avatar agent={agent} />
       <span className="fill">
         <span className="line">
-          <strong title={title}>{title}</strong>
-          {t.mode === 'watch' && <LockKeyhole aria-label="只读" className="watch" />}
+          <strong title={recipient ? [title, recipient.text, recipient.ordinal].filter(Boolean).join(' · ') : title}>
+            <Highlight match={query}>{title}</Highlight>
+          </strong>
+          {recipient && (
+            <small className="recipient" title={recipient.text}>
+              <span><Highlight match={query}>{recipient.text}</Highlight></span>
+              {recipient.ordinal}
+            </small>
+          )}
+          {readOnly && <LockKeyhole aria-label="只读" className="watch" />}
           {pinned && <Pin className="pinMark" aria-label="已置顶" />}
           {agent.reconnecting ? (
             <CloudOff className="watch" aria-label="正在重新连接" />
@@ -102,32 +229,32 @@ export function InboxEntry({
         )}
         <span className="line preview">
           <span>
+            {waiting ? (
+              <em>
+                {agent.machine || !local ? '回原电脑处理' : t.attention === 'input' ? '等你回答' : '待确认'}
+              </em>
+            ) : running ? (
+              <span className="pulse" role="img" aria-label="进行中" />
+            ) : null}
             {draft ? (
               <>
-                <em>{draft.label}</em>
-                {draft.text}
+                <em>
+                  <Highlight match={query}>{draft.label}</Highlight>
+                </em>
+                {snippet(draft.text)}
               </>
             ) : (
-              <>
-                {waiting ? (
-                  <em>
-                    {agent.machine || !local
-                      ? '回原电脑处理'
-                      : t.attention === 'input'
-                        ? '等你回答'
-                        : '待确认'}
-                  </em>
-                ) : running ? (
-                  <span className="pulse" role="img" aria-label="进行中" />
-                ) : null}
-                {(!waiting && !t.active && reply) ||
-                  previewText(t.preview) ||
-                  (running ? '进行中' : t.direct === 'main' ? '发送第一条消息' : '查看对话')}
-              </>
+              snippet(message) ||
+              (running ? '进行中' : !readOnly && t.direct === 'main' ? '发送第一条消息' : '查看对话')
             )}
           </span>
           {unread && !agent.reconnecting && <i role="img" aria-label="未读" />}
         </span>
+        {extra && (
+          <small className="matchPreview">
+            <Highlight match={query}>{extra.label}</Highlight> · {snippet(extra.text)}
+          </small>
+        )}
       </span>
     </button>
   );

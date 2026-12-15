@@ -31,15 +31,18 @@ import { DeviceList, InstallHelp, TryDemo } from './setup';
 import { PhonePanel } from './phone-panel';
 import { WebPanel, LinkedPhone } from './web-panel';
 import { Brand, WelcomePanel } from './brand';
-import { AgentFilters, InboxEntry } from './inbox-view';
+import { AgentChip, AgentFilters, InboxEntry } from './inbox-view';
 import { butler } from './butler';
 import { ButlerLine, NotifySwitch, useOpenRequest, useSettled } from './butler-view';
-import { Drafts, draftPreview, unresolved } from './outbox';
+import { Drafts, scopedDraft, unresolved } from './outbox';
 import { type Agent, type Thread, type Workspace, names, identity, isGateway, addressOf } from './model';
 import {
   clock,
   agentChoices,
+  inboxPreview,
+  inboxLabels,
   matchesAgent,
+  matchingLine,
   needing,
   canRespond,
   orders,
@@ -185,6 +188,7 @@ function Home({
 }) {
   const { local, agents, machine, grants } = data;
   const canCompose = local || (data.computer && data.write && agents.some(a => a.create));
+  const searchLabel = local || data.write ? '搜索对话、项目或草稿' : '搜索对话或项目';
   const { api, offline, refresh, tick } = link;
   const connected = agents.filter((a) => a.connected);
   const locals = connected.filter((a) => !a.machine);
@@ -217,6 +221,14 @@ function Home({
   function quickFilter(value: string) {
     byAgent(value);
     roster.current?.scrollTo({ top: 0 });
+  }
+  function searchList(value: string) {
+    find(value);
+    roster.current?.scrollTo({ top: 0 });
+  }
+  function clearSearch() {
+    searchList('');
+    searchRef.current?.focus();
   }
   const [filter, filterBy] = useState(0);
   const [project, scope] = useState('');
@@ -261,7 +273,7 @@ function Home({
   const library = useRef(new Map<string, string[]>());
   const [reveal, revealFiles] = useState('');
   const drafts = useRef<Drafts>(new Drafts());
-  const previews = useRef(new Map<string, { time: number; text: string }>());
+  const previews = useRef(new Map<string, { time: number; text: string; epoch?: number }>());
   const searchRef = useRef<HTMLInputElement>(null);
   const scrolls = useRef(new Map<string, ReadingPosition>());
   const baseline = useRef(new Set<string>());
@@ -313,11 +325,29 @@ function Home({
   const current = thread && lookup(thread);
   const pending = grants.filter((g) => !g.computer && !g.thread && g.expires > now);
   const main = local && current && !current.machine ? mainChat(current) : undefined;
+  const lines = new Map<Thread, ReturnType<typeof inboxPreview>>();
+  function previewFor(t: Thread) {
+    const cached = lines.get(t);
+    if (cached) return cached;
+    const id = identity(t);
+    const agent = lookup(t);
+    const reply = previews.current.get(id);
+    const draft = local || data.write ? drafts.current.get(id) : undefined;
+    const line = inboxPreview(t, agent, draft, reply?.epoch === agent.epoch ? reply : undefined);
+    lines.set(t, line);
+    return line;
+  }
+  function textMatch(t: Thread, query: string) {
+    if (!query) return true;
+    const agent = lookup(t);
+    const fields = secondary(t)
+      ? [listTitle(t, agent)]
+      : [listTitle(t, agent), t.project?.name, names[agent.backend], agent.machine || hostName];
+    return fields.join(' ').toLowerCase().includes(query) || !!matchingLine(previewFor(t), query);
+  }
+  const otherTerm = otherQuery.trim().toLowerCase();
   const others = sessions.filter(
-    (t) =>
-      t.id === main?.id &&
-      t.direct === 'other' &&
-      [t.title, t.preview].join(' ').toLowerCase().includes(otherQuery.trim().toLowerCase()),
+    (t) => t.id === main?.id && t.direct === 'other' && textMatch(t, otherTerm),
   );
   const choices = locals.filter((a) => a.create && !mainChat(a));
   const chosen = connected.find((a) => a.id === which);
@@ -345,6 +375,11 @@ function Home({
     if (!selected && thread && !needsSetup) pick(addressOf(thread));
     for (const t of sessions) {
       const k = identity(t);
+      const stored = drafts.current.get(k);
+      if (stored?.receipt === 'queued') {
+        const next = scopedDraft(stored, t.mode, lookup(t).epoch);
+        if (next !== stored) drafts.current.set(k, next);
+      }
       if (!seen.current.has(k))
         seen.current.set(k, t.previous ?? (baseline.current.has(t.id) ? 0 : t.updated));
     }
@@ -373,9 +408,13 @@ function Home({
         // Focus synchronously so quickly typed text goes to Search, even
         // when the composer was focused. A hidden phone pane needs a frame.
         const search = searchRef.current;
-        search?.focus();
-        if (search && document.activeElement !== search) {
-          requestAnimationFrame(() => searchRef.current?.focus());
+        search.focus();
+        search.select();
+        if (document.activeElement !== search) {
+          requestAnimationFrame(() => {
+            searchRef.current?.focus();
+            searchRef.current?.select();
+          });
         }
       }
     };
@@ -394,21 +433,19 @@ function Home({
     return JSON.stringify([shared ? 'local-directory' : t.id, t.project?.id]);
   };
   for (const t of sessions)
-    if (t.project)
+    if (t.project && !hidden(t))
       projects.set(projectKey(t), [t.project.name, lookup(t).machine].filter(Boolean).join(' · '));
-  const matches = sessions.filter(
+  const query = search.trim().toLowerCase();
+  const listed = sessions.filter((t) => (showRuns ? mirror(t) : !hidden(t)));
+  const labels = inboxLabels(listed, rostered, hostName);
+  const matches = listed.filter(
     (t) =>
-      (showRuns ? mirror(t) : !hidden(t) && matchesAgent(lookup(t), agentFilter)) &&
+      (showRuns || matchesAgent(lookup(t), agentFilter)) &&
       (!project || project === projectKey(t)) &&
-      (secondary(t)
-        ? [t.title, t.preview]
-        : [t.title, t.project?.name, names[lookup(t).backend], lookup(t).machine || machine, t.preview]
-      )
-        .join(' ')
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()),
+      textMatch(t, query),
   );
-  const visible = (t: Thread) => !secondary(t) || pinned(t) || thread === t || !!search.trim() || needing(t);
+  const visible = (t: Thread) =>
+    !secondary(t) || pinned(t) || thread === t || !!query || needing(t) || !!previewFor(t).drafts.length;
   const waiting = sessions.filter(
     (t) => (showRuns || !hidden(t)) && canRespond(t, lookup(t), local && !offline),
   );
@@ -422,6 +459,13 @@ function Home({
     (t: Thread) => visible(t) && unread(t),
   ];
   const result = matches.filter(predicates[filter]);
+  const scoped = !!(query || project || agentFilter || showRuns);
+  const emptyTitle = [
+    '没有找到对话',
+    scoped ? '没有匹配的进行中对话' : '暂时没有进行中的对话',
+    scoped ? '没有匹配的未读对话' : '没有未读对话',
+  ][filter];
+  const agentScope = { agents: rostered, selected: agentFilter, hostName, change: quickFilter };
   if (options.order !== 'standard') result.sort(listOrder(pinned, local, options.order, unread));
   function viewRuns(value: boolean) {
     byAgent('');
@@ -880,11 +924,20 @@ function Home({
               </button>
             )}
             <InboxTitle className="fill">
-              {showRuns ? '运行记录' : projects.get(project) || (local && folded ? <Brand /> : '对话')}
+              {showRuns ? '运行记录' : agentFilter ? (
+                <AgentChip {...agentScope} />
+              ) : projects.get(project) || (local && folded ? <Brand /> : '对话')}
             </InboxTitle>
             {(project || showRuns) && (
-              <button className="subtle" onClick={() => viewRuns(false)}>
-                全部对话
+              <button
+                className="subtle scopeReset"
+                onClick={() => viewRuns(false)}
+                aria-label="查看全部对话"
+                title={[projects.get(project), '查看全部对话'].filter(Boolean).join(' · ')}
+              >
+                {agentFilter && projects.get(project) ? (
+                  <><span>{projects.get(project)}</span><X /></>
+                ) : '全部对话'}
               </button>
             )}
             {canCompose && (
@@ -900,11 +953,8 @@ function Home({
           </header>
           {!showRuns && (
             <AgentFilters
-              agents={rostered}
-              selected={agentFilter}
-              hostName={hostName}
+              {...agentScope}
               unread={(t) => !offline && !hidden(t) && visible(t) && unread(t)}
-              change={quickFilter}
             />
           )}
           <div className="search">
@@ -912,11 +962,12 @@ function Home({
             <input
               ref={searchRef}
               type="search"
-              placeholder="搜索项目或对话"
-              aria-label="搜索项目或对话"
-              aria-keyshortcuts={local ? 'Meta+K Control+K' : undefined}
+              placeholder={searchLabel}
+              aria-label={searchLabel}
+              maxLength={256}
+              aria-keyshortcuts={local || data.computer ? 'Meta+K Control+K' : undefined}
               value={search}
-              onChange={(e) => find(e.target.value)}
+              onChange={(e) => searchList(e.target.value)}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -926,16 +977,20 @@ function Home({
                 } else if (e.key === 'Enter' && search.trim() && result[0]) {
                   e.preventDefault();
                   e.currentTarget.blur();
-                  openChat(result[0]);
+                  go(result[0]);
                 } else if (e.key === 'Escape') {
                   e.preventDefault();
-                  if (search) find('');
-                  else quickFilter('');
-                  e.currentTarget.blur();
+                  if (search) clearSearch();
+                  else {
+                    quickFilter('');
+                    e.currentTarget.blur();
+                  }
                 }
               }}
             />
-            {local && !search && <kbd aria-hidden="true">{commandKey} K</kbd>}
+            {search ? (
+              <button aria-label="清除搜索" title="清除搜索" onClick={clearSearch}><X /></button>
+            ) : local && <kbd aria-hidden="true">{commandKey} K</kbd>}
             <button
               className={
                 'listFilter' +
@@ -963,7 +1018,10 @@ function Home({
                   key={name}
                   aria-pressed={i === filter}
                   aria-label={i > 0 && count ? name + '，' + count + ' 条' : undefined}
-                  onClick={() => filterBy(i)}
+                  onClick={() => {
+                    filterBy(i);
+                    roster.current?.scrollTo({ top: 0 });
+                  }}
                 >
                   {name}
                   {i > 0 && !!count && <b aria-hidden="true">{count > 99 ? '99+' : count}</b>}
@@ -1005,16 +1063,17 @@ function Home({
             {result.map((t) => {
               const mark = identity(t);
               const agent = lookup(t);
-              const last = previews.current.get(mark);
               return (
                 <InboxEntry
                   key={mark}
                   thread={t}
                   agent={agent}
                   current={t === thread}
-                  draft={draftPreview(drafts.current.get(mark))}
-                  reply={last?.time === t.updated ? last.text : undefined}
+                  preview={previewFor(t)}
+                  recipient={labels.get(t)}
+                  query={query}
                   local={local}
+                  write={local || data.write}
                   pinned={pinned(t)}
                   unread={unread(t)}
                   source={
@@ -1034,10 +1093,12 @@ function Home({
               </Empty>
             )}
             {!!sessions.length && !result.length && (
-              <Empty
-                title={filter === 1 ? '暂时没有进行中的对话' : filter === 2 ? '没有未读对话' : '没有找到对话'}
-              >
-                {!showRuns &&
+              <Empty title={emptyTitle}>
+                {filter && scoped && matches.some(visible) ? (
+                  <button onClick={() => filterBy(0)}>查看全部匹配对话</button>
+                ) : query ? (
+                  <button onClick={clearSearch}>清除关键词</button>
+                ) : !showRuns &&
                 options.hideRuns &&
                 runCount > 0 &&
                 !search &&
@@ -1045,7 +1106,9 @@ function Home({
                 !filter &&
                 rostered.some((a) => a.backend === 'codex' && matchesAgent(a, agentFilter)) ? (
                   <button onClick={() => viewRuns(true)}>查看已隐藏的运行记录（{runCount}）</button>
-                ) : filter === 2 && !search && !project && !agentFilter ? (
+                ) : agentFilter ? (
+                  <button onClick={() => quickFilter('')}>清除 Agent 筛选</button>
+                ) : filter === 2 && !scoped ? (
                   <p>新消息会出现在这里。</p>
                 ) : (
                   <button onClick={() => viewRuns(false)}>查看全部</button>
@@ -1131,9 +1194,10 @@ function Home({
             const k = identity(thread);
             if (
               previews.current.get(k)?.text !== text.slice(0, 130) ||
-              previews.current.get(k)?.time !== thread.updated
+              previews.current.get(k)?.time !== thread.updated ||
+              previews.current.get(k)?.epoch !== current.epoch
             ) {
-              previews.current.set(k, { text: text.slice(0, 130), time: thread.updated });
+              previews.current.set(k, { text: text.slice(0, 130), time: thread.updated, epoch: current.epoch });
               redraw((n) => n + 1);
             }
           }}
@@ -1695,16 +1759,20 @@ function Home({
                   </label>
                 )}
                 {!others.length && <p>{otherQuery.trim() ? '没有找到匹配的会话' : '还没有其他会话'}</p>}
-                {others.map((t) => (
-                  <button className="choice" key={identity(t)} onClick={() => openChat(t)}>
-                    <span className="fill">
-                      {t.title}
-                      {t.preview && <small>{t.preview}</small>}
-                    </span>
-                    {t.mode === 'watch' && <LockKeyhole aria-label="只读" />}
-                    {!!t.updated && <time>{clock(t.updated)}</time>}
-                  </button>
-                ))}
+                {others.map((t) => {
+                  const { drafts: [submitted], message } = previewFor(t);
+                  const line = submitted ? submitted.label + ' · ' + submitted.text : message;
+                  return (
+                    <button className="choice" key={identity(t)} onClick={() => openChat(t)}>
+                      <span className="fill">
+                        {t.title}
+                        {line && <small>{line}</small>}
+                      </span>
+                      {t.mode === 'watch' && <LockKeyhole aria-label="只读" />}
+                      {!!t.updated && <time>{clock(t.updated)}</time>}
+                    </button>
+                  );
+                })}
               </>
             )}
             {modal === 'create' && chosen?.create && !!chosen.projects.length && (
