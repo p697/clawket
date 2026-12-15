@@ -312,6 +312,51 @@ describe('connections that stay live beside the active one', () => {
     await coordinator.stop();
   });
 
+  it('publishes a watched catalog before slow identity details and leaves newer sessions intact', async () => {
+    const { coordinator, prepare, group, adaptersOf, cache } = await createHarness();
+    let resolve!: (agents: AgentDescriptor[]) => void;
+    const identities = new Promise<AgentDescriptor[]>(finish => { resolve = finish; });
+    const discover = jest.fn(async (_refresh: boolean) => ({ agents: [agent('beta')], identities }));
+    prepare.set('beta', adapter => { Object.assign(adapter, { listRosterAgents: discover }); });
+    try {
+      await coordinator.start();
+      await flush();
+      expect(discover.mock.calls).toEqual([[false]]);
+      expect(group('beta')?.source).toBe('watch');
+      const [beta] = adaptersOf('beta');
+      beta.emitSessions([session('beta', { title: 'New title', attention: 'input' })]);
+      resolve([{ ...agent('beta'), name: 'New name' }]);
+      await flush();
+      expect(group('beta')?.agents[0].agent.name).toBe('New name');
+      expect(group('beta')?.agents[0].sessions[0]).toMatchObject({ title: 'New title', attention: 'input' });
+      expect((await cache.get('beta'))?.agents[0].name).toBe('New name');
+      expect(coordinator.getAdapter('beta')).toBeNull();
+      expect(beta.writes).toEqual([]);
+    } finally { await coordinator.stop(); }
+  });
+
+  it('refreshes identity on promotion and ignores an old watcher even on the same socket', async () => {
+    const { coordinator, prepare, group, adaptersOf } = await createHarness();
+    let resolve!: (agents: AgentDescriptor[]) => void;
+    const identities = new Promise<AgentDescriptor[]>(finish => { resolve = finish; });
+    const discover = jest.fn(async (refresh: boolean) => refresh
+      ? { agents: [{ ...agent('beta'), name: 'Opened' }] }
+      : { agents: [agent('beta')], identities });
+    prepare.set('beta', adapter => { Object.assign(adapter, { listRosterAgents: discover }); });
+    try {
+      await coordinator.start();
+      await flush();
+      await coordinator.activate('beta');
+      await flush();
+      resolve([{ ...agent('beta'), name: 'Old watch' }]);
+      await flush();
+      expect(discover.mock.calls).toEqual([[false], [true]]);
+      expect(group('beta')?.source).toBe('live');
+      expect(group('beta')?.agents[0].agent.name).toBe('Opened');
+      expect(adaptersOf('beta')).toHaveLength(1);
+    } finally { await coordinator.stop(); }
+  });
+
   it('applies a partial session update from a watched connection', async () => {
     const { adaptersOf, coordinator, group } = await started();
     const [beta] = adaptersOf('beta');

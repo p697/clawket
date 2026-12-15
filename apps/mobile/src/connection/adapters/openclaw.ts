@@ -7,6 +7,7 @@ import { requestLocalUsage } from '../../services/usage-time-zone';
 import type { SessionFilesOperations } from '@clawket/agent-protocol';
 import { openClawHistoryRequest, openClawHistoryCursor } from './openclaw-history-pagination';
 import { withSkillInvocations } from './skill-invocation';
+import { SessionCatalogSupersededError } from './session-catalog';
 import {
   AdapterError,
   resolveCapabilities,
@@ -37,6 +38,8 @@ import { searchDiscoverSkills } from '../../features/discover';
 import { StorageService } from '../../services/storage';
 import { parseLastHeartbeat } from '../../utils/console-heartbeat';
 import type { ConnectionState as LegacyConnectionState, GatewayConfig } from '../../types';
+import type { AgentIdentity, AgentsListResult } from '../../types/agent';
+import type { RosterAgents } from '../roster-agents';
 import {
   buildChannelAccountEnabledPatch,
   buildDmScopePatch,
@@ -70,6 +73,17 @@ import { bridgeUpdateOperations } from './bridge-update';
 
 // Message sends sit near the end of a run; one page covers every recorded run so far.
 const CRON_RUN_HISTORY_LIMIT = 200;
+const IDENTITY_FRESH_MS = 60_000;
+type IdentityEntry = {
+  signature: string;
+  value?: AgentIdentity;
+  expiresAt: number;
+  pending?: Promise<void>;
+};
+
+function identityText(value: unknown): string | undefined {
+  return typeof value === 'string' ? value.trim() || undefined : undefined;
+}
 
 export const OPENCLAW_BRIDGE_CAPABILITY = 'bridge.capabilities.v2';
 
@@ -215,34 +229,85 @@ export class OpenClawAdapter extends GatewayAdapterBase {
   }
 
   public async listAgents(): Promise<AgentDescriptor[]> {
-    const result = await this.invoke(() => this.gateway.listAgents());
+    const { agents, identities } = await this.listRosterAgents();
+    return identities ?? agents;
+  }
+
+  private identities = new Map<string, IdentityEntry>();
+  private pendingAgentList?: Promise<AgentsListResult>;
+
+  private invalidateIdentities(): void {
+    this.identities = new Map();
+    this.pendingAgentList = undefined;
+  }
+
+  public async listRosterAgents(refresh = false): Promise<RosterAgents> {
+    // A connection generation owns only the current roster. Never allow late
+    // metadata to refill it after a reconnect, an edit or a removed Agent.
+    const scope = this.identities;
+    const request = this.pendingAgentList ??= this.invoke(() => this.gateway.listAgents());
+    let result: AgentsListResult;
+    try {
+      result = await request;
+    } finally {
+      if (this.pendingAgentList === request) this.pendingAgentList = undefined;
+    }
+    if (scope !== this.identities) throw new SessionCatalogSupersededError();
     const rawAgents = result.agents.length > 0
       ? result.agents
       : [{ id: result.defaultId || 'main', name: result.defaultId || 'main' }];
-    const agents = await Promise.all(rawAgents.map(async (agent) => {
-      const identity: { name?: string; avatar?: string; emoji?: string } = await this.invoke(
-        () => this.gateway.fetchIdentity(agent.id),
-      ).catch(() => ({}));
+    const ids = new Set(rawAgents.map(agent => agent.id));
+    for (const id of scope.keys()) if (!ids.has(id)) scope.delete(id);
+    const entries = rawAgents.map(agent => {
+      const { id, identity } = agent;
+      const signature = JSON.stringify([agent.name, identity?.name, identity?.emoji, identity?.avatarUrl, identity?.avatar]);
+      const current = scope.get(id);
+      const same = current?.signature === signature ? current : undefined;
+      if (same && !refresh && (same.pending || same.expiresAt > Date.now())) return same;
+      // A failed lookup may be retried while another Agent is still loading.
+      // A passive retry can finish the original roster too. An explicit
+      // refresh replaces the entry so a delayed old reply cannot win.
+      const entry: IdentityEntry = same && !refresh ? same : { signature, expiresAt: 0, value: same?.value };
+      scope.set(id, entry);
+      entry.pending = this.invoke(() => this.gateway.fetchIdentity(id)).catch(() => undefined).then(value => {
+        const name = identityText(value?.name);
+        const emoji = identityText(value?.emoji);
+        const avatar = identityText(value?.avatar);
+        entry.value = name || emoji || avatar ? { name, emoji, avatar } : undefined;
+        entry.expiresAt = entry.value ? Date.now() + IDENTITY_FRESH_MS : 0;
+        entry.pending = undefined;
+      });
+      return entry;
+    });
+    const describe = () => rawAgents.map((agent, i) => {
+      const identity = entries[i].value;
       // agents.list reports the configured alias, sessions.list uses a scoped key.
       // Keep other agents scoped even when an older peer returns a fully qualified key.
       const mainAlias = result.mainKey?.trim() || 'main';
       const mainSessionKey = mainAlias.startsWith('agent:')
         ? (agent.id === result.defaultId ? mainAlias : `agent:${agent.id}:main`)
         : `agent:${agent.id}:${mainAlias.toLowerCase()}`;
-      const avatar = identity.avatar || agent.identity?.avatarUrl || agent.identity?.avatar;
+      const avatar = identity?.avatar || agent.identity?.avatarUrl || agent.identity?.avatar;
       return {
         connectionId: this.connection.id,
         agentId: agent.id,
-        name: identity.name || agent.identity?.name || agent.name || agent.id,
-        emoji: identity.emoji || agent.identity?.emoji,
+        name: identity?.name || agent.identity?.name || agent.name || agent.id,
+        emoji: identity?.emoji || agent.identity?.emoji,
         avatarUrl: resolveGatewayAvatarUrl(avatar, () => this.gateway.getBaseUrl()),
         isMain: agent.id === 'main' || agent.id === result.defaultId,
         mainSessionKey,
       } satisfies AgentDescriptor;
-    }));
+    });
+    const agents = describe();
     const preferred = agents.find((agent) => agent.isMain) ?? agents[0];
     if (preferred) this.setFallbackSessionKey(preferred.mainSessionKey);
-    return agents;
+    const pending = entries.flatMap(entry => entry.pending ?? []);
+    if (!pending.length) return { agents };
+    const identities = Promise.all(pending).then(() => {
+      if (scope !== this.identities || rawAgents.some((agent, i) => scope.get(agent.id) !== entries[i])) return [];
+      return describe();
+    }).catch(() => []); // An optional profile must not fail discovery or block a later read.
+    return { agents, identities };
   }
 
   private readonly activityClock = new OpenClawActivityClock();
@@ -323,7 +388,7 @@ export class OpenClawAdapter extends GatewayAdapterBase {
   }
 
   protected override handleGatewayConnectionTransition(state: LegacyConnectionState): void {
-    if (state !== 'ready') { this.historyEpoch++; this.artifactReader?.clear(); }
+    if (state !== 'ready') { this.historyEpoch++; this.artifactReader?.clear(); this.invalidateIdentities(); }
     this.updateCapabilities(resolveCapabilities('openclaw', { sessionFiles: state === 'ready'
       && this.gateway.supportsMethod?.('clawket.files.list') === true && this.gateway.supportsMethod?.('clawket.files.read') === true,
       // Only the Relay Bridge's own negotiated handshake metadata can enable a phone-started update.
@@ -532,6 +597,11 @@ export class OpenClawAdapter extends GatewayAdapterBase {
 
   private createManagementOperations(): ManagementOperations {
     const adapter = this;
+    const editAgent = async <T>(operation: () => Promise<T>) => {
+      const result = await this.invoke(operation);
+      this.invalidateIdentities();
+      return result;
+    };
     return {
       models: {
         list: () => this.invoke(() => this.gateway.listModels()),
@@ -583,13 +653,13 @@ export class OpenClawAdapter extends GatewayAdapterBase {
       },
       agents: {
         list: () => this.invoke(() => this.gateway.listAgents()),
-        create: (input) => this.invoke(() => this.gateway.createAgent(input)),
-        update: (id, patch) => this.invoke(() => this.gateway.updateAgent(id, patch)),
-        remove: (id, deleteFiles) => this.invoke(() => this.gateway.deleteAgent(id, deleteFiles)),
+        create: (input) => editAgent(() => this.gateway.createAgent(input)),
+        update: (id, patch) => editAgent(() => this.gateway.updateAgent(id, patch)),
+        remove: (id, deleteFiles) => editAgent(() => this.gateway.deleteAgent(id, deleteFiles)),
         files: {
           list: (agentId) => this.invoke(() => this.gateway.listAgentFiles(agentId)),
           get: (name, agentId) => this.invoke(() => this.gateway.getAgentFile(name, agentId)),
-          set: (name, content, agentId) => this.invoke(() => (
+          set: (name, content, agentId) => editAgent(() => (
             this.gateway.setAgentFile(name, content, agentId)
           )),
         },

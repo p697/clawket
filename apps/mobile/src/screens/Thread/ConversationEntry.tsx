@@ -88,7 +88,7 @@ export function ConversationEntry({ navigation, route, locked, lockedReason = 'a
           || scope.current.agentId !== agentId) return;
         if (reopenKnownSession(last, initialAdapter)) {
           // A ready, known conversation need not wait for the entire catalog.
-          void runtime.refreshRoster().catch(() => {});
+          void runtime.refreshRoster('automatic').catch(() => {});
           return;
         }
       }
@@ -129,7 +129,7 @@ export function ConversationEntry({ navigation, route, locked, lockedReason = 'a
         && activated.activeAdapter?.connection.id === connectionId
         && latest.error?.operation !== 'roster' && liveGroup?.source === 'live'
         && liveGroup.agents.some(row => row.agent.agentId === agentId)) return;
-      await runtime.refreshRoster();
+      await runtime.refreshRoster('automatic');
       reopenKnownSession(last, activated.activeAdapter);
     })().catch(() => { /* The session sheet retains cached history and reconnect controls. */ }).finally(() => {
       if (current) { setLoading(false); setVisible(true); }

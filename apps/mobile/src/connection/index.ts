@@ -12,6 +12,7 @@ import { updateRunActivities, type RunActivity } from './run-activity';
 import { clearUncertainSends } from '../chat/sendRecovery';
 import { runtimeSettingsStatus } from './runtime-settings-status';
 import { ConnectionWatchers, MAX_WATCHED_CONNECTIONS } from './watchers';
+import { readRosterAgents, type RosterAgents } from './roster-agents';
 import type {
   AgentAdapter,
   AgentDescriptor,
@@ -748,10 +749,10 @@ export class ConnectionCoordinator {
     return this.snapshot;
   }
 
-  async refreshRoster(): Promise<ReadonlyArray<RosterConnectionGroup>> {
+  async refreshRoster(reason: 'manual' | 'automatic' = 'manual'): Promise<ReadonlyArray<RosterConnectionGroup>> {
     await this.enqueue(async () => {
       const entry = this.active;
-      if (entry) await this.refreshActiveRoster(entry);
+      if (entry) await this.refreshActiveRoster(entry, reason);
     });
     return this.snapshot.roster;
   }
@@ -1181,10 +1182,10 @@ export class ConnectionCoordinator {
 
   private refreshActiveRoster(
     entry: ActiveAdapterEntry,
-    force = false,
+    reason: 'automatic' | 'manual' | 'ready' = 'automatic',
     allowTrailingRead = true,
   ): Promise<void> {
-    if (entry.rosterRefreshInFlight && !force) return entry.rosterRefreshInFlight;
+    if (entry.rosterRefreshInFlight && reason !== 'ready') return entry.rosterRefreshInFlight;
     // Recovery has priority over optional catalog work. A stale catalog read
     // from the previous socket must never block a new ready snapshot.
     const pendingRecovery = entry.probeInFlight;
@@ -1192,7 +1193,7 @@ export class ConnectionCoordinator {
       if (pendingRecovery) await pendingRecovery;
       if (!this.started || this.active !== entry) return;
       const readyRevision = entry.readyRevision;
-      const result = await this.performActiveRosterRefresh(entry);
+      const result = await this.performActiveRosterRefresh(entry, reason !== 'automatic');
       if (result !== 'superseded' || !allowTrailingRead || !this.started || !this.appActive
         || this.active !== entry || entry.adapter.state !== 'ready'
         || entry.readyRevision !== readyRevision || entry.rosterRefreshInFlight !== tracked) return;
@@ -1200,7 +1201,7 @@ export class ConnectionCoordinator {
       // outer flight. Release it before one fresh read, and let those callers
       // await the new snapshot without retrying errors or looping on writes.
       entry.rosterRefreshInFlight = null;
-      await this.refreshActiveRoster(entry, false, false);
+      await this.refreshActiveRoster(entry, reason, false);
     });
     let tracked: Promise<void>;
     tracked = operation.finally(() => {
@@ -1210,16 +1211,18 @@ export class ConnectionCoordinator {
     return tracked;
   }
 
-  private async performActiveRosterRefresh(entry: ActiveAdapterEntry): Promise<'superseded' | void> {
+  private async performActiveRosterRefresh(entry: ActiveAdapterEntry, refreshIdentities: boolean): Promise<'superseded' | void> {
     if (this.active !== entry || entry.adapter.state !== 'ready') return;
     const readyRevision = entry.readyRevision;
     const rosterReadRevision = ++entry.rosterReadRevision;
     const isCurrentRead = () => this.active === entry && entry.adapter.state === 'ready'
       && entry.readyRevision === readyRevision && entry.rosterReadRevision === rosterReadRevision;
+    let enriched: AgentDescriptor[] | undefined;
+    let complete = false;
     try {
       const sessionSnapshotRevision = entry.sessionSnapshotRevision;
       const [listedAgents, sessions] = await Promise.all([
-        entry.adapter.listAgents().then((agents) => {
+        readRosterAgents(entry.adapter, refreshIdentities).then(({ agents, identities }) => {
           if (!isCurrentRead()) return agents;
           const connection = this.connectionDescriptor(entry.connectionId);
           if (!connection) return agents;
@@ -1238,6 +1241,10 @@ export class ConnectionCoordinator {
             watermarks: current?.watermarks,
           });
           this.publish();
+          void identities?.then(rows => {
+            if (!rows.length || !isCurrentRead()) return;
+            enriched = this.acceptIdentityUpdate(entry.connectionId, rows, complete);
+          });
           return agents;
         }),
         entry.adapter.listSessions(),
@@ -1249,9 +1256,10 @@ export class ConnectionCoordinator {
       if (!isCurrentRead()) return;
       const connection = this.connectionDescriptor(entry.connectionId);
       if (!connection) return;
+      const resolved = enriched ?? listedAgents;
       const agents = connectionAgentDefaultName(connection.backendKind)
-        ? listedAgents.map(agent => ({ ...agent, name: connection.label }))
-        : listedAgents;
+        ? resolved.map(agent => ({ ...agent, name: connection.label }))
+        : resolved;
       const syncedAt = this.now();
       const acceptedSessions = entry.sessionSnapshotRevision === sessionSnapshotRevision
         ? cloneSessions(sessions)
@@ -1265,6 +1273,7 @@ export class ConnectionCoordinator {
         syncedAt,
         watermarks,
       });
+      complete = true;
       this.error = null;
       this.publish();
       const cacheSnapshot = await this.cache.set(
@@ -1274,7 +1283,7 @@ export class ConnectionCoordinator {
         entry.adapter.state,
       );
       if (!isCurrentRead()) return;
-      if (entry.sessionSnapshotRevision !== acceptedSessionRevision) return;
+      if (entry.sessionSnapshotRevision !== acceptedSessionRevision || (enriched && enriched !== resolved)) return;
       // A local rename can finish while the cache write is pending.
       const currentConnection = this.connectionDescriptor(entry.connectionId) ?? connection;
       this.rosterInputs.set(entry.connectionId, {
@@ -1532,7 +1541,7 @@ export class ConnectionCoordinator {
     this.error = null;
     this.publish({ switching: false });
     this.startActiveMaintenance(entry);
-    const refresh = this.refreshActiveRoster(entry, true);
+    const refresh = this.refreshActiveRoster(entry, 'ready');
     entry.readyRefresh = refresh;
     return refresh;
   }
@@ -1734,7 +1743,7 @@ export class ConnectionCoordinator {
   private async acceptWatchSnapshot(
     connectionId: string,
     adapter: AgentAdapter,
-    listedAgents: ReadonlyArray<AgentDescriptor>,
+    { agents: listedAgents, identities }: RosterAgents,
     sessions: ReadonlyArray<SessionDescriptor> | undefined,
   ): Promise<void> {
     const seed = sessions ?? this.rosterInputs.get(connectionId)?.sessions ?? EMPTY_SESSIONS;
@@ -1758,9 +1767,10 @@ export class ConnectionCoordinator {
         bridgeGeneration: classifyBridge(adapter.connection, metadata.bridgeVersion, metadata.bridgeCapabilities),
       }));
     }
+    const snapshotAgents = cloneAgents(agents);
     this.rosterInputs.set(connectionId, {
       connection,
-      agents: cloneAgents(agents),
+      agents: snapshotAgents,
       sessions: accepted,
       source: 'watch',
       syncedAt: this.now(),
@@ -1769,6 +1779,31 @@ export class ConnectionCoordinator {
     this.publish();
     // The saved copy is a convenience: a failed write changes nothing on screen.
     void this.cache.set(connectionId, agents, accepted, adapter.state).catch(() => undefined);
+    void identities?.then(rows => {
+      if (!rows.length || this.watchers.adapterOf(connectionId) !== adapter || adapter.state !== 'ready'
+        || this.rosterInputs.get(connectionId)?.agents !== snapshotAgents) return;
+      this.acceptIdentityUpdate(connectionId, rows, true);
+    });
+  }
+
+  // A delayed label is not a new session snapshot. Keep current routing,
+  // grants, unread watermarks and save time, including any intervening push.
+  private acceptIdentityUpdate(connectionId: string, labels: AgentDescriptor[], persist: boolean): AgentDescriptor[] | undefined {
+    const current = this.rosterInputs.get(connectionId);
+    if (!current) return;
+    const byId = new Map(labels.map(agent => [agent.agentId, agent]));
+    const update = (agents: readonly AgentDescriptor[]) => agents.map(agent => {
+      const next = byId.get(agent.agentId);
+      if (next?.connectionId !== connectionId || agent.connectionId !== connectionId
+        || (next.name === agent.name && next.emoji === agent.emoji && next.avatarUrl === agent.avatarUrl)) return agent;
+      return { ...agent, name: next.name, emoji: next.emoji, avatarUrl: next.avatarUrl };
+    });
+    const agents = update(current.agents);
+    if (agents.every((agent, i) => agent === current.agents[i])) return;
+    this.rosterInputs.set(connectionId, { ...current, agents });
+    this.publish();
+    if (persist) void this.cache.updateAgents(connectionId, update).catch(() => undefined);
+    return agents;
   }
 
   private acceptWatchSessions(connectionId: string, sessions: ReadonlyArray<SessionDescriptor>): void {

@@ -203,6 +203,7 @@ it('reopens a ready known conversation before the background catalog refresh com
   expect(mockPreferences.getLastSession).toHaveBeenCalledWith('c', 'codex');
   expect(mockRuntime.activate).not.toHaveBeenCalled();
   expect(mockRuntime.refreshRoster).toHaveBeenCalledTimes(1);
+  expect(mockRuntime.refreshRoster).toHaveBeenCalledWith('automatic');
   expect(navigation.replace.mock.invocationCallOrder[0]).toBeLessThan(mockRuntime.refreshRoster.mock.invocationCallOrder[0]);
   expect(mockCreate).not.toHaveBeenCalled();
 });

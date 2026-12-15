@@ -12,6 +12,7 @@ import {
   mapHermesSession,
 } from './hermes';
 import { OpenClawActivityClock, resolveOpenClawActivityAt } from './gateway-activity';
+import { SessionCatalogSupersededError } from './session-catalog';
 import {
   mapOpenClawSession,
   OPENCLAW_BRIDGE_CAPABILITY,
@@ -200,6 +201,153 @@ describe('OpenClawAdapter recorded v1 boundary', () => {
       sessionKey: 'agent:main:main', message: text, deliver: false, idempotencyKey: 'inherited-test',
       ...(attachments ? { attachments } : {}),
     } }]);
+  });
+
+  it('discovers eight routes before the slowest identity and shares their enrichment with the chat', async () => {
+    const fake = new RecordedGateway();
+    const agents = Array.from({ length: 8 }, (_, id) => ({
+      id: String(id), name: 'Agent', identity: { name: 'Name ' + id, emoji: '🌿' },
+    }));
+    let finish!: () => void;
+    const slow = new Promise<void>(resolve => { finish = resolve; });
+    const fetchIdentity = jest.fn(async (id: string) => {
+      if (id === '7') await slow;
+      return { name: 'From gateway ' + id, emoji: '🍵', avatar: '/avatars/' + id };
+    });
+    Object.assign(fake, { fetchIdentity, getBaseUrl: () => 'https://host.invalid' });
+    fake.listAgents = async () => ({ defaultId: '7', mainKey: 'daily', agents });
+    const adapter = new OpenClawAdapter(connection('openclaw'), { gateway: gateway(fake), historyCache: null });
+    const initial = await adapter.listRosterAgents();
+    expect(initial.agents).toHaveLength(8);
+    expect(initial.agents[7]).toMatchObject({ name: 'Name 7', emoji: '🌿', mainSessionKey: 'agent:7:daily', isMain: true });
+    const chat = adapter.listAgents();
+    const another = await adapter.listRosterAgents();
+    expect(fetchIdentity).toHaveBeenCalledTimes(8);
+    finish();
+    const resolved = await chat;
+    expect(resolved[7]).toMatchObject({ name: 'From gateway 7', emoji: '🍵', avatarUrl: 'https://host.invalid/avatars/7' });
+    expect(await initial.identities).toEqual(resolved);
+    expect(await another.identities).toEqual(resolved);
+    expect((await adapter.listRosterAgents()).agents).toEqual(resolved);
+    expect(fetchIdentity).toHaveBeenCalledTimes(8);
+    expect(initial.agents[7].name).toBe('Name 7');
+  });
+
+  it('retains successful identities briefly, retries missing data, and observes explicit reads and edits', async () => {
+    const fake = new RecordedGateway();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1000);
+    const fetch = jest.spyOn(fake, 'fetchIdentity')
+      .mockRejectedValueOnce(new Error('temporary'))
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ name: 'One' })
+      .mockResolvedValueOnce({ name: 'Two' })
+      .mockResolvedValueOnce({ name: 'Three' })
+      .mockResolvedValueOnce({ name: 'Four' });
+    Object.assign(fake, { updateAgent: async () => ({ ok: true, agentId: 'main' }) });
+    const adapter = new OpenClawAdapter(connection('openclaw'), { gateway: gateway(fake), historyCache: null });
+    try {
+      const display = async () => (await adapter.listAgents())[0].name;
+      expect(await display()).toBe('Main Agent');
+      expect(await display()).toBe('Main Agent');
+      expect(await display()).toBe('One');
+      clock.mockReturnValue(31_000);
+      expect(await display()).toBe('One');
+      expect(fetch).toHaveBeenCalledTimes(3);
+      clock.mockReturnValue(61_000);
+      expect(await display()).toBe('Two');
+      const manual = await adapter.listRosterAgents(true);
+      expect(manual.agents[0].name).toBe('Two');
+      expect((await manual.identities)?.[0].name).toBe('Three');
+      await adapter.management.agents?.update?.('main', { name: 'Four' });
+      expect(await display()).toBe('Four');
+      expect(fetch).toHaveBeenCalledTimes(6);
+    } finally { clock.mockRestore(); }
+  });
+
+  it('keeps a manual refresh even if a previous lookup finishes later on the same socket', async () => {
+    const fake = new RecordedGateway();
+    let finish!: (value: { name: string }) => void;
+    const previous = new Promise<{ name: string }>(resolve => { finish = resolve; });
+    const fetch = jest.spyOn(fake, 'fetchIdentity').mockReturnValueOnce(previous).mockResolvedValueOnce({ name: 'Updated' });
+    const adapter = new OpenClawAdapter(connection('openclaw'), { gateway: gateway(fake), historyCache: null });
+    const first = await adapter.listRosterAgents();
+    const manual = await adapter.listRosterAgents(true);
+    expect((await manual.identities)?.[0].name).toBe('Updated');
+    finish({ name: 'Earlier' });
+    expect(await first.identities).toEqual([]);
+    expect((await adapter.listAgents())[0].name).toBe('Updated');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares an in-flight list only until the owning socket retires', async () => {
+    const fake = new RecordedGateway();
+    let finish!: () => void;
+    const late = new Promise<void>(resolve => { finish = resolve; });
+    const list = jest.spyOn(fake, 'listAgents').mockReturnValueOnce(late);
+    const details = jest.spyOn(fake, 'fetchIdentity');
+    const adapter = new OpenClawAdapter(connection('openclaw'), { gateway: gateway(fake), historyCache: null });
+    const previous = [adapter.listRosterAgents(), adapter.listAgents()];
+    expect(list).toHaveBeenCalledTimes(1);
+    adapter.disconnect();
+    expect((await adapter.listAgents())[0].name).toBe('Recorded Main');
+    finish();
+    await Promise.all(previous.map(read => expect(read).rejects.toBeInstanceOf(SessionCatalogSupersededError)));
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(details).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards removed Agents, changed hints and late answers from an old connection', async () => {
+    const fake = new RecordedGateway();
+    let secondary = true;
+    let name = 'First';
+    fake.listAgents = async () => ({
+      defaultId: 'main', mainKey: 'main',
+      agents: [{ id: 'main', name }, ...(secondary ? [{ id: 'side' }] : [])],
+    });
+    let finish!: (value: { name: string }) => void;
+    const late = new Promise<{ name: string }>(resolve => { finish = resolve; });
+    const fetch = jest.spyOn(fake, 'fetchIdentity').mockReturnValueOnce(late);
+    const adapter = new OpenClawAdapter(connection('openclaw'), { gateway: gateway(fake), historyCache: null });
+    const old = await adapter.listRosterAgents();
+    adapter.disconnect();
+    secondary = false;
+    await adapter.listAgents();
+    finish({ name: 'Old socket' });
+    expect(await old.identities).toEqual([]);
+    expect((await adapter.listAgents())[0].name).toBe('Recorded Main');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    secondary = true;
+    await adapter.listAgents();
+    expect(fetch).toHaveBeenCalledTimes(4);
+    secondary = false;
+    await adapter.listAgents();
+    name = 'Second';
+    secondary = true;
+    await adapter.listAgents();
+    expect(fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it('falls back on a missing profile and accepts its retry while a different Agent is still loading', async () => {
+    const fake = new RecordedGateway();
+    fake.listAgents = async () => ({
+      defaultId: 'main', mainKey: 'main', agents: [{ id: 'main', name: 'From list' }, { id: 'side' }],
+    });
+    let finish!: (value: { name: string }) => void;
+    const late = new Promise<{ name: string }>(resolve => { finish = resolve; });
+    const fetch = jest.spyOn(fake, 'fetchIdentity')
+      .mockResolvedValueOnce({ name: 'Old name' }).mockResolvedValueOnce({ name: 'Old side' })
+      .mockResolvedValueOnce({ name: ' ', emoji: false }).mockReturnValueOnce(late)
+      .mockResolvedValueOnce({ name: 'New name' });
+    const adapter = new OpenClawAdapter(connection('openclaw'), { gateway: gateway(fake), historyCache: null });
+    await adapter.listAgents();
+    const refreshing = await adapter.listRosterAgents(true);
+    expect(refreshing.agents[0].name).toBe('Old name');
+    const retry = await adapter.listRosterAgents();
+    expect(retry.agents[0].name).toBe('From list');
+    finish({ name: 'New side' });
+    expect((await refreshing.identities)?.map(row => row.name)).toEqual(['New name', 'New side']);
+    expect(await retry.identities).toEqual(await refreshing.identities);
+    expect(fetch).toHaveBeenCalledTimes(5);
   });
 
   it.each(['main', 'daily'])('scopes the gateway main alias %s to each agent', async (alias) => {
