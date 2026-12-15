@@ -181,7 +181,17 @@ export function OnboardingScreen({
   // button above the keyboard (Samsung A56 / Android 16, 2026-09-27).
   const keyboardReveal = useKeyboardRevealScroll({ clearance: KEYBOARD_CLEARANCE, enabled: !isIPad });
   const reducedMotion = useReducedMotion();
-  const choices = useRef({ pending: false, viewport: 0, top: 0 });
+  const choices = useRef<{
+    pending: boolean; viewport: number; top: number;
+    timer?: ReturnType<typeof setTimeout>; previous?: number;
+  }>({ pending: false, viewport: 0, top: 0 });
+  const cancelReveal = useCallback(() => {
+    const pane = choices.current;
+    pane.pending = false;
+    clearTimeout(pane.timer);
+    pane.timer = undefined;
+  }, []);
+  useEffect(() => cancelReveal, [cancelReveal]);
   const [backendKind, setBackendKind] = useState<PairableBackendKind>(initialBackend ?? 'openclaw');
   const [pairingCode, setPairingCode] = useState('');
   // Route pairing progress echoes the selected backend; that echo must not replace the form.
@@ -386,7 +396,8 @@ export function OnboardingScreen({
   ) : undefined;
 
   const resetPairingStep = () => {
-    choices.current.pending = false;
+    cancelReveal();
+    choices.current.previous = undefined;
     formRevisionRef.current += 1;
     setPairingCode(''); setLocalError(false); setAgentPromptExpanded(false);
     setCodeExpanded(false); setCodeBackendSelected(false); setPlatformPickerOpen(false); Keyboard.dismiss();
@@ -478,7 +489,8 @@ export function OnboardingScreen({
         accessibilityElementsHidden={pairingInFlight} importantForAccessibility={pairingInFlight ? 'no-hide-descendants' : 'auto'}>
       <Reanimated.ScrollView ref={keyboardReveal.scrollRef} testID="onboarding-scroll"
         onLayout={({ nativeEvent }) => { choices.current.viewport = nativeEvent.layout.height; }}
-        onScrollBeginDrag={() => { choices.current.pending = false; }}
+        onTouchStart={cancelReveal}
+        onScrollBeginDrag={() => { cancelReveal(); choices.current.previous = undefined; }}
         // On iPad use the native keyboard frame and focused-field reveal. Do not also
         // resize/scroll through keyboard-controller (which can miss a foreground frame).
         automaticallyAdjustKeyboardInsets={isIPad}
@@ -518,8 +530,15 @@ export function OnboardingScreen({
             {desktopFirst && <Button testID="onboarding-other-methods" label={t('Other ways to connect')}
               accessibilityState={{ expanded: otherMethods }} icon={otherMethods ? ChevronUp : ChevronDown} variant="text" multiline
               onPress={() => {
-                choices.current.pending = !otherMethods;
-                if (!otherMethods) Keyboard.dismiss();
+                cancelReveal();
+                const pane = choices.current;
+                if (otherMethods) {
+                  if (pane.previous !== undefined) keyboardReveal.scrollRef.current?.scrollTo({ y: pane.previous, animated: !reducedMotion });
+                  pane.previous = undefined;
+                } else {
+                  pane.pending = true;
+                  Keyboard.dismiss();
+                }
                 setOtherMethods(!otherMethods);
               }} />}
             {(!desktopFirst || otherMethods) && <>
@@ -527,14 +546,18 @@ export function OnboardingScreen({
                 const pane = choices.current;
                 if (!pane.pending || !pane.viewport || !layout.height) return;
                 pane.pending = false;
-                // Reveal the new rows once. Keep the toggle above them in reach
-                // when large text makes the whole group taller than the panel.
-                const top = pane.top + layout.y;
-                const end = top + layout.height + insets.scrollEnd - pane.viewport;
-                const y = Math.min(end, top - ControlSize.floatingButton - Space.sm);
-                if (y > keyboardReveal.offset.value) {
-                  keyboardReveal.scrollRef.current?.scrollTo({ y, animated: !reducedMotion });
-                }
+                // Rows open immediately. Moving them under a second tap on the
+                // toggle can select a different platform, so let that tap settle.
+                pane.timer = setTimeout(() => {
+                  pane.timer = undefined;
+                  const top = pane.top + layout.y;
+                  const end = top + layout.height + insets.scrollEnd - pane.viewport;
+                  const y = Math.min(end, top - ControlSize.floatingButton - Space.sm);
+                  if (y > keyboardReveal.offset.value) {
+                    pane.previous = keyboardReveal.offset.value;
+                    keyboardReveal.scrollRef.current?.scrollTo({ y, animated: !reducedMotion });
+                  }
+                }, Motion.duration.slow);
               }}>
                 {chooserRows.map((row) => {
                   const kind = row.kind;
