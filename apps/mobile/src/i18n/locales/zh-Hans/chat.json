@@ -1,4 +1,7 @@
 {
+  "Pick a suggestion to edit before sending.": "选一句放进输入框，编辑后再发送。",
+  "What can you help me with?": "你能帮我做什么？",
+  "Help me make a plan": "帮我整理一个计划",
   "Your computer received the message, but execution is unconfirmed. Check the conversation before retrying.": "电脑已收到消息，但执行状态尚未确认。请先查看对话再重试。",
   "Send unconfirmed": "发送结果未确认",
   "Scroll to bottom": "回到底部",

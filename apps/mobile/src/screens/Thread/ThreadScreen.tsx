@@ -1100,6 +1100,9 @@ function ThreadScreenContent({
         runCards={sessionPreview ? EMPTY_RUN_CARDS : runCards}
         locale={locale}
         input={displayInput}
+        onChooseStarter={focused && routeIsActive && targetSessionReady && !subscriptionLoading
+          && !route.params.composerDraft && !route.params.shareId && !route.params.shortcut
+          && !rosterSession?.hasActiveRun && !sharedDraft.failed ? controller.chooseStarter : undefined}
         pendingQuestions={adapter && capabilities.agentQuestions && !nativeReadOnly ? <AgentQuestions key={`${connectionId}:${sessionKey}`} adapter={adapter} sessionKey={sessionKey} onPendingChange={setQuestionPending} /> : undefined}
         questionPending={Boolean(adapter && capabilities.agentQuestions && !nativeReadOnly) && questionPending}
         keyboardVisible={controller.keyboardVisible}

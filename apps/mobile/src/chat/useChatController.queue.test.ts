@@ -6,6 +6,7 @@ import { AdapterError, LocalSendRejectedError, resolveCapabilities, type Backend
 import { CodexAdapter } from '../connection/adapters/codex';
 import type { WebSocketLike } from '../connection/transports/types';
 import { analyticsEvents } from '../services/analytics/events';
+import { StorageService } from '../services/storage';
 import { getMessageQueueStore, messageQueueScopeKey, MESSAGE_QUEUE_LIMIT, resetMessageQueueStore } from './messageQueue';
 import { clearUncertainSends } from './sendRecovery';
 import { notifyAdapterPathRecovered } from '../connection/adapter-recovery';
@@ -55,6 +56,7 @@ const historyMock = {
 };
 
 const imagePickerMock = {
+  isCurrentAttachmentScope: () => true,
   pendingImages: [] as any[],
   setPendingImages: jest.fn((next: any[] | ((previous: any[]) => any[])) => {
     imagePickerMock.pendingImages = typeof next === 'function' ? next(imagePickerMock.pendingImages) : next;
@@ -345,6 +347,87 @@ describe('useChatController message queue', () => {
     jest.useRealTimers();
     consoleErrorSpy.mockRestore();
     jest.restoreAllMocks();
+  });
+
+  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model'] as const)(
+    'offers an editable %s starter only after restoring the empty session and never sends it',
+    async backend => {
+      const { result, adapter } = renderController(backend);
+      expect(result.current.chooseStarter).toBeUndefined();
+      await flush();
+      const choose = result.current.chooseStarter;
+      expect(choose).toBeDefined();
+      act(() => { choose!('First draft'); choose!('Late tap'); });
+      expect(result.current.input).toBe('First draft');
+      expect(result.current.chooseStarter).toBeUndefined();
+      act(() => result.current.setInput('Edited draft'));
+      act(() => choose!('Stale tap'));
+      expect(result.current.input).toBe('Edited draft');
+      act(() => result.current.setInput(''));
+      expect(result.current.chooseStarter).toBeDefined();
+      expect(result.current.queuedMessages).toHaveLength(0);
+      expect(adapter.prompt).not.toHaveBeenCalled();
+    },
+  );
+
+  it('leaves a stored draft and a pending legacy recovery alone', async () => {
+    jest.mocked(StorageService.getComposerDraft).mockResolvedValueOnce('Already written').mockResolvedValueOnce('Older draft');
+    const { result, adapter } = renderController();
+    await flush();
+    expect(result.current.input).toBe('Already written');
+    expect(result.current.chooseStarter).toBeUndefined();
+    act(() => result.current.setInput(''));
+    expect(result.current.recoverableDraft).toBe('Older draft');
+    expect(result.current.chooseStarter).toBeUndefined();
+    expect(adapter.prompt).not.toHaveBeenCalled();
+  });
+
+  it('protects a new attachment, a concurrent keystroke, an older page and a held outbox from starters', async () => {
+    const { result, adapter, rerender } = renderController();
+    await flush();
+    const choose = result.current.chooseStarter!;
+    imagePickerMock.pendingImages = [{ uri: 'file:///qa.png', mimeType: 'image/png', base64: 'AAAA' }];
+    rerender(undefined);
+    expect(result.current.chooseStarter).toBeUndefined();
+    act(() => choose('Too late'));
+    expect(result.current.input).toBe('');
+    imagePickerMock.pendingImages = [];
+    historyMock.hasMoreHistory = true;
+    rerender(undefined);
+    expect(result.current.chooseStarter).toBeUndefined();
+    historyMock.hasMoreHistory = false;
+    rerender(undefined);
+    const available = result.current.chooseStarter!;
+    act(() => { result.current.setInput(' '); available('Do not overwrite'); });
+    expect(result.current.input).toBe(' ');
+    act(() => result.current.setInput(''));
+    const beforeQueue = result.current.chooseStarter!;
+    const key = messageQueueScopeKey(adapter.connection.id, SESSION_KEY);
+    act(() => {
+      getMessageQueueStore().update(key, () => ({
+        held: true, sendingId: null, items: [{ id: 'held', text: 'Mine', createdAt: 1, images: [] }],
+      }));
+      beforeQueue('Ignore this');
+    });
+    expect(result.current.input).toBe('');
+    expect(result.current.chooseStarter).toBeUndefined();
+    expect(result.current.queuedMessages[0]?.text).toBe('Mine');
+    expect(adapter.prompt).not.toHaveBeenCalled();
+  });
+
+  it('retires the first-chat action across a session round trip', async () => {
+    const { result, adapter, rerender } = renderController();
+    await flush();
+    const stale = result.current.chooseStarter!;
+    historyMock.sessionKey = 'agent:main:other';
+    rerender(undefined);
+    await flush();
+    historyMock.sessionKey = SESSION_KEY;
+    rerender(undefined);
+    await flush();
+    act(() => stale('First session'));
+    expect(result.current.input).toBe('');
+    expect(adapter.prompt).not.toHaveBeenCalled();
   });
 
   it.each(['openclaw', 'hermes'] as const)('clears only the confirmed %s send failure after history recovery', async backend => {

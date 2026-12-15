@@ -1287,6 +1287,69 @@ describe('ThreadView', () => {
     expect(view.queryByText('Check your network and make sure the remote service is running.')).toBeNull();
   });
 
+  it.each(['light', 'dark'] as const)('offers two editable choices on a writable empty %s thread', scheme => {
+    mockScheme = scheme;
+    mockReducedMotion = scheme === 'dark';
+    const choose = jest.fn();
+    const props = createProps({
+      state: { kind: 'empty' }, messages: [], input: '', canSend: false, onChooseStarter: choose,
+    });
+    const view = render(<ThreadView {...props} />);
+    const timeline = view.getByTestId('thread-screen-timeline');
+    const content = view.getByTestId('thread-starter-space');
+    if (mockReducedMotion) expect(content.props.entering).toBeUndefined();
+    else expect(content.props.entering).toBeDefined();
+    expect(view.getByText('Pick a suggestion to edit before sending.')).toBeTruthy();
+    fireEvent.press(view.getByText('What can you help me with?'));
+    expect(choose).toHaveBeenCalledWith('What can you help me with?');
+    const next = view.getByTestId('thread-starter-1').props.onPress;
+    view.rerender(<ThreadView {...props} input="My edits" />);
+    act(() => next({}));
+    expect(choose).toHaveBeenCalledTimes(1);
+    expect(view.queryByTestId('thread-starter-0')).toBeNull();
+    expect(view.getByTestId('thread-screen-timeline')).toBe(timeline);
+    view.rerender(<ThreadView {...props} />);
+    fireEvent.press(view.getByText('Help me make a plan'));
+    expect(choose).toHaveBeenLastCalledWith('Help me make a plan');
+    expect(props.onChangeInput).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('leaves the empty hint when wrapped suggestions do not fit, then restores them on resize', () => {
+    const props = createProps({ state: { kind: 'empty' }, messages: [], input: '', onChooseStarter: jest.fn() });
+    const view = render(<ThreadView {...props} />);
+    const pane = view.getByTestId('thread-starter-space');
+    fireEvent(pane, 'layout', { nativeEvent: { layout: { height: 310 } } });
+    fireEvent(view.getByTestId('thread-starter-content'), 'layout', { nativeEvent: { layout: { height: 260 } } });
+    fireEvent(pane, 'layout', { nativeEvent: { layout: { height: 190 } } });
+    expect(view.getByText('Start a conversation with Atlas')).toBeTruthy();
+    expect(view.queryByTestId('thread-starter-0')).toBeNull();
+    fireEvent(pane, 'layout', { nativeEvent: { layout: { height: 340 } } });
+    expect(view.getByTestId('thread-starter-0')).toBeTruthy();
+    expect(props.onChooseStarter).not.toHaveBeenCalled();
+  });
+
+  it('keeps suggestions out of restricted, busy, occupied, or interrupted chats', () => {
+    const props = createProps({ state: { kind: 'empty' }, messages: [], input: '', onChooseStarter: jest.fn() });
+    const view = render(<ThreadView {...props} />);
+    const cases: Partial<ThreadViewProps>[] = [
+      { input: ' ' }, { selectedSkill: <></> }, { keyboardVisible: true }, { voiceState: 'listening' },
+      { pendingAttachments: [{ uri: 'file:///mine.png', base64: 'AA', mimeType: 'image/png' }] },
+      { sendInFlight: true }, { questionPending: true }, { interactionAttention: 'approval' },
+      { sendFailure: 'Error' }, { isRunning: true }, { onReviewRuntimeSettings: jest.fn() },
+      { capabilities: { ...props.capabilities, chat: false } }, { readOnlyFooter: <></> },
+      { sessionPreview: { hasHiddenHistory: false, onUpgrade: jest.fn(), onMain: jest.fn() } },
+      { sessionKey: 'agent:atlas:cron:daily' }, { state: { kind: 'ready' } },
+      { state: { kind: 'locked' } }, { state: { kind: 'offline' } }, { state: { kind: 'loading' } },
+    ];
+    for (const item of cases) {
+      view.rerender(<ThreadView {...props} {...item} />);
+      expect(view.queryByTestId('thread-starter-0')).toBeNull();
+    }
+    expect(props.onChooseStarter).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
   it('renders loading, empty, error, offline-cache, and locked permission states', () => {
     const loading = render(<ThreadView {...createProps({ state: { kind: 'loading' } })} />);
     expect(loading.getByTestId('thread-history-loading')).toBeTruthy();

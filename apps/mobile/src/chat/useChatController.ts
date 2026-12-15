@@ -1,4 +1,5 @@
 import { originalRunUserIndex } from './turnIdentity';
+import { canFillStarter } from './conversation-starters';
 import { sameLiveToolCall, withToolMessage } from './liveToolMessages';
 import { hasBackendEcho, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
 import { deepSeekReplyFailureNotice } from "./agentSystemNotice";
@@ -3885,8 +3886,32 @@ export function useChatController({
   const canChooseRunInput = Boolean(adapter?.capabilities.steer && adapter.steer && isSending
     && currentRunIdRef.current && !pendingImages.length && input.trim());
 
+  // An empty composer cannot send yet. Reuse the send gates that apply once
+  // it has text, after both the transcript and its own draft have settled.
+  const starterReady = useRef(false);
+  starterReady.current = Boolean(isFocused && adapter?.capabilities.chat && queueDeliveryReady
+    && draftReady && !draftReadFailed && !recoverableDraft && !pendingChatInput && !pendingMainSessionSwitch
+    && !pendingAgentSwitch && !pairingPending && !sendFailure && !voiceInputActive && !currentRunIdRef.current
+    && !listData.length && !history.hasMoreHistory && !history.loadingMoreHistory && !history.historyLoadMoreError
+    && canFillStarter({
+      text: input,
+      hasAttachments: !!pendingImages.length,
+      pendingDelivery: !!(unconfirmedMessageIds.size || messageQueue.state.items.length || messageQueue.state.sendingId),
+    }));
+  const starterRevision = inputRevisionRef.current;
+  const chooseStarter = starterReady.current ? (text: string) => {
+    // A native press may finish after typing, switching sessions, or queuing a send.
+    if (!starterReady.current || !sendScope.active || sendScopeRef.current !== sendScope
+        || adapter?.state !== 'ready' || starterRevision !== inputRevisionRef.current
+        || messageQueue.readCurrent().items.length || runtimeSettingsPendingRef.current
+        || runtimeSettingsUnconfirmedRef.current || !isCurrentAttachmentScope()) return;
+    setInput(current => current || text);
+    composerRef.current?.focus();
+  } : undefined;
+
   return {
     draftReady,
+    chooseStarter,
     recoverableDraft,
     recoverLegacyDraft,
     connectionState,
