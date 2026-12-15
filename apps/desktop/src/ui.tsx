@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ArrowLeft,
   Check,
@@ -287,6 +288,7 @@ function Home({
   const drafts = useRef<Drafts>(new Drafts());
   const previews = useRef(new Map<string, { time: number; text: string; epoch?: number }>());
   const searchRef = useRef<HTMLInputElement>(null);
+  const closeRecord = useRef<() => void>(null);
   const scrolls = useRef(new Map<string, ReadingPosition>());
   const baseline = useRef(new Set<string>());
   const lastRead = useRef('');
@@ -398,7 +400,8 @@ function Home({
   }, [tick, selected, needsSetup]);
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
-      if (e.isComposing || e.defaultPrevented || modal || document.querySelector('dialog[open]')) return;
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || modal || document.querySelector('dialog[open]'))
+        return;
       if (e.key === 'Escape' && agentFilter && !(e.target instanceof HTMLTextAreaElement)) {
         quickFilter('');
         return;
@@ -415,18 +418,15 @@ function Home({
       }
       if (e.key.toLowerCase() === 'k' && searchRef.current) {
         e.preventDefault();
-        open(false);
-        // Focus synchronously so quickly typed text goes to Search, even
-        // when the composer was focused. A hidden phone pane needs a frame.
         const search = searchRef.current;
+        // The record can replace the inbox. Reveal it before focus or a
+        // quickly typed query and Enter can send the current draft instead.
+        flushSync(() => {
+          open(false);
+          if (!search.offsetWidth) closeRecord.current?.();
+        });
         search.focus();
         search.select();
-        if (document.activeElement !== search) {
-          requestAnimationFrame(() => {
-            searchRef.current?.focus();
-            searchRef.current?.select();
-          });
-        }
       }
     };
     window.addEventListener('keydown', shortcut);
@@ -1250,6 +1250,7 @@ function Home({
         <Conversation
           api={api}
           key={identity(thread)}
+          closeRecord={closeRecord}
           newChat={!local && canCompose && sessions.length === 1 ? () => panel('create') : undefined}
           focusRequest={
             composer?.key === identity(thread) && composer.request === navigation.current
