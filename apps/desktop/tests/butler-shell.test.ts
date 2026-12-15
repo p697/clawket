@@ -202,8 +202,33 @@ describe('butler tray', () => {
     shell.observe(slow);
     expect(tray().menu[0].label).toBe('1 个在干活');
     vi.advanceTimersByTime(16_000);
+    expect(tray().menu[0].label).toBe('Agent 暂时没回应');
     shell.observe(slow);
     expect(tray().menu[0].label).toBe('Agent 暂时没回应');
+  });
+
+  it('updates the menu during an unrelated reconnect and retires the last request immediately', () => {
+    const { shell, tray, calls } = fixture();
+    const missing = agents([], { id: 'pi', backend: 'pi', label: 'Pi', connected: false, reconnecting: true })[0];
+    const ask = thread('a', { attention: 'input' });
+    const approve = thread('b', { attention: 'approval' });
+    const failed = thread('c', { attention: 'error' });
+    shell.observe(agents([thread('a', { active: true })]));
+    shell.observe([missing]);
+    shell.observe([missing, ...agents([ask, approve, failed])]);
+    expect(tray().menu[0].label).toBe('2 个在等你 · 1 个出了问题');
+    shell.observe([missing, ...agents([ask, failed])]);
+    expect(tray().menu[0].label).toBe('1 个在等你 · 1 个出了问题');
+    tray().menu[2].click!();
+    expect(calls.open).toEqual([JSON.stringify(['codex', 'a'])]);
+    shell.observe([missing, ...agents([failed])]);
+    expect(tray().menu[0].label).toBe('1 个出了问题');
+    expect(tray().menu[2].label).toBe('Codex · Chat c · 出了问题');
+    tray().menu[2].click!();
+    expect(calls.open.at(-1)).toBe(JSON.stringify(['codex', 'c']));
+    shell.observe([missing, ...agents([thread('c')])]);
+    vi.advanceTimersByTime(16_000);
+    expect(tray().menu.map((item) => item.label)).toEqual(['都歇着呢', undefined, '打开 Clawket', '退出并断开本机连接']);
   });
 
   it('keeps working without a tray, and survives malformed input', () => {

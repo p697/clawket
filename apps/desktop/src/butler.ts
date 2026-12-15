@@ -47,6 +47,19 @@ export type ButlerOptions = {
   offline?: boolean;
 };
 
+type StatusLine = { mood: Mood; sentence: string; until?: number };
+
+// Smooth a brief, completely missing catalog. Only a passive caption can
+// survive it. Never hold a request, failure, menu item or click destination.
+export function statusLine(state: Butler, previous: StatusLine | undefined, now: number): StatusLine {
+  const { mood, sentence } = state;
+  if (state.unsettled && mood === 'away' && (previous?.mood === 'working' || previous?.mood === 'quiet')) {
+    const until = previous.until ?? now + 15_000;
+    if (now < until) return { ...previous, until };
+  }
+  return { mood, sentence };
+}
+
 const limit = 5;
 const needs: Record<Need, string> = {
   approval: '等你确认',
@@ -135,7 +148,7 @@ export function butler(input: unknown, options: ButlerOptions = {}): Butler {
     need,
     label: [row.agent !== row.title && row.agent, row.title, needs[need]].filter(Boolean).join(' · '),
   }));
-  const unsettled = agents.some((a) => a.reconnecting === true || a.issue === 'timeout');
+  const unsettled = !options.offline && agents.some((a) => a.reconnecting === true || a.issue === 'timeout');
   const { waiting, elsewhere, trouble, working } = count;
   const facts = [
     waiting && waiting + ' 个在等你',

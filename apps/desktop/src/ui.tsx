@@ -33,7 +33,7 @@ import { WebPanel, LinkedPhone } from './web-panel';
 import { Brand, WelcomePanel } from './brand';
 import { AgentChip, AgentFilters, InboxEntry } from './inbox-view';
 import { butler } from './butler';
-import { ButlerLine, NotifySwitch, useOpenRequest, useSettled } from './butler-view';
+import { ButlerLine, NotifySwitch, useOpenRequest } from './butler-view';
 import { Drafts, scopedDraft, unresolved } from './outbox';
 import { type Agent, type Thread, type Workspace, names, identity, isGateway, addressOf } from './model';
 import {
@@ -313,13 +313,12 @@ function Home({
   const writableSources = sessions.filter((t) => lookup(t).connected && !lookup(t).machine);
   const [showRuns, toggleRuns] = useState(false);
   // Derived from the rows this viewer was given. A guest's sentence covers its grant only.
-  const cat = useSettled(
-    useMemo(
-      () => butler(agents, { local, offline, hideRuns: options.hideRuns && !showRuns }),
-      [agents, local, offline, options.hideRuns, showRuns],
-    ),
+  const cat = useMemo(
+    () => butler(agents, { local, offline, hideRuns: options.hideRuns && !showRuns }),
+    [agents, local, offline, options.hideRuns, showRuns],
   );
-  useOpenRequest(local ? data.open : undefined, followCat, tick, local ? refresh : undefined);
+  const lead = cat.lead && sessions.find((t) => identity(t) === cat.lead);
+  useOpenRequest(local ? data.open : undefined, openFromTray, tick, local ? refresh : undefined);
   const thread = selected
     ? sessions.find((t) => addressOf(t) === selected)
     : (sessions.find((t) => t.selected && initial(t) && (local ? !lookup(t).machine : true)) ??
@@ -526,7 +525,7 @@ function Home({
     find('');
     go(t, review);
   }
-  function followCat(scope = cat.lead) {
+  function openFromTray(scope: string) {
     const t = sessions.find((t) => identity(t) === scope);
     if (t) openChat(t, lookup(t), canRespond(t, lookup(t), local && !offline));
     return !!t;
@@ -1043,7 +1042,7 @@ function Home({
           <ButlerLine
             state={cat}
             open={
-              waiting.length > 1 ? () => panel('attention') : cat.lead ? () => void followCat() : undefined
+              waiting.length > 1 ? () => panel('attention') : lead ? () => go(lead, !!cat.waiting) : undefined
             }
           />
           {!!pending.length && (
@@ -1303,7 +1302,7 @@ function Home({
             {modal === 'attention' && (
               <div className="waitingList">
                 {waiting.map((t) => (
-                  <button className="choice" key={identity(t)} onClick={() => openChat(t, lookup(t), true)}>
+                  <button className="choice" key={identity(t)} onClick={() => go(t, true)}>
                     <Avatar agent={lookup(t)} />
                     <span className="fill">
                       {listTitle(t, lookup(t))}

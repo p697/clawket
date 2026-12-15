@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { butler, type ButlerOptions } from '../src/butler';
+import { butler, statusLine, type ButlerOptions } from '../src/butler';
 import { Chat } from '../src/chat';
 import { Reading } from '../src/reading';
 import { identity, type Agent, type Device, type Host, type Thread, type Workspace } from '../src/model';
@@ -31,6 +31,32 @@ const agent = (id: string, backend: Agent['backend'], sessions: Thread[], extra:
 });
 
 describe('butler summary', () => {
+  it('holds only a passive caption during a short catalog gap and never extends its deadline', () => {
+    const busy = butler([agent('codex', 'codex', [thread('a', { active: true })])]);
+    const lost = agent('codex', 'codex', [], { connected: false, reconnecting: true });
+    const absent = butler([lost]);
+    const working = statusLine(busy, undefined, 1);
+    const held = statusLine(absent, working, 100);
+    expect(held).toEqual({ mood: 'working', sentence: '1 个在干活', until: 15100 });
+    expect(statusLine(absent, held, 12000)).toEqual(held);
+    expect(statusLine(absent, held, 15100)).toEqual({ mood: 'away', sentence: 'Agent 暂时没回应' });
+    expect(statusLine(butler([lost], { offline: true }), held, 200)).toEqual({
+      mood: 'away', sentence: '暂时连不上',
+    });
+
+    // A different Agent can need the viewer while the first is reconnecting.
+    const ask = agent('pi', 'pi', [thread('b', { attention: 'approval' })]);
+    for (const local of [true, false]) {
+      const request = statusLine(butler([lost, ask], { local }), held, 200);
+      expect(request.sentence).toBe(local ? '1 个在等你' : '1 个要回原电脑处理');
+      expect(statusLine(absent, request, 201).mood).toBe('away');
+    }
+    const failed = agent('pi', 'pi', [thread('f', { attention: 'error' })]);
+    const problem = statusLine(butler([lost, failed]), held, 250);
+    expect(problem.sentence).toBe('1 个出了问题');
+    expect(statusLine(absent, problem, 251).mood).toBe('away');
+  });
+
   it('leads with what waits for the owner and joins at most two facts', () => {
     const state = butler(
       [
