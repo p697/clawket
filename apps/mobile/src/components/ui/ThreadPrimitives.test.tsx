@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import { BottomSheetBackdrop, BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
-import type { SharedValue } from 'react-native-reanimated';
+import { withTiming, type SharedValue } from 'react-native-reanimated';
 import { ArrowUp, Lock, Square } from 'lucide-react-native';
 import { builtInAccents } from '../../theme/accents';
 import { buildTheme } from '../../theme/theme';
@@ -110,7 +110,7 @@ jest.mock('react-native-reanimated', () => {
     },
     useFrameCallback: () => ({ setActive: jest.fn(), isActive: false, callbackId: -1 }),
     useReducedMotion: () => mockReducedMotion,
-    useSharedValue: (value: unknown) => ({ value }),
+    useSharedValue: (value: unknown) => ReactRuntime.useRef({ value }).current,
     withSpring: jest.fn((value: unknown) => value),
     withTiming: jest.fn((value: unknown) => value),
   };
@@ -1110,6 +1110,38 @@ describe('long-form composer', () => {
     fireEvent.press(view.getByTestId('voice-recovery-voice-recover'));
     expect(recover).toHaveBeenCalledTimes(1);
   });
+
+  it.each([false, true])('measures wrapped lines and placeholder with native tracking (paste host %s)', paste => {
+    const view = render(<Composer testID="editor" value="Kyoto in two days? Walk?" placeholder="输入消息"
+      onChangeText={jest.fn()} onSend={jest.fn()} onPasteFiles={paste ? jest.fn() : undefined}
+      accessory={() => <Text>Local</Text>} accessibilityLabels={labels} />);
+    const style = (id: string) => flattenStyle(view.getByTestId(id, { includeHiddenElements: true }).props.style);
+    for (const id of ['editor-input', 'editor-measurement', 'editor-placeholder-measurement']) {
+      expect(style(id)).toMatchObject({
+        letterSpacing: 0, fontSize: FontSize.body, lineHeight: LineHeight.body, fontWeight: FontWeight.regular,
+      });
+    }
+  });
+
+  it.each([false, true])('does not restart a height transition on every character (reduced motion %s)', reduced => {
+    const props = { testID: 'editor', placeholder: 'Message', accessibilityLabels: labels,
+      onChangeText: jest.fn(), onSend: jest.fn() };
+    mockReducedMotion = reduced;
+    try {
+      const view = render(<Composer {...props} value="Kyoto in two days? Walk" />);
+      const height = LineHeight.body * 2 + Space.sm * 2;
+      const timing = jest.mocked(withTiming);
+      timing.mockClear();
+      fireEvent(view.getByTestId('editor-measurement', { includeHiddenElements: true }), 'textLayout', {
+        nativeEvent: { lines: [{ text: 'Kyoto in two days? ' }, { text: 'Walk' }] },
+      });
+      view.rerender(<Composer {...props} value="Kyoto in two days? Walk?" />);
+      expect(timing.mock.calls.filter(([target]) => target === height)).toHaveLength(reduced ? 0 : 1);
+    } finally {
+      mockReducedMotion = false;
+    }
+  });
+
   it('offers expansion from the third visual line and retains the same native input', () => {
     const onExpandedChange = jest.fn();
     const onSend = jest.fn();
