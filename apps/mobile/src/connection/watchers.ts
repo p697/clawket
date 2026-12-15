@@ -1,12 +1,12 @@
 import type {
   AgentAdapter,
-  AgentDescriptor,
   SessionDescriptor,
   SessionUpdate,
 } from '@clawket/agent-protocol';
 
 import { SessionCatalogSupersededError } from './adapters/session-catalog';
 import { requiresConnectionAction } from './recovery-window';
+import { readRosterAgents, type RosterAgents } from './roster-agents';
 
 /** At most this many connections stay live beside the one in use. */
 export const MAX_WATCHED_CONNECTIONS = 4;
@@ -36,7 +36,7 @@ export type ConnectionWatcherHost = Readonly<{
   snapshot(
     connectionId: string,
     adapter: AgentAdapter,
-    agents: ReadonlyArray<AgentDescriptor>,
+    agents: RosterAgents,
     sessions: ReadonlyArray<SessionDescriptor> | undefined,
   ): Promise<void>;
   sessions(connectionId: string, sessions: ReadonlyArray<SessionDescriptor>): void;
@@ -355,7 +355,7 @@ export class ConnectionWatchers {
     const wasLive = entry.live;
     try {
       const [agents, sessions] = await Promise.all([
-        entry.adapter.listAgents(),
+        readRosterAgents(entry.adapter),
         entry.adapter.listSessions(),
       ]);
       if (this.droppedBeforeFirstRead(entry)) return;

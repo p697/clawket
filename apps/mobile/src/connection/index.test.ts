@@ -1997,6 +1997,112 @@ describe('ConnectionCoordinator', () => {
     }
   });
 
+  it.each(['openclaw', 'hermes'] as const)('honors a pull during a %s poll without overlapping catalog reads', async backend => {
+    jest.useFakeTimers();
+    const { coordinator, getAdapter } = await createMaintenanceHarness(backend, {
+      rosterRefreshIntervalMs: 50, hermesProbeIntervalMs: 0,
+    });
+    const pending = deferred<SessionDescriptor[]>();
+    try {
+      await coordinator.start();
+      const adapter = getAdapter();
+      const profiles = jest.fn(async (fresh: boolean) => ({
+        agents: [{ ...agent('alpha'), name: fresh ? 'After pull' : 'Before pull' }],
+      }));
+      if (backend === 'openclaw') Object.assign(adapter, { listRosterAgents: profiles });
+      const sessions = jest.spyOn(adapter, 'listSessions').mockReturnValueOnce(pending.promise);
+      await jest.advanceTimersByTimeAsync(50);
+      const pulled = coordinator.refreshRoster();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(sessions).toHaveBeenCalledTimes(1);
+      pending.resolve([session('alpha', 20)]);
+      await pulled;
+      expect(sessions).toHaveBeenCalledTimes(backend === 'openclaw' ? 2 : 1);
+      if (backend === 'openclaw') {
+        expect(profiles.mock.calls).toEqual([[false], [true]]);
+        expect(coordinator.getSnapshot().roster[0].agents[0].agent.name).toBe('After pull');
+      }
+    } finally {
+      pending.resolve([]);
+      await coordinator.stop();
+      jest.useRealTimers();
+    }
+  });
+
+  it('opens a live catalog without waiting for identity details and preserves later session updates', async () => {
+    const { coordinator, cache } = await createMaintenanceHarness('openclaw', { rosterRefreshIntervalMs: 0 });
+    const pending = deferred<AgentDescriptor[]>();
+    const refresh = jest.fn(async (_fresh: boolean) => ({ agents: [agent('alpha')], identities: pending.promise }));
+    coordinator.setAdapterFactory((_record, descriptor) => Object.assign(instrumentAdapter(descriptor, []), {
+      listRosterAgents: refresh,
+    }));
+    const group = () => coordinator.getSnapshot().roster[0];
+    try {
+      await coordinator.start();
+      expect(refresh).toHaveBeenCalledWith(true);
+      expect(group().source).toBe('live');
+      expect(group().agents[0].agent.name).toBe('alpha agent');
+      const adapter = coordinator.getAdapter('alpha');
+      const created = await adapter?.createSession?.('main', { title: 'New session' });
+      expect(created).toBeDefined();
+      const before = await cache.get('alpha');
+      pending.resolve([{ ...agent('alpha'), name: 'Updated', avatarUrl: 'https://example.invalid/1',
+        emoji: '🌿', mainSessionKey: 'wrong-route' }]);
+      await flushMaintenance();
+      expect(group().agents[0].agent).toMatchObject({ name: 'Updated', emoji: '🌿', mainSessionKey: 'agent:main:main' });
+      expect(group().agents[0].sessions.map(row => row.key)).toContain(created?.key);
+      const after = await cache.get('alpha');
+      expect(after?.agents[0].name).toBe('Updated');
+      expect(after?.savedAt).toBe(before?.savedAt);
+      expect(after?.sessions).toEqual(before?.sessions);
+    } finally { await coordinator.stop(); }
+  });
+
+  it('protects a manual name refresh from a retired detail request, including the saved copy', async () => {
+    const { coordinator, cache } = await createMaintenanceHarness('openclaw', { rosterRefreshIntervalMs: 0 });
+    const stale = deferred<AgentDescriptor[]>();
+    const fresh = { ...agent('alpha'), name: 'After edit' };
+    const refresh = jest.fn().mockResolvedValueOnce({ agents: [agent('alpha')] })
+      .mockResolvedValueOnce({ agents: [agent('alpha')], identities: stale.promise })
+      .mockResolvedValueOnce({ agents: [fresh] });
+    coordinator.setAdapterFactory((_record, descriptor) => Object.assign(instrumentAdapter(descriptor, []), {
+      listRosterAgents: refresh,
+    }));
+    try {
+      await coordinator.start();
+      await coordinator.refreshRoster('automatic');
+      await coordinator.refreshRoster();
+      expect(refresh.mock.calls).toEqual([[true], [false], [true]]);
+      stale.resolve([{ ...agent('alpha'), name: 'Before edit' }]);
+      await flushMaintenance();
+      expect(coordinator.getSnapshot().roster[0].agents[0].agent.name).toBe(fresh.name);
+      expect((await cache.get('alpha'))?.agents[0].name).toBe(fresh.name);
+    } finally { await coordinator.stop(); }
+  });
+
+  it('shows enriched discovery before sessions arrive without treating it as a live or cached catalog', async () => {
+    const { coordinator, cache } = await createMaintenanceHarness('openclaw', { rosterRefreshIntervalMs: 0 });
+    const sessions = deferred<SessionDescriptor[]>();
+    const details = deferred<AgentDescriptor[]>();
+    coordinator.setAdapterFactory((_record, descriptor) => Object.assign(instrumentAdapter(descriptor, []), {
+      listRosterAgents: async () => ({ agents: [agent('alpha')], identities: details.promise }),
+      listSessions: () => sessions.promise,
+    }));
+    const starting = coordinator.start();
+    try {
+      await flushMaintenance();
+      details.resolve([{ ...agent('alpha'), name: 'Visible early' }]);
+      await flushMaintenance();
+      expect(coordinator.getSnapshot().roster[0]).toMatchObject({ source: 'cache', syncedAt: 0,
+        agents: [{ agent: { name: 'Visible early' }, sessions: [] }] });
+      expect(await cache.get('alpha')).toBeNull();
+      sessions.resolve([session('alpha', 20)]);
+      await starting;
+      expect(coordinator.getSnapshot().roster[0].source).toBe('live');
+      expect((await cache.get('alpha'))?.agents[0].name).toBe('Visible early');
+    } finally { sessions.resolve([]); await starting; await coordinator.stop(); }
+  });
+
   it('does not let a slow roster poll overwrite a newer pushed session snapshot', async () => {
     const harness = await createHarness();
     await harness.coordinator.start();

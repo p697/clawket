@@ -10,6 +10,16 @@ Every other connection the account may use stays live beside it as a watcher whi
 
 Opening a watched connection swaps roles. The watcher's adapter becomes the connection in use in the same tick, and the previous one becomes a watcher. No socket is closed or opened, so there is no connecting state to wait through. The socket taken over is probed at once behind the switch, so one that died quietly enters the usual recovery before the first message. A connection that is not live when opened connects as before, and an explicit Reconnect always opens a new handshake.
 
+## Opening an Agent while its profile loads
+
+The phone can open a conversation as soon as the connection, Agent list and session catalog allow it. A slow name or avatar cannot delay any Agent's entry. OpenClaw first shows the names and icons supplied with its list. Details from `agent.identity.get` take precedence when they arrive. They may change the name, emoji or avatar only, leaving routes, access, activity, unread counts and the catalog's save time intact.
+
+Opening a chat and polling on the same connection share in-flight profile reads. They can reuse a successful result for up to 60 seconds while still reading the current list. A changed list entry, a profile edit, switching to a watched computer, reconnecting or pulling to refresh requests fresh details. Chat uses the latest default Agent and main session from that same connection, even if a poll changes only the route while a profile is loading. A missing profile falls back to the list and is eligible for another lookup on the next read. Removed Agents and retired connections cannot supply labels to a new list.
+
+- Phone — done for OpenClaw. Hermes and the other adapters already supply their own labels with their lists.
+- Desktop — done. The catalog reads the Agent and session lists concurrently and has no separate wait for each profile.
+- Web — done through the desktop catalog within the signed-in or guest access scope.
+
 ## Limits
 
 | Rule | Value |
