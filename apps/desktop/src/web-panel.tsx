@@ -90,7 +90,7 @@ export function WebPanel({ phones, localUrl, scope, selection, run, refresh, man
     }
   }
   return (
-    <div className="webControl">
+    <div className="webControl connectionScroll">
       <div className="connectModes" role="group" aria-label="访问方式">
         <button aria-pressed={!phone} onClick={() => change(false)}>
           <Monitor />
@@ -172,7 +172,7 @@ export function WebPanel({ phones, localUrl, scope, selection, run, refresh, man
                   <ArrowUpRight />
                 </button>
               </div>
-              <p>粘贴来自自己浏览器的连接码，核对数字后再允许访问。</p>
+              <p>粘贴自己网页上的完整连接码，核对两端数字后再授权。</p>
               <input
                 type="text"
                 value={text}
@@ -181,7 +181,7 @@ export function WebPanel({ phones, localUrl, scope, selection, run, refresh, man
                 autoComplete="off"
                 autoCapitalize="off"
                 aria-label="网页连接码"
-                placeholder="粘贴网页连接码"
+                placeholder="粘贴 CKW1- 开头的网页连接码"
                 onChange={(e) => set(e.target.value)}
               />
               {digits ? (
@@ -190,13 +190,13 @@ export function WebPanel({ phones, localUrl, scope, selection, run, refresh, man
                   <strong>{digits}</strong>
                 </div>
               ) : (
-                !!text && <small role="alert">请从网页版复制完整连接码，不能只填六位数字。</small>
+                !!text && <small role="alert">请从网页版复制 CKW1- 开头的完整连接码。六位数字仅供核对。</small>
               )}
             </>
           )}
           <div className="grant">
             {!phone && <>
-              <p>{computer ? '连接这台电脑上的所有本地 Agent，包括今后接入的 Agent 和对话。浏览器可选择记住这台电脑，直到你移除授权。' : '仅临时分享以下对话，30 分钟后失效。'}</p>
+              <p>{computer ? '开放所有本地 Agent，包括今后接入的 Agent 和对话。网页可选择记住主电脑，直到你移除授权。另加的电脑仅限本次。' : '仅临时分享以下对话，30 分钟后失效。'}</p>
               <label className="check"><input type="checkbox" checked={limited} onChange={e => limit(e.target.checked)} />只分享指定对话</label>
             </>}
             {!computer && selection}
