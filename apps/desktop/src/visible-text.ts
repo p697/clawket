@@ -4,7 +4,7 @@ import { literalMatches, matchExcerpt, MAX_CHAT_MATCHES } from '../../mobile/src
 // Copy buttons, delivery labels, progress, work records and attachments aren't speech.
 export const bubbleSelector = 'article:is(.mine,.reply)[data-at] > .bubble:not([hidden],[data-live])';
 
-function textRuns(root: Node) {
+function textRuns(root: Node, omitQuotes = false) {
   const runs: Text[][] = [];
   let current: Text[] = [];
   const flush = () => {
@@ -18,6 +18,7 @@ function textRuns(root: Node) {
     }
     if (
       !(node instanceof HTMLElement) ||
+      (omitQuotes && node.matches('.sentQuote')) ||
       node.matches('[hidden],[aria-hidden="true"],button,input,.codeBar,.delivery')
     )
       return;
@@ -39,14 +40,21 @@ export const visibleText = (part: Node) =>
 
 export type TextHit = { bubble: HTMLElement; node: Text; offset: number; range: Range; context: string };
 
-export function findInTimeline(area: HTMLElement, query: string) {
+export function findInTimeline(area: HTMLElement, query: string, before?: HTMLElement) {
   const term = query.trim();
   const hits: TextHit[] = [];
   if (term) {
     const matches = literalMatches(term);
     const bubbles = Array.from(area.querySelectorAll<HTMLElement>(bubbleSelector));
+    // Use live DOM order. A prepend changes row numbers, and the quoting
+    // message or its replacements must never count as earlier matches.
+    if (before) {
+      const at = bubbles.findIndex((bubble) => bubble.contains(before));
+      if (at < 0) return { hits, more: false };
+      bubbles.length = at;
+    }
     for (const bubble of bubbles.reverse()) {
-      for (const run of textRuns(bubble).reverse()) {
+      for (const run of textRuns(bubble, !!before).reverse()) {
         const text = run.map((part) => part.data).join('');
         const starts = matches.latest(text, MAX_CHAT_MATCHES + 1 - hits.length);
         if (!starts.length) continue;

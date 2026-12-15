@@ -526,6 +526,27 @@ if (!process.versions.electron) {
     assert.equal(sends, 2);
     console.log('Desktop renderer: visible new reply, stable reading position and return with the draft verified');
 
+    // Only words above the question qualify. A later use of those words,
+    // including the citation itself, cannot send us to the wrong paragraph.
+    messages.push({
+      role: 'user', content: '> Earlier plan\n\nWhat changed?', __openclaw: { id: 'question' },
+    });
+    await appendReply('later-reference', 'Earlier plan revised.');
+    await until("!!window.timeline.querySelector('.quoteLookup') && window.timeline.textContent.includes('Earlier plan revised.')");
+    const atQuestion = await script("window.timeline.querySelector('.quoteLookup').getBoundingClientRect().top");
+    await script("window.timeline.querySelector('.quoteLookup').click()");
+    await until("document.activeElement?.matches('.backToQuote') && CSS.highlights.has('ck-current')");
+    await until("window.timeline.querySelector('.quoteLookup').getBoundingClientRect().top > innerHeight");
+    assert.equal(await script("document.querySelector('.chatFind [role=status]').textContent"), '1 / 1');
+    assert.equal(await script("Array.from(CSS.highlights.get('ck-current'))[0].toString()"), 'Earlier plan');
+    await script("window.timeline.focus({preventScroll:true})");
+    await script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+    await until("!CSS.highlights.has('ck-current') && document.activeElement?.matches('.quoteLookup')");
+    await until("Math.abs(document.activeElement.getBoundingClientRect().top - " + atQuestion + ") < 2");
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
+    assert.equal(sends, 2);
+    console.log('Desktop renderer: earlier quote match, return position, focus and draft verified');
+
     // The narrow inbox keeps the same conversation mounted, hidden by CSS.
     const displayed = (text) =>
       "document.querySelector('.timeline').textContent.includes(" + JSON.stringify(text) + ")";

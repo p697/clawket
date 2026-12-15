@@ -28,7 +28,7 @@ import {
   SquarePen,
 } from 'lucide-react';
 import { Outline, visibleOutline } from './outline';
-import { ChatFind } from './chat-find';
+import { ChatFind, type QuoteLookup } from './chat-find';
 import { tableLayout } from './message-table';
 import { bubbleSelector } from './visible-text';
 import { Highlight, Popup, splitLabelMatch } from './elements';
@@ -264,7 +264,7 @@ export function Conversation({
   };
   const canFind = local && !agent.machine && agent.backend === 'openclaw' && t.direct === 'main';
   const [searching, search] = useState(false);
-  const [finding, find] = useState<string>();
+  const [finding, find] = useState<string | QuoteLookup>();
   const findTrigger = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const [copied, copy] = useState('');
@@ -417,10 +417,22 @@ export function Conversation({
   }
   function endFind() {
     find(undefined);
-    const focus = returnFocus.current;
+    const quote = typeof finding === 'object' ? finding : undefined;
+    const focus = quote?.button ?? returnFocus.current;
     requestAnimationFrame(() => {
-      if (list.current?.clientHeight && !document.querySelector('dialog[open]'))
-        (focus?.isConnected ? focus : findTrigger.current)?.focus({ preventScroll: true });
+      const area = list.current;
+      if (!area?.clientHeight || document.querySelector('dialog[open]')) return;
+      if (quote && area.contains(quote.button)) {
+        // Return the question to the same spot even if text reflowed or
+        // earlier rows moved. Do not request another page or scroll a peer.
+        const top = Math.min(quote.top, area.clientHeight - quote.button.offsetHeight);
+        area.scrollTop += quote.button.getBoundingClientRect().top - area.getBoundingClientRect().top - Math.max(0, top);
+        resume.current = undefined;
+        scroll.position(area);
+        stick.current = area.scrollHeight - area.clientHeight - area.scrollTop <= 1;
+        setAway(!following(area));
+      }
+      (focus?.isConnected ? focus : findTrigger.current)?.focus({ preventScroll: true });
     });
   }
   const input = useRef<HTMLTextAreaElement>(null);
@@ -960,6 +972,11 @@ export function Conversation({
   const events: RowActions = {
     retry: () => void loadEarlier(),
     find: () => search(true),
+    findQuote: (button, terms) => {
+      const area = list.current;
+      if (!area?.contains(button)) return;
+      find({ button, terms, top: button.getBoundingClientRect().top - area.getBoundingClientRect().top });
+    },
     dismiss: () => {
       if (input.current) input.current.focus({ preventScroll: true });
       else (document.activeElement as HTMLElement)?.blur?.();
@@ -1028,7 +1045,10 @@ export function Conversation({
       ) return;
       if (finding === undefined && !historySearch && !area.querySelector(bubbleSelector)) return;
       e.preventDefault();
-      if (finding !== undefined) {
+      if (typeof finding === 'object') {
+        returnFocus.current = findTrigger.current;
+        find(finding.terms[0]);
+      } else if (finding !== undefined) {
         const input = area.closest('.chatMain')?.querySelector<HTMLInputElement>('.chatFind input');
         input?.focus();
         input?.select();
@@ -1243,7 +1263,7 @@ export function Conversation({
           </button>
         </HeaderTools>
         {finding !== undefined && list.current && (
-          <ChatFind area={list.current} initial={finding} locate={locate} release={releaseMatch} close={endFind} />
+          <ChatFind key={typeof finding} area={list.current} initial={finding} locate={locate} release={releaseMatch} close={endFind} />
         )}
       </header>
       <div className="timelineWrap">
@@ -1255,6 +1275,13 @@ export function Conversation({
           ref={list}
           onWheel={releaseMatch}
           onTouchMove={releaseMatch}
+          onKeyDown={(e) => {
+            if (typeof finding !== 'object' || e.key !== 'Escape' || e.defaultPrevented ||
+                e.nativeEvent.isComposing || e.keyCode === 229 || document.querySelector('dialog[open]')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            endFind();
+          }}
           onClickCapture={(e) => {
             if (!stick.current || !(e.target instanceof Element) || !e.target.closest('summary')) return;
             const previous = list.current?.scrollHeight ?? 0;

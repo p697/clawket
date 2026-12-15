@@ -130,7 +130,7 @@ import {
 import { liveTurnHasWords, resolveWorkDockPhase, WORK_DOCK_GRACE_MS } from '../../components/chat/work-dock-model';
 import { ServicePill } from '../../components/chat/ServicePill';
 import { ThreadFindBar, ThreadOutline } from './components/ThreadOutline';
-import { chatOutline, hasChatOutline, readingReply, stepOutline, type OutlineDestination } from './outline';
+import { chatOutline, earlierMessages, findEarlierQuote, hasChatOutline, readingReply, stepOutline, type OutlineDestination } from './outline';
 import { MarkdownHit } from './components/MarkdownHit';
 import { useOutlineLocation, type OutlineLocation } from './useOutlineLocation';
 import { WorkRecordSheet } from '../../components/chat/WorkRecordSheet';
@@ -916,8 +916,8 @@ export function ThreadView({
   const timelineItems = useMemo(() => openingDate ? rows.slice(1) : rows, [openingDate, rows]);
   const [outlineScope, setOutlineScope] = useState<string>();
   const [lastFind, setLastFind] = useState<{ scope: string; term: string }>();
-  const canReadOutline = useMemo(() => !locked && !sessionPreview && state.kind === 'ready' && hasChatOutline(timelineItems),
-    [locked, sessionPreview, state.kind, timelineItems]);
+  const canReadMessages = !locked && !sessionPreview && state.kind === 'ready';
+  const canReadOutline = useMemo(() => canReadMessages && hasChatOutline(timelineItems), [canReadMessages, timelineItems]);
   useEffect(() => {
     if (outlineScope !== displayScope || !canReadOutline) setOutlineScope(undefined);
     if (lastFind && (lastFind.scope !== displayScope || !canReadOutline)) setLastFind(undefined);
@@ -949,8 +949,8 @@ export function ThreadView({
     const current = qaObserverRef.current;
     return current?.scope === qaScope ? current.observe(value, command) : null;
   }, [qaScope]);
-  const { mark, clear: clearMark, locate } = useOutlineLocation({
-    scope: canReadOutline ? JSON.stringify([displayScope, screenSize?.width, chatFontSize, windowSize.fontScale]) : undefined,
+  const { mark, clear: clearMark, onRead, locate } = useOutlineLocation({
+    scope: canReadMessages ? JSON.stringify([displayScope, screenSize?.width, chatFontSize, windowSize.fontScale]) : undefined,
     rows: timelineItems, list: timelineRef,
     reduceMotion, clearance: timelineTopClearance, observe: observeViewport,
   });
@@ -1262,7 +1262,7 @@ export function ThreadView({
     observeViewport({ kind: 'list_load' });
   }, [observeViewport, uiFollow]);
   const handleScrollBeginDrag = useCallback((event?: NativeSyntheticEvent<NativeScrollEvent>) => {
-    clearMark();
+    onRead();
     const native = event?.nativeEvent;
     observeViewport({ kind: 'drag_begin', offset: native?.contentOffset.y, contentHeight: native?.contentSize.height });
     beginHistoryDrag(historyPagingBusyRef.current, native ? { offset: native.contentOffset.y, height: native.contentSize.height } : undefined);
@@ -1274,7 +1274,7 @@ export function ThreadView({
     returningToBottomRef.current = false;
     readerScrollingRef.current = true;
     followNewMessagesRef.current = false;
-  }, [beginHistoryDrag, cancelBottomFollow, cancelReaderSettle, clearMark, endFollowGlide, observeViewport]);
+  }, [beginHistoryDrag, cancelBottomFollow, cancelReaderSettle, onRead, endFollowGlide, observeViewport]);
   const handleContentSizeChange = useCallback((_width: number, height: number) => {
     observeViewport({ kind: 'content_size', contentHeight: height });
     const changed = scrollMetricsRef.current.height !== height;
@@ -1568,25 +1568,32 @@ export function ThreadView({
   ) : null), [compactionNotice, testID]);
   const previewUpgrade = sessionPreview?.hasHiddenHistory ? sessionPreview.onUpgrade : undefined;
   const pauseMessageFollow = useCallback(() => {
-    clearMark();
+    onRead();
     cancelReaderSettle();
     cancelBottomFollow();
     endFollowGlide();
     returningToBottomRef.current = false;
     followNewMessagesRef.current = false;
-  }, [cancelBottomFollow, cancelReaderSettle, clearMark, endFollowGlide]);
+  }, [cancelBottomFollow, cancelReaderSettle, onRead, endFollowGlide]);
   const openOutline = () => {
     Keyboard.dismiss();
     clearMark();
     setOutlineScope(displayScope);
   };
-  const visitOutline = (target: OutlineDestination) => {
+  const visitOutline = useCallback((target: OutlineDestination) => {
     locate(target, () => {
-      setLastFind(target.search ? { scope: displayScope, term: target.search.term } : undefined);
+      setLastFind(target.search && !target.search.quote ? { scope: displayScope, term: target.search.term } : undefined);
       releaseHistoryAnchor();
       pauseMessageFollow();
     });
-  };
+  }, [displayScope, locate, pauseMessageFollow, releaseHistoryAnchor]);
+  const lookupQuote = useCallback((id: string, text: string) => {
+    if (messageSelection) return;
+    const target = findEarlierQuote(timelineItemsRef.current, id, text, t('No earlier match', { ns: 'chat' }));
+    if (!target) return;
+    Keyboard.dismiss();
+    visitOutline(target);
+  }, [messageSelection, t, visitOutline]);
   const finishOutline = (target?: OutlineDestination) => {
     setOutlineScope(undefined);
     if (!canReadOutline || outlineScope !== displayScope) return;
@@ -1594,8 +1601,11 @@ export function ThreadView({
     else setLastFind(undefined);
   };
   const moveFind = (direction: 1 | -1) => {
-    if (!mark?.search || !canReadOutline) return;
-    const target = stepOutline(chatOutline(timelineItems, agentName, t('You', { ns: 'chat' })), mark.search, direction);
+    if (!mark?.search || !canReadMessages) return;
+    const entries = mark.search.quote
+      ? earlierMessages(timelineItems, mark.search.quote)
+      : chatOutline(timelineItems, agentName, t('You', { ns: 'chat' }));
+    const target = stepOutline(entries, mark.search, direction);
     if (target) visitOutline(target);
     else clearMark();
   };
@@ -1604,7 +1614,7 @@ export function ThreadView({
     // history on any layout change (the work dock rising, the keyboard): a
     // reader resting at the end has not left it and keeps following.
     if (!manual && !readerScrollingRef.current && distanceFromBottomRef.current <= Space.lg) return;
-    clearMark();
+    onRead();
     cancelReaderSettle();
     cancelBottomFollow();
     endFollowGlide();
@@ -1612,7 +1622,7 @@ export function ThreadView({
     followNewMessagesRef.current = false;
     historyPagingBusyRef.current = true;
     captureHistoryAnchor();
-  }, [cancelBottomFollow, cancelReaderSettle, captureHistoryAnchor, clearMark, endFollowGlide]);
+  }, [cancelBottomFollow, cancelReaderSettle, captureHistoryAnchor, onRead, endFollowGlide]);
   const historyPaging = useOlderHistoryPaging({
     scope: historyScope ?? sessionKey ?? '',
     loading: loadingMoreHistory,
@@ -1676,13 +1686,15 @@ export function ThreadView({
     />
   ) : undefined, [canPageHistory, copy.loadingHistory, historyActionLabel, historyPaging.pull, historyPaging.pulling, pullOffset, theme.colors.canvas, theme.colors.inkSecondary, testID]);
 
-  const findNavigation = mark?.search && mark.search.count > 1 && !keyboardVisible && !composerExpanded
+  const findNavigation = mark?.search && (mark.search.count > 1 || mark.search.quote) && !keyboardVisible && !composerExpanded
     ? mark.search : undefined;
+  const backToQuote = findNavigation?.quote;
   const returnLabel = t('Scroll to bottom', { ns: 'chat' });
   return (
     <ChatPresentationProvider value={presentation}>
     <ArtifactProvider operations={artifactOperations} sessionKey={sessionKey}>
-    <UserMessageDisclosureProvider scope={historyScope ?? readableScope} onToggle={pauseMessageFollow}>
+    <UserMessageDisclosureProvider scope={historyScope ?? readableScope} onToggle={pauseMessageFollow}
+      onFindQuote={canReadMessages ? lookupQuote : undefined}>
     <View testID={testID} style={[styles.screen, { backgroundColor: theme.colors.canvas }]}
       onLayout={({ nativeEvent }) => {
         const { width, height } = nativeEvent.layout;
@@ -1878,7 +1890,8 @@ export function ThreadView({
       <View testID={`${testID}-reading-controls`} style={[styles.readingControls, findNavigation && { backgroundColor: theme.colors.canvas }]}>
         {findNavigation ? (
           <View style={styles.findSlot}>
-            <ThreadFindBar search={findNavigation} onStep={moveFind} onEdit={openOutline}
+            <ThreadFindBar search={findNavigation} onStep={moveFind}
+              onEdit={backToQuote ? () => visitOutline({ ...backToQuote, start: 0, end: 0 }) : openOutline}
               onClose={() => { clearMark(); setLastFind(undefined); }} />
           </View>
         ) : null}
@@ -2652,6 +2665,8 @@ function UserBubble({
   return (
     <Bubble testID={`thread-bubble-${message.id}`} role={incoming ? "assistant" : "user"} joinsOlder={joinsOlder} joinsNewer={joinsNewer}>
       <UserMessageText id={message.renderKey ?? message.id} text={message.text} width={contentWidth}
+        allowQuoteLookup={!incoming && !message.delivery && !message.streaming}
+        longPressDelay={MESSAGE_LONG_PRESS_DELAY}
         find={find && { ...find, inverse: incoming ? colors.canvas : surface.backgroundColor }}
         fontSize={typography.fontSize ?? FontSize.body} fontScale={fontScale} color={surface.textColor}
         textStyle={textStyle} selectable={selectable} onLongPress={onLongPress}

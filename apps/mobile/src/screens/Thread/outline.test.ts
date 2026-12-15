@@ -1,4 +1,4 @@
-import { chatOutline, findOutline, hasChatOutline, isOutlineTarget, outlineDestination, outlineExcerpt, readingReply, replyHeadings, stepOutline } from './outline';
+import { chatOutline, earlierMessages, findEarlierQuote, findOutline, hasChatOutline, isOutlineTarget, outlineDestination, outlineExcerpt, readingReply, replyHeadings, stepOutline } from './outline';
 import type { ThreadTimelineItem } from './model';
 import type { UiMessage } from '../../types/chat';
 
@@ -7,6 +7,45 @@ function row(id: string, text: string, more: Partial<UiMessage> = {}): ThreadTim
 }
 
 describe('local chat outline', () => {
+  it('finds only earlier speech and refreshes a quote against the same row after paging', () => {
+    const text = '> North gate\n> at noon\n\nAny other entrance?';
+    const note = 'From Kite\n> North gate\n\nThe north gate works.';
+    const rows = [
+      row('first', 'North gate. North gate!'),
+      row('mine', note, { role: 'user' }),
+      row('echo', '> North gate\n\nSure?', { role: 'user' }),
+      row('private', 'North gate', { role: 'tool' }),
+      row('next', 'North gate', { role: 'user', delivery: 'queued' }),
+      row('stream', 'North gate', { streaming: true }),
+      row('ask', text, { role: 'user' }),
+      row('later', 'North gate'),
+    ];
+    const result = findEarlierQuote(rows, 'ask', text, 'none')!;
+    expect(result).toMatchObject({ messageKey: 'message:mine', start: 'From Kite\nNorth gate\nThe '.length,
+      search: { term: 'North gate', index: 0, count: 3, quote: { messageKey: 'message:ask', text } } });
+    const selected = result.search!;
+    const page = earlierMessages([row('page', 'north gate'), ...rows], selected.quote!);
+    const earlier = stepOutline(page, selected, 1)!;
+    expect(earlier).toMatchObject({ messageKey: 'message:first', start: 12, search: { count: 4, index: 1, quote: selected.quote } });
+    expect(stepOutline(page, earlier.search!, -1)?.messageKey).toBe('message:mine');
+    expect(earlierMessages(rows.slice(0, 6), selected.quote!)).toEqual([]);
+    expect(findEarlierQuote(rows, 'ask', text + '!', 'none')).toBeUndefined();
+    expect(findEarlierQuote(rows, 'mine', note, 'none')).toBeUndefined();
+  });
+
+  it('falls back to a plain selection and reports missing text without jumping to a later answer', () => {
+    const text = '> **北门**\n\n几点？';
+    const ask = row('ask', text, { role: 'user' });
+    const read = (rows: ThreadTimelineItem[]) => findEarlierQuote(rows, 'ask', text, 'No match');
+    expect(read([row('map', '从北门进。'), ask])).toMatchObject({
+      start: 1, end: 3, search: { count: 1, term: '北门' },
+    });
+    expect(read([ask, row('later', '**北门**')])).toMatchObject({
+      messageKey: 'message:ask', label: 'No match', start: 0, end: 0, search: { count: 0 },
+    });
+    expect(read([row('ask', text, { role: 'user', delivery: 'held' })])).toBeUndefined();
+  });
+
   it('preserves exact source slices, repeated headings and author identity', () => {
     const body = 'Introduction\r\n# First\r\nA\r\n## First ###\r\nB';
     const entries = chatOutline([
