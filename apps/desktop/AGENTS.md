@@ -3,6 +3,7 @@
 - Follow [starting a chat](../../docs/4.0/desktop-web.md#直接聊天和项目). Use only the visible roster for connection names. A filter or empty list must never create a chat, choose a project or change the current conversation by itself.
 
 - Follow [draft discovery](../../docs/4.0/desktop-web.md#找回草稿). Use `../mobile/src/chat/draft-copy.ts` for the shared draft label in the outbox.
+- Follow [composer line breaks](../../docs/4.0/desktop-web.md#输入框换行). Verify a touch browser and a desktop keyboard, including IME confirmation.
 - Follow [file sources and image drafts](../../docs/4.0/desktop-web.md#交付物与图片草稿). Use the inbox's existing recipient labels and index history before inserting local echoes.
 
 - First use follows [desktop setup](../../docs/4.0/desktop-setup.md) and [direct chat](../../docs/4.0/desktop-web.md#直接聊天和项目). The demo has no transport. Reuse the phone's installation targets and sample wording. Group only the exact eligible local scopes, report failures by scope and recheck inventory before opening a chat. Limit setup reminders to the original local choices. Never open a directory picker on discovery. Installation and login commands are fixed, copy-only text. Use `../mobile/src/chat/conversation-starters.ts` with the shared chat catalog for the empty-chat examples.

@@ -236,6 +236,7 @@ export function Conversation({
   read: () => void;
 }) {
   const key = identity(t);
+  const touchWeb = useMemo(() => (local ? undefined : globalThis.matchMedia?.('(pointer: coarse)')), [local]);
   const peer = contact && contact.label !== names[agent.backend] ? contact : undefined;
   const source = [t.project?.name, machine].filter((part) => part && part !== peer?.short).join(' · ');
   const product = t.direct === 'main' ? '主对话' : names[agent.backend];
@@ -1531,6 +1532,7 @@ export function Conversation({
                                 : '发消息给 ' + names[agent.backend] + '…'
                   }
                   aria-label="消息"
+                  enterKeyHint={touchWeb?.matches ? 'enter' : undefined}
                   onChange={(e) =>
                     edit({
                       text: e.target.value,
@@ -1545,6 +1547,8 @@ export function Conversation({
                       return;
                     }
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                      // Let a soft keyboard insert a newline without needing a modifier key.
+                      if (touchWeb?.matches && !e.ctrlKey && !e.metaKey) return;
                       e.preventDefault();
                       if (!e.repeat) void submit();
                     }
