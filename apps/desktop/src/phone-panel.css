@@ -3,7 +3,8 @@
 dialog:has(.connectionScroll) fieldset {
   display: contents;
 }
-.connectionScroll {
+.connectionScroll,
+.phonePair.choosing {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -11,13 +12,13 @@ dialog:has(.connectionScroll) fieldset {
   margin: -5px;
   scroll-padding-block: 8px;
 }
-.connectionScroll:hover::-webkit-scrollbar-thumb {
+.connectionScroll:hover::-webkit-scrollbar-thumb,
+.phonePair.choosing:hover::-webkit-scrollbar-thumb {
   background-color: var(--track);
 }
 .phonePair.choosing {
   display: flex;
   flex-direction: column;
-  min-height: 0;
 }
 .phoneHeading {
   display: flex;
@@ -60,16 +61,66 @@ dialog:has(.connectionScroll) fieldset {
   margin: 8px 0 3px;
   text-align: start;
 }
+.phonePair .check,
+.phonePair.choosing p {
+  text-wrap: balance;
+}
 .phonePair .check:has(:disabled) {
   color: var(--sub);
 }
 .phonePair .check input {
   flex: none;
 }
-.phonePair .phoneNote,
-.phonePair .phoneSelection {
+.phonePair .phoneNote {
   font-size: 13px;
   margin: 8px 0;
+}
+.phoneCodeHeading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 2px 6px;
+}
+.phoneScope {
+  min-height: 32px;
+  padding: 4px 6px;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.phoneScope svg {
+  width: 15px;
+  height: 15px;
+}
+.phoneSelection {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 14px;
+  margin: 6px 0 10px;
+  padding: 0;
+  list-style: none;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.phoneSelection.detailed {
+  display: block;
+  padding-inline: 12px;
+  margin: 12px 0 4px;
+  border-radius: 12px;
+  background: var(--soft);
+  text-align: start;
+  color: var(--ink);
+  font-size: 14px;
+}
+.phoneSelection.detailed li {
+  padding-block: 7px;
+}
+.phoneSelection.detailed li + li {
+  border-top: 1px solid var(--line);
 }
 .phoneActions {
   flex: none;
@@ -80,12 +131,13 @@ dialog:has(.connectionScroll) fieldset {
 }
 .phonePair.scan img {
   width: clamp(176px, 30dvh, 244px);
+  aspect-ratio: 1;
   display: block;
   margin: 0 auto 10px;
   box-shadow: 0 0 0 1px var(--line);
 }
 .phonePair.individual img {
-  width: 270px;
+  width: clamp(200px, 88dvh - 110px, 270px);
 }
 .phonePair .phoneIcon {
   width: 38px;
@@ -146,5 +198,23 @@ dialog:has(.connectionScroll) fieldset {
   }
   .phonePair .phoneNote {
     margin: 4px 0;
+  }
+}
+@media (max-height: 520px) {
+  /* Let the actions follow the list when pinning them would hide the choices. */
+  .phonePair.choosing {
+    display: block;
+  }
+  .phonePair.choosing > .connectionScroll {
+    display: contents;
+  }
+  .phonePair.scan:has(img) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+  }
+  .phonePair.scan img {
+    grid-row: 2;
+    margin-top: 8px;
   }
 }
