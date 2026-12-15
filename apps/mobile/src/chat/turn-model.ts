@@ -456,6 +456,17 @@ export function formatElapsedClock(ms: number): string {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }
 
+/** Mark elapsed time separately from message timestamps. A quick reply needs no clock. */
+export function formatElapsedLabel(ms: number | undefined, t: Translate): string {
+  return ms !== undefined && Number.isFinite(ms) && ms >= 1000
+    ? t('Elapsed {{time}}', { ns: 'chat', time: formatElapsedClock(ms) })
+    : '';
+}
+
+export function stepCountLabel(count: number, t: Translate): string {
+  return count === 1 ? t('1 step', { ns: 'chat' }) : t('{{count}} steps', { ns: 'chat', count });
+}
+
 export function failedPhrase(count: number, t: Translate): string {
   return count === 1 ? t('1 step failed', { ns: 'chat' }) : t('{{count}} steps failed', { ns: 'chat', count });
 }

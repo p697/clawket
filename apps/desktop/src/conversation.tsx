@@ -958,6 +958,8 @@ export function Conversation({
   }, [turns, recordTurn?.key, cursor]);
   const liveStepRunning = !!liveTurn?.steps.some((step) => step.status === 'running');
   const deciding = !!(h?.questions.length || h?.approvals.length);
+  const remoteRequest = (!local || !!agent.machine) && !offline && needing(t);
+  const waiting = deciding || remoteRequest;
   const tail = all.at(-1);
   const streaming = h?.run?.text ? sanitizeDisplayText(h.run.text) : '';
   const inHistory = tail?.role === 'assistant' && !!streaming && tail.text === streaming;
@@ -1002,6 +1004,7 @@ export function Conversation({
     progress,
     active,
     deciding,
+    remoteRequest,
     offline,
     stale,
     changed,
@@ -1255,18 +1258,19 @@ export function Conversation({
             </article>
           )}
           {(progress || (active && deciding && !offline && !stale)) &&
-            (!streaming || inHistory || liveStepRunning) && (
+            (!showingStream || (waiting && !!liveTurn?.steps.length)) && (
               <LiveWork
                 turn={liveTurn}
                 all={all}
                 said={liveStepRunning ? streaming : undefined}
                 thought={h?.run?.thought}
-                waiting={deciding}
+                waiting={waiting}
                 sending={!active}
                 open={liveTurn ? () => actions.current.record(liveTurn) : undefined}
+                expanded={!!liveTurn && recordTurn?.key === liveTurn.key}
               />
             )}
-          {(!local || agent.machine) && !offline && needing(t) && (
+          {remoteRequest && (
             <p className="note">请回到 {machine} 处理这条请求。</p>
           )}
           {h?.partial && <p className="note">未能核对全部待办，请查看原应用。</p>}
@@ -1540,6 +1544,7 @@ export function Conversation({
           turn={recordTurn}
           all={all}
           earlier={!!cursor}
+          waiting={waiting}
           close={() => setRecording(0)}
         />
       )}

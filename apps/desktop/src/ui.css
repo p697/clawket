@@ -3413,12 +3413,18 @@ dialog .checkAgain {
   color: var(--sub);
   font-size: 13px;
 }
-.liveWork:not(:disabled):hover {
+button.liveWork:hover {
   background: var(--soft);
 }
-.liveWork:disabled {
-  opacity: 1;
-  cursor: default;
+.liveWork.compact {
+  height: 44px;
+  justify-content: center;
+}
+.workNote {
+  color: var(--ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  margin: 0 0 13px;
 }
 .liveWork.sending {
   animation: reveal 0.18s 0.26s both;
@@ -3465,6 +3471,9 @@ dialog .checkAgain {
   gap: 4px;
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+.liveWork .time > span + [role='timer']::before {
+  content: '· ';
 }
 .spin {
   width: 13px;

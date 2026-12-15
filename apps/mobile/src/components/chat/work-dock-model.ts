@@ -1,4 +1,4 @@
-import { formatElapsedClock } from '../../chat/turn-model';
+import { formatElapsedClock, formatElapsedLabel, stepCountLabel } from '../../chat/turn-model';
 import type { UiMessage } from '../../types/chat';
 import { unwrapShellCommand } from '../../utils/tool-display';
 
@@ -93,8 +93,9 @@ export function formatWorkDockCaption({ phase, work, elapsed, detail, t }: Reado
   const parts: string[] = [];
   if (work.running > 1) parts.push(t('{{count}} steps at once', { ns: 'chat', count: work.running }));
   else if (phase.kind === 'step') parts.push(t('Step {{count}}', { ns: 'chat', count: stepIndex(work, phase.step) }));
-  else if (work.steps.length > 0) parts.push(work.steps.length === 1 ? t('1 step', { ns: 'chat' }) : t('{{count}} steps', { ns: 'chat', count: work.steps.length }));
+  else if (work.steps.length > 0) parts.push(stepCountLabel(work.steps.length, t));
   // Failures are not counted here (owner decision 2026-10-06): the panel marks each failed step.
-  if (elapsed !== undefined && elapsed >= 1000) parts.push(t('Elapsed {{time}}', { ns: 'chat', time: formatElapsedClock(elapsed) }));
+  const elapsedLabel = formatElapsedLabel(elapsed, t);
+  if (elapsedLabel) parts.push(elapsedLabel);
   return parts.join(' · ');
 }

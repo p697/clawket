@@ -1,9 +1,11 @@
 import {
   describeStep,
+  formatElapsedLabel,
   formatReceipt,
   formatSpan,
   shapeTurn,
   shapeTurns,
+  stepCountLabel,
   stepsPhrase,
   toolKind,
   turnStarts,
@@ -27,6 +29,20 @@ const step = (id: string, name: string, input: unknown = {}, patch: Partial<Turn
   text: '',
   timestampMs: at(),
   tool: { name, input, status: 'success', callId: id, ...patch },
+});
+
+describe('a running turn', () => {
+  it('labels durations after the first second and omits missing or invalid times', () => {
+    for (const ms of [undefined, -1, 0, 999, NaN, Infinity]) expect(formatElapsedLabel(ms, t)).toBe('');
+    expect(formatElapsedLabel(1000, t)).toBe('Elapsed 0:01');
+    expect(formatElapsedLabel(1_577_000, t)).toBe('Elapsed 26:17');
+    expect(formatElapsedLabel(3_903_999, t)).toBe('Elapsed 1:05:03');
+  });
+
+  it('counts the steps on record without claiming one is still running', () => {
+    expect(stepCountLabel(1, t)).toBe('1 step');
+    expect(stepCountLabel(12, t)).toBe('12 steps');
+  });
 });
 
 describe('steps', () => {
