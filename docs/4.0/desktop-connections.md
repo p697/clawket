@@ -34,6 +34,10 @@ When the user taps Open chat for the reviewed live recipient, open that chat dir
 
 In direct OpenClaw setup, keep both credentials masked. Turn off autofill for a Gateway token and identify a password as the current password.
 
+On Android, keep the welcome page, demo, connection steps, direct form and computer review above the system navigation buttons throughout scrolling. On a short or wide phone, shorten the welcome illustration before reducing space for the actions. Preserve the keyboard reveal for codes and credentials.
+
+Other ways to connect opens immediately. On short phones, allow a second tap to close the choices before scrolling new buttons under a finger. Reveal only the missing rows, respect reduced motion and return to the prior position on collapse unless the reader has scrolled. Selecting a platform opens its instructions at the top.
+
 **Phone** done. **Desktop** done for issuing tickets and showing the comparison digits. See the shared sample above. **Web** not applicable because a browser cannot redeem a phone enrollment ticket.
 
 ### Connecting a phone from the desktop (2026-12-15)

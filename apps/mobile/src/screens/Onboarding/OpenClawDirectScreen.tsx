@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextInput } from 'react-native';
 import Reanimated from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSetupInsets } from './useSetupInsets';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
 import { Banner } from '../../components/ui/Banner';
@@ -27,8 +27,10 @@ export type OpenClawDirectScreenProps = Readonly<{
 export function OpenClawDirectScreen({ busy, error, onBack, onDraftChanged, onSubmit, onCopyCommand }: OpenClawDirectScreenProps) {
   const { t } = useTranslation('config');
   const { theme: { colors } } = useAppTheme();
-  const insets = useSafeAreaInsets();
-  const compact = useWindowDimensions().height - insets.top - insets.bottom < 720;
+  const insets = useSetupInsets();
+  const available = useWindowDimensions().height - insets.top - insets.bottom;
+  const compact = available < 720;
+  const tight = compact || available < insets.tightSpacingBelow;
   const reveal = useKeyboardRevealScroll({ clearance: Space.lg, enabled: !isIPad });
   const credentialRef = useRef<TextInput>(null);
   const [mode, setMode] = useState<OpenClawDirectDraft['mode']>('local');
@@ -51,12 +53,12 @@ export function OpenClawDirectScreen({ busy, error, onBack, onDraftChanged, onSu
     network: t('Could not reach your Gateway. Check the address, network and Gateway listening settings, then try again.'),
     server: t('The Gateway could not complete the connection. Check OpenClaw on your computer, then try again.'),
   };
-  return <View style={[styles.screen, { backgroundColor: colors.canvas, paddingTop: insets.top }]}>
+  return <View style={[styles.screen, insets.frame, { backgroundColor: colors.canvas }]}>
     <FlowHeader onBack={onBack} testID="direct-back" title={t('Advanced connection')} />
     <KeyboardAvoidingView style={styles.screen} enabled={!isIPad} behavior="padding">
       <Reanimated.ScrollView ref={reveal.scrollRef} testID="direct-scroll" automaticallyAdjustKeyboardInsets={isIPad}
         keyboardShouldPersistTaps="handled" keyboardDismissMode={isIPad ? 'on-drag' : 'interactive'}
-        contentContainerStyle={[styles.content, compact && styles.compact, { paddingBottom: insets.bottom + Space.xl }]}>
+        contentContainerStyle={[styles.content, tight && styles.compact, { paddingBottom: insets.scrollEnd }]}>
         <PageIntro title={t('Connect OpenClaw directly')}
           description={compact ? undefined : t('Use your own Gateway address and credentials.')} />
         <FormStep number="01" title={t('Connection type')}>

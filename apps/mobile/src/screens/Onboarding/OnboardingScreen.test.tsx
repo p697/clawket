@@ -504,6 +504,80 @@ describe('OnboardingScreen', () => {
     });
   });
 
+  it.each([
+    { viewport: 620, reduceMotion: false, dragged: false },
+    { viewport: 620, reduceMotion: true, dragged: false },
+    { viewport: 890, reduceMotion: false, dragged: false },
+    { viewport: 620, reduceMotion: false, dragged: true },
+  ])('reveals newly opened choices once at $viewport (reduce motion $reduceMotion, drag $dragged)', ({ viewport, reduceMotion, dragged }) => {
+    jest.useFakeTimers();
+    const motion = jest.spyOn(require('react-native-reanimated'), 'useReducedMotion').mockReturnValue(reduceMotion);
+    const scrollTo = jest.fn();
+    try {
+      const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined })} />, {
+        createNodeMock: element => (element.props as { testID?: string }).testID === 'onboarding-scroll' ? { scrollTo } : null,
+      });
+      const layout = (id: string, y: number, height: number) =>
+        fireEvent(view.getByTestId(id), 'layout', { nativeEvent: { layout: { y, height } } });
+      layout('onboarding-scroll', 0, viewport);
+      layout('onboarding-chooser', 20, 730);
+      fireEvent.press(view.getByTestId('onboarding-other-methods'));
+      layout('onboarding-backends', 526, 170);
+      layout('onboarding-backends', 530, 175);
+      if (dragged) fireEvent(view.getByTestId('onboarding-scroll'), 'scrollBeginDrag');
+      expect(scrollTo).not.toHaveBeenCalled();
+      act(() => { jest.advanceTimersByTime(Motion.duration.slow); });
+      if (dragged || viewport === 890) {
+        expect(scrollTo).not.toHaveBeenCalled();
+      } else {
+        expect(scrollTo).toHaveBeenCalledTimes(1);
+        expect(scrollTo).toHaveBeenCalledWith({ y: 20 + 526 + 170 + 16 + Space.xl - viewport, animated: !reduceMotion });
+      }
+      fireEvent.press(view.getByTestId('onboarding-backend-openclaw'));
+      expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
+    } finally {
+      motion.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps a second tap on the toggle and restores the original position after closing', () => {
+    jest.useFakeTimers();
+    const scrollTo = jest.fn();
+    try {
+      const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined })} />, {
+        createNodeMock: element => (element.props as { testID?: string }).testID === 'onboarding-scroll' ? { scrollTo } : null,
+      });
+      const toggle = () => fireEvent.press(view.getByTestId('onboarding-other-methods'));
+      const scroll = view.getByTestId('onboarding-scroll');
+      fireEvent(scroll, 'layout', { nativeEvent: { layout: { height: 620 } } });
+      const open = () => {
+        toggle();
+        fireEvent(view.getByTestId('onboarding-backends'), 'layout', { nativeEvent: { layout: { y: 526, height: 170 } } });
+      };
+      open();
+      act(() => { jest.advanceTimersByTime(280); });
+      expect(scrollTo).not.toHaveBeenCalled();
+      fireEvent(scroll, 'touchStart');
+      act(() => { jest.advanceTimersByTime(100); });
+      toggle();
+      expect(view.queryByTestId('onboarding-backends')).toBeNull();
+      expect(scrollTo).not.toHaveBeenCalled();
+      open();
+      act(() => { jest.advanceTimersByTime(Motion.duration.slow); });
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      toggle();
+      expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: true });
+      open();
+      fireEvent.press(view.getByTestId('onboarding-backend-openclaw'));
+      act(() => { jest.advanceTimersByTime(Motion.duration.slow); });
+      expect(scrollTo).toHaveBeenCalledTimes(3);
+      expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('offers local models in every environment and submits all six digits including zero and one', () => {
     const onSubmitPairing = jest.fn();
     // Production, no Debug Mode: the local model row is a first-class backend (owner decision 2026-09-19).
@@ -729,6 +803,8 @@ describe('OnboardingScreen', () => {
       const avoiding = view.getByTestId('onboarding-keyboard-avoiding');
       expect(avoiding.props.enabled).toBe(true);
       expect(avoiding.props.behavior).toBe('padding');
+      expect(flattenStyle(view.getByTestId('onboarding-screen').props.style).paddingBottom).toBe(16);
+      expect(flattenStyle(view.getByTestId('onboarding-scroll').props.contentContainerStyle).paddingBottom).toBe(Space.xl);
       expect(view.getByTestId('onboarding-scroll').props.automaticallyAdjustKeyboardInsets).toBe(false);
       // Hermes codes are Latin letters and digits: a plain Latin keyboard, not the system IME.
       const hermes = render(<OnboardingScreen {...createProps({ initialBackend: 'hermes' })} />);

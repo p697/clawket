@@ -3,6 +3,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { WELCOME_AGENTS, WelcomeScreen } from './WelcomeScreen';
 
 const mockOpenExternalUrl = jest.fn(async (_url: string, _onError: () => void) => undefined);
+let mockSafeBottom = 16;
 let consoleErrorSpy: jest.SpyInstance;
 
 jest.mock('react-native', () => {
@@ -44,7 +45,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ top: 24, bottom: 16, left: 0, right: 0 }),
+  useSafeAreaInsets: () => ({ top: 24, bottom: mockSafeBottom, left: 0, right: 0 }),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -172,6 +173,34 @@ describe('WelcomeScreen', () => {
       expect(view.getByTestId('welcome-connect')).toBe(action);
     } finally {
       mockScheme = 'light';
+    }
+  });
+
+  it('reserves Android system buttons outside the scroll area and adapts the cover when only insets change', () => {
+    const { Platform, StyleSheet } = require('react-native');
+    const previous = Platform.OS;
+    Platform.OS = 'android';
+    mockSafeBottom = 0;
+    try {
+      const props = { onConnect: jest.fn(), onGuides: jest.fn() };
+      const view = render(<WelcomeScreen {...props} />);
+      const root = () => view.getByTestId('welcome-screen');
+      const ratio = () => StyleSheet.flatten(view.getByTestId('welcome-cover', { includeHiddenElements: true }).props.style).aspectRatio;
+      fireEvent(root(), 'layout', { nativeEvent: { layout: { width: 390, height: 812 } } });
+      const full = ratio();
+      const action = view.getByTestId('welcome-connect');
+      mockSafeBottom = 48;
+      view.rerender(<WelcomeScreen {...props} />);
+      expect(StyleSheet.flatten(root().props.style).paddingBottom).toBe(48);
+      expect(ratio()).toBeGreaterThan(full);
+      expect(view.getByTestId('welcome-connect')).toBe(action);
+      expect(view.getByTestId('welcome-open-source')).toBeTruthy();
+      mockSafeBottom = 0;
+      view.rerender(<WelcomeScreen {...props} />);
+      expect(ratio()).toBe(full);
+    } finally {
+      mockSafeBottom = 16;
+      Platform.OS = previous;
     }
   });
 

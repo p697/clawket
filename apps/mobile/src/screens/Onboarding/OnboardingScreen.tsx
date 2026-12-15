@@ -6,13 +6,14 @@ import {
   StyleSheet,
   Text,
   type TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import Reanimated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Reanimated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useTranslation } from 'react-i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSetupInsets } from './useSetupInsets';
 import {
   Check,
   ArrowUpRight,
@@ -20,6 +21,7 @@ import {
   Palette,
   ScanLine,
   ChevronDown,
+  ChevronUp,
 } from 'lucide-react-native';
 import { DesktopCode } from './DesktopCode';
 import { CodePasteButton } from '../../connection/pairing/CodePasteButton';
@@ -170,13 +172,26 @@ export function OnboardingScreen({
 }: OnboardingScreenProps): React.JSX.Element {
   const { t } = useTranslation('config');
   const { theme } = useAppTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useSetupInsets();
+  const height = useWindowDimensions().height - insets.top - insets.bottom;
   // Phones: the padding KeyboardAvoidingView shrinks the viewport with the keyboard's real frame;
   // the reveal scroll moves only the measured shortfall, in step with the keyboard, so a
   // third-party keyboard changing height afterwards adds an increment instead of a re-scroll.
   // Android too: KeyboardProvider draws edge to edge, so adjustResize no longer lifts the Connect
   // button above the keyboard (Samsung A56 / Android 16, 2026-09-27).
   const keyboardReveal = useKeyboardRevealScroll({ clearance: KEYBOARD_CLEARANCE, enabled: !isIPad });
+  const reducedMotion = useReducedMotion();
+  const choices = useRef<{
+    pending: boolean; viewport: number; top: number;
+    timer?: ReturnType<typeof setTimeout>; previous?: number;
+  }>({ pending: false, viewport: 0, top: 0 });
+  const cancelReveal = useCallback(() => {
+    const pane = choices.current;
+    pane.pending = false;
+    clearTimeout(pane.timer);
+    pane.timer = undefined;
+  }, []);
+  useEffect(() => cancelReveal, [cancelReveal]);
   const [backendKind, setBackendKind] = useState<PairableBackendKind>(initialBackend ?? 'openclaw');
   const [pairingCode, setPairingCode] = useState('');
   // Route pairing progress echoes the selected backend; that echo must not replace the form.
@@ -381,6 +396,8 @@ export function OnboardingScreen({
   ) : undefined;
 
   const resetPairingStep = () => {
+    cancelReveal();
+    choices.current.previous = undefined;
     formRevisionRef.current += 1;
     setPairingCode(''); setLocalError(false); setAgentPromptExpanded(false);
     setCodeExpanded(false); setCodeBackendSelected(false); setPlatformPickerOpen(false); Keyboard.dismiss();
@@ -391,6 +408,7 @@ export function OnboardingScreen({
   };
   const chooseBackend = (kind: PairableBackendKind, source: 'home' | 'install' = 'home') => {
     onPlatformChosen?.(kind, source);
+    keyboardReveal.scrollRef.current?.scrollTo({ y: 0, animated: false });
     homePairingRef.current = false; selectedBackendRef.current = kind;
     setBackendKind(kind); setChoosing(false);
     setPairingMethod(getDefaultPairingMethod(kind)); resetPairingStep();
@@ -461,7 +479,7 @@ export function OnboardingScreen({
     </View>
   </>;
   return (
-    <View testID="onboarding-screen" style={[styles.screen, { paddingTop: insets.top }]}>
+    <View testID="onboarding-screen" style={[styles.screen, insets.frame]}>
       <FlowHeader onBack={pairingInFlight ? onClose : onClose || !choosing ? goBack : undefined} testID="onboarding-close"
         title={environment === 'preview' ? t('Preview') : undefined}
         right={onOpenDesignSystem ? <FloatingButton icon={Palette} appearance="plain" accessibilityLabel={t('Design language')} onPress={onOpenDesignSystem} /> : undefined} />
@@ -470,11 +488,14 @@ export function OnboardingScreen({
       <KeyboardAvoidingView testID="onboarding-keyboard-avoiding" enabled={!isIPad} style={styles.screen} behavior="padding"
         accessibilityElementsHidden={pairingInFlight} importantForAccessibility={pairingInFlight ? 'no-hide-descendants' : 'auto'}>
       <Reanimated.ScrollView ref={keyboardReveal.scrollRef} testID="onboarding-scroll"
+        onLayout={({ nativeEvent }) => { choices.current.viewport = nativeEvent.layout.height; }}
+        onTouchStart={cancelReveal}
+        onScrollBeginDrag={() => { cancelReveal(); choices.current.previous = undefined; }}
         // On iPad use the native keyboard frame and focused-field reveal. Do not also
         // resize/scroll through keyboard-controller (which can miss a foreground frame).
         automaticallyAdjustKeyboardInsets={isIPad}
         automaticallyAdjustContentInsets={false} keyboardDismissMode={isIPad ? 'on-drag' : 'interactive'}
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Space.xl }]}
+        contentContainerStyle={[styles.content, height < insets.tightSpacingBelow && styles.tight, { paddingBottom: insets.scrollEnd }]}
         keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <PageIntro title={choosing ? (desktopFirst ? t('Connect a computer') : t('Connect your agent')) : t('Connect {{backend}}', { backend: backendLabel })} />
         {shownError ? <ErrorBanner code={shownError.code} pairingReason={shownError.pairingReason} backendKind={backendKind}
@@ -488,7 +509,8 @@ export function OnboardingScreen({
         {localError ? <Banner tone="bad" message={t('Please try again later.', { ns: 'common' })} /> : null}
         {choosing ? <>
           {showGuidesFirst && guides}
-          <View testID="onboarding-chooser" style={styles.chooser}>
+          <View testID="onboarding-chooser" style={styles.chooser}
+            onLayout={({ nativeEvent }) => { choices.current.top = nativeEvent.layout.y; }}>
             <View testID="onboarding-connect-computer" style={styles.computer}>
               {desktopFirst && !codeVisible ? <>
                 <FormStep number="01" title={t('Open Clawket on your computer')}>
@@ -506,10 +528,37 @@ export function OnboardingScreen({
               {pairingControls}
             </View>
             {desktopFirst && <Button testID="onboarding-other-methods" label={t('Other ways to connect')}
-              accessibilityState={{ expanded: otherMethods }} icon={ChevronDown} variant="text" multiline
-              onPress={() => setOtherMethods((visible) => !visible)} />}
+              accessibilityState={{ expanded: otherMethods }} icon={otherMethods ? ChevronUp : ChevronDown} variant="text" multiline
+              onPress={() => {
+                cancelReveal();
+                const pane = choices.current;
+                if (otherMethods) {
+                  if (pane.previous !== undefined) keyboardReveal.scrollRef.current?.scrollTo({ y: pane.previous, animated: !reducedMotion });
+                  pane.previous = undefined;
+                } else {
+                  pane.pending = true;
+                  Keyboard.dismiss();
+                }
+                setOtherMethods(!otherMethods);
+              }} />}
             {(!desktopFirst || otherMethods) && <>
-              <View testID="onboarding-backends" style={styles.platformGrid}>
+              <View testID="onboarding-backends" style={styles.platformGrid} onLayout={({ nativeEvent: { layout } }) => {
+                const pane = choices.current;
+                if (!pane.pending || !pane.viewport || !layout.height) return;
+                pane.pending = false;
+                // Rows open immediately. Moving them under a second tap on the
+                // toggle can select a different platform, so let that tap settle.
+                pane.timer = setTimeout(() => {
+                  pane.timer = undefined;
+                  const top = pane.top + layout.y;
+                  const end = top + layout.height + insets.scrollEnd - pane.viewport;
+                  const y = Math.min(end, top - ControlSize.floatingButton - Space.sm);
+                  if (y > keyboardReveal.offset.value) {
+                    pane.previous = keyboardReveal.offset.value;
+                    keyboardReveal.scrollRef.current?.scrollTo({ y, animated: !reducedMotion });
+                  }
+                }, Motion.duration.slow);
+              }}>
                 {chooserRows.map((row) => {
                   const kind = row.kind;
                   return <View key={kind} style={styles.platformCell}><ChoiceRow compact testID={`onboarding-backend-${kind}`} leading={<PlatformMark platform={kind} balanced size={Space.xxl} />} title={row.label} onPress={() => chooseBackend(kind)} /></View>;
@@ -761,6 +810,7 @@ function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors'])
     body: { flex: 1 },
     stage: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.canvas },
     content: { flexGrow: 1, paddingHorizontal: Space.xl, gap: Space.xl },
+    tight: { gap: Space.md },
     methodSwitch: { maxWidth: '45%', minHeight: ControlSize.floatingButton, flexShrink: 1 },
     subtitle: { color: colors.inkSecondary, fontSize: FontSize.secondary, lineHeight: LineHeight.secondary, fontWeight: FontWeight.regular },
     keyboardAnchor: { gap: Space.md },

@@ -200,6 +200,25 @@ function flattenStyle(value: unknown): Record<string, unknown> {
 
 const props = () => ({ busy: false, onBack: jest.fn(), onSubmit: jest.fn(), onCopyCommand: jest.fn() });
 describe('direct connection form', () => {
+  it('keeps the bottom inset outside the form on Android and scrollable on iOS', () => {
+    const { Platform } = require('react-native');
+    const { Space } = require('../../theme/tokens');
+    const initial = Platform.OS;
+    try {
+      const p = props();
+      Platform.OS = 'ios';
+      const view = render(<OpenClawDirectScreen {...p} />);
+      const gap = () => flattenStyle(view.getByTestId('direct-scroll').props.contentContainerStyle).paddingBottom;
+      expect(gap()).toBe(Space.xl + 16);
+      Platform.OS = 'android';
+      view.rerender(<OpenClawDirectScreen {...p} />);
+      expect(gap()).toBe(Space.xl);
+      expect(view.getByTestId('direct-help')).toBeTruthy();
+    } finally {
+      Platform.OS = initial;
+    }
+  });
+
   it('fits the short guide and moves Next to the secret field without submitting', () => {
     const p = props();
     const focus = jest.fn();
