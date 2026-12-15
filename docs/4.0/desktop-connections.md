@@ -14,6 +14,18 @@ The trusted main process bundles `apps/bridge-cli/src/desktop/host.ts` separatel
 6. Optional automatic connection checks the owner inventory at startup and every 30 seconds. It starts each eligible device at most once per desktop process. Turning it on saves at once and never holds the window: each row shows the Agent being started and the ones waiting, and setup stays until that batch has finished. Manual starts, exact projects and user approvals remain available. Computer grants dynamically include connected local scopes but never other computers.
 7. Electron safeStorage protects up to eight trusted devices. No plaintext fallback. Mobile stores an independent device key and initial connection IDs in device-only SecureStore. Pro checks in the foreground on resume and about once per minute while at least one original connection remains. The encrypted phone lane lists at most 12 unseen local scopes per poll. An acknowledgement after an insert records a keyed scope digest (up to 256 per device). Duplicate identities never replace credentials or switch the active chat. First OpenClaw approval remains interactive. Removal on desktop retires the listener, not already claimed Relay devices.
 
+### Phone setup and first chat
+
+From Welcome, try the [shared sample task](desktop-setup.md#先在电脑上聊天) or start setup. The phone keeps the example in local UI state. The task begins as an unsent sample. Sending, declining or approving never touches files, permissions, connections or conversation history.
+
+The computer form accepts a full CKD1 ticket only on Production. Paste is explicit, masks the value and waits for Connect. Ignore clipboard results after an edit, a switch of form or a change of environment. Explain the six comparison digits inline. Switching to a single-agent code requires choosing a platform. This manual picker also includes [Local model](../3.0/15-local-model.md) in either environment. Switching back clears that field. No code, link or scope may be inferred from the other form.
+
+After confirmation show the selected agents and preserve partial successes. A single ready connection offers **Open chat**. Check its ID, backend and availability again on tap, then use the usual onboarding route with its existing approval and session rules. Groups and pending connections go to **View chats**. If none succeeded, **Use a new code** returns to setup. Failure to enable Pro sync leaves saved connections intact. Never replay a claim or send a message on the person's behalf.
+
+In direct OpenClaw setup, keep both credentials masked. Turn off autofill for a Gateway token and identify a password as the current password.
+
+**Phone** done. **Desktop** done for issuing tickets and showing the comparison digits. See the shared sample above. **Web** not applicable because a browser cannot redeem a phone enrollment ticket.
+
 ### Remaining gaps
 
 - Individual Registry revocation remains separate. Temporary shares and older computer tickets do not upgrade silently. Re-pair explicitly for sync.

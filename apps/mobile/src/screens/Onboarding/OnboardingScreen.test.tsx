@@ -234,12 +234,95 @@ describe('OnboardingScreen', () => {
     const onDesktop = jest.fn();
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onDesktop })} />);
     fireEvent.press(view.getByTestId('onboarding-show-code'));
+    expect(view.getByText('Copy the full code starting with CKD1- on your computer and paste it here within 90 seconds.')).toBeTruthy();
+    expect(view.getByText('Use a single agent’s code')).toBeTruthy();
+    const anchor = within(view.getByTestId('onboarding-desktop-anchor'));
+    expect(anchor.getByTestId('onboarding-desktop-code').props.secureTextEntry).toBe(true);
+    expect(anchor.getByTestId('onboarding-desktop-submit')).toBeTruthy();
     fireEvent.changeText(view.getByTestId('onboarding-desktop-code'), '123456');
     expect(view.getByTestId('onboarding-desktop-submit').props.disabled).toBe(true);
+    expect(view.getByTestId('onboarding-desktop-code').props.errorMessage).toBe('The six digits are for comparison only.');
+    fireEvent(view.getByTestId('onboarding-desktop-code'), 'submitEditing');
+    expect(onDesktop).not.toHaveBeenCalled();
     fireEvent.changeText(view.getByTestId('onboarding-desktop-code'), 'ckd1-' + Array(8).fill('abcd').join('-'));
+    expect(view.getByTestId('onboarding-desktop-code').props.errorMessage).toBeUndefined();
     fireEvent.press(view.getByTestId('onboarding-desktop-submit'));
     expect(onDesktop).toHaveBeenCalledWith('ABCD'.repeat(8));
+    expect(view.getByTestId('onboarding-desktop-code').props.value).toBe('');
     expect(view.getByTestId('onboarding-change-code-backend')).toBeTruthy();
+  });
+
+  it('accepts only a full computer ticket on iOS paste and waits for explicit confirmation', () => {
+    mockNativePaste = true;
+    const onDesktop = jest.fn();
+    const readDesktopClipboard = jest.fn();
+    const onPastePairingCode = jest.fn();
+    const view = render(<OnboardingScreen {...createProps({
+      initialBackend: undefined, onDesktop, readDesktopClipboard, onPastePairingCode,
+    })} />);
+    fireEvent.press(view.getByTestId('onboarding-show-code'));
+    const paste = view.getByTestId('onboarding-desktop-paste');
+    expect(paste.props.acceptedContentTypes).toEqual(['plain-text']);
+    const input = () => view.getByTestId('onboarding-desktop-code').props;
+    const code = 'CKD1-' + Array(8).fill('ABCD').join('-');
+    fireEvent.press(paste, { type: 'text', text: '  ' + code + '  ' });
+    expect(input().value).toBe(code);
+    fireEvent.press(paste, { type: 'text', text: 'https://example.org/pair/' });
+    expect(input().value).toBe('');
+    expect(input().errorMessage).toBe('Copy the connection code again or scan the QR code.');
+    fireEvent.press(paste, { type: 'text', text: '123 456' });
+    expect(input().errorMessage).toBe('The six digits are for comparison only.');
+    expect(readDesktopClipboard).not.toHaveBeenCalled();
+    expect(onPastePairingCode).not.toHaveBeenCalled();
+    expect(onDesktop).not.toHaveBeenCalled();
+    fireEvent.press(paste, { type: 'text', text: code });
+    fireEvent(view.getByTestId('onboarding-desktop-code'), 'submitEditing');
+    expect(onDesktop).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards pending computer pastes on edits, mode changes and Preview, never converting a code', async () => {
+    let deliver!: (text: string) => void;
+    const readDesktopClipboard = jest.fn(() => new Promise<string>(resolve => { deliver = resolve; }));
+    const props = createProps({ initialBackend: undefined, onDesktop: jest.fn(), readDesktopClipboard });
+    const view = render(<OnboardingScreen {...props} />);
+    const press = (id: string) => fireEvent.press(view.getByTestId(id));
+    const ticket = 'CKD1-' + Array(8).fill('ABCD').join('-');
+    press('onboarding-show-code');
+    expect(readDesktopClipboard).not.toHaveBeenCalled();
+    press('onboarding-desktop-paste');
+    fireEvent.changeText(view.getByTestId('onboarding-desktop-code'), 'CKD1');
+    await act(async () => { deliver(ticket); });
+    expect(view.getByTestId('onboarding-desktop-code').props.value).toBe('CKD1');
+    press('onboarding-desktop-paste');
+    press('onboarding-change-code-backend');
+    press('onboarding-code-backend-hermes');
+    expect(view.getByTestId('onboarding-pairing-code').props.value).toBe('');
+    fireEvent.changeText(view.getByTestId('onboarding-pairing-code'), 'ABC234');
+    press('onboarding-use-desktop-code');
+    await act(async () => { deliver(ticket); });
+    expect(view.getByTestId('onboarding-desktop-code').props.value).toBe('');
+    press('onboarding-desktop-paste');
+    view.rerender(<OnboardingScreen {...props} environment="preview" />);
+    await act(async () => { deliver(ticket); });
+    press('onboarding-show-code');
+    expect(view.queryByTestId('onboarding-desktop-code')).toBeNull();
+    expect(view.queryByTestId('onboarding-use-desktop-code')).toBeNull();
+    expect(props.onDesktop).not.toHaveBeenCalled();
+    expect(props.onSubmitPairing).not.toHaveBeenCalled();
+  });
+
+  it('retires an earlier ticket while reading a replacement, including a denied clipboard read', async () => {
+    const onDesktop = jest.fn();
+    const readDesktopClipboard = jest.fn().mockRejectedValueOnce(new Error('denied'));
+    const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onDesktop, readDesktopClipboard })} />);
+    fireEvent.press(view.getByTestId('onboarding-show-code'));
+    fireEvent.changeText(view.getByTestId('onboarding-desktop-code'), 'CKD1-' + Array(8).fill('ABCD').join('-'));
+    await act(async () => { fireEvent.press(view.getByTestId('onboarding-desktop-paste')); });
+    const field = view.getByTestId('onboarding-desktop-code');
+    expect(field.props.value).toBe('');
+    expect(field.props.errorMessage).toBe('Copy the connection code again or scan the QR code.');
+    expect(view.getByTestId('onboarding-desktop-submit').props.disabled).toBe(true);
+    expect(onDesktop).not.toHaveBeenCalled();
   });
 
   it('opens installation choices from the welcome shortcut', () => {
@@ -880,7 +963,7 @@ describe('OnboardingScreen', () => {
     expect(view.queryByText('npx @p697/clawket@latest pair choose')).toBeNull();
   });
 
-  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi'] as const)('pairs %s from the home code form without entering a platform guide', (kind) => {
+  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model'] as const)('pairs %s from the home code form without entering a platform guide', (kind) => {
     const onSubmitPairing = jest.fn();
     const view = render(<OnboardingScreen {...createProps({ initialBackend: undefined, onSubmitPairing })} />);
     expect(view.queryByTestId('onboarding-auto-detect')).toBeNull();
@@ -895,6 +978,22 @@ describe('OnboardingScreen', () => {
     fireEvent.press(view.getByTestId('onboarding-connect'));
     expect(onSubmitPairing).toHaveBeenCalledWith({ backendKind: kind, transportKind: 'relay', code });
     expect(view.getByTestId('onboarding-chooser')).toBeTruthy();
+  });
+
+  it('keeps local model codes on the manual path in Preview without exposing computer tickets', () => {
+    const onDesktop = jest.fn();
+    const onSubmitPairing = jest.fn();
+    const view = render(<OnboardingScreen {...createProps({
+      initialBackend: undefined, environment: 'preview', onDesktop, onSubmitPairing,
+    })} />);
+    fireEvent.press(view.getByTestId('onboarding-show-code'));
+    expect(view.queryByTestId('onboarding-desktop-code')).toBeNull();
+    fireEvent.press(view.getByTestId('onboarding-change-code-backend'));
+    fireEvent.press(view.getByTestId('onboarding-code-backend-local-model'));
+    fireEvent.changeText(view.getByTestId('onboarding-pairing-code'), '123456');
+    fireEvent.press(view.getByTestId('onboarding-connect'));
+    expect(onSubmitPairing).toHaveBeenCalledWith({ backendKind: 'local-model', transportKind: 'relay', code: '123456' });
+    expect(onDesktop).not.toHaveBeenCalled();
   });
 
   it('retains the home code draft across disclosure and clears it when entering a platform guide', () => {
@@ -922,7 +1021,8 @@ describe('OnboardingScreen', () => {
     expect(view.queryByTestId('onboarding-backends')).toBeNull();
     expect(view.queryByTestId('onboarding-auto-detect')).toBeNull();
     const desktop = within(view.getByTestId('onboarding-connect-computer'));
-    expect(desktop.getByText('Install Clawket Desktop')).toBeTruthy();
+    expect(desktop.getByText('Open Clawket on your computer')).toBeTruthy();
+    expect(desktop.getByText('Choose the agents to connect.')).toBeTruthy();
     expect(desktop.getByText('On your computer, go to Devices & Connections → Connect phone and generate a code.')).toBeTruthy();
     fireEvent.press(desktop.getByTestId('onboarding-desktop-setup'));
     expect(mockOpenGuide).toHaveBeenCalledWith('https://github.com/p697/clawket/blob/main/docs/4.0/desktop-setup.md', expect.any(Function));

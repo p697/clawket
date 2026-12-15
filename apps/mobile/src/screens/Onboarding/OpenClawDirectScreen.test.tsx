@@ -205,6 +205,7 @@ describe('direct connection form', () => {
     fireEvent.changeText(view.getByTestId('direct-url'), 'ws://100.64.0.1:18789');
     fireEvent.changeText(view.getByTestId('direct-credential'), 'token');
     expect(view.getByTestId('direct-credential').props.secureTextEntry).toBe(true);
+    expect(view.getByTestId('direct-credential').props.autoComplete).toBe('off');
     fireEvent.press(view.getByTestId('direct-connect'));
     expect(p.onSubmit).toHaveBeenCalledWith({ mode: 'tailscale', url: 'ws://100.64.0.1:18789', authMethod: 'token', credential: 'token' });
   });
@@ -213,6 +214,8 @@ describe('direct connection form', () => {
     fireEvent.changeText(view.getByTestId('direct-credential'), 'token');
     fireEvent.press(view.getByText('Password'));
     expect(view.getByTestId('direct-credential').props.value).toBe('');
+    expect(view.getByTestId('direct-credential').props.autoComplete).toBe('current-password');
+    expect(view.getByTestId('direct-credential').props.secureTextEntry).toBe(true);
     fireEvent.changeText(view.getByTestId('direct-credential'), 'password');
     view.rerender(<OpenClawDirectScreen {...p} error="unauthorized" />);
     expect(view.getByTestId('direct-credential').props.value).toBe('password');

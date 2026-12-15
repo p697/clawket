@@ -1,12 +1,14 @@
 import React from 'react';
 import { BackHandler, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-reanimated';
-import { ArrowUpRight, FolderCheck, Images, Settings, X } from 'lucide-react-native';
+import { ArrowUp, ArrowUpRight, Settings, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../../theme';
 import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Motion, Radius, Space } from '../../theme/tokens';
 import { Companion } from '../../components/ui/Companion';
+import { Bubble } from '../../components/ui/Bubble';
+import { MessageEntrance } from '../../components/chat/MessageEntrance';
 import { Button } from '../../components/ui/Button';
 import { FloatingButton } from '../../components/ui/FloatingButton';
 import { PlatformDisc, type PlatformKind } from '../../components/ui/PlatformMark';
@@ -177,6 +179,8 @@ function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: (
   const { theme: { colors } } = useAppTheme();
   const insets = useSafeAreaInsets();
   const [step, setStep] = React.useState<'task' | 'approval' | 'done'>('task');
+  const task = t('Organize my screenshots.');
+  const approve = t('Allow', { ns: 'chat' });
   React.useEffect(() => {
     if (Platform.OS !== 'android') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
@@ -186,44 +190,54 @@ function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: (
     <View testID="welcome-example" style={[styles.screen, { backgroundColor: colors.canvas, paddingTop: insets.top,
       paddingLeft: insets.left, paddingRight: insets.right }]}>
       <View style={styles.header}>
-        <View style={styles.wordmark}>
-          <Companion size={IconSize.lg} />
-          <Text style={[styles.brand, { color: colors.ink }]}>{t('Clawket')}</Text>
+        <View style={[styles.wordmark, styles.demoIdentity]}>
+          <PlatformDisc platform={DEMO_AGENT.platform} size={MARK_SIZE} glyph={MARK_GLYPH} />
+          <View style={styles.demoIdentity}>
+            <Text accessibilityRole="header" style={[styles.brand, { color: colors.ink }]}>{DEMO_AGENT.name}</Text>
+            <Text style={[styles.subtitle, { color: colors.inkSecondary }]}>{t('Demo · No files will change')}</Text>
+          </View>
         </View>
         <FloatingButton icon={X} appearance="plain" onPress={onClose} accessibilityLabel={t('Close', { ns: 'common' })} />
       </View>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Space.lg) }]}>
-        <View style={styles.introduction}>
-          <Text accessibilityRole="header" style={[styles.subtitle, { color: colors.inkSecondary }]}>{t('Demo · No files will change')}</Text>
-          <View style={[styles.bubble, { backgroundColor: colors.surface }]}>
-            <Text style={[styles.body, { color: colors.ink }]}>{t('Organize my screenshots.')}</Text>
-          </View>
-          {step !== 'task' && <View style={styles.answer}>
-            <PlatformDisc platform={DEMO_AGENT.platform} size={MARK_SIZE} glyph={MARK_GLYPH} />
-            <Text style={[styles.brand, { color: colors.ink }]}>{DEMO_AGENT.name}</Text>
-          </View>}
-          {step !== 'task' && (
-            <View style={[styles.answer, styles.files, { backgroundColor: colors.surface }]} accessible={false}
-              accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              {step === 'done' ? <FolderCheck size={IconSize.lg} color={colors.ink} />
-                : <Images size={IconSize.lg} color={colors.ink} />}
-              <Text style={[styles.body, { color: colors.ink }]}>{step === 'done' ? 'PNG/' : '*.png'}</Text>
-              <Text style={[styles.count, { color: colors.inkSecondary }]}>{12}</Text>
+        <View style={[styles.introduction, styles.demoThread]}>
+          {step === 'task' ? <>
+            <View style={styles.demoPrompt}>
+              <Companion pose="curious" />
+              <Text style={[styles.demoHint, { color: colors.inkSecondary }]}>{t('Send this sample task to the demo agent.')}</Text>
             </View>
-          )}
-          <Text accessibilityLiveRegion="polite" style={[styles.body, { color: colors.ink }]}>
-            {step === 'task' ? t('Send this sample task to the demo agent.') : step === 'approval'
-              ? t('I found 12 screenshots. Move them into a new folder?') : t('Done. All 12 screenshots are in one folder.')}
-          </Text>
-          <View style={styles.actions}>
-            {step === 'task' ? <Button testID="demo-send" size="lg" multiline label={t('Send', { ns: 'chat' })} onPress={() => setStep('approval')} />
-              : step === 'approval' ? <>
-                <Button testID="demo-approve" size="lg" multiline label={t('Approve', { ns: 'settings' })}
+            <View style={[styles.demoComposer, { backgroundColor: colors.surface }]}>
+              <Text testID="demo-draft" style={[styles.demoDraft, { color: colors.ink }]}>{task}</Text>
+              <FloatingButton testID="demo-send" icon={ArrowUp} appearance="ink" accessibilityLabel={t('Send', { ns: 'chat' })}
+                onPress={() => setStep('approval')} />
+            </View>
+          </> : <>
+            <View accessibilityLiveRegion="polite" style={styles.demoMessages}>
+              <MessageEntrance animate animationKey="demo-task" motion="sent">
+                <Bubble testID="demo-sent" role="user" selectable={false}>{task}</Bubble>
+              </MessageEntrance>
+              <MessageEntrance animate animationKey="demo-question" motion="reply">
+                <Bubble testID="demo-question" role="assistant" selectable={false}>{t('I found 12 screenshots. Move them into a new folder?')}</Bubble>
+              </MessageEntrance>
+              {step === 'done' && <>
+                <MessageEntrance animate animationKey="demo-confirmation" motion="sent">
+                  <Bubble role="user" selectable={false}>{approve}</Bubble>
+                </MessageEntrance>
+                <MessageEntrance animate animationKey="demo-result" motion="reply">
+                  <Bubble testID="demo-result" role="assistant" selectable={false}>{t('Done. All 12 screenshots are in one folder.')}</Bubble>
+                </MessageEntrance>
+              </>}
+            </View>
+            {step === 'approval' ? (
+              <View style={styles.demoChoices}>
+                <Button testID="demo-deny" variant="secondary" size="lg" multiline style={styles.demoChoice}
+                  label={t('Reject', { ns: 'chat' })} onPress={onClose} />
+                <Button testID="demo-approve" size="lg" multiline style={styles.demoChoice} label={approve}
                   onPress={() => { analyticsEvents.onboardingDemo('approve'); setStep('done'); }} />
-                <Button testID="demo-deny" variant="text" label={t('Deny')} onPress={onClose} />
-              </> : <Button testID="demo-connect" size="lg" multiline label={t('Connect a computer')}
-                onPress={() => { analyticsEvents.onboardingDemo('connect'); onConnect(); }} />}
-          </View>
+              </View>
+            ) : <Button testID="demo-connect" size="lg" multiline label={t('Connect a computer')}
+              onPress={() => { analyticsEvents.onboardingDemo('connect'); onConnect(); }} />}
+          </>}
         </View>
       </ScrollView>
     </View>
@@ -231,11 +245,15 @@ function PairingDemo({ onClose, onConnect }: { onClose: () => void; onConnect: (
 }
 
 const styles = StyleSheet.create({
-  files: { padding: Space.md, borderRadius: Radius.card },
-  count: { marginStart: 'auto', fontSize: FontSize.secondary, lineHeight: LineHeight.secondary },
-  answer: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
-  bubble: { alignSelf: 'flex-end', maxWidth: '88%', padding: Space.lg, borderRadius: Radius.xl },
-  body: { fontSize: FontSize.title, lineHeight: LineHeight.title },
+  demoIdentity: { flexShrink: 1 },
+  demoThread: { justifyContent: 'flex-end' },
+  demoPrompt: { flexGrow: 1, gap: Space.lg, alignItems: 'center', justifyContent: 'center' },
+  demoHint: { fontSize: FontSize.title, lineHeight: LineHeight.title, textAlign: 'center' },
+  demoComposer: { flexDirection: 'row', gap: Space.sm, alignItems: 'center', padding: Space.xs, paddingStart: Space.lg, borderRadius: Radius.bottomSheet },
+  demoDraft: { flex: 1, fontSize: FontSize.title, lineHeight: LineHeight.title },
+  demoMessages: { gap: Space.md },
+  demoChoices: { flexDirection: 'row', gap: Space.md },
+  demoChoice: { flex: 1 },
   screen: { flex: 1 },
   header: { minHeight: 60, paddingHorizontal: Space.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   wordmark: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },

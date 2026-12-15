@@ -51,7 +51,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('lucide-react-native', () => ({ ArrowUpRight: () => null, Images: () => null, FolderCheck: () => null, Settings: () => null, X: () => null }));
+jest.mock('lucide-react-native', () => ({ ArrowUp: () => null, ArrowUpRight: () => null, Settings: () => null, X: () => null }));
 
 jest.mock('../../services/analytics/events', () => ({ analyticsEvents: { onboardingDemo: jest.fn() } }));
 
@@ -64,6 +64,8 @@ jest.mock('../../theme', () => ({
 }));
 
 jest.mock('../../components/ui/Companion', () => ({ Companion: () => null }));
+jest.mock('../../components/ui/Bubble', () => ({ Bubble: 'Text' }));
+jest.mock('../../components/chat/MessageEntrance', () => ({ MessageEntrance: 'Entrance' }));
 
 jest.mock('../../components/ui/PlatformMark', () => {
   const ReactRuntime = require('react');
@@ -86,8 +88,8 @@ jest.mock('../../components/ui/Button', () => {
 jest.mock('../../components/ui/FloatingButton', () => {
   const ReactRuntime = require('react');
   return {
-    FloatingButton: ({ accessibilityLabel, onPress }: { accessibilityLabel: string; onPress: () => void }) => (
-      ReactRuntime.createElement('Pressable', { testID: `floating-${accessibilityLabel}`, onPress })
+    FloatingButton: ({ testID, accessibilityLabel, onPress }: { testID?: string; accessibilityLabel: string; onPress: () => void }) => (
+      ReactRuntime.createElement('Pressable', { testID, accessibilityLabel, onPress })
     ),
   };
 });
@@ -201,14 +203,29 @@ describe('WelcomeScreen', () => {
     expect(onGuides).toHaveBeenCalledTimes(1);
     press('welcome-demo');
     expect(view.getByText('Demo · No files will change')).toBeTruthy();
+    expect(view.getByTestId('demo-draft').props.children).toBe('Organize my screenshots.');
+    expect(view.getByTestId('demo-send').props.accessibilityLabel).toBe('Send');
+    expect(view.queryByTestId('demo-sent')).toBeNull();
     press('demo-send');
+    expect(view.queryByTestId('demo-draft')).toBeNull();
+    expect(view.getByTestId('demo-sent').props.role).toBe('user');
+    expect(view.getByTestId('demo-question').props.role).toBe('assistant');
+    expect(view.getByTestId('demo-approve').props.accessibilityLabel).toBe('Allow');
+    expect(view.getByTestId('demo-deny').props.accessibilityLabel).toBe('Reject');
     press('demo-deny');
     expect(view.queryByTestId('welcome-example')).toBeNull();
     press('welcome-demo');
+    expect(view.queryByTestId('demo-question')).toBeNull();
     press('demo-send');
+    const task = view.getByTestId('demo-sent');
     press('demo-approve');
+    expect(view.getByTestId('demo-sent')).toBe(task);
+    expect(view.getByTestId('demo-question')).toBeTruthy();
+    expect(view.UNSAFE_getAllByType('Entrance' as unknown as React.ComponentType).map(row => row.props.motion))
+      .toEqual(['sent', 'reply', 'sent', 'reply']);
     expect(view.getByText('Done. All 12 screenshots are in one folder.')).toBeTruthy();
     expect(onConnect).not.toHaveBeenCalled();
+    expect(mockOpenExternalUrl).not.toHaveBeenCalled();
     press('demo-connect');
     expect(onConnect).toHaveBeenCalledTimes(1);
   });
@@ -234,13 +251,13 @@ describe('WelcomeScreen', () => {
     const onSettings = jest.fn();
     const onClose = jest.fn();
     const root = render(<WelcomeScreen onConnect={jest.fn()} onSettings={onSettings} />);
-    fireEvent.press(root.getByTestId('floating-Settings'));
+    fireEvent.press(root.getByTestId('welcome-settings'));
     expect(onSettings).toHaveBeenCalledTimes(1);
     root.unmount();
 
     const modal = render(<WelcomeScreen onConnect={jest.fn()} onSettings={onSettings} onClose={onClose} />);
-    expect(modal.queryByTestId('floating-Settings')).toBeNull();
-    fireEvent.press(modal.getByTestId('floating-Close'));
+    expect(modal.queryByTestId('welcome-settings')).toBeNull();
+    fireEvent.press(modal.getByLabelText('Close'));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
