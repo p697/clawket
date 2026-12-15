@@ -820,10 +820,6 @@ export function sessionTitle(session: SessionInfo): string {
     || session.key;
 }
 
-export function normalizeSessionUpdatedAt(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
 function cloneSession(session: SessionDescriptor): SessionDescriptor {
   return { ...session, allowedActions: { ...session.allowedActions } };
 }

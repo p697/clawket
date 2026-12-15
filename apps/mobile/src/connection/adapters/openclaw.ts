@@ -48,10 +48,15 @@ import { buildModelCatalogPatch, buildModelCatalogState } from '../../utils/mode
 import { analyzeModelDeletion, buildDeleteModelConfig } from '../../utils/model-config-delete';
 import { buildAddModelPatch, buildModelCostPatch } from '../../utils/model-cost-config';
 import {
+  normalizeSessionUpdatedAt,
+  OpenClawActivityClock,
+  resolveOpenClawActivityAt,
+  type OpenClawSessionMapOptions,
+} from './gateway-activity';
+import {
   GatewayAdapterBase,
   inferOpenClawAgentId,
   inferOpenClawSessionKind,
-  normalizeSessionUpdatedAt,
   sessionTitle,
   toAdapterError,
   type GatewayAdapterOptions,
@@ -240,9 +245,7 @@ export class OpenClawAdapter extends GatewayAdapterBase {
     return agents;
   }
 
-  // Once observed, an empty/filtered Gateway result must not re-enable the
-  // legacy updatedAt clock (which also advances for heartbeat housekeeping).
-  private hasHumanActivityClock = false;
+  private readonly activityClock = new OpenClawActivityClock();
   // A Gateway that reports per-session thinking levels (2026.x) also validates
   // `sessions.patch` thinkingLevel; older ones keep the `/think` command path.
   private reportsSessionThinking = false;
@@ -250,9 +253,8 @@ export class OpenClawAdapter extends GatewayAdapterBase {
   public async listSessions(agentId?: string): Promise<SessionDescriptor[]> {
     const snapshot = await this.readSessionSnapshot(async () => {
       const sessions = await this.invoke(() => this.gateway.listSessions({ limit: 200 }));
-      this.hasHumanActivityClock ||= hasOpenClawActivityTimestamps(sessions);
+      const options = this.activityClock.observe(sessions);
       this.reportsSessionThinking ||= sessions.some((session) => readOpenClawSessionThinking(session).thinkingLevels);
-      const options = { legacyActivity: !this.hasHumanActivityClock };
       return sessions.map((session) => mapOpenClawSession(this.connection.id, session, undefined, options));
     });
     return agentId ? snapshot.filter((session) => session.agentId === agentId) : snapshot;
@@ -752,14 +754,6 @@ export class OpenClawAdapter extends GatewayAdapterBase {
   }
 }
 
-export type OpenClawSessionMapOptions = Readonly<{
-  /**
-   * The Gateway list carried no `lastInteractionAt` / `lastActivityAt` on any row
-   * (pre-2026-07 Gateways): fall back to `updatedAt` instead of reporting no activity.
-   */
-  legacyActivity?: boolean;
-}>;
-
 type SessionThinking = Pick<ModelSelectionState, 'thinkingLevel' | 'thinkingLevels'>;
 
 /** Depth from none to the most, then `adaptive`, where the model decides each time. */
@@ -794,33 +788,6 @@ export function readOpenClawSessionThinking(source: unknown): SessionThinking {
   // Session rows name the stored and effective levels; patch results name the effective one.
   const thinkingLevel = readOpenClawThinkingId(row.effectiveThinkingLevel ?? row.thinkingLevel ?? row.thinkingDefault);
   return { thinkingLevels, ...(thinkingLevel ? { thinkingLevel } : {}) };
-}
-
-/** True when at least one Gateway row reports a user-facing activity timestamp. */
-export function hasOpenClawActivityTimestamps(
-  sessions: ReadonlyArray<Pick<GatewaySessionRecord, 'updatedAt' | 'lastInteractionAt' | 'lastActivityAt'>>,
-): boolean {
-  return sessions.some((session) => (
-    typeof session.lastInteractionAt === 'number' || typeof session.lastActivityAt === 'number'
-  ));
-}
-
-/**
- * OpenClaw `updatedAt` moves on every session-record write, including heartbeat
- * polls and metadata patches. The Gateway keeps two user-facing timestamps that
- * heartbeats do not touch (mirroring its own unread rule); the later one is the
- * session's activity time.
- */
-export function resolveOpenClawActivityAt(
-  session: Pick<GatewaySessionRecord, 'updatedAt' | 'lastInteractionAt' | 'lastActivityAt'>,
-  options: OpenClawSessionMapOptions = {},
-): number | null {
-  const interaction = normalizeSessionUpdatedAt(session.lastInteractionAt);
-  const activity = normalizeSessionUpdatedAt(session.lastActivityAt);
-  if (interaction === null && activity === null) {
-    return options.legacyActivity ? normalizeSessionUpdatedAt(session.updatedAt) : null;
-  }
-  return Math.max(interaction ?? 0, activity ?? 0);
 }
 
 export function mapOpenClawSession(

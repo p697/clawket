@@ -11,13 +11,12 @@ import {
   legacyHermesMainSession,
   mapHermesSession,
 } from './hermes';
+import { OpenClawActivityClock, resolveOpenClawActivityAt } from './gateway-activity';
 import {
-  hasOpenClawActivityTimestamps,
   mapOpenClawSession,
   OPENCLAW_BRIDGE_CAPABILITY,
   OpenClawAdapter,
   readOpenClawSessionThinking,
-  resolveOpenClawActivityAt,
 } from './openclaw';
 import { readConnectionRuntimeMetadata } from '../runtime-details';
 
@@ -450,10 +449,22 @@ describe('OpenClawAdapter recorded v1 boundary', () => {
     ]);
   });
 
-  it('resolves the activity clock per row and detects legacy lists', () => {
-    expect(hasOpenClawActivityTimestamps([{ updatedAt: 1 }, { updatedAt: 2 }])).toBe(false);
-    expect(hasOpenClawActivityTimestamps([{ updatedAt: 1 }, { updatedAt: 2, lastInteractionAt: 1 }])).toBe(true);
+  it('remembers modern activity times across sparse lists on this Gateway only', () => {
+    const clock = new OpenClawActivityClock();
+    const quiet = { updatedAt: 500 };
+    expect(resolveOpenClawActivityAt(quiet, clock.observe([quiet]))).toBe(500);
+    const current = clock.observe([quiet, { lastInteractionAt: 100 }]);
+    expect(resolveOpenClawActivityAt(quiet, current)).toBeNull();
+    expect(resolveOpenClawActivityAt(quiet, clock.observe([]))).toBeNull();
+    expect(resolveOpenClawActivityAt(quiet, clock.observe([quiet]))).toBeNull();
+    const another = new OpenClawActivityClock();
+    expect(resolveOpenClawActivityAt(quiet, another.observe([quiet]))).toBe(500);
+    expect(resolveOpenClawActivityAt(quiet, another.observe([{ lastActivityAt: 10 }]))).toBeNull();
+  });
+
+  it('uses the later user-facing timestamp even before an incoming message has a reply', () => {
     expect(resolveOpenClawActivityAt({ updatedAt: 500, lastInteractionAt: 200, lastActivityAt: 260 })).toBe(260);
+    expect(resolveOpenClawActivityAt({ updatedAt: 500, lastInteractionAt: 270, lastActivityAt: 260 })).toBe(270);
     expect(resolveOpenClawActivityAt({ updatedAt: 500, lastInteractionAt: 200 })).toBe(200);
     expect(resolveOpenClawActivityAt({ updatedAt: 500 })).toBeNull();
     expect(resolveOpenClawActivityAt({ updatedAt: 500 }, { legacyActivity: true })).toBe(500);

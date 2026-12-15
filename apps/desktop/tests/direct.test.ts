@@ -51,6 +51,92 @@ function fixture(
 }
 const nonce = 'abcd1234-abcd-abcd-abcd-abcd12345678';
 
+describe('inbox activity time', () => {
+  it('ignores OpenClaw bookkeeping and notices an incoming message after the last reply', async () => {
+    const { sessions, request, call } = fixture();
+    const row = { key: 'agent:main:main', updatedAt: 400, lastInteractionAt: 300 };
+    sessions.push(row, { key: 'agent:main:quiet', updatedAt: 700 });
+    const times = async () => ((await request('refresh')) as Workspace).agents[0].sessions.map((t) => t.updated);
+    expect(await times()).toEqual([300, 0]);
+    row.updatedAt = 500;
+    expect(await times()).toEqual([300, 0]);
+    Object.assign(row, { lastActivityAt: 550, updatedAt: 600 });
+    expect(await times()).toEqual([550, 0]);
+    Object.assign(row, { lastInteractionAt: 610, updatedAt: 620 });
+    expect(await times()).toEqual([610, 0]);
+    expect(call.mock.calls.filter(([, method]) => method === 'sessions.list')).toHaveLength(4);
+    expect(call.mock.calls.some(([, method]) => method === 'chat.history')).toBe(false);
+  });
+
+  it('keeps the clock through partial catalogs until this connection is retired', async () => {
+    const { sessions, request, chat, d } = fixture();
+    const row = { key: 'agent:main:main', updatedAt: 700 };
+    const time = async () => ((await request('refresh')) as Workspace).agents[0].sessions[0].updated;
+    sessions.push(row);
+    expect(await time()).toBe(700);
+    sessions.push({ key: 'agent:main:other', lastActivityAt: 90 });
+    expect(await time()).toBe(0);
+    sessions.length = 0;
+    chat.invalidate();
+    expect(await time()).toBe(0);
+    sessions.push(row);
+    chat.disconnected('hermes');
+    expect(await time()).toBe(0);
+    chat.disconnected(d.id);
+    expect(await time()).toBe(700);
+  });
+
+  it('keeps two Gateways independent and returns only the granted thread to a browser', async () => {
+    const { host, d, sessions, request, chat, call } = fixture();
+    const key = 'agent:main:main';
+    const other = { ...d, id: 'second' };
+    sessions.push({ key, updatedAt: 90 }, { key: 'agent:main:other', lastActivityAt: 20 });
+    host.inventory = async () => [d, other];
+    host.call = async (id, method, params) =>
+      id === other.id && method === 'sessions.list' ? [{ key, updatedAt: 80 }] : call(id, method, params);
+    const { agents } = (await request('workspace')) as Workspace;
+    expect(agents.map((a) => a.sessions[0].updated)).toEqual([0, 80]);
+    const grant = chat.access.request();
+    chat.access.allow(grant.id, identity({ id: d.id, key }), false);
+    await expect(request('workspace', {}, grant.token)).resolves.toMatchObject({
+      write: false,
+      agents: [{ id: d.id, sessions: [{ key, updated: 0 }] }],
+    });
+  });
+
+  it('cannot carry a delayed old catalog into a replacement host', async () => {
+    const { host, sessions, request, chat, call } = fixture();
+    const key = 'agent:main:main';
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    let notify!: () => void;
+    const started = new Promise<void>((resolve) => { notify = resolve; });
+    host.call = async (id, method, params) => {
+      if (method !== 'sessions.list') return call(id, method, params);
+      host.call = call;
+      notify();
+      await pending;
+      return [{ key, lastInteractionAt: 20 }];
+    };
+    const first = request('workspace');
+    await started;
+    chat.disconnected();
+    sessions.push({ key, updatedAt: 40 });
+    release();
+    await expect(first).resolves.toMatchObject({ agents: [{ sessions: [{ key, updated: 40 }] }] });
+  });
+
+  it('respects Hermes activity, an explicit empty time and older Bridge timestamps', async () => {
+    const { sessions, read } = fixture('hermes');
+    sessions.push(
+      { key: 'main', updatedAt: 80, lastActivityAt: 10, lastInteractionAt: 70 },
+      { key: 'empty', updatedAt: 90, lastActivityAt: null },
+      { key: 'older', updatedAt: 60 },
+    );
+    expect((await read()).sessions.map((t) => t.updated)).toEqual([10, 0, 60]);
+  });
+});
+
 describe('direct chat', () => {
   it('opens a fresh default target without allocating a session or requiring a directory', async () => {
     const { request, call } = fixture('openclaw', { defaultId: 'lucy', mainKey: 'Desk' });
