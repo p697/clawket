@@ -2184,6 +2184,15 @@ label.quoteSource > input {
     gap: 9px;
   }
 }
+@media (max-height: 400px) {
+  .forwardDraft textarea {
+    height: calc(2.8em + 16px);
+  }
+  .forwardDraft input[type='search'] {
+    /* Focus goes to the text input. Its outline belongs to the larger label. */
+    scroll-margin-block: 10px;
+  }
+}
 @media (max-height: 520px) {
   .quotePreview .quoteBody:not([data-source]) > span {
     display: flex;
