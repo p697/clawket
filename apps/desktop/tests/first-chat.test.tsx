@@ -170,13 +170,15 @@ it('offers no direct creation for a status or search miss', async () => {
 
 it.each([true, false])('shows the matching part of the visible preview without splitting emoji, local=%s', async local => {
   const preview = '旧记录'.repeat(12) + '👩🏽‍💻河河河河河**摊位**\n确认';
-  const agent = { ...current, sessions: [{ ...current.sessions[0], preview }] };
+  // A guest with just one conversation opens it directly, without a list.
+  const agent = { ...current, sessions: [{ ...current.sessions[0], preview }, current.sessions[1]] };
   await render([agent], { local, computer: true, write: local });
   await act(async () => {
     const field = document.querySelector<HTMLInputElement>('.roster input[type=search]')!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '摊位');
     field.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  expect(document.querySelectorAll('.entry')).toHaveLength(1);
   expect(get('.entry .preview mark')?.textContent).toBe('摊位');
   expect(get('.entry .preview')?.textContent).toBe('…👩🏽‍💻河河河河河摊位 确认');
   expect(link.api).not.toHaveBeenCalled();
