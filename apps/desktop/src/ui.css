@@ -2572,10 +2572,12 @@ dialog:has(.full) {
 .installStep {
   padding: 0 10px 12px;
   scroll-margin-block: 64px 14px;
+  container-type: inline-size;
 }
 .installStep p {
   font-size: 14px;
   margin: 4px 0 10px;
+  text-wrap: pretty;
 }
 .installSource, .demoDraft, .demoAnswer, .setupLinks {
   display: flex;
@@ -2599,6 +2601,32 @@ dialog:has(.full) {
   width: 100%;
   min-height: 44px;
   margin-top: 8px;
+}
+@container (max-width: 298px) {
+  .installHelp .installSource input {
+    font-size: 13px;
+  }
+  .installSource {
+    padding: 0 0 0 8px;
+    gap: 4px;
+  }
+  .installSource button {
+    position: relative;
+    width: 44px;
+    height: 44px;
+  }
+  .installSource button span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+@media (max-width: 360px) {
+  .manualAgents .choice {
+    gap: 8px;
+  }
+  .manualAgents .deviceActionLabel {
+    padding-inline: 9px;
+  }
 }
 .demoChat {
   min-height: 188px;

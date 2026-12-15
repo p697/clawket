@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, Check, ChevronRight, Copy, FolderOpen, Images, Monitor, Play, X } from 'lucide-react';
 import { AGENT_INSTALL_GUIDES } from '../../mobile/src/screens/Onboarding/install-guide';
 import demo from '../../mobile/src/i18n/locales/zh-Hans/config.json';
@@ -6,7 +6,7 @@ import { Popup } from './elements';
 import { Avatar } from './conversation';
 import { names, type Agent, type Backend } from './model';
 import { reason } from './client';
-import { needsFolder } from './local-agents';
+import { needsFolder, needsGatewaySetup } from './local-agents';
 import { t } from './copy';
 
 // The sample can only advance through these local steps. Nothing here has
@@ -85,13 +85,14 @@ function InstallStep({ backend }: { backend: Backend }) {
   return (
     <div className="installStep" ref={details}>
       <p>
-        {desktop
-          ? '在浏览器打开下载页。'
-          : url
-            ? '在浏览器打开安装指南，按说明完成设置。'
-            : '在装有 Node.js 的电脑上打开终端，运行这条命令。'}
+        {backend === 'openclaw'
+          ? '在浏览器打开安装指南。已安装？请在 OpenClaw 完成本机设置，保持网关运行。'
+          : desktop
+            ? '在浏览器打开下载页。'
+            : url
+              ? '在浏览器打开安装指南，按说明完成设置。'
+              : '在装有 Node.js 的电脑上打开终端，运行这条命令。'}
         {backend === 'claude-code' && '安装后，在本机终端登录 Claude Code。'}
-        {backend === 'openclaw' && '请保持网关运行。'}
         {backend === 'codex' && desktop && '安装后登录 ChatGPT 并打开 Codex。'}
         {!url && backend !== 'claude-code' && '然后登录 ' + names[backend] + '。'}
         {backend === 'deepseek-harness' && desktop && '安装后登录 DeepSeek Harness。'}
@@ -101,7 +102,7 @@ function InstallStep({ backend }: { backend: Backend }) {
   );
 }
 
-function CopySource({ value, label }: { value: string; label: '官方网址' | '安装命令' | '登录命令' }) {
+function CopySource({ value, label }: { value: string; label: '官方网址' | '安装命令' | '登录命令' | '检查命令' }) {
   const field = useRef<HTMLInputElement>(null);
   const [status, set] = useState<'copied' | 'manual'>();
   return (
@@ -126,7 +127,7 @@ function CopySource({ value, label }: { value: string; label: '官方网址' | '
           }}
         >
           {status === 'copied' ? <Check /> : <Copy />}
-          {status === 'copied' ? '已复制' : label === '官方网址' ? '复制网址' : '复制命令'}
+          <span>{status === 'copied' ? '已复制' : label === '官方网址' ? '复制网址' : '复制命令'}</span>
         </button>
       </div>
       {status === 'manual' && <small role="status">请手动复制已选中的内容。</small>}
@@ -162,7 +163,7 @@ export function ContinueSetup({ steps, busy, choose, review, dismiss }: {
   steps: Agent[];
   busy: boolean;
   choose(a: Agent): void;
-  review(): void;
+  review(a?: Agent): void;
   dismiss(): void;
 }) {
   const single = steps.length === 1 ? steps[0] : undefined;
@@ -172,13 +173,14 @@ export function ContinueSetup({ steps, busy, choose, review, dismiss }: {
   if (single) {
     const name = names[single.backend];
     if (pick) label = '为 Pi 选择文件夹';
+    else if (needsGatewaySetup(single)) label = '检查 OpenClaw 网关';
     else if (single.issue === 'sign_in_required') label = name + ' 需要登录';
     else if (single.issue === 'approval_required') label = name + ' 需要批准';
     else label = '继续连接 ' + name;
   }
   return (
     <div className="continueSetup">
-      <button disabled={busy} onClick={() => pick && single ? choose(single) : review()}>
+      <button disabled={busy} onClick={() => pick && single ? choose(single) : review(single)}>
         <span aria-hidden="true">{single ? <Avatar agent={single} /> : <Monitor />}</span>
         <span className="fill">{label}</span>
         <ChevronRight />
@@ -192,6 +194,7 @@ export function ContinueSetup({ steps, busy, choose, review, dismiss }: {
 
 export function DeviceList({
   agents,
+  initialGuide,
   group,
   batch,
   queue,
@@ -201,6 +204,7 @@ export function DeviceList({
   together,
 }: {
   agents: Agent[];
+  initialGuide?: string;
   group: string[];
   batch: boolean;
   queue: string[];
@@ -213,14 +217,39 @@ export function DeviceList({
   const other = agents.filter((a) => !group.includes(a.id));
   const current = batch ? group.indexOf(queue[0]) : -1;
   const problemRow = useRef<HTMLButtonElement>(null);
-  const loginStep = useRef<HTMLDivElement>(null);
-  const [guide, showGuide] = useState<string | null>();
+  const guideStep = useRef<HTMLDivElement>(null);
+  const guideButton = useRef<HTMLButtonElement>(null);
+  const retrying = useRef(false);
+  const [guide, showGuide] = useState<string | null | undefined>(initialGuide);
+  // The parent opens its native dialog in a layout effect. A targeted
+  // shortcut should land on the disclosure, even in a short window.
+  useEffect(() => {
+    const button = guideButton.current;
+    if (!initialGuide || !button) return;
+    button.focus({ preventScroll: true });
+    // scrollIntoView(start) would also scroll the dialog header out of view.
+    const list = button.closest('.connectionScroll');
+    if (!list) return;
+    const bounds = list.getBoundingClientRect();
+    const top = button.getBoundingClientRect().top;
+    const bottom = guideStep.current?.getBoundingClientRect().bottom ?? top;
+    if (top < bounds.top + 8 || bottom > bounds.bottom - 8) list.scrollTop += top - bounds.top - 8;
+  }, [initialGuide]);
   useLayoutEffect(() => {
-    if (guide) loginStep.current?.scrollIntoView({ block: 'nearest' });
+    if (!guide) return;
+    guideStep.current?.scrollIntoView({ block: 'nearest' });
+    guideButton.current?.scrollIntoView({ block: 'nearest' });
   }, [guide]);
   const firstFailure = agents.find((a) => issues.has(a.id))?.id;
   useLayoutEffect(() => {
-    if (!busy && firstFailure) problemRow.current?.scrollIntoView({ block: 'nearest' });
+    if (busy) return;
+    if (retrying.current) {
+      retrying.current = false;
+      // The disabled retry button loses focus. Return to this Agent's new
+      // instructions unless the user already moved somewhere else.
+      if (document.activeElement === document.body || document.activeElement?.tagName === 'DIALOG')
+        guideButton.current?.focus();
+    } else if (firstFailure) problemRow.current?.scrollIntoView({ block: 'nearest' });
   }, [busy, firstFailure]);
   function device(a: Agent) {
     const active = queue[0] === a.id;
@@ -233,12 +262,15 @@ export function DeviceList({
     const absent = a.reconnecting && !a.installed && issue === 'disconnected';
     const problem = issue && !absent && issue !== 'stopped' && !(pick && issue === 'project_required');
     const login = issue === 'sign_in_required';
-    const help = login && a.backend === 'claude-code' && a.installed && !a.machine && !a.remoteGroup;
-    const expanded = help && (guide === a.id || (guide === undefined && failed));
+    const gateway = needsGatewaySetup(a, issue);
+    const help = gateway || (login && a.backend === 'claude-code' && a.installed && !a.machine && !a.remoteGroup);
+    const expanded = help && (guide === a.id || (guide === undefined && firstFailure === a.id));
     let hint = problem ? reason(issue) : '';
+    if (a.backend === 'openclaw' && issue === 'approval_required') hint = '请在 OpenClaw 中批准这台电脑';
     if (login) {
       if (a.backend === 'claude-code') hint = failed ? '仍需在本机终端登录' : '请先在本机终端登录';
-      else if (a.backend === 'openclaw') hint = '请检查本机网关的认证配置';
+      else if (gateway) hint = failed ? '仍需检查网关认证' : '本机网关需要认证';
+      else if (a.backend === 'openclaw') hint = '请在原电脑上检查网关';
       else hint = '请先登录 ' + names[a.backend];
     }
     let action = '连接';
@@ -246,8 +278,8 @@ export function DeviceList({
     else if (waiting) action = '等待连接';
     else if (checking) action = '确认中';
     else if (absent) action = '未检测到';
-    else if (help) action = expanded ? '收起说明' : '如何登录';
-    else if (login) action = a.backend === 'openclaw' ? '配置后重试' : '登录后重试';
+    else if (help) action = expanded ? '收起说明' : gateway ? '如何检查' : '如何登录';
+    else if (login) action = a.backend === 'openclaw' ? '重试' : '登录后重试';
     else if (a.reconnecting) action = '重新连接';
     else if (problem) action = '重试';
     else if (a.connected) action = '打开';
@@ -255,7 +287,7 @@ export function DeviceList({
     const row = (
       <button
         key={a.id}
-        ref={a.id === firstFailure ? problemRow : undefined}
+        ref={guide === a.id ? guideButton : a.id === firstFailure ? problemRow : undefined}
         className="choice"
         aria-busy={active || waiting || undefined}
         aria-expanded={help ? expanded : undefined}
@@ -282,11 +314,28 @@ export function DeviceList({
       <Fragment key={a.id}>
         {row}
         {expanded && (
-          <div ref={loginStep} className="installStep">
-            <p>Claude 桌面版和 Claude Code 分开登录。若终端能识别 claude，请运行下方命令。</p>
-            <CopySource value="claude auth login" label="登录命令" />
-            <button className="secondary loginAgain" disabled={busy} onClick={() => start(a)}>
-              登录后重试
+          <div ref={guideStep} className="installStep">
+            {gateway ? (
+              <>
+                <p>在 OpenClaw 中确认本机网关已启用认证。若终端能识别 openclaw，可用下方命令查看状态。</p>
+                <CopySource value="openclaw gateway status" label="检查命令" />
+              </>
+            ) : (
+              <>
+                <p>Claude 桌面版和 Claude Code 分开登录。若终端能识别 claude，请运行下方命令。</p>
+                <CopySource value="claude auth login" label="登录命令" />
+              </>
+            )}
+            <button
+              className="secondary loginAgain"
+              disabled={busy}
+              onClick={() => {
+                retrying.current = true;
+                showGuide(a.id);
+                start(a);
+              }}
+            >
+              {gateway ? '检查后重试' : '登录后重试'}
             </button>
           </div>
         )}

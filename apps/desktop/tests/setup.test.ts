@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { DeviceList, InstallHelp, TryDemo } from '../src/setup';
+import { ContinueSetup, DeviceList, InstallHelp, TryDemo } from '../src/setup';
 import { startable } from '../src/local-agents';
 import type { Agent, Backend } from '../src/model';
 
@@ -25,10 +25,11 @@ const agents = [
   agent('pi', { issue: 'project_required' }),
   agent('openclaw', { issue: 'approval_required' }),
 ];
-function devices(rows = agents, queue: string[] = [], issues = new Map<string, string>(), batch = true) {
+function devices(rows = agents, queue: string[] = [], issues = new Map<string, string>(), batch = true, initialGuide?: string) {
   return renderToStaticMarkup(
     createElement(DeviceList, {
       agents: rows,
+      initialGuide,
       group: startable(agents).map((a) => a.id),
       batch,
       queue,
@@ -59,7 +60,7 @@ it('separates exactly the eligible scopes from manual setup and explains each ne
   expect(manual).toContain('选择文件夹');
 });
 
-it('offers only a fixed command for a failed local Claude login, with distinct Gateway advice', () => {
+it('offers only a fixed command for a failed local Claude login', () => {
   const failed = new Map([['claude-code', 'sign_in_required']]);
   const retry = devices(agents, [], failed);
   expect(retry).toContain('仍需在本机终端登录');
@@ -70,10 +71,54 @@ it('offers only a fixed command for a failed local Claude login, with distinct G
   expect(retry).toContain('若终端能识别');
   expect(devices([agent('claude-code', { machine: 'Desk 2' })], [], failed)).not.toContain('claude auth login');
   expect(devices([agent('claude-code', { installed: false })], [], failed)).not.toContain('claude auth login');
-  const gateway = devices([agent('openclaw', { issue: 'sign_in_required' })]);
-  expect(gateway).toContain('网关的认证配置');
-  expect(gateway).toContain('配置后重试');
-  expect(gateway).not.toContain('登录后重试');
+});
+
+it('distinguishes a local OpenClaw gateway from a user sign-in and keeps the status command copy-only', () => {
+  const gateway = agent('openclaw', { issue: 'sign_in_required' });
+  const initial = devices([gateway]);
+  expect(initial).toContain('本机网关需要认证');
+  expect(initial).toContain('如何检查');
+  expect(initial).toContain('aria-expanded="false"');
+  expect(initial).not.toMatch(/登录|openclaw gateway|检查后重试/);
+  const failed = devices([agent('openclaw')], [], new Map([['openclaw', 'sign_in_required']]));
+  expect(failed).toContain('仍需检查网关认证');
+  const direct = devices([gateway], [], undefined, false, gateway.id);
+  for (const html of [failed, direct]) {
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('检查后重试');
+    expect(html).toContain('若终端能识别');
+    expect(html).toMatch(/<input[^>]+aria-label="检查命令"[^>]+readOnly=""[^>]+value="openclaw gateway status"/i);
+    expect(html).not.toMatch(/登录|token|password|gateway\.auth|restart|reset|onboard|https?:\/\/(?!www.w3.org)/i);
+  }
+});
+
+it('keeps gateway advice off unrelated rows and out of the approval step', () => {
+  const gateway = agent('openclaw', { issue: 'sign_in_required' });
+  for (const row of [
+    { ...gateway, installed: false }, { ...gateway, connected: true },
+    { ...gateway, machine: 'Other computer' }, { ...gateway, remoteGroup: 'peer' },
+    { ...gateway, issue: 'unverified' }, { ...gateway, issue: 'stopped' },
+    agent('hermes', { issue: 'sign_in_required' }),
+  ]) {
+    expect(devices([row], [], undefined, false, row.id)).not.toMatch(/本机网关|如何检查|openclaw gateway/);
+  }
+  const approval = devices([agent('openclaw', { issue: 'approval_required' })], [],
+    new Map([['openclaw', 'sign_in_required']]), false, gateway.id);
+  expect(approval).toContain('批准这台电脑');
+  expect(approval).not.toMatch(/登录|认证|openclaw gateway/);
+});
+
+it('names only the remaining setup step after other Agents connect', () => {
+  const banner = (steps: Agent[]) => renderToStaticMarkup(createElement(ContinueSetup, {
+    steps, busy: false, choose() {}, review() {}, dismiss() {},
+  }));
+  const gateway = agent('openclaw', { issue: 'sign_in_required' });
+  const claude = agent('claude-code', { issue: 'sign_in_required' });
+  expect(banner([gateway])).toContain('检查 OpenClaw 网关');
+  expect(banner([gateway])).not.toContain('登录');
+  expect(banner([claude])).toContain('Claude Code 需要登录');
+  expect(banner([gateway, claude])).toContain('还有 2 个 Agent 待连接');
+  expect(banner([{ ...gateway, issue: 'approval_required' }])).toContain('OpenClaw 需要批准');
 });
 
 it('keeps the exact group and progress visible after a partial catalog arrives', () => {

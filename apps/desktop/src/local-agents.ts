@@ -14,6 +14,13 @@ export function needsFolder(a: Agent) {
   return a.backend === 'pi' && a.id === 'pi' && !a.project && !a.connected;
 }
 
+// Discovery can find local OpenClaw settings without finding a usable
+// authentication method. It doesn't establish that a CLI is available.
+export function needsGatewaySetup(a: Agent, issue = a.issue) {
+  return a.backend === 'openclaw' && issue === 'sign_in_required' && a.installed &&
+    !a.connected && !a.machine && !a.remoteGroup;
+}
+
 // Only remind people about steps visible at first setup. A refresh may
 // resolve a step, but shouldn't add another product or revive a closed one.
 export function manualStarts(agents: Agent[], original?: ManualStart[]) {

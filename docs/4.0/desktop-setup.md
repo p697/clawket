@@ -25,11 +25,21 @@ npm run desktop:start
 
 - Codex、Claude Code、DeepSeek Harness 需要本机运行环境和对应的登录。Claude 桌面应用的登录不一定能用于 Claude Code。点「如何登录」查看命令。如果这台电脑的终端能识别 `claude`，可复制 [`claude auth login`](https://code.claude.com/docs/en/cli-reference) 到终端运行。完成登录后点「登录后重试」。展开说明或复制命令不会启动 Agent。
 - Pi 第一次连接需要选择项目文件夹，请只选择你希望授权的目录。小窗中从聊天返回时，列表会露出刚才的对话，便于辨认同名项目。
-- OpenClaw 需要本机网关。找不到可用的网关凭据时，请检查认证配置后重试。网关也可能要求批准新设备。首次连接 Hermes 时桌面端可以启动本机 Bridge。两者都能在手机首次配对时建立官方中继。已有 CLI 服务请保持运行。
+- OpenClaw 需要[本机网关](#检查-openclaw-网关)。首次连接 Hermes 时桌面端可以启动本机 Bridge。两者都能在手机首次配对时建立官方中继。已有 CLI 服务请保持运行。
 - 在「设备与连接」勾选自动连接，桌面端会在启动时和发现新 Agent 时尝试连接。项目目录仍需手选。
 - 找不到本地模型时，在手机「其他连接方式」选择「本地模型」。
 
 桌面已完成。手机已有同一示例和安装引导，发现与启动本机服务仅适用于电脑。网页版通过电脑授权访问，不检测本机安装。
+
+### 检查 OpenClaw 网关
+
+如果已安装 OpenClaw，Clawket 却还在显示安装指南，请先在 OpenClaw 中完成这台电脑的设置，保持网关运行，再点「重新检查」。桌面端根据本机网关设置识别 OpenClaw。只安装应用或命令行工具可能还没有可用的设置。可参考官方的 [Mac 版入门](https://docs.openclaw.ai/start/onboarding)或[命令行入门](https://docs.openclaw.ai/start/wizard)。
+
+看到「本机网关需要认证」时，点「如何检查」。如果已连上其他 Agent，也可以从列表底部的「检查 OpenClaw 网关」或新对话里的「检查网关」打开同一说明。展开和复制都不会尝试连接。
+
+在 OpenClaw 中确认这台电脑的网关启用了认证。使用命令行的用户可在本机终端运行 [`openclaw gateway status`](https://docs.openclaw.ai/cli/gateway/query#gateway-status) 查看运行状态。请勿分享输出。检查后回到 Clawket 点「检查后重试」。如果接下来提示需要批准，请先在 OpenClaw 里核对并批准这台电脑，再重试。
+
+桌面已完成。手机和网页版通过已获授权的连接访问对话，本机网关检查不适用。
 
 ## 用手机扫描电脑
 

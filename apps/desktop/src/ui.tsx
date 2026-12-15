@@ -28,7 +28,7 @@ import { useConnection, Failure, reason } from './client';
 import { Avatar, ChatTitle, Empty, Conversation } from './conversation';
 import { fileScope, fileSource } from './deliverables';
 import { Popup } from './elements';
-import { manualStarts, remainingStarts, startable, startLocal, webSelection, type ManualStart } from './local-agents';
+import { manualStarts, needsGatewaySetup, remainingStarts, startable, startLocal, webSelection, type ManualStart } from './local-agents';
 import { ContinueSetup, DeviceList, InstallHelp, TryDemo } from './setup';
 import { PhonePanel } from './phone-panel';
 import { WebPanel, LinkedPhone } from './web-panel';
@@ -314,7 +314,7 @@ function Home({
   const [destination, sendTo] = useState('');
   const [otherQuery, searchOthers] = useState('');
   const availableGateways = agents.filter(
-    (a) => !a.machine && isGateway(a) && a.installed && (!a.connected || a.issue === 'main_unavailable'),
+    (a) => local && !a.machine && !a.remoteGroup && isGateway(a) && a.installed && (!a.connected || a.issue === 'main_unavailable'),
   );
   const direct = sessions.filter((t) => t.direct === 'main' && !lookup(t).machine && lookup(t).connected);
   const mirror = (t: Thread) => isMirror(t, lookup(t));
@@ -593,6 +593,10 @@ function Home({
       address(data.addresses?.[0] || '');
     }
   }
+  function reviewSetup(a?: Agent) {
+    panel('devices');
+    if (a && needsGatewaySetup(a)) select(a.id);
+  }
   function showAgent(a: Agent) {
     const main = mainChat(a);
     if (main) return openChat(main, a);
@@ -633,6 +637,12 @@ function Home({
         if (intent !== navigation.current) return;
         if (!needsSetup && modal !== 'devices' && modal !== 'create') throw e;
         if (modal === 'create') panel('devices');
+        // The Gateway can now require device approval. Replace the stale
+        // sign-in inventory before showing the next step, without starting it.
+        if (needsGatewaySetup(a) && e instanceof Failure && e.code !== a.issue) {
+          await refresh(true).catch(() => {});
+          if (intent !== navigation.current) return;
+        }
         report((previous) => new Map(previous).set(a.id, e instanceof Failure ? e.code : 'unavailable'));
       } finally {
         queueStarts([]);
@@ -777,6 +787,7 @@ function Home({
       {!!available.length && (
         <DeviceList
           agents={available}
+          initialGuide={modal === 'devices' ? which || undefined : undefined}
           group={batch ?? order}
           batch={!!batch}
           queue={queue}
@@ -954,7 +965,7 @@ function Home({
           <p>
             {available.length
               ? '先在本机聊天，再到「设备与连接」授权手机或网页。'
-              : '选一个查看安装方法，登录后点「重新检查」。'}
+              : '选一个查看安装方法，设置好后点「重新检查」。'}
           </p>
           {devices}
           {warning}
@@ -1194,7 +1205,7 @@ function Home({
               steps={steps}
               busy={connecting}
               choose={activate}
-              review={() => panel('devices')}
+              review={reviewSetup}
               dismiss={() => {
                 rememberSteps([]);
                 devicesButton.current?.focus();
@@ -1918,13 +1929,16 @@ function Home({
                     )}
                   </div>
                 ))}
-                {availableGateways.map((a) => (
-                  <button className="choice" key={a.id} onClick={() => activate(a)}>
-                    <Avatar agent={a} />
-                    <span className="fill">{names[a.backend]}</span>
-                    <span className="link">连接并聊天</span>
-                  </button>
-                ))}
+                {availableGateways.map((a) => {
+                  const check = needsGatewaySetup(a);
+                  return (
+                    <button className="choice" key={a.id} onClick={() => check ? reviewSetup(a) : activate(a)}>
+                      <Avatar agent={a} />
+                      <span className="fill">{names[a.backend]}</span>
+                      <span className="link">{check ? '检查网关' : '连接并聊天'}</span>
+                    </button>
+                  );
+                })}
                 {choices.map((a) => (
                   <button
                     className="choice"
