@@ -248,7 +248,16 @@ async function test() {
     }
     await click('.deviceBrand button');
     await click('dialog .secondary');
+    if (!live) {
+      // A coarse primary pointer can be a tablet in a wide viewport.
+      await js(`
+        window.realMedia = window.matchMedia;
+        window.matchMedia = query => query === '(pointer: coarse)' ? { matches: true } : realMedia(query);
+        true;
+      `);
+    }
     const additional = await connect(right);
+    if (!live) await js('window.matchMedia = window.realMedia; true');
     if (!live) {
       await click('.deviceBrand button');
       await see('visible("dialog .choice").length === 2', 'both computers listed');
@@ -270,6 +279,24 @@ async function test() {
     assert.equal(await js('one(".composer textarea").value'), '');
     assert.equal(await js('!!one(".quotePreview")'), false);
     await js('draft("east draft")');
+    if (!live) {
+      await see('one(".composer .send:enabled")', 'writable draft on a touch device');
+      assert.equal(await js('one(".composer textarea").enterKeyHint'), 'enter');
+      // dispatchEvent returns true when the browser can insert the newline or handle the IME.
+      const enter = (init) => js(`
+        one('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'Enter', bubbles: true, cancelable: true, ...${JSON.stringify(init)}
+        }))
+      `);
+      for (const event of [
+        {}, { shiftKey: true }, { ctrlKey: true, isComposing: true }, { metaKey: true, keyCode: 229 },
+      ]) assert.equal(await enter(event), true);
+      for (const modifier of ['ctrlKey', 'metaKey'])
+        assert.equal(await enter({ [modifier]: true, repeat: true }), false);
+      assert.equal(await js('one(".composer textarea").value'), 'east draft');
+      assert.deepEqual(right.sent, []);
+      console.log('PASS web touch Return and text composition left the draft unsent');
+    }
     for (const [i, name] of ['west', 'east'].entries()) {
       await click('.deviceBrand button');
       await click('dialog .choice', i);
