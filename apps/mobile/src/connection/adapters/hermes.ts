@@ -34,9 +34,9 @@ import type {
   HermesCronJobUpsert,
   HermesCronOutputEntry,
 } from '../../types/hermes-cron';
+import { normalizeSessionUpdatedAt } from './gateway-activity';
 import {
   GatewayAdapterBase,
-  normalizeSessionUpdatedAt,
   sessionTitle,
   toAdapterError,
   type GatewayAdapterOptions,

@@ -11,6 +11,7 @@ import { PhonePairing } from './phone-pairing';
 import { Trusted, type Vault } from './trusted';
 import { WebDevices } from './web-devices';
 import type { SocketFactory } from '../../mobile/src/web-access/guest';
+import { OpenClawActivityClock } from '../../mobile/src/connection/adapters/gateway-activity';
 import {
   approvalMethod,
   artifact,
@@ -51,6 +52,7 @@ export class Chat {
   private generation = 0;
   private connections = 0;
   private epochs = new Map<string, number>();
+  private readonly activityClocks = new Map<string, OpenClawActivityClock>();
   private hostEpoch = 0;
   private epoch(id: string) {
     return this.epochs.get(id) ?? this.hostEpoch;
@@ -137,9 +139,12 @@ export class Chat {
     this.connections++;
     this.pairing.disconnected(id);
     this.web.disconnected(id);
-    if (id) this.epochs.set(id, this.connections);
-    else {
+    if (id) {
+      this.epochs.set(id, this.connections);
+      this.activityClocks.delete(id);
+    } else {
       this.epochs.clear();
+      this.activityClocks.clear();
       this.hostEpoch = this.connections;
     }
     for (const grant of this.access.list()) {
@@ -162,6 +167,17 @@ export class Chat {
     this.generation++;
     this.changed();
   }
+  private connectedCatalog(device: Device) {
+    if (device.backend !== 'openclaw') return catalog(this.host, device);
+    // Capture the connection's clock before the first RPC. A late reply from a
+    // retired socket can only update its own instance.
+    let clock = this.activityClocks.get(device.id);
+    if (!clock) {
+      clock = new OpenClawActivityClock();
+      this.activityClocks.set(device.id, clock);
+    }
+    return catalog(this.host, device, clock);
+  }
   // A slow catalog can miss one refresh. It cannot hold every other Agent's
   // messages hostage, accumulate overlapping reads or mark stale rows writable.
   private catalogs = new Map<string, { generation: number; task: Promise<Agent> }>();
@@ -180,7 +196,7 @@ export class Chat {
     if (generation !== this.generation) return placeholder;
     let job = this.catalogs.get(id);
     if (!job || job.generation !== generation) {
-      const fetchCatalog = () => (generation === this.generation ? catalog(this.host, device) : placeholder);
+      const fetchCatalog = () => (generation === this.generation ? this.connectedCatalog(device) : placeholder);
       const task = job ? job.task.then(fetchCatalog, fetchCatalog) : fetchCatalog();
       job = { generation, task: Promise.resolve(task) };
       this.catalogs.set(id, job);

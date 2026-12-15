@@ -1,5 +1,6 @@
 import {
   CAPABILITY_MATRIX,
+  sessionActivityAt,
   type AgentQuestion,
   type ChatMessage,
   type SessionDescriptor,
@@ -7,6 +8,11 @@ import {
   type SessionFileChunk,
   type SessionHistory,
 } from '@clawket/agent-protocol';
+import {
+  OpenClawActivityClock,
+  resolveOpenClawActivityAt,
+  type OpenClawSessionMapOptions,
+} from '../../mobile/src/connection/adapters/gateway-activity';
 import { names, isGateway as gateway } from './model';
 import { createHash } from 'node:crypto';
 import type { Archive } from './archive';
@@ -26,8 +32,10 @@ export function thread(
     derivedTitle?: string;
     displayName?: string;
     lastMessagePreview?: string;
+    lastInteractionAt?: number;
   },
   queue: boolean,
+  activity?: OpenClawSessionMapOptions,
 ): Thread {
   if (!str(s.key)) throw Error();
   const task = gateway(d) && /:(cron|subagent):/.test(s.key);
@@ -54,7 +62,7 @@ export function thread(
       s.derivedTitle ||
       s.displayName ||
       (task ? (s.key.includes(':cron:') ? '定时任务' : '子任务') : '新对话'),
-    updated: s.lastActivityAt === undefined ? s.updatedAt || 0 : s.lastActivityAt || 0,
+    updated: (d.backend === 'openclaw' ? resolveOpenClawActivityAt(s, activity) : sessionActivityAt(s)) ?? 0,
     preview: s.preview || s.lastMessagePreview || '',
     active: !!s.hasActiveRun,
     attention: s.attention,
@@ -111,7 +119,7 @@ function gatewayThreads(d: Device, rows: Thread[], roster: Row) {
     }));
   return [main, ...others];
 }
-export async function catalog(host: Host, d: Device): Promise<Agent> {
+export async function catalog(host: Host, d: Device, clock?: OpenClawActivityClock): Promise<Agent> {
   const caps = CAPABILITY_MATRIX[d.backend];
   const empty = { ...d, sessions: [], projects: [], create: false, images: false };
   if (!d.connected) return empty;
@@ -136,7 +144,10 @@ export async function catalog(host: Host, d: Device): Promise<Agent> {
     if (!Array.isArray(sessions)) throw Error();
     const projects =
       caps.projects && health.projects !== false ? await rpc('projects.list').catch(() => []) : [];
-    const rows = sessions.filter((s) => !s.archived).map((s) => thread(d, s, health.sessionQueue === 1));
+    const activity = d.backend === 'openclaw' ? (clock ?? new OpenClawActivityClock()).observe(sessions) : undefined;
+    const rows = sessions
+      .filter((s) => !s.archived)
+      .map((s) => thread(d, s, health.sessionQueue === 1, activity));
     const threads = gateway(d) ? gatewayThreads(d, rows, object(roster)) : rows;
     const missing = gateway(d) && !threads.some((t) => t.direct === 'main');
     return {
