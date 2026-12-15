@@ -394,6 +394,17 @@ if (!process.versions.electron) {
     await script("document.querySelector('.note.prior button').click()");
     await until("document.querySelector('.note.prior')?.textContent.includes('没查到回执')");
     assert(await script("document.querySelector('.send').disabled"));
+    assert(await script("document.querySelector('.note.prior').textContent.includes('草稿暂不能发送')"));
+    await script("document.querySelector('.priorActions [aria-haspopup=dialog]').click()");
+    await until("document.querySelector('dialog[open] pre')?.textContent === 'check me'");
+    assert(await script("document.querySelector('dialog[open]').textContent.includes('当前草稿会保留')"));
+    await script("document.querySelector('dialog[open] .actions button').click()");
+    await until("document.querySelector('dialog[open] h2')?.textContent === '移除上一条暂存？'");
+    await script("document.querySelector('dialog[open] .primary').click()");
+    await until("document.querySelector('dialog[open] pre')?.textContent === 'check me'");
+    await script("document.querySelector('dialog[open] [aria-label=关闭]').click()");
+    await until("!document.querySelector('dialog[open]')");
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
     assert.equal(sends, 2);
     assert(unconfirmed);
     messages.push({
