@@ -57,7 +57,7 @@ export function PendingDelivery({
       disabled={blocked || checking}
       onClick={review}
     >
-      {checking ? <i className="spin" aria-hidden="true" /> : action}
+      {checking ? <span className="spin" aria-hidden="true" /> : action}
     </button>
   );
   return (
