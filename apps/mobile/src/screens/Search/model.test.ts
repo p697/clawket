@@ -160,6 +160,44 @@ function buildInput() {
 }
 
 describe('global Search model', () => {
+  it('offers one shortcut per exact main chat while keeping other same-named destinations', () => {
+    const base = buildInput();
+    const key = 'agent:main:main';
+    const home = session('home', key, 'Launch Agent', 100);
+    const peer = session('travel', key, 'Launch Agent', 200);
+    const side = session('home', 'agent:main:direct:trip', 'Launch Agent', 300);
+    const input = { ...base, query: 'Launch Agent', roster: [
+      rosterGroup(base.connections[0]!, 'live', [side, home]),
+      rosterGroup(base.connections[1]!, 'cache', [peer]),
+    ], cachedSessions: [cachedMeta('home', key, 400)], messageMatches: [], favorites: [] };
+    const model = buildSearchModel(input);
+    expect(model.sections.map(s => [s.kind, s.results.length])).toEqual([['agents', 2], ['sessions', 1]]);
+    expect(model.sections[0]?.results.find(row => row.connectionId === 'home'))
+      .toMatchObject({ mainSession: true, updatedAt: 100 });
+    expect(model.sections[1]?.results[0]).toMatchObject({ sessionKey: side.key });
+    expect(model.availableResultCount).toBe(3);
+    expect(model.visibleResultCount).toBe(3);
+    const second = buildSearchModel({ ...input, query: 'Launch Agent #2' });
+    expect(second.sections).toHaveLength(1);
+    expect(second.sections[0]?.results).toMatchObject([{ kind: 'agent', connectionId: 'travel', agentNumber: 2, mainSession: true }]);
+    expect(buildSearchModel({ ...input, query: 'Launch notes' }).sections[0]?.results).toHaveLength(3);
+  });
+
+  it('keeps a different title, a project or a draft that gives the main session its own meaning', () => {
+    const input = buildInput();
+    const key = 'agent:main:main';
+    const search = (row: SessionDescriptor, draft = false) => buildSearchModel({
+      ...input, query: 'Launch Agent', roster: [rosterGroup(input.connections[0]!, 'live', [row])],
+      cachedSessions: [], messageMatches: [], favorites: [],
+      drafts: { label: 'Draft', filter: 'Drafts', ids: new Set(draft ? [searchSessionId('home', 'main', key)] : []) },
+    }).sections.flatMap(s => s.results);
+    const main = session('home', key, 'Launch Agent', 100);
+    expect(search(main)).toMatchObject([{ kind: 'agent' }]);
+    expect(search({ ...main, title: 'Trip' })).toHaveLength(2);
+    expect(search({ ...main, project: { name: 'Trip', id: 'trip', path: '/trip', available: true } })).toHaveLength(2);
+    expect(search(main, true)).toMatchObject([{ kind: 'agent' }, { kind: 'session', draft: true }]);
+  });
+
   it('keeps the same Agent number when the search narrows to one connection', () => {
     const input = buildInput();
     const query = 'launch agent #2';

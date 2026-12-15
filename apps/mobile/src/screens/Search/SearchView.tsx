@@ -158,9 +158,10 @@ function SearchResultRow({
       : result.kind === 'favorite'
         ? t('Favorite')
         : t('Message');
+  const mainSession = result.kind === 'agent' && result.mainSession;
   const secondary = result.kind === 'message' || result.kind === 'favorite'
     ? result.text
-    : result.subtitle;
+    : mainSession ? [t('Main session'), result.subtitle].filter(Boolean).join(' · ') : result.subtitle;
   // Session titles read as in the Session Panel and Thread header: a scheduled run drops the
   // Gateway's English `Automation:` prefix and an untitled session never shows its internal key.
   const title = result.kind === 'session' ? displaySessionTitle(result, t) : result.title;
@@ -174,7 +175,7 @@ function SearchResultRow({
     <Pressable
       testID={`search-result-${result.kind}-${result.id}`}
       accessibilityRole="button"
-      accessibilityLabel={(result.kind === 'session' || result.kind === 'agent') && result.draft
+      accessibilityLabel={mainSession || ((result.kind === 'session' || result.kind === 'agent') && result.draft)
         ? [spokenTitle, secondary].filter(Boolean).join(', ') : spokenTitle}
       onPress={onPress}
       style={({ pressed }) => [styles.resultRow, pressed ? themedStyles.resultPressed : null]}

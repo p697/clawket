@@ -254,6 +254,17 @@ describe('SearchView', () => {
     expect(onSelectResult).toHaveBeenCalledWith(expect.objectContaining({ kind: 'agent' }));
   });
 
+  it('identifies the main session when one shortcut represents both matches', () => {
+    const view = render(<SearchView {...props({
+      query: 'Kite',
+      sections: [{ kind: 'agents', results: [
+        result('agent', { id: 'a', title: 'Kite', mainSession: true, subtitle: 'Studio', agentNumber: 2 }),
+      ] }],
+    })} />);
+    expect(view.getByTestId('search-result-agent-a').props.accessibilityLabel).toBe('Kite #2, Main session · Studio');
+    expect(view.getByText('Main session · Studio')).toBeTruthy();
+  });
+
   it('keeps a namesake number with the Agent across conversations, internal keys and saved messages', () => {
     const agent = { agentName: 'Aoi', agentNumber: 2 };
     const view = render(<SearchView {...props({

@@ -44,6 +44,8 @@ type SearchResultBase = Readonly<{
 
 export type AgentSearchResult = SearchResultBase & Readonly<{
   kind: 'agent';
+  /** The single shortcut also represents an exact, same-named session match. */
+  mainSession?: boolean;
   draft?: boolean;
   /** Picks the official face for a product Agent, as on the roster. */
   backendKind: BackendKind;
@@ -245,7 +247,7 @@ function buildAgentResults(
       }
     }
   }
-  return [...results.values()].sort(resultSort);
+  return [...results.values()];
 }
 
 function cachedSessionTitle(meta: CachedSessionMeta): string {
@@ -256,13 +258,15 @@ function cachedAgentTitle(meta: CachedSessionMeta): string {
   return meta.agentName?.trim() || meta.agentId;
 }
 
-function buildSessionResults(
+function buildChatResults(
   input: SearchModelInput,
   query: string,
   connections: ReadonlyMap<string, ConnectionDescriptor>,
   labelFor: ReturnType<typeof rosterAgentLabels>,
-): SessionSearchResult[] {
+): { agents: AgentSearchResult[]; sessions: SessionSearchResult[] } {
+  const agents = buildAgentResults(input, query, connections, labelFor);
   const results = new Map<string, SessionSearchResult>();
+  const projects = new Set<string>();
 
   for (const group of input.roster) {
     if (!hasCapability(input.capabilitiesByConnection, group.connection.id, 'sessions')) continue;
@@ -284,6 +288,7 @@ function buildSessionResults(
           name,
           group.connection.label,
         )) continue;
+        if (session.project) projects.add(id);
         const subtitle = draft || session.project?.name
           ? conversationSource({
             project: session.project?.name, agent: summary.agent.name, connection: group.connection.label,
@@ -338,7 +343,21 @@ function buildSessionResults(
     if (!existing) results.set(id, cached);
   }
 
-  return [...results.values()].sort(resultSort);
+  // Agent and main session both open Thread. Compare after the cache merge
+  // so an older label cannot reintroduce the same destination.
+  const shortcuts = agents.map(agent => {
+    const id = searchSessionId(agent.connectionId, agent.agentId, agent.sessionKey);
+    const session = results.get(id);
+    if (!session?.sessionKey || agent.draft || session.draft || projects.has(id)) return agent;
+    if (session.source !== agent.source || session.lockedReason !== agent.lockedReason
+      || session.title !== agent.title || session.title === session.sessionKey) return agent;
+    results.delete(id);
+    return { ...agent, mainSession: true, updatedAt: session.updatedAt };
+  });
+  return {
+    agents: shortcuts.sort(resultSort),
+    sessions: [...results.values()].sort(resultSort),
+  };
 }
 
 export function isFreeSearchSession(input: Pick<SearchModelInput, 'roster' | 'manualSessions'>, connectionId: string, agentId: string, sessionKey: string): boolean {
@@ -461,8 +480,7 @@ export function buildSearchModel(input: SearchModelInput): SearchModel {
   }
 
   const bySection: Readonly<Record<SearchSectionKind, ReadonlyArray<SearchResult>>> = {
-    agents: buildAgentResults(input, query, connections, labelFor),
-    sessions: buildSessionResults(input, query, connections, labelFor),
+    ...buildChatResults(input, query, connections, labelFor),
     messages: buildMessageResults(input, query, connections),
     favorites: buildFavoriteResults(input, query, connections),
   };
