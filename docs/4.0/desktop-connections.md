@@ -32,7 +32,7 @@ When that connection's live catalog already identifies the first chat, show its 
 
 When the user taps Open chat for the reviewed live recipient, open that chat directly with Chats one step back. Only combine the two navigation steps when the current approval scan, permissions and announcement check are complete and no other launch action is pending. Otherwise keep the regular startup order.
 
-In direct OpenClaw setup, keep both credentials masked. Turn off autofill for a Gateway token and identify a password as the current password.
+In direct OpenClaw setup, keep both credentials masked. Turn off autofill for a Gateway token and identify a password as the current password. Show Connecting beside the spinner. When the handshake completes, use the current connection's live recipient and the same launch checks to open that chat with Chats one step back. Avoid flashing the inbox and its other conversations on the way in. Without a confirmed destination or when a launch step takes priority, keep the regular startup order.
 
 On Android, keep the welcome page, demo, connection steps, direct form and computer review above the system navigation buttons throughout scrolling. On a short or wide phone, shorten the welcome illustration before reducing space for the actions. Preserve the keyboard reveal for codes and credentials.
 

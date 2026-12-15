@@ -53,14 +53,14 @@ export function resolveStartupNavigation(
   return resolveReadyDestination(input);
 }
 
-/** A tap on a reviewed chat can install both routes in one navigation change.
- * Automatic startup still waits for the roster. Leave pending launch UI on that path. */
-export function reviewedChatStack(
+/** Install both routes together for the exact reviewed or directly connected
+ * chat. Other startup decisions still wait for the roster. */
+export function firstChatStack(
   input: Omit<ResolveStartupNavigationInput, 'rosterRendered' | 'pendingAutoOpen'>,
   target: StartupThreadTarget,
-  reviewed: ConnectedThreadTarget,
+  recipient: ConnectedThreadTarget,
 ) {
-  if (target.from !== 'onboarding' || target.agentId !== reviewed.agentId || target.sessionKey !== reviewed.sessionKey)
+  if (target.from !== 'onboarding' || target.agentId !== recipient.agentId || target.sessionKey !== recipient.sessionKey)
     return;
   if (input.pendingApproval || input.subscriptionLoading || input.updateAnnouncementPending !== false) return;
   const action = resolveReadyDestination({ ...input, pendingAutoOpen: target });

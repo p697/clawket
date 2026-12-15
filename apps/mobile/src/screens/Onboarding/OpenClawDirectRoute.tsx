@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
@@ -17,6 +17,7 @@ export function OpenClawDirectRoute({ navigation, onConnected, onOpenPaywall }: 
   const runtime = useConnections();
   const { isPro } = useProPaywall();
   const [busy, setBusy] = useState(false);
+  const [handshake, setHandshake] = useState<{ id: string; attempt: number }>();
   const [error, setError] = useState<OpenClawDirectScreenProps['error']>();
   const generation = useRef(0);
   const focused = useRef(false);
@@ -38,6 +39,22 @@ export function OpenClawDirectRoute({ navigation, onConnected, onOpenPaywall }: 
     focused.current = true;
     return () => { focused.current = false; retire(); };
   }, [retire]));
+
+  // submit started before this computer was known to the app. Use the
+  // committed approval scan and permissions from the render after handshake.
+  useEffect(() => {
+    if (!handshake || !focused.current || handshake.attempt !== generation.current) return;
+    setHandshake(undefined);
+    const latest = getConnectionRuntime().getSnapshot();
+    if (latest.activeConnectionId !== handshake.id || latest.activeState !== 'ready') {
+      inFlight.current = null;
+      setBusy(false);
+      setError(latest.activeConnectionId === handshake.id && latest.activePairingRequired
+        ? 'pairing_required' : classifyOpenClawDirectFailure(latest.error));
+      return;
+    }
+    onConnected({ connectionId: handshake.id, backendKind: 'openclaw' });
+  }, [handshake, onConnected]);
 
   const submit = useCallback((draft: OpenClawDirectDraft) => {
     if (inFlight.current !== null || !focused.current) return;
@@ -69,7 +86,7 @@ export function OpenClawDirectRoute({ navigation, onConnected, onOpenPaywall }: 
         if (snapshot.activeConnectionId === connection.id && snapshot.activeState === 'ready') {
           // A completed Gateway handshake is required; a raw websocket open cannot finish setup.
           target.current = undefined;
-          onConnected({ connectionId: connection.id, backendKind: 'openclaw' });
+          setHandshake({ id: connection.id, attempt: current });
           completed = true;
         } else {
           setError(snapshot.activeConnectionId === connection.id && snapshot.activePairingRequired
@@ -113,7 +130,7 @@ export function OpenClawDirectRoute({ navigation, onConnected, onOpenPaywall }: 
         else onOpenPaywall('gatewayConnections', () => { void connect(); });
       })();
     } else { void connect(); }
-  }, [isPro, onConnected, onOpenPaywall, retire, runtime.connections.length]);
+  }, [isPro, onOpenPaywall, retire, runtime.connections.length]);
 
   return <OpenClawDirectScreen busy={busy} error={error} onSubmit={submit}
     onBack={() => { retire(); navigation.goBack(); }}

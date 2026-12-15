@@ -3,7 +3,7 @@ import {
   isApprovalScanFresh,
   remainingLaunchPaywallDelay,
   resolveStartupNavigation,
-  reviewedChatStack,
+  firstChatStack,
   type ResolveStartupNavigationInput,
   type StartupThreadTarget,
 } from './launch-paywall';
@@ -32,12 +32,19 @@ function input(
   };
 }
 
-describe('opening a reviewed chat from desktop pairing', () => {
+describe('opening a known chat after pairing or a direct handshake', () => {
   const reviewed = { agentId: 'main', sessionKey: 'agent:main:main' };
+
+  it('keeps a non-default direct Agent and its declared conversation intact', () => {
+    const agent = { agentId: 'kite', sessionKey: 'agent:kite:home' };
+    const target = { ...onboardingTarget, ...agent };
+    const stack = firstChatStack(input({ rosterRendered: false }), target, agent);
+    expect(stack?.routes).toEqual([{ name: 'Roster' }, { name: 'Thread', params: target }]);
+  });
 
   it('keeps Chats one back gesture away without first presenting the list', () => {
     const ready = input({ rosterRendered: false });
-    expect(reviewedChatStack(ready, onboardingTarget, reviewed)).toEqual({
+    expect(firstChatStack(ready, onboardingTarget, reviewed)).toEqual({
       index: 1, routes: [{ name: 'Roster' }, { name: 'Thread', params: onboardingTarget }],
     });
     expect(resolveStartupNavigation({ ...ready, pendingAutoOpen: onboardingTarget })).toEqual({ type: 'wait' });
@@ -55,7 +62,7 @@ describe('opening a reviewed chat from desktop pairing', () => {
     ];
     for (const patch of blockers) {
       for (const consumed of [true, false]) {
-        expect(reviewedChatStack(input({ ...patch, launchPaywallShownThisProcess: consumed }), onboardingTarget, reviewed))
+        expect(firstChatStack(input({ ...patch, launchPaywallShownThisProcess: consumed }), onboardingTarget, reviewed))
           .toBeUndefined();
       }
     }
@@ -63,7 +70,7 @@ describe('opening a reviewed chat from desktop pairing', () => {
 
   it('will not substitute another recipient, conversation or an automatic roster destination', () => {
     for (const patch of [{ agentId: 'other' }, { sessionKey: 'changed' }, { from: 'roster' as const }])
-      expect(reviewedChatStack(input(), { ...onboardingTarget, ...patch }, reviewed)).toBeUndefined();
+      expect(firstChatStack(input(), { ...onboardingTarget, ...patch }, reviewed)).toBeUndefined();
   });
 });
 

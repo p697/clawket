@@ -53,6 +53,7 @@ jest.mock('react-native', () => {
   return {
     Platform: { OS: 'ios' },
     Keyboard: { dismiss: jest.fn() },
+    ActivityIndicator: host('ActivityIndicator'),
     useWindowDimensions: () => ({ width: 402, height: mockHeight, scale: 3, fontScale: 1 }),
     Pressable: host('Pressable'),
     ScrollView: host('ScrollView'),
@@ -144,24 +145,7 @@ jest.mock('../../components/ui/Banner', () => {
   };
 });
 
-jest.mock('../../components/ui/Button', () => {
-  const ReactRuntime = require('react');
-  const { Pressable, Text } = require('react-native');
-  return {
-    Button: ({ testID, label, onPress, disabled, loading, accessibilityLabel }: {
-      testID?: string;
-      label: string;
-      accessibilityLabel?: string;
-      onPress: () => void;
-      disabled?: boolean;
-      loading?: boolean;
-    }) => ReactRuntime.createElement(
-      Pressable,
-      { testID, onPress, disabled, accessibilityLabel, accessibilityState: { disabled, busy: loading } },
-      ReactRuntime.createElement(Text, null, label),
-    ),
-  };
-});
+jest.mock('../../services/haptics', () => ({ triggerLightImpact: jest.fn() }));
 
 jest.mock('../../components/ui/FloatingButton', () => {
   const ReactRuntime = require('react');
@@ -300,6 +284,11 @@ describe('direct connection form', () => {
     const p = props(); const view = render(<OpenClawDirectScreen {...p} busy />);
     expect(view.getByTestId('direct-url').props.editable).toBe(false);
     expect(view.getByTestId('direct-connect').props.disabled).toBe(true);
+    expect(view.getByTestId('direct-connect').props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+    const status = view.getByText('Connecting…');
+    expect(flattenStyle(status.parent?.props.style).opacity).not.toBe(0);
+    fireEvent.press(view.getByTestId('direct-connect'));
+    expect(p.onSubmit).not.toHaveBeenCalled();
     fireEvent.press(view.getByTestId('direct-back'));
     expect(p.onBack).toHaveBeenCalled();
     fireEvent.press(view.getByTestId('direct-help'));
