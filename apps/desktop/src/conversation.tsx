@@ -236,7 +236,7 @@ export function Conversation({
   read: () => void;
 }) {
   const key = identity(t);
-  const touchWeb = useMemo(() => (local ? undefined : window.matchMedia('(pointer: coarse)')), [local]);
+  const touchWeb = useMemo(() => (local ? undefined : globalThis.matchMedia?.('(pointer: coarse)')), [local]);
   const peer = contact && contact.label !== names[agent.backend] ? contact : undefined;
   const source = [t.project?.name, machine].filter((part) => part && part !== peer?.short).join(' · ');
   const product = t.direct === 'main' ? '主对话' : names[agent.backend];
