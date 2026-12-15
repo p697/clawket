@@ -1,4 +1,12 @@
-import { recipientLabels } from './recipientLabels';
+import { recipientLabels, recipientPreview } from './recipientLabels';
+
+it('only offers the visible preview of otherwise identical conversations', () => {
+  const preview = '### **Sunday**\n[8 stalls](https://example.com/internal)';
+  expect(recipientPreview(2, preview)).toBe('Sunday 8 stalls');
+  expect(recipientPreview(undefined, preview)).toBe('');
+  expect(recipientPreview(1, 'NO_REPLY')).toBe('');
+  expect(recipientPreview(1)).toBe('');
+});
 
 const a = { title: 'Field notes', context: 'Codex', key: 'private-a' };
 const b = { title: '  field  NOTES ', context: 'Pi', key: 'private-b' };

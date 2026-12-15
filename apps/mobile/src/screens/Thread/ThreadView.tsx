@@ -298,6 +298,8 @@ export type ThreadMessageActions = Readonly<{
   onQuote?: (message: UiMessage, passage?: string) => void;
   onToggleFavorite: (message: UiMessage) => void | Promise<MessageFavoriteToggleResult | void>;
   onShare: (message: UiMessage) => void;
+  onForward?: (message: UiMessage) => void;
+  canForward?: () => boolean;
   onBranch?: (message: UiMessage) => void;
   canBranch?: (message: UiMessage) => boolean;
   onSchedule?: (message: UiMessage) => void;
@@ -323,6 +325,7 @@ export type ThreadViewProps = Readonly<{
   agentId: string;
   agentName: string;
   agentNumber?: number;
+  sessionNumber?: number;
   sessionKey?: string | null;
   scrollToBottomRequestAt?: number | null;
   messageSubmittedAt?: number | null;
@@ -478,6 +481,7 @@ export function ThreadView({
   agentId,
   agentName,
   agentNumber,
+  sessionNumber,
   sessionKey,
   artifactOperations,
   scrollToBottomRequestAt,
@@ -670,10 +674,10 @@ export function ThreadView({
   );
   const agentLabel = numberedAgent(headerParts.agent, agentNumber);
   const headerName = surfaces.plainMono
-    ? headerParts.session || agentLabel
+    ? headerParts.session || (sessionNumber ? headerParts.agent : agentLabel)
     : fitThreadHeaderName({ ...headerParts, agent: agentLabel }, headerNameLine.width, headerNameLine.fontSize);
   const source = surfaces.plainMono ? [...new Set([
-    headerParts.session ? (agentNumber ? agentLabel : productFaceBrand(agentPlatform) || agentLabel) : '',
+    headerParts.session || sessionNumber ? (agentNumber ? agentLabel : productFaceBrand(agentPlatform) || agentLabel) : '',
     projectName?.trim(),
     threadHeaderAgentLabel(connectionLabel?.trim() || '', productFaceBrand(agentPlatform)),
   ].filter(part => part && part !== headerName))].join(' · ') : '';
@@ -1289,7 +1293,8 @@ export function ThreadView({
     }
   }, [selectedToolMessage, selectedToolMessageId]);
 
-  const [messageSelection, setMessageSelection] = useState<ThreadMessageSelection | null>(null);
+  const [messageSelection, setMessageSelection] = useState<(ThreadMessageSelection & { forwardable: boolean }) | null>(null);
+  const canForward = messageActions?.canForward;
   const selectedActionMessage = useMemo(() => (
     messageSelection
       ? messages.find((message) => message.id === messageSelection.messageId) ?? null
@@ -1304,8 +1309,9 @@ export function ThreadView({
     if (message.role !== 'assistant' && message.role !== 'user') return;
     // The overlay is a separate window; a live keyboard would cover its menu.
     Keyboard.dismiss();
-    setMessageSelection({ messageId: message.id, role: message.role, anchor, remeasure });
-  }, []);
+    const forwardable = !message.delivery && !message.streaming && !message.toolName && (canForward?.() ?? true);
+    setMessageSelection({ messageId: message.id, role: message.role, anchor, remeasure, forwardable });
+  }, [canForward]);
   const clearMessageSelection = useCallback(() => setMessageSelection(null), []);
   // The lifted clone keeps the row's corners and tail so it covers the original exactly.
   const timelineItemsRef = useRef(timelineItems);
@@ -1646,6 +1652,7 @@ export function ThreadView({
             testID={`${testID}-header-pill`}
             agentId={agentId}
             name={headerName}
+            nameNumber={sessionNumber}
             avatarName={agentName}
             subtitle={headerDetail}
             presence={headerPresence}
@@ -1656,7 +1663,8 @@ export function ThreadView({
             platform={agentPlatform}
             status={avatarStatus}
             material={wallpaperActive ? 'glass' : surfaces.plainMono ? 'plain' : 'surface'}
-            accessibilityLabel={surfaces.plainMono ? [headerName, headerDetail, copy.settings].filter(Boolean).join(', ') : copy.settings}
+            accessibilityLabel={surfaces.plainMono || sessionNumber
+              ? [numberedAgent(headerName, sessionNumber), headerDetail, copy.settings].filter(Boolean).join(', ') : copy.settings}
             onPress={!locked ? onOpenSettings : undefined}
           />
         </View>
@@ -2012,6 +2020,7 @@ export function ThreadView({
           onQuote={messageActions.onQuote}
           onToggleFavorite={messageActions.onToggleFavorite}
           onShare={messageActions.onShare}
+          onForward={messageSelection?.forwardable ? messageActions.onForward : undefined}
           onBranch={messageActions.onBranch}
           canBranch={messageActions.canBranch}
           onSchedule={messageActions.onSchedule}

@@ -377,6 +377,37 @@ describe('ThreadMessageActionsOverlay', () => {
     expect(onClosed.mock.invocationCallOrder[0]).toBeLessThan(onShare.mock.invocationCallOrder[0]);
   });
 
+  it('balances the full menu and opens the recipient picker only after closing the message', () => {
+    jest.useFakeTimers();
+    mockFrame.width = 320;
+    const props = createProps({ onForward: jest.fn(), onQuote: jest.fn(), onBranch: jest.fn(), canBranch: () => true, onSchedule: jest.fn() });
+    const view = render(<ThreadMessageActionsOverlay {...props} />);
+    layoutOverlay(view);
+    const menu = flattenStyle(view.getByTestId('thread-message-actions-menu').props.style);
+    const button = view.getByTestId('thread-message-forward');
+    expect(button.props.accessibilityLabel).toBe('Add to a draft in another chat');
+    expect(view.getByText('Add to draft')).toBeTruthy();
+    const cell = flattenStyle(button.props.style);
+    expect(menu.borderRadius).toBe(Radius.card);
+    expect(cell.width).toBeGreaterThanOrEqual(ControlSize.floatingButton);
+    expect((Number(menu.width) - MENU_CHROME) / Number(cell.width)).toBe(4);
+    fireEvent.press(button);
+    expect(props.onClosed).toHaveBeenCalledTimes(1);
+    expect(props.onForward).not.toHaveBeenCalled();
+    act(() => { jest.advanceTimersByTime(Motion.duration.fast); });
+    expect(props.onForward).toHaveBeenCalledWith(message);
+    expect(props.onQuote).not.toHaveBeenCalled();
+    expect(props.onShare).not.toHaveBeenCalled();
+  });
+
+  it.each([{ streaming: true }, { toolName: 'Read' }, { delivery: 'sending' as const }])(
+    'hides forwarding on incomplete or non-text output %p', update => {
+      const props = createProps({ onForward: jest.fn(), message: { ...message, ...update } });
+      const view = render(<ThreadMessageActionsOverlay {...props} />);
+      layoutOverlay(view);
+      expect(view.queryByTestId('thread-message-forward')).toBeNull();
+    });
+
   it('returns the clone to the freshly measured row when the scrim is tapped', () => {
     const moved = { x: 0, y: 420, width: 393, height: 160 };
     const remeasure = jest.fn((callback) => callback(moved));

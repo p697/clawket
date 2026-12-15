@@ -1,6 +1,10 @@
 jest.mock('../../theme', () => ({ useAppTheme: () => ({ theme: { colors: { inkSecondary: '#666666' } } }) }));
 jest.mock('./NativeQueue', () => ({ NativeQueue: () => null }));
 jest.mock('lucide-react-native', () => ({ Reply: () => null, X: () => null }));
+jest.mock('./components/ForwardSheet', () => ({ ForwardSheet: (props: Record<string, unknown>) => {
+  mockForwardSheet = props;
+  return null;
+} }));
 jest.mock('./ConversationEntry', () => ({ ConversationEntry: () => require('react').createElement('ConversationEntry') }));
 jest.mock('../../components/ui/Button', () => ({ Button: () => null }));
 jest.mock('../../components/ui/Banner', () => ({ Banner: () => null }));
@@ -35,6 +39,7 @@ const mockThreadActivityCache = {
 let mockCronRunSheetProps: Record<string, unknown> | null = null;
 let mockConfirmationProps: Record<string, any> | null = null;
 let mockThreadOverlayProps: ThreadOverlaysProps | null = null;
+let mockForwardSheet: Record<string, unknown> | null = null;
 let mockConnections: Record<string, unknown>;
 let mockApp: Record<string, unknown>;
 let mockController: Record<string, unknown>;
@@ -669,6 +674,7 @@ describe('ThreadScreen connection container', () => {
     mockThreadViewProps = null;
     mockThreadViewRenders = [];
     mockThreadOverlayProps = null;
+    mockForwardSheet = null;
     mockThreadActivityCache.read.mockReset();
     mockThreadActivityCache.read.mockResolvedValue(null);
     mockThreadActivityCache.write.mockReset();
@@ -709,6 +715,120 @@ describe('ThreadScreen connection container', () => {
   afterEach(() => {
     jest.useRealTimers();
     consoleErrorSpy.mockRestore();
+  });
+
+  function prepareForward() {
+    const props = { ...createNavigationProps(), manualSessions: [], canAccessAgent: () => true };
+    const connection = { ...adapter.connection, createdAt: 1, label: 'Desk', transportKind: 'relay' };
+    const agents = ['atlas', 'kite'].map(agentId => {
+      const key = `agent:${agentId}:main`;
+      const route = { agentId, connectionId: connection.id };
+      return { agent: { ...route, name: agentId, mainSessionKey: key }, sessions: [
+        { ...route, key, sessionId: 'bound', kind: 'main', title: agentId, updatedAt: 1, allowedActions: {} },
+      ] };
+    });
+    mockController.draftReady = true;
+    mockConnections = { ...mockConnections, activeState: 'ready', activeAdapter: { ...adapter, state: 'ready', connection },
+      roster: [{ connection, agents, source: 'live' }] };
+    mockRuntime.getSnapshot.mockReturnValue(mockConnections as any);
+    const view = render(<ThreadScreen {...props} />);
+    act(() => mockThreadViewProps?.messageActions?.onForward?.({ id: 'quoted', role: 'assistant', text: 'Travel dates' }));
+    const sheet = mockForwardSheet as unknown as React.ComponentProps<typeof import('./components/ForwardSheet').ForwardSheet>;
+    expect(sheet.initialText).toBe('Travel dates');
+    expect(sheet.targets.map(target => target.agentId)).toEqual(['kite']);
+    const choose = () => act(() => sheet.onDone({ target: sheet.targets[0]!, text: 'July only' }));
+    return { props, view, choose, sheet, agents };
+  }
+
+  it('offers forwarding only while another chat can accept the draft', () => {
+    const { view, agents, props } = prepareForward();
+    const canForward = mockThreadViewProps?.messageActions?.canForward;
+    expect(canForward?.()).toBe(true);
+    const group = (mockConnections.roster as { connection: unknown }[])[0]!;
+    mockRuntime.getSnapshot.mockReturnValue({ ...mockConnections, roster: [{ ...group, agents: [agents[0]] }] } as any);
+    expect(canForward?.()).toBe(false);
+    expect(props.navigation.push).not.toHaveBeenCalled();
+    view.unmount();
+    expect(canForward?.()).toBe(false);
+  });
+
+  it('keeps the inbox chat number in the header after forwarding and when chat activity reorders the list', () => {
+    const { props, view, agents } = prepareForward();
+    const { sessions, ...owner } = agents[0]!;
+    const main = sessions[0]!;
+    const other = { ...main, key: 'agent:atlas:direct:plan', sessionId: 'secondary', kind: 'direct', title: 'Atlas' };
+    const group = (mockConnections.roster as { connection: unknown }[])[0]!;
+    const update = (chats: typeof sessions) => {
+      mockConnections = { ...mockConnections, roster: [{ ...group, agents: [{ ...owner, sessions: chats }, agents[1]] }] };
+      view.rerender(<ThreadScreen {...props} />);
+    };
+    update([main, other, other, { ...other, key: 'stale', connectionId: 'old' }]);
+    expect(mockThreadViewProps?.sessionNumber).toBe(2);
+    update([other, { ...main, updatedAt: 20 }]);
+    expect(mockThreadViewProps?.sessionNumber).toBe(2);
+    update([main]);
+    expect(mockThreadViewProps?.sessionNumber).toBeUndefined();
+    expect(mockController.onSend).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('forwards only edited text after the intended chat has restored its own draft', () => {
+    const { props, view, choose, sheet } = prepareForward();
+    choose();
+    expect(mockController.setInput).not.toHaveBeenCalled();
+    expect(mockController.onSend).not.toHaveBeenCalled();
+    const [, params] = (props.navigation.push as jest.Mock).mock.calls[0]!;
+    expect(params).toEqual({ agentId: 'kite', connectionId: 'connection-1', sessionKey: 'agent:kite:main',
+      from: 'panel', forwardDraft: { identity: sheet.targets[0]!.identity, text: 'July only', attribution: sheet.attribution } });
+    view.unmount();
+    mockController = { ...createController(), input: 'My draft', sessionKey: params.sessionKey, draftReady: false };
+    const target = { ...props, route: { ...props.route, params } };
+    const next = render(<ThreadScreen {...target} />);
+    expect(mockController.setInput).not.toHaveBeenCalled();
+    mockController.draftReady = true;
+    next.rerender(<ThreadScreen {...target} />);
+    next.rerender(<ThreadScreen {...target} />);
+    expect(mockController.setInput).toHaveBeenCalledTimes(1);
+    expect(mockController.setInput).toHaveBeenCalledWith(sheet.attribution + '\n> July only\n\nMy draft');
+    expect(props.navigation.setParams).toHaveBeenCalledWith({ forwardDraft: undefined });
+    expect(mockController.onSend).not.toHaveBeenCalled();
+    next.unmount();
+  });
+
+  it('does not forward when the source closes or access changes before the recipient picker closes', () => {
+    const first = prepareForward();
+    first.view.unmount();
+    first.choose();
+    expect(first.props.navigation.push).not.toHaveBeenCalled();
+    const second = prepareForward();
+    second.view.rerender(<ThreadScreen {...second.props} canAccessAgent={(_, id) => id !== 'kite'} />);
+    second.choose();
+    expect(second.props.navigation.push).not.toHaveBeenCalled();
+    expect(mockController.setInput).not.toHaveBeenCalled();
+    second.view.unmount();
+  });
+
+  it('does not carry text from an old session across a same-key replacement in the picker', () => {
+    const { props, view, choose, agents } = prepareForward();
+    agents[0]!.sessions[0]!.sessionId = 'replacement';
+    choose();
+    expect(props.navigation.push).not.toHaveBeenCalled();
+    expect(mockController.setInput).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('rejects a replacement session reusing the same key during forward activation', () => {
+    const { props, view, choose, agents } = prepareForward();
+    choose();
+    const [, params] = (props.navigation.push as jest.Mock).mock.calls[0]!;
+    view.unmount();
+    agents[1]!.sessions[0]!.sessionId = 'different';
+    mockController = { ...createController(), sessionKey: params.sessionKey, draftReady: true };
+    const next = render(<ThreadScreen {...props} route={{ ...props.route, params }} />);
+    expect(props.navigation.setParams).toHaveBeenCalledWith({ forwardDraft: undefined });
+    expect(mockController.setInput).not.toHaveBeenCalled();
+    expect(mockController.onSend).not.toHaveBeenCalled();
+    next.unmount();
   });
 
   it.each(['openclaw', 'hermes'] as const)('retries %s with a fresh connection and exposes scoped settings', async (backend) => {

@@ -1,7 +1,7 @@
-import { faceLabel, inboxLabels, listTitle, previewText } from './inbox';
+import { faceLabel, inboxLabels, listTitle } from './inbox';
 import { identity, names, type Agent, type Thread } from './model';
 import { matchesRecipient, quoteAttribution, quoteProject, quoteSource } from '../../mobile/src/chat/messageQuote';
-import { recipientLabels } from '../../mobile/src/chat/recipientLabels';
+import { recipientLabels, recipientPreview } from '../../mobile/src/chat/recipientLabels';
 import { t as chatText } from './copy';
 
 export function reviewedSource(source: Thread, visible: Thread[], lookup: (t: Thread) => Agent) {
@@ -48,7 +48,7 @@ export function recipientChoices(order: Map<string, number>, threads: Thread[], 
         t.project?.name,
         agent.machine && !face.includes(agent.machine) ? agent.machine : '',
       ].filter((part) => part && part !== title);
-      const preview = ordinal ? previewText(t.preview) : '';
+      const preview = recipientPreview(ordinal, t.preview);
       return [{ t, agent, title, label: [...new Set(context)].join(' · '), ordinal, index, preview }];
     })
     .sort((a, b) => a.index - b.index);
@@ -58,6 +58,6 @@ export function filterRecipients(choices: ReturnType<typeof recipientChoices>, s
   // Only search the preview shown for ambiguous destinations. Filtering
   // must not reveal hidden messages or change the displayed numbers.
   return choices.filter(({ title, ordinal, label, preview }) =>
-    matchesRecipient(search, ordinal ? title + ' #' + ordinal : title, label + ' ' + preview),
+    matchesRecipient(search, ordinal ? title + ' #' + ordinal : title, label, preview),
   );
 }

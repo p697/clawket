@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { sha256 } from 'js-sha256';
-import { draftQuote, quoteBlock } from '../../chat/messageQuote';
+import { draftQuote, quoteBlock, type MessageQuote } from '../../chat/messageQuote';
 import type { UiMessage } from '../../types/chat';
 import { sanitizeDisplayText, sanitizeUserMessageText } from '../../utils/chat-message';
 
@@ -44,7 +44,13 @@ export function useQuotedReply(editor: Editor) {
     recent.delete(key);
     if (digest && sha256(key + view.current.input) === digest) {
       const saved = draftQuote(view.current.body);
-      if (saved) select({ ...saved, owner });
+      if (saved) {
+        // A forward can arrive in a passive effect of this very render.
+        // Reserve the existing quote before React commits its preview.
+        const restored = { ...saved, owner };
+        view.current = { ...view.current, quote: restored };
+        select(restored);
+      }
     }
     return () => {
       const last = view.current;
@@ -61,23 +67,28 @@ export function useQuotedReply(editor: Editor) {
     current.current = enabled ? editor : null;
     return () => { current.current = null; };
   });
-  const insert = useCallback((message: UiMessage, passage?: string) => {
+  const accept = useCallback(({ text, attribution }: MessageQuote) => {
     const latest = current.current;
-    if (!latest || latest.owner !== owner || !latest.isCurrent() || message.streaming ||
-      message.delivery || message.toolName || (message.role !== 'assistant' && message.role !== 'user')) return;
-    const text = passage ?? messageBody(message);
-    const block = quoteBlock({ text });
-    if (!block) return;
+    if (!latest || latest.owner !== owner || view.current.quote || !latest.isCurrent()) return false;
+    const block = quoteBlock({ text, attribution });
+    if (!block) return false;
     current.current = null;
-    select({ owner, block, text });
+    select({ owner, block, text: attribution ? attribution + ' · ' + text : text });
     latest.setInput(latest.skill + block + latest.input.slice(latest.skill.length));
     latest.focus();
+    return true;
   }, [owner]);
+  const insert = useCallback((message: UiMessage, passage?: string) => {
+    if (message.streaming || message.delivery || message.toolName
+      || (message.role !== 'assistant' && message.role !== 'user')) return;
+    accept({ text: passage ?? messageBody(message) });
+  }, [accept]);
   const note = quote ? body.slice(quote.block.length) : body;
   return {
     body,
     note,
     quote: quote?.text,
+    accept: enabled ? accept : undefined,
     insert: enabled ? insert : undefined,
     edit: () => { select(undefined); editor.focus(); },
     remove: () => {

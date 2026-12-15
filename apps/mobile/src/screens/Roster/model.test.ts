@@ -12,7 +12,7 @@ import {
   rosterBackendAccessibilityName,
 } from './model';
 
-import { buildInbox } from './inbox';
+import { buildInbox, inboxSessionNumber } from './inbox';
 import { numberedAgent, rosterAgentNumbers } from '../../chat/rosterLabels';
 
 const actions = { rename: true, reset: true, delete: true, pin: true };
@@ -121,6 +121,16 @@ describe('Roster model', () => {
     });
     expect(inbox.chats.find(row => row.sessionKey === 'hidden-b')?.recipient).toBe('#2 · Main');
     expect(inbox.chats.find(row => row.sessionKey === 'hidden-a')?.recipient).toBe('#1 · Main');
+    const owner = { ...base.agents[0]!, sessions: [
+      session('one', 'main', 'archived', { title: 'Market', archived: true }),
+      session('one', 'main', 'foreign', { title: 'Market', connectionId: 'other' }),
+      ...chats, ...chats,
+    ] };
+    for (const row of inbox.chats) {
+      expect(inboxSessionNumber(source.connection, owner, row.sessionKey)).toBe(row.recipientOrdinal);
+    }
+    expect(inboxSessionNumber(source.connection, owner, 'archived')).toBeUndefined();
+    expect(inboxSessionNumber(source.connection, owner, 'foreign')).toBeUndefined();
   });
 
   it('keeps pinned sessions with their Agent while interleaving connections by activity', () => {

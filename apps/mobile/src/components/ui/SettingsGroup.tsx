@@ -40,6 +40,8 @@ export type SettingsChrome = 'card' | 'plain';
 export type SettingsRowProps = {
   children?: React.ReactNode;
   title?: string;
+  /** Keep a short discriminator visible when the title is truncated. */
+  titleSuffix?: string;
   subtitle?: string;
   /** Lines the subtitle may take; a short fact list (connection capabilities) passes its length. */
   subtitleLines?: number;
@@ -93,6 +95,7 @@ export function SettingsGroup({ children, density = 'standard', chrome = 'card',
 export function SettingsRow({
   children,
   title,
+  titleSuffix,
   subtitle,
   subtitleLines = 2,
   value,
@@ -118,11 +121,17 @@ export function SettingsRow({
   const plain = useContext(SettingsChromeContext) === 'plain';
   const rowStyle = [styles.row, comfortable ? styles.rowComfortable : null, plain ? styles.rowPlain : null];
   const layoutStyle = layout === 'column' ? styles.rowColumn : styles.rowHorizontal;
+  const titleStyle = [styles.title, expanded ? styles.titleExpanded : null, destructive ? { color: theme.colors.bad } : null];
   const content = children ?? (
     <>
       {comfortable && leading ? <View style={styles.leadingComfortable}>{leading}</View> : leading}
       <View style={styles.copy}>
-        {title ? <Text style={[styles.title, expanded ? styles.titleExpanded : null, destructive ? { color: theme.colors.bad } : null]} numberOfLines={comfortable ? undefined : 2}>{title}</Text> : null}
+        {title && titleSuffix ? (
+          <View style={styles.titleLine}>
+            <Text style={[titleStyle, styles.shortTitle]} numberOfLines={1}>{title}</Text>
+            <Text style={titleStyle} numberOfLines={1}>{titleSuffix}</Text>
+          </View>
+        ) : title ? <Text style={titleStyle} numberOfLines={comfortable ? undefined : 2}>{title}</Text> : null}
         {subtitle ? <Text style={styles.subtitle} numberOfLines={subtitleLines}>{subtitle}</Text> : null}
       </View>
       <View style={[styles.tail, tailWidth === 'wide' ? styles.tailWide : null]}>
@@ -159,7 +168,7 @@ export function SettingsRow({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? [title, value].filter(Boolean).join(', ')}
+      accessibilityLabel={accessibilityLabel ?? [[title, titleSuffix].filter(Boolean).join(' '), value].filter(Boolean).join(', ')}
       accessibilityState={{
         disabled,
         ...(selected !== undefined ? { selected } : {}),
@@ -256,6 +265,8 @@ function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors'])
       lineHeight: LineHeight.body,
       fontWeight: FontWeight.regular,
     },
+    titleLine: { flexDirection: 'row', alignItems: 'baseline', gap: Space.xs },
+    shortTitle: { flexShrink: 1, minWidth: 0 },
     titleExpanded: { fontWeight: FontWeight.semibold },
     subtitle: {
       color: colors.inkSecondary,

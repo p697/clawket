@@ -39,6 +39,8 @@ export type HeaderPillProps = Readonly<{
   icon?: LucideIcon;
   agentId: string;
   name: string;
+  /** A disambiguating number must survive truncating a long title. */
+  nameNumber?: number;
   avatarName?: string;
   subtitle: string;
   subtitleEllipsizeMode?: 'head' | 'middle' | 'tail' | 'clip';
@@ -69,6 +71,7 @@ export function HeaderPill({
   icon: Icon,
   agentId,
   name,
+  nameNumber,
   avatarName,
   subtitle,
   subtitleEllipsizeMode = 'tail',
@@ -125,9 +128,13 @@ export function HeaderPill({
         ) : null}
       </View>
       <View style={styles.labels}>
-        <Text style={[styles.name, { color: theme.colors.ink }]} numberOfLines={1} maxFontSizeMultiplier={NAME_MAX_FONT_SCALE}>
-          {name}
-        </Text>
+        <View style={styles.nameLine}>
+          <Text style={[styles.name, { color: theme.colors.ink }]} numberOfLines={1} maxFontSizeMultiplier={NAME_MAX_FONT_SCALE}>
+            {name}
+          </Text>
+          {nameNumber ? <Text testID={testID && `${testID}-number`} numberOfLines={1} maxFontSizeMultiplier={NAME_MAX_FONT_SCALE}
+            style={[styles.name, styles.number, { color: theme.colors.ink }]}>#{nameNumber}</Text> : null}
+        </View>
         {subtitle.trim() ? <SwapEntrance swapKey={subtitle} ready={subtitleReady} entering={statusRiseIn}
           reducedEntering={statusFadeIn} testID={testID ? `${testID}-subtitle-motion` : undefined}>
           <Text
@@ -214,6 +221,8 @@ const styles = StyleSheet.create({
   labels: {
     flexShrink: 1,
   },
+  nameLine: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
+  number: { flexShrink: 0 },
   name: {
     flexShrink: 1,
     fontSize: FontSize.secondary,

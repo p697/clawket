@@ -1792,6 +1792,8 @@ function AppContent({
                   {(props) => (
                     <ThreadScreen
                       {...props}
+                      canAccessAgent={canAccessRosterAgent}
+                      manualSessions={manualSessions}
                       onSessionAction={handleSessionAction}
                       onSessionPanelAfterClose={handleSessionPanelAfterClose}
                       pinnedSessionKeys={pinnedSessionKeys}

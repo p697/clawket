@@ -16,7 +16,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { ArrowUp, CalendarClock, GitBranch, Check, Copy, Pencil, Reply, Share2, Star, StarOff, Trash2 } from 'lucide-react-native';
+import { ArrowUp, CalendarClock, Forward, GitBranch, Check, Copy, Pencil, Reply, Share2, Star, StarOff, Trash2 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PresentationSafeAreaProvider } from '../../../components/ui/PresentationSafeAreaProvider';
@@ -47,9 +47,8 @@ import {
 // The list row stays where it is, dimmed under the scrim. A clone of the
 // message block is rendered on top with identical geometry so it appears to
 // lift out of the timeline; it then slides just far enough for the action
-// bar to fit below it. The bar is a capsule of three equal icon-over-label
-// cells (Copy, Favorite, Share) anchored to the bubble edge; Favorite is a
-// toggle whose star shows the current state. Closing re-measures the live row
+// bar to fit below it. The available actions wrap into balanced rows
+// anchored to the bubble edge. Closing re-measures the live row
 // so the clone lands back on the real message even if the list moved
 // (keyboard dismissal, streaming growth) while the bar was open.
 
@@ -94,6 +93,7 @@ export type ThreadMessageActionsOverlayProps = Readonly<{
   /** May resolve with the recorded outcome so the confirmation row stays truthful. */
   onToggleFavorite: (message: UiMessage) => void | Promise<MessageFavoriteToggleResult | void>;
   onShare: (message: UiMessage) => void;
+  onForward?: (message: UiMessage) => void;
   onBranch?: (message: UiMessage) => void;
   canBranch?: (message: UiMessage) => boolean;
   onSchedule?: (message: UiMessage) => void;
@@ -142,6 +142,7 @@ export function ThreadMessageActionsOverlay({
   onQuote,
   onToggleFavorite,
   onShare,
+  onForward,
   onBranch,
   canBranch,
   onSchedule,
@@ -186,6 +187,7 @@ export function ThreadMessageActionsOverlay({
           onQuote={onQuote}
           onToggleFavorite={onToggleFavorite}
           onShare={onShare}
+          onForward={onForward}
           onBranch={onBranch}
           canBranch={canBranch}
           onSchedule={onSchedule}
@@ -211,6 +213,7 @@ type ContentProps = Readonly<{
   onQuote?: ThreadMessageActionsOverlayProps['onQuote'];
   onToggleFavorite: ThreadMessageActionsOverlayProps['onToggleFavorite'];
   onShare: (message: UiMessage) => void;
+  onForward?: ThreadMessageActionsOverlayProps['onForward'];
   onBranch?: (message: UiMessage) => void;
   canBranch?: (message: UiMessage) => boolean;
   onSchedule?: (message: UiMessage) => void;
@@ -231,6 +234,7 @@ function ThreadMessageActionsContent({
   onQuote,
   onToggleFavorite,
   onShare,
+  onForward,
   onBranch,
   canBranch,
   onSchedule,
@@ -507,6 +511,16 @@ function ThreadMessageActionsContent({
         onPress: () => quote(),
         disabled: Boolean(confirmation),
       }] : []),
+      ...(onForward && hasText && !message.streaming && !message.delivery && !message.toolName
+        && (message.role === 'assistant' || message.role === 'user') ? [{
+          key: 'forward',
+          testID: 'thread-message-forward',
+          label: t('Add to draft', { ns: 'chat' }),
+          accessibilityLabel: t('Add to a draft in another chat', { ns: 'chat' }),
+          icon: <Forward size={IconSize.md} color={iconColor} strokeWidth={2} />,
+          onPress: () => { if (!confirmation) requestClose(() => onForward(message)); },
+          disabled: Boolean(confirmation),
+        }] : []),
       {
         key: 'favorite',
         testID: 'thread-message-favorite',
@@ -555,12 +569,14 @@ function ThreadMessageActionsContent({
         onPress: () => requestClose(() => onSchedule(message)), disabled: Boolean(confirmation),
       } satisfies MenuCell] : []),
     ];
-  }, [canBranch, onBranch, canSchedule, onSchedule, message, requestClose, confirmation, favorited, handleCopy, handleQueuedEdit, handleQueuedRemove, handleQueuedSendNow, handleShare, handleToggleFavorite, hasText, queuedActions, quote, t, theme.colors.accent, theme.colors.bad, theme.colors.good, theme.colors.ink]);
+  }, [canBranch, onBranch, canSchedule, onSchedule, onForward, message, requestClose, confirmation, favorited, handleCopy, handleQueuedEdit, handleQueuedRemove, handleQueuedSendNow, handleShare, handleToggleFavorite, hasText, queuedActions, quote, t, theme.colors.accent, theme.colors.bad, theme.colors.good, theme.colors.ink]);
 
   const menuAvailableWidth = Math.max(0, safeWidth - Space.lg * 2);
-  const menuWidth = Math.min(cells.length * MENU_CELL_WIDTH + MENU_CHROME, menuAvailableWidth);
+  const minCellWidth = cells.length > 4 ? MENU_CELL_WIDTH * 0.8 : ControlSize.floatingButton;
+  const capacity = Math.max(1, Math.floor((menuAvailableWidth - MENU_CHROME) / minCellWidth));
+  const columns = Math.ceil(cells.length / Math.ceil(cells.length / capacity));
+  const menuWidth = Math.min(columns * MENU_CELL_WIDTH + MENU_CHROME, menuAvailableWidth);
   const innerMenuWidth = Math.max(0, menuWidth - MENU_CHROME);
-  const columns = Math.max(1, Math.min(cells.length, Math.floor(innerMenuWidth / ControlSize.floatingButton)));
   const menuCellWidth = Math.min(MENU_CELL_WIDTH, innerMenuWidth / columns);
   const menuHeightLimit = Math.max(0, screenHeight - topInset - bottomInset - Space.sm * 2);
   const menuWidthRef = useRef(menuWidth);
@@ -707,7 +723,8 @@ function ThreadMessageActionsContent({
       <Animated.View
         testID={`${testID}-menu`}
         pointerEvents={layout ? 'auto' : 'none'}
-        style={[styles.menu, { width: menuWidth, height: menuViewportHeight, maxHeight: menuHeightLimit }, menuStyle]}
+        style={[styles.menu, columns < cells.length && styles.multiRow,
+          { width: menuWidth, height: menuViewportHeight, maxHeight: menuHeightLimit }, menuStyle]}
       >
         <ScrollView bounces={false} showsVerticalScrollIndicator={Boolean(menuSize && menuSize.height > menuHeightLimit)} keyboardShouldPersistTaps="handled">
         <View testID={`${testID}-menu-content`} style={styles.menuContent} onLayout={(event) => {
@@ -785,9 +802,11 @@ function createStyles(
       borderRadius: Radius.full,
       ...createSurfaceStyle(colors, scheme, 'overlay'),
     },
+    multiRow: { borderRadius: Radius.card },
     menuContent: {
       flexDirection: 'row',
       flexWrap: 'wrap',
+      justifyContent: 'center',
     },
     menuCell: {
       width: MENU_CELL_WIDTH,

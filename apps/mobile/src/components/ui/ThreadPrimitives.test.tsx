@@ -826,6 +826,16 @@ describe.each(['light', 'dark'] as const)('%s thread primitives', (scheme) => {
     expect(result.UNSAFE_queryAllByType(BottomSheetView)).toHaveLength(0);
   });
 
+  it('keeps a settings row number outside the ellipsized title and reads them together', () => {
+    const result = render(
+      <SettingsRow testID="numbered" title="A long meeting" titleSuffix="#2" onPress={jest.fn()} />,
+    );
+    expect(result.getByTestId('numbered').props.accessibilityLabel).toBe('A long meeting #2');
+    expect(result.getByText('A long meeting').props.numberOfLines).toBe(1);
+    expect(flattenStyle(result.getByText('A long meeting').props.style).flexShrink).toBe(1);
+    expect(flattenStyle(result.getByText('#2').props.style).flexShrink).not.toBe(1);
+  });
+
   it('keeps settings rows borderless and reserves the hairline for dividers', () => {
     const theme = activeTheme(scheme);
     const result = render(

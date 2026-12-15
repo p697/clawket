@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { act, renderHook } from '@testing-library/react-native';
 import type { UiMessage } from '../../types/chat';
 import { useQuotedReply } from './useQuotedReply';
@@ -125,6 +125,44 @@ it('ignores a stale overlay after navigation, revoked access, disconnection or u
   unmount();
   act(() => latest(reply));
   expect(focus).not.toHaveBeenCalled();
+});
+
+it('accepts one forwarded quote, preserving the target skill and restoring its note on removal', () => {
+  const { result } = setup('已有追问', '/trip\n\n');
+  const accept = result.current.accept!;
+  act(() => {
+    expect(accept({ text: '九点出发', attribution: '引用自 旅行' })).toBe(true);
+    expect(accept({ text: '第二条' })).toBe(false);
+  });
+  expect(result.current.input).toBe('/trip\n\n引用自 旅行\n> 九点出发\n\n已有追问');
+  expect(result.current.note).toBe('已有追问');
+  expect(result.current.quote).toBe('引用自 旅行 · 九点出发');
+  expect(result.current.accept).toBeUndefined();
+  act(() => result.current.remove());
+  expect(result.current.input).toBe('/trip\n\n已有追问');
+});
+
+it('protects a saved quote when another chat forwards during the initial restore effect', () => {
+  const previous = setup('带伞吗？', '', 'handoff-preexisting');
+  act(() => previous.result.current.insert?.(reply, '午后有雨。'));
+  const input = previous.result.current.input;
+  previous.unmount();
+  const owner = {};
+  const setInput = jest.fn(), focus = jest.fn();
+  const forward = jest.fn();
+  const { result } = renderHook(() => {
+    const editor = useQuotedReply({ owner, input, skill: '', setInput, enabled: true, focus, draftScope: 'handoff-preexisting',
+      isCurrent: () => true });
+    useEffect(() => {
+      if (editor.accept) forward(editor.accept({ text: '另一个问题' }));
+    }, [editor.accept]);
+    return editor;
+  });
+  expect(forward).toHaveBeenCalledWith(false);
+  expect(setInput).not.toHaveBeenCalled();
+  expect(focus).not.toHaveBeenCalled();
+  expect(result.current.quote).toBe('午后有雨。');
+  expect(result.current.note).toBe('带伞吗？');
 });
 
 it('skips empty selections, streaming, queued and tool output', () => {
