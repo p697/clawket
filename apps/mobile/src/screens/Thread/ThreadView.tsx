@@ -876,7 +876,7 @@ export function ThreadView({
     runs: runCards,
     locale,
     yesterdayLabel: t('Yesterday', { lng: locale }),
-  }), foldedTurns))).reverse(), [locale, foldedTurns, runCards, calendarDay, t]);
+  }), foldedTurns)), messageStatuses).reverse(), [locale, foldedTurns, runCards, calendarDay, messageStatuses, t]);
   // Unchanged rows keep their objects: a streamed chunk re-renders the reply
   // that grew, not every visible cell.
   const stableRowsRef = useRef<ReadonlyArray<ThreadTimelineRow>>(EMPTY_TIMELINE_ROWS);

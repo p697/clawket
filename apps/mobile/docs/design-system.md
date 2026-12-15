@@ -455,7 +455,7 @@ For a previously connected chat, use the existing HeaderPill subtitle (“Reconn
 
 ### Unconfirmed sends
 
-For [send recovery](../../../docs/4.0/desktop-web.md#发送与重连), retain the original bubble and `CircleAlert` glyph. A trailing disclosure below the message or album owns the visible and spoken status. Its 44-point minimum target grows with the translated label and text size. Expanding it reveals guidance and any available diagnostics. Keep the caption outside the long-press clone and stop the fade under reduced motion. Named refusals and unrelated errors keep their own banner. Preserve the editable draft and the connection-scoped recovery record across navigation. Healthy foreground probes leave sending available without a reconnecting banner.
+For [send recovery](../../../docs/4.0/desktop-web.md#发送与重连), retain the original bubble and `CircleAlert` glyph. A trailing disclosure below the message or album owns the visible and spoken status. End the bubble group at that disclosure so the next message is visually distinct. Its 44-point minimum target grows with the translated label and text size. Expanding it reveals guidance and any available diagnostics. Keep the caption outside the long-press clone and stop the fade under reduced motion. Named refusals and unrelated errors keep their own banner. Preserve the editable draft and the connection-scoped recovery record across navigation. Healthy foreground probes leave sending available without a reconnecting banner.
 
 ### Identity form and Agent files — September 16
 
