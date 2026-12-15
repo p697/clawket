@@ -76,10 +76,13 @@ it('waits with the chat header and the shared Companion loading state, following
   expect(mockPill).toMatchObject({ name: 'Codex' });
 });
 
-it('names a product Agent the way the chat header will', () => {
+it('keeps the chat header name from discovery through the first live list', async () => {
   mockSnapshot.roster[0].agents[0].agent.name = 'Codex · Lucy的Mac mini';
   render(<ConversationEntry {...props} />);
   expect(mockPill).toMatchObject({ name: 'Lucy的Mac mini', platform: 'codex' });
+  await waitFor(() => expect(mockPanel.visible).toBe(true));
+  expect(mockPill).toMatchObject({ name: 'Lucy的Mac mini', platform: 'codex' });
+  expect(mockRuntime.refreshRoster).not.toHaveBeenCalled();
 });
 
 it('shows catalog progress as soon as the handshake is ready, while activation still awaits its list', async () => {
@@ -104,6 +107,7 @@ it('retries a failed activation catalog instead of treating its retained live ro
   render(<ConversationEntry {...props} />);
   await waitFor(() => expect(mockPanel.visible).toBe(true));
   expect(mockRuntime.refreshRoster).toHaveBeenCalledTimes(1);
+  expect(mockRuntime.refreshRoster).toHaveBeenCalledWith('automatic');
 });
 
 it.each(['openclaw', 'hermes', 'pi', 'claude-code'])('preserves the ordinary slow-hint budget for %s', async backendKind => {
