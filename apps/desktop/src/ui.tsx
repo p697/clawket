@@ -447,8 +447,11 @@ function Home({
     if (t.project && !hidden(t))
       projects.set(projectKey(t), [t.project.name, lookup(t).machine].filter(Boolean).join(' · '));
   const query = search.trim().toLowerCase();
-  const listed = sessions.filter((t) => (showRuns ? mirror(t) : !hidden(t)));
-  const labels = inboxLabels(listed, rostered, hostName);
+  // Number the same visible set as the destination picker, before narrowing
+  // the list or excluding the source and read-only conversations.
+  const labelRows = sessions.filter((t) => showRuns || !hidden(t));
+  const listed = showRuns ? labelRows.filter(mirror) : labelRows;
+  const labels = inboxLabels(labelRows, rostered, hostName);
   const fileRows =
     modal === 'library'
       ? listed.flatMap((t) => {
@@ -465,9 +468,7 @@ function Home({
   );
   const visible = (t: Thread) =>
     !secondary(t) || pinned(t) || thread === t || !!query || needing(t) || !!previewFor(t).drafts.length;
-  const waiting = sessions.filter(
-    (t) => (showRuns || !hidden(t)) && canRespond(t, lookup(t), local && !offline),
-  );
+  const waiting = labelRows.filter((t) => canRespond(t, lookup(t), local && !offline));
   useEffect(() => {
     if (modal === 'attention' && !waiting.length) close();
   }, [modal, waiting.length]);
@@ -1135,8 +1136,6 @@ function Home({
             {result.map((t) => {
               const mark = identity(t);
               const agent = lookup(t);
-              const contact = contacts.get(t.id)!;
-              const recipient = labels.get(t);
               return (
                 <InboxEntry
                   key={mark}
@@ -1144,9 +1143,8 @@ function Home({
                   agent={agent}
                   current={t === thread}
                   preview={previewFor(t)}
-                  recipient={contact.ordinal && !recipient?.ordinal
-                    ? { text: names[agent.backend] + ' · ' + contact.short, ordinal: contact.ordinal }
-                    : recipient}
+                  contact={contacts.get(t.id)!}
+                  recipient={labels.get(t)}
                   query={query}
                   local={local}
                   write={local || data.write}
@@ -1266,6 +1264,7 @@ function Home({
           write={data.write}
           machine={current.machine || hostName}
           contact={contacts.get(current.id)}
+          ordinal={labels.get(thread)?.ordinal}
           offline={offline || !current.connected}
           tick={tick}
           refresh={() => refresh(true)}
@@ -1346,6 +1345,7 @@ function Home({
             modal === 'devices' ||
             modal === 'invite' ||
             modal === 'web' ||
+            modal === 'forward' ||
             (modal === 'create' &&
               (direct.length + choices.length + availableGateways.length > 4 ||
                 choices.some((a) => a.projects.length > 6))) ||
@@ -1360,7 +1360,7 @@ function Home({
               invite: '连接手机',
               access: '设备与权限',
               web: '在网页上打开',
-              forward: '转交给另一条对话',
+              forward: '选择目标对话',
               attention: '等你处理的对话',
               filters: '排序和筛选',
               nav: '菜单',
@@ -1942,7 +1942,10 @@ function Home({
               (current.epoch ?? 0) === handoff.epoch ? (
                 <ForwardDraft
                   item={handoff}
-                  sessions={[...direct, ...sessions.filter((t) => !direct.includes(t))].filter((t) => showRuns || !hidden(t))}
+                  sessions={[
+                    ...labelRows.filter((t) => direct.includes(t)),
+                    ...labelRows.filter((t) => !direct.includes(t)),
+                  ]}
                   lookup={lookup}
                   agents={rostered}
                   hostName={hostName}

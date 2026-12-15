@@ -510,7 +510,7 @@ export const TimelineRows = memo(function TimelineRows({
               )}
               {local && (
                 <button
-                  title="转交其他 Agent"
+                  title="加入其他对话的草稿"
                   onMouseDown={preserveSelection}
                   onClick={(event) => {
                     const text = selectedText(event.currentTarget, m.text);

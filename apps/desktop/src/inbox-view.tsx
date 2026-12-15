@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { RecipientLabel } from '../../mobile/src/chat/recipientLabels';
 import { ChevronLeft, ChevronRight, CloudOff, LockKeyhole, Pin, X } from 'lucide-react';
-import { Avatar } from './conversation';
+import { Avatar, ChatTitle } from './conversation';
 import { Highlight } from './elements';
 import {
   clock,
@@ -170,6 +170,7 @@ export function InboxEntry({
   agent,
   current,
   preview,
+  contact,
   recipient,
   query,
   local,
@@ -183,6 +184,7 @@ export function InboxEntry({
   agent: Agent;
   current: boolean;
   preview: ReturnType<typeof inboxPreview>;
+  contact: ReturnType<typeof faceName>;
   recipient?: RecipientLabel;
   query: string;
   local: boolean;
@@ -193,6 +195,8 @@ export function InboxEntry({
   open: () => void;
 }) {
   const title = listTitle(t, agent);
+  const context = contact.ordinal ? names[agent.backend] + ' · ' + contact.short : recipient?.text;
+  const hint = contact.ordinal ? contact.label : context;
   const {
     drafts: [draft],
     message,
@@ -213,13 +217,11 @@ export function InboxEntry({
       <Avatar agent={agent} />
       <span className="fill">
         <span className="line">
-          <strong title={recipient ? [title, recipient.text, recipient.ordinal].filter(Boolean).join(' · ') : title}>
-            <Highlight match={query}>{title}</Highlight>
-          </strong>
-          {recipient && (
-            <small className="recipient" title={recipient.text}>
-              <span><Highlight match={query}>{recipient.text}</Highlight></span>
-              {recipient.ordinal}
+          <ChatTitle title={title} ordinal={recipient?.ordinal} match={query} context={hint} />
+          {context && (
+            <small className="recipient" title={hint}>
+              <span><Highlight match={query}>{context}</Highlight></span>
+              {contact.ordinal}
             </small>
           )}
           {readOnly && <LockKeyhole aria-label="只读" className="watch" />}

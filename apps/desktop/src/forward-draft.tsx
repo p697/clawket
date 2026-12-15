@@ -1,6 +1,6 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
-import { Avatar } from './conversation';
+import { Avatar, ChatTitle } from './conversation';
 import { clock } from './inbox';
 import { filterRecipients, recipientChoices, recipientOrder } from './recipients';
 import { quoteProjectLabel, quoteWithProject } from '../../mobile/src/chat/messageQuote';
@@ -90,7 +90,7 @@ export function ForwardDraft({
   }
   return (
     <div className="forwardDraft" onKeyDown={navigateChoices}>
-      <p>只把下方文字加入目标草稿。保留原有内容，由你发送。</p>
+      <p>只加入下方文字，原有草稿会保留。点发送后才会发出。</p>
       <label className="quoteSource">
         {attribution}
         <textarea
@@ -119,8 +119,8 @@ export function ForwardDraft({
           <Search />
           <input
             type="search"
-            placeholder="搜索对话、Agent、项目或电脑"
-            aria-label="搜索目标对话"
+            placeholder="对话、Agent、项目或电脑"
+            aria-label="搜索目标对话、Agent、项目或电脑"
             value={query}
             onChange={(event) => filter(event.target.value)}
           />
@@ -137,7 +137,7 @@ export function ForwardDraft({
             <button className="choice" key={key} disabled={!ready || !!issue} onClick={() => choose(t)}>
               <Avatar agent={agent} />
               <span className="fill">
-                {title}
+                <ChatTitle title={title} ordinal={ordinal} context={label} />
                 {label && <small>{label}</small>}
                 {ordinal && (
                   <small>{[clock(t.updated), preview].filter(Boolean).join(' · ')}</small>
