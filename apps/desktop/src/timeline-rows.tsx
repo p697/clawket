@@ -13,6 +13,7 @@ import {
   Reply,
 } from 'lucide-react';
 import type { ChatMessage } from '@clawket/agent-protocol';
+import type { FilePart } from './deliverables';
 import type { History, HistoryMessage } from './model';
 import { Prose } from './elements';
 import { shortTime, shortDay } from './inbox';
@@ -38,16 +39,24 @@ export type WorkLayout = {
 export const readingClass = (text: string) =>
   text.length >= 560 ? 'reply long' : startsWithHeading(text) ? 'reply structured' : 'reply';
 
-export type FilePart = NonNullable<ChatMessage['attachments']>[number];
-export function Thumbnail({ item, open }: { item: FilePart; open: () => void }) {
+export function Thumbnail({
+  item,
+  open,
+  artifactIssue,
+}: {
+  item: FilePart;
+  open: () => void;
+  artifactIssue?: string;
+}) {
   const src = imageSource(item);
+  const notice = item.content ? undefined : item.artifactId ? artifactIssue : '暂不能预览';
   const [size, setSize] = useState('');
   return (
     <button
       className={src ? 'file photo' : 'file'}
       title={item.name}
       onClick={open}
-      disabled={!src && !item.artifactId && !item.content}
+      disabled={!!notice}
     >
       {src && (
         <img
@@ -67,6 +76,7 @@ export function Thumbnail({ item, open }: { item: FilePart; open: () => void }) 
           </>
         )}
       </span>
+      {notice && <small className="fileHint">{notice}</small>}
     </button>
   );
 }
@@ -278,6 +288,7 @@ type Props = {
   questions?: History['questions'];
   actions: RefObject<RowActions>;
   local: boolean;
+  artifactIssue?: string;
   canWrite: boolean;
   canFind: boolean;
   retryId?: string;
@@ -298,6 +309,7 @@ export const TimelineRows = memo(function TimelineRows({
   questions,
   actions,
   local,
+  artifactIssue,
   canWrite,
   canFind,
   retryId,
@@ -466,7 +478,7 @@ export const TimelineRows = memo(function TimelineRows({
           )
         )}
         {m.attachments?.map((a, i) => (
-          <Thumbnail key={i} item={a} open={() => actions.current.open(a)} />
+          <Thumbnail key={i} item={a} open={() => actions.current.open(a)} artifactIssue={artifactIssue} />
         ))}
         {m.text.trim() && (
           <>

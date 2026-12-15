@@ -32,13 +32,13 @@ import { Popup } from './elements';
 import { PendingDelivery } from './delivery';
 import { QuotePreview } from './quote-preview';
 import type { Handoff } from './forward-draft';
+import { fileGroups, filePreviews, imageRestriction, type FilePart } from './deliverables';
 import {
   readingClass,
   TimelineRows,
   watchMessageActions,
   Thumbnail,
   imageSource,
-  type FilePart,
   type RowActions,
 } from './timeline-rows';
 import {
@@ -174,6 +174,7 @@ export function Conversation({
   previewReply,
   reveal,
   revealed,
+  fileSource,
   indexFiles,
   read,
 }: {
@@ -199,6 +200,7 @@ export function Conversation({
   previewReply: (text: string) => void;
   reveal: boolean;
   revealed: () => void;
+  fileSource: string;
   indexFiles: (names: string[]) => void;
   read: () => void;
 }) {
@@ -384,8 +386,8 @@ export function Conversation({
   const upload = useRef<HTMLInputElement>(null);
   const picking = useRef<FileReader | undefined>(undefined);
   const [readingImage, reading] = useState(false);
-  // Keep clipboard reads and the file picker inside the selected chat.
-  // Never let a late read attach itself to the next draft.
+  // A queue or vision change can pause sending, but the file still belongs
+  // to this draft. Never carry an unfinished read to a different source.
   useLayoutEffect(() => {
     reading(false);
     return () => {
@@ -393,7 +395,7 @@ export function Conversation({
       picking.current = undefined;
       reader?.abort();
     };
-  }, [epoch, h?.transcript, agent.images, t.mode]);
+  }, [epoch, h?.transcript, t.project?.id, local, write]);
   const justSent = useRef('');
   // The send acknowledgement and the first active snapshot travel
   // independently. Keep one reply slot while the Gateway catches up.
@@ -648,6 +650,7 @@ export function Conversation({
   const fresh = !!(local && t.canStartMain && startMain);
   const canWrite = write && (t.mode !== 'watch' || fresh);
   const images = local && agent.images && canWrite && !queue;
+  const imageIssue = draft.image && imageRestriction(queue, images);
   const heldImages = useRef(images);
   useLayoutEffect(() => {
     if (!offline) heldImages.current = images;
@@ -695,7 +698,7 @@ export function Conversation({
       unknown ||
       !canWrite ||
       (!queue && (active || deciding)) ||
-      (queue && draft.image)
+      imageIssue
     )
       return;
     const sent = drafts.begin(key, queue, h?.messages.at(-1)?.id, h?.transcript);
@@ -732,38 +735,36 @@ export function Conversation({
       if (alive.current) mark(true);
     });
   };
+  const artifactIssue = !local || agent.machine
+    ? '请在原电脑上查看'
+    : offline || stale || verified !== epoch ? '连接恢复后可查看' : undefined;
   const open = (item: FilePart) =>
     action(async () => {
       if (item.content) preview(item);
-      else if (item.artifactId && local)
-        preview(
-          await api<FilePart>('artifact', {
-            ...target,
-            artifactId: item.artifactId,
-          }),
-        );
-      else warn('请在桌面端打开此附件。');
+      else if (item.artifactId && !artifactIssue) {
+        const reader = historyReader.current;
+        const result = await api<FilePart>('artifact', { ...target, artifactId: item.artifactId });
+        if (reader && !reader.closed && online.current && head.current?.transcript === h?.transcript)
+          preview(result);
+      }
     });
-  const all = useMemo(() => {
+  const history = useMemo(() => {
     const combined = pages.concat(h?.messages || []);
-    return withoutDirectiveRows(
-      pendingTimeline(
-        openClaw ? gatewayTimeline(combined) : combined,
-        h?.transcript,
-        changed ? undefined : draft.previous,
-        echo,
-      ),
-    );
-  }, [h, pages, echo, draft.previous, openClaw, changed]);
-  const items = all.flatMap((m) => m.attachments || []);
+    return openClaw ? gatewayTimeline(combined) : combined;
+  }, [h, pages, openClaw]);
+  const all = useMemo(
+    () => withoutDirectiveRows(pendingTimeline(history, h?.transcript, changed ? undefined : draft.previous, echo)),
+    [history, h?.transcript, changed, draft.previous, echo],
+  );
+  const groups = useMemo(() => fileGroups(history), [history]);
   useEffect(() => {
-    if (!h || stale) return;
-    indexFiles(items.slice(-20).map((a) => (a.name || '附件').slice(0, 120)));
+    if (!h || stale || offline || verified !== epoch) return;
+    if (local) indexFiles(filePreviews(groups));
     if (reveal) {
       showFiles(true);
       revealed();
     }
-  }, [h, pages, reveal, stale]);
+  }, [h, groups, reveal, stale, offline, verified, epoch, local]);
   async function loadEarlier() {
     if (!cursor || loadingPage || paging.current || offline || !list.current) return;
     paging.current = true;
@@ -1227,6 +1228,7 @@ export function Conversation({
             questions={h?.questions}
             actions={actions}
             local={local}
+            artifactIssue={artifactIssue}
             canWrite={canWrite}
             canFind={canFind}
             copied={copied}
@@ -1381,7 +1383,10 @@ export function Conversation({
           )
         ) : (
           <>
-            {queue && !draft.receipt && (
+            {imageIssue && !offline && !stale && !changed && !unknown && (
+              <div className="note" role="status">{imageIssue}</div>
+            )}
+            {queue && !draft.receipt && !draft.image && (
               <div className="note">原应用正在使用这条对话。新消息将加入原队列，执行时间由 Codex 决定。</div>
             )}
             {draft.quote && (
@@ -1515,7 +1520,7 @@ export function Conversation({
                       !validLength ||
                       unknown ||
                       (!queue && (active || deciding)) ||
-                      !!(queue && draft.image)
+                      !!imageIssue
                     }
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={submit}
@@ -1557,10 +1562,17 @@ export function Conversation({
       ) : (
         files && (
           <Popup title="交付物" close={() => showFiles(false)}>
-            {items.length ? (
-              items.map((a, i) => <Thumbnail key={i} item={a} open={() => open(a)} />)
-            ) : (
-              <p>已加载的消息里还没有附件。</p>
+            <p className="fileSource">{listTitle(t, agent)} · {fileSource}</p>
+            {groups.map(({ title, files }) => (
+              <section className="fileGroup" key={title}>
+                <h3>{title} <span>{files.length}</span></h3>
+                {files.map((item, i) => (
+                  <Thumbnail key={i} item={item} open={() => open(item)} artifactIssue={artifactIssue} />
+                ))}
+              </section>
+            ))}
+            {!groups.length && (
+              <p>{h ? '已加载的消息里还没有附件。' : stale || offline ? '连接恢复后可查看附件。' : '正在读取对话…'}</p>
             )}
           </Popup>
         )
