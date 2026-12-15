@@ -82,3 +82,9 @@ Final checks: `npm run check:required` passed (Mobile 256 suites / 2,482 tests),
 ## PR review hardening
 
 Stop acknowledges only after the owned child exits. Start waits for an already-stopping supervisor to release ownership, then confirms the replacement control endpoint. Both operations have bounded deadlines and preserve exclusive ownership. Every installation attempt uses a new release directory; failed dependency installs cannot mutate active or rollback snapshots. The installed CLI must pass `--help` before its manifest is activated. Windows CI injects a partial npm installation failure and verifies both manifests and the old bundle remain unchanged.
+
+## Starting during shutdown
+
+Start can mark its authenticated status request with `waitForStop`. A supervisor that is already stopping holds that response until its child exits and its listener closes. The request cannot initiate a shutdown. Ordinary status stays available throughout. Older supervisors can still reply with a stopping snapshot. All observations, credential changes and launches share one 15-second deadline. The new supervisor still has to acquire the exclusive pipe and return its own status.
+
+Phone, desktop and web controls are unchanged. This applies to the installed local-model supervisor on Windows.

@@ -23,7 +23,9 @@ function paths(config) {
   const directory = join(dirname(canonical), 'windows-service');
   return { config: canonical, directory, pipe: process.platform === 'win32' ? `\\\\.\\pipe\\clawket-local-model-${key}` : join(directory, 'control.sock') };
 }
-export async function control(config, action) {
+export async function control(config, action, { startDeadline } = {}) {
+  const waitForStop = action === 'status' && startDeadline !== undefined;
+  if (waitForStop && !(startDeadline > Date.now())) throw new Error('Control timeout');
   const p = paths(config);
   const state = join(p.directory, 'control.json');
   const token = JSON.parse(readFileSync(state, 'utf8')).token;
@@ -42,10 +44,23 @@ export async function control(config, action) {
     };
     const socket = connect(p.pipe);
     let data = '';
-    socket.setTimeout(action === 'stop' ? 15_000 : 3000, () => socket.destroy(new Error('Control timeout')));
-    socket.on('connect', () => socket.write(JSON.stringify({ action, token }) + '\n'));
+    const expire = () => socket.destroy(new Error('Control timeout'));
+    if (waitForStop) {
+      // Waiting must consume the original Start budget, even on a busy pipe.
+      const timer = setTimeout(expire, Math.max(1, startDeadline - Date.now()));
+      socket.once('close', () => clearTimeout(timer));
+    } else socket.setTimeout(action === 'stop' ? 15_000 : 3000, expire);
+    socket.on('connect', () => socket.write(JSON.stringify({ action, token, waitForStop: waitForStop || undefined }) + '\n'));
     socket.on('data', chunk => { data += chunk; if (data.length > 4096) socket.destroy(new Error('Invalid control response')); });
-    socket.on('end', () => { try { resolveResult(JSON.parse(data)); } catch { rejectResponse(new Error('Invalid control response')); } });
+    socket.on('end', () => {
+      try {
+        const response = JSON.parse(data);
+        if (!Number.isSafeInteger(response?.pid) || response.pid <= 0 || typeof response.stopping !== 'boolean') {
+          throw new Error('Invalid status');
+        }
+        resolveResult(response);
+      } catch { rejectResponse(new Error('Invalid control response')); }
+    });
     socket.on('error', error => error.code === 'ECONNRESET' ? rejectResponse(error) : reject(error));
   });
 }
@@ -74,9 +89,14 @@ export async function supervise(config) {
       try {
         const request = JSON.parse(input);
         if (request.token !== token) { socket.destroy(); return; }
-        if (request.action === 'stop') {
+        // A Start arriving during shutdown can observe the existing drain
+        // over this authenticated pipe. It cannot initiate or extend a stop.
+        const stopRequested = request.action === 'stop';
+        const observing = stopping && request.action === 'status' && request.waitForStop === true;
+        if ((stopRequested || observing) && !(stopping && !child)) {
           socket.setTimeout(0); stopClients.add(socket);
-          socket.once('close', () => stopClients.delete(socket)); stop();
+          socket.once('close', () => stopClients.delete(socket));
+          if (stopRequested) stop();
         } else socket.end(JSON.stringify({ pid: process.pid, childPid: child?.pid ?? null, ready, stopping, attempts }));
       } catch { socket.destroy(); }
     });
@@ -156,16 +176,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       let launched = false, running = null;
       while (Date.now() < deadline) {
         try {
-          const status = await control(config, 'status');
+          const status = await control(config, 'status', { startDeadline: deadline });
+          if (Date.now() >= deadline) break;
           if (!status.stopping) { running = status; break; }
         } catch (error) {
           if (!['ENOENT', 'ECONNREFUSED', 'ECLAWKET_CONTROL_REPLACED'].includes(error?.code)) throw error;
+          if (Date.now() >= deadline) break;
           if (error?.code !== 'ECLAWKET_CONTROL_REPLACED' && !launched) {
             const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'run', resolve(config)], { detached: true, windowsHide: true, stdio: 'ignore' });
             child.on('error', () => {}); child.unref(); launched = true;
           }
         }
-        await new Promise(resolve => setTimeout(resolve, 100));
+        await new Promise(resolve => setTimeout(resolve, Math.min(100, Math.max(0, deadline - Date.now()))));
       }
       if (!running) throw new Error('Supervisor start timed out');
       console.log(JSON.stringify(running));
