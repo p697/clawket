@@ -35,4 +35,18 @@ describe('in-chat text matches', () => {
     });
     expect(matchExcerpt('午后，午后再见。', 3, 2)).toEqual({ before: '午后，', hit: '午后', after: '再见。' });
   });
+
+  it('shows a compact preview around a literal hit without slicing an emoji or changing its case', () => {
+    const find = literalMatches(' a[.] ');
+    const text = 'İ earlier context 👩🏽‍💻' + '河'.repeat(5) + 'A[.]' + '水'.repeat(41) + '🐈‍⬛ end';
+    expect(find.preview(text)).toEqual({
+      before: '…👩🏽‍💻' + '河'.repeat(5), hit: 'A[.]', after: '水'.repeat(41) + '🐈‍⬛…',
+    });
+    expect(literalMatches('摊位').preview('周六的 14 个摊位已到齐。')).toEqual({
+      before: '周六的 14 个', hit: '摊位', after: '已到齐。',
+    });
+    expect(find.preview(undefined)).toBeUndefined();
+    expect(find.preview('a.')).toBeUndefined();
+    expect(literalMatches(' ').preview(text)).toBeUndefined();
+  });
 });

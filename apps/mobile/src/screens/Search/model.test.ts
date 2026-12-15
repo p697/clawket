@@ -160,6 +160,78 @@ function buildInput() {
 }
 
 describe('global Search model', () => {
+  it('shows why two weekend markets match, keeping the original Agent number and draft separate', () => {
+    const input = buildInput();
+    const key = 'market';
+    const roster = input.connections.map((host, index) => rosterGroup(host, 'live', [{
+      ...session(host.id, key, '周末市集', 100 - index),
+      preview: index ? '周日有 **8** 个摊位确认。' : '周六的 14 个摊位已到齐。',
+    }]));
+    const rows = buildSearchModel({ ...input, roster, query: '摊位',
+      drafts: { ids: new Set([searchSessionId('travel', 'main', key)]), label: '草稿', filter: 'Drafts' },
+    }).sections.flatMap(s => s.results);
+    expect(rows).toMatchObject([
+      { agentNumber: 1, connectionId: 'home', match: { before: '周六的 14 个', hit: '摊位', after: '已到齐。' } },
+      { agentNumber: 2, connectionId: 'travel', subtitle: '草稿 · Travel server', draft: true,
+        match: { before: '周日有 8 个', hit: '摊位', after: '确认。' } },
+    ]);
+  });
+
+  it('shows only the permitted preview, scoped to the exact live or cached chat', () => {
+    const input = buildInput();
+    const key = 'market';
+    const entry = { ...session('home', key, 'Weekend', 100), preview: 'Three tents' };
+    const cache = { ...cachedMeta('home', key, 200), lastMessagePreview: 'Two tents' };
+    const group = (row: typeof entry) => rosterGroup(input.connections[0], 'live', [row]);
+    const scoped = { ...input, query: 'tents', roster: [group(entry)], cachedSessions: [cache] };
+    const manualSessions = [{ connectionId: 'home', agentId: 'main', key }];
+    const rows = (patch: Partial<Parameters<typeof buildSearchModel>[0]>) =>
+      buildSearchModel({ ...scoped, ...patch }).sections.flatMap(s => s.results);
+    expect(rows({})).toMatchObject([{ source: 'live', match: { before: 'Three ' } }]);
+    expect(rows({ roster: [] })).toMatchObject([{ source: 'cache', match: { before: 'Two ' } }]);
+    expect(rows({ roster: [group({ ...entry, preview: 'Cleared' })] })).toEqual([]);
+    expect(rows({ roster: [group({ ...entry, agentId: 'other' })], cachedSessions: [] })).toEqual([]);
+    expect(rows({ isPro: false })).toEqual([]);
+    expect(rows({ isPro: false, manualSessions })).toMatchObject([{ match: { hit: 'tents' } }]);
+    expect(rows({ isPro: false, manualSessions: [{ ...manualSessions[0], agentId: 'other' }] })).toEqual([]);
+    expect(rows({ resolveThreadLockedReason: () => 'agents' })).toEqual([]);
+    expect(rows({ canOpenThread: () => false, roster: [] })).toEqual([]);
+    expect(rows({ capabilitiesByConnection: { home: resolveCapabilities('openclaw', { history: false }) } })).toEqual([]);
+  });
+
+  it('keeps a merged main shortcut compact and the preview-only match on that exact conversation', () => {
+    const input = buildInput();
+    const entry = { ...session('home', 'agent:main:main', 'Launch Agent', 100), preview: 'Launch Agent has tickets.' };
+    const roster = [rosterGroup(input.connections[0], 'live', [entry])];
+    const results = (query: string) => buildSearchModel({
+      ...input, roster, query, isPro: false, cachedSessions: [], messageMatches: [], favorites: [],
+    }).sections.flatMap(s => s.results);
+    expect(results('Launch Agent')).toMatchObject([{ kind: 'agent', mainSession: true }]);
+    expect(results('Launch Agent')[0].match).toBeUndefined();
+    expect(results('tickets')).toMatchObject([{ kind: 'session', sessionKey: entry.key, match: { hit: 'tickets' } }]);
+  });
+
+  it('explains long message, saved and tool hits without indexing hidden control fragments', () => {
+    const input = buildInput();
+    const text = '<think>hidden</think><final>' + 'Evening '.repeat(20) + '**MARKET** opens.</final>';
+    const matches = [
+      cachedMessage('one', text, 300), { ...cachedMessage('two', 'Done', 200), toolSummary: 'Market report' },
+      cachedMessage('three', 'hidden market</think>other', 100),
+    ];
+    const results = (query: string) => buildSearchModel({
+      ...input, query, messageMatches: [{ meta: cachedMeta('home', 'main', 100), matches }],
+      favorites: [{ ...favorite('home'), text }],
+    }).sections.flatMap(s => s.results);
+    const rows = results('market');
+    expect(rows).toMatchObject([
+      { kind: 'message', messageId: 'one', match: { hit: 'MARKET' } },
+      { kind: 'message', messageId: 'two', text: 'Market report', match: { hit: 'Market' } },
+      { kind: 'favorite', match: { hit: 'MARKET' } },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain('hidden');
+    expect(results('hidden')).toEqual([]);
+  });
+
   it('offers one shortcut per exact main chat while keeping other same-named destinations', () => {
     const base = buildInput();
     const key = 'agent:main:main';
@@ -464,6 +536,12 @@ describe('global Search model', () => {
     )).toEqual(expect.arrayContaining([
       expect.objectContaining({ lockedReason: 'gatewayConnections' }),
     ]));
+    const locked = proModel.sections.flatMap(section => section.results)
+      .filter(row => row.kind === 'message' || row.kind === 'favorite');
+    expect(locked).toHaveLength(2);
+    expect(locked.every(row => row.text === '' && !row.match)).toBe(true);
+    expect(buildSearchModel({ ...buildInput(), query: '', canOpenThread: () => false }).favorites)
+      .toMatchObject([{ lockedReason: 'agents', text: '' }]);
   });
 
   it('keeps the legacy boolean thread-access policy as an agents fallback', () => {
@@ -489,6 +567,9 @@ describe('global Search model', () => {
   });
 
   it('splits every case-insensitive highlight without interpreting regex characters', () => {
+    expect(splitHighlightSegments('İ🛒周日周日', '周日')).toEqual([
+      { text: 'İ🛒', matched: false }, { text: '周日', matched: true }, { text: '周日', matched: true },
+    ]);
     expect(splitHighlightSegments('Launch + launch', 'LAUNCH')).toEqual([
       { text: 'Launch', matched: true },
       { text: ' + ', matched: false },

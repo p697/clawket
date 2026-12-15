@@ -39,5 +39,6 @@ describe('the shared inbox preview', () => {
     expect(formatSearchSnippet('…private</think><final>answer</final>')).toBeUndefined();
     expect(formatSearchSnippet('参考 `</think>` 示例')).toBe('参考 </think> 示例');
     expect(formatSearchSnippet('<think>private</think><final>answer</final>')).toBe('answer');
+    expect(formatSearchSnippet('How do I write </think>?', true)).toBe('How do I write </think>?');
   });
 });

@@ -159,8 +159,9 @@ function SearchResultRow({
         ? t('Favorite')
         : t('Message');
   const mainSession = result.kind === 'agent' && result.mainSession;
+  const match = result.lockedReason ? undefined : result.match;
   const secondary = result.kind === 'message' || result.kind === 'favorite'
-    ? result.text
+    ? (result.lockedReason || match ? undefined : result.text)
     : mainSession ? [t('Main session'), result.subtitle].filter(Boolean).join(' · ') : result.subtitle;
   // Session titles read as in the Session Panel and Thread header: a scheduled run drops the
   // Gateway's English `Automation:` prefix and an untitled session never shows its internal key.
@@ -170,13 +171,15 @@ function SearchResultRow({
   const spokenTitle = agentContext
     ? [title || fallbackTitle, numberedAgent(agentContext, result.agentNumber)].join(', ')
     : numberedAgent(title || fallbackTitle, result.agentNumber);
+  const spokenMatch = match && match.before + match.hit + match.after;
+  const detail = { color: theme.colors.inkSecondary };
 
   return (
     <Pressable
       testID={`search-result-${result.kind}-${result.id}`}
       accessibilityRole="button"
-      accessibilityLabel={mainSession || ((result.kind === 'session' || result.kind === 'agent') && result.draft)
-        ? [spokenTitle, secondary].filter(Boolean).join(', ') : spokenTitle}
+      accessibilityLabel={match || mainSession || ((result.kind === 'session' || result.kind === 'agent') && result.draft)
+        ? [spokenTitle, secondary, spokenMatch].filter(Boolean).join(', ') : spokenTitle}
       onPress={onPress}
       style={({ pressed }) => [styles.resultRow, pressed ? themedStyles.resultPressed : null]}
     >
@@ -216,8 +219,19 @@ function SearchResultRow({
             ) : null}
           </View>
         ) : null}
+        {match ? (
+          <View style={styles.matchLine}>
+            {match.before ? <Text numberOfLines={1} ellipsizeMode="head"
+              style={[styles.resultSubtitle, styles.matchLead, detail]}>{match.before}</Text> : null}
+            <Text numberOfLines={1} style={[styles.resultSubtitle, styles.matchHit, { color: theme.colors.accent }]}>
+              {match.hit}
+            </Text>
+            {match.after ? <HighlightedText value={match.after} query={query}
+              style={[styles.resultSubtitle, styles.matchTail, detail]} /> : null}
+          </View>
+        ) : null}
       </View>
-      <View style={styles.resultTail}>
+      <View style={[styles.resultTail, match && styles.matchTime]}>
         {result.lockedReason ? (
           <LockKeyhole
             testID={`search-result-lock-${result.id}`}
@@ -645,6 +659,13 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   titleLine: { flexDirection: 'row', gap: Space.xs, alignItems: 'center' },
+  // Let the context shrink first, including at large text sizes. A long
+  // preview or a namesake's number must not push the hit beyond the edge.
+  matchLine: { flexDirection: 'row', alignItems: 'baseline' },
+  matchLead: { flexShrink: 1, maxWidth: '54%' },
+  matchHit: { maxWidth: '100%', fontWeight: FontWeight.semibold },
+  matchTail: { flex: 1, minWidth: 0 },
+  matchTime: { maxWidth: '32%' },
   context: { maxWidth: '48%' },
   detail: { flexShrink: 1 },
   resultTitle: {

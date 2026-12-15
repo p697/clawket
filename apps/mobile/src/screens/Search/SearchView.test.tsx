@@ -265,6 +265,45 @@ describe('SearchView', () => {
     expect(view.getByText('Main session · Studio')).toBeTruthy();
   });
 
+  it.each(['light', 'dark'] as const)('keeps the %s keyword ahead of shrinking context and names the selected market once', scheme => {
+    mockTheme = { scheme, colors: scheme === 'dark' ? darkColors : lightColors };
+    const onSelectResult = jest.fn();
+    const market = result('session', {
+      id: 'market', sessionKey: 'sunday', title: '周末市集', subtitle: '草稿 · 店铺', draft: true,
+      agentName: 'Aoi', agentNumber: 2, match: { before: '周日有 8 个', hit: '摊位', after: '确认。' },
+    });
+    const view = render(<SearchView {...props({
+      query: '摊位', onSelectResult, sections: [{ kind: 'sessions', results: [market] }],
+    })} />);
+    const row = view.getByTestId('search-result-session-market');
+    expect(row.props.accessibilityLabel).toBe('周末市集, Aoi #2, 草稿 · 店铺, 周日有 8 个摊位确认。');
+    expect(view.getByText('周日有 8 个').props.ellipsizeMode).toBe('head');
+    expect(flattenStyle(view.getByText('周日有 8 个').props.style).flexShrink).toBe(1);
+    expect(flattenStyle(view.getByText('摊位').props.style)).toMatchObject({
+      color: mockTheme.colors.accent, maxWidth: '100%',
+    });
+    expect(view.getByText('#2')).toBeTruthy();
+    fireEvent.press(row);
+    expect(onSelectResult).toHaveBeenCalledTimes(1);
+    expect(onSelectResult).toHaveBeenCalledWith(market);
+  });
+
+  it('removes a saved match from the screen and its spoken label when access ends', () => {
+    const detail = { title: 'Market', text: 'Buy apples', match: { before: 'Buy ', hit: 'apples', after: '' } };
+    const tree = (locked: boolean) => <SearchView {...props({
+      query: 'apples', sections: [{ kind: 'favorites', results: [
+        result('favorite', { ...detail, lockedReason: locked ? 'agents' : undefined }),
+      ] }],
+    })} />;
+    const view = render(tree(false));
+    expect(view.getByLabelText('Market, Buy apples')).toBeTruthy();
+    expect(view.getAllByText('apples')).toHaveLength(1);
+    view.rerender(tree(true));
+    expect(view.queryByText(/apples/)).toBeNull();
+    expect(view.getByTestId('search-result-favorite-favorite-id').props.accessibilityLabel).toBe('Market');
+    expect(view.getByTestId('search-result-lock-favorite-id')).toBeTruthy();
+  });
+
   it('keeps a namesake number with the Agent across conversations, internal keys and saved messages', () => {
     const agent = { agentName: 'Aoi', agentNumber: 2 };
     const view = render(<SearchView {...props({

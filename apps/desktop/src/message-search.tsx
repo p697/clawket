@@ -44,7 +44,7 @@ export function MessageSearch({ target, inChat }: {
           show({
             ...result,
             hits: result.hits.flatMap((hit) => {
-              const text = hit.mine ? hit.text : formatSearchSnippet(hit.text);
+              const text = formatSearchSnippet(hit.text, hit.mine);
               return text ? [{ ...hit, text }] : [];
             }),
           });

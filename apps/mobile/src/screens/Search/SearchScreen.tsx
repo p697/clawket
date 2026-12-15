@@ -135,6 +135,12 @@ export function SearchScreen({
   useEffect(() => {
     let cancelled = false;
     setBaseLoaded(false);
+    if (!permissionGranted) {
+      setCachedSessions([]);
+      setFavorites([]);
+      setRecentSearches([]);
+      return;
+    }
     setDataError(null);
     void Promise.all([
       ChatCacheService.listSessions(),
@@ -154,11 +160,11 @@ export function SearchScreen({
     return () => {
       cancelled = true;
     };
-  }, [retryRevision]);
+  }, [permissionGranted, retryRevision]);
 
   useEffect(() => {
     const normalized = query.trim();
-    if (!normalized) {
+    if (!permissionGranted || !normalized) {
       setMessageMatches([]);
       setSearchingMessages(false);
       setMessagesAnswered(false);
@@ -180,11 +186,11 @@ export function SearchScreen({
     return () => {
       cancelled = true;
     };
-  }, [query, retryRevision]);
+  }, [permissionGranted, query, retryRevision]);
 
   useEffect(() => {
     const normalized = query.trim();
-    if (!normalized || searchingMessages) return;
+    if (!permissionGranted || !normalized || searchingMessages) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       void rememberRecentSearch(normalized).then((stored) => {
@@ -195,7 +201,7 @@ export function SearchScreen({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, searchingMessages]);
+  }, [permissionGranted, query, searchingMessages]);
 
   const { readyConnectionId, chat, nativeBranch, watched } = inboxSources(runtime);
   const hasDraft = useComposerDraftPresence(permissionGranted && Boolean(query.trim())
@@ -215,13 +221,13 @@ export function SearchScreen({
     sessionHistoryGraceActive, resolveThreadLockedReason, canOpenThread, t]);
 
   const model = useMemo(() => buildSearchModel({
-    query,
+    query: permissionGranted ? query : '',
     filter,
     connections,
     roster,
     cachedSessions,
     messageMatches,
-    favorites,
+    favorites: permissionGranted ? favorites : [],
     capabilitiesByConnection,
     isPro,
     manualSessions,
@@ -239,6 +245,7 @@ export function SearchScreen({
     isPro,
     manualSessions,
     messageMatches,
+    permissionGranted,
     query,
     resolveThreadLockedReason,
     roster,
@@ -303,6 +310,7 @@ export function SearchScreen({
   }, [navigation, openThread]);
 
   const selectResult = useCallback((result: SearchResult) => {
+    if (!permissionGranted) return;
     rememberCurrentQuery();
     if (result.kind === 'message' || result.kind === 'favorite') {
       analyticsEvents.searchMessageOpened({ is_pro: isPro });
@@ -314,7 +322,7 @@ export function SearchScreen({
       return;
     }
     onContinue();
-  }, [isPro, navigation, onOpenPaywall, openResult, rememberCurrentQuery]);
+  }, [isPro, navigation, onOpenPaywall, openResult, permissionGranted, rememberCurrentQuery]);
 
   const retry = useCallback(() => {
     setDataError(null);
@@ -332,7 +340,7 @@ export function SearchScreen({
       filter={filter}
       sections={model.sections}
       favorites={model.favorites}
-      recentSearches={recentSearches}
+      recentSearches={permissionGranted ? recentSearches : []}
       availableResultCount={model.availableResultCount}
       errorCode={errorCode}
       reconnecting={runtime.recovering === true}
