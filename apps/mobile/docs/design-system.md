@@ -244,7 +244,7 @@ Each shipped page covers loading, empty, error, offline-with-cache, and permissi
 
 The Search field is the `quiet` grey `SearchInput` next to the white `surface` back circle — the same pairing as the Thread header's `HeaderPill` — because the floating white chrome disappeared on the white canvas; the placeholder names the scope (`Agents, sessions, and messages`). An empty query lists recent searches and then every favorite (five first, `All {{count}} favorites` expands inline) so saved messages stay reachable without a keyword; with neither, one centered `secondary` line explains what can be searched. No recent-message list and no suggested queries.
 
-For [search previews](../../../docs/4.0/desktop-web.md#搜索预览), keep the title, Agent number and source in place. Give the matched word its own space in a secondary line. Trim leading context from the start and trailing context from the end. Include the excerpt once in the row's accessibility label.
+For [search previews](../../../docs/4.0/desktop-web.md#搜索预览), keep the title, Agent number and source in place. Give the matched word its own space in a secondary line. Trim leading context from the start and trailing context from the end. Announce the visible source and excerpt once. Use the paywall action as the hint for a locked result.
 
 ### Waiting never moves the layout — September 29
 

@@ -158,11 +158,12 @@ function SearchResultRow({
       : result.kind === 'favorite'
         ? t('Favorite')
         : t('Message');
-  const mainSession = result.kind === 'agent' && result.mainSession;
+  const mainLabel = result.kind === 'agent' && result.mainSession ? t('Main session') : undefined;
   const match = result.lockedReason ? undefined : result.match;
-  const secondary = result.kind === 'message' || result.kind === 'favorite'
-    ? (result.lockedReason || match ? undefined : result.text)
-    : mainSession ? [t('Main session'), result.subtitle].filter(Boolean).join(' · ') : result.subtitle;
+  const conversation = result.kind === 'session' || result.kind === 'agent';
+  const source = conversation && !(result.lockedReason && result.draft) ? result.subtitle : undefined;
+  const secondary = conversation ? [mainLabel, source].filter(Boolean).join(' · ')
+    : result.lockedReason || match ? undefined : result.text;
   // Session titles read as in the Session Panel and Thread header: a scheduled run drops the
   // Gateway's English `Automation:` prefix and an untitled session never shows its internal key.
   const title = result.kind === 'session' ? displaySessionTitle(result, t) : result.title;
@@ -171,6 +172,11 @@ function SearchResultRow({
   const spokenTitle = agentContext
     ? [title || fallbackTitle, numberedAgent(agentContext, result.agentNumber)].join(', ')
     : numberedAgent(title || fallbackTitle, result.agentNumber);
+  // A search for Kite also finds "Seaside walk" whose only mention of Kite
+  // is its subtitle. Read that visible source, never a hidden key or body.
+  const spokenSource = source && source !== title && source !== agentContext
+    && source !== result.sessionKey && source !== spokenTitle ? source : undefined;
+  const spokenDetail = [mainLabel, spokenSource].filter(Boolean).join(' · ');
   const spokenMatch = match && match.before + match.hit + match.after;
   const detail = { color: theme.colors.inkSecondary };
 
@@ -178,8 +184,8 @@ function SearchResultRow({
     <Pressable
       testID={`search-result-${result.kind}-${result.id}`}
       accessibilityRole="button"
-      accessibilityLabel={match || mainSession || ((result.kind === 'session' || result.kind === 'agent') && result.draft)
-        ? [spokenTitle, secondary, spokenMatch].filter(Boolean).join(', ') : spokenTitle}
+      accessibilityLabel={[spokenTitle, spokenDetail, spokenMatch].filter(Boolean).join(', ')}
+      accessibilityHint={result.lockedReason ? t('View Pro') : undefined}
       onPress={onPress}
       style={({ pressed }) => [styles.resultRow, pressed ? themedStyles.resultPressed : null]}
     >
