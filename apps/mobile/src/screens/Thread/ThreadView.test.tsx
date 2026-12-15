@@ -775,13 +775,15 @@ describe('ThreadView', () => {
     jest.useFakeTimers();
     const keyboard = jest.mocked(Keyboard);
     const body = '![map](https://example.test/map.png)\n\n' + '河边'.repeat(180) + 'Meet the Lantern keeper.';
-    const text = '## First\nOpening.\n## Second\n' + body;
-    const view = render(<ThreadView {...createProps({ messages: [{ id: 'answer', role: 'assistant', text }] })} />);
+    const text = '## First\nLantern festival.\n## Second\n' + body;
+    const view = render(<ThreadView {...createProps({ chatFontSize: 20, messages: [{ id: 'answer', role: 'assistant', text }] })} />);
     fireEvent.press(view.getByTestId('thread-screen-outline'));
     fireEvent.changeText(view.getByTestId('thread-outline-search-input'), 'lantern');
+    expect(view.getByLabelText(/Second.*1 \/ 2$/)).toBeTruthy();
     fireEvent.press(view.getByText('Second'));
     const reader = () => view.getByTestId('thread-outline-reading');
     const measure = view.getByTestId('thread-find-measure', { includeHiddenElements: true });
+    expect(measure.props.children.props.markdownStyle.paragraph.fontSize).toBe(20);
     expect(measure.props.children.props.markdown).toContain('![](#)');
     expect(measure.props.children.props.markdown).not.toContain('example.test');
     expect(view.getByTestId('thread-outline-section').props.markdown).toContain(body);

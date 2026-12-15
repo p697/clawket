@@ -38,6 +38,9 @@ type Props = Readonly<{
 export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element {
   const { t } = useTranslation('chat');
   const { colors } = useConversationTheme();
+  // Capture chat typography before the bottom-sheet portal leaves the thread's provider.
+  const { fontSize } = useChatPresentation();
+  const markdownStyle = useMemo(() => createChatMarkdownStyle(colors, fontSize), [colors, fontSize]);
   const [visible, setVisible] = useState(true);
   const [query, setQuery] = useState('');
   const [selected, select] = useState<string>();
@@ -83,7 +86,7 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
         </View>
       ) : undefined}>
       {section?.section && target ? (
-        <SectionReader key={selected} markdown={section.section}
+        <SectionReader key={selected} markdown={section.section} markdownStyle={markdownStyle}
           end={term && selection?.at !== undefined ? target.end - section.offset : undefined} />
       ) : (
         <>
@@ -104,7 +107,7 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.entries}
             ListEmptyComponent={<Text accessibilityLiveRegion="polite" style={[styles.empty, { color: colors.inkSecondary }]}>{t('No results', { ns: 'common' })}</Text>}
-            renderItem={({ item }: { item: OutlineResult }) => {
+            renderItem={({ item, index }: { item: OutlineResult; index: number }) => {
               const { entry } = item;
               const Icon = entry.section ? Bookmark : MessageCircle;
               const excerpt = outlineExcerpt(item, term);
@@ -112,7 +115,8 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
               const label = excerpt ? excerpt.before + excerpt.hit + excerpt.after : entry.title;
               return (
                 <Pressable accessibilityRole="button" testID={'thread-outline-entry-' + item.key}
-                  accessibilityLabel={[headline && entry.title, label, entry.author].filter(Boolean).join(' · ')}
+                  accessibilityLabel={[headline && entry.title, label, entry.author,
+                    term && results.length > 1 && (index + 1) + ' / ' + count].filter(Boolean).join(' · ')}
                   accessibilityHint={entry.section ? undefined : inThread}
                   onPress={() => {
                     if (!entry.section) return jump(outlineDestination(item, term));
@@ -144,11 +148,12 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
 // The sheet locks its scroll view while restoring from the search keyboard.
 // Set one initial offset after the text, footer and viewport have laid out.
 // A drag or Back wins over a delayed keyboard or native layout callback.
-function SectionReader({ markdown, end }: { markdown: string; end?: number }) {
-  const { colors } = useConversationTheme();
-  const { fontSize } = useChatPresentation();
+function SectionReader({ markdown, end, markdownStyle }: {
+  markdown: string;
+  end?: number;
+  markdownStyle: ReturnType<typeof createChatMarkdownStyle>;
+}) {
   const selectionMenu = useMarkdownSelectionMenu();
-  const markdownStyle = useMemo(() => createChatMarkdownStyle(colors, fontSize), [colors, fontSize]);
   const [top, setTop] = useState(0);
   const [viewport, setViewport] = useState(0);
   const [content, setContent] = useState(0);
