@@ -22,13 +22,28 @@ export type Draft = Composition & {
   previous?: Echo[];
   queuedText?: string;
 };
-export function changedSource(draft: Draft, epoch: number, transcript?: string) {
+// Undefined means history is unavailable (inbox, offline, still loading).
+// Null means a successful read no longer identifies this conversation.
+type Source = string | null | undefined;
+export function changedSource(draft: Draft, epoch: number, transcript?: Source) {
   return (
     !!(draft.text || draft.image || draft.quote || draft.echo) &&
     draft.epoch !== undefined &&
     ((draft.epoch !== epoch && (!transcript || draft.source !== transcript)) ||
-      (!!draft.source && !!transcript && draft.source !== transcript))
+      (!!draft.source && transcript !== undefined && draft.source !== transcript))
   );
+}
+export type DraftEdit = Partial<Pick<Draft, 'text' | 'image' | 'quote' | 'receipt'>>;
+export function editDraft(
+  draft: Draft,
+  patch: DraftEdit,
+  epoch: number,
+  transcript: Source,
+): Draft {
+  // Typing during a failed read cannot erase a previously known source.
+  if ((transcript === undefined && draft.epoch !== undefined) || changedSource(draft, epoch, transcript))
+    return { ...draft, ...patch };
+  return { ...draft, epoch, source: transcript ?? undefined, ...patch };
 }
 export function outgoingText({ text, quote }: Composition) {
   return ((quote ? quoteBlock(quote) : '') + text).trim();
@@ -41,10 +56,25 @@ function currentDraft({ text, quote, image, epoch, source }: Draft): Draft {
 
 // A queue receipt records admission by one instance, not the next use of the
 // same address. Never rebind it while editing or confirming a later draft.
-export function scopedDraft(d: Draft, mode: Thread['mode'], epoch = 0, transcript?: string): Draft {
+export function scopedDraft(
+  d: Draft,
+  mode: Thread['mode'],
+  epoch = 0,
+  transcript?: Source,
+): Draft {
+  // Only history can retire a delivered echo on a replaced conversation.
+  // The catalog alone doesn't tell us whether the same transcript resumed.
+  if (
+    transcript !== undefined &&
+    d.echo &&
+    !d.pending &&
+    !unresolved(d) &&
+    changedSource(d, epoch, transcript)
+  )
+    return currentDraft(d);
   if (
     d.receipt !== 'queued' ||
-    (mode === 'queue' && (d.epoch ?? 0) === epoch && (!d.source || !transcript || d.source === transcript))
+    (mode === 'queue' && (d.epoch ?? 0) === epoch && (!d.source || transcript === undefined || d.source === transcript))
   )
     return d;
   return { ...currentDraft(d), previous: d.previous };
@@ -88,9 +118,21 @@ export class Drafts extends Map<string, Draft> {
     for (const fn of this.listeners) fn();
     return this;
   }
-  begin(key: string, queue: boolean, after?: string, transcript?: string) {
+  resolveSource(key: string, expected: Draft, epoch: number, transcript: string | null, choice: 'use' | 'clear') {
+    if (
+      this.get(key) !== expected ||
+      expected.pending ||
+      unresolved(expected) ||
+      !changedSource(expected, epoch, transcript)
+    )
+      return;
+    // A person can carry their composition, never a previous request or its receipt.
+    this.set(key, choice === 'use' ? { ...currentDraft(expected), epoch, source: transcript ?? undefined } : blank);
+  }
+  begin(key: string, queue: boolean, after?: string, transcript?: Source, epoch?: number) {
     const before = this.get(key);
     if (!before || before.pending || unresolved(before)) return;
+    if (changedSource(before, epoch ?? before.epoch ?? 0, transcript)) return;
     const text = outgoingText(before);
     if (!text || text.length > MAX_MESSAGE_CHARS) return;
     const nonce = crypto.randomUUID();
@@ -98,19 +140,19 @@ export class Drafts extends Map<string, Draft> {
     const echo = {
       nonce,
       after,
-      transcript,
+      transcript: transcript ?? undefined,
       text,
       image: before.image,
       sentAt,
       ...(before.quote && { composition: { text: before.text, quote: before.quote } }),
     };
     const previous = [...(before.previous || []), ...(!before.queue && before.echo ? [before.echo] : [])]
-      .filter((old) => old.transcript === transcript && sentAt - (old.sentAt ?? 0) < 90000)
+      .filter((old) => old.transcript === echo.transcript && sentAt - (old.sentAt ?? 0) < 90000)
       .slice(-4);
     this.set(key, {
       text: '',
-      epoch: before.epoch,
-      source: transcript,
+      epoch: epoch ?? before.epoch,
+      source: echo.transcript,
       nonce,
       queue,
       pending: true,
