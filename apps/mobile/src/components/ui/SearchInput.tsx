@@ -30,6 +30,7 @@ export type SearchInputProps = {
   clearAccessibilityLabel?: string;
   onClear?: () => void;
   autoFocus?: boolean;
+  maxLength?: number;
   inSheet?: boolean;
   appearance?: 'floating' | 'quiet';
   testID?: string;
@@ -43,6 +44,7 @@ export function SearchInput({
   clearAccessibilityLabel,
   onClear,
   autoFocus = false,
+  maxLength,
   inSheet = false,
   appearance = 'floating',
   testID,
@@ -66,6 +68,7 @@ export function SearchInput({
         placeholder={placeholder}
         placeholderTextColor={theme.colors.inkTertiary}
         maxFontSizeMultiplier={1.3}
+        maxLength={maxLength}
         autoCapitalize="none"
         autoCorrect={false}
         autoFocus={autoFocus}

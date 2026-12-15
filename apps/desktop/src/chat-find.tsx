@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
+import { MAX_CHAT_QUERY_LENGTH } from '../../mobile/src/chat/text-matches';
 import { findInTimeline, type TextHit } from './visible-text';
 
 type Results = ReturnType<typeof findInTimeline> & { index: number };
@@ -133,7 +134,7 @@ export function ChatFind({
           type="search"
           aria-label="查找已加载的消息"
           placeholder="查找已加载的消息"
-          maxLength={256}
+          maxLength={MAX_CHAT_QUERY_LENGTH}
           ref={input}
           value={query}
           onChange={(e) => {

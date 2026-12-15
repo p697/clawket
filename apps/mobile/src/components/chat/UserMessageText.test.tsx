@@ -172,3 +172,21 @@ it('folds short-character multiline messages and updates only the affected row',
   expect(otherRender).not.toHaveBeenCalled();
   expect(view.getByTestId('user-message-text-prompt').props.numberOfLines).toBeUndefined();
 });
+
+it('reveals a match below the fold once, locates its actual line and still allows manual collapse', () => {
+  const onPosition = jest.fn();
+  const text = 'one\ntwo\nthree\nfour\nfive\nsix\n🌿 Shanghai';
+  const start = text.indexOf('Shanghai');
+  const find = { start, end: text.length, inverse: 'black', onPosition };
+  const view = render(<UserMessageText {...props()} text={text} find={find} />);
+  measure(view, 7);
+  expect(view.getByTestId('user-message-toggle-prompt').props.accessibilityState.expanded).toBe(true);
+  expect(view.getByTestId('user-message-hit').props.children).toBe('Shanghai');
+  const lines = text.split('\n').map((value, index) => ({ text: value + '\n', y: index * 24 }));
+  fireEvent(view.getByTestId('user-message-text-prompt'), 'textLayout', { nativeEvent: { lines } });
+  expect(onPosition).toHaveBeenCalledWith(144);
+  press(view);
+  expect(view.getByTestId('user-message-toggle-prompt').props.accessibilityState.expanded).toBe(false);
+  view.rerender(<UserMessageText {...props()} id="other" text={text} />);
+  expect(view.queryByTestId('user-message-hit')).toBeNull();
+});

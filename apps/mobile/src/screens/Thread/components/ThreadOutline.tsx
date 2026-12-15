@@ -1,9 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
-import { BottomSheetFlatList, BottomSheetScrollView } from '@gorhom/bottom-sheet';
+import { BottomSheetFlatList, BottomSheetScrollView, type BottomSheetScrollViewMethods } from '@gorhom/bottom-sheet';
+import { useReducedMotion } from 'react-native-reanimated';
 import { Bookmark, MessageCircle, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
+import { MAX_CHAT_QUERY_LENGTH } from '../../../chat/text-matches';
 import { useChatPresentation, useConversationTheme } from '../../../components/chat/ChatPresentation';
 import {
   CHAT_MARKDOWN_BREAK_STRATEGY,
@@ -19,14 +21,17 @@ import { Sheet } from '../../../components/ui/Sheet';
 import { SheetHeaderButton } from '../../../components/ui/SheetHeaderButton';
 import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Radius, Space } from '../../../theme/tokens';
 import type { ThreadTimelineItem } from '../model';
-import { chatOutline, outlineExcerpt, type OutlineEntry } from '../outline';
+import {
+  chatOutline, findOutline, outlineDestination, outlineExcerpt, type OutlineDestination, type OutlineResult,
+} from '../outline';
+import { MarkdownHit } from './MarkdownHit';
 
 const SNAP_POINTS = ['62%', '92%'];
 
 type Props = Readonly<{
   rows: readonly ThreadTimelineItem[];
   agent: string;
-  onDone: (messageKey?: string) => void;
+  onDone: (target?: OutlineDestination) => void;
 }>;
 
 // Mount for one specific route and presentation. A selected section opens in this sheet
@@ -38,7 +43,9 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
   const [visible, setVisible] = useState(true);
   const [query, setQuery] = useState('');
   const [selected, select] = useState<string>();
-  const destination = useRef<string | undefined>(undefined);
+  const destination = useRef<OutlineDestination | undefined>(undefined);
+  const reader = useRef<BottomSheetScrollViewMethods>(null);
+  const reduceMotion = useReducedMotion();
   // A native sheet can finish dismissing after navigation. An identically
   // named row in a different conversation must never receive that jump.
   const mounted = useRef(false);
@@ -48,14 +55,16 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
   }, []);
   const self = t('You');
   const entries = useMemo(() => chatOutline(rows, agent, self), [rows, agent, self]);
-  const section = selected ? entries.find(entry => entry.key === selected) : undefined;
-  const term = query.trim().toLowerCase();
-  const matches = useMemo(() => term
-    ? entries.filter(entry => entry.search.includes(term)) : entries, [entries, term]);
+  const term = query.trim();
+  const { results, more } = useMemo(() => findOutline(entries, term), [entries, term]);
+  const count = results.length + (more ? '+' : '');
+  const selection = selected ? results.find(result => result.key === selected) : undefined;
+  const section = selection?.entry;
+  const target = selection && outlineDestination(selection, term);
   const selectionMenu = useMarkdownSelectionMenu();
   const markdownStyle = useMemo(() => createChatMarkdownStyle(colors, fontSize), [colors, fontSize]);
-  const jump = (key: string) => {
-    destination.current = key;
+  const jump = (result: OutlineDestination) => {
+    destination.current = result;
     Keyboard.dismiss();
     setVisible(false);
   };
@@ -72,47 +81,74 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
       headerRight={section ? <SheetHeaderButton icon={X} onPress={() => setVisible(false)}
         accessibilityLabel={t('Close', { ns: 'common' })} /> : undefined}
       headerLeading={section ? <SheetHeaderButton testID="thread-outline-back" icon={ChevronLeft} onPress={back}
-        accessibilityLabel={t('Back', { ns: 'common' })} /> : undefined}>
-      {section?.section ? (
-        <BottomSheetScrollView key={section.key} contentContainerStyle={styles.reading} testID="thread-outline-reading">
-          <EnrichedMarkdownText
-            testID="thread-outline-section" flavor={getChatMarkdownFlavor()}
-            markdown={section.section} markdownStyle={markdownStyle}
-            textBreakStrategy={CHAT_MARKDOWN_BREAK_STRATEGY} onLinkPress={openChatMarkdownLink}
-            selectable selectionMenuConfig={selectionMenu}
-          />
+        accessibilityLabel={t('Back', { ns: 'common' })} /> : undefined}
+      footer={target ? (
+        <View style={styles.footer}>
           <Button testID="thread-outline-locate" multiline variant="secondary" label={inThread}
-            onPress={() => jump(section.messageKey)} />
+            onPress={() => jump(target)} />
+        </View>
+      ) : undefined}>
+      {section?.section && target ? (
+        <BottomSheetScrollView ref={reader} key={selected} contentContainerStyle={styles.reading} testID="thread-outline-reading">
+          <View>
+            <EnrichedMarkdownText
+              testID="thread-outline-section" flavor={getChatMarkdownFlavor()}
+              markdown={section.section} markdownStyle={markdownStyle}
+              textBreakStrategy={CHAT_MARKDOWN_BREAK_STRATEGY} onLinkPress={openChatMarkdownLink}
+              selectable selectionMenuConfig={selectionMenu}
+            />
+            {term && selection?.at !== undefined ? (
+              <MarkdownHit markdown={section.section} end={target.end - section.offset} markdownStyle={markdownStyle}
+                onPosition={top => {
+                  if (top > Space.xxl * 2) reader.current?.scrollTo({ y: top - Space.xxl * 2, animated: !reduceMotion });
+                }} />
+            ) : null}
+          </View>
         </BottomSheetScrollView>
       ) : (
         <>
-          <SearchInput inSheet testID="thread-outline-search" value={query} onChangeText={setQuery}
-            style={styles.search} placeholder={t('Search', { ns: 'common' })} />
+          <View style={styles.search}>
+            <SearchInput inSheet testID="thread-outline-search" value={query} onChangeText={setQuery}
+              style={styles.field} maxLength={MAX_CHAT_QUERY_LENGTH} placeholder={t('Search messages or sections')} />
+            {term && results.length > 0 ? (
+              <Text style={[styles.count, { color: colors.inkSecondary }]} accessibilityLiveRegion="polite"
+                accessibilityLabel={[t('Search results'), count].join(' ')}>
+                {count}
+              </Text>
+            ) : null}
+          </View>
           <BottomSheetFlatList
             testID="thread-outline-list"
-            data={matches}
-            keyExtractor={(item: OutlineEntry) => item.key}
+            data={results}
+            keyExtractor={(item: OutlineResult) => item.key}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.entries}
-            ListEmptyComponent={<Text style={[styles.empty, { color: colors.inkSecondary }]}>{t('No results', { ns: 'common' })}</Text>}
-            renderItem={({ item }: { item: OutlineEntry }) => {
-              const Icon = item.section ? Bookmark : MessageCircle;
+            ListEmptyComponent={<Text accessibilityLiveRegion="polite" style={[styles.empty, { color: colors.inkSecondary }]}>{t('No results', { ns: 'common' })}</Text>}
+            renderItem={({ item }: { item: OutlineResult }) => {
+              const { entry } = item;
+              const Icon = entry.section ? Bookmark : MessageCircle;
               const excerpt = outlineExcerpt(item, term);
+              const headline = excerpt?.chapterBody;
+              const label = excerpt ? excerpt.before + excerpt.hit + excerpt.after : entry.title;
               return (
                 <Pressable accessibilityRole="button" testID={'thread-outline-entry-' + item.key}
-                  accessibilityLabel={[item.title, excerpt, item.author].filter(Boolean).join(' · ')}
-                  accessibilityHint={item.section ? undefined : inThread}
+                  accessibilityLabel={[headline && entry.title, label, entry.author].filter(Boolean).join(' · ')}
+                  accessibilityHint={entry.section ? undefined : inThread}
                   onPress={() => {
-                    if (!item.section) return jump(item.messageKey);
+                    if (!entry.section) return jump(outlineDestination(item, term));
                     Keyboard.dismiss();
                     select(item.key);
                   }}
                   style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surface }]}>
                   <Icon size={IconSize.sm} strokeWidth={1.75} color={colors.ink} />
                   <View style={styles.copy}>
-                    <Text numberOfLines={2} style={[styles.title, { color: colors.ink }]}>{item.title}</Text>
-                    {excerpt && <Text numberOfLines={2} style={[styles.byline, { color: colors.inkSecondary }]}>{excerpt}</Text>}
-                    {item.key === item.messageKey && <Text numberOfLines={1} style={[styles.byline, { color: colors.inkSecondary }]}>{item.author}</Text>}
+                    {!excerpt || headline ? <Text numberOfLines={2} style={[styles.title, { color: colors.ink }]}>{entry.title}</Text> : null}
+                    {excerpt ? (
+                      <Text numberOfLines={3} style={[styles.excerpt, { color: colors.ink }]}>
+                        {excerpt.before}<Text style={[styles.hit, { color: colors.canvas, backgroundColor: colors.ink }]}>{excerpt.hit}</Text>{excerpt.after}
+                      </Text>
+                    ) : null}
+                    {entry.key === entry.messageKey && <Text numberOfLines={1} style={[styles.byline, { color: colors.inkSecondary }]}>{entry.author}</Text>}
                   </View>
                   <ChevronRight color={colors.inkSecondary} size={IconSize.sm} />
                 </Pressable>
@@ -126,7 +162,12 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
 }
 
 const styles = StyleSheet.create({
-  search: { marginHorizontal: Space.lg, marginBottom: Space.sm },
+  search: { flexDirection: 'row', alignItems: 'center', gap: Space.md, marginHorizontal: Space.lg, marginBottom: Space.sm },
+  field: { flex: 1 },
+  count: { fontSize: FontSize.caption, lineHeight: LineHeight.caption, fontVariant: ['tabular-nums'] },
+  hit: { fontWeight: FontWeight.semibold },
+  excerpt: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary },
+  footer: { paddingHorizontal: Space.lg, paddingVertical: Space.md },
   entries: { paddingHorizontal: Space.sm, paddingBottom: Space.xl },
   row: {
     minHeight: ControlSize.settingsRow, paddingHorizontal: Space.lg, paddingVertical: Space.sm,

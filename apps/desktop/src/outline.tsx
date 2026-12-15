@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Bookmark, ChevronRight, MessageCircle, Search } from 'lucide-react';
+import { literalMatches, matchExcerpt, MAX_CHAT_QUERY_LENGTH } from '../../mobile/src/chat/text-matches';
 import { Highlight, Popup } from './elements';
 import { bubbleSelector, visibleText } from './visible-text';
 
@@ -56,10 +57,11 @@ export function Outline({
 }) {
   const [query, edit] = useState('');
   const [limit, expand] = useState(PAGE);
-  const term = query.trim().toLowerCase();
+  const term = query.trim();
+  const find = useMemo(() => literalMatches(term), [term]);
   const matches = useMemo(
-    () => (term ? entries.filter((entry) => entry.text.toLowerCase().includes(term)) : entries),
-    [entries, term],
+    () => (term ? entries.filter((entry) => find.first(entry.text) >= 0) : entries),
+    [entries, find, term],
   );
   return (
     <Popup stable title="对话目录" close={close}>
@@ -76,7 +78,7 @@ export function Outline({
             aria-label="搜索当前已加载的消息和章节"
             placeholder="搜索消息或章节"
             value={query}
-            maxLength={256}
+            maxLength={MAX_CHAT_QUERY_LENGTH}
             onChange={(e) => {
               edit(e.currentTarget.value);
               expand(PAGE);
@@ -88,8 +90,8 @@ export function Outline({
         {!matches.length && <p role="status">已加载的消息里没有匹配的内容。</p>}
         <ol className="contents">
           {matches.slice(0, limit).map(({ target, label, author, text }, index) => {
-            const offset =
-              term && !label.toLowerCase().includes(term) ? text.toLowerCase().indexOf(term) : -1;
+            const offset = term && find.first(label) < 0 ? find.first(text) : -1;
+            const excerpt = offset >= 0 && matchExcerpt(text, offset, term.length);
             return (
               <li key={index}>
                 <button className="choice" onClick={() => jump(target)}>
@@ -98,12 +100,11 @@ export function Outline({
                     <bdi>
                       <Highlight match={term}>{label}</Highlight>
                     </bdi>
-                    {offset >= 0 && (
+                    {excerpt && (
                       <small dir="auto">
-                        {offset > 12 && '…'}
-                        <Highlight match={term}>
-                          {text.slice(Math.max(0, offset - 12), offset + term.length + 60)}
-                        </Highlight>
+                        {excerpt.before}
+                        <mark>{excerpt.hit}</mark>
+                        {excerpt.after}
                       </small>
                     )}
                     {author && <small>{author}</small>}

@@ -60,7 +60,7 @@ import {
   Globe,
   MonitorSmartphone,
   Paperclip,
-  List,
+  Search,
   MessagesSquare,
   Server,
   Star,
@@ -127,7 +127,9 @@ import {
 import { liveTurnHasWords, resolveWorkDockPhase, WORK_DOCK_GRACE_MS } from '../../components/chat/work-dock-model';
 import { ServicePill } from '../../components/chat/ServicePill';
 import { ThreadOutline } from './components/ThreadOutline';
-import { hasChatOutline, readingReply } from './outline';
+import { hasChatOutline, readingReply, type OutlineDestination } from './outline';
+import { MarkdownHit } from './components/MarkdownHit';
+import { useOutlineLocation, type OutlineLocation } from './useOutlineLocation';
 import { WorkRecordSheet } from '../../components/chat/WorkRecordSheet';
 import { CronDigest } from '../../components/chat/CronDigest';
 import { Sheet } from '../../components/ui/Sheet';
@@ -899,6 +901,11 @@ export function ThreadView({
     const current = qaObserverRef.current;
     return current?.scope === qaScope ? current.observe(value, command) : null;
   }, [qaScope]);
+  const { mark, clear: clearMark, locate } = useOutlineLocation({
+    scope: canReadOutline ? JSON.stringify([displayScope, screenSize?.width, chatFontSize, windowSize.fontScale]) : undefined,
+    rows: timelineItems, list: timelineRef,
+    reduceMotion, clearance: timelineTopClearance, observe: observeViewport,
+  });
   // Set by the timeline's scroll view while the reading anchor owns
   // compensation; corrections then keep the reader's momentum.
   const nativeShiftRef = useRef<TimelineNativeShift | null>(null);
@@ -1123,6 +1130,7 @@ export function ThreadView({
     transform: [{ translateY: reduceMotion ? 0 : Space.sm * (1 - scrollButtonProgress.value) }],
   }));
   const scrollToBottom = useCallback(() => {
+    clearMark();
     releaseHistoryAnchor();
     // A glide in flight is already on its way to the end.
     const far = distanceFromBottomRef.current > Space.lg && !followGlideRef.current;
@@ -1140,7 +1148,7 @@ export function ThreadView({
     followNewMessagesRef.current = !animated;
     observeViewport({ kind: 'end_command' });
     timelineRef.current?.scrollToEnd({ animated });
-  }, [cancelBottomFollow, cancelReaderSettle, endFollowGlide, observeViewport, reduceMotion, releaseHistoryAnchor, timelineLoaded]);
+  }, [cancelBottomFollow, cancelReaderSettle, clearMark, endFollowGlide, observeViewport, reduceMotion, releaseHistoryAnchor, timelineLoaded]);
   const refreshScrollButton = useCallback(() => {
     const { height, viewport, offset } = scrollMetricsRef.current;
     if (viewport <= 0) return;
@@ -1208,6 +1216,7 @@ export function ThreadView({
     observeViewport({ kind: 'list_load' });
   }, [observeViewport, uiFollow]);
   const handleScrollBeginDrag = useCallback((event?: NativeSyntheticEvent<NativeScrollEvent>) => {
+    clearMark();
     const native = event?.nativeEvent;
     observeViewport({ kind: 'drag_begin', offset: native?.contentOffset.y, contentHeight: native?.contentSize.height });
     beginHistoryDrag(historyPagingBusyRef.current, native ? { offset: native.contentOffset.y, height: native.contentSize.height } : undefined);
@@ -1219,7 +1228,7 @@ export function ThreadView({
     returningToBottomRef.current = false;
     readerScrollingRef.current = true;
     followNewMessagesRef.current = false;
-  }, [beginHistoryDrag, cancelBottomFollow, cancelReaderSettle, endFollowGlide, observeViewport]);
+  }, [beginHistoryDrag, cancelBottomFollow, cancelReaderSettle, clearMark, endFollowGlide, observeViewport]);
   const handleContentSizeChange = useCallback((_width: number, height: number) => {
     observeViewport({ kind: 'content_size', contentHeight: height });
     const changed = scrollMetricsRef.current.height !== height;
@@ -1345,6 +1354,7 @@ export function ThreadView({
   const attendApproval = useCallback(() => {
     const approval = attentionApprovalRef.current;
     if (!approval) return;
+    clearMark();
     const rows = timelineItemsRef.current;
     const index = rows.findIndex((row) => row.key === `message:${renderKeyOf(approval)}`);
     if (index < 0) return;
@@ -1356,7 +1366,7 @@ export function ThreadView({
     followNewMessagesRef.current = false;
     observeViewport({ kind: 'index_command', anchorIndex: index });
     void timelineRef.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition: 0.9 });
-  }, [cancelBottomFollow, observeViewport, reduceMotion, scrollToBottom]);
+  }, [cancelBottomFollow, clearMark, observeViewport, reduceMotion, scrollToBottom]);
   // The row renderer reads only stable values, so a streamed chunk that changes
   // one row does not hand every visible cell a new renderer.
   const hasMessageActions = Boolean(messageActions);
@@ -1431,6 +1441,7 @@ export function ThreadView({
       return (
         <ThreadMessageTimelineItem
           message={item.message}
+          find={target === 'Cell' && item.key === mark?.messageKey ? mark : undefined}
           gapAbove={item.gapAbove}
           joinsOlder={item.joinsOlder}
           joinsNewer={item.joinsNewer}
@@ -1457,6 +1468,7 @@ export function ThreadView({
       favoriteMessageIds,
       handleMessageLongPress,
       hasMessageActions,
+      mark,
       messageStatuses,
       openReceipt,
       queuedTapOpensActions,
@@ -1486,27 +1498,27 @@ export function ThreadView({
   ) : null), [compactionNotice, testID]);
   const previewUpgrade = sessionPreview?.hasHiddenHistory ? sessionPreview.onUpgrade : undefined;
   const pauseMessageFollow = useCallback(() => {
+    clearMark();
     cancelReaderSettle();
     cancelBottomFollow();
     endFollowGlide();
     returningToBottomRef.current = false;
     followNewMessagesRef.current = false;
-  }, [cancelBottomFollow, cancelReaderSettle, endFollowGlide]);
-  const finishOutline = (key?: string) => {
+  }, [cancelBottomFollow, cancelReaderSettle, clearMark, endFollowGlide]);
+  const finishOutline = (target?: OutlineDestination) => {
     setOutlineScope(undefined);
-    if (!key || !canReadOutline || outlineScope !== displayScope) return;
-    const index = timelineItemsRef.current.findIndex(row => row.key === key);
-    if (index < 0) return;
-    pauseMessageFollow();
-    observeViewport({ kind: 'index_command', anchorIndex: index });
-    // FlashList adds viewOffset. Keep the top of the answer below the floating band.
-    void timelineRef.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition: 0, viewOffset: -timelineTopClearance });
+    if (!target || !canReadOutline || outlineScope !== displayScope) return;
+    locate(target, () => {
+      releaseHistoryAnchor();
+      pauseMessageFollow();
+    });
   };
   const pauseHistoryFollow = useCallback((manual: boolean) => {
     // A short conversation keeps its top in view, so FlashList asks for older
     // history on any layout change (the work dock rising, the keyboard): a
     // reader resting at the end has not left it and keeps following.
     if (!manual && !readerScrollingRef.current && distanceFromBottomRef.current <= Space.lg) return;
+    clearMark();
     cancelReaderSettle();
     cancelBottomFollow();
     endFollowGlide();
@@ -1514,7 +1526,7 @@ export function ThreadView({
     followNewMessagesRef.current = false;
     historyPagingBusyRef.current = true;
     captureHistoryAnchor();
-  }, [cancelBottomFollow, cancelReaderSettle, captureHistoryAnchor, endFollowGlide]);
+  }, [cancelBottomFollow, cancelReaderSettle, captureHistoryAnchor, clearMark, endFollowGlide]);
   const historyPaging = useOlderHistoryPaging({
     scope: historyScope ?? sessionKey ?? '',
     loading: loadingMoreHistory,
@@ -1625,10 +1637,10 @@ export function ThreadView({
           />
         </View>
         {canReadOutline ? <FloatingButton
-          testID={`${testID}-outline`} icon={List}
+          testID={`${testID}-outline`} icon={Search}
           appearance={wallpaperActive ? 'glass' : 'plain'}
-          accessibilityLabel={t('Chat outline', { ns: 'chat' })}
-          onPress={() => { Keyboard.dismiss(); setOutlineScope(displayScope); }}
+          accessibilityLabel={t('Search messages or sections', { ns: 'chat' })}
+          onPress={() => { Keyboard.dismiss(); clearMark(); setOutlineScope(displayScope); }}
         /> : null}
         {canOpenSessions ? <FloatingButton
           testID={`${testID}-sessions`}
@@ -1894,7 +1906,7 @@ export function ThreadView({
             onChangeText={onChangeInput}
             onClear={onClearInput}
             hasQuotedText={Boolean(quotedReply)}
-            onSend={() => { holdComposerForSend(); setWallpaperDrift((step) => step + 1); onSend(); setComposerExpanded(false); }}
+            onSend={() => { clearMark(); holdComposerForSend(); setWallpaperDrift((step) => step + 1); onSend(); setComposerExpanded(false); }}
             holdHeight={holdComposerHeight}
             // While the message is still leaving there is no run to stop yet; Stop shows, dimmed.
             onStop={canCancel && (isRunning || !sendInFlight) ? onCancel : undefined}
@@ -2143,6 +2155,7 @@ function ThreadRunTimelineItem({
 
 type ThreadMessageTimelineItemProps = Readonly<{
   message: UiMessage;
+  find?: OutlineLocation;
   /** The receipt of the turn this reply finished (tool process design C). */
   receipt?: TurnReceipt;
   onOpenReceipt?: (receipt: TurnReceipt) => void;
@@ -2186,6 +2199,7 @@ function statusCopy(status: UserMessageStatus | null, copy: ThreadCopy): string 
  */
 const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem({
   message,
+  find,
   gapAbove,
   joinsOlder,
   joinsNewer,
@@ -2282,6 +2296,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
       >
         <ThreadMessageRowContent
           message={message}
+          find={find}
           copy={copy}
           favorited={favorited}
           showIdentity={!joinsOlder}
@@ -2323,6 +2338,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
  */
 function ThreadMessageRowContent({
   message,
+  find,
   copy,
   favorited,
   status = null,
@@ -2337,6 +2353,7 @@ function ThreadMessageRowContent({
   onOpenReceipt,
 }: Readonly<{
   message: UiMessage;
+  find?: OutlineLocation;
   copy: ThreadCopy;
   favorited: boolean;
   status?: UserMessageStatus | null;
@@ -2380,10 +2397,10 @@ function ThreadMessageRowContent({
       ) : null}
       {hasBubble ? (
         message.role === 'assistant' ? (
-          <AssistantBubble message={message} showIdentity={showIdentity} selectable={selectable} contextMenuItems={contextMenuItems}
+          <AssistantBubble message={message} find={find} showIdentity={showIdentity} selectable={selectable} contextMenuItems={contextMenuItems}
             joinsOlder={joinsOlder} joinsNewer={bubbleJoinsNewer} receipt={receipt} onOpenReceipt={onOpenReceipt} />
         ) : (
-          <UserBubble message={message} status={status} copy={copy} selectable={selectable}
+          <UserBubble message={message} find={find} status={status} copy={copy} selectable={selectable}
             joinsOlder={joinsOlder} joinsNewer={bubbleJoinsNewer} onLongPress={onLongPress} />
         )
       ) : null}
@@ -2433,6 +2450,7 @@ function useMessageClock(message: UiMessage): string {
  */
 function UserBubble({
   message,
+  find,
   status,
   copy,
   selectable = false,
@@ -2441,6 +2459,7 @@ function UserBubble({
   onLongPress,
 }: Readonly<{
   message: UiMessage;
+  find?: OutlineLocation;
   status: UserMessageStatus | null;
   copy: ThreadCopy;
   selectable?: boolean;
@@ -2449,6 +2468,7 @@ function UserBubble({
   onLongPress?: () => void;
 }>): React.JSX.Element {
   const incoming = isIncomingParticipant(message);
+  const { colors } = useConversationTheme();
   const typography = useBubbleTypography(incoming ? 'assistant' : 'user');
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const workspace = useWorkspaceLayout();
@@ -2469,6 +2489,7 @@ function UserBubble({
   return (
     <Bubble testID={`thread-bubble-${message.id}`} role={incoming ? "assistant" : "user"} joinsOlder={joinsOlder} joinsNewer={joinsNewer}>
       <UserMessageText id={message.renderKey ?? message.id} text={message.text} width={contentWidth}
+        find={find && { ...find, inverse: incoming ? colors.canvas : surface.backgroundColor }}
         fontSize={typography.fontSize ?? FontSize.body} fontScale={fontScale} color={surface.textColor}
         textStyle={textStyle} selectable={selectable} onLongPress={onLongPress}
         metaSpacer={hasMeta ? <Text style={stylesStatic.metaSpacer}>{messageMetaSpacer(time, Boolean(status))}</Text> : null}
@@ -2801,6 +2822,7 @@ const receiptFade = FadeIn.duration(Motion.duration.normal);
 
 function AssistantBubble({
   message,
+  find,
   showIdentity = true,
   selectable = false,
   contextMenuItems,
@@ -2810,6 +2832,7 @@ function AssistantBubble({
   onOpenReceipt,
 }: {
   message: UiMessage;
+  find?: OutlineLocation;
   showIdentity?: boolean;
   selectable?: boolean;
   contextMenuItems?: TextContextMenuItem[];
@@ -2885,6 +2908,10 @@ function AssistantBubble({
           selectionMenuConfig={selectionMenu}
           streamingAnimation={streamingAnimation}
         />
+        {find && !textAnimating ? (
+          <MarkdownHit key={JSON.stringify([find.messageKey, find.end])} markdown={displayText} end={find.end}
+            markdownStyle={markdownStyle} onPosition={find.onPosition} />
+        ) : null}
         {receipt ? (
           <View style={stylesStatic.receiptRow}>
             <Animated.View testID={`thread-receipt-${message.id}-motion`} entering={receiptArrives ? receiptFade : undefined} style={stylesStatic.receiptChip}>

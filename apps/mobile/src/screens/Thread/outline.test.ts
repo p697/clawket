@@ -1,4 +1,4 @@
-import { chatOutline, hasChatOutline, outlineExcerpt, readingReply, replyHeadings } from './outline';
+import { chatOutline, findOutline, hasChatOutline, isOutlineTarget, outlineDestination, outlineExcerpt, readingReply, replyHeadings } from './outline';
 import type { ThreadTimelineItem } from './model';
 import type { UiMessage } from '../../types/chat';
 
@@ -19,19 +19,51 @@ describe('local chat outline', () => {
     expect(entries.slice(-2).map(e => e.section)).toEqual(['# First\r\nA\r\n', '## First ###\r\nB']);
     expect(new Set(entries.map(e => e.key)).size).toBe(entries.length);
     expect(entries[4].messageKey).toBe('message:two');
-    expect(entries[2].search).toContain('introduction');
+    expect(findOutline(entries, 'introduction').results[0].entry).toBe(entries[2]);
   });
 
   it('finds a chapter once and reveals a match beyond its title with the original capitalization', () => {
     const entries = chatOutline([row('x', '## Now\n' + 'word '.repeat(50) + 'By the Sea.\n\n## Later\nCafé')], 'Agent', 'You');
-    expect(entries.filter(entry => entry.search.includes('now')).map(entry => entry.title)).toEqual(['Now']);
+    expect(findOutline(entries, 'now').results.map(hit => hit.entry.title)).toEqual(['Now']);
     expect(entries.map(e => e.title)).toEqual(['Now', 'Later']);
     expect(entries[0].key).toBe('message:x');
-    expect(entries[0].search).toContain('agent');
+    expect(findOutline(entries, 'agent').results.map(hit => hit.entry)).toEqual([entries[0]]);
     expect(entries[0].section).toMatch(/^## Now/);
-    expect(outlineExcerpt(entries[0], 'now')).toBeUndefined();
-    expect(outlineExcerpt(entries[0], 'sea')).toMatch(/^….*By the Sea\.$/);
-    expect(outlineExcerpt(entries[1], 'café')).toContain('Café');
+    const excerpt = (query: string) => outlineExcerpt(findOutline(entries, query).results[0], query);
+    expect(excerpt('now')).toMatchObject({ chapterBody: false, hit: 'Now' });
+    expect(excerpt('sea')).toMatchObject({ before: expect.stringMatching(/^….*By the $/), hit: 'Sea', after: '.', chapterBody: true });
+    expect(excerpt('café')).toMatchObject({ hit: 'Café', chapterBody: true });
+  });
+
+  it('resolves a repeated Chinese phrase to the selected occurrence, including a later chapter', () => {
+    const text = '# First\n午后。\n## 👩🏽‍💻 Map\r\n午后看书，午后见面。';
+    const reply = row('a', text);
+    const entries = chatOutline([reply], 'Kite', 'You');
+    const { results } = findOutline(entries, '午后');
+    expect(new Set(results.map(hit => hit.key)).size).toBe(3);
+    const targets = results.map(hit => outlineDestination(hit, '午后'));
+    expect(targets.map(target => text.slice(target.start, target.end))).toEqual(['午后', '午后', '午后']);
+    expect(targets[0].start).toBe(text.lastIndexOf('午后'));
+    expect(targets[1].start).toBe(text.indexOf('午后看'));
+    expect(targets[2].start).toBe(text.indexOf('午后'));
+    expect(targets[1].label).toBe('午后看书，午后见面。');
+    expect(isOutlineTarget(reply, targets[0])).toBe(true);
+    expect(isOutlineTarget(row('a', text + 'x'), targets[0])).toBe(false);
+    expect(isOutlineTarget(row('a', text, { streaming: true }), targets[0])).toBe(false);
+    expect(isOutlineTarget(row('b', text), targets[0])).toBe(false);
+    expect(findOutline(entries, ' ').results.map(result => result.entry)).toEqual(entries);
+    const chapter = outlineDestination(findOutline(entries, '').results[1], '');
+    expect(text.slice(chapter.start, chapter.end)).toBe('👩🏽‍💻 Map');
+  });
+
+  it('keeps the latest 500 occurrences across messages and reports overflow only if necessary', () => {
+    const entries = chatOutline([row('old', 'y'), row('new', 'y'.repeat(500))], 'Agent', 'You');
+    const { results, more } = findOutline(entries, 'Y');
+    expect(results).toHaveLength(500);
+    expect(results[0].at).toBe(499);
+    expect(results[499].entry.messageKey).toBe('message:new');
+    expect(more).toBe(true);
+    expect(findOutline(entries.slice(1), 'Y').more).toBe(false);
   });
 
   it('ignores code fences of either kind, malformed closers, quotes, nested code and empty headings', () => {

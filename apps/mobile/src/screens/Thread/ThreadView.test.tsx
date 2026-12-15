@@ -15,7 +15,7 @@ jest.mock('./useChatGeometryQa', () => {
   Object.defineProperty(globalThis, '__DEV__', { configurable: true, writable: true, value: true });
   return jest.requireActual('./useChatGeometryQa');
 });
-jest.mock('../../components/ui/Sheet', () => ({ Sheet: ({ visible, children, ...props }: any) => visible ? React.createElement(require('react-native').View, props, children) : null }));
+jest.mock('../../components/ui/Sheet', () => ({ Sheet: ({ visible, children, footer, ...props }: any) => visible ? React.createElement(require('react-native').View, props, children, footer) : null }));
 import React from 'react';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { Keyboard } from 'react-native';
@@ -174,6 +174,7 @@ jest.mock('react-native', () => {
     DynamicColorIOS: (variants: unknown) => ({ dynamic: variants }),
     AppState: { currentState: 'active', addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
     Keyboard: { dismiss: jest.fn() },
+    AccessibilityInfo: { announceForAccessibility: jest.fn() },
     I18nManager: { isRTL: false },
     KeyboardAvoidingView: host('NativeKeyboardAvoidingView'),
     PanResponder: { create: (config: Record<string, unknown>) => ({ panHandlers: { __config: config } }) },
@@ -715,6 +716,7 @@ describe('ThreadView', () => {
     fireEvent.changeText(search(), 'specific');
     expect(view.queryByText('One')).toBeNull();
     expect(within(view.getByTestId('thread-outline-list')).getByText('Specific text.')).toBeTruthy();
+    expect(view.getByText('Specific').props.style).toBeTruthy();
     fireEvent.press(view.getByText('Second'));
     expect(view.getByTestId('thread-outline-section').props.markdown).toBe('## Second\nSpecific text.');
     act(() => sheet().props.headerLeading.props.onPress());
@@ -733,6 +735,79 @@ describe('ThreadView', () => {
     });
     expect(view.queryByTestId('thread-outline-sheet')).toBeNull();
     expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('follows the measured line of a late match without changing Markdown, drafts, motion or history access', async () => {
+    mockReducedMotion = true;
+    const text = '## First\n' + 'first '.repeat(130) + '\n## Second\nMaps for Picnic.\n## Last\nReturn.';
+    const props = createProps({ input: 'Tea', messages: [{ id: 'answer', role: 'assistant', text }] });
+    const view = render(<ThreadView {...props} />);
+    expect(view.getByTestId('thread-screen-outline').props.accessibilityLabel).toBe('Search messages or sections');
+    fireEvent.press(view.getByTestId('thread-screen-outline'));
+    expect(view.getByTestId('thread-outline-search-input').props.maxLength).toBe(256);
+    fireEvent.changeText(view.getByTestId('thread-outline-search-input'), 'picnic');
+    expect(view.getByLabelText('Search results 1')).toBeTruthy();
+    fireEvent.press(view.getByText('Second'));
+    expect(view.getByTestId('thread-outline-section').props.markdown).toBe('## Second\nMaps for Picnic.\n');
+    const finish = view.getByTestId('thread-outline-sheet').props.onAfterClose;
+    fireEvent.press(view.getByTestId('thread-outline-locate'));
+    act(() => finish());
+    const first = mockScrollToIndex.mock.calls[0][0];
+    expect(first).toMatchObject({ animated: false, index: 0 });
+    const probe = view.getByTestId('thread-find-measure', { includeHiddenElements: true });
+    expect(probe.props.children.props.markdown).toBe(text.slice(0, text.indexOf('Picnic') + 6));
+    await act(async () => probe.props.onLayout({ nativeEvent: { layout: { height: 1024 } } }));
+    expect(mockScrollToIndex).toHaveBeenCalledTimes(2);
+    expect(mockScrollToIndex.mock.calls[1][0].viewOffset).toBeGreaterThan(700);
+    expect(mockScrollToIndex.mock.calls[1][0]).toMatchObject({ animated: false, index: 0 });
+    expect(view.getByTestId('thread-find-line', { includeHiddenElements: true })).toBeTruthy();
+    expect(view.getByTestId('thread-markdown-answer').props.markdown).toBe(text);
+    expect(require('react-native').AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith('Maps for Picnic.');
+    expect(view.getByTestId('thread-screen-composer-input').props.defaultValue).toBe('Tea');
+    expect(props.onLoadMoreHistory).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(props.onChangeInput).not.toHaveBeenCalled();
+    fireEvent(view.getByTestId('thread-screen-timeline'), 'scrollBeginDrag');
+    expect(view.queryByTestId('thread-find-line', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('honors read-only access and cancels delayed positioning for a locked or replaced source', async () => {
+    const props = createProps({ historyScope: 'one', messages: [{ id: 'reply', role: 'assistant', text: 'reading '.repeat(55) + 'end' }],
+      capabilities: { ...CAPABILITY_MATRIX.hermes, chat: false }, readOnlyFooter: <></> });
+    const view = render(<ThreadView {...props} />);
+    expect(view.queryByTestId('thread-screen-composer')).toBeNull();
+    fireEvent.press(view.getByTestId('thread-screen-outline'));
+    fireEvent.changeText(view.getByTestId('thread-outline-search-input'), 'end');
+    const finish = view.getByTestId('thread-outline-sheet').props.onAfterClose;
+    fireEvent.press(view.getByText('end'));
+    act(() => finish());
+    const measure = view.getByTestId('thread-find-measure', { includeHiddenElements: true }).props.onLayout;
+    view.rerender(<ThreadView {...props} state={{ kind: 'locked' }} />);
+    expect(view.queryByTestId('thread-screen-outline')).toBeNull();
+    view.rerender(<ThreadView {...props} historyScope="two" />);
+    await act(async () => measure({ nativeEvent: { layout: { height: 1030 } } }));
+    expect(mockScrollToIndex).toHaveBeenCalledTimes(1);
+    expect(view.queryByTestId('thread-find-line', { includeHiddenElements: true })).toBeNull();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('lets an explicit return to the latest message cancel a measured jump still awaiting native scrolling', async () => {
+    let settled!: () => void;
+    mockScrollToIndex.mockReturnValueOnce(new Promise<void>(resolve => { settled = resolve; }));
+    const props = createProps({ messages: [{ id: 'reply', role: 'assistant', text: 'guide '.repeat(90) + 'river' }] });
+    const view = render(<ThreadView {...props} />);
+    fireEvent.press(view.getByTestId('thread-screen-outline'));
+    fireEvent.changeText(view.getByTestId('thread-outline-search-input'), 'river');
+    const finish = view.getByTestId('thread-outline-sheet').props.onAfterClose;
+    fireEvent.press(view.getByText('river'));
+    act(() => finish());
+    const measure = view.getByTestId('thread-find-measure', { includeHiddenElements: true }).props.onLayout;
+    act(() => measure({ nativeEvent: { layout: { height: 1030 } } }));
+    view.rerender(<ThreadView {...props} scrollToBottomRequestAt={5} />);
+    await act(async () => settled());
+    expect(mockScrollToIndex).toHaveBeenCalledTimes(1);
+    expect(view.queryByTestId('thread-find-line', { includeHiddenElements: true })).toBeNull();
+    expect(props.onLoadMoreHistory).not.toHaveBeenCalled();
   });
 
   it('discards a reading sheet on scope changes and keeps previews outside its index', () => {

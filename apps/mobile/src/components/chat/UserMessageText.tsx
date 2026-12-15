@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react';
+import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type TextLayoutEventData, type NativeSyntheticEvent } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
@@ -47,7 +47,7 @@ export function UserMessageDisclosureProvider({ scope, onToggle, children }: Rea
 }
 
 /** Each hidden probe gets one more line than its corresponding native preview. */
-export function UserMessageText({ id, text, width, fontSize, fontScale, color, textStyle, selectable = false, meta, metaSpacer, onLongPress }: Readonly<{
+export function UserMessageText({ id, text, width, fontSize, fontScale, color, textStyle, selectable = false, meta, metaSpacer, onLongPress, find }: Readonly<{
   id: string;
   text: string;
   /** Maximum bubble content width; independent of the short bubble's intrinsic width. */
@@ -60,6 +60,7 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
   meta?: React.ReactNode;
   metaSpacer?: React.ReactNode;
   onLongPress?: () => void;
+  find?: { start: number; end: number; inverse: string; onPosition: (top: number) => void };
 }>): React.JSX.Element {
   const context = useContext(DisclosureContext);
   const fallbackStore = useMemo(createDisclosureStore, []);
@@ -84,6 +85,13 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
   const current = disclosure ?? (previous?.text === text ? previous : null);
   const long = current?.long ?? false;
   const expanded = long && current?.expanded === true;
+  // Expand this one message once. A reader's later collapse takes precedence.
+  const revealed = useRef<((top: number) => void) | null>(null);
+  useLayoutEffect(() => {
+    if (!find || !disclosure?.long || revealed.current === find.onPosition) return;
+    revealed.current = find.onPosition;
+    if (!disclosure.expanded) store.write(id, { ...disclosure, expanded: true });
+  }, [disclosure, find, id, store]);
   // The quote and the comment wrap independently. A single disclosure opens
   // both. Ignore delayed probes for a recycled row or a different text size.
   const probes = useRef<{ measurement: Measurement; note?: boolean; reference?: boolean } | null>(null);
