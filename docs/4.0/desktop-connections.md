@@ -26,6 +26,14 @@ In direct OpenClaw setup, keep both credentials masked. Turn off autofill for a 
 
 **Phone** done. **Desktop** done for issuing tickets and showing the comparison digits. See the shared sample above. **Web** not applicable because a browser cannot redeem a phone enrollment ticket.
 
+### Connecting a phone from the desktop (2026-12-15)
+
+- Show the selected Agent names and projects. Switching to individual pairing preserves the computer selection. Never pick the first item of a group for the user. If a selection becomes unavailable, explain the reason and offer to remove it or return to device setup. Never add an Agent on refresh. Bind future sync consent to the original set and require all eligible connections.
+- Scan the computer QR or explicitly copy the complete `CKD1-` code. Its six digits only compare the screens. Individual invitations keep their own optional input code and expiry. A QR-only invitation offers scanning alone.
+- Hide the QR and copy action while the local service is unreachable or a selected connection is unavailable. Remove them after a matching phone joins. Keep the check digits until that session ends. The phone reports individual results. Retrying after a joined session starts with an empty selection so successful connections are not preselected. An unscanned expiry keeps the selection. Both require a separate action to generate another code. A connection generation change returns to device setup. Never infer a successful claim, issue a replacement or replay a failed claim automatically.
+
+Desktop done. Phone already supports the computer review and individual invitation paths. Web is not applicable because only the local desktop owner can issue phone invitations.
+
 ### Remaining gaps
 
 - Individual Registry revocation remains separate. Temporary shares and older computer tickets do not upgrade silently. Re-pair explicitly for sync.

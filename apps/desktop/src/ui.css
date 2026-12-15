@@ -1844,10 +1844,10 @@ dialog::backdrop {
 dialog.stable {
   height: min(566px, 87dvh);
 }
-dialog.stable:has(.deviceLinks) {
+dialog.stable:has(.connectionScroll) {
   height: auto;
 }
-.stable .inner:has(.deviceLinks) {
+.stable .inner:has(.connectionScroll) {
   max-height: calc(88dvh - 2px);
 }
 .stable .inner {
