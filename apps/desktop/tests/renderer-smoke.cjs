@@ -356,6 +356,26 @@ if (!process.versions.electron) {
         button.contains(document.elementFromPoint(rect.left + x * rect.width, rect.top + rect.height / 2)));
     })()`));
     await script("window.chatColumn.style.width = ''");
+    // A work record hides the inbox on ordinary laptop screens. The very
+    // next character after the shortcut belongs to Search, even before RAF.
+    for (const modifier of ['ctrlKey', 'metaKey']) {
+      await script("window.timeline.querySelector('.workReceipt button').click()");
+      await until("document.activeElement?.closest('.record') && !window.inboxSearch.offsetWidth");
+      const result = await script(`(() => {
+        const editor = document.querySelector('.composer textarea');
+        editor.focus();
+        const press = (ime) => editor.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'k', ${modifier}: true, bubbles: true, cancelable: true, ...ime
+        }));
+        const composing = press({ isComposing: true }) && press({ keyCode: 229 }) && document.activeElement === editor;
+        const handled = !press({});
+        return [composing, handled, document.activeElement === window.inboxSearch, editor.value];
+      })()`);
+      assert.deepEqual(result, [true, true, true, 'next']);
+      await until("!document.querySelector('.record') && document.activeElement === window.inboxSearch");
+    }
+    assert.equal(sends, 1);
+    console.log('Desktop renderer: work records yield to inbox search before typing without disturbing the draft');
     await script("document.querySelector('.roster [aria-label=排序和筛选]').click()");
     await until("!!document.querySelector('.inboxOptions [role=switch]')?.checked");
     await script(`

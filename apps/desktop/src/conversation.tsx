@@ -3,9 +3,11 @@ import {
   useState,
   useRef,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useSyncExternalStore,
   type ReactNode,
+  type Ref,
 } from 'react';
 import {
   Pin,
@@ -160,6 +162,7 @@ export function Conversation({
   newChat,
   switchChat,
   focusRequest,
+  closeRecord,
   local,
   write,
   machine,
@@ -186,6 +189,7 @@ export function Conversation({
   newChat?: () => void;
   switchChat?: () => void;
   focusRequest?: { request: number; review: boolean };
+  closeRecord?: Ref<() => void>;
   local: boolean;
   write: boolean;
   machine: string;
@@ -268,6 +272,7 @@ export function Conversation({
   // The work record follows one turn by every identity its rows are known by.
   const recordPin = useRef<Set<string>>(new Set());
   const [recording, setRecording] = useState(0);
+  useImperativeHandle(closeRecord, () => () => setRecording(0), []);
   const [joining, join] = useState<string>();
   const [pageError, setPageError] = useState('');
   const [loadingPage, setLoadingPage] = useState(false);
