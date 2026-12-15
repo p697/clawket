@@ -1700,6 +1700,23 @@ describe('ThreadScreen connection container', () => {
     expect(mockThreadViewProps?.capabilities.chat).toBe(false);
   });
 
+test('reserves the first draft for incoming shares, shortcuts, and the focused destination', async () => {
+  const base = createNavigationProps();
+  const choose = jest.fn();
+  Object.assign(mockController, { chooseStarter: choose, input: '', draftReady: true, listData: [] });
+  const view = render(<ThreadScreen {...base} />);
+  await waitFor(() => expect(mockThreadViewProps?.onChooseStarter).toBe(choose));
+  for (const next of [{ shareId: 'shared' }, { shortcut: 'chat' as const }, { composerDraft: { id: 'draft', text: 'Keep me' } }]) {
+    view.rerender(<ThreadScreen {...base} route={{ ...base.route, params: { ...base.route.params, ...next } }} />);
+    expect(mockThreadViewProps?.onChooseStarter).toBeUndefined();
+  }
+  mockFocused = false;
+  view.rerender(<ThreadScreen {...base} />);
+  expect(mockThreadViewProps?.onChooseStarter).toBeUndefined();
+  expect(choose).not.toHaveBeenCalled();
+  expect(mockController.onSend).not.toHaveBeenCalled();
+});
+
 test.each(['openclaw', 'hermes'] as const)('%s install draft waits for hydration, preserves text and never sends', async (backend) => {
   const base = createNavigationProps();
   adapter.capabilities = { ...CAPABILITY_MATRIX[backend] };

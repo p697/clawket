@@ -74,6 +74,16 @@ import { PacedBubble, type StreamSeed } from './stream';
 import { buildTurns, findTurn, type Turn } from './work';
 import { LiveWork, WorkRecord } from './work-record';
 import type { WorkLayout } from './timeline-rows';
+import { canFillStarter, conversationStarters } from '../../mobile/src/chat/conversation-starters';
+import { t as chatText } from './copy';
+
+const starters = conversationStarters(chatText);
+const roomForStarter = (draft: Draft) =>
+  canFillStarter({
+    text: draft.text,
+    hasAttachments: !!draft.image,
+    pendingDelivery: !!(draft.pending || draft.queuedText || unresolved(draft)),
+  });
 
 export const Avatar = ({ agent }: { agent: Agent }) => (
   <span className={'avatar ' + agent.backend}>
@@ -1006,20 +1016,13 @@ export function Conversation({
                 </span>
                 <h2>{canWrite && !queue ? '和 ' + names[agent.backend] + ' 聊聊' : '还没有消息'}</h2>
                 {canWrite && !queue && !changed && !unknown && !agent.issue && !blocked && (
-                  <div className="starters" hidden={!!(draft.text || draft.image)}>
-                    <p>选一句放进输入框，编辑后再发送。</p>
-                    {['你能帮我做什么？', '帮我整理一个计划'].map((text) => (
+                  <div className="starters" hidden={!roomForStarter(draft)}>
+                    <p>{starters.hint}</p>
+                    {starters.messages.map((text) => (
                       <button
                         key={text}
                         onClick={() => {
-                          const current = drafts.get(key);
-                          if (
-                            current?.text ||
-                            current?.image ||
-                            current?.pending ||
-                            (current && unresolved(current))
-                          )
-                            return;
+                          if (!roomForStarter(drafts.get(key) ?? blank)) return;
                           edit({ text });
                           input.current?.focus({ preventScroll: true });
                         }}

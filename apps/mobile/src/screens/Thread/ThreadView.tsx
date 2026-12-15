@@ -9,6 +9,7 @@ import { IPAD_CHAT_MAX_WIDTH } from '../../utils/ipad-layout';
 import { useReplyEntranceDelay } from '../../chat/useReplyEntranceDelay';
 import { messageTextRaise } from '../../chat/textCentering';
 import { SessionPreviewNotice, SessionPreviewFooter } from './components/SessionPreviewNotice';
+import { ThreadStarters } from './components/ThreadStarters';
 import { useUiThreadFollow, type UiThreadFollow } from './useUiThreadFollow';
 import { useChatGeometryQa } from './useChatGeometryQa';
 import { ChatGeometryQaCell } from './ChatGeometryQaCell';
@@ -360,6 +361,7 @@ export type ThreadViewProps = Readonly<{
   runCards?: ReadonlyArray<ThreadRunCard>;
   locale?: string;
   input: string;
+  onChooseStarter?: (text: string) => void;
   selectedSkill?: React.ReactNode;
   pendingQuestions?: React.ReactNode;
   /** An Agent question waits above the composer; it takes the work dock's place. */
@@ -511,6 +513,7 @@ export function ThreadView({
   runCards = EMPTY_RUN_CARDS,
   locale,
   input,
+  onChooseStarter,
   selectedSkill,
   pendingQuestions,
   questionPending = false,
@@ -715,6 +718,11 @@ export function ThreadView({
   const canCancel = capabilities.abort && Boolean(onCancel);
   const timelineClearance = Space.lg;
   const timelineTopClearance = headerHeight + Space.lg;
+  const starter = capabilities.chat && !isCronSession && !readOnlyFooter && !sessionPreview
+    && !keyboardVisible && !composerExpanded && !selectedSkill && !pendingAttachments.length && !input
+    && !isRunning && !sendInFlight && !waitingForYou && !questionPending && !sendFailure
+    && !onReviewRuntimeSettings && voiceState === 'idle' && !loadingMoreHistory && !historyLoadMoreError
+    && !historyPagingBlocked && !loaderPhase ? onChooseStarter : undefined;
   const [selectedRun, setSelectedRun] = useState<ThreadRunCard | null>(null);
   const [calendarDay, setCalendarDay] = useState(() => localDayNumber(Date.now()));
   useEffect(() => {
@@ -1709,11 +1717,14 @@ export function ThreadView({
               {state.kind === 'empty' && timelineItems.length === 0 ? (
                 <Animated.View
                   testID={`${testID}-empty`}
-                  pointerEvents="none"
+                  pointerEvents={starter ? 'box-none' : 'none'}
                   exiting={reduceMotion ? undefined : EMPTY_HINT_EXIT}
                   style={[styles.emptyHint, { paddingTop: timelineTopClearance }]}
                 >
-                  <ServicePill label={copy.formatEmpty(agentName)} numberOfLines={3} />
+                  {starter ? (
+                    <ThreadStarters key={historyScope ?? sessionKey} onChoose={starter}
+                      fallback={copy.formatEmpty(agentName)} wallpaper={wallpaperActive} />
+                  ) : <ServicePill label={copy.formatEmpty(agentName)} numberOfLines={3} />}
                 </Animated.View>
               ) : null}
             </>

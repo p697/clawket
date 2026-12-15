@@ -1,4 +1,7 @@
 {
+  "Pick a suggestion to edit before sending.": "문구를 선택하고 보내기 전에 수정하세요.",
+  "What can you help me with?": "어떤 도움을 줄 수 있어?",
+  "Help me make a plan": "계획을 세우는 걸 도와줘",
   "Your computer received the message, but execution is unconfirmed. Check the conversation before retrying.": "컴퓨터가 메시지를 받았지만 실행 상태는 확인되지 않았습니다. 다시 보내기 전에 대화를 확인하세요.",
   "Send unconfirmed": "전송 결과 미확인",
   "Scroll to bottom": "맨 아래로 이동",

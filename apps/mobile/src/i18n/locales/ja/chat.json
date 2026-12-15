@@ -1,4 +1,7 @@
 {
+  "Pick a suggestion to edit before sending.": "一つ選んで、送信前に編集できます。",
+  "What can you help me with?": "どんなことを手伝える？",
+  "Help me make a plan": "一緒に計画を立てて",
   "Your computer received the message, but execution is unconfirmed. Check the conversation before retrying.": "パソコンはメッセージを受信しましたが、実行状況は未確認です。再送する前に会話を確認してください。",
   "Send unconfirmed": "送信結果を確認できません",
   "Scroll to bottom": "一番下へ",
