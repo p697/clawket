@@ -8,15 +8,15 @@ import { Button } from '../ui/Button';
 import { useAppTheme } from '../../theme';
 import { FontSize, FontWeight, LineHeight, Radius, Space } from '../../theme/tokens';
 
-export function ReplyFailureSheet({ visible, summary, details, onClose, onDismiss }: {
-  visible: boolean; summary: string; details: string; onClose: () => void; onDismiss: () => void;
+export function ReplyFailureSheet({ visible, title, summary, details, onClose, onDismiss }: {
+  visible: boolean; title?: string; summary: string; details: string; onClose: () => void; onDismiss: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation(['chat', 'common']);
   const { theme } = useAppTheme();
   const [copied, setCopied] = useState(false);
   useEffect(() => { setCopied(false); }, [visible, details]);
   return <Sheet testID="reply-failure-details" visible={visible} onClose={onClose}
-    title={t('Reply failed')} closeAccessibilityLabel={t('Close', { ns: 'common' })} snapPoints={['68%', '92%']}>
+    title={title ?? t('Reply failed')} closeAccessibilityLabel={t('Close', { ns: 'common' })} snapPoints={['68%', '92%']}>
     <BottomSheetScrollView testID="reply-failure-scroll" contentContainerStyle={{ paddingHorizontal: Space.lg, paddingBottom: Space.lg, gap: Space.lg }}>
       <Text style={{ color: theme.colors.ink, fontSize: FontSize.body, lineHeight: LineHeight.body, fontWeight: FontWeight.semibold }}>{summary}</Text>
       <View style={{ backgroundColor: theme.colors.surface, borderRadius: Radius.card, padding: Space.md }}>

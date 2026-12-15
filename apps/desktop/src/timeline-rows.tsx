@@ -21,7 +21,7 @@ import { PacedBubble, type StreamSeed } from './stream';
 import { startsWithHeading } from '../../mobile/src/chat/streamMarkdown';
 import { THREAD_TIME_GAP_MS, formatThreadTimestamp } from '../../mobile/src/screens/Thread/timestamps';
 import { QUOTE_PREVIEW_LINES, quotedMessage } from '../../mobile/src/chat/messageQuote';
-import { t } from './copy';
+import { t, unconfirmedSendLabel } from './copy';
 import { timeLineBefore, type TimeCursor } from './rhythm';
 import type { Turn } from './work';
 import { WorkReceipt } from './work-record';
@@ -468,7 +468,7 @@ export const TimelineRows = memo(function TimelineRows({
                   {delivery === 'sending' ? (
                     <Clock3 aria-label="正在发送" />
                   ) : delivery !== 'sent' ? (
-                    <CloudOff aria-label={delivery === 'rejected' ? '未发送' : '发送待确认'} />
+                    <CloudOff aria-label={delivery === 'rejected' ? '未发送' : unconfirmedSendLabel} />
                   ) : (
                     <Check aria-label="已发送" />
                   )}

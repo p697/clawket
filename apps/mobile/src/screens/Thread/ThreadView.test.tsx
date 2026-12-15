@@ -22,7 +22,7 @@ import { Keyboard } from 'react-native';
 import { CAPABILITY_MATRIX, type Capabilities } from '@clawket/agent-protocol';
 import { builtInAccents } from '../../theme/accents';
 import { buildTheme } from '../../theme/theme';
-import { ControlSize, FontSize, Motion, Radius, Space } from '../../theme/tokens';
+import { ControlSize, FontSize, HitSize, Motion, Radius, Space } from '../../theme/tokens';
 import { DEFAULT_CHAT_APPEARANCE } from '../../features/chat-appearance/defaults';
 import { resolveChatChromeAppearance } from '../../features/chat-appearance/resolver';
 import { CHAT_PHOTO_SERVICE, chatWallpaperDriftScrims, chatWallpaperPalettes } from '../../theme/chat-wallpaper';
@@ -1219,6 +1219,125 @@ describe('ThreadView', () => {
     expect(flattenStyle(view.getByTestId('thread-screen-composer-primary-surface').props.style).opacity).toBe(1);
     fireEvent.press(primary());
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['light', 'dark'] as const)('lets me inspect one %s uncertain send and keep typing without repeating its status', scheme => {
+    mockScheme = scheme;
+    mockAccent = 'mono';
+    mockReducedMotion = scheme === 'dark';
+    const dimensions = jest.spyOn(require('react-native'), 'useWindowDimensions')
+      .mockReturnValue({ width: 320, height: 568, scale: 2, fontScale: 2 });
+    const pending: UiMessage = { id: 'first', role: 'user', text: 'Check the market', sendUncertain: true };
+    const detail = 'This message may have arrived. Check the chat before sending it again.';
+    const props = createProps({
+      messages: [pending], sendFailure: detail, sendReceiptMessageId: pending.id,
+      sendFailureDetails: 'Connection ended before acknowledgement', input: 'Next draft',
+    });
+    try {
+      const view = render(<ThreadView {...props} />);
+      const composer = view.getByTestId('thread-screen-composer-input');
+      const caption = () => view.getByTestId('thread-unconfirmed-first');
+      expect(view.getAllByLabelText('Send unconfirmed')).toHaveLength(1);
+      expect(view.getByTestId('thread-meta-first-status', { includeHiddenElements: true }).props).toMatchObject({
+        accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants',
+      });
+      expect(view.getByTestId('thread-message-first').props.accessibilityLabel).toBe(pending.text);
+      expect(view.queryByTestId('thread-screen-send-error')).toBeNull();
+      expect(caption().props.accessibilityRole).toBe('button');
+      expect(caption().props.accessibilityState.expanded).toBe(false);
+      expect(flattenStyle(caption().props.style)).toMatchObject({ minHeight: HitSize.md, maxWidth: '100%' });
+      const label = view.getByText('Send unconfirmed');
+      expect(label.props.numberOfLines).toBeUndefined();
+      expect(flattenStyle(label.props.style).flexShrink).toBe(1);
+      expect(view.queryByText(detail)).toBeNull();
+      fireEvent.press(caption());
+      expect(caption().props.accessibilityState.expanded).toBe(true);
+      expect(view.getAllByText(detail)).toHaveLength(1);
+      const note = view.getByTestId('thread-unconfirmed-note-first');
+      if (mockReducedMotion) expect(note.props.entering).toBeUndefined();
+      else expect(note.props.entering.durationMs).toBe(Motion.duration.fast);
+      fireEvent.press(caption());
+      expect(view.queryByText(detail)).toBeNull();
+      expect(view.getByTestId('thread-screen-composer-input')).toBe(composer);
+      expect(composer.props.editable).toBe(true);
+      expect(view.getByTestId('thread-screen-composer-primary').props.accessibilityState.disabled).toBe(false);
+      fireEvent.press(caption());
+      fireEvent.press(view.getByTestId('thread-unconfirmed-details-first'));
+      expect(view.getByTestId('reply-failure-details').props.title).toBe('Details');
+      expect(view.getByTestId('reply-failure-diagnostic').props.children).toBe(props.sendFailureDetails);
+      view.rerender(<ThreadView {...props} sessionPreview={{ hasHiddenHistory: true, onMain: jest.fn(), onUpgrade: jest.fn() }} />);
+      expect(view.queryByTestId('reply-failure-diagnostic')).toBeNull();
+      expect(view.queryByTestId('thread-unconfirmed-details-first')).toBeNull();
+      expect(view.queryByTestId('thread-screen-send-error')).toBeNull();
+      view.rerender(<ThreadView {...props} messages={[{ ...pending, sendUncertain: false }]} />);
+      expect(view.queryByTestId('thread-screen-send-error')).toBeNull();
+      expect(view.queryByTestId('thread-unconfirmed-first')).toBeNull();
+      expect(view.queryByTestId('reply-failure-diagnostic')).toBeNull();
+      expect(props.onChangeInput).not.toHaveBeenCalled();
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(props.onRetry).not.toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      dimensions.mockRestore();
+    }
+  });
+
+  it('keeps a recorded receipt on its own message across similar sends and removes the caption on an exact update', () => {
+    const pending: UiMessage = { id: 'original', role: 'user', text: 'Same', sendUncertain: true, idempotencyKey: 'old' };
+    const newest: UiMessage = { id: 'new', role: 'user', text: 'Same', idempotencyKey: 'new' };
+    const reply: UiMessage = { id: 'answer', role: 'assistant', text: 'Done' };
+    const props = createProps({ messages: [reply, newest, pending], runAcknowledged: true, input: 'Another draft' });
+    const view = render(<ThreadView {...props} />);
+    fireEvent.press(view.getByTestId('thread-unconfirmed-original'));
+    expect(view.getByTestId('thread-meta-new-status').props.accessibilityLabel).toBe('Delivered');
+    expect(view.queryByTestId('thread-unconfirmed-new')).toBeNull();
+    const recorded = { ...pending, bridgeRecordedRunId: 'recorded' };
+    const detail = 'Your computer received this message. It’s unclear whether the Agent started working on it. Check progress before sending again.';
+    view.rerender(<ThreadView {...props} messages={[reply, newest, recorded]} sendReceiptMessageId="original" sendFailure={detail} />);
+    expect(view.getAllByLabelText('Computer received it · Progress unknown')).toHaveLength(1);
+    expect(view.getAllByText(detail)).toHaveLength(1);
+    expect(view.queryByText('Send unconfirmed')).toBeNull();
+    expect(view.queryByTestId('thread-screen-send-error')).toBeNull();
+    expect(view.queryByTestId('thread-unconfirmed-details-original')).toBeNull();
+    view.rerender(<ThreadView {...props} messages={[reply, newest, { ...pending, sendUncertain: false }]} />);
+    expect(view.queryByTestId('thread-unconfirmed-original')).toBeNull();
+    expect(view.queryByText(detail)).toBeNull();
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(props.onChangeInput).not.toHaveBeenCalled();
+  });
+
+  it('resets disclosure state on a recycled row or a different connection with the same conversation and id', () => {
+    const one: UiMessage = { id: 'one', role: 'user', text: 'First', sendUncertain: true };
+    const two: UiMessage = { id: 'two', role: 'user', text: 'Next', sendUncertain: true };
+    const props = createProps({ messages: [two, one], historyScope: 'before' });
+    mockRecycledTimelineMessageId = one.id;
+    const view = render(<ThreadView {...props} />);
+    fireEvent.press(view.getByTestId('thread-unconfirmed-one'));
+    expect(view.getByTestId('thread-unconfirmed-note-one')).toBeTruthy();
+    mockRecycledTimelineMessageId = two.id;
+    view.rerender(<ThreadView {...props} messages={[two, one]} />);
+    expect(view.getByTestId('thread-unconfirmed-two').props.accessibilityState.expanded).toBe(false);
+    fireEvent.press(view.getByTestId('thread-unconfirmed-two'));
+    view.rerender(<ThreadView {...props} historyScope="after" />);
+    expect(view.getByTestId('thread-unconfirmed-two').props.accessibilityState.expanded).toBe(false);
+  });
+
+  it('keeps the uncertain caption outside an attachment album and independent from a newer failure and the paused queue', () => {
+    const image: UiMessage = { id: 'image', role: 'user', text: '', imageUris: ['file://one.jpg'], sendUncertain: true };
+    const held: UiMessage = { id: 'held', role: 'user', text: 'Hold', delivery: 'held' };
+    const props = createProps({ messages: [held, image], sendFailure: 'Message too large to send' });
+    const view = render(<ThreadView {...props} />);
+    expect(view.getByTestId('thread-screen-send-error')).toBeTruthy();
+    expect(view.getByText('Not sent · tap to review')).toBeTruthy();
+    expect(view.queryByTestId('thread-unconfirmed-held')).toBeNull();
+    expect(view.getByTestId('thread-meta-image-status', { includeHiddenElements: true }).props.accessible).toBe(false);
+    expect(view.queryByTestId('thread-bubble-image')).toBeNull();
+    expect(within(view.getByTestId('thread-message-image')).queryByTestId('thread-unconfirmed-image')).toBeNull();
+    fireEvent.press(view.getByTestId('thread-unconfirmed-image'));
+    expect(props.onOpenAttachments).not.toHaveBeenCalled();
+    fireEvent.press(view.getByLabelText('Photo 1 of 1'));
+    expect(props.onOpenAttachments).toHaveBeenCalledWith(image, 0);
+    expect(props.onSend).not.toHaveBeenCalled();
   });
 
   it('marks the user’s own messages with Telegram-style delivery glyphs', () => {

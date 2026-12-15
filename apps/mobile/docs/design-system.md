@@ -455,7 +455,7 @@ For a previously connected chat, use the existing HeaderPill subtitle (“Reconn
 
 ### Unconfirmed sends
 
-A prompt acknowledgement failure keeps one original bubble with a neutral `CircleAlert` delivery glyph and the localized “Send unconfirmed” accessibility status. It must not receive a sent/delivered check based on unrelated subsequent activity. The existing failure banner provides details; the composer stays available for a new draft without automatically duplicating the failed text. This is a connection-scoped recovery record across navigation, not an automatic retry queue. Cached messages retain the uncertainty marker. Healthy foreground health probes do not present a reconnecting banner or disable sending.
+For [send recovery](../../../docs/4.0/desktop-web.md#发送与重连), retain the original bubble and `CircleAlert` glyph. A trailing disclosure below the message or album owns the visible and spoken status. Its 44-point minimum target grows with the translated label and text size. Expanding it reveals guidance and any available diagnostics. Keep the caption outside the long-press clone and stop the fade under reduced motion. Named refusals and unrelated errors keep their own banner. Preserve the editable draft and the connection-scoped recovery record across navigation. Healthy foreground probes leave sending available without a reconnecting banner.
 
 ### Identity form and Agent files — September 16
 

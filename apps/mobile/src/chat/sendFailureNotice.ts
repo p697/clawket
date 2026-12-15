@@ -8,6 +8,14 @@ export function localizeSendFailure(
   details: string | null | undefined,
   t: (key: string, options: { ns: 'chat' }) => string,
 ): string {
+  return localizeSendRefusal(details, t) ?? t('Sending failed. Check the conversation before trying again.', { ns: 'chat' });
+}
+
+/** Only an exact Bridge notice earns its own, immediately actionable banner. */
+export function localizeSendRefusal(
+  details: string | null | undefined,
+  t: (key: string, options: { ns: 'chat' }) => string,
+): string | undefined {
   switch (details) {
     case 'This conversation is in use by Codex on your computer. Send again when it is idle there.':
     case 'This conversation is controlled by another Codex process. Continue there or release it before trying again.':
@@ -23,6 +31,6 @@ export function localizeSendFailure(
     case 'Codex Desktop is unavailable. Open it on your computer to continue this conversation.':
       return t('This conversation cannot be continued from the phone yet. Update Clawket on your computer, or open Codex there.', { ns: 'chat' });
     default:
-      return t('Sending failed. Check the conversation before trying again.', { ns: 'chat' });
+      return undefined;
   }
 }

@@ -4,7 +4,8 @@ import { sameLiveToolCall, withToolMessage } from './liveToolMessages';
 import { hasBackendEcho, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
 import { deepSeekReplyFailureNotice } from "./agentSystemNotice";
 import { describeReplyFailure, sanitizeReplyFailure } from './reply-failure';
-import { localizeSendFailure } from './sendFailureNotice';
+import { localizeSendFailure, localizeSendRefusal } from './sendFailureNotice';
+import { unconfirmedSendCopy } from './send-confirmation';
 import { triggerRigidImpact, triggerSendHaptic, triggerSuccessHaptic, triggerWarningHaptic } from '../services/haptics';
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import {
@@ -296,7 +297,7 @@ export function useChatController({
   }, []);
   const [sendFailure, setSendFailureMessage] = useState<string | null>(null);
   const [sendFailureDetails, setSendFailureDetails] = useState<string | null>(null);
-  const uncertainFailureRef = useRef<{ scope: string | null; message: UiMessage } | null>(null);
+  const uncertainFailureRef = useRef<{ scope: string | null; message: UiMessage; specificReason?: boolean } | null>(null);
   const setSendFailure = useCallback((message: string | null) => {
     uncertainFailureRef.current = null;
     setSendFailureMessage(message);
@@ -761,7 +762,7 @@ export function useChatController({
       && (receiptNoticeRef.current?.scope !== messageQueue.scopeKey || receiptNoticeRef.current.identity !== recovered.idempotencyKey)) {
       receiptNoticeRef.current = { scope: messageQueue.scopeKey, identity: recovered.idempotencyKey };
       uncertainFailureRef.current = { scope: messageQueue.scopeKey, message: recovered };
-      setSendFailureMessage(t('Your computer received the message, but execution is unconfirmed. Check the conversation before retrying.'));
+      setSendFailureMessage(unconfirmedSendCopy(t, true).detail);
       setSendFailureDetails(null);
     }
     if (failure?.scope === messageQueue.scopeKey && hasBackendEcho(history.messages, failure.message)) {
@@ -775,7 +776,8 @@ export function useChatController({
       if (messageQueue.scopeKey && failure.message.idempotencyKey) {
         receiptNoticeRef.current = { scope: messageQueue.scopeKey, identity: failure.message.idempotencyKey };
       }
-      setSendFailureMessage(t('Your computer received the message, but execution is unconfirmed. Check the conversation before retrying.'));
+      if (failure.specificReason) uncertainFailureRef.current = { scope: failure.scope, message: failure.message };
+      setSendFailureMessage(unconfirmedSendCopy(t, true).detail);
       setSendFailureDetails(null);
     }
   }, [history.messages, messageQueue.scopeKey, uncertainSends, sendFailure, setSendFailure, t]);
@@ -2984,8 +2986,9 @@ export function useChatController({
           rememberUncertainSend(sourceQueue.scopeKey, uiMsg);
           if (messageQueueRef.current.scopeKey !== sourceQueue.scopeKey) return;
           const details = sanitizeReplyFailure(error instanceof Error ? error.message : String(error ?? ''));
-          setSendFailure(localizeSendFailure(details, t));
-          uncertainFailureRef.current = { scope: sourceQueue.scopeKey, message: uiMsg };
+          const reason = localizeSendRefusal(details, t);
+          setSendFailure(reason ?? unconfirmedSendCopy(t).detail);
+          uncertainFailureRef.current = { scope: sourceQueue.scopeKey, message: uiMsg, specificReason: Boolean(reason) };
           setSendFailureDetails(details || null);
           // Preserve one recoverable bubble; refilling the composer invites duplicate sends.
         });
@@ -3907,14 +3910,20 @@ export function useChatController({
     composerRef.current?.focus();
   } : undefined;
 
+  const notice = uncertainFailureRef.current;
+  const previousChat = notice && notice.scope !== messageQueue.scopeKey;
   return {
     draftReady,
     chooseStarter,
     recoverableDraft,
     recoverLegacyDraft,
     connectionState,
-    sendFailure,
-    sendFailureDetails,
+    sendFailure: previousChat ? null : sendFailure,
+    sendFailureDetails: previousChat ? null : sendFailureDetails,
+    // Only the matching bubble can host the notice. Keep named refusals and
+    // preflight errors visible even when an older send is unresolved.
+    sendReceiptMessageId: notice && !previousChat && !notice.specificReason
+      ? notice.message.id : undefined,
     clearSendFailure: () => setSendFailure(null),
     input,
     setInput,

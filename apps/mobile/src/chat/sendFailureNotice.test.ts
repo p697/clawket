@@ -1,4 +1,4 @@
-import { localizeSendFailure } from './sendFailureNotice';
+import { localizeSendFailure, localizeSendRefusal } from './sendFailureNotice';
 
 const t = (key: string, options: { ns: 'chat' }) => `${options.ns}:${key}`;
 const generic = 'chat:Sending failed. Check the conversation before trying again.';
@@ -14,6 +14,7 @@ describe('localizeSendFailure', () => {
     ['Codex Desktop is unavailable. Open it on your computer to continue this conversation.', 'Update Clawket on your computer'],
   ])('names the reason for %s', (details, expected) => {
     const text = localizeSendFailure(details, t);
+    expect(localizeSendRefusal(details, t)).toBe(text);
     expect(text).toContain(expected);
     expect(text).not.toBe(generic);
   });
@@ -26,5 +27,6 @@ describe('localizeSendFailure', () => {
     'Prefix: A native task may still be running. Continue it on your computer.',
   ])('keeps the generic line for anything else (%s)', details => {
     expect(localizeSendFailure(details, t)).toBe(generic);
+    expect(localizeSendRefusal(details, t)).toBeUndefined();
   });
 });

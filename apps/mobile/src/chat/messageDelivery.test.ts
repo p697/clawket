@@ -11,6 +11,20 @@ describe('resolveUserMessageStatus', () => {
     expect(resolveUserMessageStatus({ messages, index: 0, unconfirmedIds: new Set(['usr_1']) })).toBe('sending');
   });
 
+  it('distinguishes a missing send acknowledgement from a recorded request, a held queue and a new reply', () => {
+    const messages = [
+      assistant('answer'),
+      user('newer'),
+      user('paused', { delivery: 'held', sendUncertain: true }),
+      user('saved', { sendUncertain: true, bridgeRecordedRunId: 'computer' }),
+      user('original', { sendUncertain: true }),
+      user('recipient', { sendUncertain: true, attribution: { channel: 'telegram', sender: { name: 'Aoi' } } }),
+    ];
+    expect([...resolveUserMessageStatuses({ messages, runAcknowledged: true })]).toEqual([
+      ['newer', 'delivered'], ['paused', 'held'], ['saved', 'uncertain'], ['original', 'uncertain'],
+    ]);
+  });
+
   it('reports sent once the backend accepted the prompt and nothing answered yet', () => {
     const messages = [user('usr_1')];
     expect(resolveUserMessageStatus({ messages, index: 0, unconfirmedIds: new Set() })).toBe('sent');

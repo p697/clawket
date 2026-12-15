@@ -1055,7 +1055,20 @@ describe('useChatController contract', () => {
     expect(modelPickerHookMock.requirePermissionsConfirmation).not.toHaveBeenCalled();
     expect(result.current.listData.find(message => message.text === 'Unknown result')?.sendUncertain).toBe(true);
     expect(result.current.listData.find(message => message.text === 'Unknown result')?.delivery).not.toBe('held');
-    expect(result.current.sendFailure).toBe('Sending failed. Check the conversation before trying again.');
+    expect(result.current.sendFailure).toBe('This message may have arrived. Check the chat before sending it again.');
+    expect(result.current.sendReceiptMessageId).toBe(result.current.listData.find(message => message.text === 'Unknown result')?.id);
+  });
+
+  it('keeps a named computer refusal visible independently of the recoverable message', async () => {
+    const adapter = createAdapter('ready', 'codex');
+    adapter.prompt.mockRejectedValue(new Error('This conversation is in use by Codex on your computer. Send again when it is idle there.'));
+    const { result } = renderHook(() => useChatController({ adapter: adapter as any, debugMode: false, showAgentAvatar: true } as any));
+    await act(async () => { result.current.setInput('Keep the rejection reason'); });
+    await act(async () => { result.current.onSend(); await Promise.resolve(); });
+    expect(result.current.sendFailure).toBe('This conversation is in use on your computer. Send again when it is idle there.');
+    expect(result.current.sendReceiptMessageId).toBeUndefined();
+    expect(result.current.listData.filter(message => message.sendUncertain)).toHaveLength(1);
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a late explicit rejection in the original held outbox without changing a different session draft', async () => {
@@ -1094,8 +1107,34 @@ describe('useChatController contract', () => {
     expect(result.current.listData.filter((message) => message.text === 'Original draft')).toHaveLength(1);
     expect(result.current.listData.find((message) => message.text === 'Original draft')?.sendUncertain).toBe(true);
     expect(result.current.isSending).toBe(false);
-    expect(result.current.sendFailure).toBe('Sending failed. Check the conversation before trying again.');
+    expect(result.current.sendFailure).toBe('This message may have arrived. Check the chat before sending it again.');
+    expect(result.current.sendReceiptMessageId).toBe(result.current.listData.find(message => message.text === 'Original draft')?.id);
+    expect(result.current.sendFailureDetails).toBe('Private backend response');
     expect(historyMock.messages.some((message) => message.text.includes('Private backend response'))).toBe(false);
+  });
+
+  it('hides an old receipt and diagnostics on another computer with the same session key', async () => {
+    const first = createAdapter('ready');
+    first.prompt.mockRejectedValue(new Error('Diagnostic from first computer'));
+    const second = createAdapter('ready');
+    second.connection.id = 'second-computer';
+    const { result, rerender } = renderHook((adapter: typeof first) => useChatController({
+      adapter: adapter as any, debugMode: false, showAgentAvatar: true,
+    } as any), { initialProps: first });
+    await act(async () => { result.current.setInput('Only on first'); });
+    await act(async () => { result.current.onSend(); await Promise.resolve(); });
+    expect(result.current.sendReceiptMessageId).toBeTruthy();
+    expect(result.current.sendFailureDetails).toBe('Diagnostic from first computer');
+    historyMock.messages = [];
+    rerender(second);
+    expect(result.current.sendFailure).toBeNull();
+    expect(result.current.sendFailureDetails).toBeNull();
+    expect(result.current.sendReceiptMessageId).toBeUndefined();
+    expect(result.current.listData.some(message => message.text === 'Only on first')).toBe(false);
+    expect(second.prompt).not.toHaveBeenCalled();
+    rerender(first);
+    expect(result.current.listData.find(message => message.text === 'Only on first')?.sendUncertain).toBe(true);
+    expect(first.prompt).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a late send failure in the original session without changing the new draft', async () => {
