@@ -173,7 +173,7 @@ jest.mock('react-native', () => {
     ...require('../../../__mocks__/native-animated'),
     DynamicColorIOS: (variants: unknown) => ({ dynamic: variants }),
     AppState: { currentState: 'active', addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
-    Keyboard: { dismiss: jest.fn(), isVisible: jest.fn(() => false), addListener: jest.fn(() => ({ remove: jest.fn() })) },
+    Keyboard: { dismiss: jest.fn() },
     AccessibilityInfo: { announceForAccessibility: jest.fn() },
     I18nManager: { isRTL: false },
     KeyboardAvoidingView: host('NativeKeyboardAvoidingView'),
@@ -717,10 +717,11 @@ describe('ThreadView', () => {
     expect(view.queryByText('One')).toBeNull();
     expect(within(view.getByTestId('thread-outline-list')).getByText('Specific text.')).toBeTruthy();
     expect(view.getByText('Specific').props.style).toBeTruthy();
+    fireEvent.changeText(search(), '');
     fireEvent.press(view.getByText('Second'));
     expect(view.getByTestId('thread-outline-section').props.markdown).toBe('## Second\nSpecific text.');
     act(() => sheet().props.headerLeading.props.onPress());
-    expect(search().props.defaultValue).toBe('specific');
+    expect(search().props.defaultValue).toBe('');
     fireEvent.press(view.getByText('Second'));
     view.rerender(<ThreadView {...props} messages={[...props.messages, { id: 'older', role: 'user', text: 'Prepend' }]} />);
     const finish = sheet().props.onAfterClose;
@@ -731,7 +732,7 @@ describe('ThreadView', () => {
     fireEvent.press(view.getByTestId('thread-outline-locate'));
     act(() => finish());
     expect(mockScrollToIndex).toHaveBeenCalledWith({
-      index, animated: true, viewPosition: 0, viewOffset: -resolveThreadHeaderHeight(Space.xl) - Space.lg,
+      index, animated: false, viewPosition: 0, viewOffset: -resolveThreadHeaderHeight(Space.xl) - Space.lg,
     });
     expect(view.queryByTestId('thread-outline-sheet')).toBeNull();
     expect(props.onSend).not.toHaveBeenCalled();
@@ -747,10 +748,9 @@ describe('ThreadView', () => {
     expect(view.getByTestId('thread-outline-search-input').props.maxLength).toBe(256);
     fireEvent.changeText(view.getByTestId('thread-outline-search-input'), 'picnic');
     expect(view.getByLabelText('Search results 1')).toBeTruthy();
-    fireEvent.press(view.getByText('Second'));
-    expect(view.getByTestId('thread-outline-section').props.markdown).toBe('## Second\nMaps for Picnic.\n');
     const finish = view.getByTestId('thread-outline-sheet').props.onAfterClose;
-    fireEvent.press(view.getByTestId('thread-outline-locate'));
+    fireEvent.press(view.getByText('Second'));
+    expect(view.queryByTestId('thread-outline-section')).toBeNull();
     act(() => finish());
     const first = mockScrollToIndex.mock.calls[0][0];
     expect(first).toMatchObject({ animated: false, index: 0 });
@@ -771,35 +771,53 @@ describe('ThreadView', () => {
     expect(view.queryByTestId('thread-find-line', { includeHiddenElements: true })).toBeNull();
   });
 
-  it.each([false, true])('reveals a deep chapter hit once after the keyboard closes (reader already dragged: %s)', dragged => {
-    jest.useFakeTimers();
-    const keyboard = jest.mocked(Keyboard);
+  it('keeps search in its chat and steps both ways in the same reply without returning to its opening', async () => {
     const body = '![map](https://example.test/map.png)\n\n' + '河边'.repeat(180) + 'Meet the Lantern keeper.';
     const text = '## First\nLantern festival.\n## Second\n' + body;
-    const view = render(<ThreadView {...createProps({ chatFontSize: 20, messages: [{ id: 'answer', role: 'assistant', text }] })} />);
-    fireEvent.press(view.getByTestId('thread-screen-outline'));
-    fireEvent.changeText(view.getByTestId('thread-outline-search-input'), 'lantern');
-    expect(view.getByLabelText(/Second.*1 \/ 2$/)).toBeTruthy();
-    fireEvent.press(view.getByText('Second'));
-    const reader = () => view.getByTestId('thread-outline-reading');
-    const measure = view.getByTestId('thread-find-measure', { includeHiddenElements: true });
-    expect(measure.props.children.props.markdownStyle.paragraph.fontSize).toBe(20);
-    expect(measure.props.children.props.markdown).toContain('![](#)');
-    expect(measure.props.children.props.markdown).not.toContain('example.test');
-    expect(view.getByTestId('thread-outline-section').props.markdown).toContain(body);
-    act(() => {
-      measure.props.onLayout({ nativeEvent: { layout: { height: 832 } } });
-      reader().props.onLayout({ nativeEvent: { layout: { height: 410 } } });
-    });
-    keyboard.isVisible.mockReturnValueOnce(true);
-    act(() => reader().props.onContentSizeChange(350, 902));
-    expect(reader().props.contentOffset).toBeUndefined();
-    const [event, hide] = keyboard.addListener.mock.calls.at(-1)!;
-    expect(event).toBe('keyboardDidHide');
-    if (dragged) act(() => reader().props.onScrollBeginDrag());
-    act(() => { hide({} as never); jest.advanceTimersByTime(20); });
-    expect(reader().props.contentOffset).toEqual(dragged ? undefined : { x: 0, y: 492 });
-    expect(mockScrollToIndex).not.toHaveBeenCalled();
+    const props = createProps({ historyScope: 'a', input: 'Tea', chatFontSize: 20, messages: [{ id: 'answer', role: 'assistant', text }] });
+    const view = render(<ThreadView {...props} />);
+    const open = () => fireEvent.press(view.getByTestId('thread-screen-outline'));
+    const search = () => view.getByTestId('thread-outline-search-input');
+    const pick = () => {
+      const finish = view.getByTestId('thread-outline-sheet').props.onAfterClose;
+      fireEvent.press(view.getByLabelText(/Second.*1 \/ 2$/));
+      act(() => finish());
+    };
+    open();
+    fireEvent.changeText(search(), 'lantern');
+    pick();
+    const measure = () => view.getByTestId('thread-find-measure', { includeHiddenElements: true });
+    expect(measure().props.children.props.markdownStyle.paragraph.fontSize).toBe(20);
+    expect(measure().props.children.props.markdown).toContain('![](#)');
+    expect(measure().props.children.props.markdown).not.toContain('example.test');
+    expect(view.getByTestId('thread-markdown-answer').props.markdown).toContain(body);
+    expect(mockScrollToIndex.mock.calls[0][0].animated).toBe(false);
+    await act(async () => measure().props.onLayout({ nativeEvent: { layout: { height: 832 } } }));
+    expect(mockScrollToIndex.mock.calls[1][0].animated).toBe(true);
+    expect(view.getByText('1 / 2')).toBeTruthy();
+    fireEvent.press(view.getByTestId('thread-find-earlier'));
+    expect(view.getByText('2 / 2')).toBeTruthy();
+    expect(mockScrollToIndex).toHaveBeenCalledTimes(2);
+    await act(async () => measure().props.onLayout({ nativeEvent: { layout: { height: 65 } } }));
+    expect(mockScrollToIndex).toHaveBeenCalledTimes(3);
+    expect(mockScrollToIndex.mock.calls[2][0].viewOffset).toBeLessThan(0);
+    fireEvent.press(view.getByTestId('thread-find-later'));
+    expect(view.getByText('1 / 2')).toBeTruthy();
+    fireEvent.press(view.getByTestId('thread-find-edit'));
+    expect(search().props.defaultValue).toBe('lantern');
+    pick();
+    fireEvent.press(view.getByTestId('thread-find-close'));
+    expect(view.queryByTestId('thread-find-bar')).toBeNull();
+    open();
+    expect(search().props.defaultValue).toBe('');
+    fireEvent.changeText(search(), 'lantern');
+    pick();
+    view.rerender(<ThreadView {...props} historyScope="b" />);
+    expect(view.queryByTestId('thread-find-bar')).toBeNull();
+    open();
+    expect(search().props.defaultValue).toBe('');
+    expect(props.onChangeInput).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
   });
 
   it('honors read-only access and cancels delayed positioning for a locked or replaced source', async () => {

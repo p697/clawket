@@ -43,9 +43,14 @@ export function useOutlineLocation(options: Options) {
     const view = list.current;
     const index = rows.findIndex(row => isOutlineTarget(row, target));
     if (!view || !scope || index < 0) return;
+    const reuse = target.end > 0 && active.current?.scope === scope
+      && active.current.messageKey === target.messageKey && active.current.text === target.text;
     prepare();
-    observe({ kind: 'index_command', anchorIndex: index });
-    const first = view.scrollToIndex({ index, animated: !reduceMotion, viewPosition: 0, viewOffset: -clearance });
+    // Mount a deep target without scrolling past it and reversing direction.
+    // Stepping inside the same mounted reply only moves to the new line.
+    if (!reuse) observe({ kind: 'index_command', anchorIndex: index });
+    const first = reuse ? undefined
+      : view.scrollToIndex({ index, animated: !reduceMotion && target.start === 0, viewPosition: 0, viewOffset: -clearance });
     let measured = false;
     const next: OutlineLocation = { ...target, scope, onPosition(top) {
       if (measured || active.current !== next || !Number.isFinite(top)) return;
@@ -56,12 +61,12 @@ export function useOutlineLocation(options: Options) {
         // Leave short messages alone. For a deep hit keep a couple of lines of
         // context above it, including the section heading when it is nearby.
         const context = Space.xxl * 2;
-        if (top <= Math.max(context, view.getWindowSize().height - current.clearance - context)) return;
+        if (!reuse && top <= Math.max(context, view.getWindowSize().height - current.clearance - context)) return;
         const row = current.rows.findIndex(item => isOutlineTarget(item, target));
         if (row < 0) return;
         current.observe({ kind: 'index_command', anchorIndex: row });
         void view.scrollToIndex({ index: row, animated: !current.reduceMotion, viewPosition: 0,
-          viewOffset: top - context - current.clearance });
+          viewOffset: Math.max(0, top - context) - current.clearance });
       });
     } };
     active.current = next;

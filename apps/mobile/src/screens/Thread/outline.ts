@@ -1,4 +1,4 @@
-import { literalMatches, matchExcerpt, MAX_CHAT_MATCHES, type MatchExcerpt } from '../../chat/text-matches';
+import { literalMatches, matchExcerpt, MAX_CHAT_MATCHES, stepChatMatch, type MatchExcerpt } from '../../chat/text-matches';
 import { isIncomingParticipant, messageSenderLabel } from '../../chat/messageAttribution';
 import { nextFence } from '../../utils/markdown-fence';
 import type { ThreadTimelineItem } from './model';
@@ -119,12 +119,15 @@ export function findOutline(entries: readonly OutlineEntry[], query: string) {
   return { results, more: false };
 }
 
+export type OutlineSearch = Readonly<{ key: string; term: string; index: number; count: number; more: boolean }>;
+
 export type OutlineDestination = Readonly<{
   messageKey: string;
   text: string;
   start: number;
   end: number;
   label: string;
+  search?: OutlineSearch;
 }>;
 
 export function outlineExcerpt({ entry, at }: OutlineResult, term: string): (MatchExcerpt & { chapterBody: boolean }) | undefined {
@@ -135,14 +138,25 @@ export function outlineExcerpt({ entry, at }: OutlineResult, term: string): (Mat
   return { ...matchExcerpt(entry.source.slice(start), at - start, term.length), chapterBody: start > 0 };
 }
 
-export function outlineDestination(result: OutlineResult, term: string): OutlineDestination {
+export function outlineDestination(result: OutlineResult, term: string, position?: Pick<OutlineSearch, 'index' | 'count' | 'more'>): OutlineDestination {
   const { entry, at } = result;
   const { offset, text, messageKey, section, source, title } = entry;
   const start = offset + (section ? section.length - source.length : 0) + (at ?? 0);
   const end = start + (at === undefined ? (section ? title.length : 0) : term.length);
   const excerpt = outlineExcerpt(result, term);
   const label = excerpt ? excerpt.before + excerpt.hit + excerpt.after : title;
-  return { messageKey, text, start, end, label };
+  const search = term && position ? { key: result.key, term, ...position } : undefined;
+  return { messageKey, text, start, end, label, search };
+}
+
+// Refresh only on an explicit step. Keep no transcript index behind the chat
+// and never use an old array index after an earlier page or a new reply arrives.
+export function stepOutline(entries: readonly OutlineEntry[], selected: OutlineSearch, direction: 1 | -1) {
+  const { results, more } = findOutline(entries, selected.term);
+  const from = results.findIndex(row => row.key === selected.key);
+  if (from < 0) return;
+  const index = stepChatMatch(from, direction, results.length);
+  return outlineDestination(results[index], selected.term, { index, count: results.length, more });
 }
 
 export function isOutlineTarget(row: ThreadTimelineItem, target: OutlineDestination): boolean {

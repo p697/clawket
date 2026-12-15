@@ -1,6 +1,15 @@
-import { literalMatches, matchExcerpt } from './text-matches';
+import { chatMatchPosition, literalMatches, matchExcerpt, stepChatMatch } from './text-matches';
 
 describe('in-chat text matches', () => {
+  it('moves between newer and older hits with a shared wrap point and bounded count', () => {
+    expect(stepChatMatch(0, 1, 3)).toBe(1);
+    expect(stepChatMatch(0, -1, 3)).toBe(2);
+    expect(stepChatMatch(2, 1, 3)).toBe(0);
+    expect(stepChatMatch(0, -1, 0)).toBe(-1);
+    expect(chatMatchPosition(1, 3, false)).toBe('2 / 3');
+    expect(chatMatchPosition(499, 500, true)).toBe('500 / 500+');
+  });
+
   it('keeps raw UTF-16 offsets after emoji and characters with longer lowercase forms', () => {
     const text = 'İ 👩🏽‍💻 京都 / 京都';
     const find = literalMatches(' 京都 ');

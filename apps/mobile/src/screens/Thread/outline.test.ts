@@ -1,4 +1,4 @@
-import { chatOutline, findOutline, hasChatOutline, isOutlineTarget, outlineDestination, outlineExcerpt, readingReply, replyHeadings } from './outline';
+import { chatOutline, findOutline, hasChatOutline, isOutlineTarget, outlineDestination, outlineExcerpt, readingReply, replyHeadings, stepOutline } from './outline';
 import type { ThreadTimelineItem } from './model';
 import type { UiMessage } from '../../types/chat';
 
@@ -54,6 +54,17 @@ describe('local chat outline', () => {
     expect(findOutline(entries, ' ').results.map(result => result.entry)).toEqual(entries);
     const chapter = outlineDestination(findOutline(entries, '').results[1], '');
     expect(text.slice(chapter.start, chapter.end)).toBe('👩🏽‍💻 Map');
+  });
+
+  it('steps from stable occurrences as older and newer messages arrive and drops removed results', () => {
+    const reply = row('one', '午后散步，午后看书。');
+    const initial = chatOutline([reply], 'Kite', 'You');
+    const match = findOutline(initial, '午后').results[0];
+    const target = outlineDestination(match, '午后', { index: 0, count: 2, more: false });
+    const updated = chatOutline([row('old', '午后'), reply, row('new', '午后拍照')], 'Kite', 'You');
+    expect(stepOutline(updated, target.search!, 1)).toMatchObject({ messageKey: 'message:one', start: 0, search: { index: 2, count: 4 } });
+    expect(stepOutline(updated, target.search!, -1)).toMatchObject({ messageKey: 'message:new', start: 0 });
+    expect(stepOutline([], target.search!, -1)).toBeUndefined();
   });
 
   it('keeps the latest 500 occurrences across messages and reports overflow only if necessary', () => {

@@ -1,10 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BottomSheetFlatList, BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { Bookmark, MessageCircle, X } from 'lucide-react-native';
+import { Bookmark, ChevronDown, ChevronUp, MessageCircle, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
-import { MAX_CHAT_QUERY_LENGTH } from '../../../chat/text-matches';
+import { chatMatchPosition, MAX_CHAT_QUERY_LENGTH } from '../../../chat/text-matches';
 import { useChatPresentation, useConversationTheme } from '../../../components/chat/ChatPresentation';
 import {
   CHAT_MARKDOWN_BREAK_STRATEGY,
@@ -15,34 +15,36 @@ import {
 import { useMarkdownSelectionMenu } from '../../../components/chat/useMarkdownSelectionMenu';
 import { Button } from '../../../components/ui/Button';
 import { ChevronLeft, ChevronRight } from '../../../components/ui/DirectionalIcon';
+import { FloatingButton } from '../../../components/ui/FloatingButton';
 import { SearchInput } from '../../../components/ui/SearchInput';
 import { Sheet } from '../../../components/ui/Sheet';
 import { SheetHeaderButton } from '../../../components/ui/SheetHeaderButton';
 import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Radius, Space } from '../../../theme/tokens';
 import type { ThreadTimelineItem } from '../model';
 import {
-  chatOutline, findOutline, outlineDestination, outlineExcerpt, type OutlineDestination, type OutlineResult,
+  chatOutline, findOutline, outlineDestination, outlineExcerpt, type OutlineDestination, type OutlineResult, type OutlineSearch,
 } from '../outline';
-import { MarkdownHit } from './MarkdownHit';
 
 const SNAP_POINTS = ['62%', '92%'];
 
 type Props = Readonly<{
   rows: readonly ThreadTimelineItem[];
   agent: string;
+  initialQuery: string;
   onDone: (target?: OutlineDestination) => void;
 }>;
 
 // Mount for one specific route and presentation. A selected section opens in this sheet
 // so native selection, reference links and the measured timeline stay intact underneath.
-export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element {
+export function ThreadOutline({ rows, agent, initialQuery, onDone }: Props): React.JSX.Element {
   const { t } = useTranslation('chat');
   const { colors } = useConversationTheme();
   // Capture chat typography before the bottom-sheet portal leaves the thread's provider.
   const { fontSize } = useChatPresentation();
   const markdownStyle = useMemo(() => createChatMarkdownStyle(colors, fontSize), [colors, fontSize]);
+  const selectionMenu = useMarkdownSelectionMenu();
   const [visible, setVisible] = useState(true);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [selected, select] = useState<string>();
   const destination = useRef<OutlineDestination | undefined>(undefined);
   // A native sheet can finish dismissing after navigation. An identically
@@ -59,7 +61,7 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
   const count = results.length + (more ? '+' : '');
   const selection = selected ? results.find(result => result.key === selected) : undefined;
   const section = selection?.entry;
-  const target = selection && outlineDestination(selection, term);
+  const target = selection && outlineDestination(selection, '');
   const jump = (result: OutlineDestination) => {
     destination.current = result;
     Keyboard.dismiss();
@@ -69,7 +71,7 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
   const inThread = t('View in thread', { ns: 'common' });
   return (
     <Sheet visible={visible} title={t('Chat outline')} testID="thread-outline-sheet"
-      snapPoints={SNAP_POINTS} initialIndex={SNAP_POINTS.length - 1}
+      snapPoints={SNAP_POINTS}
       onClose={() => setVisible(false)}
       onAfterClose={() => {
         if (mounted.current) onDone(destination.current);
@@ -86,8 +88,11 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
         </View>
       ) : undefined}>
       {section?.section && target ? (
-        <SectionReader key={selected} markdown={section.section} markdownStyle={markdownStyle}
-          end={term && selection?.at !== undefined ? target.end - section.offset : undefined} />
+        <BottomSheetScrollView style={styles.fill} key={selected} contentContainerStyle={styles.reading} testID="thread-outline-reading">
+          <EnrichedMarkdownText testID="thread-outline-section" flavor={getChatMarkdownFlavor()}
+            markdown={section.section} markdownStyle={markdownStyle} textBreakStrategy={CHAT_MARKDOWN_BREAK_STRATEGY}
+            onLinkPress={openChatMarkdownLink} selectable selectionMenuConfig={selectionMenu} />
+        </BottomSheetScrollView>
       ) : (
         <>
           <View style={styles.search}>
@@ -116,10 +121,12 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
               return (
                 <Pressable accessibilityRole="button" testID={'thread-outline-entry-' + item.key}
                   accessibilityLabel={[headline && entry.title, label, entry.author,
-                    term && results.length > 1 && (index + 1) + ' / ' + count].filter(Boolean).join(' · ')}
-                  accessibilityHint={entry.section ? undefined : inThread}
+                    term && results.length > 1 && chatMatchPosition(index, results.length, more)].filter(Boolean).join(' · ')}
+                  accessibilityHint={entry.section && !term ? undefined : inThread}
                   onPress={() => {
-                    if (!entry.section) return jump(outlineDestination(item, term));
+                    if (term || !entry.section) {
+                      return jump(outlineDestination(item, term, { index, count: results.length, more }));
+                    }
                     Keyboard.dismiss();
                     select(item.key);
                   }}
@@ -145,57 +152,38 @@ export function ThreadOutline({ rows, agent, onDone }: Props): React.JSX.Element
   );
 }
 
-// The sheet locks its scroll view while restoring from the search keyboard.
-// Set one initial offset after the text, footer and viewport have laid out.
-// A drag or Back wins over a delayed keyboard or native layout callback.
-function SectionReader({ markdown, end, markdownStyle }: {
-  markdown: string;
-  end?: number;
-  markdownStyle: ReturnType<typeof createChatMarkdownStyle>;
+// Only multiple matches need navigation. Keep the controls out of the timeline
+// so they never cover the highlighted line or interrupt editing a draft.
+export function ThreadFindBar({ search, onStep, onEdit, onClose }: {
+  search: OutlineSearch;
+  onStep: (direction: 1 | -1) => void;
+  onEdit: () => void;
+  onClose: () => void;
 }) {
-  const selectionMenu = useMarkdownSelectionMenu();
-  const [top, setTop] = useState(0);
-  const [viewport, setViewport] = useState(0);
-  const [content, setContent] = useState(0);
-  const [offset, setOffset] = useState<{ x: number; y: number }>();
-  const dragged = useRef(false);
-  React.useEffect(() => {
-    const context = Space.xxl * 2;
-    if (offset || !viewport || content < top || top <= Math.max(context, viewport - context)) return;
-    let frame: number | undefined;
-    const reveal = () => {
-      frame = requestAnimationFrame(() => {
-        if (!dragged.current) setOffset({ x: 0, y: Math.min(top - context, Math.max(0, content - viewport)) });
-      });
-    };
-    const listener = Keyboard.isVisible() ? Keyboard.addListener('keyboardDidHide', reveal) : undefined;
-    if (!listener) reveal();
-    return () => {
-      listener?.remove();
-      if (frame !== undefined) cancelAnimationFrame(frame);
-    };
-  }, [content, offset, top, viewport]);
+  const { t } = useTranslation('chat');
+  const { colors } = useConversationTheme();
+  const position = chatMatchPosition(search.index, search.count, search.more);
   return (
-    <BottomSheetScrollView contentContainerStyle={styles.reading} testID="thread-outline-reading"
-      contentOffset={offset} onScrollBeginDrag={() => { dragged.current = true; }}
-      onLayout={event => setViewport(event.nativeEvent.layout.height)}
-      onContentSizeChange={(_, height) => setContent(height)}>
-      <View>
-        <EnrichedMarkdownText
-          testID="thread-outline-section" flavor={getChatMarkdownFlavor()}
-          markdown={markdown} markdownStyle={markdownStyle}
-          textBreakStrategy={CHAT_MARKDOWN_BREAK_STRATEGY} onLinkPress={openChatMarkdownLink}
-          selectable selectionMenuConfig={selectionMenu}
-        />
-        {end !== undefined ? (
-          <MarkdownHit markdown={markdown} end={end} markdownStyle={markdownStyle} onPosition={setTop} />
-        ) : null}
-      </View>
-    </BottomSheetScrollView>
+    <View style={[styles.navigation, { backgroundColor: colors.canvas }]} testID="thread-find-bar">
+      <Pressable style={styles.query} onPress={onEdit} accessibilityRole="button" testID="thread-find-edit"
+        accessibilityLabel={[t('Search messages or sections'), search.term, position].join(' · ')}>
+        <Text style={[styles.title, styles.fill, { color: colors.ink }]} numberOfLines={1}>{search.term}</Text>
+        <Text style={[styles.count, { color: colors.inkSecondary }]} numberOfLines={1}>{position}</Text>
+      </Pressable>
+      <FloatingButton testID="thread-find-earlier" icon={ChevronUp} appearance="plain"
+        accessibilityLabel={t('Earlier match')} onPress={() => onStep(1)} />
+      <FloatingButton testID="thread-find-later" icon={ChevronDown} appearance="plain"
+        accessibilityLabel={t('Later match')} onPress={() => onStep(-1)} />
+      <FloatingButton testID="thread-find-close" icon={X} appearance="plain"
+        accessibilityLabel={t('Close search')} onPress={onClose} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  navigation: { flexDirection: 'row', alignItems: 'center', paddingStart: Space.lg, paddingEnd: Space.sm },
+  query: { flex: 1, minHeight: ControlSize.floatingButton, flexDirection: 'row', alignItems: 'center', gap: Space.sm, marginEnd: Space.sm },
+  fill: { flex: 1, minHeight: 0 },
   search: { flexDirection: 'row', alignItems: 'center', gap: Space.md, marginHorizontal: Space.lg, marginBottom: Space.sm },
   field: { flex: 1 },
   count: { fontSize: FontSize.caption, lineHeight: LineHeight.caption, fontVariant: ['tabular-nums'] },

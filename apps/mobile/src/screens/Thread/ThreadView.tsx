@@ -126,8 +126,8 @@ import {
 } from '../../components/chat/turn-work';
 import { liveTurnHasWords, resolveWorkDockPhase, WORK_DOCK_GRACE_MS } from '../../components/chat/work-dock-model';
 import { ServicePill } from '../../components/chat/ServicePill';
-import { ThreadOutline } from './components/ThreadOutline';
-import { hasChatOutline, readingReply, type OutlineDestination } from './outline';
+import { ThreadFindBar, ThreadOutline } from './components/ThreadOutline';
+import { chatOutline, hasChatOutline, readingReply, stepOutline, type OutlineDestination } from './outline';
 import { MarkdownHit } from './components/MarkdownHit';
 import { useOutlineLocation, type OutlineLocation } from './useOutlineLocation';
 import { WorkRecordSheet } from '../../components/chat/WorkRecordSheet';
@@ -869,11 +869,13 @@ export function ThreadView({
   const timelineItems = stabilizeThreadRows(stableRowsRef.current, rhythmRows);
   stableRowsRef.current = timelineItems;
   const [outlineScope, setOutlineScope] = useState<string>();
+  const [lastFind, setLastFind] = useState<{ scope: string; term: string }>();
   const canReadOutline = useMemo(() => !locked && !sessionPreview && state.kind === 'ready' && hasChatOutline(timelineItems),
     [locked, sessionPreview, state.kind, timelineItems]);
   useEffect(() => {
     if (outlineScope !== displayScope || !canReadOutline) setOutlineScope(undefined);
-  }, [canReadOutline, displayScope, outlineScope]);
+    if (lastFind && (lastFind.scope !== displayScope || !canReadOutline)) setLastFind(undefined);
+  }, [canReadOutline, displayScope, lastFind, outlineScope]);
   // Read in the list's commit phase, which follows this render's commit.
   const committedRowsRef = useRef({ tailKey: null as string | null, rows: 0 });
   committedRowsRef.current = { tailKey: timelineItems.at(-1)?.key ?? null, rows: timelineItems.length };
@@ -1505,13 +1507,29 @@ export function ThreadView({
     returningToBottomRef.current = false;
     followNewMessagesRef.current = false;
   }, [cancelBottomFollow, cancelReaderSettle, clearMark, endFollowGlide]);
-  const finishOutline = (target?: OutlineDestination) => {
-    setOutlineScope(undefined);
-    if (!target || !canReadOutline || outlineScope !== displayScope) return;
+  const openOutline = () => {
+    Keyboard.dismiss();
+    clearMark();
+    setOutlineScope(displayScope);
+  };
+  const visitOutline = (target: OutlineDestination) => {
     locate(target, () => {
+      setLastFind(target.search ? { scope: displayScope, term: target.search.term } : undefined);
       releaseHistoryAnchor();
       pauseMessageFollow();
     });
+  };
+  const finishOutline = (target?: OutlineDestination) => {
+    setOutlineScope(undefined);
+    if (!canReadOutline || outlineScope !== displayScope) return;
+    if (target) visitOutline(target);
+    else setLastFind(undefined);
+  };
+  const moveFind = (direction: 1 | -1) => {
+    if (!mark?.search || !canReadOutline) return;
+    const target = stepOutline(chatOutline(timelineItems, agentName, t('You', { ns: 'chat' })), mark.search, direction);
+    if (target) visitOutline(target);
+    else clearMark();
   };
   const pauseHistoryFollow = useCallback((manual: boolean) => {
     // A short conversation keeps its top in view, so FlashList asks for older
@@ -1640,7 +1658,7 @@ export function ThreadView({
           testID={`${testID}-outline`} icon={Search}
           appearance={wallpaperActive ? 'glass' : 'plain'}
           accessibilityLabel={t('Search messages or sections', { ns: 'chat' })}
-          onPress={() => { Keyboard.dismiss(); clearMark(); setOutlineScope(displayScope); }}
+          onPress={openOutline}
         /> : null}
         {canOpenSessions ? <FloatingButton
           testID={`${testID}-sessions`}
@@ -1785,6 +1803,10 @@ export function ThreadView({
         ) : null}
       </View>
 
+      {mark?.search && mark.search.count > 1 && !keyboardVisible && !composerExpanded ? (
+        <ThreadFindBar search={mark.search} onStep={moveFind} onEdit={openOutline}
+          onClose={() => { clearMark(); setLastFind(undefined); }} />
+      ) : null}
       {sendFailure ? <Banner
         testID={`${testID}-send-error`}
         icon={CircleAlert}
@@ -1943,7 +1965,8 @@ export function ThreadView({
         {selectedRun ? <RunResult presentation="sheet" summary={selectedRun.summary} statusLabel={copy.formatRunDetail(selectedRun.statusLabel, selectedRun.timeLabel)} /> : null}
       </Sheet>
       {canReadOutline && outlineScope === displayScope ? (
-        <ThreadOutline key={displayScope} rows={timelineItems} agent={agentName} onDone={finishOutline} />
+        <ThreadOutline key={displayScope} rows={timelineItems} agent={agentName}
+          initialQuery={lastFind?.scope === displayScope ? lastFind.term : ''} onDone={finishOutline} />
       ) : null}
       <WorkRecordSheet
         visible={workRecord.entries.length > 0}
