@@ -21,7 +21,7 @@ import {
   ScanLine,
   ChevronDown,
 } from 'lucide-react-native';
-import { desktopKey } from '../../web-access/desktop-ticket';
+import { DesktopCode } from './DesktopCode';
 import { CodePasteButton } from '../../connection/pairing/CodePasteButton';
 import { CLAWKET_GITHUB_REPO_URL } from '../../config/app-links';
 import { openExternalUrl } from '../../utils/openExternalUrl';
@@ -90,6 +90,7 @@ export type OnboardingScreenProps = Readonly<{
   onScanQr: (expectedBackendKind: PairableBackendKind) => void;
   /** The scanned QR names its own backend. */
   onScanAnyQr?: () => void;
+  readDesktopClipboard?: () => Promise<string>;
   onDesktop?: (key: string) => void;
   /** A product name under "No agent yet?" opened its install sheet. */
   onInstallGuideOpened?: (backendKind: InstallableBackendKind) => void;
@@ -105,7 +106,7 @@ const COPY_FEEDBACK_MS = 1500;
 
 /** Space kept between the pairing field + Connect action and the top of the keyboard. */
 const KEYBOARD_CLEARANCE = Space.lg;
-const PLATFORM_PICKER_SNAP_POINTS = ['70%', '90%'];
+const PLATFORM_PICKER_SNAP_POINTS = ['80%', '90%'];
 
 /** True for a short window after `flash()`; the timer resets on repeat and clears on unmount. */
 function useCopiedFlash(): [boolean, () => void] {
@@ -159,6 +160,7 @@ export function OnboardingScreen({
   onSubmitPairing,
   onScanQr,
   onScanAnyQr,
+  readDesktopClipboard,
   onDesktop,
   onInstallGuideOpened,
   onOpenWindowsInstall,
@@ -191,7 +193,6 @@ export function OnboardingScreen({
   const [codeBackendSelected, setCodeBackendSelected] = useState(false);
   const [localModelEngine, setLocalModelEngine] = useState<LocalModelEngine>('llamacpp');
   const [localError, setLocalError] = useState(false);
-  const [desktopCode, setDesktopCode] = useState('');
   const [otherMethods, setOtherMethods] = useState(false);
   const desktopFirst = environment === 'production' && !showGuidesFirst;
   const [docsExpanded, setDocsExpanded] = useState(showGuidesFirst);
@@ -263,7 +264,7 @@ export function OnboardingScreen({
       if (!keepForm) {
         formRevisionRef.current += 1;
         setPairingMethod(getDefaultPairingMethod(initialBackend));
-        setPairingCode(''); setDesktopCode(''); setCodeExpanded(false); setCodeBackendSelected(false);
+        setPairingCode(''); setCodeExpanded(false); setCodeBackendSelected(false);
       }
     }
   }, [initialBackend]);
@@ -292,7 +293,7 @@ export function OnboardingScreen({
     if (environmentRef.current === environment) return;
     environmentRef.current = environment;
     formRevisionRef.current += 1;
-    setPairingCode(''); setDesktopCode(''); setCodeExpanded(false); setCodeBackendSelected(false);
+    setPairingCode(''); setCodeExpanded(false); setCodeBackendSelected(false);
     setPlatformPickerOpen(false); Keyboard.dismiss();
   }, [environment]);
 
@@ -381,7 +382,7 @@ export function OnboardingScreen({
 
   const resetPairingStep = () => {
     formRevisionRef.current += 1;
-    setPairingCode(''); setDesktopCode(''); setLocalError(false); setAgentPromptExpanded(false);
+    setPairingCode(''); setLocalError(false); setAgentPromptExpanded(false);
     setCodeExpanded(false); setCodeBackendSelected(false); setPlatformPickerOpen(false); Keyboard.dismiss();
   };
   const goBack = () => {
@@ -419,19 +420,16 @@ export function OnboardingScreen({
   const pairingControls = <>
     {!codeVisible ? <Button testID={choosing ? 'onboarding-scan-any-qr' : 'onboarding-scan-qr'} label={t('Scan to connect')}
       icon={ScanLine} variant="neutral" size="lg" multiline haptic disabled={!scan} onPress={scan} /> : null}
-    {choosing && desktopFirst && codeExpanded && !codeBackendSelected && onDesktop ? <>
-      <FormTextInput testID="onboarding-desktop-code" value={desktopCode} onChangeText={setDesktopCode}
-        accessibilityLabel={t('Pairing code')} placeholder="CKD1-…" autoCapitalize="characters"
-        maxLength={64} autoCorrect={false} surface="quiet" />
-      <Button testID="onboarding-desktop-submit" label={t('Connect')} variant="neutral"
-        disabled={!desktopKey(desktopCode)} onPress={() => {
-          const key = desktopKey(desktopCode);
-          if (key) { setDesktopCode(''); Keyboard.dismiss(); onDesktop(key); }
-        }} />
-    </> : null}
+    {choosing && desktopFirst && codeExpanded && !codeBackendSelected && onDesktop ? (
+      <View ref={keyboardReveal.anchorRef} testID="onboarding-desktop-anchor" style={styles.keyboardAnchor} onLayout={keyboardReveal.measureAnchor}>
+        <Text style={styles.subtitle}>{t('Copy the full code starting with CKD1- on your computer and paste it here within 90 seconds.')}</Text>
+        <DesktopCode key={freshAttempt} readClipboard={readDesktopClipboard} onSubmit={onDesktop}
+          disabled={pairingInFlight || platformPickerOpen} onFocus={keyboardReveal.measureAnchor} />
+      </View>
+    ) : null}
     {choosing && codeExpanded ? <Button testID="onboarding-change-code-backend"
-      label={codeBackendSelected ? backendLabel : t('Select platform')} variant="card" size="lg" multiline
-      icon={ChevronDown} disabled={pairingInFlight} onPress={() => { formRevisionRef.current += 1; Keyboard.dismiss(); setDesktopCode(''); setPlatformPickerOpen(true); }} /> : null}
+      label={codeBackendSelected ? backendLabel : desktopFirst && onDesktop ? t('Use a single agent’s code') : t('Select platform')} variant="card" size="lg" multiline
+      icon={ChevronDown} disabled={pairingInFlight} onPress={() => { formRevisionRef.current += 1; Keyboard.dismiss(); setPlatformPickerOpen(true); }} /> : null}
     {codeVisible && (!choosing || codeBackendSelected) ? <View ref={keyboardReveal.anchorRef} testID="onboarding-keyboard-anchor" style={styles.keyboardAnchor} onLayout={keyboardReveal.measureAnchor}>
       <FormTextInput ref={codeInputRef} testID="onboarding-pairing-code" accessibilityLabel={t('Pairing code')} surface="quiet"
         trailing={choosing ? pasteButton : undefined}
@@ -447,9 +445,18 @@ export function OnboardingScreen({
       <Button testID="onboarding-connect" label={t('Connect')} variant="neutral" size="lg" loading={pairingInFlight} disabled={!pairingReady} onPress={submitPairing} />
     </View> : null}
     <View style={styles.alternatives}>
+      {choosing && desktopFirst && codeVisible && codeBackendSelected && onDesktop ? (
+        <Button testID="onboarding-use-desktop-code" label={t('Use a computer code')} variant="text" multiline
+          disabled={pairingInFlight} onPress={() => {
+            formRevisionRef.current += 1;
+            Keyboard.dismiss();
+            setPairingCode('');
+            setCodeBackendSelected(false);
+          }} />
+      ) : null}
       {codeVisible
         ? <Button testID={choosing ? 'onboarding-hide-code' : 'onboarding-scan-qr'} label={choosing ? t('Back to scanning') : t('Scan to connect')} icon={ScanLine} variant="text"
-            onPress={choosing ? () => { formRevisionRef.current += 1; Keyboard.dismiss(); setDesktopCode(''); setCodeExpanded(false); } : scan} />
+            onPress={choosing ? () => { formRevisionRef.current += 1; Keyboard.dismiss(); setCodeExpanded(false); } : scan} />
         : <Button testID="onboarding-show-code" label={t('Enter pairing code')} variant="text" onPress={() => setCodeExpanded(true)} />}
     </View>
   </>;
@@ -484,8 +491,8 @@ export function OnboardingScreen({
           <View testID="onboarding-chooser" style={styles.chooser}>
             <View testID="onboarding-connect-computer" style={styles.computer}>
               {desktopFirst && !codeVisible ? <>
-                <FormStep number="01" title={t('Install Clawket Desktop')}>
-                  <Text style={styles.subtitle}>{t('Open Clawket on your computer and connect the agents it finds.')}</Text>
+                <FormStep number="01" title={t('Open Clawket on your computer')}>
+                  <Text style={styles.subtitle}>{t('Choose the agents to connect.')}</Text>
                   <Button testID="onboarding-desktop-setup" variant="secondary" icon={ArrowUpRight} multiline
                     accessibilityRole="link" label={t('Desktop setup guide')}
                     onPress={() => { setLocalError(false); void openExternalUrl(
@@ -555,7 +562,7 @@ export function OnboardingScreen({
         closeAccessibilityLabel={t('Close', { ns: 'common' })} title={t('Select platform')} snapPoints={PLATFORM_PICKER_SNAP_POINTS}>
         <BottomSheetScrollView contentContainerStyle={styles.platformPickerContent} showsVerticalScrollIndicator={false}>
           <Text style={styles.subtitle}>{t('Choose the platform that printed your code.')}</Text>
-          {chooserRows.filter((row) => row.kind !== 'local-model').map((row) => <ChoiceRow key={row.kind}
+          {chooserRows.map((row) => <ChoiceRow key={row.kind}
             testID={`onboarding-code-backend-${row.kind}`} leading={<PlatformMark platform={row.kind} balanced />} title={row.label}
             onPress={() => { onPlatformChosen?.(row.kind, 'code'); formRevisionRef.current += 1; selectedBackendRef.current = row.kind; setBackendKind(row.kind); setCodeBackendSelected(true); setPairingCode(''); setPlatformPickerOpen(false); }} />)}
         </BottomSheetScrollView>

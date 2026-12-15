@@ -124,7 +124,8 @@ function connectionSnapshot(input: {
 
 describe('OnboardingRoute', () => {
   it('opens desktop review only in Production and drops a scanner result delivered in Preview', () => {
-    const props = createProps();
+    const onConnected = jest.fn();
+    const props = createProps({ onConnected });
     const view = render(<OnboardingRoute {...props} />);
     act(() => mockScreenProps!.onScanAnyQr!());
     const deliver = mockScanner.openGatewayScanner.mock.calls[0][0].onDesktop;
@@ -136,7 +137,19 @@ describe('OnboardingRoute', () => {
     view.rerender(<OnboardingRoute {...props} />);
     act(() => mockScreenProps!.onScanAnyQr!());
     act(() => mockScanner.openGatewayScanner.mock.calls[1][0].onDesktop('ABCD'.repeat(8)));
-    expect(mockDesktop).toHaveBeenCalledWith(expect.objectContaining({ isPro: false }));
+    expect(mockDesktop).toHaveBeenCalledWith(expect.objectContaining({ isPro: false, snapshot: mockRuntime, onOpenChat: onConnected }));
+    act(() => mockScanner.openGatewayScanner.mock.calls[1][0].onDesktop('EFGH'.repeat(8)));
+    expect(mockDesktop).toHaveBeenLastCalledWith(expect.objectContaining({ pairingKey: 'ABCD'.repeat(8) }));
+    expect(mockConnectBackendPairingPayload).not.toHaveBeenCalled();
+    expect(onConnected).not.toHaveBeenCalled();
+  });
+
+  it('reads the computer clipboard only on request and never resolves its contents as a pairing link', async () => {
+    mockClipboardGetString.mockResolvedValueOnce('https://example.org/other');
+    render(<OnboardingRoute {...createProps()} />);
+    expect(mockClipboardGetString).not.toHaveBeenCalled();
+    await expect(mockScreenProps!.readDesktopClipboard!()).resolves.toBe('https://example.org/other');
+    expect(mockConnectBackendPairingLink).not.toHaveBeenCalled();
     expect(mockConnectBackendPairingPayload).not.toHaveBeenCalled();
   });
 

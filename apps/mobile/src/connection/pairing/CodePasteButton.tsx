@@ -9,7 +9,7 @@ import { ControlSize, HitSize } from '../../theme/tokens';
 type Props = {
   testID: string;
   label: string;
-  purpose: 'pairing' | 'web';
+  purpose: 'pairing' | 'desktop' | 'web';
   disabled?: boolean;
   // Only the ordinary button asks the caller to read the clipboard.
   onPaste: (nativeText?: string) => void;
@@ -19,7 +19,7 @@ export function CodePasteButton({ testID, label, purpose, disabled, onPaste }: P
   const {
     theme: { colors },
   } = useAppTheme();
-  const compact = purpose === 'pairing';
+  const compact = purpose !== 'web';
   if (!Clipboard.isPasteButtonAvailable) {
     return (
       <Button

@@ -34,7 +34,7 @@ export async function pairDesktop(input: {
   current(): boolean;
   allowed(): boolean;
   pro(): boolean;
-  connect(payload: ReturnType<typeof desktopPayload>, backend: Choice['backend']): Promise<'online' | 'saved'>;
+  connect(payload: ReturnType<typeof desktopPayload>, backend: Choice['backend'], index: number): Promise<'online' | 'saved'>;
   progress(index: number, result: PairOutcome | 'connecting'): void;
 }) {
   const { room, choices, selected, current, allowed, pro, connect, progress } = input;
@@ -50,7 +50,7 @@ export async function pairDesktop(input: {
       if (status !== 200 || !isPacket(data)) throw Error('unavailable');
       const payload = desktopPayload(data.qr, backend);
       if (!current() || !allowed() || (selected.length > 1 && !pro())) return;
-      outcome = await connect(payload, backend);
+      outcome = await connect(payload, backend, index);
     } catch { /* preserve earlier connections and continue with the next scope */ }
     if (current()) progress(index, outcome);
   }

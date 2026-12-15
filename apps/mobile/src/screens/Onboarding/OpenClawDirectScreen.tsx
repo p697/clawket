@@ -70,6 +70,7 @@ export function OpenClawDirectScreen({ busy, error, onBack, onDraftChanged, onSu
             { key: 'token', label: t('Token') }, { key: 'password', label: t('Password') },
           ]} onSwitch={(value) => { if (!busy) { onDraftChanged?.(); setAuthMethod(value); setCredential(''); } }} />
           <FormTextInput testID="direct-credential" accessibilityLabel={authMethod === 'token' ? t('Gateway token') : t('Gateway password')}
+            autoComplete={authMethod === 'token' ? 'off' : 'current-password'}
             value={credential} onChangeText={(value) => { onDraftChanged?.(); setCredential(value); }} editable={!busy} secureTextEntry autoCapitalize="none" autoCorrect={false}
             placeholder={authMethod === 'token' ? t('Gateway token') : t('Gateway password')} invalid={error === 'credential'}
             onFocus={reveal.measureAnchor} onSubmitEditing={() => { if (!busy) onSubmit({ mode, url, authMethod, credential }); }} />

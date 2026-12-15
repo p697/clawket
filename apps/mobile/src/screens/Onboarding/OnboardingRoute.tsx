@@ -343,7 +343,8 @@ export function OnboardingRoute({
   const openDesktop = useCallback((key: string) => {
     if (debugMode || !setupVisible || navigation.isFocused?.() === false ||
         pairingRequestInFlightRef.current || !canBeginPairing()) return;
-    setDesktop(key);
+    // A late second scan cannot replace a scope the person is already reviewing.
+    setDesktop(current => current ?? key);
   }, [debugMode, setupVisible, navigation, canBeginPairing]);
   const desktopRef = useRef(openDesktop);
   useLayoutEffect(() => { desktopRef.current = openDesktop; }, [openDesktop]);
@@ -516,6 +517,7 @@ export function OnboardingRoute({
 
   if (desktop && !debugMode && !operation.active && !route.params?.pairingUrl) {
     return <DesktopPairing pairingKey={desktop} isPro={isPro} onClose={() => setDesktop(undefined)}
+      snapshot={runtime} onOpenChat={onConnected}
       onPro={() => onOpenPaywall ? onOpenPaywall('gatewayConnections') : requirePro('gatewayConnections')}
       onDone={() => navigation.reset({ index: 0, routes: [{ name: 'Roster' }] })} />;
   }
@@ -557,6 +559,7 @@ export function OnboardingRoute({
       onSubmitPairing={submitPairing}
       onScanQr={scanQr}
       onScanAnyQr={() => scanAnyQr()}
+      readDesktopClipboard={() => Clipboard.getStringAsync()}
       onDesktop={openDesktop}
       onInstallGuideOpened={onInstallGuideOpened}
       onOpenWindowsInstall={openWindowsInstall}
