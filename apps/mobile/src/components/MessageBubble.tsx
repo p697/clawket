@@ -2,7 +2,7 @@ import { resolveChatTheme } from '../theme/theme';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Animated, Image, Platform, Pressable, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
-import remend from 'remend';
+import { streamMarkdown } from '../chat/streamMarkdown';
 import { useTranslation } from 'react-i18next';
 import { Lightbulb, Star } from 'lucide-react-native';
 import { ChatRole } from '../types';
@@ -66,19 +66,6 @@ type Props = {
 
 const BUBBLE_PADDING_HORIZONTAL = Space.md;
 const BUBBLE_PADDING_VERTICAL = Space.md - 2;
-const STREAMING_REMEND_OPTIONS = {
-  bold: true,
-  italic: true,
-  boldItalic: true,
-  strikethrough: true,
-  links: true,
-  linkMode: 'text-only' as const,
-  images: true,
-  inlineCode: true,
-  katex: false,
-  setextHeadings: true,
-};
-
 type AssistantMarkdownProps = {
   markdown: string;
   markdownStyle: ReturnType<typeof createChatMarkdownStyle>;
@@ -285,15 +272,8 @@ function MessageBubbleComponent({
     if (!timestampMs || streaming || isSystem) return null;
     return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(timestampMs));
   }, [timestampMs, streaming, isSystem]);
-  const isLoadingOnly = streaming && cleanText.trim().length === 0;
-  const displayText = useMemo(() => {
-    if (!streaming) return cleanText;
-    // Keep markdown stable while tokens stream in by terminating incomplete syntax.
-    // Do not append a fake cursor here: the native markdown view animates only
-    // truly appended tail content, so a synthetic trailing glyph would absorb
-    // the fade and hide the actual token-level effect.
-    return remend(cleanText, STREAMING_REMEND_OPTIONS);
-  }, [cleanText, streaming]);
+  const displayText = useMemo(() => streamMarkdown(cleanText, !!streaming), [cleanText, streaming]);
+  const isLoadingOnly = streaming && displayText.trim().length === 0;
   const shouldReserveWidth = isLoadingOnly;
   const canSelectTextNatively = isSelected && overlayMode;
   const shouldShowSelectedStyle = isSelected && showSelectionHighlight;

@@ -1,26 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'react-native-reanimated';
-import { createStreamTextPacer, type StreamTextPacer } from './streamTextPacer';
-
-export const SMOOTHED_STREAM_TEXT_TICK_MS = 33;
-
-// Every published update makes the native markdown view re-parse the full
-// text (O(N) per update), so publishing at 30Hz multiplies into heavy UI work
-// on long texts. Interval publishes are therefore decimated by target length
-// while the pacer still ticks every interval, keeping pacing state accurate:
-// short texts publish every tick, medium every 2nd, longer every 3rd.
-export const EMIT_EVERY_TICK_MAX_CHARS = 2_000;
-export const EMIT_EVERY_SECOND_TICK_MAX_CHARS = 6_000;
-
-function emitStrideForLength(targetLength: number): number {
-  if (targetLength < EMIT_EVERY_TICK_MAX_CHARS) return 1;
-  if (targetLength <= EMIT_EVERY_SECOND_TICK_MAX_CHARS) return 2;
-  return 3;
-}
+import {
+  createStreamTextPacer,
+  emitStrideForLength,
+  SMOOTHED_STREAM_TEXT_TICK_MS,
+  type StreamTextPacer,
+} from './streamTextPacer';
 
 /**
  * Smooths chunky streaming message text into a steady, word-aligned
- * typewriter flow driven by a single 33ms interval.
+ * typewriter flow driven by one 33ms interval while words can advance.
  *
  * Fast path: when the message is not streaming and no catch-up animation is
  * in flight, the hook returns `targetText` directly and owns no pacer and no
@@ -31,9 +20,9 @@ function emitStrideForLength(targetLength: number): number {
 export function useSmoothedStreamText(targetText: string, isStreaming: boolean): string {
   const pacerRef = useRef<StreamTextPacer | null>(null);
   const [animatedText, setAnimatedText] = useState('');
-  // True while an interval-driven animation is in flight: streaming, or the
-  // post-stream catch-up drain.
-  const [animating, setAnimating] = useState(false);
+  // The run can pause for a tool or a new word. Keep its pacer and visible
+  // prefix in that case, without waking the JS thread every 33 ms.
+  const [phase, setPhase] = useState<'idle' | 'waiting' | 'playing'>('idle');
   const lastOutputRef = useRef(targetText);
   const tickCountRef = useRef(0);
   const targetLengthRef = useRef(targetText.length);
@@ -46,7 +35,7 @@ export function useSmoothedStreamText(targetText: string, isStreaming: boolean):
   useEffect(() => {
     if (!reducedMotion) return;
     pacerRef.current = null;
-    setAnimating(false);
+    setPhase('idle');
   }, [reducedMotion]);
 
   useEffect(() => {
@@ -65,33 +54,38 @@ export function useSmoothedStreamText(targetText: string, isStreaming: boolean):
     setAnimatedText((previous) => (previous === next ? previous : next));
     if (pacer.isSettled()) {
       pacerRef.current = null;
-      setAnimating(false);
+      setPhase('idle');
     } else {
-      setAnimating(true);
+      setPhase(pacer.canAdvance() ? 'playing' : 'waiting');
     }
   }, [reducedMotion, targetText, isStreaming]);
 
-  const active = !reducedMotion && (isStreaming || animating);
+  const active = !reducedMotion && (isStreaming || phase !== 'idle');
+  const playing = !reducedMotion && phase === 'playing';
 
   useEffect(() => {
-    if (!active) return;
+    if (!playing) return;
     const intervalId = setInterval(() => {
       const pacer = pacerRef.current;
       if (pacer === null) return;
       const next = pacer.tick(Date.now());
-      const settled = pacer.isSettled();
+      const pause = !pacer.canAdvance();
       tickCountRef.current += 1;
-      // Settling always publishes so the final text lands immediately.
-      if (settled || tickCountRef.current % emitStrideForLength(targetLengthRef.current) === 0) {
+      // Always publish the last available word before parking the interval.
+      if (pause || tickCountRef.current % emitStrideForLength(targetLengthRef.current) === 0) {
         setAnimatedText((previous) => (previous === next ? previous : next));
       }
-      if (settled) {
-        pacerRef.current = null;
-        setAnimating(false);
+      if (pause) {
+        if (pacer.isSettled()) {
+          pacerRef.current = null;
+          setPhase('idle');
+        } else {
+          setPhase('waiting');
+        }
       }
     }, SMOOTHED_STREAM_TEXT_TICK_MS);
     return () => clearInterval(intervalId);
-  }, [active]);
+  }, [playing]);
 
   // The prefix guard prevents one frame of stale text when FlashList recycles
   // this row onto another message before the effects above have caught up.

@@ -1234,13 +1234,20 @@ article.grouped {
 }
 /* Words that just arrived in a live reply (stream.tsx). */
 ::highlight(ck-fresh-1) {
-  color: color-mix(in srgb, currentColor 18%, transparent);
+  color: color-mix(in srgb, currentColor 64%, transparent);
 }
 ::highlight(ck-fresh-2) {
-  color: color-mix(in srgb, currentColor 48%, transparent);
+  color: color-mix(in srgb, currentColor 79%, transparent);
 }
 ::highlight(ck-fresh-3) {
-  color: color-mix(in srgb, currentColor 78%, transparent);
+  color: color-mix(in srgb, currentColor 91%, transparent);
+}
+@media (prefers-reduced-motion: reduce), (prefers-contrast: more), (forced-colors: active) {
+  ::highlight(ck-fresh-1),
+  ::highlight(ck-fresh-2),
+  ::highlight(ck-fresh-3) {
+    color: currentColor;
+  }
 }
 @keyframes reveal {
   from {
