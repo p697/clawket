@@ -1,3 +1,5 @@
+import type { HistoryMessage } from './model';
+
 type Viewport = Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight' | 'clientWidth'>;
 
 const lead = 160;
@@ -67,7 +69,53 @@ export class TimelineScroll {
 // Volatile only. Preserve one visible row across a chat switch, not an
 // entire transcript. A pixel offset alone jumps to the wrong page after
 // a prepend, a resize or another device replying in the meantime.
-export type ReadingPosition = { top: number; transcript?: string; row?: string; offset?: number };
+export type ReadingPosition = {
+  top: number;
+  transcript?: string;
+  row?: string;
+  offset?: number;
+  end?: ReadEnd;
+};
+
+// While reading older messages, remember where the conversation ended
+// the last time we were following it. Keep no text or attachment payloads.
+type ReadEnd = { key: string; epoch: number; transcript?: string };
+const lineKey = (m: HistoryMessage) =>
+  m.role === 'user' && m.idempotencyKey ? 'sent:' + m.idempotencyKey : m.role + ':' + m.id;
+const replyAt = (m: HistoryMessage, index: number, folded: ReadonlySet<number>) =>
+  m.role === 'assistant' && !m.boundary && !folded.has(index) && !!(m.text.trim() || m.attachments?.length);
+
+export function rememberEnd(
+  rows: HistoryMessage[],
+  folded: ReadonlySet<number>,
+  epoch: number,
+  transcript?: string,
+): ReadEnd | undefined {
+  const last = rows.findLast((m, i) => m.role === 'user' || replyAt(m, i, folded));
+  if (!last || (last.temporaryId && !(last.role === 'user' && last.idempotencyKey))) return;
+  return { key: lineKey(last), epoch, transcript };
+}
+
+// Only a visible reply after a known line is new. A replaced window, the
+// first load, and earlier pages have no such evidence. Use the same folded
+// rows as the timeline so the phone's work record rules apply here too.
+export function hasNewReply(
+  end: ReadEnd | undefined,
+  rows: HistoryMessage[],
+  folded: ReadonlySet<number>,
+  epoch: number,
+  transcript?: string,
+) {
+  if (!end || end.epoch !== epoch || end.transcript !== transcript) return false;
+  let reply = false;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const m = rows[i];
+    if (lineKey(m) === end.key) return reply;
+    if (replyAt(m, i, folded)) reply = true;
+  }
+  return false;
+}
+
 type Rows = { id: string }[];
 export function rememberRow(area: HTMLElement, rows: Rows, transcript?: string): ReadingPosition {
   const top = area.getBoundingClientRect().top;

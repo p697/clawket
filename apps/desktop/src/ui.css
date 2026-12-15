@@ -2489,6 +2489,7 @@ dialog .checkAgain {
 .latest {
   flex: none;
   align-self: center;
+  min-width: 128px;
   min-height: 32px;
   margin: 2px 0 6px;
   padding-inline: 12px 14px;
@@ -2505,6 +2506,11 @@ dialog .checkAgain {
 .latest:hover:enabled {
   color: var(--ink);
   background: var(--surfaceFloating);
+}
+.latest.updated,
+.latest.updated:hover:enabled {
+  color: var(--onAccent);
+  background: var(--ink);
 }
 .latest svg {
   width: 16px;
