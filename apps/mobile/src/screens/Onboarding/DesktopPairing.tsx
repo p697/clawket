@@ -1,21 +1,23 @@
 import React, { Fragment, useEffect, useRef, useState } from 'react';
-import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Circle, CircleAlert, CircleCheck, Clock } from 'lucide-react-native';
-import { getGatewayBackendDescriptor } from '@clawket/agent-protocol';
 import { Banner } from '../../components/ui/Banner';
 import { Button } from '../../components/ui/Button';
 import { LoadingState } from '../../components/ui/LoadingState';
-import { PlatformMark } from '../../components/ui/PlatformMark';
+import { PlatformDisc, PlatformMark } from '../../components/ui/PlatformMark';
 import { SettingsDivider, SettingsGroup, SettingsRow } from '../../components/ui/SettingsGroup';
 import { FlowHeader, PageIntro } from '../../components/ui/SetupPrimitives';
+import { ThemedSwitch } from '../../components/ui/ThemedSwitch';
 import { connectBackendPairingPayload, getConnectionRuntime, type ConnectionRuntimeSnapshot } from '../../connection';
 import { pairDesktop, type PairOutcome } from '../../connection/pairing/desktop-pairing';
 import { useAppTheme } from '../../theme';
-import { FontSize, IconSize, LineHeight, Space } from '../../theme/tokens';
+import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Motion, Space } from '../../theme/tokens';
 import { checkDigits } from '../../web-access/channel';
 import { followDesktop } from '../../web-access/desktop-sync';
+import { desktopReviewNames } from '../../web-access/desktop-review';
 import { desktopChoices } from '../../web-access/desktop-ticket';
 import { joinRoom, type Guest } from '../../web-access/guest';
 import type { Choice } from '../../web-access/phone';
@@ -23,6 +25,7 @@ import type { Choice } from '../../web-access/phone';
 type Target = { connectionId: string; backendKind: Choice['backend'] };
 type Progress = PairOutcome | 'connecting';
 const outcomeMarks = { online: CircleCheck, saved: Clock, failed: CircleAlert, connecting: null };
+const reveal = FadeIn.duration(Motion.duration.fast);
 
 function online(snapshot: ConnectionRuntimeSnapshot, { connectionId, backendKind }: Target) {
   if (snapshot.pausedConnectionIds?.includes(connectionId)
@@ -53,6 +56,8 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
   const { t } = useTranslation('config');
   const { theme: { colors } } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { height, fontScale } = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
   const pro = useRef(isPro);
   pro.current = isPro;
   const room = useRef<Guest | null>(null);
@@ -103,7 +108,7 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
   };
   const submit = async () => {
     const guest = room.current;
-    if (!guest || sending.current || phase !== 'review') return;
+    if (!guest || !selected.length || sending.current || phase !== 'review') return;
     const runtime = getConnectionRuntime();
     const allowed = () => pro.current || runtime.getSnapshot().connections.length === 0;
     if (!allowed() || (!pro.current && selected.length > 1)) return onPro();
@@ -152,64 +157,122 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
     else exit();
   };
   const reviewing = phase === 'review';
-  const rows = choices.flatMap(({ title, backend }, i) => {
+  const names = desktopReviewNames(choices);
+  const rows = choices.flatMap(({ backend }, i) => {
     const checked = selected.includes(i);
     if (!reviewing && (!checked || !sending.current)) return [];
     const result = status[i];
     let outcome: Progress | undefined = result;
     if (saved[i]) outcome = online(snapshot, saved[i]) ? 'online' : 'saved';
     else if (finished && (!result || result === 'connecting')) outcome = 'failed';
-    return [{ i, checked, backend, outcome, name: [getGatewayBackendDescriptor(backend).label, title].filter(Boolean).join(' · ') }];
+    return [{ i, checked, backend, outcome, name: names[i].name }];
   });
   const failed = rows.some(row => row.outcome === 'failed');
   const syncUnavailable = phase === 'error' && accepted && !failed;
+  const disconnected = finished && !accepted && rows.length === 0;
+  const newCode = t('On your computer, go to Devices & Connections → Connect phone and generate a code.');
   const finishLabel = open ? t('Open chat') : accepted ? t('View chats') : t('Use a new code');
-  return <View style={[styles.screen, { paddingTop: insets.top, backgroundColor: colors.canvasGrouped }]}>
+  const ready = open && rows[0];
+  const freeChoice = reviewing && !isPro && choices.length > 1;
+  const showSync = reviewing && offered && isPro && selected.length === choices.length;
+  const syncLabel = t('Sync new agents from this computer');
+  const chosen = selected.length === 1 ? names[selected[0]] : undefined;
+  // An off-screen choice needs its project when even the numbered label
+  // could refer to more than one row. Keep long names out of the button.
+  const project = reviewing && chosen && names.some(other => other !== chosen && other.short === chosen.short)
+    ? choices[selected[0]].title.trim() : '';
+  const label = chosen
+    ? t('Connect {{backend}}', { backend: chosen.short })
+    : isPro && choices.length > 1 ? t('Connect selected ({{amount}})', { amount: selected.length }) : t('Connect');
+  const current = rows.find(row => row.outcome === 'connecting');
+  // The decision about future Agents always travels with the action. In a
+  // short pane or with large accessibility text both can scroll into view.
+  const available = height - insets.top - insets.bottom;
+  const dock = available >= 480 && fontScale <= 1.5;
+  // Use the standard row height for a long list on a short phone, but
+  // keep comfortable's unlimited title lines for long project names.
+  const compactChoice = available < 720 && choices.length > 4 ? styles.compactChoice : undefined;
+  const actions = phase !== 'loading' && <View testID="desktop-actions" style={[styles.actions,
+    dock && { paddingHorizontal: Space.lg, paddingBottom: Math.max(Space.lg, insets.bottom) }]}>
+    {showSync && <SettingsGroup density="comfortable">
+      <SettingsRow style={compactChoice} title={syncLabel}
+        trailing={<ThemedSwitch testID="desktop-sync" accessibilityLabel={syncLabel}
+          value={follow} onValueChange={sync} />} />
+    </SettingsGroup>}
+    {project ? <Text numberOfLines={1} ellipsizeMode="middle" style={[styles.progress, { color: colors.inkSecondary }]}>
+      {project}
+    </Text> : null}
+    {phase === 'working' && <Text testID="desktop-progress" accessibilityLiveRegion="polite" numberOfLines={2}
+      style={[styles.progress, { color: colors.inkSecondary }]}>
+      {current ? [labels.connecting, `${selected.indexOf(current.i) + 1} / ${selected.length}`, current.name].join(' ') : labels.connecting}
+    </Text>}
+    {finished ? <Button testID="desktop-finish" variant="neutral" size="lg" multiline label={finishLabel} onPress={finish} /> :
+      <Button testID="desktop-confirm" label={label} variant="neutral" size="lg" multiline
+        accessibilityLabel={project && chosen ? t('Connect {{backend}}', { backend: chosen.name }) : label}
+        disabled={!selected.length} loading={phase === 'working'} onPress={() => void submit()} />}
+  </View>;
+  return <View style={[styles.screen, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
+    backgroundColor: colors.canvasGrouped }]}>
     <FlowHeader title={t('Connect a computer')} onBack={exit} />
     {phase === 'loading' ? <LoadingState message={t('Connecting', { ns: 'common' })} /> :
-      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + Space.xl }]}>
-        {phase === 'review' && <PageIntro title={checkDigits(pairingKey)}
-          description={t('Continue only if the digits match your own screen.')} />}
-        {rows.length > 0 && <SettingsGroup density="comfortable">
+      <ScrollView key={phase} testID="desktop-review-scroll"
+        contentContainerStyle={[styles.body, (ready || disconnected) && styles.center, { paddingBottom: dock ? Space.lg : insets.bottom + Space.xl }]}>
+        {reviewing && <PageIntro title={checkDigits(pairingKey)}
+          description={[t('Connect only if the digits match those on your own computer.'),
+            freeChoice && t('Choose one agent for free. Connect more with Pro.')].filter(Boolean).join('\n')} />}
+        {disconnected && <View style={styles.ready} accessibilityLiveRegion="polite">
+          <CircleAlert size={IconSize.lg} color={colors.inkSecondary} />
+          <Text style={[styles.name, { color: colors.ink }]}>{labels.failed}</Text>
+          <Text style={[styles.progress, { color: colors.inkSecondary }]}>{newCode}</Text>
+        </View>}
+        {syncUnavailable && <Banner tone="warn" message={t('Connections saved. Could not set up sync for new agents.')} />}
+        {finished && failed && <Banner tone="bad" message={accepted
+          ? t('On your computer, generate a new code only for the agents that failed to connect.')
+          : newCode} />}
+        {finished && rows.some(row => row.outcome === 'saved') &&
+          <Text style={[styles.hint, { color: colors.inkSecondary }]}>{t('You can chat when saved agents come online.')}</Text>}
+        {ready ? <Animated.View testID={`desktop-agent-${ready.i}`} style={styles.ready} entering={reduceMotion ? undefined : reveal}
+          accessible accessibilityLabel={[ready.name, labels.online].join(', ')}>
+          <PlatformDisc platform={ready.backend} size={ControlSize.settingsRowComfortable} glyph={0.54} />
+          <Text style={[styles.name, { color: colors.ink }]}>{ready.name}</Text>
+          <View style={styles.online}>
+            <CircleCheck size={IconSize.sm} color={colors.inkSecondary} />
+            <Text style={[styles.hint, { color: colors.inkSecondary }]}>{labels.online}</Text>
+          </View>
+        </Animated.View> : rows.length > 0 && <SettingsGroup density="comfortable">
           {rows.map(({ i, checked, backend, outcome, name }, index) => {
             const Mark = reviewing ? (checked ? CircleCheck : Circle) : outcome && outcomeMarks[outcome];
             return <Fragment key={i}>
               {index ? <SettingsDivider inset="icon" /> : null}
-              <SettingsRow testID={`desktop-agent-${i}`}
+              <SettingsRow testID={`desktop-agent-${i}`} style={compactChoice}
                 title={name}
                 leading={<PlatformMark platform={backend} size={IconSize.lg} />}
                 subtitle={outcome ? labels[outcome] : undefined}
                 accessibilityLabel={outcome ? [name, labels[outcome]].join(', ') : name}
-                trailing={Mark ? <Mark color={checked ? colors.ink : colors.inkSecondary} size={IconSize.md} /> : undefined}
+                trailing={Mark ? <Animated.View key={outcome ?? String(checked)} entering={reduceMotion ? undefined : reveal}>
+                  <Mark color={checked ? colors.ink : colors.inkSecondary} size={IconSize.md} />
+                </Animated.View> : undefined}
                 selected={reviewing ? checked : undefined}
                 onPress={reviewing ? () => pick(!isPro ? [i] : checked ? selected.filter(n => n !== i) : [...selected, i]) : undefined} />
             </Fragment>;
           })}
         </SettingsGroup>}
-        {phase === 'review' && offered && isPro && selected.length === choices.length &&
-          <SettingsGroup><SettingsRow title={t('Sync new agents from this computer')} selected={follow}
-            trailing={follow ? <CircleCheck color={colors.ink} size={IconSize.md} /> : <Circle color={colors.inkSecondary} size={IconSize.md} />}
-            onPress={() => sync(!follow)} /></SettingsGroup>}
-        {phase === 'review' && !isPro && choices.length > 1 && <>
-          <Text style={[styles.hint, { color: colors.inkSecondary }]}>{t('Choose one agent for free. Connect more with Pro.')}</Text>
-          <Button label={t('View Pro')} variant="text" onPress={onPro} />
-        </>}
-        {syncUnavailable ? <Banner tone="warn" message={t('Connections saved. Could not set up sync for new agents.')} />
-          : finished && (phase === 'error' || failed) &&
-          <Banner tone="bad" message={accepted
-            ? t('Generate a new code only for the agents that failed to connect.')
-            : t('Check that Clawket is open on your computer and use a fresh code.')} />}
-        {finished && rows.some(row => row.outcome === 'saved') &&
-          <Text style={[styles.hint, { color: colors.inkSecondary }]}>{t('You can chat when saved agents come online.')}</Text>}
-        {finished ? <Button testID="desktop-finish" variant="neutral" size="lg" multiline label={finishLabel} onPress={finish} /> :
-          <Button testID="desktop-confirm" label={t('Connect')} variant="neutral" size="lg"
-            disabled={!selected.length} loading={phase === 'working'} onPress={() => void submit()} />}
+        {freeChoice && <Button label={t('View Pro')} variant="text" onPress={onPro} />}
+        {!dock && actions}
       </ScrollView>}
+    {dock && actions}
   </View>;
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   hint: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary },
+  progress: { fontSize: FontSize.secondary, lineHeight: LineHeight.secondary, textAlign: 'center' },
+  actions: { gap: Space.md, paddingTop: Space.sm },
+  compactChoice: { minHeight: ControlSize.settingsRow, paddingVertical: Space.sm },
+  center: { flexGrow: 1, justifyContent: 'center' },
+  ready: { alignItems: 'center', gap: Space.md },
+  name: { fontSize: FontSize.title, lineHeight: LineHeight.title, fontWeight: FontWeight.semibold, textAlign: 'center' },
+  online: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
   body: { paddingHorizontal: Space.lg, paddingTop: Space.lg, gap: Space.lg },
 });

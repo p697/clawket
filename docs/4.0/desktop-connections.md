@@ -16,11 +16,17 @@ The trusted main process bundles `apps/bridge-cli/src/desktop/host.ts` separatel
 
 ### Phone setup and first chat
 
-From Welcome, try the [shared sample task](desktop-setup.md#先在电脑上聊天) or start setup. The phone keeps the example in local UI state. The task begins as an unsent sample. Sending, declining or approving never touches files, permissions, connections or conversation history.
+Welcome explains that the phone sends tasks to AI assistants on the computer. On small screens the cover gives both setup and the demo room before the installation guides. The [shared sample task](desktop-setup.md#先在电脑上聊天) begins as an unsent draft in local UI state. Sending, declining or approving never touches files, permissions, connections or conversation history.
 
 The computer form accepts a full CKD1 ticket only on Production. Paste is explicit, masks the value and waits for Connect. Ignore clipboard results after an edit, a switch of form or a change of environment. Explain the six comparison digits inline. Switching to a single-agent code requires choosing a platform. This manual picker also includes [Local model](../3.0/15-local-model.md) in either environment. Switching back clears that field. No code, link or scope may be inferred from the other form.
 
 After confirmation show the selected agents and preserve partial successes. A single ready connection offers **Open chat**. Check its ID, backend and availability again on tap, then use the usual onboarding route with its existing approval and session rules. Groups and pending connections go to **View chats**. If none succeeded, **Use a new code** returns to setup. Failure to enable Pro sync leaves saved connections intact. Never replay a claim or send a message on the person's behalf.
+
+Compare the six digits with your own computer before confirming. Free users see the single-choice limit before the list. The action names the selected product or shows the group count. If the short name could mean several projects, the project title stays next to the action. When available, the native switch for future Agents stays beside it too. Only the switch changes sync so a tap on the label below a scrolling list cannot change it. Short windows and large accessibility sizes let both scroll with the list.
+
+If the same product offers several projects with the same name, the desktop chooser distinguishes them by local number. Once the computer issues a ticket, both screens number identical choices in ticket order. If numbering differs, the computer also shows its local number. These labels are for this review only. Never send private identifiers, change the invitation order or renumber remaining choices.
+
+On small phones, keep room for the six usual choices and let long project names wrap. During a group connection, show the current item and progress. If only some fail, explain at the top how to get a new code on the computer for those Agents alone. Only a single ready destination gets a centered confirmation with its own brand and an explicit chat action.
 
 In direct OpenClaw setup, keep both credentials masked. Turn off autofill for a Gateway token and identify a password as the current password.
 

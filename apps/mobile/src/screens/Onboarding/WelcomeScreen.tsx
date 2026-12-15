@@ -55,10 +55,13 @@ const AGENT_NAMES = WELCOME_AGENTS.map((agent) => agent.name).join(' · ');
 const WIDE_INTRO = 700;
 // Leave the connect action above the bottom inset on short phones.
 const SHORT_INTRO = 620;
+// On an SE-sized screen the English headline takes three lines. Make
+// room for the demo without dropping the explanation or shrinking type.
+const COMPACT_INTRO = 720;
 const COMPACT_SPLIT = 480;
 /** Scroll samples closer than this are merged; the paint needs a velocity, not every frame. */
 const DRIFT_SAMPLE_MS = 32;
-type IntroLayout = 'wide' | 'stack' | 'short' | 'landscape';
+type IntroLayout = 'wide' | 'stack' | 'compact' | 'short' | 'landscape';
 
 export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Props): React.JSX.Element {
   const { t } = useTranslation('config');
@@ -68,6 +71,7 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
   const [layoutMode, setLayoutMode] = React.useState<IntroLayout>('stack');
   const wide = layoutMode === 'wide' || layoutMode === 'landscape';
   const short = layoutMode === 'short' || layoutMode === 'landscape';
+  const compact = short || layoutMode === 'compact';
   const artwork = React.useRef<BreezeArtworkHandle>(null);
   const lastScroll = React.useRef<{ y: number; at: number } | null>(null);
   // Velocity from offsets: Android reports no scroll velocity, and the bounce past the top counts too.
@@ -92,7 +96,7 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
         const height = layout.height - insets.top - insets.bottom;
         if (width >= WIDE_INTRO) setLayoutMode('wide');
         else if (height < SHORT_INTRO) setLayoutMode(width >= COMPACT_SPLIT ? 'landscape' : 'short');
-        else setLayoutMode('stack');
+        else setLayoutMode(height < COMPACT_INTRO ? 'compact' : 'stack');
       }}
       style={[styles.screen, { backgroundColor: colors.canvas, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
       <View style={styles.header}>
@@ -105,7 +109,7 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
       </View>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Space.lg) }]} showsVerticalScrollIndicator={false}
         onScroll={reducedMotion ? undefined : onScroll} scrollEventThrottle={16}>
-        <View testID="welcome-intro" style={[styles.introduction, wide && styles.wide, short && styles.shortIntro]}>
+        <View testID="welcome-intro" style={[styles.introduction, wide && styles.wide, compact && styles.shortIntro]}>
           <Animated.View
             testID="welcome-cover"
             accessible={false}
@@ -113,16 +117,17 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
             importantForAccessibility="no-hide-descendants"
             entering={reducedMotion ? undefined : FadeIn.duration(Motion.duration.slow)}
             style={[styles.artwork, wide && styles.column, layoutMode === 'short' && styles.shortArt,
+              layoutMode === 'compact' && styles.compactArt,
               layoutMode === 'landscape' && styles.sideArt, { backgroundColor: colors.surface }]}
           >
             <BreezeArtwork ref={artwork} dusk={resolvedScheme === 'dark'} />
           </Animated.View>
           <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(Motion.duration.slow)}
-            style={[styles.copy, wide && styles.column, short && styles.shortCopy,
+            style={[styles.copy, wide && styles.column, compact && styles.shortCopy,
               layoutMode === 'landscape' && styles.sideCopy]}>
             <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>{t('Away from your computer?\nKeep chatting.')}</Text>
             {!short && (
-              <Text style={[styles.subtitle, { color: colors.inkSecondary }]}>{t('Continue talking to your agents on your phone.')}</Text>
+              <Text style={[styles.subtitle, { color: colors.inkSecondary }]}>{t('Send tasks to the AI assistants on your computer.')}</Text>
             )}
             <View testID="welcome-agents" accessible accessibilityLabel={AGENT_NAMES} style={styles.agents}>
               <View
@@ -149,13 +154,13 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
                 ))}
               </View>
             </View>
-            <View style={[styles.actions, short && styles.shortActions]}>
+            <View style={[styles.actions, compact && styles.shortActions]}>
               <View testID="welcome-primary-actions" style={styles.primaryActions}>
                 <Button testID="welcome-connect" size="lg" multiline label={t('Connect a computer')} onPress={onConnect} />
                 <Button testID="welcome-demo" size="lg" variant="secondary" multiline label={t('Try a demo')}
                   onPress={() => { analyticsEvents.onboardingDemo('open'); setDemo(true); }} />
               </View>
-              {onGuides && <Button testID="welcome-guides" variant="text" multiline label={t('No agent yet?')} onPress={onGuides} />}
+              {onGuides && <Button testID="welcome-guides" variant="text" multiline label={t('How do I install an AI assistant?')} onPress={onGuides} />}
               <Button
                 testID="welcome-open-source"
                 label={t('Clawket is open source')}
@@ -264,6 +269,7 @@ const styles = StyleSheet.create({
   // Keep both the cat and the plane in the centre crop and make room
   // for the demo, setup guide and open-source link on a 320 × 568 screen.
   shortArt: { aspectRatio: 2.32 },
+  compactArt: { aspectRatio: 2.05 },
   // Short landscape phones keep the six marks together in the wider column.
   sideArt: { aspectRatio: 1.32 },
   sideCopy: { minWidth: 272 },

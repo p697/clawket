@@ -1,11 +1,14 @@
 import React from 'react';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { checkDigits } from '../../web-access/channel';
 import type { ConnectionRuntimeSnapshot } from '../../connection';
 import { joinRoom, type Guest } from '../../web-access/guest';
 import { DesktopPairing } from './DesktopPairing';
 
 const key = 'ABCD'.repeat(8);
+const newCode = 'On your computer, go to Devices & Connections → Connect phone and generate a code.';
+let mockHeight = 667;
+let mockFontScale = 1;
 let mockBackground: (state: string) => void;
 const mockConnect = jest.fn();
 const mockFollow = jest.fn();
@@ -17,35 +20,46 @@ jest.mock('../../connection', () => ({
 jest.mock('../../web-access/guest', () => ({ joinRoom: jest.fn() }));
 jest.mock('../../web-access/desktop-sync', () => ({ followDesktop: (...args: unknown[]) => mockFollow(...args) }));
 jest.mock('react-native', () => ({
+  Switch: 'Switch',
   Text: 'Text', View: 'View', ScrollView: 'ScrollView', StyleSheet: { create: (x: unknown) => x, flatten: (x: unknown) => x },
   Platform: { OS: 'ios', select: (x: any) => x.ios },
+  useWindowDimensions: () => ({ height: mockHeight, fontScale: mockFontScale }),
   AppState: { addEventListener: (_: string, fn: typeof mockBackground) => {
     mockBackground = fn;
     return { remove: jest.fn() };
   } },
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (s: string) => s }) }));
+jest.mock('react-i18next', () => ({ useTranslation: () => ({
+  t: (s: string, data: Record<string, string> = {}) => s.replace(/\{\{(\w+)\}\}/g, (_, name) => String(data[name])),
+}) }));
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true, default: { View: 'View' }, FadeIn: { duration: () => undefined }, useReducedMotion: () => true,
+}));
 jest.mock('lucide-react-native', () => ({ Circle: () => null, CircleCheck: () => null, CircleAlert: () => null, Clock: () => null }));
 jest.mock('../../theme', () => ({ useAppTheme: () => ({ theme: { colors: {} } }) }));
-jest.mock('../../components/ui/SetupPrimitives', () => ({ FlowHeader: () => null, PageIntro: () => null }));
-jest.mock('../../components/ui/SettingsGroup', () => ({
-  SettingsRow: 'Pressable', SettingsGroup: 'View', SettingsDivider: () => null,
+jest.mock('../../components/ui/SetupPrimitives', () => ({
+  FlowHeader: () => null, PageIntro: ({ description }: { description: string }) => require('react').createElement('Text', null, description),
 }));
-jest.mock('../../components/ui/PlatformMark', () => ({ PlatformMark: () => null }));
+jest.mock('../../components/ui/SettingsGroup', () => ({
+  SettingsRow: ({ trailing, ...props }: { trailing?: React.ReactNode }) =>
+    require('react').createElement('Pressable', props, trailing),
+  SettingsGroup: 'View', SettingsDivider: () => null,
+}));
+jest.mock('../../components/ui/PlatformMark', () => ({ PlatformMark: () => null, PlatformDisc: () => null }));
 jest.mock('../../components/ui/Banner', () => ({ Banner: ({ message }: { message: string }) => require('react').createElement('Text', null, message) }));
 jest.mock('../../components/ui/LoadingState', () => ({ LoadingState: () => null }));
 jest.mock('../../components/ui/Button', () => ({ Button: 'Pressable' }));
 
-async function review(isPro: boolean, follow = false) {
+async function review(isPro: boolean, follow = false, secondPi?: string) {
   mockSnapshot = { connections: [], activeState: 'idle' } as unknown as ConnectionRuntimeSnapshot;
   mockFollow.mockReset();
   mockConnect.mockReset().mockResolvedValue({ connectionId: 'sample' });
   const call = jest.fn(async (op: string, args?: Record<string, unknown>) => {
     if (op === 'desktop.list') return { status: 200, data: { code: checkDigits(key), follow, items: [
-      { backend: 'pi', title: 'Demo' }, { backend: 'codex', title: '' },
+      { backend: 'pi', title: 'Demo' }, secondPi ? { backend: 'pi', title: secondPi } : { backend: 'codex', title: '' },
     ] } };
-    const b = args?.index === 0 ? 'pi' : 'codex';
+    const b = args?.index === 0 || secondPi ? 'pi' : 'codex';
     return { status: 200, data: { qr: JSON.stringify({ v: 2, k: 'cp', b,
       s: 'https://' + b + '-registry.clawket.ai', g: 'fixture', a: 'temporary' }) } };
   });
@@ -71,8 +85,13 @@ async function review(isPro: boolean, follow = false) {
 it('reviews all scopes but consumes only the last free choice', async () => {
   const { view, room, call } = await review(false);
   expect(view.getByTestId('desktop-confirm').props.disabled).toBe(true);
+  expect(view.getByText(/match those on your own computer/)).toBeTruthy();
+  expect(view.getByText(/Choose one agent for free/)).toBeTruthy();
   fireEvent.press(view.getByTestId('desktop-agent-0'));
+  expect(view.getByTestId('desktop-confirm').props.label).toBe('Connect Pi');
   fireEvent.press(view.getByTestId('desktop-agent-1'));
+  expect(view.getByTestId('desktop-confirm').props.label).toBe('Connect Codex');
+  expect(call.mock.calls).toEqual([['desktop.list']]);
   fireEvent.press(view.getByTestId('desktop-confirm'));
   await waitFor(() => expect(room.close).toHaveBeenCalled());
   expect(call.mock.calls).toEqual([['desktop.list'], ['desktop.invite', { index: 1 }]]);
@@ -88,7 +107,8 @@ it('offers an explicit first conversation as the one saved agent becomes ready',
   fireEvent.press(view.getByTestId('desktop-confirm'));
   await view.findByText('You can chat when saved agents come online.');
   goOnline();
-  expect(view.getByTestId('desktop-agent-1').props.subtitle).toBe('Online');
+  expect(view.getByTestId('desktop-agent-1').props.accessibilityLabel).toBe('Codex, Online');
+  expect(view.getByText('Online')).toBeTruthy();
   expect(view.getByTestId('desktop-finish').props.label).toBe('Open chat');
   expect(onOpenChat).not.toHaveBeenCalled();
   fireEvent.press(view.getByTestId('desktop-finish'));
@@ -114,6 +134,7 @@ it('offers a fresh code after all claims fail, without replaying them', async ()
   fireEvent.press(view.getByTestId('desktop-agent-1'));
   fireEvent.press(view.getByTestId('desktop-confirm'));
   expect((await view.findByTestId('desktop-finish')).props.label).toBe('Use a new code');
+  expect(view.getByText(newCode)).toBeTruthy();
   fireEvent.press(view.getByTestId('desktop-finish'));
   expect(mockConnect).toHaveBeenCalledTimes(1);
   expect(onClose).toHaveBeenCalledTimes(1);
@@ -128,7 +149,7 @@ it('Pro confirms the group and a failed first backend does not suppress the seco
   expect(mockConnect.mock.calls.map(([c]) => c.backendKind)).toEqual(['pi', 'codex']);
   expect(view.getByTestId('desktop-agent-0').props.subtitle).toBe('Connection failed');
   expect(view.getByTestId('desktop-agent-1').props.subtitle).toBe('Saved');
-  expect(view.getByText('Generate a new code only for the agents that failed to connect.')).toBeTruthy();
+  expect(view.getByText('On your computer, generate a new code only for the agents that failed to connect.')).toBeTruthy();
   goOnline();
   expect(view.getByTestId('desktop-agent-0').props.subtitle).toBe('Connection failed');
   expect(view.getByTestId('desktop-agent-1').props.subtitle).toBe('Online');
@@ -161,15 +182,90 @@ it('keeps all completed claims and reports a failed Pro sync separately', async 
   fireEvent.press(view.getByTestId('desktop-confirm'));
   await view.findByText('Connections saved. Could not set up sync for new agents.');
   expect(mockFollow).toHaveBeenCalledTimes(1);
-  expect(view.queryByText('Check that Clawket is open on your computer and use a fresh code.')).toBeNull();
+  expect(view.queryByText(newCode)).toBeNull();
   fireEvent.press(view.getByTestId('desktop-finish'));
   expect(mockConnect).toHaveBeenCalledTimes(2);
   expect(onDone).toHaveBeenCalledTimes(1);
 });
+it('keeps the chosen project beside the button when one product has several destinations', async () => {
+  const { view } = await review(false, true, 'Winter');
+  const actions = within(view.getByTestId('desktop-actions'));
+  fireEvent.press(view.getByTestId('desktop-agent-0'));
+  expect(actions.getByText('Demo')).toBeTruthy();
+  fireEvent.press(view.getByTestId('desktop-agent-1'));
+  expect(actions.queryByText('Demo')).toBeNull();
+  expect(actions.getByText('Winter')).toBeTruthy();
+  expect(actions.getByTestId('desktop-confirm').props.accessibilityLabel).toBe('Connect Pi · Winter');
+});
+
+it('does not renumber a duplicate when a free user chooses only the second item', async () => {
+  const { view, call } = await review(false, true, 'Demo');
+  expect(view.getByTestId('desktop-agent-0').props.title).toBe('Pi #1 · Demo');
+  fireEvent.press(view.getByTestId('desktop-agent-1'));
+  expect(view.getByTestId('desktop-confirm').props.label).toBe('Connect Pi #2');
+  fireEvent.press(view.getByTestId('desktop-confirm'));
+  await view.findByTestId('desktop-finish');
+  expect(view.getByTestId('desktop-agent-1').props.title).toBe('Pi #2 · Demo');
+  expect(view.queryByTestId('desktop-agent-0')).toBeNull();
+  expect(call.mock.calls).toEqual([['desktop.list'], ['desktop.invite', { index: 1 }]]);
+  expect(mockFollow).not.toHaveBeenCalled();
+});
+
+it('keeps sync next to confirmation, including when both actions need to scroll', async () => {
+  const { view, refresh, call } = await review(true, true);
+  const inside = () => within(view.getByTestId('desktop-review-scroll')).queryByTestId('desktop-actions');
+  const actions = () => within(view.getByTestId('desktop-actions'));
+  expect(inside()).toBeNull();
+  expect(actions().getByTestId('desktop-confirm').props.label).toBe('Connect selected (2)');
+  const toggle = actions().getByTestId('desktop-sync');
+  expect(toggle.props.value).toBe(true);
+  expect(toggle.props.accessibilityLabel).toBe('Sync new agents from this computer');
+  fireEvent(toggle, 'valueChange', false);
+  fireEvent.press(view.getByTestId('desktop-agent-0'));
+  expect(actions().queryByTestId('desktop-sync')).toBeNull();
+  expect(actions().getByTestId('desktop-confirm').props.label).toBe('Connect Codex');
+  fireEvent.press(view.getByTestId('desktop-agent-0'));
+  expect(actions().getByTestId('desktop-sync').props.value).toBe(false);
+  try {
+    mockHeight = 375;
+    refresh();
+    expect(inside()).toBeTruthy();
+    mockHeight = 667;
+    mockFontScale = 2;
+    refresh();
+    expect(inside()).toBeTruthy();
+    expect(actions().getByTestId('desktop-sync').props.value).toBe(false);
+  } finally {
+    mockHeight = 667;
+    mockFontScale = 1;
+  }
+  fireEvent.press(actions().getByTestId('desktop-confirm'));
+  await view.findByTestId('desktop-finish');
+  expect(call.mock.calls).toEqual([['desktop.list'], ['desktop.invite', { index: 1 }], ['desktop.invite', { index: 0 }]]);
+  expect(mockFollow).not.toHaveBeenCalled();
+});
+
+it('shows the active destination and progress without requesting the next invite early', async () => {
+  const { view, call } = await review(true);
+  let finish!: (value: { connectionId: string }) => void;
+  mockConnect.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.press(view.getByTestId('desktop-confirm'));
+  await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+  expect(view.getByText(/1 \/ 2 Pi · Demo/)).toBeTruthy();
+  expect(call.mock.calls).toEqual([['desktop.list'], ['desktop.invite', { index: 0 }]]);
+  await act(async () => finish({ connectionId: 'pi-1' }));
+  await view.findByTestId('desktop-finish');
+  expect(view.queryByTestId('desktop-progress')).toBeNull();
+  expect(mockConnect).toHaveBeenCalledTimes(2);
+});
+
 it('retires the ticket and ignores a retained confirm action after backgrounding', async () => {
   const { view, room, call } = await review(true);
   const submit = view.getByTestId('desktop-confirm').props.onPress;
   act(() => mockBackground('background'));
+  expect(view.getByText('Connection failed')).toBeTruthy();
+  expect(view.getByText(newCode)).toBeTruthy();
+  expect(view.queryByTestId('desktop-confirm')).toBeNull();
   act(() => submit());
   expect(room.close).toHaveBeenCalled();
   expect(call).toHaveBeenCalledTimes(1);
