@@ -1303,7 +1303,7 @@ article.grouped {
 }
 /* Reply Markdown, on mobile's scale (chatMarkdown.ts) at the desktop's
    16 px body: headings 21 / 19 / 17 / 16 at weight 600. */
-.bubble :where(p, ul, ol, blockquote, .codeBlock, .table, hr) {
+.bubble :where(p, ul, ol, blockquote, .codeBlock, .messageTable, hr) {
   margin-block: 10px 0;
 }
 .bubble :is(h1, h2, h3, h4, h5, h6) {
@@ -1427,31 +1427,108 @@ dialog pre {
   border-top: 1px solid var(--line);
   margin-block: 18px;
 }
-.bubble .table {
+.messageTable {
+  --cell-gap: 16px;
+  max-width: 100%;
+}
+.tableBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sub);
+  user-select: none;
+}
+.tableBar span {
+  flex: 1;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.tableBar span::before {
+  content: attr(data-label);
+}
+.tableBar button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--pale);
+}
+.tableBar button:disabled {
+  opacity: 0.35;
+}
+.tableBar button:enabled:hover {
+  background: var(--line);
+}
+.messageTable .table {
   max-width: 100%;
   overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  isolation: isolate;
 }
-.bubble table {
+.messageTable .table:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.messageTable .table::after {
+  display: block;
+  content: '';
+  width: var(--table-end, 0);
+  height: 0;
+}
+.messageTable table {
   min-width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 15px;
   line-height: 1.5;
 }
-.bubble :is(th, td) {
-  padding: 8px 16px 8px 0;
+.messageTable :is(th, td) {
+  padding: 8px var(--cell-gap) 8px 0;
   border-bottom: 1px solid var(--line);
   text-align: start;
   vertical-align: top;
 }
-.bubble :is(th, td):last-child {
+.messageTable :is(th, td):last-child {
   padding-inline-end: 0;
 }
-.bubble th {
+.messageTable th {
   font-weight: 600;
   white-space: nowrap;
 }
-.bubble tbody tr:last-child td {
+.messageTable tbody tr:last-child td {
   border-bottom: none;
+}
+.messageTable [data-pinned] :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--table-bg, var(--soft));
+}
+.messageTable [data-pinned][data-offset] :is(th, td):first-child {
+  box-shadow: inset -1px 0 var(--line), 5px 0 7px -6px var(--track);
+}
+.excerpt .match {
+  --table-bg: var(--pale);
+}
+@container pane (max-width: 460px) {
+  .messageTable {
+    --cell-gap: 9px;
+  }
+}
+/* Fit a modest table on a phone before asking the reader to pan. Leave
+   short lists and very wide sheets at the ordinary reading size. */
+@container pane (max-width: 368px) {
+  .messageTable table:has(th:nth-child(4)):not(:has(th:nth-child(8))) {
+    font-size: 14px;
+    overflow-wrap: normal;
+  }
+  .messageTable table:has(th:nth-child(4)):not(:has(th:nth-child(8))) th {
+    min-inline-size: 2.6em;
+    white-space: normal;
+    text-wrap: balance;
+  }
 }
 .bubble .contains-task-list {
   padding-left: 0;

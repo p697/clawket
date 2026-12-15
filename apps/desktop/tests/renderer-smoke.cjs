@@ -172,7 +172,17 @@ if (!process.versions.electron) {
             },
             {
               role: 'assistant',
-              content: 'reply\n\n~~~ts\nconst people = guests.filter(guest => guest.confirmed);\n~~~',
+              content: [
+                'reply',
+                '',
+                '| Area | Guests invited | Confirmed guests | Guests undecided |',
+                '| --- | --- | --- | --- |',
+                '| East | 175 | 155 | 20 |',
+                '',
+                '~~~ts',
+                'const people = guests.filter(guest => guest.confirmed);',
+                '~~~',
+              ].join('\n'),
               __openclaw: { id: 'reply' },
             },
           ];
@@ -330,7 +340,7 @@ if (!process.versions.electron) {
       for (const step of flight) step.finish();
       return start.left >= bounds.left - 1 && start.bottom <= bounds.bottom + 1 &&
         scrollWidth === area.scrollWidth && scrollHeight === area.scrollHeight;
-    })()`));
+    })()`), 'the sent bubble must start inside the viewport without changing the scroll range');
     await script("window.demoText('next')");
     await until(
       "window.timeline.textContent.includes('before reset') && window.timeline.textContent.includes('reply')",
@@ -349,13 +359,31 @@ if (!process.versions.electron) {
       window.timeline.querySelector('.reply:has(.codeBlock)').focus({ preventScroll: true });
     `);
     await until(`getComputedStyle(window.timeline.querySelector('.reply:has(.codeBlock) .tools')).visibility === 'visible'`);
-    assert(await script(`(() => {
+    await until("!!window.timeline.querySelector('.table[data-pinned]')");
+    const bottomGap = 'window.timeline.scrollHeight - window.timeline.scrollTop - window.timeline.clientHeight';
+    assert((await script(bottomGap)) <= 1, 'the table controls must keep the last work receipt in view');
+    const receiptHits = await script(`(() => {
       const button = window.timeline.querySelector('.reply:has(.codeBlock) + .workReceipt button');
       const rect = button.getBoundingClientRect();
-      return [0.15, 0.5, 0.85].every(x =>
-        button.contains(document.elementFromPoint(rect.left + x * rect.width, rect.top + rect.height / 2)));
-    })()`));
+      return [0.15, 0.5, 0.85].map(x => {
+        const hit = document.elementFromPoint(rect.left + x * rect.width, rect.top + rect.height / 2);
+        return button.contains(hit) ? 'receipt' : [hit?.tagName, hit?.getAttribute('class'),
+          rect.top, window.timeline.getBoundingClientRect().bottom,
+          window.timeline.scrollHeight - window.timeline.scrollTop - window.timeline.clientHeight];
+      });
+    })()`);
+    assert.deepEqual(receiptHits, ['receipt', 'receipt', 'receipt']);
+    await script("void (window.gridView = window.timeline.querySelector('.table'))");
+    assert(await script("window.timeline.querySelector('.tableBar button:first-of-type').disabled"));
+    await script("window.timeline.querySelector('.tableBar button:last-child').click()");
+    await until("window.timeline.querySelector('.tableBar button:last-child').disabled");
+    assert(await script("window.gridView.scrollLeft > 0 && !window.gridView.textContent.includes('4 列')"));
+    assert(await script("Math.abs(window.gridView.querySelector('td').getBoundingClientRect().left - window.gridView.getBoundingClientRect().left) < 1"));
+    await script("window.timeline.querySelector('.tableBar button:first-of-type').click()");
+    await until("window.gridView.scrollLeft === 0");
     await script("window.chatColumn.style.width = ''");
+    await until("!window.gridView.hasAttribute('data-pinned')");
+    assert((await script(bottomGap)) <= 1, 'a wider pane preserves the end of the reply');
     // A work record hides the inbox on ordinary laptop screens. The very
     // next character after the shortcut belongs to Search, even before RAF.
     for (const modifier of ['ctrlKey', 'metaKey']) {

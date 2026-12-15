@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { Outline, visibleOutline } from './outline';
 import { ChatFind } from './chat-find';
+import { tableLayout } from './message-table';
 import { bubbleSelector } from './visible-text';
 import { Popup } from './elements';
 import { PendingDelivery } from './delivery';
@@ -345,8 +346,13 @@ export function Conversation({
     if (part) {
       const match = start();
       const box = part.getBoundingClientRect();
-      if (match.left < box.left || match.right > box.right)
-        part.scrollLeft += match.left - box.left - Math.max(12, (part.clientWidth - match.width) / 2);
+      // A match in a scrolled column can sit under the pinned row label.
+      // A match in that label is already visible at either end of the table.
+      const cell = range.startContainer.parentElement?.closest('th, td');
+      const inset = cell?.matches(':first-child') ? 0 : Number(part.dataset.pinned ?? 0);
+      const left = box.left + inset;
+      if (match.left < left || match.right > box.right)
+        part.scrollLeft += match.left - left - Math.max(0, (part.clientWidth - inset - match.width) / 2);
       // Long code blocks have their own vertical scroll position.
       if (match.top < box.top || match.bottom > box.bottom)
         part.scrollTop += match.top - box.top - Math.max(12, (part.clientHeight - match.height) / 2);
@@ -598,9 +604,11 @@ export function Conversation({
     const resize = new ResizeObserver(follow);
     resize.observe(area);
     area.addEventListener('load', follow, true);
+    area.addEventListener(tableLayout, follow);
     return () => {
       resize.disconnect();
       area.removeEventListener('load', follow, true);
+      area.removeEventListener(tableLayout, follow);
     };
   }, [scroll]);
   async function action(fn: () => Promise<void>) {

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { withoutAppDirectives } from '../src/directives';
 import { Prose } from '../src/elements';
+import { tablePage, tableWindow } from '../src/message-table';
 import { PacedBubble } from '../src/stream';
 import { readingClass } from '../src/timeline-rows';
 import { previewText } from '../src/inbox';
@@ -10,6 +11,25 @@ import { withoutDirectiveRows } from '../src/transcript';
 import type { HistoryMessage } from '../src/model';
 
 const html = (text: string, match?: string) => renderToStaticMarkup(createElement(Prose, { text, match }));
+
+it('keeps short first columns visible while allowing a long first column to scroll away', () => {
+  expect(tableWindow(288, 288, 54, 0)).toMatchObject({ pinned: 0, next: false, previous: false });
+  expect(tableWindow(288, 540, 54, 0)).toEqual({ pinned: 54, step: 199, next: true, previous: false });
+  expect(tableWindow(288, 540, 54, 200)).toMatchObject({ next: true, previous: true });
+  expect(tableWindow(288, 540, 54, 251.75)).toMatchObject({ next: false, previous: true });
+  expect(tableWindow(288, 540, 144, 0)).toMatchObject({ pinned: 0, step: 245, next: true });
+  expect(tableWindow(288, 290, 90, 1)).toMatchObject({ next: true, previous: true });
+});
+
+it('aligns pages with column starts without trapping a reader inside a wide cell', () => {
+  const stops = [0, 54, 96, 170, 226, 302, 372, 420];
+  expect(tablePage(stops, 0, 1, 199, 420)).toBe(170);
+  expect(tablePage(stops, 170, -1, 199, 420)).toBe(0);
+  expect(tablePage(stops, 226, 1, 199, 420)).toBe(420);
+  expect(tablePage(stops, 420, -1, 199, 420)).toBe(226);
+  expect(tablePage([0, 740], 0, 1, 199, 756)).toBe(199);
+  expect(tablePage([0, 740], 520, -1, 199, 756)).toBe(321);
+});
 
 it('keeps a heading-led reply on the same reading column without inventing a long transcript', () => {
   const title = '## 周末出行';
@@ -64,6 +84,7 @@ describe('Prose', () => {
   it('renders GitHub-flavored tables, task lists and strikethrough', () => {
     const out = html(reply);
     expect(out).toContain('<div class="table"><table>');
+    expect(out).not.toContain('tableBar');
     expect(out).toContain('<th>Agent</th>');
     expect(out).toContain('<td style="text-align:center">提示需要启动服务</td>');
     expect(out).not.toContain('| Agent |');
