@@ -344,13 +344,33 @@ nav .selected,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.projects small {
+.projects > small {
   margin: 8px 11px 6px;
   font-weight: 500;
 }
-.tiny {
-  width: 16px;
-  margin-left: auto;
+.projectCaption {
+  text-align: left;
+  min-width: 0;
+}
+.projectCaption .chatLabel,
+.scopeReset .chatLabel {
+  white-space: nowrap;
+  font-weight: inherit;
+}
+.projectCaption .chatLabel > span {
+  white-space: pre;
+}
+.projectCaption small {
+  display: block;
+  margin-top: 3px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--sub);
+  font-weight: 400;
+}
+.choice .projectCaption > .chatLabel > bdi {
+  white-space: normal;
 }
 .continueSetup {
   display: flex;
@@ -614,23 +634,35 @@ p.deviceLabel {
   appearance: none;
 }
 .listFilter.changed,
+.scopeReset,
 .agentChip {
   color: var(--accent);
   background: var(--pale);
 }
+.scopeReset,
 .agentChip {
   max-width: 100%;
+  min-width: 0;
   padding: 6px 10px;
   border-radius: 24px;
   font-size: 14px;
   font-weight: 500;
   gap: 6px;
 }
-.scopeReset:has(span) {
-  max-width: 28%;
-  gap: 3px;
+.inboxTitle {
+  gap: 6px;
 }
-.scopeReset span,
+.inboxTitle:has(.scopeReset) > button {
+  padding-inline: 7px;
+  gap: 4px;
+}
+.inboxTitle:has(.scopeReset) > .agentChip {
+  flex: none;
+  max-width: 46%;
+}
+.scopeReset .chatLabel {
+  min-width: 0;
+}
 .agentChip span {
   white-space: nowrap;
   overflow: hidden;
@@ -641,6 +673,7 @@ p.deviceLabel {
   width: 15px;
   height: 15px;
 }
+.scopeReset:focus-visible,
 .agentChip:focus-visible {
   outline-offset: -2px;
 }
@@ -1045,6 +1078,21 @@ button.butler:not(.attention):hover {
 .chatContact .source,
 .agentChip .source {
   flex-shrink: 12;
+}
+.chatbar .toolSource {
+  margin: 0 0 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container chat (max-width: 360px) {
+  /* Keep the whole name for assistive technology and in the touch menu. */
+  .chatContact[data-local-project] .source,
+  .chatContact[data-device-project] .chatProduct {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
 }
 .subtle {
   color: var(--sub);
@@ -2304,11 +2352,11 @@ dialog::backdrop {
 dialog.stable {
   height: min(566px, 87dvh);
 }
-dialog.stable:has(.connectionScroll, .forwardDraft) {
+dialog.stable:has(.connectionScroll, .forwardDraft, .mini) {
   /* The native modal is fixed to both block edges. Auto would stretch it. */
   height: fit-content;
 }
-.stable .inner:has(.connectionScroll, .forwardDraft) {
+.stable .inner:has(.connectionScroll, .forwardDraft, .mini) {
   height: auto;
   max-height: calc(88dvh - 2px);
 }
@@ -2795,6 +2843,11 @@ dialog .checkAgain {
 .empty button {
   color: var(--accent);
 }
+.list .empty:not(.firstStep) > button {
+  min-height: 44px;
+  padding-inline: 14px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
 .empty .primary {
   color: var(--onAccent);
 }
@@ -2891,10 +2944,22 @@ dialog .checkAgain {
 .browser .brand svg {
   width: 23px;
 }
+/* As in the pairing dialog, let a real child scroll, not the fieldset's
+   anonymous box. Moving focus to a project must leave Close on screen. */
+.stable fieldset:has(> .mini) {
+  display: contents;
+}
 .mini {
-  padding: 0 3px;
+  padding: 5px;
+  margin: -5px;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
   border: 0;
   background: transparent;
+}
+.mini .projects {
+  flex: none;
+  overflow: visible;
 }
 .mini .brand {
   display: none;
@@ -3207,11 +3272,15 @@ dialog .checkAgain {
     width: 44px;
   }
   .browser button,
+  .inner:has(.mini) > header button,
+  .mini button,
+  .roster header .hamburger,
   .roster header .composeButton,
   .chatbar > button,
   .tools button,
   .unfold,
   .search button,
+  .scopeReset,
   .agentChip,
   .filters button,
   .supported summary {
@@ -3231,6 +3300,9 @@ dialog .checkAgain {
     font-size: 16px;
   }
   @container inbox (max-width: 360px) {
+    .roster header {
+      gap: 8px;
+    }
     /* Fit the entire hint between the lens and two 44px buttons.
        Keep typed text at 16px so focusing never zooms the page. */
     .roster > .search {

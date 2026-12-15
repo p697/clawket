@@ -3,6 +3,8 @@
 - Follow [request expiry](../../docs/4.0/work-record.md#请求失效). Use the phone's `chat/request-deadline.ts` and the current request ID. After a rejected or uncertain decision refresh by reading only.
 - Follow [pairing code readout](../../docs/4.0/desktop-connections.md#pairing-code-readout) in `ComparisonDigits` for phone and web reviews. Use `desktopPairingLabels` for the controls named in the phone instructions.
 
+- Follow [project filters](../../docs/4.0/desktop-web.md#对话列表) in `src/project-list.ts`. Derive project names from visible history before search or sorting. Keep picker-only choices local to the Agent's own menu. Widen searches only within the same grant and visibility settings.
+
 - Follow [starting a chat](../../docs/4.0/desktop-web.md#直接聊天和项目). Use only the visible roster for connection names. A filter or empty list must never create a chat, choose a project or change the current conversation by itself.
 
 - Follow [draft discovery](../../docs/4.0/desktop-web.md#找回草稿). Use `../mobile/src/chat/draft-copy.ts` for the shared draft label in the outbox.

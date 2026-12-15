@@ -25,7 +25,7 @@ type AgentScope = {
   change: (filter: string) => void;
 };
 
-export function AgentChip({ agents, selected, change, hostName }: AgentScope) {
+export function AgentChip({ agents, selected, change, hostName, compact }: AgentScope & { compact?: boolean }) {
   const chosen = agents.find((a) => faceKey(a) === selected);
   const face = chosen && faceName(chosen, agents, hostName);
   const selectedLabel =
@@ -39,12 +39,12 @@ export function AgentChip({ agents, selected, change, hostName }: AgentScope) {
     >
       {chosen && face?.ordinal ? (
         <>
-          <span>只看 {names[chosen.backend]} · <bdi>{face.short}</bdi></span>
+          <span>{!compact && '只看 '}{names[chosen.backend]} · <bdi>{face.short}</bdi></span>
           <span className="number">{face.ordinal}</span>
           {face.host && <span className="source">· <bdi>{face.host}</bdi></span>}
         </>
       ) : (
-        <span>只看 {selectedLabel}</span>
+        <span>{!compact && '只看 '}{selectedLabel}</span>
       )}
       <X />
     </button>
@@ -238,7 +238,7 @@ export function InboxEntry({
         </span>
         {source && (
           <small className="origin" title={source}>
-            {source}
+            <Highlight match={query}>{source}</Highlight>
           </small>
         )}
         <span className="line preview">

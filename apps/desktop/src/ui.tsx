@@ -7,6 +7,7 @@ import {
   PanelLeft,
   ChevronRight,
   Folder,
+  FolderCheck,
   FolderOpen,
   Globe,
   X,
@@ -38,6 +39,7 @@ import { PhonePanel } from './phone-panel';
 import { WebPanel, LinkedPhone } from './web-panel';
 import { Brand, WelcomePanel } from './brand';
 import { AgentChip, AgentFilters, InboxEntry } from './inbox-view';
+import { projectItems, projectKey, type ProjectItem } from './project-list';
 import { butler, needsStatusPicker, statusChoices, statusLabels } from './butler';
 import { ButlerLine, NotifySwitch, useOpenRequest } from './butler-view';
 import { ForwardDraft, type Handoff } from './forward-draft';
@@ -58,6 +60,7 @@ import {
   needing,
   canRespond,
   orders,
+  projectBasename,
   type InboxPreferences,
   isMirror,
   listOrder,
@@ -140,19 +143,38 @@ type Modal =
   | 'forward'
   | 'nav'
   | 'computers';
+function ProjectCaption({ item, match }: { item: ProjectItem; match?: string }) {
+  return (
+    <span className="fill projectCaption">
+      <ChatTitle title={item.name} ordinal={item.ordinal} match={match} />
+      {item.hint && <small><ChatTitle title={item.hint} ordinal={item.hintOrdinal} /></small>}
+    </span>
+  );
+}
 function ChooseProject({
   agent,
+  items,
+  filter,
+  current,
   local,
   back,
   create,
 }: {
   agent: Agent;
+  items: Map<string, ProjectItem>;
+  filter: string;
+  current?: string;
   local: boolean;
   back: () => void;
   create: (id?: string) => void;
 }) {
   const [query, edit] = useState('');
-  const match = agent.projects.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const term = query.trim().toLowerCase();
+  const match = agent.projects.map((p) => {
+    const key = projectKey(agent, p.id);
+    return { p, item: items.get(key)!, key };
+  })
+    .filter(({ item }) => item.label.toLowerCase().includes(term));
   return (
     <>
       <button className="link changeAgent" onClick={back}>
@@ -179,11 +201,12 @@ function ChooseProject({
         </button>
       )}
       {!match.length && !!query.trim() && <p>没有找到这个项目。</p>}
-      {match.map((p) => (
+      {match.map(({ p, item, key }) => (
         <button className="choice" disabled={!p.available} key={p.id} onClick={() => create(p.id)}>
           <Folder />
-          <span className="fill">{p.name}</span>
-          {!p.available && <small>不可用</small>}
+          <ProjectCaption item={item} match={term} />
+          {!p.available ? <small>不可用</small> : key === filter ? <small>筛选中</small> :
+            item.ordinal && p.id === current ? <small>当前对话</small> : null}
         </button>
       ))}
     </>
@@ -368,7 +391,8 @@ function Home({
     const title = listTitle(t, agent);
     if (numberedLabel(title, labels.get(t)?.ordinal).toLowerCase().includes(query)) return true;
     if (!secondary(t)) {
-      const fields = [title, t.project?.name, names[agent.backend], agent.machine || hostName];
+      const projectLabel = projectFor(t)?.label || projectBasename(t.project?.name);
+      const fields = [title, projectLabel, names[agent.backend], agent.machine || hostName];
       if (fields.join(' ').toLowerCase().includes(query) || contactMatch(query, agent, contacts.get(t.id)))
         return true;
     }
@@ -446,24 +470,16 @@ function Home({
   });
   const unread = (t: Thread) =>
     (seen.current.get(identity(t)) ?? t.previous ?? (baseline.current.has(t.id) ? 0 : t.updated)) < t.updated;
-  const projects = new Map<string, string>();
-  const projectKey = (t: Thread) => {
-    const a = lookup(t);
-    const shared =
-      !a.machine &&
-      ['codex', 'claude-code'].includes(a.backend) &&
-      /^[a-f0-9]{32}$/.test(t.project?.id || '');
-    return JSON.stringify([shared ? 'local-directory' : t.id, t.project?.id]);
-  };
-  for (const t of sessions)
-    if (t.project && !hidden(t))
-      projects.set(projectKey(t), [t.project.name, lookup(t).machine].filter(Boolean).join(' · '));
   const query = search.trim().toLowerCase();
   // Number the same visible set as the destination picker, before narrowing
   // the list or excluding the source and read-only conversations.
   const labelRows = sessions.filter((t) => showRuns || !hidden(t));
   const listed = showRuns ? labelRows.filter(mirror) : labelRows;
   const labels = inboxLabels(labelRows, rostered, hostName);
+  const visibleProjects = sessions.filter((t) => t.project && !hidden(t));
+  const projects = projectItems(visibleProjects, lookup, labels);
+  const projectFor = (t: Thread) => t.project && projects.get(projectKey(lookup(t), t.project.id));
+  const selectedProject = projects.get(project);
   const otherTerm = otherQuery.trim().toLowerCase();
   const otherChoices = modal === 'others'
     ? labelRows.filter((t) => t.id === main?.id && t.direct === 'other')
@@ -481,11 +497,12 @@ function Home({
           return previews ? [{ t, agent, previews }] : [];
         })
       : [];
+  const matchesQuery = (t: Thread) => textMatch(t, query) || statuses.get(identity(t))?.includes(query);
   const matches = listed.filter(
     (t) =>
       (showRuns || matchesAgent(lookup(t), agentFilter)) &&
-      (!project || project === projectKey(t)) &&
-      (textMatch(t, query) || statuses.get(identity(t))?.includes(query)),
+      (!project || (t.project && project === projectKey(lookup(t), t.project.id))) &&
+      matchesQuery(t),
   );
   const visible = (t: Thread) =>
     !secondary(t) || pinned(t) || thread === t || !!query || needing(t) || !!previewFor(t).drafts.length;
@@ -506,6 +523,8 @@ function Home({
     (t: Thread) => visible(t) && unread(t),
   ];
   const result = matches.filter(predicates[filter]);
+  const widerMatch = query && !matches.length && (project || agentFilter || showRuns) &&
+    sessions.some((t) => !hidden(t) && matchesQuery(t));
   const scoped = !!(query || project || agentFilter || showRuns);
   // Reminders cover the whole grant, even when search or a project hides
   // the chat that will open. Do not imply a wider scope for ordinary activity.
@@ -518,14 +537,20 @@ function Home({
   ][filter];
   const agentScope = { agents: rostered, selected: agentFilter, hostName, change: quickFilter };
   if (options.order !== 'standard') result.sort(listOrder(pinned, local, options.order, unread));
+  function filterProject(id: string) {
+    scope(id);
+    toggleRuns(false);
+    roster.current?.scrollTo({ top: 0 });
+    if (modal === 'nav') close();
+  }
   function viewRuns(value: boolean) {
     byAgent('');
     scope('');
-    find('');
+    if (value) find('');
     filterBy(0);
     toggleRuns(value);
     roster.current?.scrollTo({ top: 0 });
-    close();
+    if (modal) close();
   }
   function filterPanel() {
     editOptions({ ...options, agentFilter });
@@ -952,29 +977,15 @@ function Home({
         ))}
         {!!projects.size && <small>项目</small>}
         {[...projects]
-          .sort(([a, x], [b, y]) => x.localeCompare(y, 'zh-CN') || a.localeCompare(b))
-          .map(([id, name]) => (
+          .sort(([, x], [, y]) => x.name.localeCompare(y.name, 'zh-CN') || (x.ordinal ?? 0) - (y.ordinal ?? 0))
+          .map(([id, item]) => (
             <button
               key={id}
               aria-pressed={project === id}
-              onClick={() => {
-                byAgent('');
-                scope(project === id ? '' : id);
-                toggleRuns(false);
-                filterBy(0);
-                find('');
-                close();
-              }}
+              onClick={() => filterProject(project === id ? '' : id)}
             >
-              <Folder />
-              <span>{name}</span>
-              {[...projects.values()].filter((n) => n === name).length > 1 && (
-                <img
-                  className="tiny"
-                  alt={names[lookup(sessions.find((t) => projectKey(t) === id)!).backend]}
-                  src={'/' + lookup(sessions.find((t) => projectKey(t) === id)!).backend + '.png'}
-                />
-              )}
+              {project === id ? <FolderCheck /> : <Folder />}
+              <ProjectCaption item={item} />
             </button>
           ))}
       </div>
@@ -1039,21 +1050,34 @@ function Home({
                 <PanelLeft />
               </button>
             )}
-            <InboxTitle className="fill">
-              {showRuns ? '运行记录' : agentFilter ? (
-                <AgentChip {...agentScope} />
-              ) : projects.get(project) || (local && folded ? <Brand /> : '对话')}
+            <InboxTitle className="fill inboxTitle">
+              {showRuns ? '运行记录' : (agentFilter || project) ? (
+                <>
+                  {agentFilter && <AgentChip {...agentScope} compact={!!project} />}
+                  {project && (
+                    <button
+                      className="scopeReset"
+                      onClick={(e) => {
+                        filterProject('');
+                        if (!e.detail) searchRef.current?.focus({ preventScroll: true });
+                      }}
+                      aria-label={'清除项目筛选 · ' + (selectedProject?.label || '项目已不可用')}
+                      title={'清除项目筛选 · ' + (selectedProject?.label || '项目已不可用')}
+                    >
+                      <ChatTitle title={selectedProject?.name || '项目已不可用'} ordinal={selectedProject?.ordinal} />
+                      <X />
+                    </button>
+                  )}
+                </>
+              ) : (local && folded ? <Brand /> : '对话')}
             </InboxTitle>
-            {(project || showRuns) && (
+            {showRuns && (
               <button
-                className="subtle scopeReset"
+                className="subtle"
                 onClick={() => viewRuns(false)}
                 aria-label="查看全部对话"
-                title={[projects.get(project), '查看全部对话'].filter(Boolean).join(' · ')}
               >
-                {agentFilter && projects.get(project) ? (
-                  <><span>{projects.get(project)}</span><X /></>
-                ) : '全部对话'}
+                全部对话
               </button>
             )}
             {canCompose && (
@@ -1180,6 +1204,8 @@ function Home({
             {result.map((t) => {
               const mark = identity(t);
               const agent = lookup(t);
+              const item = projectFor(t);
+              const source = item?.label || projectBasename(t.project?.name);
               return (
                 <InboxEntry
                   key={mark}
@@ -1196,8 +1222,8 @@ function Home({
                   unread={unread(t)}
                   source={
                     options.showSource
-                      ? [t.project?.name, agent.machine || hostName].filter(Boolean).join(' · ')
-                      : undefined
+                      ? [source, agent.machine && item ? '' : agent.machine || hostName].filter(Boolean).join(' · ')
+                      : query && item?.ordinal && item.label.toLowerCase().includes(query) ? item.label : undefined
                   }
                   open={() => go(t)}
                 />
@@ -1213,6 +1239,15 @@ function Home({
               <Empty title={emptyTitle}>
                 {filter && scoped && matches.some(visible) ? (
                   <button onClick={() => filterBy(0)}>查看全部匹配对话</button>
+                ) : widerMatch ? (
+                  <button
+                    onClick={(e) => {
+                      viewRuns(false);
+                      if (!e.detail) searchRef.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    {local || data.computer ? '在全部对话中搜索' : '在可见对话中搜索'}
+                  </button>
                 ) : query ? (
                   <button onClick={clearSearch}>清除关键词</button>
                 ) : !showRuns &&
@@ -1312,6 +1347,7 @@ function Home({
           machine={current.machine || hostName}
           contact={contacts.get(current.id)}
           ordinal={labels.get(thread)?.ordinal}
+          projectOrdinal={projectFor(thread)?.ordinal}
           offline={offline || !current.connected}
           tick={tick}
           refresh={() => refresh(true)}
@@ -1390,6 +1426,7 @@ function Home({
           close={close}
           stable={
             (modal === 'issues' && statusRows.length > 5) ||
+            modal === 'nav' ||
             modal === 'devices' ||
             modal === 'invite' ||
             modal === 'web' ||
@@ -1940,6 +1977,9 @@ function Home({
               <ChooseProject
                 key={chosen.id}
                 agent={chosen}
+                items={projectItems(visibleProjects, lookup, labels, chosen)}
+                filter={project}
+                current={thread?.id === chosen.id ? thread.project?.id : undefined}
                 local={local}
                 back={() => {
                   warn('');
