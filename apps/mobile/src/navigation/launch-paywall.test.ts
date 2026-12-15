@@ -3,6 +3,7 @@ import {
   isApprovalScanFresh,
   remainingLaunchPaywallDelay,
   resolveStartupNavigation,
+  reviewedChatStack,
   type ResolveStartupNavigationInput,
   type StartupThreadTarget,
 } from './launch-paywall';
@@ -30,6 +31,41 @@ function input(
     ...patch,
   };
 }
+
+describe('opening a reviewed chat from desktop pairing', () => {
+  const reviewed = { agentId: 'main', sessionKey: 'agent:main:main' };
+
+  it('keeps Chats one back gesture away without first presenting the list', () => {
+    const ready = input({ rosterRendered: false });
+    expect(reviewedChatStack(ready, onboardingTarget, reviewed)).toEqual({
+      index: 1, routes: [{ name: 'Roster' }, { name: 'Thread', params: onboardingTarget }],
+    });
+    expect(resolveStartupNavigation({ ...ready, pendingAutoOpen: onboardingTarget })).toEqual({ type: 'wait' });
+  });
+
+  it('defers to the ordinary startup decision whenever a launch step could take priority', () => {
+    const blockers: Partial<ResolveStartupNavigationInput>[] = [
+      { approvalScanReady: false },
+      { activeState: 'connecting' },
+      { activeState: 'error' },
+      { subscriptionLoading: true },
+      { pendingApproval: { ...onboardingTarget, sessionKey: 'approval', from: 'roster' } },
+      { updateAnnouncementPending: null },
+      { updateAnnouncementPending: true },
+    ];
+    for (const patch of blockers) {
+      for (const consumed of [true, false]) {
+        expect(reviewedChatStack(input({ ...patch, launchPaywallShownThisProcess: consumed }), onboardingTarget, reviewed))
+          .toBeUndefined();
+      }
+    }
+  });
+
+  it('will not substitute another recipient, conversation or an automatic roster destination', () => {
+    for (const patch of [{ agentId: 'other' }, { sessionKey: 'changed' }, { from: 'roster' as const }])
+      expect(reviewedChatStack(input(), { ...onboardingTarget, ...patch }, reviewed)).toBeUndefined();
+  });
+});
 
 describe('resolveStartupNavigation', () => {
   it('waits until the roster is rendered and the active backend is ready', () => {

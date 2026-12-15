@@ -23,6 +23,7 @@ import {
   type PairingValidationReason,
   useConnections,
 } from '../../connection';
+import type { ConnectedThreadTarget } from '../../connection/session-scope';
 import { useAppContext } from '../../contexts/AppContext';
 import { useGatewayScanner } from '../../contexts/GatewayScannerContext';
 import { useProPaywall } from '../../contexts/ProPaywallContext';
@@ -54,6 +55,7 @@ type NavigationProps = NativeStackScreenProps<RootStackParamList, 'Onboarding'>;
 export type OnboardingConnectedResult = Readonly<{
   connectionId: string;
   backendKind: BackendKind;
+  reviewedChat?: ConnectedThreadTarget;
 }>;
 
 export type OnboardingRouteProps = NavigationProps & Readonly<{
