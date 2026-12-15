@@ -191,12 +191,24 @@ describe('global Search model', () => {
     }).sections.flatMap(section => section.results).filter(row => row.kind === 'session');
     for (const query of ['草稿', 'drafts', 'Draft']) {
       expect(search(query)).toMatchObject([{ connectionId: 'home', agentId: 'peer', sessionKey: item.key,
-        source: 'live', draft: true, subtitle: '草稿 · Launch Agent' }]);
+        source: 'live', draft: true, subtitle: '草稿 · Launch Agent · Home server' }]);
     }
     expect(search('草稿', false)).toHaveLength(0);
     expect(search('Launch').filter(row => row.connectionId === 'home')).toHaveLength(2);
     expect(search('Launch').filter(row => row.draft).map(row => row.agentId)).toEqual(['peer']);
     expect(search('Launch', false).some(row => row.draft)).toBe(false);
+  });
+
+  it('distinguishes matching names by the same visible context as the inbox', () => {
+    const input = buildInput();
+    const key = 'agent:main:main';
+    const hosts = input.connections;
+    const ids = new Set(hosts.map(host => searchSessionId(host.id, 'main', key)));
+    const rows = buildSearchModel({
+      ...input, query: 'draft', drafts: { ids, label: 'Draft', filter: 'Drafts' },
+      roster: hosts.map(host => rosterGroup(host, 'live', [session(host.id, key, 'Launch Agent', 300)])),
+    }).sections.flatMap(section => section.results);
+    expect(rows.map(row => row.subtitle).sort()).toEqual(['Draft · Home server', 'Draft · Travel server']);
   });
 
   it('finds a chat-only Agent through its existing result without unlocking session lists or duplicate rows', () => {

@@ -1,6 +1,6 @@
 # Desktop and browser
 
-- Follow [draft discovery](../../docs/4.0/monochrome.md#找回草稿). Use `../mobile/src/chat/draft-copy.ts` for the shared draft label in the outbox.
+- Follow [draft discovery](../../docs/4.0/desktop-web.md#找回草稿). Use `../mobile/src/chat/draft-copy.ts` for the shared draft label in the outbox.
 
 - First use follows [desktop setup](../../docs/4.0/desktop-setup.md) and [direct chat](../../docs/4.0/desktop-web.md#直接聊天和项目). The demo has no transport. Reuse the phone's installation targets and sample wording. Group only the exact eligible local scopes, report failures by scope and recheck inventory before opening a chat. Use `../mobile/src/chat/conversation-starters.ts` with the shared chat catalog for the empty-chat examples.
 

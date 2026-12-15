@@ -1,6 +1,6 @@
 import { HUMAN_SESSION_KINDS, sessionActivityAt, type SessionDescriptor } from '@clawket/agent-protocol';
 import type { ConnectionRuntimeSnapshot, RosterConnectionGroup, WatchedConnection } from '../../connection';
-import { isFreeConversation } from '../../utils/session-preview';
+import { conversationSource, isFreeConversation } from '../../utils/session-preview';
 import { sessionTitle, type RosterDisplayRow, type RosterModelOptions } from './model';
 
 export type InboxTab = 'chats' | 'needs' | 'working' | 'updates' | 'agents' | 'drafts';
@@ -88,10 +88,9 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
           && (support ?? options).chat === true;
         const primary = session.key === agent.mainSessionKey && agent.entryMode !== 'sessions';
         const title = primary ? agent.name : sessionTitle(session);
-        const context = [...new Set([
-          session.project?.name?.trim() || (!primary ? agent.name : ''),
-          connection.label.trim() || agent.name,
-        ].filter(Boolean))].join(' · ');
+        const context = conversationSource({
+          project: session.project?.name, agent: agent.name, connection: connection.label, showAgent: !primary,
+        });
         chats.push({
           key, kind: 'conversation', connectionId: connection.id, backendKind: connection.backendKind,
           agentId: agent.agentId, sessionKey: session.key, sessionKind: session.kind,

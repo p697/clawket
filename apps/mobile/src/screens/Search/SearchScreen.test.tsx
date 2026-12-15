@@ -220,7 +220,7 @@ describe('SearchScreen connection container', () => {
     ]);
     const view = render(<SearchScreen {...props} resolveThreadLockedReason={() => null} />);
     const sessions = () => mockSearchViewProps?.sections.find(section => section.kind === 'sessions')?.results ?? [];
-    await waitFor(() => expect(sessions()).toMatchObject([{ draft: true, subtitle: '草稿 · Launch Agent' }]));
+    await waitFor(() => expect(sessions()).toMatchObject([{ draft: true, subtitle: '草稿 · Launch Agent · Home server' }]));
     expect(AsyncStorage.getItem).not.toHaveBeenCalled();
     expect(AsyncStorage.multiGet).not.toHaveBeenCalled();
     expect(mockProbeActive).not.toHaveBeenCalled();

@@ -174,7 +174,7 @@ Help Center instructions must match the shipped CLI and navigation for both Open
 
 ## Design system
 
-Follow [draft discovery](../../docs/4.0/monochrome.md#找回草稿) in Roster and Search. Use `inboxSources` and `buildInbox` for current access, and `src/chat/draft-copy.ts` for the shared wording.
+Follow [draft discovery](../../docs/4.0/desktop-web.md#找回草稿) in Roster and Search. Use `inboxSources` and `buildInbox` for current access, and `src/chat/draft-copy.ts` for the shared wording.
 
 Thread's [first message](../../docs/4.0/desktop-web.md#直接聊天和项目) uses `src/chat/conversation-starters.ts` on both clients. Keep suggestions in the empty overlay, outside the timeline and send pipeline.
 

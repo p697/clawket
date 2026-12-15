@@ -1,4 +1,4 @@
-import { isFreeConversation } from '../../utils/session-preview';
+import { conversationSource, isFreeConversation } from '../../utils/session-preview';
 import {
   sessionActivityAt,
   type BackendKind,
@@ -274,8 +274,11 @@ function buildSessionResults(
           summary.agent.name,
           group.connection.label,
         )) continue;
-        const subtitle = session.project?.name
-          ? [session.project.name, group.connection.label].filter(Boolean).join(' · ')
+        const subtitle = draft || session.project?.name
+          ? conversationSource({
+            project: session.project?.name, agent: summary.agent.name, connection: group.connection.label,
+            showAgent: session.title !== summary.agent.name,
+          })
           : summary.agent.name;
         results.set(id, {
           id,
