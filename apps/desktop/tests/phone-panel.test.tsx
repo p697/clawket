@@ -96,6 +96,10 @@ it('only copies the complete ticket on request and never displays it in place of
   });
   expect(text()).toContain('Pi · 春日市集');
   expect(text()).toContain('核对数字012345');
+  const digits = document.querySelector('.phoneDigits')!;
+  expect(digits.getAttribute('aria-label')).toBe('核对数字 0 1 2 3 4 5');
+  expect(digits.querySelector('.code')?.getAttribute('aria-hidden')).toBe('true');
+  expect(document.querySelector('[aria-label*="CKD1-invalid"]')).toBeNull();
   expect(text()).not.toContain('CKD1-invalid');
   expect(copy).not.toHaveBeenCalled();
   expect(document.activeElement?.textContent).toContain('用手机扫码');
@@ -304,6 +308,8 @@ it('explicitly distinguishes an old single code from comparison digits and suppo
   await click('生成配对码');
   expect(request).toHaveBeenCalledWith('invite', { id: pi.id, epoch: 4 });
   expect(text()).toContain('配对码123456');
+  expect(document.querySelector('.phoneDigits')?.hasAttribute('aria-label')).toBe(false);
+  expect(document.querySelector('.phoneDigits .code')?.hasAttribute('aria-hidden')).toBe(false);
   expect(text()).toContain('使用单个 Agent 的配对码');
   expect(text()).toContain('输入这个配对码');
   expect(text()).not.toContain('核对数字');

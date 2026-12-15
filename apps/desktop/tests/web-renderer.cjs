@@ -153,6 +153,13 @@ async function test() {
   const connect = async (host) => {
     await click('.pairing .primary');
     await see('one(".pairing input")?.readOnly', 'manual copy');
+    assert.equal(await js(`(() => {
+      const comparison = one('.pairing .compareCode');
+      const text = comparison.querySelector('strong').textContent;
+      return text.length === 6 && comparison.getAttribute('aria-label') === '仅供核对 ' + text.split('').join(' ')
+        && comparison.querySelector('strong').getAttribute('aria-hidden') === 'true'
+        && comparison.querySelector('[role="timer"]').getAttribute('aria-hidden') !== 'true';
+    })()`), true, 'only the six comparison digits enter the spoken group label');
     const grant = await host.authorize(await js('one(".pairing input").value'));
     await see('one(".composer textarea") && one(".timeline article")', 'connected');
     return grant;

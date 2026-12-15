@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ComparisonDigits } from './comparison-digits';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -550,11 +551,9 @@ function Pairing({ state, phone }: { state: Extract<State, { phase: 'waiting' }>
           />
         </>
       )}
-      <div className="compareCode">
-        <span>仅供核对</span>
-        <strong>{state.digits}</strong>
+      <ComparisonDigits label="仅供核对" code={state.digits}>
         <span role="timer">{seconds} 秒后失效</span>
-      </div>
+      </ComparisonDigits>
       <small className="webCodeHint">
         请勿转发连接码。
         {phone && '还没关联？在桌面版「设备与连接」→「在网页上打开」点「关联手机」。'}

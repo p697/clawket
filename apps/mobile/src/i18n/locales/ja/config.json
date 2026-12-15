@@ -366,6 +366,7 @@
   "Connect only if the digits match those on your own computer.": "ご自身のパソコンに表示された数字と一致する場合のみ接続してください。",
   "Choose one agent for free. Connect more with Pro.": "無料で接続できるのは1つのエージェントです。Pro では複数接続できます。",
   "Copy the full code starting with CKD1- on your computer and paste it here within 90 seconds.": "パソコンで CKD1- で始まるコード全体をコピーし、90 秒以内にここに貼り付けてください。",
+  "Full computer pairing code": "パソコンのペアリングコード全体",
   "The six digits are for comparison only.": "6 桁の数字は照合用です。",
   "Use a single agent’s code": "個別のエージェントのコードを使う",
   "Use a computer code": "パソコンのコードを使う",

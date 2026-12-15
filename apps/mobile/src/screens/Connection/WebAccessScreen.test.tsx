@@ -172,6 +172,7 @@ it('uses only the selected system paste item and waits for consent before linkin
   fireEvent.press(button, { type: 'text', text: ticket('enroll', key) });
   await view.findByTestId('web-confirm');
   expect(view.getByText(checkDigits(key))).toBeTruthy();
+  expect(view.getByTestId('web-digits').props.accessibilityLabel).toBe(checkDigits(key).split('').join(' '));
   expect(Clipboard.getStringAsync).not.toHaveBeenCalled();
   expect(calls.mock.calls.map(([op]) => op)).toEqual(['review']);
   expect(saved).toBeNull();
@@ -211,6 +212,7 @@ it('requires a choice, resets send on a scope change, and revokes one browser on
   fireEvent.press(await view.findByTestId('web-paste'));
   const confirm = await view.findByTestId('web-confirm');
   expect(view.getByText(checkDigits(pageKey))).toBeTruthy();
+  expect(view.getByTestId('web-digits').props.accessibilityLabel).toBe(checkDigits(pageKey).split('').join(' '));
   expect(confirm.props.disabled).toBe(true);
   fireEvent.press(view.getByTestId('web-choice-0'));
   const send = view.getByTestId('web-allow-write');

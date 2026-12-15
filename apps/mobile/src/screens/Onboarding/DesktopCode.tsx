@@ -54,7 +54,8 @@ export function DesktopCode({ disabled, readClipboard, onFocus, onSubmit }: Prop
   };
   return <>
     <FormTextInput testID="onboarding-desktop-code" value={value} onChangeText={change}
-      accessibilityLabel={t('Pairing code')} placeholder="CKD1-…" autoCapitalize="characters"
+      accessibilityLabel={t('Full computer pairing code') + ' · CKD1'} placeholder="CKD1-…" autoCapitalize="characters"
+      accessibilityHint={t('Copy the full code starting with CKD1- on your computer and paste it here within 90 seconds.')}
       maxLength={64} autoCorrect={false} autoComplete="off" surface="quiet" secureTextEntry editable={!disabled}
       onFocus={onFocus} onBlur={validate} returnKeyType="go" onSubmitEditing={submit}
       minHeight={ControlSize.settingsRow}

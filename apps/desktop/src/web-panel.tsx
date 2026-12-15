@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, Check, Globe, Monitor, QrCode, Smartphone } from 'lucide-react';
 import { checkDigits, parseTicket, webOrigin } from '../../mobile/src/web-access/channel';
+import { ComparisonDigits } from './comparison-digits';
 import { api } from './client';
 import type { WebPhone } from './model';
 
@@ -115,11 +116,9 @@ export function WebPanel({ phones, localUrl, scope, selection, run, refresh, man
             <div className="webQr">
               <img src={issued.image} width={208} height={208} alt="关联手机的一次性二维码" />
             </div>
-            <div className="compareCode">
-              <span>核对数字</span>
-              <strong>{issued.code}</strong>
+            <ComparisonDigits code={issued.code}>
               <span role="timer">{Math.ceil((issued.expires - now) / 1000)} 秒后失效</span>
-            </div>
+            </ComparisonDigits>
             <details>
               <summary>无法扫码？使用一次性关联码</summary>
               <p>仅复制到自己的手机，在「网页版」点「粘贴」。请勿发给他人。</p>
@@ -185,10 +184,7 @@ export function WebPanel({ phones, localUrl, scope, selection, run, refresh, man
                 onChange={(e) => set(e.target.value)}
               />
               {digits ? (
-                <div className="compareCode" role="status">
-                  <span>核对数字</span>
-                  <strong>{digits}</strong>
-                </div>
+                <ComparisonDigits code={digits} announce />
               ) : (
                 !!text && <small role="alert">请从网页版复制 CKW1- 开头的完整连接码。六位数字仅供核对。</small>
               )}

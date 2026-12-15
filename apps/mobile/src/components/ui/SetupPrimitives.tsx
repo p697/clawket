@@ -19,10 +19,15 @@ export function FlowHeader({ onBack, title, right, testID }: { onBack?: () => vo
   </View>;
 }
 
-export function PageIntro({ title, description }: { title: string; description?: string }) {
+export function PageIntro({ title, titleAccessibilityLabel, description }: {
+  title: string;
+  titleAccessibilityLabel?: string;
+  description?: string;
+}) {
   const { theme: { colors } } = useAppTheme();
   return <View style={styles.intro}>
-    <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>{title}</Text>
+    <Text accessibilityRole="header" accessibilityLabel={titleAccessibilityLabel}
+      style={[styles.title, { color: colors.ink }]}>{title}</Text>
     {description ? <Text style={[styles.description, { color: colors.inkSecondary }]}>{description}</Text> : null}
   </View>;
 }

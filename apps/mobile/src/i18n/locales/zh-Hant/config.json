@@ -366,6 +366,7 @@
   "Connect only if the digits match those on your own computer.": "請核對自己電腦上的數字，一致再連接。",
   "Choose one agent for free. Connect more with Pro.": "免費連接 1 個，Pro 可連接多個。",
   "Copy the full code starting with CKD1- on your computer and paste it here within 90 seconds.": "在電腦上點「複製完整配對碼」，90 秒內將 CKD1- 開頭的內容貼到這裡。",
+  "Full computer pairing code": "電腦上的完整配對碼",
   "The six digits are for comparison only.": "電腦上的六位數字僅供核對。",
   "Use a single agent’s code": "使用單一 Agent 的配對碼",
   "Use a computer code": "改用電腦配對碼",

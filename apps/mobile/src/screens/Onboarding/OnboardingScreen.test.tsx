@@ -238,6 +238,8 @@ describe('OnboardingScreen', () => {
     expect(view.getByText('Use a single agent’s code')).toBeTruthy();
     const anchor = within(view.getByTestId('onboarding-desktop-anchor'));
     expect(anchor.getByTestId('onboarding-desktop-code').props.secureTextEntry).toBe(true);
+    expect(anchor.getByTestId('onboarding-desktop-code').props.accessibilityLabel).toBe('Full computer pairing code · CKD1');
+    expect(anchor.getByTestId('onboarding-desktop-code').props.accessibilityHint).toContain('CKD1-');
     expect(anchor.getByTestId('onboarding-desktop-submit')).toBeTruthy();
     fireEvent.changeText(view.getByTestId('onboarding-desktop-code'), '123456');
     expect(view.getByTestId('onboarding-desktop-submit').props.disabled).toBe(true);
@@ -1002,6 +1004,7 @@ describe('OnboardingScreen', () => {
     fireEvent.press(view.getByTestId('onboarding-change-code-backend'));
     fireEvent.press(view.getByTestId('onboarding-code-backend-hermes'));
     expect(onPlatformChosen).toHaveBeenLastCalledWith('hermes', 'code');
+    expect(view.getByTestId('onboarding-pairing-code').props.accessibilityLabel).toBe('Hermes · Pairing code');
     fireEvent.changeText(view.getByTestId('onboarding-pairing-code'), 'ABC234');
     fireEvent.press(view.getByTestId('onboarding-connect'));
     expect(onSubmitPairing).toHaveBeenCalledWith({ backendKind: 'hermes', transportKind: 'relay', code: 'ABC234' });

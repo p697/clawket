@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { flushSync } from 'react-dom';
+import { ComparisonDigits } from './comparison-digits';
 import {
   ArrowLeft,
   Check,
@@ -95,7 +96,7 @@ export function Welcome({ guest, menu, guestDrafts }: { guest?: Guest; menu?: We
       >
         {phase === 'pending' ? (
           <>
-            <div className="code">{request?.code}</div>
+            <ComparisonDigits layout="code" code={request?.code} />
             <p>在电脑的 Clawket 中打开「设备与权限」，选择可以在这里查看的对话。数字在 90 秒内有效。</p>
             <button
               onClick={() => {
@@ -1780,7 +1781,7 @@ function Home({
                       ) : (
                         <>
                           <p>请核对浏览器上显示的数字。请勿确认陌生请求。</p>
-                          <div className="code">{g.code}</div>
+                          <ComparisonDigits layout="code" code={g.code} />
                           {picker(target, additional, (target, additional) =>
                             setApproval({ ...approvals, [g.id]: { target, additional, write: false } }),
                           )}{' '}

@@ -449,7 +449,7 @@ export function OnboardingScreen({
       label={codeBackendSelected ? backendLabel : desktopFirst && onDesktop ? t('Use a single agent’s code') : t('Select platform')} variant="card" size="lg" multiline
       icon={ChevronDown} disabled={pairingInFlight} onPress={() => { formRevisionRef.current += 1; Keyboard.dismiss(); setPlatformPickerOpen(true); }} /> : null}
     {codeVisible && (!choosing || codeBackendSelected) ? <View ref={keyboardReveal.anchorRef} testID="onboarding-keyboard-anchor" style={styles.keyboardAnchor} onLayout={keyboardReveal.measureAnchor}>
-      <FormTextInput ref={codeInputRef} testID="onboarding-pairing-code" accessibilityLabel={t('Pairing code')} surface="quiet"
+      <FormTextInput ref={codeInputRef} testID="onboarding-pairing-code" accessibilityLabel={backendLabel + ' · ' + t('Pairing code')} surface="quiet"
         trailing={choosing ? pasteButton : undefined}
         autoComplete="one-time-code" autoCapitalize="characters" autoCorrect={false} editable={!pairingInFlight}
         keyboardType={pairingInput.keyboardType} maxLength={backendKind === 'openclaw' ? 14 : 7}

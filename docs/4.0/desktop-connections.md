@@ -46,6 +46,14 @@ Other ways to connect opens immediately. On short phones, allow a second tap to 
 
 **Phone** done. **Desktop** done for issuing tickets and showing the comparison digits. See the shared sample above. **Web** not applicable because a browser cannot redeem a phone enrollment ticket.
 
+### Pairing code readout
+
+The phone labels the full computer pairing field with its CKD1 prefix. A single Agent’s field names the chosen platform. Keep the full computer code masked and out of spoken labels.
+
+Both ends of a comparison read all six digits separately, including leading zeroes. The phone review introduces their purpose. Keep the timer separate, preserve the visible number and leave the individual Agent’s pairing code with its original input instructions.
+
+Phone, desktop and web share the digit formatting. The phone and desktop support the computer review. The web uses it only for its own connection and access reviews.
+
 ### Connecting a phone from the desktop (2026-12-15)
 
 - Show the selected Agent names and projects. Switching to individual pairing preserves the computer selection. Never pick the first item of a group for the user. If a selection becomes unavailable, explain the reason and offer to remove it or return to device setup. Never add an Agent on refresh. Bind future sync consent to the original set and require all eligible connections.

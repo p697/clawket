@@ -18,6 +18,7 @@ import type { ConnectedThreadTarget } from '../../connection/session-scope';
 import { useAppTheme } from '../../theme';
 import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Motion, Space } from '../../theme/tokens';
 import { checkDigits } from '../../web-access/channel';
+import { spokenComparisonDigits } from '../../web-access/comparison-digits';
 import { followDesktop } from '../../web-access/desktop-sync';
 import { desktopReviewNames } from '../../web-access/desktop-review';
 import { desktopChoices } from '../../web-access/desktop-ticket';
@@ -152,6 +153,7 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
     onOpenChat(open);
   };
   const reviewing = phase === 'review';
+  const comparison = reviewing ? checkDigits(pairingKey) : undefined;
   const names = desktopReviewNames(choices);
   const rows = choices.flatMap(({ backend }, i) => {
     const checked = selected.includes(i);
@@ -212,7 +214,8 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
     {phase === 'loading' ? <LoadingState message={t('Connecting', { ns: 'common' })} /> :
       <ScrollView key={phase} testID="desktop-review-scroll"
         contentContainerStyle={[styles.body, (ready || disconnected) && styles.center, { paddingBottom: dock ? Space.lg : insets.scrollEnd }]}>
-        {reviewing && <PageIntro title={checkDigits(pairingKey)}
+        {comparison && <PageIntro title={comparison}
+          titleAccessibilityLabel={[t('The six digits are for comparison only.'), spokenComparisonDigits(comparison)].join(' ')}
           description={[t('Connect only if the digits match those on your own computer.'),
             freeChoice && t('Choose one agent for free. Connect more with Pro.')].filter(Boolean).join('\n')} />}
         {disconnected && <View style={styles.ready} accessibilityLiveRegion="polite">

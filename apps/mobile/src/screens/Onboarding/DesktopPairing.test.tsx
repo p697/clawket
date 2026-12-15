@@ -39,7 +39,11 @@ jest.mock('react-native-reanimated', () => ({
 jest.mock('lucide-react-native', () => ({ Circle: () => null, CircleCheck: () => null, CircleAlert: () => null, Clock: () => null }));
 jest.mock('../../theme', () => ({ useAppTheme: () => ({ theme: { colors: {} } }) }));
 jest.mock('../../components/ui/SetupPrimitives', () => ({
-  FlowHeader: () => null, PageIntro: ({ description }: { description: string }) => require('react').createElement('Text', null, description),
+  FlowHeader: () => null,
+  PageIntro: ({ title, titleAccessibilityLabel, description }: Record<string, string>) =>
+    require('react').createElement('View', null,
+      require('react').createElement('Text', { accessibilityLabel: titleAccessibilityLabel }, title),
+      require('react').createElement('Text', null, description)),
 }));
 jest.mock('../../components/ui/SettingsGroup', () => ({
   SettingsRow: ({ trailing, ...props }: { trailing?: React.ReactNode }) =>
@@ -79,6 +83,9 @@ async function review(isPro: boolean, follow = false, secondPi?: string) {
     refresh();
   };
   await view.findByTestId('desktop-agent-1');
+  const spoken = view.getByText(checkDigits(key)).props.accessibilityLabel;
+  expect(spoken).toBe('The six digits are for comparison only. ' + checkDigits(key).split('').join(' '));
+  expect(spoken).not.toContain(key);
   expect(mockConnect).not.toHaveBeenCalled();
   return { view, room, call, goOnline, refresh, ...actions };
 }
