@@ -2160,6 +2160,29 @@ dialog.stable:has(.connectionScroll) {
 .inner .file {
   margin: 9px 0;
 }
+.fileGroup {
+  margin-top: 20px;
+}
+.fileHint {
+  margin: -7px 13px 10px;
+  text-align: left;
+}
+.fileGroup h3 span {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 400;
+  margin-inline-start: 4px;
+}
+.choice .fileSource,
+.inner > .fileSource {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+.fileOrigin + .fileOrigin {
+  border-top: 1px solid var(--line);
+}
 dialog:has(.full) {
   max-width: min(1024px, 95vw);
 }

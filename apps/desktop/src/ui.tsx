@@ -25,6 +25,7 @@ import type { ReactNode } from 'react';
 import type { Guest } from '../../mobile/src/web-access/guest';
 import { useConnection, Failure, reason } from './client';
 import { Avatar, Empty, Conversation } from './conversation';
+import { fileScope, fileSource } from './deliverables';
 import { Popup } from './elements';
 import { manualStarts, remainingStarts, startable, startLocal, webSelection, type ManualStart } from './local-agents';
 import { ContinueSetup, DeviceList, InstallHelp, TryDemo } from './setup';
@@ -448,6 +449,14 @@ function Home({
   const query = search.trim().toLowerCase();
   const listed = sessions.filter((t) => (showRuns ? mirror(t) : !hidden(t)));
   const labels = inboxLabels(listed, rostered, hostName);
+  const fileRows =
+    modal === 'library'
+      ? listed.flatMap((t) => {
+          const agent = lookup(t);
+          const previews = library.current.get(fileScope(t, agent));
+          return previews ? [{ t, agent, previews }] : [];
+        })
+      : [];
   const matches = listed.filter(
     (t) =>
       (showRuns || matchesAgent(lookup(t), agentFilter)) &&
@@ -1271,8 +1280,9 @@ function Home({
           scrolls={scrolls.current}
           reveal={reveal === identity(thread)}
           revealed={() => revealFiles('')}
+          fileSource={fileSource(thread, current, labels.get(thread))}
           indexFiles={(names) => {
-            const key = identity(thread);
+            const key = fileScope(thread, current);
             if (names.length) library.current.set(key, names);
             else library.current.delete(key);
           }}
@@ -1461,27 +1471,27 @@ function Home({
             )}
             {modal === 'library' && (
               <>
-                <p>这里汇总了本次打开过的对话中的附件。选择对话查看原件。</p>
-                {!sessions.some((t) => library.current.has(identity(t))) && <p>还没有收到附件。</p>}
-                {sessions
-                  .filter((t) => library.current.has(identity(t)))
-                  .map((t) => (
-                    <button
-                      className="choice"
-                      key={identity(t)}
-                      onClick={() => {
-                        go(t);
-                        revealFiles(identity(t));
-                      }}
-                    >
-                      <Avatar agent={lookup(t)} />
-                      <span className="fill">
-                        {t.title}
-                        <small>{library.current.get(identity(t))?.join(' · ')}</small>
-                      </span>
-                      <ChevronRight />
-                    </button>
-                  ))}
+                <p>{fileRows.length ? '选择一条对话查看附件。' : '本次打开过的对话中还没有附件。'}</p>
+                {fileRows.map(({ t, agent, previews }) => (
+                  <button
+                    className="choice fileOrigin"
+                    key={identity(t)}
+                    onClick={() => {
+                      go(t);
+                      revealFiles(identity(t));
+                    }}
+                  >
+                    <Avatar agent={agent} />
+                    <span className="fill">
+                      {listTitle(t, agent)}
+                      <small className="fileSource">{fileSource(t, agent, labels.get(t))}</small>
+                      {previews.map((line) => (
+                        <small key={line} title={line}>{line}</small>
+                      ))}
+                    </span>
+                    <ChevronRight />
+                  </button>
+                ))}
               </>
             )}
             {modal === 'computers' && (
