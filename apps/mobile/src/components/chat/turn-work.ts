@@ -1,5 +1,17 @@
+import { isTranscriptBoundaryNotice } from '../../chat/agentSystemNotice';
 import { isIncomingParticipant } from '../../chat/messageAttribution';
-import { isNewUserTurn, originalRunUserIndex, type RunWorkIdentity } from '../../chat/turnIdentity';
+import { originalRunUserIndex, type RunWorkIdentity } from '../../chat/turnIdentity';
+import {
+  isSystemPrompt,
+  opensTurn as rowOpensTurn,
+  shapeTurn,
+  systemEventOf,
+  turnStarts,
+  type SystemEvent,
+  type TurnRow,
+  type TurnShape,
+  type TurnStep,
+} from '../../chat/turn-model';
 import type { UiMessage } from '../../types/chat';
 
 /**
@@ -10,28 +22,73 @@ import type { UiMessage } from '../../types/chat';
  * 2026-10-05: never a centred pill).
  *
  * Every function takes `messages` newest-first, as the chat controller keeps them.
+ * The rules themselves (turn boundaries, narration folding, failures, system
+ * prompts, receipt wording) live in the shared `chat/turn-model.ts`, which the
+ * desktop and web client read too.
  */
+
+/**
+ * An execution approval asked during a turn. The controller delivers these
+ * as system rows carrying `approval` (older caches used tool rows); device
+ * pairing requests are not turn work.
+ */
+function isExecApproval(message: UiMessage): boolean {
+  return message.approval !== undefined && message.approval.kind !== 'pair';
+}
+
+const rows = new WeakMap<UiMessage, TurnRow>();
+
+/** The shared model's view of a message, cached per message object. */
+export function toTurnRow(message: UiMessage): TurnRow {
+  const cached = rows.get(message);
+  if (cached) return cached;
+  const approval = isExecApproval(message);
+  const row: TurnRow = {
+    id: message.id,
+    role: message.role,
+    text: message.text,
+    timestampMs: message.timestampMs,
+    turnId: message.turnId,
+    idempotencyKey: message.idempotencyKey,
+    boundary: isTranscriptBoundaryNotice(message),
+    pending: message.delivery !== undefined,
+    incoming: isIncomingParticipant(message),
+    attachments: Boolean(message.imageUris?.length || message.fileAttachments?.length || message.artifactAttachments?.length),
+    approval,
+    tool: message.role === 'tool' && !message.approval
+      ? {
+        name: message.toolName ?? '',
+        input: message.toolArgs,
+        output: message.toolDetail,
+        status: message.toolStatus ?? 'unknown',
+        callId: /^tool(?:call|result)_(.+)$/.exec(message.id)?.[1],
+        summary: message.toolSummary,
+        durationMs: message.toolDurationMs,
+        startedAtMs: message.toolStartedAt,
+        finishedAtMs: message.toolFinishedAt,
+      }
+      : undefined,
+  };
+  rows.set(message, row);
+  return row;
+}
 
 /**
  * A prompt that reached the Agent opens a turn. A queued, sending or held
  * draft has not reached it yet, so it never splits the turn that is running.
  */
 export function opensTurn(message: UiMessage): boolean {
-  return message.role === 'user' && !isIncomingParticipant(message) && message.delivery === undefined;
+  return rowOpensTurn(toTurnRow(message));
 }
 
-/** Same native execution guides do not open another work record. Legacy users still do. */
+/**
+ * Where turns start, newest-first: prompts that open one (same native
+ * execution guides do not; legacy users still do) and transcript boundaries.
+ */
 function workBoundaries(messages: ReadonlyArray<UiMessage>, active?: RunWorkIdentity): boolean[] {
-  const boundaries = new Array<boolean>(messages.length).fill(false);
-  let original: UiMessage | undefined;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index]!;
-    if (!opensTurn(message)) continue;
-    if (!original || isNewUserTurn(message, original)) {
-      original = message;
-      boundaries[index] = true;
-    }
-  }
+  const oldest = [...messages].reverse().map(toTurnRow);
+  const starts = turnStarts(oldest);
+  const boundaries = oldest.map((row, index) => starts[index]! || !!row.boundary).reverse();
   if (active) {
     const originalIndex = originalRunUserIndex(messages, active.turnId, active.inputMessageId, active.inputMessageKey);
     for (let index = 0; index < messages.length; index += 1) {
@@ -58,22 +115,9 @@ export function isTurnStep(message: UiMessage): boolean {
   return message.role === 'tool' && !message.approval;
 }
 
-/**
- * An execution approval asked during a turn. The controller delivers these
- * as system rows carrying `approval` (older caches used tool rows); device
- * pairing requests are not turn work.
- */
-function isExecApproval(message: UiMessage): boolean {
-  return message.approval !== undefined && message.approval.kind !== 'pair';
-}
-
 /** An execution approval of this conversation that still waits for the user. */
 export function isPendingExecApproval(message: UiMessage): boolean {
   return isExecApproval(message) && message.approval!.status === 'pending';
-}
-
-function saysSomething(message: UiMessage): boolean {
-  return message.role === 'assistant' && message.text.trim().length > 0;
 }
 
 export function renderKeyOf(message: UiMessage): string {
@@ -85,10 +129,12 @@ function validTime(value: number | undefined): number | undefined {
 }
 
 export type TurnEntry =
-  | Readonly<{ kind: 'step'; message: UiMessage }>
+  | Readonly<{ kind: 'step'; message: UiMessage; step?: TurnStep }>
   /** Words the Agent said before a later step, so the process reads against the conversation. */
   | Readonly<{ kind: 'said'; message: UiMessage }>
-  | Readonly<{ kind: 'approval'; message: UiMessage }>;
+  | Readonly<{ kind: 'approval'; message: UiMessage }>
+  /** A prompt the system wrote, such as OpenClaw carrying on after a Gateway restart. */
+  | Readonly<{ kind: 'event'; message: UiMessage; event: SystemEvent }>;
 
 export type TurnWork = Readonly<{
   /** Steps, the Agent's words between them and approvals, oldest first. */
@@ -107,9 +153,19 @@ export type TurnWork = Readonly<{
   prompt?: UiMessage;
   /** A finished turn's newest message (its last reply, else its last step): where its timeline ends. */
   endedAt?: number;
+  /** The Agent's latest narration in the turn; it left the conversation for the record. */
+  said?: UiMessage;
+  /** The shared reading of the turn, for its receipt. */
+  shape?: TurnShape;
 }>;
 
 export const EMPTY_TURN_WORK: TurnWork = Object.freeze({ entries: [], steps: [], running: 0 });
+
+/** One turn in the shared model's order: its prompt, then everything after it, oldest first. */
+function shapeOf(turn: ReadonlyArray<UiMessage>, prompt: UiMessage | undefined, live: boolean) {
+  const ordered = prompt ? [prompt, ...[...turn].reverse()] : [...turn].reverse();
+  return { ordered, shape: shapeTurn(ordered.map(toTurnRow), 0, ordered.length - 1, live) };
+}
 
 /**
  * Builds a turn from its messages, newest first. In the running turn a step
@@ -119,49 +175,51 @@ export const EMPTY_TURN_WORK: TurnWork = Object.freeze({ entries: [], steps: [],
  */
 function buildTurnWork(turn: ReadonlyArray<UiMessage>, live = false, prompt?: UiMessage): TurnWork {
   if (turn.length === 0) return EMPTY_TURN_WORK;
+  const { ordered, shape } = shapeOf(turn, prompt, live);
   const entries: TurnEntry[] = [];
-  const steps: UiMessage[] = [];
+  let said: UiMessage | undefined;
+  let pendingApproval: UiMessage | undefined;
+  for (const entry of shape.entries) {
+    if (entry.type === 'steps') {
+      for (const step of entry.steps) entries.push({ kind: 'step', message: ordered[step.row]!, step });
+    } else if (entry.type === 'said') {
+      said = ordered[entry.row]!;
+      entries.push({ kind: 'said', message: said });
+    } else if (entry.type === 'approval') {
+      const message = ordered[entry.row]!;
+      entries.push({ kind: 'approval', message });
+      if (message.approval!.status === 'pending') pendingApproval = message;
+    } else if (entry.type === 'event') {
+      entries.push({ kind: 'event', message: ordered[entry.row]!, event: entry.event });
+    }
+  }
+  const steps = shape.steps.map((step) => ordered[step.row]!);
+  if (steps.length === 0 && !pendingApproval) return EMPTY_TURN_WORK;
   let current: UiMessage | undefined;
   let running = 0;
   let firstStepAt: number | undefined;
-  let pendingApproval: UiMessage | undefined;
-  // Walking newest-first: whether a step came after the message in hand.
-  let stepFollows = false;
-  for (const message of turn) {
-    if (isTurnStep(message)) {
-      entries.push({ kind: 'step', message });
-      steps.push(message);
-      stepFollows = true;
-      if (message.toolStatus === 'running') {
-        running += 1;
-        current ??= message;
-      }
-      const started = validTime(message.toolStartedAt) ?? validTime(message.timestampMs);
-      if (started !== undefined) firstStepAt = firstStepAt === undefined ? started : Math.min(firstStepAt, started);
-    } else if (isExecApproval(message)) {
-      entries.push({ kind: 'approval', message });
-      if (message.approval!.status === 'pending') pendingApproval ??= message;
-    } else if (saysSomething(message) && stepFollows) {
-      entries.push({ kind: 'said', message });
+  for (const message of steps) {
+    if (message.toolStatus === 'running') {
+      running += 1;
+      current = message;
     }
+    const started = validTime(message.toolStartedAt) ?? validTime(message.timestampMs);
+    if (started !== undefined) firstStepAt = firstStepAt === undefined ? started : Math.min(firstStepAt, started);
   }
-  if (steps.length === 0 && !pendingApproval) return EMPTY_TURN_WORK;
-  // `steps` is still newest-first here.
-  if (live && !current && steps[0]?.toolStatus === 'unknown' && !steps[0].toolStatusReported) {
-    current = steps[0];
+  const newest = steps[steps.length - 1];
+  if (live && !current && newest?.toolStatus === 'unknown' && !newest.toolStatusReported) {
+    current = newest;
     running = 1;
   }
-  entries.reverse();
-  steps.reverse();
   const endedAt = live ? undefined : validTime(turn[0]!.timestampMs);
-  return { entries, steps, current, running, firstStepAt, pendingApproval, prompt, endedAt };
+  return { entries, steps, current, running, firstStepAt, pendingApproval, prompt, endedAt, said, shape };
 }
 
 /** The prompt that opened the newest turn; a partial page that lacks it has none. */
 function liveTurnPrompt(messages: ReadonlyArray<UiMessage>, active?: RunWorkIdentity): UiMessage | undefined {
   if (active && originalRunUserIndex(messages, active.turnId, active.inputMessageId, active.inputMessageKey) < 0) return undefined;
   const end = workBoundaries(messages, active).indexOf(true);
-  return end < 0 ? undefined : messages[end];
+  return end < 0 || !opensTurn(messages[end]!) ? undefined : messages[end];
 }
 
 /** The newest turn: everything after the latest prompt the Agent received. */
@@ -181,13 +239,16 @@ export function collectTurnWorkAround(messages: ReadonlyArray<UiMessage>, anchor
   while (newest > 0 && !boundaries[newest - 1]) newest -= 1;
   let oldest = anchor;
   while (oldest < messages.length - 1 && !boundaries[oldest + 1]) oldest += 1;
-  const prompt = oldest + 1 < messages.length && boundaries[oldest + 1] ? messages[oldest + 1] : undefined;
+  const next = messages[oldest + 1];
+  const prompt = next && boundaries[oldest + 1] && opensTurn(next) ? next : undefined;
   return buildTurnWork(messages.slice(newest, oldest + 1), false, prompt);
 }
 
 export type TurnReceipt = Readonly<{
   /** The turn's tool calls, oldest first. */
   steps: ReadonlyArray<UiMessage>;
+  /** The shared reading of the turn: what the receipt says. */
+  shape: TurnShape;
 }>;
 
 export type FoldedTurns = Readonly<{
@@ -232,22 +293,26 @@ export function foldTurnSteps(messages: ReadonlyArray<UiMessage>, liveTurnOpen: 
     const start = index;
     while (index < messages.length && !boundaries[index]) index += 1;
     const turn = messages.slice(start, index);
+    const next = messages[index];
+    const prompt = next && opensTurn(next) ? next : undefined;
     const live = newestTurn && liveTurnOpen;
     newestTurn = false;
     const newestStep = turn.find(isTurnStep);
     if (!newestStep) {
       shown.push(...turn);
-    } else if (live) {
-      for (const message of turn) if (!isTurnStep(message)) shown.push(message);
     } else {
-      const receipt = { steps: turn.filter(isTurnStep).reverse() };
-      const lastWords = turn.find(saysSomething);
-      if (lastWords) {
-        receipts.set(renderKeyOf(lastWords), receipt);
-        for (const message of turn) if (!isTurnStep(message)) shown.push(message);
+      // Steps and the narration between them leave the conversation for the record.
+      const { ordered, shape } = shapeOf(turn, prompt, live);
+      const folded = new Set(shape.folded.map((row) => ordered[row]!));
+      if (live || shape.anchor >= 0) {
+        for (const message of turn) if (!folded.has(message)) shown.push(message);
       } else {
-        standalone.set(renderKeyOf(newestStep), receipt);
-        for (const message of turn) if (!isTurnStep(message) || message === newestStep) shown.push(message);
+        for (const message of turn) if (!folded.has(message) || message === newestStep) shown.push(message);
+      }
+      if (!live) {
+        const receipt = { steps: shape.steps.map((step) => ordered[step.row]!), shape };
+        if (shape.anchor >= 0) receipts.set(renderKeyOf(ordered[shape.anchor]!), receipt);
+        else standalone.set(renderKeyOf(newestStep), receipt);
       }
     }
     if (index < messages.length) {
@@ -256,4 +321,29 @@ export function foldTurnSteps(messages: ReadonlyArray<UiMessage>, liveTurnOpen: 
     }
   }
   return { messages: shown, receipts, standalone };
+}
+
+const SYSTEM_EVENT_NOTICE: Record<SystemEvent, string> = {
+  'gateway-restart': 'The Agent carried on after the Gateway restarted',
+  system: 'System message',
+};
+
+const eventNotices = new WeakMap<UiMessage, UiMessage>();
+
+/**
+ * OpenClaw writes its own continuation prompts as user rows starting with
+ * `[System]` (owner decision 2026-12-14): the conversation shows them as one
+ * system line, never as the owner's bubble. The record keeps the original.
+ */
+export function withSystemEvents(messages: ReadonlyArray<UiMessage>): ReadonlyArray<UiMessage> {
+  if (!messages.some(isSystemPrompt)) return messages;
+  return messages.map((message) => {
+    if (!isSystemPrompt(message)) return message;
+    let notice = eventNotices.get(message);
+    if (!notice) {
+      notice = { ...message, role: 'system', text: SYSTEM_EVENT_NOTICE[systemEventOf(message.text)], delivery: undefined };
+      eventNotices.set(message, notice);
+    }
+    return notice;
+  });
 }

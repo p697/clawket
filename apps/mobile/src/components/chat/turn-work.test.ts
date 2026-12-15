@@ -1,5 +1,5 @@
 import type { UiMessage } from '../../types/chat';
-import { formatTurnReceipt } from './tool-activity-model';
+import { formatReceipt } from '../../chat/turn-model';
 import {
   collectLiveTurnWork,
   collectTurnWorkAround,
@@ -121,7 +121,7 @@ describe('collectTurnWorkAround', () => {
 });
 
 describe('foldTurnSteps', () => {
-  it('moves a finished turn into a receipt under its last reply', () => {
+  it('moves a finished turn into a receipt under its last reply, narration included', () => {
     const ask = prompt('fix it');
     const said = reply('Found it.');
     const a = call('exec');
@@ -129,9 +129,10 @@ describe('foldTurnSteps', () => {
     const c = call('apply_patch');
     const answer = reply('Fixed.');
     const folded = foldTurnSteps(newestFirst(ask, a, said, b, c, answer), false);
-    expect(keys(folded.messages)).toEqual(keys(newestFirst(ask, said, answer)));
+    // Words before a later step narrate the work: they move to the record (owner decision 2026-12-14).
+    expect(keys(folded.messages)).toEqual(keys(newestFirst(ask, answer)));
     // A failed step is an ordinary step of the receipt.
-    expect(folded.receipts.get(answer.id)).toEqual({ steps: [a, b, c] });
+    expect(folded.receipts.get(answer.id)?.steps).toEqual([a, b, c]);
     expect(folded.standalone.size).toBe(0);
   });
 
@@ -148,7 +149,7 @@ describe('foldTurnSteps', () => {
     expect(keys(folded.messages)).toEqual(keys(newestFirst(one, quiet, two, said)));
     expect(folded.standalone.get(quiet.id)?.steps).toHaveLength(2);
     // Words before the steps still carry the turn's receipt, the failed step among them.
-    expect(folded.receipts.get(said.id)).toEqual({ steps: [build, failing] });
+    expect(folded.receipts.get(said.id)?.steps).toEqual([build, failing]);
     expect(folded.standalone.has(failing.id)).toBe(false);
   });
 
@@ -156,15 +157,15 @@ describe('foldTurnSteps', () => {
     const failing = call('exec', {}, { toolStatus: 'error' });
     const retried = call('exec');
     const folded = foldTurnSteps(newestFirst(prompt('build'), failing, retried), false);
-    expect(folded.standalone.get(retried.id)).toEqual({ steps: [failing, retried] });
+    expect(folded.standalone.get(retried.id)?.steps).toEqual([failing, retried]);
   });
 
-  it('hides the running turn steps without a receipt and keeps approvals in place', () => {
+  it('hides the running turn steps and narration without a receipt and keeps approvals in place', () => {
     const waiting = approval('pending');
     const said = reply('Need to clean the build first.');
     const messages = newestFirst(prompt('build'), call('exec', {}, { toolStatus: 'error' }), said, waiting, call('exec', {}, { toolStatus: 'running' }));
     const folded = foldTurnSteps(messages, true);
-    expect(keys(folded.messages)).toEqual([waiting.id, said.id, messages.at(-1)!.id]);
+    expect(keys(folded.messages)).toEqual([waiting.id, messages.at(-1)!.id]);
     expect(folded.receipts.size).toBe(0);
     expect(folded.standalone.size).toBe(0);
   });
@@ -175,30 +176,37 @@ describe('foldTurnSteps', () => {
   });
 });
 
-describe('formatTurnReceipt', () => {
+describe('receipt wording', () => {
   const start = 1_700_000_000_000;
-  it('leads with edited files, then the steps and the time', () => {
-    const steps = [
-      call('exec', { command: 'npm test' }, { toolStartedAt: start, toolFinishedAt: start + 12_000 }),
+  const receiptOf = (...oldest: UiMessage[]) => {
+    const folded = foldTurnSteps(newestFirst(...oldest), false);
+    const [receipt] = [...folded.receipts.values(), ...folded.standalone.values()];
+    return formatReceipt(receipt!.shape, t);
+  };
+
+  it('says how long the turn worked, leads with edits and names failures apart', () => {
+    expect(receiptOf(
+      prompt('Fix it', { timestampMs: start }),
+      call('exec', { command: 'npm test' }, { toolStartedAt: start + 1_000, toolFinishedAt: start + 12_000 }),
       call('read', { path: 'a.ts' }),
       call('apply_patch', { changes: [{ path: 'a.ts' }] }, { toolStatus: 'error' }),
       call('apply_patch', { changes: [{ path: 'a.ts' }] }),
       call('exec', { command: 'npm test' }, { toolStartedAt: start + 150_000, toolFinishedAt: start + 160_000 }),
-    ];
-    expect(formatTurnReceipt(steps, t)).toBe('Edited a file · 5 steps · 2 min 40 s');
+      reply('Fixed', { timestampMs: start + 160_000 }),
+    )).toEqual({ text: 'Worked 2 min 40 s · Edited a file, ran 2 commands', failed: '1 step failed' });
   });
 
   it('says when the turn asked the user a question', () => {
-    expect(formatTurnReceipt([call('AskUserQuestion')], t)).toBe('Asked you a question');
-    expect(formatTurnReceipt([call('AskUserQuestion'), call('AskUserQuestion'), call('exec')], t)).toBe('Asked you 2 questions · 3 steps');
+    expect(receiptOf(prompt('Go'), call('AskUserQuestion'), reply('ok')).text).toBe('Asked you a question');
+    expect(receiptOf(prompt('Go'), call('AskUserQuestion'), call('AskUserQuestion'), call('exec'), reply('ok')).text)
+      .toBe('Asked you 2 questions, ran a command');
   });
 
-  it('drops the step count when the lead already says it', () => {
-    expect(formatTurnReceipt([call('exec'), call('exec'), call('bash')], t)).toBe('Ran 3 commands');
-    expect(formatTurnReceipt([call('exec'), call('exec'), call('read', { path: 'b.ts' })], t)).toBe('Ran 2 commands · 3 steps');
+  it('does not count grep finding nothing as a failure', () => {
+    expect(receiptOf(prompt('Go'), call('exec', { command: 'rg -n missing src' }, { toolStatus: 'error', toolDetail: '(Command exited with code 1)' }), reply('Nothing there')))
+      .toEqual({ text: 'Ran a command', failed: '' });
   });
 });
-
 
 describe('native work turn identity', () => {
   it('keeps two exact same-turn guides inside the live work and one final receipt', () => {

@@ -3299,9 +3299,9 @@ it('reads a failed step as an ordinary step whose status says Failed, never in r
   const theme = buildTheme(mockScheme, mockScheme, builtInAccents.iceBlue).colors;
   // Nothing was said: the receipt stands in the Agent's own bubble, never a centred pill.
   expect(keys()).toEqual(['message:ask', 'receipt:a']);
-  // Even a turn that ended on a failed step keeps the ordinary receipt (owner decision 2026-10-06).
+  // A turn that ended on a failed step names the failure in the same quiet ink (owner decisions 2026-10-06, 2026-12-14).
   const chip = view.getByTestId('thread-receipt:a-chip');
-  expect(chip.props.accessibilityLabel).toBe('Work record: Ran 2 commands');
+  expect(chip.props.accessibilityLabel).toBe('Work record: Ran 2 commands · 1 step failed');
   expect(view.getByTestId('thread-receipt:a-chip-glyph').type).toBe('Layers');
   expect(view.getByTestId('thread-receipt:a-chip-glyph').props.color).not.toBe(theme.bad);
   fireEvent.press(chip);
@@ -3316,7 +3316,7 @@ it('reads a failed step as an ordinary step whose status says Failed, never in r
   const trying: UiMessage = { id: 'trying', role: 'assistant', text: 'Checking CI.' };
   view.rerender(<ThreadView {...createProps({ messages: [failed, trying, prompt] })} />);
   expect(keys()).toEqual(['message:ask', 'message:trying']);
-  expect(view.getByTestId('thread-receipt-trying').props.accessibilityLabel).toBe('Work record: Ran a command');
+  expect(view.getByTestId('thread-receipt-trying').props.accessibilityLabel).toBe('Work record: Ran a command · 1 step failed');
 });
 
 it('reads a finished turn from where it ended down to where it started', () => {
@@ -3360,8 +3360,8 @@ describe('work dock', () => {
     expect(within(dock).getByText('Running npm test')).toBeTruthy();
     expect(within(dock).getByText('Step 2')).toBeTruthy();
     expect(view.getByTestId('thread-screen-work-dock-working')).toBeTruthy();
-    // Steps never enter the conversation, and nothing stands for the reply before its words.
-    expect(keys(view)).toEqual(['message:ask', 'message:said']);
+    // Steps and the narration before them never enter the conversation, and nothing stands for the reply before its words.
+    expect(keys(view)).toEqual(['message:ask']);
 
     fireEvent.press(dock);
     const panel = within(view.getByTestId('work-panel'));
@@ -3857,9 +3857,9 @@ describe('continuous message presentation', () => {
       toolMessages: [tool], liveStreamText: 'Now reading the output.', liveStreamStartedAt: 1000,
       activeRunId: 'run', includePlaceholder: true };
     const view = render(<ThreadView {...createProps({ messages: buildLiveRunListData(params), isRunning: true })} />);
-    const segment = view.getByTestId('thread-markdown-segment');
+    // Narration before the running step folds into the work dock (owner decision 2026-12-14).
+    expect(view.queryByTestId('thread-markdown-segment')).toBeNull();
     const tail = view.getByTestId('thread-markdown-streaming');
-    const clock = view.getByTestId('thread-meta-segment');
     const keys = view.getByTestId('thread-screen-timeline').props.data.map((item: { key: string }) => item.key);
     for (let index = 0; index < 20; index++) {
       const historyMessages: UiMessage[] = [user,
@@ -3867,10 +3867,7 @@ describe('continuous message presentation', () => {
         tool, { id: `history-tail-${index}`, role: 'assistant', text: 'Now reading' },
       ];
       view.rerender(<ThreadView {...createProps({ messages: buildLiveRunListData({ ...params, historyMessages }), isRunning: true })} />);
-      expect(view.getByTestId('thread-markdown-segment')).toBe(segment);
-      expect(segment.props.streamingAnimation).toBe(false);
-      expect(segment.props.markdown).toBe('Checking the provider.');
-      expect(view.getByTestId('thread-meta-segment')).toBe(clock);
+      expect(view.queryByTestId('thread-markdown-segment')).toBeNull();
       expect(view.getByTestId('thread-markdown-streaming')).toBe(tail);
       expect(view.getByTestId('thread-screen-timeline').props.data.map((item: { key: string }) => item.key)).toEqual(keys);
     }

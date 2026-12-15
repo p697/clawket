@@ -825,7 +825,10 @@ function hasSameMessages(left: ReadonlyArray<UiMessage>, right: ReadonlyArray<Ui
 function hasSameReceipt(left: TurnReceipt | undefined, right: TurnReceipt | undefined): boolean {
   if (left === right) return true;
   if (!left || !right) return false;
-  return hasSameMessages(left.steps, right.steps);
+  return hasSameMessages(left.steps, right.steps)
+    && left.shape.prompt === right.shape.prompt
+    && left.shape.startedAt === right.shape.startedAt
+    && left.shape.endedAt === right.shape.endedAt;
 }
 
 function reuseThreadRow(previous: ThreadTimelineRow, next: ThreadTimelineRow): ThreadTimelineRow {

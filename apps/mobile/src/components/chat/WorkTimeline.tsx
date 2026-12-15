@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Animated, { Easing, FadeIn, FadeOut, LinearTransition, useReducedMotion, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
-import { Ellipsis, MessageSquare, ShieldCheck, ShieldX } from 'lucide-react-native';
+import { Ellipsis, Info, MessageSquare, ShieldCheck, ShieldX } from 'lucide-react-native';
 import { resolveChatPresenceColors } from '../../features/chat-appearance/resolver';
 import { useAppTheme } from '../../theme';
 import { withAlpha } from '../../theme/color';
@@ -10,6 +10,7 @@ import { FontSize, FontWeight, LineHeight, Motion, Radius, Space } from '../../t
 import { formatThreadClockTime } from '../../screens/Thread/timestamps';
 import type { UiMessage } from '../../types/chat';
 import { formatToolDisplayName, resolveQuestionExchange, resolveToolDetail, resolveToolTitle, unwrapShellCommand } from '../../utils/tool-display';
+import { neutralLabel, spokenText, systemEventLabel } from '../../chat/turn-model';
 import { effectiveTool, formatActivityDuration, stepDurationMs } from './tool-activity-model';
 import { useConversationTheme } from './ChatPresentation';
 import { toolIcon } from './toolIcon';
@@ -219,7 +220,28 @@ function WorkEntryRow({ entry, top, running: runningNow = false, locale, onOpenS
         trailing={<TimeLines first={at} firstColor={colors.inkTertiary} />}
       >
         <Text numberOfLines={1} style={[styles.saidText, { color: colors.inkSecondary }]}>
-          {t('“{{text}}”', { text: singleLine(message.text) ?? '' })}
+          {t('“{{text}}”', { text: singleLine(spokenText(message)) ?? '' })}
+        </Text>
+      </RailRow>
+    );
+  }
+
+  if (entry.kind === 'event') {
+    return (
+      <RailRow
+        testID={`work-event-${message.id}`}
+        top={top}
+        bottom={false}
+        accessibilityRole="text"
+        node={(
+          <View style={[styles.saidNode, { backgroundColor: colors.canvas }]}>
+            <Info size={13} color={colors.inkTertiary} strokeWidth={2} />
+          </View>
+        )}
+        trailing={<TimeLines first={at} firstColor={colors.inkTertiary} />}
+      >
+        <Text numberOfLines={1} style={[styles.saidText, { color: colors.inkSecondary }]}>
+          {systemEventLabel(entry.event, t)}
         </Text>
       </RailRow>
     );
@@ -265,7 +287,10 @@ function WorkEntryRow({ entry, top, running: runningNow = false, locale, onOpenS
   const target = exchange ? (exchange.answer ? t('Your answer: {{answer}}', { answer: exchange.answer }) : undefined)
     : singleLine(resolveToolDetail(name, tool.args));
   // A failed step is an ordinary step whose status says so (owner decision 2026-10-06: no red).
-  const status = message.toolStatus === 'error' ? t('Failed') : unknown ? t('Result unavailable') : undefined;
+  // Only a tool's own error fails it: grep finding nothing reads "No match" (shared turn rules).
+  const facts = entry.kind === 'step' ? entry.step : undefined;
+  const failed = facts ? facts.status === 'error' : message.toolStatus === 'error';
+  const status = failed ? t('Failed') : facts?.neutral ? neutralLabel(facts.neutral, t) : unknown ? t('Result unavailable') : undefined;
   const settle = switched ? settleIn : undefined;
   return (
     <RailRow

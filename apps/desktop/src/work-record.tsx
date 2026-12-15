@@ -38,6 +38,8 @@ import {
   type Step,
   type Turn,
 } from './work';
+import { failedPhrase } from '../../mobile/src/chat/turn-model';
+import { t } from './copy';
 
 const ICON: Record<Kind, typeof Terminal> = {
   command: Terminal,
@@ -74,7 +76,7 @@ export const WorkReceipt = memo(function WorkReceipt({
         <PanelRight aria-hidden="true" />
         <span>
           {text}
-          {failed > 0 && <b> · {failed} 步出错</b>}
+          {failed && <b> · {failed}</b>}
         </span>
         <ChevronRight aria-hidden="true" />
       </button>
@@ -269,7 +271,7 @@ export function WorkRecord({
           <ChevronRight aria-hidden="true" />
           <span className="lab">
             {stepsPhrase(e.steps)}
-            {failed > 0 && <b> · {failed} 步出错</b>}
+            {failed > 0 && <b> · {failedPhrase(failed, t)}</b>}
           </span>
           {span !== undefined && <span className="t">{stepTime(span)}</span>}
         </button>
