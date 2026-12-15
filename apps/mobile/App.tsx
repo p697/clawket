@@ -1740,10 +1740,11 @@ function AppContent({
                     />
   );
 
+  const initialRoute = connections.connections.length > 0 ? 'Roster' : 'Onboarding';
   const renderWorkspace = (rosterViewProps?: RosterViewProps) => (
-              <AdaptiveWorkspace routeName={activeRouteName ?? 'Roster'} selectionKey={threadContext ? `${threadContext.connectionId}:${threadContext.sessionKey}` : undefined} roster={rosterViewProps ? <RosterView {...rosterViewProps} /> : renderRoster(rootNavigationRef, 'sidebar')}>
+              <AdaptiveWorkspace routeName={activeRouteName ?? initialRoute} selectionKey={threadContext ? `${threadContext.connectionId}:${threadContext.sessionKey}` : undefined} roster={rosterViewProps ? <RosterView {...rosterViewProps} /> : renderRoster(rootNavigationRef, 'sidebar')}>
               {(wideRoster) => <RootStack.Navigator
-                initialRouteName={connections.connections.length > 0 ? 'Roster' : 'Onboarding'}
+                initialRouteName={initialRoute}
                 screenOptions={({ route }) => ({
                   headerShown: false,
                   contentStyle: { backgroundColor: theme.colors.canvas,
