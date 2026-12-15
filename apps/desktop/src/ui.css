@@ -2132,16 +2132,24 @@ label.quoteSource > input {
   flex: none;
 }
 .forwardDraft textarea {
+  display: block;
   margin-top: 6px;
   color: var(--ink);
   font-size: 16px;
   line-height: 1.4;
 }
+/* One scroll region keeps a focused result and its preview together. Keep
+   the search box in place when typing narrows the list to one choice. */
+.stable .inner:has(.forwardDraft .otherSearch) {
+  height: min(710px, 88dvh);
+}
+.stable fieldset:has(.forwardDraft) {
+  padding: 4px;
+  margin: -4px;
+  scroll-padding-block: 5px;
+}
 .forwardDraft .destinations {
   margin-top: 12px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  max-height: clamp(150px, 88dvh - 365px, 420px);
 }
 .destinations .choice .fill {
   min-width: 0;
@@ -2156,6 +2164,25 @@ label.quoteSource > input {
 .destinations .choice small {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+@media (max-width: 430px), (max-height: 620px) {
+  .inner:has(.forwardDraft) {
+    padding: 14px;
+  }
+  .inner:has(.forwardDraft) header {
+    margin-bottom: 8px;
+  }
+  .forwardDraft p {
+    font-size: 14px;
+    margin: 0 0 10px;
+  }
+  .forwardDraft textarea {
+    padding-block: 8px;
+  }
+  .destinations .choice {
+    padding: 8px 6px;
+    gap: 9px;
+  }
 }
 @media (max-height: 520px) {
   .quotePreview .quoteBody:not([data-source]) > span {
@@ -2221,11 +2248,11 @@ dialog::backdrop {
 dialog.stable {
   height: min(566px, 87dvh);
 }
-dialog.stable:has(.connectionScroll) {
+dialog.stable:has(.connectionScroll, .forwardDraft) {
   /* The native modal is fixed to both block edges. Auto would stretch it. */
   height: fit-content;
 }
-.stable .inner:has(.connectionScroll) {
+.stable .inner:has(.connectionScroll, .forwardDraft) {
   height: auto;
   max-height: calc(88dvh - 2px);
 }

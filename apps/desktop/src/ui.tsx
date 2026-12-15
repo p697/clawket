@@ -1345,6 +1345,7 @@ function Home({
             modal === 'devices' ||
             modal === 'invite' ||
             modal === 'web' ||
+            modal === 'forward' ||
             (modal === 'create' &&
               (direct.length + choices.length + availableGateways.length > 4 ||
                 choices.some((a) => a.projects.length > 6))) ||

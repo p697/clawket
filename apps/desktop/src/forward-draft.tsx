@@ -119,8 +119,8 @@ export function ForwardDraft({
           <Search />
           <input
             type="search"
-            placeholder="搜索对话、Agent、项目或电脑"
-            aria-label="搜索目标对话"
+            placeholder="对话、Agent、项目或电脑"
+            aria-label="搜索目标对话、Agent、项目或电脑"
             value={query}
             onChange={(event) => filter(event.target.value)}
           />
