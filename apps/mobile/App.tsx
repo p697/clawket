@@ -2090,6 +2090,7 @@ function AppContent({
                   {(props) => (
                     <SearchScreen
                       {...props}
+                      sessionHistoryGraceActive={isGraceActive(entitlement)}
                       resolveThreadLockedReason={(connectionId, agentId) => {
                         if (!canAccessConnection(connectionId)) return 'gatewayConnections';
                         if (!canAccessRosterAgent(connectionId, agentId)) return 'agents';

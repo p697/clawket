@@ -51,6 +51,7 @@ export type RosterRowProps = Readonly<{
   compact?: boolean;
   agentId: string;
   name: string;
+  draftLabel?: string;
   avatarName?: string;
   preview: string;
   /** On the Chats list only, distinguish identical tasks on different computers. */
@@ -90,6 +91,7 @@ export function RosterRow({
   compact = false,
   agentId,
   name,
+  draftLabel,
   avatarName,
   preview,
   context,
@@ -206,6 +208,12 @@ export function RosterRow({
               {name}
             </Text>
             {compact && pin}
+            {draftLabel && compact && !cached && !locked ? (
+              <Text testID={testID ? `${testID}-draft` : undefined} numberOfLines={1} maxFontSizeMultiplier={1.3}
+                style={[styles.draft, { backgroundColor: theme.colors.surfaceFloating, color: theme.colors.inkSecondary }]}>
+                {draftLabel}
+              </Text>
+            ) : null}
           </View>
           {cached && compact && !context ? (
             <Clock3 testID={testID ? `${testID}-snapshot` : undefined} color={theme.colors.inkSecondary} size={IconSize.sm} />
@@ -293,6 +301,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Space.xs,
+  },
+  draft: {
+    maxWidth: '44%',
+    paddingHorizontal: Space.sm,
+    fontSize: FontSize.caption,
+    lineHeight: LineHeight.caption,
+    fontWeight: FontWeight.semibold,
+    borderRadius: Radius.full,
+    overflow: 'hidden',
   },
   contextLine: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
   context: {

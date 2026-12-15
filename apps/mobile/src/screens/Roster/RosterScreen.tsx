@@ -73,7 +73,9 @@ import {
 import { formatThreadClockTime, localDayNumber } from '../Thread/timestamps';
 import { NewChatSheet, chatTargets } from './NewChatSheet';
 import { buildButler } from './butler';
-import { buildInbox, inboxAgents, scopeInbox, type InboxTab } from './inbox';
+import { buildInbox, inboxAgents, inboxSources, scopeInbox, type InboxTab } from './inbox';
+import { useComposerDraftPresence } from '../../services/composer-drafts';
+import { draftCopy } from '../../chat/draft-copy';
 import { BUTLER_POSE, InboxFilters, type InboxFilterProps } from './InboxFilters';
 import {
   buildRosterRows,
@@ -527,7 +529,11 @@ export function RosterView({
   }, [t]);
   // A roster that mixes backends marks each Agent's own avatar with its product (owner decision 2026-09-27).
   const backendMarks = useMemo(() => resolveRosterBackendMarks(rows), [rows]);
-  const visibleRows = filters && tab !== 'agents' ? filters.inbox[tab] : rows;
+  const draftRows = useMemo(() => new Set(filters?.drafts), [filters?.drafts]);
+  const draft = useMemo(() => draftCopy(t), [t]);
+  const visibleRows = filters && tab !== 'agents'
+    ? tab === 'drafts' ? filters.drafts ?? [] : filters.inbox[tab]
+    : rows;
   const firstAfterPins = tab === 'chats' && visibleRows[0]?.sessionPinned
     ? visibleRows.find(row => !row.sessionPinned)?.key : undefined;
   const renderRow = useCallback<ListRenderItem<RosterDisplayRow>>(({ item }) => {
@@ -547,6 +553,7 @@ export function RosterView({
       : item.sessionKind === 'cron' ? (cronName ? t('Scheduled task: {{name}}', { name: cronName }) : t('Scheduled task'))
         : item.name === item.sessionKey ? t('New session') : item.name;
     const context = item.context;
+    const draftLabel = conversation && item.canCompose && draftRows.has(item) ? draft.label : undefined;
     const preview = conversation ? formatPreviewLine(item.preview) : item.preview;
     const attention = item.attention === 'input' ? t('Agent needs your input', { ns: 'chat' })
       : item.attention === 'approval' ? t('Needs attention') : null;
@@ -557,6 +564,7 @@ export function RosterView({
         : activity;
     const label = [
       name,
+      draftLabel,
       conversation && item.sessionPinned ? t('Pinned') : null,
       context,
       backendMarks ? rosterBackendAccessibilityName(item) : null,
@@ -579,7 +587,8 @@ export function RosterView({
         avatarName={item.avatarName}
         emoji={item.emoji}
         avatarUrl={item.avatarUrl}
-        preview={status || preview || t('No activity yet')}
+        draftLabel={draftLabel}
+        preview={status || preview || (draftLabel ? draft.resume : t('No activity yet'))}
         pinned={conversation ? item.sessionPinned : item.kind === 'agent' && item.agentPinned}
         platform={item.backendKind}
         platformBadge={backendMarks && item.kind !== 'pinned_session'}
@@ -624,6 +633,8 @@ export function RosterView({
   }, [
     activeConnectionId,
     backendMarks,
+    draft,
+    draftRows,
     firstAfterPins,
     locale,
     theme.colors.line,
@@ -831,9 +842,7 @@ export function RosterController({
   const [tab, setTab] = useState<InboxTab>('chats');
   const [agentFilter, selectAgent] = useState<string | null>(null);
   const [showSource, setShowSource] = useState(false);
-  const capabilities = connections.activeAdapter?.capabilities;
-  const readyConnectionId = connections.activeState === 'ready' && !connections.recovering
-    && !connections.recoveryFailed && !connections.switching ? connections.activeConnectionId : null;
+  const { readyConnectionId, chat, questions, approvals, nativeBranch, watched } = inboxSources(connections);
   const inbox = useMemo(() => buildInbox(roster, {
     pinnedSessionKeys,
     readyConnectionId,
@@ -841,13 +850,9 @@ export function RosterController({
     runActivities: connections.runActivities,
     fullHistory: isPro || sessionHistoryGraceActive,
     manualSessions,
-    questions: capabilities?.agentQuestions === true,
-    approvals: capabilities?.execApproval === true,
-    nativeBranch: capabilities?.sessionBranch === true,
-    watched: connections.watchedConnections,
+    chat, questions, approvals, nativeBranch, watched,
   }), [roster, pinnedSessionKeys, readyConnectionId, canAccessAgent, connections.runActivities, isPro, sessionHistoryGraceActive, manualSessions,
-    capabilities?.agentQuestions, capabilities?.execApproval, capabilities?.sessionBranch, connections.watchedConnections]);
-  const watched = connections.watchedConnections;
+    chat, questions, approvals, nativeBranch, watched]);
   const watchedConnectionIds = useMemo(() => watched?.map((item) => item.connectionId) ?? [], [watched]);
   // The butler speaks for every computer connected right now, whatever filter is on.
   const butler = useMemo(() => buildButler(inbox, rows, (connectionId) => (
@@ -856,7 +861,9 @@ export function RosterController({
   const agents = useMemo(() => inboxAgents(inbox), [inbox]);
   const selectedAgent = agents.length > 1 ? agents.find((entry) => entry.key === agentFilter) : undefined;
   const scoped = useMemo(() => scopeInbox(inbox, selectedAgent?.key ?? null), [inbox, selectedAgent]);
-  const active = tab === 'needs' && !inbox.needs.length ? 'chats' : tab;
+  const hasDraft = useComposerDraftPresence(inbox.chats.some(row => row.canCompose));
+  const drafts = useMemo(() => hasDraft ? scoped.chats.filter(hasDraft) : [], [hasDraft, scoped.chats]);
+  const active = (tab === 'needs' && !inbox.needs.length) || (tab === 'drafts' && !drafts.length) ? 'chats' : tab;
   useEffect(() => {
     if (tab !== active) setTab(active);
     if (agentFilter && !selectedAgent) selectAgent(null);
@@ -1049,6 +1056,7 @@ export function RosterController({
         rows,
         filters: inbox.chats.length ? {
           inbox: scoped,
+          drafts,
           butler,
           agents,
           selectedAgent,

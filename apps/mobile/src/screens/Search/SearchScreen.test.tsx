@@ -1,6 +1,8 @@
 import React from 'react';
 import { act, render, waitFor } from '@testing-library/react-native';
 import { resolveCapabilities } from '@clawket/agent-protocol';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { composerDraftStorage } from '../../services/composer-drafts';
 import type { ConnectionRuntimeSnapshot, RosterConnectionGroup } from '../../connection';
 import { analyticsEvents } from '../../services/analytics/events';
 import type { SearchViewProps } from './SearchView';
@@ -53,6 +55,10 @@ jest.mock('react-native', () => {
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 24, right: 0, bottom: 16, left: 0 }),
+}));
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key === 'Draft' || key === 'Drafts' ? '草稿' : key }),
 }));
 
 jest.mock('../../connection', () => ({
@@ -203,6 +209,44 @@ describe('SearchScreen connection container', () => {
 
   afterEach(() => {
     consoleErrorSpy.mockRestore();
+  });
+
+  it('finds the local draft by translated label, opens its scope and hides it on access loss or switch', async () => {
+    const props = createProps('草稿');
+    const activeAdapter = { connection, capabilities, state: 'ready' } as unknown as ConnectionRuntimeSnapshot['activeAdapter'];
+    mockRuntime = { ...mockRuntime, activeAdapter };
+    jest.mocked(AsyncStorage.getAllKeys).mockResolvedValueOnce([
+      composerDraftStorage._draftKey('agent', 'session', 'connection'),
+    ]);
+    const view = render(<SearchScreen {...props} resolveThreadLockedReason={() => null} />);
+    const sessions = () => mockSearchViewProps?.sections.find(section => section.kind === 'sessions')?.results ?? [];
+    await waitFor(() => expect(sessions()).toMatchObject([{ draft: true, subtitle: '草稿 · Launch Agent' }]));
+    expect(AsyncStorage.getItem).not.toHaveBeenCalled();
+    expect(AsyncStorage.multiGet).not.toHaveBeenCalled();
+    expect(mockProbeActive).not.toHaveBeenCalled();
+    await act(async () => mockSearchViewProps?.onSelectResult(sessions()[0]!));
+    expect(props.navigation.navigate).toHaveBeenCalledWith('Thread', {
+      connectionId: 'connection', agentId: 'agent', sessionKey: 'session', from: 'search',
+    });
+    view.rerender(<SearchScreen {...props} resolveThreadLockedReason={() => 'gatewayConnections'} />);
+    expect(sessions()).toHaveLength(0);
+    mockRuntime = { ...mockRuntime, activeConnectionId: 'other' };
+    view.rerender(<SearchScreen {...props} resolveThreadLockedReason={() => null} />);
+    expect(sessions()).toHaveLength(0);
+    expect(AsyncStorage.getAllKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips draft lookups without a query or a permitted destination', async () => {
+    const props = createProps('');
+    mockRuntime = { ...mockRuntime,
+      activeAdapter: { connection, capabilities, state: 'ready' } as unknown as ConnectionRuntimeSnapshot['activeAdapter'] };
+    const view = render(<SearchScreen {...props} canOpenThread={() => true} />);
+    await waitFor(() => expect(mockSearchViewProps?.state).toBe('ready'));
+    expect(AsyncStorage.getAllKeys).not.toHaveBeenCalled();
+    view.rerender(<SearchScreen {...props} permissionGranted={false} canOpenThread={() => true} />);
+    act(() => mockSearchViewProps?.onChangeQuery('草稿'));
+    await waitFor(() => expect(mockSearchViewProps?.query).toBe('草稿'));
+    expect(AsyncStorage.getAllKeys).not.toHaveBeenCalled();
   });
 
   it('connects roster, local cache, favorites, recent searches, and safe-area state', async () => {

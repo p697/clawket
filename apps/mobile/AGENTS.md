@@ -174,6 +174,8 @@ Help Center instructions must match the shipped CLI and navigation for both Open
 
 ## Design system
 
+Follow [draft discovery](../../docs/4.0/monochrome.md#找回草稿) in Roster and Search. Use `inboxSources` and `buildInbox` for current access, and `src/chat/draft-copy.ts` for the shared wording.
+
 Thread's [first message](../../docs/4.0/desktop-web.md#直接聊天和项目) uses `src/chat/conversation-starters.ts` on both clients. Keep suggestions in the empty overlay, outside the timeline and send pipeline.
 
 The owner approved the 4.0 monochrome interaction design on 2026-12-13. Keep the shared neutral values in `src/theme/monochrome.json`. Preserve saved personalization. In a plain monochrome chat, put project and device below the session title while idle. Working, recovery and requests take precedence. Read long settled answers in place and build the optional outline from visible rows only. Jump by stable row key after sheet dismissal. Never reparse a timeline into separate rows for a section, lose the draft or broaden a history preview. See `../../docs/4.0/monochrome.md`.

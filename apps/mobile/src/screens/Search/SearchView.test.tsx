@@ -254,6 +254,16 @@ describe('SearchView', () => {
     expect(onSelectResult).toHaveBeenCalledWith(expect.objectContaining({ kind: 'agent' }));
   });
 
+  it('includes the draft and Agent in the spoken result for identical conversation titles', () => {
+    const view = render(<SearchView {...props({
+      query: 'draft',
+      sections: [{ kind: 'sessions', results: [
+        result('session', { id: 'note', title: 'Kyoto', draft: true, subtitle: 'Draft · Guide' }),
+      ] }],
+    })} />);
+    expect(view.getByTestId('search-result-session-note').props.accessibilityLabel).toBe('Kyoto, Draft · Guide');
+  });
+
   it('titles scheduled and untitled sessions like the Session Panel and localizes result times', () => {
     const now = Date.now();
     const view = render(<SearchView {...props({

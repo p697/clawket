@@ -39,6 +39,7 @@ type SearchResultBase = Readonly<{
 
 export type AgentSearchResult = SearchResultBase & Readonly<{
   kind: 'agent';
+  draft?: boolean;
   /** Picks the official face for a product Agent, as on the roster. */
   backendKind: BackendKind;
   emoji?: string;
@@ -47,6 +48,7 @@ export type AgentSearchResult = SearchResultBase & Readonly<{
 
 export type SessionSearchResult = SearchResultBase & Readonly<{
   kind: 'session';
+  draft?: boolean;
 }>;
 
 export type MessageSearchResult = SearchResultBase & Readonly<{
@@ -89,6 +91,7 @@ export type SearchModelInput = Readonly<{
   capabilitiesByConnection: Readonly<Record<string, Capabilities | undefined>>;
   isPro: boolean;
   manualSessions?: readonly ManualSessionEntry[];
+  drafts?: { ids: ReadonlySet<string>; label: string; filter: string };
   resolveThreadLockedReason?: ResolveSearchThreadLockedReason;
   /** @deprecated Prefer resolveThreadLockedReason so connection and agent quota gates stay distinct. */
   canOpenThread?: (connectionId: string, agentId: string) => boolean;
@@ -186,6 +189,16 @@ function threadLockProperties(
   return lockedReason ? { lockedReason } : {};
 }
 
+export const searchSessionId = (connectionId: string, agentId: string, sessionKey: string) =>
+  'session:' + JSON.stringify([connectionId, agentId, sessionKey]);
+
+function draftFor(input: SearchModelInput, group: RosterConnectionGroup, agentId: string, id: string) {
+  if (group.source === 'cache' || !input.drafts?.ids.has(id)
+    || !hasCapability(input.capabilitiesByConnection, group.connection.id, 'chat')
+    || threadLockReason(input, group.connection.id, agentId)) return undefined;
+  return input.drafts;
+}
+
 function buildAgentResults(
   input: SearchModelInput,
   query: string,
@@ -196,7 +209,12 @@ function buildAgentResults(
     if (!hasCapability(input.capabilitiesByConnection, group.connection.id, 'chat')) continue;
     for (const summary of group.agents) {
       const { agent } = summary;
-      if (!matchesQuery(query, agent.name, group.connection.label)) continue;
+      // A chat-only Agent opens its main conversation from the Agent result.
+      const draft = input.drafts && !hasCapability(input.capabilitiesByConnection, group.connection.id, 'sessions')
+        ? draftFor(input, group, agent.agentId, searchSessionId(group.connection.id, agent.agentId, agent.mainSessionKey))
+        : undefined;
+      if (!matchesQuery(query, draft?.label, draft?.filter, agent.name, group.connection.label)) continue;
+      const subtitle = connections.get(group.connection.id)?.label;
       const id = resultKey(group.connection.id, `agent:${agent.agentId}`);
       const result: AgentSearchResult = {
         id,
@@ -206,7 +224,8 @@ function buildAgentResults(
         agentId: agent.agentId,
         sessionKey: agent.mainSessionKey,
         title: agent.name,
-        subtitle: connections.get(group.connection.id)?.label,
+        subtitle: draft ? [draft.label, subtitle].filter(Boolean).join(' · ') : subtitle,
+        ...(draft ? { draft: true } : {}),
         updatedAt: summary.lastActivityAt,
         source: group.source === 'cache' ? 'cache' : 'live',
         ...(agent.emoji ? { emoji: agent.emoji } : {}),
@@ -241,8 +260,13 @@ function buildSessionResults(
     if (!hasCapability(input.capabilitiesByConnection, group.connection.id, 'sessions')) continue;
     for (const summary of group.agents) {
       for (const session of summary.sessions) {
+        const id = searchSessionId(group.connection.id, summary.agent.agentId, session.key);
+        const draft = session.connectionId === group.connection.id && session.agentId === summary.agent.agentId
+          ? draftFor(input, group, summary.agent.agentId, id) : undefined;
         if (!matchesQuery(
           query,
+          draft?.label,
+          draft?.filter,
           session.title,
           session.project?.name,
           session.preview,
@@ -250,7 +274,9 @@ function buildSessionResults(
           summary.agent.name,
           group.connection.label,
         )) continue;
-        const id = resultKey(group.connection.id, `session:${session.key}`);
+        const subtitle = session.project?.name
+          ? [session.project.name, group.connection.label].filter(Boolean).join(' · ')
+          : summary.agent.name;
         results.set(id, {
           id,
           kind: 'session',
@@ -258,9 +284,8 @@ function buildSessionResults(
           agentId: summary.agent.agentId,
           sessionKey: session.key,
           title: session.title,
-          subtitle: session.project?.name
-            ? [session.project.name, group.connection.label].filter(Boolean).join(' · ')
-            : summary.agent.name,
+          subtitle: draft ? [draft.label, subtitle].filter(Boolean).join(' · ') : subtitle,
+          ...(draft ? { draft: true } : {}),
           updatedAt: sessionActivityAt(session),
           source: group.source === 'cache' ? 'cache' : 'live',
           ...threadLockProperties(input, group.connection.id, summary.agent.agentId),
@@ -282,7 +307,7 @@ function buildSessionResults(
       agentTitle,
       connections.get(meta.gatewayConfigId)?.label,
     )) continue;
-    const id = resultKey(meta.gatewayConfigId, `session:${meta.sessionKey}`);
+    const id = searchSessionId(meta.gatewayConfigId, meta.agentId, meta.sessionKey);
     const cached: SessionSearchResult = {
       id,
       kind: 'session',

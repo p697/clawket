@@ -7,6 +7,7 @@ import { AgentAvatar } from '../../components/ui/AgentAvatar';
 import { Companion, type CompanionPose } from '../../components/ui/Companion';
 import { ChevronRight } from '../../components/ui/DirectionalIcon';
 import { triggerLightImpact } from '../../services/haptics';
+import { draftCopy } from '../../chat/draft-copy';
 import { useAppTheme } from '../../theme';
 import {
   BorderWidth, FontSize, FontWeight, HitSize, IconSize, LineHeight, Radius, Space, StatusSize,
@@ -17,6 +18,7 @@ import type { RosterDisplayRow } from './model';
 
 export type InboxFilterProps = Readonly<{
   inbox: Inbox;
+  drafts?: readonly RosterDisplayRow[];
   /** What the Companion reports about every connected computer. */
   butler: Butler;
   agents: readonly InboxAgent[];
@@ -43,19 +45,20 @@ export const BUTLER_POSE: Readonly<Record<Butler['mood'], CompanionPose>> = {
 };
 
 export function InboxFilters({
-  inbox, butler, agents, selectedAgent, active, onChange, onSelectAgent, onOpenRequest, showSource, onToggleSource,
+  inbox, drafts, butler, agents, selectedAgent, active, onChange, onSelectAgent, onOpenRequest, showSource, onToggleSource,
 }: InboxFilterProps & { onOpenRequest: (item: RosterDisplayRow) => void }): React.JSX.Element {
   const { t } = useTranslation('common');
   const { theme: { colors } } = useAppTheme();
   const choose = (tab: InboxTab) => {
-    if (active === tab) return;
+    if (active === tab && tab !== 'drafts') return;
     triggerLightImpact();
-    onChange(tab);
+    onChange(active === tab ? 'chats' : tab);
   };
   const tabs = [
     { key: 'chats', label: t('All'), count: 0 },
     { key: 'working', label: t('In progress'), count: inbox.working.length },
     { key: 'updates', label: t('Unread'), count: inbox.updates.length },
+    ...(drafts?.length ? [{ key: 'drafts' as const, label: draftCopy(t).filter, count: drafts.length }] : []),
   ] as const;
   const [lead, second] = butler.facts;
   const rowName = (item: RosterDisplayRow) => item.avatarName || item.name;

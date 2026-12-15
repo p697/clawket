@@ -363,6 +363,48 @@ describe('Chats across computers', () => {
     kind: 'direct', channel: undefined, title: 'Export report', ...patch,
   });
 
+  it('requires explicit live access to compose while keeping unread, working, requests and sorting separate', () => {
+    const input = [source('one', [
+      task('work', { hasActiveRun: true, lastActivityAt: 5 }),
+      task('reply', { lastActivityAt: 4, attention: 'approval' }),
+      task('view', { canContinue: false, lastActivityAt: 3 }),
+      task('read-only', { source: 'native', lastActivityAt: 2 }),
+      task('allowed', { source: 'native', canContinue: true, lastActivityAt: 1 }),
+      task('archived', { archived: true }),
+    ])];
+    const writable = { ...options, chat: true, canAccessAgent: () => true };
+    const result = buildInbox(input, writable);
+    expect(result.chats.map(row => [row.sessionKey, row.canCompose])).toEqual([
+      ['work', true], ['reply', true], ['view', false], ['read-only', false], ['allowed', true],
+    ]);
+    expect(result.needs.map(row => row.sessionKey)).toEqual(['reply']);
+    expect(result.working.map(row => row.sessionKey)).toEqual(['work']);
+    expect(result.updates).toHaveLength(5);
+    for (const patch of [{ canAccessAgent: undefined }, { canAccessAgent: () => false }, { chat: false },
+      { readyConnectionId: null }, { readyConnectionId: 'two' }, { fullHistory: false }]) {
+      expect(buildInbox(input, { ...writable, ...patch }).chats.some(row => row.canCompose)).toBe(false);
+    }
+  });
+
+  it('keeps watch, cache and free/manual access scoped to the exact conversation', () => {
+    const live = source('one', [task('shared'), task('free', { kind: 'main' })]);
+    const peer = { ...source('two', [task('shared', { connectionId: 'two' })]), source: 'watch' as const };
+    const current = { ...options, fullHistory: false, chat: true, canAccessAgent: () => true,
+      manualSessions: [{ connectionId: 'two', agentId: 'main', key: 'shared' }] };
+    const watch = { connectionId: 'two', nativeBranch: false, questions: true, approvals: true };
+    const eligible = (input: RosterConnectionGroup[], chat?: boolean) => buildInbox(input, {
+      ...current, watched: [{ ...watch, chat }],
+    }).chats.filter(row => row.canCompose).map(row => [row.connectionId, row.sessionKey]);
+    expect(eligible([live, peer], true)).toEqual(expect.arrayContaining([['one', 'free'], ['two', 'shared']]));
+    expect(eligible([live, peer], true)).toHaveLength(2);
+    expect(eligible([live, peer])).toEqual([['one', 'free']]);
+    expect(eligible([live, peer], false)).toEqual([['one', 'free']]);
+    expect(eligible([{ ...peer, source: 'cache' }], true)).toEqual([]);
+    expect(eligible([{ ...live, agents: live.agents.map(row => ({
+      ...row, agent: { ...row.agent, entryMode: 'sessions' },
+    })) }])).toHaveLength(2);
+  });
+
   it('orders by human activity across hosts while preserving duplicate project names and exact targets', () => {
     const project = { id: 'p', name: 'Project A', available: true, path: '/private/home/docs' };
     const first = task('shared', { project, updatedAt: 999, lastActivityAt: 1 });
