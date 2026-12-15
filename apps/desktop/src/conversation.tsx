@@ -31,7 +31,7 @@ import { Outline, visibleOutline } from './outline';
 import { ChatFind } from './chat-find';
 import { tableLayout } from './message-table';
 import { bubbleSelector } from './visible-text';
-import { Popup } from './elements';
+import { Highlight, Popup } from './elements';
 import { PendingDelivery } from './delivery';
 import { QuotePreview } from './quote-preview';
 import type { Handoff } from './forward-draft';
@@ -102,6 +102,28 @@ export const Avatar = ({ agent }: { agent: Agent }) => (
     <img alt={names[agent.backend]} src={'/' + agent.backend + '.png'} />
   </span>
 );
+// Keep the conversation number outside the title's ellipsis. A connection
+// number, if any, belongs to the Agent caption instead.
+export function ChatTitle({ title, ordinal, match, context, heading }: {
+  title: string;
+  ordinal?: number;
+  match?: string;
+  context?: string;
+  heading?: boolean;
+}) {
+  const suffix = ordinal ? ' #' + ordinal : '';
+  const Label = heading ? 'h2' : 'strong';
+  return (
+    <Label
+      id={heading ? 'chat-title' : undefined}
+      className="chatLabel"
+      title={[title + suffix, context].filter(Boolean).join(' · ')}
+    >
+      <bdi><Highlight match={match}>{title}</Highlight></bdi>
+      {suffix && <span dir="ltr">{suffix}</span>}
+    </Label>
+  );
+}
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="empty">
@@ -168,6 +190,7 @@ export function Conversation({
   write,
   machine,
   contact,
+  ordinal,
   offline,
   tick,
   refresh,
@@ -195,6 +218,7 @@ export function Conversation({
   write: boolean;
   machine: string;
   contact?: ReturnType<typeof chatName>;
+  ordinal?: number;
   offline: boolean;
   tick: number;
   refresh: () => Promise<unknown>;
@@ -1052,7 +1076,7 @@ export function Conversation({
           <Avatar agent={agent} />
         </span>
         <div className="fill">
-          <h2 id="chat-title">{listTitle(t, agent)}</h2>
+          <ChatTitle heading title={listTitle(t, agent)} ordinal={ordinal} />
           <small>
             {offline || stale ? (
               <button

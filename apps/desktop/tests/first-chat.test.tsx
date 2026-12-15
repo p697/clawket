@@ -14,10 +14,15 @@ vi.mock('../src/client', async (original) => ({
   useConnection: () => link,
 }));
 // Keep history, reads and the composer out of a test about choosing a target.
-vi.mock('../src/conversation', async (original) => ({
-  ...(await original<typeof import('../src/conversation')>()),
-  Conversation: ({ thread }: { thread: Thread }) => <h2 id="chat-title">{thread.title}</h2>,
-}));
+vi.mock('../src/conversation', async (original) => {
+  const view = await original<typeof import('../src/conversation')>();
+  return {
+    ...view,
+    Conversation: ({ thread, ordinal }: { thread: Thread; ordinal?: number }) => (
+      <view.ChatTitle heading title={thread.title} ordinal={ordinal} />
+    ),
+  };
+});
 
 const a: Agent = {
   id: 'pi:a', backend: 'pi', project: '/private/a/海报', label: 'Pi',
@@ -113,6 +118,37 @@ it('keeps the number separate and the full screen-reader labels for long names a
   expect(get('.roster input')?.getAttribute('aria-label')).toBe('搜索对话、项目或草稿');
   await click('.composeButton');
   expect(items()).toContain(name);
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('keeps the same conversation number and a separate connection number on refresh and filtering', async () => {
+  const second: Thread = {
+    id: a.id, key: 'b', title: '周五排期', active: true, mode: 'send', updated: 9, preview: '邀请函',
+  };
+  const first: Thread = { ...second, key: 'a', active: false, mode: 'watch', updated: 7, preview: '报名表' };
+  const other = { ...b, sessions: [{ ...first, id: b.id }] };
+  await render([{ ...a, sessions: [second, first] }, other]);
+  const row = '.entry[aria-current=true]';
+  const check = () => {
+    expect(get('#chat-title')?.textContent).toBe('周五排期 #2');
+    expect(get(row + ' strong')?.textContent).toBe('周五排期 #2');
+    expect(get(row + ' .recipient')?.title).toBe('Pi · 海报 1');
+    expect(get(row + ' .chatLabel')?.title).toBe('周五排期 #2 · Pi · 海报 1');
+  };
+  check();
+  await render([other, { ...a, sessions: [{ ...first, updated: 12 }, second] }]);
+  check();
+  await click('.filters button:nth-child(2)');
+  expect(document.querySelectorAll('.entry')).toHaveLength(1);
+  check();
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('never implies a duplicate outside a temporary grant with write=%s', async (write) => {
+  const one = { ...current.sessions[0], key: 'b', title: '周五排期', selected: true };
+  await render([{ ...current, sessions: [one] }], { local: false, computer: false, write });
+  expect(get('#chat-title')?.textContent).toBe('周五排期');
+  expect(get('.roster, .chatLabel > span')).toBeNull();
   expect(link.api).not.toHaveBeenCalled();
 });
 

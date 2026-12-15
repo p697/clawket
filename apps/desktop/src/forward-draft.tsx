@@ -90,7 +90,7 @@ export function ForwardDraft({
   }
   return (
     <div className="forwardDraft" onKeyDown={navigateChoices}>
-      <p>只把下方文字加入目标草稿。保留原有内容，由你发送。</p>
+      <p>只加入下方文字，原有草稿会保留。点发送后才会发出。</p>
       <label className="quoteSource">
         {attribution}
         <textarea

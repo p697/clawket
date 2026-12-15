@@ -891,6 +891,9 @@ button.butler:not(.attention):hover {
   flex: none;
   font-variant-numeric: tabular-nums;
 }
+.entry .chatLabel:has(> span) + .recipient {
+  max-width: 40%;
+}
 .entry .recipient > span {
   white-space: nowrap;
   overflow: hidden;
@@ -1008,6 +1011,18 @@ button.butler:not(.attention):hover {
 .chatbar h2 {
   font-size: 16px;
   font-weight: 600;
+}
+.chatLabel {
+  display: flex;
+}
+.chatLabel > bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chatLabel > span {
+  flex: none;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
 }
 .chatContact {
   display: flex;

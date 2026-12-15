@@ -58,6 +58,18 @@ describe('choosing a destination', () => {
     expect(destinations[0]!.label).toBe('#2 · Pi');
   });
 
+  it('counts the source and read-only peers before excluding them from the picker', () => {
+    const source = { ...first, key: 'a' };
+    const watch = { ...first, key: 'b', mode: 'watch' as const };
+    const target = { ...first, key: 'c' };
+    const rows = [target, watch, source];
+    const order = recipientOrder(rows, () => agent, identity(source));
+    const choices = recipientChoices(order, rows, [agent], 'Studio');
+    expect(choices.map(({ t, ordinal }) => [t.key, ordinal])).toEqual([['c', 3]]);
+    expect(filterRecipients(choices, '#3')).toEqual(choices);
+    expect(recipientChoices(order, [target], [agent], 'Studio')[0]?.ordinal).toBeUndefined();
+  });
+
   it('searches the visible snippet of equal names without renumbering or searching hidden bodies', () => {
     const other = { ...second, preview: '报名页草图在这里。' };
     const destinations = recipientChoices(order, [other, first], [agent], 'Studio');

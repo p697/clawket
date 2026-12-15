@@ -228,7 +228,7 @@ async function test() {
       await js('one(".timeline article.reply [title=引用回复]").click()');
       await see('one(".quotePreview")?.textContent.includes("West")', 'quote in west draft');
       assert.equal(await js('one(".composer textarea").placeholder'), '补充问题…');
-      assert.equal(await js(`!!one('.timeline [title="转交其他 Agent"]')`), false);
+      assert.equal(await js(`!!one('.timeline [title="加入其他对话的草稿"]')`), false);
       assert.equal(await js('one(".composer textarea").value'), 'west draft');
     }
     await click('.deviceBrand button');
