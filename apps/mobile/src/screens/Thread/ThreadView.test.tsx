@@ -2791,11 +2791,7 @@ describe('ThreadView', () => {
     });
     expect(overlay.props.message).toEqual(first);
     expect(overlay.props.queuedActions).toMatchObject({ editable: true, canSendNow: true });
-    const lifted = render(<>{overlay.props.renderMessage(first, 393)}</>);
-    expect(lifted.queryByText('Not sent')).toBeNull();
-    expect(lifted.queryByText('Not sent · tap to review')).toBeNull();
-    const spacer = lifted.getByText('Not sent · tap to review', { includeHiddenElements: true });
-    expect(flattenStyle(spacer.props.style).opacity).toBe(0);
+    const reviewCopy = overlay.props.renderMessage(first, 393);
     act(() => overlay.props.onClosed());
     fireEvent.press(view.getByTestId('thread-screen-send-error-dismiss'));
     expect(dismiss).toHaveBeenCalledTimes(1);
@@ -2823,6 +2819,12 @@ describe('ThreadView', () => {
     expect(view.queryByTestId('thread-screen-send-error')).toBeNull();
     expect(view.queryByText('Not sent · tap to review')).toBeNull();
     expect(view.getAllByText('Not sent')).toHaveLength(2);
+    // A second render becomes the testing library's current root for fireEvent.
+    const lifted = render(<>{reviewCopy}</>);
+    expect(lifted.queryByText('Not sent')).toBeNull();
+    expect(lifted.queryByText('Not sent · tap to review')).toBeNull();
+    const spacer = lifted.getByText('Not sent · tap to review', { includeHiddenElements: true });
+    expect(flattenStyle(spacer.props.style).opacity).toBe(0);
   });
 
   it('offers a single accessible review control for a held photo without taking over the album', () => {
