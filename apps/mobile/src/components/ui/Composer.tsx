@@ -20,7 +20,7 @@ import { createChatGlassStyle } from '../../features/chat-appearance/resolver';
 import { useChatSurfaces } from '../chat/ChatPresentation';
 import { inputInkVariants } from '../../theme/theme';
 import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Motion, Radius, Space } from '../../theme/tokens';
-import { CompositionSafeTextInput } from './CompositionSafeTextInput';
+import { CompositionSafeTextInput, NATIVE_INPUT_TEXT_DEFAULTS } from './CompositionSafeTextInput';
 import { PasteCapableTextInput, type PastedFile } from './PasteCapableTextInput';
 
 export type ComposerHandle = { focus: () => void; blur: () => void; clear: () => void };
@@ -133,21 +133,23 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   const lineHeight = LineHeight.body * fontScale;
   const inputPadding = Space.sm * 2;
   const maxHeight = Math.max(ControlSize.pill, Math.min(lineHeight * 5 + inputPadding, windowHeight * 0.3));
-  const targetHeight = voiceState !== 'idle' ? (voiceState === 'listening' ? Space.xxl + LineHeight.secondary * fontScale * 2 + Space.xs : Math.max(ControlSize.pill, LineHeight.secondary * fontScale + Space.sm)) : value.length === 0 ? Math.max(ControlSize.pill, lineHeight + inputPadding)
+  const emptyDraft = value.length === 0;
+  const targetHeight = voiceState !== 'idle' ? (voiceState === 'listening' ? Space.xxl + LineHeight.secondary * fontScale * 2 + Space.xs : Math.max(ControlSize.pill, LineHeight.secondary * fontScale + Space.sm)) : emptyDraft ? Math.max(ControlSize.pill, lineHeight + inputPadding)
     : Math.max(ControlSize.pill, Math.min(contentHeight, maxHeight));
+  // Stay on the current height transition when edits leave the line count unchanged.
   const animatedHeight = useSharedValue(targetHeight);
   useEffect(() => {
-    animatedHeight.value = reducedMotion || value.length === 0 ? targetHeight : withTiming(targetHeight, { duration: Motion.duration.fast });
-  }, [animatedHeight, targetHeight, reducedMotion, value.length]);
+    animatedHeight.value = reducedMotion || emptyDraft ? targetHeight : withTiming(targetHeight, { duration: Motion.duration.fast });
+  }, [animatedHeight, targetHeight, reducedMotion, emptyDraft]);
   const inputSizeStyle = useAnimatedStyle(() => expanded
     ? { height: undefined, flexGrow: 1, flexShrink: 1, flexBasis: 0 }
-    : { height: value.length === 0 ? targetHeight : animatedHeight.value, flexGrow: 0, flexShrink: 0, flexBasis: 'auto' }, [expanded, value.length, targetHeight]);
+    : { height: emptyDraft ? targetHeight : animatedHeight.value, flexGrow: 0, flexShrink: 0, flexBasis: 'auto' }, [expanded, emptyDraft, targetHeight]);
   // The last draft's height, which `holdHeight` keeps while the sent row lands.
   const draftHeightRef = useRef(targetHeight);
-  if (!expanded && voiceState === 'idle' && value.length > 0) draftHeightRef.current = targetHeight;
+  if (!expanded && voiceState === 'idle' && !emptyDraft) draftHeightRef.current = targetHeight;
   // A late UI-thread height can outlive a cleared draft. Native layout bounds
   // collapse the empty editor without remounting it or disturbing selection.
-  const emptyInputHeight = !expanded && voiceState === 'idle' && value.length === 0
+  const emptyInputHeight = !expanded && voiceState === 'idle' && emptyDraft
     ? (holdHeight ? Math.max(targetHeight, draftHeightRef.current) : targetHeight)
     : undefined;
   // Below the shell's visible height the native editor keeps one more line of
@@ -174,7 +176,7 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
       Keyboard.dismiss();
     },
   }), []);
-  const showExpand = Boolean(onExpandedChange) && value.length > 0
+  const showExpand = Boolean(onExpandedChange) && !emptyDraft
     && (contentHeight > lineHeight * 2 + inputPadding + 1 || value.split('\n').length >= 3);
   const hasContent = value.trim().length > 0 || hasAttachments;
   // Dictation owns the trailing slot for its whole lifetime so the stop control
@@ -202,7 +204,7 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   // (the accessory brings its own leading gap).
   const accessoryRoom = shellWidth > 0 && placeholderWidth > 0
     ? Math.max(0, shellWidth - Space.sm - shellEndPadding - placeholderWidth) : null;
-  const compactAccessory = typeof accessory === 'function' ? accessory({ drafting: value.length > 0, room: accessoryRoom }) : accessory;
+  const compactAccessory = typeof accessory === 'function' ? accessory({ drafting: !emptyDraft, room: accessoryRoom }) : accessory;
   const toolbarAccessory = typeof accessory === 'function' ? accessory({ drafting: false, room: null }) : accessory;
   const voiceHint = voiceState === 'transcribing' ? t('Transcribing…')
     : voiceRecordingSaved ? t('Recording saved locally · Transcription paused') : voiceGesture.holding ? t(voiceGesture.cancelling ? 'Release to cancel' : 'Release to send · Slide up to cancel') : t('Listening…');
@@ -439,6 +441,13 @@ const actionStyles = StyleSheet.create({
   haloHost: { overflow: 'visible' },
   halo: { position: 'absolute', width: ControlSize.pill, height: ControlSize.pill, borderRadius: Radius.full },
 });
+// UIKit's implicit tracking can fit an extra word on a line. Measure with the
+// same explicit tracking and type metrics as both native input hosts.
+const editorType = {
+  ...NATIVE_INPUT_TEXT_DEFAULTS,
+  fontSize: FontSize.body, lineHeight: LineHeight.body, fontWeight: FontWeight.regular, includeFontPadding: false,
+} as const;
+
 function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors']) {
   return StyleSheet.create({
     composer: { gap: Space.xs, paddingVertical: Space.xs },
@@ -463,14 +472,12 @@ function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors'])
     voiceRecovery: { minHeight: ControlSize.pill, padding: Space.sm, justifyContent: 'center' },
     voicePresentation: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: Space.xs },
     voiceHint: { color: colors.inkSecondary, fontSize: FontSize.secondary, lineHeight: LineHeight.secondary, textAlign: 'center' },
-    input: { flex: 1, alignSelf: 'stretch', color: colors.ink, fontSize: FontSize.body, lineHeight: LineHeight.body, includeFontPadding: false,
-      fontWeight: FontWeight.regular, paddingLeft: 0, paddingRight: 0, paddingVertical: Space.sm },
+    input: { ...editorType, flex: 1, alignSelf: 'stretch', color: colors.ink,
+      paddingLeft: 0, paddingRight: 0, paddingVertical: Space.sm },
     inputFontPadding: { includeFontPadding: true },
     expandedInput: { alignSelf: 'stretch', paddingRight: 0 },
-    measurement: { position: 'absolute', left: Space.sm,
-      opacity: 0, fontSize: FontSize.body, lineHeight: LineHeight.body, fontWeight: FontWeight.regular, includeFontPadding: false },
-    placeholderMeasurement: { position: 'absolute', left: Space.sm, top: 0,
-      opacity: 0, fontSize: FontSize.body, lineHeight: LineHeight.body, fontWeight: FontWeight.regular, includeFontPadding: false },
+    measurement: { ...editorType, position: 'absolute', left: Space.sm, opacity: 0 },
+    placeholderMeasurement: { ...editorType, position: 'absolute', left: Space.sm, top: 0, opacity: 0 },
     expandAction: { position: 'absolute', right: 0, top: 0 },
     // The model chip sits at the end of the draft's last line.
     accessory: { alignSelf: 'flex-end', minHeight: ControlSize.pill, justifyContent: 'center' },
