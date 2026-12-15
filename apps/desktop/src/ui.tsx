@@ -41,6 +41,8 @@ import { type Agent, type Thread, type Workspace, names, identity, isGateway, ad
 import {
   clock,
   agentChoices,
+  chatName,
+  newChatChoices,
   inboxPreview,
   inboxLabels,
   matchesAgent,
@@ -199,7 +201,11 @@ function Home({
   const hostName = machine || (local ? '本机' : '原电脑');
   const [temporaryPins, setTemporaryPins] = useState(new Set<string>());
   const pinned = (t: Thread) => t.pinned === true || temporaryPins.has(identity(t));
-  const rostered = agents.filter((a) => a.connected || a.reconnecting);
+  const rostered = useMemo(() => agents.filter((a) => a.connected || a.reconnecting), [agents]);
+  const contacts = useMemo(
+    () => new Map(rostered.map((a) => [a.id, chatName(a, rostered, hostName)])),
+    [rostered, hostName],
+  );
   const sessions = rostered.flatMap((a) => a.sessions).sort(listOrder(pinned, local));
   const roster = useRef<HTMLDivElement>(null);
   async function togglePin(t: Thread) {
@@ -353,8 +359,8 @@ function Home({
   const others = sessions.filter(
     (t) => t.id === main?.id && t.direct === 'other' && textMatch(t, otherTerm),
   );
-  const choices = locals.filter((a) => a.create && !mainChat(a));
-  const chosen = connected.find((a) => a.id === which);
+  const choices = useMemo(() => newChatChoices(rostered), [rostered]);
+  const chosen = choices.find((a) => a.id === which);
   // Starts from this window or the desktop's automatic connect, shown in
   // place on each Agent. Setup stays until the whole batch has finished.
   const queue = starting.length ? starting : (local && data.connecting) || [];
@@ -634,6 +640,12 @@ function Home({
       openChat(created, agent);
     });
   }
+  function startChat(a: Agent) {
+    if (!canCompose || offline || working || !choices.includes(a)) return;
+    if (!a.projects.length) return create(undefined, a);
+    if (modal !== 'create') panel('create');
+    select(a.id);
+  }
   const refreshButton = (
     <button
       aria-label="重新检查"
@@ -647,6 +659,43 @@ function Home({
     >
       <RotateCw />
     </button>
+  );
+  // A filtered-out or hidden history is not a new contact. The filter alone
+  // never changes the open conversation or commits a project selection.
+  const peers = rostered.filter((a) => matchesAgent(a, agentFilter));
+  const target = peers.length === 1 && !peers[0].sessions.length ? peers[0] : undefined;
+  const firstChat =
+    (local || data.computer) && !filter && !query && !project && !showRuns &&
+    (target || (!sessions.length && !agentFilter));
+  const canStart = canCompose && (!target || choices.includes(target));
+  const startLabel = target?.projects.length ? '选择项目' : '开始新对话';
+  const targetName = target && contacts.get(target.id)!.label;
+  function firstHint() {
+    if (target?.issue) return reason(target.issue);
+    if (!rostered.length) return '请先在电脑上连接 Agent。';
+    return local ? '请先在原应用里开始对话。' : '请先在电脑上开始对话。';
+  }
+  const firstStep = firstChat && (
+    <div className="empty firstStep">
+      {target ? <span aria-hidden="true"><Avatar agent={target} /></span> : <img alt="" src="/cat.svg" />}
+      <h2><bdi>{targetName || (rostered.length ? '还没有对话' : '还没有连接 Agent')}</bdi></h2>
+      {offline || target?.reconnecting ? (
+        <p role="status">正在重新连接…</p>
+      ) : canStart ? (
+        <button
+          className="primary"
+          disabled={working}
+          aria-label={targetName ? startLabel + ' · ' + targetName : undefined}
+          onClick={() => target ? startChat(target) : panel('create')}
+        >
+          {target?.projects.length ? <Folder /> : <Plus />}
+          {startLabel}
+        </button>
+      ) : (
+        <p>{firstHint()}</p>
+      )}
+      {!local && !sessions.length && refreshButton}
+    </div>
   );
   const here = agents.filter((a) => !a.machine && !a.remoteGroup);
   const available = here.filter((a) => a.connected || a.installed || a.reconnecting);
@@ -1077,6 +1126,8 @@ function Home({
             {result.map((t) => {
               const mark = identity(t);
               const agent = lookup(t);
+              const contact = contacts.get(t.id)!;
+              const recipient = labels.get(t);
               return (
                 <InboxEntry
                   key={mark}
@@ -1084,7 +1135,9 @@ function Home({
                   agent={agent}
                   current={t === thread}
                   preview={previewFor(t)}
-                  recipient={labels.get(t)}
+                  recipient={contact.ordinal && !recipient?.ordinal
+                    ? { text: names[agent.backend] + ' · ' + contact.short, ordinal: contact.ordinal }
+                    : recipient}
                   query={query}
                   local={local}
                   write={local || data.write}
@@ -1099,14 +1152,13 @@ function Home({
                 />
               );
             })}
-            {data.computer && agents.filter(a => !a.sessions.length).map(a =>
-              <p key={a.id}>{names[a.backend]} · 已连接，{a.create ? '可开始新对话' : '请先在电脑上开始对话'}</p>)}
-            {!sessions.length && (
-              <Empty title="还没有对话">
-                {canCompose && <button onClick={() => panel('create')}>开始新对话</button>}
-              </Empty>
-            )}
-            {!!sessions.length && !result.length && (
+            {firstStep && (sessions.length ? firstStep : (
+              <div className="firstInbox">
+                <p>新对话会显示在这里</p>
+                {firstStep}
+              </div>
+            ))}
+            {!firstStep && !result.length && (
               <Empty title={emptyTitle}>
                 {filter && scoped && matches.some(visible) ? (
                   <button onClick={() => filterBy(0)}>查看全部匹配对话</button>
@@ -1203,6 +1255,7 @@ function Home({
           local={local}
           write={data.write}
           machine={current.machine || hostName}
+          contact={contacts.get(current.id)}
           offline={offline || !current.connected}
           tick={tick}
           refresh={() => refresh(true)}
@@ -1260,15 +1313,17 @@ function Home({
         />
       ) : (
         <section className="conversation">
-          <Empty title={local || data.computer ? '选择一条对话' : '这条对话暂时不可用'}>
-            {canCompose && (
-              <button className="primary" onClick={() => panel('create')}>
-                <Plus />
-                开始新对话
-              </button>
-            )}
-            {refreshButton}
-          </Empty>
+          {!sessions.length && firstStep ? firstStep : (
+            <Empty title={local || data.computer ? (sessions.length ? '选择一条对话' : '还没有对话') : '这条对话暂时不可用'}>
+              {canCompose && (
+                <button className="primary" onClick={() => panel('create')}>
+                  <Plus />
+                  开始新对话
+                </button>
+              )}
+              {refreshButton}
+            </Empty>
+          )}
         </section>
       )}
       {!modal && warning}
@@ -1290,7 +1345,7 @@ function Home({
               others: (main?.title || '') + ' · 其他会话',
               library: '最近交付物',
               devices: '设备与连接',
-              create: chosen?.projects.length ? names[chosen.backend] + ' · 选择项目' : '新对话',
+              create: chosen?.projects.length ? contacts.get(chosen.id)!.label + ' · 选择项目' : '新对话',
               invite: '连接手机',
               access: '设备与权限',
               web: '在网页上打开',
@@ -1854,12 +1909,12 @@ function Home({
                   <button
                     className="choice"
                     key={a.id}
-                    onClick={() => (a.projects.length ? select(a.id) : create(undefined, a))}
+                    disabled={offline}
+                    onClick={() => startChat(a)}
                   >
-                    <Avatar agent={a} />
+                    <span aria-hidden="true"><Avatar agent={a} /></span>
                     <span className="fill">
-                      {names[a.backend]}
-                      {a.project ? ' · ' + a.project : ''}
+                      <bdi>{contacts.get(a.id)!.label}</bdi>
                       <small>{a.projects.length ? '选择项目' : '开始新对话'}</small>
                     </span>
                     {a.projects.length ? <ChevronRight /> : <Plus />}

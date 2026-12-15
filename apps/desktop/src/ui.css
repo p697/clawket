@@ -1009,6 +1009,22 @@ button.butler:not(.attention):hover {
   font-size: 16px;
   font-weight: 600;
 }
+.chatContact {
+  display: flex;
+  white-space: pre;
+}
+.chatContact > span:not(.number) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chatContact .number,
+.agentChip .number {
+  flex: none;
+}
+.chatContact .source,
+.agentChip .source {
+  flex-shrink: 12;
+}
 .subtle {
   color: var(--sub);
   gap: 6px;
@@ -2552,6 +2568,44 @@ dialog .checkAgain {
 .empty .primary {
   color: var(--onAccent);
 }
+.firstStep {
+  max-width: 100%;
+  overflow-y: auto;
+}
+.firstStep h2 {
+  overflow-wrap: anywhere;
+}
+.firstStep .avatar {
+  width: 56px;
+  height: 56px;
+}
+.list .firstStep {
+  padding-block: clamp(12px, 5vh, 42px);
+}
+.firstInbox > p {
+  display: none;
+  text-align: center;
+  color: var(--sub);
+  font-size: 14px;
+  margin-top: 32px;
+}
+@media (min-width: 741px) {
+  .firstInbox > p {
+    display: block;
+  }
+  .firstInbox > .firstStep {
+    display: none;
+  }
+}
+@media (max-height: 500px) {
+  .empty.firstStep {
+    padding-block: 6px;
+  }
+  .firstStep > img,
+  .firstStep > span[aria-hidden] {
+    display: none;
+  }
+}
 .firstChat {
   padding-block: 18px;
   animation: rise 0.22s ease-out both;
@@ -2914,6 +2968,7 @@ dialog .checkAgain {
     width: 44px;
   }
   .browser button,
+  .roster header .composeButton,
   .chatbar > button,
   .tools button,
   .unfold,
@@ -2935,6 +2990,16 @@ dialog .checkAgain {
   dialog input,
   dialog select {
     font-size: 16px;
+  }
+  @container inbox (max-width: 360px) {
+    /* Fit the entire hint between the lens and two 44px buttons.
+       Keep typed text at 16px so focusing never zooms the page. */
+    .roster > .search {
+      gap: 4px;
+    }
+    .roster > .search input::placeholder {
+      font-size: 14px;
+    }
   }
 }
 @media (max-height: 580px) {
@@ -3225,6 +3290,15 @@ dialog .checkAgain {
   margin-top: 3px;
 }
 @media (max-width: 360px) {
+  /* A direct browser visit has no device menu. Keep the permission and
+     exit action intact beside the mark, as on the hosted browser page. */
+  .browser > h1:not(.deviceBrand) .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .browser > h1:not(.deviceBrand) ~ button {
+    flex: none;
+  }
   .connectModes button svg {
     display: none;
   }

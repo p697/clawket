@@ -24,10 +24,14 @@ export function faceKey(a: Agent) {
   return '@' + a.id;
 }
 
+const projectName = (a: Agent) =>
+  a.project?.split(/[\\/]/).filter(Boolean).at(-1)?.trim().replace(/\s+/g, ' ');
+
 export function faceName(a: Agent, siblings: Agent[], hostName: string): {
   label: string;
   short: string;
   ordinal?: number;
+  host?: string;
 } {
   const name = names[a.backend];
   const peers = siblings.filter((item) => item.backend === a.backend);
@@ -39,9 +43,8 @@ export function faceName(a: Agent, siblings: Agent[], hostName: string): {
   for (const item of peers) counts.set(device(item), (counts.get(device(item)) || 0) + 1);
   // Pi and project-scoped installations may share both name and computer.
   // A display ordinal disambiguates equal basenames without exposing a path or ID.
-  const project = (item: Agent) => item.project?.split(/[\\/]/).filter(Boolean).at(-1);
   const caption = (item: Agent) =>
-    ((counts.get(device(item)) || 0) > 1 && project(item)) || device(item) || name;
+    ((counts.get(device(item)) || 0) > 1 && projectName(item)) || device(item) || name;
   const short = caption(a);
   // A refresh may reorder agents. Keep equal captions distinct in the same
   // order and put the number outside the label's ellipsis on small screens.
@@ -49,11 +52,32 @@ export function faceName(a: Agent, siblings: Agent[], hostName: string): {
   const ordinal = same.length > 1 ? same.indexOf(a.id) + 1 : undefined;
   const host = counts.size > 1 && short !== device(a) ? device(a) : '';
   const label = [name, short + (ordinal ? ' ' + ordinal : ''), host].filter(Boolean).join(' · ');
-  return { label, short, ordinal };
+  return { label, short, ordinal, host: host || undefined };
 }
 
 export function faceLabel(a: Agent, siblings: Agent[], hostName: string) {
   return faceName(a, siblings, hostName).label;
+}
+
+// Use the full visible roster for numbering, even if only one peer can start
+// a chat. Keep the bound folder visible on a single local installation too.
+export function chatName(a: Agent, siblings: Agent[], hostName: string): ReturnType<typeof faceName> {
+  const face = faceName(a, siblings, hostName);
+  const project = projectName(a);
+  return face.label === names[a.backend] && project
+    ? { label: face.label + ' · ' + project, short: project }
+    : face;
+}
+
+// Keep the product menu order and the same ID order used for equal captions.
+export function newChatChoices(agents: Agent[]) {
+  const ready = agents.filter((a) =>
+    a.connected && !a.reconnecting && !a.issue && !a.machine && !a.remoteGroup &&
+    a.create && !a.sessions.some((t) => t.direct === 'main'),
+  );
+  return Object.keys(names).flatMap((backend) =>
+    ready.filter((a) => a.backend === backend).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
 }
 
 export function matchesAgent(a: Agent, value: string) {
