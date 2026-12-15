@@ -230,20 +230,20 @@ export class OpenClawAdapter extends GatewayAdapterBase {
 
   public async listAgents(): Promise<AgentDescriptor[]> {
     const scope = this.identities;
-    let read = await this.listRosterAgents();
-    for (;;) {
-      const agents = await (read.identities ?? read.agents);
-      if (scope !== this.identities) return [];
-      if (agents.length || !this.latestRoster || this.latestRoster === read) return agents;
-      // A pull replaced these labels. Chat still needs the current default
-      // Agent and main key. Join the newer result without another request.
-      read = this.latestRoster;
-    }
+    const read = await this.listRosterAgents();
+    const agents = read.identities ? await read.identities : read.agents;
+    if (scope !== this.identities) return [];
+    const latest = this.latestRoster;
+    if (!latest || latest.read === read) return agents;
+    // Join at most one replacement batch after a pull. A poll can change
+    // only the routing, so even valid labels need the latest default and key.
+    if (!agents.length && latest.read.identities) await latest.read.identities;
+    return scope === this.identities ? this.latestRoster?.describe() ?? [] : [];
   }
 
   private identities = new Map<string, IdentityEntry>();
   private pendingAgentList?: Promise<AgentsListResult>;
-  private latestRoster?: RosterAgents;
+  private latestRoster?: { read: RosterAgents; describe: () => AgentDescriptor[] };
 
   private invalidateIdentities(): void {
     this.identities = new Map();
@@ -316,8 +316,9 @@ export class OpenClawAdapter extends GatewayAdapterBase {
       if (scope !== this.identities || rawAgents.some((agent, i) => scope.get(agent.id) !== entries[i])) return [];
       return describe();
     }).catch(() => []) : undefined; // An optional profile must not fail discovery or block a later read.
-    this.latestRoster = { agents, identities };
-    return this.latestRoster;
+    const read = { agents, identities };
+    this.latestRoster = { read, describe };
+    return read;
   }
 
   private readonly activityClock = new OpenClawActivityClock();

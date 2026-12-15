@@ -1,7 +1,7 @@
 import type { AgentAdapter, AgentDescriptor } from '@clawket/agent-protocol';
 
-// Connection-internal discovery. Callers of AgentAdapter.listAgents still get
-// the fully resolved list. A roster can use routing data before optional labels.
+// Connection-internal discovery. Chat waits for its requested profiles and
+// uses the latest routes. A roster can use routes before optional labels.
 export type RosterAgents = Readonly<{
   agents: AgentDescriptor[];
   identities?: Promise<AgentDescriptor[]>;

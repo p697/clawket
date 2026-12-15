@@ -308,6 +308,33 @@ describe('OpenClawAdapter recorded v1 boundary', () => {
     expect(details).toHaveBeenCalledTimes(2);
   });
 
+  it('takes a polled default and main key without waiting for a later optional retry', async () => {
+    const fake = new RecordedGateway();
+    const agents = [{ id: 'north', name: 'North' }, { id: 'south', name: 'South' }];
+    const list = jest.spyOn(fake, 'listAgents')
+      .mockResolvedValueOnce({ agents, defaultId: 'north', mainKey: 'morning' })
+      .mockResolvedValueOnce({ agents, defaultId: 'south', mainKey: 'agent:south:evening' });
+    let finish!: (result: { name: string }) => void;
+    let retry!: (result: { name: string }) => void;
+    const details = jest.spyOn(fake, 'fetchIdentity')
+      .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({})
+      .mockReturnValueOnce(new Promise(resolve => { retry = resolve; }));
+    const adapter = new OpenClawAdapter(connection('openclaw'), { gateway: gateway(fake), historyCache: null });
+    const chat = adapter.listAgents();
+    await new Promise<void>(resolve => setImmediate(resolve)); // South has no profile yet.
+    const poll = await adapter.listRosterAgents();
+    finish({ name: 'North detail' });
+    expect(await chat).toMatchObject([
+      { agentId: 'north', name: 'North detail', isMain: false, mainSessionKey: 'agent:north:main' },
+      { agentId: 'south', name: 'South', isMain: true, mainSessionKey: 'agent:south:evening' },
+    ]);
+    retry({ name: 'South detail' });
+    expect((await poll.identities)?.[1].name).toBe('South detail');
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(details).toHaveBeenCalledTimes(3);
+  });
+
   it('shares an in-flight list only until the owning socket retires', async () => {
     const fake = new RecordedGateway();
     let finish!: () => void;
