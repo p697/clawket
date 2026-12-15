@@ -408,7 +408,7 @@ Resizing keeps that same Modal and message clone. The presentation measures its 
 
 ### Timeline return to bottom
 
-A 44-point ArrowDown surface button floats 16 points from the right and 12 points above the timeline bottom, naturally clearing the composer and keyboard. Light mode uses the shared soft shadow; dark mode uses the shared floating surface/hairline. Reveal beyond 88 points from the bottom and dismiss within 16 points, using 200 ms opacity and an 8-point translation; reduced motion removes translation and scroll animation. Hidden chrome receives neither touches nor accessibility focus. Native return scrolling is issued once, followed by a final alignment for content received in flight; a new drag cancels the return. History expansion still suspends automatic following.
+Use the [bottom-right reading action](../../../docs/4.0/desktop-web.md#回到最新消息). Keep a 44-point tap target outside the scrolling message area. Use a labelled Button when reading and an ArrowDownToLine FloatingButton beside multiple search results. Reserve its slot in that row so the match controls stay still. Reveal beyond 88 points and dismiss within 16 points. The action fades in over 120 ms with four points of travel. Reduced motion skips the entrance and native scroll animations. Hidden chrome receives neither touches nor accessibility focus. Native return scrolling is issued once, followed by a final alignment for content received in flight; a new drag cancels the return. History expansion still suspends automatic following.
 
 ### Bubble contrast (2026-09-07)
 

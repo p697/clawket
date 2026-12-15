@@ -52,7 +52,7 @@ import { startsWithHeading, streamMarkdown } from '../../chat/streamMarkdown';
 import type { Capabilities, SessionDescriptor } from '@clawket/agent-protocol';
 import {
   PanelLeft,
-  ArrowDown,
+  ArrowDownToLine,
   CalendarClock,
   Bot,
   CircleAlert,
@@ -1122,14 +1122,12 @@ export function ThreadView({
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const scrollButtonProgress = useSharedValue(0);
   useEffect(() => {
-    scrollButtonProgress.value = withTiming(showScrollToBottom ? 1 : 0, {
-      duration: Motion.duration.normal,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [scrollButtonProgress, showScrollToBottom]);
+    scrollButtonProgress.value = !showScrollToBottom ? 0 : reduceMotion ? 1
+      : withTiming(1, { duration: Motion.duration.fast, easing: Easing.out(Easing.cubic) });
+  }, [reduceMotion, scrollButtonProgress, showScrollToBottom]);
   const scrollButtonStyle = useAnimatedStyle(() => ({
     opacity: scrollButtonProgress.value,
-    transform: [{ translateY: reduceMotion ? 0 : Space.sm * (1 - scrollButtonProgress.value) }],
+    transform: [{ translateY: reduceMotion ? 0 : Space.xs * (1 - scrollButtonProgress.value) }],
   }));
   const scrollToBottom = useCallback(() => {
     clearMark();
@@ -1593,6 +1591,9 @@ export function ThreadView({
     />
   ) : undefined, [canPageHistory, copy.loadingHistory, historyPaging.pull, historyPaging.pulling, theme.colors.canvas, theme.colors.inkSecondary, testID, timelineTopClearance]);
 
+  const findNavigation = mark?.search && mark.search.count > 1 && !keyboardVisible && !composerExpanded
+    ? mark.search : undefined;
+  const returnLabel = t('Scroll to bottom', { ns: 'chat' });
   return (
     <ChatPresentationProvider value={presentation}>
     <ArtifactProvider operations={artifactOperations} sessionKey={sessionKey}>
@@ -1763,23 +1764,6 @@ export function ThreadView({
             </View>
           ) : null}
         </Animated.View>
-        {timelineItems.length > 0 && !locked ? (
-          <Animated.View
-            testID={`${testID}-scroll-to-bottom-container`}
-            pointerEvents={showScrollToBottom ? 'auto' : 'none'}
-            accessibilityElementsHidden={!showScrollToBottom}
-            importantForAccessibility={showScrollToBottom ? 'auto' : 'no-hide-descendants'}
-            style={[styles.scrollToBottom, scrollButtonStyle]}
-          >
-            <FloatingButton
-              testID={`${testID}-scroll-to-bottom`}
-              icon={ArrowDown}
-              appearance="surface"
-              accessibilityLabel={t('Scroll to bottom', { ns: 'chat' })}
-              onPress={scrollToBottom}
-            />
-          </Animated.View>
-        ) : null}
         {/* The header pill already states offline; the floating capsule only carries the action. */}
         {!showConnectionFailure && state.kind === 'offline' && onRetry ? (
           <ConnectionStatusPill
@@ -1803,10 +1787,33 @@ export function ThreadView({
         ) : null}
       </View>
 
-      {mark?.search && mark.search.count > 1 && !keyboardVisible && !composerExpanded ? (
-        <ThreadFindBar search={mark.search} onStep={moveFind} onEdit={openOutline}
-          onClose={() => { clearMark(); setLastFind(undefined); }} />
-      ) : null}
+      {/* A real row keeps the action outside the transcript. When searching
+          it shares the same line, keeping the match arrows in fixed slots. */}
+      <View testID={`${testID}-reading-controls`} style={[styles.readingControls, findNavigation && { backgroundColor: theme.colors.canvas }]}>
+        {findNavigation ? (
+          <View style={styles.findSlot}>
+            <ThreadFindBar search={findNavigation} onStep={moveFind} onEdit={openOutline}
+              onClose={() => { clearMark(); setLastFind(undefined); }} />
+          </View>
+        ) : null}
+        {timelineItems.length > 0 && !locked ? (
+          <Animated.View
+            testID={`${testID}-scroll-to-bottom-container`}
+            pointerEvents={showScrollToBottom ? 'auto' : 'none'}
+            accessibilityElementsHidden={!showScrollToBottom}
+            importantForAccessibility={showScrollToBottom ? 'auto' : 'no-hide-descendants'}
+            style={[!showScrollToBottom && !findNavigation && styles.hiddenReturn, scrollButtonStyle]}
+          >
+            {findNavigation ? (
+              <FloatingButton testID={`${testID}-scroll-to-bottom`} icon={ArrowDownToLine}
+                appearance="plain" accessibilityLabel={returnLabel} onPress={scrollToBottom} />
+            ) : (
+              <Button testID={`${testID}-scroll-to-bottom`} icon={ArrowDownToLine} label={returnLabel}
+                accessibilityLabel={returnLabel} variant={wallpaperActive ? 'card' : 'ghost'} onPress={scrollToBottom} />
+            )}
+          </Animated.View>
+        ) : null}
+      </View>
       {sendFailure ? <Banner
         testID={`${testID}-send-error`}
         icon={CircleAlert}
@@ -3143,11 +3150,14 @@ function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors'])
       minHeight: 0,
       zIndex: 1,
     },
-    scrollToBottom: {
-      position: 'absolute',
-      right: Space.lg,
-      bottom: Space.md,
+    readingControls: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      paddingEnd: Space.sm,
     },
+    findSlot: { flex: 1, minWidth: 0 },
+    hiddenReturn: { display: 'none' },
     sessionContent: {
       ...StyleSheet.absoluteFill,
     },
