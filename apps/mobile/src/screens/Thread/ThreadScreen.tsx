@@ -61,11 +61,9 @@ import { useChildRunRecords } from '../../chat/useChildRunRecords';
 import { useMessageFavorites } from '../../chat/useMessageFavorites';
 import { analyticsEvents } from '../../services/analytics/events';
 import type { UiMessage } from '../../types/chat';
-import {
-  sanitizeDisplayText,
-  sanitizeUserMessageText,
-  sessionLabel,
-} from '../../utils/chat-message';
+import { sessionLabel } from '../../utils/chat-message';
+import { QuotedReply } from './components/QuotedReply';
+import { messageBody, useQuotedReply } from './useQuotedReply';
 import {
   ThreadView,
   type ThreadCopy,
@@ -379,7 +377,20 @@ function ThreadScreenContent({
   const skillScope = `${connectionId}:${agentId}:${sessionKey}`;
   const activeSkill = selectedSkill?.scope === skillScope && controller.input.startsWith(selectedSkill.prefix) ? selectedSkill
     : controller.draftReady && controller.sessionKey === sessionKey ? readSkillDraft(controller.input) : null;
-  const displayInput = activeSkill ? controller.input.slice(activeSkill.prefix.length) : controller.input;
+  const branchScope = useMemo(() => ({ active: true }), [connectionId, agentId, sessionKey, focused, locked, adapter]);
+  const quoted = useQuotedReply({
+    owner: branchScope,
+    draftScope: focused && routeIsActive && controller.draftReady && controller.sessionKey === sessionKey
+      && !locked && !sessionPreview && !nativeReadOnly ? JSON.stringify([connectionId, agentId, sessionKey]) : undefined,
+    enabled: Boolean(adapter && capabilities.chat && focused && !locked && !sessionPreview && !nativeReadOnly
+      && routeIsActive && controller.draftReady && controller.sessionKey === sessionKey && !controller.sendInFlight
+      && (!controller.voiceInputState || controller.voiceInputState === 'idle')),
+    input: controller.input,
+    skill: activeSkill?.prefix ?? '',
+    setInput: controller.setInput,
+    focus: () => controller.composerRef.current?.focus(),
+    isCurrent: () => getConnectionRuntime().getSnapshot().activeAdapter === adapter,
+  });
   const sharedDraft = useSharedDraft({ shareId: route.params.shareId, scope: `${connectionId}:${agentId}:${sessionKey}`,
     ready: controller.draftReady && !locked && !sessionPreview && routeIsActive && controller.sessionKey === sessionKey,
     capabilities, input: controller.input, images: controller.pendingImages, submittedAt: controller.messageSubmittedAt, acceptedAt: controller.messageAcceptedAt, acceptedSubmission: controller.acceptedSubmission,
@@ -848,11 +859,7 @@ function ThreadScreenContent({
   }, [cronOperations]);
 
   const handleCopyMessage = useCallback((message: UiMessage) => {
-    const text = message.role === 'assistant'
-      ? sanitizeDisplayText(message.text)
-      : message.role === 'user'
-        ? sanitizeUserMessageText(message.text)
-        : message.text;
+    const text = messageBody(message);
     if (text.trim()) void Clipboard.setStringAsync(text.trim());
   }, []);
 
@@ -868,7 +875,6 @@ function ThreadScreenContent({
   }, []);
 
   const branchBusy = useRef(false);
-  const branchScope = useMemo(() => ({ active: true }), [connectionId, agentId, sessionKey, focused, locked, adapter]);
   useEffect(() => () => { branchScope.active = false; }, [branchScope]);
   const handleBranchMessage = useCallback((message: UiMessage) => {
     if (!adapter || !focused || locked || sessionPreview || branchBusy.current || !branchScope.active) return;
@@ -884,6 +890,7 @@ function ThreadScreenContent({
 
   const messageActions = useMemo(() => ({
     onCopy: handleCopyMessage,
+    onQuote: quoted.insert,
     onToggleFavorite: handleToggleFavorite,
     onShare: handleShareMessage,
     onBranch: capabilities.sessionCreate && !sessionPreview ? handleBranchMessage : undefined,
@@ -893,7 +900,7 @@ function ThreadScreenContent({
       const cronPrompt = scheduledConversationPrompt(visibleMessages, message.id);
       if (cronPrompt) navigation.navigate('AgentSettingsSection', { connectionId, agentId, section: 'cron', action: 'create-cron', cronPrompt });
     } : undefined,
-  }), [handleBranchMessage, capabilities.sessionCreate, handleCopyMessage, handleShareMessage, handleToggleFavorite, capabilities.cronCreate, sessionPreview, visibleMessages, navigation, connectionId, agentId]);
+  }), [handleBranchMessage, capabilities.sessionCreate, handleCopyMessage, handleShareMessage, handleToggleFavorite, capabilities.cronCreate, sessionPreview, visibleMessages, navigation, connectionId, agentId, quoted.insert]);
 
   const {
     canSendQueuedNow,
@@ -1099,15 +1106,16 @@ function ThreadScreenContent({
         onDismissSendFailure={() => { sharedDraft.dismissError(); controller.clearSendFailure(); }}
         runCards={sessionPreview ? EMPTY_RUN_CARDS : runCards}
         locale={locale}
-        input={displayInput}
-        onChooseStarter={focused && routeIsActive && targetSessionReady && !subscriptionLoading
+        input={quoted.note}
+        quotedReply={quoted.quote ? <QuotedReply text={quoted.quote} onEdit={quoted.edit} onRemove={quoted.remove} /> : undefined}
+        onChooseStarter={!quoted.quote && focused && routeIsActive && targetSessionReady && !subscriptionLoading
           && !route.params.composerDraft && !route.params.shareId && !route.params.shortcut
           && !rosterSession?.hasActiveRun && !sharedDraft.failed ? controller.chooseStarter : undefined}
         pendingQuestions={adapter && capabilities.agentQuestions && !nativeReadOnly ? <AgentQuestions key={`${connectionId}:${sessionKey}`} adapter={adapter} sessionKey={sessionKey} onPendingChange={setQuestionPending} /> : undefined}
         questionPending={Boolean(adapter && capabilities.agentQuestions && !nativeReadOnly) && questionPending}
         keyboardVisible={controller.keyboardVisible}
         selectedSkill={activeSkill ? <SelectedSkill name={activeSkill.name} onRemove={() => {
-          controller.setInput(displayInput); setSelectedSkill(null);
+          controller.setInput(quoted.body); setSelectedSkill(null);
         }} /> : undefined}
         composerRef={controller.composerRef}
         isRunning={controller.isSending}
@@ -1126,10 +1134,12 @@ function ThreadScreenContent({
         onOpenSessionPanel={onOpenSessionPanel ? () => { controller.composerRef.current?.blur(); onOpenSessionPanel(); } : undefined}
         onOpenSettings={() => { controller.composerRef.current?.blur(); navigation.navigate('AgentSettings', { connectionId, agentId }); }}
         onChangeInput={(value) => {
-          // Composer clears after submission too; never turn that clear back
-          // into a hidden skill-only draft that can be sent a second time.
-          if (!value) { setSelectedSkill(null); controller.setInput(''); }
-          else controller.setInput(activeSkill ? `${activeSkill.prefix}${value}` : value);
+          if (!value && !quoted.quote) { setSelectedSkill(null); controller.setInput(''); }
+          else quoted.write(value);
+        }}
+        onClearInput={() => {
+          setSelectedSkill(null);
+          quoted.clear();
         }}
         onSend={sessionPreview ? openSessionPaywall : controller.canChooseRunInput ? () => { controller.composerRef.current?.blur(); Keyboard.dismiss(); setRunInputId(controller.activeRunId); } : controller.onSend}
         onCancel={requestCancelCurrentRun}
@@ -1203,7 +1213,7 @@ function ThreadScreenContent({
           if (!skill.invocation) return;
           const prefix = `${skill.invocation}\n\n`;
           setSelectedSkill({ scope: skillScope, name: skill.name, prefix });
-          controller.setInput(`${prefix}${displayInput}`);
+          controller.setInput(`${prefix}${quoted.body}`);
           controller.composerRef.current?.focus();
         }} />
       <DraftRecoverySheet visible={draftRecoveryVisible && focused && !locked && !sessionPreview}

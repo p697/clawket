@@ -34,6 +34,8 @@ import { Brand, WelcomePanel } from './brand';
 import { AgentChip, AgentFilters, InboxEntry } from './inbox-view';
 import { butler } from './butler';
 import { ButlerLine, NotifySwitch, useOpenRequest } from './butler-view';
+import { ForwardDraft, type Handoff } from './forward-draft';
+import { reviewedSource } from './recipients';
 import { Drafts, scopedDraft, unresolved } from './outbox';
 import { type Agent, type Thread, type Workspace, names, identity, isGateway, addressOf } from './model';
 import {
@@ -42,6 +44,7 @@ import {
   inboxPreview,
   inboxLabels,
   matchesAgent,
+  draftSnippet,
   matchingLine,
   needing,
   canRespond,
@@ -271,7 +274,7 @@ function Home({
   const [ticket, issued] = useState<{ invitation: string; expires: number; id: string }>();
   const [incoming, paste] = useState('');
   const [copied, done] = useState(false);
-  const [text, pass] = useState('');
+  const [handoff, transfer] = useState<Handoff>();
   const library = useRef(new Map<string, string[]>());
   const [reveal, revealFiles] = useState('');
   const drafts = useRef<Drafts>(new Drafts());
@@ -533,6 +536,7 @@ function Home({
   function close() {
     navigation.current++;
     searchOthers('');
+    transfer(undefined);
     setApproval({});
     issued(undefined);
     done(false);
@@ -1249,9 +1253,9 @@ function Home({
               redraw((n) => n + 1);
             }
           }}
-          forward={(s) => {
-            pass(s);
+          forward={(item) => {
             panel('forward');
+            transfer({ ...item, ...reviewedSource(thread, listed, lookup) });
           }}
         />
       ) : (
@@ -1791,7 +1795,7 @@ function Home({
                 {!others.length && <p>{otherQuery.trim() ? '没有找到匹配的会话' : '还没有其他会话'}</p>}
                 {others.map((t) => {
                   const { drafts: [submitted], message } = previewFor(t);
-                  const line = submitted ? submitted.label + ' · ' + submitted.text : message;
+                  const line = submitted ? submitted.label + ' · ' + draftSnippet(submitted.text, otherTerm) : message;
                   return (
                     <button className="choice" key={identity(t)} onClick={() => openChat(t)}>
                       <span className="fill">
@@ -1867,51 +1871,20 @@ function Home({
                 </button>}
               </>
             )}
-            {modal === 'forward' && (
-              <>
-                <p>只带上这段文字，到目标对话后可以编辑和发送。</p>
-                <textarea rows={4} value={text} onChange={(e) => pass(e.target.value)} />
-                {[...direct, ...sessions.filter((t) => !direct.includes(t))]
-                  .filter((t) => t !== thread && lookup(t).connected && t.mode !== 'watch')
-                  .map((t) => (
-                    <button
-                      key={identity(t)}
-                      className="choice"
-                      disabled={!text.trim()}
-                      onClick={() => {
-                        const before = drafts.current.get(identity(t));
-                        if (before?.pending || (before && unresolved(before))) {
-                          warn('目标对话还有消息待核对。');
-                          return;
-                        }
-                        drafts.current.set(identity(t), {
-                          epoch: lookup(t).epoch ?? 0,
-                          ...before,
-                          text: [
-                            before?.text,
-                            '引用自 ' + thread?.title + '\n> ' + text.replaceAll('\n', '\n> ') + '\n\n',
-                          ]
-                            .filter(Boolean)
-                            .join('\n'),
-                          receipt: undefined,
-                        });
-                        openChat(t);
-                      }}
-                    >
-                      <Avatar agent={lookup(t)} />
-                      <span className="fill">
-                        {t.title}
-                        <small>
-                          {names[lookup(t).backend]} · {t.project?.name || machine}
-                        </small>
-                      </span>
-                      <ChevronRight />
-                    </button>
-                  ))}
-                {!sessions.some((t) => t !== thread && t.mode !== 'watch') && (
-                  <p>请先新建一条可接收消息的对话。</p>
-                )}
-              </>
+            {modal === 'forward' && handoff && (
+              local && !offline && thread && identity(thread) === handoff.source && current?.connected &&
+              (current.epoch ?? 0) === handoff.epoch ? (
+                <ForwardDraft
+                  item={handoff}
+                  sessions={[...direct, ...sessions.filter((t) => !direct.includes(t))].filter((t) => showRuns || !hidden(t))}
+                  lookup={lookup}
+                  agents={rostered}
+                  hostName={hostName}
+                  drafts={drafts.current}
+                  open={go}
+                  warn={warn}
+                />
+              ) : <p role="status">来源对话已断开或更换，请重新选择消息。</p>
             )}
           </fieldset>
           {working && !queue.length && <p className="note">正在处理…</p>}

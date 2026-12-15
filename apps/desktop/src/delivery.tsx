@@ -66,7 +66,7 @@ export function PendingDelivery({
         <span role="status">{feedback}</span>
         <div className="priorActions">
           {unknown && checkButton()}
-          {!unknown && !draft.text && !draft.image && (
+          {!unknown && !draft.text && !draft.image && !draft.quote && (
             <button disabled={busy} onClick={restore}>
               放回输入框
             </button>
@@ -105,7 +105,7 @@ export function PendingDelivery({
             </button>
             {unknown ? (
               checkButton(true)
-            ) : !draft.text && !draft.image ? (
+            ) : !draft.text && !draft.image && !draft.quote ? (
               <button className="primary" disabled={busy} onClick={restore}>
                 放回输入框
               </button>

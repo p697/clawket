@@ -64,6 +64,51 @@ it('caps the first frame and uses native overflow for wrapped text, with metadat
   expect(view.getByTestId('user-message-text-prompt').props.numberOfLines).toBe(6);
 });
 
+it('shows the full question below a quoted excerpt and expands both together', () => {
+  const onLongPress = jest.fn();
+  const text = '来自 周末安排\n> 周五出门\n> \n> 周日回来\n\n可以多待一天吗？';
+  const view = render(<UserMessageText {...props()} text={text} onLongPress={onLongPress} />);
+  const cite = () => view.getByTestId('user-message-quote-prompt');
+  const probe = view.getByTestId('user-message-quote-measure-prompt', { includeHiddenElements: true });
+  expect(probe.props.accessible).toBe(false);
+  expect(probe.props.numberOfLines).toBe(3);
+  expect(StyleSheet.flatten(probe.props.style).width).toBeLessThan(defaults.width);
+  expect(view.getByTestId('user-message-source-prompt').props.children).toBe('来自 周末安排');
+  expect(cite().props.children).toBe('周五出门\n\n周日回来');
+  expect(cite().props.numberOfLines).toBe(2);
+  expect(view.getByTestId('user-message-text-prompt').props.children).toContain('可以多待一天吗？');
+  measure(view, 1);
+  expect(view.queryByTestId('user-message-toggle-prompt')).toBeNull();
+  fireEvent(probe, 'textLayout', { nativeEvent: { lines: new Array(3).fill({}) } });
+  expect(view.queryByTestId('spacer')).toBeNull();
+  expect(view.getByTestId('meta')).toBeTruthy();
+  press(view);
+  expect(cite().props.numberOfLines).toBeUndefined();
+  expect(view.getByTestId('user-message-text-prompt').props.numberOfLines).toBeUndefined();
+  fireEvent(cite(), 'accessibilityAction', { nativeEvent: { actionName: 'longpress' } });
+  expect(onLongPress).toHaveBeenCalledTimes(1);
+  press(view);
+  expect(cite().props.numberOfLines).toBe(2);
+});
+
+it('waits for both probes in either order and rejects late results for a previous quote', () => {
+  const view = render(<UserMessageText {...props()} text={'> Departure at nine\n\n10?'} />);
+  const probe = () => view.getByTestId('user-message-quote-measure-prompt', { includeHiddenElements: true });
+  const stale = probe().props.onTextLayout;
+  fireEvent(probe(), 'textLayout', { nativeEvent: { lines: [{}] } });
+  measure(view, 7);
+  press(view);
+  view.rerender(<UserMessageText {...props()} text={'> Tomorrow\n\nOK'} selectable />);
+  measure(view, 1);
+  act(() => stale({ nativeEvent: { lines: new Array(3).fill({}) } }));
+  expect(view.queryByTestId('user-message-toggle-prompt')).toBeNull();
+  fireEvent(probe(), 'textLayout', { nativeEvent: { lines: [{}] } });
+  expect(view.getByTestId('spacer')).toBeTruthy();
+  expect(view.getByTestId('user-message-quote-prompt').props.selectable).toBe(true);
+  expect(view.queryByTestId('user-message-source-prompt')).toBeNull();
+  expect(view.queryByTestId('user-message-toggle-prompt')).toBeNull();
+});
+
 it('retains expansion across recycling and in the lifted clone, but isolates messages and conversations', () => {
   const onToggle = jest.fn();
   const tree = (scope: string, show: boolean, clone = false) => <UserMessageDisclosureProvider scope={scope} onToggle={onToggle}>

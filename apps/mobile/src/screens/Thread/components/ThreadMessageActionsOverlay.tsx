@@ -16,7 +16,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { ArrowUp, CalendarClock, GitBranch, Check, Copy, Pencil, Share2, Star, StarOff, Trash2 } from 'lucide-react-native';
+import { ArrowUp, CalendarClock, GitBranch, Check, Copy, Pencil, Reply, Share2, Star, StarOff, Trash2 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PresentationSafeAreaProvider } from '../../../components/ui/PresentationSafeAreaProvider';
@@ -88,8 +88,9 @@ export type ThreadMessageActionsOverlayProps = Readonly<{
   favorited: boolean;
   /** Horizontal padding of the timeline row; aligns the menu with the bubble edge. */
   contentInset: number;
-  renderMessage: (message: UiMessage, width: number) => React.ReactNode;
+  renderMessage: (message: UiMessage, width: number, quote?: (text: string) => void) => React.ReactNode;
   onCopy: (message: UiMessage) => void;
+  onQuote?: (message: UiMessage, passage?: string) => void;
   /** May resolve with the recorded outcome so the confirmation row stays truthful. */
   onToggleFavorite: (message: UiMessage) => void | Promise<MessageFavoriteToggleResult | void>;
   onShare: (message: UiMessage) => void;
@@ -138,6 +139,7 @@ export function ThreadMessageActionsOverlay({
   contentInset,
   renderMessage,
   onCopy,
+  onQuote,
   onToggleFavorite,
   onShare,
   onBranch,
@@ -181,6 +183,7 @@ export function ThreadMessageActionsOverlay({
           contentInset={contentInset}
           renderMessage={renderMessage}
           onCopy={onCopy}
+          onQuote={onQuote}
           onToggleFavorite={onToggleFavorite}
           onShare={onShare}
           onBranch={onBranch}
@@ -203,8 +206,9 @@ type ContentProps = Readonly<{
   message: UiMessage;
   favorited: boolean;
   contentInset: number;
-  renderMessage: (message: UiMessage, width: number) => React.ReactNode;
+  renderMessage: ThreadMessageActionsOverlayProps['renderMessage'];
   onCopy: (message: UiMessage) => void;
+  onQuote?: ThreadMessageActionsOverlayProps['onQuote'];
   onToggleFavorite: ThreadMessageActionsOverlayProps['onToggleFavorite'];
   onShare: (message: UiMessage) => void;
   onBranch?: (message: UiMessage) => void;
@@ -224,6 +228,7 @@ function ThreadMessageActionsContent({
   contentInset,
   renderMessage,
   onCopy,
+  onQuote,
   onToggleFavorite,
   onShare,
   onBranch,
@@ -427,6 +432,14 @@ function ThreadMessageActionsContent({
     requestClose(() => queuedActions.onRemove(message));
   }, [confirmation, message, queuedActions, requestClose]);
 
+  const quote = useMemo(() => {
+    if (!onQuote || !hasText || queuedActions || message.streaming || message.delivery || message.toolName ||
+      (message.role !== 'assistant' && message.role !== 'user')) return;
+    return (passage?: string) => {
+      if (!confirmation) requestClose(() => onQuote(message, passage));
+    };
+  }, [confirmation, hasText, message, onQuote, queuedActions, requestClose]);
+
   const cells = useMemo((): MenuCell[] => {
     const iconColor = theme.colors.ink;
     const confirmColor = theme.colors.good;
@@ -485,6 +498,15 @@ function ThreadMessageActionsContent({
     }
     return [
       copyCell,
+      ...(quote ? [{
+        key: 'quote',
+        testID: 'thread-message-quote',
+        label: t('Quote all', { ns: 'chat' }),
+        accessibilityLabel: t('Quote all', { ns: 'chat' }),
+        icon: <Reply size={IconSize.md} color={iconColor} strokeWidth={2} />,
+        onPress: () => quote(),
+        disabled: Boolean(confirmation),
+      }] : []),
       {
         key: 'favorite',
         testID: 'thread-message-favorite',
@@ -533,7 +555,7 @@ function ThreadMessageActionsContent({
         onPress: () => requestClose(() => onSchedule(message)), disabled: Boolean(confirmation),
       } satisfies MenuCell] : []),
     ];
-  }, [canBranch, onBranch, canSchedule, onSchedule, message, requestClose, confirmation, favorited, handleCopy, handleQueuedEdit, handleQueuedRemove, handleQueuedSendNow, handleShare, handleToggleFavorite, hasText, queuedActions, t, theme.colors.accent, theme.colors.bad, theme.colors.good, theme.colors.ink]);
+  }, [canBranch, onBranch, canSchedule, onSchedule, message, requestClose, confirmation, favorited, handleCopy, handleQueuedEdit, handleQueuedRemove, handleQueuedSendNow, handleShare, handleToggleFavorite, hasText, queuedActions, quote, t, theme.colors.accent, theme.colors.bad, theme.colors.good, theme.colors.ink]);
 
   const menuAvailableWidth = Math.max(0, safeWidth - Space.lg * 2);
   const menuWidth = Math.min(cells.length * MENU_CELL_WIDTH + MENU_CHROME, menuAvailableWidth);
@@ -678,7 +700,7 @@ function ThreadMessageActionsContent({
               if (Math.abs(width - currentWidthRef.current) < 1 && Number.isFinite(height) && height > 0) setContentHeight(height);
             }}
           >
-            {renderMessage(message, cloneWidth)}
+            {renderMessage(message, cloneWidth, quote)}
           </View>
         </ScrollView>
       </Animated.View>

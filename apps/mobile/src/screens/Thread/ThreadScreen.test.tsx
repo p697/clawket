@@ -1,5 +1,6 @@
 jest.mock('../../theme', () => ({ useAppTheme: () => ({ theme: { colors: { inkSecondary: '#666666' } } }) }));
 jest.mock('./NativeQueue', () => ({ NativeQueue: () => null }));
+jest.mock('lucide-react-native', () => ({ Reply: () => null, X: () => null }));
 jest.mock('./ConversationEntry', () => ({ ConversationEntry: () => require('react').createElement('ConversationEntry') }));
 jest.mock('../../components/ui/Button', () => ({ Button: () => null }));
 jest.mock('../../components/ui/Banner', () => ({ Banner: () => null }));
@@ -1792,6 +1793,19 @@ test('voice widget waits for focus, capability, restored draft and the matching 
   await waitFor(() => expect(mockController.startVoiceInput).toHaveBeenCalledTimes(1));
   expect(mockController.onSend).not.toHaveBeenCalled();
 });
+
+  test('quotes one selected passage in the active draft without sending or opening a new chat', () => {
+    const props = createNavigationProps();
+    mockController.draftReady = true;
+    mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1', activeAdapter: adapter } as any);
+    const view = render(<ThreadScreen {...props} />);
+    act(() => mockThreadViewProps?.messageActions?.onQuote?.(
+      { id: 'reply', role: 'assistant', text: 'First. Selected. Last.' }, 'Selected.'));
+    expect(mockController.setInput).toHaveBeenCalledWith('> Selected.\n\nDraft');
+    expect(mockController.onSend).not.toHaveBeenCalled();
+    expect(props.navigation.push).not.toHaveBeenCalled();
+    view.unmount();
+  });
 
   test('opens a prepared reply continuation and ignores a late result after leaving the source', async () => {
     const props = createNavigationProps();

@@ -5,6 +5,7 @@ import { Avatar } from './conversation';
 import { Highlight } from './elements';
 import {
   clock,
+  draftSnippet,
   faceKey,
   faceLabel,
   faceName,
@@ -241,7 +242,7 @@ export function InboxEntry({
                 <em>
                   <Highlight match={query}>{draft.label}</Highlight>
                 </em>
-                {snippet(draft.text)}
+                {snippet(draftSnippet(draft.text, query))}
               </>
             ) : (
               snippet(message) ||

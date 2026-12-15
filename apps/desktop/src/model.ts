@@ -1,5 +1,7 @@
 import type { AgentQuestion, ApprovalRequest, ChatMessage, SessionDescriptor } from '@clawket/agent-protocol';
 
+export const MAX_MESSAGE_CHARS = 65_536;
+
 export const names = {
   codex: 'Codex',
   'claude-code': 'Claude Code',

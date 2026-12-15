@@ -41,6 +41,8 @@ export type ComposerProps = {
   placeholder: string;
   accessibilityLabels: ComposerAccessibilityLabels;
   onChangeText: (value: string) => void;
+  /** An explicit submission reset also clears any separately displayed quote. */
+  onClear?: () => void;
   onSend: () => void;
   onStop?: () => void;
   onAddPress?: () => void;
@@ -56,6 +58,7 @@ export type ComposerProps = {
   editable?: boolean;
   canSend?: boolean;
   hasAttachments?: boolean;
+  hasQuotedText?: boolean;
   isRunning?: boolean;
   addDisabled?: boolean;
   voiceDisabled?: boolean;
@@ -84,9 +87,9 @@ export type ComposerProps = {
 
 /** One native input survives compact/expanded editing, including marked text and selection. */
 export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function Composer({
-  accessory, attachments, notice, value, placeholder, accessibilityLabels, onChangeText, onSend, onStop,
+  accessory, attachments, notice, value, placeholder, accessibilityLabels, onChangeText, onClear, onSend, onStop,
   onAddPress, onVoicePress, onVoiceStart, onVoiceStop, onVoiceCancel, onPasteFiles, onPasteFailed, editable = true, canSend = true,
-  hasAttachments = false, isRunning = false, addDisabled = false, voiceDisabled = false,
+  hasAttachments = false, hasQuotedText = false, isRunning = false, addDisabled = false, voiceDisabled = false,
   voiceState = 'idle', voiceLevel, onVoiceRecover, voiceRecoveryCount = 0, voiceRecordingSaved = false,
   autoFocus = false, maxLength, expanded = false, onExpandedChange, holdHeight = false, appearance = 'surface', onFocus, onBlur, style, testID,
 }, forwardedRef): React.JSX.Element {
@@ -178,7 +181,7 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   }), []);
   const showExpand = Boolean(onExpandedChange) && !emptyDraft
     && (contentHeight > lineHeight * 2 + inputPadding + 1 || value.split('\n').length >= 3);
-  const hasContent = value.trim().length > 0 || hasAttachments;
+  const hasContent = value.trim().length > 0 || hasAttachments || hasQuotedText;
   // Dictation owns the trailing slot for its whole lifetime so the stop control
   // never disappears once the first transcript lands in the draft.
   const voiceActive = voiceState !== 'idle' && Boolean(onVoicePress);
@@ -199,7 +202,8 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
     start: onVoiceStart ?? onVoicePress ?? (() => {}), stop: onVoiceStop ?? onVoicePress ?? (() => {}), cancel: onVoiceCancel ?? (() => {}),
     focus: () => inputRef.current?.focus() });
   const inputVoiceTarget = Boolean(onVoicePress) && !voiceDisabled && editable && !expanded && !focused && !value && !isRunning;
-  const inputPlaceholder = inputVoiceTarget && !value ? t(voiceGesture.tooShort ? 'Hold longer to talk' : 'Type or hold to talk') : placeholder;
+  const inputPlaceholder = inputVoiceTarget && !voiceActive && (!hasQuotedText || voiceGesture.tooShort)
+    ? t(voiceGesture.tooShort ? 'Hold longer to talk' : 'Type or hold to talk') : placeholder;
   // The placeholder is never clipped by the chip: it gets what the whole hint leaves on the line
   // (the accessory brings its own leading gap).
   const accessoryRoom = shellWidth > 0 && placeholderWidth > 0
@@ -237,8 +241,12 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   useImperativeHandle(forwardedRef, () => ({
     focus: () => { resizeFocusIntentRef.current = true; inputRef.current?.focus(); },
     blur: () => { retireResizeFocus(); inputRef.current?.blur(); },
-    clear: () => { inputRef.current?.clear(); onChangeText(''); },
-  }), [onChangeText]);
+    clear: () => {
+      inputRef.current?.clear();
+      if (onClear) onClear();
+      else onChangeText('');
+    },
+  }), [onChangeText, onClear]);
 
   const leadingAction = voiceActive && onVoiceCancel ? <ComposerAction icon={X} label={t('Cancel', { ns: 'common' })} onPress={onVoiceCancel}
     tone={expanded || compactTray ? 'plain' : 'chrome'} chrome={glassChrome} testID={testID ? `${testID}-voice-cancel` : undefined} />

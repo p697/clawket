@@ -30,9 +30,12 @@ import { ChatFind } from './chat-find';
 import { bubbleSelector } from './visible-text';
 import { Popup } from './elements';
 import { PendingDelivery } from './delivery';
+import { QuotePreview } from './quote-preview';
+import type { Handoff } from './forward-draft';
 import {
   readingClass,
   TimelineRows,
+  watchMessageActions,
   Thumbnail,
   imageSource,
   type FilePart,
@@ -44,6 +47,7 @@ import {
   type History,
   type Receipt,
   type HistoryMessage,
+  MAX_MESSAGE_CHARS,
   identity,
   names,
   isGateway,
@@ -60,7 +64,7 @@ import {
   withoutDirectiveRows,
 } from './transcript';
 import { sanitizeDisplayText } from '../../mobile/src/utils/message-display';
-import { Drafts, blank, changedSource, scopedDraft, unresolved, type Draft } from './outbox';
+import { Drafts, blank, changedSource, outgoingText, scopedDraft, unresolved, type Draft } from './outbox';
 import { SingleReader } from './continuity';
 import { MessageSearch } from './message-search';
 import { listTitle, needing } from './inbox';
@@ -85,7 +89,7 @@ import { t as chatText } from './copy';
 const starters = conversationStarters(chatText);
 const roomForStarter = (draft: Draft) =>
   canFillStarter({
-    text: draft.text,
+    text: outgoingText(draft),
     hasAttachments: !!draft.image,
     pendingDelivery: !!(draft.pending || draft.queuedText || unresolved(draft)),
   });
@@ -187,7 +191,7 @@ export function Conversation({
   tick: number;
   refresh: () => Promise<unknown>;
   back: () => void;
-  forward: (text: string) => void;
+  forward: (item: Omit<Handoff, 'attribution' | 'project'>) => void;
   drafts: Drafts;
   scrolls: Map<string, ReadingPosition>;
   previewReply: (text: string) => void;
@@ -282,7 +286,12 @@ export function Conversation({
   useLayoutEffect(() => {
     if (draft !== stored && drafts.get(key) === stored) drafts.set(key, draft);
   }, [draft, stored, drafts, key]);
+  const length = useMemo(() => outgoingText(draft).length, [draft]);
+  const validLength = length > 0 && length <= MAX_MESSAGE_CHARS;
   const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (list.current) return watchMessageActions(list.current);
+  }, []);
   const stick = useRef(!scrolls.has(key));
   const resume = useRef(scrolls.get(key));
   const readEnd = useRef(resume.current?.end);
@@ -674,7 +683,7 @@ export function Conversation({
   }
   const submit = async () => {
     if (
-      !draft.text.trim() ||
+      !validLength ||
       !!picking.current ||
       blocked ||
       changed ||
@@ -849,7 +858,15 @@ export function Conversation({
       else (document.activeElement as HTMLElement)?.blur?.();
     },
     open,
-    forward,
+    forward: (text) => {
+      if (!local || offline || stale || !h || epoch !== verified) return warn('请等对话重新连接后再转交。');
+      const transcript = h.transcript;
+      window.getSelection()?.removeAllRanges();
+      forward({
+        text, source: key, epoch,
+        valid: () => alive.current && online.current && head.current?.transcript === transcript,
+      });
+    },
     copy: (m) =>
       action(async () => {
         await navigator.clipboard.writeText(m.text);
@@ -860,11 +877,17 @@ export function Conversation({
       recordPin.current = new Set(turn.ids);
       setRecording((n) => (n < 0 ? 1 : n) + 1);
     },
+    invalidSelection: () => warn('请只选中一条消息里的正文。'),
     reply: (text) => {
-      const quote = '> ' + text.replaceAll('\n', '\n> ') + '\n\n' + draft.text;
-      if (quote.length > 65536) return warn('这段引用太长，请复制需要的部分。');
-      edit({ text: quote });
-      input.current?.focus();
+      const current = drafts.get(key) ?? blank;
+      if (current.quote) return warn('草稿已有引用。可以编辑或取消当前引用。');
+      const quote = { text };
+      if (outgoingText({ text: current.text, quote }).length > MAX_MESSAGE_CHARS)
+        return warn('这段引用太长，请选中需要的部分。');
+      window.getSelection()?.removeAllRanges();
+      warn('');
+      edit({ quote });
+      input.current?.focus({ preventScroll: true });
     },
   };
   const actions = useRef(events);
@@ -980,6 +1003,7 @@ export function Conversation({
     draft.pending,
     draft.receipt,
     draft.image,
+    draft.quote,
   ]);
   return (
     <section
@@ -1353,6 +1377,21 @@ export function Conversation({
             {queue && !draft.receipt && (
               <div className="note">原应用正在使用这条对话。新消息将加入原队列，执行时间由 Codex 决定。</div>
             )}
+            {draft.quote && (
+              <QuotePreview
+                quote={draft.quote}
+                note={draft.text}
+                onChange={(quote) => {
+                  if (drafts.get(key)?.quote !== draft.quote) return;
+                  edit({ quote });
+                  warn('');
+                  returnToDraft();
+                }}
+              />
+            )}
+            {length > MAX_MESSAGE_CHARS && (
+              <div role="alert" className="note">发送前请缩短 {length - MAX_MESSAGE_CHARS} 个字符。</div>
+            )}
             {draft.image && (
               <div className="attachment">
                 <button
@@ -1405,7 +1444,7 @@ export function Conversation({
                 <textarea
                   ref={input}
                   rows={1}
-                  maxLength={65536}
+                  maxLength={MAX_MESSAGE_CHARS}
                   value={draft.text}
                   disabled={!h && !stale && !offline}
                   onPaste={(e) => {
@@ -1422,9 +1461,11 @@ export function Conversation({
                           ? '先写草稿，处理后再发…'
                           : active
                             ? '可以先写下下一条指令…'
-                            : t.direct === 'main'
-                              ? '发消息给 ' + t.title + '…'
-                              : '发消息给 ' + names[agent.backend] + '…'
+                            : draft.quote
+                              ? chatText('Add a comment…')
+                              : t.direct === 'main'
+                                ? '发消息给 ' + t.title + '…'
+                                : '发消息给 ' + names[agent.backend] + '…'
                   }
                   aria-label="消息"
                   onChange={(e) =>
@@ -1434,6 +1475,12 @@ export function Conversation({
                     })
                   }
                   onKeyDown={(e) => {
+                    if (e.key === 'Escape' && draft.quote && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                      e.preventDefault();
+                      edit({ quote: undefined });
+                      warn('');
+                      return;
+                    }
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                       e.preventDefault();
                       if (!e.repeat) void submit();
@@ -1458,7 +1505,7 @@ export function Conversation({
                     disabled={
                       blocked ||
                       changed ||
-                      !draft.text.trim() ||
+                      !validLength ||
                       unknown ||
                       (!queue && (active || deciding)) ||
                       !!(queue && draft.image)

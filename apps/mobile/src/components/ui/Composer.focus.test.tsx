@@ -88,6 +88,19 @@ it.each(['android', 'ios'])('keeps manual expansion and collapse focusing the sa
   expect(Keyboard.dismiss).not.toHaveBeenCalled();
 });
 
+it('sends a quote with an empty note and distinguishes a submission reset from typing', () => {
+  const ref = React.createRef<ComposerHandle>();
+  const onSend = jest.fn(), onClear = jest.fn(), onChangeText = jest.fn();
+  const view = render(<Composer ref={ref} value="" placeholder="Message" testID="composer" hasQuotedText
+    accessibilityLabels={{ add: 'Add', voice: 'Voice', stop: 'Stop', send: 'Send' }}
+    onVoicePress={jest.fn()} onSend={onSend} onChangeText={onChangeText} onClear={onClear} />);
+  fireEvent.press(view.getByTestId('composer-primary'));
+  expect(onSend).toHaveBeenCalledTimes(1);
+  act(() => ref.current?.clear());
+  expect(onClear).toHaveBeenCalledTimes(1);
+  expect(onChangeText).not.toHaveBeenCalled();
+});
+
 it('retires delayed layout focus on explicit blur and permits a later manual edit', () => {
   const composerRef = React.createRef<ComposerHandle>();
   const view = render(<Editor composerRef={composerRef} choose={false} sent={jest.fn()} initiallyExpanded={false} />);

@@ -1,4 +1,5 @@
 import { formatPreviewLine } from '../../mobile/src/utils/message-display';
+import { quotedMessage } from '../../mobile/src/chat/messageQuote';
 import { recipientLabels } from '../../mobile/src/chat/recipientLabels';
 import { identity, names, type Agent, type Thread } from './model';
 import { draftLines, scopedDraft, type Draft } from './outbox';
@@ -136,6 +137,15 @@ export function listOrder(
 }
 export function previewText(text: string) {
   return formatPreviewLine(text) || '';
+}
+
+// The question is often hundreds of characters past the quote. Surface it
+// in a one-line preview, but let a match in the original take precedence.
+export function draftSnippet(text: string, query: string) {
+  const note = quotedMessage(text)?.note.trim();
+  if (!note) return text;
+  const matches = (s: string) => s.replace(/\s+/g, ' ').toLowerCase().includes(query);
+  return query && !matches(note) && matches(text) ? text : note;
 }
 
 // The same display line backs search, the inbox and a contact's other sessions.

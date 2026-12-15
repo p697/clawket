@@ -1168,6 +1168,19 @@ article.grouped {
 .said {
   display: block;
 }
+.mine .sentQuote {
+  margin: 0 0 5px;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid currentColor;
+  color: inherit;
+  font-size: 0.9em;
+  line-height: 1.4;
+  opacity: 0.84;
+}
+.mine .sentQuote > p {
+  margin: 0;
+  font-weight: 600;
+}
 .said.folded {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1529,12 +1542,13 @@ dialog pre {
   flex-direction: row-reverse;
 }
 @media (hover: hover) {
-  article:hover > .tools {
+  article[data-pointed]:hover > .tools {
     opacity: 1;
     visibility: visible;
     transition: opacity 0.12s 0.06s;
   }
 }
+article[data-selected-text] > .tools,
 article:focus-within:not(:has(.bubble :focus)) > .tools {
   opacity: 1;
   visibility: visible;
@@ -1550,9 +1564,29 @@ article:focus-within .more:not(:focus-visible) {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.tools.stacked {
+  padding-top: 18px;
+}
+.tools.stacked time {
+  position: absolute;
+  inset: 3px 0 auto;
+  text-align: center;
+  line-height: 15px;
+}
 .tools svg {
   width: 15px;
   height: 15px;
+}
+.quoteSelection {
+  display: none;
+}
+article[data-selected-text] .quoteSelection {
+  display: inline;
+  font-size: 13px;
+  font-weight: 550;
+}
+article[data-selected-text] .tools {
+  z-index: 3;
 }
 .tools button {
   padding: 7px;
@@ -1913,6 +1947,112 @@ select {
 .older {
   color: var(--accent);
   padding: 5px;
+}
+.quotePreview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding-inline: 4px 0;
+  animation: appear 0.16s ease-out;
+}
+.quotePreview .quoteBody {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 13px;
+  padding: 5px 10px;
+  text-align: start;
+}
+.quoteBody > span {
+  min-width: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid currentColor;
+}
+.quoteBody strong,
+.quoteBody > span > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 19px;
+}
+.quoteBody[data-source] strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.quoteBody > span > span,
+.quotePreview .remove {
+  color: var(--sub);
+}
+.quotePreview .remove {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 50%;
+}
+.quoteSource {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+label.quoteSource {
+  display: block;
+  color: var(--sub);
+  font-size: 14px;
+}
+label.quoteSource > input {
+  display: block;
+  margin: 6px 0 12px;
+  width: 100%;
+  padding: 11px 13px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 16px;
+  border-radius: 12px;
+}
+.forwardDraft .includeProject {
+  font-size: 14px;
+  min-height: 40px;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.includeProject input {
+  flex: none;
+}
+.forwardDraft textarea {
+  margin-top: 6px;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.4;
+}
+.forwardDraft .destinations {
+  margin-top: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: clamp(150px, 88dvh - 365px, 420px);
+}
+.destinations .choice .fill {
+  min-width: 0;
+}
+.destinations .choice:focus-visible {
+  outline-offset: -2px;
+}
+.destinations .choice small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 520px) {
+  .quotePreview .quoteBody:not([data-source]) > span {
+    display: flex;
+    gap: 8px;
+  }
+  .quoteBody:not([data-source]) strong {
+    max-width: 40%;
+  }
 }
 .attachment {
   display: flex;
@@ -2775,6 +2915,8 @@ dialog .checkAgain {
   }
   .browser button,
   .chatbar > button,
+  .tools button,
+  .unfold,
   .search button,
   .agentChip,
   .filters button,

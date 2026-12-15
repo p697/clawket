@@ -225,6 +225,10 @@ async function test() {
         window.findText('west');
       `);
       await see('one(".chatFind [role=status]")?.textContent==="1 / 1" && CSS.highlights.has("ck-current")', 'local word match');
+      await js('one(".timeline article.reply [title=引用回复]").click()');
+      await see('one(".quotePreview")?.textContent.includes("West")', 'quote in west draft');
+      assert.equal(await js('one(".composer textarea").placeholder'), '补充问题…');
+      assert.equal(await js(`!!one('.timeline [title="转交其他 Agent"]')`), false);
       assert.equal(await js('one(".composer textarea").value'), 'west draft');
     }
     await click('.deviceBrand button');
@@ -249,14 +253,17 @@ async function test() {
     }
     assert.equal(await js('!!one(".chatbar [aria-label=新对话]")'), false);
     assert.equal(await js('one(".composer textarea").value'), '');
+    assert.equal(await js('!!one(".quotePreview")'), false);
     await js('draft("east draft")');
     for (const [i, name] of ['west', 'east'].entries()) {
       await click('.deviceBrand button');
       await click('dialog .choice', i);
       await see('one(".composer textarea")?.value==="' + name + ' draft"', 'restored ' + name);
+      if (!live) assert.equal(await js('!!one(".quotePreview")'), name === 'west');
     }
     await left.revoke(grant.id);
     await see('document.querySelectorAll(".timeline").length===1', 'inactive room removed');
+    assert.equal(await js('!!document.querySelector(".quotePreview")'), false);
     await click('.composer .send');
     await see('one(".timeline")?.innerText.includes("East replied")', 'new history after resuming');
     assert.deepEqual(left.sent, []);
