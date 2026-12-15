@@ -228,6 +228,14 @@ const getTimelineRowKey = (row: ThreadTimelineRow): string => row.key;
 const getTimelineRowType = (row: ThreadTimelineRow): string => row.type;
 const HISTORY_ANCHOR_POSITION = { disabled: true } as const;
 
+function renderTimelineDate(row: Extract<ThreadTimelineRow, { type: 'date' }>) {
+  return (
+    <View style={[stylesStatic.timeSeparator, rowGapStyles[row.gapAbove]]}>
+      <ServicePill testID={`thread-${row.key}`} emphasis label={row.label} />
+    </View>
+  );
+}
+
 function areMessageStatusesEqual(
   left: ReadonlyMap<string, UserMessageStatus>,
   right: ReadonlyMap<string, UserMessageStatus>,
@@ -754,7 +762,7 @@ export function ThreadView({
   // Whether the previous render showed this session as an authoritative empty
   // conversation: its first message then enters like any later one.
   const emptyConversationRef = useRef(false);
-  const { claimEntrance, isEntrancePending } = useThreadMessageEntrance(timelineMessages, sessionKey, emptyConversationRef.current);
+  const { entranceIds, claimEntrance, isEntrancePending } = useThreadMessageEntrance(timelineMessages, sessionKey, emptyConversationRef.current);
   emptyConversationRef.current = state.kind === 'empty';
   const runEntranceKeys = useMemo(() => runCards.map((run) => `run:${run.kind}:${run.id}`), [runCards]);
   const runEntrance = useThreadRunEntrance(runEntranceKeys, sessionKey, state.kind === 'ready');
@@ -878,8 +886,16 @@ export function ThreadView({
   // Unchanged rows keep their objects: a streamed chunk re-renders the reply
   // that grew, not every visible cell.
   const stableRowsRef = useRef<ReadonlyArray<ThreadTimelineRow>>(EMPTY_TIMELINE_ROWS);
-  const timelineItems = stabilizeThreadRows(stableRowsRef.current, rhythmRows);
-  stableRowsRef.current = timelineItems;
+  const rows = stabilizeThreadRows(stableRowsRef.current, rhythmRows);
+  stableRowsRef.current = rows;
+  // An empty list has never measured a date cell. Its provisional height can
+  // put the first send far below its final position for several frames. Lay
+  // that date out in the scroll header, before the first virtualized row.
+  // Keep it there across receipts and keyboard changes, until older rows load.
+  const afterDate = rows[1]?.type === 'message' ? rows[1].message : undefined;
+  const openingDate = rows[0]?.type === 'date' && afterDate?.role === 'user'
+    && !isIncomingParticipant(afterDate) && entranceIds.has(renderKeyOf(afterDate)) ? rows[0] : undefined;
+  const timelineItems = useMemo(() => openingDate ? rows.slice(1) : rows, [openingDate, rows]);
   const [outlineScope, setOutlineScope] = useState<string>();
   const [lastFind, setLastFind] = useState<{ scope: string; term: string }>();
   const canReadOutline = useMemo(() => !locked && !sessionPreview && state.kind === 'ready' && hasChatOutline(timelineItems),
@@ -1401,13 +1417,7 @@ export function ThreadView({
           />
         );
       }
-      if (item.type === 'date') {
-        return (
-          <View style={[stylesStatic.timeSeparator, rowGapStyles[item.gapAbove]]}>
-            <ServicePill testID={`thread-${item.key}`} emphasis label={item.label} />
-          </View>
-        );
-      }
+      if (item.type === 'date') return renderTimelineDate(item);
       if (item.type === 'cron') {
         // The digest slides in when it first appears while reading; a later
         // result joins it as one more line.
@@ -1453,14 +1463,12 @@ export function ThreadView({
           />
         );
       }
-      // An opening row is at the top, optionally below its date separator.
       // Only the user's message takes a send flight; channel participants arrive.
       const outgoing = item.message.role === 'user' && !isIncomingParticipant(item.message);
-      const opening = index <= 1 && item.gapAbove === 'none';
       return (
         <ThreadMessageTimelineItem
           message={item.message}
-          entranceMotion={outgoing ? (opening ? 'opening' : 'sent') : 'reply'}
+          entranceMotion={outgoing ? (index === 0 ? 'opening' : 'sent') : 'reply'}
           find={target === 'Cell' && item.key === mark?.messageKey ? mark : undefined}
           gapAbove={item.gapAbove}
           joinsOlder={item.joinsOlder}
@@ -1583,7 +1591,7 @@ export function ThreadView({
   historyPagingBusyRef.current = historyPaging.loading;
   historyDragRef.current = historyPaging.beginDrag;
   const canPageHistory = !previewUpgrade && Boolean(onLoadMoreHistory || historyPaging.failed || historyPaging.loading);
-  const timelineHeader = useMemo(() => (previewUpgrade ? <SessionPreviewNotice onUpgrade={previewUpgrade} /> : canPageHistory ? (
+  const historyControls = useMemo(() => (previewUpgrade ? <SessionPreviewNotice onUpgrade={previewUpgrade} /> : canPageHistory ? (
     <View style={styles.historyControl}>
       {historyPaging.failed && !historyPaging.loading ? (
         <Text style={styles.historyErrorCaption} accessibilityLiveRegion="polite">
@@ -1601,6 +1609,9 @@ export function ThreadView({
       />
     </View>
   ) : null), [canPageHistory, copy.loadingHistory, copy.retry, historyPaging.failed, historyPaging.loading, historyPaging.manual, previewUpgrade, styles.historyControl, styles.historyErrorCaption, t, testID]);
+  const timelineHeader = useMemo(() => openingDate
+    ? <>{historyControls}{renderTimelineDate(openingDate)}</>
+    : historyControls, [historyControls, openingDate]);
   // Android wraps the native scroll view when a RefreshControl is present.
   // Removing it on the last page replaces that host under the loaded list,
   // losing its offset and leaving UI-thread listeners bound to the old host.

@@ -443,6 +443,8 @@ The owner asked for a conversation that feels like messaging a person. The recip
 
 ## Thread time separators
 
+When the user opens an empty conversation with a message, put its time label in the scrolling list header. The first bubble then starts at its actual position even before FlashList has measured a date row. Keep one label across delivery and keyboard updates. An older history page restores ordinary inline separators.
+
 The shared Thread timeline uses a three-minute inactivity rule: show time above the first timed item, after an adjacent timed-item gap of at least three minutes, and at local midnight. Continuous activity does not gain periodic labels. System/unknown timestamps do not reset the interval. Keep source ordering, tool grouping and message-identity separator keys through streaming and history pagination.
 
 Use centered caption text without an icon, `inkSecondary` on a small canvas backing for wallpaper readability. Today shows 24-hour time; yesterday adds the localized day; the previous six days use weekdays; older dates include month/day and a year when needed. Future dates stay explicit. Use local calendar arithmetic, refresh on day changes, and reuse Intl date/time formatters across rows. Yesterday comes from the existing i18next catalog; native Hermes does not guarantee `Intl.RelativeTimeFormat`.

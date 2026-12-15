@@ -328,6 +328,9 @@ jest.mock('@shopify/flash-list', () => {
       return ReactRuntime.createElement(
       View,
       { ...props, data },
+      // FlashList mounts the header before its cells. Rows added to the end
+      // must not give the header a new child index and remount its date.
+      ListHeaderComponent,
       ...data.map((item, index) => ({ item, index })).filter(({ index }) => !mockHistoryWindowTracker || mockHistoryWindowRows.includes(index))
         .filter(({ item }) => !mockRecycledTimelineMessageId
         || (item as { message?: UiMessage }).message?.id === mockRecycledTimelineMessageId)
@@ -336,7 +339,6 @@ jest.mock('@shopify/flash-list', () => {
         { key: mockRecycledTimelineMessageId ? `recycled:${holder}` : (item as { key?: string }).key ?? index },
         renderItem({ item, index, target: 'Cell' }),
       )),
-      ListHeaderComponent,
       ListFooterComponent,
     ); }),
   };
@@ -4670,6 +4672,8 @@ describe('messenger timeline layout', () => {
     view.rerender(<ThreadView {...props} state={{ kind: 'ready' }} messages={[sent]} sendInFlight />);
     expect(view.getByTestId('thread-screen-timeline')).toBe(timeline);
     expect(view.queryByTestId('thread-screen-empty')).toBeNull();
+    expect(timeline.props.data[0].key).toBe('message:usr_1');
+    expect(view.getByTestId('thread-date:message:usr_1')).toBeTruthy();
     const bubble = view.getByTestId('thread-bubble-usr_1');
     expect(flattenStyle(view.getByTestId('thread-entrance-usr_1').props.style)).toMatchObject({
       opacity: 1, transform: [{ translateX: -Space.md }, { translateY: Space.lg }, { scale: Motion.send.startScale }],
@@ -4684,6 +4688,83 @@ describe('messenger timeline layout', () => {
     expect(timeline.props.data.filter((row: { type: string }) => row.type === 'message')).toHaveLength(1);
     expect(view.UNSAFE_getByType(require('../../components/ui/Composer').Composer).props.value).toBe('Next draft');
     expect(entranceCalls()).toHaveLength(1);
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('keeps the opening date outside estimated rows across keyboard, midnight and receipt changes, then pages normally', () => {
+    jest.useFakeTimers();
+    const timestampMs = new Date(2026, 8, 7, 23, 59).getTime();
+    jest.setSystemTime(timestampMs);
+    const props = createProps({ locale: 'zh-Hans', messages: [], input: '', onLoadMoreHistory: undefined });
+    const sent: UiMessage = { id: 'usr_1', renderKey: 'first', role: 'user', text: 'Hello', timestampMs };
+    const view = render(<ThreadView {...props} state={{ kind: 'empty' }} />);
+    const timeline = view.getByTestId('thread-screen-timeline');
+    const keys = () => timeline.props.data.map((row: { key: string }) => row.key);
+    const date = () => view.getByTestId('thread-date:message:first');
+    view.rerender(<ThreadView {...props} messages={[sent]} keyboardVisible />);
+    const bubble = view.getByTestId('thread-bubble-usr_1');
+    expect(keys()).toEqual(['message:first']);
+    expect(within(date()).getByText('23:59')).toBeTruthy();
+    act(() => jest.advanceTimersByTime(60_000));
+    expect(within(date()).getByText('昨天 23:59')).toBeTruthy();
+
+    const echo = { ...sent, id: 'confirmed' };
+    const reply: UiMessage = { id: 'answer', role: 'assistant', text: 'Hello!', timestampMs: Date.now() };
+    view.rerender(<ThreadView {...props} messages={[reply, echo]} onLoadMoreHistory={jest.fn()} />);
+    expect(view.getByTestId('thread-screen-timeline')).toBe(timeline);
+    expect(view.getByTestId('thread-screen-history-load')).toBeTruthy();
+    expect(keys()).toEqual(['message:first', 'date:message:answer', 'message:answer']);
+    expect(view.getAllByTestId(/^thread-date:/)).toHaveLength(2);
+    const earlier: UiMessage = { id: 'old', role: 'assistant', text: 'Yesterday', timestampMs: timestampMs - 1_000 };
+    view.rerender(<ThreadView {...props} messages={[reply, echo, earlier]} keyboardVisible />);
+    expect(keys()).toEqual(['date:message:old', 'message:old', 'message:first', 'date:message:answer', 'message:answer']);
+    expect(view.queryByTestId('thread-date:message:first')).toBeNull();
+    expect(view.getAllByTestId(/^thread-date:/)).toHaveLength(2);
+    expect(view.getByTestId('thread-bubble-confirmed')).toBe(bubble);
+  });
+
+  it('keeps the same date through a second send and the same reading position when history replaces it', async () => {
+    jest.useFakeTimers();
+    const stamp = new Date(2026, 8, 7, 10, 0).getTime();
+    const sent: UiMessage = { id: 'first', role: 'user', text: 'Hello', timestampMs: stamp };
+    const reply: UiMessage = { id: 'answer', role: 'assistant', text: 'Hi!', timestampMs: stamp + 1_000 };
+    const next: UiMessage = { id: 'next', role: 'user', text: 'One more', timestampMs: stamp + 2_000 };
+    let finish!: () => void;
+    const page = new Promise<void>(resolve => { finish = resolve; });
+    const props = createProps({ input: '', onLoadMoreHistory: jest.fn(() => page) });
+    const view = render(<ThreadView {...props} state={{ kind: 'empty' }} messages={[]} />);
+    const list = view.getByTestId('thread-screen-timeline');
+    fireEvent(list, 'load', { elapsedTimeInMs: 5 });
+    view.rerender(<ThreadView {...props} messages={[sent]} />);
+    const firstDate = view.getByTestId('thread-date:message:first');
+    view.rerender(<ThreadView {...props} messages={[reply, sent]} />);
+    view.rerender(<ThreadView {...props} messages={[next, reply, sent]} keyboardVisible />);
+    expect(view.getByTestId(/^thread-date:/)).toBe(firstDate);
+    expect(list.props.data[0].key).toBe('message:first');
+
+    // The first message sits 40 points below the viewport top. Paging moves
+    // the 60-point date out of the header and above the earlier message.
+    mockHistoryGeometry = { first: 0, offset: 100, header: 140, positions: [0, 160, 320] };
+    mockListLayout.content = 900;
+    mockListLayout.viewport = 600;
+    act(() => {
+      list.props.onCommitLayoutEffect();
+      list.props.onScrollBeginDrag();
+      list.props.onScroll({ nativeEvent: { contentOffset: { y: 100 }, contentSize: { height: 900 }, layoutMeasurement: { height: 600 } } });
+      list.props.onStartReached();
+    });
+    const old: UiMessage = { id: 'old', role: 'assistant', text: 'Earlier', timestampMs: stamp - 1_000 };
+    view.rerender(<ThreadView {...props} messages={[next, reply, sent, old]} />);
+    expect(view.getByTestId(/^thread-date:/)).toBe(view.getByTestId('thread-date:message:old'));
+    expect(list.props.data[2].key).toBe('message:first');
+    mockHistoryGeometry.header = 80;
+    mockHistoryGeometry.positions = [0, 60, 2060, 2220, 2380];
+    mockListLayout.content = 2900;
+    act(() => { list.props.onContentSizeChange(393, 2900); list.props.onCommitLayoutEffect(); });
+    act(() => list.props.onCommitLayoutEffect());
+    await act(async () => { finish(); await page; });
+    expect(mockHistoryGeometry.positions[2]! + mockHistoryGeometry.header - mockHistoryGeometry.offset).toBe(40);
+    expect(props.onLoadMoreHistory).toHaveBeenCalledTimes(1);
     expect(props.onSend).not.toHaveBeenCalled();
   });
 
