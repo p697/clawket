@@ -15,7 +15,7 @@ jest.mock('./useChatGeometryQa', () => {
   Object.defineProperty(globalThis, '__DEV__', { configurable: true, writable: true, value: true });
   return jest.requireActual('./useChatGeometryQa');
 });
-jest.mock('../../components/ui/Sheet', () => ({ Sheet: ({ visible, children, footer, ...props }: any) => visible ? React.createElement(require('react-native').View, props, children, footer) : null }));
+jest.mock('../../components/ui/Sheet', () => ({ Sheet: ({ visible, children, footer, titleContent, ...props }: any) => visible ? React.createElement(require('react-native').View, props, titleContent, children, footer) : null }));
 import React from 'react';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { Keyboard } from 'react-native';
@@ -714,10 +714,14 @@ describe('ThreadView', () => {
     const sheet = () => view.getByTestId('thread-outline-sheet');
     const search = () => view.getByTestId('thread-outline-search-input');
     fireEvent.changeText(search(), 'specific');
+    expect(sheet().props.title).toBe('Search results');
+    expect(view.getByLabelText('Search results 1').props.accessibilityRole).toBe('header');
     expect(view.queryByText('One')).toBeNull();
     expect(within(view.getByTestId('thread-outline-list')).getByText('Specific text.')).toBeTruthy();
     expect(view.getByText('Specific').props.style).toBeTruthy();
     fireEvent.changeText(search(), '');
+    expect(sheet().props.title).toBe('Chat outline');
+    expect(view.queryByLabelText('Search results 1')).toBeNull();
     fireEvent.press(view.getByText('Second'));
     expect(view.getByTestId('thread-outline-section').props.markdown).toBe('## Second\nSpecific text.');
     act(() => sheet().props.headerLeading.props.onPress());

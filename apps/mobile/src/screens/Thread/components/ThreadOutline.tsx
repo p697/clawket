@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BottomSheetFlatList, BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { Bookmark, ChevronDown, ChevronUp, MessageCircle, X } from 'lucide-react-native';
+import { Bookmark, ChevronDown, ChevronUp, MessageCircle, Search, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
 import { chatMatchPosition, MAX_CHAT_QUERY_LENGTH } from '../../../chat/text-matches';
@@ -69,8 +69,16 @@ export function ThreadOutline({ rows, agent, initialQuery, onDone }: Props): Rea
   };
   const back = () => select(undefined);
   const inThread = t('View in thread', { ns: 'common' });
+  const title = term ? t('Search results') : t('Chat outline');
   return (
-    <Sheet visible={visible} title={t('Chat outline')} testID="thread-outline-sheet"
+    <Sheet visible={visible} title={title} testID="thread-outline-sheet"
+      titleContent={term && results.length > 0 ? (
+        <View style={styles.heading} accessible accessibilityRole="header" accessibilityLiveRegion="polite"
+          accessibilityLabel={[title, count].join(' ')}>
+          <Text style={[styles.headingTitle, { color: colors.ink }]} numberOfLines={1}>{title}</Text>
+          <Text style={[styles.count, { color: colors.inkSecondary }]} numberOfLines={1}>{count}</Text>
+        </View>
+      ) : undefined}
       snapPoints={SNAP_POINTS}
       onClose={() => setVisible(false)}
       onAfterClose={() => {
@@ -98,12 +106,6 @@ export function ThreadOutline({ rows, agent, initialQuery, onDone }: Props): Rea
           <View style={styles.search}>
             <SearchInput inSheet testID="thread-outline-search" value={query} onChangeText={setQuery}
               style={styles.field} maxLength={MAX_CHAT_QUERY_LENGTH} placeholder={t('Search messages or sections')} />
-            {term && results.length > 0 ? (
-              <Text style={[styles.count, { color: colors.inkSecondary }]} accessibilityLiveRegion="polite"
-                accessibilityLabel={[t('Search results'), count].join(' ')}>
-                {count}
-              </Text>
-            ) : null}
           </View>
           <BottomSheetFlatList
             testID="thread-outline-list"
@@ -114,7 +116,7 @@ export function ThreadOutline({ rows, agent, initialQuery, onDone }: Props): Rea
             ListEmptyComponent={<Text accessibilityLiveRegion="polite" style={[styles.empty, { color: colors.inkSecondary }]}>{t('No results', { ns: 'common' })}</Text>}
             renderItem={({ item, index }: { item: OutlineResult; index: number }) => {
               const { entry } = item;
-              const Icon = entry.section ? Bookmark : MessageCircle;
+              const Icon = term ? Search : entry.section ? Bookmark : MessageCircle;
               const excerpt = outlineExcerpt(item, term);
               const headline = excerpt?.chapterBody;
               const label = excerpt ? excerpt.before + excerpt.hit + excerpt.after : entry.title;
@@ -184,7 +186,9 @@ const styles = StyleSheet.create({
   navigation: { flexDirection: 'row', alignItems: 'center', paddingStart: Space.lg, paddingEnd: Space.sm },
   query: { flex: 1, minHeight: ControlSize.floatingButton, flexDirection: 'row', alignItems: 'center', gap: Space.sm, marginEnd: Space.sm },
   fill: { flex: 1, minHeight: 0 },
-  search: { flexDirection: 'row', alignItems: 'center', gap: Space.md, marginHorizontal: Space.lg, marginBottom: Space.sm },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
+  headingTitle: { flexShrink: 1, fontSize: FontSize.body, lineHeight: LineHeight.body, fontWeight: FontWeight.semibold },
+  search: { flexDirection: 'row', alignItems: 'center', marginHorizontal: Space.lg, marginBottom: Space.sm },
   field: { flex: 1 },
   count: { fontSize: FontSize.caption, lineHeight: LineHeight.caption, fontVariant: ['tabular-nums'] },
   hit: { fontWeight: FontWeight.semibold },
