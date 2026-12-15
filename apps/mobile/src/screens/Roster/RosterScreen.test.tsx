@@ -514,12 +514,14 @@ describe('RosterScreen', () => {
     expect(view.getByTestId('inbox-drafts')).toBeTruthy();
     view.rerender(<RosterScreen {...screen} canAccessAgent={(_, agentId) => agentId === 'builder'} />);
     expect(view.queryByTestId('inbox-drafts')).toBeNull();
-    mockConnections = snapshot({ activeAdapter, switching: true });
-    view.rerender(<RosterScreen {...screen} />);
-    expect(view.queryByTestId('inbox-drafts')).toBeNull();
-    mockConnections = snapshot({ activeAdapter, activeState: 'offline' });
-    view.rerender(<RosterScreen {...screen} />);
-    expect(view.queryByTestId('inbox-drafts')).toBeNull();
+    for (const patch of [
+      { switching: true }, { activeState: 'offline' as const }, { pausedConnectionIds: ['live'] },
+      { recovering: true }, { recoveryFailed: true }, { activePairingRequired: true },
+    ]) {
+      mockConnections = snapshot({ activeAdapter, ...patch });
+      view.rerender(<RosterScreen {...screen} />);
+      expect(view.queryByTestId('inbox-drafts')).toBeNull();
+    }
   });
 
   function compose(projects = false) {

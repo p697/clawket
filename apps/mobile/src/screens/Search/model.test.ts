@@ -160,6 +160,22 @@ function buildInput() {
 }
 
 describe('global Search model', () => {
+  it.each(['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model'] as const)(
+    'returns one matching draft in the supported %s search section',
+    backend => {
+      const host = connection('home', backend);
+      const key = 'agent:main:main';
+      const ids = new Set([searchSessionId(host.id, 'main', key)]);
+      const rows = buildSearchModel({
+        ...buildInput(), query: 'drafts', connections: [host], drafts: { ids, label: 'Draft', filter: 'Drafts' },
+        roster: [rosterGroup(host, 'live', [session(host.id, key, 'Launch room', 300)])],
+        capabilitiesByConnection: { home: resolveCapabilities(backend) },
+      }).sections.flatMap(section => section.results);
+      expect(rows).toMatchObject([{ kind: backend === 'local-model' ? 'agent' : 'session',
+        connectionId: host.id, agentId: 'main', sessionKey: key, draft: true }]);
+    },
+  );
+
   it('matches localized draft labels only in their exact live connection, Agent and session', () => {
     const input = buildInput();
     const [home, travel] = input.roster;
