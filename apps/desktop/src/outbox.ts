@@ -35,6 +35,8 @@ export function draftPreview(d: Draft | undefined) {
 
 export const blank: Draft = { text: '' };
 export const unresolved = (d: Draft) => d.receipt === 'unknown' || (d.receipt === 'rejected' && !!d.echo);
+// Only a still-unresolved turn needs feedback here. A real receipt changes
+// the draft itself, and a check that outlived its chat has nothing to report.
 export type DeliveryReview = 'missing' | 'unavailable' | undefined;
 
 // The submitted turn and the next draft have independent lifetimes. A

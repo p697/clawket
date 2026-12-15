@@ -45,27 +45,40 @@ export function PendingDelivery({
     mark('checking');
     mark(await check());
   }
+  const feedback = (
+    <span key={result} className="deliveryResult">
+      {status}
+    </span>
+  );
+  const checkButton = (primary = false) => (
+    <button
+      className={primary ? 'primary' : undefined}
+      aria-label={action}
+      disabled={blocked || checking}
+      onClick={review}
+    >
+      {checking ? <i className="spin" aria-hidden="true" /> : action}
+    </button>
+  );
   return (
     <>
       <div className="note prior">
-        <span role="status">{status}</span>
-        {unknown && (
-          <button aria-label={action} disabled={blocked || checking} onClick={review}>
-            {checking ? <i className="spin" aria-hidden="true" /> : action}
+        <span role="status">{feedback}</span>
+        <div className="priorActions">
+          {unknown && checkButton()}
+          {!unknown && !draft.text && !draft.image && (
+            <button disabled={busy} onClick={restore}>
+              放回输入框
+            </button>
+          )}
+          <button aria-haspopup="dialog" onClick={() => show('details')}>
+            查看详情 <ChevronRight aria-hidden="true" />
           </button>
-        )}
-        {!unknown && !draft.text && !draft.image && (
-          <button disabled={busy} onClick={restore}>
-            放回输入框
-          </button>
-        )}
-        <button aria-haspopup="dialog" onClick={() => show('details')}>
-          查看详情 <ChevronRight aria-hidden="true" />
-        </button>
+        </div>
       </div>
       {panel === 'details' && (
         <Popup title="上一条消息" close={() => show(undefined)}>
-          <p role="status">{status}</p>
+          <p role="status">{feedback}</p>
           <pre>{draft.echo?.text}</pre>
           {draft.echo?.image && <p>含图片 · {draft.echo.image.name || '附件'}</p>}
           <button
@@ -91,9 +104,7 @@ export function PendingDelivery({
               移除暂存
             </button>
             {unknown ? (
-              <button className="primary" aria-label={action} disabled={blocked || checking} onClick={review}>
-                {checking ? <i className="spin" aria-hidden="true" /> : action}
-              </button>
+              checkButton(true)
             ) : !draft.text && !draft.image ? (
               <button className="primary" disabled={busy} onClick={restore}>
                 放回输入框

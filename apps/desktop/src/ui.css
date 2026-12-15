@@ -2699,38 +2699,41 @@ dialog .checkAgain {
 }
 .note.prior {
   padding: 0 0 6px;
-  gap: 5px;
+  gap: 3px 10px;
   flex-wrap: wrap;
 }
-.note.prior span {
+.deliveryResult {
   color: var(--warn);
-  margin-inline-end: 5px;
+  animation: reveal 160ms ease-out;
 }
-.note.prior button {
+.priorActions {
+  display: flex;
+  gap: 5px;
+}
+.priorActions button {
   min-height: 36px;
   gap: 2px;
 }
-.note.prior button:first-of-type:not(:last-child) {
+.priorActions button:first-child:not(:last-child) {
   background: var(--soft);
   padding-inline: 12px;
   min-inline-size: calc(5em + 24px);
   font-weight: 550;
 }
-.note.prior button:first-of-type:not(:last-child):enabled:hover {
+.priorActions button:first-child:not(:last-child):enabled:hover {
   background: var(--pale);
 }
-.note.prior button:last-child {
+.priorActions button:last-child {
   color: var(--sub);
 }
-.note.prior svg {
+.priorActions svg {
   width: 15px;
   height: 15px;
 }
-@media (max-width: 440px) {
-  .note.prior span {
-    flex-basis: 100%;
-    text-align: center;
-    margin: 0;
+@media (pointer: coarse) {
+  .priorActions button,
+  .copyPrevious {
+    min-height: 44px;
   }
 }
 @media (prefers-contrast: more) {

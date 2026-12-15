@@ -348,7 +348,7 @@ export function Conversation({
       // coalescing reader so a slow poll cannot race a second history request.
       const review = nextReview.current;
       nextReview.current = undefined;
-      let read = false;
+      let reviewed = false;
       try {
         const v = await api<History>('history', target);
         if (!alive.current || reader.closed || !online.current) return;
@@ -429,13 +429,13 @@ export function Conversation({
         if (!changedSource(before, epoch, v.transcript)) {
           const nonce = drafts.reconcile(key, v.messages);
           if (nonce && before.receipt === 'unknown') confirmSend(nonce);
-          read = true;
+          reviewed = true;
         }
       } catch (e) {
         if (!alive.current || reader.closed || (e instanceof Failure && e.code === 'catalog_changed')) return;
         mark(true);
       } finally {
-        review?.(read);
+        review?.(reviewed);
       }
     });
   }, [tick, arrival, offline, epoch]);
@@ -506,12 +506,14 @@ export function Conversation({
     const { nonce, queue } = draft;
     if (!reader || !nonce || blocked) return 'unavailable' as const;
     const result = await drafts.review(key, nonce, {
-      current: () => !reader.closed && !changedSource(drafts.get(key) || blank, epoch, head.current?.transcript),
+      current: () =>
+        !reader.closed && !changedSource(drafts.get(key) || blank, epoch, head.current?.transcript),
       receipt: gateway ? undefined : () => api<Receipt>('receipt', { ...target, nonce, queue }),
-      history: () => new Promise<boolean>((resolve) => {
-        nextReview.current = resolve;
-        arrived((v) => v + 1);
-      }),
+      history: () =>
+        new Promise<boolean>((resolve) => {
+          nextReview.current = resolve;
+          arrived((v) => v + 1);
+        }),
     });
     const latest = drafts.get(key);
     if (!reader.closed && latest?.nonce === nonce && latest.receipt === 'accepted') {
@@ -1118,7 +1120,9 @@ export function Conversation({
           </div>
         )}
         {confirmed && !changed && !offline && !stale && (!draft.nonce || draft.nonce === confirmed) && (
-          <div className="note" role="status">已确认上一条发送成功</div>
+          <div className="note" role="status">
+            已确认上一条发送成功
+          </div>
         )}
         {write && changed && !offline && !stale && (
           <div role="status" className="note">
