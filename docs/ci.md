@@ -24,7 +24,9 @@ The CLI's standalone build and typecheck commands already compile Bridge Core an
 
 ## Local test reliability
 
-The compatibility harness defaults to `--inspector-port 0`, letting the OS bind a free inspector port atomically. Live OpenClaw/Hermes replay no longer probes and releases four inspector ports before starting parallel children. Explicit inspector ports remain available to other harness callers. Parallel backend startup and partial-start cleanup have real local-server tests.
+Live OpenClaw, Hermes and historical Bridge replay use `--port 0` and `--inspector-port 0`. Each Wrangler child reports its bound loopback port through `DEV_SERVER_READY` before the harness probes health. An unrelated healthy listener cannot stand in for the test process. Explicit ports remain available to other callers.
+
+Each backend starts a Relay first. Its Registry verification URL points to a loopback TCP listener held for the test, which pipes bytes to that backend's Registry once started. This resolves the circular dependency without reserving and releasing a future service port. Registry advertises the live Relay URL and test clients connect directly. Startup checks the verification path and tears down partially started groups on failure. No CI retries or changes to replay coverage are involved.
 
 Bridge Runtime uses at most two Vitest workers. Windows test/hook budgets are 15 seconds because native Python/SQLite process startup can exceed the previous five-second test budget; POSIX retains its existing time budgets. v1 client replay uses the normal 35-second Bridge owner deadline instead of a five-second deadline with 250-ms probes. The independent client liveness assertions retain the 300-ms tick, 1.2-second negotiated expiry and legacy idle-client exemption. Production timers are unchanged.
 
