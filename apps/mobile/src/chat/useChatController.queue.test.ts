@@ -8,6 +8,7 @@ import type { WebSocketLike } from '../connection/transports/types';
 import { analyticsEvents } from '../services/analytics/events';
 import { StorageService } from '../services/storage';
 import { getMessageQueueStore, messageQueueScopeKey, MESSAGE_QUEUE_LIMIT, resetMessageQueueStore } from './messageQueue';
+import { MAX_IMAGES } from './constants';
 import { clearUncertainSends } from './sendRecovery';
 import { notifyAdapterPathRecovered } from '../connection/adapter-recovery';
 import * as imagePreparation from './preparePendingImagesForSend';
@@ -58,6 +59,11 @@ const historyMock = {
 const imagePickerMock = {
   isCurrentAttachmentScope: () => true,
   pendingImages: [] as any[],
+  prependIfFits: (images: any[]): boolean => {
+    if (imagePickerMock.pendingImages.length + images.length > MAX_IMAGES) return false;
+    imagePickerMock.pendingImages = [...images, ...imagePickerMock.pendingImages];
+    return true;
+  },
   setPendingImages: jest.fn((next: any[] | ((previous: any[]) => any[])) => {
     imagePickerMock.pendingImages = typeof next === 'function' ? next(imagePickerMock.pendingImages) : next;
   }),
@@ -1085,10 +1091,12 @@ describe('useChatController message queue', () => {
     expect(result.current.input).toBe('');
     expect(result.current.listData[0]).toMatchObject({ text: 'keep me', delivery: 'held' });
     const id = result.current.queuedMessages[0].id;
+    expect(result.current.heldFailureId).toBe(id);
     rerender(undefined);
     await flush();
     expect(adapter.probe).toHaveBeenCalledTimes(1);
     await act(async () => { result.current.sendQueuedMessageNow(id); });
+    expect(result.current.heldFailureId).toBeUndefined();
     expect(adapter.prompt).toHaveBeenCalledTimes(1);
     expect(result.current.listData.filter((message) => message.text === 'keep me')).toHaveLength(1);
     expect(result.current.listData.find((message) => message.id === id)?.sendUncertain).toBeUndefined();
@@ -1180,6 +1188,36 @@ describe('useChatController message queue', () => {
     expect(result.current.queuedMessages).toHaveLength(0);
   });
 
+  it('closes only the preflight notice and retires late menu actions on a session round trip', async () => {
+    const { result, adapter, rerender } = renderController();
+    jest.setSystemTime(Date.now() + 4_000);
+    adapter.probe.mockResolvedValueOnce(false);
+    await typeAndSend(result, 'keep this');
+    const before = result.current;
+    const id = before.queuedMessages[0].id;
+    expect(before.heldFailureId).toBe(id);
+    act(() => { before.clearSendFailure(); });
+    expect(result.current.sendFailure).toBeNull();
+    expect(result.current.heldFailureId).toBeUndefined();
+    expect(result.current.queuedMessages[0].id).toBe(id);
+    historyMock.sessionKey = 'agent:main:other';
+    rerender(undefined);
+    await flush();
+    historyMock.sessionKey = SESSION_KEY;
+    rerender(undefined);
+    await flush();
+    act(() => {
+      result.current.setInput('next draft');
+      before.editQueuedMessage(id);
+      before.sendQueuedMessageNow(id);
+      before.removeQueuedMessage(id);
+    });
+    expect(result.current.input).toBe('next draft');
+    expect(result.current.queuedMessages[0].id).toBe(id);
+    expect(result.current.queueHeld).toBe(true);
+    expect(adapter.prompt).not.toHaveBeenCalled();
+  });
+
   it.each(['openclaw', 'hermes', 'local-model'] as const)('never automatically replays an unacknowledged %s prompt', async (backend) => {
     const acknowledgement = deferred<{ runId: string }>();
     const { result, adapter, rerender } = renderController(backend);
@@ -1198,6 +1236,7 @@ describe('useChatController message queue', () => {
     expect(result.current.listData.find((message) => message.id === id)).toMatchObject({ sendUncertain: true });
     expect(result.current.sendReceiptMessageId).toBe(id);
     expect(result.current.sendFailure).toBe('This message may have arrived. Check the chat before sending it again.');
+    expect(result.current.heldFailureId).toBeUndefined();
     expect(result.current.queuedMessages).toHaveLength(0);
   });
 
@@ -1536,6 +1575,33 @@ describe('useChatController message queue', () => {
     expect(result.current.queuedMessages).toHaveLength(1);
     expect(result.current.sendFailure).toBeTruthy();
     expect(mockedAnalytics.chatQueueHeld).toHaveBeenCalledWith({ reason: 'preflight_failed', queue_length: 1 });
+  });
+
+  it('does not drop a newer attachment or the held message when editing would exceed the tray limit', async () => {
+    const { result, adapter } = renderController();
+    const earlier = { uri: 'file:///old.png', base64: 'AAA', mimeType: 'image/png' };
+    imagePickerMock.pendingImages = [earlier];
+    jest.setSystemTime(Date.now() + 4_000);
+    adapter.probe.mockResolvedValueOnce(false);
+    await typeAndSend(result, 'old');
+    const id = result.current.queuedMessages[0].id;
+    const edit = result.current.editQueuedMessage;
+    const next = Array.from({ length: MAX_IMAGES }, (_, i) => ({ ...earlier, uri: `file:///next-${i}.png` }));
+    imagePickerMock.pendingImages = [...next];
+    act(() => { result.current.setInput('new'); });
+    act(() => { edit(id); });
+    expect(result.current.sendFailure).toBe(`You can attach up to ${MAX_IMAGES} files.`);
+    expect(result.current.heldFailureId).toBeUndefined();
+    expect(result.current.queuedMessages[0]).toMatchObject({ id, images: [earlier] });
+    expect(result.current.input).toBe('new');
+    expect(imagePickerMock.pendingImages).toEqual(next);
+    imagePickerMock.pendingImages.pop();
+    act(() => { result.current.editQueuedMessage(id); });
+    expect(result.current.queuedMessages).toHaveLength(0);
+    expect(result.current.input).toBe('old\n\nnew');
+    expect(result.current.sendFailure).toBeNull();
+    expect(imagePickerMock.pendingImages).toEqual([earlier, ...next.slice(0, -1)]);
+    expect(adapter.prompt).not.toHaveBeenCalled();
   });
 
   it('returns a queued message with its attachments to the composer on edit', async () => {

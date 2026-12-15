@@ -939,7 +939,8 @@ describe('useChatController contract', () => {
     expect(recordCompletedTurnForAutomaticReview).not.toHaveBeenCalled();
     expect(result.current.input).toBe('');
     expect(result.current.listData[0]).toMatchObject({ text: 'hello', delivery: 'held' });
-    expect(result.current.sendFailure).toBe('Your computer is not reachable right now. The message was not sent.');
+    expect(result.current.sendFailure).toBe('Message not sent. Check your connection.');
+    expect(result.current.heldFailureId).toBe(result.current.listData[0].id);
   });
 
   it('sends after send preflight probe succeeds', async () => {

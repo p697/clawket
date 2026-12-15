@@ -31,6 +31,35 @@ class Socket implements WebSocketLike {
   }
 }
 
+describe('returning queued images to a draft', () => {
+  const old = { uri: 'file:///held.png', base64: png, mimeType: 'image/png' };
+  const next = { uri: 'file:///next.png', base64: png, mimeType: 'image/png' };
+
+  it('checks all attachments, including changes in the same React batch, before moving any', () => {
+    const { result } = renderHook(() => useChatImagePicker(2));
+    act(() => {
+      result.current.setPendingImages([next]);
+      expect(result.current.prependIfFits([old, old])).toBe(false);
+      expect(result.current.prependIfFits([old])).toBe(true);
+      expect(result.current.prependIfFits([old])).toBe(false);
+    });
+    expect(result.current.pendingImages).toEqual([old, next]);
+  });
+
+  it('retires a queued edit over A → B → A and unmount', () => {
+    const { result, rerender, unmount } = renderHook(scope => useChatImagePicker(2, scope), { initialProps: 'A' });
+    const before = result.current.prependIfFits;
+    rerender('B');
+    rerender('A');
+    act(() => { result.current.setPendingImages([next]); });
+    expect(before([old])).toBe(false);
+    expect(result.current.pendingImages).toEqual([next]);
+    const latest = result.current.prependIfFits;
+    unmount();
+    expect(latest([old])).toBe(false);
+  });
+});
+
 describe('useChatImagePicker.pickImage payloads', () => {
   const picker = jest.requireMock('expo-image-picker').launchImageLibraryAsync as jest.Mock;
   const manipulateAsync = jest.requireMock('expo-image-manipulator').manipulateAsync as jest.Mock;

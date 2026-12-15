@@ -1130,6 +1130,7 @@ function ThreadScreenContent({
         } : undefined}
         compactionNotice={sessionPreview ? undefined : controller.compactionNotice}
         sendFailure={sharedDraft.failed ? t('Unable to attach shared content') : controller.sendFailure}
+        heldFailureId={sharedDraft.failed ? undefined : controller.heldFailureId}
         sendFailureDetails={sharedDraft.failed ? undefined : controller.sendFailureDetails}
         sendReceiptMessageId={sharedDraft.failed ? undefined : controller.sendReceiptMessageId}
         onDismissSendFailure={() => { sharedDraft.dismissError(); controller.clearSendFailure(); }}
@@ -1201,7 +1202,7 @@ function ThreadScreenContent({
         onRerunCron={cronOperations?.run && !locked ? rerunCron : undefined}
         onOpenAttachments={handleOpenMessageAttachments}
         messageActions={messageActions}
-        queuedMessageActions={sessionPreview ? undefined : queuedMessageActions}
+        queuedMessageActions={sessionPreview || nativeReadOnly || locked ? undefined : queuedMessageActions}
         favoriteMessageIds={favorites.favoriteMessageIdSet}
         unconfirmedMessageIds={controller.unconfirmedMessageIds}
         runAcknowledged={controller.runAcknowledged}
@@ -1453,7 +1454,7 @@ export function createThreadCopy(t: TFunction): ThreadCopy {
     queueSend: t('Send after this reply', { ns: 'chat' }),
     queued: t('Queued', { ns: 'chat' }),
     sending: t('Sending…', { ns: 'chat' }),
-    paused: t('Paused', { ns: 'chat' }),
+    notSent: t('Not sent', { ns: 'chat' }),
     heldHint: t('Not sent · tap to review', { ns: 'chat' }),
     sent: t('Sent', { ns: 'chat' }),
     delivered: t('Delivered', { ns: 'chat' }),

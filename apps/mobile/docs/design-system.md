@@ -238,6 +238,8 @@ No exception permits ordinary application chrome to bypass the semantic system.
 
 ## 8. State, copy, and motion
 
+When an unsent message remains in the outbox, its caption is the accessible review button. Keep the pause icon visual and the tap target at least 44 points tall. A dismissible `Banner` places the one recovery action in the wrapping text, with a separate quiet close icon. Both lead out without submitting anything. See [send recovery](../../../docs/4.0/desktop-web.md#发送与重连).
+
 Each shipped page covers loading, empty, error, offline-with-cache, and permission/paywall states. Loading uses `Skeleton`; offline and error preserve usable cached content and add one-action feedback. Unsupported actions are absent or locked from capability metadata—they do not fail after navigation.
 
 ### Search empty state — September 19

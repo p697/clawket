@@ -263,7 +263,7 @@ export type ThreadCopy = Readonly<{
   queueSend?: string;
   queued?: string;
   sending?: string;
-  paused?: string;
+  notSent?: string;
   heldHint?: string;
   sent?: string;
   delivered?: string;
@@ -353,6 +353,7 @@ export type ThreadViewProps = Readonly<{
   sessionPreview?: { loading?: boolean; hasHiddenHistory: boolean; onUpgrade: () => void; onMain: () => void; mainLabel?: string };
   compactionNotice?: string | null;
   sendFailure?: string | null;
+  heldFailureId?: string;
   sendFailureDetails?: string | null;
   sendReceiptMessageId?: string;
   onDismissSendFailure?: () => void;
@@ -510,6 +511,7 @@ export function ThreadView({
   sessionPreview,
   compactionNotice,
   sendFailure,
+  heldFailureId,
   sendFailureDetails,
   sendReceiptMessageId,
   onDismissSendFailure,
@@ -1402,6 +1404,15 @@ export function ThreadView({
   const hasMessageActions = Boolean(messageActions);
   const quickReply = messageSelection ? undefined : messageActions?.onQuote;
   const queuedTapOpensActions = Boolean(messageActions && queuedMessageActions);
+  const heldTarget = heldFailureId && !locked && !sessionPreview && capabilities.chat && queuedTapOpensActions
+    ? messages.find(message => message.id === heldFailureId && message.role === 'user' && message.delivery === 'held')
+    : undefined;
+  const reviewHeld = heldTarget && onDismissSendFailure ? () => {
+    Keyboard.dismiss();
+    // This specific message may have scrolled offscreen. Open the same
+    // review menu without inventing a frame for the lifting animation.
+    setMessageSelection({ messageId: heldTarget.id, role: 'user', anchor: null, remeasure: null });
+  } : undefined;
   // Rows ask whether their entrance is still to play without claiming it, so
   // a row that will move starts from its first frame and a played row never hides.
   const { claimEntrance: claimRunEntrance, isEntrancePending: isRunEntrancePending } = runEntrance;
@@ -1854,13 +1865,14 @@ export function ThreadView({
           </Animated.View>
         ) : null}
       </View>
-      {sendFailure && !sendReceiptMessageId ? <Banner
+      {sendFailure && !sendReceiptMessageId && (!heldFailureId || heldTarget) ? <Banner
         testID={`${testID}-send-error`}
         icon={CircleAlert}
         tone="bad"
         message={sendFailure}
-        actionLabel={currentDetails ? t('Details', { ns: 'chat' }) : copy.close}
-        onAction={currentDetails ? openFailureDetails : onDismissSendFailure}
+        actionLabel={reviewHeld ? t('Review message', { ns: 'chat' }) : currentDetails ? t('Details', { ns: 'chat' }) : copy.close}
+        onAction={reviewHeld ?? (currentDetails ? openFailureDetails : onDismissSendFailure)}
+        dismiss={reviewHeld && onDismissSendFailure ? { label: copy.close, onPress: onDismissSendFailure } : undefined}
         style={styles.banner}
       /> : null}
 
@@ -2261,9 +2273,8 @@ type ThreadMessageTimelineItemProps = Readonly<{
 
 function statusCopy(status: UserMessageStatus | null, copy: ThreadCopy): string | undefined {
   if (status === 'queued') return copy.queued ?? '';
-  if (status === 'held') return copy.paused ?? '';
-  // The disclosure after this bubble reads the uncertain status once.
-  if (status === 'uncertain') return undefined;
+  // The visible captions own the status and its action.
+  if (status === 'held' || status === 'uncertain') return undefined;
   if (status === 'sending') return copy.sending ?? '';
   if (status === 'sent') return copy.sent ?? '';
   if (status === 'delivered') return copy.delivered ?? '';
@@ -2386,6 +2397,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
           status={status}
           onOpenAttachments={onOpenAttachments}
           onLongPress={actionable ? handleLongPress : undefined}
+          onReviewHeld={queuedTap && message.delivery === 'held' ? handleLongPress : undefined}
           receipt={receipt}
           onOpenReceipt={onOpenReceipt}
         />
@@ -2440,6 +2452,7 @@ function ThreadMessageRowContent({
   contextMenuItems,
   onOpenAttachments,
   onLongPress,
+  onReviewHeld,
   receipt,
   onOpenReceipt,
 }: Readonly<{
@@ -2462,6 +2475,7 @@ function ThreadMessageRowContent({
   onOpenAttachments?: (message: UiMessage, index?: number) => void;
   /** Row long-press forwarded to the album so photos open the same actions. */
   onLongPress?: () => void;
+  onReviewHeld?: () => void;
   /** The finished turn's receipt under the Agent's last reply. */
   receipt?: TurnReceipt;
   onOpenReceipt?: (receipt: TurnReceipt) => void;
@@ -2518,8 +2532,18 @@ function ThreadMessageRowContent({
       {!hasBubble && message.role === 'user' ? (
         <UserMessageMeta message={message} status={status} copy={copy} />
       ) : null}
-      {message.role === 'user' && message.delivery === 'held' && copy.heldHint ? (
-        <Text testID={`thread-held-${message.id}`} style={{ alignSelf: 'flex-end', color: colors.inkSecondary, fontSize: FontSize.caption, lineHeight: LineHeight.caption, paddingTop: Space.xs }}>{copy.heldHint}</Text>
+      {message.role === 'user' && message.delivery === 'held' ? (
+        onReviewHeld && copy.heldHint ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={copy.heldHint}
+            onPress={onReviewHeld} testID={`thread-held-${message.id}`}
+            style={({ pressed }) => [stylesStatic.heldTarget, { opacity: pressed ? 0.7 : 1 }]}>
+            <Text style={[stylesStatic.heldCaption, { color: colors.inkSecondary }]}>{copy.heldHint}</Text>
+          </Pressable>
+        ) : (
+          <View style={stylesStatic.heldTarget}>
+            <Text style={[stylesStatic.heldCaption, { color: colors.inkSecondary }]}>{copy.notSent}</Text>
+          </View>
+        )
       ) : null}
       {favorited ? (
         <FavoriteIndicator messageId={message.id} role={isIncomingParticipant(message) ? 'assistant' : message.role} />
@@ -2619,8 +2643,8 @@ function UserMessageMeta({
   );
 }
 
-function deliveryLabel(delivery: NonNullable<UiMessage['delivery']>, copy: ThreadCopy): string {
-  if (delivery === 'held') return copy.paused ?? '';
+function deliveryLabel(delivery: NonNullable<UiMessage['delivery']>, copy: ThreadCopy): string | undefined {
+  if (delivery === 'held') return undefined;
   if (delivery === 'sending') return copy.sending ?? '';
   return copy.queued ?? '';
 }
@@ -3131,6 +3155,8 @@ const stylesStatic = StyleSheet.create({
   favoriteIndicatorUser: {
     alignSelf: 'flex-end',
   },
+  heldTarget: { alignSelf: 'flex-end', minHeight: ControlSize.floatingButton, justifyContent: 'center' },
+  heldCaption: { fontSize: FontSize.caption, lineHeight: LineHeight.caption },
   deliveryFrame: {
     gap: Space.xs,
   },

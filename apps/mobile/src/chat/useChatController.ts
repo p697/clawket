@@ -272,6 +272,10 @@ function shouldMergeFinalMessage(
   return candidateText.includes(normalizedFinal) || normalizedFinal.includes(candidateText);
 }
 
+// A local preflight never submitted this exact queue item. An uncertain
+// acknowledgement, a failed run and an unrelated draft have no such target.
+type SendFailure = string | { itemId: string; scope: string; reason: 'connection' | 'attachments' } | null;
+
 export function useChatController({
   readOnly = false,
   adapter,
@@ -296,10 +300,10 @@ export function useChatController({
     inputRevisionRef.current += 1;
     setInputState(next);
   }, []);
-  const [sendFailure, setSendFailureMessage] = useState<string | null>(null);
+  const [sendIssue, setSendFailureMessage] = useState<SendFailure>(null);
   const [sendFailureDetails, setSendFailureDetails] = useState<string | null>(null);
   const uncertainFailureRef = useRef<{ scope: string | null; message: UiMessage; specificReason?: boolean } | null>(null);
-  const setSendFailure = useCallback((message: string | null) => {
+  const setSendFailure = useCallback((message: SendFailure) => {
     uncertainFailureRef.current = null;
     setSendFailureMessage(message);
     setSendFailureDetails(null);
@@ -563,6 +567,7 @@ export function useChatController({
     removePendingImage,
     canAddMoreImages,
     isCurrentAttachmentScope,
+    prependIfFits,
   } = useChatImagePicker(MAX_IMAGES, attachmentScope);
   const {
     onPasteFiles,
@@ -728,6 +733,14 @@ export function useChatController({
     connectionId: adapter?.connection.id ?? null,
     sessionKey: history.sessionKey,
   });
+  const queueIssue = sendIssue && typeof sendIssue !== 'string' && !readOnly
+    && sendIssue.scope === messageQueue.scopeKey
+    && messageQueue.state.items.some(item => item.id === sendIssue.itemId)
+    ? sendIssue : undefined;
+  const heldFailureId = queueIssue?.reason === 'connection' && messageQueue.state.held ? queueIssue.itemId : undefined;
+  const sendFailure = typeof sendIssue === 'string' ? sendIssue
+    : heldFailureId ? t('Message not sent. Check your connection.')
+    : queueIssue?.reason === 'attachments' ? t('You can attach up to {{count}} files.', { count: MAX_IMAGES }) : null;
   const uncertainSends = useUncertainSends(messageQueue.scopeKey, history.messages);
   const [receiptRecoveryEpoch, setReceiptRecoveryEpoch] = useState(0);
   const receiptNoticeRef = useRef<{ scope: string; identity: string } | null>(null);
@@ -3033,8 +3046,10 @@ export function useChatController({
         const ready = await ensureConnectionReadyForSend();
         if (!isCurrent()) return false;
         if (!ready) {
-          // Nothing left the phone: say so instead of asking to check the conversation.
-          setSendFailure(t('Your computer is not reachable right now. The message was not sent.'));
+          // A local check cannot tell which end of the connection is down.
+          setSendFailure(options?.messageId && messageQueue.scopeKey
+            ? { itemId: options.messageId, scope: messageQueue.scopeKey, reason: 'connection' }
+            : t('Message not sent. Check your connection.'));
           return false;
         }
         const prepared = await preparePendingImagesForSend(images);
@@ -3068,9 +3083,11 @@ export function useChatController({
       adapter,
       ensureConnectionReadyForSend,
       history.sessionKey,
+      messageQueue.scopeKey,
       releaseSendTriggerGuard,
       sendScope,
       setPendingImages,
+      setSendFailure,
       submitMessage,
       t,
     ],
@@ -3411,26 +3428,37 @@ export function useChatController({
     })();
   }, [adapter, messageQueue, nextQueuedMessage, submitMessageWithConnectionCheck, runtimeSettingsPendingRef, runtimeSettingsUnconfirmedRef]);
 
+  // The lifted menu hands actions back after its closing animation. Read the
+  // current queue again before changing an item or the user's next draft.
+  const queuedForAction = useCallback((id: string) => {
+    if (!sendScope.active || sendScopeRef.current !== sendScope || readOnlyRef.current
+        || !isCurrentAttachmentScope()) return undefined;
+    return messageQueue.readCurrent().items.find(item => item.id === id);
+  }, [isCurrentAttachmentScope, messageQueue, sendScope]);
+
   const editQueuedMessage = useCallback((id: string) => {
-    const item = messageQueue.remove(id);
-    if (!item) return;
-    analyticsEvents.chatQueuedMessageEdited({ backend: adapter?.connection.backendKind });
-    setInput((previous) => (previous.trim() ? `${item.text}\n\n${previous}` : item.text));
-    if (item.images.length > 0) {
-      setPendingImages((previous: PendingImage[]) => [...item.images, ...previous].slice(0, MAX_IMAGES));
+    const item = queuedForAction(id);
+    if (!item || !messageQueue.scopeKey || messageQueue.readCurrent().sendingId === id) return;
+    if (item.images.length && !prependIfFits(item.images)) {
+      setSendFailure({ itemId: id, scope: messageQueue.scopeKey, reason: 'attachments' });
+      return;
     }
+    messageQueue.remove(id);
+    analyticsEvents.chatQueuedMessageEdited({ backend: adapter?.connection.backendKind });
+    if (item.text) setInput(previous => previous ? `${item.text}\n\n${previous}` : item.text);
     composerRef.current?.focus();
-  }, [adapter, messageQueue, setPendingImages]);
+  }, [adapter, messageQueue, prependIfFits, queuedForAction, setInput, setSendFailure]);
 
   const removeQueuedMessageById = useCallback((id: string) => {
-    if (!messageQueue.remove(id)) return;
+    if (!queuedForAction(id) || !messageQueue.remove(id)) return;
     analyticsEvents.chatQueuedMessageRemoved({ backend: adapter?.connection.backendKind });
-  }, [adapter, messageQueue]);
+  }, [adapter, messageQueue, queuedForAction]);
 
   const sendQueuedMessageNow = useCallback((id: string) => {
+    if (!queuedForAction(id) || !messageQueue.readCurrent().held) return;
     triggerSendHaptic();
     messageQueue.promote(id);
-  }, [messageQueue]);
+  }, [messageQueue, queuedForAction]);
 
   const onSelectSlashCommand = useCallback(
     (command: SlashCommand, source: "slash_suggestions" | "commands_sheet" = "slash_suggestions") => {
@@ -3920,6 +3948,7 @@ export function useChatController({
     recoverLegacyDraft,
     connectionState,
     sendFailure: previousChat ? null : sendFailure,
+    heldFailureId,
     sendFailureDetails: previousChat ? null : sendFailureDetails,
     // Only the matching bubble can host the notice. Keep named refusals and
     // preflight errors visible even when an older send is unresolved.
