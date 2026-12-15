@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { remainingStarts, startLocal, webSelection } from '../src/local-agents';
+import { manualStarts, needsFolder, remainingStarts, startLocal, webSelection } from '../src/local-agents';
 import { type Agent, type Thread, identity } from '../src/model';
 
 const device = (id: string, extra: Partial<Agent> = {}): Agent => ({
@@ -23,6 +23,31 @@ it('starts only eligible local scopes, serially, even when one refuses', async (
   });
   expect(events).toEqual(['codex', 'end', 'pi:saved', 'end', 'openclaw', 'end']);
 });
+it('remembers only explicit folder, sign-in and device approval steps on this computer', () => {
+  const pi = device('pi', { backend: 'pi', issue: 'project_required' });
+  const login = device('claude-code', { backend: 'claude-code', issue: 'sign_in_required' });
+  const approval = device('openclaw', { backend: 'openclaw', issue: 'approval_required' });
+  expect(manualStarts([
+    pi, login, approval, device('ready'), device('pi:saved', { backend: 'pi', project: 'work' }),
+    { ...pi, machine: 'elsewhere' }, { ...approval, remoteGroup: 'peer' },
+    { ...login, connected: true }, { ...login, installed: false }, { ...approval, reconnecting: true },
+  ])).toEqual([pi, login, approval]);
+  expect(needsFolder(pi)).toBe(true);
+  expect(needsFolder({ ...pi, backend: 'codex' })).toBe(false);
+  expect(needsFolder({ ...pi, project: 'work' })).toBe(false);
+});
+
+it('retires resolved reminders without offering a replacement or a newly discovered connection', () => {
+  const pi = device('pi', { backend: 'pi' });
+  const login = device('claude-code', { backend: 'claude-code', issue: 'sign_in_required' });
+  const original = manualStarts([pi, login]);
+  const ready = { ...login, issue: 'stopped' };
+  expect(manualStarts([pi, device('pi:work', { backend: 'pi', connected: true }), ready], original)).toEqual([ready]);
+  expect(manualStarts([pi, { ...login, connected: true }], original)).toEqual([pi]);
+  expect(manualStarts([{ ...pi, backend: 'codex' }, { ...login, id: 'new' }], original)).toEqual([]);
+  expect(manualStarts([pi], [])).toEqual([]);
+});
+
 it('suggests only actual local main and recent scopes without silently truncating a grant', () => {
   const here = { connected: true, issue: undefined };
   const recent = row('codex', 'new', 2);

@@ -352,6 +352,35 @@ nav .selected,
   width: 16px;
   margin-left: auto;
 }
+.continueSetup {
+  display: flex;
+  flex: none;
+  margin: 6px var(--inset) 0;
+  border-radius: 14px;
+  background: var(--selected);
+}
+.continueSetup button {
+  min-height: 44px;
+  font-size: 14px;
+}
+.continueSetup button:first-child {
+  flex: 1;
+  text-align: left;
+  padding-inline: 12px 6px;
+}
+.continueSetup button:last-child {
+  width: 44px;
+  color: var(--sub);
+}
+.continueSetup .avatar {
+  width: 26px;
+  height: 26px;
+}
+.continueSetup svg {
+  width: 16px;
+  height: 16px;
+  color: var(--sub);
+}
 .connections {
   display: flex;
   flex: none;
@@ -2153,7 +2182,8 @@ dialog:has(.full) {
   margin: 0;
   gap: 12px;
 }
-.localDevices .choice small {
+.localDevices .choice small,
+.choice small.manageLocal {
   white-space: normal;
   line-height: 1.45;
   margin-top: 1px;
@@ -2255,6 +2285,11 @@ dialog:has(.full) {
 }
 .installSource button {
   flex: none;
+}
+.installStep .loginAgain {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
 }
 .demoChat {
   min-height: 188px;

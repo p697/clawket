@@ -21,9 +21,11 @@ npm run desktop:start
 
 同一组里的 Agent 可以逐个连接，也可以点组内的「一起连接」。需要登录、批准或选择项目的 Agent 单独列出。部分连接失败时，已连上的可以继续用。按出错行里的提示处理后，单独重试这一项。Clawket 不会替你登录或发送第一条消息。
 
-- Codex、Claude Code、DeepSeek Harness 需要本机运行环境和对应的登录。Claude 桌面应用的登录不一定能用于 Claude Code。
-- Pi 第一次连接需要选择项目文件夹，请只选择你希望授权的目录。
-- OpenClaw 需要本机网关，可能要求批准新设备。首次连接 Hermes 时桌面端可以启动本机 Bridge。两者都能在手机首次配对时建立官方中继。已有 CLI 服务请保持运行。
+首次连接后，列表底部会提醒你还有哪些步骤需要亲自完成。如果只剩 Pi，点「为 Pi 选择文件夹」。取消选择不会连接，仍可稍后再选。还有多个步骤时，点提示进入「设备与连接」。可以关闭提示，之后从「设备与连接」继续。提示仅在当前桌面窗口显示。
+
+- Codex、Claude Code、DeepSeek Harness 需要本机运行环境和对应的登录。Claude 桌面应用的登录不一定能用于 Claude Code。点「如何登录」查看命令。如果这台电脑的终端能识别 `claude`，可复制 [`claude auth login`](https://code.claude.com/docs/en/cli-reference) 到终端运行。完成登录后点「登录后重试」。展开说明或复制命令不会启动 Agent。
+- Pi 第一次连接需要选择项目文件夹，请只选择你希望授权的目录。小窗中从聊天返回时，列表会露出刚才的对话，便于辨认同名项目。
+- OpenClaw 需要本机网关。找不到可用的网关凭据时，请检查认证配置后重试。网关也可能要求批准新设备。首次连接 Hermes 时桌面端可以启动本机 Bridge。两者都能在手机首次配对时建立官方中继。已有 CLI 服务请保持运行。
 - 在「设备与连接」勾选自动连接，桌面端会在启动时和发现新 Agent 时尝试连接。项目目录仍需手选。
 - 找不到本地模型时，在手机「其他连接方式」选择「本地模型」。
 
@@ -42,6 +44,6 @@ npm run desktop:start
 
 ## Getting started in English
 
-Run the commands above on your computer with Git, Node.js 22 and npm. Try the offline demo or select a missing agent for installation instructions. Sign in to the agents you use and check again. Connect the group of ready agents or choose one at a time. A failed connection can be retried separately. For Pi, choose a project folder. Desktop can set up an official relay for OpenClaw and Hermes. Approve new devices if prompted. Pair the entire computer to follow additions on the web or a Pro phone.
+Run the commands above on your computer with Git, Node.js 22 and npm. Try the offline demo or select a missing agent for installation instructions. Sign in to the agents you use and check again. Connect the group of ready agents or choose one at a time. A failed connection can be retried separately. After the first connection, check the bottom of the chat list for any remaining steps, such as choosing a folder for Pi. If you dismiss the prompt, you can still open **设备与连接** (Devices & Connections). Desktop can set up an official relay for OpenClaw and Hermes. Approve new devices if prompted. Pair the entire computer to follow additions on the web or a Pro phone.
 
 Under **设备与连接** (Devices & Connections), choose **连接手机** (Connect phone), review the agents and generate a code. Scan within 90 seconds or paste the full code beginning with `CKD1-`. Compare the six digits on both screens. Confirm one agent for free or multiple with mobile Pro. Keep the computer awake. Older phones can still use individual agent codes.

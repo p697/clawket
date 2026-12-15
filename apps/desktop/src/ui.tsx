@@ -26,8 +26,8 @@ import type { Guest } from '../../mobile/src/web-access/guest';
 import { useConnection, Failure, reason } from './client';
 import { Avatar, Empty, Conversation } from './conversation';
 import { Popup } from './elements';
-import { remainingStarts, startable, startLocal, webSelection } from './local-agents';
-import { DeviceList, InstallHelp, TryDemo } from './setup';
+import { manualStarts, remainingStarts, startable, startLocal, webSelection, type ManualStart } from './local-agents';
+import { ContinueSetup, DeviceList, InstallHelp, TryDemo } from './setup';
 import { PhonePanel } from './phone-panel';
 import { WebPanel, LinkedPhone } from './web-panel';
 import { Brand, WelcomePanel } from './brand';
@@ -259,6 +259,8 @@ function Home({
   const [starting, queueStarts] = useState<string[]>([]);
   const [batch, startBatch] = useState<string[]>();
   const [issues, report] = useState(new Map<string, string>());
+  const [unfinished, rememberSteps] = useState<ManualStart[]>([]);
+  const devicesButton = useRef<HTMLButtonElement>(null);
   const [autoChoice, chooseAuto] = useState<boolean>();
   const [approvals, setApproval] = useState<
     Record<string, { target: string; write: boolean; additional?: string[] }>
@@ -606,6 +608,7 @@ function Home({
           resolved.delete(id);
           return resolved;
         });
+        if (needsSetup) keepManualSteps(manualStarts(available));
         showAgent(connected);
       } catch (e) {
         if (intent !== navigation.current) return;
@@ -651,6 +654,13 @@ function Home({
   const hints = new Map(issues);
   for (const a of available) if (a.connected && !a.issue) hints.delete(a.id);
   const candidates = startable(available.filter((a) => !hints.has(a.id)));
+  const steps = local && unfinished.length ? manualStarts(available, unfinished) : [];
+  function keepManualSteps(discovered: Agent[]) {
+    rememberSteps(discovered.map(({ id, backend }) => ({ id, backend })));
+  }
+  useEffect(() => {
+    if (!offline && !working && steps.length < unfinished.length) keepManualSteps(steps);
+  }, [offline, working, unfinished, steps]);
   const order = candidates.map((a) => a.id);
   const together = () =>
     run(async () => {
@@ -667,6 +677,7 @@ function Home({
           e instanceof Failure ? e.code : undefined,
         );
         report(new Map([...hints, ...pending]));
+        if (needsSetup && pending.size < candidates.length) keepManualSteps(manualStarts(available));
         if (pending.size) {
           if (needsSetup && next.agents.some((a) => a.connected)) panel('devices');
           const count = candidates.length - pending.size;
@@ -1116,9 +1127,21 @@ function Home({
               </Empty>
             )}
           </div>
+          {local && !offline && !!steps.length && !search && !agentFilter && !filter && (
+            <ContinueSetup
+              steps={steps}
+              busy={connecting}
+              choose={activate}
+              review={() => panel('devices')}
+              dismiss={() => {
+                rememberSteps([]);
+                devicesButton.current?.focus();
+              }}
+            />
+          )}
           {local && (
             <footer className="connections">
-              <button className="machine" onClick={() => panel('devices')}>
+              <button ref={devicesButton} className="machine" onClick={() => panel('devices')}>
                 <Monitor />
                 设备与连接
                 <i className={offline || !locals.length ? 'off' : ''} />
@@ -1180,7 +1203,14 @@ function Home({
           offline={offline || !current.connected}
           tick={tick}
           refresh={() => refresh(true)}
-          back={() => open(false)}
+          back={() => {
+            open(false);
+            // The list was hidden on a narrow screen. Reveal the row only
+            // on explicit Back, never while browsing, typing or filtering.
+            requestAnimationFrame(() => {
+              roster.current?.querySelector('.entry[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+            });
+          }}
           drafts={drafts.current}
           scrolls={scrolls.current}
           reveal={reveal === identity(thread)}
@@ -1591,7 +1621,7 @@ function Home({
                   <Monitor />
                   <span className="fill">
                     {machine}
-                    <small>{locals.length} 个 Agent 已连接</small>
+                    <small className="manageLocal">管理本机连接 · 已连接 {locals.length} 个</small>
                   </span>
                   <ChevronRight />
                 </button>
