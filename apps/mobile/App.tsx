@@ -143,6 +143,7 @@ import {
   findPendingApprovalTarget,
   isApprovalScanFresh,
   resolveStartupNavigation,
+  reviewedChatStack,
   type StartupThreadTarget,
 } from './src/navigation/launch-paywall';
 import {
@@ -476,26 +477,6 @@ function AppContent({
   const [activeRouteName, setActiveRouteName] = useState<keyof RootStackParamList | null>(null);
   const [rosterRenderedAt, setRosterRenderedAt] = useState<number | null>(null);
   const [pendingAutoOpen, setPendingAutoOpen] = useState<StartupThreadTarget | null>(null);
-  const completeOnboardingConnection = ({ connectionId, backendKind }: OnboardingConnectedResult) => {
-    const rosterGroup = getConnectionRuntime().getSnapshot().roster.find((group) => (
-      group.connection.id === connectionId
-    ));
-    const target = resolveConnectedThreadTarget(
-      backendKind,
-      rosterGroup?.agents.map((summary) => summary.agent),
-    );
-    setCurrentAgentId(target.agentId);
-    setPendingAutoOpen({
-      connectionId,
-      agentId: target.agentId,
-      sessionKey: target.sessionKey,
-      from: 'onboarding',
-    });
-    rootNavigationRef.reset({
-      index: 0,
-      routes: [{ name: 'Roster' }],
-    });
-  };
   // `undefined` until the one-time cache has been read; `null` once nothing is due.
   const [launchAnnouncement, setLaunchAnnouncement] = useState<AppUpdateAnnouncement | null | undefined>(undefined);
   const [announcementPresentation, setAnnouncementPresentation] = useState<AnnouncementPresentation | null>(null);
@@ -1171,6 +1152,35 @@ function AppContent({
     activeRosterGroup?.syncedAt,
     activeConnectionReadyAt,
   );
+  const launchState = useMemo(() => ({
+    approvalScanReady,
+    activeState: connections.activeState,
+    subscriptionLoading: permissionsLoading,
+    isPro,
+    launchPaywallShownThisProcess: connections.launchPaywallShownThisProcess,
+    pendingApproval: pendingApprovalTarget,
+    updateAnnouncementPending: launchAnnouncement === undefined ? null : launchAnnouncement !== null,
+  }), [approvalScanReady, connections.activeState, connections.launchPaywallShownThisProcess,
+    permissionsLoading, isPro, pendingApprovalTarget, launchAnnouncement]);
+
+  const completeOnboardingConnection = ({ connectionId, backendKind, reviewedChat }: OnboardingConnectedResult) => {
+    const runtime = getConnectionRuntime();
+    const latest = runtime.getSnapshot();
+    const group = latest.roster.find(row => row.connection.id === connectionId);
+    const target: StartupThreadTarget = {
+      connectionId, from: 'onboarding',
+      ...resolveConnectedThreadTarget(backendKind, group?.agents.map(row => row.agent)),
+    };
+    // The rendered approval scan and permissions must still cover this exact tap.
+    const stack = reviewedChat && latest === connections && latest.activeConnectionId === connectionId
+      && navigationReady && !paywallVisible && !announcementPresentation
+      && canAccessRosterAgent(connectionId, target.agentId)
+      ? reviewedChatStack(launchState, target, reviewedChat) : undefined;
+    setCurrentAgentId(target.agentId);
+    setPendingAutoOpen(stack ? null : target);
+    if (stack) runtime.markLaunchPaywallShown();
+    rootNavigationRef.reset(stack ?? { index: 0, routes: [{ name: 'Roster' }] });
+  };
 
   useEffect(() => {
     if (activeRouteName === 'Roster' && rosterRenderedAt === null) {
@@ -1264,15 +1274,9 @@ function AppContent({
   useEffect(() => {
     if (!navigationReady || activeRouteName !== 'Roster' || paywallVisible) return;
     const action = resolveStartupNavigation({
+      ...launchState,
       rosterRendered: rosterRenderedAt !== null,
-      approvalScanReady,
-      activeState: connections.activeState,
-      subscriptionLoading: permissionsLoading,
-      isPro,
-      launchPaywallShownThisProcess: connections.launchPaywallShownThisProcess,
       pendingAutoOpen,
-      pendingApproval: pendingApprovalTarget,
-      updateAnnouncementPending: launchAnnouncement === undefined ? null : launchAnnouncement !== null,
     });
     if (action.type === 'show_update_announcement') {
       if (!launchAnnouncement || announcementPresentation) return;
@@ -1285,9 +1289,7 @@ function AppContent({
       getConnectionRuntime().markLaunchPaywallShown();
       openStartupThread(action.target);
     }
-  }, [navigationReady, activeRouteName, paywallVisible, rosterRenderedAt,
-    approvalScanReady, connections.activeState, connections.launchPaywallShownThisProcess,
-    permissionsLoading, isPro, pendingAutoOpen, pendingApprovalTarget, openStartupThread,
+  }, [navigationReady, activeRouteName, paywallVisible, rosterRenderedAt, launchState, pendingAutoOpen, openStartupThread,
     launchAnnouncement, announcementPresentation, presentAnnouncement]);
 
   const cancelReviewOpportunity = useAutomaticAppReview(activeRouteName,

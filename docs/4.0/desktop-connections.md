@@ -28,6 +28,10 @@ If the same product offers several projects with the same name, the desktop choo
 
 On small phones, keep room for the six usual choices and let long project names wrap. During a group connection, show the current item and progress. If only some fail, explain at the top how to get a new code on the computer for those Agents alone. Only a single ready destination gets a centered confirmation with its own brand and an explicit chat action.
 
+When that connection's live catalog already identifies the first chat, show its Agent's name and local avatar with the reviewed product or project. Omit a repeated name. The action is available immediately with the reviewed name alone during discovery. Never delay entry for a portrait or another request. If the displayed Agent or conversation changes before the tap, return to Chats so the person can choose again.
+
+When the user taps Open chat for the reviewed live recipient, open that chat directly with Chats one step back. Only combine the two navigation steps when the current approval scan, permissions and announcement check are complete and no other launch action is pending. Otherwise keep the regular startup order.
+
 In direct OpenClaw setup, keep both credentials masked. Turn off autofill for a Gateway token and identify a password as the current password.
 
 **Phone** done. **Desktop** done for issuing tickets and showing the comparison digits. See the shared sample above. **Web** not applicable because a browser cannot redeem a phone enrollment ticket.

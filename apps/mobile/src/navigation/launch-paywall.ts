@@ -1,4 +1,5 @@
 import type { ConnectionState } from '@clawket/agent-protocol';
+import type { ConnectedThreadTarget } from '../connection/session-scope';
 
 export type StartupThreadTarget = Readonly<{
   connectionId: string;
@@ -49,6 +50,27 @@ export function resolveStartupNavigation(
   input: ResolveStartupNavigationInput,
 ): StartupNavigationAction {
   if (!input.rosterRendered) return { type: 'wait' };
+  return resolveReadyDestination(input);
+}
+
+/** A tap on a reviewed chat can install both routes in one navigation change.
+ * Automatic startup still waits for the roster. Leave pending launch UI on that path. */
+export function reviewedChatStack(
+  input: Omit<ResolveStartupNavigationInput, 'rosterRendered' | 'pendingAutoOpen'>,
+  target: StartupThreadTarget,
+  reviewed: ConnectedThreadTarget,
+) {
+  if (target.from !== 'onboarding' || target.agentId !== reviewed.agentId || target.sessionKey !== reviewed.sessionKey)
+    return;
+  if (input.pendingApproval || input.subscriptionLoading || input.updateAnnouncementPending !== false) return;
+  const action = resolveReadyDestination({ ...input, pendingAutoOpen: target });
+  if (action.type !== 'open_thread' || action.target !== target) return;
+  return { index: 1, routes: [{ name: 'Roster' as const }, { name: 'Thread' as const, params: target }] };
+}
+
+function resolveReadyDestination(
+  input: Omit<ResolveStartupNavigationInput, 'rosterRendered'>,
+): StartupNavigationAction {
   if (input.activeState !== 'ready') return { type: 'wait' };
   if (!input.approvalScanReady) return { type: 'wait' };
 

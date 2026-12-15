@@ -4,6 +4,7 @@ import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Circle, CircleAlert, CircleCheck, Clock } from 'lucide-react-native';
+import { AgentAvatar } from '../../components/ui/AgentAvatar';
 import { Banner } from '../../components/ui/Banner';
 import { Button } from '../../components/ui/Button';
 import { LoadingState } from '../../components/ui/LoadingState';
@@ -13,6 +14,7 @@ import { FlowHeader, PageIntro } from '../../components/ui/SetupPrimitives';
 import { ThemedSwitch } from '../../components/ui/ThemedSwitch';
 import { connectBackendPairingPayload, getConnectionRuntime, type ConnectionRuntimeSnapshot } from '../../connection';
 import { pairDesktop, type PairOutcome } from '../../connection/pairing/desktop-pairing';
+import { resolveConnectedThreadTarget, type ConnectedThreadTarget } from '../../connection/session-scope';
 import { useAppTheme } from '../../theme';
 import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Motion, Space } from '../../theme/tokens';
 import { checkDigits } from '../../web-access/channel';
@@ -42,11 +44,24 @@ function readyForChat(snapshot: ConnectionRuntimeSnapshot, target: Target) {
   return snapshot.activeConnectionId === target.connectionId && online(snapshot, target);
 }
 
+// The same destination as the onboarding route, if discovery has already finished.
+// Never wait for the catalog, load a remote portrait, or name someone from a previous pairing.
+function liveRecipient(snapshot: ConnectionRuntimeSnapshot, { connectionId, backendKind }: Target) {
+  const group = snapshot.roster.find(row => row.connection.id === connectionId);
+  if (group?.source !== 'live' || group.connection.backendKind !== backendKind) return;
+  const agents = group.agents.map(row => row.agent);
+  const target = resolveConnectedThreadTarget(backendKind, agents);
+  const matches = agents.filter(agent => agent.agentId === target.agentId);
+  const agent = matches[0];
+  if (matches.length !== 1 || agent.connectionId !== connectionId || !agent.name.trim()) return;
+  return { ...target, name: agent.name.trim(), emoji: agent.emoji };
+}
+
 type Props = {
   pairingKey: string;
   isPro: boolean;
   snapshot: ConnectionRuntimeSnapshot;
-  onOpenChat?: (target: Target) => void;
+  onOpenChat?: (target: Target & { reviewedChat?: ConnectedThreadTarget }) => void;
   onPro(): void;
   onClose(): void;
   onDone(): void;
@@ -152,9 +167,17 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
   // if only one succeeded, or turn a tap on "View chats" into an unsolicited navigation.
   const single = phase === 'done' && selected.length === 1 ? saved[selected[0]] : undefined;
   const open = single && onOpenChat && readyForChat(snapshot, single) ? single : undefined;
+  const recipient = open && liveRecipient(snapshot, open);
   const finish = () => {
-    if (open && onOpenChat && readyForChat(getConnectionRuntime().getSnapshot(), open)) onOpenChat(open);
-    else exit();
+    if (!open || !onOpenChat) return exit();
+    const latest = getConnectionRuntime().getSnapshot();
+    if (!readyForChat(latest, open)) return exit();
+    if (recipient) {
+      const next = liveRecipient(latest, open);
+      if (next?.agentId !== recipient.agentId || next.sessionKey !== recipient.sessionKey) return exit();
+      return onOpenChat({ ...open, reviewedChat: { agentId: next.agentId, sessionKey: next.sessionKey } });
+    }
+    onOpenChat(open);
   };
   const reviewing = phase === 'review';
   const names = desktopReviewNames(choices);
@@ -173,6 +196,7 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
   const newCode = t('On your computer, go to Devices & Connections → Connect phone and generate a code.');
   const finishLabel = open ? t('Open chat') : accepted ? t('View chats') : t('Use a new code');
   const ready = open && rows[0];
+  const showProduct = ready && recipient && recipient.name !== ready.name;
   const freeChoice = reviewing && !isPro && choices.length > 1;
   const showSync = reviewing && offered && isPro && selected.length === choices.length;
   const syncLabel = t('Sync new agents from this computer');
@@ -232,9 +256,14 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
         {finished && rows.some(row => row.outcome === 'saved') &&
           <Text style={[styles.hint, { color: colors.inkSecondary }]}>{t('You can chat when saved agents come online.')}</Text>}
         {ready ? <Animated.View testID={`desktop-agent-${ready.i}`} style={styles.ready} entering={reduceMotion ? undefined : reveal}
-          accessible accessibilityLabel={[ready.name, labels.online].join(', ')}>
-          <PlatformDisc platform={ready.backend} size={ControlSize.settingsRowComfortable} glyph={0.54} />
-          <Text style={[styles.name, { color: colors.ink }]}>{ready.name}</Text>
+          accessible accessibilityLabel={[recipient?.name ?? ready.name, showProduct && ready.name, labels.online].filter(Boolean).join(', ')}>
+          {recipient ? <AgentAvatar agentId={recipient.agentId} name={recipient.name} emoji={recipient.emoji}
+            platform={ready.backend} platformBadge /> :
+            <PlatformDisc platform={ready.backend} size={ControlSize.settingsRowComfortable} glyph={0.54} />}
+          <View style={styles.identity}>
+            <Text style={[styles.name, { color: colors.ink }]}>{recipient?.name ?? ready.name}</Text>
+            {showProduct && <Text style={[styles.progress, { color: colors.inkSecondary }]}>{ready.name}</Text>}
+          </View>
           <View style={styles.online}>
             <CircleCheck size={IconSize.sm} color={colors.inkSecondary} />
             <Text style={[styles.hint, { color: colors.inkSecondary }]}>{labels.online}</Text>
@@ -272,6 +301,7 @@ const styles = StyleSheet.create({
   compactChoice: { minHeight: ControlSize.settingsRow, paddingVertical: Space.sm },
   center: { flexGrow: 1, justifyContent: 'center' },
   ready: { alignItems: 'center', gap: Space.md },
+  identity: { alignItems: 'center', gap: Space.xs },
   name: { fontSize: FontSize.title, lineHeight: LineHeight.title, fontWeight: FontWeight.semibold, textAlign: 'center' },
   online: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
   body: { paddingHorizontal: Space.lg, paddingTop: Space.lg, gap: Space.lg },

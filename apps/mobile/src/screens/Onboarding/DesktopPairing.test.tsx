@@ -47,6 +47,7 @@ jest.mock('../../components/ui/SettingsGroup', () => ({
   SettingsGroup: 'View', SettingsDivider: () => null,
 }));
 jest.mock('../../components/ui/PlatformMark', () => ({ PlatformMark: () => null, PlatformDisc: () => null }));
+jest.mock('../../components/ui/AgentAvatar', () => ({ AgentAvatar: 'AgentAvatar' }));
 jest.mock('../../components/ui/Banner', () => ({ Banner: ({ message }: { message: string }) => require('react').createElement('Text', null, message) }));
 jest.mock('../../components/ui/LoadingState', () => ({ LoadingState: () => null }));
 jest.mock('../../components/ui/Button', () => ({ Button: 'Pressable' }));
@@ -73,7 +74,7 @@ async function review(isPro: boolean, follow = false, secondPi?: string) {
   const view = render(screen());
   const refresh = () => view.rerender(screen());
   const goOnline = () => {
-    mockSnapshot = { activeState: 'ready', activeConnectionId: 'sample',
+    mockSnapshot = { activeState: 'ready', activeConnectionId: 'sample', roster: [],
       connections: [{ id: 'sample', backendKind: 'codex' }] } as unknown as ConnectionRuntimeSnapshot;
     refresh();
   };
@@ -115,6 +116,60 @@ it('offers an explicit first conversation as the one saved agent becomes ready',
   expect(onOpenChat).toHaveBeenCalledWith({ connectionId: 'sample', backendKind: 'codex' });
   expect(onDone).not.toHaveBeenCalled();
 });
+function withRecipient(overrides: Record<string, unknown> = {}, source = 'live') {
+  const agent = { agentId: 'kite', connectionId: 'sample', name: 'Kite', emoji: '🪁', isMain: true,
+    mainSessionKey: 'main', ...overrides };
+  mockSnapshot = { ...mockSnapshot, roster: [{
+    source, connection: mockSnapshot.connections[0],
+    agents: [{ agent: { ...agent, agentId: 'side', isMain: false, name: 'Other' } }, { agent }],
+  }] } as unknown as ConnectionRuntimeSnapshot;
+}
+
+it('shows the first chat recipient from the same live connection without delaying or repeating the claim', async () => {
+  const { view, call, goOnline, refresh, onOpenChat } = await review(false);
+  fireEvent.press(view.getByTestId('desktop-agent-1'));
+  fireEvent.press(view.getByTestId('desktop-confirm'));
+  await view.findByTestId('desktop-finish');
+  goOnline();
+  const row = () => view.getByTestId('desktop-agent-1');
+  for (const source of ['cache', 'watch']) {
+    withRecipient({}, source);
+    refresh();
+    expect(row().props.accessibilityLabel).toBe('Codex, Online');
+  }
+  withRecipient({ connectionId: 'other' });
+  refresh();
+  expect(row().props.accessibilityLabel).toBe('Codex, Online');
+  withRecipient();
+  refresh();
+  expect(row().props.accessibilityLabel).toBe('Kite, Codex, Online');
+  expect(within(row()).getByText('Kite')).toBeTruthy();
+  expect(within(row()).getByText('Codex')).toBeTruthy();
+  expect(view.queryByText('Other')).toBeNull();
+  expect(onOpenChat).not.toHaveBeenCalled();
+  fireEvent.press(view.getByTestId('desktop-finish'));
+  expect(onOpenChat).toHaveBeenCalledWith({
+    connectionId: 'sample', backendKind: 'codex', reviewedChat: { agentId: 'kite', sessionKey: 'main' },
+  });
+  expect(call.mock.calls).toEqual([['desktop.list'], ['desktop.invite', { index: 1 }]]);
+});
+
+it.each([{ agentId: 'new' }, { mainSessionKey: 'changed' }])('returns to chats if the displayed destination changes %p', async change => {
+  const { view, goOnline, refresh, onOpenChat, onDone } = await review(false);
+  fireEvent.press(view.getByTestId('desktop-agent-1'));
+  fireEvent.press(view.getByTestId('desktop-confirm'));
+  await view.findByTestId('desktop-finish');
+  goOnline();
+  withRecipient({ name: 'Codex' });
+  refresh();
+  expect(view.getByTestId('desktop-agent-1').props.accessibilityLabel).toBe('Codex, Online');
+  expect(view.getAllByText('Codex')).toHaveLength(1);
+  withRecipient(change);
+  fireEvent.press(view.getByTestId('desktop-finish'));
+  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(onDone).toHaveBeenCalledTimes(1);
+});
+
 it.each([{ activeConnectionId: 'other' }, { recovering: true }, { activeState: 'offline' },
   { connections: [{ id: 'sample', backendKind: 'hermes' }] },
 ])('does not open a stale chat after a runtime change %p', async (change) => {
