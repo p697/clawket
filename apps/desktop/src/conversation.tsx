@@ -183,6 +183,15 @@ function HeaderTools({ children, context }: { children: ReactNode; context?: str
     </>
   );
 }
+// A new outgoing bubble may still be translating and scaling. Keep the
+// button's layout position within the scrolling timeline, even on that frame.
+function quoteTop(button: HTMLButtonElement, area: HTMLElement) {
+  let top = -area.scrollTop;
+  for (let node: Element | null = button; node instanceof HTMLElement && node !== area; node = node.offsetParent)
+    top += node.offsetTop;
+  return top;
+}
+
 export function Conversation({
   api,
   agent,
@@ -426,11 +435,14 @@ export function Conversation({
         // Return the question to the same spot even if text reflowed or
         // earlier rows moved. Do not request another page or scroll a peer.
         const top = Math.min(quote.top, area.clientHeight - quote.button.offsetHeight);
-        area.scrollTop += quote.button.getBoundingClientRect().top - area.getBoundingClientRect().top - Math.max(0, top);
+        area.scrollTop += quoteTop(quote.button, area) - Math.max(0, top);
         resume.current = undefined;
-        scroll.position(area);
-        stick.current = area.scrollHeight - area.clientHeight - area.scrollTop <= 1;
-        setAway(!following(area));
+        if (area.scrollHeight - area.clientHeight - area.scrollTop <= 1) bottom();
+        else {
+          scroll.position(area);
+          stick.current = false;
+          setAway(true);
+        }
       }
       (focus?.isConnected ? focus : findTrigger.current)?.focus({ preventScroll: true });
     });
@@ -975,7 +987,7 @@ export function Conversation({
     findQuote: (button, terms) => {
       const area = list.current;
       if (!area?.contains(button)) return;
-      find({ button, terms, top: button.getBoundingClientRect().top - area.getBoundingClientRect().top });
+      find({ button, terms, top: quoteTop(button, area) });
     },
     dismiss: () => {
       if (input.current) input.current.focus({ preventScroll: true });

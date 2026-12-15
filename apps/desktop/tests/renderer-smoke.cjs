@@ -534,8 +534,13 @@ if (!process.versions.electron) {
     await appendReply('later-reference', 'Earlier plan revised.');
     const citation = "document.querySelector('.timeline .quoteLookup')";
     await until("!!" + citation + " && document.querySelector('.timeline').textContent.includes('Earlier plan revised.')");
-    const atQuestion = await script(citation + ".getBoundingClientRect().top");
+    const questionTop = citation + ".closest('article').getBoundingClientRect().top";
+    const atQuestion = await script(questionTop);
+    // Open on the first frame of the send motion. It finishes while we read.
+    const bubbleStyle = citation + ".closest('.bubble').style";
+    await script("Object.assign(" + bubbleStyle + ", {animation:'none',transform:'translateY(8px) scale(.94)'}) && true");
     await script(citation + ".click()");
+    await script("Object.assign(" + bubbleStyle + ", {animation:'',transform:''}) && true");
     await until("document.activeElement?.matches('.backToQuote') && CSS.highlights.has('ck-current')");
     await until(citation + ".getBoundingClientRect().top > innerHeight");
     assert.equal(await script("document.querySelector('.chatFind [role=status]').textContent"), '1 / 1');
@@ -543,7 +548,8 @@ if (!process.versions.electron) {
     await script("document.querySelector('.timeline').focus({preventScroll:true})");
     await script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
     await until("!CSS.highlights.has('ck-current') && document.activeElement?.matches('.quoteLookup')");
-    await until("Math.abs(document.activeElement.getBoundingClientRect().top - " + atQuestion + ") < 2");
+    await until("Math.abs(" + questionTop + " - " + atQuestion + ") < 2");
+    await until("((a) => a.scrollHeight - a.clientHeight - a.scrollTop < 2)(document.querySelector('.timeline'))");
     assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
     assert.equal(sends, 2);
     console.log('Desktop renderer: earlier quote match, return position, focus and draft verified');
