@@ -560,7 +560,13 @@ export function Conversation({
     const follow = () => {
       const wasVisible = visible;
       visible = area.clientHeight > 0;
-      if (!visible) return;
+      if (!visible) {
+        // Restoring a display:none conversation counts as a further
+        // insertion for @starting-style. Its existing rows already landed.
+        for (const row of area.querySelectorAll('article.arriving, article.stream'))
+          row.setAttribute('data-landed', '');
+        return;
+      }
       if (stick.current) {
         area.scrollTop = area.scrollHeight;
         // Reopening the same narrow chat reveals the already loaded history.

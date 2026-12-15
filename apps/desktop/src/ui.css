@@ -1057,6 +1057,7 @@ button.butler:not(.attention):hover {
 }
 .timeline {
   position: relative;
+  container-type: inline-size;
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -1209,56 +1210,41 @@ article.grouped {
   color: var(--warn);
 }
 .delivery.delivered {
-  animation: delivered 0.32s ease-out 1.4s forwards;
-}
-@keyframes delivered {
-  to {
-    opacity: 0;
-  }
-}
-/* A reply rises 8 px; a sent message flies up out of the composer along
-   mobile's two curves (MessageEntrance), clipped by the timeline. */
-.arriving .bubble,
-.stream .bubble {
-  animation: rise 0.2s cubic-bezier(0.33, 1, 0.68, 1) both;
+  opacity: 0;
+  transition: opacity 0.32s ease-out 1.4s;
 }
 @keyframes rise {
   from {
     transform: translateY(8px);
   }
 }
-@property --fly-x {
-  syntax: '<length>';
-  inherits: false;
-  initial-value: 0px;
+/* Enter once, on insertion. Changing motion preferences must not put
+   a settled message back at the beginning of its flight. */
+.arriving .bubble,
+.stream .bubble {
+  transition: transform 0.2s cubic-bezier(0.33, 1, 0.68, 1);
 }
-@property --fly-y {
-  syntax: '<length>';
-  inherits: false;
-  initial-value: 0px;
-}
-@property --fly-scale {
-  syntax: '<number>';
-  inherits: false;
-  initial-value: 1;
-}
-.mine.arriving .bubble {
+.mine > .bubble {
   transform-origin: right bottom;
-  transform: translate(var(--fly-x), var(--fly-y)) scale(var(--fly-scale));
-  animation:
-    fly-x 0.3s cubic-bezier(0.23, 1, 0.32, 1) both,
-    fly-y 0.3s cubic-bezier(0.199, 0.011, 0.279, 0.91) both;
+  transition:
+    translate 0.3s cubic-bezier(0.23, 1, 0.32, 1),
+    transform 0.3s cubic-bezier(0.199, 0.011, 0.279, 0.91),
+    opacity 0.3s cubic-bezier(0.199, 0.011, 0.279, 0.91);
 }
-@keyframes fly-x {
-  from {
-    --fly-x: -118px;
+@starting-style {
+  .arriving:not([data-landed]) .bubble,
+  .stream:not([data-landed]) .bubble {
+    transform: translateY(8px);
   }
-}
-@keyframes fly-y {
-  from {
-    --fly-y: 148px;
-    --fly-scale: 0.94;
+  /* Keep both curves inside the timeline. Leave room on the left for
+     the narrow layout's receipt. Only fly over the reserved reply slot. */
+  .mine.arriving:not([data-landed]) .bubble {
+    translate: max(-118px, 100% - 100cqi + 12px);
+    transform: translateY(8px) scale(0.94);
     opacity: 0.35;
+  }
+  .mine.arriving:not([data-landed]):has(~ .liveWork) .bubble {
+    transform: translateY(68px) scale(0.94);
   }
 }
 /* Words that just arrived in a live reply (stream.tsx). */
@@ -2950,9 +2936,6 @@ dialog .checkAgain {
   button:active:enabled,
   .agentFilters button:hover {
     transform: none;
-  }
-  .delivery.delivered {
-    opacity: 0;
   }
   *,
   *::before,

@@ -264,7 +264,7 @@ export const TimelineRows = memo(function TimelineRows({
       continue;
     const mine = m.role === 'user';
     const sent = mine && !!sentId && sentId === m.idempotencyKey;
-    const arriving = sent || (!mine && m.id === replyId);
+    const arriving = sent ? delivery === 'sending' : !mine && m.id === replyId;
     const same =
       !!i &&
       all[i - 1].role === m.role &&
