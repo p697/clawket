@@ -485,6 +485,71 @@ it('binds a computer to current connected Agents without admitting owner RPC or 
   await expect(guest.call('workspace')).rejects.toThrow();
 });
 
+it('scopes reconnect markers to each writable computer visit and visible Agent', async () => {
+  const f = fixture();
+  async function computer(write: boolean) {
+    const key = newKey();
+    const browser = f.guest(key);
+    await f.owner('webComputer', { ticket: ticket('visit', key), write });
+    return browser.ready;
+  }
+  const workspace = async (visitor: Guest) => (await ask(visitor, 'workspace')) as unknown as Workspace;
+  const a = await computer(true);
+  const b = await computer(true);
+  const locked = await computer(false);
+  const limited = await f.visit(true);
+  const view = await workspace(a);
+  const epoch = view.agents[0].epoch;
+  expect(Number.isSafeInteger(epoch)).toBe(true);
+  expect(view.connections).toBeUndefined();
+  expect((await workspace(locked)).agents[0].epoch).toBeUndefined();
+  expect((await workspace(limited.client)).agents[0].epoch).toBeUndefined();
+  expect((await workspace(b)).agents[0].epoch).not.toBe(epoch);
+  expect((await b.call('history', { ...f.thread, epoch })).status).toBe(403);
+  f.chat.disconnected('other');
+  expect((await workspace(a)).agents[0].epoch).toBe(epoch);
+  expect((await a.call('history', { ...f.thread, epoch })).status).toBe(200);
+  f.chat.disconnected('codex');
+  const previous = { ...f.thread, epoch, nonce: randomUUID(), text: 'earlier draft' };
+  expect((await a.call('send', previous)).status).toBe(403);
+  expect(f.calls).not.toContain('chat.send');
+  const current = (await workspace(a)).agents[0].epoch;
+  expect(current).not.toBe(epoch);
+  expect((await a.call('history', { ...f.thread, epoch: current })).status).toBe(200);
+  expect((await a.call('history', f.thread)).status).toBe(200);
+});
+
+it('refuses an old queue action or receipt after the same visible conversation reconnects', async () => {
+  const f = fixture();
+  const call = f.host.call;
+  const queued: string[] = [];
+  f.host.call = async (id, op, params) => {
+    if (op === 'health') return { sessionQueue: 1 };
+    if (op === 'sessions.list') return [{
+      key: f.thread.key, source: 'native', canContinue: false, canQueue: true, continuationBlockedReason: 'in_use',
+    }];
+    if (op === 'chat.queue' || op === 'chat.queueReceipt') {
+      queued.push(op);
+      return { status: 'queued' };
+    }
+    return call(id, op, params);
+  };
+  const key = newKey();
+  const browser = f.guest(key);
+  await f.owner('webComputer', { ticket: ticket('visit', key), write: true });
+  const guest = await browser.ready;
+  const read = async () => (await ask(guest, 'workspace')) as unknown as Workspace;
+  const epoch = (await read()).agents[0].epoch;
+  const old = { ...f.thread, epoch, nonce: randomUUID(), text: 'queue once' };
+  expect((await ask(guest, 'queue', old)).status).toBe('queued');
+  expect((await read()).agents[0].epoch).toBe(epoch);
+  f.chat.disconnected('codex');
+  expect((await guest.call('receipt', { ...old, queue: true })).status).toBe(403);
+  expect((await guest.call('queue', { ...old, nonce: randomUUID() })).status).toBe(403);
+  expect((await read()).agents[0].epoch).not.toBe(epoch);
+  expect(queued).toEqual(['chat.queue']);
+});
+
 it('keeps an ordinary limited visit unable to request future access', async () => {
   const {client} = await fixture().visit(true);
   for (const op of ['remember','webComputer','desktop.follow','desktop.invite']) {

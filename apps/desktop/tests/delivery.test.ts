@@ -18,6 +18,38 @@ function pending(queue = false, next = 'next') {
 }
 
 describe('replacement conversations at the same address', () => {
+  it('keeps a delayed queue receipt on its original connection while editing the next draft', () => {
+    const drafts = new Drafts();
+    drafts.set('a', { text: 'queue once', epoch: 1, source: 'chat' });
+    const first = drafts.begin('a', true, undefined, 'chat', 1)!;
+    const editing = editDraft(drafts.get('a')!, { text: 'keep me' }, 2, 'chat');
+    expect(editing).toMatchObject({ epoch: 1, source: 'chat', pending: true, echo: first });
+    drafts.set('a', editing);
+    drafts.settle('a', first.nonce, 'queued');
+    const next = scopedDraft(drafts.get('a')!, 'queue', 2, 'chat');
+    expect(next).toEqual({ text: 'keep me', epoch: 1, source: 'chat' });
+    expect(changedSource(next, 2, 'chat')).toBe(false);
+    drafts.set('a', next);
+    const second = drafts.begin('a', true, undefined, 'chat', 2)!;
+    drafts.settle('a', first.nonce, 'queued');
+    expect(drafts.get('a')).toMatchObject({ epoch: 2, pending: true, echo: second });
+  });
+
+  it('never checks an unknown queue submission against a replacement with matching history', async () => {
+    const { drafts, echo, reads } = pending(true);
+    const next = editDraft(drafts.get('a')!, { text: 'edited later' }, 2, 'chat');
+    drafts.set('a', next);
+    const current = () => !changedSource(drafts.get('a')!, 2, 'chat');
+    const receipt = vi.fn(async (): Promise<Receipt> => ({ status: 'queued' }));
+    await drafts.review('a', echo.nonce, { ...reads, current, receipt });
+    expect(receipt).not.toHaveBeenCalled();
+    expect(reads.history).not.toHaveBeenCalled();
+    expect(drafts.get('a')).toMatchObject({ epoch: 1, receipt: 'unknown', echo });
+    drafts.dismiss('a', echo.nonce);
+    expect(current()).toBe(true);
+    expect(drafts.get('a')).toEqual({ text: 'edited later', epoch: 1, source: 'chat' });
+  });
+
   it.each([false, true])('protects the submitted turn separately from the next draft (queue=%s)', (queue) => {
     const { drafts, echo } = pending(queue);
     const original = drafts.get('a')!;
