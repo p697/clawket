@@ -12,7 +12,7 @@ import { updateRunActivities, type RunActivity } from './run-activity';
 import { clearUncertainSends } from '../chat/sendRecovery';
 import { runtimeSettingsStatus } from './runtime-settings-status';
 import { ConnectionWatchers, MAX_WATCHED_CONNECTIONS } from './watchers';
-import { readRosterAgents, type RosterAgents } from './roster-agents';
+import { hasRosterProfiles, readRosterAgents, type RosterAgents } from './roster-agents';
 import type {
   AgentAdapter,
   AgentDescriptor,
@@ -752,7 +752,16 @@ export class ConnectionCoordinator {
   async refreshRoster(reason: 'manual' | 'automatic' = 'manual'): Promise<ReadonlyArray<RosterConnectionGroup>> {
     await this.enqueue(async () => {
       const entry = this.active;
-      if (entry) await this.refreshActiveRoster(entry, reason);
+      if (!entry) return;
+      // The timer can be reading outside this queue and may reuse cached
+      // profiles. Keep reads serial but still honor a pull during that poll.
+      const pending = entry.rosterRefreshInFlight;
+      if (reason === 'manual' && pending && pending !== entry.readyRefresh && hasRosterProfiles(entry.adapter)) {
+        const revision = entry.readyRevision;
+        await pending;
+        if (entry.readyRevision !== revision || this.active !== entry) return;
+      }
+      await this.refreshActiveRoster(entry, reason);
     });
     return this.snapshot.roster;
   }

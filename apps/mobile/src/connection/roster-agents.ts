@@ -7,10 +7,13 @@ export type RosterAgents = Readonly<{
   identities?: Promise<AgentDescriptor[]>;
 }>;
 
-export function readRosterAgents(
-  adapter: AgentAdapter & { listRosterAgents?: (refresh: boolean) => Promise<RosterAgents> },
-  refresh = false,
-): Promise<RosterAgents> {
-  if ('listRosterAgents' in adapter && adapter.listRosterAgents) return adapter.listRosterAgents(refresh);
+export function hasRosterProfiles(
+  adapter: AgentAdapter,
+): adapter is AgentAdapter & { listRosterAgents(refresh: boolean): Promise<RosterAgents> } {
+  return 'listRosterAgents' in adapter && typeof adapter.listRosterAgents === 'function';
+}
+
+export function readRosterAgents(adapter: AgentAdapter, refresh = false): Promise<RosterAgents> {
+  if (hasRosterProfiles(adapter)) return adapter.listRosterAgents(refresh);
   return adapter.listAgents().then(agents => ({ agents }));
 }

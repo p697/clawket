@@ -1997,6 +1997,38 @@ describe('ConnectionCoordinator', () => {
     }
   });
 
+  it.each(['openclaw', 'hermes'] as const)('honors a pull during a %s poll without overlapping catalog reads', async backend => {
+    jest.useFakeTimers();
+    const { coordinator, getAdapter } = await createMaintenanceHarness(backend, {
+      rosterRefreshIntervalMs: 50, hermesProbeIntervalMs: 0,
+    });
+    const pending = deferred<SessionDescriptor[]>();
+    try {
+      await coordinator.start();
+      const adapter = getAdapter();
+      const profiles = jest.fn(async (fresh: boolean) => ({
+        agents: [{ ...agent('alpha'), name: fresh ? 'After pull' : 'Before pull' }],
+      }));
+      if (backend === 'openclaw') Object.assign(adapter, { listRosterAgents: profiles });
+      const sessions = jest.spyOn(adapter, 'listSessions').mockReturnValueOnce(pending.promise);
+      await jest.advanceTimersByTimeAsync(50);
+      const pulled = coordinator.refreshRoster();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(sessions).toHaveBeenCalledTimes(1);
+      pending.resolve([session('alpha', 20)]);
+      await pulled;
+      expect(sessions).toHaveBeenCalledTimes(backend === 'openclaw' ? 2 : 1);
+      if (backend === 'openclaw') {
+        expect(profiles.mock.calls).toEqual([[false], [true]]);
+        expect(coordinator.getSnapshot().roster[0].agents[0].agent.name).toBe('After pull');
+      }
+    } finally {
+      pending.resolve([]);
+      await coordinator.stop();
+      jest.useRealTimers();
+    }
+  });
+
   it('opens a live catalog without waiting for identity details and preserves later session updates', async () => {
     const { coordinator, cache } = await createMaintenanceHarness('openclaw', { rosterRefreshIntervalMs: 0 });
     const pending = deferred<AgentDescriptor[]>();
