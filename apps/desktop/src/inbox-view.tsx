@@ -175,7 +175,7 @@ export function InboxEntry({
   contact,
   recipient,
   query,
-  local,
+  status,
   write,
   pinned,
   unread,
@@ -189,7 +189,7 @@ export function InboxEntry({
   contact: ReturnType<typeof faceName>;
   recipient?: RecipientLabel;
   query: string;
-  local: boolean;
+  status?: string;
   write: boolean;
   pinned: boolean;
   unread: boolean;
@@ -214,8 +214,7 @@ export function InboxEntry({
     const found = literalMatches(query).preview(line);
     return <Highlight match={query}>{found ? found.before + found.hit + found.after : line}</Highlight>;
   };
-  const waiting = needing(t);
-  const running = t.active && !waiting && agent.connected;
+  const running = t.active && !needing(t) && agent.connected;
   const readOnly = !write || t.mode === 'watch';
   return (
     <button className="entry" data-pinned={pinned || undefined} aria-current={current} onClick={open}>
@@ -244,9 +243,9 @@ export function InboxEntry({
         )}
         <span className="line preview">
           <span>
-            {waiting ? (
+            {status ? (
               <em>
-                {agent.machine || !local ? '回原电脑处理' : t.attention === 'input' ? '等你回答' : '待确认'}
+                <Highlight match={query}>{status}</Highlight>
               </em>
             ) : running ? (
               <span className="pulse" role="img" aria-label="进行中" />

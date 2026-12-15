@@ -288,3 +288,52 @@ it('does not create from stale inventory or an unavailable project', async () =>
   expect(get('dialog .choice')?.disabled).toBe(true);
   expect(link.api).not.toHaveBeenCalled();
 });
+
+it('matches only the displayed status in this list, preserving the selected chat', async () => {
+  const row = current.sessions[0];
+  const live: Agent = {
+    ...current, sessions: [
+      { ...row, key: 'ask', title: '签到', attention: 'input' },
+      { ...row, key: 'approval', title: '舞台', attention: 'approval' },
+      { ...row, key: 'sheet', title: '账单', attention: 'error' },
+      { ...row, key: 'run', title: '[OpenClaw conversation] 归档', attention: 'cron_failed' },
+      { ...row, key: 'note', title: '通知', preview: '发送待确认' },
+    ],
+  };
+  const match = async (term: string, title?: string) => {
+    await search(term);
+    expect(Array.from(document.querySelectorAll('.entry strong'), e => e.textContent)).toEqual(title ? [title] : []);
+    if (title) expect(get('.entry .preview mark')?.textContent).toBe(term);
+  };
+  await render([live]);
+  const chosen = get('#chat-title')?.textContent;
+  const summary = () => get('.roster .butler')?.textContent;
+  expect(summary()).toBe('2 个在等你 · 1 个出了问题');
+  await match('等你回答', '签到');
+  expect(summary()).toBe('全部对话 · 2 个在等你 · 1 个出了问题');
+  await match('待确认', '通知');
+  await match('等你确认', '舞台');
+  await match('出了问题', '账单');
+  expect(get('#chat-title')?.textContent).toBe(chosen);
+  link.offline = true;
+  await render([live]);
+  expect(summary()).not.toContain('全部对话');
+  await match('等你确认');
+  await match('出了问题');
+  link.offline = false;
+  await render([{ ...live, sessions: live.sessions.slice(0, 2) }], { local: false, computer: true, write: false });
+  await match('等你确认');
+  await match('回原电脑确认', '舞台');
+  await match('回原电脑回答', '签到');
+  expect(summary()).toBe('全部对话 · 2 个要回原电脑处理');
+  await match('出了问题');
+  const guest = { local: false, computer: true, write: false };
+  await render([{ ...live, sessions: [live.sessions[0], { ...live.sessions[1], attention: undefined }] }], guest);
+  await match('回原电脑确认');
+  await match('回原电脑回答', '签到');
+  expect(summary()).toBe('1 个要回原电脑处理');
+  await render([{ ...live, sessions: [live.sessions[0]] }], guest);
+  expect(get('.roster')).toBeNull();
+  expect(get('#chat-title')?.textContent).toBe('签到');
+  expect(link.api).not.toHaveBeenCalled();
+});

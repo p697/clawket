@@ -47,6 +47,15 @@ it('renders one status line: a reminder when the owner is asked, quiet text othe
   expect(line).toContain('<span>1 个要回原电脑处理</span>');
 });
 
+it('announces the chooser only when clicking will open a list', () => {
+  const roster = agents([{ attention: 'error' }, { attention: 'input' }, { active: true }]);
+  const view = (local: boolean) =>
+    renderToStaticMarkup(createElement(ButlerLine, { state: butler(roster, { local }), open() {} }));
+  expect(view(false)).toContain('aria-haspopup="dialog"');
+  expect(view(false)).toContain('1 个出了问题 · 1 个要回原电脑处理');
+  expect(view(true)).not.toContain('aria-haspopup');
+});
+
 it('renders the notification preference as one switch', () => {
   const on = renderToStaticMarkup(createElement(NotifySwitch, { enabled: true, change() {} }));
   expect(on).toContain('有事时通知我');

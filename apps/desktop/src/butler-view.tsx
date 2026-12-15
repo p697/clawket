@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { CatMark } from './brand';
-import { statusLine, type Butler } from './butler';
+import { needsStatusPicker, statusLine, type Butler } from './butler';
 import type { Workspace } from './model';
 
 // One line above the list: the cat says what the visible Agents are doing.
 // A request this viewer can answer shows it as the attention reminder.
-export function ButlerLine({ state, open }: { state: Butler; open?: () => void }) {
+export function ButlerLine({ state, outside, open }: { state: Butler; outside?: boolean; open?: () => void }) {
   const previous = useRef<ReturnType<typeof statusLine> | undefined>(undefined);
   const [, refresh] = useState(0);
   const line = statusLine(state, previous.current, Date.now());
@@ -26,9 +26,9 @@ export function ButlerLine({ state, open }: { state: Butler; open?: () => void }
   return (
     <div aria-live={urgent ? 'polite' : 'off'} aria-atomic="true">
       {open ? (
-        <button className={className} onClick={open}>
+        <button className={className} onClick={open} aria-haspopup={needsStatusPicker(state) ? 'dialog' : undefined}>
           <CatMark />
-          <span>{line.sentence}</span>
+          <span>{outside && '全部对话 · '}{line.sentence}</span>
           <ChevronRight aria-hidden="true" />
         </button>
       ) : (

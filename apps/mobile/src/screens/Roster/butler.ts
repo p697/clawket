@@ -1,4 +1,5 @@
 import type { Inbox } from './inbox';
+import { needsReview } from '../../chat/inbox-status';
 import type { RosterDisplayRow } from './model';
 
 /**
@@ -44,7 +45,7 @@ export function buildButler(
   const troubled = new Map<string, RosterDisplayRow>();
   for (const row of rows) {
     if (row.locked || row.cached || !connected(row.connectionId)) continue;
-    if (row.attention !== 'error' && row.attention !== 'cron_failed') continue;
+    if (!needsReview(row.attention)) continue;
     const key = scope(row);
     // An Agent that is also waiting for the user is reported once, as waiting.
     if (!waiting.has(key) && !troubled.has(key)) troubled.set(key, row);

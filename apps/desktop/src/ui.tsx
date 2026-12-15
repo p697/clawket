@@ -38,7 +38,7 @@ import { PhonePanel } from './phone-panel';
 import { WebPanel, LinkedPhone } from './web-panel';
 import { Brand, WelcomePanel } from './brand';
 import { AgentChip, AgentFilters, InboxEntry } from './inbox-view';
-import { butler } from './butler';
+import { butler, needsStatusPicker, statusChoices, statusLabels } from './butler';
 import { ButlerLine, NotifySwitch, useOpenRequest } from './butler-view';
 import { ForwardDraft, type Handoff } from './forward-draft';
 import { reviewedSource } from './recipients';
@@ -128,6 +128,7 @@ export function Welcome({ guest, menu, guestDrafts }: { guest?: Guest; menu?: We
 const mainChat = (a: Agent) => a.sessions.find((t) => t.direct === 'main');
 type Modal =
   | 'attention'
+  | 'issues'
   | 'filters'
   | 'others'
   | 'library'
@@ -337,6 +338,7 @@ function Home({
     [agents, local, offline, options.hideRuns, showRuns],
   );
   const lead = cat.lead && sessions.find((t) => identity(t) === cat.lead);
+  const statuses = useMemo(() => statusLabels(cat), [cat]);
   useOpenRequest(local ? data.open : undefined, openFromTray, tick, local ? refresh : undefined);
   const thread = selected
     ? sessions.find((t) => addressOf(t) === selected)
@@ -483,15 +485,21 @@ function Home({
     (t) =>
       (showRuns || matchesAgent(lookup(t), agentFilter)) &&
       (!project || project === projectKey(t)) &&
-      textMatch(t, query),
+      (textMatch(t, query) || statuses.get(identity(t))?.includes(query)),
   );
   const visible = (t: Thread) =>
     !secondary(t) || pinned(t) || thread === t || !!query || needing(t) || !!previewFor(t).drafts.length;
-  const waiting = labelRows.filter((t) => canRespond(t, lookup(t), local && !offline));
+  const statusPanel = cat.waiting ? 'attention' : 'issues';
+  // A newly actionable request or a different grant must never repurpose
+  // an open list of view-only destinations under the user's pointer.
+  const access = JSON.stringify([local, !!data.computer, data.write]);
+  const openedFor = useRef('');
+  const statusRows = modal === statusPanel && openedFor.current === access ? statusChoices(cat, labelRows) : [];
+  const expiredList =
+    (modal === 'attention' && !statusRows.length) || (modal === 'issues' && statusRows.length < 2);
   useEffect(() => {
-    if (modal === 'attention' && !waiting.length) close();
-  }, [modal, waiting.length]);
-  const requestLabel = (t: Thread) => (t.attention === 'input' ? '等你回答' : '等你确认');
+    if (expiredList) close();
+  }, [expiredList]);
   const predicates = [
     visible,
     (t: Thread) => lookup(t).connected && t.active && !needing(t),
@@ -499,6 +507,10 @@ function Home({
   ];
   const result = matches.filter(predicates[filter]);
   const scoped = !!(query || project || agentFilter || showRuns);
+  // Reminders cover the whole grant, even when search or a project hides
+  // the chat that will open. Do not imply a wider scope for ordinary activity.
+  const outside = (scoped || filter !== 0) && statuses.size > 0
+    && result.filter(t => statuses.has(identity(t))).length < statuses.size;
   const emptyTitle = [
     '没有找到对话',
     scoped ? '没有匹配的进行中对话' : '暂时没有进行中的对话',
@@ -597,6 +609,7 @@ function Home({
   }
   function panel(m: Modal) {
     approvalVersion.current = data.connections ?? 0;
+    openedFor.current = access;
     close();
     show(m);
     if (
@@ -1134,8 +1147,9 @@ function Home({
           </div>
           <ButlerLine
             state={cat}
+            outside={outside}
             open={
-              waiting.length > 1 ? () => panel('attention') : lead ? () => go(lead, !!cat.waiting) : undefined
+              needsStatusPicker(cat) ? () => panel(statusPanel) : lead ? () => go(lead, !!cat.waiting) : undefined
             }
           />
           {!!pending.length && (
@@ -1176,7 +1190,7 @@ function Home({
                   contact={contacts.get(t.id)!}
                   recipient={labels.get(t)}
                   query={query}
-                  local={local}
+                  status={statuses.get(mark)}
                   write={local || data.write}
                   pinned={pinned(t)}
                   unread={unread(t)}
@@ -1371,10 +1385,11 @@ function Home({
       )}
       {!modal && warning}
 
-      {modal && (
+      {modal && !expiredList && (
         <Popup
           close={close}
           stable={
+            (modal === 'issues' && statusRows.length > 5) ||
             modal === 'devices' ||
             modal === 'invite' ||
             modal === 'web' ||
@@ -1395,6 +1410,7 @@ function Home({
               web: '在网页上打开',
               forward: '选择目标对话',
               attention: '等你处理的对话',
+              issues: '查看对话状态',
               filters: '排序和筛选',
               nav: '菜单',
               computers: '其他电脑',
@@ -1402,21 +1418,22 @@ function Home({
           }
         >
           <fieldset disabled={working}>
-            {modal === 'attention' && (
+            {(modal === 'attention' || modal === 'issues') && (
               <div className="waitingList">
-                {waiting.map((t) => {
+                {modal === 'issues' && !!cat.elsewhere && <p>待办只能在原电脑上处理。</p>}
+                {statusRows.map(({ thread: t, label }) => {
                   const agent = lookup(t);
                   const contact = contacts.get(t.id)!;
                   const ordinal = labels.get(t)?.ordinal;
                   const title = listTitle(t, agent);
                   const source = title === contact.label ? undefined : contact.label;
                   return (
-                    <button className="choice" key={identity(t)} onClick={() => go(t, true)}>
+                    <button className="choice" key={identity(t)} onClick={() => go(t, modal === 'attention')}>
                       <Avatar agent={agent} />
                       <span className="fill">
                         <ChatTitle title={title} ordinal={ordinal} context={source} />
                         <small>
-                          <span>{requestLabel(t)}</span>
+                          <span>{label}</span>
                           {source && <span>{source}</span>}
                           {t.project?.name && t.project.name !== contact.short && (
                             <span>{t.project.name}</span>

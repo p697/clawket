@@ -8,6 +8,7 @@ import { Companion, type CompanionPose } from '../../components/ui/Companion';
 import { ChevronRight } from '../../components/ui/DirectionalIcon';
 import { triggerLightImpact } from '../../services/haptics';
 import { draftCopy } from '../../chat/draft-copy';
+import { requestKind, waitingLabels } from '../../chat/inbox-status';
 import { useAppTheme } from '../../theme';
 import {
   BorderWidth, FontSize, FontWeight, HitSize, IconSize, LineHeight, Radius, Space, StatusSize,
@@ -66,8 +67,9 @@ export function InboxFilters({
     const { count } = fact;
     const name = inboxAgentName(fact.row);
     if (fact.kind === 'needs_you') {
-      return named
-        ? [name, fact.row.attention === 'input' ? t('Waiting for your answer') : t('Waiting for your approval', { ns: 'chat' })].join(' · ')
+      const kind = requestKind(fact.row.attention);
+      return named && kind
+        ? [name, waitingLabels(t)[kind]].join(' · ')
         : t('{{count}} waiting for you', { count });
     }
     if (fact.kind === 'trouble') return named ? t('{{name}} hit a snag', { name }) : t('{{count}} hit a snag', { count });
