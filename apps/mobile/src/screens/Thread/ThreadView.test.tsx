@@ -4235,9 +4235,108 @@ it('preserves the native draft and timeline while entering and leaving full-scre
   expect(view.getByTestId('thread-screen-timeline', { includeHiddenElements: true })).toBe(timeline);
   expect(view.getByTestId('thread-screen-composer-placeholder', { includeHiddenElements: true }).props.style.height).toBe(172);
   expect(view.queryByTestId('thread-screen-back')).toBeNull();
+  expect(view.getByTestId('thread-screen-composer-recipient').props.accessibilityLabel).toBe('Atlas');
   fireEvent.press(view.getByTestId('thread-screen-composer-collapse'));
   expect(view.getByTestId('thread-screen-composer-input')).toBe(input);
+  expect(view.queryByTestId('thread-screen-composer-recipient')).toBeNull();
   expect(mockScrollToEnd).not.toHaveBeenCalled();
+});
+
+it('keeps both recipient numbers and full accessible names beside the editor controls', () => {
+  const dimensions = jest.spyOn(require('react-native'), 'useWindowDimensions')
+    .mockReturnValue({ width: 320, height: 568, scale: 2, fontScale: 2 });
+  try {
+    const agent = 'Artwork and illustration studio', title = 'Collect banners at the north entrance';
+    const props = createProps({
+      input: 'First\nSecond\nThird', agentPlatform: 'codex', agentName: 'Codex · ' + agent, agentNumber: 2,
+      isMainSession: false, sessionTitle: title, sessionNumber: 12, projectName: '/private/work',
+      connectionLabel: 'Private device', sessionKey: 'private-route',
+    });
+    const view = render(<ThreadView {...props} />);
+    const input = view.getByTestId('thread-screen-composer-input');
+    fireEvent.press(view.getByTestId('thread-screen-composer-expand'));
+    const recipient = () => view.getByTestId('thread-screen-composer-recipient');
+    expect(recipient().props.accessibilityLabel).toBe(title + ' #12, ' + agent + ' #2');
+    for (const text of [title, agent]) {
+      const name = within(recipient()).getByText(text);
+      expect(name.props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'middle' });
+      expect(flattenStyle(name.props.style).flexShrink).toBe(1);
+      expect(Number(flattenStyle(name.props.style).lineHeight) * name.props.maxFontSizeMultiplier * 2)
+        .toBeLessThanOrEqual(ControlSize.floatingButton);
+    }
+    for (const suffix of ['#12', '#2']) {
+      expect(flattenStyle(within(recipient()).getByText(suffix).props.style).flexShrink).toBe(0);
+    }
+    for (const action of ['collapse', 'hide-keyboard']) {
+      const control = view.getByTestId('thread-screen-composer-' + action);
+      expect(flattenStyle(control.props.style)).toMatchObject({ width: ControlSize.floatingButton, height: ControlSize.floatingButton });
+    }
+    view.rerender(<ThreadView {...props} isRunning agentName="Kite" sessionTitle="Banners" sessionNumber={undefined} />);
+    expect(recipient().props.accessibilityLabel).toBe('Banners, Kite #2');
+    expect(view.getByTestId('thread-screen-composer-input')).toBe(input);
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(props.onChangeInput).not.toHaveBeenCalled();
+  } finally {
+    dimensions.mockRestore();
+  }
+});
+
+it('omits paths and routing keys from the expanded draft heading', () => {
+  const props = createProps({
+    input: 'First\nSecond\nThird', agentPlatform: 'codex', agentName: 'Codex · /private/mount',
+    isMainSession: false, sessionTitle: 'C:\\Users\\private', sessionKey: 'private-route',
+  });
+  const view = render(<ThreadView {...props} />);
+  fireEvent.press(view.getByTestId('thread-screen-composer-expand'));
+  const heading = () => view.getByTestId('thread-screen-composer-recipient').props.accessibilityLabel;
+  expect(heading()).toBe('Session, Codex');
+  view.rerender(<ThreadView {...props} sessionTitle={props.sessionKey} />);
+  expect(heading()).toBe('New session, Codex');
+  view.rerender(<ThreadView {...props} isMainSession agentName="Kite" agentNumber={1} sessionNumber={2} />);
+  expect(heading()).toBe('Main session #2, Kite #1');
+});
+
+it('retires full-screen editing when the same session key opens on another connection', () => {
+  const first = createProps({ historyScope: 'first', input: 'Atlas\nNorth\nGate' });
+  const second = createProps({ historyScope: 'second', agentName: 'Kite', input: 'Kite\nSouth\nGate' });
+  const view = render(<ThreadView {...first} />);
+  const expand = () => fireEvent.press(view.getByTestId('thread-screen-composer-expand'));
+  const heading = () => view.queryByTestId('thread-screen-composer-recipient');
+  expand();
+  expect(heading()?.props.accessibilityLabel).toBe('Atlas');
+  view.rerender(<ThreadView {...second} />);
+  expect(heading()).toBeNull();
+  expect(view.getByTestId('thread-screen-composer-input').props.defaultValue).toBe(second.input);
+  expand();
+  expect(heading()?.props.accessibilityLabel).toBe('Kite');
+  view.rerender(<ThreadView {...first} />);
+  expect(heading()).toBeNull();
+  expect(view.getByTestId('thread-screen-composer-input').props.defaultValue).toBe(first.input);
+  for (const props of [first, second]) {
+    expect(props.onChangeInput).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+  }
+});
+
+it.each(['locked', 'read-only', 'preview'])('restores Back when an expanded chat becomes %s', mode => {
+  const props = createProps({ input: 'First\nSecond\nThird', capabilities: { ...CAPABILITY_MATRIX.hermes } });
+  const view = render(<ThreadView {...props} />);
+  fireEvent.press(view.getByTestId('thread-screen-composer-expand'));
+  view.rerender(<ThreadView {...props} state={{ kind: 'reconnecting' }} />);
+  expect(view.getByTestId('thread-screen-composer-recipient')).toBeTruthy();
+  expect(view.getByTestId('thread-screen-composer-primary').props.accessibilityState.disabled).toBe(true);
+  const restricted: Partial<ThreadViewProps> = mode === 'locked' ? { state: { kind: 'locked' } }
+    : mode === 'read-only' ? { capabilities: { ...props.capabilities, chat: false }, readOnlyFooter: <></> }
+    : { sessionPreview: { hasHiddenHistory: true, onUpgrade: jest.fn(), onMain: jest.fn(), mainLabel: 'Main session' } };
+  view.rerender(<ThreadView {...props} {...restricted} />);
+  expect(view.queryByTestId('thread-screen-composer')).toBeNull();
+  fireEvent.press(view.getByTestId('thread-screen-back'));
+  expect(props.onBack).toHaveBeenCalledTimes(1);
+  view.rerender(<ThreadView {...props} />);
+  expect(view.queryByTestId('thread-screen-composer-recipient')).toBeNull();
+  expect(view.getByTestId('thread-screen-composer-input').props.defaultValue).toBe(props.input);
+  expect(props.onSend).not.toHaveBeenCalled();
+  expect(props.onChangeInput).not.toHaveBeenCalled();
 });
 
 it('follows keyboard and composer size changes only when the reader was at the bottom', () => {

@@ -1,5 +1,6 @@
 import { ArtifactProvider, ArtifactAttachments } from '../../components/chat/ArtifactAttachments';
 import { numberedAgent } from '../../chat/rosterLabels';
+import { quoteSource } from '../../chat/messageQuote';
 import { AndroidChatKeyboardAvoider } from '../../components/chat/AndroidChatKeyboardAvoider';
 import { isIncomingParticipant, messageSenderLabel } from '../../chat/messageAttribution';
 import { originalRunUserIndex, validTurnIdentity, type RunWorkIdentity } from '../../chat/turnIdentity';
@@ -595,13 +596,22 @@ export function ThreadView({
     identity: { agentId, name: agentName, emoji: agentEmoji, avatarUrl: agentAvatarUrl, platform: agentPlatform, showAvatar: showAgentAvatar || hasParticipants, showRoleLabel: hasParticipants },
   }), [chatAppearance, chatFontSize, locale, agentId, agentName, agentEmoji, agentAvatarUrl, agentPlatform, showAgentAvatar, hasParticipants]);
   const reduceMotion = useReducedMotion();
-  const [composerExpanded, setComposerExpanded] = useState(false);
+  const displayScope = JSON.stringify([historyScope ?? '', agentId, sessionKey]);
+  const locked = state.kind === 'locked';
+  // A scheduled run's transcript is read, not continued.
+  const isCronSession = Boolean(sessionKey?.includes(':cron:'));
+  const showComposer = !locked && !sessionPreview && capabilities.chat && !isCronSession;
+  const [expandedScope, setExpandedScope] = useState<string | null>(null);
+  const composerExpanded = showComposer && expandedScope === displayScope;
   const compactComposerHeight = useRef(0);
-  useEffect(() => { setComposerExpanded(false); }, [sessionKey]);
+  // Restore access to the underlying chat in the same render that retires its editor.
+  useLayoutEffect(() => {
+    if (expandedScope && !composerExpanded) setExpandedScope(null);
+  }, [composerExpanded, expandedScope]);
   useEffect(() => {
     if (!composerExpanded) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setComposerExpanded(false);
+      setExpandedScope(null);
       return true;
     });
     return () => subscription.remove();
@@ -670,9 +680,6 @@ export function ThreadView({
   const loaderMessage = useRef('');
   if (loaderActive) loaderMessage.current = state.kind === 'reconnecting' ? t('Reconnecting…') : connectingLabel ?? copy.loadingHistory;
 
-  const locked = state.kind === 'locked';
-  // A scheduled run's transcript is read, not continued: the header names it and the composer stays away.
-  const isCronSession = Boolean(sessionKey?.includes(':cron:'));
   const untitledSession = sessionTitle === sessionKey;
   const cronName = isCronSession && !untitledSession ? cronSessionName(sessionTitle) : '';
   const cronTitle = cronName ? t('Scheduled task: {{name}}', { name: cronName }) : t('Scheduled task');
@@ -683,6 +690,16 @@ export function ThreadView({
     isMainSession,
   );
   const agentLabel = numberedAgent(headerParts.agent, agentNumber);
+  // The full-screen editor covers the chat header. Keep the destination visible
+  // without reusing its live status, machine label or project path.
+  const editorRecipient = composerExpanded ? {
+    agent: quoteSource(headerParts.agent, sessionKey ?? '', productFaceBrand(agentPlatform) ?? t('Agent')),
+    agentNumber,
+    session: headerParts.session || sessionNumber
+      ? quoteSource(headerParts.session ?? undefined, sessionKey ?? '', isMainSession ? t('Main session') : t('Session'))
+      : undefined,
+    sessionNumber,
+  } : undefined;
   const headerName = surfaces.plainMono
     ? headerParts.session || (sessionNumber ? headerParts.agent : agentLabel)
     : fitThreadHeaderName({ ...headerParts, agent: agentLabel }, headerNameLine.width, headerNameLine.fontSize);
@@ -739,7 +756,6 @@ export function ThreadView({
     return () => clearInterval(timer);
   }, []);
   // Native guidance stays inside its original execution, including partial pages.
-  const displayScope = JSON.stringify([historyScope ?? '', agentId, sessionKey]);
   const connectionDown = state.kind === 'offline' || state.kind === 'reconnecting';
   const reportedWork = runWorkIdentity && runWorkIdentity.sessionKey === sessionKey && validTurnIdentity(runWorkIdentity.turnId)
     && validTurnIdentity(runWorkIdentity.inputMessageId) ? runWorkIdentity : undefined;
@@ -1893,7 +1909,7 @@ export function ThreadView({
           onMain={sessionPreview.onMain} mainLabel={sessionPreview.mainLabel} bottomInset={bottomInset} loading={sessionPreview.loading} />
       </View> : null}
       {!locked && !sessionPreview ? readOnlyFooter : null}
-      {!locked && !sessionPreview && capabilities.chat && !isCronSession ? (
+      {showComposer ? (
         <View
           collapsable={false}
           testID={`${testID}-composer-region`}
@@ -1994,7 +2010,7 @@ export function ThreadView({
             onChangeText={onChangeInput}
             onClear={onClearInput}
             hasQuotedText={Boolean(quotedReply)}
-            onSend={() => { clearMark(); holdComposerForSend(); setWallpaperDrift((step) => step + 1); onSend(); setComposerExpanded(false); }}
+            onSend={() => { clearMark(); holdComposerForSend(); setWallpaperDrift((step) => step + 1); onSend(); setExpandedScope(null); }}
             holdHeight={holdComposerHeight}
             // While the message is still leaving there is no run to stop yet; Stop shows, dimmed.
             onStop={canCancel && (isRunning || !sendInFlight) ? onCancel : undefined}
@@ -2015,7 +2031,8 @@ export function ThreadView({
             hasAttachments={pendingAttachments.length > 0}
             isRunning={isRunning || sendInFlight}
             expanded={composerExpanded}
-            onExpandedChange={setComposerExpanded}
+            editorRecipient={editorRecipient}
+            onExpandedChange={expanded => setExpandedScope(expanded ? displayScope : null)}
             appearance={wallpaperActive ? 'glass' : 'surface'}
             editable
             style={[styles.composer, workspace.constrainContent && workspace.paneWidth !== undefined ? { width: Math.max(0, Math.min(workspace.paneWidth, IPAD_CHAT_MAX_WIDTH) - Space.lg * 2), alignSelf: 'center' } : null]}
