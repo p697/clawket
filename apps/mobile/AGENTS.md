@@ -35,6 +35,8 @@ Use `src/chat/inbox-status.ts` for [live work, requests and issue types](../../d
 
 For [reading a conversation row](../../docs/4.0/desktop-web.md#对话列表), keep `conversationSourceNames` structured through `RosterScreen` so names containing punctuation stay intact.
 
+For [read receipts](../../docs/4.0/desktop-web.md#对话时间与未读), keep the foreground route, active connection and loaded history in scope. Use the coordinator's guarded read for a late preview. Never copy a message body into the session catalog.
+
 The stable iOS RosterController must report its current busy state to the automatic-review safe gate, including while all roster view hosts are hidden. Keep touch cancellation on every host; an already-open task must still block a later Thread-to-Roster review opportunity.
 
 The scanner's local `clawket-reserved-regions` Expo view reads active UIKit division/occlusion frames synchronously in `layoutSubviews`, including empty results and same-bounds changes. Keep new SDK symbols behind the Objective-C compile/runtime guards; older SDKs, older iOS and Catalyst report no regions. Place its observer over the unchanged camera host, never query a shared application window. Scanner controls/cutout use one available rectangle within the existing four-edge safe area; region frames already include margins. Invalidate the measured QR frame on region changes and reject same-size old native positions until measurement matches the current cutout. Do not apply this scanner-specific grouping to continuous chat content or infer regions from device identity/hinge angles.

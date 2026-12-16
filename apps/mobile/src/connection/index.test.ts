@@ -1410,6 +1410,59 @@ describe('ConnectionCoordinator', () => {
     expect(snapshot.roster.find((group) => group.connection.id === 'beta')?.unreadCount).toBe(0);
   });
 
+  it.each(['openclaw', 'hermes'] as const)('catches up a read %s reply without marking the next one', async backend => {
+    const { coordinator, getAdapter } = await createMaintenanceHarness(backend,
+      { rosterRefreshIntervalMs: 0, hermesProbeIntervalMs: 0 });
+    await coordinator.start();
+    try {
+      const adapter = getAdapter();
+      const answer = { ...session('alpha', 35), preview: 'Two entrances' };
+      const list = jest.spyOn(adapter, 'listSessions').mockResolvedValue([answer]);
+      const read = () => coordinator.refreshReadReply(adapter, 'main', answer.key, 35);
+      await coordinator.markSessionOpened(answer, 35);
+      await Promise.all([read(), read()]);
+      expect(list).toHaveBeenCalledTimes(1);
+      const inbox = () => coordinator.getSnapshot().roster[0];
+      expect(inbox().agents[0].sessions[0].preview).toBe(answer.preview);
+      expect(inbox().unreadCount).toBe(0);
+      await read();
+      await coordinator.refreshReadReply(adapter, 'other', answer.key, 36);
+      await coordinator.refreshReadReply(adapter, 'main', 'another conversation', 36);
+      expect(list).toHaveBeenCalledTimes(1);
+      list.mockResolvedValue([{ ...answer, updatedAt: 42, preview: 'New after leaving' }]);
+      await coordinator.refreshRoster('automatic');
+      expect(inbox().unreadCount).toBe(1);
+      expect(inbox().agents[0].sessions[0].preview).toBe('New after leaving');
+      await read();
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(inbox().unreadCount).toBe(1);
+    } finally {
+      await coordinator.stop();
+    }
+  });
+
+  it('never follows a read reply into another connection or the background', async () => {
+    const { coordinator } = await createHarness();
+    await coordinator.start();
+    try {
+      const adapter = coordinator.getAdapter('alpha')!;
+      const list = jest.spyOn(adapter, 'listSessions');
+      const read = () => coordinator.refreshReadReply(adapter, 'main', 'agent:main:main', 35);
+      coordinator.setAppActive(false);
+      await read();
+      expect(list).not.toHaveBeenCalled();
+      coordinator.setAppActive(true);
+      await coordinator.activate('beta');
+      const next = jest.spyOn(coordinator.getAdapter('beta')!, 'listSessions');
+      list.mockClear();
+      await read();
+      expect(list).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    } finally {
+      await coordinator.stop();
+    }
+  });
+
   it('keeps external-store snapshots stable between publications', async () => {
     const harness = await createHarness();
     const before = harness.coordinator.getSnapshot();
