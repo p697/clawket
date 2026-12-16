@@ -235,6 +235,7 @@
   "Collapse editor": "편집기 축소",
   "Draft": "임시 저장",
   "Drafts": "임시 저장",
+  "Only online chats you can write in are shown. To check another chat for drafts, open it from “{{tab}}”.": "현재 연결되어 있고 메시지를 작성할 수 있는 대화만 표시됩니다. 다른 대화의 임시 저장 메시지는 ‘{{tab}}’에서 해당 대화를 열어 확인하세요.",
   "Continue writing": "이어서 작성",
   "Draft message": "메시지 작성",
   "Hide keyboard": "키보드 숨기기",

@@ -235,6 +235,7 @@
   "Collapse editor": "ย่อตัวแก้ไข",
   "Draft": "ฉบับร่าง",
   "Drafts": "ฉบับร่าง",
+  "Only online chats you can write in are shown. To check another chat for drafts, open it from “{{tab}}”.": "แสดงเฉพาะแชตที่ออนไลน์และคุณเขียนข้อความได้ หากต้องการดูฉบับร่างในแชตอื่น ให้เปิดแชตนั้นจาก “{{tab}}”",
   "Continue writing": "เขียนต่อ",
   "Draft message": "ข้อความร่าง",
   "Hide keyboard": "ซ่อนแป้นพิมพ์",

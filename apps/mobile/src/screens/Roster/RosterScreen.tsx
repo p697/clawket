@@ -748,6 +748,13 @@ export function RosterView({
               />
             </>
           )}
+          ListFooterComponent={tab === 'drafts' && filters?.inbox.chats.some(row => row.cached && !row.locked) ? (
+            <Text testID="inbox-draft-scope" style={[styles.emptyText, styles.draftScope, { color: theme.colors.inkSecondary }]}>
+              {t('Only online chats you can write in are shown. To check another chat for drafts, open it from “{{tab}}”.', {
+                ns: 'chat', tab: t('All'),
+              })}
+            </Text>
+          ) : null}
           ListEmptyComponent={(
             <Text testID="roster-empty" style={[styles.emptyText, { color: theme.colors.inkSecondary }]}>
               {tab === 'needs' ? t('No requests to display') : tab === 'working' ? t('No active chats to display')
@@ -1270,6 +1277,9 @@ const styles = StyleSheet.create({
   },
   emptyContent: {
     justifyContent: 'center',
+  },
+  draftScope: {
+    paddingVertical: Space.md,
   },
   banners: {
     gap: Space.sm,

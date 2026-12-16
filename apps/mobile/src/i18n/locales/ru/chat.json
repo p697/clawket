@@ -235,6 +235,7 @@
   "Collapse editor": "Свернуть редактор",
   "Draft": "Черновик",
   "Drafts": "Черновики",
+  "Only online chats you can write in are shown. To check another chat for drafts, open it from “{{tab}}”.": "Здесь видны только чаты, которые сейчас подключены и в которых можно писать. Чтобы найти черновик в другом чате, откройте его в разделе «{{tab}}».",
   "Continue writing": "Продолжить ввод",
   "Draft message": "Черновик",
   "Hide keyboard": "Скрыть клавиатуру",

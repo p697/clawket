@@ -474,6 +474,7 @@ describe('RosterScreen', () => {
     expect(view.getByText('继续编辑')).toBeTruthy();
     expect(view.getByTestId(mine).props.accessibilityLabel).toContain('草稿');
     expect(view.getAllByTestId(/-draft$/)).toHaveLength(1);
+    expect(view.queryByTestId('inbox-draft-scope')).toBeNull();
     await act(async () => { await composerDraftStorage.setComposerDraft('main', 'approval', 'private note', 'live'); });
     expect(view.getByText('草稿 2')).toBeTruthy();
     expect(view.queryByText('private note')).toBeNull();
@@ -486,7 +487,9 @@ describe('RosterScreen', () => {
     expect(view.queryByText('Unchanged')).toBeNull();
     expect(view.getByText('Approval')).toBeTruthy();
     expect(view.getByText('Draft here')).toBeTruthy();
+    expect(view.getByTestId('inbox-draft-scope')).toBeTruthy();
     fireEvent.press(view.getByTestId('inbox-drafts'));
+    expect(view.queryByTestId('inbox-draft-scope')).toBeNull();
     expect(view.getByText('Unchanged')).toBeTruthy();
     fireEvent.press(view.getByTestId('inbox-drafts'));
     await act(async () => {
@@ -534,6 +537,26 @@ describe('RosterScreen', () => {
     expect(screen.onOpenRow).toHaveBeenCalledTimes(1);
   });
 
+  it('explains a visible cached connection without inferring or reading a draft there', async () => {
+    mockRoster = [group('live'), group('cached', 'cache')];
+    mockConnections = snapshot({ activeAdapter: { connection: connection('live'), state: 'ready',
+      capabilities: { chat: true, agentQuestions: true } } as unknown as ConnectionRuntimeSnapshot['activeAdapter'] });
+    jest.mocked(AsyncStorage.getAllKeys).mockResolvedValueOnce([
+      composerDraftStorage._draftKey('main', 'agent:main:main', 'live'),
+    ]);
+    const screen = props({ isPro: true, canAccessAgent: () => true });
+    const view = render(<RosterScreen {...screen} />);
+    await waitFor(() => expect(view.getByTestId('inbox-drafts')).toBeTruthy());
+    fireEvent.press(view.getByTestId('inbox-drafts'));
+    expect(view.getByTestId('inbox-draft-scope')).toBeTruthy();
+    expect(view.getAllByTestId(/-draft$/)).toHaveLength(1);
+    view.rerender(<RosterScreen {...screen} canAccessAgent={id => id === 'live'} />);
+    expect(view.getByTestId('inbox-drafts').props.accessibilityState.selected).toBe(true);
+    expect(view.queryByTestId('inbox-draft-scope')).toBeNull();
+    expect(screen.onOpenRow).not.toHaveBeenCalled();
+    expect(mockProbeActive).not.toHaveBeenCalled();
+  });
+
   it('hides drafts immediately when access, the connection, or the selected Agent changes', async () => {
     const activeAdapter = { connection: connection('live'), state: 'ready',
       capabilities: { chat: true } } as unknown as ConnectionRuntimeSnapshot['activeAdapter'];
@@ -545,6 +568,7 @@ describe('RosterScreen', () => {
     const view = render(<RosterScreen {...screen} />);
     await waitFor(() => expect(view.getByTestId('inbox-drafts')).toBeTruthy());
     fireEvent.press(view.getByTestId('inbox-drafts'));
+    expect(view.queryByTestId('inbox-draft-scope')).toBeNull();
     fireEvent.press(view.getByTestId('inbox-agent-0')); // Builder, alphabetically before Main.
     expect(view.queryByTestId('inbox-drafts')).toBeNull();
     expect(view.getByTestId('inbox-chats').props.accessibilityState.selected).toBe(true);
