@@ -143,7 +143,7 @@ import {
   findPendingApprovalTarget,
   isApprovalScanFresh,
   resolveStartupNavigation,
-  reviewedChatStack,
+  firstChatStack,
   type StartupThreadTarget,
 } from './src/navigation/launch-paywall';
 import {
@@ -185,6 +185,7 @@ import {
 } from './src/screens/AccountSettings';
 import { SearchScreen, MessageDetailScreen } from './src/screens/Search';
 import { OpenClawDirectRoute } from './src/screens/Onboarding/OpenClawDirectRoute';
+import { liveRecipient, readyForChat } from './src/connection/pairing/chat-recipient';
 import { OnboardingRoute, type OnboardingConnectedResult } from './src/screens/Onboarding/OnboardingRoute';
 import { publicAppLinks } from './src/config/public';
 import { CLAWKET_GITHUB_REPO_URL } from './src/config/app-links';
@@ -1163,7 +1164,11 @@ function AppContent({
   }), [approvalScanReady, connections.activeState, connections.launchPaywallShownThisProcess,
     permissionsLoading, isPro, pendingApprovalTarget, launchAnnouncement]);
 
-  const completeOnboardingConnection = ({ connectionId, backendKind, reviewedChat }: OnboardingConnectedResult) => {
+  const completeOnboardingConnection = (
+    result: OnboardingConnectedResult,
+    entry?: 'direct',
+  ) => {
+    const { connectionId, backendKind, reviewedChat } = result;
     const runtime = getConnectionRuntime();
     const latest = runtime.getSnapshot();
     const group = latest.roster.find(row => row.connection.id === connectionId);
@@ -1171,11 +1176,14 @@ function AppContent({
       connectionId, from: 'onboarding',
       ...resolveConnectedThreadTarget(backendKind, group?.agents.map(row => row.agent)),
     };
-    // The rendered approval scan and permissions must still cover this exact tap.
-    const stack = reviewedChat && latest === connections && latest.activeConnectionId === connectionId
+    // A direct handshake may name its own live destination. Never infer a
+    // recipient for a desktop ticket which had none when it was reviewed.
+    const recipient = entry === 'direct' && readyForChat(latest, result)
+      ? liveRecipient(latest, result) : reviewedChat;
+    const stack = recipient && latest === connections && latest.activeConnectionId === connectionId
       && navigationReady && !paywallVisible && !announcementPresentation
       && canAccessRosterAgent(connectionId, target.agentId)
-      ? reviewedChatStack(launchState, target, reviewedChat) : undefined;
+      ? firstChatStack(launchState, target, recipient) : undefined;
     setCurrentAgentId(target.agentId);
     setPendingAutoOpen(stack ? null : target);
     if (stack) runtime.markLaunchPaywallShown();
@@ -1732,10 +1740,11 @@ function AppContent({
                     />
   );
 
+  const initialRoute = connections.connections.length > 0 ? 'Roster' : 'Onboarding';
   const renderWorkspace = (rosterViewProps?: RosterViewProps) => (
-              <AdaptiveWorkspace routeName={activeRouteName ?? 'Roster'} selectionKey={threadContext ? `${threadContext.connectionId}:${threadContext.sessionKey}` : undefined} roster={rosterViewProps ? <RosterView {...rosterViewProps} /> : renderRoster(rootNavigationRef, 'sidebar')}>
+              <AdaptiveWorkspace routeName={activeRouteName ?? initialRoute} selectionKey={threadContext ? `${threadContext.connectionId}:${threadContext.sessionKey}` : undefined} roster={rosterViewProps ? <RosterView {...rosterViewProps} /> : renderRoster(rootNavigationRef, 'sidebar')}>
               {(wideRoster) => <RootStack.Navigator
-                initialRouteName={connections.connections.length > 0 ? 'Roster' : 'Onboarding'}
+                initialRouteName={initialRoute}
                 screenOptions={({ route }) => ({
                   headerShown: false,
                   contentStyle: { backgroundColor: theme.colors.canvas,
@@ -1776,8 +1785,8 @@ function AppContent({
                   )}
                 </RootStack.Screen>
                 <RootStack.Screen name="OpenClawDirect">
-                  {(props) => <OpenClawDirectRoute {...props} onConnected={completeOnboardingConnection}
-                    onOpenPaywall={(reason, onContinue) => presentPaywall(reason, onContinue)} />}
+                  {(props) => <OpenClawDirectRoute {...props} onConnected={(result) => completeOnboardingConnection(result, 'direct')}
+                    onOpenPaywall={presentPaywall} />}
                 </RootStack.Screen>
                 <RootStack.Screen name="Roster">
                   {({ navigation }) => wideRoster ? (

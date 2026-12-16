@@ -38,6 +38,8 @@ type Props = Omit<PressableProps, 'children' | 'style'> & {
   size?: ButtonSize;
   icon?: LucideIcon;
   loading?: boolean;
+  /** Use when the label describes the ongoing action. */
+  showLoadingLabel?: boolean;
   haptic?: boolean;
   /** Layout-only override: margin, width, flex, and alignment. */
   style?: StyleProp<ViewStyle>;
@@ -52,6 +54,7 @@ export function Button({
   size = 'md',
   icon: Icon,
   loading = false,
+  showLoadingLabel = false,
   haptic = false,
   disabled = false,
   onPress,
@@ -98,13 +101,14 @@ export function Button({
       ]}
       {...rest}
     >
-      <View style={[styles.content, multiline ? styles.multilineContent : null, loading ? styles.contentHidden : null]}>
-        {Icon ? <Icon size={iconSize} color={contentColor} strokeWidth={2} /> : null}
+      <View style={[styles.content, multiline ? styles.multilineContent : null, loading && !showLoadingLabel ? styles.contentHidden : null]}>
+        {loading && showLoadingLabel ? <ActivityIndicator color={contentColor} />
+          : Icon ? <Icon size={iconSize} color={contentColor} strokeWidth={2} /> : null}
         <Text style={[styles.label, size === 'sm' ? styles.labelSM : size === 'lg' ? styles.labelLG : null, variant === 'text' ? styles.textLabel : null, { color: contentColor }, multiline ? styles.multilineLabel : null, textStyle]} numberOfLines={multiline ? undefined : 1}>
           {label}
         </Text>
       </View>
-      {loading ? <ActivityIndicator color={contentColor} style={styles.spinner} /> : null}
+      {loading && !showLoadingLabel ? <ActivityIndicator color={contentColor} style={styles.spinner} /> : null}
     </Pressable>
   );
 }

@@ -100,7 +100,7 @@ export function OpenClawDirectScreen({ busy, error, onBack, onDraftChanged, onSu
           {error && error !== 'url' && error !== 'credential'
             ? <Banner testID="direct-error" tone="bad" message={messages[error]} /> : null}
           <View ref={reveal.anchorRef} collapsable={false} onLayout={reveal.measureAnchor}>
-            <Button testID="direct-connect" label={busy ? t('Connecting…') : t('Connect')} loading={busy} disabled={busy}
+            <Button testID="direct-connect" label={busy ? t('Connecting…') : t('Connect')} loading={busy} showLoadingLabel multiline
               onPress={submit} />
           </View>
         </FormStep>

@@ -14,7 +14,7 @@ import { FlowHeader, PageIntro } from '../../components/ui/SetupPrimitives';
 import { ThemedSwitch } from '../../components/ui/ThemedSwitch';
 import { connectBackendPairingPayload, getConnectionRuntime, type ConnectionRuntimeSnapshot } from '../../connection';
 import { pairDesktop, type PairOutcome } from '../../connection/pairing/desktop-pairing';
-import { resolveConnectedThreadTarget, type ConnectedThreadTarget } from '../../connection/session-scope';
+import type { ConnectedThreadTarget } from '../../connection/session-scope';
 import { useAppTheme } from '../../theme';
 import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Motion, Space } from '../../theme/tokens';
 import { checkDigits } from '../../web-access/channel';
@@ -23,39 +23,11 @@ import { desktopReviewNames } from '../../web-access/desktop-review';
 import { desktopChoices } from '../../web-access/desktop-ticket';
 import { joinRoom, type Guest } from '../../web-access/guest';
 import type { Choice } from '../../web-access/phone';
+import { liveRecipient, online, readyForChat, type ChatDestination as Target } from '../../connection/pairing/chat-recipient';
 
-type Target = { connectionId: string; backendKind: Choice['backend'] };
 type Progress = PairOutcome | 'connecting';
 const outcomeMarks = { online: CircleCheck, saved: Clock, failed: CircleAlert, connecting: null };
 const reveal = FadeIn.duration(Motion.duration.fast);
-
-function online(snapshot: ConnectionRuntimeSnapshot, { connectionId, backendKind }: Target) {
-  if (snapshot.pausedConnectionIds?.includes(connectionId)
-      || !snapshot.connections.some(connection => connection.id === connectionId && connection.backendKind === backendKind)) return false;
-  if (snapshot.activeConnectionId !== connectionId) {
-    return snapshot.watchedConnections?.some(row => row.connectionId === connectionId) ?? false;
-  }
-  return snapshot.activeState === 'ready' && !snapshot.switching
-    && !snapshot.recovering && !snapshot.recoveryFailed && !snapshot.activePairingRequired
-    && !(snapshot.error?.connectionId === connectionId && snapshot.error.operation === 'connect');
-}
-
-function readyForChat(snapshot: ConnectionRuntimeSnapshot, target: Target) {
-  return snapshot.activeConnectionId === target.connectionId && online(snapshot, target);
-}
-
-// The same destination as the onboarding route, if discovery has already finished.
-// Never wait for the catalog, load a remote portrait, or name someone from a previous pairing.
-function liveRecipient(snapshot: ConnectionRuntimeSnapshot, { connectionId, backendKind }: Target) {
-  const group = snapshot.roster.find(row => row.connection.id === connectionId);
-  if (group?.source !== 'live' || group.connection.backendKind !== backendKind) return;
-  const agents = group.agents.map(row => row.agent);
-  const target = resolveConnectedThreadTarget(backendKind, agents);
-  const matches = agents.filter(agent => agent.agentId === target.agentId);
-  const agent = matches[0];
-  if (matches.length !== 1 || agent.connectionId !== connectionId || !agent.name.trim()) return;
-  return { ...target, name: agent.name.trim(), emoji: agent.emoji };
-}
 
 type Props = {
   pairingKey: string;

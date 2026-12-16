@@ -31,11 +31,23 @@ function Conversation() {
     <Pressable testID="type" onPress={() => setDraft('中文草稿')} />
     <Pressable testID="toggle" onPress={toggleRoster} /></View>;
 }
-const screen = (selectionKey = 'openclaw:main') => <AdaptiveWorkspace routeName="Thread" selectionKey={selectionKey} roster={<Text>Roster</Text>}>
+const screen = (selectionKey = 'openclaw:main', routeName = 'Thread') => <AdaptiveWorkspace routeName={routeName} selectionKey={selectionKey} roster={<Text>Roster</Text>}>
   {() => <Conversation />}
 </AdaptiveWorkspace>;
 
 beforeEach(() => { mockWidth = 1194; mockPlatform = 'ios'; mockInsets = { left: 0, right: 0 }; I18nManager.isRTL = false; mounted.mockClear(); unmounted.mockClear(); });
+it('keeps the sidebar out of setup until the confirmed chat opens in a wide window', () => {
+  const r = render(screen(undefined, 'Onboarding'));
+  expect(r.queryByText('Roster')).toBeNull();
+  r.rerender(screen(undefined, 'OpenClawDirect'));
+  expect(r.queryByText('Roster')).toBeNull();
+  expect(r.getByTestId('pane-width').props.children).toBe(1194);
+  r.rerender(screen());
+  expect(r.getByText('Roster')).toBeTruthy();
+  expect(r.getByTestId('pane-width').props.children).toBe(894);
+  expect(mounted).toHaveBeenCalledTimes(1);
+  expect(unmounted).not.toHaveBeenCalled();
+});
 it('uses Duo inner space for two panes and preserves the draft through folds and inset-only collapse', () => {
   mockWidth = 951;
   mockInsets = { left: 0, right: 84 };

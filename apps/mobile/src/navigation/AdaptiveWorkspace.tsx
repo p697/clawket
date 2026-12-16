@@ -29,7 +29,7 @@ export function AdaptiveWorkspace({ routeName, selectionKey, roster, children }:
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const layout = resolveWorkspaceLayout({ width: usableWidth, fontScale, enabled });
-  const eligible = !['Onboarding', 'Paywall'].includes(routeName);
+  const eligible = !['Onboarding', 'OpenClawDirect', 'Paywall'].includes(routeName);
   const wideRoster = layout.wide && eligible && (routeName === 'Roster' || !collapsed);
   const overlay = layout.canShowRoster && eligible && !layout.wide && drawer && routeName !== 'Roster';
   useEffect(() => { setDrawer(false); }, [routeName, selectionKey, layout.wide, layout.canShowRoster]);

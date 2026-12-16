@@ -307,6 +307,8 @@ For [send recovery](../../docs/4.0/desktop-web.md#发送与重连), use `src/cha
 
 ## OpenClaw advanced direct setup
 
+For the transition into chat, use the same live recipient lookup as desktop pairing and the [first chat launch checks](../../docs/4.0/desktop-connections.md#phone-setup-and-first-chat). Cover handshakes that span multiple renders in `OpenClawDirectRoute.test.tsx` and the wide setup layout in `AdaptiveWorkspace.test.tsx`. Keep the active probe and cancellation guard even when the first add already selected its ready adapter.
+
 Owner decision 2026-10-06: only the selected OpenClaw guide offers the `OpenClawDirect` page for LAN, Tailscale and Custom; script/code Relay pairing stays default. Persist credentials through ConnectionStore, replace auth on retry, capture the saved target before waiting for its handshake, require current Gateway readiness before navigation, and fence cancellation/timeout plus old attempt retirement. Device approval uses the current adapter's explicit pairing event, including when no runtime error exists; discard that flag on resolution, ready or adapter retirement. Native policy comes from the string-loaded `with-openclaw-direct-networking` plugin; rebuild native clients for its Android cleartext and iOS Local Network/private-range ATS settings. Preserve existing saved backend/transport compatibility. Follow the [direct connection form](../../docs/3.0/21-openclaw-direct-connections.md#phone-form) for keyboard order, Token and Password handling, validation and retry. The same document covers network policy and acceptance.
 
 ## Native configuration and dependencies

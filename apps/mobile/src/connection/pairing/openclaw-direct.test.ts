@@ -17,6 +17,53 @@ function runtime(records: Array<{ id: string; backendKind: string; transportKind
 const connect = (r: ReturnType<typeof runtime>, overrides = {}) => connectOpenClawDirect({ runtime: r as never, draft, isCurrent: () => true, onSaved: jest.fn(), ...overrides });
 
 describe('OpenClaw direct connections', () => {
+  function withFirstAdapter(patch: Record<string, unknown> = {}) {
+    const r = runtime();
+    r.addConnection.mockImplementation(async (_input, onSaved) => {
+      const saved = descriptor('new');
+      onSaved?.(saved);
+      Object.assign(r.getSnapshot(), {
+        initialized: true, activeConnectionId: saved.id, connections: [saved], activeState: 'ready',
+        activeAdapter: { connection: saved, state: 'ready' }, ...patch,
+      });
+      return saved;
+    });
+    return r;
+  }
+  it('probes the newly connected first adapter without another activation', async () => {
+    const r = withFirstAdapter();
+    await expect(connect(r)).resolves.toMatchObject({ id: 'new' });
+    expect(r.activate).not.toHaveBeenCalled();
+    expect(r.probeActive).toHaveBeenCalledTimes(1);
+    expect(r.probeActive).toHaveBeenCalledWith(12_000);
+  });
+  it.each([
+    { switching: true }, { recovering: true }, { recoveryFailed: true }, { activePairingRequired: true },
+    { activeConnectionId: 'other' }, { activeState: 'connecting' }, { pausedConnectionIds: ['new'] },
+    { connections: [descriptor('new'), descriptor('other')] }, { error: { operation: 'connect' } },
+    { activeAdapter: null }, { activeAdapter: { connection: descriptor('new'), state: 'connecting' } },
+    { activeAdapter: { connection: descriptor('other'), state: 'ready' } },
+    { activeAdapter: { connection: descriptor('new', 'openclaw', 'relay'), state: 'ready' } },
+    { activeAdapter: { connection: descriptor('new', 'hermes'), state: 'ready' } },
+  ])('still activates before the probe for an unsettled or different adapter %j', async patch => {
+    const r = withFirstAdapter(patch);
+    await connect(r);
+    expect(r.activate).toHaveBeenCalledWith('new');
+    expect(r.activate.mock.invocationCallOrder[0]).toBeLessThan(r.probeActive.mock.invocationCallOrder[0]);
+  });
+  it('keeps the activation step on a retry even when the old record disappeared', async () => {
+    const r = withFirstAdapter();
+    await connect(r, { retryConnectionId: 'removed' });
+    expect(r.activate).toHaveBeenCalledWith('new');
+  });
+  it('retires a first connection abandoned during its probe', async () => {
+    const r = withFirstAdapter();
+    let current = true;
+    r.probeActive.mockImplementation(async () => { current = false; return true; });
+    await expect(connect(r, { isCurrent: () => current })).resolves.toBeNull();
+    expect(r.activate).not.toHaveBeenCalled();
+    expect(r.pauseConnection).toHaveBeenCalledWith('new');
+  });
   it.each([
     ['192.168.1.2:18789', 'ws://192.168.1.2:18789/'],
     ['http://host.local:18789/socket', 'ws://host.local:18789/socket'],

@@ -33,6 +33,31 @@ beforeEach(() => {
   });
 });
 describe('direct setup lifecycle', () => {
+  it('finishes once with the current navigation decision, even if the handshake outlives the initial screen state', async () => {
+    let finish!: () => void;
+    mockConnect.mockImplementationOnce(input => new Promise(resolve => {
+      input.onSaved(saved);
+      finish = () => {
+        mockSnapshot = { ...mockSnapshot, connections: [saved], activeConnectionId: saved.id, activeState: 'ready' };
+        resolve(saved);
+      };
+    }));
+    const before = props() as unknown as React.ComponentProps<typeof OpenClawDirectRoute>;
+    const view = render(<OpenClawDirectRoute {...before} />);
+    act(() => mockProps.onSubmit(draft));
+    const connectingForm = mockProps;
+    const current = jest.fn();
+    view.rerender(<OpenClawDirectRoute {...before} onConnected={current} />);
+    expect(mockProps).toBe(connectingForm);
+    await act(async () => { finish(); });
+    expect(before.onConnected).not.toHaveBeenCalled();
+    expect(current).toHaveBeenCalledWith({ connectionId: saved.id, backendKind: 'openclaw' });
+    expect(mockProps.busy).toBe(true);
+    view.rerender(<OpenClawDirectRoute {...before} />);
+    expect(current).toHaveBeenCalledTimes(1);
+    expect(before.onConnected).not.toHaveBeenCalled();
+  });
+
   it('validates before entitlement or network work, then enters only after a Gateway handshake', async () => {
     const p = props(); render(<OpenClawDirectRoute {...(p as unknown as React.ComponentProps<typeof OpenClawDirectRoute>)} />);
     act(() => mockProps.onSubmit({ ...draft, url: 'ftp://host' }));

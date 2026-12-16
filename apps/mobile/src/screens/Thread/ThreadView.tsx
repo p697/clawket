@@ -748,7 +748,7 @@ export function ThreadView({
     && !keyboardVisible && !composerExpanded && !selectedSkill && !pendingAttachments.length && !input
     && !isRunning && !sendInFlight && !waitingForYou && !questionPending && !sendFailure
     && !onReviewRuntimeSettings && voiceState === 'idle' && !loadingMoreHistory && !historyLoadMoreError
-    && !historyPagingBlocked && !loaderPhase ? onChooseStarter : undefined;
+    && !historyPagingBlocked ? onChooseStarter : undefined;
   const [selectedRun, setSelectedRun] = useState<ThreadRunCard | null>(null);
   const [calendarDay, setCalendarDay] = useState(() => localDayNumber(Date.now()));
   useEffect(() => {
@@ -1812,7 +1812,7 @@ export function ThreadView({
                 ListFooterComponent={timelineFooter}
                 ListHeaderComponent={timelineHeader}
               />
-              {state.kind === 'empty' && timelineItems.length === 0 && !sendInFlight && !isRunning ? (
+              {state.kind === 'empty' && timelineItems.length === 0 && !loaderPhase && !sendInFlight && !isRunning ? (
                 <View
                   testID={`${testID}-empty`}
                   pointerEvents={starter ? 'box-none' : 'none'}

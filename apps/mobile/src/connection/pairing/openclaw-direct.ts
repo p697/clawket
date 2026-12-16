@@ -1,6 +1,7 @@
 import type { ConnectionDescriptor } from '@clawket/agent-protocol';
-import type { ConnectionCoordinator } from '../index';
+import type { ConnectionCoordinator, ConnectionRuntimeSnapshot } from '../index';
 import type { NewConnectionRecord } from '../registry/connection-store';
+import { readyForChat } from './chat-recipient';
 
 export type OpenClawDirectMode = 'local' | 'tailscale' | 'custom';
 export type OpenClawDirectDraft = Readonly<{
@@ -63,6 +64,17 @@ export async function findOpenClawDirectConnection(input: Readonly<{
   return undefined;
 }
 
+// Adding the first connection selects it and waits for reconciliation. When
+// that exact adapter is already ready, selecting it again rereads the secure
+// store and publishes the same roster. Still probe it before leaving setup.
+function firstAdapterReady(snapshot: ConnectionRuntimeSnapshot, saved: ConnectionDescriptor) {
+  const adapter = snapshot.activeAdapter;
+  return snapshot.initialized && snapshot.connections.length === 1 && !snapshot.error
+    && readyForChat(snapshot, { connectionId: saved.id, backendKind: 'openclaw' })
+    && adapter?.state === 'ready' && adapter.connection.id === saved.id
+    && adapter.connection.backendKind === 'openclaw' && adapter.connection.transportKind === saved.transportKind;
+}
+
 /** Retry replaces authentication rather than merging an obsolete token with a new password. */
 export async function connectOpenClawDirect(input: Readonly<{
   runtime: DirectRuntime;
@@ -91,7 +103,9 @@ export async function connectOpenClawDirect(input: Readonly<{
     if (owners.get(connection.id) === owner && runtime.getSnapshot().activeConnectionId === connection.id) await runtime.pauseConnection(connection.id);
   };
   if (!isCurrent() || owners.get(connection.id) !== owner) { await retire(); return null; }
-  await runtime.activate(connection.id);
+  if (existing || input.retryConnectionId || !firstAdapterReady(runtime.getSnapshot(), connection)) {
+    await runtime.activate(connection.id);
+  }
   if (!isCurrent()) { await retire(); return null; }
   await runtime.probeActive(12_000);
   if (!isCurrent()) { await retire(); return null; }
