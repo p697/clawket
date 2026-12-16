@@ -1143,6 +1143,44 @@ describe('project and archive scope chips', () => {
     expect(view.queryByTestId(`session-panel-row-${direct.id}-project`)).toBeNull();
   });
 
+  it('keeps project search native during composition and rejects edits from before clear or reopen', () => {
+    const project = { ...work, name: '中文目录' };
+    const view = render(<SessionPanelView {...scoped({ projects: [project, lab] })} />);
+    const open = () => fireEvent.press(view.getByTestId('codex-project-filter'));
+    const picker = () => view.getByTestId('codex-project-picker');
+    const search = () => within(picker()).getByPlaceholderText('Search projects');
+    open();
+    expect(picker().props.snapPoints).toHaveLength(1);
+    expect(search().props.inSheet).toBe(true);
+    const session = search().props.nativeEditSession;
+    expect(session).toBeDefined();
+    // Compose, cancel and type a second candidate without replacing the native editor.
+    for (const text of ['z', 'zh', 'zhong', '', 'zhong', '中', '中文']) {
+      fireEvent.changeText(search(), text);
+      expect(search().props.value).toBe(text);
+      expect(search().props.nativeEditSession).toBe(session);
+    }
+    expect(view.getByTestId('codex-project-work')).toBeTruthy();
+    expect(view.queryByTestId('codex-project-lab')).toBeNull();
+    const previous = search().props.onChangeText;
+    act(() => search().props.onClear());
+    const cleared = search().props.nativeEditSession;
+    expect(cleared).not.toBe(session);
+    act(() => previous('中文目录'));
+    expect(search().props.value).toBe('');
+    expect(view.getByTestId('codex-project-lab')).toBeTruthy();
+    fireEvent.changeText(search(), 'lab');
+    act(() => previous('中'));
+    expect(search().props.value).toBe('lab');
+    const beforeClose = search().props.onChangeText;
+    fireEvent.press(view.getByTestId('codex-project-lab'));
+    open();
+    expect(search().props.nativeEditSession).not.toBe(cleared);
+    act(() => beforeClose('lab'));
+    expect(search().props.value).toBe('');
+    expect(view.getByTestId('codex-project-work')).toBeTruthy();
+  });
+
   it('keeps duplicate project numbers across reordering, search, selection and archive', async () => {
     const twin = { ...lab, name: work.name };
     const other = { ...operations, project: twin };
