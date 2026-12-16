@@ -1152,6 +1152,12 @@ describe('useChatController message queue', () => {
     expect(result.current.sendFailure).toBe('Not sent · Unable to attach file');
     expect(result.current.sendFailureDetails).toBe('file unavailable');
     expect(result.current.sendReceiptMessageId).toBeUndefined();
+    await typeAndSend(result, 'Separate question');
+    act(() => result.current.queueReview!.cancel());
+    expect(result.current.sendFailure).toBe('Not sent · Unable to attach file');
+    expect(result.current.sendFailureDetails).toBe('file unavailable');
+    expect(adapter.prompt).not.toHaveBeenCalled();
+    act(() => { result.current.setInput(''); });
     act(() => { result.current.editQueuedMessage(result.current.queuedMessages[0].id); });
     expect(result.current.sendFailure).toBeNull();
     expect(result.current.sendFailureDetails).toBeNull();
@@ -1511,6 +1517,40 @@ describe('useChatController message queue', () => {
     expect(result.current.queueHeld).toBe(true);
     expect(result.current.queuedMessages.map(message => message.text)).toEqual(['Bring a map.']);
     expect(result.current.input).toBe('Pack water.');
+    act(() => result.current.queueReview!.cancel());
+    expect(result.current.sendFailure).toBeNull();
+    expect(result.current.heldFailureId).toBeUndefined();
+    expect(result.current.listData[0]).toMatchObject({ text: 'Bring a map.', delivery: 'held' });
+    expect(result.current.input).toBe('Pack water.');
+    expect(adapter.prompt).not.toHaveBeenCalled();
+  });
+
+  it.each(['openclaw', 'hermes'] as const)('%s keeps approved messages serial when reconnect history still reports idle', async backend => {
+    const { result, adapter, handlers, rerender } = renderController(backend);
+    jest.setSystemTime(Date.now() + 4_000);
+    adapter.probe.mockResolvedValueOnce(false);
+    await typeAndSend(result, 'Bring a map.');
+    // A successful reconnect loaded an idle snapshot just before we tapped Send.
+    const idle = { key: SESSION_KEY, messages: [], hasActiveRun: false, requestedAtMs: Date.now() };
+    historyMock.activitySnapshot = idle;
+    rerender(undefined);
+    await typeAndSend(result, 'Pack water.');
+    expect(adapter.prompt).not.toHaveBeenCalled();
+    await act(async () => { result.current.queueReview!.confirm(); });
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'Pack water.' }));
+    // An overlapping older read can also finish after the optimistic row.
+    historyMock.activitySnapshot = { ...idle };
+    rerender(undefined);
+    await flush();
+    expect(result.current.activeRunId).toBe('run-1');
+    expect(result.current.listData[0]).toMatchObject({ text: 'Bring a map.', delivery: 'queued' });
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    finishRun(handlers, 'run-1');
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(2);
+    expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'Bring a map.' }));
   });
 
   it.each(['openclaw', 'hermes'] as const)('%s keeps dictation and attachments intact until one explicit approval', async backend => {

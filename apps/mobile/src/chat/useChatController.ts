@@ -2868,6 +2868,9 @@ export function useChatController({
 
       const claimsActiveRun = !currentRunIdRef.current;
       if (claimsActiveRun) {
+        // Inserting the optimistic row can reapply the last idle history page.
+        // A read started before this dispatch cannot release the next item.
+        lastLiveRunEventRef.current = { key: sessionKey, at: submittedAt };
         submissionScope.reviewRunId = effectiveText.trimStart().startsWith("/") ? null : idempotencyKey;
         setRunAcknowledged(false);
         clearTransientRunPresentation({ preserveCurrentStream: true });
@@ -3206,6 +3209,13 @@ export function useChatController({
       && !sendPreflightInFlightRef.current && !runtimeSettingsPendingRef.current && !runtimeSettingsUnconfirmedRef.current
       && isCurrentAttachmentScope(pendingImages) && queueReviewAccess?.() !== false),
   });
+  // The review already shows the held item. Its previous connection banner
+  // would look like a failure of the draft we leave in place after Cancel.
+  useEffect(() => {
+    if (queueReview && heldFailureId) {
+      setSendFailureMessage(issue => issue === queueIssue ? null : issue);
+    }
+  }, [queueReview, heldFailureId, queueIssue]);
 
   const onSend = useCallback((voiceText?: string, beforeAccept?: () => void) => {
     if (!sendScope.active || sendScopeRef.current !== sendScope || queueReview) return;

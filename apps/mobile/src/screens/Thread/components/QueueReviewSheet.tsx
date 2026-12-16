@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { isImageAttachmentMimeType } from '@clawket/agent-protocol';
 import { useTranslation } from 'react-i18next';
@@ -10,10 +10,13 @@ import { useAppTheme } from '../../../theme';
 import { FontSize, LineHeight, Radius, Space } from '../../../theme/tokens';
 
 const heights = ['64%', '88%'];
+const expanded = ['88%'];
 
 export function QueueReviewSheet({ review }: { review: QueueReview }) {
   const { t } = useTranslation(['chat', 'common']);
   const { theme: { colors } } = useAppTheme();
+  const { height, width, fontScale } = useWindowDimensions();
+  const compact = width < 360 || height < 680 || fontScale > 1.2;
   const [visible, setVisible] = useState(true);
   const decision = useRef<(() => void) | null>(null);
   const choose = (action: () => void) => {
@@ -28,7 +31,7 @@ export function QueueReviewSheet({ review }: { review: QueueReview }) {
     action?.();
   };
   return <Sheet testID="queue-resume" title={t('Send together?')} visible={visible} onAfterClose={afterClose}
-    onClose={cancel} closeAccessibilityLabel={t('Close', { ns: 'common' })} snapPoints={heights}
+    onClose={cancel} closeAccessibilityLabel={t('Close', { ns: 'common' })} snapPoints={compact ? expanded : heights}
     footer={<View style={styles.actions}>
       <Button testID="queue-resume-cancel" style={styles.cancel} variant="secondary" multiline label={t('Cancel', { ns: 'common' })} onPress={cancel} />
       <Button testID="queue-resume-confirm" style={styles.confirm} multiline

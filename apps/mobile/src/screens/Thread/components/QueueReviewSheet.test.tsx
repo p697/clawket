@@ -1,10 +1,12 @@
 import React from 'react';
+import { useWindowDimensions } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { QueueReviewSheet } from './QueueReviewSheet';
 import type { QueueReview } from '../../../chat/useQueueReview';
 
 jest.mock('react-native', () => ({
   Platform: { OS: 'android' }, View: 'View', Text: 'Text', StyleSheet: { create: (style: unknown) => style },
+  useWindowDimensions: jest.fn(() => ({ width: 393, height: 810, fontScale: 1, scale: 2.75 })),
 }));
 jest.mock('../../../components/ui/Sheet', () => ({ Sheet: ({ children, footer, ...props }: any) =>
   require('react').createElement('Sheet', props, children, footer) }));
@@ -42,6 +44,14 @@ it('shows the full messages and file names in dispatch order, hiding local paths
   expect(view.getByText('Send all (2)')).toBeTruthy();
   expect(JSON.stringify(view.toJSON())).not.toMatch(/private|AAAA/);
   expect(review.confirm).not.toHaveBeenCalled();
+});
+
+it('opens expanded on a small phone with large text, keeping both decisions available', () => {
+  jest.mocked(useWindowDimensions).mockReturnValueOnce({ width: 320, height: 640, fontScale: 1.35, scale: 2.75 });
+  const { view, sheet } = fixture();
+  expect(sheet().snapPoints).toEqual(['88%']);
+  expect(view.getByText('Cancel')).toBeTruthy();
+  expect(view.getByText('Send all (2)')).toBeTruthy();
 });
 
 it.each(['cancel', 'confirm', 'back'] as const)('commits only the first decision, once the sheet closes (%s)', choice => {
