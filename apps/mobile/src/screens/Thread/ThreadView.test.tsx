@@ -1764,11 +1764,17 @@ describe('ThreadView', () => {
     const view = render(<ThreadView {...props} />);
     expect(view.getByTestId('thread-screen-history-retry')).toBeTruthy();
     expect(view.getByText('Could not load older messages')).toBeTruthy();
+    const retryLabel = 'Could not load older messages · Retry';
+    expect(view.getByTestId('thread-screen-history-retry').props.accessibilityLabel).toBe(retryLabel);
+    expect(view.getByTestId('thread-screen-timeline').props.refreshControl.props.accessibilityLabel).toBe(retryLabel);
     expect(view.getByTestId('thread-screen-timeline').props.onStartReached).toBeUndefined();
     fireEvent.press(view.getByTestId('thread-screen-history-retry'));
     expect(onRetryHistory).toHaveBeenCalledTimes(1);
     expect(props.onSend).not.toHaveBeenCalled();
     expect(props.onChangeInput).not.toHaveBeenCalled();
+    view.rerender(<ThreadView {...props} loadingMoreHistory />);
+    expect(view.getByTestId('thread-screen-timeline').props.refreshControl.props.accessibilityLabel).toBe('Load earlier messages');
+    expect(view.getByTestId('thread-screen-history-retry').props.accessibilityLabel).toBe(props.copy.loadingHistory);
     view.rerender(<ThreadView {...props} historyLoadMoreError={false} />);
     expect(view.queryByTestId('thread-screen-history-retry')).toBeNull();
     act(() => {
@@ -3053,20 +3059,34 @@ describe('ThreadView', () => {
       const list = view.UNSAFE_getByType(require('@shopify/flash-list').FlashList);
       const input = view.getByTestId('thread-screen-composer-input');
       const refresh = () => view.getByTestId('thread-screen-timeline').props.refreshControl.props;
+      expect(refresh().accessibilityLabel).toBe('Load earlier messages');
       expect(refresh().refreshing).toBe(false);
       view.rerender(<ThreadView {...props} loadingMoreHistory />);
       // Programmatic native refreshing moves iOS's offset; prefetch spins only in the control.
       expect(refresh().refreshing).toBe(false);
+      expect(refresh().accessibilityLabel).toBe('Load earlier messages');
+      expect(view.getByTestId('thread-screen-history-load').props.accessibilityLabel).toBe(props.copy.loadingHistory);
       expect(view.getByTestId('thread-screen-history-load').props.accessibilityState.busy).toBe(true);
       act(() => { refresh().onRefresh(); });
       expect(refresh().refreshing).toBe(true);
+      expect(refresh().accessibilityLabel).toBe(props.copy.loadingHistory);
       expect(refresh().accessibilityState).toEqual({ busy: true });
       expect(props.onLoadMoreHistory).not.toHaveBeenCalled();
       expect(view.queryByTestId('thread-screen-history-more')).toBeNull();
-      expect(view.getByTestId('thread-screen-history-load').props.disabled).toBe(true);
+      const top = Number(flattenStyle(list.props.contentContainerStyle).paddingTop);
+      if (platform === 'android') {
+        expect(view.queryByTestId('thread-screen-history-load')).toBeNull();
+        expect(refresh().progressViewOffset + 64 - 40).toBeGreaterThanOrEqual(top);
+        expect(refresh().progressViewOffset + 64).toBeLessThanOrEqual(top + ControlSize.floatingButton);
+      } else {
+        expect(refresh().progressViewOffset).toBe(top);
+        expect(view.getByTestId('thread-screen-history-load').props.disabled).toBe(true);
+      }
       expect(view.UNSAFE_getByType(require('@shopify/flash-list').FlashList)).toBe(list);
       expect(view.getByTestId('thread-screen-composer-input')).toBe(input);
       view.rerender(<ThreadView {...props} />);
+      expect(refresh().accessibilityLabel).toBe('Load earlier messages');
+      expect(view.getByTestId('thread-screen-history-load').props.accessibilityState.busy).toBe(false);
       act(() => { refresh().onRefresh(); });
       expect(props.onLoadMoreHistory).toHaveBeenCalledTimes(1);
       view.rerender(<ThreadView {...props} onLoadMoreHistory={undefined} />);
@@ -3074,8 +3094,36 @@ describe('ThreadView', () => {
       if (platform === 'android') {
         expect(exhaustedRefresh.props.enabled).toBe(false);
         expect(exhaustedRefresh.props.onRefresh).toBeUndefined();
+        expect(exhaustedRefresh.props.accessibilityLabel).toBe('');
+        expect(exhaustedRefresh.props.accessibilityState).toEqual({ disabled: true, busy: false });
+        expect(exhaustedRefresh.props.importantForAccessibility).toBe('no');
       } else expect(exhaustedRefresh).toBeUndefined();
       expect(view.queryByTestId('thread-screen-history-load')).toBeNull();
+      view.unmount();
+    } finally { Platform.OS = previous; }
+  });
+
+  it('keeps idle Android history silent on a first message and a restricted preview', () => {
+    const { Platform } = require('react-native');
+    const previous = Platform.OS;
+    Platform.OS = 'android';
+    try {
+      const view = render(<ThreadView {...createProps({
+        state: { kind: 'empty' }, messages: [], onLoadMoreHistory: undefined,
+      })} />);
+      const refresh = () => view.getByTestId('thread-screen-timeline').props.refreshControl.props;
+      expect(refresh().enabled).toBe(false);
+      expect(refresh().accessibilityLabel).toBe('');
+      expect(refresh().importantForAccessibility).toBe('no');
+      expect(view.getByText('Start a conversation with Atlas')).toBeTruthy();
+      view.rerender(<ThreadView {...createProps({
+        sessionPreview: { hasHiddenHistory: true, onUpgrade: jest.fn(), onMain: jest.fn() },
+      })} />);
+      expect(refresh().enabled).toBe(false);
+      expect(refresh().onRefresh).toBeUndefined();
+      expect(refresh().accessibilityLabel).toBe('');
+      expect(refresh().importantForAccessibility).toBe('no');
+      expect(view.getByTestId('session-preview-history')).toBeTruthy();
       view.unmount();
     } finally { Platform.OS = previous; }
   });
@@ -3101,6 +3149,10 @@ describe('ThreadView', () => {
         expect(exhausted.props.enabled).toBe(false);
         expect(exhausted.props.refreshing).toBe(false);
         expect(exhausted.props.onRefresh).toBeUndefined();
+        expect(exhausted.props.accessibilityLabel).toBe('');
+        expect(exhausted.props.accessibilityState).toEqual({ disabled: true, busy: false });
+        expect(exhausted.props.importantForAccessibility).toBe('no');
+        expect(view.getByText('Ready to help.')).toBeTruthy();
         expect(view.queryByTestId('thread-screen-history-load')).toBeNull();
         expect(view.UNSAFE_getByType(FlashList)).toBe(list);
         expect(view.getByTestId('thread-screen-composer-input')).toBe(input);
@@ -3110,6 +3162,9 @@ describe('ThreadView', () => {
         const resumed = view.UNSAFE_getByType(FlashList).props.refreshControl;
         expect(resumed.type).toBe(refreshType);
         expect(resumed.props.enabled).toBe(true);
+        expect(resumed.props.accessibilityLabel).toBe('Load earlier messages');
+        expect(resumed.props.importantForAccessibility).toBe('auto');
+        expect(resumed.props.accessibilityState).toEqual({ busy: false });
         expect(resumed.props.onRefresh).toEqual(expect.any(Function));
         expect(view.UNSAFE_getByType(FlashList)).toBe(list);
       } finally {
