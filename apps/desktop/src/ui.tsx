@@ -71,6 +71,7 @@ import './ui.css';
 import './reading.css';
 
 const filters = ['全部', '进行中', '未读'];
+const inRoster = (a: Agent) => a.connected || a.reconnecting;
 const commandKey = /Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl';
 type WebMenu = (data: Workspace) => ReactNode;
 export function Welcome({ guest, menu, guestDrafts }: { guest?: Guest; menu?: WebMenu; guestDrafts?: Drafts }) {
@@ -165,7 +166,7 @@ function ChooseProject({
   filter: string;
   current?: string;
   local: boolean;
-  back: () => void;
+  back?: () => void;
   create: (id?: string) => void;
 }) {
   const [query, edit] = useState('');
@@ -177,10 +178,12 @@ function ChooseProject({
     .filter(({ item }) => item.label.toLowerCase().includes(term));
   return (
     <>
-      <button className="link changeAgent" onClick={back}>
-        <ArrowLeft />
-        更换 Agent
-      </button>
+      {back && (
+        <button className="link changeAgent" onClick={back}>
+          <ArrowLeft />
+          更换 Agent
+        </button>
+      )}
       {agent.projects.length > 6 && (
         <label className="search otherSearch">
           <Search />
@@ -234,7 +237,7 @@ function Home({
   const hostName = machine || (local ? '本机' : '原电脑');
   const [temporaryPins, setTemporaryPins] = useState(new Set<string>());
   const pinned = (t: Thread) => t.pinned === true || temporaryPins.has(identity(t));
-  const rostered = useMemo(() => agents.filter((a) => a.connected || a.reconnecting), [agents]);
+  const rostered = useMemo(() => agents.filter(inRoster), [agents]);
   const contacts = useMemo(
     () => new Map(rostered.map((a) => [a.id, chatName(a, rostered, hostName)])),
     [rostered, hostName],
@@ -291,6 +294,7 @@ function Home({
     }
   }, [data.connections, modal]);
   const navigation = useRef(0);
+  const firstRecipient = useRef('');
   const [composer, focusComposer] = useState<{ key: string; request: number; review: boolean }>();
   const [selected, pick] = useState('');
   const [narrow, open] = useState(false);
@@ -399,7 +403,9 @@ function Home({
     return !!matchingLine(previewFor(t), query);
   }
   const choices = useMemo(() => newChatChoices(rostered), [rostered]);
+  const creationTargets = direct.length + choices.length + availableGateways.length;
   const chosen = choices.find((a) => a.id === which);
+  const choosingProject = chosen?.create && !!chosen.projects.length;
   // Starts from this window or the desktop's automatic connect, shown in
   // place on each Agent. Setup stays until the whole batch has finished.
   const queue = starting.length ? starting : (local && data.connecting) || [];
@@ -607,6 +613,7 @@ function Home({
   }
   function close() {
     navigation.current++;
+    firstRecipient.current = '';
     searchOthers('');
     transfer(undefined);
     setApproval({});
@@ -637,13 +644,7 @@ function Home({
     openedFor.current = access;
     close();
     show(m);
-    if (
-      m === 'create' &&
-      !direct.length &&
-      !availableGateways.length &&
-      choices.length === 1 &&
-      choices[0].projects.length
-    )
+    if (m === 'create' && creationTargets === 1 && choices[0]?.projects.length)
       select(choices[0].id);
     if (m === 'access' || m === 'computers' || m === 'web') {
       sendTo(thread && current?.connected && !current.machine ? identity(thread) : '');
@@ -688,7 +689,18 @@ function Home({
           resolved.delete(id);
           return resolved;
         });
-        if (needsSetup) keepManualSteps(manualStarts(available));
+        if (needsSetup) {
+          keepManualSteps(manualStarts(available));
+          // A first connection can already offer the exact start action in the inbox.
+          // Check the returned inventory, including Agents that connected meanwhile.
+          if (
+            !modal && firstChat && !isGateway(connected) && connected.create && !connected.reconnecting &&
+            !connected.sessions.length && !connected.projects.length && next.agents.filter(inRoster).length === 1
+          ) {
+            firstRecipient.current = id;
+            return;
+          }
+        }
         showAgent(connected);
       } catch (e) {
         if (intent !== navigation.current) return;
@@ -747,6 +759,12 @@ function Home({
   const canStart = canCompose && (!target || choices.includes(target));
   const startLabel = target?.projects.length ? '选择项目' : '开始新对话';
   const targetName = target && contacts.get(target.id)!.label;
+  function focusRecipient(heading: HTMLHeadingElement | null) {
+    if (!heading || !target || firstRecipient.current !== target.id) return;
+    // Only the visible pane can take focus. A held Enter must not start a chat.
+    heading.focus();
+    if (document.activeElement === heading) firstRecipient.current = '';
+  }
   function firstHint() {
     if (target?.issue) return reason(target.issue);
     if (!rostered.length) return '请先在电脑上连接 Agent。';
@@ -755,7 +773,9 @@ function Home({
   const firstStep = firstChat && (
     <div className="empty firstStep">
       {target ? <span aria-hidden="true"><Avatar agent={target} /></span> : <img alt="" src="/cat.svg" />}
-      <h2><bdi>{targetName || (rostered.length ? '还没有对话' : '还没有连接 Agent')}</bdi></h2>
+      <h2 ref={focusRecipient} tabIndex={-1}>
+        <bdi>{targetName || (rostered.length ? '还没有对话' : '还没有连接 Agent')}</bdi>
+      </h2>
       {offline || target?.reconnecting ? (
         <p role="status">正在重新连接…</p>
       ) : canStart ? (
@@ -1431,9 +1451,7 @@ function Home({
             modal === 'invite' ||
             modal === 'web' ||
             modal === 'forward' ||
-            (modal === 'create' &&
-              (direct.length + choices.length + availableGateways.length > 4 ||
-                choices.some((a) => a.projects.length > 6))) ||
+            (modal === 'create' && (creationTargets > 4 || choices.some((a) => a.projects.length > 6))) ||
             longList
           }
           title={
@@ -1973,7 +1991,7 @@ function Home({
                 </div>
               </>
             )}
-            {modal === 'create' && chosen?.create && !!chosen.projects.length && (
+            {modal === 'create' && choosingProject && (
               <ChooseProject
                 key={chosen.id}
                 agent={chosen}
@@ -1981,14 +1999,14 @@ function Home({
                 filter={project}
                 current={thread?.id === chosen.id ? thread.project?.id : undefined}
                 local={local}
-                back={() => {
+                back={creationTargets > 1 ? () => {
                   warn('');
                   select('');
-                }}
+                } : undefined}
                 create={create}
               />
             )}
-            {modal === 'create' && (!chosen?.create || !chosen.projects.length) && (
+            {modal === 'create' && !choosingProject && (
               <>
                 {direct.map((t) => (
                   <div className="directChoice" key={identity(t)}>
@@ -2035,11 +2053,13 @@ function Home({
                     {a.projects.length ? <ChevronRight /> : <Plus />}
                   </button>
                 ))}
-                {local && <button className="secondary" onClick={() => panel('devices')}>
-                  <Plus />
-                  连接其他 Agent
-                </button>}
               </>
+            )}
+            {modal === 'create' && local && (!choosingProject || creationTargets === 1) && (
+              <button className={choosingProject ? 'link connectAnother' : 'secondary'} onClick={() => panel('devices')}>
+                <Plus />
+                连接其他 Agent
+              </button>
             )}
             {modal === 'forward' && handoff && (
               local && !offline && thread && identity(thread) === handoff.source && current?.connected &&
