@@ -60,6 +60,17 @@ export function Popup({
   );
 }
 
+// A visible name and its number live in separate elements so the number
+// survives truncation. A literal search can span both.
+export function splitLabelMatch(name: string, suffix: string, match?: string) {
+  const term = match?.trim();
+  if (!term || !suffix) return [match];
+  const start = literalMatches(term).first(name + suffix);
+  if (start < 0) return [match];
+  const split = Math.max(0, name.length - start);
+  return [term.slice(0, split), term.slice(split)];
+}
+
 // Highlight literal text after Markdown parsing. Query characters never
 // become syntax in the message or executable markup.
 export function Highlight({ children, match }: { children: ReactNode; match?: string }) {

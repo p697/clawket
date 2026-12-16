@@ -29,6 +29,4 @@ export function rosterAgentNumbers(groups: readonly RosterConnectionGroup[]) {
   return (connectionId: string, agentId: string) => labelFor(connectionId, agentId)?.ordinal;
 }
 
-export function numberedAgent(name: string, number?: number): string {
-  return number ? `${name} #${number}` : name;
-}
+export { numberedLabel as numberedAgent } from './recipientLabels';

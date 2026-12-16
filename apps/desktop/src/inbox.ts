@@ -1,6 +1,6 @@
 import { formatPreviewLine } from '../../mobile/src/utils/message-display';
 import { quotedMessage } from '../../mobile/src/chat/messageQuote';
-import { recipientLabels } from '../../mobile/src/chat/recipientLabels';
+import { numberedLabel, recipientLabels } from '../../mobile/src/chat/recipientLabels';
 import { identity, names, type Agent, type Thread } from './model';
 import { draftLines, scopedDraft, type Draft } from './outbox';
 
@@ -67,6 +67,18 @@ export function chatName(a: Agent, siblings: Agent[], hostName: string): ReturnT
   return face.label === names[a.backend] && project
     ? { label: face.label + ' · ' + project, short: project }
     : face;
+}
+
+// Search only names this viewer was given. The compact "Pi #2" form used on
+// the phone refers to the connection, never to a conversation's own number.
+export function contactMatch(query: string, agent: Agent, face?: ReturnType<typeof chatName>) {
+  if (!query || !face) return;
+  if (face.label.toLowerCase().includes(query)) return query;
+  if (!face.ordinal) return;
+  const product = names[agent.backend];
+  const caption = product + ' · ' + face.short;
+  if ([product, caption].some((name) => numberedLabel(name, face.ordinal).toLowerCase().includes(query)))
+    return caption + ' ' + face.ordinal;
 }
 
 // Keep the product menu order and the same ID order used for equal captions.

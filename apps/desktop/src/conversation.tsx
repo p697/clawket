@@ -31,7 +31,8 @@ import { Outline, visibleOutline } from './outline';
 import { ChatFind } from './chat-find';
 import { tableLayout } from './message-table';
 import { bubbleSelector } from './visible-text';
-import { Highlight, Popup } from './elements';
+import { Highlight, Popup, splitLabelMatch } from './elements';
+import { numberedLabel } from '../../mobile/src/chat/recipientLabels';
 import { PendingDelivery, ReplacedDraft } from './delivery';
 import { QuotePreview } from './quote-preview';
 import type { Handoff } from './forward-draft';
@@ -113,16 +114,18 @@ export function ChatTitle({ title, ordinal, match, context, heading }: {
   context?: string;
   heading?: boolean;
 }) {
-  const suffix = ordinal ? ' #' + ordinal : '';
+  const label = numberedLabel(title, ordinal);
+  const suffix = label.slice(title.length);
+  const [nameMatch, numberMatch] = splitLabelMatch(title, suffix, match);
   const Label = heading ? 'h2' : 'strong';
   return (
     <Label
       id={heading ? 'chat-title' : undefined}
       className="chatLabel"
-      title={[title + suffix, context].filter(Boolean).join(' · ')}
+      title={[label, context].filter(Boolean).join(' · ')}
     >
-      <bdi><Highlight match={match}>{title}</Highlight></bdi>
-      {suffix && <span dir="ltr">{suffix}</span>}
+      <bdi><Highlight match={nameMatch}>{title}</Highlight></bdi>
+      {suffix && <span dir="ltr"><Highlight match={numberMatch}>{suffix}</Highlight></span>}
     </Label>
   );
 }

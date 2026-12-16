@@ -1,4 +1,4 @@
-import { recipientLabels, recipientPreview } from './recipientLabels';
+import { numberedLabel, recipientLabels, recipientPreview } from './recipientLabels';
 
 it('only offers the visible preview of otherwise identical conversations', () => {
   const preview = '### **Sunday**\n[8 stalls](https://example.com/internal)';
@@ -12,6 +12,12 @@ const a = { title: 'Field notes', context: 'Codex', key: 'private-a' };
 const b = { title: '  field  NOTES ', context: 'Pi', key: 'private-b' };
 const c = { ...b, key: 'private-c' };
 const labels = (rows: (typeof a)[]) => recipientLabels(rows, t => t.title, t => t.context, t => t.key);
+
+it('uses the same searchable number for chats and Agents only when peers are visible', () => {
+  expect(numberedLabel('Field notes', labels([c, b]).get(c)?.ordinal)).toBe('Field notes #2');
+  expect(numberedLabel('Pi', labels([c, b]).get(c)?.ordinal)).toBe('Pi #2');
+  expect(numberedLabel('Pi', labels([c]).get(c)?.ordinal)).toBe('Pi');
+});
 
 it('keeps unique titles quiet and distinguishes only the repeated ones in the supplied rows', () => {
   const single = { ...a, title: 'Travel' };

@@ -902,7 +902,8 @@ button.butler:not(.attention):hover {
 .entry .matchPreview {
   margin-top: 3px;
 }
-.entry mark {
+.entry mark,
+.otherSession mark {
   background: var(--pale);
   color: var(--ink);
   font-weight: 600;
@@ -2151,10 +2152,18 @@ label.quoteSource > input {
 .forwardDraft .destinations {
   margin-top: 12px;
 }
+.otherSession .fill,
 .destinations .choice .fill,
 .waitingList .choice .fill {
   min-width: 0;
 }
+.otherResults {
+  display: flow-root;
+}
+.otherSession .chatLabel {
+  white-space: nowrap;
+}
+.otherSession .chatLabel,
 .destinations .chatLabel,
 .waitingList .chatLabel {
   font-weight: inherit;

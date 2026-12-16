@@ -3,9 +3,10 @@ import type { RecipientLabel } from '../../mobile/src/chat/recipientLabels';
 import { literalMatches } from '../../mobile/src/chat/text-matches';
 import { ChevronLeft, ChevronRight, CloudOff, LockKeyhole, Pin, X } from 'lucide-react';
 import { Avatar, ChatTitle } from './conversation';
-import { Highlight } from './elements';
+import { Highlight, splitLabelMatch } from './elements';
 import {
   clock,
+  contactMatch,
   draftSnippet,
   faceKey,
   faceName,
@@ -198,6 +199,9 @@ export function InboxEntry({
   const title = listTitle(t, agent);
   const context = contact.ordinal ? names[agent.backend] + ' · ' + contact.short : recipient?.text;
   const hint = contact.ordinal ? contact.label : context;
+  const [nameMatch, numberMatch] = splitLabelMatch(
+    context || '', contact.ordinal ? ' ' + contact.ordinal : '', contactMatch(query, agent, contact) || query,
+  );
   const {
     drafts: [draft],
     message,
@@ -221,8 +225,8 @@ export function InboxEntry({
           <ChatTitle title={title} ordinal={recipient?.ordinal} match={query} context={hint} />
           {context && (
             <small className="recipient" title={hint}>
-              <span><Highlight match={query}>{context}</Highlight></span>
-              {contact.ordinal}
+              <span><Highlight match={nameMatch}>{context}</Highlight></span>
+              {contact.ordinal && <Highlight match={numberMatch}>{String(contact.ordinal)}</Highlight>}
             </small>
           )}
           {readOnly && <LockKeyhole aria-label="只读" className="watch" />}

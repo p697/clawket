@@ -18,8 +18,11 @@ vi.mock('../src/conversation', async (original) => {
   const view = await original<typeof import('../src/conversation')>();
   return {
     ...view,
-    Conversation: ({ thread, ordinal }: { thread: Thread; ordinal?: number }) => (
-      <view.ChatTitle heading title={thread.title} ordinal={ordinal} />
+    Conversation: ({ thread, ordinal, switchChat }: { thread: Thread; ordinal?: number; switchChat?: () => void }) => (
+      <>
+        <view.ChatTitle heading title={thread.title} ordinal={ordinal} />
+        {thread.direct === 'main' && <button className="others" onClick={switchChat}>其他会话</button>}
+      </>
     ),
   };
 });
@@ -52,6 +55,11 @@ const render = async (agents: Agent[], options: Partial<Workspace> = {}) => act(
   root.render(<Welcome />);
 });
 const items = () => Array.from(document.querySelectorAll('dialog .choice bdi'), (el) => el.textContent);
+const search = async (term: string, selector = '.roster input[type=search]') => act(async () => {
+  const field = document.querySelector<HTMLInputElement>(selector)!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, term);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+});
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -144,6 +152,63 @@ it('keeps the same conversation number and a separate connection number on refre
   expect(link.api).not.toHaveBeenCalled();
 });
 
+it('finds visible connection and chat numbers independently without searching identifiers or paths', async () => {
+  const first = { ...current.sessions[0], title: '周五排期', id: a.id, key: 'first', preview: '木雕' };
+  const second = { ...first, key: 'second', preview: '陶瓷' };
+  const peer = { ...first, id: b.id, preview: '绘画' };
+  await render([{ ...b, sessions: [peer] }, { ...a, sessions: [second, first] }]);
+  for (const query of ['Pi #2', 'pi · 海报 2', '海报 2', '海报 #2', 'Pi · 海报 #2']) {
+    await search(query);
+    expect(document.querySelectorAll('.entry')).toHaveLength(1);
+    expect(get('.entry .preview')?.textContent).toBe('绘画');
+    expect(get('.entry .recipient mark')?.textContent).toBeTruthy();
+  }
+  await search('周五排期 #2');
+  expect(document.querySelectorAll('.entry')).toHaveLength(1);
+  expect(get('.entry .preview')?.textContent).toBe('陶瓷');
+  expect(get('.entry .chatLabel > span mark')?.textContent).toBe('#2');
+  expect(get('.entry .recipient')?.title).toBe('Pi · 海报 1');
+  for (const hidden of ['private', 'pi:b', 'second']) {
+    await search(hidden);
+    expect(get('.entry')).toBeNull();
+  }
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('uses the same visible numbers in a direct contact’s other conversations and the search results', async () => {
+  const main: Thread = { ...current.sessions[0], id: 'openclaw', key: 'main', title: 'OpenClaw', direct: 'main' };
+  const first: Thread = { ...main, key: 'a', title: '布展检查', direct: 'other' };
+  const second = { ...first, key: 'b', updated: 99 };
+  await render([{ ...codex, id: main.id, backend: 'openclaw', sessions: [main, second, first] }]);
+  await search('OpenClaw');
+  expect(document.querySelectorAll('.entry')).toHaveLength(1);
+  await search('布展检查 #2');
+  expect(get('.entry .chatLabel')?.textContent).toBe('布展检查 #2');
+  await click('.others');
+  expect(get('dialog .choice .chatLabel')?.textContent).toBe('布展检查 #2');
+  const reserved = get('.otherResults')?.style.minHeight;
+  expect(reserved).toBeTruthy();
+  await search('布展检查 #1', 'dialog input[type=search]');
+  expect(document.querySelectorAll('dialog .choice')).toHaveLength(1);
+  expect(get('.otherResults')?.style.minHeight).toBe(reserved);
+  await click('dialog .choice');
+  expect(get('#chat-title')?.textContent).toBe('布展检查 #1');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('never infers hidden peers from the visible subset in a read-only browser', async () => {
+  const visible = { ...current.sessions[0], id: b.id, key: 'private-b', selected: true };
+  const guest = { ...b, project: undefined, create: false, sessions: [visible] };
+  await render([guest, { ...current, sessions: [current.sessions[1]] }], { local: false, write: false });
+  await search('Pi');
+  expect(get('.entry .chatLabel')?.textContent).toBe(visible.title);
+  for (const query of ['Pi #2', '出行 #1', '海报', 'private-b']) {
+    await search(query);
+    expect(get('.entry')).toBeNull();
+  }
+  expect(link.api).not.toHaveBeenCalled();
+});
+
 it.each([true, false])('never implies a duplicate outside a temporary grant with write=%s', async (write) => {
   const one = { ...current.sessions[0], key: 'b', title: '周五排期', selected: true };
   await render([{ ...current, sessions: [one] }], { local: false, computer: false, write });
@@ -158,11 +223,7 @@ it('offers no direct creation for a status or search miss', async () => {
   await click('.filters button:nth-child(2)');
   expect(get('.list .firstStep')).toBeNull();
   await click('.filters button:first-child');
-  await act(async () => {
-    const field = document.querySelector<HTMLInputElement>('.roster input[type=search]')!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '市集');
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  await search('市集');
   expect(get('.list .firstStep')).toBeNull();
   expect(get('.list')?.textContent).toContain('清除关键词');
   expect(link.api).not.toHaveBeenCalled();
@@ -173,11 +234,7 @@ it.each([true, false])('shows the matching part of the visible preview without s
   // A guest with just one conversation opens it directly, without a list.
   const agent = { ...current, sessions: [{ ...current.sessions[0], preview }, current.sessions[1]] };
   await render([agent], { local, computer: true, write: local });
-  await act(async () => {
-    const field = document.querySelector<HTMLInputElement>('.roster input[type=search]')!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '摊位');
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  await search('摊位');
   expect(document.querySelectorAll('.entry')).toHaveLength(1);
   expect(get('.entry .preview mark')?.textContent).toBe('摊位');
   expect(get('.entry .preview')?.textContent).toBe('…👩🏽‍💻河河河河河摊位 确认');
