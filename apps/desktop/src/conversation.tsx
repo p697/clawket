@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useMemo,
   useState,
   useRef,
@@ -183,6 +184,19 @@ function HeaderTools({ children, context }: { children: ReactNode; context?: str
         </Popup>
       )}
     </>
+  );
+}
+
+function FirstChatTitle({ name }: { name: string }) {
+  // Suggest word boundaries in joined names without inserting characters
+  // into the name, spelling out an acronym or breaking a sequence of digits.
+  const words = /\s/.test(name) ? undefined : name.split(/(?=[A-Z][a-z])/);
+  return (
+    <h2 className={words?.length === 1 ? 'unspaced' : undefined} aria-label={'和 ' + name + ' 聊聊'}>
+      和 <bdi>{words?.map((word, i) => (
+        <Fragment key={i}>{i > 0 && <wbr />}{word}</Fragment>
+      )) ?? name}</bdi> 聊聊
+    </h2>
   );
 }
 
@@ -1365,9 +1379,7 @@ export function Conversation({
                 <span aria-hidden="true">
                   <Avatar agent={agent} />
                 </span>
-                <h2 className={/\s/.test(recipient) ? undefined : 'unspaced'}>
-                  {canWrite && !queue ? '和 ' + recipient + ' 聊聊' : '还没有消息'}
-                </h2>
+                {canWrite && !queue ? <FirstChatTitle name={recipient} /> : <h2>还没有消息</h2>}
                 {canWrite && !queue && !changed && !unknown && !agent.issue && !blocked && (
                   <div className="starters" hidden={!roomForStarter(draft)}>
                     <p>{starters.hint}</p>
