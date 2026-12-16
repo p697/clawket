@@ -32,6 +32,16 @@ const step = (id: string, name: string, input: unknown = {}, patch: Partial<Turn
 });
 
 describe('a running turn', () => {
+  it('excludes the local queue from both ends of the work clock', () => {
+    const rows = [
+      user('original', { timestampMs: 10_000 }),
+      said('reply', 'Done', { timestampMs: 12_000 }),
+      user('earlier', { pending: true, timestampMs: 1_000 }),
+      user('later', { pending: true, timestampMs: 25_000 }),
+    ];
+    expect(shapeTurn(rows, 0, rows.length - 1, false)).toMatchObject({ startedAt: 10_000, endedAt: 12_000 });
+  });
+
   it('labels durations after the first second and omits missing or invalid times', () => {
     for (const ms of [undefined, -1, 0, 999, NaN, Infinity]) expect(formatElapsedLabel(ms, t)).toBe('');
     expect(formatElapsedLabel(1000, t)).toBe('Elapsed 0:01');

@@ -24,6 +24,7 @@ import { ManualSessions, useManualSession } from '../../services/manual-sessions
 import { FreshSessions } from '../../services/fresh-sessions';
 import { StorageService } from '../../services/storage';
 import { RunInputSheet } from './components/RunInputSheet';
+import { QueueReviewSheet } from './components/QueueReviewSheet';
 import { DraftRecoverySheet } from './components/DraftRecoverySheet';
 import { useVoiceShortcut } from './useVoiceShortcut';
 import { SelectedSkill } from './components/SelectedSkill';
@@ -260,7 +261,9 @@ function ThreadScreenContent({
   // A pending Agent question takes the work dock's place above the composer.
   const [questionPending, setQuestionPending] = useState(false);
   const [selectedSkill, setSelectedSkill] = useState<{ scope: string; name: string; prefix: string } | null>(null);
-  const [runInputId, setRunInputId] = useState<string | null>(null);
+  const [runInput, setRunInput] = useState<{ id: string; accepted?: () => void } | null>(null);
+  const runInputId = runInput?.id;
+  const runAccepted = runInput?.accepted;
   const [sessionFilesVisible, setSessionFilesVisible] = useState(false);
   const [skillPickerVisible, setSkillPickerVisible] = useState(false);
   const [shareMessage, setShareMessage] = useState<UiMessage | null>(null);
@@ -307,7 +310,7 @@ function ThreadScreenContent({
 
   useEffect(() => {
     setShareMessage(null);
-    setRunInputId(null);
+    setRunInput(null);
     setSkillPickerVisible(false);
     setSessionFilesVisible(false);
     setDraftRecoveryVisible(false);
@@ -358,6 +361,26 @@ function ThreadScreenContent({
     routeAgentId: agentId,
     routeSessionKey: sessionKey,
     readOnly: sessionPreview || nativeReadOnly,
+    queueReviewAccess: () => {
+      if (!focused || locked || paused || !adapter || sessionPreview || nativeReadOnly
+        || subscriptionLoading || canAccessAgent?.(connectionId, agentId) === false) return false;
+      const live = getConnectionRuntime().getSnapshot();
+      if (live.activeAdapter !== adapter || live.activeConnectionId !== connectionId || live.activeState !== 'ready'
+        || live.recovering || live.recoveryFailed || live.switching || live.activePairingRequired
+        || live.pausedConnectionIds?.includes(connectionId)) return false;
+      const owners = live.roster.filter(group => group.connection.id === connectionId && group.source === 'live')
+        .flatMap(group => group.agents.filter(row =>
+          row.agent.connectionId === connectionId && row.agent.agentId === agentId));
+      if (owners.length !== 1) return false;
+      const chats = owners[0].sessions.filter(session => session.key === sessionKey);
+      // A new chat may be absent from the roster until its very first successful send.
+      if (!chats.length) return !rosterSession;
+      const chat = chats[0];
+      return chats.length === 1 && !!rosterSession && chat.agentId === agentId && chat.connectionId === connectionId
+        && chat.sessionId === rosterSession.sessionId && chat.project?.id === rosterSession.project?.id
+        && chat.project?.available !== false && !chat.archived && chat.source === rosterSession.source
+        && chat.canContinue === rosterSession.canContinue;
+    },
     debugMode: app.debugMode,
     showAgentAvatar: app.showAgentAvatar,
     chatSessionRequest: app.chatSessionRequest,
@@ -1192,7 +1215,15 @@ function ThreadScreenContent({
           setSelectedSkill(null);
           quoted.clear();
         }}
-        onSend={sessionPreview ? openSessionPaywall : controller.canChooseRunInput ? () => { controller.composerRef.current?.blur(); Keyboard.dismiss(); setRunInputId(controller.activeRunId); } : controller.onSend}
+        onSend={sessionPreview ? openSessionPaywall : controller.canChooseRunInput
+          ? beforeAccept => {
+            if (!controller.activeRunId) return;
+            if (!controller.queueHeld) beforeAccept?.();
+            controller.composerRef.current?.blur();
+            Keyboard.dismiss();
+            setRunInput({ id: controller.activeRunId, accepted: controller.queueHeld ? beforeAccept : undefined });
+          }
+          : beforeAccept => controller.onSend(undefined, beforeAccept)}
         onCancel={requestCancelCurrentRun}
         onOpenAddMenu={addMenuAvailable ? handleOpenAddMenu : undefined}
         onVoice={controller.voiceInputSupported ? controller.toggleVoiceInput : undefined}
@@ -1252,8 +1283,11 @@ function ThreadScreenContent({
         } : undefined}
         onResolveApproval={controller.resolveApproval}
       />
+      {controller.queueReview ? <QueueReviewSheet review={controller.queueReview} /> : null}
       <RunInputSheet visible={Boolean(runInputId) && !sessionPreview} scope={`${connectionId}:${agentId}:${sessionKey}`}
-        onClose={() => setRunInputId(null)} onCurrent={() => { if (runInputId) controller.onSteer(runInputId); }} onNext={controller.onSend}
+        onClose={() => setRunInput(null)}
+        onCurrent={() => { if (runInputId) { runAccepted?.(); controller.onSteer(runInputId); } }}
+        onNext={() => controller.onSend(undefined, runAccepted)}
         canSteer={controller.canSteer && controller.activeRunId === runInputId} steeringPending={controller.steeringPending} />
       {forwarding.sheet ? <ForwardSheet {...forwarding.sheet} /> : null}
       <SessionFilesSheet visible={sessionFilesVisible && focused && !locked && !sessionPreview && routeIsActive} adapter={adapter} sessionKey={sessionKey}

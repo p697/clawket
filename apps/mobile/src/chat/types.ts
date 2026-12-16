@@ -6,6 +6,8 @@ export type ChatControllerOptions = {
   routeConnectionId?: string;
   routeAgentId?: string;
   routeSessionKey?: string;
+  /** Recheck the original screen's live recipient just before releasing paused work. */
+  queueReviewAccess?: () => boolean;
   debugMode?: boolean;
   showAgentAvatar?: boolean;
   chatSessionRequest?: {

@@ -14,7 +14,7 @@ import { neutralLabel, spokenText, systemEventLabel } from '../../chat/turn-mode
 import { effectiveTool, formatActivityDuration, stepDurationMs } from './tool-activity-model';
 import { useConversationTheme } from './ChatPresentation';
 import { toolIcon } from './toolIcon';
-import { renderKeyOf, type TurnEntry, type TurnWork } from './turn-work';
+import { renderKeyOf, toTurnRow, type TurnEntry, type TurnWork } from './turn-work';
 import { useElapsed } from './useElapsed';
 import type { WorkDockPhase } from './work-dock-model';
 
@@ -442,7 +442,8 @@ export function WorkTimeline({ work, live, glideRows = false, locale, onOpenStep
   const ended = live ? undefined
     : formatThreadClockTime(work.endedAt ?? (entries[0] ? entryTime(entries[0]) : undefined), locale) || undefined;
   const oldest = newestFirst[newestFirst.length - 1];
-  const started = formatThreadClockTime(validTime(work.prompt?.timestampMs) ?? (oldest ? entryTime(oldest) : undefined), locale) || undefined;
+  const promptTime = work.prompt ? validTime(toTurnRow(work.prompt).timestampMs) : undefined;
+  const started = formatThreadClockTime(promptTime ?? (oldest ? entryTime(oldest) : undefined), locale) || undefined;
   const moving = Boolean(live) && glideRows && !reduceMotion;
   const layoutAt = (index: number) => (moving && index < GLIDING_ROWS ? glide : undefined);
   return (

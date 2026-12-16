@@ -35,6 +35,19 @@ describe('returning queued images to a draft', () => {
   const old = { uri: 'file:///held.png', base64: png, mimeType: 'image/png' };
   const next = { uri: 'file:///next.png', base64: png, mimeType: 'image/png' };
 
+  it('invalidates an earlier review before a replacement tray has rendered', () => {
+    const { result } = renderHook(() => useChatImagePicker(2));
+    act(() => result.current.setPendingImages([old]));
+    const reviewed = result.current.pendingImages;
+    expect(result.current.isCurrentAttachmentScope(reviewed)).toBe(true);
+    act(() => {
+      result.current.setPendingImages([next]);
+      expect(result.current.isCurrentAttachmentScope(reviewed)).toBe(false);
+    });
+    expect(result.current.pendingImages).toEqual([next]);
+    expect(result.current.isCurrentAttachmentScope(result.current.pendingImages)).toBe(true);
+  });
+
   it('checks all attachments, including changes in the same React batch, before moving any', () => {
     const { result } = renderHook(() => useChatImagePicker(2));
     act(() => {

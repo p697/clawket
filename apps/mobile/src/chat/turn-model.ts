@@ -348,6 +348,7 @@ export function shapeTurn(rows: ReadonlyArray<TurnRow>, first: number, last: num
   const times: number[] = [];
   for (let i = first; i <= last; i++) {
     const row = rows[i]!;
+    if (row.pending) continue;
     for (const time of [row.timestampMs, row.tool?.startedAtMs, row.tool?.finishedAtMs]) {
       const valid = validTime(time);
       if (valid !== undefined) times.push(valid);

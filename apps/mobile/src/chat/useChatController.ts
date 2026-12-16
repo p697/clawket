@@ -131,6 +131,7 @@ import {
 } from "./chatControllerUtils";
 import { useChatComposerDraft } from "./useChatComposerDraft";
 import { useChatMessageQueue } from "./useChatMessageQueue";
+import { useQueueReview } from "./useQueueReview";
 import {
   canEnqueueMessage,
   holdMessageQueue,
@@ -282,6 +283,7 @@ export function useChatController({
   routeConnectionId,
   routeAgentId,
   routeSessionKey,
+  queueReviewAccess,
   debugMode,
   showAgentAvatar,
   chatSessionRequest,
@@ -2854,6 +2856,7 @@ export function useChatController({
         idempotencyKey,
         timestampMs: localTimestamp,
       });
+      if (submittedAt !== localTimestamp) uiMsg.localSubmittedAtMs = submittedAt;
       uiMsg.renderKey = uiMsg.id;
       if (!shouldHideMessage(uiMsg)) {
         history.setMessages((prev) => {
@@ -2866,6 +2869,9 @@ export function useChatController({
 
       const claimsActiveRun = !currentRunIdRef.current;
       if (claimsActiveRun) {
+        // Inserting the optimistic row can reapply the last idle history page.
+        // A read started before this dispatch cannot release the next item.
+        lastLiveRunEventRef.current = { key: sessionKey, at: submittedAt };
         submissionScope.reviewRunId = effectiveText.trimStart().startsWith("/") ? null : idempotencyKey;
         setRunAcknowledged(false);
         clearTransientRunPresentation({ preserveCurrentStream: true });
@@ -3190,7 +3196,30 @@ export function useChatController({
     t,
   });
 
-  const onSend = useCallback((voiceText?: string) => {
+  const reviewOwner = useMemo(() => ({}), [
+    sendScope, routeConnectionId, routeAgentId, routeSessionKey, currentAgentId, currentSessionInfo?.sessionId,
+    currentModelSupportsImages,
+  ]);
+  const { queueReview, reviewBeforeResume, reviewExpired, dismissReviewNotice } = useQueueReview({
+    owner: reviewOwner, queue: messageQueue, sending: isSending, run: currentRunIdRef,
+    input, revision: inputRevisionRef, images: pendingImages,
+    ready: () => !!(isFocused && sendScope.active && sendScopeRef.current === sendScope && !readOnlyRef.current
+      && adapter?.capabilities.chat && adapter.state === 'ready' && connectionState === 'ready'
+      && history.sessionKey && sessionKeyRef.current === history.sessionKey
+      && (!routeSessionKey || routeSessionKey === history.sessionKey)
+      && !sendPreflightInFlightRef.current && !runtimeSettingsPendingRef.current && !runtimeSettingsUnconfirmedRef.current
+      && isCurrentAttachmentScope(pendingImages) && queueReviewAccess?.() !== false),
+  });
+  // The review already shows the held item. Its previous connection banner
+  // would look like a failure of the draft we leave in place after Cancel.
+  useEffect(() => {
+    if (queueReview && heldFailureId) {
+      setSendFailureMessage(issue => issue === queueIssue ? null : issue);
+    }
+  }, [queueReview, heldFailureId, queueIssue]);
+
+  const onSend = useCallback((voiceText?: string, beforeAccept?: () => void) => {
+    if (!sendScope.active || sendScopeRef.current !== sendScope || queueReview) return;
     if (readOnlyRef.current || sendPreflightInFlightRef.current || runtimeSettingsPendingRef.current || runtimeSettingsUnconfirmedRef.current) return;
     void (async () => {
       const text = (voiceText ?? input).trim();
@@ -3260,61 +3289,74 @@ export function useChatController({
         return;
       }
 
-      const clearComposer = () => {
-        // Clear input without remounting TextInput (preserves keyboard)
-        if (shouldClearComposerInput("send-button")) {
-          setInput("");
-          composerRef.current?.clear();
+      const submit = async () => {
+        beforeAccept?.();
+        const clearComposer = () => {
+          // Clear input without remounting TextInput (preserves keyboard)
+          if (shouldClearComposerInput("send-button")) {
+            setInput("");
+            composerRef.current?.clear();
+          }
+          clearPendingImages();
+          clearPersistedDraft();
+        };
+
+        if (isSending) {
+          // The Agent is still replying: keep the message on the device and
+          // deliver it in order once this turn settles.
+          const queued = messageQueue.enqueue({ text, images });
+          releaseSendTriggerGuard();
+          if (!queued) return;
+          triggerSendHaptic();
+          analyticsEvents.chatMessageQueued({
+            backend: adapter?.connection.backendKind,
+            queue_length: messageQueue.readCurrent().items.length,
+            has_attachments: images.length > 0,
+          });
+          setScrollToBottomRequestAt(Date.now());
+          clearComposer();
+          return;
         }
-        clearPendingImages();
-        clearPersistedDraft();
-      };
 
-      if (isSending) {
-        // The Agent is still replying: keep the message on the device and
-        // deliver it in order once this turn settles.
-        const queued = messageQueue.enqueue({ text, images });
-        releaseSendTriggerGuard();
-        if (!queued) return;
         triggerSendHaptic();
-        analyticsEvents.chatMessageQueued({
-          backend: adapter?.connection.backendKind,
-          queue_length: messageQueue.readCurrent().items.length,
-          has_attachments: images.length > 0,
-        });
-        setScrollToBottomRequestAt(Date.now());
+
+        // Local acceptance is synchronous. Network checks and image preparation
+        // happen behind the visible bubble, with the existing delivery safeguards.
+        const queued = messageQueue.enqueue({ text, images });
+        if (!queued) {
+          releaseSendTriggerGuard();
+          return;
+        }
+        const { scopeKey, store } = messageQueue;
+        store.update(scopeKey, (current) => markQueuedMessageSending(current, queued.id));
+        setSendFailure(null);
+        setScrollToBottomRequestAt(queued.createdAt);
         clearComposer();
-        return;
-      }
-
-      triggerSendHaptic();
-
-      // Local acceptance is synchronous. Network checks and image preparation
-      // happen behind the visible bubble, with the existing delivery safeguards.
-      const queued = messageQueue.enqueue({ text, images });
-      if (!queued) {
+        const sent = await submitMessageWithConnectionCheck(text, images, {
+          triggerGuardHeld: true,
+          messageId: queued.id,
+          beforeSubmit: () => store.read(scopeKey).items.some((item) => item.id === queued.id),
+        });
+        store.update(scopeKey, (current) => sent
+          ? removeQueuedMessage(current, queued.id)
+          : holdMessageQueue(current));
+      };
+      if (reviewBeforeResume({ draft: { text, images } }, () => {
+        if (acquireSendTriggerGuard()) void submit();
+      })) {
         releaseSendTriggerGuard();
         return;
       }
-      const { scopeKey, store } = messageQueue;
-      store.update(scopeKey, (current) => markQueuedMessageSending(current, queued.id));
-      setSendFailure(null);
-      setScrollToBottomRequestAt(queued.createdAt);
-      clearComposer();
-      const sent = await submitMessageWithConnectionCheck(text, images, {
-        triggerGuardHeld: true,
-        messageId: queued.id,
-        beforeSubmit: () => store.read(scopeKey).items.some((item) => item.id === queued.id),
-      });
-      store.update(scopeKey, (current) => sent
-        ? removeQueuedMessage(current, queued.id)
-        : holdMessageQueue(current));
+      await submit();
     })();
   }, [
     adapter,
     clearPendingImages,
     clearPersistedDraft,
     acquireSendTriggerGuard,
+    queueReview,
+    reviewBeforeResume,
+    sendScope,
     history.sessionKey,
     input,
     isSending,
@@ -3465,9 +3507,13 @@ export function useChatController({
 
   const sendQueuedMessageNow = useCallback((id: string) => {
     if (!queuedForAction(id) || !messageQueue.readCurrent().held) return;
-    triggerSendHaptic();
-    messageQueue.promote(id);
-  }, [messageQueue, queuedForAction]);
+    const promote = () => {
+      if (!queuedForAction(id) || !messageQueue.readCurrent().held) return;
+      triggerSendHaptic();
+      messageQueue.promote(id);
+    };
+    if (!reviewBeforeResume({ id }, promote)) promote();
+  }, [messageQueue, queuedForAction, reviewBeforeResume]);
 
   const onSelectSlashCommand = useCallback(
     (command: SlashCommand, source: "slash_suggestions" | "commands_sheet" = "slash_suggestions") => {
@@ -3956,14 +4002,15 @@ export function useChatController({
     recoverableDraft,
     recoverLegacyDraft,
     connectionState,
-    sendFailure: previousChat ? null : sendFailure,
-    heldFailureId,
-    sendFailureDetails: previousChat || !sendFailure ? null : sendFailureDetails,
+    queueReview,
+    sendFailure: reviewExpired ? t('Review the conversation and messages again before sending.') : previousChat ? null : sendFailure,
+    heldFailureId: reviewExpired ? undefined : heldFailureId,
+    sendFailureDetails: reviewExpired || previousChat || !sendFailure ? null : sendFailureDetails,
     // Only the matching bubble can host the notice. Keep named refusals and
     // preflight errors visible even when an older send is unresolved.
-    sendReceiptMessageId: notice && !previousChat && !notice.specificReason
+    sendReceiptMessageId: !reviewExpired && notice && !previousChat && !notice.specificReason
       ? notice.message.id : undefined,
-    clearSendFailure: () => setSendFailure(null),
+    clearSendFailure: reviewExpired ? dismissReviewNotice : () => setSendFailure(null),
     input,
     setInput,
     composerRef,

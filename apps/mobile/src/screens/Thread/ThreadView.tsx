@@ -125,6 +125,7 @@ import {
   withSystemEvents,
   opensTurn,
   renderKeyOf,
+  toTurnRow,
   type TurnReceipt,
 } from '../../components/chat/turn-work';
 import { liveTurnHasWords, resolveWorkDockPhase, WORK_DOCK_GRACE_MS } from '../../components/chat/work-dock-model';
@@ -392,7 +393,7 @@ export type ThreadViewProps = Readonly<{
   onOpenModelPicker?: () => void;
   onChangeInput: (value: string) => void;
   onClearInput?: () => void;
-  onSend: () => void;
+  onSend: (beforeAccept: () => void) => void;
   composerRef?: React.Ref<ComposerHandle>;
   onCancel?: () => void;
   onOpenAddMenu?: () => void;
@@ -823,7 +824,7 @@ export function ThreadView({
       const prior = runStartRef.current;
       const upgradingOriginal = activeWork && newestUserKey && prior?.scope === displayScope && prior.key === newestUserKey;
       runStartRef.current = { key: clockKey, scope: workScope, displayScope,
-        startedAt: upgradingOriginal ? prior.startedAt : activeWork?.startedAt ?? newestUser?.timestampMs };
+        startedAt: upgradingOriginal ? prior.startedAt : activeWork?.startedAt ?? (newestUser ? toTurnRow(newestUser).timestampMs : undefined) };
     }
   }
   const runStartedAt = runStartRef.current?.startedAt;
@@ -2035,7 +2036,13 @@ export function ThreadView({
             onChangeText={onChangeInput}
             onClear={onClearInput}
             hasQuotedText={Boolean(quotedReply)}
-            onSend={() => { clearMark(); holdComposerForSend(); setWallpaperDrift((step) => step + 1); onSend(); setExpandedScope(null); }}
+            onSend={() => onSend(() => {
+              // Reviewing a paused message leaves the reader, editor and wallpaper in place.
+              clearMark();
+              holdComposerForSend();
+              setWallpaperDrift((step) => step + 1);
+              setExpandedScope(null);
+            })}
             holdHeight={holdComposerHeight}
             // While the message is still leaving there is no run to stop yet; Stop shows, dimmed.
             onStop={canCancel && (isRunning || !sendInFlight) ? onCancel : undefined}
@@ -2324,9 +2331,8 @@ type ThreadMessageTimelineItemProps = Readonly<{
 }>;
 
 function statusCopy(status: UserMessageStatus | null, copy: ThreadCopy): string | undefined {
-  if (status === 'queued') return copy.queued ?? '';
   // The visible captions own the status and its action.
-  if (status === 'held' || status === 'uncertain') return undefined;
+  if (status === 'queued' || status === 'held' || status === 'uncertain') return undefined;
   if (status === 'sending') return copy.sending ?? '';
   if (status === 'sent') return copy.sent ?? '';
   if (status === 'delivered') return copy.delivered ?? '';
@@ -2423,7 +2429,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
     const actionable = Boolean(onLongPress)
       && !(message.role === 'assistant' && message.streaming === true && message.text.trim().length === 0);
     const queuedTap = Boolean(message.delivery) && queuedTapOpensActions && actionable;
-    const spokenState = message.delivery ? deliveryLabel(message.delivery, copy) : statusCopy(status, copy);
+    const spokenState = statusCopy(message.delivery ?? status, copy);
     content = (
       <Pressable
         ref={rowRef}
@@ -2451,7 +2457,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
           status={status}
           onOpenAttachments={onOpenAttachments}
           onLongPress={actionable ? handleLongPress : undefined}
-          onReviewHeld={queuedTap && message.delivery === 'held' ? handleLongPress : undefined}
+          onReviewDelivery={queuedTap && message.delivery !== 'sending' ? handleLongPress : undefined}
           receipt={receipt}
           onOpenReceipt={onOpenReceipt}
         />
@@ -2506,7 +2512,7 @@ function ThreadMessageRowContent({
   contextMenuItems,
   onOpenAttachments,
   onLongPress,
-  onReviewHeld,
+  onReviewDelivery,
   receipt,
   onOpenReceipt,
 }: Readonly<{
@@ -2529,7 +2535,7 @@ function ThreadMessageRowContent({
   onOpenAttachments?: (message: UiMessage, index?: number) => void;
   /** Row long-press forwarded to the album so photos open the same actions. */
   onLongPress?: () => void;
-  onReviewHeld?: () => void;
+  onReviewDelivery?: () => void;
   /** The finished turn's receipt under the Agent's last reply. */
   receipt?: TurnReceipt;
   onOpenReceipt?: (receipt: TurnReceipt) => void;
@@ -2549,6 +2555,9 @@ function ThreadMessageRowContent({
   // them and leaves the tail to the group's last bubble.
   const followedBySelf = fileAttachments.length > 0 || Boolean(message.artifactAttachments?.length) || attachmentCount > 0;
   const bubbleJoinsNewer = joinsNewer || followedBySelf;
+  const caption = message.delivery === 'queued' ? copy.queued : message.delivery === 'held'
+    ? (onReviewDelivery || selectable ? copy.heldHint ?? copy.notSent : copy.notSent)
+    : undefined;
   return (
     <View testID={`thread-delivery-${message.id}`} style={stylesStatic.deliveryFrame}>
       {showIdentity && isIncomingParticipant(message) && message.attribution ? (
@@ -2586,23 +2595,23 @@ function ThreadMessageRowContent({
       {!hasBubble && message.role === 'user' ? (
         <UserMessageMeta message={message} status={status} copy={copy} />
       ) : null}
-      {message.role === 'user' && message.delivery === 'held' ? (
+      {message.role === 'user' && caption ? (
         // The lifted bubble covers its original row. Reserve the caption's exact
         // wrapping height without drawing or announcing a second label over it.
         selectable ? (
           <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-            style={stylesStatic.heldTarget}>
-            <Text style={[stylesStatic.heldCaption, stylesStatic.heldSpacer]}>{copy.heldHint ?? copy.notSent}</Text>
+            style={stylesStatic.deliveryTarget}>
+            <Text style={[stylesStatic.deliveryCaption, stylesStatic.deliverySpacer]}>{caption}</Text>
           </View>
-        ) : onReviewHeld && copy.heldHint ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={copy.heldHint}
-            onPress={onReviewHeld} testID={`thread-held-${message.id}`}
-            style={({ pressed }) => [stylesStatic.heldTarget, { opacity: pressed ? 0.7 : 1 }]}>
-            <Text style={[stylesStatic.heldCaption, { color: colors.inkSecondary }]}>{copy.heldHint}</Text>
+        ) : onReviewDelivery ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={caption}
+            onPress={onReviewDelivery} testID={`thread-${message.delivery}-${message.id}`}
+            style={({ pressed }) => [stylesStatic.deliveryTarget, { opacity: pressed ? 0.7 : 1 }]}>
+            <Text style={[stylesStatic.deliveryCaption, { color: colors.inkSecondary }]}>{caption}</Text>
           </Pressable>
         ) : (
-          <View style={stylesStatic.heldTarget}>
-            <Text style={[stylesStatic.heldCaption, { color: colors.inkSecondary }]}>{copy.notSent}</Text>
+          <View style={stylesStatic.deliveryTarget}>
+            <Text style={[stylesStatic.deliveryCaption, { color: colors.inkSecondary }]}>{caption}</Text>
           </View>
         )
       ) : null}
@@ -2704,12 +2713,6 @@ function UserMessageMeta({
       style={incoming ? undefined : stylesStatic.metaRowUser}
     />
   );
-}
-
-function deliveryLabel(delivery: NonNullable<UiMessage['delivery']>, copy: ThreadCopy): string | undefined {
-  if (delivery === 'held') return undefined;
-  if (delivery === 'sending') return copy.sending ?? '';
-  return copy.queued ?? '';
 }
 
 /** Album cap relative to the row content: narrower than the widest text bubble so photos read as an inset. */
@@ -3218,9 +3221,12 @@ const stylesStatic = StyleSheet.create({
   favoriteIndicatorUser: {
     alignSelf: 'flex-end',
   },
-  heldTarget: { alignSelf: 'flex-end', minHeight: ControlSize.floatingButton, justifyContent: 'center' },
-  heldCaption: { fontSize: FontSize.caption, lineHeight: LineHeight.caption },
-  heldSpacer: { opacity: 0 },
+  deliveryTarget: {
+    alignSelf: 'flex-end', alignItems: 'flex-end', justifyContent: 'center',
+    minWidth: ControlSize.floatingButton, minHeight: ControlSize.floatingButton,
+  },
+  deliveryCaption: { fontSize: FontSize.caption, lineHeight: LineHeight.caption },
+  deliverySpacer: { opacity: 0 },
   deliveryFrame: {
     gap: Space.xs,
   },

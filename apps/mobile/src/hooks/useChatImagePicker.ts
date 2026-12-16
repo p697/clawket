@@ -46,11 +46,12 @@ export function useChatImagePicker(maxImages = DEFAULT_MAX_IMAGES, scope = '') {
     currentGeneration.current = generation;
     return () => { if (currentGeneration.current === generation) currentGeneration.current = null; };
   }, [generation]);
-  const isCurrentAttachmentScope = useCallback(() => currentGeneration.current === generation, [generation]);
   // Menu actions, pastes and picker completions can share one React batch.
   // Reserve the whole edit against the latest tray before releasing its queue item.
   const tray = useRef(entry);
   if (tray.current.generation !== generation) tray.current = entry;
+  const isCurrentAttachmentScope = useCallback((expected?: readonly PendingImage[]) =>
+    currentGeneration.current === generation && (!expected || expected === tray.current.images), [generation]);
   const setPendingImages = useCallback((next: SetStateAction<PendingImage[]>) => {
     if (!isCurrentAttachmentScope()) return;
     const previous = tray.current;
