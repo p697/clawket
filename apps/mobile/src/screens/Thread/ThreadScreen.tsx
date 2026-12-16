@@ -15,7 +15,7 @@ import { Banner } from '../../components/ui/Banner';
 import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { FontSize, Space } from '../../theme/tokens';
 import { useAppTheme } from '../../theme';
-import { Alert, Keyboard, Text, View } from 'react-native';
+import { Alert, AppState, Keyboard, Text, View } from 'react-native';
 import { createReplyConversation, replyConversationDraft } from '../../services/reply-conversation';
 import { readSkillDraft } from '../../chat/skill-draft';
 import { pendingImagePreview } from '../../chat/attachment-drafts';
@@ -472,7 +472,18 @@ function ThreadScreenContent({
   );
   const sessionProjectPath = rosterSession?.project?.path?.trim();
   const sessionProject = sessionProjectPath ? { label: displayProjectPath(sessionProjectPath), path: sessionProjectPath } : null;
-  const lastReadRevisionRef = useRef<string | null>(null);
+  const lastReadRevisionRef = useRef<{ scope: string; through: number } | null>(null);
+  // Newest first. The local outbox may sit in front of a finished reply.
+  // A draft, a partial answer or a tool update cannot acknowledge anything.
+  const replyAt = useMemo(() => {
+    if (sessionPreview || controller.isSending) return 0;
+    const row = controller.listData.find(message =>
+      !message.delivery && (message.role === 'user' || message.role === 'assistant'));
+    if (row?.role !== 'assistant' || row.streaming || row.approval) return 0;
+    if (!row.text.trim() && !row.imageUris?.length && !row.fileAttachments?.length && !row.artifactAttachments?.length) return 0;
+    const at = row.timestampMs;
+    return typeof at === 'number' && Number.isSafeInteger(at) && at > 0 && at <= Date.now() ? at : 0;
+  }, [controller.listData, controller.isSending, sessionPreview]);
   // Read watermarks follow the same human-activity clock as roster unread, so a
   // heartbeat or metadata patch neither re-flags this thread nor re-marks it.
   const readActivityAt = Math.max(
@@ -489,19 +500,27 @@ function ThreadScreenContent({
       lastReadRevisionRef.current = null;
       return;
     }
-    if (!routeIsActive || locked || !controller.historyLoaded || controller.sessionKey !== sessionKey) return;
-    const revision = `${connectionId}:${sessionKey}:${readActivityAt}`;
-    if (lastReadRevisionRef.current === revision) return;
+    if (AppState.currentState !== 'active' || !routeIsActive || locked
+      || !controller.historyLoaded || controller.sessionKey !== sessionKey) return;
+    const scope = JSON.stringify([connectionId, agentId, sessionKey]);
+    const through = Math.max(readActivityAt, replyAt);
+    if (lastReadRevisionRef.current?.scope === scope && lastReadRevisionRef.current.through >= through) return;
+    const revision = { scope, through };
     lastReadRevisionRef.current = revision;
-    void getConnectionRuntime().markSessionOpened({
+    const runtime = getConnectionRuntime();
+    void runtime.markSessionOpened({
       connectionId,
       key: sessionKey,
-      updatedAt: readActivityAt || null,
-      lastActivityAt: readActivityAt || null,
+      updatedAt: through || null,
+      lastActivityAt: through || null,
     }).catch(() => {
       if (lastReadRevisionRef.current === revision) lastReadRevisionRef.current = null;
     });
-  }, [connectionId, sessionKey, readActivityAt, focused, routeIsActive, locked, controller.historyLoaded, controller.sessionKey]);
+    if (adapter && replyAt > readActivityAt) {
+      void runtime.refreshReadReply(adapter, agentId, sessionKey, replyAt).catch(() => {});
+    }
+  }, [adapter, connectionId, agentId, sessionKey, readActivityAt, replyAt, focused, routeIsActive, locked,
+    app.foregroundEpoch, controller.historyLoaded, controller.sessionKey]);
 
   const analyticsBackend = adapter?.connection.backendKind
     ?? connections.connections.find((connection) => connection.id === connectionId)?.backendKind;

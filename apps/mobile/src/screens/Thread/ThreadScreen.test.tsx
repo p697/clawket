@@ -21,7 +21,7 @@ jest.mock('./components/SkillPickerSheet', () => ({ SkillPickerSheet: (props: an
 jest.mock('./components/SelectedSkill', () => ({ SelectedSkill: () => null }));
 jest.mock('../../services/incoming-share', () => ({ IncomingShareStore: { list: jest.fn(async () => []), remove: jest.fn(async () => undefined) } }));
 import React from 'react';
-import { Keyboard } from 'react-native';
+import { AppState, Keyboard } from 'react-native';
 import { act, render, waitFor } from '@testing-library/react-native';
 import { CAPABILITY_MATRIX, type AgentAdapter } from '@clawket/agent-protocol';
 import { queueEntry } from './native-queue';
@@ -57,6 +57,7 @@ const mockedAnalyticsEvents = analyticsEvents as jest.Mocked<typeof analyticsEve
 
 const mockRuntime = {
   markSessionOpened: jest.fn(async () => ({})),
+  refreshReadReply: jest.fn(async () => {}),
   activate: jest.fn(async () => undefined),
   probeActive: jest.fn(async () => true),
   reconnectConnection: jest.fn(async () => undefined),
@@ -916,6 +917,7 @@ describe('ThreadScreen connection container', () => {
     adapter.management.cron = {};
     adapter.cancel.mockClear();
     mockRuntime.markSessionOpened.mockClear();
+    mockRuntime.refreshReadReply.mockClear();
     mockRuntime.activate.mockClear();
     mockRuntime.probeActive.mockClear();
     mockRuntime.reconnectConnection.mockClear();
@@ -1256,6 +1258,66 @@ describe('ThreadScreen connection container', () => {
     expect(mockRuntime.markSessionOpened).toHaveBeenLastCalledWith({
       connectionId: 'connection-1', key: 'agent:atlas:main', updatedAt: 150, lastActivityAt: 150,
     });
+  });
+
+  it('reads the completed reply before a slow roster catches up, including below a held bubble', () => {
+    const props = createNavigationProps();
+    mockController.sessions = [{ key: 'agent:atlas:main', updatedAt: 120 }];
+    const view = render(<ThreadScreen {...props} />);
+    const partial = { id: 'reply', role: 'assistant', text: 'Two entrances', streaming: true, timestampMs: 190 };
+    const queued = { id: 'later', role: 'user', text: 'Later', delivery: 'held', timestampMs: 250 };
+    const done = { ...partial, streaming: false, timestampMs: 200 };
+    const renderRows = (...rows: unknown[]) => {
+      mockController.listData = rows;
+      view.rerender(<ThreadScreen {...props} />);
+    };
+    const opened = mockRuntime.markSessionOpened.mock.calls.length;
+    expect(opened).toBe(1);
+    renderRows(queued, partial);
+    renderRows({ ...done, timestampMs: Number.MAX_SAFE_INTEGER });
+    renderRows({ ...done, text: ' ' });
+    mockController.isSending = true;
+    renderRows(done);
+    expect(mockRuntime.markSessionOpened).toHaveBeenCalledTimes(opened);
+    expect(mockRuntime.refreshReadReply).not.toHaveBeenCalled();
+    mockController.isSending = false;
+    renderRows(queued, done);
+    expect(mockRuntime.markSessionOpened).toHaveBeenLastCalledWith({
+      connectionId: 'connection-1', key: 'agent:atlas:main', updatedAt: 200, lastActivityAt: 200,
+    });
+    expect(mockRuntime.refreshReadReply).toHaveBeenCalledWith(adapter, 'atlas', 'agent:atlas:main', 200);
+    renderRows({ ...queued, delivery: undefined }, done);
+    mockController.sessions = [{ key: 'agent:atlas:main', updatedAt: 600, lastActivityAt: 200 }];
+    renderRows(done);
+    expect(mockRuntime.markSessionOpened).toHaveBeenCalledTimes(opened + 1);
+    expect(mockRuntime.refreshReadReply).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a reply unread when backgrounded or on another route until the matching chat is visible', () => {
+    const props = createNavigationProps();
+    const view = render(<ThreadScreen {...props} />);
+    const opened = mockRuntime.markSessionOpened.mock.calls.length;
+    const state = AppState.currentState;
+    try {
+      AppState.currentState = 'background';
+      mockController.listData = [{ id: 'reply', role: 'assistant', text: 'Two entrances', timestampMs: 200 }];
+      view.rerender(<ThreadScreen {...props} />);
+      expect(mockRuntime.markSessionOpened).toHaveBeenCalledTimes(opened);
+      AppState.currentState = 'active';
+      mockApp.foregroundEpoch = 2;
+      mockFocused = false;
+      view.rerender(<ThreadScreen {...props} />);
+      mockFocused = true;
+      mockController.sessionKey = 'agent:atlas:other';
+      view.rerender(<ThreadScreen {...props} />);
+      expect(mockRuntime.markSessionOpened).toHaveBeenCalledTimes(opened);
+      expect(mockRuntime.refreshReadReply).not.toHaveBeenCalled();
+      mockController.sessionKey = 'agent:atlas:main';
+      view.rerender(<ThreadScreen {...props} />);
+      expect(mockRuntime.markSessionOpened).toHaveBeenCalledTimes(opened + 1);
+    } finally {
+      AppState.currentState = state;
+    }
   });
 
   it('scopes the first controller render to its route and discards an unrelated preview', () => {

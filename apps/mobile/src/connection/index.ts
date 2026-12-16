@@ -13,6 +13,7 @@ import { clearUncertainSends } from '../chat/sendRecovery';
 import { runtimeSettingsStatus } from './runtime-settings-status';
 import { ConnectionWatchers, MAX_WATCHED_CONNECTIONS } from './watchers';
 import { hasRosterProfiles, readRosterAgents, type RosterAgents } from './roster-agents';
+import { HUMAN_SESSION_KINDS, sessionActivityAt } from '@clawket/agent-protocol';
 import type {
   AgentAdapter,
   AgentDescriptor,
@@ -867,6 +868,22 @@ export class ConnectionCoordinator {
     const values = await this.watermarks.markOpened(session, openedAt);
     this.applyWatermarks(session.connectionId, values);
     return values;
+  }
+
+  /** A visible answer can beat its session list. Only the current owner can
+   * refresh that preview. Never derive a catalog entry from the chat body. */
+  async refreshReadReply(adapter: AgentAdapter, agentId: string, sessionKey: string, replyAt: number): Promise<void> {
+    const entry = this.active;
+    if (!entry || entry.adapter !== adapter || adapter.state !== 'ready' || !this.appActive) return;
+    const revision = entry.readyRevision;
+    if (entry.rosterRefreshInFlight) await entry.rosterRefreshInFlight;
+    if (!this.started || !this.appActive || this.active !== entry || entry.readyRevision !== revision
+      || adapter.state !== 'ready' || entry.needsUserAction) return;
+    const catalog = this.rosterInputs.get(entry.connectionId);
+    const row = catalog?.sessions.find(item => item.agentId === agentId && item.key === sessionKey);
+    if (catalog?.source !== 'live' || !row || row.archived || !HUMAN_SESSION_KINDS.has(row.kind)
+      || (sessionActivityAt(row) ?? 0) >= replyAt) return;
+    await this.refreshActiveRoster(entry);
   }
 
   async markPromptSucceeded(
