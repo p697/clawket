@@ -190,6 +190,7 @@
   "Attachment limit reached": "Attachment limit reached",
   "You can attach up to {{count}} files.": "You can attach up to {{count}} files.",
   "Unable to attach file": "Unable to attach file",
+  "Unsent attachments are no longer available. Add them again.": "Unsent attachments are no longer available. Add them again.",
   "Choose a file no larger than {{size}} MB.": "Choose a file no larger than {{size}} MB.",
   "Subagent": "Subagent",
   "{{status}} · {{time}}": "{{status}} · {{time}}",

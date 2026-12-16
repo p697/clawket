@@ -190,6 +190,7 @@
   "Attachment limit reached": "첨부 파일 한도에 도달했습니다",
   "You can attach up to {{count}} files.": "파일을 최대 {{count}}개 첨부할 수 있습니다.",
   "Unable to attach file": "파일을 첨부할 수 없습니다",
+  "Unsent attachments are no longer available. Add them again.": "보내지 않은 첨부 파일을 더 이상 사용할 수 없어요. 다시 추가해 주세요.",
   "Choose a file no larger than {{size}} MB.": "{{size}}MB 이하의 파일을 선택해 주세요.",
   "Subagent": "서브 에이전트",
   "{{status}} · {{time}}": "{{status}} · {{time}}",

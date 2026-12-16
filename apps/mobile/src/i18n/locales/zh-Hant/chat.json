@@ -190,6 +190,7 @@
   "Attachment limit reached": "附件數量已達上限",
   "You can attach up to {{count}} files.": "最多可新增 {{count}} 個檔案。",
   "Unable to attach file": "無法新增檔案",
+  "Unsent attachments are no longer available. Add them again.": "尚未傳送的附件已失效，請重新加入。",
   "Choose a file no larger than {{size}} MB.": "請選擇不超過 {{size}} MB 的檔案。",
   "Subagent": "子 Agent",
   "{{status}} · {{time}}": "{{status}} · {{time}}",

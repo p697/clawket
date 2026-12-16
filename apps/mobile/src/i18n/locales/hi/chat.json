@@ -190,6 +190,7 @@
   "Attachment limit reached": "अटैचमेंट सीमा पूरी हो गई",
   "You can attach up to {{count}} files.": "आप अधिकतम {{count}} फ़ाइलें जोड़ सकते हैं।",
   "Unable to attach file": "फ़ाइल नहीं जोड़ी जा सकी",
+  "Unsent attachments are no longer available. Add them again.": "बिना भेजे गए अटैचमेंट अब उपलब्ध नहीं हैं। इन्हें फिर से जोड़ें।",
   "Choose a file no larger than {{size}} MB.": "{{size}} MB से बड़ी फ़ाइल न चुनें।",
   "Subagent": "सब-Agent",
   "{{status}} · {{time}}": "{{status}} · {{time}}",

@@ -190,6 +190,7 @@
   "Attachment limit reached": "Đã đạt giới hạn tệp đính kèm",
   "You can attach up to {{count}} files.": "Bạn có thể đính kèm tối đa {{count}} tệp.",
   "Unable to attach file": "Không đính kèm được tệp",
+  "Unsent attachments are no longer available. Add them again.": "Tệp đính kèm chưa gửi không còn khả dụng. Hãy đính kèm lại.",
   "Choose a file no larger than {{size}} MB.": "Chọn tệp không lớn hơn {{size}} MB.",
   "Subagent": "Agent con",
   "{{status}} · {{time}}": "{{status}} · {{time}}",

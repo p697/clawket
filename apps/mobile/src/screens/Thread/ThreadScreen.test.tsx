@@ -45,6 +45,7 @@ let mockConnections: Record<string, unknown>;
 let mockApp: Record<string, unknown>;
 let mockController: Record<string, unknown>;
 let mockReviewAccess: () => boolean;
+let mockAttachmentDraftScope: string | undefined;
 const mockShowPaywall = jest.fn(() => true);
 let mockIsPro = true;
 let mockSubscriptionLoading = false;
@@ -120,8 +121,9 @@ jest.mock('../../connection', () => ({
 }));
 
 jest.mock('../../chat/useChatController', () => ({
-  useChatController: ({ queueReviewAccess }: { queueReviewAccess: () => boolean }) => {
+  useChatController: ({ queueReviewAccess, attachmentDraftScope }: { queueReviewAccess: () => boolean; attachmentDraftScope?: string }) => {
     mockReviewAccess = queueReviewAccess;
+    mockAttachmentDraftScope = attachmentDraftScope;
     mockScopedApp = require('../../contexts/AppContext').useAppContext();
     return mockController;
   },
@@ -741,6 +743,85 @@ describe('ThreadScreen connection container', () => {
     } finally {
       FreshSessions.settle('connection-1', 'atlas', west);
       FreshSessions.settle('connection-1', 'atlas', east);
+      mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1' } as any);
+    }
+  });
+
+  it('only reopens attachments in the original writable live conversation', () => {
+    const props = createNavigationProps();
+    const key = props.route.params.sessionKey;
+    const roster = blockedNativeRoster(key, {
+      connectionId: 'connection-1', agentId: 'atlas', sessionId: 'event',
+      canContinue: true, project: { id: 'shop', available: true },
+    }).map(group => ({ ...group, source: 'live' }));
+    const connected = { ...mockConnections, activeState: 'ready', roster };
+    mockConnections = connected;
+    const screen = render(<ThreadScreen {...props} />);
+    const expected = JSON.stringify(['connection-1', 'atlas', key, 'event', 'shop']);
+    expect(mockAttachmentDraftScope).toBe(expected);
+    for (const change of [
+      { activeAdapter: null }, { activeConnectionId: 'elsewhere' }, { activeState: 'idle' },
+      { activePairingRequired: true }, { pausedConnectionIds: ['connection-1'] },
+      { roster: [{ ...roster[0], source: 'cache' }] }, { roster: [...roster, ...roster] },
+      { roster: blockedNativeRoster(key, { canContinue: false }).map(group => ({ ...group, source: 'live' })) },
+    ]) {
+      mockConnections = { ...connected, ...change };
+      screen.rerender(<ThreadScreen {...props} />);
+      expect(mockAttachmentDraftScope).toBeUndefined();
+    }
+    mockConnections = connected;
+    screen.rerender(<ThreadScreen {...props} canAccessAgent={() => false} />);
+    expect(mockAttachmentDraftScope).toBeUndefined();
+    screen.rerender(<ThreadScreen {...props} />);
+    expect(mockAttachmentDraftScope).toBe(expected);
+    expect(mockController.onSend).not.toHaveBeenCalled();
+    screen.unmount();
+  });
+
+  it('opens the selected attachment with its own tray even when two picker results share a file URI', () => {
+    const sameFile = { uri: 'file:///photo.png', mimeType: 'image/png', restored: true };
+    const tray = [
+      { ...sameFile, base64: 'AAAA' },
+      { uri: 'file:///guide.pdf', mimeType: 'application/pdf', base64: 'BBBB' },
+      { ...sameFile, base64: 'CCCC' },
+    ];
+    mockController.pendingImages = tray;
+    render(<ThreadScreen {...createNavigationProps()} />);
+    const openPreview = (mockController.preview as { openPreview: jest.Mock }).openPreview;
+    act(() => mockThreadViewProps?.onOpenPendingAttachment?.(2));
+    expect(openPreview).toHaveBeenCalledWith(
+      ['data:image/png;base64,AAAA', 'data:image/png;base64,CCCC'], 1, tray,
+    );
+    act(() => mockThreadViewProps?.onOpenPendingAttachment?.(1));
+    expect(openPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['kept', 'blurred', 'disconnected', 'removed'])('protects a new conversation with only a photo (%s)', async state => {
+    const { FreshSessions } = require('../../services/fresh-sessions');
+    const props = createNavigationProps();
+    const key = props.route.params.sessionKey;
+    const deleteSession = jest.fn(async () => undefined);
+    mockConnections = { ...mockConnections, activeState: 'ready', roster: blockedNativeRoster(key, {
+      connectionId: 'connection-1', agentId: 'atlas', sessionId: 'event', canContinue: true,
+    }).map(group => ({ ...group, source: 'live' })) };
+    mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1', activeAdapter: { ...adapter, deleteSession } } as any);
+    try {
+      FreshSessions.mark('connection-1', 'atlas', key);
+      Object.assign(mockController, { sessionKey: key, listData: [], input: '', draftReady: true });
+      const screen = render(<ThreadScreen {...props} />);
+      mockController.pendingImages = [{ uri: 'file:///local.png', mimeType: 'image/png', base64: 'AAAA' }];
+      screen.rerender(<ThreadScreen {...props} />);
+      if (state !== 'kept') {
+        mockFocused = state !== 'blurred';
+        if (state === 'disconnected') mockConnections.activeState = 'idle';
+        mockController.pendingImages = [];
+        screen.rerender(<ThreadScreen {...props} />);
+      }
+      screen.unmount();
+      await act(async () => { await Promise.resolve(); });
+      expect(deleteSession.mock.calls).toEqual(state === 'removed' ? [[key]] : []);
+    } finally {
+      FreshSessions.settle('connection-1', 'atlas', key);
       mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1' } as any);
     }
   });

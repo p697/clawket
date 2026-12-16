@@ -5,6 +5,7 @@ import { FileText, Plus, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { isImageAttachmentMimeType } from '@clawket/agent-protocol';
 import { PendingImage } from '../../types/chat';
+import { pendingImagePreview } from '../../chat/attachment-drafts';
 import { ControlSize, FontSize, FontWeight, HitSize, IconSize, LineHeight, Motion, Radius, Space } from '../../theme/tokens';
 import { useAppTheme } from '../../theme';
 import { AttachmentMenu } from './AttachmentMenu';
@@ -42,6 +43,12 @@ export function PendingImageBar({ images, canAddMore, attachDisabled = false, on
   const entering = reduceMotion ? undefined : FadeIn.duration(Motion.duration.normal);
   const exiting = reduceMotion ? undefined : FadeOut.duration(Motion.duration.fast);
   const layout = reduceMotion ? undefined : LinearTransition.duration(Motion.duration.normal);
+  const count = images.filter(image => !isFileAttachment(image)).length;
+  let photo = 0;
+  const labels = images.map(image => {
+    if (isFileAttachment(image)) return image.fileName?.trim() || t('File', { ns: 'chat' });
+    return count > 1 ? t('Photo {{index}} of {{count}}', { ns: 'chat', index: ++photo, count }) : t('Photo', { ns: 'chat' });
+  });
 
   return (
     <Animated.View testID="pending-attachments" layout={layout} style={styles.bar}>
@@ -49,7 +56,7 @@ export function PendingImageBar({ images, canAddMore, attachDisabled = false, on
         <Animated.View key={`${img.uri}_${idx}`} entering={entering} exiting={exiting} layout={layout} style={[styles.item, isFileAttachment(img) ? styles.fileItem : null]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={img.fileName?.trim() || t('File', { ns: 'chat' })}
+            accessibilityLabel={labels[idx]}
             onPress={() => onOpenPreview(idx)}
             style={({ pressed }) => [styles.tile, isFileAttachment(img) ? styles.document : null, pressed ? styles.pressed : null]}
           >
@@ -63,7 +70,7 @@ export function PendingImageBar({ images, canAddMore, attachDisabled = false, on
             ) : (
               <Image
                 testID={`pending-attachment-image-${idx}`}
-                source={{ uri: img.uri }}
+                source={{ uri: pendingImagePreview(img) }}
                 style={styles.image}
               />
             )}
@@ -71,7 +78,7 @@ export function PendingImageBar({ images, canAddMore, attachDisabled = false, on
           <Pressable
             testID={`pending-attachment-remove-${idx}`}
             accessibilityRole="button"
-            accessibilityLabel={t('Remove', { ns: 'common' })}
+            accessibilityLabel={[t('Remove', { ns: 'common' }), labels[idx]].join(', ')}
             onPress={() => onRemove(idx)}
             hitSlop={Space.xs}
             style={styles.removeTarget}

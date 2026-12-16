@@ -107,6 +107,8 @@ export type PendingImage = {
   uri: string;
   base64: string;
   mimeType: string;
+  /** Preview from memory when reopening a draft after the picker file may be gone. */
+  restored?: boolean;
   fileName?: string;
   width?: number;
   height?: number;
