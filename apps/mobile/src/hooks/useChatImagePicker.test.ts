@@ -1,4 +1,6 @@
 import { act, renderHook } from '@testing-library/react-native';
+import { AppState } from 'react-native';
+import { pendingImagePreview } from '../chat/attachment-drafts';
 
 jest.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: jest.fn(),
@@ -70,6 +72,135 @@ describe('returning queued images to a draft', () => {
     const latest = result.current.prependIfFits;
     unmount();
     expect(latest([old])).toBe(false);
+  });
+});
+
+describe('unsent attachment drafts', () => {
+  const photo = { uri: 'file:///reclaimed.png', base64: png, mimeType: 'image/png' };
+  const west = JSON.stringify(['desk', 'agent', 'delivery', 'history', 'west']);
+  const open = (adapter: object, scope = west) =>
+    renderHook((props: { owner?: object; scope: string }) => useChatImagePicker(6, props.scope, props.owner),
+      { initialProps: { owner: adapter, scope } });
+  const leave = (owner: object, images = [photo]) => {
+    const view = open(owner);
+    act(() => view.result.current.setPendingImages(images));
+    view.unmount();
+  };
+
+  it('keeps one exact draft through a project switch, retires stale callbacks and drops a removed image', () => {
+    const owner = {};
+    const view = open(owner);
+    act(() => view.result.current.setPendingImages([photo]));
+    const before = view.result.current;
+    for (const scope of [
+      ['desk', 'agent', 'delivery', 'history', 'east'],
+      ['desk', 'another', 'delivery', 'history', 'west'],
+      ['desk', 'agent', 'delivery', 'replacement', 'west'],
+    ]) {
+      view.rerender({ owner, scope: JSON.stringify(scope) });
+      expect(view.result.current.pendingImages).toEqual([]);
+    }
+    view.rerender({ owner, scope: west });
+    act(() => before.clearPendingImages());
+    expect(before.isCurrentAttachmentScope()).toBe(false);
+    expect(view.result.current.pendingImages).toMatchObject([photo]);
+    act(() => view.result.current.removePendingImage(0));
+    view.unmount();
+    const next = open(owner);
+    expect(next.result.current.pendingImages).toEqual([]);
+    expect(next.result.current.dismissExpiredAttachments).toBeUndefined();
+    next.unmount();
+  });
+
+  it('uses the selected bytes if a picker file has disappeared, then never restores a submitted tray', async () => {
+    const owner = {};
+    leave(owner);
+    const view = open(owner);
+    const images = view.result.current.pendingImages;
+    expect(images).toMatchObject([photo]);
+    expect(pendingImagePreview(images[0])).toBe('data:image/png;base64,' + png);
+    expect(images[0].uri).toBe(photo.uri);
+    jest.requireMock('expo-image-manipulator').manipulateAsync.mockRejectedValueOnce(new Error('File gone'));
+    const prepared = await preparePendingImagesForSend(images);
+    expect(buildPromptAttachments(prepared.images)).toEqual([{ type: 'image', mimeType: 'image/png', content: png }]);
+    act(() => { view.result.current.clearPendingImages(); view.unmount(); });
+    const reopened = open(owner);
+    expect(reopened.result.current.pendingImages).toEqual([]);
+    reopened.unmount();
+  });
+
+  it('cannot reveal a tray through a locked screen, a disconnected connection or another adapter', () => {
+    const owner = {};
+    const view = open(owner);
+    act(() => view.result.current.setPendingImages([photo]));
+    view.rerender({ scope: west, owner: undefined });
+    expect(view.result.current.pendingImages).toEqual([]);
+    view.rerender({ scope: west, owner: {} });
+    expect(view.result.current.pendingImages).toEqual([]);
+    view.rerender({ scope: west, owner });
+    expect(view.result.current.pendingImages).toMatchObject([photo]);
+    act(() => view.result.current.clearPendingImages());
+    view.unmount();
+  });
+
+  it('releases only detached trays on memory pressure and keeps a later edit when dismissing a notice', () => {
+    let warn = () => { throw Error('Missing memory warning listener'); };
+    const subscription = jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => {
+      if (event === 'memoryWarning') warn = callback as typeof warn;
+      return { remove: jest.fn() };
+    });
+    const owner = {};
+    try {
+      leave(owner);
+      const active = open(owner, 'active');
+      act(() => active.result.current.setPendingImages([photo]));
+      warn();
+      expect(active.result.current.pendingImages).toEqual([photo]);
+      const empty = open(owner);
+      expect(empty.result.current.pendingImages).toEqual([]);
+      const close = empty.result.current.dismissExpiredAttachments!;
+      expect(close).toBeDefined();
+      act(() => { empty.result.current.setPendingImages([photo]); close(); });
+      expect(empty.result.current.pendingImages).toEqual([photo]);
+      expect(empty.result.current.dismissExpiredAttachments).toBeUndefined();
+      act(() => { active.result.current.clearPendingImages(); empty.result.current.clearPendingImages(); });
+      active.unmount();
+      empty.unmount();
+    } finally { subscription.mockRestore(); }
+  });
+
+  it('expires a whole draft after 15 minutes without touching an open composer', () => {
+    jest.useFakeTimers();
+    try {
+      const owner = {};
+      leave(owner, [photo, photo]);
+      act(() => jest.advanceTimersByTime(15 * 60 * 1000));
+      const view = open(owner);
+      expect(view.result.current.pendingImages).toEqual([]);
+      expect(view.result.current.dismissExpiredAttachments).toBeDefined();
+      act(() => view.result.current.dismissExpiredAttachments?.());
+      expect(view.result.current.dismissExpiredAttachments).toBeUndefined();
+      view.unmount();
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('enforces both budgets across different owners without recovering a subset', () => {
+    const owners = Array.from({ length: 9 }, () => ({}));
+    for (const owner of owners) leave(owner);
+    const first = open(owners[0]);
+    expect(first.result.current.dismissExpiredAttachments).toBeDefined();
+    first.unmount();
+    const large = { ...photo, base64: 'A'.repeat(7 * 1024 * 1024) };
+    leave(owners[1], [large, large, large]);
+    leave(owners[2], [large, large, large]);
+    leave(owners[3], [large, large, large, large, large, large]);
+    for (const [index, owner] of owners.entries()) {
+      const view = open(owner);
+      expect(view.result.current.pendingImages).toHaveLength(index === 2 ? 3 : 0);
+      if (index === 1 || index === 3) expect(view.result.current.dismissExpiredAttachments).toBeDefined();
+      act(() => view.result.current.clearPendingImages());
+      view.unmount();
+    }
   });
 });
 

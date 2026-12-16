@@ -190,6 +190,7 @@
   "Attachment limit reached": "تم بلوغ حد المرفقات",
   "You can attach up to {{count}} files.": "يمكنك إرفاق ما يصل إلى {{count}} ملفات.",
   "Unable to attach file": "تعذّر إرفاق الملف",
+  "Unsent attachments are no longer available. Add them again.": "لم تعد المرفقات غير المُرسلة متاحة. أضفها من جديد.",
   "Choose a file no larger than {{size}} MB.": "اختر ملفًا لا يزيد حجمه عن {{size}} ميغابايت.",
   "Subagent": "وكيل فرعي",
   "{{status}} · {{time}}": "{{status}} · {{time}}",

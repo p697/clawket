@@ -433,6 +433,7 @@ export type ThreadViewProps = Readonly<{
   /** True once the backend reported the run answering the newest turn. */
   runAcknowledged?: boolean;
   pendingAttachments?: PendingImage[];
+  onDismissExpiredAttachments?: () => void;
   canAddMoreAttachments?: boolean;
   onOpenPendingAttachment?: (index: number) => void;
   onRemovePendingAttachment?: (index: number) => void;
@@ -571,6 +572,7 @@ export function ThreadView({
   unconfirmedMessageIds,
   runAcknowledged = false,
   pendingAttachments = [],
+  onDismissExpiredAttachments,
   canAddMoreAttachments = false,
   onOpenPendingAttachment,
   onRemovePendingAttachment,
@@ -2005,7 +2007,13 @@ export function ThreadView({
                 onChooseFile={onChooseFile}
               />
             ) : null}
-            notice={<>{quotedReply}{onReviewRuntimeSettings ? <>{selectedSkill}<Banner
+            notice={<>{onDismissExpiredAttachments && <Banner
+              testID="attachment-draft-expired"
+              tone="warn"
+              message={t('Unsent attachments are no longer available. Add them again.', { ns: 'chat' })}
+              actionLabel={t('Close', { ns: 'common' })}
+              onAction={onDismissExpiredAttachments}
+            />}{quotedReply}{onReviewRuntimeSettings ? <>{selectedSkill}<Banner
               testID="thread-settings-unconfirmed"
               message={t(permissionsNeedConfirmation ? 'Choose permissions again before sending.' : 'Confirm settings before sending.', { ns: 'chat' })}
               actionLabel={t('Review settings', { ns: 'chat' })}

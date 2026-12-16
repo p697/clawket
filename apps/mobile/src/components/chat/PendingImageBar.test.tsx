@@ -86,7 +86,8 @@ jest.mock('react-native', () => {
 });
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string, values?: Record<string, unknown>) =>
+    key.replace(/\{\{(index|count)\}\}/g, (_, field) => String(values?.[field])) }),
 }));
 
 jest.mock('lucide-react-native', () => {
@@ -240,7 +241,23 @@ describe('PendingImageBar', () => {
     pressAttachmentPoint(targets, targets.removeCenter);
     expect(onRemove.mock.calls).toEqual([[0]]);
     expect(targets.preview.props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'draft.pdf' });
-    expect(targets.remove.props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'Remove' });
+    expect(targets.remove.props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: 'Remove, draft.pdf' });
+  });
+
+  it('names photos in preview order, keeps the document name and renumbers after editing', () => {
+    const props = { canAddMore: true, onOpenPreview: jest.fn(), onRemove: jest.fn(), onPickImage: jest.fn(), onTakePhoto: jest.fn() };
+    const first = { uri: 'file:///draft.png', mimeType: 'image/png', base64: 'png' };
+    const file = { ...first, uri: 'file:///list.pdf', mimeType: 'application/pdf', fileName: 'list.pdf' };
+    const second = { ...first, uri: 'file:///missing.gif', mimeType: 'image/gif', base64: 'gif', restored: true };
+    const view = render(<PendingImageBar {...props} images={[first, file, second]} />);
+    expect(attachmentTargets(view, 0).preview.props.accessibilityLabel).toBe('Photo 1 of 2');
+    expect(attachmentTargets(view, 1).remove.props.accessibilityLabel).toBe('Remove, list.pdf');
+    expect(attachmentTargets(view, 2).remove.props.accessibilityLabel).toBe('Remove, Photo 2 of 2');
+    expect(view.getByTestId('pending-attachment-image-2').props.source.uri).toBe('data:image/gif;base64,gif');
+    view.rerender(<PendingImageBar {...props} images={[file, second]} />);
+    expect(attachmentTargets(view, 1).remove.props.accessibilityLabel).toBe('Remove, Photo');
+    view.rerender(<PendingImageBar {...props} images={[]} />);
+    expect(view.queryByTestId('pending-attachment-remove-1')).toBeNull();
   });
 
   it('classifies a trimmed case-insensitive image MIME as an image preview', () => {

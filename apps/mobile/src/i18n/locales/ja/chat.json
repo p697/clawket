@@ -190,6 +190,7 @@
   "Attachment limit reached": "添付ファイル数の上限に達しました",
   "You can attach up to {{count}} files.": "最大 {{count}} 件のファイルを添付できます。",
   "Unable to attach file": "ファイルを添付できません",
+  "Unsent attachments are no longer available. Add them again.": "未送信の添付ファイルは利用できなくなりました。もう一度追加してください。",
   "Choose a file no larger than {{size}} MB.": "{{size}} MB 以下のファイルを選択してください。",
   "Subagent": "サブエージェント",
   "{{status}} · {{time}}": "{{status}} · {{time}}",

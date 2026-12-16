@@ -190,6 +190,7 @@
   "Attachment limit reached": "Ek sınırına ulaşıldı",
   "You can attach up to {{count}} files.": "En fazla {{count}} dosya ekleyebilirsiniz.",
   "Unable to attach file": "Dosya eklenemiyor",
+  "Unsent attachments are no longer available. Add them again.": "Gönderilmemiş ekler artık kullanılamıyor. Lütfen tekrar ekleyin.",
   "Choose a file no larger than {{size}} MB.": "En fazla {{size}} MB boyutunda bir dosya seçin.",
   "Subagent": "Alt agent",
   "{{status}} · {{time}}": "{{status}} · {{time}}",

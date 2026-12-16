@@ -284,6 +284,7 @@ export function useChatController({
   routeConnectionId,
   routeAgentId,
   routeSessionKey,
+  attachmentDraftScope,
   queueReviewAccess,
   debugMode,
   showAgentAvatar,
@@ -332,7 +333,6 @@ export function useChatController({
     useState(false);
   const [staticThinkPickerVisible, setStaticThinkPickerVisible] =
     useState(false);
-  const preview = useChatImagePreview();
   const showDebug = debugMode ?? false;
   const { logs: debugLog, appendDebugLog: dbg } = useBufferedDebugLog(showDebug);
   const hasAdapter = adapter !== null;
@@ -556,13 +556,14 @@ export function useChatController({
     measuredToolsRef,
   });
 
-  const attachmentScope = JSON.stringify([
+  const attachmentScope = attachmentDraftScope ?? JSON.stringify([
     routeConnectionId ?? gatewayConfigId ?? '',
     routeAgentId ?? currentAgentId,
     routeSessionKey ?? history.sessionKey ?? '',
   ]);
   const {
     pendingImages,
+    dismissExpiredAttachments,
     setPendingImages,
     pickImage,
     attachLocalImages,
@@ -571,7 +572,8 @@ export function useChatController({
     canAddMoreImages,
     isCurrentAttachmentScope,
     prependIfFits,
-  } = useChatImagePicker(MAX_IMAGES, attachmentScope);
+  } = useChatImagePicker(MAX_IMAGES, attachmentScope, attachmentDraftScope && !readOnly ? adapter ?? undefined : undefined);
+  const preview = useChatImagePreview(pendingImages);
   const {
     onPasteFiles,
     onPasteFailed,
@@ -4057,6 +4059,7 @@ export function useChatController({
     keyboardVisible,
     compactionNotice,
     pendingImages,
+    dismissExpiredAttachments,
     setPendingImages,
     pickImage,
     attachLocalImages,

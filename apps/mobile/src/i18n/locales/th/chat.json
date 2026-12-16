@@ -190,6 +190,7 @@
   "Attachment limit reached": "ถึงขีดจำกัดไฟล์แนบแล้ว",
   "You can attach up to {{count}} files.": "แนบไฟล์ได้สูงสุด {{count}} ไฟล์",
   "Unable to attach file": "ไม่สามารถแนบไฟล์ได้",
+  "Unsent attachments are no longer available. Add them again.": "ไฟล์แนบที่ยังไม่ได้ส่งไม่พร้อมใช้งานแล้ว โปรดแนบอีกครั้ง",
   "Choose a file no larger than {{size}} MB.": "เลือกไฟล์ที่มีขนาดไม่เกิน {{size}} MB",
   "Subagent": "Agent ย่อย",
   "{{status}} · {{time}}": "{{status}} · {{time}}",

@@ -190,6 +190,7 @@
   "Attachment limit reached": "Досягнуто ліміт вкладень",
   "You can attach up to {{count}} files.": "Можна прикріпити не більше ніж {{count}} файлів.",
   "Unable to attach file": "Не вдалося прикріпити файл",
+  "Unsent attachments are no longer available. Add them again.": "Ненадіслані вкладення більше недоступні. Прикріпіть їх ще раз.",
   "Choose a file no larger than {{size}} MB.": "Виберіть файл розміром до {{size}} МБ.",
   "Subagent": "Субагент",
   "{{status}} · {{time}}": "{{status}} · {{time}}",

@@ -190,6 +190,7 @@
   "Attachment limit reached": "Limite de pièces jointes atteinte",
   "You can attach up to {{count}} files.": "Vous pouvez joindre jusqu’à {{count}} fichiers.",
   "Unable to attach file": "Impossible de joindre le fichier",
+  "Unsent attachments are no longer available. Add them again.": "Les pièces jointes non envoyées ne sont plus disponibles. Ajoutez-les à nouveau.",
   "Choose a file no larger than {{size}} MB.": "Choisissez un fichier de {{size}} Mo maximum.",
   "Subagent": "Sous-agent",
   "{{status}} · {{time}}": "{{status}} · {{time}}",

@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useState, useRef, useEffect, type SetStateAction } from 'react';
+import { useCallback, useMemo, useState, useRef, useLayoutEffect, type SetStateAction } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { PendingImage } from '../types/chat';
+import { attachmentDrafts, leaveAttachmentDraft, readAttachmentDraft, removeAttachmentDraft } from '../chat/attachment-drafts';
 
 const DEFAULT_MAX_IMAGES = 6;
 
@@ -30,22 +31,32 @@ function imagePayloadMimeType(base64: string): string | undefined {
   return undefined;
 }
 
-export function useChatImagePicker(maxImages = DEFAULT_MAX_IMAGES, scope = '') {
-  const [stored, updatePendingImages] = useState(() => ({ scope, generation: {}, images: [] as PendingImage[] }));
+export function useChatImagePicker(maxImages = DEFAULT_MAX_IMAGES, scope = '', owner?: object) {
+  const drafts = owner && scope ? attachmentDrafts(owner) : undefined;
+  const begin = () => {
+    const restored = readAttachmentDraft(drafts, scope);
+    const images: PendingImage[] = restored ?? [];
+    return { scope, drafts, generation: { images }, images, expired: restored === null };
+  };
+  const [stored, updatePendingImages] = useState(begin);
   let entry = stored;
-  if (entry.scope !== scope) {
+  if (entry.scope !== scope || entry.drafts !== drafts) {
     // Retire before the new conversation renders its tray. Re-entering the
     // same scope creates a new generation, so old A→B→A callbacks stay retired.
-    entry = { scope, generation: {}, images: [] };
+    entry = begin();
     updatePendingImages(entry);
   }
   const generation = entry.generation;
   const currentGeneration = useRef<object | null>(generation);
   currentGeneration.current = generation;
-  useEffect(() => {
+  useLayoutEffect(() => {
     currentGeneration.current = generation;
-    return () => { if (currentGeneration.current === generation) currentGeneration.current = null; };
-  }, [generation]);
+    if (drafts) removeAttachmentDraft(drafts, scope);
+    return () => {
+      if (currentGeneration.current === generation) currentGeneration.current = null;
+      if (drafts) leaveAttachmentDraft(drafts, scope, generation.images);
+    };
+  }, [drafts, generation, scope]);
   // Menu actions, pastes and picker completions can share one React batch.
   // Reserve the whole edit against the latest tray before releasing its queue item.
   const tray = useRef(entry);
@@ -56,7 +67,9 @@ export function useChatImagePicker(maxImages = DEFAULT_MAX_IMAGES, scope = '') {
     if (!isCurrentAttachmentScope()) return;
     const previous = tray.current;
     if (previous.generation !== generation) return;
-    const updated = { ...previous, images: typeof next === 'function' ? next(previous.images) : next };
+    const updated = { ...previous, images: typeof next === 'function' ? next(previous.images) : next, expired: false };
+    // A send, removal or paste can be followed by navigation in this same batch.
+    generation.images = updated.images;
     tray.current = updated;
     updatePendingImages(current => current.generation === generation ? updated : current);
   }, [generation, isCurrentAttachmentScope]);
@@ -131,6 +144,9 @@ export function useChatImagePicker(maxImages = DEFAULT_MAX_IMAGES, scope = '') {
   }, [maxImages, pendingImages.length, isCurrentAttachmentScope, setPendingImages]);
 
   const clearPendingImages = useCallback(() => setPendingImages([]), [setPendingImages]);
+  const dismissExpired = useCallback(() => {
+    if (tray.current.expired) clearPendingImages();
+  }, [clearPendingImages]);
 
   const removePendingImage = useCallback((index: number) => {
     setPendingImages((prev) => prev.filter((_, i) => i !== index));
@@ -140,6 +156,7 @@ export function useChatImagePicker(maxImages = DEFAULT_MAX_IMAGES, scope = '') {
 
   return {
     pendingImages,
+    dismissExpiredAttachments: entry.expired ? dismissExpired : undefined,
     pickImage,
     attachLocalImages,
     clearPendingImages,

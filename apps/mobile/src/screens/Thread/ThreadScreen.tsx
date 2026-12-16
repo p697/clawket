@@ -18,6 +18,7 @@ import { useAppTheme } from '../../theme';
 import { Alert, Keyboard, Text, View } from 'react-native';
 import { createReplyConversation, replyConversationDraft } from '../../services/reply-conversation';
 import { readSkillDraft } from '../../chat/skill-draft';
+import { pendingImagePreview } from '../../chat/attachment-drafts';
 import { rosterAgentNumbers } from '../../chat/rosterLabels';
 import { sessionProjectLabels } from '../../chat/projectLabels';
 import { ManualSessions, useManualSession } from '../../services/manual-sessions';
@@ -355,32 +356,40 @@ function ThreadScreenContent({
   });
   const sessionPreview = !locked && !manualSession && !freeConversation && !isPro && !sessionHistoryGraceActive;
   const previewSnapshot = useRef<SessionPreviewSnapshot | null>(null);
+  const queueTarget = {
+    connectionId, agentId, sessionKey, sessionId: rosterSession?.sessionId, projectId: rosterSession?.project?.id,
+  };
+  const queueScope = nativeQueueScope(queueTarget);
+  // Reopening an attachment needs the same live, writable recipient as
+  // releasing held work. A cached row alone cannot authorize either.
+  const canEdit = (live: ConnectionRuntimeSnapshot) => {
+    if (!focused || locked || paused || !adapter || sessionPreview || nativeReadOnly
+      || subscriptionLoading || canAccessAgent?.(connectionId, agentId) === false) return false;
+    if (live.activeAdapter !== adapter || live.activeConnectionId !== connectionId || live.activeState !== 'ready'
+      || live.recovering || live.recoveryFailed || live.switching || live.activePairingRequired
+      || live.pausedConnectionIds?.includes(connectionId)) return false;
+    const owners = live.roster.filter(group => group.connection.id === connectionId && group.source === 'live')
+      .flatMap(group => group.agents.filter(row =>
+        row.agent.connectionId === connectionId && row.agent.agentId === agentId));
+    if (owners.length !== 1) return false;
+    const chats = owners[0].sessions.filter(session => session.key === sessionKey);
+    // A new chat may be absent from the roster until its very first successful send.
+    if (!chats.length) return !rosterSession;
+    const chat = chats[0];
+    return chats.length === 1 && !!rosterSession && chat.agentId === agentId && chat.connectionId === connectionId
+      && chat.sessionId === rosterSession.sessionId && chat.project?.id === rosterSession.project?.id
+      && chat.project?.available !== false && !chat.archived && chat.source === rosterSession.source
+      && chat.canContinue === rosterSession.canContinue;
+  };
+  const attachmentDraftScope = capabilities.attachments && rosterSession && canEdit(connections) ? queueScope : undefined;
   const controller = useChatController({
     adapter,
     routeConnectionId: connectionId,
     routeAgentId: agentId,
     routeSessionKey: sessionKey,
     readOnly: sessionPreview || nativeReadOnly,
-    queueReviewAccess: () => {
-      if (!focused || locked || paused || !adapter || sessionPreview || nativeReadOnly
-        || subscriptionLoading || canAccessAgent?.(connectionId, agentId) === false) return false;
-      const live = getConnectionRuntime().getSnapshot();
-      if (live.activeAdapter !== adapter || live.activeConnectionId !== connectionId || live.activeState !== 'ready'
-        || live.recovering || live.recoveryFailed || live.switching || live.activePairingRequired
-        || live.pausedConnectionIds?.includes(connectionId)) return false;
-      const owners = live.roster.filter(group => group.connection.id === connectionId && group.source === 'live')
-        .flatMap(group => group.agents.filter(row =>
-          row.agent.connectionId === connectionId && row.agent.agentId === agentId));
-      if (owners.length !== 1) return false;
-      const chats = owners[0].sessions.filter(session => session.key === sessionKey);
-      // A new chat may be absent from the roster until its very first successful send.
-      if (!chats.length) return !rosterSession;
-      const chat = chats[0];
-      return chats.length === 1 && !!rosterSession && chat.agentId === agentId && chat.connectionId === connectionId
-        && chat.sessionId === rosterSession.sessionId && chat.project?.id === rosterSession.project?.id
-        && chat.project?.available !== false && !chat.archived && chat.source === rosterSession.source
-        && chat.canContinue === rosterSession.canContinue;
-    },
+    attachmentDraftScope,
+    queueReviewAccess: () => canEdit(getConnectionRuntime().getSnapshot()),
     debugMode: app.debugMode,
     showAgentAvatar: app.showAgentAvatar,
     chatSessionRequest: app.chatSessionRequest,
@@ -759,15 +768,24 @@ function ThreadScreenContent({
   const ownSession = controller.sessionKey === sessionKey;
   const hasMessages = ownSession && visibleMessages.length > 0;
   // A route change can render the next empty composer before the old route cleans
-  // up. Only commit text from the matching session, after the preceding cleanup.
+  // up. Only commit the visible session's text and attachments. A blurred
+  // screen can already have handed its tray to the in-memory draft.
   const leavingComposer = useRef<string | null>(null);
+  const heldAttachment = useRef(false);
+  const hasAttachments = controller.pendingImages.length > 0 || !!controller.dismissExpiredAttachments;
   useEffect(() => {
     if (hasMessages) FreshSessions.settle(connectionId, agentId, sessionKey);
-    if (ownSession) leavingComposer.current = controller.draftReady && !hasMessages ? controller.input : null;
-  }, [agentId, connectionId, controller.draftReady, controller.input, hasMessages, ownSession, sessionKey]);
+    if (!ownSession || !focused || locked || !routeIsActive || paused || sessionPreview || nativeReadOnly) return;
+    // A lost grant or a disconnect hides the tray. Only an editor that still
+    // owns it can establish that the reader removed the final attachment.
+    if (hasAttachments || attachmentDraftScope) heldAttachment.current = hasAttachments;
+    leavingComposer.current = controller.draftReady && !hasMessages && !heldAttachment.current ? controller.input : null;
+  }, [agentId, attachmentDraftScope, connectionId, controller.draftReady, controller.input, focused, hasAttachments,
+    hasMessages, locked, nativeReadOnly, ownSession, paused, routeIsActive, sessionKey, sessionPreview]);
   useEffect(() => () => {
     const composer = leavingComposer.current;
     leavingComposer.current = null;
+    heldAttachment.current = false;
     if (composer === null) {
       FreshSessions.settle(connectionId, agentId, sessionKey);
       return;
@@ -992,9 +1010,9 @@ function ThreadScreenContent({
     const images = controller.pendingImages.filter((item) => (
       isImageAttachmentMimeType(item.mimeType)
     ));
-    const selectedIndex = images.findIndex((item) => item.uri === selected.uri);
+    const selectedIndex = images.indexOf(selected);
     if (selectedIndex >= 0) {
-      controller.preview.openPreview(images.map((item) => item.uri), selectedIndex);
+      controller.preview.openPreview(images.map(pendingImagePreview), selectedIndex, controller.pendingImages);
     }
   }, [controller.pendingImages, controller.preview]);
 
@@ -1054,10 +1072,6 @@ function ThreadScreenContent({
   const agentPlatform = routeConnection?.backendKind ?? null;
   // The product holding a conversation, named where the reader must quit it to continue here.
   const continuationProduct = productFaceBrand(agentPlatform);
-  const queueTarget = {
-    connectionId, agentId, sessionKey, sessionId: rosterSession?.sessionId, projectId: rosterSession?.project?.id,
-  };
-  const queueScope = nativeQueueScope(queueTarget);
   const queueAccess = !locked && !sessionPreview && capabilities.sessionQueue === true
     && canAccessAgent?.(connectionId, agentId) !== false;
   const queueAdapter = nativeReadOnly && queueAccess ? nativeQueueAdapter(connections, queueTarget) : null;
@@ -1260,6 +1274,7 @@ function ThreadScreenContent({
         unconfirmedMessageIds={controller.unconfirmedMessageIds}
         runAcknowledged={controller.runAcknowledged}
         pendingAttachments={controller.pendingImages}
+        onDismissExpiredAttachments={controller.dismissExpiredAttachments}
         canAddMoreAttachments={controller.canAddMoreImages}
         onOpenPendingAttachment={handleOpenPendingAttachment}
         onRemovePendingAttachment={controller.removePendingImage}

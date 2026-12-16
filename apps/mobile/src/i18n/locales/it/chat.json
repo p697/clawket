@@ -190,6 +190,7 @@
   "Attachment limit reached": "Limite di allegati raggiunto",
   "You can attach up to {{count}} files.": "Puoi allegare fino a {{count}} file.",
   "Unable to attach file": "Impossibile allegare il file",
+  "Unsent attachments are no longer available. Add them again.": "Gli allegati non inviati non sono più disponibili. Aggiungili di nuovo.",
   "Choose a file no larger than {{size}} MB.": "Scegli un file di massimo {{size}} MB.",
   "Subagent": "Subagent",
   "{{status}} · {{time}}": "{{status}} · {{time}}",
