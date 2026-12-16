@@ -78,6 +78,7 @@ import {
   following,
   hasNewReply,
   preserveReadingPosition,
+  quoteTop,
   TimelineScroll,
   rememberEnd,
   rememberRow,
@@ -182,14 +183,6 @@ function HeaderTools({ children, context }: { children: ReactNode; context?: str
       )}
     </>
   );
-}
-// A new outgoing bubble may still be translating and scaling. Keep the
-// button's layout position within the scrolling timeline, even on that frame.
-function quoteTop(button: HTMLButtonElement, area: HTMLElement) {
-  let top = -area.scrollTop;
-  for (let node: Element | null = button; node instanceof HTMLElement && node !== area; node = node.offsetParent)
-    top += node.offsetTop;
-  return top;
 }
 
 export function Conversation({
@@ -424,6 +417,13 @@ export function Conversation({
     stick.current = area.scrollHeight - area.clientHeight - area.scrollTop <= 1;
     setAway(!stick.current);
   }
+  useLayoutEffect(() => {
+    const area = list.current;
+    if (typeof finding !== 'object' || !area?.clientHeight || !area.contains(finding.button)) return;
+    // In narrow guest sessions the search bar adds a row. Keep the quote
+    // still until there is a real match to visit. The live edge follows itself.
+    if (!stick.current) scroll.placeQuote(area, finding.button, finding.top);
+  }, [finding, scroll]);
   function endFind() {
     find(undefined);
     const quote = typeof finding === 'object' ? finding : undefined;
@@ -437,12 +437,10 @@ export function Conversation({
       if (quote && area.contains(quote.button)) {
         // Return the question to the same spot even if text reflowed or
         // earlier rows moved. Do not request another page or scroll a peer.
-        const top = Math.min(quote.top, area.clientHeight - quote.button.offsetHeight);
-        area.scrollTop += quoteTop(quote.button, area) - Math.max(0, top);
+        scroll.placeQuote(area, quote.button, quote.top);
         resume.current = undefined;
         if (area.scrollHeight - area.clientHeight - area.scrollTop <= 1) bottom();
         else {
-          scroll.position(area);
           stick.current = false;
           setAway(true);
         }

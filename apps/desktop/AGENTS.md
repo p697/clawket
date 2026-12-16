@@ -1,6 +1,6 @@
 # Desktop and browser
 
-- Follow [finding quoted words](../../docs/4.0/desktop-web.md#核对引用的上文). Use `quoteSearchTerms` and the existing rendered-text search. Anchor the return to layout, independent of send motion. Never look up or switch to another history from a quote.
+- Follow [finding quoted words](../../docs/4.0/desktop-web.md#核对引用的上文). Use `quoteSearchTerms` and the existing rendered-text search. Keep the question at its screen position through changes in header height and send motion. Never look up or switch to another history from a quote.
 - Follow [approval choices](../../docs/4.0/work-record.md#需要回答或确认时) and [request expiry](../../docs/4.0/work-record.md#请求失效). Give the supported one-time decisions equal weight in `src/questions.tsx`. Use the phone's `chat/request-deadline.ts` and the current request ID. After a rejected or uncertain decision refresh by reading only.
 - Follow [pairing code readout](../../docs/4.0/desktop-connections.md#pairing-code-readout) in `ComparisonDigits` for phone and web reviews. Use `desktopPairingLabels` for the controls named in the phone instructions.
 
