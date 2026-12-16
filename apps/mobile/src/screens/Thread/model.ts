@@ -795,8 +795,9 @@ export function withThreadRhythm(
 ): ThreadTimelineRow[] {
   function joins(older?: ThreadTimelineItem, newer?: ThreadTimelineItem): boolean {
     if (!older || !newer || !isBubbleRow(older) || !isBubbleRow(newer)) return false;
-    // The disclosure below this message ends its bubble group, even when collapsed.
-    if (older.type === 'message' && statuses?.get(older.message.id) === 'uncertain') return false;
+    // The delivery caption below this message ends its bubble group.
+    const status = older.type === 'message' ? statuses?.get(older.message.id) : undefined;
+    if (status === 'queued' || status === 'held' || status === 'uncertain') return false;
     return timelineVoice(older) === timelineVoice(newer);
   }
   return items.map((item, index) => {

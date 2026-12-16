@@ -78,6 +78,8 @@ export type UiMessage = {
   bridgeRecordedRunId?: string;
   idempotencyKey?: string;
   timestampMs?: number;
+  /** A queued bubble keeps its creation time. Its work clock starts on dispatch. */
+  localSubmittedAtMs?: number;
   streaming?: boolean;
   artifactAttachments?: NonNullable<ChatMessage['attachments']>;
   imageUris?: string[];

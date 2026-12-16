@@ -47,7 +47,7 @@ export function toTurnRow(message: UiMessage): TurnRow {
     id: message.id,
     role: message.role,
     text: message.text,
-    timestampMs: message.timestampMs,
+    timestampMs: message.localSubmittedAtMs ?? message.timestampMs,
     turnId: message.turnId,
     idempotencyKey: message.idempotencyKey,
     boundary: isTranscriptBoundaryNotice(message),
@@ -211,7 +211,7 @@ function buildTurnWork(turn: ReadonlyArray<UiMessage>, live = false, prompt?: Ui
     current = newest;
     running = 1;
   }
-  const endedAt = live ? undefined : validTime(turn[0]!.timestampMs);
+  const endedAt = live ? undefined : validTime(turn.find(message => !message.delivery)?.timestampMs);
   return { entries, steps, current, running, firstStepAt, pendingApproval, prompt, endedAt, said, shape };
 }
 

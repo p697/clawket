@@ -1547,10 +1547,16 @@ describe('useChatController message queue', () => {
     expect(result.current.activeRunId).toBe('run-1');
     expect(result.current.listData[0]).toMatchObject({ text: 'Bring a map.', delivery: 'queued' });
     expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    const createdAt = result.current.queuedMessages[0].createdAt;
+    jest.setSystemTime(Date.now() + 25_000);
+    const submittedAt = Date.now();
     finishRun(handlers, 'run-1');
     await flush();
     expect(adapter.prompt).toHaveBeenCalledTimes(2);
     expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'Bring a map.' }));
+    expect(result.current.listData.find(row => row.text === 'Bring a map.')).toMatchObject({
+      timestampMs: createdAt, localSubmittedAtMs: submittedAt,
+    });
   });
 
   it.each(['openclaw', 'hermes'] as const)('%s keeps dictation and attachments intact until one explicit approval', async backend => {

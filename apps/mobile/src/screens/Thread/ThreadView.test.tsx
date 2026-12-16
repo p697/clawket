@@ -2978,10 +2978,12 @@ describe('ThreadView', () => {
       queuedMessageActions,
     })} />);
 
-    // Pending state uses the same inline metadata geometry as delivery confirmation.
-    expect(view.getByTestId('thread-meta-usr_2_q1-status').props.accessibilityLabel).toBe('Queued');
-    expect(view.queryByTestId('thread-delivery-caption-usr_2_q1')).toBeNull();
-    expect(view.getByTestId('thread-message-usr_2_q1').props.accessibilityLabel).toBe('Later please · Queued');
+    // The clock keeps its slot. Only the visible action reads the state.
+    expect(view.queryByTestId('thread-meta-usr_2_q1-status')).toBeNull();
+    expect(view.getByTestId('thread-meta-usr_2_q1-status', { includeHiddenElements: true }).props.accessible).toBe(false);
+    expect(view.getByTestId('thread-message-usr_2_q1').props.accessibilityLabel).toBe('Later please');
+    expect(view.getByTestId('thread-queued-usr_2_q1')).toHaveTextContent('Queued');
+    expect(view.getByTestId('thread-queued-usr_2_q1').props.accessibilityLabel).toBe('Queued');
     expect(view.queryByTestId('thread-delivery-caption-sent-1')).toBeNull();
     expect(flattenStyle(view.getByTestId('thread-delivery-usr_2_q1').props.style).opacity ?? 1).toBe(1);
     expect(flattenStyle(view.getByTestId('thread-delivery-sent-1').props.style).opacity ?? 1).toBe(1);
@@ -2991,6 +2993,10 @@ describe('ThreadView', () => {
 
     // A plain tap opens the same lifted menu as a long press, with queue actions attached.
     expect(view.getByTestId('thread-message-sent-1').props.onPress).toBeUndefined();
+    fireEvent.press(view.getByTestId('thread-queued-usr_2_q1'));
+    expect(view.getByTestId('thread-message-actions').props.queuedActions).toMatchObject({ canSendNow: false, editable: true });
+    expect(queuedMessageActions.onSendNow).not.toHaveBeenCalled();
+    act(() => view.getByTestId('thread-message-actions').props.onClosed());
     fireEvent.press(view.getByTestId('thread-message-usr_2_q1'));
     const overlay = view.getByTestId('thread-message-actions');
     expect(overlay.props.selection).toMatchObject({ messageId: queued.id, role: 'user' });
@@ -3020,6 +3026,7 @@ describe('ThreadView', () => {
       queuedMessageActions: { ...queuedMessageActions, canSendNow: true },
     })} />);
     expect(view.getByTestId('thread-meta-usr_2_q1-status').props.accessibilityLabel).toBe('Sending…');
+    expect(view.queryByTestId('thread-queued-usr_2_q1')).toBeNull();
     fireEvent.press(view.getByTestId('thread-message-usr_2_q1'));
     expect(view.getByTestId('thread-message-actions').props.queuedActions).toMatchObject({ canSendNow: false, editable: false });
     act(() => view.getByTestId('thread-message-actions').props.onClosed());
@@ -3027,6 +3034,8 @@ describe('ThreadView', () => {
     // Without queue actions a queued bubble is inert on tap and has no overlay actions.
     view.rerender(<ThreadView {...createProps({ messages: [queued, sent], messageActions })} />);
     expect(view.getByTestId('thread-message-usr_2_q1').props.onPress).toBeUndefined();
+    expect(view.queryByTestId('thread-queued-usr_2_q1')).toBeNull();
+    expect(view.getByText('Queued')).toBeTruthy();
     fireEvent(view.getByTestId('thread-message-usr_2_q1'), 'longPress');
     expect(view.getByTestId('thread-message-actions').props.queuedActions).toBeUndefined();
   });
@@ -4677,6 +4686,20 @@ describe('continuous message presentation', () => {
     mockPacedText = undefined;
     view.rerender(<ThreadView {...createProps({ messages: [final] })} />);
     expect(view.getByTestId('thread-markdown-final_run').props.markdown).toBe('Done');
+  });
+
+  it('starts a queued prompt’s work clock at dispatch and keeps it through the server echo', () => {
+    const { WorkDock } = require('../../components/chat/WorkDock') as typeof import('../../components/chat/WorkDock');
+    const submitted = Date.now() - 2_000;
+    const sent: UiMessage = {
+      id: 'queued', renderKey: 'queued', role: 'user', text: 'Bring a map.',
+      timestampMs: submitted - 25_000, localSubmittedAtMs: submitted,
+    };
+    const view = render(<ThreadView {...createProps({ messages: [sent], isRunning: true, input: '' })} />);
+    expect(view.UNSAFE_getByType(WorkDock).props.startedAt).toBe(submitted);
+    const echo: UiMessage = { ...sent, id: 'echo', timestampMs: submitted - 10_000, localSubmittedAtMs: undefined };
+    view.rerender(<ThreadView {...createProps({ messages: [echo], isRunning: true, input: '' })} />);
+    expect(view.UNSAFE_getByType(WorkDock).props.startedAt).toBe(submitted);
   });
 
   it('keeps the dock clock on the turn start it first saw when a history echo corrects the prompt time', () => {

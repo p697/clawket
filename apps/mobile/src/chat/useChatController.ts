@@ -2856,6 +2856,7 @@ export function useChatController({
         idempotencyKey,
         timestampMs: localTimestamp,
       });
+      if (submittedAt !== localTimestamp) uiMsg.localSubmittedAtMs = submittedAt;
       uiMsg.renderKey = uiMsg.id;
       if (!shouldHideMessage(uiMsg)) {
         history.setMessages((prev) => {

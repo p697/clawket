@@ -258,6 +258,17 @@ describe('native work turn identity', () => {
 });
 
 describe('turn timeline ends', () => {
+  it('measures the submitted prompt and reply while preserving the queued bubble clock', () => {
+    const ask = prompt('bring a map', { timestampMs: 1_000, localSubmittedAtMs: 26_000 });
+    const step = call('exec', {}, { timestampMs: 27_000 });
+    const answer = reply('Done.', { timestampMs: 28_000 });
+    const waiting = prompt('next', { timestampMs: 500, delivery: 'queued' });
+    const work = collectTurnWorkAround(newestFirst(ask, step, answer, waiting), step.id);
+    expect(work.prompt?.timestampMs).toBe(1_000);
+    expect(work.endedAt).toBe(28_000);
+    expect(work.shape).toMatchObject({ startedAt: 26_000, endedAt: 28_000 });
+  });
+
   it('carries the prompt that opened each turn, and where a finished turn ended', () => {
     const ask = prompt('fix it', { timestampMs: 1_000 });
     const step = call('exec', {}, { timestampMs: 2_000 });
