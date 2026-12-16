@@ -105,6 +105,7 @@ export function LiveWork({
   all,
   said,
   thought,
+  stopping,
   waiting,
   sending,
   open,
@@ -114,6 +115,7 @@ export function LiveWork({
   all: HistoryMessage[];
   said?: string;
   thought?: string;
+  stopping?: string;
   waiting: boolean;
   sending: boolean;
   open?: () => void;
@@ -142,7 +144,7 @@ export function LiveWork({
       <span className="l2">
         {waiting ? <PanelRight aria-hidden="true" /> : <span className="spin" aria-hidden="true" />}
         <span id={detail} role={action ? undefined : 'status'}>
-          {waiting ? t('Work record') : sending ? '正在发送' : activity(current, thought)}
+          {waiting ? t('Work record') : stopping ?? (sending ? '正在发送' : activity(current, thought))}
         </span>
         <span className="time">
           {count && <span id={detail + '-count'}>{count}</span>}

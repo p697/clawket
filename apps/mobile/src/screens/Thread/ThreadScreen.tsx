@@ -1151,6 +1151,7 @@ function ThreadScreenContent({
         model={controller.currentModelHeaderLabel}
         modelDisplayName={controller.currentModelDisplayName}
         activityLabel={controller.activityLabel}
+        stopping={controller.stopping}
         runWorkIdentity={controller.runWorkIdentity}
         interactionAttention={rosterSession ? rosterSession.attention : currentSession?.attention}
         capabilities={timelineCapabilities}
@@ -1375,6 +1376,7 @@ function ThreadScreenContent({
           project: sessionProject,
           onManage: controller.hasRuntimeSettings ? undefined : () => openAgentSection('models'),
           onStopRun: requestCancelCurrentRun,
+          stopping: controller.stopping,
           onClose: () => { controller.setModelPickerVisible(false); controller.setPermissionPickerVisible(false); },
           onRetry: controller.retryModelPickerLoad,
           onSelectModel: controller.onSelectModel,

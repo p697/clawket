@@ -339,6 +339,16 @@ describe('native settings (Codex)', () => {
     expect(view.getByText('This turn is still running. Settings can change when it ends.')).toBeTruthy();
     fireEvent.press(view.getByTestId('model-sheet-stop'));
     expect(onStopRun).toHaveBeenCalledTimes(1);
+    const stopping = { pending: true, label: 'Requesting stop…', action: 'Requesting stop…' };
+    view.rerender(<ModelSheet {...native({ running: true, onStopRun, stopping })} />);
+    expect(view.getByText('Requesting stop…')).toBeTruthy();
+    expect(view.getByTestId('model-sheet-stop').props.accessibilityState.disabled).toBe(true);
+    view.rerender(<ModelSheet {...native({ running: true, onStopRun,
+      stopping: { pending: false, label: 'Stop requested', action: 'Request stop again' },
+    })} />);
+    expect(view.getByText('Stop requested')).toBeTruthy();
+    fireEvent.press(view.getByTestId('model-sheet-stop'));
+    expect(onStopRun).toHaveBeenCalledTimes(2);
     expect(view.getByTestId('model-sheet-model-provider:native-alias').props.accessibilityState.disabled).toBe(true);
     expect(view.getByTestId('model-sheet-thinking-low').props.accessibilityState.disabled).toBe(true);
   });

@@ -132,6 +132,7 @@ import {
 import { useChatComposerDraft } from "./useChatComposerDraft";
 import { useChatMessageQueue } from "./useChatMessageQueue";
 import { useQueueReview } from "./useQueueReview";
+import { stopNotice, type StopRequest } from "./stop-request";
 import {
   canEnqueueMessage,
   holdMessageQueue,
@@ -3924,23 +3925,37 @@ export function useChatController({
     [adapter, history],
   );
 
+  const stopRunId = currentRunIdRef.current;
+  const canAbortCurrentRun = !!adapter?.capabilities.abort && !readOnly && connectionState === 'ready';
+  const stopOwner = useMemo(() => ({}), [
+    sendScope, history.sessionKey, currentSessionInfo?.sessionId, canAbortCurrentRun, isSending, stopRunId,
+  ]);
+  const latestStopOwner = useRef(stopOwner);
+  latestStopOwner.current = stopOwner;
+  const [stopRequest, setStopRequest] = useState<StopRequest>();
   const abortReviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const abortInFlightRef = useRef(false);
-  useEffect(() => () => { if (abortReviewTimerRef.current) clearTimeout(abortReviewTimerRef.current); }, []);
+  const abortInFlightRef = useRef<object | null>(null);
+  useEffect(() => () => { if (abortReviewTimerRef.current) clearTimeout(abortReviewTimerRef.current); }, [stopOwner]);
   const abortCurrentRun = useCallback(() => {
     const key = history.sessionKey;
-    if (!key || !adapter?.capabilities.abort || abortInFlightRef.current) return;
+    if (!key || !adapter || !canAbortCurrentRun || abortInFlightRef.current === stopOwner || readOnlyRef.current
+        || latestStopOwner.current !== stopOwner || !sendScope.active || sendScopeRef.current !== sendScope
+        || currentRunIdRef.current !== stopRunId || sessionKeyRef.current !== key || !isSending) return;
     triggerRigidImpact();
     holdQueuedMessages("abort");
-    const runIdAtAbort = currentRunIdRef.current;
-    const scope = sendScopeRef.current;
-    const stillCurrent = () => scope.active && sendScopeRef.current === scope && sessionKeyRef.current === key
+    const runIdAtAbort = stopRunId;
+    const stillCurrent = () => latestStopOwner.current === stopOwner && sendScope.active
+      && sendScopeRef.current === sendScope && sessionKeyRef.current === key
       && currentRunIdRef.current === runIdAtAbort;
-    abortInFlightRef.current = true;
+    abortInFlightRef.current = stopOwner;
+    setStopRequest({ owner: stopOwner, pending: true });
+    const stopFailure = t('Could not stop the task. Check its status and try again.');
+    setSendFailureMessage(issue => issue === stopFailure ? null : issue);
     void adapter.cancel(key, runIdAtAbort === sessionAbortableRunRef.current ? undefined : runIdAtAbort ?? undefined)
       .then(() => {
-        if (!stillCurrent() || !runIdAtAbort) return;
-        setActivityLabel(t('Stop requested'));
+        if (!stillCurrent()) return;
+        setStopRequest({ owner: stopOwner, pending: false });
+        if (!runIdAtAbort) return;
         if (abortReviewTimerRef.current) clearTimeout(abortReviewTimerRef.current);
         // Acknowledgement can mean cooperative stopping. Quiet tools remain
         // observable until the backend confirms that this session is idle.
@@ -3956,9 +3971,13 @@ export function useChatController({
       }).catch((err) => {
         if (!stillCurrent()) return;
         dbg(`Abort failed: ${String(err)}`);
-        setSendFailure(t('Could not stop the task. Check its status and try again.'));
-      }).finally(() => { abortInFlightRef.current = false; });
-  }, [adapter, clearActiveRunState, dbg, history.sessionKey, holdQueuedMessages, requestVisibleHistoryReload, t]);
+        setStopRequest(undefined);
+        setSendFailure(stopFailure);
+      }).finally(() => {
+        if (abortInFlightRef.current === stopOwner) abortInFlightRef.current = null;
+      });
+  }, [adapter, canAbortCurrentRun, clearActiveRunState, dbg, history.sessionKey, holdQueuedMessages, isSending,
+    requestVisibleHistoryReload, sendScope, setSendFailure, stopOwner, stopRunId, t]);
 
   const handleRefresh = useCallback(async () => {
     if (connectionState !== "ready") {
@@ -4116,7 +4135,8 @@ export function useChatController({
     runAcknowledged,
     thinkingLevelOptions,
     abortCurrentRun,
-    canAbortCurrentRun: adapter?.capabilities.abort === true,
+    stopping: stopNotice(stopRequest, isSending && canAbortCurrentRun ? stopOwner : undefined, t),
+    canAbortCurrentRun,
     queuedMessages: messageQueue.state.items,
     queueHeld: messageQueue.state.held,
     /** A local send is leaving the device and its run has not started yet. */

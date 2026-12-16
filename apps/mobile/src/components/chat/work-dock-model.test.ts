@@ -30,6 +30,12 @@ describe('resolveWorkDockPhase', () => {
     };
     expect(phaseOf([approval, step('a', 'running'), prompt])).toBe('approval');
     expect(phaseOf([approval, step('a', 'running'), prompt], true)).toBe('offline');
+    const stopping = (messages: UiMessage[], offline = false) => resolveWorkDockPhase({
+      work: collectLiveTurnWork(messages), messages, offline, stopping: 'Stop requested',
+    });
+    expect(stopping([step('a', 'running'), prompt])).toEqual({ kind: 'stopping', label: 'Stop requested' });
+    expect(stopping([approval, prompt]).kind).toBe('approval');
+    expect(stopping([prompt], true).kind).toBe('offline');
   });
 
   it('treats the newest unrecorded step of the running turn as working', () => {

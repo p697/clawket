@@ -184,6 +184,7 @@ import { isUsableAnchor, type MessageAnchorFrame } from './components/messageAct
 
 import { formatThreadClockTime, localDayNumber } from './timestamps';
 import { resolveUserMessageStatuses, type UserMessageStatus } from '../../chat/messageDelivery';
+import type { stopNotice } from '../../chat/stop-request';
 import { useThreadMessageEntrance } from '../../chat/useThreadMessageEntrance';
 import { useThreadRunEntrance } from '../../chat/useThreadRunEntrance';
 import { useSmoothedStreamText } from '../../chat/useSmoothedStreamText';
@@ -348,6 +349,7 @@ export type ThreadViewProps = Readonly<{
   model?: string | null;
   modelDisplayName?: string | null;
   activityLabel?: string | null;
+  stopping?: ReturnType<typeof stopNotice>;
   interactionAttention?: SessionDescriptor['attention'];
   capabilities: Capabilities;
   state: ThreadContentState;
@@ -506,6 +508,7 @@ export function ThreadView({
   model,
   modelDisplayName,
   activityLabel,
+  stopping,
   interactionAttention,
   capabilities,
   state,
@@ -722,7 +725,7 @@ export function ThreadView({
   const headerPresence = waitingForYou ? 'attention' as const : headerWorking ? 'working' as const : null;
   const headerSubtitle = state.kind === 'reconnecting' ? state.connecting ? t('Connecting', { ns: 'common' }) : t('Reconnecting…')
     : waitingForYou ? interactionAttention === 'input' ? t('Agent needs your input', { ns: 'chat' }) : t('Waiting for your approval', { ns: 'chat' })
-    : headerWorking ? resolveThreadWorkingStatus({ messages, activityLabel, thinkingLabel: copy.thinking, t })
+    : headerWorking ? stopping?.label ?? resolveThreadWorkingStatus({ messages, activityLabel, thinkingLabel: copy.thinking, t })
     : resolveThreadHeaderSubtitle({
     state,
     isRunning: presentedRunning,
@@ -891,6 +894,7 @@ export function ThreadView({
     work: { ...liveWork, pendingApproval: attentionApproval },
     messages,
     offline: heldOffline,
+    stopping: isRunning ? stopping?.label : undefined,
     active: activeWork,
   });
   // Tool steps leave the conversation: a finished turn leaves a receipt on its
@@ -2030,7 +2034,7 @@ export function ThreadView({
               voice: copy.voice,
               stopVoice: copy.stopVoice,
               send: copy.send,
-              stop: copy.stop,
+              stop: stopping?.action ?? copy.stop,
               queue: copy.queueSend,
             }}
             onChangeText={onChangeInput}
@@ -2046,6 +2050,7 @@ export function ThreadView({
             holdHeight={holdComposerHeight}
             // While the message is still leaving there is no run to stop yet; Stop shows, dimmed.
             onStop={canCancel && (isRunning || !sendInFlight) ? onCancel : undefined}
+            stopPending={stopping?.pending}
             onAddPress={canOpenAddMenu ? onOpenAddMenu : undefined}
             onVoicePress={canUseVoice ? onVoice : undefined}
             onVoiceStart={onVoiceStart}

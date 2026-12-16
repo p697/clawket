@@ -3063,6 +3063,34 @@ describe('ThreadView', () => {
     expect(pending.props.onChooseFile).toBeUndefined();
   });
 
+  it('keeps both working labels and the stop control consistent through a streamed answer and a new draft', () => {
+    const prompt: UiMessage = { id: 'ask', role: 'user', text: 'Plan a weekend.', timestampMs: Date.now() - 3000 };
+    const partial: UiMessage = { id: 'streaming', role: 'assistant', text: 'Day one.', streaming: true };
+    const props = createProps({ input: '', messages: [prompt], isRunning: true });
+    const view = render(<ThreadView {...props} />);
+    const pending = { pending: true, label: 'Requesting stop…', action: 'Requesting stop…' };
+    const acknowledged = { pending: false, label: 'Stop requested', action: 'Request stop again' };
+    const expectStatus = (label: string) => {
+      expect(view.getByTestId('thread-screen-header-pill-subtitle').props.children).toBe(label);
+      expect(within(view.getByTestId('thread-screen-work-dock')).getByText(label)).toBeTruthy();
+    };
+    view.rerender(<ThreadView {...props} messages={[partial, prompt]} stopping={pending} />);
+    expectStatus('Requesting stop…');
+    expect(view.getByTestId('thread-screen-composer-primary').props.accessibilityState.disabled).toBe(true);
+    view.rerender(<ThreadView {...props} input="Near home." messages={[partial, prompt]} stopping={pending} />);
+    expect(view.getByTestId('thread-screen-composer-stop').props.accessibilityState.disabled).toBe(true);
+    expect(view.getByTestId('thread-screen-composer-primary').props.accessibilityState.disabled).toBe(false);
+    view.rerender(<ThreadView {...props} input="Near home." messages={[partial, prompt]} stopping={acknowledged} />);
+    expectStatus('Stop requested');
+    expect(view.getByTestId('thread-screen-composer-stop').props.accessibilityLabel).toBe('Request stop again');
+    fireEvent.press(view.getByTestId('thread-screen-composer-stop'));
+    expect(props.onCancel).toHaveBeenCalledTimes(1);
+    expect(props.onSend).not.toHaveBeenCalled();
+    view.rerender(<ThreadView {...props} messages={[partial, prompt]} />);
+    expect(view.queryByText('Stop requested')).toBeNull();
+    expect(view.getByTestId('thread-screen-composer-primary').props.accessibilityLabel).toBe(copy.stop);
+  });
+
   it('shows a stop action during a run and suppresses unsupported controls by capability', () => {
     const onCancel = jest.fn();
     const running = render(<ThreadView {...createProps({

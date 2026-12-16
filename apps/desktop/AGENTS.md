@@ -1,5 +1,6 @@
 # Desktop and browser
 
+- Use `../mobile/src/chat/stop-request.ts` for [stopping a task](../../docs/4.0/work-record.md#停止任务). Match the current run and preserve the local client permission check.
 - Follow [finding quoted words](../../docs/4.0/desktop-web.md#核对引用的上文). Use `quoteSearchTerms` and the existing rendered-text search. Keep the question at its screen position through changes in header height and send motion. Never look up or switch to another history from a quote.
 - For [OpenClaw chat recipients](../../docs/4.0/desktop-web.md#直接聊天和项目), use the phone's `configuredAgentName` and `agentIdFromSessionKey` on the trusted host. Project only the matched name on the allowed thread. Use `recipientName` in the renderer and keep routing independent of display text. Let long names wrap in the first chat heading without widening the timeline.
 - Follow [approval choices](../../docs/4.0/work-record.md#需要回答或确认时) and [request expiry](../../docs/4.0/work-record.md#请求失效). Give the supported one-time decisions equal weight in `src/questions.tsx`. Use the phone's `chat/request-deadline.ts` and the current request ID. After a rejected or uncertain decision refresh by reading only.
