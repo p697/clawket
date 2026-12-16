@@ -203,6 +203,32 @@ it('shows a queued message only for its current queue and gives a later draft pr
   expect(inboxPreview(thread, agent, { text: '  ' }).drafts[0]).toBeUndefined();
 });
 
+it('finds a note after a long queue quote only during the original receipt and replaces it on the next submit', () => {
+  const t = { ...thread, mode: 'queue' as const };
+  const agent = { ...local, backend: 'codex' as const, epoch: 7 };
+  const drafts = new Drafts();
+  const quote = { text: '核对展位指南。'.repeat(50) };
+  const text = 'Check BILINGUAL-218 before opening.';
+  drafts.set('a', { text, quote, epoch: 7 });
+  const first = drafts.begin('a', true, undefined, 'market')!;
+  drafts.set('a', { ...drafts.get('a')!, text: '明早再看一次' });
+  drafts.settle('a', first.nonce, 'queued');
+  const item = drafts.get('a')!;
+  expect(first.text.indexOf('BILINGUAL-218')).toBeGreaterThan(180);
+  expect(matchingLine(inboxPreview(t, agent, item), 'bilingual-218')).toEqual({
+    label: '已入队', text: '> ' + quote.text + '\n\n' + text,
+  });
+  expect(matchingLine(inboxPreview(t, agent, item), '明早')?.label).toBe('草稿');
+  expect(matchesPreview(inboxPreview(t, { ...agent, epoch: 8 }, item), 'bilingual-218')).toBe(false);
+  expect(scopedDraft(item, 'queue', 7, 'other').queuedText).toBeUndefined();
+  const next = drafts.begin('a', true, undefined, 'market')!;
+  expect(next.text).toBe('明早再看一次');
+  drafts.settle('a', next.nonce, 'queued');
+  drafts.settle('a', first.nonce, 'queued');
+  expect(draftLines(drafts.get('a'))).toEqual([{ label: '已入队', text: next.text }]);
+  expect(drafts.get('a')?.previous).toBeUndefined();
+});
+
 it('retires an old queue receipt before the next edit can give it a different source', () => {
   const original = {
     text: '', source: 'source-one', epoch: 1, receipt: 'queued' as const,

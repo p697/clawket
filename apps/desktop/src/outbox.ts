@@ -190,7 +190,9 @@ export class Drafts extends Map<string, Draft> {
       next.echo = undefined;
     }
     if (status === 'queued') {
-      next.queuedText = current.echo.text.slice(0, 180);
+      // The receipt is the only way to review this turn until Codex runs it.
+      // Keep the bounded original here and shorten only the visible summary.
+      next.queuedText = current.echo.text;
       next.echo = undefined;
     }
     this.set(key, next);
