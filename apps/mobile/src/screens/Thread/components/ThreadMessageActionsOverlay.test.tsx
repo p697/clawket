@@ -582,7 +582,7 @@ describe('ThreadMessageActionsOverlay queued messages', () => {
         flattenStyle(view.getByTestId('thread-message-' + name).props.style));
       expect(new Set(cells.map(cell => cell.width)).size).toBe(1);
       expect(cells.every(cell => Number(cell.minHeight) >= 44 && Number(cell.width) >= 44)).toBe(true);
-      const available = Number(cells[0].width) - Space.xs * 2;
+      const available = Number(cells[0].width) - Space.sm * 2;
       for (const [key, label] of Object.entries(mockLabels)) {
         if (!canSendNow && key === 'Send now') continue;
         for (const word of label.split(/\s+/)) {

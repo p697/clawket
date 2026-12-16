@@ -54,13 +54,19 @@ const EDGE_MARGIN = Space.sm;
 const MENU_SIDE_MARGIN = Space.lg;
 
 /** Prefer a complete label. If space is tight, wrap at words before splitting a word. */
-export function queueActionWidths(labels: readonly string[], fontScale: number, contentWidth: number) {
+export function queueActionWidths(labels: readonly string[], fontScale: number, menuAvailableWidth: number, menuChrome: number) {
+  // Yoga subtracts the fractional hairline borders at native precision. A
+  // row sized to exactly two cells can otherwise wrap to one cell per line.
+  const chrome = Math.ceil(menuChrome);
+  const contentWidth = menuAvailableWidth - chrome;
   const size = FontSize.caption * Math.max(1, fontScale);
-  const width = (text: string) => Math.ceil(estimateTextWidth(text, size)) + Space.xs * 2;
+  // Leave more than the cell's xs padding. Android's scaled CJK glyphs can
+  // otherwise wrap the last character even when the estimated text fits.
+  const width = (text: string) => Math.ceil(estimateTextWidth(text, size)) + Space.sm * 2;
   const longestWord = Math.max(...labels.flatMap(label => label.split(/\s+/).map(width)));
   // Even at the largest text size keep two columns when both touch targets fit.
   const minimum = Math.max(ControlSize.floatingButton, Math.min(longestWord, contentWidth / 2));
-  return { minimum, preferred: Math.max(minimum, ...labels.map(width)) };
+  return { chrome, minimum, preferred: Math.max(minimum, ...labels.map(width)) };
 }
 
 function clamp(value: number, min: number, max: number): number {

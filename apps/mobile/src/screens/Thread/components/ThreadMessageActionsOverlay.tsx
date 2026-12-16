@@ -577,13 +577,14 @@ function ThreadMessageActionsContent({
   // Reserve space for both copy states before the menu opens.
   const queueWidths = queuedActions ? queueActionWidths([
     ...cells.map(cell => cell.label), t('Copy', { ns: 'common' }), t('Copied', { ns: 'chat' }),
-  ], fontScale, menuAvailableWidth - MENU_CHROME) : undefined;
+  ], fontScale, menuAvailableWidth, MENU_CHROME) : undefined;
+  const gridChrome = queueWidths?.chrome ?? MENU_CHROME;
   const minCellWidth = queueWidths?.minimum ?? (cells.length > 4 ? MENU_CELL_WIDTH * 0.8 : ControlSize.floatingButton);
   const preferredWidth = Math.max(MENU_CELL_WIDTH, queueWidths?.preferred ?? 0);
-  const capacity = Math.max(1, Math.floor((menuAvailableWidth - MENU_CHROME) / minCellWidth));
+  const capacity = Math.max(1, Math.floor((menuAvailableWidth - gridChrome) / minCellWidth));
   const columns = Math.ceil(cells.length / Math.ceil(cells.length / capacity));
-  const menuWidth = Math.min(columns * preferredWidth + MENU_CHROME, menuAvailableWidth);
-  const innerMenuWidth = Math.max(0, menuWidth - MENU_CHROME);
+  const menuWidth = Math.min(columns * preferredWidth + gridChrome, menuAvailableWidth);
+  const innerMenuWidth = Math.max(0, menuWidth - gridChrome);
   const menuCellWidth = Math.min(preferredWidth, innerMenuWidth / columns);
   const menuHeightLimit = Math.max(0, screenHeight - topInset - bottomInset - Space.sm * 2);
   const menuWidthRef = useRef(menuWidth);

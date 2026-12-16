@@ -5,6 +5,7 @@ import {
   getMessageCloneAnchor,
   isUsableAnchor,
   MESSAGE_ACTIONS_MENU_GAP,
+  queueActionWidths,
   type MessageActionsLayoutInput,
 } from './messageActionsLayout';
 
@@ -28,6 +29,17 @@ function input(overrides: Partial<MessageActionsLayoutInput> = {}): MessageActio
 }
 
 describe('messageActionsLayout', () => {
+  it('leaves room for both paused actions after Android rounds a fractional border', () => {
+    const borderAndPadding = Space.xs + 1 / 2.75;
+    const { chrome, preferred } = queueActionWidths(
+      ['Jetzt senden', 'Bearbeiten', 'Entfernen', 'Kopieren', 'Kopiert'], 1.35, 288, 2 * borderAndPadding,
+    );
+    const card = Math.fround(chrome + 2 * preferred);
+    expect(card).toBeLessThanOrEqual(288);
+    const afterLeft = Math.fround(card - Math.fround(borderAndPadding));
+    expect(Math.fround(afterLeft - Math.fround(borderAndPadding))).toBeGreaterThanOrEqual(2 * preferred);
+  });
+
   it('keeps a message that already fits exactly where it was and drops the menu below it', () => {
     const layout = computeMessageActionsLayout(input());
     expect(layout).toMatchObject({
