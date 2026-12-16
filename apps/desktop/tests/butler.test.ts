@@ -32,6 +32,37 @@ const agent = (id: string, backend: Agent['backend'], sessions: Thread[], extra:
 });
 
 describe('butler summary', () => {
+  it('supplements only the exact visible thread until its list catches up', () => {
+    const first = thread('same', { mode: 'watch' }, 'alpha');
+    const other = thread('same', { mode: 'watch' }, 'beta');
+    const a = agent(first.id, 'openclaw', [first]);
+    const b = agent(other.id, 'openclaw', [other]);
+    const opts = { liveScope: identity(first) };
+    const active = butler([a, b], opts);
+    expect(active).toMatchObject({ working: 1, mood: 'working', lead: opts.liveScope });
+    expect(summaryOutsideList(active, [other])).toBe(true);
+    expect(summaryOutsideList(active, [first])).toBe(false);
+    expect(a.sessions[0].active).toBe(false);
+    expect(butler([a, b]).working).toBe(0);
+    expect(butler([agent(first.id, 'openclaw', [{ ...first, active: true }]), b], opts).working).toBe(1);
+    expect(butler([b], opts).working).toBe(0);
+    expect(butler([a, b], { ...opts, offline: true }).working).toBe(0);
+    expect(butler([{ ...a, connected: false }, b], opts).working).toBe(0);
+    expect(butler([agent(first.id, 'hermes', [{ ...first, nativeMain: true }])], opts).working).toBe(0);
+    const hidden = agent(first.id, 'codex', [{ ...first, title: '[OpenClaw conversation] summary' }]);
+    expect(butler([hidden], { ...opts, hideRuns: true }).working).toBe(0);
+  });
+
+  it('keeps requests and failures ahead of a fresh run in the same conversation', () => {
+    const current = thread('same');
+    const liveScope = identity(current);
+    const waiting = agent(current.id, 'codex', [{ ...current, attention: 'approval' }]);
+    const failed = agent(current.id, 'codex', [{ ...current, attention: 'error' }]);
+    expect(butler([waiting], { liveScope, local: true })).toMatchObject({ waiting: 1, working: 0 });
+    expect(butler([waiting], { liveScope })).toMatchObject({ elsewhere: 1, working: 0 });
+    expect(butler([failed], { liveScope })).toMatchObject({ trouble: 1, working: 0 });
+  });
+
   it('compares only visible summary categories and only within this grant', () => {
     const waiting = thread('question', { attention: 'input' });
     const failed = thread('failed', { attention: 'error' });

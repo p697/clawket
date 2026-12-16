@@ -1,4 +1,4 @@
-import { needsReview, requestKind, waitingLabels } from '../../mobile/src/chat/inbox-status';
+import { inboxWorking, needsReview, requestKind, waitingLabels } from '../../mobile/src/chat/inbox-status';
 import { canRespond, faceLabel, isMirror, listOrder, listTitle, remoteRequestText } from './inbox';
 import { addressOf, identity, names, type Agent, type Thread } from './model';
 
@@ -40,6 +40,8 @@ export type Butler = {
   signature: string;
 };
 export type ButlerOptions = {
+  /** The window has confirmed a live run in this exact conversation. */
+  liveScope?: string;
   /** The owner's own desktop window or tray, not a temporary guest. */
   local?: boolean;
   /** Leave out hidden OpenClaw run records, as the inbox does. */
@@ -167,18 +169,19 @@ export function butler(input: unknown, options: ButlerOptions = {}): Butler {
     for (const thread of threadsOf(agent)) {
       if (options.hideRuns && isMirror(thread, agent)) continue;
       const asked = requestKind(thread.attention);
+      const scope = identity(thread);
       const state: ButlerRow['state'] = asked
         ? canRespond(thread, agent, local)
           ? 'waiting'
           : 'elsewhere'
         : needsReview(thread.attention)
           ? 'trouble'
-          : thread.active === true
+          : inboxWorking(thread.attention, thread.active, options.liveScope === scope)
             ? 'working'
             : 'idle';
       count[state]++;
       const row: ButlerRow = {
-        scope: identity(thread),
+        scope,
         address: addressOf(thread),
         connection: agent.id,
         remote: !!agent.machine,

@@ -13,7 +13,6 @@ import {
   listTitle,
   matchesAgent,
   matchingLine,
-  needing,
   type inboxPreview,
 } from './inbox';
 import { names, type Agent, type Thread } from './model';
@@ -169,6 +168,7 @@ export function AgentFilters({
 
 export function InboxEntry({
   thread: t,
+  running,
   agent,
   current,
   preview,
@@ -183,6 +183,7 @@ export function InboxEntry({
   open,
 }: {
   thread: Thread;
+  running: boolean;
   agent: Agent;
   current: boolean;
   preview: ReturnType<typeof inboxPreview>;
@@ -214,7 +215,6 @@ export function InboxEntry({
     const found = literalMatches(query).preview(line);
     return <Highlight match={query}>{found ? found.before + found.hit + found.after : line}</Highlight>;
   };
-  const running = t.active && !needing(t) && agent.connected;
   const readOnly = !write || t.mode === 'watch';
   return (
     <button className="entry" data-pinned={pinned || undefined} aria-current={current} onClick={open}>

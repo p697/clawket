@@ -4,7 +4,7 @@ import { conversationSourceNames, isFreeConversation } from '../../utils/session
 import { recipientLabels } from '../../chat/recipientLabels';
 import { sessionProjectLabels } from '../../chat/projectLabels';
 import { quoteSource } from '../../chat/messageQuote';
-import { requestKind } from '../../chat/inbox-status';
+import { inboxWorking } from '../../chat/inbox-status';
 import { numberedAgent, rosterAgentKey, rosterAgentNumbers } from '../../chat/rosterLabels';
 import { sessionTitle, type RosterDisplayRow, type RosterModelOptions } from './model';
 
@@ -116,7 +116,6 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
         const { key, primary, name } = chat;
         seen.add(key);
         const activity = cached ? undefined : activities.get(activityKey(connection.id, session.key));
-        const request = requestKind(session.attention);
         const live = !cached && !locked && canContinue(session, support ?? options)
           && (options.fullHistory || manual?.has(key) === true
             || isFreeConversation({ entryMode: agent.entryMode, mainSessionKey: agent.mainSessionKey,
@@ -137,7 +136,8 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
           sessionPinned: session.allowedActions.pin && pins.has(session.key),
           preview: session.preview, lastActivityAt: sessionActivityAt(session),
           syncedAt: cached ? syncedAt : null, unreadCount: !locked && unread.has(session.key) ? 1 : 0,
-          attention, activity, working: !cached && !request && !locked && (Boolean(activity) || session.hasActiveRun),
+          attention, activity,
+          working: !cached && !locked && inboxWorking(session.attention, session.hasActiveRun, !!activity),
           cached, locked, canCompose, agentPinned: false,
         });
       }

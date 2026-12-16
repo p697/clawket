@@ -224,6 +224,7 @@ export function Conversation({
   drafts,
   scrolls,
   previewReply,
+  reportRun,
   reveal,
   revealed,
   fileSource,
@@ -253,6 +254,7 @@ export function Conversation({
   drafts: Drafts;
   scrolls: Map<string, ReadingPosition>;
   previewReply: (text: string) => void;
+  reportRun?: (scope?: string) => void;
   reveal: boolean;
   revealed: () => void;
   fileSource: string;
@@ -359,6 +361,12 @@ export function Conversation({
   const [busy, lock] = useState(false);
   const stored = useSyncExternalStore(drafts.subscribe, () => drafts.get(key) || blank);
   const sourceReady = !!h && !offline && !stale && epoch === verified;
+  const observed = sourceReady && agent.connected && !!h?.run;
+  useLayoutEffect(() => {
+    if (!observed || !reportRun) return;
+    reportRun(key);
+    return () => reportRun();
+  }, [key, observed, reportRun]);
   const transcript = h ? h.transcript ?? null : undefined;
   const draft = scopedDraft(stored, t.mode, epoch, sourceReady ? transcript : undefined);
   useLayoutEffect(() => {

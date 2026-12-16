@@ -39,6 +39,7 @@ import { PhonePanel } from './phone-panel';
 import { WebPanel, LinkedPhone } from './web-panel';
 import { Brand, WelcomePanel } from './brand';
 import { AgentChip, AgentFilters, InboxEntry } from './inbox-view';
+import { inboxWorking } from '../../mobile/src/chat/inbox-status';
 import { projectItems, projectKey, type ProjectItem } from './project-list';
 import { butler, needsStatusPicker, statusChoices, statusLabels, summaryOutsideList } from './butler';
 import { ButlerLine, NotifySwitch, useOpenRequest } from './butler-view';
@@ -370,19 +371,27 @@ function Home({
   const initial = (t: Thread) => !hidden(t) && (!secondary(t) || pinned(t));
   const writableSources = sessions.filter((t) => lookup(t).connected && !lookup(t).machine);
   const [showRuns, toggleRuns] = useState(false);
-  // Derived from the rows this viewer was given. A guest's sentence covers its grant only.
-  const cat = useMemo(
-    () => butler(agents, { local, offline, hideRuns: options.hideRuns && !showRuns }),
-    [agents, local, offline, options.hideRuns, showRuns],
-  );
-  const lead = cat.lead && sessions.find((t) => identity(t) === cat.lead);
-  const statuses = useMemo(() => statusLabels(cat), [cat]);
-  useOpenRequest(local ? data.open : undefined, openFromTray, tick, local ? refresh : undefined);
   const thread = selected
     ? sessions.find((t) => addressOf(t) === selected)
     : (sessions.find((t) => t.selected && initial(t) && (local ? !lookup(t).machine : true)) ??
       (local || data.computer ? sessions.find(initial) : undefined));
   const current = thread && lookup(thread);
+  // Only the mounted chat can supplement this window's list. Its history
+  // cannot change delivery, send permissions or the owner's tray snapshot.
+  const [observed, reportRun] = useState<string>();
+  const liveScope = thread && !offline && current?.connected && !thread.active && observed === identity(thread)
+    ? observed
+    : undefined;
+  const running = (t: Thread) =>
+    !offline && lookup(t).connected && inboxWorking(t.attention, t.active, liveScope === identity(t));
+  // Derived from the rows this viewer was given. A guest's sentence covers its grant only.
+  const cat = useMemo(
+    () => butler(agents, { local, offline, liveScope, hideRuns: options.hideRuns && !showRuns }),
+    [agents, local, offline, liveScope, options.hideRuns, showRuns],
+  );
+  const lead = cat.lead && sessions.find((t) => identity(t) === cat.lead);
+  const statuses = useMemo(() => statusLabels(cat), [cat]);
+  useOpenRequest(local ? data.open : undefined, openFromTray, tick, local ? refresh : undefined);
   // A writable grant can still cover a temporarily read-only conversation.
   const chatAccess = data.write &&
     (thread?.mode === 'watch' ? '此对话只读' : thread?.mode === 'queue' ? '仅可排队' : undefined);
@@ -538,7 +547,7 @@ function Home({
   }, [expiredList]);
   const predicates = [
     visible,
-    (t: Thread) => lookup(t).connected && t.active && !needing(t),
+    running,
     (t: Thread) => visible(t) && unread(t),
   ];
   const result = matches.filter(predicates[filter]);
@@ -1202,6 +1211,7 @@ function Home({
             })}
           </div>
           <ButlerLine
+            transient={!!liveScope}
             state={cat}
             outside={outside}
             open={
@@ -1242,6 +1252,7 @@ function Home({
                 <InboxEntry
                   key={mark}
                   thread={t}
+                  running={running(t)}
                   agent={agent}
                   current={t === thread}
                   preview={previewFor(t)}
@@ -1364,6 +1375,7 @@ function Home({
           api={api}
           key={identity(thread)}
           closeRecord={closeRecord}
+          reportRun={reportRun}
           newChat={!local && canCompose && sessions.length === 1 ? () => panel('create') : undefined}
           focusRequest={
             composer?.key === identity(thread) && composer.request === navigation.current

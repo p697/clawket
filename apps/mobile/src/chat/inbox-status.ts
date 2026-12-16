@@ -12,6 +12,11 @@ export function needsReview(value: Attention) {
   return value === 'error' || value === 'cron_failed';
 }
 
+/** A fresh live run may arrive before the list reflects it. Count the chat once. */
+export function inboxWorking(attention: Attention, listed: boolean, live: boolean) {
+  return !requestKind(attention) && (listed === true || live);
+}
+
 export function waitingLabels(t: Translate) {
   return {
     input: t('Waiting for your answer', { ns: 'common' }),
