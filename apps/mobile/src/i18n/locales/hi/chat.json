@@ -205,6 +205,7 @@
   "Send after this reply": "इस जवाब के बाद भेजें",
   "Queue in original chat": "मूल चैट में कतार में लगाएँ",
   "Keep the desktop app open. Your message goes to this same conversation.": "डेस्कटॉप ऐप खुला रखें। संदेश इसी चैट में जाएगा।",
+  "Connection changed. Drafts and receipts stay with the original connection.": "कनेक्शन बदल गया है। ड्राफ़्ट और डिलीवरी की पुष्टि मूल कनेक्शन पर ही दिखते हैं।",
   "Added to the queue on your computer.": "कंप्यूटर की कतार में जोड़ा गया।",
   "Delivery unconfirmed. Check the original chat before sending again.": "डिलीवरी की पुष्टि नहीं हुई। दोबारा भेजने से पहले मूल चैट देखें।",
   "Could not queue this message. Check the original chat.": "संदेश कतार में नहीं जुड़ा। मूल चैट देखें।",

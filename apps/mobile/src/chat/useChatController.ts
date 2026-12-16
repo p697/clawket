@@ -1224,15 +1224,15 @@ export function useChatController({
     queueRead.current = null;
   }, [adapter, history.sessionKey]);
   const onNativeQueueAccepted = useCallback((key: string) => {
-    const scope = sendScopeRef.current;
-    if (!scope.active || key !== sessionKeyRef.current || !adapter?.capabilities.sessionQueue) return;
+    const scope = sendScope;
+    if (!scope.active || scope !== sendScopeRef.current || key !== sessionKeyRef.current || !adapter?.capabilities.sessionQueue) return;
     if (queueRead.current) clearTimeout(queueRead.current);
     queueRead.current = setTimeout(() => {
       queueRead.current = null;
       if (adapter.state !== 'ready' || !scope.active || scope !== sendScopeRef.current || key !== sessionKeyRef.current) return;
       void requestVisibleHistoryReload(key, 'queue-accepted').catch(() => undefined);
     }, 2_500);
-  }, [adapter, requestVisibleHistoryReload]);
+  }, [adapter, requestVisibleHistoryReload, sendScope]);
 
   const restoreRunStateForSession = useCallback(
     (key: string | null) => {

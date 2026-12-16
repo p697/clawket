@@ -597,6 +597,8 @@ The official Pi Preview Registry is environment-checked like OpenClaw/Hermes Pre
 
 ## Codex conversations
 
+Follow [queue ownership](../../docs/4.0/desktop-web.md#发送与重连). Keep the separate queue input and the original receipt together in adapter-scoped memory. The shared `src/chat/queue-owner.ts` check applies even when the connection ID, Agent and session key are unchanged.
+
 The desktop text queue requires exact `sessionQueue: 1` health and live `canQueue: true` on a native, nonarchived conversation held by its computer. Retire the permission on ownership recheck and never restore it from disk. The normal composer stays read-only and copy/quit remain explicit alternatives. Only the separate queue action may call `chat.queue`. A timeout or disconnect permits only a receipt lookup by the original key. A queued receipt triggers a scoped history refresh and never creates an optimistic message, run or completion.
 
 Confirmed reset/delete failures use the session panel’s scoped failure notice and retain the conversation for explicit retry. Discard late errors after the panel or connection scope changes; honor backend-provided `allowedActions` rather than globally forbidding active-session actions.

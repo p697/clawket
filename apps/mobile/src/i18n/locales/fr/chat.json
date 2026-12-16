@@ -205,6 +205,7 @@
   "Send after this reply": "Envoyer après cette réponse",
   "Queue in original chat": "Mettre en attente dans le chat d’origine",
   "Keep the desktop app open. Your message goes to this same conversation.": "Gardez l’application de bureau ouverte. Le message sera envoyé dans cette discussion.",
+  "Connection changed. Drafts and receipts stay with the original connection.": "La connexion a changé. Les brouillons et les accusés de réception restent associés à la connexion d’origine.",
   "Added to the queue on your computer.": "Ajouté à la file d’attente sur votre ordinateur.",
   "Delivery unconfirmed. Check the original chat before sending again.": "Envoi non confirmé. Vérifiez la discussion d’origine avant de renvoyer le message.",
   "Could not queue this message. Check the original chat.": "Mise en attente impossible. Vérifiez la discussion d’origine.",

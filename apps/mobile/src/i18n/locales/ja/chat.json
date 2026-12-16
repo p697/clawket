@@ -205,6 +205,7 @@
   "Send after this reply": "この返信の後に送信",
   "Queue in original chat": "元のチャットに送信予約",
   "Keep the desktop app open. Your message goes to this same conversation.": "パソコンのアプリは開いたままにしてください。このチャットにメッセージが届きます。",
+  "Connection changed. Drafts and receipts stay with the original connection.": "接続先が変わりました。下書きと受信確認は元の接続先でのみ表示されます。",
   "Added to the queue on your computer.": "パソコンのキューに追加しました。",
   "Delivery unconfirmed. Check the original chat before sending again.": "送信を確認できません。再送する前に元のチャットをご確認ください。",
   "Could not queue this message. Check the original chat.": "キューに追加できませんでした。元のチャットをご確認ください。",

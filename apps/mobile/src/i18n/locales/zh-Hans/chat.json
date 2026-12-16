@@ -205,6 +205,7 @@
   "Send after this reply": "本轮回复后发送",
   "Queue in original chat": "加入原对话队列",
   "Keep the desktop app open. Your message goes to this same conversation.": "保持电脑上的应用开启，消息会发到这条对话。",
+  "Connection changed. Drafts and receipts stay with the original connection.": "已切换连接。草稿和回执只在原连接中显示。",
   "Added to the queue on your computer.": "已加入电脑上的队列。",
   "Delivery unconfirmed. Check the original chat before sending again.": "还没收到回执，请先查看原对话再决定是否重发。",
   "Could not queue this message. Check the original chat.": "未能加入队列，请查看原对话。",

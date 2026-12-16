@@ -205,6 +205,7 @@
   "Send after this reply": "Отправить после этого ответа",
   "Queue in original chat": "В очередь исходного чата",
   "Keep the desktop app open. Your message goes to this same conversation.": "Оставьте приложение на компьютере открытым. Сообщение попадёт в этот чат.",
+  "Connection changed. Drafts and receipts stay with the original connection.": "Подключение изменилось. Черновики и подтверждения получения остались в исходном подключении.",
   "Added to the queue on your computer.": "Добавлено в очередь на компьютере.",
   "Delivery unconfirmed. Check the original chat before sending again.": "Доставка не подтверждена. Перед повторной отправкой проверьте исходный чат.",
   "Could not queue this message. Check the original chat.": "Не удалось добавить в очередь. Проверьте исходный чат.",

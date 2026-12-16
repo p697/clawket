@@ -1,4 +1,5 @@
-import type { AgentAdapter } from '@clawket/agent-protocol';
+import type { AgentAdapter, QueueReceipt } from '@clawket/agent-protocol';
+import { sameQueueOwner } from '../../chat/queue-owner';
 import type { ConnectionRuntimeSnapshot } from '../../connection';
 
 export type QueueTarget = Readonly<{ connectionId: string; agentId: string; sessionKey: string }>;
@@ -15,29 +16,82 @@ export function nativeQueueAdapter(
     ?.agents.find(summary => summary.agent.agentId === target.agentId)
     ?.sessions.find(item => item.key === target.sessionKey && item.agentId === target.agentId && item.connectionId === target.connectionId);
   if (!session) return null;
-  // Receipt reads need the same conversation and negotiated capability, not the old writer.
+  // The same adapter may still read its receipt after the desktop releases the writer.
   if (operation === 'receipt') return adapter.getQueueReceipt ? adapter : null;
   return adapter.queuePrompt && session.source === 'native' && session.canContinue === false && session.continuationBlockedReason === 'in_use'
     && session.canQueue === true && !session.archived ? adapter : null;
 }
 
-// Keep uncertain submissions in process only, bound to their adapter lifetime. Returning to a chat
-// mid-dispatch can inspect its receipt instead of presenting a second send. Never persist or replay.
-type Unconfirmed = Readonly<{ id: string; text: string }>;
-const submissions = new WeakMap<AgentAdapter, Map<string, Unconfirmed>>();
+// Keep the submitted text, its key and any newer draft together under the
+// original adapter. Never persist them or project them into a new connection.
+type QueueInput = Readonly<{
+  draft: string;
+  pending?: Readonly<{ id: string; text: string }>;
+  receipt?: QueueReceipt;
+  rejectedText?: string;
+  saving?: boolean;
+}>;
+
+let serial = 0;
+class QueueEntry {
+  readonly key = ++serial;
+  private value: QueueInput = { draft: '' };
+  private listeners = new Set<() => void>();
+  read = () => this.value;
+  subscribe = (notify: () => void) => {
+    this.listeners.add(notify);
+    return () => { this.listeners.delete(notify); };
+  };
+  // A delayed tap, write or check owns only the snapshot that started it.
+  replace(before: QueueInput, next: QueueInput) {
+    if (before !== this.value) return false;
+    this.value = next;
+    for (const notify of this.listeners) notify();
+    return true;
+  }
+  get inactive() {
+    return !this.listeners.size && !this.value.saving;
+  }
+}
+
+const entries = new WeakMap<AgentAdapter, Map<string, QueueEntry>>();
+const CLOSED_QUEUE_LIMIT = 16;
 const scopeKey = (target: QueueTarget) => JSON.stringify([target.connectionId, target.agentId, target.sessionKey]);
 
-export function unconfirmedQueue(adapter: AgentAdapter | null, target: QueueTarget): Unconfirmed | undefined {
-  return adapter ? submissions.get(adapter)?.get(scopeKey(target)) : undefined;
+export function unconfirmedQueue(adapter: AgentAdapter | null, target: QueueTarget) {
+  return adapter ? entries.get(adapter)?.get(scopeKey(target))?.read().pending : undefined;
 }
 
-export function rememberQueue(adapter: AgentAdapter, target: QueueTarget, pending: Unconfirmed): void {
-  const entries = submissions.get(adapter) ?? new Map<string, Unconfirmed>();
-  if (entries.size >= 16) entries.delete(entries.keys().next().value!);
-  entries.set(scopeKey(target), pending);
-  submissions.set(adapter, entries);
+export function queueEntry(adapter: AgentAdapter, target: QueueTarget) {
+  const source = scopeKey(target);
+  const owned = entries.get(adapter) ?? new Map<string, QueueEntry>();
+  let entry = owned.get(source);
+  if (!entry) {
+    // The newly opened form need not displace a receipt. Limit inactive
+    // forms, dropping empty ones first. Never evict a write in flight.
+    if (owned.size >= CLOSED_QUEUE_LIMIT) {
+      const closed = [...owned].filter(([, value]) => value.inactive);
+      for (const [key, value] of closed) {
+        const { draft, pending, rejectedText } = value.read();
+        if (!draft && !pending && !rejectedText) owned.delete(key);
+      }
+      const retained = closed.filter(([key]) => owned.has(key));
+      for (const [key] of retained.slice(0, Math.max(0, retained.length - CLOSED_QUEUE_LIMIT))) owned.delete(key);
+    }
+    entry = new QueueEntry();
+    owned.set(source, entry);
+    entries.set(adapter, owned);
+  } else if (entry.inactive) {
+    // Revisiting a recent chat renews its place in the bounded working set.
+    owned.delete(source);
+    owned.set(source, entry);
+  }
+  return { epoch: adapter, source, entry };
 }
 
-export function retireQueue(adapter: AgentAdapter, target: QueueTarget, id: string | null): void {
-  if (id && unconfirmedQueue(adapter, target)?.id === id) submissions.get(adapter)?.delete(scopeKey(target));
+export function ownsQueueEntry(
+  owner: ReturnType<typeof queueEntry>, live: AgentAdapter | null, target: QueueTarget,
+) {
+  return live !== null && sameQueueOwner(owner, { epoch: live, source: scopeKey(target) })
+    && entries.get(live)?.get(owner.source) === owner.entry;
 }

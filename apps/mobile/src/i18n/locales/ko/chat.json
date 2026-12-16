@@ -205,6 +205,7 @@
   "Send after this reply": "이 답변 후에 보내기",
   "Queue in original chat": "원래 대화의 대기열에 추가",
   "Keep the desktop app open. Your message goes to this same conversation.": "컴퓨터 앱을 열어 두세요. 이 대화로 메시지가 전송됩니다.",
+  "Connection changed. Drafts and receipts stay with the original connection.": "연결이 변경되었습니다. 초안과 수신 확인은 원래 연결에서만 볼 수 있습니다.",
   "Added to the queue on your computer.": "컴퓨터 대기열에 추가했습니다.",
   "Delivery unconfirmed. Check the original chat before sending again.": "전송이 확인되지 않았습니다. 다시 보내기 전에 원래 대화를 확인하세요.",
   "Could not queue this message. Check the original chat.": "대기열에 추가하지 못했습니다. 원래 대화를 확인하세요.",
