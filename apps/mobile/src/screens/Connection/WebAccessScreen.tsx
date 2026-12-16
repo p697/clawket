@@ -17,6 +17,7 @@ import { QRScannerScreen } from '../../connection/pairing/QRScannerScreen';
 import { useAppTheme } from '../../theme';
 import { FontSize, FontWeight, IconSize, LineHeight, Space } from '../../theme/tokens';
 import { useWebAccess } from '../../web-access/useWebAccess';
+import { spokenComparisonDigits } from '../../web-access/comparison-digits';
 import { AccountSettingsPageHeader } from '../AccountSettings/AccountSettingsPageHeader';
 
 type Controller = ReturnType<typeof useWebAccess>;
@@ -40,7 +41,7 @@ function Verify({ page, control }: { page: Review; control: Controller }) {
         <Text style={[styles.title, { color: colors.ink }]}>{machine}</Text>
         <Text
           testID="web-digits"
-          accessibilityLabel={code.split('').join(' ')}
+          accessibilityLabel={spokenComparisonDigits(code)}
           style={[styles.code, { color: colors.ink }]}
         >
           {code}

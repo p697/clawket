@@ -6,7 +6,7 @@ import { joinRoom, type Guest } from '../../web-access/guest';
 import { DesktopPairing } from './DesktopPairing';
 
 const key = 'ABCD'.repeat(8);
-const newCode = 'On your computer, go to Devices & Connections → Connect phone and generate a code.';
+const newCode = 'At the bottom left, open 设备与连接 → 连接手机. Choose your agents and click 生成配对码.';
 let mockHeight = 667;
 let mockFontScale = 1;
 let mockBackground: (state: string) => void;
@@ -39,7 +39,11 @@ jest.mock('react-native-reanimated', () => ({
 jest.mock('lucide-react-native', () => ({ Circle: () => null, CircleCheck: () => null, CircleAlert: () => null, Clock: () => null }));
 jest.mock('../../theme', () => ({ useAppTheme: () => ({ theme: { colors: {} } }) }));
 jest.mock('../../components/ui/SetupPrimitives', () => ({
-  FlowHeader: () => null, PageIntro: ({ description }: { description: string }) => require('react').createElement('Text', null, description),
+  FlowHeader: () => null,
+  PageIntro: ({ title, titleAccessibilityLabel, description }: Record<string, string>) =>
+    require('react').createElement('View', null,
+      require('react').createElement('Text', { accessibilityLabel: titleAccessibilityLabel }, title),
+      require('react').createElement('Text', null, description)),
 }));
 jest.mock('../../components/ui/SettingsGroup', () => ({
   SettingsRow: ({ trailing, ...props }: { trailing?: React.ReactNode }) =>
@@ -79,6 +83,9 @@ async function review(isPro: boolean, follow = false, secondPi?: string) {
     refresh();
   };
   await view.findByTestId('desktop-agent-1');
+  const spoken = view.getByText(checkDigits(key)).props.accessibilityLabel;
+  expect(spoken).toBe('The six digits are for comparison only. ' + checkDigits(key).split('').join(' '));
+  expect(spoken).not.toContain(key);
   expect(mockConnect).not.toHaveBeenCalled();
   return { view, room, call, goOnline, refresh, ...actions };
 }

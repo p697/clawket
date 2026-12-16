@@ -2,6 +2,14 @@ import { getGatewayBackendDescriptor } from '@clawket/agent-protocol';
 import { recipientLabels } from '../chat/recipientLabels';
 import type { Choice } from './phone';
 
+// The computer currently displays these three actions in Chinese. A phone
+// in another language still needs to point to the labels someone can see.
+export const desktopPairingLabels = {
+  devices: '设备与连接',
+  phone: '连接手机',
+  generate: '生成配对码',
+} as const;
+
 /** The ticket carries project titles up to 96 UTF-16 units in display order.
  * Both screens number that complete list, never the order of invite requests.
  * Before a ticket exists the computer can use a stable local identity as the

@@ -19,6 +19,8 @@ OpenClaw may be inspected at `../../../../openclaw` or `/Users/developer/Desktop
 
 ## Product architecture
 
+Use [pairing code readout](../../docs/4.0/desktop-connections.md#pairing-code-readout) in Onboarding and Web Access. Keep spoken comparison digits in `web-access/comparison-digits.ts` and desktop menu labels in `web-access/desktop-review.ts`.
+
 The Web Access screen uses the measured QR cutout with a separate callback. Accept only the fixed web pairing formats. Keep native Web Access sockets on the fixed device origin. Never read their destination from the code or fall back to the browser origin. Clipboard, camera and confirmation require user actions. Keep controller keys in device-local SecureStore with a bounded expiry. On blur or background retire the socket and fence scanner, storage and RPC callbacks. Do not record codes or session data in navigation or analytics. See `../../docs/4.0/web-service.md`.
 
 Device sync uses a separate device-only SecureStore entry, limited to Pro in the foreground with an existing paired connection. Only full selection on both screens opts into additions. Validate each production invitation again, insert only, never activate, overwrite a credential, or approve a pairing during sync. Stop requesting on background or entitlement loss.

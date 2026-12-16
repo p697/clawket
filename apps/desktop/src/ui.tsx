@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { flushSync } from 'react-dom';
+import { ComparisonDigits } from './comparison-digits';
 import {
   ArrowLeft,
   Check,
@@ -25,6 +26,7 @@ import {
 import type { ReactNode } from 'react';
 import type { Guest } from '../../mobile/src/web-access/guest';
 import { numberedLabel } from '../../mobile/src/chat/recipientLabels';
+import { desktopPairingLabels } from '../../mobile/src/web-access/desktop-review';
 import { useConnection, Failure, reason } from './client';
 import { Avatar, ChatTitle, Empty, Conversation } from './conversation';
 import { fileScope, fileSource } from './deliverables';
@@ -95,7 +97,7 @@ export function Welcome({ guest, menu, guestDrafts }: { guest?: Guest; menu?: We
       >
         {phase === 'pending' ? (
           <>
-            <div className="code">{request?.code}</div>
+            <ComparisonDigits layout="code" code={request?.code} />
             <p>在电脑的 Clawket 中打开「设备与权限」，选择可以在这里查看的对话。数字在 90 秒内有效。</p>
             <button
               onClick={() => {
@@ -1233,7 +1235,7 @@ function Home({
             <footer className="connections">
               <button ref={devicesButton} className="machine" onClick={() => panel('devices')}>
                 <Monitor />
-                设备与连接
+                {desktopPairingLabels.devices}
                 <i className={offline || !locals.length ? 'off' : ''} />
               </button>
               {refreshButton}
@@ -1386,9 +1388,9 @@ function Home({
             {
               others: (main?.title || '') + ' · 其他会话',
               library: '最近交付物',
-              devices: '设备与连接',
+              devices: desktopPairingLabels.devices,
               create: chosen?.projects.length ? contacts.get(chosen.id)!.label + ' · 选择项目' : '新对话',
-              invite: '连接手机',
+              invite: desktopPairingLabels.phone,
               access: '设备与权限',
               web: '在网页上打开',
               forward: '选择目标对话',
@@ -1682,7 +1684,7 @@ function Home({
                   {!!locals.length && (
                     <button onClick={() => panel('invite')}>
                       <QrCode />
-                      连接手机
+                      {desktopPairingLabels.phone}
                     </button>
                   )}
                   <button onClick={() => panel('web')}>
@@ -1780,7 +1782,7 @@ function Home({
                       ) : (
                         <>
                           <p>请核对浏览器上显示的数字。请勿确认陌生请求。</p>
-                          <div className="code">{g.code}</div>
+                          <ComparisonDigits layout="code" code={g.code} />
                           {picker(target, additional, (target, additional) =>
                             setApproval({ ...approvals, [g.id]: { target, additional, write: false } }),
                           )}{' '}

@@ -89,7 +89,10 @@ jest.mock('react-native-keyboard-controller', () => ({
 }));
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, data?: Record<string, string>) => data?.devices
+      ? key.replace(/\{\{(\w+)\}\}/g, (_, name) => String(data[name])) : key,
+  }),
 }));
 
 jest.mock('lucide-react-native', () => {
@@ -238,6 +241,8 @@ describe('OnboardingScreen', () => {
     expect(view.getByText('Use a single agent’s code')).toBeTruthy();
     const anchor = within(view.getByTestId('onboarding-desktop-anchor'));
     expect(anchor.getByTestId('onboarding-desktop-code').props.secureTextEntry).toBe(true);
+    expect(anchor.getByTestId('onboarding-desktop-code').props.accessibilityLabel).toBe('Full computer pairing code · CKD1');
+    expect(anchor.getByTestId('onboarding-desktop-code').props.accessibilityHint).toContain('CKD1-');
     expect(anchor.getByTestId('onboarding-desktop-submit')).toBeTruthy();
     fireEvent.changeText(view.getByTestId('onboarding-desktop-code'), '123456');
     expect(view.getByTestId('onboarding-desktop-submit').props.disabled).toBe(true);
@@ -1002,6 +1007,7 @@ describe('OnboardingScreen', () => {
     fireEvent.press(view.getByTestId('onboarding-change-code-backend'));
     fireEvent.press(view.getByTestId('onboarding-code-backend-hermes'));
     expect(onPlatformChosen).toHaveBeenLastCalledWith('hermes', 'code');
+    expect(view.getByTestId('onboarding-pairing-code').props.accessibilityLabel).toBe('Hermes · Pairing code');
     fireEvent.changeText(view.getByTestId('onboarding-pairing-code'), 'ABC234');
     fireEvent.press(view.getByTestId('onboarding-connect'));
     expect(onSubmitPairing).toHaveBeenCalledWith({ backendKind: 'hermes', transportKind: 'relay', code: 'ABC234' });
@@ -1098,8 +1104,9 @@ describe('OnboardingScreen', () => {
     expect(view.queryByTestId('onboarding-auto-detect')).toBeNull();
     const desktop = within(view.getByTestId('onboarding-connect-computer'));
     expect(desktop.getByText('Open Clawket on your computer')).toBeTruthy();
-    expect(desktop.getByText('Choose the agents to connect.')).toBeTruthy();
-    expect(desktop.getByText('On your computer, go to Devices & Connections → Connect phone and generate a code.')).toBeTruthy();
+    expect(desktop.getByText('Connect at least one agent first.')).toBeTruthy();
+    expect(desktop.getByText('Create a pairing code')).toBeTruthy();
+    expect(desktop.getByText('At the bottom left, open 设备与连接 → 连接手机. Choose your agents and click 生成配对码.')).toBeTruthy();
     fireEvent.press(desktop.getByTestId('onboarding-desktop-setup'));
     expect(mockOpenGuide).toHaveBeenCalledWith('https://github.com/p697/clawket/blob/main/docs/4.0/desktop-setup.md', expect.any(Function));
     expect(onScanAnyQr).not.toHaveBeenCalled();

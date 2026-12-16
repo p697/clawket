@@ -45,6 +45,7 @@ import { FlowHeader, PageIntro, ChoiceRow, FormStep, CommandBlock, MessagePrevie
 import { Sheet } from '../../components/ui/Sheet';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { useKeyboardRevealScroll } from '../../components/ui/useKeyboardRevealScroll';
+import { desktopPairingLabels } from '../../web-access/desktop-review';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { LoadingState } from '../../components/ui/LoadingState';
 import {
@@ -449,7 +450,7 @@ export function OnboardingScreen({
       label={codeBackendSelected ? backendLabel : desktopFirst && onDesktop ? t('Use a single agent’s code') : t('Select platform')} variant="card" size="lg" multiline
       icon={ChevronDown} disabled={pairingInFlight} onPress={() => { formRevisionRef.current += 1; Keyboard.dismiss(); setPlatformPickerOpen(true); }} /> : null}
     {codeVisible && (!choosing || codeBackendSelected) ? <View ref={keyboardReveal.anchorRef} testID="onboarding-keyboard-anchor" style={styles.keyboardAnchor} onLayout={keyboardReveal.measureAnchor}>
-      <FormTextInput ref={codeInputRef} testID="onboarding-pairing-code" accessibilityLabel={t('Pairing code')} surface="quiet"
+      <FormTextInput ref={codeInputRef} testID="onboarding-pairing-code" accessibilityLabel={backendLabel + ' · ' + t('Pairing code')} surface="quiet"
         trailing={choosing ? pasteButton : undefined}
         autoComplete="one-time-code" autoCapitalize="characters" autoCorrect={false} editable={!pairingInFlight}
         keyboardType={pairingInput.keyboardType} maxLength={backendKind === 'openclaw' ? 14 : 7}
@@ -514,15 +515,15 @@ export function OnboardingScreen({
             <View testID="onboarding-connect-computer" style={styles.computer}>
               {desktopFirst && !codeVisible ? <>
                 <FormStep number="01" title={t('Open Clawket on your computer')}>
-                  <Text style={styles.subtitle}>{t('Choose the agents to connect.')}</Text>
+                  <Text style={styles.subtitle}>{t('Connect at least one agent first.')}</Text>
                   <Button testID="onboarding-desktop-setup" variant="secondary" icon={ArrowUpRight} multiline
                     accessibilityRole="link" label={t('Desktop setup guide')}
                     onPress={() => { setLocalError(false); void openExternalUrl(
                       CLAWKET_GITHUB_REPO_URL + '/blob/main/docs/4.0/desktop-setup.md', () => setLocalError(true),
                     ); }} />
                 </FormStep>
-                <FormStep number="02" title={t('Connect your phone')}>
-                  <Text style={styles.subtitle}>{t('On your computer, go to Devices & Connections → Connect phone and generate a code.')}</Text>
+                <FormStep number="02" title={t('Create a pairing code')}>
+                  <Text style={styles.subtitle}>{t('At the bottom left, open {{devices}} → {{phone}}. Choose your agents and click {{generate}}.', desktopPairingLabels)}</Text>
                 </FormStep>
               </> : null}
               {pairingControls}
