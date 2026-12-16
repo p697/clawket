@@ -1,5 +1,8 @@
 import type { RecipientLabel } from './recipientLabels';
 import type { Translate } from './turn-model';
+import { formatPreviewLine } from '../utils/message-display';
+import { splitGraphemes } from '../utils/text-width';
+import { MAX_CHAT_QUERY_LENGTH } from './text-matches';
 
 // Quotes stay editable until the sender explicitly submits. Backends see
 // only the existing plain Markdown message, without client-only metadata.
@@ -48,6 +51,26 @@ export function quoteBlock({ text, attribution }: MessageQuote): string {
 }
 
 export const QUOTE_PREVIEW_LINES = 2;
+
+// A quote is editable text, never a link or a sender ID. Look up one line
+// in the already displayed conversation. Try the literal selection first,
+// then its plain rendering for quotes inserted from a Markdown reply.
+export function quoteSearchTerms(quote: { source: string; reference: string }): string[] {
+  if (quote.source) return [];
+  const first = quote.reference.trimStart().split(/\r?\n/, 1)[0]?.trimEnd();
+  if (!first) return [];
+  let end = 0;
+  // Include enough look-ahead to see a surrogate pair or a joined emoji
+  // that straddles the limit without segmenting the full message.
+  for (const cluster of splitGraphemes(first.slice(0, MAX_CHAT_QUERY_LENGTH + 8))) {
+    if (end + cluster.length > MAX_CHAT_QUERY_LENGTH) break;
+    end += cluster.length;
+  }
+  const literal = first.slice(0, end).trim();
+  if (!literal) return [];
+  const plain = formatPreviewLine(literal);
+  return plain && plain !== literal ? [literal, plain] : [literal];
+}
 
 /** Presentation only. Require a leading, contiguous Markdown quotation and a
  * separately authored note. Leave lone prompts, comparisons and code alone.

@@ -787,6 +787,63 @@ describe('ThreadView', () => {
     expect(view.queryByTestId('thread-find-line', { includeHiddenElements: true })).toBeNull();
   });
 
+  it('returns to a sent quote after manual reading even in a short chat with a draft', () => {
+    // ThreadView receives the controller's newest-first messages, then
+    // renders them in reading order. The later reply must never be a hit.
+    const props = createProps({ historyScope: 'market', input: 'Tea', messages: [
+      { id: 'second', role: 'assistant', text: 'North gate again.' },
+      { id: 'ask', role: 'user', renderKey: 'local', text: '> North gate\n\nBefore noon?' },
+      { id: 'first', role: 'assistant', text: 'North gate. North gate.' },
+    ] });
+    const view = render(<ThreadView {...props} />);
+    expect(view.queryByTestId('thread-screen-outline')).toBeNull();
+    fireEvent.press(view.getByTestId('user-message-lookup-local'));
+    expect(mockScrollToIndex.mock.calls[0][0]).toMatchObject({ index: 0 });
+    expect(view.getByText('1 / 2')).toBeTruthy();
+    fireEvent(view.getByTestId('thread-screen-timeline'), 'scrollBeginDrag');
+    fireEvent.press(view.getByTestId('thread-find-earlier'));
+    expect(mockScrollToIndex.mock.calls[1][0]).toMatchObject({ index: 0 });
+    expect(view.getByText('2 / 2')).toBeTruthy();
+    fireEvent(view.getByTestId('thread-screen-timeline'), 'scrollBeginDrag');
+    fireEvent.press(view.getByTestId('thread-find-return'));
+    expect(mockScrollToIndex.mock.calls[2][0]).toMatchObject({ index: 1 });
+    expect(view.queryByTestId('thread-find-bar')).toBeNull();
+    expect(view.getByTestId('thread-screen-composer-input').props.defaultValue).toBe('Tea');
+    expect(props.onLoadMoreHistory).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(props.onChangeInput).not.toHaveBeenCalled();
+  });
+
+  it('keeps quote lookups in the visible read-only chat and leaves unmatched text in place', () => {
+    const props = createProps({ historyScope: 'one',
+      capabilities: { ...CAPABILITY_MATRIX.hermes, chat: false }, readOnlyFooter: <></>, messages: [
+        { id: 'later', role: 'assistant', text: 'North gate' },
+        { id: 'from', role: 'user', text: 'From Kite\n> sunset\n\nAgreed?' },
+        { id: 'lost', role: 'user', text: '> North gate\n\nWhere?' },
+        { id: 'ask', role: 'user', text: '> sunset\n\nAt the lake?' },
+        { id: 'answer', role: 'assistant', text: 'Meet before sunset.' },
+      ] });
+    const view = render(<ThreadView {...props} />);
+    expect(view.queryByTestId('user-message-lookup-from')).toBeNull();
+    expect(view.queryByTestId('thread-screen-composer')).toBeNull();
+    fireEvent.press(view.getByTestId('user-message-lookup-lost'));
+    expect(view.getByText('No earlier match')).toBeTruthy();
+    expect(view.queryByTestId('thread-find-return')).toBeNull();
+    expect(mockScrollToIndex).not.toHaveBeenCalled();
+    fireEvent.press(view.getByTestId('thread-find-close'));
+    fireEvent.press(view.getByTestId('user-message-lookup-ask'));
+    expect(view.getByTestId('thread-find-return')).toBeTruthy();
+    expect(view.queryByTestId('thread-find-earlier')).toBeNull();
+    view.rerender(<ThreadView {...props} messages={props.messages.filter(row => row.id !== 'ask')} />);
+    expect(view.queryByTestId('thread-find-bar')).toBeNull();
+    view.rerender(<ThreadView {...props} />);
+    fireEvent.press(view.getByTestId('user-message-lookup-ask'));
+    view.rerender(<ThreadView {...props} historyScope="two" />);
+    expect(view.queryByTestId('thread-find-bar')).toBeNull();
+    expect(props.onLoadMoreHistory).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
   it('keeps search in its chat and steps both ways in the same reply without returning to its opening', async () => {
     const body = '![map](https://example.test/map.png)\n\n' + '河边'.repeat(180) + 'Meet the Lantern keeper.';
     const text = '## First\nLantern festival.\n## Second\n' + body;

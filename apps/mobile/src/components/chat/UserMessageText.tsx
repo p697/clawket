@@ -1,18 +1,20 @@
 import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type TextLayoutEventData, type NativeSyntheticEvent } from 'react-native';
-import { ChevronDown, ChevronUp } from 'lucide-react-native';
+import { I18nManager, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type TextLayoutEventData, type NativeSyntheticEvent } from 'react-native';
+import { ArrowUpLeft, ArrowUpRight, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { QUOTE_PREVIEW_LINES, visibleQuote } from '../../chat/messageQuote';
-import { ControlSize, FontSize, FontWeight, LineHeight, Space } from '../../theme/tokens';
+import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Space } from '../../theme/tokens';
 
 export const USER_MESSAGE_PREVIEW_LINES = 6;
 const QUOTE_RULE = 2;
-type Measurement = Readonly<{ text: string; width: number; fontSize: number; fontScale: number }>;
+const QUOTE_LOOKUP_SPACE = IconSize.sm + Space.xs;
+type Measurement = Readonly<{ text: string; width: number; fontSize: number; fontScale: number; lookupSpace: number }>;
 type Disclosure = Measurement & Readonly<{ long: boolean; expanded: boolean }>;
 const UNMEASURED = null;
 
 function sameMeasurement(a: Measurement | null | undefined, b: Measurement): boolean {
-  return Boolean(a && a.text === b.text && a.width === b.width && a.fontSize === b.fontSize && a.fontScale === b.fontScale);
+  return Boolean(a && a.text === b.text && a.width === b.width && a.fontSize === b.fontSize
+    && a.fontScale === b.fontScale && a.lookupSpace === b.lookupSpace);
 }
 
 /** Conversation-owned state, with subscriptions per row so measuring history does not redraw the list. */
@@ -36,18 +38,29 @@ function createDisclosureStore() {
   };
 }
 type DisclosureStore = ReturnType<typeof createDisclosureStore>;
-const DisclosureContext = createContext<{ store: DisclosureStore; onToggle: () => void } | null>(null);
+type FindQuote = (id: string, text: string) => void;
+const DisclosureContext = createContext<{ store: DisclosureStore; onToggle: () => void; findQuote?: FindQuote } | null>(null);
 
-export function UserMessageDisclosureProvider({ scope, onToggle, children }: Readonly<{
-  scope: string; onToggle: () => void; children: React.ReactNode;
+export function UserMessageDisclosureProvider({ scope, onToggle, onFindQuote, children }: Readonly<{
+  scope: string; onToggle: () => void; onFindQuote?: FindQuote; children: React.ReactNode;
 }>): React.JSX.Element {
   const store = useMemo(createDisclosureStore, [scope]);
-  const value = useMemo(() => ({ store, onToggle }), [store, onToggle]);
+  // A delayed tap must never open an equal-looking row in a different chat.
+  const handler = useMemo<{ current?: FindQuote }>(() => ({}), [store]);
+  useLayoutEffect(() => {
+    handler.current = onFindQuote;
+    return () => { handler.current = undefined; };
+  }, [handler, onFindQuote]);
+  const available = !!onFindQuote;
+  const value = useMemo(() => ({
+    store, onToggle,
+    findQuote: available ? (id: string, text: string) => handler.current?.(id, text) : undefined,
+  }), [available, handler, store, onToggle]);
   return <DisclosureContext.Provider value={value}>{children}</DisclosureContext.Provider>;
 }
 
 /** Each hidden probe gets one more line than its corresponding native preview. */
-export function UserMessageText({ id, text, width, fontSize, fontScale, color, textStyle, selectable = false, meta, metaSpacer, onLongPress, find }: Readonly<{
+export function UserMessageText({ id, text, width, fontSize, fontScale, color, textStyle, selectable = false, meta, metaSpacer, onLongPress, longPressDelay, allowQuoteLookup, find }: Readonly<{
   id: string;
   text: string;
   /** Maximum bubble content width; independent of the short bubble's intrinsic width. */
@@ -60,6 +73,8 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
   meta?: React.ReactNode;
   metaSpacer?: React.ReactNode;
   onLongPress?: () => void;
+  longPressDelay?: number;
+  allowQuoteLookup?: boolean;
   find?: { start: number; end: number; inverse: string; onPosition: (top: number) => void };
 }>): React.JSX.Element {
   const context = useContext(DisclosureContext);
@@ -72,7 +87,11 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
   const quoteStyle = useMemo(() => [textStyle, {
     fontSize: quoteSize, lineHeight: Math.round(quoteSize * 1.4),
   }], [quoteSize, textStyle]);
-  const measurement = useMemo(() => ({ text, width, fontSize, fontScale }), [text, width, fontSize, fontScale]);
+  const findQuote = allowQuoteLookup && quoted && !quoted.source ? context?.findQuote : undefined;
+  const lookupSpace = findQuote ? QUOTE_LOOKUP_SPACE : 0;
+  const interactive = !!findQuote && !selectable;
+  const QuoteIcon = I18nManager?.isRTL ? ArrowUpRight : ArrowUpLeft;
+  const measurement = useMemo(() => ({ text, width, fontSize, fontScale, lookupSpace }), [text, width, fontSize, fontScale, lookupSpace]);
   const currentMeasurement = useRef(measurement);
   currentMeasurement.current = measurement;
   const subscribe = useCallback((listener: () => void) => store.subscribe(id, listener), [id, store]);
@@ -150,17 +169,28 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
   return (
     <View style={[styles.body, long ? { width } : null]}>
       {quoted ? (
-        <View style={[styles.quote, { borderStartColor: color }]}>
+        <View style={[styles.quote, { borderStartColor: color, paddingEnd: lookupSpace }]}>
           {quoted.source ? <Text testID={`user-message-source-${id}`} selectable={selectable}
             key={position?.offset === 0 ? hit?.start : undefined} {...(position?.offset === 0 ? position.events : {})}
             style={[quoteStyle, styles.source]}>{highlight(quoted.source, 0)}</Text> : null}
           <Text testID={`user-message-quote-${id}`} selectable={selectable} style={quoteStyle}
+            accessible={interactive ? false : undefined} importantForAccessibility={interactive ? 'no' : 'auto'}
             key={position?.offset === quoted.referenceAt ? hit?.start : undefined}
             {...(position?.offset === quoted.referenceAt ? position.events : {})}
             accessibilityActions={onLongPress ? [{ name: 'longpress' }] : undefined}
             onAccessibilityAction={onLongPress ? event => { if (event.nativeEvent.actionName === 'longpress') onLongPress(); } : undefined}
             textBreakStrategy="simple" numberOfLines={expanded ? undefined : QUOTE_PREVIEW_LINES}
             ellipsizeMode="tail">{highlight(quoted.reference, quoted.referenceAt)}</Text>
+          {interactive ? (
+            <Pressable testID={`user-message-lookup-${id}`} accessibilityRole="button"
+              accessibilityLabel={quoted.reference} accessibilityHint={t('Find quote in earlier messages')}
+              onPress={() => findQuote(id, text)} delayLongPress={longPressDelay} onLongPress={onLongPress}
+              accessibilityActions={onLongPress ? [{ name: 'longpress' }] : undefined}
+              onAccessibilityAction={onLongPress ? event => { if (event.nativeEvent.actionName === 'longpress') onLongPress(); } : undefined}
+              style={({ pressed }) => [styles.lookup, { opacity: pressed ? 0.55 : 1 }]}>
+              <QuoteIcon size={IconSize.sm} color={color} strokeWidth={1.75} />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       <Text testID={`user-message-text-${id}`} selectable={selectable} style={textStyle}
@@ -176,7 +206,7 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
         numberOfLines={USER_MESSAGE_PREVIEW_LINES + 1} onTextLayout={event => measure(event)}>{note}</Text> : null}
       {quoted && !disclosure ? <Text testID={`user-message-quote-measure-${id}`} accessible={false} accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants" pointerEvents="none" textBreakStrategy="simple"
-        style={[quoteStyle, styles.measurement, { width: Math.max(0, width - QUOTE_RULE - Space.sm) }]}
+        style={[quoteStyle, styles.measurement, { width: Math.max(0, width - QUOTE_RULE - Space.sm - lookupSpace) }]}
         numberOfLines={QUOTE_PREVIEW_LINES + 1} onTextLayout={event => measure(event, true)}>{quoted.reference}</Text> : null}
       {long ? (
         <View testID={`user-message-footer-${id}`} style={styles.footer}>
@@ -197,6 +227,7 @@ export function UserMessageText({ id, text, width, fontSize, fontScale, color, t
 const styles = StyleSheet.create({
   body: { position: 'relative' },
   quote: { borderStartWidth: QUOTE_RULE, paddingStart: Space.sm, marginBottom: Space.xs, opacity: 0.82 },
+  lookup: { position: 'absolute', start: 0, end: 0, top: 0, bottom: 0, alignItems: 'flex-end' },
   source: { fontWeight: FontWeight.semibold },
   measurement: { position: 'absolute', top: 0, left: 0, opacity: 0 },
   footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Space.sm },

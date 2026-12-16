@@ -19,7 +19,7 @@ it.each(['unknown', 'rejected'] as const)('keeps %s distinct in the chat, draft 
   );
   expect(panel).toContain(`上一条${label}`);
   const actions = {
-    retry: action, find: action, dismiss: action, open: action, forward: action,
+    retry: action, find: action, findQuote: action, dismiss: action, open: action, forward: action,
     copy: action, reply: action, invalidSelection: action, record: action,
   };
   const chat = renderToStaticMarkup(

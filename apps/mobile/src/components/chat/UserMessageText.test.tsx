@@ -16,7 +16,7 @@ jest.mock('react-native', () => {
   };
 });
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('lucide-react-native', () => ({ ChevronDown: () => null, ChevronUp: () => null }));
+jest.mock('lucide-react-native', () => ({ ChevronDown: () => null, ChevronUp: () => null, ArrowUpLeft: () => null, ArrowUpRight: () => null }));
 
 const defaults = { id: 'prompt', text: '完整用户消息 '.repeat(100), width: 260, fontSize: 17, fontScale: 1, color: 'white', textStyle: { fontSize: 17, lineHeight: 24 } };
 const props = () => ({ ...defaults, meta: <Text testID="meta">12:30</Text>, metaSpacer: <Text testID="spacer"> </Text> });
@@ -62,6 +62,39 @@ it('caps the first frame and uses native overflow for wrapped text, with metadat
   expect(view.getByTestId('user-message-text-prompt').props.numberOfLines).toBeUndefined();
   press(view);
   expect(view.getByTestId('user-message-text-prompt').props.numberOfLines).toBe(6);
+});
+
+it('keeps a quote readable and measurable while separating tap, hold, selection and stale taps', () => {
+  const text = '> North gate\n\nBefore noon?';
+  const hold = jest.fn();
+  const lookup = jest.fn();
+  const show = (scope: string, selectable = false) => (
+    <UserMessageDisclosureProvider scope={scope} onToggle={jest.fn()} onFindQuote={lookup}>
+      <UserMessageText {...props()} text={text} selectable={selectable} onLongPress={hold}
+        longPressDelay={220} allowQuoteLookup />
+    </UserMessageDisclosureProvider>
+  );
+  const view = render(show('one'));
+  const probeWidth = () => StyleSheet.flatten(view.getByTestId('user-message-quote-measure-prompt',
+    { includeHiddenElements: true }).props.style).width;
+  const original = probeWidth();
+  const button = view.getByTestId('user-message-lookup-prompt');
+  expect(button.props.accessibilityLabel).toBe('North gate');
+  expect(button.props.accessibilityHint).toBe('Find quote in earlier messages');
+  expect(button.props.delayLongPress).toBe(220);
+  const stale = button.props.onPress;
+  fireEvent(button, 'longPress');
+  expect(hold).toHaveBeenCalledTimes(1);
+  expect(lookup).not.toHaveBeenCalled();
+  fireEvent.press(button);
+  expect(lookup).toHaveBeenCalledWith('prompt', text);
+  view.rerender(show('one', true));
+  expect(probeWidth()).toBe(original);
+  expect(view.queryByTestId('user-message-lookup-prompt')).toBeNull();
+  expect(view.getByTestId('user-message-quote-prompt').props.selectable).toBe(true);
+  view.rerender(show('two'));
+  stale();
+  expect(lookup).toHaveBeenCalledTimes(1);
 });
 
 it('shows the full question below a quoted excerpt and expands both together', () => {

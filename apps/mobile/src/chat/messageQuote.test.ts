@@ -1,7 +1,18 @@
 import {
   draftQuote, matchesRecipient, quoteAttribution, quoteBlock, quotedMessage, quoteProject,
-  quoteProjectLabel, quoteSource, quoteWithProject,
+  quoteProjectLabel, quoteSearchTerms, quoteSource, quoteWithProject,
 } from './messageQuote';
+
+it('looks for quoted words without trusting a source or searching for the follow-up question', () => {
+  const from = (reference: string, source = '') => quoteSearchTerms({ reference, source });
+  expect(from('\\[Friday?] (a+b)')).toEqual(['\\[Friday?] (a+b)']);
+  expect(from('   周六**九点**\r\n带好凭证。')).toEqual(['周六**九点**', '周六九点']);
+  expect(from('next', 'From Studio')).toEqual([]);
+  expect(from('\n  ')).toEqual([]);
+  expect(from('门'.repeat(255) + '👩🏽‍🎨')).toEqual(['门'.repeat(255)]);
+  expect(from('a'.repeat(254) + '👩🏽‍🎨')).toEqual(['a'.repeat(254)]);
+  expect(from('a'.repeat(254) + '🌼text')).toEqual(['a'.repeat(254) + '🌼']);
+});
 
 it('uses the chat catalog for the source and leaves the project out until explicitly chosen', () => {
   const t = jest.fn((key: string) => key);

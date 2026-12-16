@@ -1267,6 +1267,31 @@ article.grouped {
   margin: 0;
   font-weight: 600;
 }
+.sentQuote.searchable {
+  position: relative;
+  cursor: pointer;
+  padding-inline-end: 28px;
+}
+.sentQuote .quoteLookup {
+  position: absolute;
+  inset-inline-end: 0;
+  top: -4px;
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  border-radius: 50%;
+}
+.sentQuote.searchable:hover .quoteLookup,
+.sentQuote .quoteLookup:focus-visible {
+  background: color-mix(in srgb, currentColor 15%, transparent);
+}
+.sentQuote .quoteLookup:focus-visible {
+  outline: 2px solid currentColor;
+}
+.quoteLookup svg {
+  width: 15px;
+  height: 15px;
+}
 .said.folded {
   display: -webkit-box;
   -webkit-box-orient: vertical;

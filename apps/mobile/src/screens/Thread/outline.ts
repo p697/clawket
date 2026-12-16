@@ -1,6 +1,6 @@
 import { literalMatches, matchExcerpt, MAX_CHAT_MATCHES, stepChatMatch, type MatchExcerpt } from '../../chat/text-matches';
 import { isIncomingParticipant, messageSenderLabel } from '../../chat/messageAttribution';
-import { visibleQuote } from '../../chat/messageQuote';
+import { quoteSearchTerms, visibleQuote } from '../../chat/messageQuote';
 import { nextFence } from '../../utils/markdown-fence';
 import type { ThreadTimelineItem } from './model';
 
@@ -120,7 +120,11 @@ export function findOutline(entries: readonly OutlineEntry[], query: string) {
   return { results, more: false };
 }
 
-export type OutlineSearch = Readonly<{ key: string; term: string; index: number; count: number; more: boolean }>;
+type QuoteAnchor = Readonly<{ messageKey: string; text: string; label: string }>;
+
+export type OutlineSearch = Readonly<{
+  key: string; term: string; index: number; count: number; more: boolean; quote?: QuoteAnchor;
+}>;
 
 export type OutlineDestination = Readonly<{
   messageKey: string;
@@ -139,7 +143,7 @@ export function outlineExcerpt({ entry, at }: OutlineResult, term: string): (Mat
   return { ...matchExcerpt(entry.source.slice(start), at - start, term.length), chapterBody: start > 0 };
 }
 
-export function outlineDestination(result: OutlineResult, term: string, position?: Pick<OutlineSearch, 'index' | 'count' | 'more'>): OutlineDestination {
+export function outlineDestination(result: OutlineResult, term: string, position?: Pick<OutlineSearch, 'index' | 'count' | 'more' | 'quote'>): OutlineDestination {
   const { entry, at } = result;
   const { offset, text, messageKey, section, source, title } = entry;
   const start = offset + (section ? section.length - source.length : 0) + (at ?? 0);
@@ -157,9 +161,47 @@ export function stepOutline(entries: readonly OutlineEntry[], selected: OutlineS
   const from = results.findIndex(row => row.key === selected.key);
   if (from < 0) return;
   const index = stepChatMatch(from, direction, results.length);
-  return outlineDestination(results[index], selected.term, { index, count: results.length, more });
+  return outlineDestination(results[index], selected.term, { index, count: results.length, more, quote: selected.quote });
 }
 
-export function isOutlineTarget(row: ThreadTimelineItem, target: OutlineDestination): boolean {
+export function isOutlineTarget(row: ThreadTimelineItem, target: Pick<OutlineDestination, 'messageKey' | 'text'>): boolean {
   return row.key === target.messageKey && indexable(row) && row.message.text === target.text;
+}
+
+// A quoted phrase can recur in other citations. Search what people wrote,
+// leaving the offset in the visible bubble for a match in a follow-up.
+export function earlierMessages(rows: readonly ThreadTimelineItem[], quote: QuoteAnchor): OutlineEntry[] {
+  const before = rows.findIndex(row => isOutlineTarget(row, quote));
+  const entries: OutlineEntry[] = [];
+  for (let i = 0; i < before; i++) {
+    const row = rows[i];
+    if (!indexable(row)) continue;
+    const { text, role } = row.message;
+    const cited = role === 'user' ? visibleQuote(text) : undefined;
+    entries.push({
+      key: row.key, messageKey: row.key, author: '', title: '', text,
+      source: cited?.note ?? text, offset: cited?.noteAt ?? 0,
+    });
+  }
+  return entries;
+}
+
+export function findEarlierQuote(
+  rows: readonly ThreadTimelineItem[], id: string, text: string, missing: string,
+): OutlineDestination | undefined {
+  const cited = visibleQuote(text);
+  if (!cited) return;
+  const terms = quoteSearchTerms(cited);
+  if (!terms.length) return;
+  const quote = { messageKey: 'message:' + id, text, label: preview(cited.note) };
+  if (!rows.some(row => indexable(row) && row.message.role === 'user' && isOutlineTarget(row, quote))) return;
+  const entries = earlierMessages(rows, quote);
+  for (const term of terms) {
+    const { results, more } = findOutline(entries, term);
+    if (results.length) return outlineDestination(results[0], term, { index: 0, count: results.length, more, quote });
+  }
+  return {
+    ...quote, label: missing, start: 0, end: 0,
+    search: { key: quote.messageKey, term: terms[0], index: 0, count: 0, more: false, quote },
+  };
 }

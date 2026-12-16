@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, CornerDownLeft, Search, X } from 'lucide-react';
 import { chatMatchPosition, MAX_CHAT_QUERY_LENGTH, stepChatMatch } from '../../mobile/src/chat/text-matches';
 import { t } from './copy';
 import { findInTimeline, type TextHit } from './visible-text';
 
-type Results = ReturnType<typeof findInTimeline> & { index: number };
+export type QuoteLookup = { button: HTMLButtonElement; terms: string[]; top: number; away: boolean };
+type Results = ReturnType<typeof findInTimeline> & { index: number; matched: string };
 const sameHit = (a: TextHit | undefined, b: TextHit) => a?.node === b.node && a.offset === b.offset;
 
 function markResults(hits: TextHit[], current: TextHit) {
@@ -31,33 +32,43 @@ export function ChatFind({
   close,
 }: {
   area: HTMLElement;
-  initial: string;
+  initial: string | QuoteLookup;
   locate: (range: Range) => void;
   release: () => void;
   close: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const [query, change] = useState(initial);
-  const [term, search] = useState(initial.trim());
-  const [result, update] = useState<Results>({ hits: [], more: false, index: 0 });
+  const back = useRef<HTMLButtonElement>(null);
+  const quote = typeof initial === 'string' ? undefined : initial;
+  const [query, change] = useState(typeof initial === 'string' ? initial : '');
+  const [typed, search] = useState(query.trim());
+  const term = quote?.terms[0] ?? typed;
+  const [result, update] = useState<Results>({ hits: [], more: false, index: 0, matched: term });
   const { hits, more, index } = result;
   const hit = hits[index];
-  const count = term && (hit ? chatMatchPosition(index, hits.length, more) : '无结果');
+  const missing = quote ? t('No earlier match') : '无结果';
+  const count = term && (hit ? chatMatchPosition(index, hits.length, more) : missing);
   const last = useRef<TextHit | undefined>(undefined);
   const composing = useRef(false);
 
   useLayoutEffect(() => {
+    back.current?.focus({ preventScroll: true });
     input.current?.focus({ preventScroll: true });
     input.current?.select();
-  }, []);
+  }, [quote]);
   useLayoutEffect(() => {
     last.current = undefined;
     const refresh = (reset: boolean) => {
-      const next = findInTimeline(area, term);
+      let matched = term;
+      let next = findInTimeline(area, term, quote?.button);
+      if (!next.hits.length && quote?.terms[1]) {
+        matched = quote.terms[1];
+        next = findInTimeline(area, matched, quote.button);
+      }
       update((prior) => {
         const previous = prior.hits[prior.index];
         const at = reset ? 0 : next.hits.findIndex((item) => sameHit(previous, item));
-        return { ...next, index: Math.max(0, at) };
+        return { ...next, matched, index: Math.max(0, at) };
       });
     };
     refresh(true);
@@ -93,7 +104,7 @@ export function ChatFind({
       window.clearTimeout(timer);
       observer.disconnect();
     };
-  }, [area, term]);
+  }, [area, term, quote]);
 
   useLayoutEffect(() => {
     if (!hit || !area.contains(hit.node)) {
@@ -124,9 +135,9 @@ export function ChatFind({
   }
   return (
     <div
-      className="chatFind"
+      className={quote ? 'chatFind earlier' : 'chatFind'}
       role="search"
-      aria-label="在当前对话中查找"
+      aria-label={quote ? t('Find quote in earlier messages') : '在当前对话中查找'}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229 && !composing.current) {
           e.preventDefault();
@@ -135,34 +146,44 @@ export function ChatFind({
         }
       }}
     >
+      {quote && (
+        <button ref={back} className="backToQuote" onClick={close} title={t('Back to quote') + '  Esc'}>
+          <CornerDownLeft aria-hidden="true" />
+          {t('Back to quote')}
+        </button>
+      )}
       <div className="search">
-        <Search />
-        <input
-          type="search"
-          aria-label="查找已加载的消息"
-          placeholder="查找消息"
-          maxLength={MAX_CHAT_QUERY_LENGTH}
-          ref={input}
-          value={query}
-          onChange={(e) => {
-            change(e.currentTarget.value);
-            if (!composing.current) search(e.currentTarget.value.trim());
-          }}
-          onCompositionStart={() => {
-            composing.current = true;
-          }}
-          onCompositionEnd={(e) => {
-            composing.current = false;
-            search(e.currentTarget.value.trim());
-          }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229 || composing.current) return;
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              step(e.shiftKey ? -1 : 1);
-            }
-          }}
-        />
+        {!quote && <Search />}
+        {quote ? (
+          <bdi title={result.matched}>{result.matched}</bdi>
+        ) : (
+          <input
+            type="search"
+            aria-label="查找已加载的消息"
+            placeholder="查找消息"
+            maxLength={MAX_CHAT_QUERY_LENGTH}
+            ref={input}
+            value={query}
+            onChange={(e) => {
+              change(e.currentTarget.value);
+              if (!composing.current) search(e.currentTarget.value.trim());
+            }}
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onCompositionEnd={(e) => {
+              composing.current = false;
+              search(e.currentTarget.value.trim());
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229 || composing.current) return;
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                step(e.shiftKey ? -1 : 1);
+              }
+            }}
+          />
+        )}
         <span
           role="status"
           aria-live="polite"
@@ -172,26 +193,32 @@ export function ChatFind({
           {count}
         </span>
       </div>
-      <button
-        aria-label={t('Earlier match')}
-        title={t('Earlier match') + '  Enter'}
-        disabled={hits.length < 2}
-        onClick={() => step(1)}
-      >
-        <ChevronUp />
-      </button>
-      <button
-        aria-label={t('Later match')}
-        title={t('Later match') + '  Shift + Enter'}
-        disabled={hits.length < 2}
-        onClick={() => step(-1)}
-      >
-        <ChevronDown />
-      </button>
-      <button className="endFind" aria-label={t('Close search')} title={t('Close search') + '  Esc'} onClick={close}>
-        <X />
-        <span>{t('Close search')}</span>
-      </button>
+      {(!quote || hits.length > 1) && (
+        <>
+          <button
+            aria-label={t('Earlier match')}
+            title={t('Earlier match') + (quote ? '' : '  Enter')}
+            disabled={hits.length < 2}
+            onClick={() => step(1)}
+          >
+            <ChevronUp />
+          </button>
+          <button
+            aria-label={t('Later match')}
+            title={t('Later match') + (quote ? '' : '  Shift + Enter')}
+            disabled={hits.length < 2}
+            onClick={() => step(-1)}
+          >
+            <ChevronDown />
+          </button>
+        </>
+      )}
+      {!quote && (
+        <button className="endFind" aria-label={t('Close search')} title={t('Close search') + '  Esc'} onClick={close}>
+          <X />
+          <span>{t('Close search')}</span>
+        </button>
+      )}
     </div>
   );
 }

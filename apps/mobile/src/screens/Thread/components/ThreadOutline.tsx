@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BottomSheetFlatList, BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { Bookmark, ChevronDown, ChevronUp, MessageCircle, Search, X } from 'lucide-react-native';
+import { Bookmark, ChevronDown, ChevronUp, CornerDownLeft, MessageCircle, Search, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
 import { chatMatchPosition, MAX_CHAT_QUERY_LENGTH } from '../../../chat/text-matches';
@@ -164,18 +164,34 @@ export function ThreadFindBar({ search, onStep, onEdit, onClose }: {
 }) {
   const { t } = useTranslation('chat');
   const { colors } = useConversationTheme();
-  const position = chatMatchPosition(search.index, search.count, search.more);
+  const position = search.count ? chatMatchPosition(search.index, search.count, search.more) : t('No earlier match');
+  const action = search.quote ? t('Back to quote') : t('Search messages or sections');
   return (
     <View style={[styles.navigation, { backgroundColor: colors.canvas }]} testID="thread-find-bar">
-      <Pressable style={styles.query} onPress={onEdit} accessibilityRole="button" testID="thread-find-edit"
-        accessibilityLabel={[t('Search messages or sections'), search.term, position].join(' · ')}>
-        <Text style={[styles.title, styles.fill, { color: colors.ink }]} numberOfLines={1}>{search.term}</Text>
-        <Text style={[styles.count, { color: colors.inkSecondary }]} numberOfLines={1}>{position}</Text>
-      </Pressable>
-      <FloatingButton testID="thread-find-earlier" icon={ChevronUp} appearance="plain"
-        accessibilityLabel={t('Earlier match')} onPress={() => onStep(1)} />
-      <FloatingButton testID="thread-find-later" icon={ChevronDown} appearance="plain"
-        accessibilityLabel={t('Later match')} onPress={() => onStep(-1)} />
+      {search.count ? (
+        <Pressable style={styles.query} onPress={onEdit} accessibilityRole="button"
+          testID={search.quote ? 'thread-find-return' : 'thread-find-edit'}
+          accessibilityLabel={[action, search.term, position].join(' · ')}>
+          {search.quote ? <>
+            <CornerDownLeft size={IconSize.sm} color={colors.ink} />
+            <View style={styles.fill}>
+              <Text style={[styles.title, { color: colors.ink }]} numberOfLines={1}>{action}</Text>
+              {search.count > 1 ? <Text style={[styles.count, { color: colors.inkSecondary }]} numberOfLines={1}>{position}</Text> : null}
+            </View>
+          </> : <>
+            <Text style={[styles.title, styles.fill, { color: colors.ink }]} numberOfLines={1}>{search.term}</Text>
+            <Text style={[styles.count, { color: colors.inkSecondary }]} numberOfLines={1}>{position}</Text>
+          </>}
+        </Pressable>
+      ) : (
+        <Text style={[styles.title, styles.fill, { color: colors.inkSecondary }]} numberOfLines={2}>{position}</Text>
+      )}
+      {search.count > 1 ? <>
+        <FloatingButton testID="thread-find-earlier" icon={ChevronUp} appearance="plain"
+          accessibilityLabel={t('Earlier match')} onPress={() => onStep(1)} />
+        <FloatingButton testID="thread-find-later" icon={ChevronDown} appearance="plain"
+          accessibilityLabel={t('Later match')} onPress={() => onStep(-1)} />
+      </> : null}
       <FloatingButton testID="thread-find-close" icon={X} appearance="plain"
         accessibilityLabel={t('Close search')} onPress={onClose} />
     </View>

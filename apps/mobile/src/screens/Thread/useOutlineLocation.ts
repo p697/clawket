@@ -25,25 +25,42 @@ type Options = {
 export function useOutlineLocation(options: Options) {
   const latest = useRef(options);
   latest.current = options;
-  const active = useRef<OutlineLocation | null>(null);
+  const active = useRef<(OutlineLocation & { moved?: boolean }) | null>(null);
   const [mark, setMark] = useState<OutlineLocation>();
-  const valid = mark && mark.scope === options.scope && options.rows.some(row => isOutlineTarget(row, mark));
+  const quote = mark?.search?.quote;
+  const valid = mark && mark.scope === options.scope && options.rows.some(row => isOutlineTarget(row, mark))
+    && (!quote || options.rows.some(row => isOutlineTarget(row, quote)));
   const clear = useCallback(() => {
     if (!active.current) return;
     active.current = null;
     setMark(undefined);
   }, []);
+  const onRead = useCallback(() => {
+    const hit = active.current;
+    if (!hit?.search?.quote || !hit.search.count) return clear();
+    // Keep the way back while reading. Retire the pending measurement so
+    // a delayed native layout cannot move the list under the reader's finger.
+    if (!hit.moved) active.current = { ...hit, moved: true };
+  }, [clear]);
   useLayoutEffect(() => {
     if (mark && !valid) clear();
   }, [clear, mark, valid]);
   useLayoutEffect(() => () => { active.current = null; }, []);
 
-  const locate = (target: OutlineDestination, prepare: () => void) => {
+  const locate = useCallback((target: OutlineDestination, prepare: () => void) => {
     const { scope, list, rows, observe, reduceMotion, clearance } = latest.current;
     const view = list.current;
     const index = rows.findIndex(row => isOutlineTarget(row, target));
-    if (!view || !scope || index < 0) return;
-    const reuse = target.end > 0 && active.current?.scope === scope
+    const from = target.search?.quote;
+    if (!view || !scope || index < 0 || (from && !rows.some(row => isOutlineTarget(row, from)))) return;
+    if (target.search?.count === 0) {
+      const notice = { ...target, scope, onPosition: () => {} };
+      active.current = notice;
+      setMark(notice);
+      AccessibilityInfo.announceForAccessibility(target.label);
+      return;
+    }
+    const reuse = target.end > 0 && active.current?.scope === scope && !active.current.moved
       && active.current.messageKey === target.messageKey && active.current.text === target.text;
     prepare();
     // Mount a deep target without scrolling past it and reversing direction.
@@ -72,7 +89,7 @@ export function useOutlineLocation(options: Options) {
     active.current = next;
     setMark(next);
     AccessibilityInfo.announceForAccessibility(target.label);
-  };
+  }, []);
 
-  return { mark: valid ? mark : undefined, clear, locate };
+  return { mark: valid ? mark : undefined, clear, onRead, locate };
 }

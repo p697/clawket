@@ -9,6 +9,15 @@ export function following(a: Viewport) {
   return a.scrollHeight - a.clientHeight - a.scrollTop < nearBottom;
 }
 
+// Measure on screen, but use layout inside the timeline. A newly sent
+// bubble may still be moving or scaling when the quote is tapped.
+export function quoteTop(button: HTMLButtonElement, area: HTMLElement) {
+  let top = area.getBoundingClientRect().top - area.scrollTop;
+  for (let node: Element | null = button; node instanceof HTMLElement && node !== area; node = node.offsetParent)
+    top += node.offsetTop;
+  return top;
+}
+
 // One instance per mounted conversation. Programmatic positioning never counts
 // as a trip back to the live edge. A short page of collapsed steps can require
 // more than one read, but an empty or broken backend must not drain its archive.
@@ -35,6 +44,13 @@ export class TimelineScroll {
     this.width = a.clientWidth;
     this.height = a.clientHeight;
     this.top = Math.max(0, a.scrollTop);
+  }
+
+  placeQuote(area: HTMLElement, button: HTMLButtonElement, top: number) {
+    const start = area.getBoundingClientRect().top;
+    const end = start + area.clientHeight - button.offsetHeight;
+    area.scrollTop += quoteTop(button, area) - Math.max(start, Math.min(top, end));
+    this.position(area);
   }
 
   move(a: Viewport) {

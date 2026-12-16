@@ -526,6 +526,38 @@ if (!process.versions.electron) {
     assert.equal(sends, 2);
     console.log('Desktop renderer: visible new reply, stable reading position and return with the draft verified');
 
+    // Only words above the question qualify. A later use of those words,
+    // including the citation itself, cannot send us to the wrong paragraph.
+    messages.push({
+      role: 'user', content: '> Earlier plan\n\nWhat changed?', __openclaw: { id: 'question' },
+    });
+    await appendReply('later-reference', 'Earlier plan revised.');
+    const citation = "document.querySelector('.timeline .quoteLookup')";
+    await until("!!" + citation + " && document.querySelector('.timeline').textContent.includes('Earlier plan revised.')");
+    const questionTop = citation + ".closest('article').getBoundingClientRect().top";
+    await until("!document.querySelector('.latest') && ((a) => a.scrollHeight - a.clientHeight - a.scrollTop < 2)(document.querySelector('.timeline'))");
+    const atQuestion = await script(questionTop);
+    const fullHeight = await script("document.querySelector('.timeline').clientHeight");
+    // Open on the first frame of the send motion. It finishes while we read.
+    const bubbleStyle = citation + ".closest('.bubble').style";
+    await script("Object.assign(" + bubbleStyle + ", {animation:'none',transform:'translateY(8px) scale(.94)'}) && true");
+    await script(citation + ".click()");
+    await script("Object.assign(" + bubbleStyle + ", {animation:'',transform:''}) && true");
+    await until("document.activeElement?.matches('.backToQuote') && CSS.highlights.has('ck-current')");
+    await until("document.querySelector('.latest') && document.querySelector('.timeline').clientHeight < " + fullHeight);
+    await until(citation + ".getBoundingClientRect().top > innerHeight");
+    assert.equal(await script("document.querySelector('.chatFind [role=status]').textContent"), '1 / 1');
+    assert.equal(await script("Array.from(CSS.highlights.get('ck-current'))[0].toString()"), 'Earlier plan');
+    await script("document.querySelector('.timeline').focus({preventScroll:true})");
+    await script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+    await until("!CSS.highlights.has('ck-current') && document.activeElement?.matches('.quoteLookup')");
+    await until("Math.abs(" + questionTop + " - " + atQuestion + ") < 2");
+    await until("!document.querySelector('.latest') && document.querySelector('.timeline').clientHeight === " + fullHeight);
+    await until("((a) => a.scrollHeight - a.clientHeight - a.scrollTop < 2)(document.querySelector('.timeline'))");
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'keep me');
+    assert.equal(sends, 2);
+    console.log('Desktop renderer: earlier quote match, return position, focus and draft verified');
+
     // The narrow inbox keeps the same conversation mounted, hidden by CSS.
     const displayed = (text) =>
       "document.querySelector('.timeline').textContent.includes(" + JSON.stringify(text) + ")";

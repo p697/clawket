@@ -1,5 +1,6 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
+  ArrowUpLeft,
   Check,
   Clock3,
   Ellipsis,
@@ -20,7 +21,7 @@ import { shortTime, shortDay } from './inbox';
 import { PacedBubble, type StreamSeed } from './stream';
 import { startsWithHeading } from '../../mobile/src/chat/streamMarkdown';
 import { THREAD_TIME_GAP_MS, formatThreadTimestamp } from '../../mobile/src/screens/Thread/timestamps';
-import { QUOTE_PREVIEW_LINES, quotedMessage } from '../../mobile/src/chat/messageQuote';
+import { QUOTE_PREVIEW_LINES, quotedMessage, quoteSearchTerms } from '../../mobile/src/chat/messageQuote';
 import { t, unconfirmedSendLabel } from './copy';
 import { timeLineBefore, type TimeCursor } from './rhythm';
 import type { Turn } from './work';
@@ -81,8 +82,10 @@ export function Thumbnail({
   );
 }
 // Leave the sender's own six lines available even after quoting a long reply.
-function OwnText({ text }: { text: string }) {
+function OwnText({ text, actions }: { text: string; actions: RefObject<RowActions> }) {
   const quote = useMemo(() => quotedMessage(text), [text]);
+  const referenceId = useId();
+  const lookup = useRef<HTMLButtonElement>(null);
   const reference = useRef<HTMLSpanElement>(null);
   const body = useRef<HTMLSpanElement>(null);
   const [folded, fold] = useState(true);
@@ -102,9 +105,31 @@ function OwnText({ text }: { text: string }) {
   return (
     <>
       {quote && (
-        <blockquote className="sentQuote" dir="auto">
-          {quote.source && <p>{quote.source}</p>}
-          <span ref={reference} className={folded ? 'said folded' : 'said'}
+        <blockquote
+          className={quote.source ? 'sentQuote' : 'sentQuote searchable'}
+          dir="auto"
+          onClick={(e) => {
+            const button = lookup.current;
+            if (!button || (!button.contains(e.target as Node) && window.getSelection()?.toString())) return;
+            e.stopPropagation();
+            const terms = quoteSearchTerms(quote);
+            if (terms.length) actions.current.findQuote(button, terms);
+          }}
+        >
+          {quote.source ? <p>{quote.source}</p> : (
+            <button
+              type="button"
+              className="quoteLookup"
+              key={quote.reference}
+              ref={lookup}
+              aria-label={t('Find quote in earlier messages')}
+              aria-describedby={referenceId}
+              title={t('Find quote in earlier messages')}
+            >
+              <ArrowUpLeft aria-hidden="true" />
+            </button>
+          )}
+          <span id={referenceId} ref={reference} className={folded ? 'said folded' : 'said'}
             style={folded ? { WebkitLineClamp: QUOTE_PREVIEW_LINES } : undefined}>
             {quote.reference}
           </span>
@@ -270,6 +295,7 @@ function selectedText(button: HTMLElement, original: string) {
 export type RowActions = {
   retry(): void;
   find(): void;
+  findQuote(button: HTMLButtonElement, terms: string[]): void;
   dismiss(): void;
   open(item: FilePart): void;
   forward(text: string): void;
@@ -456,7 +482,7 @@ export const TimelineRows = memo(function TimelineRows({
         ) : (
           m.text.trim() && (
             <div className="bubble" dir="auto">
-              {mine ? <OwnText text={m.text} /> : <Prose text={m.text} />}
+              {mine ? <OwnText text={m.text} actions={actions} /> : <Prose text={m.text} />}
               {sent && (
                 <span
                   className={
