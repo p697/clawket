@@ -3430,11 +3430,33 @@ dialog .checkAgain {
     min-height: 90px;
   }
 }
+.note.queued {
+  padding: 0;
+}
+.note.queued button {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  gap: 4px;
+  color: var(--sub);
+}
 .queueText {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+}
+/* Only the original scrolls, even with a short on-screen keyboard viewport. */
+.inner:has(> .queuedOriginal) {
+  display: grid;
+  grid-template-rows: auto minmax(4em, 1fr) auto;
+  max-height: calc(88dvh - 2px);
+}
+.queuedOriginal {
+  overscroll-behavior: contain;
+}
+.queuedOriginal + .copyPrevious {
+  justify-self: start;
 }
 .note[role='status'] {
   flex-wrap: wrap;
@@ -3471,7 +3493,8 @@ dialog .checkAgain {
 .priorActions button:last-child {
   color: var(--sub);
 }
-.priorActions svg {
+.priorActions svg,
+.queued svg {
   width: 15px;
   height: 15px;
 }
@@ -3479,6 +3502,7 @@ dialog .checkAgain {
   flex-basis: auto;
 }
 @media (pointer: coarse) {
+  .note.queued button,
   .priorActions button,
   .copyPrevious {
     min-height: 44px;

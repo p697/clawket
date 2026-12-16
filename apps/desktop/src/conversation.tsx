@@ -35,7 +35,7 @@ import { bubbleSelector } from './visible-text';
 import { Highlight, Popup, splitLabelMatch } from './elements';
 import { numberedLabel } from '../../mobile/src/chat/recipientLabels';
 import { canShowLiveText } from '../../mobile/src/chat/streamText';
-import { PendingDelivery, ReplacedDraft } from './delivery';
+import { PendingDelivery, QueuedDelivery, ReplacedDraft } from './delivery';
 import { QuotePreview } from './quote-preview';
 import type { Handoff } from './forward-draft';
 import { fileGroups, filePreviews, imageRestriction, type FilePart } from './deliverables';
@@ -1617,17 +1617,11 @@ export function Conversation({
                 returnToDraft();
               }}
             />
-          ) : (
-            <div className="note" role="status">
-              {draft.receipt === 'rejected' ? (
-                '未发送，已放回输入框。'
-              ) : (
-                <span className="queueText" title={draft.queuedText}>
-                  已加入 Codex 原队列 · {draft.queuedText}
-                </span>
-              )}
-            </div>
-          ))}
+          ) : draft.receipt === 'rejected' ? (
+            <div className="note" role="status">未发送，已放回输入框。</div>
+          ) : sourceReady && draft.queuedText ? (
+            <QueuedDelivery key={draft.nonce} text={draft.queuedText} />
+          ) : null)}
         {local && t.canStartMain && (
           <div className="note">
             上方是 Hermes 原有的只读记录。发送后会开启独立主对话，不带入这些消息。

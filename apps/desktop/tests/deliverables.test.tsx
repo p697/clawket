@@ -156,6 +156,51 @@ it('lets a read-only viewer inspect inline photos without fetching a desktop fil
   }
 });
 
+it('reviews only the queued turn, closes on lost access and leaves the next draft alone', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) { this.open = true; },
+    close(this: HTMLDialogElement) { this.open = false; },
+  });
+  const copy = vi.fn().mockRejectedValueOnce(new Error('blocked')).mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
+  const { render, key, drafts, request, unmount } = chat();
+  const quote = { text: '原始方案。'.repeat(60) };
+  const text = '请核对 <图例> & 16 个展位';
+  drafts.set(key, { text, quote, epoch: codex.epoch });
+  const sent = drafts.begin(key, true)!;
+  drafts.settle(key, sent.nonce, 'queued');
+  drafts.set(key, { ...drafts.get(key)!, text: '新草稿', image: photo });
+  const click = (selector: string) => act(async () => {
+    document.querySelector<HTMLButtonElement>(selector)!.click();
+  });
+  try {
+    await render('queue');
+    expect(document.querySelector('.queueText')?.textContent).toContain(text);
+    expect(document.body.textContent).not.toContain(quote.text);
+    expect(document.querySelector('dialog, article.mine')).toBeNull();
+    await click('.queued button');
+    const raw = document.querySelector('dialog[open] pre')!;
+    expect(raw.textContent).toBe(sent.text);
+    expect(raw.querySelector('*')).toBeNull();
+    expect(document.querySelector('dialog :is(textarea, .send, input)')).toBeNull();
+    await click('dialog .copyPrevious');
+    expect(document.querySelector('dialog')?.textContent).toContain('请手动复制');
+    await click('dialog .copyPrevious');
+    expect(copy.mock.calls).toEqual([[sent.text], [sent.text]]);
+    await render('queue', false, false);
+    expect(document.querySelector('dialog, .queueText, textarea')).toBeNull();
+    expect(document.body.textContent).not.toContain(text);
+    await render('send');
+    expect(document.querySelector('dialog, .queueText')).toBeNull();
+    expect(drafts.get(key)).toMatchObject({ text: '新草稿', image: photo });
+    expect(drafts.get(key)?.queuedText).toBeUndefined();
+    expect(request.mock.calls.every(([op]) => op === 'history')).toBe(true);
+  } finally {
+    unmount();
+  }
+});
+
 it('keeps an in-flight image with its quote, blocks both Enter and click, then recovers without a write', async () => {
   const { render, key, drafts, request, unmount } = chat();
   const quote = { text: '请周四确认。', attribution: '来自晨间电台' };

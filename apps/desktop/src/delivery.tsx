@@ -1,8 +1,64 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Popup } from './elements';
 import { unconfirmedSendLabel } from './copy';
+import { draftSnippet } from './inbox';
+import { truncateForPreview } from '../../mobile/src/chat/agentActivity';
 import { outgoingText, type DeliveryReview, type Draft } from './outbox';
+
+function CopyText({ text }: { text: string }) {
+  const [status, report] = useState('');
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => report(''), 1600);
+    return () => clearTimeout(timer);
+  }, [status]);
+  return (
+    <button
+      className="link copyPrevious"
+      aria-live="polite"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          report('已复制');
+        } catch {
+          report('请手动复制');
+        }
+      }}
+    >
+      {status || '复制文字'}
+    </button>
+  );
+}
+
+export function QueuedDelivery({ text }: { text: string }) {
+  const [open, show] = useState(false);
+  const summary = useId();
+  return (
+    <>
+      <div className="note queued" role="status">
+        <button
+          aria-label="已加入 Codex 原队列，查看原文"
+          aria-describedby={summary}
+          aria-haspopup="dialog"
+          title="查看原文"
+          onClick={() => show(true)}
+        >
+          <span className="queueText">
+            已加入 Codex 原队列 · <span id={summary}>{truncateForPreview(draftSnippet(text, ''), 180)}</span>
+          </span>
+          <ChevronRight aria-hidden="true" />
+        </button>
+      </div>
+      {open && (
+        <Popup title="已加入 Codex 原队列" close={() => show(false)}>
+          <pre className="queuedOriginal" tabIndex={0}>{text}</pre>
+          <CopyText text={text} />
+        </Popup>
+      )}
+    </>
+  );
+}
 
 export function ReplacedDraft({
   draft,
@@ -63,7 +119,6 @@ export function PendingDelivery({
 }) {
   const [panel, show] = useState<'details' | 'removing'>();
   const [result, mark] = useState<DeliveryReview | 'checking'>();
-  const [copyStatus, copy] = useState('');
   const unknown = draft.receipt === 'unknown';
   const origin = draft.queue ? '原队列' : '原对话';
   const unavailable = draft.queue
@@ -81,11 +136,6 @@ export function PendingDelivery({
         : result === 'unavailable'
           ? '暂时无法核对，请稍后再试'
           : `上一条${unconfirmedSendLabel}`;
-  useEffect(() => {
-    if (!copyStatus) return;
-    const timer = setTimeout(() => copy(''), 1600);
-    return () => clearTimeout(timer);
-  }, [copyStatus]);
   async function review() {
     if (changed || checking || blocked) return;
     mark('checking');
@@ -130,19 +180,7 @@ export function PendingDelivery({
           <p role="status">{feedback}</p>
           <pre>{draft.echo?.text}</pre>
           {draft.echo?.image && <p>含图片 · {draft.echo.image.name || '附件'}</p>}
-          <button
-            className="link copyPrevious"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(draft.echo?.text || '');
-                copy('已复制');
-              } catch {
-                copy('请手动复制');
-              }
-            }}
-          >
-            {copyStatus || '复制文字'}
-          </button>
+          <CopyText text={draft.echo?.text || ''} />
           <p>
             {changed ? unavailable : unknown && '核对不会重发。'}
             {hasDraft
