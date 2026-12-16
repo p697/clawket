@@ -12,22 +12,12 @@ function readValidAgentName(value?: string): string | undefined {
   return trimmed;
 }
 
+// A shared conversation may show the configured name without exposing an ID.
+export function configuredAgentName(agent?: Pick<AgentInfo, 'name' | 'identity'>): string | undefined {
+  return readValidAgentName(agent?.identity?.name) ?? readValidAgentName(agent?.name);
+}
+
 export function resolveAgentDisplayName(agent?: AgentInfo): string | undefined {
-  const identityName = readValidAgentName(agent?.identity?.name);
-  if (identityName) {
-    return identityName;
-  }
-
-  const configName = readValidAgentName(agent?.name);
-  if (configName) {
-    return configName;
-  }
-
-  const agentId = agent?.id?.trim();
-  if (agentId) {
-    return agentId;
-  }
-
-  return undefined;
+  return configuredAgentName(agent) || agent?.id?.trim() || undefined;
 }
 

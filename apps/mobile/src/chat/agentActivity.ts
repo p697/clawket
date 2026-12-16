@@ -1,4 +1,4 @@
-import { sanitizeSilentPreviewText } from '../utils/chat-message';
+import { sanitizeSilentPreviewText } from '../utils/message-display';
 
 export type AgentActivityStatus = 'idle' | 'streaming' | 'tool_calling';
 

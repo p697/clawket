@@ -91,6 +91,36 @@ describe('nearby devices over pinned TLS', () => {
   });
 });
 
+it('keeps the named recipient of a shared task without sharing the other Gateway names', async () => {
+  const key = 'agent:editor:poster';
+  const source = desktop({
+    ...host,
+    inventory: async () => [
+      { id: 'openclaw', backend: 'openclaw', installed: true, label: 'OpenClaw', connected: true },
+    ],
+    call: async (id, method, p) => {
+      if (method === 'agents.list')
+        return { defaultId: 'main', agents: [{ id: 'main', name: 'Kite' }, { id: 'editor', name: 'Bento' }] };
+      if (method === 'sessions.list') return [{ key, title: 'Poster' }];
+      return host.call(id, method, p);
+    },
+  });
+  const sink = desktop();
+  try {
+    const offer = await source.request('offer', {
+      id: 'openclaw', key, scope: JSON.stringify(['openclaw', key]), ip: '127.0.0.1', write: false,
+    });
+    const joined = await sink.request('join', offer as object) as Thread;
+    expect(joined).toMatchObject({ key, title: 'Poster', openClawName: 'Bento', mode: 'watch' });
+    const state = await sink.request('workspace') as Workspace;
+    expect(state.agents.find((a) => a.id === joined.id)?.sessions).toHaveLength(1);
+    expect(JSON.stringify(state)).not.toContain('Kite');
+  } finally {
+    source.chat.links.close();
+    sink.chat.links.close();
+  }
+});
+
 it('shares only a selected set of conversations across Agents and disconnects the whole device', async () => {
   const source = desktop({
     ...host,

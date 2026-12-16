@@ -31,7 +31,7 @@ import { desktopPairingLabels } from '../../mobile/src/web-access/desktop-review
 import { useConnection, Failure, reason } from './client';
 import { Avatar, ChatTitle, Empty, Conversation } from './conversation';
 import { fileScope, fileSource } from './deliverables';
-import { Popup } from './elements';
+import { Highlight, Popup } from './elements';
 import { EndAccess } from './end-access';
 import { manualStarts, needsGatewaySetup, remainingStarts, startable, startLocal, webSelection, type ManualStart } from './local-agents';
 import { ContinueSetup, DeviceList, InstallHelp, TryDemo } from './setup';
@@ -65,6 +65,7 @@ import {
   isMirror,
   listOrder,
   listTitle,
+  recipientHint,
 } from './inbox';
 import type { ReadingPosition } from './timeline-scroll';
 import './ui.css';
@@ -394,6 +395,8 @@ function Home({
     const agent = lookup(t);
     const title = listTitle(t, agent);
     if (numberedLabel(title, labels.get(t)?.ordinal).toLowerCase().includes(query)) return true;
+    if (t.openClawName && (t.openClawName.toLowerCase().includes(query) || names.openclaw.toLowerCase() === query))
+      return true;
     if (!secondary(t)) {
       const projectLabel = projectFor(t)?.label || projectBasename(t.project?.name);
       const fields = [title, projectLabel, names[agent.backend], agent.machine || hostName];
@@ -911,7 +914,8 @@ function Home({
     const suggested = modal === 'web' ? webSelection(locals) : [];
     const other = available.filter((t) => identity(t) !== target && !additional.includes(identity(t)));
     const describe = (t?: Thread) => t
-      ? [names[lookup(t).backend], t.project?.name, t.direct === 'main' ? '主对话' : t.title].filter(Boolean).join(' · ')
+      ? [names[lookup(t).backend], t.project?.name, t.direct === 'main' ? t.openClawName : recipientHint(t),
+        t.direct === 'main' ? '主对话' : t.title].filter(Boolean).join(' · ')
       : '对话不可用';
     const options = (items: Thread[]) =>
       items.map((t) => (
@@ -1240,11 +1244,12 @@ function Home({
                   write={local || data.write}
                   pinned={pinned(t)}
                   unread={unread(t)}
-                  source={
+                  source={[
+                    recipientHint(t, query),
                     options.showSource
                       ? [source, agent.machine && item ? '' : agent.machine || hostName].filter(Boolean).join(' · ')
                       : query && item?.ordinal && item.label.toLowerCase().includes(query) ? item.label : undefined
-                  }
+                  ].filter(Boolean).join(' · ')}
                   open={() => go(t)}
                 />
               );
@@ -1979,12 +1984,13 @@ function Home({
                   {!others.length && <p>{otherTerm ? '没有找到匹配的会话' : '还没有其他会话'}</p>}
                   {others.map((t) => {
                     const { drafts: [submitted], message } = previewFor(t);
-                    const line = submitted ? submitted.label + ' · ' + draftSnippet(submitted.text, otherTerm) : message;
+                    const preview = submitted ? submitted.label + ' · ' + draftSnippet(submitted.text, otherTerm) : message;
+                    const line = [recipientHint(t, otherTerm), preview].filter(Boolean).join(' · ');
                     return (
                       <button className="choice otherSession" key={identity(t)} onClick={() => openChat(t)}>
                         <span className="fill">
                           <ChatTitle title={t.title} ordinal={labels.get(t)?.ordinal} match={otherTerm} />
-                          {line && <small>{line}</small>}
+                          {line && <small><Highlight match={otherTerm}>{line}</Highlight></small>}
                         </span>
                         {t.mode === 'watch' && <LockKeyhole aria-label="只读" />}
                         {!!t.updated && <time>{clock(t.updated)}</time>}
@@ -2017,7 +2023,7 @@ function Home({
                       <Avatar agent={lookup(t)} />
                       <span className="fill">
                         {t.title}
-                        <small>继续主对话</small>
+                        <small>{t.openClawName && t.title !== names.openclaw && 'OpenClaw · '}继续主对话</small>
                       </span>
                     </button>
                     {lookup(t).create && (

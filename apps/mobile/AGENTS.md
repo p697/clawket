@@ -194,6 +194,8 @@ Use `src/chat/messageQuote.ts` for [finding quoted words](../../docs/4.0/desktop
 
 Thread's [first message](../../docs/4.0/desktop-web.md#直接聊天和项目) uses `src/chat/conversation-starters.ts` on both clients. Keep suggestions in the empty overlay, outside the timeline and send pipeline.
 
+Keep [OpenClaw recipient names](../../docs/4.0/desktop-web.md#直接聊天和项目) in `src/services/agent-display-name.ts` and the session key parser in `src/chat/agentActivity.ts` usable by both clients. The phone's private ID fallback stays outside `configuredAgentName`.
+
 For [work records](../../docs/4.0/work-record.md), use `formatElapsedLabel` and `stepCountLabel` from `src/chat/turn-model.ts` on both clients.
 
 Use `src/chat/request-deadline.ts` for the [expiry check](../../docs/4.0/work-record.md#请求失效) before resolving an execution approval.

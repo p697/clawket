@@ -154,6 +154,21 @@ export const isMirror = (t: Thread, a: Agent) =>
   a.backend === 'codex' && /^\[?\s*openclaw\s+conversation\b/i.test(t.title.trimStart());
 export const listTitle = (t: Thread, a: Agent) => (isMirror(t, a) ? 'OpenClaw 运行记录' : t.title);
 
+// A conversation title can describe a task. Only the exact, scoped roster
+// match can replace the product in the composer.
+export function recipientName(t: Thread, agent: Agent) {
+  return (agent.backend === 'openclaw' && t.openClawName) || names[agent.backend];
+}
+
+export function recipientHint(t: Thread, query = '') {
+  const name = t.openClawName;
+  if (!name) return;
+  const brand = names.openclaw;
+  const foundByBrand = query && brand.toLowerCase().includes(query) && !t.title.toLowerCase().includes(query);
+  const person = name !== t.title && name !== brand && name;
+  return [person, foundByBrand && brand].filter(Boolean).join(' · ');
+}
+
 export function inboxLabels(sessions: Thread[], agents: Agent[], host: string) {
   const faces = new Map(agents.map((a) => [a.id, a]));
   const context = new Map<string, string>();

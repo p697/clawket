@@ -14,6 +14,8 @@ import {
   type OpenClawSessionMapOptions,
 } from '../../mobile/src/connection/adapters/gateway-activity';
 import { names, isGateway as gateway } from './model';
+import { agentIdFromSessionKey } from '../../mobile/src/chat/agentActivity';
+import { configuredAgentName } from '../../mobile/src/services/agent-display-name';
 import { requestExpired } from '../../mobile/src/chat/request-deadline';
 import { createHash } from 'node:crypto';
 import type { Archive } from './archive';
@@ -83,7 +85,12 @@ export function prompt(d: Device, text: string) {
 }
 // Resolve the same address as Mobile. A new or quiet main conversation
 // need not have a row in the Gateway's bounded recent history.
-function gatewayThreads(d: Device, rows: Thread[], roster: Row) {
+function gatewayThreads(
+  d: Device,
+  sessions: SessionDescriptor[],
+  roster: Row,
+  asThread: (session: SessionDescriptor) => Thread,
+) {
   const agents = Array.isArray(roster.agents) ? roster.agents.map(object) : [];
   const id =
     str(roster.defaultId).trim() ||
@@ -91,6 +98,28 @@ function gatewayThreads(d: Device, rows: Thread[], roster: Row) {
   const alias = str(roster.mainKey).trim() || 'main';
   const scoped = alias.startsWith('agent:') ? alias : `agent:${id}:${alias.toLowerCase()}`;
   const key = d.backend === 'hermes' ? 'main' : scoped;
+  // Reuse the roster from this connection's catalog. Never infer a name from
+  // a recent title or project another Agent's details into a shared session.
+  const directory = new Map<string, string | undefined>();
+  for (const a of agents) {
+    const member = str(a.id);
+    if (!member) continue;
+    const name = configuredAgentName({ identity: { name: str(object(a.identity).name) }, name: str(a.name) });
+    directory.set(member, directory.has(member) ? undefined : name);
+  }
+  function recipient(key: string, s?: SessionDescriptor & { agentId?: string }) {
+    if (d.backend !== 'openclaw' || (s?.kind && s.kind !== 'direct' && s.kind !== 'main')) return;
+    if (!/^agent:[^:\s]+:.+/.test(key) || /:(cron|subagent|group|channel):/.test(key)) return;
+    const member = agentIdFromSessionKey(key);
+    if (!member || (s?.agentId && member !== s.agentId)) return;
+    return directory.get(member);
+  }
+  const rows = sessions.map((session) => {
+    const t = asThread(session);
+    const name = recipient(t.key, session);
+    if (name) t.openClawName = name;
+    return t;
+  });
   // A failed or ambiguous roster isn't evidence that this is a stock Gateway.
   // Keep explicitly listed sessions accessible, but don't invent a writable target.
   if (
@@ -99,6 +128,7 @@ function gatewayThreads(d: Device, rows: Thread[], roster: Row) {
   )
     return rows;
   const existing = rows.find((t) => t.key === key);
+  const name = existing ? existing.openClawName : recipient(key);
   const main: Thread = {
     id: d.id,
     key,
@@ -107,7 +137,8 @@ function gatewayThreads(d: Device, rows: Thread[], roster: Row) {
     active: false,
     mode: 'send',
     ...existing,
-    title: names[d.backend],
+    ...(name && { openClawName: name }),
+    title: name || names[d.backend],
     project: undefined,
     direct: 'main',
   };
@@ -146,10 +177,9 @@ export async function catalog(host: Host, d: Device, clock?: OpenClawActivityClo
     const projects =
       caps.projects && health.projects !== false ? await rpc('projects.list').catch(() => []) : [];
     const activity = d.backend === 'openclaw' ? (clock ?? new OpenClawActivityClock()).observe(sessions) : undefined;
-    const rows = sessions
-      .filter((s) => !s.archived)
-      .map((s) => thread(d, s, health.sessionQueue === 1, activity));
-    const threads = gateway(d) ? gatewayThreads(d, rows, object(roster)) : rows;
+    const rows = sessions.filter((s) => !s.archived);
+    const asThread = (s: SessionDescriptor) => thread(d, s, health.sessionQueue === 1, activity);
+    const threads = gateway(d) ? gatewayThreads(d, rows, object(roster), asThread) : rows.map(asThread);
     const missing = gateway(d) && !threads.some((t) => t.direct === 'main');
     return {
       ...d,

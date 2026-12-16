@@ -1,4 +1,12 @@
-import { resolveAgentDisplayName } from './agent-display-name';
+import { configuredAgentName, resolveAgentDisplayName } from './agent-display-name';
+
+it('keeps the same configured names without revealing a fallback identifier', () => {
+  const unnamed = { id: 'private', name: ' ', identity: { name: ' ASSISTANT ' } };
+  expect(configuredAgentName(unnamed)).toBeUndefined();
+  expect(resolveAgentDisplayName(unnamed)).toBe('private');
+  expect(configuredAgentName({ ...unnamed, name: ' Bento ' })).toBe('Bento');
+  expect(configuredAgentName({ name: 'Studio', identity: { name: ' Kite ' } })).toBe('Kite');
+});
 
 describe('resolveAgentDisplayName', () => {
   it('prefers identity name when it is not a placeholder', () => {

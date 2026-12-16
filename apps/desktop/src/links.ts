@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import forge from 'node-forge';
 import { Access, Denied, secret } from './access';
 import { object, str } from './conversations';
+import { configuredAgentName } from '../../mobile/src/services/agent-display-name';
 import type { Agent, Workspace, History, Thread } from './model';
 
 type Params = Record<string, unknown>;
@@ -272,6 +273,7 @@ export class Links {
           selected: t.selected === true,
           key: t.key,
           title: t.title,
+          openClawName: a.backend === 'openclaw' ? configuredAgentName({ name: str(t.openClawName) }) : undefined,
           preview: t.preview,
           updated: Number(t.updated) || 0,
           active: t.active === true,

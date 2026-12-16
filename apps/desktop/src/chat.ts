@@ -12,6 +12,7 @@ import { Trusted, type Vault } from './trusted';
 import { WebDevices } from './web-devices';
 import type { SocketFactory } from '../../mobile/src/web-access/guest';
 import { OpenClawActivityClock } from '../../mobile/src/connection/adapters/gateway-activity';
+import { agentIdFromSessionKey } from '../../mobile/src/chat/agentActivity';
 import { requestExpired } from '../../mobile/src/chat/request-deadline';
 import {
   approvalMethod,
@@ -466,7 +467,7 @@ export class Chat {
       if (!local && d.projects.length && !projectId) throw new Denied();
       if (projectId && !d.projects.some((p) => p.id === projectId && p.available)) throw new Denied();
       const main = d.sessions.find((t) => t.direct === 'main');
-      const agentId = main?.key.match(/^agent:([^:]+):/)?.[1];
+      const agentId = main && agentIdFromSessionKey(main.key);
       if (d.backend === 'openclaw' && !agentId) throw new Denied();
       const result = await this.host.call(
         id,
