@@ -515,6 +515,16 @@ describe('Thread model', () => {
     expect(rows('Found it')).toEqual([['joined', true, false], ['none', false, true]]);
   });
 
+  it('keeps the receipt explanation with its own bubble and rejoins the next one once confirmed', () => {
+    const rows = (status: 'uncertain' | 'sent') => withThreadRhythm([
+      { type: 'message', key: 'new', message: { id: 'new', role: 'user', text: 'Picnic?' } },
+      { type: 'message', key: 'original', message: { id: 'original', role: 'user', text: 'Picnic?' } },
+      { type: 'message', key: 'older', message: { id: 'older', role: 'user', text: 'Tomorrow' } },
+    ], new Map([['original', status]])).map(row => [row.gapAbove, row.joinsOlder, row.joinsNewer]);
+    expect(rows('uncertain')).toEqual([['stack', false, false], ['joined', true, false], ['none', false, true]]);
+    expect(rows('sent')).toEqual([['joined', true, false], ['joined', true, true], ['none', false, true]]);
+  });
+
   it('never joins bubbles from different participants', () => {
     const attribution = (id: string): UiMessage['attribution'] => ({ channel: 'telegram', sender: { id, name: id } });
     const rows = withThreadRhythm([

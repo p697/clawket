@@ -1,4 +1,5 @@
 import { isIncomingParticipant, messageParticipantKey } from '../../chat/messageAttribution';
+import type { UserMessageStatus } from '../../chat/messageDelivery';
 import { isTranscriptBoundaryNotice } from '../../chat/agentSystemNotice';
 import type {
   AdapterErrorCode,
@@ -787,16 +788,21 @@ function isBubbleRow(item: ThreadTimelineItem | undefined): boolean {
     && !(item.message.streaming === true && !item.message.text.trim());
 }
 
-function joins(item: ThreadTimelineItem, neighbour: ThreadTimelineItem | undefined): boolean {
-  return isBubbleRow(item) && isBubbleRow(neighbour) && timelineVoice(item) === timelineVoice(neighbour!);
-}
-
 /** Assigns every row its gap from the visually preceding (older, next in data) row and its bubble joins. */
-export function withThreadRhythm(items: ReadonlyArray<ThreadTimelineItem>): ThreadTimelineRow[] {
+export function withThreadRhythm(
+  items: ReadonlyArray<ThreadTimelineItem>,
+  statuses?: ReadonlyMap<string, UserMessageStatus>,
+): ThreadTimelineRow[] {
+  function joins(older?: ThreadTimelineItem, newer?: ThreadTimelineItem): boolean {
+    if (!older || !newer || !isBubbleRow(older) || !isBubbleRow(newer)) return false;
+    // The disclosure below this message ends its bubble group, even when collapsed.
+    if (older.type === 'message' && statuses?.get(older.message.id) === 'uncertain') return false;
+    return timelineVoice(older) === timelineVoice(newer);
+  }
   return items.map((item, index) => {
     const older = items[index + 1];
     const newer = index > 0 ? items[index - 1] : undefined;
-    const joinsOlder = joins(item, older);
+    const joinsOlder = joins(older, item);
     let gapAbove: ThreadRowGap;
     if (!older || older.type === 'date') gapAbove = 'none';
     else if (item.type === 'date') gapAbove = 'section';

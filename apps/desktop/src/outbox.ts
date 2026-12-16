@@ -2,7 +2,7 @@ import { quoteBlock, type MessageQuote } from '../../mobile/src/chat/messageQuot
 import { MAX_MESSAGE_CHARS, type Receipt, type HistoryMessage, type Thread } from './model';
 import type { Echo } from './transcript';
 import { draftCopy } from '../../mobile/src/chat/draft-copy';
-import { t } from './copy';
+import { t, unconfirmedSendLabel } from './copy';
 
 const draftLabel = draftCopy(t).label;
 
@@ -87,7 +87,7 @@ export function draftLines(d: Draft | undefined) {
   if (!d) return lines;
   if (d.echo && (d.pending || unresolved(d)))
     lines.push({
-      label: d.pending ? '发送中' : d.receipt === 'unknown' ? '发送待确认' : '未发送',
+      label: d.pending ? '发送中' : d.receipt === 'unknown' ? unconfirmedSendLabel : '未发送',
       text: d.echo.text,
     });
   if (hasContent(d))

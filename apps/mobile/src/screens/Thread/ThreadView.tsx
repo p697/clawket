@@ -11,6 +11,7 @@ import { useReplyEntranceDelay } from '../../chat/useReplyEntranceDelay';
 import { messageTextRaise } from '../../chat/textCentering';
 import { SessionPreviewNotice, SessionPreviewFooter } from './components/SessionPreviewNotice';
 import { ThreadStarters } from './components/ThreadStarters';
+import { UnconfirmedSend } from './components/UnconfirmedSend';
 import { SwipeReply } from './components/SwipeReply';
 import { canSwipeToReply } from './replySwipe';
 import { useUiThreadFollow, type UiThreadFollow } from './useUiThreadFollow';
@@ -260,7 +261,6 @@ export type ThreadCopy = Readonly<{
   heldHint?: string;
   sent?: string;
   delivered?: string;
-  uncertain?: string;
   reconnect: string;
   offline: string;
   thinking: string;
@@ -348,6 +348,7 @@ export type ThreadViewProps = Readonly<{
   compactionNotice?: string | null;
   sendFailure?: string | null;
   sendFailureDetails?: string | null;
+  sendReceiptMessageId?: string;
   onDismissSendFailure?: () => void;
   runCards?: ReadonlyArray<ThreadRunCard>;
   locale?: string;
@@ -504,6 +505,7 @@ export function ThreadView({
   compactionNotice,
   sendFailure,
   sendFailureDetails,
+  sendReceiptMessageId,
   onDismissSendFailure,
   runCards = EMPTY_RUN_CARDS,
   locale,
@@ -597,7 +599,7 @@ export function ThreadView({
     return () => subscription.remove();
   }, [composerExpanded]);
   const [showFailureDetails, setShowFailureDetails] = useState(false);
-  useEffect(() => { setShowFailureDetails(false); }, [sendFailureDetails, sessionKey]);
+  const openFailureDetails = useCallback(() => setShowFailureDetails(true), []);
   const [selectedToolMessageId, setSelectedToolMessageId] = useState<string | null>(null);
   const selectedToolMessage = selectedToolMessageId
     ? messages.find((message) => message.id === selectedToolMessageId) ?? null
@@ -768,6 +770,12 @@ export function ThreadView({
     ? messageStatusesRef.current
     : nextMessageStatuses;
   messageStatusesRef.current = messageStatuses;
+  // A visible uncertainty has a single owner, even when a diagnostic is
+  // available. Other failures still use the independent banner.
+  const currentDetails = !locked && !sessionPreview
+    && (!sendReceiptMessageId || messageStatuses.get(sendReceiptMessageId) === 'uncertain')
+    ? sendFailureDetails : undefined;
+  useEffect(() => { setShowFailureDetails(false); }, [currentDetails, sendReceiptMessageId, displayScope]);
   const newestUserIndex = messages.findIndex(message => message.role === 'user'
     && !message.delivery && !isIncomingParticipant(message));
   // A locally accepted prompt can still be waiting in the socket's send queue.
@@ -868,7 +876,7 @@ export function ThreadView({
     runs: runCards,
     locale,
     yesterdayLabel: t('Yesterday', { lng: locale }),
-  }), foldedTurns))).reverse(), [locale, foldedTurns, runCards, calendarDay, t]);
+  }), foldedTurns)), messageStatuses).reverse(), [locale, foldedTurns, runCards, calendarDay, messageStatuses, t]);
   // Unchanged rows keep their objects: a streamed chunk re-renders the reply
   // that grew, not every visible cell.
   const stableRowsRef = useRef<ReadonlyArray<ThreadTimelineRow>>(EMPTY_TIMELINE_ROWS);
@@ -1457,6 +1465,8 @@ export function ThreadView({
           capabilities={capabilities}
           copy={copy}
           status={messageStatuses.get(item.message.id) ?? null}
+          receiptScope={displayScope}
+          onSendDetails={sendReceiptMessageId === item.message.id && currentDetails ? openFailureDetails : undefined}
           animateEntrance={target === 'Cell' && isEntrancePending(item.message.renderKey ?? item.message.id)}
           claimEntrance={claimEntrance}
           onOpenAttachments={onOpenAttachments}
@@ -1481,6 +1491,10 @@ export function ThreadView({
       mark,
       quickReply,
       messageStatuses,
+      displayScope,
+      sendReceiptMessageId,
+      currentDetails,
+      openFailureDetails,
       openReceipt,
       queuedTapOpensActions,
       onOpenAttachments,
@@ -1827,13 +1841,13 @@ export function ThreadView({
           </Animated.View>
         ) : null}
       </View>
-      {sendFailure ? <Banner
+      {sendFailure && !sendReceiptMessageId ? <Banner
         testID={`${testID}-send-error`}
         icon={CircleAlert}
         tone="bad"
         message={sendFailure}
-        actionLabel={sendFailureDetails ? t('Details', { ns: 'chat' }) : copy.close}
-        onAction={sendFailureDetails ? () => setShowFailureDetails(true) : onDismissSendFailure}
+        actionLabel={currentDetails ? t('Details', { ns: 'chat' }) : copy.close}
+        onAction={currentDetails ? openFailureDetails : onDismissSendFailure}
         style={styles.banner}
       /> : null}
 
@@ -1977,8 +1991,9 @@ export function ThreadView({
         </View>
       ) : null}
       </View>
-      <ReplyFailureSheet visible={showFailureDetails && Boolean(sendFailureDetails)}
-        summary={sendFailure ?? ''} details={sendFailureDetails ?? ''}
+      <ReplyFailureSheet visible={showFailureDetails && Boolean(currentDetails)}
+        title={sendReceiptMessageId ? t('Details', { ns: 'chat' }) : undefined}
+        summary={sendFailure ?? ''} details={currentDetails ?? ''}
         onClose={() => setShowFailureDetails(false)} onDismiss={() => { setShowFailureDetails(false); onDismissSendFailure?.(); }} />
       <Sheet closeAccessibilityLabel={t('Close')} visible={Boolean(selectedRun)} onClose={() => setSelectedRun(null)}
         title={selectedRun?.title ?? ''} snapPoints={RUN_RESULT_SNAP_POINTS} testID="thread-run-result">
@@ -2212,6 +2227,8 @@ type ThreadMessageTimelineItemProps = Readonly<{
   copy: ThreadCopy;
   /** Delivery glyph for the user's own settled messages. */
   status: UserMessageStatus | null;
+  receiptScope: string;
+  onSendDetails?: () => void;
   /** Plays the row's entrance once; latched per message id inside the row. */
   animateEntrance: boolean;
   claimEntrance: (key: string) => boolean;
@@ -2228,10 +2245,11 @@ type ThreadMessageTimelineItemProps = Readonly<{
   onResolveApproval?: ThreadViewProps['onResolveApproval'];
 }>;
 
-function statusCopy(status: UserMessageStatus | null, copy: ThreadCopy): string {
+function statusCopy(status: UserMessageStatus | null, copy: ThreadCopy): string | undefined {
   if (status === 'queued') return copy.queued ?? '';
   if (status === 'held') return copy.paused ?? '';
-  if (status === 'uncertain') return copy.uncertain ?? '';
+  // The disclosure after this bubble reads the uncertain status once.
+  if (status === 'uncertain') return undefined;
   if (status === 'sending') return copy.sending ?? '';
   if (status === 'sent') return copy.sent ?? '';
   if (status === 'delivered') return copy.delivered ?? '';
@@ -2251,6 +2269,8 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
   capabilities,
   copy,
   status,
+  receiptScope,
+  onSendDetails,
   animateEntrance,
   claimEntrance,
   onOpenAttachments,
@@ -2375,6 +2395,13 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
         motion={message.role === 'user' && !isIncomingParticipant(message) ? 'sent' : 'reply'}
       >
         {content}
+        {status === 'uncertain' ? (
+          <View style={stylesStatic.timelineItem}>
+            <UnconfirmedSend key={JSON.stringify([receiptScope, message.id, message.idempotencyKey])}
+              id={message.id} recorded={Boolean(message.idempotencyKey && message.bridgeRecordedRunId)}
+              onDetails={onSendDetails} />
+          </View>
+        ) : null}
       </MessageEntrance>
     </View>
   );

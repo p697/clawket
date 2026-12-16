@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Popup } from './elements';
+import { unconfirmedSendLabel } from './copy';
 import { outgoingText, type DeliveryReview, type Draft } from './outbox';
 
 export function ReplacedDraft({
@@ -75,7 +76,7 @@ export function PendingDelivery({
         ? '没查到回执，可能已送达'
         : result === 'unavailable'
           ? '暂时无法核对，请稍后再试'
-          : '上一条发送待确认';
+          : `上一条${unconfirmedSendLabel}`;
   useEffect(() => {
     if (!copyStatus) return;
     const timer = setTimeout(() => copy(''), 1600);

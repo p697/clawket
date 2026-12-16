@@ -46,6 +46,8 @@ export function MessageMeta({ time, tone = 'neutral', status, statusLabel, style
           testID={testID ? `${testID}-status` : undefined}
           accessibilityLabel={statusLabel}
           accessible={Boolean(statusLabel)}
+          accessibilityElementsHidden={!statusLabel}
+          importantForAccessibility={statusLabel ? 'auto' : 'no-hide-descendants'}
           style={styles.glyph}
         >
           <Icon size={MESSAGE_META_ICON_SIZE} color={iconColor} strokeWidth={MESSAGE_META_STROKE_WIDTH} />

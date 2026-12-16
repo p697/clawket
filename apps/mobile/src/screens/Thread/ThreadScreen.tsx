@@ -1130,7 +1130,8 @@ function ThreadScreenContent({
         } : undefined}
         compactionNotice={sessionPreview ? undefined : controller.compactionNotice}
         sendFailure={sharedDraft.failed ? t('Unable to attach shared content') : controller.sendFailure}
-        sendFailureDetails={controller.sendFailureDetails}
+        sendFailureDetails={sharedDraft.failed ? undefined : controller.sendFailureDetails}
+        sendReceiptMessageId={sharedDraft.failed ? undefined : controller.sendReceiptMessageId}
         onDismissSendFailure={() => { sharedDraft.dismissError(); controller.clearSendFailure(); }}
         runCards={sessionPreview ? EMPTY_RUN_CARDS : runCards}
         locale={locale}
@@ -1456,7 +1457,6 @@ export function createThreadCopy(t: TFunction): ThreadCopy {
     heldHint: t('Not sent · tap to review', { ns: 'chat' }),
     sent: t('Sent', { ns: 'chat' }),
     delivered: t('Delivered', { ns: 'chat' }),
-    uncertain: t('Send unconfirmed', { ns: 'chat' }),
     reconnect: t('Reconnect', { ns: 'chat' }),
     offline: t('Offline · reconnecting', { ns: 'chat' }),
     thinking: t('Thinking…', { ns: 'chat' }),

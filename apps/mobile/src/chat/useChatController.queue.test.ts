@@ -515,7 +515,8 @@ describe('useChatController message queue', () => {
     expect(adapter.prompt).toHaveBeenCalledTimes(1);
     expect(result.current.listData.find(row => row.text === 'QA ambiguous remote result')?.sendUncertain).toBe(true);
     expect(result.current.queuedMessages).toHaveLength(0);
-    expect(result.current.sendFailure).toBe('Sending failed. Check the conversation before trying again.');
+    expect(result.current.sendFailure).toBe('This message may have arrived. Check the chat before sending it again.');
+    expect(result.current.sendReceiptMessageId).toBe(result.current.listData.find(row => row.text === 'QA ambiguous remote result')?.id);
   });
 
   it('keeps a photo and its draft before sending to an explicitly text-only model', async () => {
@@ -1179,7 +1180,7 @@ describe('useChatController message queue', () => {
     expect(result.current.queuedMessages).toHaveLength(0);
   });
 
-  it.each(['openclaw', 'hermes'] as const)('never automatically replays an unacknowledged %s prompt', async (backend) => {
+  it.each(['openclaw', 'hermes', 'local-model'] as const)('never automatically replays an unacknowledged %s prompt', async (backend) => {
     const acknowledgement = deferred<{ runId: string }>();
     const { result, adapter, rerender } = renderController(backend);
     adapter.prompt.mockReturnValueOnce(acknowledgement.promise);
@@ -1195,10 +1196,12 @@ describe('useChatController message queue', () => {
     expect(result.current.input).toBe('next draft');
     expect(result.current.listData.filter((message) => message.text === 'receipt may be lost')).toHaveLength(1);
     expect(result.current.listData.find((message) => message.id === id)).toMatchObject({ sendUncertain: true });
+    expect(result.current.sendReceiptMessageId).toBe(id);
+    expect(result.current.sendFailure).toBe('This message may have arrived. Check the chat before sending it again.');
     expect(result.current.queuedMessages).toHaveLength(0);
   });
 
-  it.each(['codex', 'claude-code', 'pi'] as const)('explains a durable %s receipt without claiming native execution or replaying it', async backend => {
+  it.each(['codex', 'claude-code', 'pi', 'deepseek-harness'] as const)('explains a durable %s receipt without claiming native execution or replaying it', async backend => {
     const adapter = Object.assign(createAdapter(backend), {
       getPromptStatus: jest.fn().mockResolvedValue({ status: 'recorded', runId: 'recorded-only' }),
     });
@@ -1211,8 +1214,10 @@ describe('useChatController message queue', () => {
     await flush();
     const sent = historyMock.messages.find(message => message.role === 'user')!;
     expect(adapter.getPromptStatus).toHaveBeenCalledWith(SESSION_KEY, sent.idempotencyKey);
-    expect(result.current.sendFailure).toBe('Your computer received the message, but execution is unconfirmed. Check the conversation before retrying.');
+    expect(result.current.sendFailure).toBe('Your computer received this message. It’s unclear whether the Agent started working on it. Check progress before sending again.');
     expect(result.current.listData.find(message => message.id === sent.id)).toMatchObject({ sendUncertain: true, bridgeRecordedRunId: 'recorded-only' });
+    expect(result.current.sendReceiptMessageId).toBe(sent.id);
+    expect(result.current.sendFailureDetails).toBeNull();
     expect(getMessageQueueStore().read(messageQueueScopeKey(adapter.connection.id, SESSION_KEY)).held).toBe(true);
     expect(result.current.queuedMessages).toHaveLength(1);
     expect(adapter.prompt).toHaveBeenCalledTimes(1);
@@ -1230,7 +1235,8 @@ describe('useChatController message queue', () => {
     await flush(); rerender(undefined); await flush();
     expect(adapter.getPromptStatus).toHaveBeenCalledWith(SESSION_KEY, 'cold-key');
     expect(historyMock.messages[0]).toMatchObject({ sendUncertain: true, bridgeRecordedRunId: 'cold-receipt' });
-    expect(result.current.sendFailure).toBe('Your computer received the message, but execution is unconfirmed. Check the conversation before retrying.');
+    expect(result.current.sendReceiptMessageId).toBe(cached.id);
+    expect(result.current.sendFailure).toBe('Your computer received this message. It’s unclear whether the Agent started working on it. Check progress before sending again.');
     expect(adapter.prompt).not.toHaveBeenCalled();
     act(() => result.current.clearSendFailure());
     rerender(undefined); await flush();
@@ -1240,6 +1246,7 @@ describe('useChatController message queue', () => {
     rerender(undefined); await flush();
     expect(result.current.listData.filter(message => message.text === 'cold uncertainty')).toHaveLength(1);
     expect(result.current.listData.find(message => message.text === 'cold uncertainty')?.sendUncertain).toBeFalsy();
+    expect(result.current.sendReceiptMessageId).toBeUndefined();
     expect(adapter.prompt).not.toHaveBeenCalled();
   });
 
