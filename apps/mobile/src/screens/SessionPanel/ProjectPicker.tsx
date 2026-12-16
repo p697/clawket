@@ -16,6 +16,8 @@ function countValue(count: number | undefined, selected: boolean): string | unde
   return !selected && count ? String(count) : undefined;
 }
 
+const emptySearch = () => ({ query: '', session: {} });
+
 export function ProjectPicker({ visible, projects, labels, counts, totalCount, selected, creating, status, context, disabled, onClose, onSelect }: {
   visible: boolean; projects: readonly ProjectDescriptor[]; selected: string | null; creating: boolean;
   labels: ReadonlyMap<string, RecipientLabel>;
@@ -24,17 +26,25 @@ export function ProjectPicker({ visible, projects, labels, counts, totalCount, s
   counts?: Readonly<Record<string, number>>; totalCount?: number;
   onClose(): void; onSelect(id: string | null): void;
 }): React.JSX.Element {
-  const { t } = useTranslation('common'); const { theme } = useAppTheme(); const [query, setQuery] = useState('');
-  useEffect(() => { if (visible) setQuery(''); }, [visible]);
+  const { t } = useTranslation('common'); const { theme } = useAppTheme();
+  const [{ query, session }, setSearch] = useState(emptySearch);
+  useEffect(() => { if (!visible) setSearch(emptySearch()); }, [visible]);
+  // A delayed composing edit belongs to the search that received it, even after a clear.
+  const changeQuery = (text: string) => setSearch(current =>
+    current.session === session ? { session, query: text } : current);
   // A folder that no longer exists cannot host a new chat. It stays out of the
   // way there until searched for; the filter picker still lists it for its history.
   const needle = query.trim().toLowerCase();
   const filtered = projects.filter(p => (!creating || p.available || needle)
     && `${labels.get(p.id)?.text ?? p.name} ${p.path}`.toLowerCase().includes(needle));
   const check = <Check size={IconSize.md} color={theme.colors.ink} />;
-  return <Sheet visible={visible} stackBehavior="push" title={t(creating ? 'Choose a project' : 'Projects')} onClose={onClose} closeAccessibilityLabel={t('Close')} snapPoints={['70%', '90%']} testID="codex-project-picker">
+  // A fixed viewport keeps the scrollable rows clear of Android's navigation buttons.
+  return <Sheet visible={visible} stackBehavior="push" title={t(creating ? 'Choose a project' : 'Projects')} onClose={onClose} closeAccessibilityLabel={t('Close')} snapPoints={['70%']} testID="codex-project-picker">
     {context ? <Text style={[styles.context, { color: theme.colors.inkSecondary }]} numberOfLines={1}>{context}</Text> : null}
-    <View style={styles.search}><SearchInput inSheet appearance="quiet" value={query} onChangeText={setQuery} onClear={() => setQuery('')} placeholder={t('Search projects')} /></View>
+    <View style={styles.search}>
+      <SearchInput inSheet appearance="quiet" nativeEditSession={session} value={query}
+        onChangeText={changeQuery} onClear={() => setSearch(emptySearch())} placeholder={t('Search projects')} />
+    </View>
     <BottomSheetScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
       {status}
       <SettingsGroup chrome="plain">

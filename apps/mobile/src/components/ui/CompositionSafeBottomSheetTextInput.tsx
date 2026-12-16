@@ -5,7 +5,7 @@ import { NATIVE_INPUT_TEXT_DEFAULTS, type CompositionSafeTextInputProps } from '
 import { useCompositionSafeTextInput } from './useCompositionSafeTextInput';
 
 export type CompositionSafeBottomSheetTextInputProps = CompositionSafeTextInputProps & {
-  /** Unfiltered drafts only. Replace text when the session changes, never on an editing echo. */
+  /** For verbatim text only. Change the session to replace or clear the text externally. */
   nativeEditSession?: object;
 };
 

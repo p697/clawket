@@ -32,6 +32,8 @@ export type SearchInputProps = {
   autoFocus?: boolean;
   maxLength?: number;
   inSheet?: boolean;
+  /** For sheet searches that echo edits verbatim. Replace on clear or reopen. */
+  nativeEditSession?: object;
   appearance?: 'floating' | 'quiet';
   testID?: string;
 };
@@ -46,6 +48,7 @@ export function SearchInput({
   autoFocus = false,
   maxLength,
   inSheet = false,
+  nativeEditSession,
   appearance = 'floating',
   testID,
 }: SearchInputProps): React.JSX.Element {
@@ -61,6 +64,7 @@ export function SearchInput({
     <View testID={testID} style={[styles.wrap, chrome, style]}>
       <Search size={IconSize.sm} color={theme.colors.inkTertiary} strokeWidth={2} />
       <Input
+        {...(inSheet && nativeEditSession ? { nativeEditSession } : {})}
         testID={testID ? `${testID}-input` : undefined}
         style={styles.input}
         value={value}
