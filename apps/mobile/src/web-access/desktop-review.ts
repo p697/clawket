@@ -2,11 +2,12 @@ import { getGatewayBackendDescriptor } from '@clawket/agent-protocol';
 import { recipientLabels } from '../chat/recipientLabels';
 import type { Choice } from './phone';
 
-// The computer currently displays these three actions in Chinese. A phone
+// The computer currently displays these actions in Chinese. A phone
 // in another language still needs to point to the labels someone can see.
 export const desktopPairingLabels = {
   devices: '设备与连接',
   phone: '连接手机',
+  reselect: '重新选择 Agent',
   generate: '生成配对码',
 } as const;
 

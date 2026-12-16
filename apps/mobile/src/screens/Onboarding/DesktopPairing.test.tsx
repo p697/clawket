@@ -73,7 +73,7 @@ async function review(isPro: boolean, follow = false, secondPi?: string) {
     queueMicrotask(() => handlers.opened(room));
     return room;
   });
-  const actions = { onPro: jest.fn(), onDone: jest.fn(), onClose: jest.fn(), onOpenChat: jest.fn() };
+  const actions = { onPro: jest.fn(), onDone: jest.fn(), onClose: jest.fn(), onOpenChat: jest.fn(), onNewCode: jest.fn() };
   const screen = () => <DesktopPairing pairingKey={key} isPro={isPro} snapshot={mockSnapshot} {...actions} />;
   const view = render(screen());
   const refresh = () => view.rerender(screen());
@@ -196,6 +196,7 @@ it('offers a fresh code after all claims fail, without replaying them', async ()
   fireEvent.press(view.getByTestId('desktop-agent-1'));
   fireEvent.press(view.getByTestId('desktop-confirm'));
   expect((await view.findByTestId('desktop-finish')).props.label).toBe('Use a new code');
+  expect(view.queryByTestId('desktop-new-code')).toBeNull();
   expect(view.getByText(newCode)).toBeTruthy();
   fireEvent.press(view.getByTestId('desktop-finish'));
   expect(mockConnect).toHaveBeenCalledTimes(1);
@@ -211,7 +212,7 @@ it('Pro confirms the group and a failed first backend does not suppress the seco
   expect(mockConnect.mock.calls.map(([c]) => c.backendKind)).toEqual(['pi', 'codex']);
   expect(view.getByTestId('desktop-agent-0').props.subtitle).toBe('Connection failed');
   expect(view.getByTestId('desktop-agent-1').props.subtitle).toBe('Saved');
-  expect(view.getByText('On your computer, generate a new code only for the agents that failed to connect.')).toBeTruthy();
+  expect(view.getByText('On your computer, click 重新选择 Agent. Select only the agents that failed here, then click 生成配对码.')).toBeTruthy();
   goOnline();
   expect(view.getByTestId('desktop-agent-0').props.subtitle).toBe('Connection failed');
   expect(view.getByTestId('desktop-agent-1').props.subtitle).toBe('Online');
@@ -220,6 +221,34 @@ it('Pro confirms the group and a failed first backend does not suppress the seco
   expect(onDone).toHaveBeenCalledTimes(1);
   expect(onOpenChat).not.toHaveBeenCalled();
 });
+it('offers a fresh setup for just the failed product without replaying the ticket', async () => {
+  const { view, call, room, onNewCode, onDone, onOpenChat } = await review(true, true);
+  mockConnect.mockResolvedValueOnce({ connectionId: 'pi-1' }).mockRejectedValueOnce(Error());
+  fireEvent.press(view.getByTestId('desktop-confirm'));
+  const retry = await view.findByTestId('desktop-new-code');
+  expect(retry.props.label).toBe('Use a new code');
+  expect(view.getByText('On your computer, click 重新选择 Agent, select only Codex, then click 生成配对码.')).toBeTruthy();
+  expect(view.getByTestId('desktop-finish').props.label).toBe('View chats');
+  expect(room.close).toHaveBeenCalledTimes(1);
+  fireEvent.press(retry);
+  expect(onNewCode).toHaveBeenCalledTimes(1);
+  expect(onDone).not.toHaveBeenCalled();
+  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(mockFollow).not.toHaveBeenCalled();
+  expect(mockConnect).toHaveBeenCalledTimes(2);
+  expect(call.mock.calls).toEqual([['desktop.list'], ['desktop.invite', { index: 0 }], ['desktop.invite', { index: 1 }]]);
+});
+
+it('keeps ticket ordinals on the matching rows, not in the instruction to use a new ticket', async () => {
+  const { view } = await review(true, false, 'Demo');
+  mockConnect.mockRejectedValueOnce(Error());
+  fireEvent.press(view.getByTestId('desktop-confirm'));
+  await view.findByTestId('desktop-new-code');
+  expect(view.getByTestId('desktop-agent-0').props.accessibilityLabel).toBe('Pi #1 · Demo, Connection failed');
+  expect(view.getByTestId('desktop-agent-1').props.accessibilityLabel).toBe('Pi #2 · Demo, Saved');
+  expect(view.getByText('On your computer, click 重新选择 Agent. Select only the agents that failed here, then click 生成配对码.')).toBeTruthy();
+});
+
 it('keeps group statuses scoped to each active or watched agent without choosing one', async () => {
   const { view, refresh } = await review(true);
   mockConnect.mockResolvedValueOnce({ connectionId: 'pi-1' }).mockResolvedValueOnce({ connectionId: 'codex-2' });
@@ -318,6 +347,7 @@ it('shows the active destination and progress without requesting the next invite
   await act(async () => finish({ connectionId: 'pi-1' }));
   await view.findByTestId('desktop-finish');
   expect(view.queryByTestId('desktop-progress')).toBeNull();
+  expect(view.queryByTestId('desktop-new-code')).toBeNull();
   expect(mockConnect).toHaveBeenCalledTimes(2);
 });
 

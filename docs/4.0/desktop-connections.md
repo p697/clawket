@@ -48,7 +48,11 @@ Other ways to connect opens immediately. On short phones, allow a second tap to 
 
 ### Pairing code readout
 
-Before scanning, explain that the computer needs at least one connected local Agent for phone pairing. Guide the person from the bottom left of the chat list to the phone and code actions. Translate the instructions, keeping the three menu labels exactly as they appear in the desktop app. The same directions work when a ticket expires.
+Before scanning, explain that the computer needs at least one connected local Agent for phone pairing. Guide the person from the bottom left of the chat list to the phone and code actions. Translate the instructions, keeping the menu labels exactly as they appear in the desktop app. The same directions work when a ticket expires.
+
+If only part of a group connects, the phone points to **重新选择 Agent** and **生成配对码** on the computer. Name a single failed product only when it is unique on this ticket and has no project title. A number assigned to the current list cannot identify the same project on a new ticket.
+
+After a completed batch, Pro users can choose **Use a new code** alongside **View chats**. Open a blank add-connection screen above Chats. Back returns to the saved connections. Do not reuse the old code, request an invitation, or access the clipboard on this action. An interrupted batch or sync-only failure does not offer this shortcut.
 
 The phone labels the full computer pairing field with its CKD1 prefix. A single Agent’s field names the chosen platform. Keep the full computer code masked and out of spoken labels.
 
