@@ -1625,6 +1625,10 @@ export function ThreadView({
   historyPagingBusyRef.current = historyPaging.loading;
   historyDragRef.current = historyPaging.beginDrag;
   const canPageHistory = !previewUpgrade && Boolean(onLoadMoreHistory || historyPaging.failed || historyPaging.loading);
+  const androidPulling = Platform.OS === 'android' && historyPaging.pulling;
+  const historyActionLabel = useMemo(() => historyPaging.failed && !historyPaging.loading
+    ? `${t('Could not load older messages', { ns: 'chat' })} · ${copy.retry}`
+    : t('Load earlier messages', { ns: 'chat' }), [copy.retry, historyPaging.failed, historyPaging.loading, t]);
   const historyControls = useMemo(() => (previewUpgrade ? <SessionPreviewNotice onUpgrade={previewUpgrade} /> : canPageHistory ? (
     <View style={styles.historyControl}>
       {historyPaging.failed && !historyPaging.loading ? (
@@ -1632,37 +1636,45 @@ export function ThreadView({
           {t('Could not load older messages', { ns: 'chat' })}
         </Text>
       ) : null}
-      <Button
-        testID={`${testID}-history-${historyPaging.failed ? 'retry' : 'load'}`}
-        label={historyPaging.loading ? copy.loadingHistory : historyPaging.failed ? copy.retry : t('Load earlier messages', { ns: 'chat' })}
-        accessibilityLabel={historyPaging.loading ? copy.loadingHistory : historyPaging.failed ? `${t('Could not load older messages', { ns: 'chat' })} · ${copy.retry}` : undefined}
-        variant="text"
-        size="sm"
-        loading={historyPaging.loading}
-        onPress={historyPaging.manual}
-      />
+      {!androidPulling && (
+        <Button
+          testID={`${testID}-history-${historyPaging.failed ? 'retry' : 'load'}`}
+          label={historyPaging.loading ? copy.loadingHistory : historyPaging.failed ? copy.retry : historyActionLabel}
+          accessibilityLabel={historyPaging.loading ? copy.loadingHistory : historyActionLabel}
+          variant="text"
+          size="sm"
+          loading={historyPaging.loading}
+          onPress={historyPaging.manual}
+        />
+      )}
     </View>
-  ) : null), [canPageHistory, copy.loadingHistory, copy.retry, historyPaging.failed, historyPaging.loading, historyPaging.manual, previewUpgrade, styles.historyControl, styles.historyErrorCaption, t, testID]);
+  ) : null), [androidPulling, canPageHistory, copy.loadingHistory, copy.retry, historyActionLabel, historyPaging.failed, historyPaging.loading, historyPaging.manual, previewUpgrade, styles.historyControl, styles.historyErrorCaption, t, testID]);
   const timelineHeader = useMemo(() => openingDate
     ? <>{historyControls}{renderTimelineDate(openingDate)}</>
     : historyControls, [historyControls, openingDate]);
+  // Android's 40 dp circle ends 64 dp below the offset. Keep it in the
+  // reserved button row, clear of the date, without moving the list.
+  const pullOffset = Platform.OS === 'android' ? timelineTopClearance - Space.xl : timelineTopClearance;
   // Android wraps the native scroll view when a RefreshControl is present.
   // Removing it on the last page replaces that host under the loaded list,
   // losing its offset and leaving UI-thread listeners bound to the old host.
+  // Clearing an Android label with undefined can leave the previous native
+  // description in place. Clear it explicitly and skip only the idle wrapper.
   const historyRefreshControl = useMemo(() => canPageHistory || Platform.OS === 'android' ? (
     <RefreshControl
       testID={`${testID}-history-refresh`}
       enabled={canPageHistory}
       refreshing={canPageHistory && historyPaging.pulling}
       onRefresh={canPageHistory ? historyPaging.pull : undefined}
-      progressViewOffset={timelineTopClearance}
+      progressViewOffset={pullOffset}
       tintColor={theme.colors.inkSecondary}
       colors={[theme.colors.inkSecondary]}
       progressBackgroundColor={theme.colors.canvas}
-      accessibilityLabel={copy.loadingHistory}
-      accessibilityState={{ busy: canPageHistory && historyPaging.pulling }}
+      accessibilityLabel={!canPageHistory ? '' : historyPaging.pulling ? copy.loadingHistory : historyActionLabel}
+      accessibilityState={canPageHistory ? { busy: historyPaging.pulling } : { disabled: true, busy: false }}
+      importantForAccessibility={canPageHistory ? 'auto' : 'no'}
     />
-  ) : undefined, [canPageHistory, copy.loadingHistory, historyPaging.pull, historyPaging.pulling, theme.colors.canvas, theme.colors.inkSecondary, testID, timelineTopClearance]);
+  ) : undefined, [canPageHistory, copy.loadingHistory, historyActionLabel, historyPaging.pull, historyPaging.pulling, pullOffset, theme.colors.canvas, theme.colors.inkSecondary, testID]);
 
   const findNavigation = mark?.search && mark.search.count > 1 && !keyboardVisible && !composerExpanded
     ? mark.search : undefined;
