@@ -99,7 +99,7 @@ function activity(step?: Step, thought?: string) {
   return <>{VERB[step.kind]} <code>{step.target ?? step.title ?? step.name}</code></>;
 }
 
-/** Running turns reserve two lines. A request already has its own action. */
+/** Reserve two lines for details. A request already has its own action. */
 export function LiveWork({
   turn,
   all,
@@ -130,10 +130,11 @@ export function LiveWork({
   const count = stepCountLabel({ steps, current, running: running.length }, t);
   const action = steps.length ? open : undefined;
   const compact = waiting && !line;
-  const className = 'liveWork' + (sending ? ' sending' : '') + (compact ? ' compact' : '');
+  const plain = !waiting && !steps.length && !line && !thought;
+  const className = 'liveWork' + (sending ? ' sending' : '') + (compact ? ' compact' : plain ? ' plain' : '');
   const lines = (
     <>
-      {!compact && (
+      {!compact && !plain && (
         <span id={detail + '-words'} className={'l1' + (!line && thought ? ' thinking' : '')}>
           {line ? lastParagraph(line) : thought ? lastSentence(thought) : ' '}
         </span>

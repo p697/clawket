@@ -255,6 +255,9 @@ describe('buildLiveRunListData', () => {
     }).find((item) => item.id === 'streaming');
     expect(live('##')).toBeUndefined();
     expect(live('\n- **')).toBeUndefined();
+    expect(live('[')).toBeUndefined();
+    expect(live(' ![')).toBeUndefined();
+    expect(live('[查看')?.text).toBe('[查看');
     expect(live('## Heart')?.text).toBe('## Heart');
     expect(live('1')?.text).toBe('1');
   });

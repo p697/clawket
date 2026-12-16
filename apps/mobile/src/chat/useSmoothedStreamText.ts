@@ -4,6 +4,7 @@ import {
   createStreamTextPacer,
   emitStrideForLength,
   SMOOTHED_STREAM_TEXT_TICK_MS,
+  visibleStreamText,
   type StreamTextPacer,
 } from './streamTextPacer';
 
@@ -89,10 +90,7 @@ export function useSmoothedStreamText(targetText: string, isStreaming: boolean):
 
   // The prefix guard prevents one frame of stale text when FlashList recycles
   // this row onto another message before the effects above have caught up.
-  const output =
-    active && pacerRef.current !== null && targetText.startsWith(animatedText)
-      ? animatedText
-      : targetText;
+  const output = visibleStreamText(targetText, active && pacerRef.current !== null ? animatedText : undefined);
   lastOutputRef.current = output;
   return output;
 }

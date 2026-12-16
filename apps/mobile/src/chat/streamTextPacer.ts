@@ -36,6 +36,11 @@ export type StreamTextPacerOptions = {
 
 export const SMOOTHED_STREAM_TEXT_TICK_MS = 33;
 
+/** Show the first snapshot immediately. Only pace additions to a visible prefix. */
+export function visibleStreamText(target: string, prefix?: string): string {
+  return prefix !== undefined && target.startsWith(prefix) ? prefix : target;
+}
+
 // Every published update makes the Markdown renderer re-parse the full
 // text (O(N) per update), so publishing at 30Hz multiplies into heavy UI work
 // on long texts. Publishes are therefore decimated by target length
