@@ -7,6 +7,7 @@
 - Follow [draft discovery](../../docs/4.0/desktop-web.md#找回草稿). Use `../mobile/src/chat/draft-copy.ts` for the shared draft label in the outbox.
 - Follow [composer line breaks](../../docs/4.0/desktop-web.md#输入框换行). Verify a touch browser and a desktop keyboard, including IME confirmation.
 - Use the shared `literalMatches` preview in `../mobile/src/chat/text-matches.ts` for [search previews](../../docs/4.0/desktop-web.md#搜索预览). Only pass text already visible in this window.
+- For [send recovery](../../docs/4.0/desktop-web.md#发送与重连), read the shared `Not sent` label through `src/copy.ts` for both the outbox and its accessible icon.
 - Follow [file sources and image drafts](../../docs/4.0/desktop-web.md#交付物与图片草稿). Use the inbox's existing recipient labels and index history before inserting local echoes.
 
 - First use follows [desktop setup](../../docs/4.0/desktop-setup.md) and [direct chat](../../docs/4.0/desktop-web.md#直接聊天和项目). Keep the demo offline. Reuse the phone's installation targets and `../mobile/src/screens/Onboarding/sample-task.ts` for the demo and its accessible labels. Group only the exact eligible local scopes, report failures by scope and recheck inventory before opening a chat. Limit setup reminders to the original local choices. Never open a directory picker on discovery. Installation, login and [local Gateway checks](../../docs/4.0/desktop-setup.md#检查-openclaw-网关) use fixed, copy-only text. Use `../mobile/src/chat/conversation-starters.ts` with the shared chat catalog for the empty-chat examples.

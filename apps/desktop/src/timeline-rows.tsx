@@ -468,7 +468,7 @@ export const TimelineRows = memo(function TimelineRows({
                   {delivery === 'sending' ? (
                     <Clock3 aria-label="正在发送" />
                   ) : delivery !== 'sent' ? (
-                    <CloudOff aria-label={delivery === 'rejected' ? '未发送' : unconfirmedSendLabel} />
+                    <CloudOff aria-label={delivery === 'rejected' ? t('Not sent') : unconfirmedSendLabel} />
                   ) : (
                     <Check aria-label="已发送" />
                   )}

@@ -87,12 +87,12 @@ export function draftLines(d: Draft | undefined) {
   if (!d) return lines;
   if (d.echo && (d.pending || unresolved(d)))
     lines.push({
-      label: d.pending ? '发送中' : d.receipt === 'unknown' ? unconfirmedSendLabel : '未发送',
+      label: d.pending ? '发送中' : d.receipt === 'unknown' ? unconfirmedSendLabel : t('Not sent'),
       text: d.echo.text,
     });
   if (hasContent(d))
     lines.push({
-      label: d.receipt === 'rejected' && !d.echo ? '未发送' : draftLabel,
+      label: d.receipt === 'rejected' && !d.echo ? t('Not sent') : draftLabel,
       text: outgoingText(d) || '[图片]',
     });
   if (d.receipt === 'queued' && d.queuedText) lines.push({ label: '已入队', text: d.queuedText });
