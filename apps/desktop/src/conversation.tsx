@@ -97,6 +97,13 @@ import { t as chatText } from './copy';
 import { draftCopy } from '../../mobile/src/chat/draft-copy';
 
 const starters = conversationStarters(chatText);
+// A textarea can silently discard the end of a paste at maxLength. Check
+// the whole edit first. The browser counts CRLF as one code unit here.
+function fitsPaste(field: HTMLTextAreaElement, text: string) {
+  const room = field.maxLength - field.value.length + (field.selectionEnd - field.selectionStart);
+  return text.length <= room || (text.length <= room * 2 && text.replaceAll('\r\n', '\n').length <= room);
+}
+
 const roomForStarter = (draft: Draft) =>
   canFillStarter({
     text: outgoingText(draft),
@@ -373,7 +380,8 @@ export function Conversation({
     if (draft !== stored && drafts.get(key) === stored) drafts.set(key, draft);
   }, [draft, stored, drafts, key]);
   const length = useMemo(() => outgoingText(draft).length, [draft]);
-  const validLength = length > 0 && length <= MAX_MESSAGE_CHARS;
+  const [pasteBlocked, blockPaste] = useState(false);
+  const canSendText = length > 0 && length <= MAX_MESSAGE_CHARS && !pasteBlocked;
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (list.current) return watchMessageActions(list.current);
@@ -849,7 +857,7 @@ export function Conversation({
   }
   const submit = async () => {
     if (
-      !validLength ||
+      !canSendText ||
       !!picking.current ||
       blocked ||
       !stillHere() ||
@@ -1599,6 +1607,20 @@ export function Conversation({
                 }}
               />
             )}
+            {pasteBlocked && (
+              <div role="alert" className="notice">
+                文字太长，未粘贴。请分段粘贴。
+                <button
+                  aria-label="关闭粘贴提示，保留原草稿"
+                  onClick={() => {
+                    blockPaste(false);
+                    input.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <X />
+                </button>
+              </div>
+            )}
             {length > MAX_MESSAGE_CHARS && (
               <div role="alert" className="note">发送前请缩短 {length - MAX_MESSAGE_CHARS} 个字符。</div>
             )}
@@ -1658,9 +1680,13 @@ export function Conversation({
                   value={draft.text}
                   disabled={!h && !stale && !offline}
                   onPaste={(e) => {
-                    if (!e.clipboardData.files.length) return;
-                    e.preventDefault();
-                    attach(e.clipboardData.files);
+                    if (e.clipboardData.files.length) {
+                      e.preventDefault();
+                      attach(e.clipboardData.files);
+                    } else if (!fitsPaste(e.currentTarget, e.clipboardData.getData('text/plain'))) {
+                      e.preventDefault();
+                      blockPaste(true);
+                    }
                   }}
                   placeholder={
                     draft.image
@@ -1677,12 +1703,13 @@ export function Conversation({
                   }
                   aria-label="消息"
                   enterKeyHint={touchWeb?.matches ? 'enter' : undefined}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    blockPaste(false);
                     edit({
                       text: e.target.value,
                       ...(draft.receipt === 'rejected' && !draft.echo && { receipt: undefined }),
-                    })
-                  }
+                    });
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape' && draft.quote && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                       e.preventDefault();
@@ -1716,7 +1743,7 @@ export function Conversation({
                     disabled={
                       blocked ||
                       changed ||
-                      !validLength ||
+                      !canSendText ||
                       unknown ||
                       (!queue && (active || deciding)) ||
                       !!imageIssue

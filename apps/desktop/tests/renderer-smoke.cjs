@@ -294,6 +294,31 @@ if (!process.versions.electron) {
     assert.equal(await script("document.querySelector('.composer textarea').placeholder"), '补充问题…');
     assert.equal(await script("document.querySelector('.quotePreview .remove').title"), '移除引用');
     assert.equal(await script("document.querySelector('.composer textarea').value"), 'hello');
+    // Exercise paste admission without reading or modifying the system clipboard.
+    const paste = (size) => script(`(() => {
+      const area = document.querySelector('.composer textarea');
+      area.focus();
+      area.setSelectionRange(1, 4);
+      const data = new DataTransfer();
+      data.setData('text/plain', 'a'.repeat(area.maxLength - 5 + ${size}) + '\\r\\n🚲');
+      return area.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    })()`);
+    assert.equal(await paste(0), true); // Exactly fits by replacing "ell".
+    assert.equal(await paste(1), false);
+    await until("document.querySelector('.send').disabled && document.querySelector('.composer [role=alert]')?.textContent.includes('未粘贴')");
+    await script("document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true}))");
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'hello');
+    assert.equal(await script("document.querySelector('.quoteBody span[dir]').textContent"), 'message');
+    assert.equal(sends, 0);
+    await script("window.demoText('hello again')");
+    await until("!document.querySelector('.send').disabled && !document.querySelector('.composer [role=alert]')");
+    assert.equal(await paste(1), false);
+    await until("!!document.querySelector('.composer [role=alert] button')");
+    await script("document.querySelector('.composer [role=alert] button').click()");
+    await until("document.activeElement === document.querySelector('.composer textarea') && !document.querySelector('.send').disabled");
+    assert.equal(await script("document.querySelector('.composer textarea').value"), 'hello again');
+    await script("window.demoText('hello')");
+    assert.equal(sends, 0);
     assert(await script(`(() => {
       const remove = document.querySelector('.quotePreview .remove');
       remove.focus();

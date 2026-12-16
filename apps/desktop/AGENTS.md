@@ -13,6 +13,7 @@
 - Follow [draft discovery](../../docs/4.0/desktop-web.md#找回草稿). Use `../mobile/src/chat/draft-copy.ts` for the shared draft label in the outbox.
 - Check [queue ownership](../../docs/4.0/desktop-web.md#发送与重连) with `../mobile/src/chat/queue-owner.ts` before showing or querying a receipt. Browser markers belong only to a writable computer visit and a visible Agent.
 - Follow [composer line breaks](../../docs/4.0/desktop-web.md#输入框换行). Verify a touch browser and a desktop keyboard, including IME confirmation.
+- Check [pasting long messages](../../docs/4.0/desktop-web.md#粘贴长消息) in the desktop and browser composer. Keep the textarea limit and test replacement selections in the renderer.
 - Use the shared `literalMatches` preview in `../mobile/src/chat/text-matches.ts` for [search previews](../../docs/4.0/desktop-web.md#搜索预览). Only pass text already visible in this window.
 - For [send recovery](../../docs/4.0/desktop-web.md#发送与重连), read the shared `Not sent` label through `src/copy.ts` for both the outbox and its accessible icon.
 - Build [status choices](../../docs/4.0/desktop-web.md#处理待办) and visible status matches from current butler rows and the phone's `chat/inbox-status.ts`. Match the granted label only. Keep both counts and labels readable in a narrowed list. Compare the displayed counts with the current results. Reveal the chosen row once on explicit navigation and leave manual scrolling alone on refresh. Drop stale choices on access changes or disconnect.
