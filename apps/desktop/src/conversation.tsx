@@ -427,6 +427,9 @@ export function Conversation({
   function endFind() {
     find(undefined);
     const quote = typeof finding === 'object' ? finding : undefined;
+    // The return-to-latest button takes space from the timeline. Restore
+    // its original visibility before measuring the question again.
+    if (quote && list.current?.contains(quote.button)) setAway(quote.away);
     const focus = quote?.button ?? returnFocus.current;
     requestAnimationFrame(() => {
       const area = list.current;
@@ -987,7 +990,7 @@ export function Conversation({
     findQuote: (button, terms) => {
       const area = list.current;
       if (!area?.contains(button)) return;
-      find({ button, terms, top: quoteTop(button, area) });
+      find({ button, terms, top: quoteTop(button, area), away });
     },
     dismiss: () => {
       if (input.current) input.current.focus({ preventScroll: true });

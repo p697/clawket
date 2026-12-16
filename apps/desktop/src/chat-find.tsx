@@ -4,7 +4,7 @@ import { chatMatchPosition, MAX_CHAT_QUERY_LENGTH, stepChatMatch } from '../../m
 import { t } from './copy';
 import { findInTimeline, type TextHit } from './visible-text';
 
-export type QuoteLookup = { button: HTMLButtonElement; terms: string[]; top: number };
+export type QuoteLookup = { button: HTMLButtonElement; terms: string[]; top: number; away: boolean };
 type Results = ReturnType<typeof findInTimeline> & { index: number; matched: string };
 const sameHit = (a: TextHit | undefined, b: TextHit) => a?.node === b.node && a.offset === b.offset;
 
