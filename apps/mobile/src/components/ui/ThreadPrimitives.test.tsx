@@ -1102,7 +1102,11 @@ describe('long-form composer', () => {
       accessibilityLabels={labels} onSend={jest.fn()} onStop={jest.fn()} onChangeText={jest.fn()} isRunning />);
     const normal = view.getByTestId('editor-measurement', { includeHiddenElements: true });
     const small = view.getByTestId('editor-narrow-measurement', { includeHiddenElements: true });
-    const edge = (node: typeof small) => flattenStyle(node.props.style).right;
+    const edge = (node: typeof small) => {
+      const right = flattenStyle(node.props.style).right;
+      if (typeof right !== 'number') throw new Error('Expected a numeric measurement inset');
+      return right;
+    };
     const actions = () => flattenStyle(view.getByTestId('editor-trailing').props.style).flexDirection;
     expect(edge(small) - edge(normal)).toBe(ControlSize.floatingButton + Space.xs);
     fireEvent(normal, 'textLayout', { nativeEvent: { lines: [{}, {}] } });
