@@ -1063,6 +1063,56 @@ describe('long-form composer', () => {
     } finally { view.unmount(); }
   });
 
+  it.each([false, true])('keeps the same editor width when Stop fits above Send (reduced motion %s)', reduced => {
+    mockFontScale = 1.3;
+    mockReducedMotion = reduced;
+    const props = { testID: 'editor', value: 'Please make me a poster with these two flowers.',
+      placeholder: 'Message', accessibilityLabels: labels, onSend: jest.fn(), onStop: jest.fn(), onChangeText: jest.fn() };
+    const view = render(<Composer {...props} />);
+    try {
+      const input = view.getByTestId('editor-input');
+      const measure = () => view.getByTestId('editor-measurement', { includeHiddenElements: true });
+      const edge = () => flattenStyle(measure().props.style).right;
+      const actions = () => flattenStyle(view.getByTestId('editor-trailing').props.style).flexDirection;
+      fireEvent(measure(), 'textLayout', { nativeEvent: { lines: [{}, {}, {}] } });
+      const before = edge();
+      view.rerender(<Composer {...props} isRunning />);
+      expect(actions()).toBe('column');
+      expect(edge()).toBe(before);
+      expect(view.getByTestId('editor-input')).toBe(input);
+      expect(view.queryByTestId('editor-narrow-measurement', { includeHiddenElements: true })).toBeNull();
+      fireEvent.press(view.getByTestId('editor-stop'));
+      expect(props.onStop).toHaveBeenCalledTimes(1);
+      expect(props.onSend).not.toHaveBeenCalled();
+      fireEvent.press(view.getByTestId('editor-primary'));
+      expect(props.onSend).toHaveBeenCalledTimes(1);
+      view.rerender(<Composer {...props} />);
+      expect(view.getByTestId('editor-input')).toBe(input);
+      expect(view.queryByTestId('editor-stop')).toBeNull();
+      expect(edge()).toBe(before);
+    } finally {
+      view.unmount();
+      mockReducedMotion = false;
+      mockFontScale = 1;
+    }
+  });
+
+  it('keeps a two-line draft beside Stop even if it wraps to four lines at the narrower width', () => {
+    const view = render(<Composer testID="editor" value="A second question" placeholder="Message"
+      accessibilityLabels={labels} onSend={jest.fn()} onStop={jest.fn()} onChangeText={jest.fn()} isRunning />);
+    const normal = view.getByTestId('editor-measurement', { includeHiddenElements: true });
+    const small = view.getByTestId('editor-narrow-measurement', { includeHiddenElements: true });
+    const edge = (node: typeof small) => flattenStyle(node.props.style).right;
+    const actions = () => flattenStyle(view.getByTestId('editor-trailing').props.style).flexDirection;
+    expect(edge(small) - edge(normal)).toBe(ControlSize.floatingButton + Space.xs);
+    fireEvent(normal, 'textLayout', { nativeEvent: { lines: [{}, {}] } });
+    fireEvent(small, 'textLayout', { nativeEvent: { lines: [{}, {}, {}, {}] } });
+    expect(actions()).toBe('row');
+    fireEvent(normal, 'textLayout', { nativeEvent: { lines: [{}, {}, {}, {}] } });
+    expect(actions()).toBe('column');
+    view.unmount();
+  });
+
   it('keeps a sent draft at its height while the thread holds it, then collapses', () => {
     const props = { testID: 'editor', value: 'Three\nline\ndraft', placeholder: 'Message', accessibilityLabels: labels,
       onChangeText: jest.fn(), onSend: jest.fn() };

@@ -136,12 +136,23 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   const [shellWidth, setShellWidth] = useState(0);
   const [placeholderWidth, setPlaceholderWidth] = useState(0);
   const inputInk = useMemo(() => Platform.OS === 'ios' ? DynamicColorIOS(inputInkVariants) : theme.colors.ink, [theme.colors.ink]);
-  const [contentHeight, setContentHeight] = useState(ControlSize.pill as number);
+  const [draftLines, setDraftLines] = useState(1);
+  const [narrowLines, setNarrowLines] = useState(1);
   const [focused, setFocused] = useState(false);
   const lineHeight = LineHeight.body * fontScale;
   const inputPadding = Space.sm * 2;
   const maxHeight = Math.max(ControlSize.pill, Math.min(lineHeight * 5 + inputPadding, windowHeight * 0.3));
   const emptyDraft = value.length === 0;
+  const hasContent = value.trim().length > 0 || hasAttachments || hasQuotedText;
+  const showQueueSend = isRunning && hasContent;
+  // When the draft already has room for two targets, Stop can appear
+  // above Send without taking any width from the line being edited.
+  const pairActions = showQueueSend && !!onStop && !emptyDraft && !expanded && voiceState === 'idle';
+  const buttonPairHeight = 2 * ControlSize.floatingButton + Space.xs;
+  const stackActions = pairActions && Math.min(draftLines * lineHeight + inputPadding, maxHeight) >= buttonPairHeight;
+  const narrower = pairActions && !stackActions;
+  const lines = emptyDraft ? 1 : narrower ? Math.max(draftLines, narrowLines) : draftLines;
+  const contentHeight = lines * lineHeight + inputPadding;
   const targetHeight = voiceState !== 'idle' ? (voiceState === 'listening' ? Space.xxl + LineHeight.secondary * fontScale * 2 + Space.xs : Math.max(ControlSize.pill, LineHeight.secondary * fontScale + Space.sm)) : emptyDraft ? Math.max(ControlSize.pill, lineHeight + inputPadding)
     : Math.max(ControlSize.pill, Math.min(contentHeight, maxHeight));
   // Stay on the current height transition when edits leave the line count unchanged.
@@ -186,14 +197,10 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   }), []);
   const showExpand = Boolean(onExpandedChange) && !emptyDraft
     && (contentHeight > lineHeight * 2 + inputPadding + 1 || value.split('\n').length >= 3);
-  const hasContent = value.trim().length > 0 || hasAttachments || hasQuotedText;
   // Dictation owns the trailing slot for its whole lifetime so the stop control
   // never disappears once the first transcript lands in the draft.
   const voiceActive = voiceState !== 'idle' && Boolean(onVoicePress);
   const showVoice = !voiceActive && !isRunning && !hasContent && Boolean(onVoicePress);
-  // A draft written during a reply keeps Stop reachable and adds Send beside
-  // it, so the message can join the queue without waiting for the turn to end.
-  const showQueueSend = isRunning && hasContent;
   // The chip shares the draft's line: the measured text wraps where the input does.
   const hasAccessory = Boolean(accessory) && !expanded && !voiceActive;
   const inputEndInset = hasAccessory ? 0 : ControlSize.floatingButton;
@@ -346,13 +353,20 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
             style={[styles.inputShell, { paddingRight: shellEndPadding }, inputSizeStyle,
               { minHeight: emptyInputHeight ?? ControlSize.pill, maxHeight: emptyInputHeight },
               !editable ? styles.disabled : null]}>
+            {/* Measure at the same width with or without Stop. Otherwise a
+                two-line draft could switch between the two layouts forever. */}
             <Text testID={testID ? `${testID}-measurement` : undefined} accessible={false}
               accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none"
-              numberOfLines={6} style={[styles.measurement, { height: lineHeight * 6, right: measurementInset }]}
+              numberOfLines={6} style={[styles.measurement, { height: lineHeight * 6,
+                right: measurementInset - (narrower ? ControlSize.floatingButton + Space.xs : 0) }]}
               onTextLayout={({ nativeEvent }) => {
                 // A trailing Return must grow the shell now, not on the next character.
-                if (!expanded) setContentHeight(countDraftLines(nativeEvent.lines) * lineHeight + inputPadding);
+                if (!expanded) setDraftLines(countDraftLines(nativeEvent.lines));
               }}>{value || ' '}</Text>
+            {narrower ? <Text testID={testID ? `${testID}-narrow-measurement` : undefined} accessible={false}
+              accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none"
+              numberOfLines={6} style={[styles.measurement, { height: lineHeight * 6, right: measurementInset }]}
+              onTextLayout={({ nativeEvent }) => setNarrowLines(countDraftLines(nativeEvent.lines))}>{value}</Text> : null}
             {hasAccessory && typeof accessory === 'function' ? <Text testID={testID ? `${testID}-placeholder-measurement` : undefined}
               accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none"
               numberOfLines={1} style={styles.placeholderMeasurement}
@@ -384,7 +398,8 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
               style={[styles.accessory, showExpand ? styles.accessoryUnderExpand : null]}>{compactAccessory}</View> : null}
           </Animated.View>
         </View>
-        {expanded ? null : <View testID={testID ? `${testID}-trailing` : undefined} style={styles.side} {...dismissHandlers}>{trailingActions}</View>}
+        {expanded ? null : <View testID={testID ? `${testID}-trailing` : undefined}
+          style={stackActions ? styles.stackedActions : styles.side} {...dismissHandlers}>{trailingActions}</View>}
       </View>
       </View>
       {expanded ? <View testID={testID ? `${testID}-toolbar` : undefined} style={styles.toolbar}>
@@ -482,6 +497,7 @@ function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors'])
     // Circles and capsule share the bottom line, so a growing draft rises above them.
     row: { flexDirection: 'row', alignItems: 'flex-end', gap: Space.sm },
     side: { flexDirection: 'row', alignItems: 'flex-end', gap: Space.xs },
+    stackedActions: { flexDirection: 'column', gap: Space.xs },
     capsule: { flex: 1, minWidth: 0, minHeight: ControlSize.floatingButton, borderRadius: Radius.xl, paddingVertical: 2, paddingLeft: Space.sm, paddingRight: Space.xs, justifyContent: 'center', overflow: 'hidden' },
     unifiedBody: { borderRadius: Radius.bottomSheet },
     unifiedRow: { gap: Space.xs },
