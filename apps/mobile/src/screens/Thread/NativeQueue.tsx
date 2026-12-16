@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useTranslation } from 'react-i18next';
@@ -50,7 +50,16 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, onQueu
   const [writingNext, setWritingNext] = useState(false);
   const [requestUnavailable, setRequestUnavailable] = useState(false);
   const { entry } = owner;
-  const state = useSyncExternalStore(entry.subscribe, entry.read);
+  // Save each keystroke synchronously in the owner, but let its UI update
+  // batch with TextInput's native event count. A forced sync render inside
+  // onChangeText can echo an older Android value over a rapid edit.
+  const [state, setState] = useState(entry.read);
+  useLayoutEffect(() => {
+    const refresh = () => setState(entry.read());
+    const unsubscribe = entry.subscribe(refresh);
+    refresh();
+    return unsubscribe;
+  }, [entry]);
   const { draft, pending, saving = false, receipt } = state;
   const active = useRef(false);
   useLayoutEffect(() => {

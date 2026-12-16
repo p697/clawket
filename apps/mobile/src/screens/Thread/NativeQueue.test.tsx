@@ -67,6 +67,28 @@ function setup() {
   return { view, ...owner };
 }
 
+it.each([
+  Array.from('Bring a blue cart.', (_, index) => 'Bring a blue cart.'.slice(0, index + 1)),
+  ['Bring a blue cart.', 'Bring a blue car', 'Bring a b', 'Bring', '', '🌷', '', 'A\nB\nC', 'A\nB'],
+  ['d', 'da', 'dai', '带', '带y', '带yi', '带一', '带一辆', '带一辆lan', '带一辆蓝', '带一辆蓝色小车。'],
+].map(edits => ({ edits, end: edits.at(-1) })))('saves every edit in a single native change burst ending in $end', ({ edits, end }) => {
+  const { view, adapter, tree, send } = setup();
+  const edit = view.getByTestId('native-queue-message').props.onChangeText;
+  const { entry } = queueEntry(adapter, target);
+  act(() => {
+    for (const text of edits) {
+      edit(text);
+      expect(entry.read().draft).toBe(text);
+    }
+  });
+  expect(view.getByTestId('native-queue-message').props.value).toBe(end);
+  view.rerender(tree(false));
+  view.rerender(tree());
+  fireEvent.press(view.getByTestId('native-queue-open'));
+  expect(view.getByTestId('native-queue-message').props.value).toBe(end);
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('requires exact scope, ready negotiation and explicit live ownership even during execution', () => {
   const { adapter, session } = setup();
   expect(nativeQueueAdapter(mockSnapshot, target)).toBe(adapter);
