@@ -185,7 +185,7 @@ import {
 } from './src/screens/AccountSettings';
 import { SearchScreen, MessageDetailScreen } from './src/screens/Search';
 import { OpenClawDirectRoute } from './src/screens/Onboarding/OpenClawDirectRoute';
-import { liveRecipient, readyForChat } from './src/screens/Onboarding/chat-recipient';
+import { liveRecipient, readyForChat } from './src/connection/pairing/chat-recipient';
 import { OnboardingRoute, type OnboardingConnectedResult } from './src/screens/Onboarding/OnboardingRoute';
 import { publicAppLinks } from './src/config/public';
 import { CLAWKET_GITHUB_REPO_URL } from './src/config/app-links';
@@ -1786,7 +1786,7 @@ function AppContent({
                 </RootStack.Screen>
                 <RootStack.Screen name="OpenClawDirect">
                   {(props) => <OpenClawDirectRoute {...props} onConnected={(result) => completeOnboardingConnection(result, 'direct')}
-                    onOpenPaywall={(reason, onContinue) => presentPaywall(reason, onContinue)} />}
+                    onOpenPaywall={presentPaywall} />}
                 </RootStack.Screen>
                 <RootStack.Screen name="Roster">
                   {({ navigation }) => wideRoster ? (

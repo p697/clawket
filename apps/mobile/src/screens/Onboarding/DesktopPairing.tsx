@@ -23,7 +23,7 @@ import { desktopReviewNames } from '../../web-access/desktop-review';
 import { desktopChoices } from '../../web-access/desktop-ticket';
 import { joinRoom, type Guest } from '../../web-access/guest';
 import type { Choice } from '../../web-access/phone';
-import { liveRecipient, online, readyForChat, type ChatDestination as Target } from './chat-recipient';
+import { liveRecipient, online, readyForChat, type ChatDestination as Target } from '../../connection/pairing/chat-recipient';
 
 type Progress = PairOutcome | 'connecting';
 const outcomeMarks = { online: CircleCheck, saved: Clock, failed: CircleAlert, connecting: null };

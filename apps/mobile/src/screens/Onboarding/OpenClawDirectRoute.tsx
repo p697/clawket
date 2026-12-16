@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
@@ -132,14 +132,18 @@ export function OpenClawDirectRoute({ navigation, onConnected, onOpenPaywall }: 
     } else { void connect(); }
   }, [isPro, onOpenPaywall, retire, runtime.connections.length]);
 
-  return <OpenClawDirectScreen busy={busy} error={error} onSubmit={submit}
-    onBack={() => { retire(); navigation.goBack(); }}
-    onDraftChanged={(field) => {
-      if (inFlight.current !== null) return;
-      retire();
-      setError((current) => current === 'url' || current === 'credential'
-        ? current === field ? undefined : current
-        : undefined);
-    }}
-    onCopyCommand={(command) => { void Clipboard.setStringAsync(command).catch(() => setError('server')); }} />;
+  // Roster and transport updates keep the route current for navigation.
+  // The editable form needs only its own state and changes to its actions.
+  return useMemo(() => (
+    <OpenClawDirectScreen busy={busy} error={error} onSubmit={submit}
+      onBack={() => { retire(); navigation.goBack(); }}
+      onDraftChanged={(field) => {
+        if (inFlight.current !== null) return;
+        retire();
+        setError((current) => current === 'url' || current === 'credential'
+          ? current === field ? undefined : current
+          : undefined);
+      }}
+      onCopyCommand={(command) => { void Clipboard.setStringAsync(command).catch(() => setError('server')); }} />
+  ), [busy, error, navigation, retire, submit]);
 }

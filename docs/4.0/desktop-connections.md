@@ -34,6 +34,8 @@ When the user taps Open chat for the reviewed live recipient, open that chat dir
 
 In direct OpenClaw setup, keep both credentials masked. Turn off autofill for a Gateway token and identify a password as the current password. Show Connecting beside the spinner. When the handshake completes, use the current connection's live recipient and the same launch checks to open that chat with Chats one step back. Avoid flashing the inbox and its other conversations on the way in. Without a confirmed destination or when a launch step takes priority, keep the regular startup order.
 
+On first direct setup, adding the connection can already select it and complete the handshake. When that single new connection and its exact adapter are ready, probe it without selecting it again. Retries, additional connections and unsettled adapters keep their activation step. Background roster updates should leave the input fields alone.
+
 On a wide iOS window, keep the sidebar hidden from the first welcome frame through the direct connection form. Restore the usual split view when the chat opens.
 
 When an empty phone chat loads, let the Companion finish fading before showing either the greeting or suggestions in that space. Keep the composer mounted and show real messages as soon as they arrive.

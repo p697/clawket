@@ -1,6 +1,6 @@
 import type { BackendKind } from '@clawket/agent-protocol';
-import type { ConnectionRuntimeSnapshot } from '../../connection';
-import { resolveConnectedThreadTarget } from '../../connection/session-scope';
+import type { ConnectionRuntimeSnapshot } from '../index';
+import { resolveConnectedThreadTarget } from '../session-scope';
 
 export type ChatDestination = Readonly<{ connectionId: string; backendKind: BackendKind }>;
 

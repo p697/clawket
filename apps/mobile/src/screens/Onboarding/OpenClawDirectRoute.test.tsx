@@ -45,8 +45,10 @@ describe('direct setup lifecycle', () => {
     const before = props() as unknown as React.ComponentProps<typeof OpenClawDirectRoute>;
     const view = render(<OpenClawDirectRoute {...before} />);
     act(() => mockProps.onSubmit(draft));
+    const connectingForm = mockProps;
     const current = jest.fn();
     view.rerender(<OpenClawDirectRoute {...before} onConnected={current} />);
+    expect(mockProps).toBe(connectingForm);
     await act(async () => { finish(); });
     expect(before.onConnected).not.toHaveBeenCalled();
     expect(current).toHaveBeenCalledWith({ connectionId: saved.id, backendKind: 'openclaw' });
