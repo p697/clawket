@@ -106,6 +106,7 @@ jest.mock('react-native', () => {
     renderItem,
     keyExtractor,
     ListHeaderComponent,
+    ListFooterComponent,
     ListEmptyComponent,
     refreshControl,
     ...props
@@ -116,6 +117,9 @@ jest.mock('react-native', () => {
     const header = typeof ListHeaderComponent === 'function'
       ? ReactRuntime.createElement(ListHeaderComponent as React.ComponentType)
       : ListHeaderComponent;
+    const footer = typeof ListFooterComponent === 'function'
+      ? ReactRuntime.createElement(ListFooterComponent as React.ComponentType)
+      : ListFooterComponent;
     const empty = items.length === 0
       ? typeof ListEmptyComponent === 'function'
         ? ReactRuntime.createElement(ListEmptyComponent as React.ComponentType)
@@ -131,6 +135,7 @@ jest.mock('react-native', () => {
         render({ item, index }),
       )),
       empty,
+      footer,
       refreshControl,
     );
   };
@@ -548,7 +553,7 @@ describe('RosterScreen', () => {
     const view = render(<RosterScreen {...screen} />);
     await waitFor(() => expect(view.getByTestId('inbox-drafts')).toBeTruthy());
     fireEvent.press(view.getByTestId('inbox-drafts'));
-    expect(view.getByTestId('inbox-draft-scope')).toBeTruthy();
+    expect(view.getByTestId('inbox-draft-scope').props.children).toContain('“All”');
     expect(view.getAllByTestId(/-draft$/)).toHaveLength(1);
     view.rerender(<RosterScreen {...screen} canAccessAgent={id => id === 'live'} />);
     expect(view.getByTestId('inbox-drafts').props.accessibilityState.selected).toBe(true);
