@@ -1400,7 +1400,20 @@ dialog pre {
   font-size: 12px;
   color: var(--sub);
 }
+.codeBar > span:first-child {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.codeBar > [role=status] {
+  flex: none;
+  margin-inline: auto 0;
+}
+.codeBar > [role=status]:not(:empty) {
+  padding-inline-start: 6px;
+}
 .codeBar button {
+  flex: none;
   gap: 5px;
   padding: 4px 8px;
   border-radius: 8px;
@@ -1411,8 +1424,15 @@ dialog pre {
 }
 .codeBlock:hover .codeBar button,
 .codeBar button:focus-visible,
-.codeBar button.done {
+.codeBar button:is(.done, .manual) {
   opacity: 1;
+}
+@media (hover: none), (pointer: coarse) {
+  .codeBar button {
+    opacity: 1;
+    min-height: 44px;
+    font-size: 13px;
+  }
 }
 .codeBar button:hover {
   color: var(--ink);

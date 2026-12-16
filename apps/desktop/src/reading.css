@@ -76,6 +76,12 @@
 .reply .bubble pre {
   text-wrap: wrap;
 }
+@media (hover: none), (pointer: coarse) {
+  .bubble .codeBlock pre {
+    white-space: pre;
+    overflow-wrap: normal;
+  }
+}
 .reply .bubble > :where(p, ul, ol, blockquote, .codeBlock, .messageTable):where(:not(:first-child)) {
   margin-block-start: 12px;
 }
