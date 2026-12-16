@@ -1,4 +1,5 @@
 import React from 'react';
+import { I18nManager } from 'react-native';
 import { render } from '@testing-library/react-native';
 import { MessageEntrance, type MessageEntranceMotion } from './MessageEntrance';
 import { Motion, Space } from '../../theme/tokens';
@@ -57,10 +58,63 @@ describe('recycled message entrance', () => {
     expect(mockTiming).toHaveBeenNthCalledWith(2, 1, { duration: send.duration, easing: `bezier(${send.curveX.join(',')})` });
     view.rerender(row('new', true));
     const start = style(view);
-    // Below the timeline's edge, to the leading side, small and faint: it emerges from the composer.
+    // A roomy timeline keeps the full distance and the original start opacity.
     expect(start.opacity).toBeCloseTo(send.startOpacity);
     expect(transform(start)).toEqual({ translateX: -send.offsetX, translateY: send.offsetY, scale: send.startScale });
     expect(start.transformOrigin).toBe('right bottom');
+  });
+
+  it.each([
+    { inline: 260, below: 400, ratio: 1, rtl: false },
+    { inline: 138, below: 74, ratio: 0.5, rtl: false },
+    { inline: 29.5, below: 300, ratio: 0.25, rtl: true },
+    { inline: 29.5, below: -20, ratio: 0, rtl: false },
+  ])('keeps the whole send arc within $inline by $below points, RTL=$rtl', ({ inline, below, ratio, rtl }) => {
+    const previous = I18nManager.isRTL;
+    I18nManager.isRTL = rtl;
+    try {
+      mockTiming.mockImplementation(() => 0);
+      const sendRoom = jest.fn(() => ({ inline, below }));
+      const element = (animate: boolean, key = 'new') => (
+        <MessageEntrance animationKey={key} animate={animate} motion="sent" testID="row" sendRoom={sendRoom}>
+          <></>
+        </MessageEntrance>
+      );
+      const view = render(element(true), { createNodeMock: () => ({}) });
+      expect(sendRoom).toHaveBeenCalledTimes(1);
+      // The mocked UI thread reads the start value again on the next render.
+      sendRoom.mockReturnValue({ inline: 500, below: 500 });
+      view.rerender(element(false));
+      const start = style(view);
+      expect(transform(start).translateX).toBeCloseTo((rtl ? 1 : -1) * Motion.send.offsetX * ratio);
+      expect(transform(start).translateY).toBeCloseTo(Motion.send.offsetY * ratio);
+      expect(transform(start).scale).toBe(Motion.send.startScale);
+      expect(start.opacity).toBeCloseTo(ratio < 1 ? 1 : Motion.send.startOpacity);
+      expect(start.transformOrigin).toBe(rtl ? 'left bottom' : 'right bottom');
+      view.rerender(element(false, 'older'));
+      expect(style(view).opacity).toBe(1);
+      expect(transform(style(view)).scale).toBe(1);
+      expect(sendRoom).toHaveBeenCalledTimes(1);
+      expect(mockTiming).toHaveBeenCalledTimes(2);
+    } finally {
+      I18nManager.isRTL = previous;
+    }
+  });
+
+  it('does not measure for reduced motion, replies, opening sends or a recycled claim', () => {
+    const read = jest.fn();
+    const enter = (motion: MessageEntranceMotion, key: string) => (
+      <MessageEntrance animationKey={key} claimEntrance={id => id !== 'claimed'} animate motion={motion}
+        testID="row" sendRoom={read}><></></MessageEntrance>
+    );
+    mockReducedMotion = true;
+    const view = render(enter('sent', 'still'), { createNodeMock: () => ({}) });
+    expect(mockTiming).toHaveBeenCalledWith(1, { duration: Motion.morph.duration });
+    mockReducedMotion = false;
+    view.rerender(enter('opening', 'first'));
+    view.rerender(enter('reply', 'answer'));
+    view.rerender(enter('sent', 'claimed'));
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('draws an entering row at the start of its motion from its first frame, even in a reused cell', () => {

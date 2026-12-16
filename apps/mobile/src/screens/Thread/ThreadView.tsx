@@ -752,6 +752,7 @@ export function ThreadView({
     : quotedReply ? t('Add a comment…', { ns: 'chat' }) : copy.placeholder;
   const canCancel = capabilities.abort && Boolean(onCancel);
   const timelineClearance = Space.lg;
+  const timelineViewport = useRef<View>(null);
   const timelineTopClearance = headerHeight + Space.lg;
   const emptyNotice = state.kind === 'empty' ? emptyConversationNotice(t, showComposer, Boolean(readOnlyFooter)) : null;
   const starter = state.kind === 'empty' && emptyNotice === null
@@ -1524,6 +1525,7 @@ export function ThreadView({
       return (
         <ThreadMessageTimelineItem
           message={item.message}
+          timelineViewport={timelineViewport}
           entranceMotion={outgoing ? (index === 0 ? 'opening' : 'sent') : 'reply'}
           find={target === 'Cell' && item.key === mark?.messageKey ? mark : undefined}
           gapAbove={item.gapAbove}
@@ -1794,7 +1796,7 @@ export function ThreadView({
         /> : <View style={{ width: ControlSize.floatingButton }} pointerEvents="none" />}
       </View>
 
-      <View style={styles.timeline}>
+      <View ref={timelineViewport} style={styles.timeline}>
         <Animated.View
           key={`thread-session:${sessionKey ?? 'unscoped'}`}
           testID={`${testID}-session-content`}
@@ -2345,6 +2347,7 @@ type ThreadMessageTimelineItemProps = Readonly<{
   /** Plays the row's entrance once; latched per message id inside the row. */
   animateEntrance: boolean;
   entranceMotion: MessageEntranceMotion;
+  timelineViewport: React.RefObject<View | null>;
   claimEntrance: (key: string) => boolean;
   onOpenAttachments?: (message: UiMessage, index?: number) => void;
   onLongPress?: (
@@ -2386,6 +2389,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
   onSendDetails,
   animateEntrance,
   entranceMotion,
+  timelineViewport,
   claimEntrance,
   onOpenAttachments,
   onLongPress,
@@ -2399,6 +2403,18 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
 }: ThreadMessageTimelineItemProps): React.JSX.Element | null {
   const { t } = useTranslation('chat');
   const rowRef = useRef<View>(null);
+  const sendRoom = useCallback((moving: View) => {
+    // The gap wrapper stays at rest while the row moves. Use the actual
+    // delivery frame's child widths, including any files under the text.
+    const viewport = timelineViewport.current?.getBoundingClientRect();
+    const row = moving.parentElement?.getBoundingClientRect();
+    const frame = rowRef.current?.firstElementChild;
+    if (!viewport?.height || !row?.height || !frame?.clientWidth) return;
+    let width = 0;
+    for (const item of frame.children) width = Math.max(width, item.clientWidth);
+    if (!width) return;
+    return { inline: frame.clientWidth - width, below: viewport.bottom - row.bottom };
+  }, [timelineViewport]);
   const rowMountedRef = useRef(true);
   useEffect(() => {
     rowMountedRef.current = true;
@@ -2510,6 +2526,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
         animate={animateEntrance}
         claimEntrance={claimEntrance}
         motion={entranceMotion}
+        sendRoom={sendRoom}
       >
         {content}
         {status === 'uncertain' ? (
