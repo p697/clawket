@@ -1,19 +1,22 @@
 import React from 'react';
 import { Text } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { createMockAdapter, type QueueReceipt } from '@clawket/agent-protocol';
 import type { ConnectionRuntimeSnapshot } from '../../connection';
 import { generateId } from '../../services/gateway-auth';
-import { nativeQueueAdapter, queueEntry, unconfirmedQueue } from './native-queue';
+import { hasQueueDraft, nativeQueueAdapter, queueEntry, unconfirmedQueue, type QueueTarget } from './native-queue';
 import { NativeQueue } from './NativeQueue';
 
 jest.mock('react-native', () => {
   const R = require('react');
   const host = (name: string) => ({ children, ...props }: any) => R.createElement(name, props, children);
-  return { Platform: { OS: 'ios' }, View: host('View'), Text: host('Text'), TextInput: host('TextInput'), StyleSheet: { create: (value: unknown) => value } };
+  return { Platform: { OS: 'ios' }, Keyboard: { dismiss: jest.fn() }, View: host('View'), Text: host('Text'), TextInput: host('TextInput'), StyleSheet: { create: (value: unknown) => value } };
 });
-jest.mock('../../components/ui/Sheet', () => ({ Sheet: ({ visible, children, ...props }: any) =>
-  visible ? require('react').createElement('Sheet', props, children) : null }));
+jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
+jest.mock('@gorhom/bottom-sheet', () => ({ BottomSheetScrollView: ({ children }: any) => children }));
+jest.mock('../../components/ui/Sheet', () => ({ Sheet: ({ visible, children, footer, ...props }: any) =>
+  visible ? require('react').createElement('Sheet', props, children, footer) : null }));
 jest.mock('../../components/ui/Banner', () => ({ Banner: ({ message }: any) => {
   const { Text } = require('react-native');
   return <Text>{message}</Text>;
@@ -32,7 +35,7 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 let mockSnapshot: ConnectionRuntimeSnapshot;
 jest.mock('../../connection', () => ({ getConnectionRuntime: () => ({ getSnapshot: () => mockSnapshot }) }));
 
-const target = { connectionId: 'machine', agentId: 'codex', sessionKey: 'thread' };
+const target: QueueTarget = { connectionId: 'machine', agentId: 'codex', sessionKey: 'thread' };
 function backend() {
   const adapter = createMockAdapter({ connection: { id: 'machine', backendKind: 'codex', transportKind: 'relay',
     label: 'Work', createdAt: 1, isFreeSlot: true } });
@@ -44,12 +47,13 @@ function backend() {
   const session = { ...target, key: target.sessionKey, source: 'native', canContinue: false,
     canQueue: true, continuationBlockedReason: 'in_use', hasActiveRun: true };
   const snapshot = { activeConnectionId: 'machine', activeState: 'ready', activeAdapter: adapter,
-    roster: [{ connection: adapter.connection, source: 'live', agents: [{ agent: { agentId: 'codex' }, sessions: [session] }] }],
+    roster: [{ connection: adapter.connection, source: 'live', agents: [{ agent: { agentId: 'codex', connectionId: 'machine' }, sessions: [session] }] }],
   } as unknown as ConnectionRuntimeSnapshot;
   const onQueued = jest.fn();
   const tree = (connected = true, receiptOnly = false, route = target, enabled = true) => {
     mockSnapshot = connected ? snapshot : { ...snapshot, activeAdapter: null };
     return <NativeQueue adapter={connected && !receiptOnly ? adapter : null} receiptAdapter={connected ? adapter : null}
+      showDraft={receiptOnly && hasQueueDraft(adapter, route) && !!nativeQueueAdapter(mockSnapshot, route, 'draft')}
       onQueued={onQueued} target={route} enabled={enabled} bottomInset={0}><Text>Copy</Text></NativeQueue>;
   };
   return { tree, send, check, adapter, session, onQueued };
@@ -356,4 +360,76 @@ it('keeps a bounded set of recent receipts without displacing one for an empty f
   writing.replace(writing.read(), { ...writing.read(), saving: false, receipt: { status: 'unknown' } });
   expect(unconfirmedQueue(adapter, item(18))?.id).toBe('18');
   expect(unconfirmedQueue(adapter, item(4))).toBeUndefined();
+});
+
+it('lets the user inspect and copy their own queue draft once the computer releases the chat', async () => {
+  const { session, view, tree, send, check } = setup();
+  const copy = jest.mocked(Clipboard.setStringAsync).mockClear();
+  Object.assign(session, { canContinue: true, canQueue: false });
+  view.unmount();
+  const returned = render(tree(true, true));
+  expect(returned.queryByTestId('native-queue-open')).toBeNull();
+  expect(returned.queryByText('Run the tests')).toBeNull();
+  fireEvent.press(returned.getByTestId('native-queue-draft'));
+  expect(returned.getByText('Run the tests').props.selectable).toBe(true);
+  expect(copy).not.toHaveBeenCalled();
+  const stale = returned.getByTestId('native-queue-copy').props.onPress;
+  copy.mockResolvedValueOnce(false);
+  await act(async () => { fireEvent.press(returned.getByTestId('native-queue-copy')); });
+  expect(returned.getByText('Copy failed')).toBeTruthy();
+  await act(async () => { fireEvent.press(returned.getByTestId('native-queue-copy')); });
+  expect(copy).toHaveBeenLastCalledWith('Run the tests');
+  expect(returned.getByText('Copied')).toBeTruthy();
+  act(() => returned.getByTestId('native-queue-preview').props.onClose());
+  fireEvent.press(returned.getByTestId('native-queue-draft'));
+  act(() => { stale(); });
+  expect(copy).toHaveBeenCalledTimes(2);
+  expect(send).not.toHaveBeenCalled();
+  expect(check).not.toHaveBeenCalled();
+});
+
+it.each(['blur', 'reconnect', 'access expired', 'new owner', 'new transcript', 'new project', 'archived', 'offline project'] as const)(
+  'closes a released draft and rejects old copy actions on %s', change => {
+    const { session, view, tree, send, check } = setup();
+    const copy = jest.mocked(Clipboard.setStringAsync).mockClear();
+    Object.assign(session, { canContinue: true, canQueue: false });
+    view.rerender(tree(true, true));
+    fireEvent.press(view.getByTestId('native-queue-draft'));
+    const stale = view.getByTestId('native-queue-copy').props.onPress;
+    if (change === 'new transcript') Object.assign(session, { sessionId: 'other' });
+    if (change === 'new project') Object.assign(session, { project: { id: 'other', available: true } });
+    if (change === 'archived') Object.assign(session, { archived: true });
+    if (change === 'offline project') Object.assign(session, { project: { available: false } });
+    if (change === 'access expired') {
+      mockSnapshot = { ...mockSnapshot, activePairingRequired: true };
+      act(() => { stale(); });
+    } else {
+      const owner = change === 'new owner' ? backend() : { tree };
+      view.rerender(owner.tree(change !== 'reconnect', true, target, change !== 'blur'));
+    }
+    expect(view.queryByText('Run the tests')).toBeNull();
+    expect(view.queryByTestId('native-queue-copy')).toBeNull();
+    act(() => { stale(); });
+    expect(copy).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(check).not.toHaveBeenCalled();
+  },
+);
+
+it('shows only the unsubmitted draft while an earlier request still needs a receipt', async () => {
+  const { session, view, tree, send, check } = setup();
+  send.mockResolvedValueOnce({ status: 'unknown' });
+  await act(async () => { fireEvent.press(view.getByTestId('native-queue-submit')); });
+  fireEvent.press(view.getByTestId('native-queue-new'));
+  fireEvent.changeText(view.getByTestId('native-queue-message'), 'Do not send this');
+  Object.assign(session, { canContinue: true, canQueue: false });
+  view.rerender(tree(true, true));
+  fireEvent.press(view.getByTestId('native-queue-draft'));
+  expect(view.getByText('Do not send this')).toBeTruthy();
+  expect(view.queryByText('Run the tests')).toBeNull();
+  act(() => view.getByTestId('native-queue-preview').props.onClose());
+  fireEvent.press(view.getByTestId('native-queue-open'));
+  expect(view.getByTestId('native-queue-message').props.value).toBe('Run the tests');
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(check).not.toHaveBeenCalled();
 });

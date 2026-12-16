@@ -10,10 +10,20 @@ const SNAP_POINTS = ['52%', '88%'];
 export function DraftRecoverySheet({ visible, text, busy, disabled, onClose, onRecover }: Readonly<{
   visible: boolean; text: string; busy: boolean; disabled: boolean; onClose: () => void; onRecover: () => void;
 }>) {
-  const { t } = useTranslation(['chat', 'common', 'config']); const { theme } = useAppTheme();
-  return <Sheet visible={visible} title={t('Recover draft')} onClose={onClose} snapPoints={SNAP_POINTS}
-    testID="draft-recovery" closeAccessibilityLabel={t('Close', { ns: 'common' })}
-    footer={<View style={styles.footer}><Button label={t('Restore', { ns: 'config' })} onPress={onRecover} loading={busy} disabled={disabled} testID="draft-recovery-restore" /></View>}>
+  const { t } = useTranslation(['chat', 'config']);
+  return <DraftPreviewSheet visible={visible} title={t('Recover draft')} onClose={onClose}
+    testID="draft-recovery" text={text}
+    action={<Button label={t('Restore', { ns: 'config' })} onPress={onRecover} loading={busy} disabled={disabled} testID="draft-recovery-restore" />} />;
+}
+
+export function DraftPreviewSheet({ visible, text, title, testID, onClose, action }: Readonly<{
+  visible: boolean; text: string; title: string; testID: string; onClose: () => void; action: React.ReactNode;
+}>) {
+  const { t } = useTranslation('common');
+  const { theme } = useAppTheme();
+  return <Sheet visible={visible} title={title} onClose={onClose} snapPoints={SNAP_POINTS}
+    testID={testID} closeAccessibilityLabel={t('Close')}
+    footer={<View style={styles.footer}>{action}</View>}>
     <BottomSheetScrollView contentContainerStyle={styles.content}><Text selectable style={[styles.text, { color: theme.colors.ink }]}>{text}</Text></BottomSheetScrollView>
   </Sheet>;
 }

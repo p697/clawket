@@ -205,6 +205,7 @@
   "Send after this reply": "ส่งหลังจากคำตอบนี้",
   "Queue in original chat": "เพิ่มเข้าคิวในแชตเดิม",
   "Keep the desktop app open. Your message goes to this same conversation.": "เปิดแอปบนคอมพิวเตอร์ค้างไว้ ข้อความจะถูกส่งไปยังแชตนี้",
+  "View draft for original chat": "ดูฉบับร่างของแชตเดิม",
   "Connection changed. Drafts and receipts stay with the original connection.": "เปลี่ยนการเชื่อมต่อแล้ว ข้อความร่างและการยืนยันการรับจะแสดงในการเชื่อมต่อเดิมเท่านั้น",
   "Added to the queue on your computer.": "เพิ่มเข้าคิวบนคอมพิวเตอร์แล้ว",
   "Delivery unconfirmed. Check the original chat before sending again.": "ยังไม่ยืนยันการส่ง ตรวจสอบแชตเดิมก่อนส่งอีกครั้ง",

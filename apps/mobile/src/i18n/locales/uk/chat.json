@@ -205,6 +205,7 @@
   "Send after this reply": "Надіслати після цієї відповіді",
   "Queue in original chat": "До черги початкового чату",
   "Keep the desktop app open. Your message goes to this same conversation.": "Залиште програму на комп’ютері відкритою. Повідомлення надійде в цей чат.",
+  "View draft for original chat": "Переглянути чернетку початкового чату",
   "Connection changed. Drafts and receipts stay with the original connection.": "З’єднання змінилося. Чернетки й підтвердження отримання залишаються в початковому з’єднанні.",
   "Added to the queue on your computer.": "Додано до черги на комп’ютері.",
   "Delivery unconfirmed. Check the original chat before sending again.": "Доставку не підтверджено. Перевірте початковий чат перед повторним надсиланням.",

@@ -205,6 +205,7 @@
   "Send after this reply": "Bu yanıttan sonra gönder",
   "Queue in original chat": "Asıl sohbette sıraya al",
   "Keep the desktop app open. Your message goes to this same conversation.": "Masaüstü uygulamasını açık tutun. Mesajınız bu sohbete gider.",
+  "View draft for original chat": "Asıl sohbetin taslağını görüntüle",
   "Connection changed. Drafts and receipts stay with the original connection.": "Bağlantı değişti. Taslaklar ve alındı bildirimleri ilk bağlantıda kalır.",
   "Added to the queue on your computer.": "Bilgisayarınızdaki sıraya eklendi.",
   "Delivery unconfirmed. Check the original chat before sending again.": "Teslimat doğrulanmadı. Yeniden göndermeden önce asıl sohbeti kontrol edin.",

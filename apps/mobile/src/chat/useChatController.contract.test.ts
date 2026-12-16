@@ -3568,11 +3568,12 @@ describe('mounted controller attachment scope', () => {
     const { adapter, view, switchTo } = mount('codex');
     const stale = view.result.current.onNativeQueueAccepted;
     const current = createAdapter('ready', 'codex');
-    switchTo('session-a', current);
+    const key = 'session-a';
+    expect(historyMock.sessionKey).toBe(key);
+    switchTo(key, current);
     await act(async () => { jest.mocked(useAdapterChatEvents).mock.calls.at(-1)![0].onState?.('ready'); });
     await select(view);
     act(() => view.result.current.setInput('Next message for this computer'));
-    const key = 'agent:main:main';
     expect(historyMock.sessionKey).toBe(key);
     historyMock.loadHistory.mockClear();
     act(() => view.result.current.onNativeQueueAccepted(key));

@@ -205,6 +205,7 @@
   "Send after this reply": "Enviar después de esta respuesta",
   "Queue in original chat": "Encolar en el chat original",
   "Keep the desktop app open. Your message goes to this same conversation.": "Mantén abierta la aplicación de escritorio. El mensaje se enviará a este chat.",
+  "View draft for original chat": "Ver el borrador del chat original",
   "Connection changed. Drafts and receipts stay with the original connection.": "Cambiaste de conexión. Los borradores y las confirmaciones de entrega se quedan en la conexión original.",
   "Added to the queue on your computer.": "Añadido a la cola del ordenador.",
   "Delivery unconfirmed. Check the original chat before sending again.": "Envío sin confirmar. Revisa el chat original antes de volver a enviar.",

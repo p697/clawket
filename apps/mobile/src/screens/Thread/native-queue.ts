@@ -2,24 +2,36 @@ import type { AgentAdapter, QueueReceipt } from '@clawket/agent-protocol';
 import { sameQueueOwner } from '../../chat/queue-owner';
 import type { ConnectionRuntimeSnapshot } from '../../connection';
 
-export type QueueTarget = Readonly<{ connectionId: string; agentId: string; sessionKey: string }>;
+export type QueueTarget = Readonly<{
+  connectionId: string; agentId: string; sessionKey: string;
+  sessionId?: string; projectId?: string;
+}>;
 
 /** Consult live ownership for both presentation and the last check immediately before a write. */
 export function nativeQueueAdapter(
-  snapshot: ConnectionRuntimeSnapshot, target: QueueTarget, operation: 'write' | 'receipt' = 'write',
+  snapshot: ConnectionRuntimeSnapshot, target: QueueTarget, operation: 'write' | 'receipt' | 'draft' = 'write',
 ): AgentAdapter | null {
   const adapter = snapshot.activeAdapter;
   if (!adapter || adapter.capabilities.sessionQueue !== true || adapter.state !== 'ready'
     || adapter.connection.id !== target.connectionId || snapshot.activeConnectionId !== target.connectionId
-    || snapshot.activeState !== 'ready' || snapshot.recovering || snapshot.recoveryFailed || snapshot.switching) return null;
-  const session = snapshot.roster.find(group => group.connection.id === target.connectionId && group.source === 'live')
-    ?.agents.find(summary => summary.agent.agentId === target.agentId)
-    ?.sessions.find(item => item.key === target.sessionKey && item.agentId === target.agentId && item.connectionId === target.connectionId);
-  if (!session) return null;
+    || snapshot.activeState !== 'ready' || snapshot.recovering || snapshot.recoveryFailed || snapshot.switching
+    || snapshot.activePairingRequired || snapshot.pausedConnectionIds?.includes(target.connectionId)) return null;
+  const matches = snapshot.roster.filter(group => group.connection.id === target.connectionId && group.source === 'live')
+    .flatMap(group => group.agents.filter(summary =>
+      summary.agent.agentId === target.agentId && summary.agent.connectionId === target.connectionId))
+    .flatMap(summary => summary.sessions.filter(item =>
+      item.key === target.sessionKey && item.agentId === target.agentId && item.connectionId === target.connectionId));
+  const session = matches[0];
+  if (matches.length !== 1 || !session || session.source !== 'native' || session.archived
+    || session.sessionId !== target.sessionId || session.project?.id !== target.projectId
+    || session.project?.available === false) return null;
+  // The computer released the writer. Only the original, still accessible
+  // native conversation may show its separate text-only draft.
+  if (operation === 'draft') return adapter.capabilities.chat && session.canContinue === true ? adapter : null;
   // The same adapter may still read its receipt after the desktop releases the writer.
   if (operation === 'receipt') return adapter.getQueueReceipt ? adapter : null;
-  return adapter.queuePrompt && session.source === 'native' && session.canContinue === false && session.continuationBlockedReason === 'in_use'
-    && session.canQueue === true && !session.archived ? adapter : null;
+  return adapter.queuePrompt && session.canContinue === false && session.continuationBlockedReason === 'in_use'
+    && session.canQueue === true ? adapter : null;
 }
 
 // Keep the submitted text, its key and any newer draft together under the
@@ -65,14 +77,19 @@ class QueueEntry {
 
 const entries = new WeakMap<AgentAdapter, Map<string, QueueEntry>>();
 const CLOSED_QUEUE_LIMIT = 16;
-const scopeKey = (target: QueueTarget) => JSON.stringify([target.connectionId, target.agentId, target.sessionKey]);
+export const nativeQueueScope = (target: QueueTarget) =>
+  JSON.stringify([target.connectionId, target.agentId, target.sessionKey, target.sessionId, target.projectId]);
 
 export function unconfirmedQueue(adapter: AgentAdapter | null, target: QueueTarget) {
-  return adapter ? entries.get(adapter)?.get(scopeKey(target))?.read().pending : undefined;
+  return adapter ? entries.get(adapter)?.get(nativeQueueScope(target))?.read().pending : undefined;
+}
+
+export function hasQueueDraft(adapter: AgentAdapter | null, target: QueueTarget) {
+  return Boolean(adapter && entries.get(adapter)?.get(nativeQueueScope(target))?.read().draft);
 }
 
 export function queueEntry(adapter: AgentAdapter, target: QueueTarget) {
-  const source = scopeKey(target);
+  const source = nativeQueueScope(target);
   const owned = entries.get(adapter) ?? new Map<string, QueueEntry>();
   let entry = owned.get(source);
   if (!entry) {
@@ -103,6 +120,6 @@ export function queueEntry(adapter: AgentAdapter, target: QueueTarget) {
 export function ownsQueueEntry(
   owner: ReturnType<typeof queueEntry>, live: AgentAdapter | null, target: QueueTarget,
 ) {
-  return live !== null && sameQueueOwner(owner, { epoch: live, source: scopeKey(target) })
+  return live !== null && sameQueueOwner(owner, { epoch: live, source: nativeQueueScope(target) })
     && entries.get(live)?.get(owner.source) === owner.entry;
 }

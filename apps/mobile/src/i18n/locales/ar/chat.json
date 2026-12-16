@@ -205,6 +205,7 @@
   "Send after this reply": "الإرسال بعد هذا الرد",
   "Queue in original chat": "إضافة إلى قائمة انتظار المحادثة الأصلية",
   "Keep the desktop app open. Your message goes to this same conversation.": "أبقِ تطبيق الكمبيوتر مفتوحًا. ستصل الرسالة إلى هذه المحادثة.",
+  "View draft for original chat": "عرض مسودة المحادثة الأصلية",
   "Connection changed. Drafts and receipts stay with the original connection.": "تغيّر الاتصال. تظل المسودات وإيصالات الاستلام مرتبطة بالاتصال الأصلي.",
   "Added to the queue on your computer.": "أُضيفت إلى قائمة الانتظار على الكمبيوتر.",
   "Delivery unconfirmed. Check the original chat before sending again.": "لم يتأكد التسليم. راجع المحادثة الأصلية قبل إعادة الإرسال.",

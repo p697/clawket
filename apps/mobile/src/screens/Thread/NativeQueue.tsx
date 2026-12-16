@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { useTranslation } from 'react-i18next';
 import type { AgentAdapter, QueueReceipt } from '@clawket/agent-protocol';
 import { getConnectionRuntime } from '../../connection';
@@ -11,10 +12,12 @@ import { FormTextInput } from '../../components/ui/FormTextInput';
 import { useAppTheme } from '../../theme';
 import { FontSize, LineHeight, Space } from '../../theme/tokens';
 import { nativeQueueAdapter, ownsQueueEntry, queueEntry, type QueueTarget } from './native-queue';
+import { DraftPreviewSheet } from './components/DraftRecoverySheet';
 
 type Props = Readonly<{
   adapter: AgentAdapter | null;
   receiptAdapter?: AgentAdapter | null;
+  showDraft?: boolean;
   onQueued: (sessionKey: string) => void;
   target: QueueTarget;
   bottomInset: number;
@@ -36,7 +39,7 @@ export function NativeQueue(props: Props): React.JSX.Element {
   return owner ? <QueueForm key={owner.entry.key} {...props} owner={owner} changed={changed} /> : <>{props.children}</>;
 }
 
-function QueueForm({ adapter: writer, receiptAdapter = writer, onQueued, target, bottomInset, enabled, children, owner, changed }:
+function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, onQueued, target, bottomInset, enabled, children, owner, changed }:
   Props & { owner: ReturnType<typeof queueEntry>; changed: boolean }) {
   const { t } = useTranslation(['chat', 'common']);
   const { theme } = useAppTheme();
@@ -66,7 +69,7 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, onQueued, target,
       : queued ? t('Added to the queue on your computer.')
         : showChange ? t('Connection changed. Drafts and receipts stay with the original connection.')
         : t('Keep the desktop app open. Your message goes to this same conversation.');
-  const owns = (operation: 'write' | 'receipt') => {
+  const owns = (operation: 'write' | 'receipt' | 'draft') => {
     if (!active.current) return false;
     const live = nativeQueueAdapter(getConnectionRuntime().getSnapshot(), target, operation);
     return ownsQueueEntry(owner, live, target);
@@ -107,6 +110,11 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, onQueued, target,
       close();
     }
   };
+  // The original application may release its writer while the user is
+  // drafting. Offer only a copy, separate from the regular composer.
+  const draftPreview = enabled && showDraft && !writer && receiptAdapter && !sheet && !saving && draft
+    && (receipt?.status !== 'rejected' || state.rejectedText)
+    ? <QueueDraft text={draft} canRead={() => entry.read() === state && owns('draft')} /> : null;
   // The desktop may release this conversation while a receipt read is in flight. Still
   // acknowledge the result beside the restored composer, without offering another write.
   if (!adapter) return <>
@@ -115,6 +123,7 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, onQueued, target,
         onAction={() => entry.replace(state, { draft })} />
       {!queued && draft ? <Text selectable numberOfLines={3} style={[styles.caption, { color: theme.colors.ink }]}>{state.rejectedText ?? draft}</Text> : null}
     </View> : null}
+    {draftPreview}
     {children}
   </>;
   if (alternatives) return <>
@@ -132,6 +141,7 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, onQueued, target,
         openSheet.current = {};
         setSheet(openSheet.current);
       }} />
+    {draftPreview}
     {children ? <Button testID="native-queue-alternatives" label={t('Other options')} variant="text" disabled={!enabled || saving}
       onPress={() => setAlternatives(true)} /> : null}
     <Sheet visible={!!sheet && enabled} title={action} closeAccessibilityLabel={t('Close', { ns: 'common' })}
@@ -154,6 +164,35 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, onQueued, target,
         onPress={() => { if (currentSheet() && entry.read() === state && !saving) setWritingNext(true); }} /> : null}
     </Sheet>
   </View>;
+}
+
+function QueueDraft({ text, canRead }: { text: string; canRead: () => boolean }) {
+  const { t } = useTranslation(['chat', 'common']);
+  const [sheet, setSheet] = useState<object | null>(null);
+  const current = useRef<object | null>(null);
+  const [copy, setCopy] = useState<'ready' | 'copying' | 'copied' | 'failed'>('ready');
+  useLayoutEffect(() => () => { current.current = null; }, []);
+  const close = () => { current.current = null; setSheet(null); };
+  const copyText = async () => {
+    if (!sheet || current.current !== sheet || copy === 'copying') return;
+    if (!canRead()) return close();
+    setCopy('copying');
+    const copied = await Clipboard.setStringAsync(text).catch(() => false);
+    if (current.current === sheet) setCopy(copied ? 'copied' : 'failed');
+  };
+  return <>
+    <Button label={t('View draft for original chat')} testID="native-queue-draft" variant="text" multiline onPress={() => {
+      if (!canRead()) return;
+      Keyboard.dismiss();
+      current.current = {};
+      setCopy('ready');
+      setSheet(current.current);
+    }} />
+    <DraftPreviewSheet visible={!!sheet} text={text} title={t('Draft')} testID="native-queue-preview"
+      onClose={close} action={<Button testID="native-queue-copy" loading={copy === 'copying'} multiline
+        label={copy === 'copied' ? t('Copied') : copy === 'failed' ? t('Copy failed') : t('Copy', { ns: 'common' })}
+        onPress={() => { void copyText(); }} />} />
+  </>;
 }
 
 const styles = StyleSheet.create({

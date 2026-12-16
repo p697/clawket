@@ -23,7 +23,8 @@ jest.mock('../../services/incoming-share', () => ({ IncomingShareStore: { list: 
 import React from 'react';
 import { Keyboard } from 'react-native';
 import { act, render, waitFor } from '@testing-library/react-native';
-import { CAPABILITY_MATRIX } from '@clawket/agent-protocol';
+import { CAPABILITY_MATRIX, type AgentAdapter } from '@clawket/agent-protocol';
+import { queueEntry } from './native-queue';
 import type { ComposerHandle } from '../../components/ui/Composer';
 import { analyticsEvents } from '../../services/analytics/events';
 import { ThreadScreen, type ThreadScreenProps } from './ThreadScreen';
@@ -407,7 +408,7 @@ describe('ThreadScreen connection container', () => {
   const readOnlyFooterParts = () => React.Children.toArray((mockThreadViewProps?.readOnlyFooter as React.ReactElement<any>).props.children)
     .filter((child): child is React.ReactElement<any> => React.isValidElement(child));
   const readOnlyFooterPart = (testID: string) => readOnlyFooterParts().find(child => child.props.testID === testID);
-  const blockedNativeRoster = (sessionKey: string, blocked: Record<string, unknown>) => [{ connection: { id: 'connection-1' }, agents: [{ agent: { agentId: 'atlas' }, sessions: [{ key: sessionKey, source: 'native', ...blocked }] }] }];
+  const blockedNativeRoster = (sessionKey: string, blocked: Record<string, unknown>) => [{ connection: { id: 'connection-1' }, agents: [{ agent: { agentId: 'atlas', connectionId: 'connection-1' }, sessions: [{ key: sessionKey, source: 'native', ...blocked }] }] }];
 
   it('puts the negotiated desktop queue first while retaining the copy and holder actions', () => {
     const props = createNavigationProps();
@@ -426,6 +427,49 @@ describe('ThreadScreen connection container', () => {
       .map(child => (child.props as { testID?: string }).testID);
     expect(options).toEqual(expect.arrayContaining(['native-session-copy', 'native-holder-quit']));
     expect(desktop.queuePrompt).not.toHaveBeenCalled();
+  });
+
+  it('offers a separate original-chat draft only for the same accessible project and transcript', () => {
+    const props = createNavigationProps();
+    const desktop = { ...adapter, connection: { ...adapter.connection, backendKind: 'codex' },
+      state: 'ready', capabilities: CAPABILITY_MATRIX.codex, getQueueReceipt: jest.fn(), queuePrompt: jest.fn() };
+    const address = { connectionId: 'connection-1', agentId: 'atlas', sessionKey: props.route.params.sessionKey };
+    const { entry } = queueEntry(desktop as unknown as AgentAdapter, { ...address, projectId: 'shop', sessionId: 'thread' });
+    entry.replace(entry.read(), { draft: 'Separate text' });
+    const show = (projectId = 'shop', sessionId = 'thread') => {
+      const roster = blockedNativeRoster(address.sessionKey, { ...address, sessionId, canContinue: true,
+        project: { id: projectId, available: true, name: 'Shop' } });
+      mockConnections = { ...mockConnections, activeState: 'ready', activeAdapter: desktop,
+        roster: roster.map(group => ({ ...group, source: 'live' })) };
+    };
+    const offered = () => (mockThreadViewProps?.readOnlyFooter as React.ReactElement<any> | null)?.props.showDraft;
+    mockController.input = 'Regular draft';
+    const photo = { uri: 'file:///next.png', mimeType: 'image/png' };
+    mockController.pendingImages = [photo];
+    show();
+    const view = render(<ThreadScreen {...props} />);
+    expect(offered()).toBe(true);
+    for (const [project, session] of [['elsewhere', 'thread'], ['shop', 'replaced']]) {
+      show(project, session);
+      view.rerender(<ThreadScreen {...props} />);
+      expect(offered()).toBeFalsy();
+    }
+    show();
+    view.rerender(<ThreadScreen {...props} canAccessAgent={() => false} />);
+    expect(offered()).toBeFalsy();
+    view.rerender(<ThreadScreen {...props} locked />);
+    expect(offered()).toBeFalsy();
+    mockSubscriptionLoading = true;
+    view.rerender(<ThreadScreen {...props} />);
+    expect(offered()).toBeFalsy();
+    mockSubscriptionLoading = false;
+    view.rerender(<ThreadScreen {...props} />);
+    expect(offered()).toBe(true);
+    expect(mockThreadViewProps?.input).toBe('Regular draft');
+    expect(mockController.pendingImages).toEqual([photo]);
+    expect(mockController.setInput).not.toHaveBeenCalled();
+    expect(desktop.queuePrompt).not.toHaveBeenCalled();
+    expect(desktop.getQueueReceipt).not.toHaveBeenCalled();
   });
 
   it.each(['pi', 'claude-code'] as const)('explains native %s read-only history and continues it in a titled copy', async (backend) => {
