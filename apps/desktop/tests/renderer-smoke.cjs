@@ -294,7 +294,12 @@ if (!process.versions.electron) {
     assert.equal(await script("document.querySelector('.composer textarea').placeholder"), '补充问题…');
     assert.equal(await script("document.querySelector('.quotePreview .remove').title"), '移除引用');
     assert.equal(await script("document.querySelector('.composer textarea').value"), 'hello');
-    await script("document.querySelector('.quotePreview .remove').click()");
+    assert(await script(`(() => {
+      const remove = document.querySelector('.quotePreview .remove');
+      remove.focus();
+      remove.click();
+      return document.activeElement === document.querySelector('.composer textarea');
+    })()`));
     await until("!document.querySelector('.quotePreview')");
     assert.equal(await script("document.querySelector('.composer textarea').value"), 'hello');
     assert.equal(sends, 0);
@@ -307,6 +312,8 @@ if (!process.versions.electron) {
     await until("!!document.querySelector('dialog[open] .contents')");
     await script("document.querySelector('dialog header button').click()");
     await until("!document.querySelector('dialog') && document.activeElement?.matches('.contentsButton')");
+    await script("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    assert(await script("document.activeElement === document.querySelector('.contentsButton')"));
     await script("document.querySelector('.contentsButton').click()");
     await until("!!document.querySelector('dialog[open] .contents')");
     assert.deepEqual(
@@ -626,12 +633,19 @@ if (!process.versions.electron) {
     assert.equal(await script("document.querySelector('.composer textarea:disabled').value"), 'keep me');
     await searchFor(second.title);
     await inSearch('ArrowDown');
-    await until("!!document.querySelector('.entry:focus')");
+    // ArrowDown selects the first search result. In a background window
+    // Chromium keeps activeElement but suspends the :focus pseudo-class.
+    const firstFocused = `(() => {
+      const first = document.querySelector('.roster .entry');
+      return !!first && document.activeElement === first &&
+        (!document.hasFocus() || first.matches(':focus'));
+    })()`;
+    await until(firstFocused);
     holdHistory = false;
     pendingHistory.shift()();
     await until(displayed('Newest reply'));
     await script("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
-    assert(await script("document.activeElement.matches('.entry')"));
+    assert(await script(firstFocused));
     await script("document.activeElement.click()");
     await until("document.activeElement === document.querySelector('.composer textarea:enabled')");
     assert.equal(await script('document.activeElement.value'), '見積もり');

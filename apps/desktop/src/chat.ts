@@ -1,6 +1,7 @@
 import { startable } from './local-agents';
 import { preferences } from './inbox';
 import type { Reading } from './reading';
+import { randomInt } from 'node:crypto';
 import { hostname } from 'node:os';
 import { toDataURL } from 'qrcode';
 import { Archive } from './archive';
@@ -25,7 +26,7 @@ import {
   str,
   thread,
 } from './conversations';
-import { fromConnection, identity, MAX_MESSAGE_CHARS, type Agent, type Device, type Host, type Workspace } from './model';
+import { fromConnection, identity, MAX_MESSAGE_CHARS, type Agent, type Device, type Grant, type Host, type Workspace } from './model';
 import type { SessionDescriptor } from '@clawket/agent-protocol';
 
 type Actions = {
@@ -58,6 +59,22 @@ export class Chat {
   private hostEpoch = 0;
   private epoch(id: string) {
     return this.epochs.get(id) ?? this.hostEpoch;
+  }
+  // A writable computer visit can outlive a single Agent's connection. Give
+  // that visit an opaque marker for each visible Agent, never the host counter.
+  private readonly visitEpochs = new WeakMap<Grant, Map<string, { source: number; marker: number }>>();
+  private visitEpoch(grant: Grant, id: string) {
+    let seen = this.visitEpochs.get(grant);
+    if (!seen) {
+      seen = new Map();
+      this.visitEpochs.set(grant, seen);
+    }
+    const source = this.epoch(id);
+    const previous = seen.get(id);
+    if (previous?.source === source) return previous.marker;
+    const marker = randomInt(1, 2 ** 47);
+    seen.set(id, { source, marker });
+    return marker;
   }
   private routes = new Map<string, { agent: Agent; expires: number }>();
   private archive: Archive;
@@ -393,6 +410,7 @@ export class Chat {
             return [
               {
                 ...a,
+                ...(grant?.computer && grant.write && { epoch: this.visitEpoch(grant, a.id) }),
                 sessions: sessions.map((t) => ({ ...t, selected: identity(t) === grant?.thread })),
                 project: undefined,
                 label: '',
@@ -451,6 +469,9 @@ export class Chat {
     }
     const epoch = this.epoch(id);
     if (local && (body.epoch ?? 0) !== epoch) throw new Denied();
+    // Older browsers send no marker. A stale marker must fail before dispatch.
+    if (grant?.computer && grant.write && body.epoch !== undefined && body.epoch !== this.visitEpoch(grant, id))
+      throw new Denied();
     if (!d.connected) {
       if (op === 'send' || op === 'queue') throw new Denied();
       throw Error();

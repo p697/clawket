@@ -65,6 +65,10 @@ export function PendingDelivery({
   const [result, mark] = useState<DeliveryReview | 'checking'>();
   const [copyStatus, copy] = useState('');
   const unknown = draft.receipt === 'unknown';
+  const origin = draft.queue ? '原队列' : '原对话';
+  const unavailable = draft.queue
+    ? '这里无法核对原队列，也不会重发。'
+    : '对话已更换，不能在这里核对或重发原来的消息。';
   const checking = result === 'checking';
   const hasDraft = !!(draft.text || draft.image || draft.quote);
   const action = result && !checking ? '再次核对' : '核对上一条';
@@ -89,7 +93,7 @@ export function PendingDelivery({
   }
   const feedback = (
     <span key={result} className="deliveryResult">
-      {changed ? (unknown ? '原对话的消息待确认' : '原对话的消息未发送') : status}
+      {changed ? origin + (unknown ? '的消息待确认' : '的消息未发送') : status}
     </span>
   );
   const checkButton = (primary = false) => (
@@ -140,7 +144,7 @@ export function PendingDelivery({
             {copyStatus || '复制文字'}
           </button>
           <p>
-            {changed ? '对话已更换，不能在这里核对或重发原来的消息。' : unknown && '核对不会重发。'}
+            {changed ? unavailable : unknown && '核对不会重发。'}
             {hasDraft
               ? '移除上一条暂存后，当前草稿会保留。'
               : unknown || changed

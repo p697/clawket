@@ -281,6 +281,7 @@ export function Conversation({
     id: agent.id,
     key: t.key,
     ...(!agent.machine && local && { scope: key, epoch }),
+    ...(!local && agent.epoch !== undefined && { epoch }),
   };
   const canFind = local && !agent.machine && agent.backend === 'openclaw' && t.direct === 'main';
   const [searching, search] = useState(false);
@@ -472,11 +473,17 @@ export function Conversation({
     if (!focusRequest || focusRequest.review || h) return;
     // A later keyboard selection owns Enter. Even a brief move to search
     // cancels this request, including when the user returns to the same row.
+    const origin = document.activeElement;
     const cancel = () => {
       cancelledFocus.current = focusRequest;
     };
     document.addEventListener('focusin', cancel, { once: true });
-    return () => document.removeEventListener('focusin', cancel);
+    return () => {
+      document.removeEventListener('focusin', cancel);
+      // In a background window the selection can change without focusin.
+      const selected = document.activeElement;
+      if (selected && selected !== document.body && selected !== origin) cancel();
+    };
   }, [focusRequest, !!h]);
   useEffect(() => {
     if (!focusRequest || !h || cancelledFocus.current === focusRequest) return;
@@ -484,7 +491,7 @@ export function Conversation({
       list.current?.querySelector('fieldset .request')?.scrollIntoView({ block: 'nearest' });
       return;
     }
-    if (document.querySelector('dialog[open], input:focus, textarea:focus')) return;
+    if (document.querySelector('dialog[open]') || document.activeElement?.matches('input, textarea')) return;
     input.current?.focus({ preventScroll: true });
   }, [focusRequest, !!h]);
   const upload = useRef<HTMLInputElement>(null);
@@ -1573,11 +1580,14 @@ export function Conversation({
               <QuotePreview
                 quote={draft.quote}
                 note={draft.text}
-                onChange={(quote) => {
+                onChange={(quote, pointer) => {
                   if (drafts.get(key)?.quote !== draft.quote) return;
                   edit({ quote });
                   warn('');
-                  returnToDraft();
+                  // Only the editor has a modal to close. Deferring a direct
+                  // removal would steal the user's next keyboard selection.
+                  if (quote) returnToDraft();
+                  else if (!pointer || !touchWeb?.matches) input.current?.focus({ preventScroll: true });
                 }}
               />
             )}

@@ -27,6 +27,10 @@ export type Draft = Composition & {
 // Null means a successful read no longer identifies this conversation.
 type Source = string | null | undefined;
 export function changedSource(draft: Draft, epoch: number, transcript?: Source) {
+  // Matching history can recover a draft, but it cannot move an unsettled
+  // queue submission to a new instance while the next message is being typed.
+  if (draft.queue && draft.echo && draft.epoch !== undefined)
+    return !sameQueueOwner({ epoch: draft.epoch, source: draft.source }, { epoch, source: transcript });
   return (
     !!(draft.text || draft.image || draft.quote || draft.echo) &&
     draft.epoch !== undefined &&

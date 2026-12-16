@@ -13,7 +13,7 @@ export function QuotePreview({
 }: {
   quote: MessageQuote;
   note: string;
-  onChange: (quote?: MessageQuote) => void;
+  onChange: (quote: MessageQuote | undefined, pointer?: boolean) => void;
 }) {
   const [updated, edit] = useState<MessageQuote>();
   const excess = updated ? outgoingText({ text: note, quote: updated }).length - MAX_MESSAGE_CHARS : 0;
@@ -34,7 +34,13 @@ export function QuotePreview({
             <span dir="auto">{quote.text}</span>
           </span>
         </button>
-        <button aria-label={t('Remove quote')} title={t('Remove quote')} className="remove" onClick={() => onChange()}>
+        <button
+          aria-label={t('Remove quote')}
+          title={t('Remove quote')}
+          className="remove"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => onChange(undefined, event.detail > 0)}
+        >
           <X />
         </button>
       </div>
