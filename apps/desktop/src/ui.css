@@ -2076,6 +2076,12 @@ select {
   max-height: clamp(64px, 25dvh, 174px);
 }
 /* A long placeholder should never expand an empty draft. */
+.input textarea:placeholder-shown,
+.input textarea::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .input textarea:not(:placeholder-shown) {
   field-sizing: content;
 }
@@ -2941,8 +2947,17 @@ dialog .checkAgain {
   }
 }
 .firstChat {
+  max-width: 100%;
   padding-block: 18px;
   animation: rise 0.22s ease-out both;
+}
+.firstChat h2 {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.firstChat h2.unspaced {
+  word-break: break-all;
 }
 .firstChat .avatar {
   width: 58px;
