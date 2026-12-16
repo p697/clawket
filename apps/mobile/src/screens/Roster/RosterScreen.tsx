@@ -573,7 +573,6 @@ export function RosterView({
     const name = item.kind === 'agent' ? item.name
       : item.sessionKind === 'cron' ? (cronName ? t('Scheduled task: {{name}}', { name: cronName }) : t('Scheduled task'))
         : item.name === item.sessionKey ? t('New session') : item.name;
-    const context = item.context;
     const recipient = item.kind === 'agent' && item.agentNumber ? '#' + item.agentNumber : item.recipient;
     const draftLabel = conversation && item.canCompose && draftRows.has(item) ? draft.label : undefined;
     const preview = conversation ? formatPreviewLine(item.preview) : item.preview;
@@ -584,13 +583,19 @@ export function RosterView({
     const status = activeConnectionOffline ? null
       : attention && (conversation || item.working || item.attention === 'input') ? attention
         : activity;
+    // The same product can name the Agent, the connection and the badge.
+    // Keep numbers, statuses and previews separate from the spoken source.
+    const source = new Set(item.sourceNames);
+    const product = backendMarks && rosterBackendAccessibilityName(item);
+    if (product) source.add(product);
+    source.delete(name);
+    if (recipient && item.avatarName) source.delete(item.avatarName);
     const label = [
       name,
       recipient,
       draftLabel,
       conversation && item.sessionPinned ? t('Pinned') : null,
-      context,
-      backendMarks ? rosterBackendAccessibilityName(item) : null,
+      [...source].join(' · '),
       live ? t('Connected', { ns: 'settings' }) : null,
       timeLabel,
       item.cached && item.syncedAt ? `${t('Last synced')} ${relativeTime(item.syncedAt, translateRelativeTime)}` : null,
@@ -607,7 +612,7 @@ export function RosterView({
         name={name}
         recipient={recipient}
         compact={conversation}
-        context={conversation && !showSource ? undefined : context}
+        context={conversation && !showSource ? undefined : item.sourceNames?.join(' · ')}
         avatarName={item.avatarName}
         emoji={item.emoji}
         avatarUrl={item.avatarUrl}

@@ -33,15 +33,21 @@ export function isFreeConversation(input: {
   return input.entryMode === 'sessions' || isMainConversation(input);
 }
 
-/** Phone list and search share a compact source line using visible names only. */
-export function conversationSource(input: {
+type ConversationSource = {
   project?: string;
   agent: string;
   connection: string;
   showAgent: boolean;
-}): string {
+};
+
+/** Keep each display name intact. A project name can itself contain a middle dot. */
+export function conversationSourceNames(input: ConversationSource): string[] {
   const context = input.project?.trim() || (input.showAgent ? input.agent : '');
-  return [...new Set([context, input.connection.trim() || input.agent].filter(Boolean))].join(' · ');
+  return [...new Set([context, input.connection.trim() || input.agent].filter(Boolean))];
+}
+
+export function conversationSource(input: ConversationSource): string {
+  return conversationSourceNames(input).join(' · ');
 }
 
 function isBody(message: UiMessage): boolean {

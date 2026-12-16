@@ -708,6 +708,38 @@ describe('RosterScreen', () => {
     expect(view.queryByTestId('inbox-butler')).toBeNull();
   });
 
+  it('reads each recipient and source once while keeping numbers, project names and badges visible', () => {
+    const computer = (id: string, product: 'codex' | 'claude-code', label: string): RosterConnectionGroup => {
+      const base = group(id, 'live', [{ ...agent(id, 'main'), name: label }]);
+      const plan = (key: string) => session(id, 'main', key, {
+        kind: 'direct', title: 'Market notes',
+        project: { name: 'Market · West', id: 'west', available: true, path: '/private' },
+      });
+      return {
+        ...base, connection: { ...base.connection, backendKind: product, label },
+        agents: [{ ...base.agents[0]!, sessions: product === 'codex' ? [plan('one'), plan('two')] : [plan('one')] }],
+      };
+    };
+    const base = group('kite', 'live', [{ ...agent('kite', 'main'), name: 'Kite' }]);
+    mockRoster = [
+      computer('live', 'codex', 'Codex'), computer('second', 'claude-code', 'Claude Code'),
+      { ...base, connection: { ...base.connection, label: 'OpenClaw' } },
+    ];
+    mockConnections = snapshot({ roster: mockRoster });
+    const view = render(<RosterScreen {...props({ isPro: true })} />);
+    const text = (host: string, key: string) =>
+      view.getByTestId('roster-row-chat:' + JSON.stringify([host, 'main', key])).props.accessibilityLabel as string;
+    expect(text('live', 'one')).toContain('Market notes, #1 · Codex, Market · West,');
+    expect(text('live', 'two')).toContain('Market notes, #2 · Codex, Market · West,');
+    expect(text('live', 'one').match(/Codex/g)).toHaveLength(1);
+    expect(text('second', 'one').match(/Claude Code/g)).toHaveLength(1);
+    expect(text('kite', 'agent:main:main').match(/OpenClaw/g)).toHaveLength(1);
+    expect(text('live', 'one')).not.toContain('/private');
+    fireEvent.press(view.getByTestId('inbox-sources'));
+    expect(view.getAllByText('Market · West · Codex')).toHaveLength(2);
+    expect(text('live', 'two').match(/Codex/g)).toHaveLength(1);
+  });
+
   it.each(['light', 'dark'] as const)('opens the exact recent chat, filters without reading and keeps the Agents route (%s)', scheme => {
     mockTheme = { scheme, colors: scheme === 'light' ? lightColors : darkColors };
     const base = group('live');

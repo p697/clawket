@@ -448,8 +448,8 @@ describe('Chats across computers', () => {
         task('gone', { archived: true }), other, task('foreign', { agentId: 'other' })]),
       source('two', [other], true),
     ], options);
-    expect(inbox.chats.map(item => [item.context, item.connectionId, item.sessionKey])).toEqual([
-      ['Project A · two', 'two', 'shared'], ['Project A · one', 'one', 'shared'],
+    expect(inbox.chats.map(item => [item.sourceNames, item.connectionId, item.sessionKey])).toEqual([
+      [['Project A', 'two'], 'two', 'shared'], [['Project A', 'one'], 'one', 'shared'],
     ]);
     expect(inbox.chats[0]).toMatchObject({ cached: true, attention: null, working: false, unreadCount: 0 });
     expect(inbox.updates.map(item => item.connectionId)).toEqual(['one']);

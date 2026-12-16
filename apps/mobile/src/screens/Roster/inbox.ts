@@ -1,6 +1,6 @@
 import { getGatewayBackendDescriptor, HUMAN_SESSION_KINDS, sessionActivityAt, type SessionDescriptor } from '@clawket/agent-protocol';
 import type { ConnectionRuntimeSnapshot, RosterConnectionGroup, WatchedConnection } from '../../connection';
-import { conversationSource, isFreeConversation } from '../../utils/session-preview';
+import { conversationSourceNames, isFreeConversation } from '../../utils/session-preview';
 import { recipientLabels } from '../../chat/recipientLabels';
 import { sessionProjectLabels } from '../../chat/projectLabels';
 import { quoteSource } from '../../chat/messageQuote';
@@ -124,7 +124,7 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
         const attention = live && actionable(session, support ?? options) ? session.attention : null;
         const canCompose = live && allowed === true && agent.connectionId === connection.id
           && (support ?? options).chat === true;
-        const context = conversationSource({
+        const sourceNames = conversationSourceNames({
           project: session.project && (projects?.get(session.project.id)?.text ?? session.project.name),
           agent: agent.name, connection: connection.label, showAgent: !primary,
         });
@@ -133,7 +133,7 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
           agentId: agent.agentId, sessionKey: session.key, sessionKind: session.kind,
           name, avatarName: agent.name, emoji: agent.emoji, avatarUrl: agent.avatarUrl,
           agentNumber: agentNumber(connection.id, agent.agentId),
-          context, connectionLabel: connection.label.trim(),
+          sourceNames, connectionLabel: connection.label.trim(),
           sessionPinned: session.allowedActions.pin && pins.has(session.key),
           preview: session.preview, lastActivityAt: sessionActivityAt(session),
           syncedAt: cached ? syncedAt : null, unreadCount: !locked && unread.has(session.key) ? 1 : 0,

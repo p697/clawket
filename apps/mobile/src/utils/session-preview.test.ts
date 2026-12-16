@@ -1,5 +1,5 @@
 import type { UiMessage } from '../types/chat';
-import { conversationSource, isFreeConversation, isMainConversation, projectSessionPreview } from './session-preview';
+import { conversationSource, conversationSourceNames, isFreeConversation, isMainConversation, projectSessionPreview } from './session-preview';
 
 const body = (id: string, role: UiMessage['role'] = 'assistant'): UiMessage => ({ id, role, text: id });
 
@@ -11,6 +11,8 @@ describe('session preview policy', () => {
     expect(conversationSource({ ...input, project: ' Park ' })).toBe('Park · Studio');
     expect(conversationSource({ ...input, project: 'Studio' })).toBe('Studio');
     expect(conversationSource({ ...input, connection: '' })).toBe('Kite');
+    expect(conversationSourceNames({ ...input, project: 'Market · West' })).toEqual(['Market · West', 'Studio']);
+    expect(conversationSourceNames({ ...input, project: 'Studio' })).toEqual(['Studio']);
   });
 
   it.each([
