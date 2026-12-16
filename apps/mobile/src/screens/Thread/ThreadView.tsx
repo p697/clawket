@@ -44,7 +44,6 @@ import { EnrichedMarkdownText, type TextContextMenuItem } from 'react-native-enr
 import Animated, {
   Easing,
   FadeIn,
-  FadeOut,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -78,7 +77,7 @@ import { ChatPresentationProvider, useChatPresentation, useChatSurfaces, useConv
 import { ModelIcon } from '../../components/chat/ModelIcon';
 import { ChatMessageIdentity } from '../../components/chat/ChatMessageIdentity';
 import { MessageAttachmentAlbum } from '../../components/chat/MessageAttachmentAlbum';
-import { MessageEntrance } from '../../components/chat/MessageEntrance';
+import { MessageEntrance, type MessageEntranceMotion } from '../../components/chat/MessageEntrance';
 import { MessageMeta, messageMetaSpacer } from '../../components/chat/MessageMeta';
 import { UserMessageDisclosureProvider, UserMessageText } from '../../components/chat/UserMessageText';
 import { ChatBackgroundLayer } from '../../components/chat/ChatBackgroundLayer';
@@ -225,10 +224,17 @@ const INITIAL_SCROLL_TO_END = { viewOffset: 1_000_000 } as const;
 const TIMELINE_PLACEMENT_TIMEOUT_MS = 320;
 /** Placed saved history fades in rather than appearing at once on an empty conversation. */
 const TIMELINE_REVEAL_TIMING = { duration: Motion.duration.normal, easing: Easing.out(Easing.quad) };
-const EMPTY_HINT_EXIT = FadeOut.duration(Motion.duration.fast);
 const getTimelineRowKey = (row: ThreadTimelineRow): string => row.key;
 const getTimelineRowType = (row: ThreadTimelineRow): string => row.type;
 const HISTORY_ANCHOR_POSITION = { disabled: true } as const;
+
+function renderTimelineDate(row: Extract<ThreadTimelineRow, { type: 'date' }>) {
+  return (
+    <View style={[stylesStatic.timeSeparator, rowGapStyles[row.gapAbove]]}>
+      <ServicePill testID={`thread-${row.key}`} emphasis label={row.label} />
+    </View>
+  );
+}
 
 function areMessageStatusesEqual(
   left: ReadonlyMap<string, UserMessageStatus>,
@@ -756,7 +762,7 @@ export function ThreadView({
   // Whether the previous render showed this session as an authoritative empty
   // conversation: its first message then enters like any later one.
   const emptyConversationRef = useRef(false);
-  const { claimEntrance, isEntrancePending } = useThreadMessageEntrance(timelineMessages, sessionKey, emptyConversationRef.current);
+  const { entranceIds, claimEntrance, isEntrancePending } = useThreadMessageEntrance(timelineMessages, sessionKey, emptyConversationRef.current);
   emptyConversationRef.current = state.kind === 'empty';
   const runEntranceKeys = useMemo(() => runCards.map((run) => `run:${run.kind}:${run.id}`), [runCards]);
   const runEntrance = useThreadRunEntrance(runEntranceKeys, sessionKey, state.kind === 'ready');
@@ -880,8 +886,16 @@ export function ThreadView({
   // Unchanged rows keep their objects: a streamed chunk re-renders the reply
   // that grew, not every visible cell.
   const stableRowsRef = useRef<ReadonlyArray<ThreadTimelineRow>>(EMPTY_TIMELINE_ROWS);
-  const timelineItems = stabilizeThreadRows(stableRowsRef.current, rhythmRows);
-  stableRowsRef.current = timelineItems;
+  const rows = stabilizeThreadRows(stableRowsRef.current, rhythmRows);
+  stableRowsRef.current = rows;
+  // An empty list has never measured a date cell. Its provisional height can
+  // put the first send far below its final position for several frames. Lay
+  // that date out in the scroll header, before the first virtualized row.
+  // Keep it there across receipts and keyboard changes, until older rows load.
+  const afterDate = rows[1]?.type === 'message' ? rows[1].message : undefined;
+  const openingDate = rows[0]?.type === 'date' && afterDate?.role === 'user'
+    && !isIncomingParticipant(afterDate) && entranceIds.has(renderKeyOf(afterDate)) ? rows[0] : undefined;
+  const timelineItems = useMemo(() => openingDate ? rows.slice(1) : rows, [openingDate, rows]);
   const [outlineScope, setOutlineScope] = useState<string>();
   const [lastFind, setLastFind] = useState<{ scope: string; term: string }>();
   const canReadOutline = useMemo(() => !locked && !sessionPreview && state.kind === 'ready' && hasChatOutline(timelineItems),
@@ -1392,7 +1406,7 @@ export function ThreadView({
   // a row that will move starts from its first frame and a played row never hides.
   const { claimEntrance: claimRunEntrance, isEntrancePending: isRunEntrancePending } = runEntrance;
   const renderMessage = useCallback(
-    ({ item, target }: ListRenderItemInfo<ThreadTimelineRow>) => {
+    ({ item, target, index }: ListRenderItemInfo<ThreadTimelineRow>) => {
       if (item.type === 'receipt') {
         return (
           <ThreadReceiptTimelineItem
@@ -1403,13 +1417,7 @@ export function ThreadView({
           />
         );
       }
-      if (item.type === 'date') {
-        return (
-          <View style={[stylesStatic.timeSeparator, rowGapStyles[item.gapAbove]]}>
-            <ServicePill testID={`thread-${item.key}`} emphasis label={item.label} />
-          </View>
-        );
-      }
+      if (item.type === 'date') return renderTimelineDate(item);
       if (item.type === 'cron') {
         // The digest slides in when it first appears while reading; a later
         // result joins it as one more line.
@@ -1455,9 +1463,12 @@ export function ThreadView({
           />
         );
       }
+      // Only the user's message takes a send flight; channel participants arrive.
+      const outgoing = item.message.role === 'user' && !isIncomingParticipant(item.message);
       return (
         <ThreadMessageTimelineItem
           message={item.message}
+          entranceMotion={outgoing ? (index === 0 ? 'opening' : 'sent') : 'reply'}
           find={target === 'Cell' && item.key === mark?.messageKey ? mark : undefined}
           gapAbove={item.gapAbove}
           joinsOlder={item.joinsOlder}
@@ -1580,7 +1591,7 @@ export function ThreadView({
   historyPagingBusyRef.current = historyPaging.loading;
   historyDragRef.current = historyPaging.beginDrag;
   const canPageHistory = !previewUpgrade && Boolean(onLoadMoreHistory || historyPaging.failed || historyPaging.loading);
-  const timelineHeader = useMemo(() => (previewUpgrade ? <SessionPreviewNotice onUpgrade={previewUpgrade} /> : canPageHistory ? (
+  const historyControls = useMemo(() => (previewUpgrade ? <SessionPreviewNotice onUpgrade={previewUpgrade} /> : canPageHistory ? (
     <View style={styles.historyControl}>
       {historyPaging.failed && !historyPaging.loading ? (
         <Text style={styles.historyErrorCaption} accessibilityLiveRegion="polite">
@@ -1598,6 +1609,9 @@ export function ThreadView({
       />
     </View>
   ) : null), [canPageHistory, copy.loadingHistory, copy.retry, historyPaging.failed, historyPaging.loading, historyPaging.manual, previewUpgrade, styles.historyControl, styles.historyErrorCaption, t, testID]);
+  const timelineHeader = useMemo(() => openingDate
+    ? <>{historyControls}{renderTimelineDate(openingDate)}</>
+    : historyControls, [historyControls, openingDate]);
   // Android wraps the native scroll view when a RefreshControl is present.
   // Removing it on the last page replaces that host under the loaded list,
   // losing its offset and leaving UI-thread listeners bound to the old host.
@@ -1764,18 +1778,17 @@ export function ThreadView({
                 ListFooterComponent={timelineFooter}
                 ListHeaderComponent={timelineHeader}
               />
-              {state.kind === 'empty' && timelineItems.length === 0 ? (
-                <Animated.View
+              {state.kind === 'empty' && timelineItems.length === 0 && !sendInFlight && !isRunning ? (
+                <View
                   testID={`${testID}-empty`}
                   pointerEvents={starter ? 'box-none' : 'none'}
-                  exiting={reduceMotion ? undefined : EMPTY_HINT_EXIT}
                   style={[styles.emptyHint, { paddingTop: timelineTopClearance }]}
                 >
                   {starter ? (
                     <ThreadStarters key={historyScope ?? sessionKey} onChoose={starter}
                       fallback={copy.formatEmpty(agentName)} wallpaper={wallpaperActive} />
                   ) : <ServicePill label={copy.formatEmpty(agentName)} numberOfLines={3} />}
-                </Animated.View>
+                </View>
               ) : null}
             </>
           )}
@@ -2231,6 +2244,7 @@ type ThreadMessageTimelineItemProps = Readonly<{
   onSendDetails?: () => void;
   /** Plays the row's entrance once; latched per message id inside the row. */
   animateEntrance: boolean;
+  entranceMotion: MessageEntranceMotion;
   claimEntrance: (key: string) => boolean;
   onOpenAttachments?: (message: UiMessage, index?: number) => void;
   onLongPress?: (
@@ -2272,6 +2286,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
   receiptScope,
   onSendDetails,
   animateEntrance,
+  entranceMotion,
   claimEntrance,
   onOpenAttachments,
   onLongPress,
@@ -2392,7 +2407,7 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
         animationKey={message.renderKey ?? message.id}
         animate={animateEntrance}
         claimEntrance={claimEntrance}
-        motion={message.role === 'user' && !isIncomingParticipant(message) ? 'sent' : 'reply'}
+        motion={entranceMotion}
       >
         {content}
         {status === 'uncertain' ? (
@@ -2951,10 +2966,21 @@ function AssistantBubble({
     () => streamMarkdown(textAnimating ? pacedText : message.text, textAnimating, message.text[pacedText.length]),
     [message.text, pacedText, textAnimating],
   );
+  // Android fades every character from zero when streaming is enabled on
+  // mount. Keep the first visible text readable through unrelated renders;
+  // enabling the flag on the next increment seeds the native tail at its end.
+  const hasWords = !textAnimating || displayText.trim().length > 0;
+  const firstText = useRef<{ key: string; length: number } | null>(null);
+  const hasTail = firstText.current?.key === bubbleKey && displayText.length > firstText.current.length;
+  useLayoutEffect(() => {
+    if (Platform.OS === 'android' && firstText.current?.key !== bubbleKey && hasWords) {
+      firstText.current = { key: bubbleKey, length: displayText.length };
+    }
+  }, [bubbleKey, displayText.length, hasWords]);
 
   // Until the first words show the reply draws nothing: the header and the
   // work dock say the Agent is working (owner decision 2026-10-05).
-  if (textAnimating && !displayText.trim()) return null;
+  if (!hasWords) return null;
   const reading = plainMono && appearance.bubbles.style === 'solid'
     && (startsWithHeading(message.text) || readingReply(displayText));
 
@@ -2982,7 +3008,7 @@ function AssistantBubble({
           selectable={selectable}
           contextMenuItems={contextMenuItems}
           selectionMenuConfig={selectionMenu}
-          streamingAnimation={streamingAnimation}
+          streamingAnimation={streamingAnimation && (Platform.OS !== 'android' || hasTail)}
         />
         {find && !textAnimating ? (
           <MarkdownHit key={JSON.stringify([find.messageKey, find.end])} markdown={displayText} end={find.end}

@@ -1,7 +1,7 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
-import { MessageEntrance } from './MessageEntrance';
-import { Motion } from '../../theme/tokens';
+import { MessageEntrance, type MessageEntranceMotion } from './MessageEntrance';
+import { Motion, Space } from '../../theme/tokens';
 
 let mockReducedMotion = false;
 const mockWrites: number[] = [];
@@ -20,7 +20,7 @@ jest.mock('react-native-reanimated', () => {
     Easing: { out: (value: unknown) => value, cubic: 'cubic', bezier: (...points: number[]) => `bezier(${points.join(',')})` },
   };
 });
-const row = (key: string, animate: boolean, motion: 'sent' | 'reply' = 'sent') => (
+const row = (key: string, animate: boolean, motion: MessageEntranceMotion = 'sent') => (
   <MessageEntrance animationKey={key} animate={animate} motion={motion} testID="row"><></></MessageEntrance>
 );
 const style = (view: ReturnType<typeof render>) => Object.assign({}, ...[view.getByTestId('row').props.style].flat()) as {
@@ -84,6 +84,35 @@ describe('recycled message entrance', () => {
     expect(transform(end).scale).toBe(1);
     expect(transform(end).translateX).toBeCloseTo(0);
     expect(transform(end).translateY).toBeCloseTo(0);
+  });
+
+  it('keeps the opening send readable even if motion stalls or older history appears', () => {
+    mockTiming.mockImplementation(() => 0);
+    const view = render(row('new', true, 'opening'));
+    const start = style(view);
+    expect(start.opacity).toBe(1);
+    expect(transform(start)).toEqual({ translateX: -Space.md, translateY: Space.lg, scale: Motion.send.startScale });
+    expect(mockTiming).toHaveBeenCalledTimes(2);
+    view.rerender(row('new', false, 'sent'));
+    expect(style(view)).toEqual(start);
+    expect(mockTiming).toHaveBeenCalledTimes(2);
+    view.rerender(row('second', true, 'sent'));
+    expect(transform(style(view)).translateY).toBe(Motion.send.offsetY);
+  });
+
+  it.each(['opening', 'reply'] as const)('consumes a still %s under reduced motion without replay', motion => {
+    mockReducedMotion = true;
+    const claim = jest.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    const element = () => <MessageEntrance animationKey="new" animate motion={motion}
+      claimEntrance={claim} testID="row"><></></MessageEntrance>;
+    const view = render(element());
+    expect(style(view).opacity).toBe(1);
+    expect(transform(style(view)).translateY).toBe(0);
+    expect(claim).toHaveBeenCalledWith('new');
+    mockReducedMotion = false;
+    view.rerender(element());
+    expect(mockTiming).not.toHaveBeenCalled();
+    expect(style(view).opacity).toBe(1);
   });
 
   it('does not replay after unmount/remount when the conversation has consumed its entrance', () => {
