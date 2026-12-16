@@ -154,6 +154,8 @@ function ProjectCaption({ item, match }: { item: ProjectItem; match?: string }) 
     </span>
   );
 }
+const creatingIcon = <span className="spin creatingIcon" aria-hidden="true" />;
+
 function ChooseProject({
   agent,
   items,
@@ -161,6 +163,7 @@ function ChooseProject({
   current,
   local,
   back,
+  pending,
   create,
 }: {
   agent: Agent;
@@ -169,9 +172,11 @@ function ChooseProject({
   current?: string;
   local: boolean;
   back?: () => void;
+  pending?: { projectId?: string };
   create: (id?: string) => void;
 }) {
   const [query, edit] = useState('');
+  const inDefault = pending && !pending.projectId;
   const term = query.trim().toLowerCase();
   const match = agent.projects.map((p) => {
     const key = projectKey(agent, p.id);
@@ -200,15 +205,21 @@ function ChooseProject({
         </label>
       )}
       {local && !query.trim() && (
-        <button className="choice" onClick={() => create()}>
-          <MessagesSquare />
+        <button className="choice" aria-busy={inDefault} onClick={() => create()}>
+          {inDefault ? creatingIcon : <MessagesSquare />}
           在默认目录开始对话
         </button>
       )}
       {!match.length && !!query.trim() && <p>没有找到这个项目。</p>}
       {match.map(({ p, item, key }) => (
-        <button className="choice" disabled={!p.available} key={p.id} onClick={() => create(p.id)}>
-          <Folder />
+        <button
+          className="choice"
+          disabled={!p.available}
+          aria-busy={pending?.projectId === p.id || undefined}
+          key={p.id}
+          onClick={() => create(p.id)}
+        >
+          {pending?.projectId === p.id ? creatingIcon : <Folder />}
           <ProjectCaption item={item} match={term} />
           {!p.available ? <small>不可用</small> : key === filter ? <small>筛选中</small> :
             item.ordinal && p.id === current ? <small>当前对话</small> : null}
@@ -313,6 +324,25 @@ function Home({
   const [which, select] = useState('');
   const [error, warn] = useState('');
   const [working, busy] = useState(false);
+  const [creating, markCreation] = useState<{
+    id: string;
+    epoch?: number;
+    projectId?: string;
+    noticeHeight?: number;
+  }>();
+  const errorNotice = useRef<HTMLDivElement>(null);
+  const retryFocus = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (working) return;
+    const button = retryFocus.current;
+    retryFocus.current = null;
+    // A disabled fieldset drops keyboard focus. Leave a later choice alone.
+    if (error && modal === 'create' && button?.isConnected && document.activeElement === document.body)
+      button.focus();
+  }, [working, error, modal]);
+  function creationFor(agent: Agent) {
+    return creating?.id === agent.id && creating.epoch === agent.epoch ? creating : undefined;
+  }
   // Agents this window is starting, the current one first.
   const [starting, queueStarts] = useState<string[]>([]);
   const [batch, startBatch] = useState<string[]>();
@@ -550,7 +580,8 @@ function Home({
   const openedFor = useRef('');
   const statusRows = modal === statusPanel && openedFor.current === access ? statusChoices(cat, labelRows) : [];
   const expiredList =
-    (modal === 'attention' && !statusRows.length) || (modal === 'issues' && statusRows.length < 2);
+    (modal === 'attention' && !statusRows.length) || (modal === 'issues' && statusRows.length < 2) ||
+    (modal === 'create' && (!canCompose || openedFor.current !== access));
   useEffect(() => {
     if (expiredList) close();
   }, [expiredList]);
@@ -642,6 +673,8 @@ function Home({
   }
   function close() {
     navigation.current++;
+    markCreation(undefined);
+    retryFocus.current = null;
     firstRecipient.current = '';
     searchOthers('');
     transfer(undefined);
@@ -665,6 +698,7 @@ function Home({
     } catch (e) {
       warn(e instanceof Failure ? e.message : '连接暂时不可用，请重新检查。');
     } finally {
+      markCreation(undefined);
       busy(false);
     }
   }
@@ -750,7 +784,15 @@ function Home({
     if (!agent) return;
     void run(async () => {
       const intent = navigation.current;
+      if (modal === 'create') {
+        // On retry, replace the previous error in its existing space.
+        markCreation({ id: agent.id, epoch: agent.epoch, projectId, noticeHeight: errorNotice.current?.offsetHeight });
+        const target = document.activeElement;
+        if (target instanceof HTMLButtonElement && target.matches(':focus-visible')) retryFocus.current = target;
+      }
       const created = await api<Thread>('create', { id: agent.id, epoch: agent.epoch, projectId });
+      // The write succeeded. A slow roster refresh is not a reason to create it again.
+      retryFocus.current = null;
       const next = await refresh(true);
       if (intent !== navigation.current) return;
       if (!next.agents.find((a) => a.id === created.id)?.sessions.some((t) => t.key === created.key))
@@ -997,7 +1039,7 @@ function Home({
   const shareable = writableSources.find((t) => identity(t) === destination);
   const validSelection = shareable && more.every((k) => writableSources.some((t) => identity(t) === k));
   const warning = error && (
-    <div className="notice" role="alert">
+    <div ref={errorNotice} className="notice" role="alert">
       {error}
     </div>
   );
@@ -2029,6 +2071,7 @@ function Home({
               <ChooseProject
                 key={chosen.id}
                 agent={chosen}
+                pending={creationFor(chosen)}
                 items={projectItems(visibleProjects, lookup, labels, chosen)}
                 filter={project}
                 current={thread?.id === chosen.id ? thread.project?.id : undefined}
@@ -2055,9 +2098,10 @@ function Home({
                       <button
                         className="link"
                         aria-label={t.title + ' 另开会话'}
+                        aria-busy={!!creationFor(lookup(t)) || undefined}
                         onClick={() => create(undefined, lookup(t))}
                       >
-                        另开会话
+                        {creationFor(lookup(t)) ? '创建中…' : '另开会话'}
                       </button>
                     )}
                   </div>
@@ -2077,6 +2121,7 @@ function Home({
                     className="choice"
                     key={a.id}
                     disabled={offline}
+                    aria-busy={!!creationFor(a) || undefined}
                     onClick={() => startChat(a)}
                   >
                     <span aria-hidden="true"><Avatar agent={a} /></span>
@@ -2084,7 +2129,7 @@ function Home({
                       <bdi>{contacts.get(a.id)!.label}</bdi>
                       <small>{a.projects.length ? '选择项目' : '开始新对话'}</small>
                     </span>
-                    {a.projects.length ? <ChevronRight /> : <Plus />}
+                    {creationFor(a) ? creatingIcon : a.projects.length ? <ChevronRight /> : <Plus />}
                   </button>
                 ))}
               </>
@@ -2114,7 +2159,16 @@ function Home({
               ) : <p role="status">来源对话已断开或更换，请重新选择消息。</p>
             )}
           </fieldset>
-          {working && !queue.length && <p className="note">正在处理…</p>}
+          {modal === 'create' && (
+            <span
+              role="status"
+              className={creating?.noticeHeight ? 'notice creatingAgain' : 'creationStatus'}
+              style={{ minHeight: creating?.noticeHeight }}
+            >
+              {creating && '正在创建对话…'}
+            </span>
+          )}
+          {working && !creating && !queue.length && <p className="note">正在处理…</p>}
           {warning}
         </Popup>
       )}

@@ -177,6 +177,83 @@ it('opens existing history on the first connection', async () => {
   expect(get('#chat-title')?.textContent).toBe('出行');
 });
 
+it.each([
+  { label: '印刷', selector: 'dialog button.choice:has(.projectCaption)', projectId: 'print' },
+  { label: '在默认目录开始对话', selector: 'dialog button.choice', projectId: undefined },
+])('shows progress only in the selected $label row until a retry', async ({ label, selector, projectId }) => {
+  await render([current]);
+  await click('.composeButton');
+  let reject!: () => void;
+  link.api.mockReturnValueOnce(new Promise((_, fail) => { reject = () => fail(new Error()); }));
+  const selected = get(selector)!;
+  expect(selected.textContent).toContain(label);
+  selected.focus();
+  await click(selector);
+  expect(get('dialog button[aria-busy=true]')).toBe(selected);
+  expect(document.querySelectorAll('dialog .spin')).toHaveLength(1);
+  expect(get('dialog [role=status]')?.textContent).toContain('正在创建对话');
+  expect(get('dialog .note')).toBeNull();
+  expect(selected.matches(':disabled')).toBe(true);
+  expect(link.api).toHaveBeenCalledExactlyOnceWith('create', { id: current.id, epoch: current.epoch, projectId });
+  const close = get('dialog [aria-label="关闭"]')!;
+  // jsdom ignores blur() on disabled controls. Use the enabled close
+  // button to model the browser moving focus to the body.
+  close.focus();
+  if (!projectId) close.blur();
+  expect(document.activeElement).toBe(projectId ? close : document.body);
+  await act(async () => reject());
+  expect(document.activeElement).toBe(projectId ? close : selected);
+  expect(get('dialog [role=alert]')).not.toBeNull();
+  expect(selected.matches(':disabled')).toBe(false);
+  expect(get('dialog .spin')).toBeNull();
+  expect(link.api).toHaveBeenCalledTimes(1);
+  link.api.mockResolvedValueOnce(current.sessions[1]);
+  await click(selector);
+  expect(link.api).toHaveBeenCalledTimes(2);
+  expect(get('dialog')).toBeNull();
+  expect(get('#chat-title')?.textContent).toBe('预算');
+});
+
+it('does not focus creation again when the new conversation has not reached the roster yet', async () => {
+  await render([current]);
+  await click('.composeButton');
+  let acknowledge!: () => void;
+  link.api.mockReturnValueOnce(new Promise(resolve => {
+    acknowledge = () => resolve({ id: current.id, key: 'not-yet-listed' });
+  }));
+  const selector = 'dialog button.choice:has(.projectCaption)';
+  const selected = get(selector)!;
+  selected.focus();
+  await click(selector);
+  const close = get('dialog [aria-label="关闭"]')!;
+  close.focus();
+  close.blur();
+  expect(document.activeElement).toBe(document.body);
+  await act(async () => acknowledge());
+  expect(get('dialog [role=alert]')?.textContent).toContain('已创建');
+  expect(document.activeElement).not.toBe(selected);
+  expect(link.api).toHaveBeenCalledTimes(1);
+});
+
+it('drops an open project choice on loss of the writable computer grant', async () => {
+  const visit = { local: false, computer: true, write: true };
+  await render([current], visit);
+  const original = get('#chat-title')?.textContent;
+  expect(original).toBe('出行');
+  await click('.composeButton');
+  expect(get('dialog')?.textContent).not.toContain('默认目录');
+  let finish!: () => void;
+  link.api.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve(current.sessions[1]); }));
+  await click('dialog button.choice:has(.projectCaption)');
+  expect(get('dialog .spin')).not.toBeNull();
+  await render([current], { ...visit, write: false });
+  expect(get('dialog')).toBeNull();
+  expect(get('.composeButton')).toBeNull();
+  await act(async () => finish());
+  expect(get('#chat-title')?.textContent).toBe(original);
+  expect(link.api).toHaveBeenCalledTimes(1);
+});
+
 it('offers no start for a first connection without permission to create', async () => {
   await connectFirst({ ...claude, create: false });
   expect(get('.firstStep button.primary, dialog')).toBeNull();
