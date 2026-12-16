@@ -168,6 +168,25 @@
 .chatFind button:disabled {
   opacity: 0.32;
 }
+@media (max-height: 420px) {
+  /* The browser header still identifies the read-only grant. Keep space
+     for the selected line without hiding a draft, warning or action. */
+  .guest .chatMain:has(.chatFind) .composer:has(> .readOnlyAccess:only-child) {
+    display: none;
+  }
+  .chatMain:has(.chatFind) .timelineWrap::before {
+    height: 6px;
+  }
+}
+@media (max-height: 320px) {
+  .guest:has(.chatFind) > .browser {
+    padding-block: max(2px, env(safe-area-inset-top)) 3px;
+  }
+  .guest .chatbar:has(.chatFind) {
+    padding-block: 1px;
+    row-gap: 0;
+  }
+}
 .chatMain .bubble::highlight(ck-match) {
   background-color: color-mix(in srgb, var(--ink) 18%, var(--bg));
   color: var(--ink);

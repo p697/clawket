@@ -338,9 +338,14 @@ export function Conversation({
   const resume = useRef(scrolls.get(key));
   const readEnd = useRef(resume.current?.end);
   const [away, setAway] = useState(!stick.current);
+  const findTarget = useRef<Range | undefined>(undefined);
+  const releaseMatch = () => {
+    findTarget.current = undefined;
+  };
   const bottom = () => {
     const area = list.current;
     if (!area) return;
+    releaseMatch();
     area.scrollTop = area.scrollHeight;
     scroll.position(area);
     stick.current = true;
@@ -366,10 +371,10 @@ export function Conversation({
       setAway(!following(area));
     });
   }
-  const firstFindJump = useRef<Range | undefined>(undefined);
   function locate(range: Range) {
     const area = list.current;
     if (!area?.clientHeight || !area.contains(range.startContainer)) return;
+    findTarget.current = range;
     // Center the words themselves, including inside wide code and table cells.
     const part = range.startContainer.parentElement?.closest<HTMLElement>('pre,.table');
     const start = () => range.getClientRects()[0] ?? range.getBoundingClientRect();
@@ -389,20 +394,12 @@ export function Conversation({
     }
     const rect = start();
     area.scrollTop +=
-      rect.top - area.getBoundingClientRect().top - Math.max(20, (area.clientHeight - rect.height) / 2);
+      rect.top - area.getBoundingClientRect().top - Math.max(0, (area.clientHeight - rect.height) / 2);
     resume.current = undefined;
     scroll.position(area);
     stick.current = area.scrollHeight - area.clientHeight - area.scrollTop <= 1;
-    if (!away && !stick.current) firstFindJump.current = range;
     setAway(!stick.current);
   }
-  // The first jump can add the return button below the scroll area. Center
-  // once in the remaining space, without tracking later manual scrolling.
-  useLayoutEffect(() => {
-    const range = firstFindJump.current;
-    firstFindJump.current = undefined;
-    if (away && range && finding !== undefined) locate(range);
-  }, [away]);
   function endFind() {
     find(undefined);
     const focus = returnFocus.current;
@@ -636,7 +633,15 @@ export function Conversation({
       }
       scroll.position(area);
     };
-    const resize = new ResizeObserver(follow);
+    // Rotation, a keyboard or the return button can move the only hit out of
+    // sight. Reposition on viewport changes only, until the reader moves on.
+    const resize = new ResizeObserver(() => {
+      const target = findTarget.current;
+      if (target && area.clientHeight && area.contains(target.startContainer)) {
+        visible = true;
+        locate(target);
+      } else follow();
+    });
     resize.observe(area);
     area.addEventListener('load', follow, true);
     area.addEventListener(tableLayout, follow);
@@ -1217,7 +1222,7 @@ export function Conversation({
           </button>
         </HeaderTools>
         {finding !== undefined && list.current && (
-          <ChatFind area={list.current} initial={finding} locate={locate} close={endFind} />
+          <ChatFind area={list.current} initial={finding} locate={locate} release={releaseMatch} close={endFind} />
         )}
       </header>
       <div className="timelineWrap">
@@ -1227,6 +1232,8 @@ export function Conversation({
           aria-label="聊天记录"
           tabIndex={0}
           ref={list}
+          onWheel={releaseMatch}
+          onTouchMove={releaseMatch}
           onClickCapture={(e) => {
             if (!stick.current || !(e.target instanceof Element) || !e.target.closest('summary')) return;
             const previous = list.current?.scrollHeight ?? 0;
@@ -1245,6 +1252,7 @@ export function Conversation({
               scroll.position(a);
               return;
             }
+            releaseMatch();
             resume.current = undefined;
             const edge = scroll.move(a);
             stick.current = following(a) && edge !== 'older';
@@ -1467,7 +1475,7 @@ export function Conversation({
         )}
         {!canWrite ? (
           local && t.canStartMain ? null : (
-            <div className="note">
+            <div className={write ? 'note' : 'note readOnlyAccess'}>
               {!write
                 ? '本次网页访问为只读'
                 : t.reason === 'in_use'
