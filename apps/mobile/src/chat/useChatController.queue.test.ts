@@ -1500,6 +1500,213 @@ describe('useChatController message queue', () => {
     expect(result.current.canSendQueuedNow).toBe(false);
   });
 
+  it('does not reopen an earlier paused message just because the user submits a fresh draft', async () => {
+    const { result, adapter } = renderController();
+    jest.setSystemTime(Date.now() + 4_000);
+    adapter.probe.mockResolvedValueOnce(false);
+    await typeAndSend(result, 'Bring a map.');
+    expect(result.current.queueHeld).toBe(true);
+    await typeAndSend(result, 'Pack water.');
+    expect(adapter.prompt).not.toHaveBeenCalled();
+    expect(result.current.queueHeld).toBe(true);
+    expect(result.current.queuedMessages.map(message => message.text)).toEqual(['Bring a map.']);
+    expect(result.current.input).toBe('Pack water.');
+  });
+
+  it.each(['openclaw', 'hermes'] as const)('%s keeps dictation and attachments intact until one explicit approval', async backend => {
+    const { result, adapter, handlers } = renderController(backend);
+    const oldFile = { uri: 'file:///old.png', mimeType: 'image/png', base64: 'AAAA' };
+    const newFile = { uri: 'file:///new.png', mimeType: 'image/png', base64: 'BBBB' };
+    jest.setSystemTime(Date.now() + 4_000);
+    adapter.probe.mockResolvedValueOnce(false);
+    imagePickerMock.pendingImages = [oldFile];
+    await typeAndSend(result, 'First');
+    imagePickerMock.pendingImages = [newFile];
+    act(() => result.current.setInput('Second'));
+    act(() => {
+      result.current.setInput('Second voice note');
+      result.current.onSend('Second voice note');
+    });
+    const first = result.current.queueReview!;
+    expect(first.rows).toEqual([
+      { text: 'Second voice note', images: [newFile], paused: false },
+      { text: 'First', images: [oldFile], paused: true },
+    ]);
+    act(() => first.cancel());
+    expect(result.current.queueReview).toBeNull();
+    expect(result.current.input).toBe('Second voice note');
+    expect(imagePickerMock.pendingImages).toEqual([newFile]);
+    expect(result.current.queuedMessages[0].images).toEqual([oldFile]);
+    act(() => result.current.onSend());
+    const second = result.current.queueReview!;
+    act(() => { first.confirm(); first.cancel(); });
+    expect(result.current.queueReview).toBe(second);
+    expect(adapter.prompt).not.toHaveBeenCalled();
+    await act(async () => { second.confirm(); second.confirm(); });
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'Second voice note' }));
+    expect(result.current.input).toBe('');
+    expect(imagePickerMock.pendingImages).toEqual([]);
+    finishRun(handlers, 'run-1');
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(2);
+    expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'First' }));
+  });
+
+  it('keeps the next message behind paused work if the current run is still active', async () => {
+    const { result, adapter, handlers } = renderController();
+    await typeAndSend(result, 'Working');
+    await typeAndSend(result, 'Earlier');
+    expect(result.current.queueReview).toBeNull();
+    act(() => result.current.abortCurrentRun());
+    expect(result.current.isSending).toBe(true);
+    await typeAndSend(result, 'Next');
+    const review = result.current.queueReview!;
+    expect(review.rows.map(row => row.text)).toEqual(['Earlier', 'Next']);
+    expect(result.current.input).toBe('Next');
+    expect(result.current.queuedMessages).toHaveLength(1);
+    act(() => review.confirm());
+    expect(result.current.queueHeld).toBe(false);
+    expect(result.current.queuedMessages.map(row => row.text)).toEqual(['Earlier', 'Next']);
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    // A later stop still has priority over an earlier approval.
+    finishRun(handlers, 'run-1', 'cancelled');
+    await flush();
+    expect(result.current.queueHeld).toBe(true);
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirms the promoted message first and leaves a separate ordinary draft untouched', async () => {
+    const { result, adapter, handlers } = renderController();
+    await typeAndSend(result, 'Working');
+    await typeAndSend(result, 'A');
+    await typeAndSend(result, 'B');
+    act(() => result.current.abortCurrentRun());
+    finishRun(handlers, 'run-1', 'cancelled');
+    await flush();
+    act(() => result.current.setInput('Unrelated draft'));
+    const id = result.current.queuedMessages[1].id;
+    act(() => result.current.sendQueuedMessageNow(id));
+    const review = result.current.queueReview!;
+    expect(review.rows.map(row => row.text)).toEqual(['B', 'A']);
+    expect(review.rows.every(row => row.paused)).toBe(true);
+    expect(result.current.queuedMessages.map(row => row.text)).toEqual(['A', 'B']);
+    act(() => review.cancel());
+    expect(result.current.queueHeld).toBe(true);
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    act(() => result.current.sendQueuedMessageNow(id));
+    await act(async () => { result.current.queueReview!.confirm(); });
+    await flush();
+    expect(result.current.input).toBe('Unrelated draft');
+    expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'B' }));
+    finishRun(handlers, 'run-2');
+    await flush();
+    expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'A' }));
+  });
+
+  it('requires a fresh review after leaving the app and after a live recipient is revoked', async () => {
+    const adapter = createAdapter();
+    const subscribers = new Set<(state: AppStateStatus) => void>();
+    const listen = jest.mocked(AppState.addEventListener);
+    const original = listen.getMockImplementation()!;
+    listen.mockImplementation((_event, handler) => {
+      subscribers.add(handler);
+      return { remove: () => { subscribers.delete(handler); } };
+    });
+    let allowed = true;
+    const { result, unmount } = renderHook(() => useChatController({
+      adapter: adapter as any, queueReviewAccess: () => allowed,
+    }));
+    try {
+      act(() => latestAdapterHandlers().onState?.('ready'));
+      jest.setSystemTime(Date.now() + 4_000);
+      adapter.probe.mockResolvedValueOnce(false);
+      await typeAndSend(result, 'Held');
+      await typeAndSend(result, 'Next');
+      const first = result.current.queueReview!;
+      expect(first.rows).toHaveLength(2);
+      act(() => {
+        subscribers.forEach(listener => listener('background'));
+        subscribers.forEach(listener => listener('active'));
+        first.confirm();
+      });
+      expect(result.current.queueReview).toBeNull();
+      expect(result.current.sendFailure).toBe('Review the conversation and messages again before sending.');
+      expect(result.current.input).toBe('Next');
+      act(() => result.current.onSend());
+      const second = result.current.queueReview!;
+      allowed = false;
+      act(() => second.confirm());
+      allowed = true;
+      act(() => second.confirm());
+      expect(result.current.queueReview).toBeNull();
+      expect(result.current.queueHeld).toBe(true);
+      expect(result.current.input).toBe('Next');
+      expect(adapter.prompt).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      listen.mockImplementation(original);
+    }
+  });
+
+  it.each(['draft', 'photos', 'queue', 'route', 'adapter', 'permission', 'blur', 'disconnect'] as const)(
+    'retires a confirmation after a change to %s, even if the old state comes back',
+    async change => {
+      const original = createAdapter();
+      const { result, rerender } = renderHook(({ adapter, readOnly }: { adapter: typeof original; readOnly: boolean }) => useChatController({
+        adapter: adapter as any, readOnly,
+      }), { initialProps: { adapter: original, readOnly: false } });
+      act(() => latestAdapterHandlers().onState?.('ready'));
+      jest.setSystemTime(Date.now() + 4_000);
+      original.probe.mockResolvedValueOnce(false);
+      await typeAndSend(result, 'Held');
+      await typeAndSend(result, 'Unsent');
+      const review = result.current.queueReview!;
+      expect(review.rows).toHaveLength(2);
+      const other = createAdapter();
+      const render = (adapter = original, readOnly = false) => rerender({ adapter, readOnly });
+      if (change === 'draft') {
+        act(() => { result.current.setInput('Edited'); review.confirm(); });
+        expect(result.current.input).toBe('Edited');
+      } else if (change === 'photos') {
+        imagePickerMock.pendingImages = [{ uri: 'file:///new.png', mimeType: 'image/png', base64: 'BBBB' }];
+        render();
+        expect(result.current.pendingImages).toHaveLength(1);
+      } else if (change === 'queue') {
+        act(() => {
+          result.current.removeQueuedMessage(result.current.queuedMessages[0].id);
+          review.confirm();
+        });
+      } else if (change === 'route') {
+        historyMock.sessionKey = 'agent:main:other';
+        render();
+        historyMock.sessionKey = SESSION_KEY;
+        render();
+      } else if (change === 'adapter') {
+        render(other);
+        render();
+      } else if (change === 'permission') {
+        render(original, true);
+        render();
+      } else if (change === 'blur') {
+        jest.mocked(useIsFocused).mockReturnValue(false);
+        render();
+        jest.mocked(useIsFocused).mockReturnValue(true);
+        render();
+      } else {
+        act(() => latestAdapterHandlers().onState?.('reconnecting'));
+        act(() => latestAdapterHandlers().onState?.('ready'));
+      }
+      await flush();
+      expect(result.current.queueReview).toBeNull();
+      act(() => review.confirm());
+      await flush();
+      expect(original.prompt).not.toHaveBeenCalled();
+      expect(other.prompt).not.toHaveBeenCalled();
+    },
+  );
+
   it('pauses the queue after a reply failure and resumes when the user sends again', async () => {
     const { result, adapter, handlers } = renderController();
     await typeAndSend(result, 'first');
@@ -1522,6 +1729,9 @@ describe('useChatController message queue', () => {
 
     // A new message goes out first; the paused item follows on the next turn.
     await typeAndSend(result, 'third');
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    await act(async () => { result.current.queueReview!.confirm(); });
+    await flush();
     expect(adapter.prompt).toHaveBeenCalledTimes(2);
     expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'third' }));
     expect(result.current.queueHeld).toBe(false);

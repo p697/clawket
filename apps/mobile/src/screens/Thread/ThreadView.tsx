@@ -392,7 +392,7 @@ export type ThreadViewProps = Readonly<{
   onOpenModelPicker?: () => void;
   onChangeInput: (value: string) => void;
   onClearInput?: () => void;
-  onSend: () => void;
+  onSend: (beforeAccept: () => void) => void;
   composerRef?: React.Ref<ComposerHandle>;
   onCancel?: () => void;
   onOpenAddMenu?: () => void;
@@ -2035,7 +2035,13 @@ export function ThreadView({
             onChangeText={onChangeInput}
             onClear={onClearInput}
             hasQuotedText={Boolean(quotedReply)}
-            onSend={() => { clearMark(); holdComposerForSend(); setWallpaperDrift((step) => step + 1); onSend(); setExpandedScope(null); }}
+            onSend={() => onSend(() => {
+              // Reviewing a paused message leaves the reader, editor and wallpaper in place.
+              clearMark();
+              holdComposerForSend();
+              setWallpaperDrift((step) => step + 1);
+              setExpandedScope(null);
+            })}
             holdHeight={holdComposerHeight}
             // While the message is still leaving there is no run to stop yet; Stop shows, dimmed.
             onStop={canCancel && (isRunning || !sendInFlight) ? onCancel : undefined}

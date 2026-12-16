@@ -44,6 +44,7 @@ let mockForwardSheet: Record<string, unknown> | null = null;
 let mockConnections: Record<string, unknown>;
 let mockApp: Record<string, unknown>;
 let mockController: Record<string, unknown>;
+let mockReviewAccess: () => boolean;
 const mockShowPaywall = jest.fn(() => true);
 let mockIsPro = true;
 let mockSubscriptionLoading = false;
@@ -119,7 +120,8 @@ jest.mock('../../connection', () => ({
 }));
 
 jest.mock('../../chat/useChatController', () => ({
-  useChatController: () => {
+  useChatController: ({ queueReviewAccess }: { queueReviewAccess: () => boolean }) => {
+    mockReviewAccess = queueReviewAccess;
     mockScopedApp = require('../../contexts/AppContext').useAppContext();
     return mockController;
   },
@@ -326,7 +328,7 @@ describe('ThreadScreen connection container', () => {
     mockController.activeRunId = 'active';
     mockController.onSteer = jest.fn();
     render(<ThreadScreen {...createNavigationProps()} />);
-    act(() => mockThreadViewProps?.onSend?.());
+    act(() => mockThreadViewProps?.onSend(jest.fn()));
     expect(mockRunInputSheetProps?.visible).toBe(true);
     expect(mockRunInputSheetProps?.canSteer).toBe(false);
     expect(mockRunInputSheetProps?.steeringPending).toBe(true);
@@ -334,6 +336,18 @@ describe('ThreadScreen connection container', () => {
     act(() => mockRunInputSheetProps?.onNext());
     expect(mockController.onSend).toHaveBeenCalledTimes(1);
     expect(mockController.onSteer).not.toHaveBeenCalled();
+  });
+
+  it('preserves the editor after choosing Next while another message still needs review', () => {
+    mockController.canChooseRunInput = true;
+    mockController.activeRunId = 'current-run';
+    mockController.queueHeld = true;
+    const accepted = jest.fn();
+    render(<ThreadScreen {...createNavigationProps()} />);
+    act(() => mockThreadViewProps?.onSend(accepted));
+    act(() => mockRunInputSheetProps?.onNext());
+    expect(mockController.onSend).toHaveBeenCalledWith(undefined, accepted);
+    expect(accepted).not.toHaveBeenCalled();
   });
 
   it('dismisses the editing keyboard before presenting the current-or-next chooser without sending', () => {
@@ -346,7 +360,9 @@ describe('ThreadScreen connection container', () => {
     mockController.activeRunId = 'current-run';
     (Keyboard.dismiss as jest.Mock).mockClear();
     render(<ThreadScreen {...props} />);
-    act(() => mockThreadViewProps?.onSend());
+    const beforeAccept = jest.fn();
+    act(() => mockThreadViewProps?.onSend(beforeAccept));
+    expect(beforeAccept).toHaveBeenCalledTimes(1);
     expect(blur).toHaveBeenCalledTimes(1);
     expect(Keyboard.dismiss).toHaveBeenCalledTimes(1);
     expect(mockRunInputSheetProps?.visible).toBe(true);
@@ -409,6 +425,40 @@ describe('ThreadScreen connection container', () => {
     .filter((child): child is React.ReactElement<any> => React.isValidElement(child));
   const readOnlyFooterPart = (testID: string) => readOnlyFooterParts().find(child => child.props.testID === testID);
   const blockedNativeRoster = (sessionKey: string, blocked: Record<string, unknown>) => [{ connection: { id: 'connection-1' }, agents: [{ agent: { agentId: 'atlas', connectionId: 'connection-1', name: 'Atlas' }, sessions: [{ key: sessionKey, source: 'native', ...blocked }] }] }];
+
+  it('checks current access, connection, project and transcript again before a paused send', () => {
+    const props = createNavigationProps();
+    const key = props.route.params.sessionKey;
+    const live = (options: Record<string, unknown> = {}) => blockedNativeRoster(key, {
+      connectionId: 'connection-1', agentId: 'atlas', sessionId: 'event',
+      canContinue: true, project: { id: 'shop', available: true }, ...options,
+    }).map(group => ({ ...group, source: 'live' }));
+    mockConnections = { ...mockConnections, activeConnectionId: 'connection-1', activeState: 'ready',
+      activeAdapter: adapter, roster: live() };
+    let allowed = true;
+    const view = render(<ThreadScreen {...props} canAccessAgent={() => allowed} />);
+    const check = mockReviewAccess;
+    mockRuntime.getSnapshot.mockReturnValue(mockConnections as any);
+    expect(check()).toBe(true);
+    for (const changed of [
+      { activeAdapter: { ...adapter } }, { activeState: 'idle' }, { activeConnectionId: 'other' },
+      { switching: true }, { recovering: true }, { pausedConnectionIds: ['connection-1'] },
+      { roster: [] }, { roster: [...live(), ...live()] }, { roster: live({ archived: true }) },
+      { roster: live({ canContinue: false }) }, { roster: live({ sessionId: 'another' }) },
+      { roster: live({ project: { id: 'other' } }) },
+      { roster: live({ project: { id: 'shop', available: false } }) },
+    ]) {
+      mockRuntime.getSnapshot.mockReturnValue({ ...mockConnections, ...changed } as any);
+      expect(check()).toBe(false);
+    }
+    mockRuntime.getSnapshot.mockReturnValue(mockConnections as any);
+    allowed = false;
+    expect(check()).toBe(false);
+    mockSubscriptionLoading = true;
+    view.rerender(<ThreadScreen {...props} />);
+    expect(mockReviewAccess()).toBe(false);
+    expect(mockController.onSend).not.toHaveBeenCalled();
+  });
 
   it('puts the negotiated desktop queue first while retaining the copy and holder actions', () => {
     const props = createNavigationProps();

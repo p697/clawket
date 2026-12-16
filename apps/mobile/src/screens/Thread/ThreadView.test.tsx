@@ -545,7 +545,7 @@ function createProps(overrides: Partial<ThreadViewProps> = {}): ThreadViewProps 
     onOpenSessionPanel: jest.fn(),
     onOpenSettings: jest.fn(),
     onChangeInput: jest.fn(),
-    onSend: jest.fn(),
+    onSend: jest.fn((beforeAccept: () => void) => beforeAccept()),
     onCancel: jest.fn(),
     onOpenAddMenu: jest.fn(),
     onVoice: jest.fn(),
@@ -5177,6 +5177,17 @@ describe('messenger timeline layout', () => {
     act(() => jest.advanceTimersByTime(400));
     expect(frameOpacity(view)).toBe(1);
     expect(revealFades()).toHaveLength(0);
+  });
+
+  it('keeps the draft layout until a deferred send is accepted', () => {
+    const { Composer } = require('../../components/ui/Composer');
+    const send = jest.fn();
+    const view = render(<ThreadView {...createProps({ input: 'Line one\nLine two', onSend: send })} />);
+    fireEvent.press(view.getByTestId('thread-screen-composer-primary'));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(view.UNSAFE_getByType(Composer).props.holdHeight).toBe(false);
+    act(() => send.mock.calls[0][0]());
+    expect(view.UNSAFE_getByType(Composer).props.holdHeight).toBe(true);
   });
 
   it('holds the composer at the sent draft height until the list lays out the sent row', () => {
