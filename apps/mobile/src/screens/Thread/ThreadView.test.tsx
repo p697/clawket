@@ -2796,7 +2796,7 @@ describe('ThreadView', () => {
     const second: UiMessage = { ...first, id: 'newer' };
     const props = createProps({
       messages: [second, first], input: 'My next draft', heldFailureId: first.id,
-      messageActions: { onCopy: jest.fn(), onToggleFavorite: jest.fn(), onShare: jest.fn() },
+      messageActions: { onCopy: jest.fn(), onToggleFavorite: jest.fn(), onShare: jest.fn(), onForward: jest.fn(), canForward: () => true },
       queuedMessageActions: queue,
       sendFailure: 'Message not sent. Check your connection.', onDismissSendFailure: dismiss,
     });
@@ -2813,8 +2813,9 @@ describe('ThreadView', () => {
     const overlay = view.getByTestId('thread-message-actions');
     expect(row.measureInWindow).toHaveBeenCalledTimes(1);
     expect(overlay.props.selection).toEqual({
-      messageId: first.id, role: 'user', anchor: { x: 0, y: 170, width: 393, height: 90 }, remeasure: expect.any(Function),
+      messageId: first.id, role: 'user', anchor: { x: 0, y: 170, width: 393, height: 90 }, remeasure: expect.any(Function), forwardable: false,
     });
+    expect(overlay.props.onForward).toBeUndefined();
     expect(overlay.props.message).toEqual(first);
     expect(overlay.props.queuedActions).toMatchObject({ editable: true, canSendNow: true });
     const reviewCopy = overlay.props.renderMessage(first, 393);
@@ -2832,8 +2833,9 @@ describe('ThreadView', () => {
     view.rerender(<ThreadView {...props} messages={[second, first]} />);
     fireEvent.press(view.getByTestId('thread-screen-send-error-action'));
     expect(view.getByTestId('thread-message-actions').props.selection).toEqual({
-      messageId: first.id, role: 'user', anchor: null, remeasure: null,
+      messageId: first.id, role: 'user', anchor: null, remeasure: null, forwardable: false,
     });
+    expect(view.getByTestId('thread-message-actions').props.onForward).toBeUndefined();
     expect(row.measureInWindow).toHaveBeenCalledTimes(1);
     act(() => view.getByTestId('thread-message-actions').props.onClosed());
     mockRecycledTimelineMessageId = null;
@@ -2864,7 +2866,8 @@ describe('ThreadView', () => {
     const button = view.getByTestId('thread-held-pic');
     expect(button.props.accessibilityRole).toBe('button');
     expect(button.props.accessibilityLabel).toBe(copy.heldHint);
-    expect(view.getByTestId('thread-meta-pic-status').props.accessible).toBe(false);
+    expect(view.queryByTestId('thread-meta-pic-status')).toBeNull();
+    expect(view.getByTestId('thread-meta-pic-status', { includeHiddenElements: true }).props.accessible).toBe(false);
     expect(view.getByTestId('thread-message-pic').props.accessible).toBe(false);
     fireEvent.press(button);
     expect(view.getByTestId('thread-message-actions').props.selection.messageId).toBe(photo.id);
@@ -2918,7 +2921,8 @@ describe('ThreadView', () => {
       messageActions,
       queuedMessageActions: { ...queuedMessageActions, canSendNow: true },
     })} />);
-    expect(view.getByTestId('thread-meta-usr_2_q1-status').props.accessible).toBe(false);
+    expect(view.queryByTestId('thread-meta-usr_2_q1-status')).toBeNull();
+    expect(view.getByTestId('thread-meta-usr_2_q1-status', { includeHiddenElements: true }).props.accessible).toBe(false);
     expect(view.getByTestId('thread-message-usr_2_q1').props.accessibilityLabel).toBe('Later please');
     expect(view.getByTestId('thread-held-usr_2_q1').props.accessibilityLabel).toBe(copy.heldHint);
     expect(view.getByTestId('thread-held-usr_2_q1')).toHaveTextContent('Not sent · tap to review');

@@ -1328,7 +1328,7 @@ export function ThreadView({
   const handleMessageLongPress = useCallback((
     message: UiMessage,
     anchor: MessageAnchorFrame | null,
-    remeasure: MessageAnchorRemeasure,
+    remeasure: MessageAnchorRemeasure | null,
   ) => {
     if (message.role !== 'assistant' && message.role !== 'user') return;
     // The overlay is a separate window; a live keyboard would cover its menu.
@@ -1414,10 +1414,9 @@ export function ThreadView({
       heldReview.current.open();
       return;
     }
-    Keyboard.dismiss();
     // This specific message may have scrolled offscreen. Open the same
     // review menu without inventing a frame for the lifting animation.
-    setMessageSelection({ messageId: heldTarget.id, role: 'user', anchor: null, remeasure: null });
+    handleMessageLongPress(heldTarget, null, null);
   } : undefined;
   // Rows ask whether their entrance is still to play without claiming it, so
   // a row that will move starts from its first frame and a played row never hides.
