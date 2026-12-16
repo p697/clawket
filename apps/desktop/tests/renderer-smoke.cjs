@@ -636,6 +636,11 @@ if (!process.versions.electron) {
     const inSearch = (key) => script(`window.inbox.dispatchEvent(new KeyboardEvent('keydown', {
       key: ${JSON.stringify(key)}, bubbles: true, cancelable: true
     }))`);
+    const selection = () => script(`(() => {
+      const field = document.querySelector('.composer textarea');
+      return [field.selectionStart, field.selectionEnd, field.selectionDirection];
+    })()`);
+    await script("document.querySelector('.composer textarea').setSelectionRange(1, 5, 'forward')");
     await searchFor(second.title);
     await inSearch('Enter');
     await until("document.activeElement === document.querySelector('.composer textarea:enabled')");
@@ -651,11 +656,13 @@ if (!process.versions.electron) {
       }))`));
       assert.equal(await script('document.activeElement.value'), text);
     }
+    await script("document.activeElement.setSelectionRange(1, 3, 'backward')");
     holdHistory = true;
     await searchFor('keep me');
     await inSearch('Enter');
     await until(() => pendingHistory.length === 1);
     assert.equal(await script("document.querySelector('.composer textarea:disabled').value"), 'keep me');
+    assert.deepEqual(await selection(), [1, 5, 'forward']);
     await searchFor(second.title);
     await inSearch('ArrowDown');
     // ArrowDown selects the first search result. In a background window
@@ -674,8 +681,9 @@ if (!process.versions.electron) {
     await script("document.activeElement.click()");
     await until("document.activeElement === document.querySelector('.composer textarea:enabled')");
     assert.equal(await script('document.activeElement.value'), '見積もり');
+    assert.deepEqual(await selection(), [1, 3, 'backward']);
     assert.equal(sends, 2);
-    console.log('Desktop renderer: delayed history preserves keyboard selection, IME confirmation and both drafts');
+    console.log('Desktop renderer: delayed history preserves keyboard focus, IME confirmation and both draft selections');
 
     // Another conversation needs the owner while the inbox is narrowed to
     // the budget. Opening a request must not displace that search or draft.

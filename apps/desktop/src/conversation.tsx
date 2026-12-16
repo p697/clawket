@@ -98,6 +98,15 @@ import { draftCopy } from '../../mobile/src/chat/draft-copy';
 import { stopNotice, type StopRequest } from '../../mobile/src/chat/stop-request';
 
 const starters = conversationStarters(chatText);
+// A replacement draft, even with identical text, starts a new edit. The
+// position belongs to the existing in-memory object, never a chat address.
+const draftPositions = new WeakMap<Draft, {
+  start: number;
+  end: number;
+  direction: HTMLTextAreaElement['selectionDirection'];
+  top: number;
+}>();
+
 // A textarea can silently discard the end of a paste at maxLength. Check
 // the whole edit first. The browser counts CRLF as one code unit here.
 function fitsPaste(field: HTMLTextAreaElement, text: string) {
@@ -815,6 +824,32 @@ export function Conversation({
   const [startMain, beginMain] = useState(false);
   const fresh = !!(local && t.canStartMain && startMain);
   const canWrite = write && (t.mode !== 'watch' || fresh);
+  const composing = useRef(false);
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!field || !canWrite) return;
+    const original = drafts.get(key);
+    const position = original && draftPositions.get(original);
+    // Restore before paint without focusing. While this editor is mounted,
+    // the browser owns the live selection, including IME and pointer edits.
+    if (position && original?.text === field.value) {
+      field.setSelectionRange(position.start, position.end, position.direction);
+      field.scrollTop = position.top;
+    }
+    return () => {
+      const current = drafts.get(key);
+      if (current?.text && current.text === field.value) {
+        // An unfinished IME range is not a selection to replace on return.
+        draftPositions.set(current, {
+          start: composing.current ? field.selectionEnd : field.selectionStart,
+          end: field.selectionEnd,
+          direction: composing.current ? 'none' : field.selectionDirection,
+          top: field.scrollTop,
+        });
+      }
+      composing.current = false;
+    };
+  }, [drafts, key, canWrite]);
   const images = local && agent.images && canWrite && !queue;
   const imageIssue = draft.image && imageRestriction(queue, images);
   const heldImages = useRef(images);
@@ -1733,6 +1768,8 @@ export function Conversation({
                   }
                   aria-label="消息"
                   enterKeyHint={touchWeb?.matches ? 'enter' : undefined}
+                  onCompositionStart={() => { composing.current = true; }}
+                  onCompositionEnd={() => { composing.current = false; }}
                   onChange={(e) => {
                     blockPaste(false);
                     edit({

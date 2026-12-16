@@ -58,16 +58,73 @@ function chat(messages: HistoryMessage[] = []) {
   const indexFiles = vi.fn();
   const drafts = new Drafts();
   const key = identity(fair);
-  const render = (mode: Thread['mode'], images = true, local = true) => act(async () => {
+  const render = (mode: Thread['mode'], images = true, local = true, write = local) => act(async () => {
     root.render(<Conversation
       api={request} agent={{ ...codex, images }} thread={{ ...fair, mode }} pinned={false}
-      local={local} write={local} machine="电脑" offline={false} tick={1} refresh={vi.fn()} back={vi.fn()}
+      local={local} write={write} machine="电脑" offline={false} tick={1} refresh={vi.fn()} back={vi.fn()}
       forward={vi.fn()} drafts={drafts} scrolls={new Map()} previewReply={vi.fn()}
       reveal={false} revealed={vi.fn()} fileSource="Codex" indexFiles={indexFiles} read={vi.fn()}
     />);
   });
   return { drafts, key, request, indexFiles, render, unmount: () => act(() => root.unmount()) };
 }
+
+it('restores an image caption offset and scroll only on the original draft without moving focus', async () => {
+  const { drafts, key, render, unmount } = chat();
+  const field = () => document.querySelector<HTMLTextAreaElement>('.composer textarea')!;
+  const caption = { text: '检查图片\n'.repeat(10), image: photo };
+  drafts.set(key, caption);
+  const other = document.body.appendChild(document.createElement('button'));
+  try {
+    await render('send');
+    field().setSelectionRange(27, 27);
+    field().scrollTop = 54;
+    await render('watch');
+    expect(field()).toBeNull();
+    other.focus();
+    await render('send');
+    expect(document.activeElement).toBe(other);
+    expect([field().selectionStart, field().selectionEnd, field().scrollTop]).toEqual([27, 27, 54]);
+    field().setSelectionRange(2, 4);
+    await render('send');
+    expect([field().selectionStart, field().selectionEnd]).toEqual([2, 4]);
+    await render('watch');
+    act(() => { drafts.set(key, { ...caption }); });
+    await render('send');
+    expect(field().selectionStart).toBe(field().selectionEnd);
+    expect(field().scrollTop).toBe(0);
+  } finally {
+    unmount();
+  }
+});
+
+it('never leaves an interrupted guest IME candidate selected for replacement', async () => {
+  const { drafts, key, render, request, unmount } = chat();
+  const field = () => document.querySelector<HTMLTextAreaElement>('.composer textarea')!;
+  drafts.set(key, { text: '灯光设计。' });
+  try {
+    await render('send', false, false, true);
+    field().focus();
+    act(() => { field().dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); });
+    field().setSelectionRange(2, 4);
+    await render('watch', false, false, true);
+    expect(field()).toBeNull();
+    await render('send', false, false, true);
+    expect(field().value).toBe('灯光设计。');
+    expect([field().selectionStart, field().selectionEnd]).toEqual([4, 4]);
+    act(() => { field().dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); });
+    act(() => { field().dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); });
+    field().setSelectionRange(1, 3, 'backward');
+    await render('watch', false, false, true);
+    await render('send', false, false, true);
+    expect([field().selectionStart, field().selectionEnd, field().selectionDirection]).toEqual([1, 3, 'backward']);
+    await render('send', false, false, false);
+    expect(field()).toBeNull();
+    expect(request.mock.calls.every(([op]) => op !== 'send')).toBe(true);
+  } finally {
+    unmount();
+  }
+});
 
 it('shows an unconfirmed image in its message without adding it to the file index', async () => {
   const { render, key, drafts, indexFiles, unmount } = chat();

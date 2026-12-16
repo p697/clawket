@@ -11,7 +11,7 @@
 
 - Follow [starting a chat](../../docs/4.0/desktop-web.md#直接聊天和项目). Check the refreshed roster before skipping the first Agent picker and focus the visible recipient heading. Count direct chats and gateways when deciding if a project picker has another target. Use only the visible roster for connection names. A filter or empty list must never create a chat, choose a project or change the current conversation by itself.
 
-- Follow [draft discovery](../../docs/4.0/desktop-web.md#找回草稿). Use `../mobile/src/chat/draft-copy.ts` for the shared draft label in the outbox.
+- Follow [draft discovery and editing](../../docs/4.0/desktop-web.md#找回草稿). Use `../mobile/src/chat/draft-copy.ts` for the shared draft label in the outbox. Check both selection directions, IME interruption and keyboard focus when switching conversations.
 - Check [queue ownership](../../docs/4.0/desktop-web.md#发送与重连) with `../mobile/src/chat/queue-owner.ts` before showing or querying a receipt. Browser markers belong only to a writable computer visit and a visible Agent.
 - Follow [composer line breaks](../../docs/4.0/desktop-web.md#输入框换行). Verify a touch browser and a desktop keyboard, including IME confirmation.
 - Check [pasting long messages](../../docs/4.0/desktop-web.md#粘贴长消息) in the desktop and browser composer. Keep the textarea limit and test replacement selections in the renderer.
