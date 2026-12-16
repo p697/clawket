@@ -50,6 +50,8 @@ it('keeps elapsed time outside the live status and shows no action until a step 
   show([prompt]);
   expect(document.querySelector('button')).toBeNull();
   expect(status()?.textContent).toBe('正在处理');
+  expect(status()?.closest('.liveWork.plain')).toBeTruthy();
+  expect(document.querySelector('.l1')).toBeNull();
   expect(timer()).toBeNull();
   act(() => { vi.advanceTimersByTime(1_000); });
   expect(timer()?.textContent).toBe('已用 0:01');
@@ -57,6 +59,14 @@ it('keeps elapsed time outside the live status and shows no action until a step 
   act(() => { vi.advanceTimersByTime(1_000); });
   expect(timer()?.textContent).toBe('已用 0:02');
   expect(status()?.textContent).toBe('正在处理');
+});
+
+it('keeps space for a thought and returns to one line when only progress remains', () => {
+  act(() => root.render(<LiveWork all={[prompt]} waiting={false} sending={false} thought="整理中" />));
+  expect(document.querySelector('.liveWork.plain')).toBeNull();
+  expect(document.querySelector('.l1')?.textContent).toBe('整理中');
+  act(() => root.render(<LiveWork all={[prompt]} waiting={false} sending />));
+  expect(document.querySelector('.liveWork.plain.sending')?.textContent).toBe('正在发送');
 });
 
 it('lets an actionable request or the remote device hint stand alone without losing folded narration', () => {
@@ -77,6 +87,7 @@ it('keeps a real work-record button and stable accessible description through a 
   const all = [prompt, reply, step];
   show(all);
   const button = record();
+  expect(button.classList.contains('plain')).toBe(false);
   expect(button.getAttribute('role')).toBeNull();
   expect(button.getAttribute('aria-expanded')).toBe('false');
   expect(button.textContent).toContain('第 1 步');

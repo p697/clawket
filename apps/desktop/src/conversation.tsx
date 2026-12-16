@@ -33,6 +33,7 @@ import { tableLayout } from './message-table';
 import { bubbleSelector } from './visible-text';
 import { Highlight, Popup, splitLabelMatch } from './elements';
 import { numberedLabel } from '../../mobile/src/chat/recipientLabels';
+import { canShowLiveText } from '../../mobile/src/chat/streamText';
 import { PendingDelivery, ReplacedDraft } from './delivery';
 import { QuotePreview } from './quote-preview';
 import type { Handoff } from './forward-draft';
@@ -1099,7 +1100,7 @@ export function Conversation({
   const tail = all.at(-1);
   const streaming = h?.run?.text ? sanitizeDisplayText(h.run.text) : '';
   const inHistory = tail?.role === 'assistant' && !!streaming && tail.text === streaming;
-  const showingStream = !!streaming && !inHistory && !liveStepRunning;
+  const showingStream = !inHistory && !liveStepRunning && canShowLiveText(streaming);
   useLayoutEffect(() => {
     if (!h || offline || stale || verified !== epoch) return;
     const end = readEnd.current;
@@ -1113,7 +1114,7 @@ export function Conversation({
     } else if (h.approvals.length) return '查看审批请求';
     else if (h.questions.length) return '查看提问';
     if (hasNewReply(readEnd.current, all, work.folded, epoch, h.transcript)) return '查看新回复';
-    if (showingStream && streaming.trim()) return '查看实时回复';
+    if (showingStream) return '查看实时回复';
   }
   const notice = latestNotice();
   const awaitingSnapshot =

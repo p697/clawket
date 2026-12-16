@@ -1370,6 +1370,9 @@ article.grouped {
   .mine.arriving:not([data-landed]):has(~ .liveWork) .bubble {
     transform: translateY(68px) scale(0.94);
   }
+  .mine.arriving:not([data-landed]):has(~ .liveWork.plain) .bubble {
+    transform: translateY(51px) scale(0.94);
+  }
 }
 /* Words that just arrived in a live reply (stream.tsx). */
 ::highlight(ck-fresh-1) {
@@ -3776,6 +3779,11 @@ button.liveWork:hover {
 }
 .liveWork.compact {
   height: 44px;
+  justify-content: center;
+}
+/* The waiting line and a single line of reply text occupy the same space. */
+.liveWork.plain {
+  height: 41px;
   justify-content: center;
 }
 .workNote {

@@ -5,6 +5,7 @@ import {
   emitStrideForLength,
   MAX_BACKLOG_CHARS,
   SMOOTHED_STREAM_TEXT_TICK_MS,
+  visibleStreamText,
 } from '../../mobile/src/chat/streamTextPacer';
 import { Prose } from './elements';
 
@@ -80,13 +81,7 @@ export function PacedBubble({
   const host = useRef<HTMLDivElement>(null);
   const still = useSyncExternalStore(listen, reduced, reduced);
   const [state] = useState(() => {
-    // A reply already under way when the chat opens starts where it is.
-    const from =
-      seed.current.open && text.startsWith(seed.current.text)
-        ? seed.current.text
-        : still || (live && text.length > 120)
-          ? text
-          : '';
+    const from = visibleStreamText(text, !still && seed.current.open ? seed.current.text : undefined);
     return {
       pacer: createStreamTextPacer({ initialText: from }),
       published: from,
@@ -99,7 +94,7 @@ export function PacedBubble({
   });
   const [paced, show] = useState(state.published);
   // A replacement can arrive after reconnect. Never flash the old answer.
-  const shown = still || !text.startsWith(paced) ? text : paced;
+  const shown = visibleStreamText(text, still ? undefined : paced);
   const animating = live || shown !== text;
   const next = text[shown.length];
   const markdown = useMemo(() => streamMarkdown(shown, animating, next), [shown, animating, next]);

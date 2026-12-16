@@ -4,10 +4,18 @@ import {
   fallbackSegmentEnds,
   HOLD_BACK_CHARS,
   MAX_BACKLOG_CHARS,
+  visibleStreamText,
   type StreamTextPacerOptions,
 } from './streamTextPacer';
 
 const TICK_MS = 33;
+
+it('starts with the received text and never shows a prefix from a replaced reply', () => {
+  expect(visibleStreamText('收到')).toBe('收到');
+  expect(visibleStreamText('收到。明天见。', '收到')).toBe('收到');
+  expect(visibleStreamText('收到。明天见。', '旧答案')).toBe('收到。明天见。');
+  expect(visibleStreamText('收到。明天见。', '')).toBe('');
+});
 
 it('uses the same publish stride at each reply length boundary', () => {
   expect([0, 1999, 2000, 6000, 6001].map(emitStrideForLength)).toEqual([1, 1, 2, 2, 3]);

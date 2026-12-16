@@ -1,11 +1,11 @@
 import { preserveCompletedRunPresentation } from './historyMergePolicy';
-import { finalReplyTail } from './streamText';
+import { canShowLiveText, finalReplyTail } from './streamText';
 import { UiMessage } from '../types/chat';
 import { isSilentReplyPrefixText, isSilentReplyText } from '../utils/chat-message';
 import { isNewUserTurn, originalRunUserIndex } from './turnIdentity';
 import { sameLiveToolCall } from './liveToolMessages';
 
-export { finalReplyTail } from './streamText';
+export { finalReplyTail, hasVisibleStreamText } from './streamText';
 
 export type StreamSegment = {
   id: string;
@@ -147,10 +147,6 @@ function isTerminalAssistantMessage(message: UiMessage | undefined): boolean {
   return message.id.startsWith('final_') || message.id.startsWith('abort_');
 }
 
-export function hasVisibleStreamText(text: string): boolean {
-  return /[^\s#*_`~>|=+\-]/u.test(text);
-}
-
 function shouldShowLiveStreamBubble(params: {
   liveStreamText: string | null;
   liveStreamStartedAt: number | null;
@@ -158,7 +154,7 @@ function shouldShowLiveStreamBubble(params: {
 }): boolean {
   const trimmed = params.liveStreamText?.trim() ?? '';
   // Markdown syntax alone (a heading's `##` before its words) renders an empty bubble.
-  if (!hasVisibleStreamText(trimmed)) return false;
+  if (!canShowLiveText(trimmed)) return false;
   if (trimmed.length >= MIN_LIVE_STREAM_VISIBLE_CHARS) return true;
   if (!params.liveStreamStartedAt || params.liveStreamStartedAt <= 0) return true;
   return params.nowMs - params.liveStreamStartedAt >= MIN_LIVE_STREAM_VISIBLE_DELAY_MS;

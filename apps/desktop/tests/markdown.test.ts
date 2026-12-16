@@ -57,6 +57,16 @@ const reply = [
 ].join('\n');
 
 describe('Prose', () => {
+  it('paints the first short reply without a timer, including after a replacement', () => {
+    const text = '**收到';
+    for (const current of [{ text: '', open: false }, { text: '旧答案', open: true }]) {
+      const out = renderToStaticMarkup(createElement(PacedBubble, { text, live: true, seed: { current } }));
+      expect(out).toContain('<strong>收到</strong>');
+      expect(out).not.toContain('hidden');
+      expect(out).not.toContain('旧答案');
+    }
+  });
+
   it('renders an incomplete live prefix without changing the saved seed or exposing a link target', () => {
     for (const [prefix, output] of [
       ['**9:00', '<strong>9:00</strong>'],
