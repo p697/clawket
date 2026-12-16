@@ -80,7 +80,9 @@ function stripModelControlTags(text: string): string {
 
 // A search excerpt may start in the middle of a hidden block. If the opening
 // context is missing, don't present that fragment as the Agent's response.
-export function formatSearchSnippet(text: string): string | undefined {
+export function formatSearchSnippet(text: string, userText = false): string | undefined {
+  // A person's own words can contain literal Markdown or control examples.
+  if (userText) return text;
   const body = sanitizeDisplayText(text).trim();
   for (const token of body.matchAll(CODE_OR_TAG)) {
     if (token[2]) return undefined;

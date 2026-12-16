@@ -17,8 +17,16 @@ export function chatMatchPosition(index: number, count: number, more: boolean) {
 export function literalMatches(query: string) {
   const term = query.trim();
   const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+  const first = (text: string) => term ? text.search(pattern) : -1;
   return {
-    first: (text: string) => term ? text.search(pattern) : -1,
+    first,
+    /** A compact result keeps a short lead intact and moves a distant hit into view. */
+    preview(line: string | undefined): MatchExcerpt | undefined {
+      if (!line) return;
+      const index = first(line);
+      if (index < 0) return;
+      return matchExcerpt(line, index, term.length, index > 9 ? 6 : 12);
+    },
     latest(text: string, limit: number): number[] {
       if (!term || limit < 1) return [];
       // A long code block can contain thousands of copies of a single symbol.
@@ -33,9 +41,9 @@ export function literalMatches(query: string) {
 export type MatchExcerpt = Readonly<{ before: string; hit: string; after: string }>;
 
 // Segment only a bounded context, even when a result is deep inside a large reply.
-export function matchExcerpt(text: string, offset: number, length: number): MatchExcerpt {
+export function matchExcerpt(text: string, offset: number, length: number, lead = 12): MatchExcerpt {
   const end = offset + length;
-  const before = splitGraphemes(text.slice(Math.max(0, offset - 96), offset)).slice(-12).join('');
+  const before = splitGraphemes(text.slice(Math.max(0, offset - 96), offset)).slice(-lead).join('');
   const after = splitGraphemes(text.slice(end, end + 144)).slice(0, 42).join('');
   return {
     before: (offset > before.length ? '…' : '') + before.trimStart().replace(/\s+/g, ' '),

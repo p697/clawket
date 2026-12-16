@@ -265,6 +265,66 @@ describe('SearchView', () => {
     expect(view.getByText('Main session · Studio')).toBeTruthy();
   });
 
+  it('names the visible owner for ordinary and locked conversations with the same title', () => {
+    const view = render(<SearchView {...props({
+      query: 'Kite',
+      sections: [{ kind: 'agents', results: [
+        result('agent', { id: 'kite', title: 'Kite', subtitle: 'OpenClaw' }),
+      ] }, { kind: 'sessions', results: [
+        result('session', { id: 'a', title: '海边散步', subtitle: 'Kite' }),
+        result('session', { id: 'b', title: '海边散步', subtitle: 'Kite Store · Pi', lockedReason: 'gatewayConnections',
+          match: { before: '', hit: 'private', after: '' } }),
+        result('session', { id: 'c', title: 'Kite', subtitle: 'Kite' }),
+      ] }],
+    })} />);
+    expect(view.getByLabelText('Kite, OpenClaw')).toBeTruthy();
+    expect(view.getByTestId('search-result-session-a').props.accessibilityLabel).toBe('海边散步, Kite');
+    expect(view.getByTestId('search-result-session-b').props).toMatchObject({
+      accessibilityLabel: '海边散步, Kite Store · Pi', accessibilityHint: 'View Pro',
+    });
+    expect(view.getByTestId('search-result-session-c').props.accessibilityLabel).toBe('Kite');
+    expect(view.queryByText('private')).toBeNull();
+  });
+
+  it.each(['light', 'dark'] as const)('keeps the %s keyword ahead of shrinking context and names the selected market once', scheme => {
+    mockTheme = { scheme, colors: scheme === 'dark' ? darkColors : lightColors };
+    const onSelectResult = jest.fn();
+    const market = result('session', {
+      id: 'market', sessionKey: 'sunday', title: '周末市集', subtitle: '草稿 · 店铺', draft: true,
+      agentName: 'Aoi', agentNumber: 2, match: { before: '周日有 8 个', hit: '摊位', after: '确认。' },
+    });
+    const view = render(<SearchView {...props({
+      query: '摊位', onSelectResult, sections: [{ kind: 'sessions', results: [market] }],
+    })} />);
+    const row = view.getByTestId('search-result-session-market');
+    expect(row.props.accessibilityLabel).toBe('周末市集, Aoi #2, 草稿 · 店铺, 周日有 8 个摊位确认。');
+    expect(view.getByText('周日有 8 个').props.ellipsizeMode).toBe('head');
+    expect(flattenStyle(view.getByText('周日有 8 个').props.style).flexShrink).toBe(1);
+    expect(flattenStyle(view.getByText('摊位').props.style)).toMatchObject({
+      color: mockTheme.colors.accent, maxWidth: '100%',
+    });
+    expect(view.getByText('#2')).toBeTruthy();
+    fireEvent.press(row);
+    expect(onSelectResult).toHaveBeenCalledTimes(1);
+    expect(onSelectResult).toHaveBeenCalledWith(market);
+  });
+
+  it('removes a saved match from the screen and its spoken label when access ends', () => {
+    const detail = { title: 'Market', text: 'Buy apples', match: { before: 'Buy ', hit: 'apples', after: '' } };
+    const tree = (locked: boolean) => <SearchView {...props({
+      query: 'apples', sections: [{ kind: 'favorites', results: [
+        result('favorite', { ...detail, lockedReason: locked ? 'agents' : undefined }),
+      ] }],
+    })} />;
+    const view = render(tree(false));
+    expect(view.getByLabelText('Market, Buy apples')).toBeTruthy();
+    expect(view.getAllByText('apples')).toHaveLength(1);
+    view.rerender(tree(true));
+    expect(view.queryByText(/apples/)).toBeNull();
+    expect(view.getByTestId('search-result-favorite-favorite-id').props.accessibilityLabel).toBe('Market');
+    expect(view.getByTestId('search-result-lock-favorite-id')).toBeTruthy();
+  });
+
   it('keeps a namesake number with the Agent across conversations, internal keys and saved messages', () => {
     const agent = { agentName: 'Aoi', agentNumber: 2 };
     const view = render(<SearchView {...props({
@@ -273,24 +333,31 @@ describe('SearchView', () => {
         result('session', { id: 'a', title: 'agent:a:secret', sessionKey: 'agent:a:secret', ...agent }),
         result('session', { id: 'b', title: 'Weekend market', subtitle: 'Draft · Studio', draft: true, ...agent }),
         result('session', { id: 'c', title: 'Aoi', subtitle: 'Studio', ...agent }),
+        result('session', { id: 'same', title: 'Weekend market', subtitle: 'Aoi', ...agent }),
       ] }, { kind: 'favorites', results: [result('favorite', { id: 'd', title: 'Trip', ...agent })] }],
     })} />);
-    expect(view.getByTestId('search-result-session-a').props.accessibilityLabel).toBe('New session, Aoi #2');
+    expect(view.getByTestId('search-result-session-a').props.accessibilityLabel).toBe('New session, Aoi #2, Home server');
     expect(view.getByTestId('search-result-session-b').props.accessibilityLabel).toBe('Weekend market, Aoi #2, Draft · Studio');
-    expect(view.getByTestId('search-result-session-c').props.accessibilityLabel).toBe('Aoi #2');
+    expect(view.getByTestId('search-result-session-c').props.accessibilityLabel).toBe('Aoi #2, Studio');
+    expect(view.getByTestId('search-result-session-same').props.accessibilityLabel).toBe('Weekend market, Aoi #2');
     expect(view.getByTestId('search-result-favorite-d').props.accessibilityLabel).toBe('Trip, Aoi #2');
-    expect(view.getAllByText('#2')).toHaveLength(4);
+    expect(view.getAllByText('#2')).toHaveLength(5);
     expect(view.queryByText('agent:a:secret')).toBeNull();
   });
 
-  it('includes the draft and Agent in the spoken result for identical conversation titles', () => {
-    const view = render(<SearchView {...props({
+  it('reads the draft and Agent once and retires the marker if that row becomes locked', () => {
+    const tree = (locked: boolean) => <SearchView {...props({
       query: 'draft',
       sections: [{ kind: 'sessions', results: [
-        result('session', { id: 'note', title: 'Kyoto', draft: true, subtitle: 'Draft · Guide' }),
+        result('session', { id: 'note', title: 'Kyoto', draft: true, subtitle: 'Draft · Guide',
+          lockedReason: locked ? 'agents' : undefined }),
       ] }],
-    })} />);
+    })} />;
+    const view = render(tree(false));
     expect(view.getByTestId('search-result-session-note').props.accessibilityLabel).toBe('Kyoto, Draft · Guide');
+    view.rerender(tree(true));
+    expect(view.getByTestId('search-result-session-note').props.accessibilityLabel).toBe('Kyoto');
+    expect(view.queryByText('Draft · Guide')).toBeNull();
   });
 
   it('titles scheduled and untitled sessions like the Session Panel and localizes result times', () => {
@@ -303,8 +370,8 @@ describe('SearchView', () => {
       ] }],
     })} />);
 
-    expect(view.getByTestId('search-result-session-cron').props.accessibilityLabel).toBe('Scheduled task: Clawket QA 5min');
-    expect(view.getByTestId('search-result-session-untitled').props.accessibilityLabel).toBe('New session');
+    expect(view.getByTestId('search-result-session-cron').props.accessibilityLabel).toBe('Scheduled task: Clawket QA 5min, Home server');
+    expect(view.getByTestId('search-result-session-untitled').props.accessibilityLabel).toBe('New session, Home server');
     // The shared translator, not the English compact fallback (`10m`, `3d`).
     expect(view.getByText('10m ago')).toBeTruthy();
     expect(view.getByText('3d ago')).toBeTruthy();

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { RecipientLabel } from '../../mobile/src/chat/recipientLabels';
+import { literalMatches } from '../../mobile/src/chat/text-matches';
 import { ChevronLeft, ChevronRight, CloudOff, LockKeyhole, Pin, X } from 'lucide-react';
 import { Avatar, ChatTitle } from './conversation';
 import { Highlight } from './elements';
@@ -206,8 +207,8 @@ export function InboxEntry({
   const snippet = (text: string) => {
     if (!query || !text) return text;
     const line = text.replace(/\s+/g, ' ');
-    const index = line.toLowerCase().indexOf(query);
-    return <Highlight match={query}>{index > 9 ? '…' + line.slice(index - 6) : line}</Highlight>;
+    const found = literalMatches(query).preview(line);
+    return <Highlight match={query}>{found ? found.before + found.hit + found.after : line}</Highlight>;
   };
   const waiting = needing(t);
   const running = t.active && !waiting && agent.connected;

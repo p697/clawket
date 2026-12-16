@@ -1,7 +1,10 @@
 import { conversationSource, isFreeConversation } from '../../utils/session-preview';
+import { formatSearchSnippet } from '../../utils/message-display';
 import { numberedAgent, rosterAgentLabels } from '../../chat/rosterLabels';
+import { literalMatches, type MatchExcerpt } from '../../chat/text-matches';
 import {
   sessionActivityAt,
+  type AgentDescriptor,
   type BackendKind,
   type Capabilities,
   type ConnectionDescriptor,
@@ -33,6 +36,8 @@ type SearchResultBase = Readonly<{
   sessionKey: string;
   title: string;
   subtitle?: string;
+  /** Only the permitted, visible fragment that explains a content match. */
+  match?: MatchExcerpt;
   /** Roster number, independent of which rows match this search. */
   agentNumber?: number;
   /** Only for namesakes. A project title must not inherit the Agent's number. */
@@ -196,6 +201,13 @@ function threadLockProperties(
   return lockedReason ? { lockedReason } : {};
 }
 
+function historyLockReason(
+  input: SearchModelInput, connectionId: string, agentId: string, sessionKey: string,
+): SearchLockedReason | undefined {
+  return threadLockReason(input, connectionId, agentId)
+    ?? (!input.isPro && !isFreeSearchSession(input, connectionId, agentId, sessionKey) ? 'messageHistory' : undefined);
+}
+
 export const searchSessionId = (connectionId: string, agentId: string, sessionKey: string) =>
   'session:' + JSON.stringify([connectionId, agentId, sessionKey]);
 
@@ -217,6 +229,7 @@ function buildAgentResults(
     if (!hasCapability(input.capabilitiesByConnection, group.connection.id, 'chat')) continue;
     for (const summary of group.agents) {
       const { agent } = summary;
+      if (agent.connectionId !== group.connection.id) continue;
       // A chat-only Agent opens its main conversation from the Agent result.
       const draft = input.drafts && !hasCapability(input.capabilitiesByConnection, group.connection.id, 'sessions')
         ? draftFor(input, group, agent.agentId, searchSessionId(group.connection.id, agent.agentId, agent.mainSessionKey))
@@ -267,27 +280,43 @@ function buildChatResults(
   const agents = buildAgentResults(input, query, connections, labelFor);
   const results = new Map<string, SessionSearchResult>();
   const projects = new Set<string>();
+  const find = literalMatches(input.query);
+  const live = new Set<string>();
 
   for (const group of input.roster) {
     if (!hasCapability(input.capabilitiesByConnection, group.connection.id, 'sessions')) continue;
     for (const summary of group.agents) {
+      if (summary.agent.connectionId !== group.connection.id) continue;
       const label = labelFor(group.connection.id, summary.agent.agentId);
       const name = numberedAgent(summary.agent.name, label?.ordinal);
+      const access = threadLockProperties(input, group.connection.id, summary.agent.agentId);
+      const canPreview = !access.lockedReason && hasCapability(input.capabilitiesByConnection, group.connection.id, 'history');
       for (const session of summary.sessions) {
+        if (session.connectionId !== group.connection.id || session.agentId !== summary.agent.agentId) continue;
         const id = searchSessionId(group.connection.id, summary.agent.agentId, session.key);
-        const draft = session.connectionId === group.connection.id && session.agentId === summary.agent.agentId
-          ? draftFor(input, group, summary.agent.agentId, id) : undefined;
-        if (!matchesQuery(
+        // A saved preview must not appear on a live conversation whose latest
+        // line no longer matches, even when the saved row is visited first.
+        if (group.source === 'live') {
+          live.add(id);
+          results.delete(id);
+          projects.delete(id);
+        } else if (live.has(id)) continue;
+        const draft = draftFor(input, group, summary.agent.agentId, id);
+        const byName = matchesQuery(
           query,
           draft?.label,
           draft?.filter,
           session.title,
           session.project?.name,
-          session.preview,
-          session.key,
           name,
           group.connection.label,
-        )) continue;
+        );
+        // We already have the exact Agent and session. Do not scan the whole
+        // conversation list again for each row as a free user types.
+        const match = !byName && canPreview && session.preview && (input.isPro || freeConversation(
+          input, session.connectionId, session.agentId, session.key, summary.agent, session.kind,
+        )) ? find.preview(formatSearchSnippet(session.preview)) : undefined;
+        if (!byName && !match && !matchesQuery(query, session.key)) continue;
         if (session.project) projects.add(id);
         const subtitle = draft || session.project?.name
           ? conversationSource({
@@ -303,10 +332,11 @@ function buildChatResults(
           sessionKey: session.key,
           title: session.title,
           subtitle: draft ? [draft.label, subtitle].filter(Boolean).join(' · ') : subtitle,
+          ...(match ? { match } : {}),
           ...(draft ? { draft: true } : {}),
           updatedAt: sessionActivityAt(session),
           source: group.source === 'cache' ? 'cache' : 'live',
-          ...threadLockProperties(input, group.connection.id, summary.agent.agentId),
+          ...access,
         });
       }
     }
@@ -315,18 +345,22 @@ function buildChatResults(
   for (const meta of input.cachedSessions) {
     if (!connections.has(meta.gatewayConfigId)) continue;
     if (!hasCapability(input.capabilitiesByConnection, meta.gatewayConfigId, 'sessions')) continue;
+    const id = searchSessionId(meta.gatewayConfigId, meta.agentId, meta.sessionKey);
+    if (results.has(id) || live.has(id)) continue;
     const title = cachedSessionTitle(meta);
     const agentTitle = cachedAgentTitle(meta);
     const label = labelFor(meta.gatewayConfigId, meta.agentId);
-    if (!matchesQuery(
+    const byName = matchesQuery(
       query,
       title,
-      meta.lastMessagePreview,
-      meta.sessionKey,
       numberedAgent(label?.name ?? agentTitle, label?.ordinal),
       connections.get(meta.gatewayConfigId)?.label,
-    )) continue;
-    const id = searchSessionId(meta.gatewayConfigId, meta.agentId, meta.sessionKey);
+    );
+    const match = !byName && meta.lastMessagePreview
+      && hasCapability(input.capabilitiesByConnection, meta.gatewayConfigId, 'history')
+      && !historyLockReason(input, meta.gatewayConfigId, meta.agentId, meta.sessionKey)
+      ? find.preview(formatSearchSnippet(meta.lastMessagePreview)) : undefined;
+    if (!byName && !match && !matchesQuery(query, meta.sessionKey)) continue;
     const cached: SessionSearchResult = {
       id,
       kind: 'session',
@@ -335,12 +369,12 @@ function buildChatResults(
       sessionKey: meta.sessionKey,
       title,
       subtitle: label ? connections.get(meta.gatewayConfigId)?.label : agentTitle,
+      ...(match ? { match } : {}),
       updatedAt: meta.lastMessageMs ?? meta.updatedAt,
       source: 'cache',
       ...threadLockProperties(input, meta.gatewayConfigId, meta.agentId),
     };
-    const existing = results.get(id);
-    if (!existing) results.set(id, cached);
+    results.set(id, cached);
   }
 
   // Agent and main session both open Thread. Compare after the cache merge
@@ -361,15 +395,39 @@ function buildChatResults(
 }
 
 export function isFreeSearchSession(input: Pick<SearchModelInput, 'roster' | 'manualSessions'>, connectionId: string, agentId: string, sessionKey: string): boolean {
-  if (input.manualSessions?.some((entry) => entry.connectionId === connectionId && entry.agentId === agentId && entry.key === sessionKey)) return true;
   const agent = input.roster.find((group) => group.connection.id === connectionId)
-    ?.agents.find((row) => row.agent.agentId === agentId);
+    ?.agents.find((row) => row.agent.connectionId === connectionId && row.agent.agentId === agentId);
+  const session = agent?.sessions.find(row => row.key === sessionKey && row.connectionId === connectionId && row.agentId === agentId);
+  return freeConversation(input, connectionId, agentId, sessionKey, agent?.agent, session?.kind);
+}
+
+function freeConversation(
+  input: Pick<SearchModelInput, 'manualSessions'>, connectionId: string, agentId: string,
+  sessionKey: string, agent?: AgentDescriptor, kind?: string,
+): boolean {
   return isFreeConversation({
-    entryMode: agent?.agent.entryMode,
+    entryMode: agent?.entryMode,
     sessionKey,
-    mainSessionKey: agent?.agent.mainSessionKey,
-    kind: agent?.sessions.find((session) => session.key === sessionKey)?.kind,
-  });
+    mainSessionKey: agent?.mainSessionKey,
+    kind,
+  }) || Boolean(input.manualSessions?.some(entry =>
+    entry.connectionId === connectionId && entry.agentId === agentId && entry.key === sessionKey));
+}
+
+// The cache can match a tool's summary even when the row also has body text.
+// Navigation uses the message id, so the row only needs the matching line.
+function resultText(find: ReturnType<typeof literalMatches>, message: CachedMessage | FavoritedMessage): {
+  text: string; match?: MatchExcerpt;
+} {
+  let text = '';
+  for (const [index, field] of [message.text, message.toolSummary, message.toolName].entries()) {
+    const line = field && formatSearchSnippet(field, index === 0 && message.role === 'user');
+    if (!line) continue;
+    text ||= line;
+    const match = find.preview(line);
+    if (match) return { text: match.before + match.hit + match.after, match };
+  }
+  return { text };
 }
 
 function buildMessageResults(
@@ -378,6 +436,7 @@ function buildMessageResults(
   connections: ReadonlyMap<string, ConnectionDescriptor>,
 ): MessageSearchResult[] {
   const results = new Map<string, MessageSearchResult>();
+  const find = literalMatches(input.query);
   for (const group of input.messageMatches) {
     const { meta } = group;
     if (!connections.has(meta.gatewayConfigId)) continue;
@@ -388,9 +447,9 @@ function buildMessageResults(
         meta.gatewayConfigId,
         `message:${meta.sessionKey}:${message.id}`,
       );
-      const free = isFreeSearchSession(input, meta.gatewayConfigId, meta.agentId, meta.sessionKey);
-      const lockedReason = threadLockReason(input, meta.gatewayConfigId, meta.agentId)
-        ?? (!input.isPro && !free ? 'messageHistory' : undefined);
+      const lockedReason = historyLockReason(input, meta.gatewayConfigId, meta.agentId, meta.sessionKey);
+      const body = lockedReason ? undefined : resultText(find, message);
+      if (body && !body.match) continue;
       results.set(id, {
         id,
         kind: 'message',
@@ -402,9 +461,7 @@ function buildMessageResults(
         updatedAt: message.timestampMs ?? meta.lastMessageMs ?? meta.updatedAt,
         source: 'cache',
         messageId: message.id,
-        text: !input.isPro && !free
-          ? '' : message.text || message.toolSummary || message.toolName || '',
-        ...(lockedReason ? { lockedReason } : {}),
+        ...(body ?? { lockedReason, text: '' }),
       });
     }
   }
@@ -417,22 +474,18 @@ function buildFavoriteResults(
   connections: ReadonlyMap<string, ConnectionDescriptor>,
 ): FavoriteSearchResult[] {
   const results = new Map<string, FavoriteSearchResult>();
+  const find = literalMatches(input.query);
   for (const favorite of input.favorites) {
     if (!connections.has(favorite.gatewayConfigId)) continue;
     if (!hasCapability(input.capabilitiesByConnection, favorite.gatewayConfigId, 'history')) continue;
-    if (query && !matchesQuery(
-      query,
-      favorite.text,
-      favorite.toolName,
-      favorite.toolSummary,
-      favorite.agentName,
-      favorite.sessionLabel,
-      connections.get(favorite.gatewayConfigId)?.label,
-    )) continue;
+    const byName = !query || matchesQuery(
+      query, favorite.agentName, favorite.sessionLabel, connections.get(favorite.gatewayConfigId)?.label,
+    );
+    if (!byName && !matchesQuery(query, favorite.text, favorite.toolName, favorite.toolSummary)) continue;
     const id = resultKey(favorite.gatewayConfigId, `favorite:${favorite.favoriteKey}`);
-    const free = isFreeSearchSession(input, favorite.gatewayConfigId, favorite.agentId, favorite.sessionKey);
-    const lockedReason = threadLockReason(input, favorite.gatewayConfigId, favorite.agentId)
-      ?? (!input.isPro && !free ? 'messageHistory' : undefined);
+    const lockedReason = historyLockReason(input, favorite.gatewayConfigId, favorite.agentId, favorite.sessionKey);
+    const body = lockedReason ? undefined : resultText(find, favorite);
+    if (body && !byName && !body.match) continue;
     results.set(id, {
       id,
       kind: 'favorite',
@@ -445,9 +498,7 @@ function buildFavoriteResults(
       source: 'cache',
       favoriteKey: favorite.favoriteKey,
       messageId: favorite.messageId,
-      text: !input.isPro && !free
-        ? '' : favorite.text || favorite.toolSummary || favorite.toolName || '',
-      ...(lockedReason ? { lockedReason } : {}),
+      ...(body ?? { lockedReason, text: '' }),
     });
   }
   return [...results.values()].sort(resultSort);
@@ -557,24 +608,17 @@ export function shouldShowSearchFilters(availableResultCount: number): boolean {
 }
 
 export function splitHighlightSegments(value: string, query: string): ReadonlyArray<HighlightSegment> {
-  const normalizedQuery = normalizeQuery(query);
-  if (!normalizedQuery) return Object.freeze([{ text: value, matched: false }]);
-  const normalizedValue = value.toLocaleLowerCase();
+  const term = query.trim();
   const segments: HighlightSegment[] = [];
   let cursor = 0;
-  while (cursor < value.length) {
-    const matchIndex = normalizedValue.indexOf(normalizedQuery, cursor);
-    if (matchIndex < 0) {
-      segments.push({ text: value.slice(cursor), matched: false });
-      break;
-    }
+  for (const matchIndex of literalMatches(term).latest(value, value.length)) {
     if (matchIndex > cursor) {
       segments.push({ text: value.slice(cursor, matchIndex), matched: false });
     }
-    const end = matchIndex + normalizedQuery.length;
+    const end = matchIndex + term.length;
     segments.push({ text: value.slice(matchIndex, end), matched: true });
     cursor = end;
   }
-  if (segments.length === 0) segments.push({ text: value, matched: false });
+  if (cursor < value.length || !segments.length) segments.push({ text: value.slice(cursor), matched: false });
   return Object.freeze(segments);
 }

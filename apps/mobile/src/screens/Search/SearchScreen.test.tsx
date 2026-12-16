@@ -447,6 +447,24 @@ describe('SearchScreen connection container', () => {
     });
   });
 
+  it('avoids reading local excerpts before access and clears the previous results on access loss', async () => {
+    const props = createProps('launch');
+    const view = render(<SearchScreen {...props} permissionGranted={false} />);
+    expect(mockSearchViewProps?.sections).toEqual([]);
+    expect(mockListSessions).not.toHaveBeenCalled();
+    expect(mockSearch).not.toHaveBeenCalled();
+    expect(mockListFavorites).not.toHaveBeenCalled();
+    expect(mockLoadRecent).not.toHaveBeenCalled();
+    view.rerender(<SearchScreen {...props} permissionGranted />);
+    await waitFor(() => expect(mockSearchViewProps?.sections.some(section => section.kind === 'messages')).toBe(true));
+    const previous = mockSearchViewProps!.sections[0].results[0];
+    view.rerender(<SearchScreen {...props} permissionGranted={false} />);
+    expect(mockSearchViewProps).toMatchObject({ state: 'permission', sections: [], favorites: [], recentSearches: [] });
+    act(() => mockSearchViewProps?.onSelectResult(previous));
+    expect(props.navigation.navigate).not.toHaveBeenCalled();
+    expect(mockRememberRecent).not.toHaveBeenCalled();
+  });
+
   it('uses active runtime downgrades and baseline capability lookup without backend branches', () => {
     const downgraded = resolveCapabilities('openclaw', { history: false });
     const result = resolveSearchCapabilities([
