@@ -7,6 +7,7 @@ import {
   MessageCircleQuestion,
   MessageSquare,
   ShieldAlert,
+  Square,
   WifiOff,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -107,6 +108,10 @@ export function WorkDock({
   let title: string;
   let titleParts: ReturnType<typeof stepTitle> | null = null;
   switch (phase.kind) {
+    case 'stopping':
+      title = phase.label;
+      Icon = Square;
+      break;
     case 'step':
       titleParts = stepTitle(phase.step, t);
       title = titleParts.text;

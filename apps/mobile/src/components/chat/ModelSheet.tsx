@@ -15,6 +15,7 @@ import { BottomSheetScrollView, BottomSheetSectionList } from '@gorhom/bottom-sh
 import type { BottomSheetScrollViewMethods } from '@gorhom/bottom-sheet';
 import { Check, Eye, Folder, RefreshCw, Settings2, ShieldAlert, type LucideIcon } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
+import type { stopNotice } from '../../chat/stop-request';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   Easing,
@@ -93,6 +94,7 @@ export type ModelSheetProps = Readonly<{
   accentColor?: string;
   onManage?: () => void;
   onStopRun?: () => void;
+  stopping?: ReturnType<typeof stopNotice>;
   onClose: () => void;
   onRetry: () => void;
   onSelectModel: (model: ModelInfo) => void;
@@ -581,10 +583,12 @@ export function ModelSheet(props: ModelSheetProps): React.JSX.Element {
       {props.running ? (
         <View testID="model-sheet-running" style={[styles.notice, { backgroundColor: colors.surfaceFloating }]}>
           <View style={[styles.noticeDot, { backgroundColor: accent }]} />
-          <Text style={[styles.noticeText, { color: colors.ink }]}>{t('This turn is still running. Settings can change when it ends.')}</Text>
+          <Text style={[styles.noticeText, { color: colors.ink }]}>{props.stopping?.label ?? t('This turn is still running. Settings can change when it ends.')}</Text>
           {props.onStopRun ? (
             <Pressable testID="model-sheet-stop" accessibilityRole="button" onPress={props.onStopRun} hitSlop={Space.sm}
-              style={({ pressed }) => [styles.noticeAction, pressed ? styles.pressed : null]}>
+              accessibilityLabel={props.stopping?.action ?? t('Stop')} disabled={props.stopping?.pending}
+              accessibilityState={{ disabled: !!props.stopping?.pending }}
+              style={({ pressed }) => [styles.noticeAction, props.stopping?.pending ? styles.disabled : null, pressed ? styles.pressed : null]}>
               <Text style={[styles.noticeActionText, { color: accent }]}>{t('Stop')}</Text>
             </Pressable>
           ) : null}

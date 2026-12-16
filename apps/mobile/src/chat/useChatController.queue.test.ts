@@ -1455,15 +1455,84 @@ describe('useChatController message queue', () => {
   it.each(['openclaw', 'hermes'] as const)('%s keeps an acknowledged stop observable while the backend is active', async (backend) => {
     const { result, adapter, handlers } = renderController(backend);
     await typeAndSend(result, 'Run');
+    const received = deferred<void>();
+    adapter.cancel.mockReturnValueOnce(received.promise);
     adapter.loadSession.mockResolvedValue({ key: SESSION_KEY, messages: [], hasActiveRun: true });
-    act(() => result.current.abortCurrentRun());
+    act(() => {
+      result.current.abortCurrentRun();
+      result.current.abortCurrentRun();
+      result.current.setInput('Keep this draft');
+    });
+    expect(adapter.cancel).toHaveBeenCalledTimes(1);
+    expect(result.current.stopping).toMatchObject({ pending: true, label: 'Requesting stop…' });
+    received.resolve();
     await flush();
+    expect(result.current.stopping).toMatchObject({ pending: false, label: 'Stop requested', action: 'Request stop again' });
     await act(async () => { jest.advanceTimersByTime(5_001); });
     await flush();
     expect(result.current.isSending).toBe(true);
+    expect(result.current.stopping?.label).toBe('Stop requested');
+    expect(adapter.cancel).toHaveBeenCalledTimes(1);
+    act(() => result.current.abortCurrentRun());
+    await flush();
+    expect(adapter.cancel).toHaveBeenCalledTimes(2);
     finishRun(handlers, 'run-1', 'cancelled');
     await flush();
     expect(result.current.isSending).toBe(false);
+    expect(result.current.stopping).toBeUndefined();
+    expect(result.current.input).toBe('Keep this draft');
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['acknowledged', 'rejected'])('keeps the new stop locked if an earlier run is %s late', async (response) => {
+    const { result, adapter, handlers } = renderController();
+    const first = deferred<void>(), second = deferred<void>();
+    adapter.cancel.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    await typeAndSend(result, 'First');
+    const stopFirst = result.current.abortCurrentRun;
+    act(stopFirst);
+    finishRun(handlers, 'run-1', 'cancelled');
+    await flush();
+    await typeAndSend(result, 'Next');
+    expect(result.current.stopping).toBeUndefined();
+    act(stopFirst);
+    expect(adapter.cancel).toHaveBeenCalledTimes(1);
+    act(() => result.current.abortCurrentRun());
+    expect(adapter.cancel).toHaveBeenLastCalledWith(SESSION_KEY, 'run-2');
+    if (response === 'acknowledged') first.resolve();
+    else first.reject(new Error('timeout'));
+    await flush();
+    expect(result.current.stopping?.pending).toBe(true);
+    expect(result.current.sendFailure).toBeFalsy();
+    act(() => result.current.abortCurrentRun());
+    await act(async () => { jest.advanceTimersByTime(5_001); });
+    expect(adapter.cancel).toHaveBeenCalledTimes(2);
+    expect(result.current.isSending).toBe(true);
+    second.resolve();
+    await flush();
+    expect(result.current.stopping?.label).toBe('Stop requested');
+  });
+
+  it('retires a stop across reconnection and waits for an explicit new request', async () => {
+    const { result, adapter, handlers } = renderController();
+    const first = deferred<void>();
+    adapter.cancel.mockReturnValueOnce(first.promise);
+    await typeAndSend(result, 'Run');
+    adapter.loadSession.mockResolvedValue({ key: SESSION_KEY, messages: [], hasActiveRun: true });
+    act(() => result.current.abortCurrentRun());
+    act(() => handlers().onState?.('reconnecting'));
+    expect(result.current.stopping).toBeUndefined();
+    expect(result.current.canAbortCurrentRun).toBe(false);
+    act(() => result.current.abortCurrentRun());
+    act(() => handlers().onState?.('ready'));
+    first.resolve();
+    await flush();
+    expect(result.current.stopping).toBeUndefined();
+    expect(adapter.cancel).toHaveBeenCalledTimes(1);
+    act(() => result.current.abortCurrentRun());
+    await flush();
+    expect(result.current.stopping?.label).toBe('Stop requested');
+    expect(adapter.cancel).toHaveBeenCalledTimes(2);
   });
 
   it('retains activity and exposes a failed stop instead of timing out into false success', async () => {
@@ -1475,6 +1544,12 @@ describe('useChatController message queue', () => {
     await act(async () => { jest.advanceTimersByTime(5_001); });
     expect(result.current.isSending).toBe(true);
     expect(result.current.sendFailure).toBe('Could not stop the task. Check its status and try again.');
+    expect(result.current.stopping).toBeUndefined();
+    act(() => result.current.abortCurrentRun());
+    await flush();
+    expect(result.current.sendFailure).toBeFalsy();
+    expect(result.current.stopping?.pending).toBe(false);
+    expect(adapter.cancel).toHaveBeenCalledTimes(2);
   });
 
   it('pauses the queue when the user stops the run and resumes on Send now', async () => {

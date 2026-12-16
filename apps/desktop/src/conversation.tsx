@@ -95,6 +95,7 @@ import type { WorkLayout } from './timeline-rows';
 import { canFillStarter, conversationStarters } from '../../mobile/src/chat/conversation-starters';
 import { t as chatText } from './copy';
 import { draftCopy } from '../../mobile/src/chat/draft-copy';
+import { stopNotice, type StopRequest } from '../../mobile/src/chat/stop-request';
 
 const starters = conversationStarters(chatText);
 // A textarea can silently discard the end of a paste at maxLength. Check
@@ -763,13 +764,12 @@ export function Conversation({
       else read();
     });
   }
-  const perform = (op: 'answer' | 'approve' | 'abort', data: Record<string, unknown>) =>
+  const perform = (op: 'answer' | 'approve', data: Record<string, unknown>) =>
     action(async () => {
       const reader = historyReader.current;
       try {
         await api(op, { ...target, ...data });
       } catch (e) {
-        if (op === 'abort') throw e;
         if (!reader || reader.closed || !stillHere()) return;
         const ended = e instanceof Failure && e.code === 'request_ended';
         warn(ended ? e.message : '上次操作未确认，请核对待办。');
@@ -1163,6 +1163,31 @@ export function Conversation({
     !deciding &&
     !replySaved &&
     (active || awaitingSnapshot || (!!draft.pending && !!echo));
+  // A stop belongs to this run even while its timeline and partial answer
+  // change. A delayed acknowledgement must never lock the next run.
+  const stopOwner = useMemo(
+    () => sourceReady && local && canWrite && !queue && h?.run?.stoppable ? { runId: h.run.runId } : undefined,
+    [sourceReady, local, canWrite, queue, key, epoch, transcript, h?.run?.stoppable, h?.run?.runId],
+  );
+  const [stopRequest, setStopRequest] = useState<StopRequest>();
+  const stopping = stopNotice(stopRequest, stopOwner, chatText);
+  async function requestStop() {
+    const reader = historyReader.current;
+    if (!stopOwner || blocked || stopping?.pending || !reader || reader.closed || !stillHere()) return;
+    const pending = { owner: stopOwner, pending: true };
+    setStopRequest(pending);
+    warn('');
+    const current = () => !reader.closed && stillHere() && head.current?.run?.runId === stopOwner.runId;
+    try {
+      await api('abort', { ...target, runId: stopOwner.runId });
+    } catch (e) {
+      setStopRequest((request) => request === pending ? undefined : request);
+      if (current()) warn(e instanceof Failure ? e.message : chatText('Could not stop the task. Check its status and try again.'));
+      return;
+    }
+    setStopRequest((request) => request === pending ? { owner: stopOwner, pending: false } : request);
+    if (current()) await refresh().catch(() => { if (current()) arrived((n) => n + 1); });
+  }
 
   // A footer appearing or a reply slot collapsing can shrink the scroll
   // range without a new history object. Register the clamped position
@@ -1176,6 +1201,7 @@ export function Conversation({
   }, [
     scroll,
     progress,
+    stopping?.label,
     active,
     deciding,
     remoteRequest,
@@ -1461,6 +1487,7 @@ export function Conversation({
                 all={all}
                 said={liveStepRunning ? streaming : undefined}
                 thought={h?.run?.thought}
+                stopping={stopping?.label}
                 waiting={waiting}
                 sending={!active}
                 open={liveTurn ? () => actions.current.record(liveTurn) : undefined}
@@ -1499,6 +1526,9 @@ export function Conversation({
         )}
       </div>
       <footer className="composer">
+        {progress && showingStream && stopping && (
+          <div className="note" role="status">{stopping.label}</div>
+        )}
         {error && (
           <div role="alert" className="notice">
             {error}
@@ -1728,11 +1758,11 @@ export function Conversation({
                 {progress && local && h?.run?.stoppable && !queue ? (
                   <button
                     className="primary send stop"
-                    title="停止当前任务"
-                    aria-label="停止当前任务"
-                    disabled={blocked}
+                    title={stopping?.action ?? '停止当前任务'}
+                    aria-label={stopping?.action ?? '停止当前任务'}
+                    disabled={blocked || stopping?.pending}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => perform('abort', { runId: h.run!.runId })}
+                    onClick={requestStop}
                   >
                     <Square />
                   </button>

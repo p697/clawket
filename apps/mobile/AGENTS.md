@@ -202,6 +202,8 @@ Keep [OpenClaw recipient names](../../docs/4.0/desktop-web.md#直接聊天和项
 
 For [work records](../../docs/4.0/work-record.md), use `formatElapsedLabel` and `stepCountLabel` from `src/chat/turn-model.ts` on both clients.
 
+Use `src/chat/stop-request.ts` for [stopping a task](../../docs/4.0/work-record.md#停止任务) in the header, work dock and model sheet. Keep the queue on hold through stop confirmation.
+
 Use `src/chat/request-deadline.ts` for the [expiry check](../../docs/4.0/work-record.md#请求失效) before resolving an execution approval.
 
 The owner approved the 4.0 monochrome interaction design on 2026-12-13. Keep the shared neutral values in `src/theme/monochrome.json`. Preserve saved personalization. In a plain monochrome chat, put project and device below the session title while idle. Working, recovery and requests take precedence. Read long settled answers in place and build the optional outline from visible rows only. Follow [in-chat find](../../docs/4.0/desktop-web.md#阅读). Share literal offsets, excerpts and result navigation through `src/chat/text-matches.ts`. Jump by stable row key after dismissal and refine a deep target only from its native layout. Never reparse a timeline into separate rows for a section, lose the draft or broaden a history preview. See `../../docs/4.0/monochrome.md`.

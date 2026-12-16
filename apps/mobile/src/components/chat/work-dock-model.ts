@@ -14,6 +14,7 @@ export type WorkDockPhase =
   | Readonly<{ kind: 'thinking' }>
   | Readonly<{ kind: 'step'; step: UiMessage }>
   | Readonly<{ kind: 'replying' }>
+  | Readonly<{ kind: 'stopping'; label: string }>
   | Readonly<{ kind: 'approval'; request: UiMessage }>
   | Readonly<{ kind: 'question' }>
   | Readonly<{ kind: 'offline' }>;
@@ -46,16 +47,19 @@ export function resolveWorkDockPhase({
   work,
   messages,
   offline,
+  stopping,
   active,
 }: Readonly<{
   work: TurnWork;
   /** Newest-first, as the controller keeps them. */
   messages: ReadonlyArray<UiMessage>;
   offline: boolean;
+  stopping?: string;
   active?: RunWorkIdentity;
 }>): WorkDockPhase {
   if (offline) return { kind: 'offline' };
   if (work.pendingApproval) return { kind: 'approval', request: work.pendingApproval };
+  if (stopping) return { kind: 'stopping', label: stopping };
   if (work.current) return { kind: 'step', step: work.current };
   if (isReplying(messages, active)) return { kind: 'replying' };
   return { kind: 'thinking' };

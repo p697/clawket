@@ -46,6 +46,7 @@ export type ComposerProps = {
   onClear?: () => void;
   onSend: () => void;
   onStop?: () => void;
+  stopPending?: boolean;
   onAddPress?: () => void;
   onVoicePress?: () => void;
   onVoiceStart?: () => void;
@@ -89,7 +90,7 @@ export type ComposerProps = {
 
 /** One native input survives compact/expanded editing, including marked text and selection. */
 export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function Composer({
-  accessory, attachments, notice, value, placeholder, accessibilityLabels, onChangeText, onClear, onSend, onStop,
+  accessory, attachments, notice, value, placeholder, accessibilityLabels, onChangeText, onClear, onSend, onStop, stopPending = false,
   onAddPress, onVoicePress, onVoiceStart, onVoiceStop, onVoiceCancel, onPasteFiles, onPasteFailed, editable = true, canSend = true,
   hasAttachments = false, hasQuotedText = false, isRunning = false, addDisabled = false, voiceDisabled = false,
   voiceState = 'idle', voiceLevel, onVoiceRecover, voiceRecoveryCount = 0, voiceRecordingSaved = false,
@@ -201,7 +202,7 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   // (owner report 2026-10-01: 13 points at the end against 5 above looked off).
   const shellEndPadding = hasAccessory ? 0 : Space.sm;
   const measurementInset = shellEndPadding + (hasAccessory ? accessoryWidth : inputEndInset);
-  const primaryDisabled = isRunning && !hasContent ? !onStop : !editable || !canSend || !hasContent;
+  const primaryDisabled = isRunning && !hasContent ? !onStop || stopPending : !editable || !canSend || !hasContent;
   const voiceGesture = useVoiceGesture({ phase: voiceState, enabled: Boolean(onVoicePress) && !voiceDisabled && editable && voiceState !== 'transcribing',
     start: onVoiceStart ?? onVoicePress ?? (() => {}), stop: onVoiceStop ?? onVoicePress ?? (() => {}), cancel: onVoiceCancel ?? (() => {}),
     focus: () => inputRef.current?.focus() });
@@ -279,7 +280,7 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
     </Pressable>
   </> : showQueueSend ? <>
     {onStop ? <Animated.View layout={reducedMotion ? undefined : LinearTransition.duration(Motion.duration.fast)}>
-      <ComposerAction icon={Square} label={accessibilityLabels.stop} onPress={onStop} tone={compactTray ? 'plain' : expanded ? 'secondary' : 'chrome'} chrome={glassChrome}
+      <ComposerAction icon={Square} label={accessibilityLabels.stop} onPress={onStop} disabled={stopPending} tone={compactTray ? 'plain' : expanded ? 'secondary' : 'chrome'} chrome={glassChrome}
         testID={testID ? `${testID}-stop` : undefined} />
     </Animated.View> : null}
     <SlotMorph slot="queue-send" ready={slotReady}>

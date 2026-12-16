@@ -19,6 +19,66 @@ const history = (id: string) => ({
   messages: [], questions: [], approvals: [{ kind: 'exec', id, command: id }], partial: false,
 });
 
+it.each(['', '第一天去湖边。'])('identifies the active stop, preserves drafts and ignores late acknowledgements (partial %s)', async (text) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('CSS', { supports: () => true });
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  const drafts = new Drafts();
+  drafts.set(identity(thread), { text: '只安排一天。' });
+  let runId = 'one', tick = 0;
+  const requests: Array<{ id: string; ack: () => void; reject: () => void }> = [];
+  const api = vi.fn().mockImplementation((op: string, target: { runId: string }) => {
+    if (op === 'abort') return new Promise<void>((ack, reject) =>
+      requests.push({ id: target.runId, ack, reject: () => reject(new Error('timeout')) }));
+    return Promise.resolve({ ...history('unused'), approvals: [], run: { runId, text, stoppable: true } });
+  });
+  const show = (local = true, write = true, mode: Thread['mode'] = 'send'): void => root.render(
+    <Conversation
+      api={api} agent={agent} thread={{ ...thread, attention: undefined, mode }} pinned={false}
+      local={local} write={write} machine="电脑" offline={false} tick={++tick} refresh={async () => show()}
+      back={vi.fn()} forward={vi.fn()} drafts={drafts} scrolls={new Map()} previewReply={vi.fn()}
+      reveal={false} revealed={vi.fn()} fileSource="Codex" indexFiles={vi.fn()} read={vi.fn()}
+    />,
+  );
+  const button = () => document.querySelector<HTMLButtonElement>('.send.stop')!;
+  try {
+    await act(async () => show());
+    await act(async () => button().click());
+    expect(button().disabled).toBe(true);
+    expect(document.body.textContent).toContain('正在请求停止…');
+    await act(async () => requests[0].ack());
+    expect(document.body.textContent).toContain('已请求停止');
+    expect(button().getAttribute('aria-label')).toBe('再次请求停止');
+    await act(async () => button().click());
+    runId = 'two';
+    await act(async () => show());
+    expect(button().getAttribute('aria-label')).toBe('停止当前任务');
+    await act(async () => button().click());
+    await act(async () => requests[1].ack());
+    expect(button().disabled).toBe(true);
+    expect(document.body.textContent).not.toContain('已请求停止');
+    await act(async () => requests[2].reject());
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('未能停止任务');
+    expect(button().disabled).toBe(false);
+    expect(requests.map((request) => request.id)).toEqual(['one', 'one', 'two']);
+    expect(document.querySelector('textarea')?.value).toBe('只安排一天。');
+    await act(async () => show(false, true));
+    expect(button()).toBeNull();
+    await act(async () => show(false, false));
+    expect(button()).toBeNull();
+    await act(async () => show(true, true, 'queue'));
+    expect(button()).toBeNull();
+    await act(async () => show(true, true, 'watch'));
+    expect(button()).toBeNull();
+    expect(api.mock.calls.every(([op]) => op === 'abort' || op === 'history')).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('groups equally weighted one-time decisions with their own request, separate from an ordinary answer', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.body.appendChild(document.createElement('div'));
