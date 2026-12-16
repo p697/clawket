@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Check, MessageCircleQuestion, ShieldCheck } from 'lucide-react';
 import type { AgentQuestion } from '@clawket/agent-protocol';
 import type { Approval } from './model';
@@ -114,24 +114,27 @@ export function Question({ q, reply }: { q: AgentQuestion; reply: Reply }) {
   );
 }
 export function ApprovalCard({ item, decide }: { item: Approval; decide: (d: string) => void }) {
+  const title = useId();
   const choices = item.decisions || ['deny', 'allow-once'];
+  const deny = choices.includes('deny');
+  const once = choices.includes('allow-once');
   return (
     <section className="request">
-      <b className="eyebrow">
-        <ShieldCheck />
-        请求确认
-      </b>
-      <h3>{item.reason || '允许这次操作吗？'}</h3>
+      <div className="approvalTitle">
+        <b className="eyebrow">
+          <ShieldCheck />
+          请求确认
+        </b>
+        <h3 id={title}>{item.reason || '允许这次操作吗？'}</h3>
+      </div>
       <pre dir="auto">{item.command}</pre>
       {item.cwd && <p>{item.cwd}</p>}
-      <div className="actions">
-        {choices.includes('deny') && <button onClick={() => decide('deny')}>拒绝</button>}
-        {choices.includes('allow-once') && (
-          <button className="primary" onClick={() => decide('allow-once')}>
-            允许一次
-          </button>
-        )}
-      </div>
+      {(deny || once) && (
+        <div className="actions approvalChoices" role="group" aria-labelledby={title}>
+          {deny && <button type="button" onClick={() => decide('deny')}>拒绝</button>}
+          {once && <button type="button" onClick={() => decide('allow-once')}>允许一次</button>}
+        </div>
+      )}
     </section>
   );
 }

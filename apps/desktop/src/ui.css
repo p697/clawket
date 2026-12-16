@@ -1937,6 +1937,16 @@ dialog p,
 .actions button {
   flex: 1;
 }
+.approvalChoices {
+  align-items: stretch;
+}
+.approvalChoices button {
+  min-height: 44px;
+  border: 1px solid var(--line);
+}
+.approvalChoices button:enabled:hover {
+  background: var(--hover);
+}
 .actions .cancelTask {
   flex: none;
   font-size: 14px;
@@ -3341,6 +3351,25 @@ dialog .checkAgain {
   }
 }
 @media (max-height: 420px) {
+  .request:has(.approvalChoices) {
+    padding: 10px 12px;
+  }
+  .approvalTitle {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+  .approvalTitle .eyebrow {
+    margin-bottom: 0;
+  }
+  .approvalTitle + pre {
+    padding: 6px 10px;
+    margin-block: 6px;
+  }
+  .approvalChoices {
+    margin-top: 8px;
+  }
   .chatbar {
     min-height: 46px;
     padding-block: 3px;
