@@ -13,7 +13,7 @@ export type RosterDisplayRow = Readonly<{
   agentId: string;
   sessionKey: string;
   name: string;
-  context?: string;
+  sourceNames?: readonly string[];
   /** Chats only. Never used to identify or authorize a session. */
   connectionLabel?: string;
   sessionPinned?: boolean;
