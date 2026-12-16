@@ -4,6 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useTranslation } from 'react-i18next';
 import type { AgentAdapter, QueueReceipt } from '@clawket/agent-protocol';
 import { getConnectionRuntime } from '../../connection';
+import { draftCopy } from '../../chat/draft-copy';
 import { generateId } from '../../services/gateway-auth';
 import { Banner } from '../../components/ui/Banner';
 import { Button } from '../../components/ui/Button';
@@ -18,6 +19,7 @@ type Props = Readonly<{
   adapter: AgentAdapter | null;
   receiptAdapter?: AgentAdapter | null;
   showDraft?: boolean;
+  conversationTitle?: string;
   onQueued: (sessionKey: string) => void;
   target: QueueTarget;
   bottomInset: number;
@@ -39,7 +41,7 @@ export function NativeQueue(props: Props): React.JSX.Element {
   return owner ? <QueueForm key={owner.entry.key} {...props} owner={owner} changed={changed} /> : <>{props.children}</>;
 }
 
-function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, onQueued, target, bottomInset, enabled, children, owner, changed }:
+function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, conversationTitle, onQueued, target, bottomInset, enabled, children, owner, changed }:
   Props & { owner: ReturnType<typeof queueEntry>; changed: boolean }) {
   const { t } = useTranslation(['chat', 'common']);
   const { theme } = useAppTheme();
@@ -73,6 +75,8 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, onQueu
   const close = () => { openSheet.current = null; setSheet(null); setWritingNext(false); setRequestUnavailable(false); };
   useEffect(() => { if (!enabled || !adapter) close(); }, [enabled, adapter]);
   const action = uncertain ? t('Check receipt') : t('Queue in original chat');
+  const labels = draftCopy(t);
+  const openLabel = uncertain ? action : draft ? labels.resume : labels.composeOriginal;
   const note = requestUnavailable || receipt?.status === 'rejected' ? t('Could not queue this message. Check the original chat.')
     : pending && receipt?.status === 'unknown' ? t('Delivery unconfirmed. Check the original chat before sending again.')
       : queued ? t('Added to the queue on your computer.')
@@ -142,7 +146,7 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, onQueu
   const caption = <Text accessibilityLiveRegion="polite" style={[styles.caption, { color: theme.colors.inkSecondary }]}>{note}</Text>;
   return <View style={[styles.body, { paddingBottom: Math.max(bottomInset, Space.lg) }]}>
     {caption}
-    <Button testID="native-queue-open" label={action} disabled={!enabled || saving} multiline
+    <Button testID="native-queue-open" label={openLabel} disabled={!enabled || saving} multiline
       onPress={() => {
         if (!active.current || entry.read() !== state || saving) return;
         if (queued) entry.replace(state, { draft });
@@ -153,12 +157,13 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, onQueu
     {draftPreview}
     {children ? <Button testID="native-queue-alternatives" label={t('Other options')} variant="text" disabled={!enabled || saving}
       onPress={() => setAlternatives(true)} /> : null}
-    <Sheet visible={!!sheet && enabled} title={action} closeAccessibilityLabel={t('Close', { ns: 'common' })}
+    <Sheet visible={!!sheet && enabled} title={conversationTitle?.trim() || action} closeAccessibilityLabel={t('Close', { ns: 'common' })}
       testID="native-queue-sheet" contentStyle={styles.sheet} androidKeyboardInputMode="adjustPan"
       dismissOnBackdropPress={!saving} onClose={() => { if (currentSheet() && !entry.read().saving) close(); }}>
       {caption}
       {state.rejectedText ? <Text selectable numberOfLines={3} style={[styles.caption, { color: theme.colors.ink }]}>{state.rejectedText}</Text> : null}
-      <FormTextInput testID="native-queue-message" bottomSheet multiline value={(uncertain || saving) && pending ? pending.text : draft}
+      <FormTextInput testID="native-queue-message" bottomSheet nativeSheetEditing multiline
+        value={(uncertain || saving) && pending ? pending.text : draft}
         editable={!saving && !uncertain} maxLength={128000} inputStyle={styles.input}
         placeholder={t('Message...')} accessibilityLabel={t('Message')}
         onChangeText={value => {

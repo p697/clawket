@@ -54,7 +54,7 @@ function backend() {
     mockSnapshot = connected ? snapshot : { ...snapshot, activeAdapter: null };
     return <NativeQueue adapter={connected && !receiptOnly ? adapter : null} receiptAdapter={connected ? adapter : null}
       showDraft={receiptOnly && hasQueueDraft(adapter, route) && !!nativeQueueAdapter(mockSnapshot, route, 'draft')}
-      onQueued={onQueued} target={route} enabled={enabled} bottomInset={0}><Text>Copy</Text></NativeQueue>;
+      onQueued={onQueued} target={route} conversationTitle="Market list" enabled={enabled} bottomInset={0}><Text>Copy</Text></NativeQueue>;
   };
   return { tree, send, check, adapter, session, onQueued };
 }
@@ -73,6 +73,7 @@ it.each([
   ['d', 'da', 'dai', '带', '带y', '带yi', '带一', '带一辆', '带一辆lan', '带一辆蓝', '带一辆蓝色小车。'],
 ].map(edits => ({ edits, end: edits.at(-1) })))('saves every edit in a single native change burst ending in $end', ({ edits, end }) => {
   const { view, adapter, tree, send } = setup();
+  expect(view.getByTestId('native-queue-message').props.nativeSheetEditing).toBe(true);
   const edit = view.getByTestId('native-queue-message').props.onChangeText;
   const { entry } = queueEntry(adapter, target);
   act(() => {
@@ -87,6 +88,21 @@ it.each([
   fireEvent.press(view.getByTestId('native-queue-open'));
   expect(view.getByTestId('native-queue-message').props.value).toBe(end);
   expect(send).not.toHaveBeenCalled();
+});
+
+it('separates opening a draft from submitting it to the original conversation', () => {
+  const { tree, send, check } = backend();
+  const view = render(tree());
+  fireEvent.press(view.getByText('Write a message…'));
+  expect(view.getByTestId('native-queue-sheet').props.title).toBe('Market list');
+  fireEvent.changeText(view.getByTestId('native-queue-message'), 'Bring a blue cart.');
+  act(() => view.getByTestId('native-queue-sheet').props.onClose());
+  expect(view.queryByText('Queue in original chat')).toBeNull();
+  fireEvent.press(view.getByText('Continue writing'));
+  expect(view.getByTestId('native-queue-message').props.value).toBe('Bring a blue cart.');
+  expect(view.getByTestId('native-queue-submit').props.children).toBe('Queue in original chat');
+  expect(send).not.toHaveBeenCalled();
+  expect(check).not.toHaveBeenCalled();
 });
 
 it('requires exact scope, ready negotiation and explicit live ownership even during execution', () => {

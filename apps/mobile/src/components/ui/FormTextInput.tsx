@@ -20,13 +20,10 @@ import {
   Space,
   createSurfaceStyle,
 } from '../../theme/tokens';
-import {
-  CompositionSafeTextInput,
-  type CompositionSafeTextInputProps,
-} from './CompositionSafeTextInput';
-import { CompositionSafeBottomSheetTextInput } from './CompositionSafeBottomSheetTextInput';
+import { CompositionSafeTextInput } from './CompositionSafeTextInput';
+import { CompositionSafeBottomSheetTextInput, type CompositionSafeBottomSheetTextInputProps } from './CompositionSafeBottomSheetTextInput';
 
-type Props = Omit<CompositionSafeTextInputProps, 'style'> & {
+type Props = Omit<CompositionSafeBottomSheetTextInputProps, 'style'> & {
   bottomSheet?: boolean;
   containerStyle?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
@@ -40,6 +37,7 @@ type Props = Omit<CompositionSafeTextInputProps, 'style'> & {
 export const FormTextInput = forwardRef<TextInput, Props>(function FormTextInput(
   {
     bottomSheet = false,
+    nativeSheetEditing,
     containerStyle,
     inputStyle,
     invalid = false,
@@ -70,6 +68,7 @@ export const FormTextInput = forwardRef<TextInput, Props>(function FormTextInput
       <Input
         ref={ref}
         {...rest}
+        {...(bottomSheet && nativeSheetEditing ? { nativeSheetEditing } : {})}
         accessibilityHint={errorMessage ?? rest.accessibilityHint}
         multiline={multiline}
         placeholderTextColor={placeholderTextColor ?? theme.colors.inkTertiary}

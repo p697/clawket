@@ -203,6 +203,7 @@
   "The Agent did not start. Check its sign-in on your computer.": "에이전트를 시작하지 못했습니다. 컴퓨터에서 로그인 상태를 확인해 주세요.",
   "This conversation cannot be continued from the phone yet. Update Clawket on your computer, or open Codex there.": "아직 휴대폰에서 이 대화를 이어갈 수 없습니다. 컴퓨터의 Clawket을 업데이트하거나 컴퓨터에서 Codex를 열어 주세요.",
   "Send after this reply": "이 답변 후에 보내기",
+  "Write a message…": "기존 대화에 메시지 작성…",
   "Queue in original chat": "원래 대화의 대기열에 추가",
   "Keep the desktop app open. Your message goes to this same conversation.": "컴퓨터 앱을 열어 두세요. 이 대화로 메시지가 전송됩니다.",
   "View draft for original chat": "원래 대화의 임시 저장 메시지 보기",

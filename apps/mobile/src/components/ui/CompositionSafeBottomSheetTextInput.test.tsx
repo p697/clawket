@@ -96,6 +96,30 @@ describe('CompositionSafeBottomSheetTextInput', () => {
     expect(mockSetNativeProps).not.toHaveBeenCalled();
   });
 
+  it('keeps rapid Android queue edits native and applies review, draft restoration and clear in place', () => {
+    Platform.OS = 'android';
+    const changed = jest.fn();
+    const field = (value: string) => <CompositionSafeBottomSheetTextInput
+      testID="input" nativeSheetEditing value={value} onChangeText={changed} />;
+    const view = render(field('Bring a'));
+    const input = view.getByTestId('input');
+    for (const text of ['Bring a b', 'Bring a blue cart.', 'Bring a', '', 'dai', '带', '带一辆', '带一辆蓝色小车。']) {
+      fireEvent.changeText(input, text);
+      view.rerender(field(text));
+      expect(changed).toHaveBeenLastCalledWith(text);
+      expect(input.props.value).toBeUndefined();
+      expect(input.props.defaultValue).toBe('Bring a');
+    }
+    for (const text of ['Previous unconfirmed message', '带一辆蓝色小车。', '']) {
+      view.rerender(field(text));
+      expect(view.getByTestId('input')).toBe(input);
+      expect(input.props.defaultValue).toBe(text);
+      expect(input.props.value).toBeUndefined();
+    }
+    expect(mockClear).not.toHaveBeenCalled();
+    expect(mockSetNativeProps).not.toHaveBeenCalled();
+  });
+
   it('remains controlled on Android', () => {
     Platform.OS = 'android';
     const view = render(

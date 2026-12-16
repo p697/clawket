@@ -203,6 +203,7 @@
   "The Agent did not start. Check its sign-in on your computer.": "Agent を起動できませんでした。コンピュータでサインイン状態を確認してください。",
   "This conversation cannot be continued from the phone yet. Update Clawket on your computer, or open Codex there.": "この会話はまだスマートフォンから続けられません。コンピュータの Clawket を更新するか、コンピュータで Codex を開いてください。",
   "Send after this reply": "この返信の後に送信",
+  "Write a message…": "元の会話にメッセージを書く…",
   "Queue in original chat": "元のチャットに送信予約",
   "Keep the desktop app open. Your message goes to this same conversation.": "パソコンのアプリは開いたままにしてください。このチャットにメッセージが届きます。",
   "View draft for original chat": "元のチャットの下書きを表示",

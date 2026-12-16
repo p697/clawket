@@ -203,6 +203,7 @@
   "The Agent did not start. Check its sign-in on your computer.": "Agent 無法啟動，請在電腦上檢查它的登入狀態。",
   "This conversation cannot be continued from the phone yet. Update Clawket on your computer, or open Codex there.": "暫時無法從手機繼續這個對話。請更新電腦上的 Clawket，或在電腦上開啟 Codex。",
   "Send after this reply": "本輪回覆後傳送",
+  "Write a message…": "在原對話補一句…",
   "Queue in original chat": "加入原對話佇列",
   "Keep the desktop app open. Your message goes to this same conversation.": "請保持電腦上的應用程式開啟，訊息會送到這段對話。",
   "View draft for original chat": "查看原對話草稿",

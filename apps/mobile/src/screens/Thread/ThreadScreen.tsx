@@ -1121,6 +1121,7 @@ function ThreadScreenContent({
         readOnlyFooter={queueAccess && (queueAdapter || offeredQueue === queueScope || showQueueDraft || unconfirmedQueue(receiptAdapter, queueTarget)) ? (
           <NativeQueue key={queueScope}
             adapter={queueAdapter} receiptAdapter={receiptAdapter} target={queueTarget} showDraft={showQueueDraft}
+            conversationTitle={rosterSession?.title}
             onQueued={controller.onNativeQueueAccepted} bottomInset={insets.bottom}
             enabled={focused && !checkingNative && !branching && !quittingHolder && !holderQuitConfirm}>
             {readOnlyFooter}
