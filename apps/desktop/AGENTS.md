@@ -10,6 +10,7 @@
 - Reuse `../mobile/src/chat/projectLabels.ts` for [same-name projects](../../docs/4.0/desktop-web.md#同名项目). Keep the project and conversation numbers distinct in request lists. Never expose paths from a peer.
 
 - Follow [starting a chat](../../docs/4.0/desktop-web.md#直接聊天和项目). Check the refreshed roster before skipping the first Agent picker and focus the visible recipient heading. Count direct chats and gateways when deciding if a project picker has another target. Use only the visible roster for connection names. A filter or empty list must never create a chat, choose a project or change the current conversation by itself.
+- Check the new chat picker with a pending project, failed keyboard retry, reduced motion and a withdrawn browser grant. Keep progress on the chosen row.
 
 - Follow [draft discovery and editing](../../docs/4.0/desktop-web.md#找回草稿). Use `../mobile/src/chat/draft-copy.ts` for the shared draft label in the outbox. Check both selection directions, IME interruption and keyboard focus when switching conversations.
 - Check [queue ownership](../../docs/4.0/desktop-web.md#发送与重连) with `../mobile/src/chat/queue-owner.ts` before showing or querying a receipt. Keep only the latest queued text in the current draft's receipt and shorten it only for display. Reviewing it must never submit a request. Browser markers belong only to a writable computer visit and a visible Agent.

@@ -136,7 +136,8 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-/* The Agent being started, or waiting its turn, stays readable. */
+/* Keep progress readable even while its fieldset blocks a second request. */
+.directChoice .link[aria-busy='true']:disabled,
 .choice[aria-busy='true']:disabled,
 .primary:disabled:has(.spin) {
   opacity: 1;
@@ -2502,6 +2503,23 @@ dialog:has(.full) {
   overflow-wrap: anywhere;
   font-weight: 550;
 }
+/* Keep the icon slot and row baselines fixed while the selected chat opens. */
+.choice .creatingIcon {
+  width: 19px;
+  height: 19px;
+}
+.notice.creatingAgain {
+  background: var(--soft);
+  color: var(--sub);
+}
+.creationStatus {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  overflow: hidden;
+}
 .check {
   margin-top: 12px;
 }
@@ -3222,6 +3240,7 @@ dialog .checkAgain {
   text-align: center;
 }
 .excerpt mark,
+.projectCaption mark,
 .searchHit mark {
   color: inherit;
   background: color-mix(in srgb, var(--warn) 30%, transparent);
