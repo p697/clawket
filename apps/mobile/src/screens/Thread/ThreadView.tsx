@@ -12,6 +12,7 @@ import { useReplyEntranceDelay } from '../../chat/useReplyEntranceDelay';
 import { messageTextRaise } from '../../chat/textCentering';
 import { SessionPreviewNotice, SessionPreviewFooter } from './components/SessionPreviewNotice';
 import { ThreadStarters } from './components/ThreadStarters';
+import { emptyConversationNotice } from '../../chat/conversation-starters';
 import { UnconfirmedSend } from './components/UnconfirmedSend';
 import { SwipeReply } from './components/SwipeReply';
 import { canSwipeToReply } from './replySwipe';
@@ -750,7 +751,8 @@ export function ThreadView({
   const canCancel = capabilities.abort && Boolean(onCancel);
   const timelineClearance = Space.lg;
   const timelineTopClearance = headerHeight + Space.lg;
-  const starter = capabilities.chat && !isCronSession && !readOnlyFooter && !sessionPreview
+  const emptyNotice = state.kind === 'empty' ? emptyConversationNotice(t, showComposer, Boolean(readOnlyFooter)) : null;
+  const starter = state.kind === 'empty' && emptyNotice === null
     && !keyboardVisible && !composerExpanded && !selectedSkill && !pendingAttachments.length && !input
     && !isRunning && !sendInFlight && !waitingForYou && !questionPending && !sendFailure
     && !onReviewRuntimeSettings && voiceState === 'idle' && !loadingMoreHistory && !historyLoadMoreError
@@ -1852,7 +1854,7 @@ export function ThreadView({
                   {starter ? (
                     <ThreadStarters key={historyScope ?? sessionKey} onChoose={starter}
                       fallback={copy.formatEmpty(agentName)} wallpaper={wallpaperActive} />
-                  ) : <ServicePill label={copy.formatEmpty(agentName)} numberOfLines={3} />}
+                  ) : <ServicePill label={emptyNotice ?? copy.formatEmpty(agentName)} numberOfLines={3} />}
                 </View>
               ) : null}
             </>

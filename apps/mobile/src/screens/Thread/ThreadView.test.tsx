@@ -1722,6 +1722,31 @@ describe('ThreadView', () => {
     expect(props.onSend).not.toHaveBeenCalled();
   });
 
+  it('only invites a first message in the empty conversation when it can be sent here', () => {
+    const props = createProps({
+      state: { kind: 'empty' }, messages: [], input: '', onChooseStarter: jest.fn(),
+    });
+    const view = render(<ThreadView {...props} />);
+    expect(view.getByTestId('thread-starter-0')).toBeTruthy();
+    const restricted: Partial<ThreadViewProps>[] = [
+      { capabilities: { ...props.capabilities, chat: false } },
+      { readOnlyFooter: <></> },
+      { sessionPreview: { hasHiddenHistory: false, onUpgrade: jest.fn(), onMain: jest.fn() } },
+      { sessionKey: 'agent:atlas:cron:daily' },
+    ];
+    for (const access of restricted) {
+      view.rerender(<ThreadView {...props} {...access} />);
+      expect(view.getByText('No messages yet')).toBeTruthy();
+      expect(view.queryByText('Start a conversation with Atlas')).toBeNull();
+      expect(view.queryByTestId('thread-starter-0')).toBeNull();
+    }
+    view.rerender(<ThreadView {...props} />);
+    expect(view.queryByText('No messages yet')).toBeNull();
+    expect(view.getByTestId('thread-starter-0')).toBeTruthy();
+    expect(props.onChooseStarter).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
   it('renders loading, empty, error, offline-cache, and locked permission states', () => {
     const loading = render(<ThreadView {...createProps({ state: { kind: 'loading' } })} />);
     expect(loading.getByTestId('thread-history-loading')).toBeTruthy();

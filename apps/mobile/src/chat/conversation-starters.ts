@@ -1,5 +1,10 @@
 import type { Translate } from './turn-model';
 
+/** Invite the first message only when this conversation takes it directly. */
+export function emptyConversationNotice(t: Translate, canWrite: boolean, queueOnly: boolean): string | null {
+  return canWrite && !queueOnly ? null : t('No messages yet', { ns: 'chat' });
+}
+
 /** A suggestion is input for the existing composer, never a send action. */
 export function conversationStarters(t: Translate) {
   return {

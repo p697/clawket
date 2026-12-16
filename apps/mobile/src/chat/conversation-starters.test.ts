@@ -1,9 +1,16 @@
 import zh from '../i18n/locales/zh-Hans/chat.json';
-import { canFillStarter, conversationStarters } from './conversation-starters';
+import { canFillStarter, conversationStarters, emptyConversationNotice } from './conversation-starters';
 
 const empty = { text: '', hasAttachments: false, pendingDelivery: false };
 
 describe('conversation starters', () => {
+  it('uses the same neutral empty state for a viewer and a queue-only sender', () => {
+    const t = (key: string) => zh[key as keyof typeof zh];
+    expect(emptyConversationNotice(t, false, false)).toBe('还没有消息');
+    expect(emptyConversationNotice(t, true, true)).toBe('还没有消息');
+    expect(emptyConversationNotice(t, true, false)).toBeNull();
+  });
+
   it('uses one translated hint and two ordinary prompts on both clients', () => {
     const t = jest.fn((key: string) => zh[key as keyof typeof zh]);
     expect(conversationStarters(t)).toEqual({

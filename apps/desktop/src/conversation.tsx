@@ -92,7 +92,7 @@ import { PacedBubble, type StreamSeed } from './stream';
 import { buildTurns, findTurn, type Turn } from './work';
 import { LiveWork, WorkRecord } from './work-record';
 import type { WorkLayout } from './timeline-rows';
-import { canFillStarter, conversationStarters } from '../../mobile/src/chat/conversation-starters';
+import { canFillStarter, conversationStarters, emptyConversationNotice } from '../../mobile/src/chat/conversation-starters';
 import { t as chatText } from './copy';
 import { draftCopy } from '../../mobile/src/chat/draft-copy';
 import { stopNotice, type StopRequest } from '../../mobile/src/chat/stop-request';
@@ -824,6 +824,7 @@ export function Conversation({
   const [startMain, beginMain] = useState(false);
   const fresh = !!(local && t.canStartMain && startMain);
   const canWrite = write && (t.mode !== 'watch' || fresh);
+  const emptyNotice = emptyConversationNotice(chatText, canWrite, queue);
   const composing = useRef(false);
   useLayoutEffect(() => {
     const field = input.current;
@@ -1463,8 +1464,8 @@ export function Conversation({
                 <span aria-hidden="true">
                   <Avatar agent={agent} />
                 </span>
-                {canWrite && !queue ? <FirstChatTitle name={recipient} /> : <h2>还没有消息</h2>}
-                {canWrite && !queue && !changed && !unknown && !agent.issue && !blocked && (
+                {emptyNotice === null ? <FirstChatTitle name={recipient} /> : <h2>{emptyNotice}</h2>}
+                {emptyNotice === null && !changed && !unknown && !agent.issue && !blocked && (
                   <div className="starters" hidden={!roomForStarter(draft)}>
                     <p>{starters.hint}</p>
                     {starters.messages.map((text) => (

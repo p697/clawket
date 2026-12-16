@@ -198,7 +198,7 @@ The [quick reply gesture](../../docs/4.0/desktop-web.md#滑动引用) shares the
 
 Use `src/chat/messageQuote.ts` for [finding quoted words](../../docs/4.0/desktop-web.md#核对引用的上文) across clients.
 
-Thread's [first message](../../docs/4.0/desktop-web.md#直接聊天和项目) uses `src/chat/conversation-starters.ts` on both clients. Keep suggestions in the empty overlay, outside the timeline and send pipeline.
+Thread's [first message](../../docs/4.0/desktop-web.md#直接聊天和项目) uses `src/chat/conversation-starters.ts` for the empty label and suggestions on both clients. Keep them in the empty overlay, outside the timeline and send pipeline.
 
 Keep [OpenClaw recipient names](../../docs/4.0/desktop-web.md#直接聊天和项目) in `src/services/agent-display-name.ts` and the session key parser in `src/chat/agentActivity.ts` usable by both clients. The phone's private ID fallback stays outside `configuredAgentName`.
 
