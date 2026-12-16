@@ -26,7 +26,11 @@
 .pairing button + small {
   margin: 8px 0;
 }
-.webFirstPhone {
+.pairing input {
+  /* Keep the comparison digits visible below a selected code on short phones. */
+  scroll-margin-block-end: min(88px, 20dvh);
+}
+.webCodeHint {
   margin-top: 10px;
   line-height: 1.55;
   text-wrap: pretty;
@@ -71,6 +75,7 @@
     max-width: 520px;
     grid-template-columns: 1fr;
     gap: 10px;
+    margin-top: 0;
   }
   .online .windowSeat {
     gap: 12px;
@@ -88,6 +93,9 @@
   .online .connectModes {
     margin: 8px 0 14px;
   }
+  .online .firstAction .connectModes button {
+    min-height: 44px;
+  }
   .online .webPrivacy {
     margin-top: 16px;
     padding-top: 12px;
@@ -101,12 +109,25 @@
     padding-block: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom));
     gap: 6px;
   }
+  .online .windowSeat {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .online .windowSeat .breeze {
+    min-width: 0;
+    width: min(51%, 208px);
+  }
   .online .windowSeat img {
-    height: clamp(90px, 30vw, 122px);
+    height: clamp(48px, 16vw, 72px);
     min-height: 0;
+    border-radius: 12px;
+  }
+  .online .firstAction .pairing button {
+    min-height: 44px;
   }
   .pairing .webQr {
-    margin-block: 10px;
+    margin-block: 10px 4px;
   }
   .online .firstAction h1 {
     margin-bottom: 10px;
@@ -116,6 +137,9 @@
   }
   .pairing .compareCode {
     margin-top: 9px;
+  }
+  .online .webCodeHint {
+    margin-top: 4px;
   }
   .online .webPrivacy {
     margin-top: 9px;

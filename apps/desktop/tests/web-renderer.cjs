@@ -171,6 +171,39 @@ async function test() {
       ].join(';'),
     );
     await init();
+    if (!live) {
+      win.setContentSize(320, 568);
+      await click('.connectModes button', 1);
+      await see('one(".webQr img")?.naturalWidth', 'phone QR');
+      await click('.pairing .secondary');
+      await see(
+        'one(".pairing input")?.readOnly && one(".pairing input").value.startsWith("CKW1-") && ' +
+          'document.activeElement === one(".pairing input") && ' +
+          'one(".pairing input").getBoundingClientRect().top >= 0 && ' +
+          'one(".pairing .compareCode").getBoundingClientRect().bottom <= innerHeight',
+        'show manual phone copy with the comparison digits',
+      );
+      // Only the fake clipboard sees this fixture. No code leaves the page.
+      await js(`((visit, deny) => {
+        navigator.clipboard.writeText = async value => {
+          if (value !== visit) throw Error("different visit");
+          navigator.clipboard.writeText = () => new Promise((_, reject) => {
+            navigator.clipboard.writeText = deny;
+            window.rejectCopy = () => reject(Error("late denial"));
+          });
+        };
+      })(one(".pairing input").value, navigator.clipboard.writeText)`);
+      await click('.pairing .secondary');
+      await see('one(".pairing button").innerText.includes("手机端粘贴") && !one(".pairing input")', 'same phone');
+      await click('.pairing .secondary');
+      await see('window.rejectCopy', 'deferred browser permission');
+      await click('.connectModes button');
+      await js('window.rejectCopy(); delete window.rejectCopy');
+      await see('one(".pairing .primary") && !one(".webQr")', 'switch back to computer');
+      assert.equal(await js('!!one(".pairing input")'), false);
+      win.setContentSize(1160, 760);
+      console.log('PASS web phone QR, manual copy, same-device copy and late clipboard denial');
+    }
     const grant = await connect(left);
     if (!live) {
       // Even one chat needs a way to create the next one. A browser
