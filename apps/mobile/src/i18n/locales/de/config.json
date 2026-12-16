@@ -374,7 +374,7 @@
   "Open chat": "Chat öffnen",
   "View chats": "Chats ansehen",
   "Use a new code": "Neuen Code verwenden",
-  "You can chat when saved agents come online.": "Sobald die gespeicherten Agenten online sind, kannst du mit ihnen chatten.",
+  "Tap “{{chats}}”, then open a saved agent to try connecting.": "Tippe auf „{{chats}}“. Öffne dann einen gespeicherten Agenten, um eine Verbindung herzustellen.",
   "Connections saved. Could not set up sync for new agents.": "Verbindungen gespeichert. Die Synchronisierung neuer Agenten konnte nicht eingerichtet werden.",
   "Sync new agents from this computer": "Neue Agenten von diesem Computer synchronisieren",
   "Other ways to connect": "Weitere Verbindungsoptionen",

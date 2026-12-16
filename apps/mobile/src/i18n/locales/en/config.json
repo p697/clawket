@@ -374,7 +374,7 @@
   "Open chat": "Open chat",
   "View chats": "View chats",
   "Use a new code": "Use a new code",
-  "You can chat when saved agents come online.": "You can chat when saved agents come online.",
+  "Tap “{{chats}}”, then open a saved agent to try connecting.": "Tap “{{chats}}”, then open a saved agent to try connecting.",
   "Connections saved. Could not set up sync for new agents.": "Connections saved. Could not set up sync for new agents.",
   "Sync new agents from this computer": "Sync new agents from this computer",
   "Other ways to connect": "Other ways to connect",

@@ -374,7 +374,7 @@
   "Open chat": "Відкрити чат",
   "View chats": "До списку чатів",
   "Use a new code": "Ввести новий код",
-  "You can chat when saved agents come online.": "Коли збережені агенти з’являться в мережі, з ними можна буде спілкуватися.",
+  "Tap “{{chats}}”, then open a saved agent to try connecting.": "Натисніть «{{chats}}» і відкрийте збереженого агента, щоб спробувати підключитися.",
   "Connections saved. Could not set up sync for new agents.": "Підключення збережено. Не вдалося налаштувати синхронізацію нових агентів.",
   "Sync new agents from this computer": "Синхронізувати нових агентів із цього комп’ютера",
   "Other ways to connect": "Інші способи підключення",

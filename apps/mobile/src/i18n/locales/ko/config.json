@@ -374,7 +374,7 @@
   "Open chat": "채팅 열기",
   "View chats": "채팅 보기",
   "Use a new code": "새 코드 사용",
-  "You can chat when saved agents come online.": "저장한 에이전트가 온라인 상태가 되면 채팅할 수 있어요.",
+  "Tap “{{chats}}”, then open a saved agent to try connecting.": "‘{{chats}}’를 누른 다음 저장된 에이전트를 열면 연결을 시도합니다.",
   "Connections saved. Could not set up sync for new agents.": "연결을 저장했지만 새 에이전트 동기화를 설정하지 못했습니다.",
   "Sync new agents from this computer": "이 컴퓨터의 새 에이전트 동기화",
   "Other ways to connect": "다른 연결 방법",

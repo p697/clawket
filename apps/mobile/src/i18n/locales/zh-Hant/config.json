@@ -374,7 +374,7 @@
   "Open chat": "開啟對話",
   "View chats": "查看對話",
   "Use a new code": "換用新碼",
-  "You can chat when saved agents come online.": "已儲存的 Agent 上線後即可聊天。",
+  "Tap “{{chats}}”, then open a saved agent to try connecting.": "點選「{{chats}}」，再開啟已儲存的 Agent，手機會嘗試連線。",
   "Connections saved. Could not set up sync for new agents.": "連線已儲存，未能開啟新 Agent 自動同步。",
   "Sync new agents from this computer": "自動同步這台電腦的新 Agent",
   "Other ways to connect": "其他連接方式",

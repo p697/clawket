@@ -374,7 +374,7 @@
   "Open chat": "فتح المحادثة",
   "View chats": "عرض المحادثات",
   "Use a new code": "استخدام رمز جديد",
-  "You can chat when saved agents come online.": "يمكنك الدردشة مع الوكلاء المحفوظين عند اتصالهم بالإنترنت.",
+  "Tap “{{chats}}”, then open a saved agent to try connecting.": "اضغط على «{{chats}}» ثم افتح أحد الوكلاء المحفوظين لمحاولة الاتصال.",
   "Connections saved. Could not set up sync for new agents.": "تم حفظ الاتصالات. تعذّر إعداد مزامنة الوكلاء الجدد.",
   "Sync new agents from this computer": "مزامنة الوكلاء الجدد من هذا الكمبيوتر",
   "Other ways to connect": "طرق اتصال أخرى",

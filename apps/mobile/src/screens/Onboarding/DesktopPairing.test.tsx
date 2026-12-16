@@ -113,8 +113,10 @@ it('offers an explicit first conversation as the one saved agent becomes ready',
   const { view, goOnline, onOpenChat, onDone } = await review(false);
   fireEvent.press(view.getByTestId('desktop-agent-1'));
   fireEvent.press(view.getByTestId('desktop-confirm'));
-  await view.findByText('You can chat when saved agents come online.');
+  const savedHint = 'Tap “View chats”, then open a saved agent to try connecting.';
+  await view.findByText(savedHint);
   goOnline();
+  expect(view.queryByText(savedHint)).toBeNull();
   expect(view.getByTestId('desktop-agent-1').props.accessibilityLabel).toBe('Codex, Online');
   expect(view.getByText('Online')).toBeTruthy();
   expect(view.getByTestId('desktop-finish').props.label).toBe('Open chat');

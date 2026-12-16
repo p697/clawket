@@ -239,7 +239,9 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
         {syncUnavailable && <Banner tone="warn" message={t('Connections saved. Could not set up sync for new agents.')} />}
         {finished && failed && <Banner tone="bad" message={accepted ? retryHint : newCode} />}
         {finished && rows.some(row => row.outcome === 'saved') &&
-          <Text style={[styles.hint, { color: colors.inkSecondary }]}>{t('You can chat when saved agents come online.')}</Text>}
+          <Text style={[styles.hint, { color: colors.inkSecondary }]}>
+            {t('Tap “{{chats}}”, then open a saved agent to try connecting.', { chats: finishLabel })}
+          </Text>}
         {ready ? <Animated.View testID={`desktop-agent-${ready.i}`} style={styles.ready} entering={reduceMotion ? undefined : reveal}
           accessible accessibilityLabel={[recipient?.name ?? ready.name, showProduct && ready.name, labels.online].filter(Boolean).join(', ')}>
           {recipient ? <AgentAvatar agentId={recipient.agentId} name={recipient.name} emoji={recipient.emoji}

@@ -374,7 +374,7 @@
   "Open chat": "Sohbeti aç",
   "View chats": "Sohbetleri gör",
   "Use a new code": "Yeni kod kullan",
-  "You can chat when saved agents come online.": "Kayıtlı ajanlar çevrimiçi olduğunda onlarla sohbet edebilirsiniz.",
+  "Tap “{{chats}}”, then open a saved agent to try connecting.": "“{{chats}}” düğmesine dokunun ve bağlanmayı denemek için kayıtlı bir ajanı açın.",
   "Connections saved. Could not set up sync for new agents.": "Bağlantılar kaydedildi. Yeni ajanlar için eşitleme ayarlanamadı.",
   "Sync new agents from this computer": "Bu bilgisayardaki yeni aracıları eşitle",
   "Other ways to connect": "Diğer bağlantı yöntemleri",

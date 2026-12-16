@@ -374,7 +374,7 @@
   "Open chat": "चैट खोलें",
   "View chats": "चैट देखें",
   "Use a new code": "नया कोड इस्तेमाल करें",
-  "You can chat when saved agents come online.": "सेव किए गए एजेंट ऑनलाइन होते ही आप उनसे चैट कर सकते हैं।",
+  "Tap “{{chats}}”, then open a saved agent to try connecting.": "“{{chats}}” पर टैप करके सेव किया हुआ एजेंट खोलें। फ़ोन उससे कनेक्ट करने की कोशिश करेगा।",
   "Connections saved. Could not set up sync for new agents.": "कनेक्शन सेव हो गए। नए एजेंट का सिंक सेट अप नहीं हो सका।",
   "Sync new agents from this computer": "इस कंप्यूटर से नए एजेंट सिंक करें",
   "Other ways to connect": "कनेक्ट करने के दूसरे तरीके",

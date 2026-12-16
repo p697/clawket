@@ -374,7 +374,7 @@
   "Open chat": "Mở cuộc trò chuyện",
   "View chats": "Xem các cuộc trò chuyện",
   "Use a new code": "Dùng mã mới",
-  "You can chat when saved agents come online.": "Bạn có thể trò chuyện khi các tác nhân đã lưu trực tuyến.",
+  "Tap “{{chats}}”, then open a saved agent to try connecting.": "Nhấn vào “{{chats}}”, rồi mở một tác nhân đã lưu để thử kết nối.",
   "Connections saved. Could not set up sync for new agents.": "Đã lưu kết nối. Không thể thiết lập đồng bộ hóa tác nhân mới.",
   "Sync new agents from this computer": "Đồng bộ tác nhân mới từ máy tính này",
   "Other ways to connect": "Cách kết nối khác",

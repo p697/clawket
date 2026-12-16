@@ -374,7 +374,7 @@
   "Open chat": "チャットを開く",
   "View chats": "チャット一覧へ",
   "Use a new code": "新しいコードを使う",
-  "You can chat when saved agents come online.": "保存したエージェントがオンラインになるとチャットできます。",
+  "Tap “{{chats}}”, then open a saved agent to try connecting.": "「{{chats}}」をタップし、保存済みのエージェントを開くと接続を試みます。",
   "Connections saved. Could not set up sync for new agents.": "接続を保存しました。新しいエージェントの同期を設定できませんでした。",
   "Sync new agents from this computer": "このコンピュータの新しいエージェントを同期",
   "Other ways to connect": "その他の接続方法",
