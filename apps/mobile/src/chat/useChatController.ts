@@ -274,7 +274,7 @@ function shouldMergeFinalMessage(
 
 // A local preflight never submitted this exact queue item. An uncertain
 // acknowledgement, a failed run and an unrelated draft have no such target.
-type SendFailure = string | { itemId: string; scope: string; reason: 'connection' | 'attachments' } | null;
+type SendFailure = string | { itemId: string; scope: string; reason: 'connection' | 'attachmentLimit' | 'attachmentRead' } | null;
 
 export function useChatController({
   readOnly = false,
@@ -740,7 +740,8 @@ export function useChatController({
   const heldFailureId = queueIssue?.reason === 'connection' && messageQueue.state.held ? queueIssue.itemId : undefined;
   const sendFailure = typeof sendIssue === 'string' ? sendIssue
     : heldFailureId ? t('Message not sent. Check your connection.')
-    : queueIssue?.reason === 'attachments' ? t('You can attach up to {{count}} files.', { count: MAX_IMAGES }) : null;
+    : queueIssue?.reason === 'attachmentRead' && messageQueue.state.held ? `${t('Not sent')} · ${t('Unable to attach file')}`
+    : queueIssue?.reason === 'attachmentLimit' ? t('You can attach up to {{count}} files.', { count: MAX_IMAGES }) : null;
   const uncertainSends = useUncertainSends(messageQueue.scopeKey, history.messages);
   const [receiptRecoveryEpoch, setReceiptRecoveryEpoch] = useState(0);
   const receiptNoticeRef = useRef<{ scope: string; identity: string } | null>(null);
@@ -3042,6 +3043,7 @@ export function useChatController({
       sendPreflightInFlightRef.current = true;
       setIsPreparingSend(true);
       const isCurrent = () => sendScope.active && sendScopeRef.current === sendScope;
+      let preparingAttachments = false;
       try {
         const ready = await ensureConnectionReadyForSend();
         if (!isCurrent()) return false;
@@ -3052,7 +3054,9 @@ export function useChatController({
             : t('Message not sent. Check your connection.'));
           return false;
         }
+        preparingAttachments = images.length > 0;
         const prepared = await preparePendingImagesForSend(images);
+        preparingAttachments = false;
         if (!isCurrent() || readOnlyRef.current) return false;
         // Outbox attachments belong to this message, never to a newer draft.
         if (prepared.changed && !options?.messageId) {
@@ -3066,7 +3070,12 @@ export function useChatController({
         return true;
       } catch (error) {
         if (isCurrent()) {
-          setSendFailure(t(error instanceof LocalSendRejectedError ? 'Message too large to send' : 'Sending failed. Check the conversation before trying again.'));
+          // A local file read failed before dispatch. A later failure in the
+          // adapter cannot establish the same fact, even with a photo attached.
+          setSendFailure(error instanceof LocalSendRejectedError ? t('Message too large to send')
+            : preparingAttachments && options?.messageId && messageQueue.scopeKey
+              ? { itemId: options.messageId, scope: messageQueue.scopeKey, reason: 'attachmentRead' }
+              : t('Sending failed. Check the conversation before trying again.'));
           setSendFailureDetails(error instanceof LocalSendRejectedError ? null : sanitizeReplyFailure(error instanceof Error ? error.message : String(error)) || null);
         }
         return false;
@@ -3440,7 +3449,7 @@ export function useChatController({
     const item = queuedForAction(id);
     if (!item || !messageQueue.scopeKey || messageQueue.readCurrent().sendingId === id) return;
     if (item.images.length && !prependIfFits(item.images)) {
-      setSendFailure({ itemId: id, scope: messageQueue.scopeKey, reason: 'attachments' });
+      setSendFailure({ itemId: id, scope: messageQueue.scopeKey, reason: 'attachmentLimit' });
       return;
     }
     messageQueue.remove(id);
@@ -3949,7 +3958,7 @@ export function useChatController({
     connectionState,
     sendFailure: previousChat ? null : sendFailure,
     heldFailureId,
-    sendFailureDetails: previousChat ? null : sendFailureDetails,
+    sendFailureDetails: previousChat || !sendFailure ? null : sendFailureDetails,
     // Only the matching bubble can host the notice. Keep named refusals and
     // preflight errors visible even when an older send is unresolved.
     sendReceiptMessageId: notice && !previousChat && !notice.specificReason

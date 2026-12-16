@@ -946,6 +946,21 @@ describe('ThreadView', () => {
     view.unmount();
   });
 
+  it('keeps local file diagnostics distinct from a failed reply and leaves the next draft alone', () => {
+    const props = createProps({
+      sendFailure: 'Not sent · Unable to attach file', sendFailureDetails: 'file unavailable',
+      input: 'Next draft', onDismissSendFailure: jest.fn(),
+    });
+    const view = render(<ThreadView {...props} />);
+    fireEvent.press(view.getByTestId('thread-screen-send-error-action'));
+    expect(view.getByTestId('reply-failure-details').props.title).toBe('Details');
+    expect(view.getByTestId('reply-failure-diagnostic').props.children).toBe('file unavailable');
+    expect(props.onChangeInput).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+    view.rerender(<ThreadView {...props} sendFailure={null} sendFailureDetails={null} />);
+    expect(view.queryByTestId('reply-failure-diagnostic')).toBeNull();
+  });
+
   it.each(['light', 'dark'] as const)('keeps the %s timeline and editable draft mounted through reconnect', (scheme) => {
     mockScheme = scheme;
     const props = createProps();

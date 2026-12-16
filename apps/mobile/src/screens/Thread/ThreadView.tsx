@@ -2025,7 +2025,7 @@ export function ThreadView({
       ) : null}
       </View>
       <ReplyFailureSheet visible={showFailureDetails && Boolean(currentDetails)}
-        title={sendReceiptMessageId ? t('Details', { ns: 'chat' }) : undefined}
+        title={t('Details', { ns: 'chat' })}
         summary={sendFailure ?? ''} details={currentDetails ?? ''}
         onClose={() => setShowFailureDetails(false)} onDismiss={() => { setShowFailureDetails(false); onDismissSendFailure?.(); }} />
       <Sheet closeAccessibilityLabel={t('Close')} visible={Boolean(selectedRun)} onClose={() => setSelectedRun(null)}

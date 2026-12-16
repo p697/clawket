@@ -1128,6 +1128,19 @@ describe('useChatController message queue', () => {
     expect(imagePickerMock.pendingImages).toEqual([next]);
   });
 
+  it.each(['openclaw', 'hermes'] as const)('does not claim a local file failure after dispatching a %s attachment', async backend => {
+    imagePickerMock.pendingImages = [{ uri: 'file:///picnic.pdf', base64: 'QUJD', mimeType: 'application/pdf' }];
+    const { result, adapter } = renderController(backend);
+    adapter.prompt.mockRejectedValueOnce(new Error('file unavailable'));
+    await typeAndSend(result, 'document');
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    expect(result.current.sendFailure).toBe('This message may have arrived. Check the chat before sending it again.');
+    expect(result.current.sendFailureDetails).toBe('file unavailable');
+    expect(result.current.sendReceiptMessageId).toBe(result.current.listData.find(message => message.role === 'user')!.id);
+    expect(result.current.queuedMessages).toHaveLength(0);
+  });
+
   it('holds an unreadable attachment for editing without creating a run or losing the message', async () => {
     jest.spyOn(imagePreparation, 'preparePendingImagesForSend').mockRejectedValueOnce(new Error('file unavailable'));
     imagePickerMock.pendingImages = [{ uri: 'file:///missing.pdf', base64: '', mimeType: 'application/pdf' }];
@@ -1136,8 +1149,12 @@ describe('useChatController message queue', () => {
     expect(adapter.prompt).not.toHaveBeenCalled();
     expect(result.current.isSending).toBe(false);
     expect(result.current.listData[0]).toMatchObject({ text: 'document', delivery: 'held' });
-    expect(result.current.sendFailure).toBeTruthy();
+    expect(result.current.sendFailure).toBe('Not sent · Unable to attach file');
+    expect(result.current.sendFailureDetails).toBe('file unavailable');
+    expect(result.current.sendReceiptMessageId).toBeUndefined();
     act(() => { result.current.editQueuedMessage(result.current.queuedMessages[0].id); });
+    expect(result.current.sendFailure).toBeNull();
+    expect(result.current.sendFailureDetails).toBeNull();
     expect(result.current.input).toBe('document');
     expect(imagePickerMock.pendingImages[0].uri).toBe('file:///missing.pdf');
   });
