@@ -633,7 +633,10 @@ describe('RosterScreen', () => {
     const { view, list, adapter } = compose(true);
     list.mockResolvedValue(folders);
     const row = view.getByTestId('roster-row-chat:["live","main","west"]');
-    expect(row.props.accessibilityLabel).toContain('Opening #2');
+    expect(row.props.accessibilityLabel.match(/Opening #2/g)).toHaveLength(1);
+    const east = view.getByTestId('roster-row-chat:["live","main","east"]');
+    expect(east.props.accessibilityLabel.match(/Opening #1/g)).toHaveLength(1);
+    expect(east.props.accessibilityLabel).not.toContain('Opening #2');
     expect(row.props.accessibilityLabel).not.toContain('/west');
     expect(list).not.toHaveBeenCalled();
     await act(async () => { fireEvent.press(view.getByTestId('roster-compose')); });
