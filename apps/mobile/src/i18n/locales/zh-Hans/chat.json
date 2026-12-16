@@ -1,5 +1,6 @@
 {
   "Pick a suggestion to edit before sending.": "选一句放进输入框，编辑后再发送。",
+  "No messages yet": "还没有消息",
   "What can you help me with?": "你能帮我做什么？",
   "Help me make a plan": "帮我整理一个计划",
   "Your computer received this message. It’s unclear whether the Agent started working on it. Check progress before sending again.": "电脑已收到这条消息，暂时无法确认 Agent 是否开始处理。先查看进度，以免重复发送。",
