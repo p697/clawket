@@ -344,9 +344,16 @@ it('keeps a bounded set of recent receipts without displacing one for an empty f
   expect(unconfirmedQueue(adapter, item(1))?.id).toBe('1');
   queueEntry(adapter, item(1));
   remember(17);
-  queueEntry(adapter, item(102));
   expect(unconfirmedQueue(adapter, item(1))?.id).toBe('1');
   expect(unconfirmedQueue(adapter, item(2))).toBeUndefined();
   expect(unconfirmedQueue(adapter, item(0))?.id).toBe('0');
   close();
+  expect(unconfirmedQueue(adapter, item(0))?.id).toBe('0');
+  expect(unconfirmedQueue(adapter, item(3))).toBeUndefined();
+  const writing = queueEntry(adapter, item(18)).entry;
+  writing.replace(writing.read(), { draft: '', pending: { id: '18', text: 'Question' }, saving: true });
+  expect(unconfirmedQueue(adapter, item(4))?.id).toBe('4');
+  writing.replace(writing.read(), { ...writing.read(), saving: false, receipt: { status: 'unknown' } });
+  expect(unconfirmedQueue(adapter, item(18))?.id).toBe('18');
+  expect(unconfirmedQueue(adapter, item(4))).toBeUndefined();
 });

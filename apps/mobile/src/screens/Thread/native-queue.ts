@@ -37,20 +37,29 @@ class QueueEntry {
   readonly key = ++serial;
   private value: QueueInput = { draft: '' };
   private listeners = new Set<() => void>();
+  constructor(private readonly onClose: (entry: QueueEntry) => void) {}
   read = () => this.value;
   subscribe = (notify: () => void) => {
     this.listeners.add(notify);
-    return () => { this.listeners.delete(notify); };
+    return () => {
+      this.listeners.delete(notify);
+      if (this.inactive) this.onClose(this);
+    };
   };
   // A delayed tap, write or check owns only the snapshot that started it.
   replace(before: QueueInput, next: QueueInput) {
     if (before !== this.value) return false;
     this.value = next;
     for (const notify of this.listeners) notify();
+    // The original screen may have closed during the write.
+    if (this.inactive) this.onClose(this);
     return true;
   }
   get inactive() {
     return !this.listeners.size && !this.value.saving;
+  }
+  get empty() {
+    return !this.value.draft && !this.value.pending && !this.value.rejectedText;
   }
 }
 
@@ -67,18 +76,20 @@ export function queueEntry(adapter: AgentAdapter, target: QueueTarget) {
   const owned = entries.get(adapter) ?? new Map<string, QueueEntry>();
   let entry = owned.get(source);
   if (!entry) {
-    // The newly opened form need not displace a receipt. Limit inactive
-    // forms, dropping empty ones first. Never evict a write in flight.
+    // Opening an empty form must not displace a receipt.
     if (owned.size >= CLOSED_QUEUE_LIMIT) {
-      const closed = [...owned].filter(([, value]) => value.inactive);
-      for (const [key, value] of closed) {
-        const { draft, pending, rejectedText } = value.read();
-        if (!draft && !pending && !rejectedText) owned.delete(key);
-      }
-      const retained = closed.filter(([key]) => owned.has(key));
-      for (const [key] of retained.slice(0, Math.max(0, retained.length - CLOSED_QUEUE_LIMIT))) owned.delete(key);
+      for (const [key, value] of owned) if (value.inactive && value.empty) owned.delete(key);
     }
-    entry = new QueueEntry();
+    entry = new QueueEntry(closed => {
+      if (owned.get(source) !== closed || closed.empty) return;
+      // The limit applies when a draft or request goes idle, not when a
+      // different conversation opens. Keep live forms and in-flight writes.
+      owned.delete(source);
+      owned.set(source, closed);
+      if (owned.size <= CLOSED_QUEUE_LIMIT) return;
+      const retained = [...owned].filter(([, value]) => value.inactive && !value.empty);
+      for (const [key] of retained.slice(0, -CLOSED_QUEUE_LIMIT)) owned.delete(key);
+    });
     owned.set(source, entry);
     entries.set(adapter, owned);
   } else if (entry.inactive) {
