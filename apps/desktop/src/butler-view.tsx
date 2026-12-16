@@ -6,13 +6,16 @@ import type { Workspace } from './model';
 
 // One line above the list: the cat says what the visible Agents are doing.
 // A request this viewer can answer shows it as the attention reminder.
-export function ButlerLine({ state, outside, open }: { state: Butler; outside?: boolean; open?: () => void }) {
+export function ButlerLine({ state, outside, open, transient }: {
+  state: Butler; outside?: boolean; open?: () => void; transient?: boolean;
+}) {
   const previous = useRef<ReturnType<typeof statusLine> | undefined>(undefined);
   const [, refresh] = useState(0);
   const line = statusLine(state, previous.current, Date.now());
   useEffect(() => {
-    previous.current = line;
-  }, [line]);
+    // Never extend a chat-only observation into a later disconnected view.
+    previous.current = transient ? undefined : line;
+  }, [line, transient]);
   useEffect(() => {
     if (line.until === undefined) return;
     const id = window.setTimeout(() => {
