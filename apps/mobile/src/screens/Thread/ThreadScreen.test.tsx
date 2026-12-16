@@ -408,7 +408,7 @@ describe('ThreadScreen connection container', () => {
   const readOnlyFooterParts = () => React.Children.toArray((mockThreadViewProps?.readOnlyFooter as React.ReactElement<any>).props.children)
     .filter((child): child is React.ReactElement<any> => React.isValidElement(child));
   const readOnlyFooterPart = (testID: string) => readOnlyFooterParts().find(child => child.props.testID === testID);
-  const blockedNativeRoster = (sessionKey: string, blocked: Record<string, unknown>) => [{ connection: { id: 'connection-1' }, agents: [{ agent: { agentId: 'atlas', connectionId: 'connection-1' }, sessions: [{ key: sessionKey, source: 'native', ...blocked }] }] }];
+  const blockedNativeRoster = (sessionKey: string, blocked: Record<string, unknown>) => [{ connection: { id: 'connection-1' }, agents: [{ agent: { agentId: 'atlas', connectionId: 'connection-1', name: 'Atlas' }, sessions: [{ key: sessionKey, source: 'native', ...blocked }] }] }];
 
   it('puts the negotiated desktop queue first while retaining the copy and holder actions', () => {
     const props = createNavigationProps();
