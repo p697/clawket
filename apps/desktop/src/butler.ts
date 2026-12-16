@@ -73,6 +73,26 @@ const needs: Record<Need, string> = {
 };
 const rank: Need[] = ['approval', 'input', 'trouble', 'elsewhere'];
 
+const categories = [
+  ['waiting', ' 个在等你'],
+  ['trouble', ' 个出了问题'],
+  ['elsewhere', ' 个要回原电脑处理'],
+  ['working', ' 个在干活'],
+] as const;
+
+function summaryCategories(count: Pick<Butler, (typeof categories)[number][0]>) {
+  return categories.filter(([key]) => count[key]).slice(0, 2);
+}
+
+// Compare only the two counts the user can see. A filtered-out third
+// category does not make the numbers in the sentence any less local.
+export function summaryOutsideList(state: Butler, listed: readonly Thread[]) {
+  const shown = summaryCategories(state);
+  if (!shown.length) return false;
+  const visible = new Set(listed.map(identity));
+  return state.rows.some((row) => shown.some(([key]) => row.state === key) && !visible.has(row.scope));
+}
+
 export function needsStatusPicker({ waiting, trouble, elsewhere }: Butler) {
   return waiting > 0 ? waiting > 1 : trouble + elsewhere > 1;
 }
@@ -184,12 +204,7 @@ export function butler(input: unknown, options: ButlerOptions = {}): Butler {
   }));
   const unsettled = !options.offline && agents.some((a) => a.reconnecting === true || a.issue === 'timeout');
   const { waiting, elsewhere, trouble, working } = count;
-  const facts = [
-    waiting && waiting + ' 个在等你',
-    trouble && trouble + ' 个出了问题',
-    elsewhere && elsewhere + ' 个要回原电脑处理',
-    working && working + ' 个在干活',
-  ].filter(Boolean);
+  const facts = summaryCategories(count).map(([key, label]) => count[key] + label);
   const mood: Mood = !online.length
     ? 'away'
     : waiting
@@ -209,7 +224,7 @@ export function butler(input: unknown, options: ButlerOptions = {}): Butler {
         : local && !agents.some((a) => a.installed === true)
           ? '电脑上还没有 Agent'
           : 'Agent 都不在线'
-      : facts.slice(0, 2).join(' · ') || '都歇着呢';
+      : facts.join(' · ') || '都歇着呢';
   const lead = items[0]?.scope ?? (busiest && identity(busiest));
   return {
     mood,

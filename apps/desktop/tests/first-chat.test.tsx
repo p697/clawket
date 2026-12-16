@@ -432,7 +432,10 @@ it('finds a match outside the selected project without retyping or opening a cha
 
 it('broadens a visible status search without choosing the matching conversation', async () => {
   const [westChat, eastChat] = posters.sessions;
-  await render([{ ...posters, sessions: [{ ...westChat, attention: 'input' }, { ...eastChat, selected: true }] }]);
+  const show = (active: boolean) => render([
+    { ...posters, sessions: [{ ...westChat, attention: 'input' }, { ...eastChat, active, selected: true }] },
+  ]);
+  await show(true);
   expect(get('#chat-title')?.textContent).toBe('东区招牌');
   await click('nav .projects button:first-of-type');
   await search('等你回答');
@@ -443,7 +446,12 @@ it('broadens a visible status search without choosing the matching conversation'
   expect(get('.roster input')?.value).toBe('等你回答');
   expect(get('.entry .preview mark')?.textContent).toBe('等你回答');
   expect(get('.entry strong')?.textContent).toBe('西区招牌');
-  expect(get('.roster .butler')?.textContent).not.toContain('全部对话');
+  // The question is now listed, but the other project is still working outside the results.
+  expect(get('.roster .butler')?.textContent).toBe('全部对话 · 1 个在等你 · 1 个在干活');
+  await show(false);
+  expect(get('.roster .butler')?.textContent).toBe('1 个在等你');
+  expect(get('.roster input')?.value).toBe('等你回答');
+  expect(get('.entry strong')?.textContent).toBe('西区招牌');
   expect(get('#chat-title')?.textContent).toBe('东区招牌');
   expect(link.api).not.toHaveBeenCalled();
 });
@@ -641,6 +649,48 @@ it('does not create from stale inventory or an unavailable project', async () =>
     { local: false, computer: true });
   await click('.conversation .firstStep button.primary');
   expect(get('dialog .choice')?.disabled).toBe(true);
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('reveals an explicitly opened row once without following catalog updates or overriding filters', async () => {
+  const [trip, budget] = current.sessions;
+  const active = { ...budget, active: true };
+  await render([{ ...current, sessions: [{ ...trip, selected: true }, active] }]);
+  const reveal = vi.fn();
+  const destination = Array.from(document.querySelectorAll<HTMLButtonElement>('.entry'))
+    .find(el => el.querySelector('strong')?.textContent === budget.title)!;
+  destination.scrollIntoView = reveal;
+  await click('.roster .butler');
+  expect(get('#chat-title')?.textContent).toBe(budget.title);
+  expect(reveal).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' });
+  await render([{ ...current, sessions: [{ ...active, updated: 3 }, trip] }]);
+  expect(reveal).toHaveBeenCalledTimes(1);
+  await click('.roster .butler');
+  expect(reveal).toHaveBeenCalledTimes(2);
+  await search(trip.title);
+  expect(get('.roster .butler')?.textContent).toBe('全部对话 · 1 个在干活');
+  const unrelated = get('.entry')!;
+  unrelated.scrollIntoView = reveal;
+  await click('.roster .butler');
+  expect(get('.entry')).toBe(unrelated);
+  expect(get('.entry strong')?.textContent).toBe(trip.title);
+  expect(reveal).toHaveBeenCalledTimes(2);
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('scopes the visible running count on a computer grant with write=%s', async (write) => {
+  const [trip, budget] = current.sessions;
+  const access = { local: false, computer: true, write };
+  const active = { ...trip, active: true };
+  const summary = () => get('.roster .butler')?.textContent;
+  await render([{ ...current, sessions: [active, budget] }], access);
+  await search(trip.title);
+  expect(summary()).toBe('1 个在干活');
+  await render([{ ...current, sessions: [active, { ...budget, active: true }] }], access);
+  expect(summary()).toBe('全部对话 · 2 个在干活');
+  expect(document.querySelectorAll('.entry')).toHaveLength(1);
+  await search('');
+  expect(summary()).toBe('2 个在干活');
   expect(link.api).not.toHaveBeenCalled();
 });
 
