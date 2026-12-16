@@ -250,6 +250,180 @@ it('preserves the hidden-run recovery action for an otherwise empty Codex list',
   expect(link.api).not.toHaveBeenCalled();
 });
 
+const east = { id: 'e'.repeat(32), name: '海报设计', available: true };
+const west = { ...east, id: 'f'.repeat(32) };
+const market = { ...east, id: 'a'.repeat(32), name: '夏季市集' };
+const posters: Agent = {
+  ...codex,
+  projects: [west, market, east],
+  sessions: [west, east, market].map((project, i) => ({
+    ...current.sessions[0], key: String(i), title: ['西区招牌', '东区招牌', '邀请海报'][i],
+    project, active: i === 1, preview: i === 1 ? '邀请' : '', updated: 5 - i,
+  })),
+};
+const projectTexts = (selector = 'nav .projects') =>
+  Array.from(document.querySelectorAll(selector + ' .projectCaption'), (el) => el.textContent);
+
+it('clears just the project, preserving query, selected Agent, status and current chat', async () => {
+  const claude: Agent = {
+    ...codex, id: 'claude', backend: 'claude-code', projects: [market],
+    sessions: [{ ...posters.sessions[2], id: 'claude', title: '邀请文案', active: true }],
+  };
+  await render([posters, claude]);
+  expect(projectTexts()).toEqual(['海报设计 #1东区招牌', '海报设计 #2西区招牌', '夏季市集']);
+  await click('nav .projects button:last-child');
+  await click('.agentFilters [aria-label="Codex"]');
+  await search('邀请');
+  expect(get('.entry strong')?.textContent).toBe('邀请海报');
+  await click('.filters button:nth-child(2)');
+  expect(get('.entry')).toBeNull();
+  expect(get('.scopeReset')?.getAttribute('aria-label')).toContain('夏季市集');
+  await click('.scopeReset');
+  expect(get('.scopeReset')).toBeNull();
+  expect(get('.agentChip')?.textContent).toContain('Codex');
+  expect(document.activeElement).toBe(get('.roster input'));
+  expect(document.querySelector<HTMLInputElement>('.roster input')?.value).toBe('邀请');
+  expect(get('.filters button[aria-pressed=true]')?.textContent).toContain('进行中');
+  expect(document.querySelectorAll('.entry')).toHaveLength(1);
+  expect(get('.entry strong')?.textContent).toBe('东区招牌');
+  await click('nav .projects button:first-of-type');
+  expect(get('.scopeReset')?.textContent).toBe('海报设计 #1');
+  await click('.agentChip');
+  expect(get('.scopeReset')).not.toBeNull();
+  await click('nav .projects button[aria-pressed=true]');
+  expect(document.querySelectorAll('.entry')).toHaveLength(2);
+  expect(get('#chat-title')?.textContent).toBe('西区招牌');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('finds a match outside the selected project without retyping or opening a chat', async () => {
+  const other = {
+    ...a,
+    sessions: [{ ...current.sessions[0], id: a.id, title: '备货', preview: '蓝布在柜台' }],
+  };
+  await render([posters, other]);
+  await click('nav .projects button:first-of-type');
+  await click('.agentFilters [aria-label="Codex"]');
+  await click('.filters button:nth-child(2)');
+  await search(' 蓝布 ');
+  expect(get('.entry')).toBeNull();
+  expect(get('.list .empty button')?.textContent).toBe('在全部对话中搜索');
+  await click('.list .empty button');
+  expect(document.activeElement).toBe(get('.roster input'));
+  expect(get('.roster input')?.value).toBe(' 蓝布 ');
+  expect(get('.scopeReset, .agentChip')).toBeNull();
+  expect(get('.filters button:first-child')?.getAttribute('aria-pressed')).toBe('true');
+  expect(get('.entry strong')?.textContent).toBe('备货');
+  expect(get('#chat-title')?.textContent).toBe('西区招牌');
+  await click('nav .projects button:last-child');
+  await click('nav > button:first-of-type');
+  expect(get('.roster input')?.value).toBe(' 蓝布 ');
+  expect(get('.entry strong')?.textContent).toBe('备货');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('broadens a visible status search without choosing the matching conversation', async () => {
+  const [westChat, eastChat] = posters.sessions;
+  await render([{ ...posters, sessions: [{ ...westChat, attention: 'input' }, { ...eastChat, selected: true }] }]);
+  expect(get('#chat-title')?.textContent).toBe('东区招牌');
+  await click('nav .projects button:first-of-type');
+  await search('等你回答');
+  expect(get('.entry')).toBeNull();
+  expect(get('.roster .butler')?.textContent).toContain('全部对话');
+  expect(get('.list .empty button')?.textContent).toBe('在全部对话中搜索');
+  await click('.list .empty button');
+  expect(get('.roster input')?.value).toBe('等你回答');
+  expect(get('.entry .preview mark')?.textContent).toBe('等你回答');
+  expect(get('.entry strong')?.textContent).toBe('西区招牌');
+  expect(get('.roster .butler')?.textContent).not.toContain('全部对话');
+  expect(get('#chat-title')?.textContent).toBe('东区招牌');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('keeps the project for a status miss and never suggests hidden history', async () => {
+  const hidden = { ...posters.sessions[0], key: 'h', title: '[OpenClaw conversation]', preview: '蓝布' };
+  await render([{ ...posters, sessions: [...posters.sessions, hidden] }]);
+  await click('nav .projects button:last-child');
+  await click('.filters button:nth-child(2)');
+  await search('邀请');
+  expect(get('.list .empty button')?.textContent).toBe('查看全部匹配对话');
+  await click('.list .empty button');
+  expect(get('.scopeReset')?.textContent).toBe('夏季市集');
+  expect(get('.entry strong')?.textContent).toBe('邀请海报');
+  await search('蓝布');
+  expect(get('.list .empty button')?.textContent).toBe('清除关键词');
+  await click('.list .empty button');
+  expect(get('.roster input')?.value).toBe('');
+  expect(get('.scopeReset')?.textContent).toBe('夏季市集');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('widens a read-only guest search within its assigned conversations only', async () => {
+  const peer = { ...b, sessions: [{ ...current.sessions[0], id: b.id, title: '当日备货' }] };
+  await render([current, peer], { local: false, computer: false, write: false });
+  await click('.agentFilters [aria-label="Codex"]');
+  await search('备货');
+  expect(get('.list .empty button')?.textContent).toBe('在可见对话中搜索');
+  await click('.list .empty button');
+  expect(get('.roster input')?.value).toBe('备货');
+  expect(get('.entry strong')?.textContent).toBe('当日备货');
+  expect(get('.composeButton')).toBeNull();
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('distinguishes duplicate project hints by their own conversation numbers', async () => {
+  const twins = {
+    ...posters, projects: [west, east],
+    sessions: posters.sessions.slice(0, 2).map((t) => ({ ...t, title: '开门前清单' })),
+  };
+  await render([twins]);
+  // Conversation order is deliberately opposite to directory order.
+  expect(projectTexts()).toEqual(['海报设计 #1开门前清单 #2', '海报设计 #2开门前清单 #1']);
+  await click('nav .projects button:first-of-type');
+  expect(get('.entry strong')?.textContent).toBe('开门前清单 #2');
+  await click('.composeButton');
+  expect(projectTexts('dialog')).toEqual(['海报设计 #2开门前清单 #1', '海报设计 #1开门前清单 #2']);
+  expect(get('dialog .choice:last-child')?.textContent).toContain('筛选中');
+  expect(get('dialog')?.textContent).toContain('当前对话');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('numbers visible projects before filtering and keeps picker-only items out of the sidebar', async () => {
+  const archived = { ...west, id: '0'.repeat(32), available: false };
+  const projects = [...posters.projects, archived, ...['b', 'c', 'd'].map((id) => ({ ...east, id, name: id }))];
+  const hidden = { ...posters.sessions[0], key: 'h', title: '[OpenClaw conversation hidden]', project: archived };
+  await render([{ ...posters, projects, sessions: [hidden, ...posters.sessions] }]);
+  await search('海报设计 #2');
+  expect(document.querySelectorAll('.entry')).toHaveLength(1);
+  expect(get('.entry strong')?.textContent).toBe('西区招牌');
+  expect(get('.entry .origin mark')?.textContent).toBe('海报设计 #2');
+  await render([{ ...posters, projects: [...projects].reverse(), sessions: [...posters.sessions].reverse() }]);
+  expect(projectTexts()).toEqual(['海报设计 #1东区招牌', '海报设计 #2西区招牌', '夏季市集']);
+  await click('.composeButton');
+  await search('海报设计 #3', 'dialog input');
+  expect(get('dialog .choice')?.disabled).toBe(true);
+  expect(projectTexts('dialog')).toEqual(['海报设计 #3']);
+  await search('海报设计 #2', 'dialog input');
+  expect(projectTexts('dialog')).toEqual(['海报设计 #2西区招牌']);
+  expect(document.body.textContent).not.toContain(west.id);
+  expect(link.api).not.toHaveBeenCalled();
+  await click('dialog .choice');
+  expect(link.api).toHaveBeenCalledExactlyOnceWith('create', { id: 'codex', epoch: 3, projectId: west.id });
+});
+
+it('keeps project clues inside the current grant and never promotes a remote directory to a local one', async () => {
+  const other = { ...posters.sessions[0], id: 'remote', title: '其他工作', project: east };
+  const peer = { ...posters, id: 'remote', machine: '远程', create: false, sessions: [other] };
+  const local = { ...posters, sessions: [posters.sessions[1]] };
+  await render([local, peer]);
+  expect(projectTexts()).toEqual(['海报设计', '海报设计 · 远程']);
+  await click('nav .projects button:first-of-type');
+  expect(document.querySelectorAll('.entry')).toHaveLength(1);
+  expect(get('.entry strong')?.textContent).toBe('东区招牌');
+  expect(document.body.textContent).not.toContain('#2');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
 it('requires an explicit approved project on a writable computer without a conversation yet', async () => {
   await render([codex], { local: false, computer: true });
   await click('.conversation .firstStep button.primary');

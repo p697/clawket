@@ -25,8 +25,9 @@ export function faceKey(a: Agent) {
   return '@' + a.id;
 }
 
-const projectName = (a: Agent) =>
-  a.project?.split(/[\\/]/).filter(Boolean).at(-1)?.trim().replace(/\s+/g, ' ');
+export const projectBasename = (path?: string) =>
+  path?.split(/[\\/]/).filter(Boolean).at(-1)?.trim().replace(/\s+/g, ' ');
+const projectName = (a: Agent) => projectBasename(a.project);
 
 export function faceName(a: Agent, siblings: Agent[], hostName: string): {
   label: string;

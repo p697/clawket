@@ -73,7 +73,7 @@ import {
 } from './outbox';
 import { SingleReader } from './continuity';
 import { MessageSearch } from './message-search';
-import { listTitle, needing, remoteRequestText, type chatName } from './inbox';
+import { listTitle, needing, projectBasename, remoteRequestText, type chatName } from './inbox';
 import {
   following,
   hasNewReply,
@@ -155,7 +155,7 @@ function Preview({ item }: { item: FilePart }) {
 
 // Keep the recipient readable even in the narrow pane next to a work record.
 // A single action tree supplies the inline buttons and their compact menu.
-function HeaderTools({ children }: { children: ReactNode }) {
+function HeaderTools({ children, context }: { children: ReactNode; context?: string }) {
   const [open, show] = useState(false);
   return (
     <>
@@ -171,6 +171,7 @@ function HeaderTools({ children }: { children: ReactNode }) {
       </button>
       {open && (
         <Popup title="对话操作" close={() => show(false)}>
+          {context && <p className="toolSource">{context}</p>}
           <div className="compactTools" onClick={(e) => {
             if (e.target instanceof Element && e.target.closest('button:enabled')) show(false);
           }}>
@@ -196,6 +197,7 @@ export function Conversation({
   machine,
   contact,
   ordinal,
+  projectOrdinal,
   offline,
   tick,
   refresh,
@@ -224,6 +226,7 @@ export function Conversation({
   machine: string;
   contact?: ReturnType<typeof chatName>;
   ordinal?: number;
+  projectOrdinal?: number;
   offline: boolean;
   tick: number;
   refresh: () => Promise<unknown>;
@@ -240,9 +243,17 @@ export function Conversation({
 }) {
   const key = identity(t);
   const touchWeb = useMemo(() => (local ? undefined : globalThis.matchMedia?.('(pointer: coarse)')), [local]);
-  const peer = contact && contact.label !== names[agent.backend] ? contact : undefined;
-  const source = [t.project?.name, machine].filter((part) => part && part !== peer?.short).join(' · ');
   const product = t.direct === 'main' ? '主对话' : names[agent.backend];
+  const project = projectBasename(t.project?.name);
+  const projectLabel = project && numberedLabel(project, projectOrdinal);
+  const connection = contact && contact.label !== names[agent.backend] ? contact : undefined;
+  const peer = connection ?? (projectOrdinal && project
+    ? { label: product + ' · ' + projectLabel, short: project, ordinal: '#' + projectOrdinal }
+    : undefined);
+  const source = [peer?.short === project ? '' : projectLabel, machine]
+    .filter((part) => part && part !== peer?.short && part !== connection?.host).join(' · ');
+  const context = [peer?.label ?? product, source].filter(Boolean).join(' · ');
+  const projectOnDevice = !!projectOrdinal && connection?.short === machine && source === projectLabel;
   const epoch = agent.epoch ?? 0;
   const [verified, verify] = useState(epoch);
   const target = {
@@ -1150,10 +1161,16 @@ export function Conversation({
                 正在自动重连 <span>重试</span>
               </button>
             ) : peer ? (
-              <span className="chatContact" title={[peer.label, source].filter(Boolean).join(' · ')}>
-                <span>{product} · <bdi>{peer.short}</bdi></span>
+              <span
+                className="chatContact"
+                data-local-project={local && !agent.machine && !connection && projectOrdinal ? true : undefined}
+                data-device-project={projectOnDevice || undefined}
+                title={context}
+              >
+                <span><span className="chatProduct">{product} · </span><bdi>{peer.short}</bdi></span>
                 {peer.ordinal && <span className="number">{' ' + peer.ordinal}</span>}
-                {source && <span className="source"> · {source}</span>}
+                {source && <span className="source"> · {projectOnDevice ? project : source}</span>}
+                {projectOnDevice && <span className="number">{' #' + projectOrdinal}</span>}
               </span>
             ) : [product, source].filter(Boolean).join(' · ')}
           </small>
@@ -1180,7 +1197,7 @@ export function Conversation({
         >
           <Search />
         </button>
-        <HeaderTools>
+        <HeaderTools context={peer ? context : undefined}>
           {newChat && (
             <button className="subtle" aria-label="新对话" title="新对话" onClick={newChat}>
               <SquarePen />
