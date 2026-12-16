@@ -51,6 +51,15 @@ describe('choosing a destination', () => {
       .attribution).toBe('引用自 Pi · 计划');
   });
 
+  it('lets the user find a named OpenClaw recipient without adding it to the quoted task', () => {
+    const work = { ...agent, backend: 'openclaw' as const };
+    const shared = { ...first, openClawName: 'Bento' };
+    const rows = [shared, original];
+    const order = recipientOrder(rows, () => work, identity(original));
+    const choices = recipientChoices(order, rows, [work], 'Studio');
+    expect(filterRecipients(choices, 'Bento')).toMatchObject([{ title: '计划', label: 'Bento · OpenClaw' }]);
+    expect(reviewedSource(shared, rows, () => work)).toEqual({ attribution: '引用自 计划' });
+  });
   it('keeps equal titles distinguishable and in place if the inbox reorders or grows', () => {
     const changed = [{ ...first, updated: 91 }, original, { ...reading, mode: 'send' as const }, second];
     const destinations = recipientChoices(order, changed, [agent], 'Studio');

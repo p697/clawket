@@ -30,6 +30,7 @@ export type Thread = {
   project?: Project;
   updated: number;
   direct?: 'main' | 'other';
+  openClawName?: string;
   nativeMain?: boolean;
   canStartMain?: boolean;
   pinned?: boolean;

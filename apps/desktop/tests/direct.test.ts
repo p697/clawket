@@ -138,6 +138,56 @@ describe('inbox activity time', () => {
 });
 
 describe('direct chat', () => {
+  it('uses the qualified main key for display and sending, even when missing from recent history', async () => {
+    const key = 'agent:artist:desk';
+    const { request, call } = fixture('openclaw', {
+      defaultId: 'writer', mainKey: key,
+      agents: [{ id: 'writer', name: 'Bento' }, { id: 'artist', name: 'Studio', identity: { name: ' Kite ' } }],
+    });
+    const { agents } = await request('workspace') as Workspace;
+    expect(agents[0].sessions).toMatchObject([{ key, direct: 'main', title: 'Kite', openClawName: 'Kite' }]);
+    expect(call.mock.calls.filter(([, op]) => op === 'agents.list')).toHaveLength(1);
+    expect(call.mock.calls.map(([, op]) => op)).not.toContain('agent.identity.get');
+    await expect(request('send', { key, text: 'hello', nonce })).resolves.toEqual({ status: 'accepted' });
+    expect(call).toHaveBeenCalledWith('openclaw', 'chat.send', {
+      sessionKey: key, message: 'hello', deliver: false, idempotencyKey: nonce,
+    });
+  });
+  it.each([true, false])('projects only the granted name and leaves the session title and access intact, write=%s', async (write) => {
+    const { sessions, chat, request } = fixture('openclaw', {
+      defaultId: 'main', agents: [
+        { id: 'main', name: 'Kite' }, { id: 'private', name: 'Secret' },
+        { id: 'editor', name: ' Bento ', identity: { name: 'ASSISTANT', avatar: '/private/portrait' } },
+      ],
+    });
+    const key = 'agent:editor:day';
+    sessions.push({ key: 'agent:main:main', title: 'Yesterday' },
+      { key, agentId: 'editor', kind: 'direct', title: 'Weekend' }, { key: 'agent:private:main' });
+    const g = chat.access.request();
+    chat.access.allow(g.id, identity({ id: 'openclaw', key }), write);
+    const scope = await request('workspace', {}, g.token) as Workspace;
+    expect(scope.write).toBe(write);
+    expect(scope.agents[0].sessions).toMatchObject([{ key, title: 'Weekend', direct: 'other', openClawName: 'Bento' }]);
+    expect(JSON.stringify(scope)).not.toMatch(/Kite|Yesterday|Secret|private|portrait|ASSISTANT/);
+    await expect(request('history', { key: 'agent:main:main' }, g.token)).rejects.toThrow(Denied);
+    if (!write) await expect(request('send', { key, text: 'hi', nonce }, g.token)).rejects.toThrow(Denied);
+  });
+  it('never guesses a recipient from a recent title, duplicate roster, conflicting id or background row', async () => {
+    const { sessions, read } = fixture('openclaw', {
+      defaultId: 'main', agents: [
+        { id: 'main', name: 'Kite' }, { id: 'main', name: 'Twins' },
+        { id: 'e', name: 'Bento' }, { id: 'private', identity: { name: ' Assistant ' } },
+      ],
+    });
+    sessions.push({ key: 'agent:main:main', title: 'Task', agentId: 'main' },
+      { key: 'agent:e:main', agentId: 'main' }, { key: 'agent:e:cron:a' },
+      { key: 'agent:e:subagent:b' }, { key: 'agent:e:room', kind: 'group' },
+      { key: 'agent:e:', title: 'Bento' }, { key: 'agent:private:main' }, { key: 'agent:unknown:main' });
+    const rows = (await read()).sessions;
+    expect(rows).toHaveLength(8);
+    expect(rows[0]).toMatchObject({ title: 'OpenClaw', direct: 'main' });
+    expect(rows.every((row) => !row.openClawName)).toBe(true);
+  });
   it('opens a fresh default target without allocating a session or requiring a directory', async () => {
     const { request, call } = fixture('openclaw', { defaultId: 'lucy', mainKey: 'Desk' });
     await expect(request('start')).resolves.toEqual({ id: 'openclaw' });

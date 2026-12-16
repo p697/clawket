@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { chatName, newChatChoices } from '../src/inbox';
+import { chatName, newChatChoices, recipientName } from '../src/inbox';
 import type { Agent, Thread, Workspace } from '../src/model';
 import { Welcome } from '../src/ui';
 
@@ -251,6 +251,35 @@ it('finds visible connection and chat numbers independently without searching id
     await search(hidden);
     expect(get('.entry')).toBeNull();
   }
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('finds named OpenClaw recipients by name and product without renaming a task or indexing private keys', async () => {
+  const main: Thread = { ...current.sessions[0], id: 'openclaw', key: 'agent:hidden:main',
+    direct: 'main', title: 'Kite', openClawName: 'Kite' };
+  const second: Thread = { ...main, key: 'agent:editor:day', title: '周末海报', openClawName: 'Bento', direct: 'other' };
+  const other = { ...second, key: 'agent:editor:cron:x', openClawName: undefined, title: '普通记录' };
+  const agent: Agent = { ...codex, id: main.id, backend: 'openclaw', sessions: [main, second, other] };
+  expect(recipientName(main, agent)).toBe('Kite');
+  expect(recipientName(second, agent)).toBe('Bento');
+  expect(recipientName(other, agent)).toBe('OpenClaw');
+  await render([agent]);
+  await search('kite');
+  expect(get('.entry .chatLabel')?.textContent).toBe('Kite');
+  await search('OpenClaw');
+  expect(document.querySelectorAll('.entry')).toHaveLength(2);
+  expect(document.querySelectorAll('.entry .origin mark')).toHaveLength(2);
+  await search('hidden');
+  expect(get('.entry')).toBeNull();
+  await search('bento');
+  expect(get('.entry .chatLabel')?.textContent).toBe('周末海报');
+  expect(get('.entry .origin mark')?.textContent).toBe('Bento');
+  await click('.others');
+  await search('Bento', 'dialog input[type=search]');
+  expect(document.querySelectorAll('dialog .choice')).toHaveLength(1);
+  expect(get('dialog .choice mark')?.textContent).toBe('Bento');
+  await click('dialog .choice');
+  expect(get('#chat-title')?.textContent).toBe('周末海报');
   expect(link.api).not.toHaveBeenCalled();
 });
 

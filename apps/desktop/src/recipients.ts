@@ -1,4 +1,4 @@
-import { faceLabel, inboxLabels, listTitle } from './inbox';
+import { faceLabel, inboxLabels, listTitle, recipientHint } from './inbox';
 import { identity, names, type Agent, type Thread } from './model';
 import { matchesRecipient, quoteAttribution, quoteProject, quoteSource } from '../../mobile/src/chat/messageQuote';
 import { numberedLabel, recipientLabels, recipientPreview } from '../../mobile/src/chat/recipientLabels';
@@ -44,6 +44,7 @@ export function recipientChoices(order: Map<string, number>, threads: Thread[], 
       const face = faces.get(t.id)!;
       const ordinal = labels.get(t)?.ordinal;
       const context = [
+        recipientHint(t),
         face === title && t.direct === 'main' ? '主对话' : face,
         t.project?.name,
         agent.machine && !face.includes(agent.machine) ? agent.machine : '',

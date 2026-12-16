@@ -73,7 +73,7 @@ import {
 } from './outbox';
 import { SingleReader } from './continuity';
 import { MessageSearch } from './message-search';
-import { listTitle, needing, projectBasename, remoteRequestText, type chatName } from './inbox';
+import { listTitle, needing, projectBasename, recipientHint, recipientName, remoteRequestText, type chatName } from './inbox';
 import {
   following,
   hasNewReply,
@@ -246,7 +246,10 @@ export function Conversation({
 }) {
   const key = identity(t);
   const touchWeb = useMemo(() => (local ? undefined : globalThis.matchMedia?.('(pointer: coarse)')), [local]);
-  const product = t.direct === 'main' ? '主对话' : names[agent.backend];
+  const recipient = recipientName(t, agent);
+  const product = t.direct === 'main'
+    ? (t.title === names[agent.backend] ? '主对话' : names[agent.backend] + ' · 主对话')
+    : [recipientHint(t), names[agent.backend]].filter(Boolean).join(' · ');
   const project = projectBasename(t.project?.name);
   const projectLabel = project && numberedLabel(project, projectOrdinal);
   const connection = contact && contact.label !== names[agent.backend] ? contact : undefined;
@@ -1361,7 +1364,7 @@ export function Conversation({
                 <span aria-hidden="true">
                   <Avatar agent={agent} />
                 </span>
-                <h2>{canWrite && !queue ? '和 ' + names[agent.backend] + ' 聊聊' : '还没有消息'}</h2>
+                <h2>{canWrite && !queue ? '和 ' + recipient + ' 聊聊' : '还没有消息'}</h2>
                 {canWrite && !queue && !changed && !unknown && !agent.issue && !blocked && (
                   <div className="starters" hidden={!roomForStarter(draft)}>
                     <p>{starters.hint}</p>
@@ -1637,9 +1640,7 @@ export function Conversation({
                             ? '可以先写下下一条指令…'
                             : draft.quote
                               ? chatText('Add a comment…')
-                              : t.direct === 'main'
-                                ? '发消息给 ' + t.title + '…'
-                                : '发消息给 ' + names[agent.backend] + '…'
+                              : '发消息给 ' + recipient + '…'
                   }
                   aria-label="消息"
                   enterKeyHint={touchWeb?.matches ? 'enter' : undefined}
