@@ -37,10 +37,11 @@ type Props = {
   onOpenChat?: (target: Target & { reviewedChat?: ConnectedThreadTarget }) => void;
   onPro(): void;
   onClose(): void;
+  onNewCode(): void;
   onDone(): void;
 };
 
-export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClose, onDone, onPro }: Props) {
+export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClose, onNewCode, onDone, onPro }: Props) {
   const { t } = useTranslation('config');
   const { theme: { colors } } = useAppTheme();
   const insets = useSetupInsets();
@@ -164,10 +165,19 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
     else if (finished && (!result || result === 'connecting')) outcome = 'failed';
     return [{ i, checked, backend, outcome, name: names[i].name }];
   });
-  const failed = rows.some(row => row.outcome === 'failed');
+  const failures = rows.filter(row => row.outcome === 'failed');
+  const failed = failures.length > 0;
+  // A project or ordinal can move when the computer returns to the full
+  // chooser. Only name an unambiguous product without a project here.
+  const one = failures.length === 1 ? failures[0] : undefined;
+  const retryAgent = one && !choices[one.i].title.trim()
+    && choices.filter(choice => choice.backend === one.backend).length === 1 ? one.name : undefined;
   const syncUnavailable = phase === 'error' && accepted && !failed;
   const disconnected = finished && !accepted && rows.length === 0;
   const newCode = t('At the bottom left, open {{devices}} → {{phone}}. Choose your agents and click {{generate}}.', desktopPairingLabels);
+  const retryHint = retryAgent
+    ? t('On your computer, click {{reselect}}, select only {{agent}}, then click {{generate}}.', { ...desktopPairingLabels, agent: retryAgent })
+    : t('On your computer, click {{reselect}}. Select only the agents that failed here, then click {{generate}}.', desktopPairingLabels);
   const finishLabel = open ? t('Open chat') : accepted ? t('View chats') : t('Use a new code');
   const ready = open && rows[0];
   const showProduct = ready && recipient && recipient.name !== ready.name;
@@ -204,6 +214,9 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
       style={[styles.progress, { color: colors.inkSecondary }]}>
       {current ? [labels.connecting, `${selected.indexOf(current.i) + 1} / ${selected.length}`, current.name].join(' ') : labels.connecting}
     </Text>}
+    {phase === 'done' && isPro && accepted && failed && (
+      <Button testID="desktop-new-code" variant="text" multiline label={t('Use a new code')} onPress={onNewCode} />
+    )}
     {finished ? <Button testID="desktop-finish" variant="neutral" size="lg" multiline label={finishLabel} onPress={finish} /> :
       <Button testID="desktop-confirm" label={label} variant="neutral" size="lg" multiline
         accessibilityLabel={project && chosen ? t('Connect {{backend}}', { backend: chosen.name }) : label}
@@ -224,11 +237,11 @@ export function DesktopPairing({ pairingKey, isPro, snapshot, onOpenChat, onClos
           <Text style={[styles.progress, { color: colors.inkSecondary }]}>{newCode}</Text>
         </View>}
         {syncUnavailable && <Banner tone="warn" message={t('Connections saved. Could not set up sync for new agents.')} />}
-        {finished && failed && <Banner tone="bad" message={accepted
-          ? t('On your computer, generate a new code only for the agents that failed to connect.')
-          : newCode} />}
+        {finished && failed && <Banner tone="bad" message={accepted ? retryHint : newCode} />}
         {finished && rows.some(row => row.outcome === 'saved') &&
-          <Text style={[styles.hint, { color: colors.inkSecondary }]}>{t('You can chat when saved agents come online.')}</Text>}
+          <Text style={[styles.hint, { color: colors.inkSecondary }]}>
+            {t('Tap “{{chats}}”, then open a saved agent to try connecting.', { chats: finishLabel })}
+          </Text>}
         {ready ? <Animated.View testID={`desktop-agent-${ready.i}`} style={styles.ready} entering={reduceMotion ? undefined : reveal}
           accessible accessibilityLabel={[recipient?.name ?? ready.name, showProduct && ready.name, labels.online].filter(Boolean).join(', ')}>
           {recipient ? <AgentAvatar agentId={recipient.agentId} name={recipient.name} emoji={recipient.emoji}

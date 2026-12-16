@@ -407,7 +407,7 @@ function PhoneCode({
           className={reviewNeeded || (finished && phase !== 'ended') ? 'primary' : undefined}
           onClick={() => back(confirming || phase === 'ended')}
         >
-          重新选择 Agent
+          {desktopPairingLabels.reselect}
         </button>
         <button className={phase === 'ended' ? 'primary' : 'secondary'} onClick={close}>
           {finished ? '关闭窗口' : '关闭配对码'}

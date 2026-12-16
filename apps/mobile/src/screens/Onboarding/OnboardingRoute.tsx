@@ -520,6 +520,14 @@ export function OnboardingRoute({
   if (desktop && !debugMode && !operation.active && !route.params?.pairingUrl) {
     return <DesktopPairing pairingKey={desktop} isPro={isPro} onClose={() => setDesktop(undefined)}
       snapshot={runtime} onOpenChat={onConnected}
+      onNewCode={() => {
+        // A partial success has real Chats to return to. Start the ordinary
+        // add flow with blank inputs, without carrying the previous ticket.
+        if (navigation.isFocused?.() === false) return;
+        navigation.reset({ index: 1, routes: [
+          { name: 'Roster' }, { name: 'Onboarding', params: { presentation: 'modal' } },
+        ] });
+      }}
       onPro={() => onOpenPaywall ? onOpenPaywall('gatewayConnections') : requirePro('gatewayConnections')}
       onDone={() => navigation.reset({ index: 0, routes: [{ name: 'Roster' }] })} />;
   }

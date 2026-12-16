@@ -144,6 +144,26 @@ describe('OnboardingRoute', () => {
     expect(onConnected).not.toHaveBeenCalled();
   });
 
+  it('opens a blank desktop setup above Chats after partial success and ignores a stale tap', () => {
+    const props = createProps();
+    const reset = jest.fn();
+    const isFocused = jest.fn(() => true);
+    Object.assign(props.navigation, { reset, isFocused });
+    render(<OnboardingRoute {...props} />);
+    act(() => mockScreenProps!.onScanAnyQr!());
+    act(() => mockScanner.openGatewayScanner.mock.calls[0][0].onDesktop('ABCD'.repeat(8)));
+    const retry = mockDesktop.mock.calls.at(-1)![0].onNewCode;
+    act(() => retry());
+    expect(reset).toHaveBeenCalledWith({ index: 1, routes: [
+      { name: 'Roster' }, { name: 'Onboarding', params: { presentation: 'modal' } },
+    ] });
+    isFocused.mockReturnValue(false);
+    act(() => retry());
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(mockConnectBackendPairingPayload).not.toHaveBeenCalled();
+    expect(mockClipboardGetString).not.toHaveBeenCalled();
+  });
+
   it('reads the computer clipboard only on request and never resolves its contents as a pairing link', async () => {
     mockClipboardGetString.mockResolvedValueOnce('https://example.org/other');
     render(<OnboardingRoute {...createProps()} />);
