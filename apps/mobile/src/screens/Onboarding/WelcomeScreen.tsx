@@ -1,6 +1,7 @@
 import React from 'react';
 import { BackHandler, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-reanimated';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
+import { useSafeAreaFrame } from 'react-native-safe-area-context';
 import { ArrowUp, ArrowUpRight, Settings, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSetupInsets } from './useSetupInsets';
@@ -78,9 +79,12 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
   const { theme: { colors }, resolvedScheme } = useAppTheme();
   const insets = useSetupInsets();
   const reducedMotion = useReducedMotion();
+  const frame = useSafeAreaFrame();
   const [pane, setPane] = React.useState<{ width: number; height: number }>();
-  const layoutMode = pane ? introLayout(pane.width - insets.left - insets.right,
-    pane.height - insets.top - insets.bottom) : 'stack';
+  // The full-height cover can put Connect where Demo will land one frame
+  // later. Use the provider's current frame until the actual pane is measured.
+  const { width, height } = pane ?? frame;
+  const layoutMode = introLayout(width - insets.left - insets.right, height - insets.top - insets.bottom);
   const wide = layoutMode === 'wide' || layoutMode === 'landscape';
   const short = layoutMode === 'short' || layoutMode === 'landscape';
   const compact = short || layoutMode === 'compact';
@@ -98,6 +102,7 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
   const [demo, setDemo] = React.useState(false);
   const closeDemo = React.useCallback(() => {
     analyticsEvents.onboardingDemo('close');
+    setPane(undefined);
     setDemo(false);
   }, []);
   if (demo) return <PairingDemo onClose={closeDemo} onConnect={onConnect} />;
@@ -128,7 +133,7 @@ export function WelcomeScreen({ onConnect, onGuides, onClose, onSettings }: Prop
           >
             <BreezeArtwork ref={artwork} dusk={resolvedScheme === 'dark'} />
           </Animated.View>
-          <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(Motion.duration.slow)}
+          <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(Motion.duration.slow)}
             style={[styles.copy, wide && styles.column, compact && styles.shortCopy,
               layoutMode === 'landscape' && styles.sideCopy]}>
             <Text accessibilityRole="header" style={[styles.title, { color: colors.ink }]}>{t('Away from your computer?\nKeep chatting.')}</Text>

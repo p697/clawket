@@ -4,6 +4,7 @@ import { WELCOME_AGENTS, WelcomeScreen } from './WelcomeScreen';
 
 const mockOpenExternalUrl = jest.fn(async (_url: string, _onError: () => void) => undefined);
 let mockSafeBottom = 16;
+let mockFrame = { width: 390, height: 844 };
 let consoleErrorSpy: jest.SpyInstance;
 
 jest.mock('react-native', () => {
@@ -39,12 +40,12 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View: ({ children, ...props }: { children?: React.ReactNode }) => ReactRuntime.createElement('AnimatedView', props, children) },
     FadeIn: animation,
-    FadeInDown: animation,
     useReducedMotion: () => false,
   };
 });
 
 jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaFrame: () => mockFrame,
   useSafeAreaInsets: () => ({ top: 24, bottom: mockSafeBottom, left: 0, right: 0 }),
 }));
 
@@ -148,6 +149,48 @@ describe('WelcomeScreen', () => {
     const sizes = pair.props.children.map((button: React.ReactElement<{ size?: string }>) => button.props.size);
     expect(sizes).toEqual(['lg', 'lg']);
     expect(Object.assign({}, ...[pair.props.style].flat()).gap).toBeGreaterThanOrEqual(12);
+  });
+
+  it.each([
+    [393, 807, 2.05], [320, 568, 2.32], [568, 320, 1.32], [360, 844, 1.36],
+  ])('puts Connect in its final layout before the first Android tap at %d × %d', (width, height, ratio) => {
+    const { Platform, StyleSheet } = require('react-native');
+    const previous = { os: Platform.OS, frame: mockFrame, bottom: mockSafeBottom };
+    Platform.OS = 'android';
+    mockFrame = { width, height };
+    mockSafeBottom = 48;
+    try {
+      const onConnect = jest.fn();
+      const view = render(<WelcomeScreen onConnect={onConnect} />);
+      const cover = () => StyleSheet.flatten(view.getByTestId('welcome-cover',
+        { includeHiddenElements: true }).props.style).aspectRatio;
+      const button = view.getByTestId('welcome-connect');
+      expect(cover()).toBe(ratio);
+      fireEvent(view.getByTestId('welcome-screen'), 'layout', { nativeEvent: { layout: mockFrame } });
+      expect(cover()).toBe(ratio);
+      expect(view.getByTestId('welcome-connect')).toBe(button);
+      fireEvent.press(button);
+      expect(onConnect).toHaveBeenCalledTimes(1);
+    } finally {
+      mockFrame = previous.frame;
+      mockSafeBottom = previous.bottom;
+      Platform.OS = previous.os;
+    }
+  });
+
+  it('uses the current window when returning from the demo after resizing', () => {
+    const before = mockFrame;
+    const view = render(<WelcomeScreen onConnect={jest.fn()} />);
+    fireEvent(view.getByTestId('welcome-screen'), 'layout', { nativeEvent: { layout: before } });
+    fireEvent.press(view.getByTestId('welcome-demo'));
+    try {
+      mockFrame = { width: 844, height: 390 };
+      fireEvent.press(view.getByLabelText('Close'));
+      const intro = view.getByTestId('welcome-intro');
+      expect(intro.props.style).toContainEqual(expect.objectContaining({ flexDirection: 'row' }));
+    } finally {
+      mockFrame = before;
+    }
   });
 
   it('responds to the space available inside a tablet window', () => {
