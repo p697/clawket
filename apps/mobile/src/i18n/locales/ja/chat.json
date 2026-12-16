@@ -235,6 +235,7 @@
   "Collapse editor": "エディターを縮小",
   "Draft": "下書き",
   "Drafts": "下書き",
+  "Only online chats you can write in are shown. To check another chat for drafts, open it from “{{tab}}”.": "ここには接続中で書き込めるチャットのみ表示されます。ほかの下書きを探すには「{{tab}}」から元のチャットを開いてください。",
   "Continue writing": "続きを書く",
   "Draft message": "メッセージを編集",
   "Hide keyboard": "キーボードを閉じる",

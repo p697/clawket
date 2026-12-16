@@ -235,6 +235,7 @@
   "Collapse editor": "收起編輯",
   "Draft": "草稿",
   "Drafts": "草稿",
+  "Only online chats you can write in are shown. To check another chat for drafts, open it from “{{tab}}”.": "這裡只顯示已連線且能繼續編輯的對話。要找其他草稿，請從「{{tab}}」開啟原本的對話。",
   "Continue writing": "繼續編輯",
   "Draft message": "編輯訊息",
   "Hide keyboard": "收起鍵盤",

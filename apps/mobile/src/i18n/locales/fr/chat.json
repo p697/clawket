@@ -235,6 +235,7 @@
   "Collapse editor": "Réduire l’éditeur",
   "Draft": "Brouillon",
   "Drafts": "Brouillons",
+  "Only online chats you can write in are shown. To check another chat for drafts, open it from “{{tab}}”.": "Seules les discussions en ligne où vous pouvez écrire sont affichées. Pour retrouver un brouillon dans une autre discussion, ouvrez-la depuis « {{tab}} ».",
   "Continue writing": "Continuer à écrire",
   "Draft message": "Brouillon",
   "Hide keyboard": "Masquer le clavier",

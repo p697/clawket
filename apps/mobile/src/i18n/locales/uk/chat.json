@@ -235,6 +235,7 @@
   "Collapse editor": "Згорнути редактор",
   "Draft": "Чернетка",
   "Drafts": "Чернетки",
+  "Only online chats you can write in are shown. To check another chat for drafts, open it from “{{tab}}”.": "Тут видно лише підключені чати, у яких можна писати. Щоб знайти чернетку в іншому чаті, відкрийте його в розділі «{{tab}}».",
   "Continue writing": "Продовжити писати",
   "Draft message": "Чернетка",
   "Hide keyboard": "Сховати клавіатуру",
