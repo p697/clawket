@@ -144,6 +144,7 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, conver
     {children}
   </>;
   const caption = <Text accessibilityLiveRegion="polite" style={[styles.caption, { color: theme.colors.inkSecondary }]}>{note}</Text>;
+  const showingRequest = uncertain || saving ? pending : undefined;
   return <View style={[styles.body, { paddingBottom: Math.max(bottomInset, Space.lg) }]}>
     {caption}
     <Button testID="native-queue-open" label={openLabel} disabled={!enabled || saving} multiline
@@ -162,8 +163,9 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, conver
       dismissOnBackdropPress={!saving} onClose={() => { if (currentSheet() && !entry.read().saving) close(); }}>
       {caption}
       {state.rejectedText ? <Text selectable numberOfLines={3} style={[styles.caption, { color: theme.colors.ink }]}>{state.rejectedText}</Text> : null}
-      <FormTextInput testID="native-queue-message" bottomSheet nativeSheetEditing multiline
-        value={(uncertain || saving) && pending ? pending.text : draft}
+      <FormTextInput testID="native-queue-message" bottomSheet multiline
+        nativeEditSession={showingRequest ?? sheet ?? entry}
+        value={showingRequest?.text ?? draft}
         editable={!saving && !uncertain} maxLength={128000} inputStyle={styles.input}
         placeholder={t('Message...')} accessibilityLabel={t('Message')}
         onChangeText={value => {

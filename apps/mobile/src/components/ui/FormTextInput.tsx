@@ -37,7 +37,7 @@ type Props = Omit<CompositionSafeBottomSheetTextInputProps, 'style'> & {
 export const FormTextInput = forwardRef<TextInput, Props>(function FormTextInput(
   {
     bottomSheet = false,
-    nativeSheetEditing,
+    nativeEditSession,
     containerStyle,
     inputStyle,
     invalid = false,
@@ -68,7 +68,7 @@ export const FormTextInput = forwardRef<TextInput, Props>(function FormTextInput
       <Input
         ref={ref}
         {...rest}
-        {...(bottomSheet && nativeSheetEditing ? { nativeSheetEditing } : {})}
+        {...(bottomSheet && nativeEditSession ? { nativeEditSession } : {})}
         accessibilityHint={errorMessage ?? rest.accessibilityHint}
         multiline={multiline}
         placeholderTextColor={placeholderTextColor ?? theme.colors.inkTertiary}

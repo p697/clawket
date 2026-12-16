@@ -5,8 +5,8 @@ import { NATIVE_INPUT_TEXT_DEFAULTS, type CompositionSafeTextInputProps } from '
 import { useCompositionSafeTextInput } from './useCompositionSafeTextInput';
 
 export type CompositionSafeBottomSheetTextInputProps = CompositionSafeTextInputProps & {
-  /** Keep IME edits native between real draft changes, including on Android. */
-  nativeSheetEditing?: boolean;
+  /** Unfiltered drafts only. Replace text when the session changes, never on an editing echo. */
+  nativeEditSession?: object;
 };
 
 export const CompositionSafeBottomSheetTextInput = React.forwardRef<
@@ -15,14 +15,14 @@ export const CompositionSafeBottomSheetTextInput = React.forwardRef<
 >(function CompositionSafeBottomSheetTextInput({
   value,
   onChangeText,
-  nativeSheetEditing,
+  nativeEditSession,
   ...props
 }, forwardedRef): React.JSX.Element {
   const bindings = useCompositionSafeTextInput({
     forwardedRef,
     value,
     onChangeText,
-    nativeSheetEditing,
+    nativeEditSession,
   });
 
   return (

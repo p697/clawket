@@ -73,7 +73,8 @@ it.each([
   ['d', 'da', 'dai', '带', '带y', '带yi', '带一', '带一辆', '带一辆lan', '带一辆蓝', '带一辆蓝色小车。'],
 ].map(edits => ({ edits, end: edits.at(-1) })))('saves every edit in a single native change burst ending in $end', ({ edits, end }) => {
   const { view, adapter, tree, send } = setup();
-  expect(view.getByTestId('native-queue-message').props.nativeSheetEditing).toBe(true);
+  const editor = view.getByTestId('native-queue-message').props.nativeEditSession;
+  expect(editor).toBeDefined();
   const edit = view.getByTestId('native-queue-message').props.onChangeText;
   const { entry } = queueEntry(adapter, target);
   act(() => {
@@ -83,10 +84,12 @@ it.each([
     }
   });
   expect(view.getByTestId('native-queue-message').props.value).toBe(end);
+  expect(view.getByTestId('native-queue-message').props.nativeEditSession).toBe(editor);
   view.rerender(tree(false));
   view.rerender(tree());
   fireEvent.press(view.getByTestId('native-queue-open'));
   expect(view.getByTestId('native-queue-message').props.value).toBe(end);
+  expect(view.getByTestId('native-queue-message').props.nativeEditSession).not.toBe(editor);
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -327,13 +330,16 @@ it.each(['queued', 'rejected'] as const)('keeps the next draft when the user che
   send.mockResolvedValueOnce({ status: 'unknown' });
   check.mockResolvedValueOnce(status === 'rejected' ? { status, reason: 'full' } : { status });
   await act(async () => { fireEvent.press(view.getByTestId('native-queue-submit')); });
+  const request = view.getByTestId('native-queue-message').props.nativeEditSession;
   fireEvent.press(view.getByTestId('native-queue-new'));
+  expect(view.getByTestId('native-queue-message').props.nativeEditSession).not.toBe(request);
   fireEvent.changeText(view.getByTestId('native-queue-message'), 'New local draft');
   act(() => view.getByTestId('native-queue-sheet').props.onClose());
   view.rerender(tree(false));
   view.rerender(tree());
   fireEvent.press(view.getByTestId('native-queue-open'));
   expect(view.getByTestId('native-queue-message').props.value).toBe('Run the tests');
+  expect(view.getByTestId('native-queue-message').props.nativeEditSession).toBe(request);
   await act(async () => { fireEvent.press(view.getByTestId('native-queue-submit')); });
   if (status === 'queued') fireEvent.press(view.getByTestId('native-queue-open'));
   else expect(view.getByText('Run the tests').props.selectable).toBe(true);
