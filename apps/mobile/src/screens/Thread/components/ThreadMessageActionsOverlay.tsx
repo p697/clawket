@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import Animated, {
@@ -39,6 +40,7 @@ import {
   computeMessageActionsLayout,
   getMessageCloneAnchor,
   isUsableAnchor,
+  queueActionWidths,
   type MessageAnchorFrame,
 } from './messageActionsLayout';
 
@@ -120,8 +122,7 @@ type MenuCell = Readonly<{
   selected?: boolean;
 }>;
 
-// Equal cells keep the capsule the same size in every locale and while a
-// cell shows its confirmation, so the anchored edge never shifts.
+// Equal cells keep the anchored edge stable through an inline confirmation.
 const MENU_CELL_WIDTH = 80;
 const MENU_CHROME = (Space.xs + StyleSheet.hairlineWidth) * 2;
 const MENU_ENTER_OFFSET = Space.sm;
@@ -251,10 +252,11 @@ function ThreadMessageActionsContent({
     [theme.colors, theme.scheme],
   );
   const { width: screenWidth, height: screenHeight } = useSafeAreaFrame();
+  const { fontScale } = useWindowDimensions();
   const { top: topInset, bottom: bottomInset, left: leftInset, right: rightInset } = useSafeAreaInsets();
   const isRTL = I18nManager.isRTL;
   const safeWidth = Math.max(0, screenWidth - leftInset - rightInset);
-  const geometryKey = `${screenWidth}:${screenHeight}:${topInset}:${bottomInset}:${leftInset}:${rightInset}:${isRTL}`;
+  const geometryKey = `${screenWidth}:${screenHeight}:${topInset}:${bottomInset}:${leftInset}:${rightInset}:${isRTL}:${fontScale}`;
   const geometryRef = useRef({ key: geometryKey, generation: 0 });
   if (geometryRef.current.key !== geometryKey) {
     geometryRef.current = { key: geometryKey, generation: geometryRef.current.generation + 1 };
@@ -572,12 +574,17 @@ function ThreadMessageActionsContent({
   }, [canBranch, onBranch, canSchedule, onSchedule, onForward, message, requestClose, confirmation, favorited, handleCopy, handleQueuedEdit, handleQueuedRemove, handleQueuedSendNow, handleShare, handleToggleFavorite, hasText, queuedActions, quote, t, theme.colors.accent, theme.colors.bad, theme.colors.good, theme.colors.ink]);
 
   const menuAvailableWidth = Math.max(0, safeWidth - Space.lg * 2);
-  const minCellWidth = cells.length > 4 ? MENU_CELL_WIDTH * 0.8 : ControlSize.floatingButton;
+  // Reserve space for both copy states before the menu opens.
+  const queueWidths = queuedActions ? queueActionWidths([
+    ...cells.map(cell => cell.label), t('Copy', { ns: 'common' }), t('Copied', { ns: 'chat' }),
+  ], fontScale, menuAvailableWidth - MENU_CHROME) : undefined;
+  const minCellWidth = queueWidths?.minimum ?? (cells.length > 4 ? MENU_CELL_WIDTH * 0.8 : ControlSize.floatingButton);
+  const preferredWidth = Math.max(MENU_CELL_WIDTH, queueWidths?.preferred ?? 0);
   const capacity = Math.max(1, Math.floor((menuAvailableWidth - MENU_CHROME) / minCellWidth));
   const columns = Math.ceil(cells.length / Math.ceil(cells.length / capacity));
-  const menuWidth = Math.min(columns * MENU_CELL_WIDTH + MENU_CHROME, menuAvailableWidth);
+  const menuWidth = Math.min(columns * preferredWidth + MENU_CHROME, menuAvailableWidth);
   const innerMenuWidth = Math.max(0, menuWidth - MENU_CHROME);
-  const menuCellWidth = Math.min(MENU_CELL_WIDTH, innerMenuWidth / columns);
+  const menuCellWidth = Math.min(preferredWidth, innerMenuWidth / columns);
   const menuHeightLimit = Math.max(0, screenHeight - topInset - bottomInset - Space.sm * 2);
   const menuWidthRef = useRef(menuWidth);
   menuWidthRef.current = menuWidth;
@@ -753,7 +760,7 @@ function ThreadMessageActionsContent({
           >
             {cell.icon}
             <Text
-              numberOfLines={cells.length > 3 ? 2 : 1}
+              numberOfLines={queuedActions ? undefined : cells.length > 3 ? 2 : 1}
               style={[
                 styles.menuLabel,
                 cell.tone === 'good' ? styles.menuLabelGood : null,

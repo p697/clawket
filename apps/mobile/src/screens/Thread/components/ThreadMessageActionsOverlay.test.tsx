@@ -1,7 +1,9 @@
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import type { UiMessage } from '../../../types/chat';
-import { ControlSize, Motion, Radius, Space } from '../../../theme/tokens';
+import { ControlSize, FontSize, Motion, Radius, Space } from '../../../theme/tokens';
+import { SUPPORTED_LOCALES } from '../../../i18n/supported-locales';
+import { estimateTextWidth } from '../../../utils/text-width';
 import { triggerSelectionHaptic } from '../../../services/haptics';
 import {
   ThreadMessageActionsOverlay,
@@ -13,6 +15,8 @@ let mockReducedMotion = false;
 let mockFrame = { x: 0, y: 0, width: 393, height: 852 };
 let mockInsets = { top: 59, bottom: 34, left: 0, right: 0 };
 let mockRTL = false;
+let mockFontScale = 1;
+let mockLabels: Record<string, string> = {};
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaFrame: () => mockFrame,
   useSafeAreaInsets: () => mockInsets,
@@ -54,7 +58,7 @@ jest.mock('react-native', () => {
     },
     Text: host('Text'),
     View: host('View'),
-    useWindowDimensions: () => ({ width: 393, height: 852, scale: 3, fontScale: 1 }),
+    useWindowDimensions: () => ({ width: mockFrame.width, height: mockFrame.height, scale: 3, fontScale: mockFontScale }),
   };
 });
 
@@ -95,7 +99,7 @@ jest.mock('lucide-react-native', () => {
 });
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => mockLabels[key] ?? key }),
 }));
 
 jest.mock('../../../theme', () => ({
@@ -168,6 +172,8 @@ function layoutOverlay(view: ReturnType<typeof render>, contentHeight = 120) {
 
 beforeEach(() => {
   mockReducedMotion = false;
+  mockFontScale = 1;
+  mockLabels = {};
   mockFrame = { x: 0, y: 0, width: 393, height: 852 };
   mockInsets = { top: 59, bottom: 34, left: 0, right: 0 };
   mockRTL = false;
@@ -515,6 +521,81 @@ describe('ThreadMessageActionsOverlay queued messages', () => {
     expect(view.queryByText('Send now')).toBeNull();
     expect(view.queryByText('Favorite')).toBeNull();
     expect(view.queryByText('Share')).toBeNull();
+  });
+
+  it('keeps four ordinary buttons in one row and changes to two equal rows when text grows', () => {
+    mockFrame.width = 320;
+    const props = createQueuedProps();
+    const actions = { ...props.queuedActions!, canSendNow: true };
+    const view = render(<ThreadMessageActionsOverlay {...props} queuedActions={actions} />);
+    layoutOverlay(view);
+    const measure = () => {
+      const menu = flattenStyle(view.getByTestId('thread-message-actions-menu').props.style);
+      const cell = flattenStyle(view.getByTestId('thread-message-remove').props.style);
+      return { columns: (Number(menu.width) - MENU_CHROME) / Number(cell.width), width: Number(cell.width) };
+    };
+    expect(measure().columns).toBe(4);
+    mockFontScale = 1.35;
+    view.rerender(<ThreadMessageActionsOverlay {...props} queuedActions={actions} />);
+    layoutOverlay(view);
+    expect(measure().columns).toBe(2);
+    expect(measure().width).toBeGreaterThanOrEqual(80);
+    expect(flattenStyle(view.getByText('Remove').props.style).fontSize).toBe(FontSize.caption);
+    expect(view.getByText('Remove').props.numberOfLines).toBeUndefined();
+    expect(actions.onSendNow).not.toHaveBeenCalled();
+  });
+
+  it('keeps paused actions scrollable at twice the text size in a short RTL window', () => {
+    mockRTL = true;
+    mockFrame = { x: 0, y: 0, width: 250, height: 180 };
+    mockFontScale = 2;
+    const props = createQueuedProps();
+    const view = render(<ThreadMessageActionsOverlay {...props} queuedActions={{ ...props.queuedActions!, canSendNow: true }} />);
+    layoutOverlay(view);
+    fireEvent(view.getByTestId('thread-message-actions-menu-content'), 'layout', {
+      nativeEvent: { layout: { width: 250 - Space.lg * 2 - MENU_CHROME, height: 200 } },
+    });
+    const menu = flattenStyle(view.getByTestId('thread-message-actions-menu').props.style);
+    const cell = flattenStyle(view.getByTestId('thread-message-edit').props.style);
+    expect(Number(cell.width) * 2 + MENU_CHROME).toBe(menu.width);
+    expect(Number(menu.top) + Number(menu.height)).toBeLessThanOrEqual(180 - mockInsets.bottom - Space.sm);
+    expect(view.UNSAFE_getAllByType(require('react-native').ScrollView)[1].props.showsVerticalScrollIndicator).toBe(true);
+    expect(view.getByText('Send now').props.numberOfLines).toBeUndefined();
+  });
+
+  it.each(SUPPORTED_LOCALES.map(locale => locale.code))('fits queued and paused captions in %s with a stable copy confirmation', code => {
+    jest.useFakeTimers();
+    mockFrame.width = 320;
+    mockFontScale = 1.35;
+    mockRTL = code === 'ar';
+    const common = require(`../../../i18n/locales/${code}/common.json`);
+    const chat = require(`../../../i18n/locales/${code}/chat.json`);
+    mockLabels = { Edit: common.Edit, Remove: common.Remove, Copy: common.Copy, Copied: chat.Copied, 'Send now': chat['Send now'] };
+    const props = createQueuedProps();
+    const view = render(<ThreadMessageActionsOverlay {...props} />);
+    const width = () => Number(flattenStyle(view.getByTestId('thread-message-actions-menu').props.style).width);
+    for (const canSendNow of [false, true]) {
+      view.rerender(<ThreadMessageActionsOverlay {...props} queuedActions={{ ...props.queuedActions!, canSendNow }} />);
+      layoutOverlay(view);
+      expect(width()).toBeLessThanOrEqual(mockFrame.width - Space.lg * 2);
+      const cells = ['edit', 'remove', 'copy', ...(canSendNow ? ['send-now'] : [])].map(name =>
+        flattenStyle(view.getByTestId('thread-message-' + name).props.style));
+      expect(new Set(cells.map(cell => cell.width)).size).toBe(1);
+      expect(cells.every(cell => Number(cell.minHeight) >= 44 && Number(cell.width) >= 44)).toBe(true);
+      const available = Number(cells[0].width) - Space.xs * 2;
+      for (const [key, label] of Object.entries(mockLabels)) {
+        if (!canSendNow && key === 'Send now') continue;
+        for (const word of label.split(/\s+/)) {
+          expect(estimateTextWidth(word, FontSize.caption * mockFontScale)).toBeLessThanOrEqual(available);
+        }
+      }
+    }
+    const before = width();
+    fireEvent.press(view.getByTestId('thread-message-copy'));
+    expect(view.getByText(chat.Copied)).toBeTruthy();
+    expect(width()).toBe(before);
+    expect(props.queuedActions!.onSendNow).not.toHaveBeenCalled();
+    view.unmount();
   });
 
   it('adds Send now while the queue is paused and hands each action off after closing', () => {

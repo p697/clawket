@@ -1,4 +1,5 @@
-import { Space } from '../../../theme/tokens';
+import { ControlSize, FontSize, Space } from '../../../theme/tokens';
+import { estimateTextWidth } from '../../../utils/text-width';
 
 // Layout engine for the long-press message actions overlay.
 //
@@ -51,6 +52,16 @@ export type MessageActionsLayoutInput = Readonly<{
 export const MESSAGE_ACTIONS_MENU_GAP = Space.md;
 const EDGE_MARGIN = Space.sm;
 const MENU_SIDE_MARGIN = Space.lg;
+
+/** Prefer a complete label. If space is tight, wrap at words before splitting a word. */
+export function queueActionWidths(labels: readonly string[], fontScale: number, contentWidth: number) {
+  const size = FontSize.caption * Math.max(1, fontScale);
+  const width = (text: string) => Math.ceil(estimateTextWidth(text, size)) + Space.xs * 2;
+  const longestWord = Math.max(...labels.flatMap(label => label.split(/\s+/).map(width)));
+  // Even at the largest text size keep two columns when both touch targets fit.
+  const minimum = Math.max(ControlSize.floatingButton, Math.min(longestWord, contentWidth / 2));
+  return { minimum, preferred: Math.max(minimum, ...labels.map(width)) };
+}
 
 function clamp(value: number, min: number, max: number): number {
   if (max < min) return min;
