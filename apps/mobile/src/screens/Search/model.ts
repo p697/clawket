@@ -1,6 +1,7 @@
 import { conversationSource, isFreeConversation } from '../../utils/session-preview';
 import { formatSearchSnippet } from '../../utils/message-display';
 import { numberedAgent, rosterAgentLabels } from '../../chat/rosterLabels';
+import { sessionProjectLabels } from '../../chat/projectLabels';
 import { literalMatches, type MatchExcerpt } from '../../chat/text-matches';
 import {
   sessionActivityAt,
@@ -291,6 +292,7 @@ function buildChatResults(
       const label = labelFor(group.connection.id, summary.agent.agentId);
       const name = numberedAgent(summary.agent.name, label?.ordinal);
       const access = threadLockProperties(input, group.connection.id, summary.agent.agentId);
+      const projectNames = !access.lockedReason ? sessionProjectLabels(summary.agent, summary.sessions) : undefined;
       const canPreview = !access.lockedReason && hasCapability(input.capabilitiesByConnection, group.connection.id, 'history');
       for (const session of summary.sessions) {
         if (session.connectionId !== group.connection.id || session.agentId !== summary.agent.agentId) continue;
@@ -303,12 +305,13 @@ function buildChatResults(
           projects.delete(id);
         } else if (live.has(id)) continue;
         const draft = draftFor(input, group, summary.agent.agentId, id);
+        const project = session.project && (projectNames?.get(session.project.id)?.text ?? session.project.name);
         const byName = byConnection || matchesQuery(
           query,
           draft?.label,
           draft?.filter,
           session.title,
-          session.project?.name,
+          project,
           name,
         );
         // We already have the exact Agent and session. Do not scan the whole
@@ -320,9 +323,9 @@ function buildChatResults(
         if (session.project) projects.add(id);
         // A secondary chat can match only its connection. Keep that name
         // visible, even when its Agent doesn't need a number.
-        const subtitle = draft || session.project?.name || byConnection || connections.size > 1
+        const subtitle = draft || project || byConnection || connections.size > 1
           ? conversationSource({
-            project: session.project?.name, agent: summary.agent.name, connection: group.connection.label,
+            project, agent: summary.agent.name, connection: group.connection.label,
             showAgent: !label && session.title !== summary.agent.name,
           })
           : label ? group.connection.label : summary.agent.name;

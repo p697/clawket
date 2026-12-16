@@ -4,6 +4,7 @@
 - Follow [pairing code readout](../../docs/4.0/desktop-connections.md#pairing-code-readout) in `ComparisonDigits` for phone and web reviews. Use `desktopPairingLabels` for the controls named in the phone instructions.
 
 - Follow [project filters](../../docs/4.0/desktop-web.md#对话列表) in `src/project-list.ts`. Derive project names from visible history before search or sorting. Keep picker-only choices local to the Agent's own menu. Widen searches only within the same grant and visibility settings.
+- Reuse `../mobile/src/chat/projectLabels.ts` for [same-name projects](../../docs/4.0/desktop-web.md#同名项目). Keep the project and conversation numbers distinct in request lists. Never expose paths from a peer.
 
 - Follow [starting a chat](../../docs/4.0/desktop-web.md#直接聊天和项目). Check the refreshed roster before skipping the first Agent picker and focus the visible recipient heading. Count direct chats and gateways when deciding if a project picker has another target. Use only the visible roster for connection names. A filter or empty list must never create a chat, choose a project or change the current conversation by itself.
 

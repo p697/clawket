@@ -1,4 +1,5 @@
-import { numberedLabel, recipientLabels, type RecipientLabel } from '../../mobile/src/chat/recipientLabels';
+import type { RecipientLabel } from '../../mobile/src/chat/recipientLabels';
+import { projectLabels } from '../../mobile/src/chat/projectLabels';
 import { listTitle, projectBasename } from './inbox';
 import type { Agent, Project, Thread } from './model';
 
@@ -46,15 +47,11 @@ export function projectItems(
   }
   const history = new Set(items.keys());
   if (creating) for (const project of creating.projects) add(creating, project);
-  const labels = recipientLabels(
-    [...items.keys()],
-    (id) => items.get(id)!.name,
-    () => '',
-    (id) => (history.has(id) ? '0' : '1') + id,
-  );
+  const labels = projectLabels(items, history);
   for (const [id, item] of items) {
-    item.ordinal = labels.get(id)?.ordinal;
-    item.label = numberedLabel(item.name, item.ordinal);
+    const label = labels.get(id)!;
+    item.ordinal = label.ordinal;
+    item.label = label.text;
     if (!item.ordinal) {
       delete item.hint;
       delete item.hintOrdinal;

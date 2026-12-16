@@ -2,6 +2,7 @@ import { getGatewayBackendDescriptor, HUMAN_SESSION_KINDS, sessionActivityAt, ty
 import type { ConnectionRuntimeSnapshot, RosterConnectionGroup, WatchedConnection } from '../../connection';
 import { conversationSource, isFreeConversation } from '../../utils/session-preview';
 import { recipientLabels } from '../../chat/recipientLabels';
+import { sessionProjectLabels } from '../../chat/projectLabels';
 import { quoteSource } from '../../chat/messageQuote';
 import { requestKind } from '../../chat/inbox-status';
 import { numberedAgent, rosterAgentKey, rosterAgentNumbers } from '../../chat/rosterLabels';
@@ -107,6 +108,8 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
       const pins = new Set(options.pinnedSessionKeys?.[`${connection.id}:${agent.agentId}`]);
       const allowed = options.canAccessAgent?.(connection.id, agent.agentId);
       const locked = allowed === false;
+      const projects = !locked && agent.connectionId === connection.id
+        ? sessionProjectLabels(agent, sessions) : undefined;
       for (const session of sessions) {
         const chat = inboxChat(connection.id, agent, session);
         if (!chat || seen.has(chat.key)) continue;
@@ -122,7 +125,8 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
         const canCompose = live && allowed === true && agent.connectionId === connection.id
           && (support ?? options).chat === true;
         const context = conversationSource({
-          project: session.project?.name, agent: agent.name, connection: connection.label, showAgent: !primary,
+          project: session.project && (projects?.get(session.project.id)?.text ?? session.project.name),
+          agent: agent.name, connection: connection.label, showAgent: !primary,
         });
         rows.push({
           key, kind: 'conversation', connectionId: connection.id, backendKind: connection.backendKind,

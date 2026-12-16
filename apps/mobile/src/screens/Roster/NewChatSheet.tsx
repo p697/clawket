@@ -7,6 +7,7 @@ import { getConnectionRuntime, type ConnectionRuntimeSnapshot } from '../../conn
 import { Banner } from '../../components/ui/Banner';
 import { AgentAvatar } from '../../components/ui/AgentAvatar';
 import { numberedAgent } from '../../chat/rosterLabels';
+import { sessionProjectLabels } from '../../chat/projectLabels';
 import { SettingsGroup, SettingsRow } from '../../components/ui/SettingsGroup';
 import { Sheet } from '../../components/ui/Sheet';
 import { useAppTheme } from '../../theme';
@@ -29,9 +30,10 @@ export function chatTargets(snapshot: ConnectionRuntimeSnapshot, allowed: Access
 }
 
 /** Only a deliberate Agent or project selection can create a conversation. */
-export function NewChatSheet({ adapter, targets, agentNumber, allowed, onClose, onCreated }: Readonly<{
+export function NewChatSheet({ adapter, targets, roster, agentNumber, allowed, onClose, onCreated }: Readonly<{
   adapter: AgentAdapter;
   targets: AgentDescriptor[];
+  roster: ConnectionRuntimeSnapshot['roster'];
   agentNumber: (connectionId: string, agentId: string) => number | undefined;
   allowed: Access;
   onClose: () => void;
@@ -104,12 +106,15 @@ export function NewChatSheet({ adapter, targets, agentNumber, allowed, onClose, 
   const { backendKind, label } = adapter.connection;
   const name = (target: AgentDescriptor) => numberedAgent(target.name, agentNumber(target.connectionId, target.agentId));
   const context = [rosterBackendAccessibilityName({ backendKind, name: label }), label].filter(Boolean).join(' · ');
-  if (selectingProject && agent) return (
-    <ProjectPicker visible projects={projects ?? []} creating selected={null} onClose={close}
+  if (selectingProject && agent) {
+    const owner = roster.find(entry => entry.source === 'live' && entry.connection.id === agent.connectionId)
+      ?.agents.find(row => row.agent.agentId === agent.agentId && row.agent.connectionId === agent.connectionId);
+    return <ProjectPicker visible projects={projects ?? []} creating selected={null} onClose={close}
+      labels={sessionProjectLabels(agent, owner?.sessions ?? [], projects ?? [])}
       context={agentNumber(agent.connectionId, agent.agentId) ? [name(agent), context].filter(Boolean).join(' · ') : context}
       status={status} disabled={busy}
-      onSelect={id => { if (id) void create(agent, id); }} />
-  );
+      onSelect={id => { if (id) void create(agent, id); }} />;
+  }
   return (
     <Sheet visible title={t('New session')} onClose={close} closeAccessibilityLabel={t('Close')}
       testID="roster-new-chat-agents" snapPoints={['55%', '90%']}>

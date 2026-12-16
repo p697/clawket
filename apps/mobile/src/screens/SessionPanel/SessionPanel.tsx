@@ -32,6 +32,8 @@ import type { AgentAdapter, AgentDescriptor, ProjectDescriptor, Capabilities } f
 import { useSessionActivity } from './useSessionActivity';
 import { SessionActivityRing } from '../../components/ui/SessionActivityRing';
 import { ProjectPicker } from './ProjectPicker';
+import { sessionProjectLabels } from '../../chat/projectLabels';
+import type { RecipientLabel } from '../../chat/recipientLabels';
 import { getConnectionRuntime, useConnections, useRoster } from '../../connection';
 import { AgentAvatar } from '../../components/ui/AgentAvatar';
 import type { PlatformKind } from '../../components/ui/PlatformMark';
@@ -249,6 +251,7 @@ const SessionRow = memo(function SessionRow({
   agent,
   selected,
   showProject,
+  projectLabel,
   capabilities,
   onSelect,
   onOpenActions,
@@ -258,6 +261,7 @@ const SessionRow = memo(function SessionRow({
   agent: AgentDescriptor | null;
   selected: boolean;
   showProject: boolean;
+  projectLabel?: RecipientLabel;
   capabilities: SessionPanelViewProps['capabilities'];
   onSelect: (row: SessionPanelRow) => void;
   onOpenActions: (row: SessionPanelRow) => void;
@@ -273,7 +277,7 @@ const SessionRow = memo(function SessionRow({
     longPressHandled.current = true;
     onOpenActions(row);
   };
-  const projectName = showProject ? row.project?.name : undefined;
+  const projectName = showProject ? projectLabel?.text ?? row.project?.name : undefined;
   // Origin and project share the leading slot of the preview line: "Desktop app · project · preview".
   const place = [nativeOriginLabel(row.nativeOrigin, t), projectName].filter(Boolean).join(' · ') || undefined;
   const working = activityActive && sessionPanelRowWorking(row);
@@ -305,7 +309,8 @@ const SessionRow = memo(function SessionRow({
       activeOpacity={0.72}
       testID={`session-panel-row-${row.id}`}
       accessibilityRole="button"
-      accessibilityLabel={[title, working ? t('Working') : null, attention === 'input' || attention === 'approval' || waiting ? preview : null].filter(Boolean).join(', ')}
+      accessibilityLabel={[title, projectLabel?.ordinal ? projectName : undefined,
+        working ? t('Working') : null, attention === 'input' || attention === 'approval' || waiting ? preview : null].filter(Boolean).join(', ')}
       accessibilityHint={row.project?.path}
       accessibilityState={{ selected }}
       onPressIn={() => { longPressHandled.current = false; }}
@@ -341,6 +346,7 @@ const SessionRow = memo(function SessionRow({
               testID={`session-panel-row-${row.id}-${projectName ? 'project' : 'origin'}`}
               style={[styles.rowProject, preview ? styles.projectWithPreview : styles.previewSpacer, { color: theme.colors.inkSecondary }]}
               numberOfLines={1}
+              ellipsizeMode={projectLabel?.ordinal ? 'middle' : 'tail'}
             >{place}</Text> : null}
             {place && preview ? <Text style={[styles.projectSeparator, { color: theme.colors.inkTertiary }]} accessibilityElementsHidden importantForAccessibility="no">·</Text> : null}
             {preview ? (
@@ -489,6 +495,7 @@ function ScopeChip({
           },
         ]}
         numberOfLines={1}
+        ellipsizeMode={dropdown ? 'middle' : 'tail'}
       >
         {label}
       </Text>
@@ -919,6 +926,11 @@ export function SessionPanelView({
   }, [archiveLoading, loadArchived, showArchived]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectPicker, setProjectPicker] = useState<'filter' | 'create' | null>(null);
+  useEffect(() => {
+    if (state !== 'permission') return;
+    setProjectPicker(null);
+    setProjectId(null);
+  }, [state]);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState(false);
   const createBusy = useRef(false);
@@ -971,13 +983,19 @@ export function SessionPanelView({
   );
   const chips = useMemo(() => projects ? [] : buildSessionPanelChips(agentRows), [agentRows, projects]);
   const activeFilter: SessionPanelFilter = chips.some((chip) => chip.key === filter) ? filter : 'all';
+  // The active roster defines the numbers even while viewing the archive.
+  const projectLabels = useMemo(() => viewAgent && projects
+    ? sessionProjectLabels(viewAgent, agentRows, projects) : undefined, [viewAgent, agentRows, projects]);
   const filteredRows = useMemo(() => filterSessionPanelRows(projects && projectId ? displayRows.filter(r => r.project?.id === projectId)
     : projects && !query.trim() ? displayRows.filter(r => !isAgentWorkspaceProject(r.project)) : displayRows, {
     agentId: viewAgentIdResolved,
     filter: activeFilter,
     query,
-    displayTitle: (row) => rowTitle(row, t),
-  }), [activeFilter, query, displayRows, t, viewAgentIdResolved, projects, projectId]);
+    displayTitle: (row) => {
+      const label = row.project && projectLabels?.get(row.project.id);
+      return label ? rowTitle(row, t) + ' ' + label.text : rowTitle(row, t);
+    },
+  }), [activeFilter, query, displayRows, t, viewAgentIdResolved, projects, projectId, projectLabels]);
   const windowScope = JSON.stringify([archiveScope, viewAgentIdResolved, projectId, activeFilter, query, showArchived]);
   const windowScopeRef = useRef(windowScope); windowScopeRef.current = windowScope;
   const [visibleWindow, setVisibleWindow] = useState<{ scope: string; keys: string[] }>();
@@ -1121,12 +1139,13 @@ export function SessionPanelView({
         agent={viewAgent}
         selected={item.row.key === currentSessionKey}
         showProject={showProject}
+        projectLabel={item.row.project && projectLabels?.get(item.row.project.id)}
         capabilities={capabilities}
         onSelect={select}
         onOpenActions={setActionRow}
       />
     );
-  }, [activityActive, capabilities, chooseFilter, currentSessionKey, select, viewAgent, showProject]);
+  }, [activityActive, capabilities, chooseFilter, currentSessionKey, select, viewAgent, showProject, projectLabels]);
   const keyExtractor = useCallback((item: SessionPanelListItem) => (
     item.type === 'row' ? item.row.id : 'subagents'
   ), []);
@@ -1159,7 +1178,7 @@ export function SessionPanelView({
     />
   ) : null;
   const projectName = projectId
-    ? projects?.find((project) => project.id === projectId)?.name
+    ? projectLabels?.get(projectId)?.text
       ?? displayRows.find((row) => row.project?.id === projectId)?.project?.name
     : undefined;
   // Project backends have no channel chips; their row holds the project filter and the archive switch.
@@ -1361,7 +1380,10 @@ export function SessionPanelView({
         </SessionPanelPlatform.Provider>
       </Sheet>
 
-      {projects ? <ProjectPicker visible={projectPicker !== null && visible} projects={projects} counts={projectCounts} totalCount={projectCountTotal} selected={projectId} creating={projectPicker === 'create'} onClose={() => setProjectPicker(null)} onSelect={id => { const create = projectPicker === 'create'; setProjectPicker(null); if (create && id) createInProject(id); else setProjectId(id); }} /> : null}
+      {showList && projects && projectLabels ? <ProjectPicker visible={projectPicker !== null && visible}
+        projects={projects} labels={projectLabels} counts={projectCounts} totalCount={projectCountTotal}
+        selected={projectId} creating={projectPicker === 'create'} onClose={() => setProjectPicker(null)}
+        onSelect={id => { const create = projectPicker === 'create'; setProjectPicker(null); if (create && id) createInProject(id); else setProjectId(id); }} /> : null}
       <SessionActionSheet
         row={actionRow}
         capabilities={capabilities}
@@ -1426,6 +1448,10 @@ export function SessionPanel({
   const orderedProjects = useMemo(() => orderProjectsByRecency(projects ?? [], rows), [projects, rows]);
   useEffect(() => {
     // Closing a sheet must not scan the host again or empty its cached picker.
+    if (permissionDenied) {
+      setProjectSnapshot(undefined);
+      return;
+    }
     if (!visible || !adapter?.capabilities.projects || !adapter.projects) return;
     let current = true;
     void adapter.projects.list().then(value => {
@@ -1437,7 +1463,7 @@ export function SessionPanel({
       });
     });
     return () => { current = false; };
-  }, [adapter, visible]);
+  }, [adapter, visible, permissionDenied]);
   const capabilities = adapter?.capabilities ?? {
     ...MUTATION_CAPABILITIES_OFF,
   };

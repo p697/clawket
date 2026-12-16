@@ -1118,7 +1118,7 @@ export function RosterController({
         onOpenPro,
       })}
       {composing && composing === connections.activeAdapter && targets.length && onChatCreated && canAccessAgent ? (
-        <NewChatSheet adapter={composing} targets={targets} allowed={canAccessAgent}
+        <NewChatSheet adapter={composing} targets={targets} roster={connections.roster} allowed={canAccessAgent}
           agentNumber={rosterAgentNumbers(roster)}
           onClose={() => setComposing(null)} onCreated={onChatCreated} />
       ) : null}

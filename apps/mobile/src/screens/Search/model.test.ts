@@ -351,6 +351,23 @@ describe('global Search model', () => {
     expect(search('Launch', false).some(row => row.draft)).toBe(false);
   });
 
+  it('searches the project number users see without using the folder path or a different connection', () => {
+    const input = buildInput();
+    const chats = ['west', 'east'].map((id, i) => ({
+      ...session('home', id, 'Checklist', 300 + i),
+      project: { id, name: 'Opening', path: '/private/' + id, available: true },
+    }));
+    const roster = [rosterGroup(input.connections[0], 'live', chats)];
+    const results = (query: string, allowed = true) => buildSearchModel({
+      ...input, roster, query, canOpenThread: () => allowed,
+    }).sections.flatMap(section => section.results).filter(row => row.kind === 'session');
+    expect(results('opening #2')).toMatchObject([{ sessionKey: 'west', subtitle: expect.stringContaining('Opening #2') }]);
+    expect(results('Home server').find(row => row.kind === 'session' && row.sessionKey === 'west'))
+      .toMatchObject({ subtitle: 'Opening #2 · Home server' });
+    expect(results('/private/')).toHaveLength(0);
+    expect(results('opening #2', false)).toHaveLength(0);
+  });
+
   it('distinguishes matching names by the same visible context as the inbox', () => {
     const input = buildInput();
     const key = 'agent:main:main';

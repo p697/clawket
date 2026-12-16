@@ -967,6 +967,26 @@ describe('project refresh lifecycle', () => {
     await act(async () => finish([project]));
     expect(tree.queryByTestId('session-panel-create')).toBeNull();
   });
+  it('does not scan while denied and drops the previous project menu on revocation', async () => {
+    let finish!: (value: typeof project[]) => void;
+    const list = jest.fn(() => new Promise<typeof project[]>(resolve => { finish = resolve; }));
+    connect(list);
+    const tree = render(<SessionPanel {...props} visible permissionDenied />);
+    expect(list).not.toHaveBeenCalled();
+    tree.rerender(<SessionPanel {...props} visible />);
+    expect(list).toHaveBeenCalledTimes(1);
+    fireEvent.press(tree.getByTestId('codex-project-filter'));
+    expect(tree.getByTestId('codex-project-picker')).toBeTruthy();
+    tree.rerender(<SessionPanel {...props} visible permissionDenied />);
+    await act(async () => finish([project]));
+    expect(tree.queryByTestId('codex-project-picker')).toBeNull();
+    tree.rerender(<SessionPanel {...props} visible />);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(tree.queryByTestId('codex-project-picker')).toBeNull();
+    fireEvent.press(tree.getByTestId('codex-project-filter'));
+    expect(tree.queryByTestId('codex-project-project-a')).toBeNull();
+    await act(async () => finish([]));
+  });
   it('keeps creation reachable after a roster refresh error, but never while offline or denied', async () => {
     connect(jest.fn().mockResolvedValue([project]));
     const tree = render(<SessionPanel {...props} visible />);
@@ -1121,6 +1141,43 @@ describe('project and archive scope chips', () => {
     expect(view.getByTestId(`session-panel-row-${direct.id}`)).toBeTruthy();
     expect(view.queryByTestId(`session-panel-row-${operations.id}`)).toBeNull();
     expect(view.queryByTestId(`session-panel-row-${direct.id}-project`)).toBeNull();
+  });
+
+  it('keeps duplicate project numbers across reordering, search, selection and archive', async () => {
+    const twin = { ...lab, name: work.name };
+    const other = { ...operations, project: twin };
+    const input = scoped({
+      rows: [direct, other], projects: [work, twin],
+      onLoadArchived: jest.fn().mockResolvedValue([{ ...archived, project: work }]),
+    });
+    const view = render(<SessionPanelView {...input} />);
+    const first = `session-panel-row-${direct.id}`;
+    const second = `session-panel-row-${other.id}`;
+    expect(view.getByTestId(first + '-project').props.children).toBe('clawket #2');
+    expect(view.getByTestId(second + '-project').props.children).toBe('clawket #1');
+    expect(view.getByTestId(first).props.accessibilityLabel).toContain('clawket #2');
+    view.rerender(<SessionPanelView {...input} rows={[other, direct]} projects={[twin, work]} />);
+    fireEvent.changeText(view.getByTestId('session-panel-search'), 'clawket #2');
+    expect(view.getByTestId(first)).toBeTruthy();
+    expect(view.queryByTestId(second)).toBeNull();
+    fireEvent.changeText(view.getByTestId('session-panel-search'), '');
+    fireEvent.press(view.getByTestId('codex-project-filter'));
+    const picker = within(view.getByTestId('codex-project-picker'));
+    expect(picker.getByTestId('codex-project-work').props.accessibilityLabel).toBe('clawket #2, /work/clawket, 1');
+    expect(picker.getByText('/lab/ui')).toBeTruthy();
+    fireEvent.changeText(picker.getByPlaceholderText('Search projects'), '#2');
+    expect(picker.queryByTestId('codex-project-lab')).toBeNull();
+    fireEvent.press(picker.getByTestId('codex-project-work'));
+    expect(view.getByTestId('codex-project-filter').props.accessibilityLabel).toBe('clawket #2');
+    expect(view.getByTestId(first)).toBeTruthy();
+    expect(view.queryByTestId(second)).toBeNull();
+    await act(async () => { fireEvent.press(view.getByTestId('session-panel-archived')); });
+    expect(view.getByTestId('codex-project-filter').props.accessibilityLabel).toBe('clawket #2');
+    expect(view.getByTestId(`session-panel-row-${archived.id}`)).toBeTruthy();
+    fireEvent.press(view.getByTestId('codex-project-filter'));
+    expect(view.getByTestId('codex-project-work').props.accessibilityState.selected).toBe(true);
+    view.rerender(<SessionPanelView {...input} state="permission" />);
+    expect(view.queryByTestId('codex-project-picker')).toBeNull();
   });
 
   it('selects the archive at once and a second press returns to the live list', async () => {

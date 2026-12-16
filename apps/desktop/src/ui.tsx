@@ -1482,6 +1482,11 @@ function Home({
                   const ordinal = labels.get(t)?.ordinal;
                   const title = listTitle(t, agent);
                   const source = title === contact.label ? undefined : contact.label;
+                  const folder = projectFor(t);
+                  const deviceNamed = agent.machine && [contact.short, contact.host].includes(agent.machine);
+                  const project = folder && deviceNamed
+                    ? numberedLabel(projectBasename(t.project?.name) || '项目', folder.ordinal)
+                    : folder?.label ?? projectBasename(t.project?.name);
                   return (
                     <button className="choice" key={identity(t)} onClick={() => go(t, modal === 'attention')}>
                       <Avatar agent={agent} />
@@ -1490,9 +1495,7 @@ function Home({
                         <small>
                           <span>{label}</span>
                           {source && <span>{source}</span>}
-                          {t.project?.name && t.project.name !== contact.short && (
-                            <span>{t.project.name}</span>
-                          )}
+                          {project && project !== contact.short && <span>{project}</span>}
                         </small>
                       </span>
                       <ChevronRight />

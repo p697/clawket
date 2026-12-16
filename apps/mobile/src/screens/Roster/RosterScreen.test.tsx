@@ -623,6 +623,28 @@ describe('RosterScreen', () => {
     expect(onChatCreated).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps duplicate project numbers from the inbox when the create menu also offers an empty folder', async () => {
+    const base = group('live');
+    const folders = ['west', 'east', 'another'].map(id => ({ id, name: 'Opening', path: '/' + id, available: true }));
+    const sessions = folders.slice(0, 2).map(project => session('live', 'main', project.id, {
+      project, title: 'Checklist', kind: 'direct',
+    }));
+    mockRoster = [{ ...base, agents: [{ ...base.agents[0], sessions }] }];
+    const { view, list, adapter } = compose(true);
+    list.mockResolvedValue(folders);
+    const row = view.getByTestId('roster-row-chat:["live","main","west"]');
+    expect(row.props.accessibilityLabel).toContain('Opening #2');
+    expect(row.props.accessibilityLabel).not.toContain('/west');
+    expect(list).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.press(view.getByTestId('roster-compose')); });
+    expect(view.getByTestId('codex-project-another').props.accessibilityLabel).toBe('Opening #3, /another');
+    expect(view.getByTestId('codex-project-west').props.accessibilityLabel).toBe('Opening #2, /west');
+    expect(mockCreateSession).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.press(view.getByTestId('codex-project-west')); });
+    expect(mockCreateSession).toHaveBeenCalledTimes(1);
+    expect(mockCreateSession).toHaveBeenCalledWith(adapter, 'main', 'manual', { projectId: 'west' });
+  });
+
   it('recovers from project discovery failure with a read-only retry', async () => {
     const { list, view } = compose(true);
     list.mockRejectedValueOnce(new Error('offline'));

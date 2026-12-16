@@ -657,6 +657,44 @@ describe('ThreadScreen connection container', () => {
     }
   });
 
+  it.each(['first', 'last', 'together'])('keeps the departing project’s draft with the new route rendered %s', async order => {
+    const { FreshSessions } = require('../../services/fresh-sessions');
+    const props = createNavigationProps();
+    const west = props.route.params.sessionKey;
+    const east = 'agent:atlas:east';
+    const other = { ...props, route: { ...props.route, params: { ...props.route.params, sessionKey: east } } } as ThreadScreenProps;
+    const deleteSession = jest.fn(async () => undefined);
+    mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1', activeAdapter: { ...adapter, deleteSession } } as any);
+    try {
+      Object.assign(mockController, { sessionKey: west, listData: [], input: '', draftReady: true });
+      FreshSessions.mark('connection-1', 'atlas', west);
+      const view = render(<ThreadScreen {...props} />);
+      mockController.input = 'Vases';
+      view.rerender(<ThreadScreen {...props} />);
+
+      // West has a draft. Neither the pending change nor the next empty field owns it.
+      FreshSessions.mark('connection-1', 'atlas', east);
+      if (order === 'first') view.rerender(<ThreadScreen {...other} />);
+      Object.assign(mockController, { sessionKey: east, input: '' });
+      if (order === 'last') view.rerender(<ThreadScreen {...props} />);
+      view.rerender(<ThreadScreen {...other} />);
+      expect(deleteSession).not.toHaveBeenCalled();
+
+      // The empty chat at East must still be discarded when returning to West.
+      if (order === 'first') view.rerender(<ThreadScreen {...props} />);
+      Object.assign(mockController, { sessionKey: west, input: 'Vases' });
+      if (order === 'last') view.rerender(<ThreadScreen {...other} />);
+      view.rerender(<ThreadScreen {...props} />);
+      view.unmount();
+      await act(async () => { await Promise.resolve(); });
+      expect(deleteSession.mock.calls).toEqual([[east]]);
+    } finally {
+      FreshSessions.settle('connection-1', 'atlas', west);
+      FreshSessions.settle('connection-1', 'atlas', east);
+      mockRuntime.getSnapshot.mockReturnValue({ activeConnectionId: 'connection-1' } as any);
+    }
+  });
+
   it('discards a session this app just created when the reader leaves it without writing anything', async () => {
     const { FreshSessions } = require('../../services/fresh-sessions');
     const props = createNavigationProps();
@@ -665,6 +703,7 @@ describe('ThreadScreen connection container', () => {
     try {
       mockController.listData = [];
       mockController.input = '';
+      mockController.draftReady = true;
       FreshSessions.mark('connection-1', 'atlas', 'agent:atlas:main');
       render(<ThreadScreen {...props} />).unmount();
       await waitFor(() => expect(deleteSession).toHaveBeenCalledWith('agent:atlas:main'));
@@ -693,6 +732,11 @@ describe('ThreadScreen connection container', () => {
       mockController.listData = [];
       FreshSessions.mark('connection-1', 'atlas', 'agent:atlas:main');
       mockController.input = 'Unsent thought';
+      render(<ThreadScreen {...props} />).unmount();
+      // An empty field during restoration does not prove the session is untouched.
+      FreshSessions.mark('connection-1', 'atlas', 'agent:atlas:main');
+      mockController.draftReady = false;
+      mockController.input = '';
       render(<ThreadScreen {...props} />).unmount();
       await act(async () => { await Promise.resolve(); });
       expect(deleteSession).not.toHaveBeenCalled();
@@ -1987,6 +2031,21 @@ test('voice widget waits for focus, capability, restored draft and the matching 
     view.unmount();
     await act(async () => finish({ key: 'late-chat' }));
     expect(props.navigation.push).not.toHaveBeenCalled();
+  });
+
+  it('names only the selected connection’s project in the idle heading without renumbering on a reply', () => {
+    const props = createNavigationProps();
+    const owner = { connectionId: 'connection-1', agentId: 'atlas', name: 'Atlas', entryMode: 'sessions' };
+    const sessions = ['west', 'east'].map((id, i) => ({ ...owner, kind: 'direct', title: 'Checklist',
+      key: i ? 'other-session' : props.route.params.sessionKey, project: { id, name: 'Opening', path: '/private/' + id },
+    }));
+    const group = { connection: { id: owner.connectionId, backendKind: 'codex' }, agents: [{ agent: owner, sessions }] };
+    mockConnections.roster = [group];
+    const view = render(<ThreadScreen {...props} />);
+    expect(mockThreadViewProps?.projectName).toBe('Opening #2');
+    mockConnections.roster = [{ ...group, agents: [{ agent: owner, sessions: [...sessions].reverse() }] }];
+    view.rerender(<ThreadScreen {...props} />);
+    expect(mockThreadViewProps?.projectName).toBe('Opening #2');
   });
 
   test.each(['codex', 'pi', 'claude-code'] as const)('quotes a reply using only the current scoped %s project', async backend => {
