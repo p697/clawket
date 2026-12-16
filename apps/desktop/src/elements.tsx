@@ -121,35 +121,60 @@ const marked = (tag: 'p' | 'li' | 'td' | 'th', match: string) =>
 // A fenced block names its language and copies its own text.
 function CodeBlock({ children }: { children?: ReactNode }) {
   const body = useRef<HTMLPreElement>(null);
-  const [done, setDone] = useState(false);
+  const attempt = useRef(0);
+  const [feedback, show] = useState<'done' | 'manual'>();
+  const code = Children.toArray(children).find(isValidElement) as
+    { props: { className?: string; children?: string } } | undefined;
+  const tag = /language-([\w+#.-]{1,81})/.exec(code?.props.className ?? '')?.[1];
+  const language = tag && tag.length > 80 ? tag.slice(0, 80) + '…' : tag;
+  const done = feedback === 'done';
+  const manual = feedback === 'manual';
+  useLayoutEffect(() => {
+    show(undefined);
+    return () => { attempt.current++; };
+  }, [code?.props.children]);
   useEffect(() => {
     if (!done) return;
-    const timer = setTimeout(() => setDone(false), 1400);
+    const timer = setTimeout(() => show(undefined), 1400);
     return () => clearTimeout(timer);
   }, [done]);
-  const code = Children.toArray(children).find(isValidElement) as
-    { props: { className?: string } } | undefined;
-  const language = /language-([\w+#.-]{1,24})/.exec(code?.props.className ?? '')?.[1];
+  const copy = async () => {
+    const pre = body.current;
+    // Markdown inserts one final newline. Select and copy the same literal text.
+    const text = pre?.textContent?.replace(/\n$/, '');
+    if (!pre || !text) return;
+    if (manual) {
+      // A permission prompt can outlive the reader's selection. Only move it
+      // on a fresh tap here, never in an asynchronous rejection handler.
+      const selection = window.getSelection();
+      const last = pre.lastElementChild?.lastChild;
+      if (last instanceof Text && last.data.endsWith('\n')) selection?.setBaseAndExtent(pre, 0, last, last.length - 1);
+      else selection?.selectAllChildren(pre);
+      show(undefined);
+      return;
+    }
+    const current = ++attempt.current;
+    let result: 'done' | 'manual';
+    try {
+      await navigator.clipboard.writeText(text);
+      result = 'done';
+    } catch {
+      result = 'manual';
+    }
+    if (attempt.current === current) show(result);
+  };
   return (
     <div className="codeBlock">
       <div className="codeBar">
-        <span>{language || '代码'}</span>
+        <span title={language}>{language || '代码'}</span>
+        <span role="status">{manual && '请手动复制'}</span>
         <button
-          className={done ? 'done' : undefined}
-          aria-label={done ? '已复制代码' : '复制代码'}
-          onClick={async () => {
-            const text = body.current?.textContent?.replace(/\n$/, '');
-            if (!text) return;
-            try {
-              await navigator.clipboard.writeText(text);
-              setDone(true);
-            } catch {
-              /* The clipboard stays unchanged; nothing else depends on it. */
-            }
-          }}
+          className={feedback}
+          aria-label={manual ? '选择代码' : done ? '已复制代码' : '复制代码'}
+          onClick={() => void copy()}
         >
-          {done ? <Check /> : <Copy />}
-          {done ? '已复制' : '复制'}
+          {manual ? null : done ? <Check /> : <Copy />}
+          {manual ? '选择代码' : done ? '已复制' : '复制'}
         </button>
       </div>
       <pre ref={body}>{children}</pre>
