@@ -467,6 +467,77 @@ it('distinguishes duplicate project hints by their own conversation numbers', as
   expect(link.api).not.toHaveBeenCalled();
 });
 
+it('keeps project and conversation numbers independent when opening an out-of-filter request', async () => {
+  const twins: Agent = {
+    ...posters, sessions: posters.sessions.slice(0, 2).map((t, i) => ({
+      ...t, title: '开门前清单', attention: i ? 'approval' : 'input',
+    })),
+  };
+  await render([twins]);
+  await click('nav .projects button:first-of-type');
+  await search('开门前清单');
+  expect(get('.entry strong')?.textContent).toBe('开门前清单 #2');
+  await click('.entry');
+  expect(get('#chat-title')?.textContent).toBe('开门前清单 #2');
+  expect(get('.roster .butler')?.textContent).toBe('全部对话 · 2 个在等你');
+  await click('button.butler');
+  const requests = () => Array.from(document.querySelectorAll('.waitingList button'), row =>
+    Array.from(row.querySelectorAll('strong, small > span'), part => part.textContent));
+  const expected = [
+    ['开门前清单 #1', '等你回答', 'Codex', '海报设计 #2'],
+    ['开门前清单 #2', '等你确认', 'Codex', '海报设计 #1'],
+  ];
+  expect(requests()).toEqual(expect.arrayContaining(expected));
+  await render([{ ...twins, sessions: [...twins.sessions].reverse() }]);
+  expect(requests()).toEqual(expect.arrayContaining(expected));
+  const target = requests().findIndex(row => row.includes('海报设计 #2'));
+  await click('.waitingList button:nth-of-type(' + (target + 1) + ')');
+  expect(get('#chat-title')?.textContent).toBe('开门前清单 #1');
+  expect(get('.scopeReset')?.textContent).toBe('海报设计 #1');
+  expect(get('.roster input')?.value).toBe('开门前清单');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('limits view-only status project labels to visible folders and never lists their paths', async () => {
+  const masked: Agent = {
+    ...posters, create: false, projects: [],
+    sessions: posters.sessions.slice(0, 2).map(t => ({
+      ...t, project: { ...t.project!, name: '/private/海报设计' }, attention: 'input', mode: 'watch', selected: t.key === '0',
+    })),
+  };
+  const grant = { local: false, computer: false, write: false };
+  await render([masked], grant);
+  await click('button.butler');
+  expect(get('.waitingList')?.textContent).toContain('回原电脑回答');
+  expect(get('.waitingList')?.textContent).toContain('海报设计 #1');
+  expect(get('.waitingList')?.textContent).toContain('海报设计 #2');
+  expect(get('.waitingList')?.textContent).not.toContain('private');
+  await render([{ ...masked, sessions: [masked.sessions[0]] }], grant);
+  expect(get('.waitingList')).toBeNull();
+  expect(get('.roster')).toBeNull();
+  expect(get('#chat-title')?.textContent).toBe('西区招牌');
+  expect(document.body.textContent).not.toContain('海报设计 #2');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('keeps the remote project under the correct computer without repeating its name', async () => {
+  const peer: Agent = {
+    ...posters, id: 'remote', machine: '阁楼', create: false,
+    sessions: [{ ...posters.sessions[1], id: 'remote', title: '核对招牌', attention: 'input' }],
+  };
+  const local: Agent = {
+    ...posters, sessions: [{ ...posters.sessions[0], title: '本机招牌', attention: 'error' }],
+  };
+  await render([local, peer]);
+  await click('button.butler');
+  const row = [...document.querySelectorAll('.waitingList button')]
+    .find(r => r.textContent?.includes('核对招牌'));
+  expect(row?.textContent).toContain('回原电脑回答');
+  expect(row?.textContent?.match(/阁楼/g)).toHaveLength(1);
+  expect(row?.textContent).toContain('海报设计');
+  expect(link.api).not.toHaveBeenCalled();
+});
+
 it('numbers visible projects before filtering and keeps picker-only items out of the sidebar', async () => {
   const archived = { ...west, id: '0'.repeat(32), available: false };
   const projects = [...posters.projects, archived, ...['b', 'c', 'd'].map((id) => ({ ...east, id, name: id }))];

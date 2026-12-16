@@ -600,6 +600,8 @@ Show the current project path in the existing header subtitle while idle. Workin
 
 ### Project session rows — September 26
 
+Follow [same-name projects](../../../docs/4.0/desktop-web.md#同名项目). In the picker, put the number in `SettingsRow.titleSuffix` and keep the existing path underneath. Keep the end of the name visible in the scope chip and preview.
+
 Keep two text lines: title and time above, then a quiet project name, middle-dot separator and message preview below. The project fragment takes at most 40% of the second line when a preview exists; both truncate independently, leaving the status dot visible. Omit repeated project names when the list is filtered to that project. Project-backed direct/other conversations use the neutral Terminal tile; retain the main Agent avatar and other session-kind icons. Full project paths remain available through accessibility and the project picker.
 
 Claude multi-select fields use the same question cards with square checkbox indicators and independent selection. Custom text replaces the selected options; radio behavior remains unchanged for single-choice fields. Drafts restore the full selection.

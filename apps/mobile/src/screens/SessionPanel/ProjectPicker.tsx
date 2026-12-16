@@ -4,6 +4,7 @@ import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { Folder, Folders, Check } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import type { ProjectDescriptor } from '@clawket/agent-protocol';
+import type { RecipientLabel } from '../../chat/recipientLabels';
 import { Sheet } from '../../components/ui/Sheet';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { SettingsGroup, SettingsRow } from '../../components/ui/SettingsGroup';
@@ -15,8 +16,9 @@ function countValue(count: number | undefined, selected: boolean): string | unde
   return !selected && count ? String(count) : undefined;
 }
 
-export function ProjectPicker({ visible, projects, counts, totalCount, selected, creating, status, context, disabled, onClose, onSelect }: {
+export function ProjectPicker({ visible, projects, labels, counts, totalCount, selected, creating, status, context, disabled, onClose, onSelect }: {
   visible: boolean; projects: readonly ProjectDescriptor[]; selected: string | null; creating: boolean;
+  labels: ReadonlyMap<string, RecipientLabel>;
   /** Conversations per project id in the list the picker filters. */
   status?: React.ReactNode; context?: string; disabled?: boolean;
   counts?: Readonly<Record<string, number>>; totalCount?: number;
@@ -26,8 +28,9 @@ export function ProjectPicker({ visible, projects, counts, totalCount, selected,
   useEffect(() => { if (visible) setQuery(''); }, [visible]);
   // A folder that no longer exists cannot host a new chat. It stays out of the
   // way there until searched for; the filter picker still lists it for its history.
-  const filtered = projects.filter(p => (!creating || p.available || !!query.trim())
-    && `${p.name} ${p.path}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const needle = query.trim().toLowerCase();
+  const filtered = projects.filter(p => (!creating || p.available || needle)
+    && `${labels.get(p.id)?.text ?? p.name} ${p.path}`.toLowerCase().includes(needle));
   const check = <Check size={IconSize.md} color={theme.colors.ink} />;
   return <Sheet visible={visible} stackBehavior="push" title={t(creating ? 'Choose a project' : 'Projects')} onClose={onClose} closeAccessibilityLabel={t('Close')} snapPoints={['70%', '90%']} testID="codex-project-picker">
     {context ? <Text style={[styles.context, { color: theme.colors.inkSecondary }]} numberOfLines={1}>{context}</Text> : null}
@@ -36,7 +39,17 @@ export function ProjectPicker({ visible, projects, counts, totalCount, selected,
       {status}
       <SettingsGroup chrome="plain">
         {!creating && !query ? <SettingsRow testID="codex-project-all" title={t('All projects')} leading={<Folders size={IconSize.md} color={theme.colors.inkSecondary} />} value={countValue(totalCount, !selected)} trailing={!selected ? check : undefined} onPress={() => onSelect(null)} /> : null}
-        {filtered.map(p => <SettingsRow key={p.id} title={p.name} subtitle={p.path} disabled={disabled || (creating && !p.available)} leading={<Folder size={IconSize.md} color={theme.colors.inkSecondary} />} value={countValue(counts?.[p.id], selected === p.id)} trailing={selected === p.id ? check : undefined} onPress={() => onSelect(p.id)} testID={`codex-project-${p.id}`} />)}
+        {filtered.map(p => {
+          const label = labels.get(p.id);
+          const active = selected === p.id;
+          const count = countValue(counts?.[p.id], active);
+          return <SettingsRow key={p.id} title={p.name} titleSuffix={label?.ordinal ? '#' + label.ordinal : undefined}
+            subtitle={p.path} selected={active} disabled={disabled || (creating && !p.available)}
+            accessibilityLabel={[label?.text ?? p.name, p.path, count].filter(Boolean).join(', ')}
+            leading={<Folder size={IconSize.md} color={theme.colors.inkSecondary} />}
+            value={count} trailing={active ? check : undefined}
+            onPress={() => onSelect(p.id)} testID={`codex-project-${p.id}`} />;
+        })}
       </SettingsGroup>
       {filtered.length === 0 && query.trim() ? <Text style={[styles.empty, { color: theme.colors.inkSecondary }]}>{t('No results')}</Text> : null}
     </BottomSheetScrollView>

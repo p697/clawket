@@ -19,6 +19,7 @@ import { Alert, Keyboard, Text, View } from 'react-native';
 import { createReplyConversation, replyConversationDraft } from '../../services/reply-conversation';
 import { readSkillDraft } from '../../chat/skill-draft';
 import { rosterAgentNumbers } from '../../chat/rosterLabels';
+import { sessionProjectLabels } from '../../chat/projectLabels';
 import { ManualSessions, useManualSession } from '../../services/manual-sessions';
 import { FreshSessions } from '../../services/fresh-sessions';
 import { StorageService } from '../../services/storage';
@@ -483,6 +484,11 @@ function ThreadScreenContent({
   const agentNumber = useMemo(() => rosterAgentNumbers(connections.roster)(connectionId, agentId),
     [connections.roster, connectionId, agentId]);
   const currentRosterAgent = currentOwner?.agent;
+  const projectName = useMemo(() => {
+    const project = rosterSession?.project;
+    if (!project || !currentOwner || currentOwner.agent.connectionId !== connectionId || locked || sessionPreview) return project?.name;
+    return sessionProjectLabels(currentOwner.agent, currentOwner.sessions).get(project.id)?.text ?? project.name;
+  }, [rosterSession?.project, currentOwner, connectionId, locked, sessionPreview]);
   const sessionNumber = useMemo(
     () => currentGroup && currentOwner && rosterSession && !locked && !sessionPreview
       ? inboxSessionNumber(currentGroup.connection, currentOwner, sessionKey) : undefined,
@@ -729,14 +735,21 @@ function ThreadScreenContent({
   // controller's own session counts: right after a switch it still holds the previous session's rows.
   const ownSession = controller.sessionKey === sessionKey;
   const hasMessages = ownSession && visibleMessages.length > 0;
+  // A route change can render the next empty composer before the old route cleans
+  // up. Only commit text from the matching session, after the preceding cleanup.
+  const leavingComposer = useRef<string | null>(null);
   useEffect(() => {
     if (hasMessages) FreshSessions.settle(connectionId, agentId, sessionKey);
-  }, [agentId, connectionId, hasMessages, sessionKey]);
-  const leaveState = useRef({ hasMessages, composer: '' });
-  leaveState.current = { hasMessages, composer: ownSession ? controller.input : '' };
+    if (ownSession) leavingComposer.current = controller.draftReady && !hasMessages ? controller.input : null;
+  }, [agentId, connectionId, controller.draftReady, controller.input, hasMessages, ownSession, sessionKey]);
   useEffect(() => () => {
-    if (leaveState.current.hasMessages) return;
-    if (!FreshSessions.takeAbandoned(connectionId, agentId, sessionKey, leaveState.current.composer)) return;
+    const composer = leavingComposer.current;
+    leavingComposer.current = null;
+    if (composer === null) {
+      FreshSessions.settle(connectionId, agentId, sessionKey);
+      return;
+    }
+    if (!FreshSessions.takeAbandoned(connectionId, agentId, sessionKey, composer)) return;
     const adapter = getConnectionRuntime().getSnapshot().activeAdapter;
     if (adapter?.connection.id !== connectionId || !adapter.deleteSession) return;
     void adapter.deleteSession(sessionKey)
@@ -1109,7 +1122,7 @@ function ThreadScreenContent({
         agentAvatarUrl={agentAvatarUrl}
         agentPlatform={agentPlatform}
         sessionTitle={currentSession?.title ?? currentSession?.label ?? rosterSession?.title}
-        projectName={rosterSession?.project?.name}
+        projectName={projectName}
         connectionLabel={routeConnection?.label}
         isMainSession={mainConversation}
         model={controller.currentModelHeaderLabel}
