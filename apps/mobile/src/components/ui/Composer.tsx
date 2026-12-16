@@ -145,11 +145,12 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
   const emptyDraft = value.length === 0;
   const hasContent = value.trim().length > 0 || hasAttachments || hasQuotedText;
   const showQueueSend = isRunning && hasContent;
-  // When the draft already has room for two targets, Stop can appear
-  // above Send without taking any width from the line being edited.
+  // Switch while the uncompressed draft still has room on its last line.
+  // Waiting for a third large line can flash a fourth one at the narrow width.
   const pairActions = showQueueSend && !!onStop && !emptyDraft && !expanded && voiceState === 'idle';
   const buttonPairHeight = 2 * ControlSize.floatingButton + Space.xs;
-  const stackActions = pairActions && Math.min(draftLines * lineHeight + inputPadding, maxHeight) >= buttonPairHeight;
+  const stackActions = pairActions && draftLines >= 2 && maxHeight >= buttonPairHeight
+    && draftLines * lineHeight + inputPadding >= buttonPairHeight - Space.lg;
   const narrower = pairActions && !stackActions;
   const lines = emptyDraft ? 1 : narrower ? Math.max(draftLines, narrowLines) : draftLines;
   const contentHeight = lines * lineHeight + inputPadding;
@@ -264,6 +265,8 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
     tone={expanded || compactTray ? 'plain' : 'chrome'} chrome={glassChrome} testID={testID ? `${testID}-voice-cancel` : undefined} />
     : onAddPress ? <ComposerAction icon={Plus} label={accessibilityLabels.add} onPress={onAddPress}
       tone={unified && !compactTray ? 'secondary' : compactTray ? 'plain' : expanded ? 'secondary' : 'chrome'} chrome={glassChrome} disabled={addDisabled || !editable} testID={testID ? `${testID}-add` : undefined} /> : null;
+  const stopOnly = isRunning && !hasContent;
+  const sendLabel = showQueueSend ? accessibilityLabels.queue ?? accessibilityLabels.send : accessibilityLabels.send;
   const trailingActions = (voiceActive || showVoice) ? <>
     {voiceActive && !voiceGesture.holding && !voiceGesture.pressing && voiceState === 'listening' ? <SlotMorph slot="voice-stop" ready={slotReady}>
       <ComposerAction icon={Square}
@@ -285,21 +288,18 @@ export const Composer = React.forwardRef<ComposerHandle, ComposerProps>(function
         </View>
       </SlotMorph>
     </Pressable>
-  </> : showQueueSend ? <>
-    {onStop ? <Animated.View layout={reducedMotion ? undefined : LinearTransition.duration(Motion.duration.fast)}>
+  </> : <>
+    {showQueueSend && onStop ? <Animated.View layout={reducedMotion ? undefined : LinearTransition.duration(Motion.duration.fast)}>
       <ComposerAction icon={Square} label={accessibilityLabels.stop} onPress={onStop} disabled={stopPending} tone={compactTray ? 'plain' : expanded ? 'secondary' : 'chrome'} chrome={glassChrome}
         testID={testID ? `${testID}-stop` : undefined} />
     </Animated.View> : null}
-    <SlotMorph slot="queue-send" ready={slotReady}>
-      <ComposerAction icon={ArrowUp} label={accessibilityLabels.queue ?? accessibilityLabels.send} onPress={send}
-        tone="send" disabled={primaryDisabled} testID={testID ? `${testID}-primary` : undefined} />
-    </SlotMorph>
-  </>
-    : <SlotMorph slot={isRunning ? 'stop' : 'send'} ready={slotReady}>
-      <ComposerAction icon={isRunning ? Square : ArrowUp} label={isRunning ? accessibilityLabels.stop : accessibilityLabels.send}
-        onPress={isRunning ? (onStop ?? (() => undefined)) : send} tone={isRunning ? 'primary' : 'send'}
+    {/* Sending now and adding to the queue use the same visible arrow. */}
+    <SlotMorph slot={stopOnly ? 'stop' : 'send'} ready={slotReady}>
+      <ComposerAction icon={stopOnly ? Square : ArrowUp} label={stopOnly ? accessibilityLabels.stop : sendLabel}
+        onPress={stopOnly ? (onStop ?? (() => undefined)) : send} tone={stopOnly ? 'primary' : 'send'}
         disabled={primaryDisabled} testID={testID ? `${testID}-primary` : undefined} />
-    </SlotMorph>;
+    </SlotMorph>
+  </>;
   const dismissHandlers = expanded ? null : keyboardDismissResponder.panHandlers;
   const editorNames = expanded ? [
     ...(editorRecipient?.session ? [{ name: editorRecipient.session, number: editorRecipient.sessionNumber }] : []),

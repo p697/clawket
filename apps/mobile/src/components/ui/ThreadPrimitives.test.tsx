@@ -1097,6 +1097,36 @@ describe('long-form composer', () => {
     }
   });
 
+  it('moves Stop above Send on the second large line and keeps the same arrow when the reply ends', () => {
+    mockFontScale = 1.3;
+    const props = { testID: 'editor', value: 'Please make me a poster with these two flowers.',
+      placeholder: 'Message', accessibilityLabels: { ...labels, queue: 'Add to queue' },
+      onSend: jest.fn(), onStop: jest.fn(), onChangeText: jest.fn() };
+    const view = render(<Composer {...props} isRunning />);
+    try {
+      const measure = view.getByTestId('editor-measurement', { includeHiddenElements: true });
+      const arrow = view.getByTestId('composer-slot-send');
+      const send = view.getByTestId('editor-primary');
+      const actions = () => flattenStyle(view.getByTestId('editor-trailing').props.style).flexDirection;
+      expect(actions()).toBe('row');
+      expect(send.props.accessibilityLabel).toBe('Add to queue');
+      fireEvent(measure, 'textLayout', { nativeEvent: { lines: [{}, {}] } });
+      expect(actions()).toBe('column');
+      fireEvent(measure, 'textLayout', { nativeEvent: { lines: [{}, {}, {}] } });
+      expect(actions()).toBe('column');
+      view.rerender(<Composer {...props} />);
+      expect(view.getByTestId('composer-slot-send')).toBe(arrow);
+      expect(view.getByTestId('editor-primary')).toBe(send);
+      expect(send.props.accessibilityLabel).toBe('Send');
+      expect(view.queryByTestId('editor-stop')).toBeNull();
+      fireEvent.press(send);
+      expect(props.onSend).toHaveBeenCalledTimes(1);
+    } finally {
+      view.unmount();
+      mockFontScale = 1;
+    }
+  });
+
   it('keeps a two-line draft beside Stop even if it wraps to four lines at the narrower width', () => {
     const view = render(<Composer testID="editor" value="A second question" placeholder="Message"
       accessibilityLabels={labels} onSend={jest.fn()} onStop={jest.fn()} onChangeText={jest.fn()} isRunning />);
