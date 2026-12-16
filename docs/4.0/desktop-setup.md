@@ -50,7 +50,7 @@ npm run desktop:start
 
 ## 在浏览器继续
 
-打开 [Clawket Web](https://web.clawket.ai/)，选择「电脑连接」。复制网页连接码，在桌面端「设备与连接」→「在网页上打开」粘贴。核对数字并连接整台电脑，当前和以后接入的本地 Agent 会自动出现。默认只读。在自己的浏览器上可选择记住电脑。详见[网页版和手机代为确认](desktop-web.md)。
+打开 [Clawket Web](https://web.clawket.ai/)，选择「用电脑连接」。复制网页连接码，在桌面端「设备与连接」→「在网页上打开」粘贴。核对数字并连接整台电脑，当前和以后接入的本地 Agent 会自动出现。默认只读。在自己的浏览器上可选择记住电脑。详见[网页版和手机代为确认](desktop-web.md)。
 
 ## Getting started in English
 

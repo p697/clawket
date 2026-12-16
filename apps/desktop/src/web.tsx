@@ -410,14 +410,15 @@ function Room(controls: Controls) {
             <div className="connectModes" role="group" aria-label="连接方式">
               <button aria-pressed={!phone} onClick={() => scan(false)}>
                 <Monitor />
-                电脑连接
+                用电脑连接
               </button>
               <button aria-pressed={phone} onClick={() => scan(true)}>
                 <ScanLine />
-                手机扫码
+                用手机连接
               </button>
             </div>
-            <Pairing state={state} phone={phone} />
+            {/* Changing methods keeps the visit but retires old QR and clipboard callbacks. */}
+            <Pairing key={phone ? 'phone' : 'computer'} state={state} phone={phone} />
           </>
         ) : (
           <p className="preparing" role="status">
@@ -470,7 +471,7 @@ function issue(reason: CloseReason | 'unsupported', stored: BrowserKey, another:
 
 function Pairing({ state, phone }: { state: Extract<State, { phase: 'waiting' }>; phone: boolean }) {
   const [now, tick] = useState(Date.now());
-  const [copy, result] = useState<'new' | 'copied' | 'manual'>('new');
+  const [copy, result] = useState<'new' | 'pending' | 'copied' | 'manual'>('new');
   const [image, qr] = useState('');
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -493,24 +494,28 @@ function Pairing({ state, phone }: { state: Extract<State, { phase: 'waiting' }>
     };
   }, [state.token, phone, image]);
   useEffect(() => {
-    if (copy === 'manual') input.current?.select();
+    if (copy !== 'manual' || !input.current) return;
+    input.current.select();
+    input.current.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [copy]);
   const seconds = Math.max(0, Math.ceil((state.until - now) / 1000));
   const copyCode = async () => {
+    if (copy === 'pending' || Date.now() >= state.until) return;
+    result('pending');
     try {
       await navigator.clipboard.writeText(state.token);
-      result('copied');
+      if (Date.now() < state.until) result('copied');
     } catch {
-      result('manual');
+      if (Date.now() < state.until) result('manual');
     }
   };
   return (
     <div className="pairing">
       {phone ? (
         <>
-          <p>在手机 Clawket 的「设置」→「网页版」点「扫码连接」。</p>
+          <p>用已关联的手机打开 Clawket「设置」→「网页版」扫码。网页就在这台手机上？复制后点「粘贴」。</p>
           {image === 'failed' ? (
-            <p role="alert">二维码暂不可用，请使用电脑连接。</p>
+            <p role="alert">二维码暂不可用，请复制连接码。</p>
           ) : (
             <div className="webQr">
               {image && <img alt="一次性网页连接二维码" width={176} height={176} src={image} />}
@@ -518,35 +523,31 @@ function Pairing({ state, phone }: { state: Extract<State, { phase: 'waiting' }>
           )}
         </>
       ) : (
+        <p>先用 Clawket 桌面版连接 Agent，再点左下角「设备与连接」→「在网页上打开」，粘贴完整连接码。</p>
+      )}
+      <button
+        className={phone ? 'secondary' : 'primary'}
+        aria-live="polite"
+        aria-busy={copy === 'pending'}
+        disabled={!seconds}
+        onClick={() => void copyCode()}
+      >
+        {copy === 'copied' ? <Check /> : <Copy />}
+        {copy === 'copied' ? (phone ? '已复制，去手机端粘贴' : '已复制，去电脑确认') :
+          copy === 'pending' ? '正在复制…' : '复制连接码'}
+      </button>
+      {copy === 'manual' && seconds > 0 && (
         <>
-          <p>先用 Clawket 桌面版连接 Agent，再点左下角「设备与连接」→「在网页上打开」，粘贴完整连接码。</p>
-          <button className="primary" disabled={!seconds} onClick={() => void copyCode()}>
-            {copy === 'copied' ? (
-              <>
-                <Check />
-                已复制，去电脑确认
-              </>
-            ) : (
-              <>
-                <Copy />
-                复制连接码
-              </>
-            )}
-          </button>
-          {copy === 'manual' && (
-            <>
-              <small role="status">请手动复制下方以 CKW1- 开头的完整连接码。</small>
-              <input
-                ref={input}
-                readOnly
-                aria-label="一次性连接码"
-                autoComplete="off"
-                spellCheck={false}
-                value={state.token}
-                onFocus={(e) => e.currentTarget.select()}
-              />
-            </>
-          )}
+          <small role="status">请手动复制下方以 CKW1- 开头的完整连接码。</small>
+          <input
+            ref={input}
+            readOnly
+            aria-label="一次性连接码"
+            autoComplete="off"
+            spellCheck={false}
+            value={state.token}
+            onFocus={(e) => e.currentTarget.select()}
+          />
         </>
       )}
       <div className="compareCode">
@@ -554,9 +555,10 @@ function Pairing({ state, phone }: { state: Extract<State, { phase: 'waiting' }>
         <strong>{state.digits}</strong>
         <span role="timer">{seconds} 秒后失效</span>
       </div>
-      {phone && (
-        <small className="webFirstPhone">首次扫码？先在桌面版「设备与连接」→「在网页上打开」中点「关联手机」。</small>
-      )}
+      <small className="webCodeHint">
+        请勿转发连接码。
+        {phone && '还没关联？在桌面版「设备与连接」→「在网页上打开」点「关联手机」。'}
+      </small>
     </div>
   );
 }
