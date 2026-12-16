@@ -270,6 +270,33 @@ describe('global Search model', () => {
     expect(search(main, true)).toMatchObject([{ kind: 'agent' }, { kind: 'session', draft: true }]);
   });
 
+  it('shows the matching connection on a separate chat, including saved rows without an agent number', () => {
+    const input = buildInput();
+    const home = input.connections[0];
+    const seaside = session('home', 'agent:main:direct:seaside', 'Seaside walk', 300);
+    const roster = [rosterGroup(home, 'live', [seaside])];
+    const cachedSessions = [cachedMeta('home', 'cached:launch', 200)];
+    const search = (query: string, connections: readonly ConnectionDescriptor[] = [home]) => buildSearchModel({
+      ...input, query, connections, roster, cachedSessions,
+    }).sections.flatMap(section => section.results).filter(row => row.kind === 'session');
+    expect(search('HOME SERVER').map(row => row.subtitle)).toEqual([
+      'Launch Agent · Home server', 'Launch Agent · Home server',
+    ]);
+    expect(search('walk')).toMatchObject([{ subtitle: 'Launch Agent' }]);
+    expect(search('walk', input.connections)).toMatchObject([{ subtitle: 'Launch Agent · Home server' }]);
+    expect(search('Travel server')).toEqual([]);
+  });
+
+  it('leaves a cache-only internal agent ID out of a matching connection subtitle', () => {
+    const input = buildInput();
+    const model = buildSearchModel({
+      ...input, query: 'Home server', roster: [],
+      cachedSessions: [{ ...cachedMeta('home', 'cached:launch', 200), agentName: '', agentId: 'private-agent-id' }],
+    });
+    const sessions = model.sections.flatMap(section => section.results).filter(row => row.kind === 'session');
+    expect(sessions).toMatchObject([{ subtitle: 'Home server' }]);
+  });
+
   it('keeps the same Agent number when the search narrows to one connection', () => {
     const input = buildInput();
     const query = 'launch agent #2';

@@ -33,6 +33,7 @@ import {
 } from '../../connection';
 import { ConnectionUnavailable, type ConnectionUnavailableProps } from '../../components/ui/ConnectionUnavailable';
 import { Companion } from '../../components/ui/Companion';
+import { scrollInsets } from '../../components/ui/scrollInsets';
 import { ArrowLeft } from '../../components/ui/DirectionalIcon';
 import { Banner } from '../../components/ui/Banner';
 import { ConnectionStatusPill } from '../../components/ui/ConnectionStatusPill';
@@ -519,10 +520,12 @@ export function RosterView({
   const showSource = filters?.showSource === true;
   const showStatus = Boolean(recovering || (showOfflineBanner ?? state === 'offline') || (showErrorBanner ?? state === 'error'));
   const canvas = chats ? theme.colors.canvasGrouped : theme.colors.canvas;
+  const { fixed, scrollEnd } = scrollInsets(insets.bottom);
+  const viewport = useMemo(() => ({ marginBottom: fixed }), [fixed]);
   const contentInsets = useMemo(() => ({
     paddingTop: insets.top + ControlSize.floatingButton + Space.xl,
-    paddingBottom: insets.bottom + Space.xl + (chats ? 0 : FLOATING_PRIMARY_BUTTON_SIZE + Space.lg),
-  }), [chats, insets.bottom, insets.top]);
+    paddingBottom: scrollEnd + (chats ? 0 : FLOATING_PRIMARY_BUTTON_SIZE + Space.lg),
+  }), [chats, scrollEnd, insets.top]);
   const headerInsets = useMemo(() => ({
     paddingTop: insets.top + Space.sm,
     paddingBottom: Space.sm,
@@ -704,12 +707,13 @@ export function RosterView({
         />
       </View>
       {connectionFailure && rows.length === 0 ? (
-        <View style={[styles.list, contentInsets]}><ConnectionUnavailable {...connectionFailure} testID="roster-connection-unavailable" /></View>
+        <View style={[styles.list, viewport, contentInsets]}><ConnectionUnavailable {...connectionFailure} testID="roster-connection-unavailable" /></View>
       ) : rosterLoading ? (
         <View style={styles.list} />
       ) : (
         <FlatList
           testID="roster-list"
+          style={viewport}
           key={tab}
           data={visibleRows}
           keyExtractor={(item) => item.key}
@@ -759,7 +763,7 @@ export function RosterView({
         />
       )}
       {loaderPhase ? (
-        <View pointerEvents={loaderPhase === 'ready' ? 'none' : 'box-none'} style={[StyleSheet.absoluteFill, contentInsets]}>
+        <View pointerEvents={loaderPhase === 'ready' ? 'none' : 'box-none'} style={[StyleSheet.absoluteFill, viewport, contentInsets]}>
           <RosterLoading connecting={connecting} phase={loaderPhase} />
         </View>
       ) : null}

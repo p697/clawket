@@ -285,6 +285,7 @@ function buildChatResults(
 
   for (const group of input.roster) {
     if (!hasCapability(input.capabilitiesByConnection, group.connection.id, 'sessions')) continue;
+    const byConnection = matchesQuery(query, group.connection.label);
     for (const summary of group.agents) {
       if (summary.agent.connectionId !== group.connection.id) continue;
       const label = labelFor(group.connection.id, summary.agent.agentId);
@@ -302,14 +303,13 @@ function buildChatResults(
           projects.delete(id);
         } else if (live.has(id)) continue;
         const draft = draftFor(input, group, summary.agent.agentId, id);
-        const byName = matchesQuery(
+        const byName = byConnection || matchesQuery(
           query,
           draft?.label,
           draft?.filter,
           session.title,
           session.project?.name,
           name,
-          group.connection.label,
         );
         // We already have the exact Agent and session. Do not scan the whole
         // conversation list again for each row as a free user types.
@@ -318,7 +318,9 @@ function buildChatResults(
         )) ? find.preview(formatSearchSnippet(session.preview)) : undefined;
         if (!byName && !match && !matchesQuery(query, session.key)) continue;
         if (session.project) projects.add(id);
-        const subtitle = draft || session.project?.name
+        // A secondary chat can match only its connection. Keep that name
+        // visible, even when its Agent doesn't need a number.
+        const subtitle = draft || session.project?.name || byConnection || connections.size > 1
           ? conversationSource({
             project: session.project?.name, agent: summary.agent.name, connection: group.connection.label,
             showAgent: !label && session.title !== summary.agent.name,
@@ -343,18 +345,19 @@ function buildChatResults(
   }
 
   for (const meta of input.cachedSessions) {
-    if (!connections.has(meta.gatewayConfigId)) continue;
+    const connection = connections.get(meta.gatewayConfigId);
+    if (!connection) continue;
     if (!hasCapability(input.capabilitiesByConnection, meta.gatewayConfigId, 'sessions')) continue;
     const id = searchSessionId(meta.gatewayConfigId, meta.agentId, meta.sessionKey);
     if (results.has(id) || live.has(id)) continue;
     const title = cachedSessionTitle(meta);
     const agentTitle = cachedAgentTitle(meta);
     const label = labelFor(meta.gatewayConfigId, meta.agentId);
-    const byName = matchesQuery(
+    const byConnection = matchesQuery(query, connection.label);
+    const byName = byConnection || matchesQuery(
       query,
       title,
       numberedAgent(label?.name ?? agentTitle, label?.ordinal),
-      connections.get(meta.gatewayConfigId)?.label,
     );
     const match = !byName && meta.lastMessagePreview
       && hasCapability(input.capabilitiesByConnection, meta.gatewayConfigId, 'history')
@@ -368,7 +371,12 @@ function buildChatResults(
       agentId: meta.agentId,
       sessionKey: meta.sessionKey,
       title,
-      subtitle: label ? connections.get(meta.gatewayConfigId)?.label : agentTitle,
+      subtitle: label || byConnection || connections.size > 1 || !meta.agentName?.trim()
+        ? conversationSource({
+          agent: meta.agentName?.trim() || '', connection: connection.label,
+          showAgent: !label && title !== agentTitle,
+        })
+        : agentTitle,
       ...(match ? { match } : {}),
       updatedAt: meta.lastMessageMs ?? meta.updatedAt,
       source: 'cache',

@@ -5,6 +5,8 @@ import { CONNECTION_STATUS_FLOATING_CLEARANCE } from '../../components/ui/Connec
 import type { SearchResult, SearchSection } from './model';
 import { SearchView, type SearchViewProps } from './SearchView';
 
+let mockWindow = { width: 390, fontScale: 1 };
+
 const lightColors = {
   canvas: '#FFFFFF',
   canvasGrouped: '#F5F5F7',
@@ -61,6 +63,7 @@ jest.mock('react-native', () => {
   );
   return {
     Platform: { OS: 'ios', select: (options: Record<string, unknown>) => options.ios ?? options.default },
+    useWindowDimensions: () => mockWindow,
     Pressable: host('Pressable'),
     ScrollView: host('ScrollView'),
     StyleSheet: {
@@ -232,6 +235,7 @@ describe('SearchView', () => {
   let consoleErrorSpy: jest.SpyInstance;
 
   beforeEach(() => {
+    mockWindow = { width: 390, fontScale: 1 };
     mockTheme = { scheme: 'light', colors: lightColors };
     consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation((message?: unknown) => {
       if (typeof message === 'string' && message.includes('react-test-renderer is deprecated')) return;
@@ -360,11 +364,38 @@ describe('SearchView', () => {
     expect(view.queryByText('Draft · Guide')).toBeNull();
   });
 
+  it('gives namesakes their full row when the font is large for the window', () => {
+    const data = props({
+      query: 'Weekend',
+      sections: [{ kind: 'sessions', results: [
+        result('session', { id: 'market', title: 'Weekend market', subtitle: 'OpenClaw',
+          agentName: 'Aoi', agentNumber: 2, updatedAt: Date.now() }),
+      ] }],
+    });
+    mockWindow = { width: 320, fontScale: 1.35 };
+    const view = render(<SearchView {...data} />);
+    const row = () => view.getByTestId('search-result-session-market');
+    const timeContainer = () => {
+      let parent = view.getByText('just now').parent;
+      while (parent && typeof parent.type !== 'string') parent = parent.parent;
+      return flattenStyle(parent?.props.style);
+    };
+    expect(row().props.accessibilityLabel).toBe('Weekend market, Aoi #2, OpenClaw');
+    expect(row().props.accessibilityValue).toEqual({ text: 'just now' });
+    expect(timeContainer().flexDirection).toBe('row');
+    expect(timeContainer().maxWidth).toBeUndefined();
+    mockWindow = { width: 568, fontScale: 1.35 };
+    view.rerender(<SearchView {...data} />);
+    expect(timeContainer().maxWidth).toBe('32%');
+    expect(view.getByText('#2').props.numberOfLines).toBe(1);
+  });
+
   it('titles scheduled and untitled sessions like the Session Panel and localizes result times', () => {
     const now = Date.now();
     const view = render(<SearchView {...props({
       query: 'qa',
       sections: [{ kind: 'sessions', results: [
+        result('session', { id: 'recent', title: 'Latest QA', updatedAt: now }),
         result('session', { id: 'cron', sessionKey: 'agent:main:cron:job-1', title: 'Automation: Clawket QA 5min', updatedAt: now - 10 * 60_000 }),
         result('session', { id: 'untitled', sessionKey: 'agent:main:dm:abc', title: 'agent:main:dm:abc', updatedAt: now - 3 * 86_400_000 }),
       ] }],
@@ -373,7 +404,9 @@ describe('SearchView', () => {
     expect(view.getByTestId('search-result-session-cron').props.accessibilityLabel).toBe('Scheduled task: Clawket QA 5min, Home server');
     expect(view.getByTestId('search-result-session-untitled').props.accessibilityLabel).toBe('New session, Home server');
     // The shared translator, not the English compact fallback (`10m`, `3d`).
-    expect(view.getByText('10m ago')).toBeTruthy();
+    expect(view.getByText('just now').props.numberOfLines).toBe(1);
+    expect(view.getByTestId('search-result-session-recent').props.accessibilityValue).toEqual({ text: 'just now' });
+    expect(view.getByText('10m ago').props.numberOfLines).toBe(1);
     expect(view.getByText('3d ago')).toBeTruthy();
   });
 
@@ -489,6 +522,25 @@ describe('SearchView', () => {
       errorCode: state === 'error' ? 'network' : null,
     })} />);
     expect(view.getByTestId(testID)).toBeTruthy();
+  });
+
+  it('clips Android results above system buttons and keeps the offline action above the keyboard', () => {
+    const { Platform } = require('react-native');
+    const previous = Platform.OS;
+    Platform.OS = 'android';
+    try {
+      const view = render(<SearchView {...props({ state: 'offline', reconnecting: true, sections })} />);
+      const scroll = () => view.getByTestId('search-scroll').props;
+      expect(flattenStyle(scroll().style).marginBottom).toBe(16);
+      expect(flattenStyle(scroll().contentContainerStyle).paddingBottom).toBe(Space.xl + CONNECTION_STATUS_FLOATING_CLEARANCE);
+      expect(flattenStyle(view.getByTestId('search-reconnecting').props.style).bottom).toBe(16 + Space.sm);
+      expect(view.UNSAFE_getByType('KeyboardStickyView' as never).props.offset.opened).toBe(16);
+      view.rerender(<SearchView {...props({ state: 'ready', bottomInset: 0, sections })} />);
+      expect(flattenStyle(scroll().style).marginBottom).toBe(0);
+      expect(flattenStyle(scroll().contentContainerStyle).paddingBottom).toBe(Space.xl);
+    } finally {
+      Platform.OS = previous;
+    }
   });
 
   it('floats connection state over the bottom of the results and above the keyboard, never moving them', () => {

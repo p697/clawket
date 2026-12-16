@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import {
@@ -25,6 +26,7 @@ import { Banner } from '../../components/ui/Banner';
 import { CONNECTION_STATUS_FLOATING_CLEARANCE, ConnectionStatusPill } from '../../components/ui/ConnectionStatusPill';
 import { FloatingButton } from '../../components/ui/FloatingButton';
 import { SearchInput } from '../../components/ui/SearchInput';
+import { scrollInsets } from '../../components/ui/scrollInsets';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { useAppTheme } from '../../theme';
@@ -138,13 +140,22 @@ function displaySessionTitle(result: SearchResult, t: (key: string, options?: Re
   return name ? t('Scheduled task: {{name}}', { name }) : t('Scheduled task');
 }
 
+// Give the title and Agent the full row on a compact display at large
+// text sizes. Subscribe once for the list.
+function useStackedTime() {
+  const { width, fontScale } = useWindowDimensions();
+  return width < 320 * fontScale;
+}
+
 function SearchResultRow({
   result,
   query,
+  stackTime,
   onPress,
 }: Readonly<{
   result: SearchResult;
   query: string;
+  stackTime: boolean;
   onPress: () => void;
 }>): React.JSX.Element {
   const { t } = useTranslation('common');
@@ -178,13 +189,32 @@ function SearchResultRow({
     && source !== result.sessionKey && source !== spokenTitle ? source : undefined;
   const spokenDetail = [mainLabel, spokenSource].filter(Boolean).join(' · ');
   const spokenMatch = match && match.before + match.hit + match.after;
+  const time = result.updatedAt ? relativeTime(result.updatedAt, translateRelativeTime) : undefined;
   const detail = { color: theme.colors.inkSecondary };
+  const tail = result.lockedReason || time ? (
+    <View style={stackTime ? styles.timeBelow : styles.resultTail}>
+      {result.lockedReason ? (
+        <LockKeyhole
+          testID={`search-result-lock-${result.id}`}
+          size={IconSize.sm}
+          color={theme.colors.inkSecondary}
+          strokeWidth={1.75}
+        />
+      ) : null}
+      {time ? (
+        <Text numberOfLines={1} style={[styles.resultTime, { color: theme.colors.inkTertiary }]}>
+          {time}
+        </Text>
+      ) : null}
+    </View>
+  ) : null;
 
   return (
     <Pressable
       testID={`search-result-${result.kind}-${result.id}`}
       accessibilityRole="button"
       accessibilityLabel={[spokenTitle, spokenDetail, spokenMatch].filter(Boolean).join(', ')}
+      accessibilityValue={time ? { text: time } : undefined}
       accessibilityHint={result.lockedReason ? t('View Pro') : undefined}
       onPress={onPress}
       style={({ pressed }) => [styles.resultRow, pressed ? themedStyles.resultPressed : null]}
@@ -236,22 +266,9 @@ function SearchResultRow({
               style={[styles.resultSubtitle, styles.matchTail, detail]} /> : null}
           </View>
         ) : null}
+        {stackTime && tail}
       </View>
-      <View style={[styles.resultTail, match && styles.matchTime]}>
-        {result.lockedReason ? (
-          <LockKeyhole
-            testID={`search-result-lock-${result.id}`}
-            size={IconSize.sm}
-            color={theme.colors.inkSecondary}
-            strokeWidth={1.75}
-          />
-        ) : null}
-        {result.updatedAt ? (
-          <Text style={[styles.resultTime, { color: theme.colors.inkTertiary }]}>
-            {relativeTime(result.updatedAt, translateRelativeTime)}
-          </Text>
-        ) : null}
-      </View>
+      {!stackTime && tail}
     </Pressable>
   );
 }
@@ -271,6 +288,7 @@ function SearchSections({
   query,
   onSelectResult,
 }: Pick<SearchViewProps, 'sections' | 'query' | 'onSelectResult'>): React.JSX.Element {
+  const stackTime = useStackedTime();
   const { t } = useTranslation('common');
   const { theme } = useAppTheme();
   return (
@@ -284,6 +302,7 @@ function SearchSections({
             <SearchResultRow
               key={result.id}
               result={result}
+              stackTime={stackTime}
               query={query}
               onPress={() => onSelectResult(result)}
             />
@@ -345,6 +364,7 @@ function FavoritesBrowse({
   const { theme } = useAppTheme();
   const themedStyles = useMemo(() => createThemedStyles(theme.colors), [theme.colors]);
   const [expanded, setExpanded] = useState(false);
+  const stackTime = useStackedTime();
   const visible = expanded ? favorites : favorites.slice(0, SEARCH_FAVORITES_PREVIEW_LIMIT);
   return (
     <View testID="search-favorites" style={styles.section}>
@@ -355,6 +375,7 @@ function FavoritesBrowse({
         <SearchResultRow
           key={favorite.id}
           result={favorite}
+          stackTime={stackTime}
           query=""
           onPress={() => onSelectResult(favorite)}
         />
@@ -511,9 +532,10 @@ export function SearchView({
   ], [t]);
   // While a status floats over the bottom, the results can still scroll their last row above it.
   const statusShown = hasSearchConnectionStatus(state);
+  const { fixed, scrollEnd } = scrollInsets(bottomInset);
   const contentInsets = useMemo(() => ({
-    paddingBottom: bottomInset + Space.xl + (statusShown ? CONNECTION_STATUS_FLOATING_CLEARANCE : 0),
-  }), [bottomInset, statusShown]);
+    paddingBottom: scrollEnd + (statusShown ? CONNECTION_STATUS_FLOATING_CLEARANCE : 0),
+  }), [scrollEnd, statusShown]);
   const headerInsets = useMemo(() => ({ paddingTop: topInset + Space.sm }), [topInset]);
   const hasQuery = query.trim().length > 0;
   const showFilters = hasQuery && shouldShowSearchFilters(availableResultCount);
@@ -545,6 +567,7 @@ export function SearchView({
       <View style={styles.results}>
         <ScrollView
           testID="search-scroll"
+          style={{ marginBottom: fixed }}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.content, contentInsets]}
         >
@@ -671,7 +694,6 @@ const styles = StyleSheet.create({
   matchLead: { flexShrink: 1, maxWidth: '54%' },
   matchHit: { maxWidth: '100%', fontWeight: FontWeight.semibold },
   matchTail: { flex: 1, minWidth: 0 },
-  matchTime: { maxWidth: '32%' },
   context: { maxWidth: '48%' },
   detail: { flexShrink: 1 },
   resultTitle: {
@@ -687,9 +709,12 @@ const styles = StyleSheet.create({
   },
   resultTail: {
     alignItems: 'flex-end',
+    maxWidth: '32%',
     gap: Space.xs,
   },
+  timeBelow: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
   resultTime: {
+    flexShrink: 1,
     fontSize: FontSize.caption,
     lineHeight: LineHeight.caption,
     fontWeight: FontWeight.regular,
