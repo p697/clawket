@@ -3,6 +3,7 @@ import type { ConnectionRuntimeSnapshot, RosterConnectionGroup, WatchedConnectio
 import { conversationSource, isFreeConversation } from '../../utils/session-preview';
 import { recipientLabels } from '../../chat/recipientLabels';
 import { quoteSource } from '../../chat/messageQuote';
+import { requestKind } from '../../chat/inbox-status';
 import { numberedAgent, rosterAgentKey, rosterAgentNumbers } from '../../chat/rosterLabels';
 import { sessionTitle, type RosterDisplayRow, type RosterModelOptions } from './model';
 
@@ -112,7 +113,7 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
         const { key, primary, name } = chat;
         seen.add(key);
         const activity = cached ? undefined : activities.get(activityKey(connection.id, session.key));
-        const request = session.attention === 'input' || session.attention === 'approval';
+        const request = requestKind(session.attention);
         const live = !cached && !locked && canContinue(session, support ?? options)
           && (options.fullHistory || manual?.has(key) === true
             || isFreeConversation({ entryMode: agent.entryMode, mainSessionKey: agent.mainSessionKey,

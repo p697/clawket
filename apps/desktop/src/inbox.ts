@@ -1,6 +1,7 @@
 import { formatPreviewLine } from '../../mobile/src/utils/message-display';
 import { quotedMessage } from '../../mobile/src/chat/messageQuote';
 import { numberedLabel, recipientLabels } from '../../mobile/src/chat/recipientLabels';
+import { requestKind } from '../../mobile/src/chat/inbox-status';
 import { identity, names, type Agent, type Thread } from './model';
 import { draftLines, scopedDraft, type Draft } from './outbox';
 
@@ -118,7 +119,16 @@ export function agentChoices(agents: Agent[], selected: string, host: string) {
   return choices;
 }
 
-export const needing = (t: Thread) => t.attention === 'input' || t.attention === 'approval';
+export const needing = (t: Thread) => !!requestKind(t.attention);
+
+// Only use the type already visible on this conversation, never request details.
+export function remoteRequestText(type: Thread['attention'], machine?: string) {
+  const device = machine && machine !== '原电脑' ? `「${machine}」` : '原电脑';
+  if (type === 'input') return { label: '回原电脑回答', note: `请在${device}上回答问题。` };
+  if (type === 'approval') return { label: '回原电脑确认', note: `请在${device}上确认是否允许。` };
+  return { label: '回原电脑处理', note: `请在${device}上处理请求。` };
+}
+
 export function canRespond(t: Thread, agent: Agent, local: boolean) {
   return local && !agent.machine && agent.connected && needing(t);
 }

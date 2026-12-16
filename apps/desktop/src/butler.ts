@@ -1,4 +1,5 @@
-import { canRespond, faceLabel, isMirror, listOrder, listTitle, needing } from './inbox';
+import { needsReview, requestKind, waitingLabels } from '../../mobile/src/chat/inbox-status';
+import { canRespond, faceLabel, isMirror, listOrder, listTitle, remoteRequestText } from './inbox';
 import { addressOf, identity, names, type Agent, type Thread } from './model';
 
 // The Clawket cat as a butler: one summary of what every visible Agent is
@@ -61,13 +62,46 @@ export function statusLine(state: Butler, previous: StatusLine | undefined, now:
 }
 
 const limit = 5;
+const desktopLabels: Record<string, string> = {
+  'Waiting for your approval': '等你确认',
+  'Waiting for your answer': '等你回答',
+};
 const needs: Record<Need, string> = {
-  approval: '等你确认',
-  input: '等你回答',
+  ...waitingLabels((key) => desktopLabels[key]),
   trouble: '出了问题',
   elsewhere: '回原电脑处理',
 };
 const rank: Need[] = ['approval', 'input', 'trouble', 'elsewhere'];
+
+export function needsStatusPicker({ waiting, trouble, elsewhere }: Butler) {
+  return waiting > 0 ? waiting > 1 : trouble + elsewhere > 1;
+}
+
+// Only rows in the current grant have a label. Search the same text the
+// inbox renders, never the private request or a disconnected snapshot.
+export function statusLabels(state: Butler, onlyWaiting = false) {
+  const labels = new Map<string, string>();
+  for (const row of state.rows) {
+    if (row.state === 'waiting' && row.need) {
+      labels.set(row.scope, needs[row.need]);
+    } else if (!onlyWaiting && row.state === 'elsewhere') {
+      labels.set(row.scope, remoteRequestText(row.need).label);
+    } else if (!onlyWaiting && row.state === 'trouble') {
+      labels.set(row.scope, needs.trouble);
+    }
+  }
+  return labels;
+}
+
+// The tray stops after five shortcuts. The window can show every current
+// destination, in inbox order and with the inbox's original title numbers.
+export function statusChoices(state: Butler, conversations: readonly Thread[]) {
+  const labels = statusLabels(state, state.waiting > 0);
+  return conversations.flatMap((thread) => {
+    const label = labels.get(identity(thread));
+    return label ? [{ thread, label }] : [];
+  });
+}
 
 // Titles come from conversation records. Keep one short line.
 function line(value: string) {
@@ -112,12 +146,12 @@ export function butler(input: unknown, options: ButlerOptions = {}): Butler {
     const name = faceLabel(agent, agents, '');
     for (const thread of threadsOf(agent)) {
       if (options.hideRuns && isMirror(thread, agent)) continue;
-      const asked = needing(thread);
+      const asked = requestKind(thread.attention);
       const state: ButlerRow['state'] = asked
         ? canRespond(thread, agent, local)
           ? 'waiting'
           : 'elsewhere'
-        : thread.attention === 'error' || thread.attention === 'cron_failed'
+        : needsReview(thread.attention)
           ? 'trouble'
           : thread.active === true
             ? 'working'
@@ -129,7 +163,7 @@ export function butler(input: unknown, options: ButlerOptions = {}): Butler {
         connection: agent.id,
         remote: !!agent.machine,
         state,
-        ...(asked && { need: thread.attention === 'input' ? 'input' : 'approval' }),
+        ...(asked && { need: asked }),
         title: line(listTitle(thread, agent)) || name,
         agent: name,
       };

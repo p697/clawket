@@ -51,7 +51,11 @@ if (!process.versions.electron) {
   const profile = process.env.CLAWKET_TEST_PROFILE;
   let server,
     ok = false;
+  // The first quit request lets the host drain. Keep a timeout during
+  // shutdown distinguishable from a renderer assertion or a hung host.
+  app.on('before-quit', () => console.log('Desktop renderer: before-quit'));
   app.on('will-quit', () => {
+    console.log('Desktop renderer: will-quit');
     if (!ok) process.exitCode = 1;
   });
   smoke()
@@ -610,6 +614,7 @@ if (!process.versions.electron) {
     second.attention = 'approval';
     await refreshList();
     await until(summary + "?.textContent.includes('2 个在等你')");
+    assert(await script(summary + ".textContent.startsWith('全部对话 · ')"));
     await script(summary + '.click()');
     await until("document.querySelectorAll('.waitingList button').length === 2");
     const labels = await script(`[...document.querySelectorAll('.waitingList small')]
@@ -624,6 +629,7 @@ if (!process.versions.electron) {
     mainAttention = null;
     await refreshList();
     await until(summary + "?.textContent.includes('1 个在等你')");
+    assert.equal(await script(summary + '.textContent'), '1 个在等你');
     await script(summary + '.click()');
     await until("document.querySelector('#chat-title').textContent === " + JSON.stringify(second.title));
     second.attention = null;
@@ -633,5 +639,56 @@ if (!process.versions.electron) {
     assert.equal(await script("document.querySelector('.composer textarea').value"), '見積もり');
     assert.equal(sends, 2);
     console.log('Desktop renderer: two requests, last request, restored search and draft verified');
+
+    // The search hides the failed main conversation. Do not silently turn
+    // a list for viewing failures into an actionable list on a live update.
+    mainAttention = 'error';
+    second.attention = 'error';
+    await refreshList();
+    const showFailures = async () => {
+      await until(summary + "?.textContent.includes('2 个出了问题')");
+      assert(await script(summary + ".textContent.startsWith('全部对话 · ')"));
+      await script(summary + '.click()');
+      await until("document.querySelectorAll('.waitingList button').length === 2");
+      assert.equal(await script("document.querySelector('dialog[open] h2').textContent"), '查看对话状态');
+      assert(await script("document.querySelector('.waitingList').textContent.includes('Budget plan #2')"));
+    };
+    await showFailures();
+    second.attention = 'approval';
+    await refreshList();
+    await until("!document.querySelector('dialog[open]') && " + summary + "?.textContent.includes('1 个在等你')");
+    // A scoped summary must show the other status too, even when the
+    // button still exposes an unabridged accessible name under an ellipsis.
+    assert.equal(await script(summary + '.textContent'), '全部对话 · 1 个在等你 · 1 个出了问题');
+    assert(await script(`(() => {
+      const button = ${summary}, line = button.querySelector('span');
+      const bounds = line.getBoundingClientRect(), box = button.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const rects = Array.from(range.getClientRects());
+      return line.scrollWidth <= line.clientWidth + 1 && rects.length > 0 && rects.every(r =>
+        r.left >= bounds.left - 1 && r.right <= bounds.right + 1 &&
+        r.top >= box.top - 1 && r.bottom <= box.bottom + 1);
+    })()`), 'Both status counts and labels must fit beside the icons');
+    assert.equal(await script(query), second.title);
+    assert.equal(await script("document.querySelector('.composer textarea').value"), '見積もり');
+    second.attention = 'error';
+    await refreshList();
+    await showFailures();
+    await script(`[...document.querySelectorAll('.waitingList button')]
+      .find(button => button.querySelector('.fill').textContent.startsWith('OpenClaw')).click()`);
+    await until("document.querySelector('#chat-title').textContent === 'OpenClaw'");
+    mainAttention = null;
+    await refreshList();
+    await until(summary + "?.textContent.includes('1 个出了问题')");
+    await script(summary + '.click()');
+    await until("document.querySelector('#chat-title').textContent === " + JSON.stringify(second.title));
+    // The title and a disabled draft arrive before the history does.
+    // Verify editing is restored before we disconnect the fixture.
+    await until("!!document.querySelector('.composer textarea:enabled')");
+    assert.equal(await script(query), second.title);
+    assert.equal(await script("document.querySelector('.composer textarea:enabled').value"), '見積もり');
+    assert.equal(sends, 2);
+    console.log('Desktop renderer: live failure choices and single destination preserve search and draft');
   }
 }

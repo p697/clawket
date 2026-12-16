@@ -73,7 +73,7 @@ import {
 } from './outbox';
 import { SingleReader } from './continuity';
 import { MessageSearch } from './message-search';
-import { listTitle, needing, type chatName } from './inbox';
+import { listTitle, needing, remoteRequestText, type chatName } from './inbox';
 import {
   following,
   hasNewReply,
@@ -1368,9 +1368,7 @@ export function Conversation({
                 expanded={!!liveTurn && recordTurn?.key === liveTurn.key}
               />
             )}
-          {remoteRequest && (
-            <p className="note">请回到 {machine} 处理这条请求。</p>
-          )}
+          {remoteRequest && <p className="note">{remoteRequestText(t.attention, machine).note}</p>}
           {h?.partial && <p className="note">未能核对全部待办，请查看原应用。</p>}
           <fieldset disabled={blocked}>
             {h?.questions.map((q) => (

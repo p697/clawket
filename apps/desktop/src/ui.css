@@ -753,8 +753,9 @@ dialog:has(form.inboxOptions) {
   background: var(--surfaceFloating);
   box-shadow: 0 0 0 1px var(--line);
   margin: 2px var(--inset) 11px;
-  padding: 10px 12px 10px 14px;
-  font-size: 14px;
+  padding: 4px 9px;
+  gap: 6px;
+  font-size: 13px;
   font-weight: 550;
   border-radius: 13px;
   min-height: 42px;
@@ -769,12 +770,16 @@ dialog:has(form.inboxOptions) {
 .banner.attention svg:last-child {
   color: var(--sub);
 }
-/* The cat's status line. With a request to answer it is the reminder above. */
+/* Keep both counts and their meaning. Longer summaries may need two
+   lines within the same tap target, especially while filtering. */
 .butler span {
   flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  min-width: 0;
+  white-space: normal;
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
   text-align: left;
 }
 .butler.attention {
@@ -2189,7 +2194,8 @@ label.quoteSource > input {
   font-weight: inherit;
   align-items: baseline;
 }
-.destinations .choice:focus-visible {
+.destinations .choice:focus-visible,
+.waitingList .choice:focus-visible {
   outline-offset: -2px;
 }
 .destinations .choice small,

@@ -2,8 +2,9 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { butler, statusLine, type ButlerOptions } from '../src/butler';
+import { butler, needsStatusPicker, statusChoices, statusLabels, statusLine, type ButlerOptions } from '../src/butler';
 import { Chat } from '../src/chat';
+import { remoteRequestText } from '../src/inbox';
 import { Reading } from '../src/reading';
 import { identity, type Agent, type Device, type Host, type Thread, type Workspace } from '../src/model';
 
@@ -142,6 +143,73 @@ describe('butler summary', () => {
       agent: 'Codex · Studio',
     });
     expect(butler([], { local: false }).sentence).toBe('Agent 都不在线');
+  });
+
+  it('names only the granted request type and original computer, with a neutral fallback', () => {
+    expect(remoteRequestText('approval', '工作室的电脑')).toEqual({
+      label: '回原电脑确认', note: '请在「工作室的电脑」上确认是否允许。',
+    });
+    expect(remoteRequestText('input', 'Studio')).toEqual({
+      label: '回原电脑回答', note: '请在「Studio」上回答问题。',
+    });
+    expect(remoteRequestText(undefined, '原电脑')).toEqual({
+      label: '回原电脑处理', note: '请在原电脑上处理请求。',
+    });
+    expect(remoteRequestText(null, 'Studio').note).toBe('请在「Studio」上处理请求。');
+    const hidden = agent('codex', 'codex', [thread('unshared')]);
+    expect(statusChoices(butler([hidden]), hidden.sessions)).toEqual([]);
+  });
+
+  it('offers every granted issue, even past the tray limit, without exposing request contents', () => {
+    const live = agent('codex', 'codex', [
+      thread('ask', { title: 'Friday', attention: 'input' }),
+      thread('approve', { title: 'Friday', attention: 'approval' }),
+      ...Array.from({ length: 6 }, (_, i) => thread('failed' + i, { title: 'Friday', attention: 'error' })),
+      thread('hidden', { title: '[OpenClaw conversation] nightly', attention: 'cron_failed' }),
+      thread('busy', { active: true }),
+    ]);
+    const cached = agent('offline', 'pi', [thread('old', { attention: 'error' })], { connected: false });
+    const guest = butler([live, cached], { hideRuns: true });
+    const inbox = [...live.sessions, ...cached.sessions].reverse();
+    expect(guest.items).toHaveLength(5);
+    expect(needsStatusPicker(guest)).toBe(true);
+    const choices = statusChoices(guest, inbox);
+    expect(choices.map((c) => c.label)).toEqual([...Array(6).fill('出了问题'), '回原电脑确认', '回原电脑回答']);
+    expect(choices[0].thread).toBe(live.sessions[7]);
+    expect(choices.at(-1)?.thread).toBe(live.sessions[0]);
+    expect(statusChoices(guest, [])).toEqual([]);
+    const restricted = { ...live, sessions: live.sessions.slice(1, 2) };
+    expect(statusChoices(butler([restricted]), inbox)).toEqual([
+      { thread: live.sessions[1], label: '回原电脑确认' },
+    ]);
+    expect(statusChoices(butler([live], { offline: true }), inbox)).toEqual([]);
+    const owner = butler([live], { local: true, hideRuns: true });
+    expect(statusChoices(owner, inbox).map((c) => c.label)).toEqual(['等你确认', '等你回答']);
+    expect([...statusLabels(owner).values()]).toEqual(['等你回答', '等你确认', ...Array(6).fill('出了问题')]);
+    expect([...statusLabels(guest).values()]).toEqual(['回原电脑回答', '回原电脑确认', ...Array(6).fill('出了问题')]);
+    expect(statusLabels(butler([live], { local: true, offline: true })).size).toBe(0);
+  });
+
+  it('gives the sole actionable request priority before offering a failure and another computer', () => {
+    const peer = agent('peer', 'codex', [thread('q', { attention: 'input' })], { machine: 'Studio' });
+    const failed = agent('local', 'pi', [thread('q', { attention: 'cron_failed' })]);
+    const waiting = agent('owner', 'codex', [thread('q', { attention: 'approval' })]);
+    const inbox = [peer, failed, waiting].flatMap((a) => a.sessions);
+    const before = butler([peer, failed, waiting], { local: true });
+    expect(needsStatusPicker(before)).toBe(false);
+    expect(before.lead).toBe(identity(waiting.sessions[0]));
+    expect(statusChoices(before, inbox)).toEqual([{ thread: waiting.sessions[0], label: '等你确认' }]);
+    const after = butler([peer, failed], { local: true });
+    expect(needsStatusPicker(after)).toBe(true);
+    expect(statusChoices(after, inbox)).toEqual([
+      { thread: peer.sessions[0], label: '回原电脑回答' },
+      { thread: failed.sessions[0], label: '出了问题' },
+    ]);
+    const one = butler([peer], { local: true });
+    expect(needsStatusPicker(one)).toBe(false);
+    expect(one.lead).toBe(identity(peer.sessions[0]));
+    expect(needsStatusPicker(butler([failed], { local: true }))).toBe(false);
+    expect(needsStatusPicker(butler([]))).toBe(false);
   });
 
   it('applies the inbox rule for hidden OpenClaw run records', () => {
