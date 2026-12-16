@@ -338,6 +338,7 @@ export type ThreadViewProps = Readonly<{
   sessionNumber?: number;
   sessionKey?: string | null;
   scrollToBottomRequestAt?: number | null;
+  onFollowingChange?: (following: boolean) => void;
   messageSubmittedAt?: number | null;
   agentEmoji?: string | null;
   agentAvatarUrl?: string | null;
@@ -499,6 +500,7 @@ export function ThreadView({
   sessionKey,
   artifactOperations,
   scrollToBottomRequestAt,
+  onFollowingChange,
   messageSubmittedAt,
   agentEmoji,
   agentAvatarUrl,
@@ -937,11 +939,24 @@ export function ThreadView({
   const reduceMotionRef = useRef(reduceMotion);
   reduceMotionRef.current = reduceMotion;
   const followNewMessagesRef = useRef(true);
+  // Report only changes of reading position. A layout update or an incoming
+  // message is not a reason to start following the end again.
+  const reportFollowRef = useRef(onFollowingChange);
+  reportFollowRef.current = onFollowingChange;
+  const setFollowing = useCallback((following: boolean) => {
+    if (followNewMessagesRef.current === following) return;
+    followNewMessagesRef.current = following;
+    reportFollowRef.current?.(following);
+  }, []);
   const historyPagingBusyRef = useRef(false);
   const historyDragRef = useRef<(() => void) | null>(null);
   const previewWasVisible = useRef(Boolean(sessionPreview));
-  if (previewWasVisible.current && !sessionPreview) followNewMessagesRef.current = false;
-  previewWasVisible.current = Boolean(sessionPreview);
+  const leavingPreview = previewWasVisible.current && !sessionPreview;
+  if (leavingPreview) followNewMessagesRef.current = false;
+  useLayoutEffect(() => {
+    previewWasVisible.current = Boolean(sessionPreview);
+    if (leavingPreview) reportFollowRef.current?.(false);
+  }, [leavingPreview, sessionPreview]);
   const returningToBottomRef = useRef(false);
   const readerScrollingRef = useRef(false);
   const readerSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1200,10 +1215,10 @@ export function ThreadView({
     const animated = !reduceMotion && far;
     endFollowGlide();
     returningToBottomRef.current = animated;
-    followNewMessagesRef.current = !animated;
+    setFollowing(!animated);
     observeViewport({ kind: 'end_command' });
     timelineRef.current?.scrollToEnd({ animated });
-  }, [cancelBottomFollow, cancelReaderSettle, clearMark, endFollowGlide, observeViewport, reduceMotion, releaseHistoryAnchor, timelineLoaded]);
+  }, [cancelBottomFollow, cancelReaderSettle, clearMark, endFollowGlide, observeViewport, reduceMotion, releaseHistoryAnchor, setFollowing, timelineLoaded]);
   const refreshScrollButton = useCallback(() => {
     const { height, viewport, offset } = scrollMetricsRef.current;
     if (viewport <= 0) return;
@@ -1241,22 +1256,22 @@ export function ThreadView({
     readerScrollingRef.current = false;
     // A prepend command clipped to the old native maximum looks like the end
     // until native sizing catches up; it cannot release the reader's anchor.
-    followNewMessagesRef.current = !historyPagingBusyRef.current && !historyCorrectionPending()
-      && distanceFromBottomRef.current <= Space.lg;
+    setFollowing(!historyPagingBusyRef.current && !historyCorrectionPending()
+      && distanceFromBottomRef.current <= Space.lg);
     if (followNewMessagesRef.current) releaseHistoryAnchor();
-  }, [cancelReaderSettle, historyCorrectionPending, releaseHistoryAnchor]);
+  }, [cancelReaderSettle, historyCorrectionPending, releaseHistoryAnchor, setFollowing]);
   const finishScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     cancelReaderSettle();
     if (returningToBottomRef.current) {
       returningToBottomRef.current = false;
-      followNewMessagesRef.current = true;
+      setFollowing(true);
       // Include text appended while the native scroll was in flight.
       snapToEnd();
       return;
     }
     updateScrollPosition(event);
     settleReaderScroll();
-  }, [cancelReaderSettle, settleReaderScroll, snapToEnd, updateScrollPosition]);
+  }, [cancelReaderSettle, setFollowing, settleReaderScroll, snapToEnd, updateScrollPosition]);
   const handleScrollEndDrag = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     updateScrollPosition(event);
     // A slow drag may produce no momentum events. Give native momentum a
@@ -1282,8 +1297,8 @@ export function ThreadView({
     endFollowGlide();
     returningToBottomRef.current = false;
     readerScrollingRef.current = true;
-    followNewMessagesRef.current = false;
-  }, [beginHistoryDrag, cancelBottomFollow, cancelReaderSettle, onRead, endFollowGlide, observeViewport]);
+    setFollowing(false);
+  }, [beginHistoryDrag, cancelBottomFollow, cancelReaderSettle, onRead, endFollowGlide, observeViewport, setFollowing]);
   const handleContentSizeChange = useCallback((_width: number, height: number) => {
     observeViewport({ kind: 'content_size', contentHeight: height });
     const changed = scrollMetricsRef.current.height !== height;
@@ -1324,14 +1339,14 @@ export function ThreadView({
     cancelReaderSettle();
     cancelBottomFollow();
     endFollowGlide();
-    followNewMessagesRef.current = true;
+    setFollowing(true);
     returningToBottomRef.current = false;
     distanceFromBottomRef.current = 0;
     scrollMetricsRef.current = { height: 0, viewport: 0, offset: 0 };
     readerScrollingRef.current = false;
     setShowScrollToBottom(false);
     return () => { cancelBottomFollow(); cancelReaderSettle(); };
-  }, [cancelBottomFollow, cancelReaderSettle, endFollowGlide, sessionKey]);
+  }, [cancelBottomFollow, cancelReaderSettle, endFollowGlide, sessionKey, setFollowing]);
   useEffect(() => {
     if (scrollToBottomRequestAt != null) scrollToBottom();
   }, [scrollToBottomRequestAt, scrollToBottom]);
@@ -1420,10 +1435,10 @@ export function ThreadView({
       return;
     }
     cancelBottomFollow();
-    followNewMessagesRef.current = false;
+    setFollowing(false);
     observeViewport({ kind: 'index_command', anchorIndex: index });
     void timelineRef.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition: 0.9 });
-  }, [cancelBottomFollow, clearMark, observeViewport, reduceMotion, scrollToBottom]);
+  }, [cancelBottomFollow, clearMark, observeViewport, reduceMotion, scrollToBottom, setFollowing]);
   // The row renderer reads only stable values, so a streamed chunk that changes
   // one row does not hand every visible cell a new renderer.
   const hasMessageActions = Boolean(messageActions);
@@ -1582,8 +1597,8 @@ export function ThreadView({
     cancelBottomFollow();
     endFollowGlide();
     returningToBottomRef.current = false;
-    followNewMessagesRef.current = false;
-  }, [cancelBottomFollow, cancelReaderSettle, onRead, endFollowGlide]);
+    setFollowing(false);
+  }, [cancelBottomFollow, cancelReaderSettle, onRead, endFollowGlide, setFollowing]);
   const openOutline = () => {
     Keyboard.dismiss();
     clearMark();
@@ -1628,10 +1643,10 @@ export function ThreadView({
     cancelBottomFollow();
     endFollowGlide();
     returningToBottomRef.current = false;
-    followNewMessagesRef.current = false;
+    setFollowing(false);
     historyPagingBusyRef.current = true;
     captureHistoryAnchor();
-  }, [cancelBottomFollow, cancelReaderSettle, captureHistoryAnchor, onRead, endFollowGlide]);
+  }, [cancelBottomFollow, cancelReaderSettle, captureHistoryAnchor, onRead, endFollowGlide, setFollowing]);
   const historyPaging = useOlderHistoryPaging({
     scope: historyScope ?? sessionKey ?? '',
     loading: loadingMoreHistory,

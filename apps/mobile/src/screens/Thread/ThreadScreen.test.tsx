@@ -1293,6 +1293,45 @@ describe('ThreadScreen connection container', () => {
     expect(mockRuntime.refreshReadReply).toHaveBeenCalledTimes(1);
   });
 
+  it('refreshes an unread reply while reading history and marks it only on returning to the end', () => {
+    const props = createNavigationProps();
+    const session = { key: 'agent:atlas:main', updatedAt: 120 };
+    mockController.sessions = [session];
+    const view = render(<ThreadScreen {...props} />);
+    const opened = mockRuntime.markSessionOpened.mock.calls.length;
+    expect(opened).toBe(1);
+    act(() => mockThreadViewProps?.onFollowingChange?.(false));
+    mockController.listData = [{ id: 'reply', role: 'assistant', text: 'Side door', timestampMs: 200 }];
+    view.rerender(<ThreadScreen {...props} />);
+    expect(mockRuntime.refreshReadReply).toHaveBeenCalledWith(adapter, 'atlas', session.key, 200);
+    mockController.sessions = [{ ...session, lastActivityAt: 200 }];
+    view.rerender(<ThreadScreen {...props} />);
+    expect(mockRuntime.markSessionOpened).toHaveBeenCalledTimes(opened);
+    act(() => mockThreadViewProps?.onFollowingChange?.(true));
+    expect(mockRuntime.markSessionOpened).toHaveBeenLastCalledWith({
+      connectionId: 'connection-1', key: session.key, updatedAt: 200, lastActivityAt: 200,
+    });
+    expect(mockRuntime.markSessionOpened).toHaveBeenCalledTimes(opened + 1);
+    expect(mockRuntime.refreshReadReply).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not carry a pending read receipt to a different session', () => {
+    const props = createNavigationProps();
+    const view = render(<ThreadScreen {...props} />);
+    act(() => mockThreadViewProps?.onFollowingChange?.(false));
+    mockController.sessions = [{ key: props.route.params.sessionKey, updatedAt: 120 }];
+    view.rerender(<ThreadScreen {...props} />);
+    mockRuntime.markSessionOpened.mockClear();
+    const next = 'agent:atlas:next';
+    props.route = { ...props.route, params: { ...props.route.params, sessionKey: next } };
+    mockController.sessionKey = next;
+    mockController.sessions = [{ key: next, updatedAt: 160 }];
+    view.rerender(<ThreadScreen {...props} />);
+    act(() => mockThreadViewProps?.onFollowingChange?.(true));
+    expect(mockRuntime.markSessionOpened).toHaveBeenCalledTimes(1);
+    expect(mockRuntime.markSessionOpened).toHaveBeenCalledWith(expect.objectContaining({ key: next, lastActivityAt: 160 }));
+  });
+
   it('keeps a reply unread when backgrounded or on another route until the matching chat is visible', () => {
     const props = createNavigationProps();
     const view = render(<ThreadScreen {...props} />);

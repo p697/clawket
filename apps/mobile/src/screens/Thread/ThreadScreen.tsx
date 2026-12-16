@@ -472,7 +472,15 @@ function ThreadScreenContent({
   );
   const sessionProjectPath = rosterSession?.project?.path?.trim();
   const sessionProject = sessionProjectPath ? { label: displayProjectPath(sessionProjectPath), path: sessionProjectPath } : null;
-  const lastReadRevisionRef = useRef<{ scope: string; through: number } | null>(null);
+  const lastReadRevisionRef = useRef<{ scope: string; through: number; deferred: boolean } | null>(null);
+  const followingLatestRef = useRef(true);
+  const [readResume, setReadResume] = useState(0);
+  const onFollowingChange = useCallback((following: boolean) => {
+    followingLatestRef.current = following;
+    // A normal drag need not render the entire screen. Revisit a pending
+    // receipt only after the timeline has actually returned to the end.
+    if (following && lastReadRevisionRef.current?.deferred) setReadResume(n => n + 1);
+  }, []);
   // Newest first. The local outbox may sit in front of a finished reply.
   // A draft, a partial answer or a tool update cannot acknowledge anything.
   const replyAt = useMemo(() => {
@@ -504,22 +512,29 @@ function ThreadScreenContent({
       || !controller.historyLoaded || controller.sessionKey !== sessionKey) return;
     const scope = JSON.stringify([connectionId, agentId, sessionKey]);
     const through = Math.max(readActivityAt, replyAt);
-    if (lastReadRevisionRef.current?.scope === scope && lastReadRevisionRef.current.through >= through) return;
-    const revision = { scope, through };
+    const previous = lastReadRevisionRef.current;
+    const known = previous?.scope === scope && previous.through >= through;
+    const deferred = !followingLatestRef.current;
+    if (known && (!previous.deferred || deferred)) return;
+    const revision = { scope, through, deferred };
     lastReadRevisionRef.current = revision;
     const runtime = getConnectionRuntime();
-    void runtime.markSessionOpened({
-      connectionId,
-      key: sessionKey,
-      updatedAt: through || null,
-      lastActivityAt: through || null,
-    }).catch(() => {
-      if (lastReadRevisionRef.current === revision) lastReadRevisionRef.current = null;
-    });
-    if (adapter && replyAt > readActivityAt) {
+    if (!deferred) {
+      void runtime.markSessionOpened({
+        connectionId,
+        key: sessionKey,
+        updatedAt: through || null,
+        lastActivityAt: through || null,
+      }).catch(() => {
+        if (lastReadRevisionRef.current === revision) lastReadRevisionRef.current = null;
+      });
+    }
+    // Keep the preview current even for an unread reply. Returning to an
+    // already refreshed revision must not issue another catalog request.
+    if (!known && adapter && replyAt > readActivityAt) {
       void runtime.refreshReadReply(adapter, agentId, sessionKey, replyAt).catch(() => {});
     }
-  }, [adapter, connectionId, agentId, sessionKey, readActivityAt, replyAt, focused, routeIsActive, locked,
+  }, [adapter, connectionId, agentId, sessionKey, readActivityAt, replyAt, readResume, focused, routeIsActive, locked,
     app.foregroundEpoch, controller.historyLoaded, controller.sessionKey]);
 
   const analyticsBackend = adapter?.connection.backendKind
@@ -1173,6 +1188,7 @@ function ThreadScreenContent({
         sessionNumber={sessionNumber}
         sessionKey={controller.sessionKey ?? sessionKey}
         scrollToBottomRequestAt={controller.scrollToBottomRequestAt}
+        onFollowingChange={onFollowingChange}
         messageSubmittedAt={controller.messageSubmittedAt}
         agentEmoji={agentEmoji}
         agentAvatarUrl={agentAvatarUrl}

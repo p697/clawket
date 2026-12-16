@@ -5632,6 +5632,26 @@ describe('messenger timeline layout', () => {
     expect(mockScrollToEnd).not.toHaveBeenCalled();
   });
 
+  it('keeps read receipts paused until the animated return to the bottom finishes', () => {
+    const onFollowingChange = jest.fn();
+    const props = createProps({ sessionKey: 'first', onFollowingChange });
+    const view = render(<ThreadView {...props} />);
+    const timeline = view.getByTestId('thread-screen-timeline');
+    fireEvent(timeline, 'scrollBeginDrag');
+    fireEvent.scroll(timeline, scrollEvent(900));
+    fireEvent(timeline, 'momentumScrollEnd', scrollEvent(900));
+    expect(onFollowingChange.mock.calls).toEqual([[false]]);
+    fireEvent.press(view.getByTestId('thread-screen-scroll-to-bottom'));
+    expect(onFollowingChange.mock.calls).toEqual([[false]]);
+    fireEvent(timeline, 'momentumScrollEnd', scrollEvent(0));
+    expect(onFollowingChange.mock.calls).toEqual([[false], [true]]);
+
+    fireEvent(timeline, 'scrollBeginDrag');
+    fireEvent(timeline, 'momentumScrollEnd', scrollEvent(300));
+    view.rerender(<ThreadView {...props} sessionKey="next" />);
+    expect(onFollowingChange.mock.calls).toEqual([[false], [true], [false], [true]]);
+  });
+
   it('does not follow layout commits while composing full screen or returning to the bottom', () => {
     const view = render(<ThreadView {...createProps({ input: 'First\nSecond\nThird' })} />);
     const timeline = view.getByTestId('thread-screen-timeline');
