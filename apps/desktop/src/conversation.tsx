@@ -1365,7 +1365,9 @@ export function Conversation({
                 <span aria-hidden="true">
                   <Avatar agent={agent} />
                 </span>
-                <h2>{canWrite && !queue ? '和 ' + recipient + ' 聊聊' : '还没有消息'}</h2>
+                <h2 className={/\s/.test(recipient) ? undefined : 'unspaced'}>
+                  {canWrite && !queue ? '和 ' + recipient + ' 聊聊' : '还没有消息'}
+                </h2>
                 {canWrite && !queue && !changed && !unknown && !agent.issue && !blocked && (
                   <div className="starters" hidden={!roomForStarter(draft)}>
                     <p>{starters.hint}</p>

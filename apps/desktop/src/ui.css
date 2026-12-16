@@ -2956,6 +2956,9 @@ dialog .checkAgain {
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
+.firstChat h2.unspaced {
+  word-break: break-all;
+}
 .firstChat .avatar {
   width: 58px;
   height: 58px;
