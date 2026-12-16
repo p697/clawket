@@ -3564,6 +3564,31 @@ describe('mounted controller attachment scope', () => {
     expect(adapter.prompt).not.toHaveBeenCalled();
   });
 
+  it('does not let a previous native queue callback delay a new owner’s history or affect its draft and photo', async () => {
+    const { adapter, view, switchTo } = mount('codex');
+    const stale = view.result.current.onNativeQueueAccepted;
+    const current = createAdapter('ready', 'codex');
+    const key = 'session-a';
+    expect(historyMock.sessionKey).toBe(key);
+    switchTo(key, current);
+    await act(async () => { jest.mocked(useAdapterChatEvents).mock.calls.at(-1)![0].onState?.('ready'); });
+    await select(view);
+    act(() => view.result.current.setInput('Next message for this computer'));
+    expect(historyMock.sessionKey).toBe(key);
+    historyMock.loadHistory.mockClear();
+    act(() => view.result.current.onNativeQueueAccepted(key));
+    await act(async () => { jest.advanceTimersByTime(2000); });
+    act(() => stale(key));
+    await act(async () => { jest.advanceTimersByTime(500); });
+    expect(historyMock.loadHistory).toHaveBeenCalledTimes(1);
+    await act(async () => { jest.advanceTimersByTime(2500); });
+    expect(historyMock.loadHistory).toHaveBeenCalledTimes(1);
+    expect(view.result.current.input).toBe('Next message for this computer');
+    expect(view.result.current.pendingImages).toEqual([image]);
+    expect(current.prompt).not.toHaveBeenCalled();
+    expect(adapter.prompt).not.toHaveBeenCalled();
+  });
+
   it('preserves the same logical scope through reconnect, a missing adapter and history reload', async () => {
     const { adapter, view, switchTo } = mount();
     await select(view);

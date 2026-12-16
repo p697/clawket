@@ -8,6 +8,7 @@
 - Follow [starting a chat](../../docs/4.0/desktop-web.md#直接聊天和项目). Use only the visible roster for connection names. A filter or empty list must never create a chat, choose a project or change the current conversation by itself.
 
 - Follow [draft discovery](../../docs/4.0/desktop-web.md#找回草稿). Use `../mobile/src/chat/draft-copy.ts` for the shared draft label in the outbox.
+- Check [queue ownership](../../docs/4.0/desktop-web.md#发送与重连) with `../mobile/src/chat/queue-owner.ts` before showing an admission receipt.
 - Follow [composer line breaks](../../docs/4.0/desktop-web.md#输入框换行). Verify a touch browser and a desktop keyboard, including IME confirmation.
 - Use the shared `literalMatches` preview in `../mobile/src/chat/text-matches.ts` for [search previews](../../docs/4.0/desktop-web.md#搜索预览). Only pass text already visible in this window.
 - For [send recovery](../../docs/4.0/desktop-web.md#发送与重连), read the shared `Not sent` label through `src/copy.ts` for both the outbox and its accessible icon.

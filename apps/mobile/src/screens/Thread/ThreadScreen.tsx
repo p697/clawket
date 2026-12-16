@@ -3,7 +3,7 @@ import type { ChatAccess } from './forwardTargets';
 import { inboxSessionNumber } from '../Roster/inbox';
 import { useChatForwarding } from './useChatForwarding';
 import { ForwardSheet } from './components/ForwardSheet';
-import { nativeQueueAdapter, unconfirmedQueue } from './native-queue';
+import { hasQueueDraft, nativeQueueAdapter, nativeQueueScope, unconfirmedQueue } from './native-queue';
 import { AgentQuestions } from './AgentQuestions';
 import { ConversationEntry } from './ConversationEntry';
 import { SessionPreferencesService } from '../../services/session-preferences';
@@ -1018,9 +1018,16 @@ function ThreadScreenContent({
   const agentPlatform = routeConnection?.backendKind ?? null;
   // The product holding a conversation, named where the reader must quit it to continue here.
   const continuationProduct = productFaceBrand(agentPlatform);
-  const queueAdapter = nativeReadOnly && !sessionPreview && !locked ? nativeQueueAdapter(connections, route.params) : null;
-  const queueScope = JSON.stringify([connectionId, agentId, sessionKey]);
-  const receiptAdapter = !locked && !sessionPreview ? nativeQueueAdapter(connections, route.params, 'receipt') : null;
+  const queueTarget = {
+    connectionId, agentId, sessionKey, sessionId: rosterSession?.sessionId, projectId: rosterSession?.project?.id,
+  };
+  const queueScope = nativeQueueScope(queueTarget);
+  const queueAccess = !locked && !sessionPreview && capabilities.sessionQueue === true
+    && canAccessAgent?.(connectionId, agentId) !== false;
+  const queueAdapter = nativeReadOnly && queueAccess ? nativeQueueAdapter(connections, queueTarget) : null;
+  const receiptAdapter = queueAccess ? nativeQueueAdapter(connections, queueTarget, 'receipt') : null;
+  const showQueueDraft = focused && !nativeReadOnly && !subscriptionLoading && controller.sessionKey === sessionKey
+    && hasQueueDraft(receiptAdapter, queueTarget) && !!nativeQueueAdapter(connections, queueTarget, 'draft');
   const [offeredQueue, setOfferedQueue] = useState<string | null>(null);
   // Keep the draft and any uncertain receipt through a transport interruption within this chat.
   useEffect(() => {
@@ -1111,9 +1118,10 @@ function ThreadScreenContent({
         runWorkIdentity={controller.runWorkIdentity}
         interactionAttention={rosterSession ? rosterSession.attention : currentSession?.attention}
         capabilities={timelineCapabilities}
-        readOnlyFooter={(queueAdapter || offeredQueue === queueScope || unconfirmedQueue(receiptAdapter, route.params)) && !locked && !sessionPreview ? (
+        readOnlyFooter={queueAccess && (queueAdapter || offeredQueue === queueScope || showQueueDraft || unconfirmedQueue(receiptAdapter, queueTarget)) ? (
           <NativeQueue key={queueScope}
-            adapter={queueAdapter} receiptAdapter={receiptAdapter} target={route.params}
+            adapter={queueAdapter} receiptAdapter={receiptAdapter} target={queueTarget} showDraft={showQueueDraft}
+            conversationTitle={rosterSession?.title}
             onQueued={controller.onNativeQueueAccepted} bottomInset={insets.bottom}
             enabled={focused && !checkingNative && !branching && !quittingHolder && !holderQuitConfirm}>
             {readOnlyFooter}

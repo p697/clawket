@@ -5,6 +5,7 @@ type Params = {
   forwardedRef: ForwardedRef<TextInput>;
   value: string;
   onChangeText?: TextInputProps['onChangeText'];
+  nativeEditSession?: object;
 };
 
 type CompositionSafeTextInputBindings = {
@@ -25,10 +26,13 @@ export function useCompositionSafeTextInput({
   forwardedRef,
   value,
   onChangeText,
+  nativeEditSession,
 }: Params): CompositionSafeTextInputBindings {
+  const nativeEditing = Platform.OS === 'ios' || !!nativeEditSession;
   const nativeValueRef = useRef(value);
   const nativeEditRevisionRef = useRef(0);
   const [sync, setSync] = useState({
+    nativeEditSession,
     propValue: value,
     defaultValue: value,
     pending: false,
@@ -37,9 +41,14 @@ export function useCompositionSafeTextInput({
 
   // Track prop transitions in React state, so an abandoned render cannot consume
   // a draft restore. Native typing echoes leave the React text baseline alone.
-  if (Platform.OS === 'ios' && value !== sync.propValue) {
-    const external = value !== nativeValueRef.current;
+  // In an unfiltered sheet, a burst of native edits can reach JS before
+  // React commits even the first echo. Compare the source, not those strings:
+  // only a new draft or receipt may replace this editing session's text.
+  const changedSession = nativeEditSession !== sync.nativeEditSession;
+  if (nativeEditing && (changedSession || (!nativeEditSession && value !== sync.propValue))) {
+    const external = changedSession || value !== nativeValueRef.current;
     setSync({
+      nativeEditSession,
       propValue: value,
       defaultValue: external ? value : sync.defaultValue,
       pending: external,
@@ -63,17 +72,17 @@ export function useCompositionSafeTextInput({
   // alone leaves that React text baseline stale, while defaultValue alone cannot
   // restore A after native editing B when the previous React baseline is also A.
   useLayoutEffect(() => {
-    if (Platform.OS !== 'ios' || !sync.pending) return;
+    if (!nativeEditing || !sync.pending) return;
     if (nativeEditRevisionRef.current === sync.nativeEditRevision) {
       nativeValueRef.current = sync.defaultValue;
     }
     setSync(current => current === sync ? { ...current, pending: false } : current);
-  }, [sync]);
+  }, [nativeEditing, sync]);
 
   return {
     handleChangeText,
     handleInputRef,
-    valueProps: Platform.OS === 'ios'
+    valueProps: nativeEditing
       ? { defaultValue: sync.defaultValue, ...(sync.pending ? { value: sync.defaultValue } : {}) }
       : { value },
   };

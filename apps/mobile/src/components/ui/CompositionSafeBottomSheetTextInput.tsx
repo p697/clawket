@@ -4,7 +4,10 @@ import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { NATIVE_INPUT_TEXT_DEFAULTS, type CompositionSafeTextInputProps } from './CompositionSafeTextInput';
 import { useCompositionSafeTextInput } from './useCompositionSafeTextInput';
 
-export type CompositionSafeBottomSheetTextInputProps = CompositionSafeTextInputProps;
+export type CompositionSafeBottomSheetTextInputProps = CompositionSafeTextInputProps & {
+  /** Unfiltered drafts only. Replace text when the session changes, never on an editing echo. */
+  nativeEditSession?: object;
+};
 
 export const CompositionSafeBottomSheetTextInput = React.forwardRef<
   TextInput,
@@ -12,12 +15,14 @@ export const CompositionSafeBottomSheetTextInput = React.forwardRef<
 >(function CompositionSafeBottomSheetTextInput({
   value,
   onChangeText,
+  nativeEditSession,
   ...props
 }, forwardedRef): React.JSX.Element {
   const bindings = useCompositionSafeTextInput({
     forwardedRef,
     value,
     onChangeText,
+    nativeEditSession,
   });
 
   return (

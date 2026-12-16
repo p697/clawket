@@ -96,6 +96,37 @@ describe('CompositionSafeBottomSheetTextInput', () => {
     expect(mockSetNativeProps).not.toHaveBeenCalled();
   });
 
+  it.each(['android', 'ios'] as const)('keeps rapid queue edits native on %s even if earlier echoes arrive late', platform => {
+    Platform.OS = platform;
+    const changed = jest.fn();
+    const draft = {};
+    const field = (value: string, session = draft) => <CompositionSafeBottomSheetTextInput
+      testID="input" nativeEditSession={session} value={value} onChangeText={changed} />;
+    const view = render(field('Bring a'));
+    const input = view.getByTestId('input');
+    for (const edits of [
+      ['Bring a b', 'Bring a bl', 'Bring a blue c', 'Bring a blue cart.'],
+      ['Bring a blue', 'Bring a', 'B', ''],
+      ['dai', '带', '带一辆', '带一辆蓝色小车。'],
+    ]) {
+      for (const text of edits) fireEvent.changeText(input, text);
+      expect(changed).toHaveBeenLastCalledWith(edits.at(-1));
+      for (const text of edits) {
+        view.rerender(field(text));
+        expect(input.props.value).toBeUndefined();
+        expect(input.props.defaultValue).toBe('Bring a');
+      }
+    }
+    for (const text of ['Previous unconfirmed message', '带一辆蓝色小车。', '']) {
+      view.rerender(field(text, {}));
+      expect(view.getByTestId('input')).toBe(input);
+      expect(input.props.defaultValue).toBe(text);
+      expect(input.props.value).toBeUndefined();
+    }
+    expect(mockClear).not.toHaveBeenCalled();
+    expect(mockSetNativeProps).not.toHaveBeenCalled();
+  });
+
   it('remains controlled on Android', () => {
     Platform.OS = 'android';
     const view = render(

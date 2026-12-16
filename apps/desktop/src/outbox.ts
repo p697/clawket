@@ -2,6 +2,7 @@ import { quoteBlock, type MessageQuote } from '../../mobile/src/chat/messageQuot
 import { MAX_MESSAGE_CHARS, type Receipt, type HistoryMessage, type Thread } from './model';
 import type { Echo } from './transcript';
 import { draftCopy } from '../../mobile/src/chat/draft-copy';
+import { sameQueueOwner } from '../../mobile/src/chat/queue-owner';
 import { t, unconfirmedSendLabel } from './copy';
 
 const draftLabel = draftCopy(t).label;
@@ -74,7 +75,7 @@ export function scopedDraft(
     return currentDraft(d);
   if (
     d.receipt !== 'queued' ||
-    (mode === 'queue' && (d.epoch ?? 0) === epoch && (!d.source || transcript === undefined || d.source === transcript))
+    (mode === 'queue' && sameQueueOwner({ epoch: d.epoch ?? 0, source: d.source }, { epoch, source: transcript }))
   )
     return d;
   return { ...currentDraft(d), previous: d.previous };

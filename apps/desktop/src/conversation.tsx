@@ -91,6 +91,7 @@ import { LiveWork, WorkRecord } from './work-record';
 import type { WorkLayout } from './timeline-rows';
 import { canFillStarter, conversationStarters } from '../../mobile/src/chat/conversation-starters';
 import { t as chatText } from './copy';
+import { draftCopy } from '../../mobile/src/chat/draft-copy';
 
 const starters = conversationStarters(chatText);
 const roomForStarter = (draft: Draft) =>
@@ -1589,7 +1590,7 @@ export function Conversation({
                     draft.image
                       ? '说说想让它看什么…'
                       : queue
-                        ? '给原对话补一句…'
+                        ? draftCopy(chatText).composeOriginal
                         : deciding
                           ? '先写草稿，处理后再发…'
                           : active
