@@ -194,6 +194,57 @@ describe('actions', () => {
       expect.objectContaining({ sessionKey: '1', value: 'ok' }),
     );
   });
+  it('rejects retired or expired IDs without deciding the new request in the same chat', async () => {
+    const { rpc, request } = setup();
+    const call = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (id, method, params) => {
+      if (method === 'approvals.list') return [
+        { sessionKey: '2', approval: { kind: 'exec', id: 'old' } },
+        { sessionKey: '1', approval: { kind: 'exec', id: 'expired', expiresAtMs: 0 } },
+        { sessionKey: '1', approval: { kind: 'exec', id: 'new', expiresAtMs: null } },
+      ];
+      if (method === 'questions.list') return [
+        { id: 'expired', kind: 'confirm', expiresAtMs: Date.now() - 1 },
+        { id: 'current', kind: 'confirm' },
+      ];
+      return call(id, method, params);
+    });
+    for (const ref of ['old', 'expired']) {
+      await expect(request('approve', { ref, decision: 'allow-once' })).rejects.toMatchObject({ code: 'request_ended' });
+      await expect(request('answer', { ref, answer: { confirmed: true } })).rejects.toMatchObject({ code: 'request_ended' });
+    }
+    await expect(request('history')).resolves.toMatchObject({
+      approvals: [{ id: 'new' }], questions: [{ id: 'current' }], partial: false,
+    });
+    const decisions = () => rpc.mock.calls.filter(([, method]) => ['approvals.resolve', 'questions.respond'].includes(method));
+    expect(decisions()).toEqual([]);
+    await request('approve', { ref: 'new', decision: 'deny' });
+    expect(decisions()).toEqual([['codex', 'approvals.resolve', { id: 'new', decision: 'deny' }]]);
+  });
+  it('never turns a failed lookup, a lost connection or denied access into a request change', async () => {
+    const { chat, rpc, request, guest } = setup();
+    const args = { ref: 'a', decision: 'deny' };
+    const call = rpc.getMockImplementation()!;
+    let disconnect = false;
+    rpc.mockImplementation(async (id, method, params) => {
+      if (method !== 'approvals.list') return call(id, method, params);
+      if (!disconnect) throw Error('offline');
+      chat.disconnected(id);
+      return [];
+    });
+    const denied = async (token?: string) => {
+      const error = await request('approve', args, token).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Denied);
+      expect(error).not.toHaveProperty('code');
+    };
+    await denied(guest(true).token);
+    await denied(guest(false).token);
+    expect(rpc.mock.calls.some(([, method]) => method === 'approvals.list')).toBe(false);
+    await denied();
+    disconnect = true;
+    await denied();
+    expect(rpc.mock.calls.some(([, method]) => method === 'approvals.resolve')).toBe(false);
+  });
   it('negotiates queue independently of normal send and preserves the receipt', async () => {
     const { hold, request, rpc } = setup();
     const input = { nonce: crypto.randomUUID(), text: 'follow up' };

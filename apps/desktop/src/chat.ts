@@ -12,6 +12,7 @@ import { Trusted, type Vault } from './trusted';
 import { WebDevices } from './web-devices';
 import type { SocketFactory } from '../../mobile/src/web-access/guest';
 import { OpenClawActivityClock } from '../../mobile/src/connection/adapters/gateway-activity';
+import { requestExpired } from '../../mobile/src/chat/request-deadline';
 import {
   approvalMethod,
   artifact,
@@ -652,24 +653,32 @@ export class Chat {
       check();
       await this.host.call(id, 'chat.abort', { sessionKey, runId: run.runId });
     } else if (op === 'answer' || op === 'approve') {
-      const { questions, approvals } = await pending(this.host, d, sessionKey);
+      const { questions, approvals, partial } = await pending(this.host, d, sessionKey);
       check();
       const ref = str(body.ref);
       if (!ref) throw new Denied();
+      const current = <T extends { id: string; expiresAtMs?: number | null }>(items: T[]) => {
+        const item = items.find((x) => x.id === ref);
+        // A failed lookup is not evidence the request ended. Check the
+        // deadline once more immediately before handing off the decision.
+        if (!item && partial) throw new Denied();
+        if (!item || requestExpired(item.expiresAtMs, Date.now())) {
+          this.invalidate();
+          throw Object.assign(new Denied(), { code: 'request_ended' });
+        }
+        return item;
+      };
       if (op === 'approve') {
-        const a = approvals.find((a) => a.id === ref);
+        const a = current(approvals);
         const decision = body.decision;
         if (
-          !a ||
-          (a.expiresAtMs && a.expiresAtMs <= Date.now()) ||
           (decision !== 'allow-once' && decision !== 'deny') ||
           (a.decisions && !a.decisions.includes(decision))
         )
           throw new Denied();
         await this.host.call(id, approvalMethod(d) + 'resolve', { id: ref, decision });
       } else {
-        const q = questions.find((q) => q.id === ref);
-        if (!q || (q.expiresAtMs && q.expiresAtMs <= Date.now())) throw new Denied();
+        current(questions);
         const { value, confirmed, cancelled, answers } = object(body.answer);
         await this.host.call(id, 'questions.respond', {
           sessionKey,

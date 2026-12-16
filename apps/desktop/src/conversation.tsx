@@ -658,9 +658,40 @@ export function Conversation({
       lock(false);
     }
   }
-  const perform = (op: string, data: Record<string, unknown>) =>
+  function reviewHistory(refreshList = false) {
+    const reader = historyReader.current;
+    if (!reader || reader.closed) return Promise.resolve(false);
+    // A receipt check and a decision may be waiting for the same fresh read.
+    return new Promise<boolean>((resolve) => {
+      const earlier = nextReview.current;
+      nextReview.current = (read) => {
+        earlier?.(read);
+        resolve(read);
+      };
+      const read = () => {
+        if (!reader.closed) arrived((n) => n + 1);
+      };
+      // Refresh the count at the same time as the expired card. A current
+      // workspace already triggers a history read through its new tick.
+      if (refreshList) void refresh().catch(read);
+      else read();
+    });
+  }
+  const perform = (op: 'answer' | 'approve' | 'abort', data: Record<string, unknown>) =>
     action(async () => {
-      await api(op, { ...target, ...data });
+      const reader = historyReader.current;
+      try {
+        await api(op, { ...target, ...data });
+      } catch (e) {
+        if (op === 'abort') throw e;
+        if (!reader || reader.closed || !stillHere()) return;
+        const ended = e instanceof Failure && e.code === 'request_ended';
+        warn(ended ? e.message : '上次操作未确认，请核对待办。');
+        // Keep the old buttons disabled until a read started after this
+        // decision completes. Never carry the decision over to a new ID.
+        await reviewHistory(ended);
+        return;
+      }
       await refresh();
     });
   const queue = t.mode === 'queue';
@@ -680,11 +711,7 @@ export function Conversation({
       current: () =>
         !reader.closed && !changedSource(drafts.get(key) || blank, epoch, head.current?.transcript ?? null),
       receipt: gateway ? undefined : () => api<Receipt>('receipt', { ...target, nonce, queue }),
-      history: () =>
-        new Promise<boolean>((resolve) => {
-          nextReview.current = resolve;
-          arrived((v) => v + 1);
-        }),
+      history: reviewHistory,
     });
     const latest = drafts.get(key);
     if (!reader.closed && stillHere() && latest?.nonce === nonce && latest.receipt === 'accepted') {
