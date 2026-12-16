@@ -1270,11 +1270,11 @@ article.grouped {
 .sentQuote.searchable {
   position: relative;
   cursor: pointer;
-  padding-inline-end: 22px;
+  padding-inline-end: 28px;
 }
 .sentQuote .quoteLookup {
   position: absolute;
-  inset-inline-end: -6px;
+  inset-inline-end: 0;
   top: -4px;
   width: 28px;
   height: 28px;
