@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { butler, needsStatusPicker, statusChoices, statusLabels, statusLine, type ButlerOptions } from '../src/butler';
+import { butler, needsStatusPicker, statusChoices, statusLabels, statusLine, summaryOutsideList, type ButlerOptions } from '../src/butler';
 import { Chat } from '../src/chat';
 import { remoteRequestText } from '../src/inbox';
 import { Reading } from '../src/reading';
@@ -32,6 +32,23 @@ const agent = (id: string, backend: Agent['backend'], sessions: Thread[], extra:
 });
 
 describe('butler summary', () => {
+  it('compares only visible summary categories and only within this grant', () => {
+    const waiting = thread('question', { attention: 'input' });
+    const failed = thread('failed', { attention: 'error' });
+    const busy = thread('busy', { active: true });
+    const idle = thread('idle');
+    const host = agent('codex', 'codex', [waiting, failed, busy, idle]);
+    const mixed = butler([host], { local: true });
+    expect(mixed.sentence).toBe('1 个在等你 · 1 个出了问题');
+    expect(summaryOutsideList(mixed, [waiting, failed])).toBe(false);
+    expect(summaryOutsideList(mixed, [waiting, busy, idle])).toBe(true);
+    const guest = butler([{ ...host, sessions: [busy, idle] }]);
+    expect(summaryOutsideList(guest, [busy])).toBe(false);
+    expect(summaryOutsideList(guest, [idle])).toBe(true);
+    expect(summaryOutsideList(guest, [{ ...busy, id: 'other' }])).toBe(true);
+    expect(summaryOutsideList(butler([host], { offline: true }), [])).toBe(false);
+  });
+
   it('holds only a passive caption during a short catalog gap and never extends its deadline', () => {
     const busy = butler([agent('codex', 'codex', [thread('a', { active: true })])]);
     const lost = agent('codex', 'codex', [], { connected: false, reconnecting: true });

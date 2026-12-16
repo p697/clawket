@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { ComparisonDigits } from './comparison-digits';
 import {
@@ -40,7 +40,7 @@ import { WebPanel, LinkedPhone } from './web-panel';
 import { Brand, WelcomePanel } from './brand';
 import { AgentChip, AgentFilters, InboxEntry } from './inbox-view';
 import { projectItems, projectKey, type ProjectItem } from './project-list';
-import { butler, needsStatusPicker, statusChoices, statusLabels } from './butler';
+import { butler, needsStatusPicker, statusChoices, statusLabels, summaryOutsideList } from './butler';
 import { ButlerLine, NotifySwitch, useOpenRequest } from './butler-view';
 import { ForwardDraft, type Handoff } from './forward-draft';
 import { reviewedSource } from './recipients';
@@ -298,6 +298,16 @@ function Home({
   const firstRecipient = useRef('');
   const [composer, focusComposer] = useState<{ key: string; request: number; review: boolean }>();
   const [selected, pick] = useState('');
+  // Reveal the requested row once, after navigation updates the list. Later
+  // catalog reads, resorting and typing must not undo a manual scroll.
+  const revealRow = useRef('');
+  useLayoutEffect(() => {
+    const target = revealRow.current;
+    if (!target) return;
+    revealRow.current = '';
+    if (target === selected)
+      roster.current?.querySelector('.entry[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  });
   const [narrow, open] = useState(false);
   const [which, select] = useState('');
   const [error, warn] = useState('');
@@ -535,10 +545,7 @@ function Home({
   const widerMatch = query && !matches.length && (project || agentFilter || showRuns) &&
     sessions.some((t) => !hidden(t) && matchesQuery(t));
   const scoped = !!(query || project || agentFilter || showRuns);
-  // Reminders cover the whole grant, even when search or a project hides
-  // the chat that will open. Do not imply a wider scope for ordinary activity.
-  const outside = (scoped || filter !== 0) && statuses.size > 0
-    && result.filter(t => statuses.has(identity(t))).length < statuses.size;
+  const outside = (scoped || filter !== 0) && summaryOutsideList(cat, result);
   const emptyTitle = [
     '没有找到对话',
     scoped ? '没有匹配的进行中对话' : '暂时没有进行中的对话',
@@ -594,7 +601,8 @@ function Home({
   }
   function go(t: Thread, review = false) {
     revealFiles('');
-    pick(addressOf(t));
+    revealRow.current = addressOf(t);
+    pick(revealRow.current);
     open(true);
     close();
     if ((local || data.write) && (review || window.matchMedia('(pointer: fine)').matches))
@@ -1377,12 +1385,8 @@ function Home({
           tick={tick}
           refresh={() => refresh(true)}
           back={() => {
+            revealRow.current = selected;
             open(false);
-            // The list was hidden on a narrow screen. Reveal the row only
-            // on explicit Back, never while browsing, typing or filtering.
-            requestAnimationFrame(() => {
-              roster.current?.querySelector('.entry[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
-            });
           }}
           drafts={drafts.current}
           scrolls={scrolls.current}
