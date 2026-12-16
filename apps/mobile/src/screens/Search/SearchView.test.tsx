@@ -365,6 +365,7 @@ describe('SearchView', () => {
     const view = render(<SearchView {...props({
       query: 'qa',
       sections: [{ kind: 'sessions', results: [
+        result('session', { id: 'recent', title: 'Latest QA', updatedAt: now }),
         result('session', { id: 'cron', sessionKey: 'agent:main:cron:job-1', title: 'Automation: Clawket QA 5min', updatedAt: now - 10 * 60_000 }),
         result('session', { id: 'untitled', sessionKey: 'agent:main:dm:abc', title: 'agent:main:dm:abc', updatedAt: now - 3 * 86_400_000 }),
       ] }],
@@ -373,7 +374,9 @@ describe('SearchView', () => {
     expect(view.getByTestId('search-result-session-cron').props.accessibilityLabel).toBe('Scheduled task: Clawket QA 5min, Home server');
     expect(view.getByTestId('search-result-session-untitled').props.accessibilityLabel).toBe('New session, Home server');
     // The shared translator, not the English compact fallback (`10m`, `3d`).
-    expect(view.getByText('10m ago')).toBeTruthy();
+    expect(view.getByText('just now').props.numberOfLines).toBe(1);
+    expect(view.getByTestId('search-result-session-recent').props.accessibilityValue).toEqual({ text: 'just now' });
+    expect(view.getByText('10m ago').props.numberOfLines).toBe(1);
     expect(view.getByText('3d ago')).toBeTruthy();
   });
 

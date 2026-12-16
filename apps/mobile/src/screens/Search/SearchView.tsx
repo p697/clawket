@@ -179,6 +179,7 @@ function SearchResultRow({
     && source !== result.sessionKey && source !== spokenTitle ? source : undefined;
   const spokenDetail = [mainLabel, spokenSource].filter(Boolean).join(' · ');
   const spokenMatch = match && match.before + match.hit + match.after;
+  const time = result.updatedAt ? relativeTime(result.updatedAt, translateRelativeTime) : undefined;
   const detail = { color: theme.colors.inkSecondary };
 
   return (
@@ -186,6 +187,7 @@ function SearchResultRow({
       testID={`search-result-${result.kind}-${result.id}`}
       accessibilityRole="button"
       accessibilityLabel={[spokenTitle, spokenDetail, spokenMatch].filter(Boolean).join(', ')}
+      accessibilityValue={time ? { text: time } : undefined}
       accessibilityHint={result.lockedReason ? t('View Pro') : undefined}
       onPress={onPress}
       style={({ pressed }) => [styles.resultRow, pressed ? themedStyles.resultPressed : null]}
@@ -238,7 +240,7 @@ function SearchResultRow({
           </View>
         ) : null}
       </View>
-      <View style={[styles.resultTail, match && styles.matchTime]}>
+      <View style={styles.resultTail}>
         {result.lockedReason ? (
           <LockKeyhole
             testID={`search-result-lock-${result.id}`}
@@ -247,9 +249,9 @@ function SearchResultRow({
             strokeWidth={1.75}
           />
         ) : null}
-        {result.updatedAt ? (
-          <Text style={[styles.resultTime, { color: theme.colors.inkTertiary }]}>
-            {relativeTime(result.updatedAt, translateRelativeTime)}
+        {time ? (
+          <Text numberOfLines={1} style={[styles.resultTime, { color: theme.colors.inkTertiary }]}>
+            {time}
           </Text>
         ) : null}
       </View>
@@ -674,7 +676,6 @@ const styles = StyleSheet.create({
   matchLead: { flexShrink: 1, maxWidth: '54%' },
   matchHit: { maxWidth: '100%', fontWeight: FontWeight.semibold },
   matchTail: { flex: 1, minWidth: 0 },
-  matchTime: { maxWidth: '32%' },
   context: { maxWidth: '48%' },
   detail: { flexShrink: 1 },
   resultTitle: {
@@ -690,6 +691,7 @@ const styles = StyleSheet.create({
   },
   resultTail: {
     alignItems: 'flex-end',
+    maxWidth: '32%',
     gap: Space.xs,
   },
   resultTime: {
