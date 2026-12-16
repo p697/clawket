@@ -104,6 +104,85 @@ it('keeps equal labels in the same order on refresh and creates only in the chos
   expect(link.api).toHaveBeenCalledExactlyOnceWith('create', { id: b.id, epoch: 8, projectId: undefined });
 });
 
+async function connectFirst(agent: Agent, inventory = [agent]) {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('prefers-reduced-motion') }));
+  const id = agent.backend;
+  await render([{ ...agent, id, project: undefined, connected: false, create: false, sessions: [], projects: [] }]);
+  link.api.mockResolvedValueOnce({ id: agent.id });
+  link.refresh.mockResolvedValueOnce({ ...link.state, agents: inventory });
+  await click('.setup .localDevices button.choice');
+  await render(inventory);
+  expect(link.api).toHaveBeenCalledExactlyOnceWith('start', { id });
+}
+
+const claude: Agent = { ...codex, backend: 'claude-code', id: 'claude-code', label: 'Claude Code', projects: [] };
+
+it.each([{ agent: claude, name: 'Claude Code' }, { agent: a, name: 'Pi · 海报' }])(
+  'lands on the first recipient and waits for an explicit start for $name',
+  async ({ agent, name }) => {
+    await connectFirst(agent);
+    expect(get('dialog')).toBeNull();
+    expect(document.activeElement?.tagName).toBe('H2');
+    expect(document.activeElement?.textContent).toBe(name);
+    const start = '.conversation .firstStep button.primary';
+    expect(get(start)?.getAttribute('aria-label')).toBe('开始新对话 · ' + name);
+    get(start)!.focus();
+    await render([agent]);
+    expect(document.activeElement).toBe(get(start));
+    const chat = { ...current.sessions[0], id: agent.id, key: 'new' };
+    link.api.mockResolvedValueOnce(chat);
+    link.refresh.mockResolvedValueOnce({ ...link.state, agents: [{ ...agent, sessions: [chat] }] });
+    await click(start);
+    expect(link.api).toHaveBeenCalledTimes(2);
+    expect(link.api).toHaveBeenLastCalledWith('create', { id: agent.id, epoch: agent.epoch, projectId: undefined });
+  },
+);
+
+it('keeps projects on first connection and lets the owner add another Agent directly', async () => {
+  await connectFirst(codex);
+  expect(get('dialog')?.textContent).toContain('印刷');
+  expect(get('dialog .changeAgent')).toBeNull();
+  await click('dialog .connectAnother');
+  expect(get('dialog')?.getAttribute('aria-label')).toBe('设备与连接');
+  expect(link.api).toHaveBeenCalledTimes(1);
+});
+
+const alternatives: Agent[] = [
+  a,
+  { ...claude, id: 'openclaw', backend: 'openclaw', label: 'OpenClaw', connected: false, create: false },
+  { ...claude, id: 'hermes', backend: 'hermes', label: 'Hermes',
+    sessions: [{ ...current.sessions[0], id: 'hermes', direct: 'main', title: '主对话' }] },
+];
+it.each(alternatives)('lets a project choice return to an alternative $backend', async (other) => {
+  await render([codex, other]);
+  await click('.composeButton');
+  const agent = Array.from(document.querySelectorAll('dialog .choice bdi')).find((el) => el.textContent === 'Codex');
+  expect(agent).toBeDefined();
+  await act(async () => agent!.closest('button')!.click());
+  expect(get('dialog')?.textContent).toContain('印刷');
+  expect(get('dialog .connectAnother')).toBeNull();
+  await click('dialog .changeAgent');
+  expect(document.querySelectorAll('dialog .choice')).toHaveLength(2);
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('keeps the picker when another Agent appears during connection', async () => {
+  await connectFirst(claude, [claude, a]);
+  expect(items()).toEqual(['Claude Code', 'Pi · 海报']);
+});
+
+it('opens existing history on the first connection', async () => {
+  await connectFirst(current);
+  expect(get('dialog')).toBeNull();
+  expect(get('#chat-title')?.textContent).toBe('出行');
+});
+
+it('offers no start for a first connection without permission to create', async () => {
+  await connectFirst({ ...claude, create: false });
+  expect(get('.firstStep button.primary, dialog')).toBeNull();
+  expect(get('.firstStep')?.textContent).toContain('请先在原应用里开始对话');
+});
+
 it('leaves the current chat alone when filtering and offers only the exact unused target', async () => {
   await render([current, a, b]);
   await click('.agentFilters [aria-label="Pi · 海报 2"]');
@@ -383,7 +462,7 @@ it('distinguishes duplicate project hints by their own conversation numbers', as
   expect(get('.entry strong')?.textContent).toBe('开门前清单 #2');
   await click('.composeButton');
   expect(projectTexts('dialog')).toEqual(['海报设计 #2开门前清单 #1', '海报设计 #1开门前清单 #2']);
-  expect(get('dialog .choice:last-child')?.textContent).toContain('筛选中');
+  expect(Array.from(document.querySelectorAll('dialog .choice')).at(-1)?.textContent).toContain('筛选中');
   expect(get('dialog')?.textContent).toContain('当前对话');
   expect(link.api).not.toHaveBeenCalled();
 });
@@ -429,6 +508,8 @@ it('requires an explicit approved project on a writable computer without a conve
   await click('.conversation .firstStep button.primary');
   expect(get('dialog')?.textContent).toContain('印刷');
   expect(get('dialog')?.textContent).not.toContain('默认目录');
+  expect(get('dialog .changeAgent, dialog .connectAnother')).toBeNull();
+  expect(get('dialog')?.textContent).not.toContain('连接其他 Agent');
   expect(link.api).not.toHaveBeenCalled();
   await click('dialog .choice');
   expect(link.api).toHaveBeenCalledExactlyOnceWith('create', { id: 'codex', epoch: 3, projectId: 'print' });

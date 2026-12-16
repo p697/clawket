@@ -159,6 +159,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
+.firstStep h2:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -2420,9 +2421,16 @@ dialog:has(.full) {
   width: 100%;
   border-radius: 12px;
 }
-.changeAgent {
+.changeAgent,
+.connectAnother {
   font-size: 14px;
   gap: 6px;
+  min-height: 44px;
+}
+.connectAnother {
+  margin-top: 6px;
+}
+.changeAgent {
   margin-bottom: 8px;
 }
 .directChoice {
@@ -2857,6 +2865,11 @@ dialog .checkAgain {
 }
 .firstStep h2 {
   overflow-wrap: anywhere;
+  padding-inline: 4px;
+  border-radius: 5px;
+}
+.firstStep .primary {
+  min-height: 44px;
 }
 .firstStep .avatar {
   width: 56px;
