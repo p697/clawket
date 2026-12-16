@@ -349,6 +349,67 @@ it.each([true, false])('shows the matching part of the visible preview without s
   expect(link.api).not.toHaveBeenCalled();
 });
 
+it.each([
+  { local: true, write: true },
+  { local: false, write: true },
+  { local: false, write: false },
+])('shows the matched project, computer or Agent only when needed, local=$local write=$write', async access => {
+  const name = '春季展览'.repeat(6) + '橘色海报';
+  const agent = {
+    ...current, projects: [], sessions: current.sessions.map((t, i) => ({
+      ...t, selected: !i, project: { id: 'internal-' + i, name: '/private/' + (i ? name : '冬季画册'), available: true },
+    })),
+  };
+  await render([agent], { ...access, machine: '南岸的电脑' });
+  expect(get('.entry .origin')).toBeNull();
+  await search('橘色海报');
+  expect(get('.entry .chatLabel')?.textContent).toBe('预算');
+  expect(get('.entry .origin')?.title).toBe(name);
+  expect(get('.entry .origin')?.textContent).toBe('…展览春季展览橘色海报');
+  expect(get('.entry .origin mark')?.textContent).toBe('橘色海报');
+  for (const [query, hit] of [['冬季画册', '冬季画册'], ['画册 codex', '画册 Codex'], ['南岸', '南岸'], ['codex', 'Codex']]) {
+    await search(query);
+    expect(get('.entry .origin mark')?.textContent).toBe(hit);
+    expect(get('.roster')?.innerHTML).not.toMatch(/private|internal-/);
+  }
+  for (const hidden of ['private', 'internal-0']) {
+    await search(hidden);
+    expect(get('.entry')).toBeNull();
+  }
+  await search('橘色海报');
+  await render([current], access);
+  expect(get('.entry')).toBeNull();
+  await search('');
+  expect(get('.entry .origin')).toBeNull();
+  expect(link.api).not.toHaveBeenCalled();
+});
+
+it('preserves the full source preference without repeating a visible match', async () => {
+  const session = { ...current.sessions[0], project: { id: 'sun', name: '日光', available: true } };
+  await render([{ ...current, sessions: [session] }], {
+    inbox: { order: 'standard', hideRuns: true, showSource: true },
+  });
+  await search('日光');
+  expect(get('.entry .origin')?.textContent).toBe('日光 · 电脑');
+  expect(get('.entry .origin mark')?.textContent).toBe('日光');
+  await search('');
+  expect(get('.entry .origin')?.textContent).toBe('日光 · 电脑');
+  expect(get('.entry mark')).toBeNull();
+});
+
+it('retains a compact result when its title, number or preview already shows the hit', async () => {
+  const session = {
+    ...current.sessions[0], title: '海报', preview: '看一下日光图',
+    project: { id: 'sun', name: '日光海报', available: true },
+  };
+  await render([{ ...current, sessions: [session, { ...session, key: 'second' }] }]);
+  for (const term of ['日光', '海报', '海报 #2', 'Codex']) {
+    await search(term);
+    expect(get('.entry mark')).not.toBeNull();
+    expect(get('.entry .origin')).toBeNull();
+  }
+});
+
 it('preserves the hidden-run recovery action for an otherwise empty Codex list', async () => {
   const run = { ...current.sessions[0], title: '[OpenClaw conversation] 归档' };
   await render([{ ...codex, sessions: [run] }, a]);

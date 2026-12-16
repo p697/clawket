@@ -409,6 +409,21 @@ function Home({
     lines.set(t, line);
     return line;
   }
+  // Match only the display fields of this visible thread. Return the part
+  // the list can show when the usual source line is switched off.
+  function sourceHit(t: Thread, query: string) {
+    if (!query || secondary(t)) return;
+    const agent = lookup(t);
+    const project = projectFor(t)?.label || projectBasename(t.project?.name);
+    const fields = [listTitle(t, agent), project, names[agent.backend], agent.machine || hostName];
+    const field = fields.find((name) => name?.toLowerCase().includes(query));
+    if (field) return field;
+    // Existing searches can span two adjacent fields.
+    const combined = fields.join(' ');
+    if (combined.toLowerCase().includes(query)) return combined;
+    const contact = contacts.get(t.id);
+    if (contact && contactMatch(query, agent, contact)) return contact.label;
+  }
   function textMatch(t: Thread, query: string) {
     if (!query) return true;
     const agent = lookup(t);
@@ -416,13 +431,7 @@ function Home({
     if (numberedLabel(title, labels.get(t)?.ordinal).toLowerCase().includes(query)) return true;
     if (t.openClawName && (t.openClawName.toLowerCase().includes(query) || names.openclaw.toLowerCase() === query))
       return true;
-    if (!secondary(t)) {
-      const projectLabel = projectFor(t)?.label || projectBasename(t.project?.name);
-      const fields = [title, projectLabel, names[agent.backend], agent.machine || hostName];
-      if (fields.join(' ').toLowerCase().includes(query) || contactMatch(query, agent, contacts.get(t.id)))
-        return true;
-    }
-    return !!matchingLine(previewFor(t), query);
+    return !!sourceHit(t, query) || !!matchingLine(previewFor(t), query);
   }
   const choices = useMemo(() => newChatChoices(rostered), [rostered]);
   const creationTargets = direct.length + choices.length + availableGateways.length;
@@ -1263,11 +1272,11 @@ function Home({
                   write={local || data.write}
                   pinned={pinned(t)}
                   unread={unread(t)}
+                  sourceHit={sourceHit(t, query)}
                   source={[
                     recipientHint(t, query),
-                    options.showSource
-                      ? [source, agent.machine && item ? '' : agent.machine || hostName].filter(Boolean).join(' · ')
-                      : query && item?.ordinal && item.label.toLowerCase().includes(query) ? item.label : undefined
+                    options.showSource &&
+                      [source, agent.machine && item ? '' : agent.machine || hostName].filter(Boolean).join(' · ')
                   ].filter(Boolean).join(' · ')}
                   open={() => go(t)}
                 />

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { RecipientLabel } from '../../mobile/src/chat/recipientLabels';
+import { numberedLabel, type RecipientLabel } from '../../mobile/src/chat/recipientLabels';
 import { literalMatches } from '../../mobile/src/chat/text-matches';
 import { ChevronLeft, ChevronRight, CloudOff, LockKeyhole, Pin, X } from 'lucide-react';
 import { Avatar, ChatTitle } from './conversation';
@@ -180,6 +180,7 @@ export function InboxEntry({
   pinned,
   unread,
   source,
+  sourceHit,
   open,
 }: {
   thread: Thread;
@@ -195,6 +196,7 @@ export function InboxEntry({
   pinned: boolean;
   unread: boolean;
   source?: string;
+  sourceHit?: string;
   open: () => void;
 }) {
   const title = listTitle(t, agent);
@@ -209,6 +211,11 @@ export function InboxEntry({
   } = preview;
   const match = matchingLine(preview, query);
   const extra = draft && match !== draft ? match : undefined;
+  const reveal = sourceHit && !match && !numberMatch &&
+    ![numberedLabel(title, recipient?.ordinal), context, status, source].some((text) =>
+      text?.toLowerCase().includes(query),
+    );
+  const origin = [source, reveal && sourceHit].filter(Boolean).join(' · ');
   const snippet = (text: string) => {
     if (!query || !text) return text;
     const line = text.replace(/\s+/g, ' ');
@@ -236,9 +243,9 @@ export function InboxEntry({
             <time>{clock(t.updated)}</time>
           )}
         </span>
-        {source && (
-          <small className="origin" title={source}>
-            <Highlight match={query}>{source}</Highlight>
+        {origin && (
+          <small className="origin" title={origin}>
+            {snippet(origin)}
           </small>
         )}
         <span className="line preview">
