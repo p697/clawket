@@ -5,6 +5,8 @@ import { CONNECTION_STATUS_FLOATING_CLEARANCE } from '../../components/ui/Connec
 import type { SearchResult, SearchSection } from './model';
 import { SearchView, type SearchViewProps } from './SearchView';
 
+let mockWindow = { width: 390, fontScale: 1 };
+
 const lightColors = {
   canvas: '#FFFFFF',
   canvasGrouped: '#F5F5F7',
@@ -61,6 +63,7 @@ jest.mock('react-native', () => {
   );
   return {
     Platform: { OS: 'ios', select: (options: Record<string, unknown>) => options.ios ?? options.default },
+    useWindowDimensions: () => mockWindow,
     Pressable: host('Pressable'),
     ScrollView: host('ScrollView'),
     StyleSheet: {
@@ -232,6 +235,7 @@ describe('SearchView', () => {
   let consoleErrorSpy: jest.SpyInstance;
 
   beforeEach(() => {
+    mockWindow = { width: 390, fontScale: 1 };
     mockTheme = { scheme: 'light', colors: lightColors };
     consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation((message?: unknown) => {
       if (typeof message === 'string' && message.includes('react-test-renderer is deprecated')) return;
@@ -358,6 +362,32 @@ describe('SearchView', () => {
     view.rerender(tree(true));
     expect(view.getByTestId('search-result-session-note').props.accessibilityLabel).toBe('Kyoto');
     expect(view.queryByText('Draft · Guide')).toBeNull();
+  });
+
+  it('gives namesakes their full row when the font is large for the window', () => {
+    const data = props({
+      query: 'Weekend',
+      sections: [{ kind: 'sessions', results: [
+        result('session', { id: 'market', title: 'Weekend market', subtitle: 'OpenClaw',
+          agentName: 'Aoi', agentNumber: 2, updatedAt: Date.now() }),
+      ] }],
+    });
+    mockWindow = { width: 320, fontScale: 1.35 };
+    const view = render(<SearchView {...data} />);
+    const row = () => view.getByTestId('search-result-session-market');
+    const timeContainer = () => {
+      let parent = view.getByText('just now').parent;
+      while (parent && typeof parent.type !== 'string') parent = parent.parent;
+      return flattenStyle(parent?.props.style);
+    };
+    expect(row().props.accessibilityLabel).toBe('Weekend market, Aoi #2, OpenClaw');
+    expect(row().props.accessibilityValue).toEqual({ text: 'just now' });
+    expect(timeContainer().flexDirection).toBe('row');
+    expect(timeContainer().maxWidth).toBeUndefined();
+    mockWindow = { width: 568, fontScale: 1.35 };
+    view.rerender(<SearchView {...data} />);
+    expect(timeContainer().maxWidth).toBe('32%');
+    expect(view.getByText('#2').props.numberOfLines).toBe(1);
   });
 
   it('titles scheduled and untitled sessions like the Session Panel and localizes result times', () => {

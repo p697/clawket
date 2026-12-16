@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import {
@@ -139,13 +140,22 @@ function displaySessionTitle(result: SearchResult, t: (key: string, options?: Re
   return name ? t('Scheduled task: {{name}}', { name }) : t('Scheduled task');
 }
 
+// Give the title and Agent the full row on a compact display at large
+// text sizes. Subscribe once for the list.
+function useStackedTime() {
+  const { width, fontScale } = useWindowDimensions();
+  return width < 320 * fontScale;
+}
+
 function SearchResultRow({
   result,
   query,
+  stackTime,
   onPress,
 }: Readonly<{
   result: SearchResult;
   query: string;
+  stackTime: boolean;
   onPress: () => void;
 }>): React.JSX.Element {
   const { t } = useTranslation('common');
@@ -181,6 +191,23 @@ function SearchResultRow({
   const spokenMatch = match && match.before + match.hit + match.after;
   const time = result.updatedAt ? relativeTime(result.updatedAt, translateRelativeTime) : undefined;
   const detail = { color: theme.colors.inkSecondary };
+  const tail = result.lockedReason || time ? (
+    <View style={stackTime ? styles.timeBelow : styles.resultTail}>
+      {result.lockedReason ? (
+        <LockKeyhole
+          testID={`search-result-lock-${result.id}`}
+          size={IconSize.sm}
+          color={theme.colors.inkSecondary}
+          strokeWidth={1.75}
+        />
+      ) : null}
+      {time ? (
+        <Text numberOfLines={1} style={[styles.resultTime, { color: theme.colors.inkTertiary }]}>
+          {time}
+        </Text>
+      ) : null}
+    </View>
+  ) : null;
 
   return (
     <Pressable
@@ -239,22 +266,9 @@ function SearchResultRow({
               style={[styles.resultSubtitle, styles.matchTail, detail]} /> : null}
           </View>
         ) : null}
+        {stackTime && tail}
       </View>
-      <View style={styles.resultTail}>
-        {result.lockedReason ? (
-          <LockKeyhole
-            testID={`search-result-lock-${result.id}`}
-            size={IconSize.sm}
-            color={theme.colors.inkSecondary}
-            strokeWidth={1.75}
-          />
-        ) : null}
-        {time ? (
-          <Text numberOfLines={1} style={[styles.resultTime, { color: theme.colors.inkTertiary }]}>
-            {time}
-          </Text>
-        ) : null}
-      </View>
+      {!stackTime && tail}
     </Pressable>
   );
 }
@@ -274,6 +288,7 @@ function SearchSections({
   query,
   onSelectResult,
 }: Pick<SearchViewProps, 'sections' | 'query' | 'onSelectResult'>): React.JSX.Element {
+  const stackTime = useStackedTime();
   const { t } = useTranslation('common');
   const { theme } = useAppTheme();
   return (
@@ -287,6 +302,7 @@ function SearchSections({
             <SearchResultRow
               key={result.id}
               result={result}
+              stackTime={stackTime}
               query={query}
               onPress={() => onSelectResult(result)}
             />
@@ -348,6 +364,7 @@ function FavoritesBrowse({
   const { theme } = useAppTheme();
   const themedStyles = useMemo(() => createThemedStyles(theme.colors), [theme.colors]);
   const [expanded, setExpanded] = useState(false);
+  const stackTime = useStackedTime();
   const visible = expanded ? favorites : favorites.slice(0, SEARCH_FAVORITES_PREVIEW_LIMIT);
   return (
     <View testID="search-favorites" style={styles.section}>
@@ -358,6 +375,7 @@ function FavoritesBrowse({
         <SearchResultRow
           key={favorite.id}
           result={favorite}
+          stackTime={stackTime}
           query=""
           onPress={() => onSelectResult(favorite)}
         />
@@ -694,7 +712,9 @@ const styles = StyleSheet.create({
     maxWidth: '32%',
     gap: Space.xs,
   },
+  timeBelow: { flexDirection: 'row', alignItems: 'center', gap: Space.xs },
   resultTime: {
+    flexShrink: 1,
     fontSize: FontSize.caption,
     lineHeight: LineHeight.caption,
     fontWeight: FontWeight.regular,
