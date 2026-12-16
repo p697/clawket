@@ -1330,7 +1330,8 @@ describe('ThreadView', () => {
     const props = createProps({ messages: [held, image], sendFailure: 'Message too large to send' });
     const view = render(<ThreadView {...props} />);
     expect(view.getByTestId('thread-screen-send-error')).toBeTruthy();
-    expect(view.getByText('Not sent · tap to review')).toBeTruthy();
+    expect(view.getByText('Not sent')).toBeTruthy();
+    expect(view.queryByText('Not sent · tap to review')).toBeNull();
     expect(view.queryByTestId('thread-unconfirmed-held')).toBeNull();
     expect(view.getByTestId('thread-meta-image-status', { includeHiddenElements: true }).props.accessible).toBe(false);
     expect(view.queryByTestId('thread-bubble-image')).toBeNull();
@@ -1339,6 +1340,16 @@ describe('ThreadView', () => {
     expect(props.onOpenAttachments).not.toHaveBeenCalled();
     fireEvent.press(view.getByLabelText('Photo 1 of 1'));
     expect(props.onOpenAttachments).toHaveBeenCalledWith(image, 0);
+    const queue = { canSendNow: true, onSendNow: jest.fn(), onEdit: jest.fn(), onRemove: jest.fn() };
+    view.rerender(<ThreadView {...props} sendFailure="Message not sent. Check your connection."
+      heldFailureId={held.id} onDismissSendFailure={jest.fn()}
+      messageActions={{ onCopy: jest.fn(), onToggleFavorite: jest.fn(), onShare: jest.fn() }} queuedMessageActions={queue} />);
+    expect(view.getByTestId('thread-held-held')).toHaveTextContent('Not sent · tap to review');
+    expect(view.getByTestId('thread-unconfirmed-image').props.accessibilityState.expanded).toBe(true);
+    fireEvent.press(view.getByTestId('thread-screen-send-error-action'));
+    expect(view.getByTestId('thread-message-actions').props.message.id).toBe(held.id);
+    expect(queue.onSendNow).not.toHaveBeenCalled();
+    expect(props.onChangeInput).not.toHaveBeenCalled();
     expect(props.onSend).not.toHaveBeenCalled();
   });
 
