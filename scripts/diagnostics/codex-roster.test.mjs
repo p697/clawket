@@ -109,7 +109,8 @@ test('wrong authenticated identity aborts further reads and a stalled read has a
     assert.deepEqual(methods, ['connect']);
   });
   await server(frame => base(frame), async config => {
-    const report = await diagnose(config, { timeoutMs: 20, overallMs: 100 });
+    // The limit also covers connecting, so leave room for a slow runner.
+    const report = await diagnose(config, { timeoutMs: 500, overallMs: 5_000 });
     assert.equal(report.checks.find(check => check.step === 'catalog_sync').reason, 'request_timeout');
   });
 });
