@@ -6,14 +6,14 @@ The rule lives in the root `AGENTS.md` (Branch and Worktree Rule). This page hol
 
 - **Primary checkout**: the directory that holds `.git`. It stays on a clean `main`; the owner's launchd Bridge service runs its `apps/bridge-cli/dist`.
 - **Worktree root**: `git config clawket.worktreeRoot <absolute path>` in the primary checkout (repository-local, shared by all worktrees). `CLAWKET_WORKTREE_ROOT` overrides it; without either, the root is a `<checkout>-worktrees` directory beside the primary checkout. The script refuses roots inside the primary checkout (its Metro, Jest and document checks would scan nested copies) and temporary directories (a restart clears them).
-- **Owner's Mac**: `/Volumes/Lucy-SSD/clawket-worktrees`. The internal disk cannot hold per-worktree dependencies: a fresh `npm ci` takes about 1.5 GiB, and generated `android/` and `ios/` projects add several GiB once built.
+- **Owner's Mac**: the default root beside the checkout, or `/Volumes/Lucy-SSD/clawket-worktrees` through `clawket.worktreeRoot` while that disk is attached. Finish worktrees promptly on the internal disk: a fresh `npm ci` takes about 1.5 GiB, and generated `android/` and `ios/` projects add several GiB once built.
 - A worktree is `<root>/<branch with / replaced by ->`. iOS DerivedData for it goes to `<root>/.derived-data/<worktree>`; `paths derived-data` prints the path, and `finish`/`remove` delete it.
 
 ## Task lifecycle
 
 ```bash
 node scripts/worktree.mjs create claude/pairing-copy   # branch from fresh origin/main; prints the path
-cd /Volumes/Lucy-SSD/clawket-worktrees/claude-pairing-copy
+cd <printed path>
 # edit, run the narrowest checks, commit
 git push -u origin claude/pairing-copy
 gh pr create --base main --fill
@@ -24,7 +24,7 @@ node scripts/worktree.mjs finish                        # fast-forward main, rem
 ```
 
 - `create` links the local files below and runs `npm ci`. Pass `--no-install` for documentation-only work; `bootstrap` later re-links and installs. An existing local or remote branch is attached instead of recreated.
-- When `main` moves under an open PR: `git fetch origin && git rebase origin/main && git push --force-with-lease` (or `gh pr update-branch`), then wait for the checks again. Claude desktop worktree sessions may use the app's base-branch sync instead. Most PRs add an entry at the top of `docs/3.0/PROGRESS.md` and often a HUMAN TODO row, so each merge leaves the other open PRs conflicting there: keep both sides, with the entry that merges last on top.
+- When `main` moves under an open PR: `git fetch origin && git merge origin/main && git push` (or `gh pr update-branch`), then wait for the checks again. Claude desktop worktree sessions may use the app's base-branch sync instead. Most PRs add an entry at the top of `docs/3.0/PROGRESS.md` and often a HUMAN TODO row, so each merge leaves the other open PRs conflicting there: keep both sides, with the entry that merges last on top.
 - Wait for checks in the same turn with `gh pr checks <number> --watch` (in the background while other work continues), then merge once `gh pr view <number> --json mergeStateStatus` reports `CLEAN`. Notifications cannot replace this. The Claude desktop PR monitor is off by default, reports only failures, conflicts and review comments (never success), and its cached status can lag GitHub. The repository has no auto-merge or merge queue. The required gate usually takes a few minutes, and the Windows and macOS Bridge jobs run only when a change can affect the desktop Bridge. A red required check is fixed in the same branch; never merge around it.
 - Do not use `gh pr merge --delete-branch`: it tries to check out `main` inside the task worktree, which git refuses because the primary checkout holds `main`. `finish` deletes the local branch after confirming the PR merged at the local head; GitHub deletes the remote branch.
 - `finish` deletes the directory it runs in; continue from the primary checkout path it prints.

@@ -3,7 +3,10 @@ import test from 'node:test';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isGitSymlinkPlaceholder, readAgentDocRecords, shouldScanAgentDirectory, validateAgentDocRecords } from './check-agent-docs.mjs';
+import {
+  isGitSymlinkPlaceholder, MAX_INSTRUCTION_BYTES, readAgentDocRecords, shouldScanAgentDirectory,
+  validateAgentDocRecords, validateRuleTopics,
+} from './check-agent-docs.mjs';
 
 test('discovers authored native app instructions while excluding generated projects and Swift dependencies', () => {
   for (const path of ['apps/ios', 'apps/android', 'apps/mobile/modules/capture/ios', 'packages/apple/Sources']) {
@@ -43,7 +46,6 @@ test('Windows placeholders require both the tracked symlink mode and exact targe
 const rootContent = [
   '# Overview',
   '`AGENTS.md` is the only authored instruction source in each directory.',
-  '## CLI Lifecycle Rule',
 ].join('\n');
 
 const mobileContent = [
@@ -91,11 +93,25 @@ test('rejects obsolete release documentation', () => {
   assert.match(validateAgentDocRecords(records).join('\n'), /removed currentAnnouncement/);
 });
 
-test('rejects duplicated lifecycle instructions', () => {
+test('rejects instructions that Codex would cut', () => {
   const records = validRecords();
-  records[0] = {
-    ...records[0],
-    content: `${records[0].content}\n## CLI Lifecycle Rule`,
+  records[1] = { ...records[1], content: records[1].content + 'x'.repeat(MAX_INSTRUCTION_BYTES) };
+  assert.match(validateAgentDocRecords(records).join('\n'), /apps\/mobile\/AGENTS.md: \d+ bytes/);
+});
+
+test('rejects unlisted, missing, empty, duplicated and broken rule topics', () => {
+  const record = {
+    agentPath: 'AGENTS.md',
+    content: '[relay](docs/rules/relay.md) [gone](docs/rules/gone.md)\n## CLI Lifecycle Rule',
+    topics: [
+      { path: 'docs/rules/relay.md', content: '# Relay\n## CLI Lifecycle Rule', brokenLinks: ['../missing.md'] },
+      { path: 'docs/rules/new.md', content: '' },
+    ],
   };
-  assert.match(validateAgentDocRecords(records).join('\n'), /2 CLI Lifecycle Rule headings/);
+  const failures = validateRuleTopics(record).join('\n');
+  assert.match(failures, /new.md is not listed/);
+  assert.match(failures, /gone.md does not exist/);
+  assert.match(failures, /new.md is empty/);
+  assert.match(failures, /"## CLI Lifecycle Rule" is in both AGENTS.md and docs\/rules\/relay.md/);
+  assert.match(failures, /relay.md links to missing ..\/missing.md/);
 });
