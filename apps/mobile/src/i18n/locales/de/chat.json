@@ -200,6 +200,8 @@
   "Message not sent. Check your connection.": "Nachricht nicht gesendet. Prüfe die Verbindung.",
   "Review message": "Nachricht prüfen",
   "This conversation is in use on your computer. Send again when it is idle there.": "Diese Unterhaltung wird gerade auf deinem Computer verwendet. Sende erneut, sobald sie dort frei ist.",
+  "The settings of this conversation could not be confirmed. Continue it on your computer first, then send again.": "Die Einstellungen dieser Unterhaltung konnten nicht bestätigt werden. Setze sie zuerst auf deinem Computer fort und sende dann erneut.",
+  "This older conversation needs a newer Node.js. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.": "Diese ältere Unterhaltung benötigt ein neueres Node.js. Aktualisiere Node.js auf deinem Computer auf 22.15 oder neuer, starte Clawket dort neu und sende dann erneut.",
   "A task may still be running in this conversation. Continue it on your computer.": "In dieser Unterhaltung läuft möglicherweise noch eine Aufgabe. Setze sie auf deinem Computer fort.",
   "The Agent did not start in this folder. If your computer is asking for access to the folder, allow it there, then send again.": "Der Agent konnte in diesem Ordner nicht starten. Falls dein Computer nach Zugriff auf den Ordner fragt, erlaube ihn dort und sende dann erneut.",
   "The Agent did not start. Check its sign-in on your computer.": "Der Agent konnte nicht starten. Prüfe seine Anmeldung auf deinem Computer.",

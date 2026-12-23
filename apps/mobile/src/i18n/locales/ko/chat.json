@@ -200,6 +200,8 @@
   "Message not sent. Check your connection.": "메시지를 보내지 못했어요. 연결을 확인해 주세요.",
   "Review message": "메시지 확인",
   "This conversation is in use on your computer. Send again when it is idle there.": "이 대화는 컴퓨터에서 사용 중입니다. 사용이 끝나면 다시 보내 주세요.",
+  "The settings of this conversation could not be confirmed. Continue it on your computer first, then send again.": "이 대화의 설정을 확인할 수 없습니다. 먼저 컴퓨터에서 대화를 이어간 다음 다시 보내 주세요.",
+  "This older conversation needs a newer Node.js. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.": "이 오래된 대화에는 최신 Node.js가 필요합니다. 컴퓨터에서 Node.js를 22.15 이상으로 업데이트하고 Clawket을 다시 시작한 다음 다시 보내 주세요.",
   "A task may still be running in this conversation. Continue it on your computer.": "이 대화에서 작업이 아직 실행 중일 수 있습니다. 컴퓨터에서 계속해 주세요.",
   "The Agent did not start in this folder. If your computer is asking for access to the folder, allow it there, then send again.": "이 폴더에서 에이전트를 시작하지 못했습니다. 컴퓨터가 폴더 접근 허용을 묻고 있다면 허용한 뒤 다시 보내 주세요.",
   "The Agent did not start. Check its sign-in on your computer.": "에이전트를 시작하지 못했습니다. 컴퓨터에서 로그인 상태를 확인해 주세요.",

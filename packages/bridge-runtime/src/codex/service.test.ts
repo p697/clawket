@@ -755,14 +755,15 @@ describe('Codex owned sessions', () => {
     expect(mock.request).toHaveBeenCalledWith('thread/resume', expect.objectContaining({ threadId, permissions, approvalPolicy, serviceTier: 'priority' }));
     expect(mock.request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(2);
   });
-  it.each(['unknown-profile', 'unknown-version', 'managed-rejection', 'mismatched-result'])('never silently dispatches under a global permission fallback: %s', async reason => {
+  it.each(['unknown-profile', 'below-lock-version', 'managed-rejection', 'mismatched-result'])('never silently dispatches under a global permission fallback: %s', async reason => {
     await start(); notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
     await service.stop(); service = new CodexService({ project, directory: join(root, 'state') });
-    (service as any).desktop.connect = async () => { throw new DesktopIpcError('uncertain', 'Broker unavailable', 'broker-unavailable'); };
+    // An older native is only reached through an explicit no-owner answer.
+    if (reason !== 'below-lock-version') (service as any).desktop.connect = async () => { throw new DesktopIpcError('uncertain', 'Broker unavailable', 'broker-unavailable'); };
     mock.request.mockClear();
-    const permissions = { resume: { permissions: ':read-only', approvalPolicy: 'on-request', approvalsReviewer: 'user' }, expected: { permissions: ':read-only', approvalPolicy: 'on-request', approvalsReviewer: 'user' }, ...(reason === 'unknown-version' ? { anonymous: true } : {}) };
+    const permissions = { resume: { permissions: ':read-only', approvalPolicy: 'on-request', approvalsReviewer: 'user' }, expected: { permissions: ':read-only', approvalPolicy: 'on-request', approvalsReviewer: 'user' }, ...(reason === 'below-lock-version' ? { anonymous: true } : {}) };
     mock.resumeSpeed.mockResolvedValue({ kind: 'native', serviceTier: null, ...(reason === 'unknown-profile' ? {} : { permissions }) });
-    if (reason === 'unknown-version') mock.instances.at(-1).nativeVersion = '0.999.0';
+    if (reason === 'below-lock-version') mock.instances.at(-1).nativeVersion = '0.157.0';
     const original = mock.request.getMockImplementation()!;
     mock.request.mockImplementation(async (method, params) => {
       if (method === 'thread/resume' && reason === 'managed-rejection') throw new Error('Managed profile restriction');
@@ -3638,6 +3639,37 @@ describe('Codex continuation through the native writer lock, without a Desktop b
     expect(sent.runId).toEqual(expect.any(String));
     expect(mock.request).toHaveBeenCalledWith('turn/start', expect.objectContaining({ threadId }));
     expect(updates.filter(u => u.type === 'session_info_update').at(-1).session).not.toHaveProperty('continuationBlockedReason');
+  });
+  it.each(['workspace', 'full-access'] as const)('restores anonymous %s permissions on a newer native only when its answer matches', async mode => {
+    await restart('0.180.0-alpha.5', true);
+    const { sandboxPolicy, ...policy } = permissionPatch(mode, project), sandbox = mode === 'workspace' ? 'workspace-write' : 'danger-full-access';
+    mock.resumeSpeed.mockResolvedValue({ kind: 'native', serviceTier: null, permissions: { resume: { ...policy, sandbox }, expected: { ...policy, sandboxPolicy }, anonymous: true } });
+    settings = { ...settings, ...permissionPatch('read-only', project), activePermissionProfile: null };
+    const original = mock.request.getMockImplementation()!; let honored = false;
+    mock.request.mockImplementation(async (method, params) => {
+      if (method === 'thread/resume' && honored) settings = { ...settings, ...policy, sandboxPolicy } as typeof settings;
+      return original(method, params);
+    });
+    const record = (service as any).records[0];
+    await expect(request('chat.send', { sessionKey: key, text: 'continue', idempotencyKey: 'mismatch' })).rejects.toThrow('did not restore the conversation permissions');
+    expect(mock.request).toHaveBeenCalledWith('thread/resume', expect.objectContaining({ threadId, sandbox, approvalPolicy: policy.approvalPolicy }));
+    expect(record.permissionsUnconfirmed).toBe(true);
+    expect(await request('chat.promptStatus', { sessionKey: key, idempotencyKey: 'mismatch' })).toEqual({ status: 'unknown' });
+    expect(mock.request.mock.calls.some(([method]) => method === 'turn/start')).toBe(false);
+    honored = true; delete record.permissionsUnconfirmed; (service as any).loaded.clear();
+    const sent = await request('chat.send', { sessionKey: key, text: 'continue', idempotencyKey: 'matched' });
+    await Promise.resolve();
+    expect(sent.runId).toEqual(expect.any(String));
+    expect(record.permissionsUnconfirmed).toBeUndefined();
+    expect(mock.request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1);
+  });
+  it('names the Node.js update when a compressed conversation cannot be read, before native is asked to load it', async () => {
+    await restart('0.180.0-alpha.5', true);
+    mock.resumeSpeed.mockResolvedValue({ kind: 'unknown', needsNewerNode: true });
+    await expect(request('chat.send', { sessionKey: key, text: 'continue', idempotencyKey: 'old-node' }))
+      .rejects.toThrow('This older conversation is stored compressed. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.');
+    expect(mock.request.mock.calls.some(([method]) => method === 'thread/resume' || method === 'turn/start')).toBe(false);
+    expect((service as any).records[0].permissionsUnconfirmed).toBeUndefined();
   });
   it('keeps the permissions guard when it cannot tell whether native applied a choice', async () => {
     await restart('0.171.0-alpha.13', true);

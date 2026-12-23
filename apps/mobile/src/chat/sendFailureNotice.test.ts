@@ -11,6 +11,8 @@ describe('localizeSendFailure', () => {
     ['A native task may still be running. Continue it on your computer.', 'A task may still be running'],
     ['Claude Code did not start in this folder. If your Mac is asking whether it may access the folder, allow it on the computer, then send again.', 'asking for access to the folder'],
     ['Claude Code could not initialize. Check native authentication and configuration.', 'Check its sign-in'],
+    ['The previous speed setting cannot be verified safely. Open this conversation on your computer before continuing.', 'could not be confirmed'],
+    ['This older conversation is stored compressed. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.', 'Update Node.js on your computer'],
     ['Codex Desktop is unavailable. Open it on your computer to continue this conversation.', 'Update Clawket on your computer'],
   ])('names the reason for %s', (details, expected) => {
     const text = localizeSendFailure(details, t);

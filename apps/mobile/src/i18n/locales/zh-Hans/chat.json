@@ -200,6 +200,8 @@
   "Message not sent. Check your connection.": "消息未发送，请检查连接。",
   "Review message": "查看消息",
   "This conversation is in use on your computer. Send again when it is idle there.": "这条对话正在电脑上使用，等它空闲后再发送。",
+  "The settings of this conversation could not be confirmed. Continue it on your computer first, then send again.": "无法确认这条对话的设置。请先在电脑上继续它，再发送。",
+  "This older conversation needs a newer Node.js. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.": "这条较早的对话需要更新的 Node.js。请在电脑上把 Node.js 更新到 22.15 或更高版本，重启 Clawket 后再发送。",
   "A task may still be running in this conversation. Continue it on your computer.": "这条对话可能还有任务在运行，请在电脑上继续。",
   "The Agent did not start in this folder. If your computer is asking for access to the folder, allow it there, then send again.": "Agent 没能在这个文件夹启动。如果电脑正在询问是否允许访问该文件夹，请在电脑上允许后再发送。",
   "The Agent did not start. Check its sign-in on your computer.": "Agent 没能启动，请在电脑上检查它的登录状态。",

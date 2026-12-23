@@ -200,6 +200,8 @@
   "Message not sent. Check your connection.": "Mesaj gönderilmedi. Bağlantınızı kontrol edin.",
   "Review message": "Mesajı incele",
   "This conversation is in use on your computer. Send again when it is idle there.": "Bu sohbet şu anda bilgisayarınızda kullanılıyor. Orada boşa çıkınca yeniden gönderin.",
+  "The settings of this conversation could not be confirmed. Continue it on your computer first, then send again.": "Bu sohbetin ayarları doğrulanamadı. Önce bilgisayarınızda sohbete devam edin, sonra yeniden gönderin.",
+  "This older conversation needs a newer Node.js. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.": "Bu eski sohbet için daha yeni bir Node.js gerekiyor. Bilgisayarınızda Node.js’i 22.15 veya sonraki bir sürüme güncelleyin, orada Clawket’i yeniden başlatın, sonra yeniden gönderin.",
   "A task may still be running in this conversation. Continue it on your computer.": "Bu sohbette hâlâ çalışan bir görev olabilir. Bilgisayarınızda devam edin.",
   "The Agent did not start in this folder. If your computer is asking for access to the folder, allow it there, then send again.": "Agent bu klasörde başlatılamadı. Bilgisayarınız klasöre erişim izni istiyorsa orada izin verin, sonra yeniden gönderin.",
   "The Agent did not start. Check its sign-in on your computer.": "Agent başlatılamadı. Bilgisayarınızda oturumunu kontrol edin.",
