@@ -2,6 +2,12 @@
 
 This package is the platform-neutral contract between Clawket UI and backend adapters.
 
+Read the matching file before changing an area, and record new detail there.
+
+| Before changing | Read |
+|---|---|
+| Pi, Codex or Claude Code fields, queues, receipts, catalog sync, artifacts, session activity | [`docs/rules/negotiated-capabilities.md`](docs/rules/negotiated-capabilities.md) |
+
 `ModelInfo.resolvedModel` is optional native evidence for an alias’s concrete model; display/search it without replacing the selectable `id` or guessing a version when absent.
 
 `ModelInfo.sortOrder` is optional backend recommendation order within a provider (lower first). Missing order retains legacy alphabetical presentation; consumers must not infer model age from names.
@@ -46,44 +52,3 @@ Hermes per-job model selection is declared in the product matrix but downgraded 
 `sessionFiles` is an optional runtime-negotiated capability with opaque file IDs and bounded offset-based reads. It is separate from Agent configuration `files`; older peers must leave it unavailable.
 
 `ChatMessage.attribution` optionally supplies channel/account/conversation/message/thread facts and a sender's ID, name, username, avatar and kind. These are display facts, independent of backend, transport, model role and authorization. `sentLocally` is cache-only provenance, never accepted from a wire message or inferred from owner flags. Missing fields preserve older direct-chat contracts; mock histories clone attribution independently.
-
-Pi is an explicit backend using ordinary sessions and per-session model selection. Optional `agentQuestions` / `questions` and question updates describe extension select/confirm/input/editor interactions, independently of `execApproval`. Optional `sessionBranch` and `createSession(..., { fromSession })` permit continuing native read-only history as a new owned session. Missing refinements remain unavailable.
-
-Structured question fields may opt into `multiSelect: true`. Omission remains single-select. Answer arrays contain selected labels or an explicit custom answer; adapters retain the native question identity separately and must not infer an answer from dismissal or a default selection.
-
-Codex is an independent backend with an optional runtime-negotiated `projects` capability. `ProjectDescriptor` provides an opaque ID and display path; `SessionDescriptor.canContinue` explicitly opts native sessions into original-thread continuation. Absence retains read-only behavior. Structured `form` questions group native IDs, options/descriptions and optional custom answers in one response, separate from approvals. `ModelInfo.reasoningLevels` optionally carries the native model-specific levels; missing metadata preserves existing adapters. Execution approvals may describe command/file/network/permission categories and a reason, with the same exact-request decision contract; category is display metadata, never authorization.
-
-Optional `AgentDescriptor.entryMode: sessions` declares that an Agent has no privileged main chat. Its empty `mainSessionKey` is a navigation entry only, never a backend conversation ID. Consumers must choose/restore a real session before chat operations; Agents without this refinement keep their existing main-session behavior.
-
-`SessionDescriptor.continuationBlockedReason` optionally explains `in_use`, `ownership_unknown`, or `project_unavailable` when original-session input is blocked. Cache it with `canContinue`; it never authorizes takeover, branching or filesystem creation. Missing metadata retains legacy behavior.
-
-Optional `sessionQueue` needs positive runtime negotiation and `canQueue: true` on an unarchived native conversation with `canContinue: false` and `continuationBlockedReason: in_use`. Retire the flag with that reason. Explicit text-only `queuePrompt` and read-only `getQueueReceipt` report native queue acceptance independently of prompt receipts and run events. Never auto-queue a failed send or replay an unknown submission.
-
-Optional `continuationHolderApp` names the desktop app holding an `in_use` conversation when the backend may ask that app to quit (`isSessionHolderAppName`: one short line). It travels with its reason: a reason without it, or `canContinue: true`, retires it. Only an explicit `releaseSessionHolder` request, gated by the runtime-negotiated `sessionHolderRelease` capability and sent after the user confirmed the consequence, acts on it. Expected refusals are results (`busy`, `not_quittable`, `did_not_quit`), not errors.
-
-`SessionDescriptor.attention: input` distinguishes an unanswered Agent question from execution consent. It is display state only; answering remains governed by the exact native request and existing question/approval capabilities.
-
-`SkillsOperations.status` accepts optional session context for project-specific discovery. Existing Agent/global skill backends may ignore it; it never authorizes arbitrary directory input.
-
-Optional `fastMode`, `sessionPermissions` and `sessionArchive` are runtime-negotiated Codex refinements. Optional `fastMode.options/current` describe the native speed choices and confirmed selection. Offer `setUltrafastMode` only for a session advertising that option. Settings resolve with authoritative native state; `permissions.mode: custom | null` never authorizes a default override. `unencryptedTransport` is local transport evidence for the permission UI, not a server security claim. Archive is reversible through `archiveSession(key, false)` and `listArchivedSessions`; it must retain native IDs/history and remain absent on older peers.
-
-`AdapterError.recoveryAction: confirm_permissions` is an optional adapter classification for a verified rejection before prompt dispatch, never a generic server failure or unknown receipt. It pauses sending for explicit permission review without replaying the input. Optional `permissions.requiresConfirmation` retains an unresolved native permission restore across reconnects. A current readable mode is not confirmation; clients keep Send blocked until an explicit permission selection returns verified state with the flag cleared.
-
-Optional `promptStatus` and `getPromptStatus` negotiate read-only receipt lookup. `recorded` identifies a durable Bridge receipt and run ID, not native dispatch, running or completion. `unknown` is not a rejection; neither result authorizes resending. Only exact native message identity reconciles an uncertain bubble. Missing capability preserves older peers.
-
-Optional `validatePrompt` is synchronous local validation of the prepared prompt, with no networking or side effects. Only `LocalSendRejectedError` proves an adapter rejected a too-large complete frame before socket dispatch; a remote `frame_too_large`, matching message/name or copied outcome property is not this proof. Consumers keep the unsent item editable and held, without automatic replay.
-
-Optional `run_finished.terminalMessage` carries a fixed, safe system notice for a failed native turn. Its ID and timestamp match its history projection so recovery preserves one notice. It is not an assistant reply, raw provider diagnostic, or evidence to retry a prompt; older peers may ignore the additive field and read the same system row in history.
-
-Optional `FinalMessage.timestampMs` is the backend-authored final-reply clock in milliseconds. Omission preserves receipt-time presentation; it does not supply a tool timestamp, run outcome or authorization to retry. Existing final-message peers remain compatible.
-
-`health.sessionCatalogSync === 1` optionally negotiates `sessions.sync` for Codex, Claude Code, Pi and DeepSeek Harness without changing `sessions.list` or the adapter's array return type. Full snapshots use immutable epoch/revision pages of at most 64 KiB; small deltas carry exact base revision, upserts, removed keys and complete order. Clients apply only complete, validated results atomically and may restart an expired page sequence once. Incomplete native discovery is not deletion evidence. Keep these wire types runtime-free.
-
-Codex may independently negotiate `health.sessionCatalogPageIndex === 1`. Only then request `pageIndex: true` on an initial/base read; the optional first-page `pageOffsets` indexes frozen continuations. Bound it to 512 increasing offsets and three outstanding reads; keep complete atomic validation, one expiry restart and all existing size limits. Missing negotiation/index retains serial v1 pages.
-
-`ChatMessage.attachments[].artifactId` and `FinalMessage.attachments` preserve stable, backend-authored attachment references. Optional `AgentAdapter.artifacts` resolves a session-bound artifact into an opaque expiring file handle with bounded reads. This capability is independent of transport and workspace configuration files; absence never authorizes a URL/path fallback. Keep the package runtime-neutral.
-
-`SessionActivity` and the optional negotiated `AgentAdapter.readSessionActivity` provide ephemeral presentation evidence for a bounded visible window (32 keys). `session_activity_update` carries only that projection. Unknown never proves idle, health or ownership; keep this evidence out of durable catalogs and history. See [session activity](../../docs/3.1/session-activity.md).
-Optional `profileManagement` is Codex-only and runtime-negotiated by profile version 1. `AgentProfileOperations` covers native defaults, quota, authorized project skills/instructions, and read-only MCP/plugins; it is separate from per-session settings, ownership and arbitrary filesystem access. Replies use opaque IDs, document/config versions and explicit nullable unknown usage. Missing capability remains unavailable. Keep these contracts runtime-free; see `../../docs/3.1/codex-profile.md`.
-
-Optional `ChatMessage.turnId` groups native execution items independently of local run IDs. Active history and run/text/tool updates may carry `turnId` plus the original `inputMessageId`, with `inputMessageKey` only when a durable receipt proves that original client key. Same-run `run_started` enrichment must preserve presentation. Missing/invalid metadata retains legacy boundaries; never group by text/time or an unkeyed user. These fields do not authorize dispatch or ownership.
