@@ -102,6 +102,7 @@ export function ReplacedDraft({
 // Checking a receipt never issues another write.
 export function PendingDelivery({
   draft,
+  reason,
   changed,
   blocked,
   busy,
@@ -110,6 +111,7 @@ export function PendingDelivery({
   restore,
 }: {
   draft: Draft;
+  reason?: string;
   changed: boolean;
   blocked: boolean;
   busy: boolean;
@@ -162,6 +164,7 @@ export function PendingDelivery({
         <span role="status">
           {feedback}
           {hasDraft && ' · 草稿暂不能发送'}
+          {!changed && reason && <span className="deliveryReason">{reason}</span>}
         </span>
         <div className="priorActions">
           {!changed && unknown && checkButton()}

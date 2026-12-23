@@ -5,6 +5,7 @@ export type {
   SessionDescriptor,
   SessionUpdate,
 } from '@clawket/agent-protocol';
+export { sendRefusal, type SendRefusal } from '@clawket/agent-protocol';
 export * from './hermes/index.js';
 export { resolveHermesSourcePath } from './hermes/installation.js';
 export * from './hermes/relay.js';

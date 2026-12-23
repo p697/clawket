@@ -1,4 +1,7 @@
-export const knownIssues = new Set([
+import { SEND_REFUSALS } from '@clawket/agent-protocol';
+
+export const knownIssues = new Set<string>([
+  ...SEND_REFUSALS,
   'history_changed',
   'request_ended',
   'archive_unavailable',

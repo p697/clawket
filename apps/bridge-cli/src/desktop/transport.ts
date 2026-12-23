@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { WEBSOCKET_FRAME_LIMIT_BYTES } from '@clawket/bridge-runtime';
+import { sendRefusal, WEBSOCKET_FRAME_LIMIT_BYTES, type SendRefusal } from '@clawket/bridge-runtime';
 import WebSocket from 'ws';
 import type { AgentBackend } from '../agent-inventory.js';
 
@@ -8,7 +8,7 @@ export type Frame = { type: 'event'; event: string; payload?: unknown };
 export type Issue = 'closed' | 'stopped' | 'unverified' | 'unavailable' | 'unsupported'
   | 'update_required' | 'sign_in_required' | 'project_required' | 'project_unavailable'
   | 'pairing_unavailable' | 'busy' | 'timeout' | 'disconnected' | 'frame_too_large'
-  | 'in_use' | 'request_failed' | 'approval_required';
+  | 'in_use' | 'request_failed' | 'approval_required' | SendRefusal;
 
 export class DesktopError extends Error {
   constructor(readonly code: Issue) { super(code); }
@@ -20,12 +20,13 @@ export function issue(error: unknown, fallback: Issue = 'unavailable'): Issue {
 
 type Payload = Record<string, unknown>;
 type Pending = (error: DesktopError | null, value?: unknown) => void;
+type Request = { method: string; settle: Pending };
 export type Endpoint = { url: string; token: string; challenge?: (payload: Payload) => object };
 
 /** Keep auth, liveness, and all request IDs tied to this exact socket generation. */
 export class LocalBridge {
   private readonly socket: WebSocket;
-  private readonly pending = new Map<string, Pending>();
+  private readonly pending = new Map<string, Request>();
   private handshake?: Pending;
   private authenticated = false;
   private dead = false;
@@ -123,13 +124,18 @@ export class LocalBridge {
       return;
     }
     if (frame?.type !== 'res' || typeof frame.id !== 'string') return;
-    const settle = this.pending.get(frame.id);
-    if (!settle) return;
+    const request = this.pending.get(frame.id);
+    if (!request) return;
+    const { method, settle } = request;
     if (frame.ok === true) settle(null, frame.payload);
     else {
       // Native errors can contain paths, credentials or prompt text. Never forward them.
       const reason = String(frame.error?.message ?? '').slice(0, 512);
-      const code = /in_use|held by|already in use/i.test(reason) ? 'in_use'
+      // Only a coding Agent's own fixed sentence proves its send was never
+      // dispatched. The loose categories below say nothing about delivery.
+      const refused = method === 'chat.send' && (this.backend === 'codex' || this.backend === 'claude-code')
+        ? sendRefusal(reason) : undefined;
+      const code = refused ? refused : /in_use|held by|already in use/i.test(reason) ? 'in_use'
         : /pairing required|not paired/i.test(reason) ? 'approval_required'
         : /sign in|signed out|login required/i.test(reason) ? 'sign_in_required'
         : /unsupported|unknown method/i.test(reason) ? 'unsupported' : 'request_failed';
@@ -155,12 +161,12 @@ export class LocalBridge {
       throw new DesktopError('frame_too_large');
     }
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => this.pending.get(id)?.(new DesktopError('timeout')), timeout);
-      this.pending.set(id, (error, value) => {
+      const timer = setTimeout(() => this.pending.get(id)?.settle(new DesktopError('timeout')), timeout);
+      this.pending.set(id, { method, settle: (error, value) => {
         this.pending.delete(id);
         clearTimeout(timer);
         error ? reject(error) : resolve(value);
-      });
+      } });
       this.socket.send(text, error => { if (error) this.close(); });
     });
   }
@@ -172,7 +178,7 @@ export class LocalBridge {
     if (this.authenticated) this.onDisconnect?.();
     const error = new DesktopError(reason);
     this.handshake?.(error);
-    for (const settle of this.pending.values()) settle(error);
+    for (const { settle } of this.pending.values()) settle(error);
     this.socket.terminate();
   }
 }

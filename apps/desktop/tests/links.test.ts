@@ -91,6 +91,33 @@ describe('nearby devices over pinned TLS', () => {
   });
 });
 
+it('carries only a fixed refusal code to a nearby computer', async () => {
+  let failure: object = Object.assign(Error('/Users/private'), { code: 'send_task_running' });
+  const source = desktop({
+    ...host,
+    call: async (id, method, params) => {
+      if (method === 'chat.send') throw failure;
+      return host.call(id, method, params);
+    },
+  });
+  const sink = desktop();
+  try {
+    const offer = await source.request('offer', {
+      id: 'codex', key: 'a', scope: JSON.stringify(['codex', 'a']), ip: '127.0.0.1', write: true,
+    });
+    const { id, key } = await sink.request('join', offer as object) as Thread;
+    const send = () => sink.request('send', { id, key, nonce: crypto.randomUUID(), text: 'Hi' })
+      .then(() => undefined, (error: Error & { code?: string }) => [error.code, error.message]);
+    expect(await send()).toEqual(['send_task_running', '']);
+    // Anything else keeps the bodyless answer of earlier versions.
+    failure = Object.assign(Error('/Users/private'), { code: 'timeout' });
+    expect(await send()).toEqual([undefined, '']);
+  } finally {
+    source.chat.links.close();
+    sink.chat.links.close();
+  }
+});
+
 it('keeps the named recipient of a shared task without sharing the other Gateway names', async () => {
   const key = 'agent:editor:poster';
   const source = desktop({

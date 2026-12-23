@@ -233,7 +233,7 @@ The check now reads all three. A plain file still uses its last 32 MiB first; wi
 - Anonymous permissions are restored on every native version that takes the writer lock. Native's answer is compared with them before anything is recorded or sent; a mismatch asks for a permission choice as before.
 - Reading `.zst` needs Node.js 22.15 or later, which has zstd built in. The CLI still supports 20.3, where the send is refused with a message naming the update. No decoder dependency was added: it would ship to everyone for Node versions that are out of support or one routine update behind.
 
-Client status: phone — done, both refusals have their own text in 19 languages instead of "This message may have arrived"; needs the next app release. Desktop and web — sending works through the same Bridge; a refusal still shows as an unconfirmed send without its reason, as every Bridge refusal does there today (pending, separate task).
+Client status: phone — done, both refusals have their own text in 19 languages instead of "This message may have arrived"; needs the next app release. Desktop and web — done: both refusals show as not sent with their reason, and the text returns to an empty composer ([send recovery](../4.0/desktop-web.md#发送与重连)); needs the next desktop build and web deployment.
 
 Verification: `resume-settings.test.ts` and `service.test.ts`; a read-only run over the owner's 449 real files left none unknown (slowest 0.18 s) and agreed with a full decode of every active file. No message was sent to a real conversation. Installed Bridges change only with the next Bridge release.
 
