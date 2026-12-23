@@ -1,0 +1,19 @@
+[
+  ["看 https://a.com/b。", ["https://a.com/b"]],
+  ["看https://a.com/b，后面", ["https://a.com/b"]],
+  ["地址：https://a.com/b；后面", ["https://a.com/b"]],
+  ["地址：https://a.com。", ["https://a.com"]],
+  ["打开https://a.com/b/，再看", ["https://a.com/b/"]],
+  ["（https://a.com/b）后面", ["https://a.com/b"]],
+  ["「https://a.com/b」后面", ["https://a.com/b"]],
+  ["“https://a.com/b”后面", ["https://a.com/b"]],
+  ["查 https://a.com/s?q=x&p=2。后面", ["https://a.com/s?q=x&p=2"]],
+  ["见 https://a.com/b#top！", ["https://a.com/b#top"]],
+  ["https://a.com/b、https://c.d/e。", ["https://a.com/b", "https://c.d/e"]],
+  ["见www.a.com/b；后面", ["www.a.com/b"]],
+  ["地址：**https://a.com/b**，后面", ["https://a.com/b"]],
+  ["**看 https://a.com/b。**后面", ["https://a.com/b"]],
+  ["参照https://a.com/b、次へ", ["https://a.com/b"]],
+  ["`https://a.com/b`，后面", []],
+  ["See https://a.com/b, then (https://c.d/e).", ["https://a.com/b", "https://c.d/e"]]
+]
