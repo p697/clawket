@@ -228,11 +228,13 @@ OpenClaw 历史可能把用户消息标为 `<请求 UUID>:user`。桌面和网�
 
 ### 中文标点旁的强调
 
-`**已经装好。**商店版`、`用**“引号”**包着`、`~~删掉。~~后面` 这类写法照常显示粗体、斜体和删除线，不露出星号。Markdown 原本靠空格和标点判断强调从哪里开始、到哪里结束，中文不写空格，所以改用公开的 markdown-cjk-friendly 规则：中日韩标点当作文字看待。删除线只认两个波浪号，`3~5天，7~9天` 保持原样。网址遇到中文标点或收尾的强调记号就结束。回复还没写完时按同样的规则临时补齐，单独的记号等到有文字才出现。
+`**已经装好。**商店版`、`用**“引号”**包着`、`~~删掉。~~后面` 这类写法照常显示粗体、斜体和删除线，不露出星号。Markdown 原本靠空格和标点判断强调从哪里开始、到哪里结束，中文不写空格，所以改用公开的 markdown-cjk-friendly 规则：中日韩标点当作文字看待。删除线只认两个波浪号，`3~5天，7~9天` 保持原样。网址可以紧跟在中文后面，遇到中文标点或收尾的强调记号就结束。回复还没写完时按同样的规则临时补齐，单独的记号等到有文字才出现。
 
 强调紧贴英文或数字时沿用通用规则，例如 `**“引号”**App` 仍不会变粗，需要在中间留一个空格。
 
-规则由 `tests/markdown/emphasis-cases.json` 约束。桌面和网页在 `apps/desktop/src/markdown-plugins.ts` 接入，手机给原生解析器打安装期补丁（`apps/mobile/scripts/patch-enriched-markdown-cjk-emphasis.mjs`），流式补齐共用 `apps/mobile/src/chat/streamEmphasis.ts`。手机、桌面和网页均已完成。手机的原生部分要随新安装包生效，真机待验收。
+手机上的网址可以点开，桌面和网页的网址只是文字。网址后面直接跟汉字时，手机不把它当链接，因为汉字可能属于网址（`…/wiki/中文`），截断会打开错的页面。带链接的文字里再出现网址，也只有外层链接可点。
+
+规则由 `tests/markdown/emphasis-cases.json` 和 `address-cases.json` 约束。桌面和网页在 `apps/desktop/src/markdown-plugins.ts` 接入，手机给原生解析器打安装期补丁（`apps/mobile/scripts/patch-enriched-markdown-cjk-emphasis.mjs`），流式补齐共用 `apps/mobile/src/chat/streamEmphasis.ts`。手机、桌面和网页均已完成。手机的原生部分要随新安装包生效，真机待验收。
 
 ### 阅读宽表格
 

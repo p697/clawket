@@ -11,6 +11,12 @@ import { fileURLToPath } from 'node:url';
 //
 // Strikethrough follows the same rule and needs two tildes: a single one is a
 // range in Chinese (3~5天，7~9天).
+//
+// The same missing spaces kept bare addresses from becoming links: md4c wants a
+// space or ASCII punctuation on both sides. An address may now follow Chinese
+// text and end at Chinese punctuation. One that runs into a Chinese word stays
+// text, because the word may belong to it (…/wiki/中文) and half an address opens
+// the wrong page. tests/markdown/address-cases.json covers this.
 const MARKER = 'Clawket patch: emphasis beside Chinese, Japanese and Korean text.';
 
 // Every code point the micromark-extension-cjk-friendly-util 3.0.2 classifier
@@ -90,6 +96,27 @@ md_delimiter_flags(MD_CTX* ctx, const MD_LINE* line, OFF beg, OFF end)
     return flags;
 }
 
+/* A bare address may follow CJK text or any non-ASCII punctuation. */
+static int
+md_address_may_begin(MD_CTX* ctx, OFF beg)
+{
+    return !ISASCII(beg-1)  &&  (ISUNICODEPUNCTBEFORE(beg)  ||  md_is_cjk(md_decode_utf8_before__(ctx, beg)));
+}
+
+/* It ends at CJK punctuation, a curly quote, a long dash or an ellipsis. Others,
+ * such as an en dash, may be part of the address. */
+static int
+md_address_may_end(MD_CTX* ctx, OFF end)
+{
+    unsigned codepoint;
+
+    if(ISASCII(end)  ||  !ISUNICODEPUNCT(end))
+        return FALSE;
+    codepoint = md_decode_utf8__(STR(end), ctx->size - end, NULL);
+    return md_is_cjk(codepoint)  ||  codepoint == 0x2014  ||  codepoint == 0x2026  ||
+            (0x2018 <= codepoint  &&  codepoint <= 0x201d);
+}
+
 `;
 
 export const EMPHASIS_ANCHOR = `                OFF tmp = off+1;
@@ -152,10 +179,43 @@ const STRIKE_PATCH = `                } else if(tmp - off == 2  &&  (ctx->parser
 
                     if(flags != 0)`;
 
+export const WWW_ANCHOR = '(off-3 == line->beg || ISUNICODEWHITESPACEBEFORE(off-3) || ISUNICODEPUNCTBEFORE(off-3)))';
+const WWW_PATCH = '(off-3 == line->beg || ISUNICODEWHITESPACEBEFORE(off-3) || ISUNICODEPUNCTBEFORE(off-3) || md_address_may_begin(ctx, off-3)))';
+
+export const ADDRESS_BEGIN_ANCHOR = 'if(beg > line_beg  &&  !ISUNICODEWHITESPACEBEFORE(beg)  &&  !ISANYOF(beg-1, _T("({["))) {';
+const ADDRESS_BEGIN_PATCH = 'if(beg > line_beg  &&  !ISUNICODEWHITESPACEBEFORE(beg)  &&  !ISANYOF(beg-1, _T("({["))  &&  !md_address_may_begin(ctx, beg)) {';
+
+export const ADDRESS_END_ANCHOR = 'if(end < line_end  &&  !ISUNICODEWHITESPACE(end)  &&  !ISANYOF(end, _T(")}].!?,;"))) {';
+const ADDRESS_END_PATCH = 'if(end < line_end  &&  !ISUNICODEWHITESPACE(end)  &&  !ISANYOF(end, _T(")}].!?,;"))  &&  !md_address_may_end(ctx, end)) {';
+
+export const LABEL_ANCHOR = `        md_analyze_link_contents(ctx, lines, n_lines, opener_index+1, closer_index);
+
+        /* If the link text`;
+const LABEL_PATCH = `        md_analyze_link_contents(ctx, lines, n_lines, opener_index+1, closer_index);
+
+        /* A link's own label never holds a second link. */
+        for(int i = opener_index + 1; i < closer_index; i++) {
+            MD_MARK* nested = &ctx->marks[i];
+
+            if((nested->flags & MD_MARK_RESOLVED)  &&  (nested->flags & MD_MARK_OPENER)  &&  ISANYOF_(nested->ch, _T("@:."))) {
+                MD_MARK* nested_end = &ctx->marks[nested->next];
+
+                nested->ch = nested_end->ch = _T('D');
+                nested->flags &= ~MD_MARK_RESOLVED;
+                nested_end->flags &= ~MD_MARK_RESOLVED;
+            }
+        }
+
+        /* If the link text`;
+
 const REPLACEMENTS = [
   [COLLECT_ANCHOR, HELPER + COLLECT_ANCHOR],
   [EMPHASIS_ANCHOR, EMPHASIS_PATCH],
   [STRIKE_ANCHOR, STRIKE_PATCH],
+  [WWW_ANCHOR, WWW_PATCH],
+  [ADDRESS_BEGIN_ANCHOR, ADDRESS_BEGIN_PATCH],
+  [ADDRESS_END_ANCHOR, ADDRESS_END_PATCH],
+  [LABEL_ANCHOR, LABEL_PATCH],
 ];
 
 const count = (source, text) => source.split(text).length - 1;
@@ -163,9 +223,9 @@ const count = (source, text) => source.split(text).length - 1;
 export function patchCjkEmphasis(source) {
   if (typeof source !== 'string' || !source.trim()) throw new Error('md4c source is empty or malformed.');
   if (source.includes(MARKER)) {
-    if (REPLACEMENTS.some(([, patched]) => count(source, patched) !== 1)
-      || count(source, EMPHASIS_ANCHOR) || count(source, STRIKE_ANCHOR)) {
-      throw new Error('md4c source holds a partial or outdated Clawket emphasis patch. Reinstall mobile dependencies.');
+    if (REPLACEMENTS.some(([anchor, patched]) =>
+      count(source, patched) !== 1 || (!patched.includes(anchor) && source.includes(anchor)))) {
+      throw new Error('md4c source holds a partial or outdated Clawket patch. Reinstall mobile dependencies.');
     }
     return source;
   }

@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import addressCases from '../../../tests/markdown/address-cases.json';
 import emphasisCases from '../../../tests/markdown/emphasis-cases.json';
 import { streamMarkdown } from '../../mobile/src/chat/streamMarkdown';
 import { withoutAppDirectives } from '../src/directives';
@@ -117,6 +118,14 @@ describe('Prose', () => {
   it('renders emphasis beside Chinese punctuation like the phone', () => {
     expect(emphasisCases.length).toBeGreaterThanOrEqual(30);
     for (const [markdown, expected] of emphasisCases) expect(plain(markdown), markdown).toBe(expected);
+  });
+
+  it('ends a bare address where the phone does', () => {
+    expect(addressCases.length).toBeGreaterThanOrEqual(15);
+    for (const [markdown, addresses] of addressCases) {
+      const found = [...html(markdown as string).matchAll(/<span>(.*?)<\/span>/g)].map(([, text]) => text!.replace(/&amp;/g, '&'));
+      expect(found, markdown as string).toEqual(addresses);
+    }
   });
 
   it('ends a bare address at Chinese punctuation and leaves labels and spaced addresses to GFM', () => {
