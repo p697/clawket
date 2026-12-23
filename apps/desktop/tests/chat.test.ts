@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { Reading } from '../src/reading';
 import { catalog, history, thread } from '../src/conversations';
 import { identity, type Device, type Host } from '../src/model';
+import { buildTurns } from '../src/work';
 
 const device: Device = { id: 'codex', backend: 'codex', label: 'Codex', installed: true, connected: true };
 const scope = { id: 'codex', key: '1' };
@@ -549,4 +550,22 @@ it('saves automatic connect at once and reports each start in place, owner only'
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+it('keeps both replies when background work wakes Claude Code after a finished one', async () => {
+  const tool = (id: string) => ({ id, role: 'tool', text: '', timestampMs: 1, tool: { name: 'Bash', callId: id, status: 'success' } });
+  const rows = (startsTurn: boolean) => [
+    { id: 'ask', role: 'user', text: 'Add a filter', timestampMs: 1 },
+    tool('c1'),
+    { id: 'first', role: 'assistant', text: 'Added.', timestampMs: 2 },
+    { ...tool('c2'), ...(startsTurn && { startsTurn }) },
+    { id: 'second', role: 'assistant', text: 'Also updated.', timestampMs: 3 },
+  ];
+  const folded = async (startsTurn: boolean) => {
+    const host = { call: async (_id: string, method: string) => (method === 'chat.history' ? { key: 'key', messages: rows(startsTurn) } : []) };
+    const page = await history(host as unknown as Host, { ...device, id: 'claude-code', backend: 'claude-code' }, 'key');
+    return buildTurns(page.messages, false).map((turn) => turn.folded.map((row) => page.messages[row].id));
+  };
+  expect(await folded(true)).toEqual([['c1'], ['c2']]);
+  // An older Bridge sends no mark: nothing changes.
+  expect(await folded(false)).toEqual([['c1', 'first', 'c2']]);
 });

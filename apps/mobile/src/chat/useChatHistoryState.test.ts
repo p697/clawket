@@ -104,6 +104,30 @@ describe('useChatHistoryState', () => {
     unmount();
   });
 
+  it('keeps where a turn nobody prompted starts, on a reply or a step, and adopts it late', async () => {
+    const key = 'native-chat';
+    const rows = [{ id: 'ask', role: 'user', text: 'Task', timestampMs: 1000 },
+      { id: 'first', role: 'assistant', text: 'Done', timestampMs: 2000 },
+      { id: 'second', role: 'assistant', text: 'Updated', timestampMs: 3000 },
+      { id: 'toolcall_exec', role: 'tool', text: '', timestampMs: 4000, tool: { callId: 'exec', name: 'exec', status: 'success' } },
+      { id: 'third', role: 'assistant', text: 'Checked', timestampMs: 5000 }];
+    const marked = rows.map(row => (['second', 'toolcall_exec'].includes(row.id) ? { ...row, startsTurn: true } : row));
+    const adapter = { connection: { backendKind: 'claude-code' }, state: 'ready',
+      loadSession: jest.fn().mockResolvedValueOnce({ messages: rows, hasActiveRun: false })
+        .mockResolvedValue({ messages: marked, hasActiveRun: false }) };
+    const { result, unmount } = renderHook(() => {
+      const sessionKeyRef = useRef<string | null>(key);
+      return useChatHistoryState({ adapter: adapter as any, dbg: jest.fn(), t: translate,
+        sessionKeyRef, mainSessionKey: key, routeSessionKey: key, gatewayConfigId: null, currentAgentId: 'main' });
+    });
+    const starts = () => result.current.messages.filter(row => row.startsTurn).map(row => row.id);
+    await act(async () => { await result.current.loadHistory(key); });
+    expect(starts()).toEqual([]);
+    await act(async () => { await result.current.loadHistory(key); });
+    expect(starts()).toEqual(['second', 'toolcall_exec']);
+    unmount();
+  });
+
   it('preserves image-only managed artifacts through history projection and refresh', async () => {
     const key = 'agent:main:artifact-test';
     const attachments = [{ type: 'image', mimeType: 'image/png', artifactId: 'opaque-image' }];

@@ -76,6 +76,7 @@ export function rowOf(m: HistoryMessage): TurnRow {
     turnId: m.turnId,
     idempotencyKey: m.idempotencyKey,
     boundary: !!m.boundary,
+    startsTurn: m.startsTurn,
     attachments: !!m.attachments?.length,
     narration: m.role === 'system' && m.id.startsWith('comment-'),
     tool: m.role === 'tool' && m.tool

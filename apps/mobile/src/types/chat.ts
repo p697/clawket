@@ -64,6 +64,8 @@ export type UiMessage = {
   presentationRunId?: string;
   /** Backend-authored execution group; distinct from the local presentation run ID. */
   turnId?: string;
+  /** Agent output that opens a turn nobody prompted (`ChatMessage.startsTurn`). */
+  startsTurn?: true;
   role: 'user' | 'assistant' | 'system' | 'tool';
   attribution?: MessageAttribution;
   sentLocally?: true;

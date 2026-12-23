@@ -341,7 +341,7 @@ export function WorkRecord({
             stepCountLabel(turn, t),
             groupsList.length > 1 && `${groupsList.length} 个阶段`,
             turn.live && !waiting && '进行中',
-            earlier && turn.prompt === undefined && '更早的步骤在旧消息里',
+            earlier && turn.prompt === undefined && !turn.shape.woken && '更早的步骤在旧消息里',
           ]
             .filter(Boolean)
             .join(' · ')}

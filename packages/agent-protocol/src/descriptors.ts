@@ -223,6 +223,11 @@ export interface ChatMessage {
   role: 'user' | 'assistant' | 'system' | 'tool';
   /** Optional backend-authored execution group; never inferred from prose or clocks. */
   turnId?: string;
+  /**
+   * This Agent row opens a turn no visible prompt opened: background work, or another
+   * conversation, woke the Agent after its previous reply had ended.
+   */
+  startsTurn?: true;
   text: string;
   timestampMs?: number;
   idempotencyKey?: string;

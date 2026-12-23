@@ -42,6 +42,31 @@ function entryTimestampMs(entry: SessionMessage): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+/** Context a Claude client puts in front of what the person wrote. */
+const CLIENT_CONTEXT = /^\s*<(system-reminder|artifact-view-context)(?=[\s>])[^>]*>[\s\S]*?<\/\1>\s*/;
+/** A whole user row the system wrote to wake Claude, optionally with a reminder after it. */
+const WAKE_NOTICE = /^\s*<(task-notification|side-sessions-event|ci-monitor-event|cross-session-message)(?=[\s>])[^>]*>[\s\S]*<\/\1>\s*(?:<system-reminder>[\s\S]*<\/system-reminder>\s*)?$/;
+
+/** What the person wrote in one text block; undefined when the client wrote all of it. */
+function personText(text: string): string | undefined {
+  let rest = text;
+  while (CLIENT_CONTEXT.test(rest)) rest = rest.replace(CLIENT_CONTEXT, '');
+  return rest || rest === text ? rest : undefined;
+}
+
+type UserRowFacts = SessionMessage & { isMeta?: unknown; is_meta?: unknown; isCompactSummary?: unknown; origin?: { kind?: unknown } | null };
+
+/** Compaction summaries and client bookkeeping. The SDK drops most of these rows; raw preview tails still hold them. */
+function metaRow(entry: UserRowFacts): boolean {
+  return entry.isMeta === true || entry.is_meta === true || entry.isCompactSummary === true;
+}
+
+/** Native origin decides when recorded; the envelope decides for rows without one. */
+function wakeNotice(entry: UserRowFacts, text: string): boolean {
+  const origin = entry.origin?.kind;
+  return origin === 'task-notification' || (origin !== 'human' && WAKE_NOTICE.test(text));
+}
+
 function outputText(content: unknown): string {
   if (typeof content === 'string') return content.slice(0, 32_000);
   return blocks(content).filter(block => block.type === 'text' && typeof block.text === 'string')
@@ -81,12 +106,22 @@ export function claudeHistoryModel(messages: readonly SessionMessage[]): string 
   return undefined;
 }
 
-/** Read-only projection. Native UUIDs and tool-use IDs survive live/history reconciliation. */
+/**
+ * Read-only projection. Native UUIDs and tool-use IDs survive live/history reconciliation.
+ *
+ * System-written user rows are never shown. Background work and other conversations wake Claude after a
+ * finished reply, so the first row that follows carries `startsTurn`; otherwise clients would read both
+ * replies as one turn and fold the earlier one into the work record. A native `end_turn` proves the reply
+ * had finished even when the SDK omits the row that woke Claude. Notices that arrive mid-turn split nothing.
+ */
 export function claudeHistory(messages: readonly SessionMessage[]): ChatMessage[] {
   const result: ChatMessage[] = [];
   const tools = new Map<string, ChatMessage>();
   const seen = new Set<string>();
   let imageBytes = 0;
+  /** The reply that currently ends the conversation: which API message said it, and whether a later row is a new turn. */
+  let reply: { id: unknown; over: boolean } | undefined;
+  const opening = (id: unknown) => (reply?.over && reply.id !== id ? { startsTurn: true as const } : {});
   for (const entry of messages) {
     if (!entry || typeof entry.uuid !== 'string' || seen.has(entry.uuid)
       || entry.parent_tool_use_id || !record(entry.message)) continue;
@@ -104,25 +139,32 @@ export function claudeHistory(messages: readonly SessionMessage[]): ChatMessage[
       /^\s*<command-name>\/model<\/command-name>\s*<command-message>model<\/command-message>\s*<command-args>[^<]*<\/command-args>\s*$/.test(localText)
       || /^\s*<local-command-stdout>Set model to [\s\S]*<\/local-command-stdout>\s*$/.test(localText)
       || /^\[Request interrupted by user(?: for tool use)?\]$/.test(localText)
-      // Background-task completions are system-authored user entries (origin task-notification).
-      || /^\s*<task-notification>[\s\S]*<\/task-notification>\s*$/.test(localText)
       // The client's own note beside an image it showed the model, never typed by a person.
       || /^\[Image: original \d+x\d+, displayed at \d+x\d+\. Multiply coordinates by \d+(?:\.\d+)? to map to original image\.\]$/.test(localText)
     )) continue;
+    const apiId = entry.message.id ?? entry.uuid;
+    // Synthetic API errors stop with `stop_sequence`; Claude may retry after them on its own, within the turn.
+    const over = entry.message.stop_reason === 'end_turn';
     const userText: string[] = [];
     const attachments: NonNullable<ChatMessage['attachments']> = [];
     for (let index = 0; index < parts.length; index++) {
       const block = parts[index];
       if (block.type === 'text' && typeof block.text === 'string' && block.text.length) {
-        if (entry.type === 'user') { userText.push(block.text); continue; }
-        result.push({ id: `${entry.uuid}:text:${index}`, role: entry.type, text: block.text, ...time,
-          ...(entry.type === 'assistant' && typeof entry.message.model === 'string' ? { model: entry.message.model } : {}) });
+        if (entry.type === 'user') {
+          const text = personText(block.text);
+          if (text !== undefined) userText.push(text);
+          continue;
+        }
+        result.push({ id: `${entry.uuid}:text:${index}`, role: entry.type, text: block.text, ...time, ...opening(apiId),
+          ...(typeof entry.message.model === 'string' ? { model: entry.message.model } : {}) });
+        reply = { id: apiId, over };
       } else if (block.type === 'tool_use' && entry.type === 'assistant'
         && typeof block.id === 'string' && typeof block.name === 'string' && !tools.has(block.id)) {
-        const row: ChatMessage = { id: `toolcall_${block.id}`, role: 'tool', text: '', ...time,
+        const row: ChatMessage = { id: `toolcall_${block.id}`, role: 'tool', text: '', ...time, ...opening(apiId),
           tool: { name: block.name, callId: block.id, status: 'unknown', input: block.input } };
         tools.set(block.id, row);
         result.push(row);
+        reply = undefined;
       } else if (block.type === 'tool_result' && entry.type === 'user' && typeof block.tool_use_id === 'string') {
         const row = tools.get(block.tool_use_id);
         // A result whose call predates this page must not masquerade as a human message.
@@ -139,10 +181,12 @@ export function claudeHistory(messages: readonly SessionMessage[]): ChatMessage[
         attachments.push({ type: 'image', mimeType, content: data });
       }
     }
-    if (entry.type === 'user' && (userText.length || attachments.length)) {
-      result.push({ id: entry.uuid, role: 'user', text: userText.join('\n'), ...time,
-        ...(attachments.length ? { attachments } : {}) });
-    }
+    if (entry.type !== 'user' || metaRow(entry)) continue;
+    const text = userText.join('\n');
+    if (attachments.length || (userText.length && !wakeNotice(entry, text))) {
+      result.push({ id: entry.uuid, role: 'user', text, ...time, ...(attachments.length ? { attachments } : {}) });
+      reply = undefined;
+    } else if (reply && !parts.some(block => block.type === 'tool_result')) reply.over = true;
   }
   return result;
 }
