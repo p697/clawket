@@ -1,5 +1,6 @@
 import remend from 'remend';
 import { nextFence } from '../utils/markdown-fence';
+import { closeStreamEmphasis } from './streamEmphasis';
 
 // Choose the reading layout as soon as a reply opens with a heading.
 // Waiting for its second section shifts the words already on screen.
@@ -9,11 +10,13 @@ export function startsWithHeading(text: string): boolean {
 
 // Close unfinished Markdown for display only. No cursor, escaped comparisons
 // or synthetic link targets. A complete message always uses the original text.
+// Emphasis is closed by closeStreamEmphasis: remend looks for spaces around it,
+// which Chinese does not write.
 const STREAMING_REMEND_OPTIONS = {
-  bold: true,
-  italic: true,
-  boldItalic: true,
-  strikethrough: true,
+  bold: false,
+  italic: false,
+  boldItalic: false,
+  strikethrough: false,
   links: true,
   linkMode: 'text-only' as const,
   images: true,
@@ -39,18 +42,27 @@ export function streamMarkdown(text: string, inProgress: boolean, next?: string)
     }
     if (fence || start === text.length) return text;
   }
-  const tail = text.slice(start);
+  // A bare bullet, backtick or bracket can stay on screen for an entire network
+  // pause. Hold it until it has a word.
+  const tail = holdBareOpener(text.slice(start), next);
   const previous = text.slice(0, start);
-  // A word boundary can leave a bare opener on screen for an entire network
-  // pause. Hold that delimiter until it has a word, preserving literal code.
-  const pending = /(?:^|[ \t\r\n])(\*{1,3}|_{1,3}|~~|`{1,2}|!?\[)$/.exec(tail);
-  if (pending && (!next || !/\s/.test(next))) {
-    const before = tail.slice(0, -pending[1].length);
-    const repaired = remend(before, STREAMING_REMEND_OPTIONS);
-    if (!repaired.slice(before.trimEnd().length).includes('`')) return previous + repaired;
-  }
   // If the pacer stopped at a known link label, let remend show just its
   // text. Never expose the buffered URL or change a literal bracketed note.
   const link = next === '(' && /\[[^\[\]\n]+\]$/.test(tail);
-  return previous + remend(link ? tail + '(' : tail, STREAMING_REMEND_OPTIONS);
+  return previous + closeStreamEmphasis(remend(link ? tail + '(' : tail, STREAMING_REMEND_OPTIONS), next);
+}
+
+function holdBareOpener(text: string, next?: string): string {
+  const bullet = /(?:^|\n)([ \t]*[-+*][ \t]*)$/.exec(text);
+  if (bullet) return text.slice(0, -bullet[1].length);
+  if (next && /\s/.test(next)) return text;
+  let code = '';
+  let at = 0;
+  for (const run of text.matchAll(/\\`|`+/g)) {
+    if (run[0] === '\\`') continue;
+    if (!code) [code, at] = [run[0], run.index];
+    else if (run[0] === code) code = '';
+  }
+  if (code) return code.length < 3 && at + code.length === text.length ? text.slice(0, at) : text;
+  return text.replace(/(^|\s)!?\[$/, '$1');
 }
