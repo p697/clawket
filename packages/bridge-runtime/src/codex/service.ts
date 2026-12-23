@@ -1063,11 +1063,12 @@ export class CodexService extends EventEmitter {
       const metadata = await this.rpc.request('thread/read', { threadId: r.threadId, includeTurns: false });
       if (metadata.thread?.id !== r.threadId || metadata.thread?.cwd !== (r.cwd ?? this.project)) throw new Error('Conversation belongs to another project');
       const persisted = await nativeResumeSpeed(metadata.thread, this.options.env);
+      if (persisted.kind === 'unknown' && persisted.needsNewerNode) throw new Error('This older conversation is stored compressed. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.');
       if (persisted.kind === 'unknown') throw new Error('The previous speed setting cannot be verified safely. Open this conversation on your computer before continuing.');
       if (persisted.kind === 'native') {
         speed = { serviceTier: persisted.serviceTier };
-        if (!permissionSelection && (!persisted.permissions || (persisted.permissions.anonymous
-          && !['0.153.3', '0.158.0-alpha.2.1'].includes(this.rpc.nativeVersion ?? '')))) {
+        // Anonymous permissions restored here are compared with native's answer below, before anything is sent.
+        if (!permissionSelection && (!persisted.permissions || (persisted.permissions.anonymous && !hasNativeWriterLock(this.rpc.nativeVersion)))) {
           r.permissionsUnconfirmed = true; this.save();
           throw new Error('The previous conversation permissions cannot be verified safely. Select and confirm permissions before sending.');
         }

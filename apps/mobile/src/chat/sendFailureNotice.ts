@@ -27,6 +27,10 @@ export function localizeSendRefusal(
       return t('The Agent did not start in this folder. If your computer is asking for access to the folder, allow it there, then send again.', { ns: 'chat' });
     case 'Claude Code could not initialize. Check native authentication and configuration.':
       return t('The Agent did not start. Check its sign-in on your computer.', { ns: 'chat' });
+    case 'The previous speed setting cannot be verified safely. Open this conversation on your computer before continuing.':
+      return t('The settings of this conversation could not be confirmed. Continue it on your computer first, then send again.', { ns: 'chat' });
+    case 'This older conversation is stored compressed. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.':
+      return t('This older conversation needs a newer Node.js. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.', { ns: 'chat' });
     // Bridges before the native-lock continuation answer this even while Codex is open.
     case 'Codex Desktop is unavailable. Open it on your computer to continue this conversation.':
       return t('This conversation cannot be continued from the phone yet. Update Clawket on your computer, or open Codex there.', { ns: 'chat' });

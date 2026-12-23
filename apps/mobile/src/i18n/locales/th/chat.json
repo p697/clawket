@@ -200,6 +200,8 @@
   "Message not sent. Check your connection.": "ยังไม่ได้ส่งข้อความ โปรดตรวจสอบการเชื่อมต่อ",
   "Review message": "ดูข้อความ",
   "This conversation is in use on your computer. Send again when it is idle there.": "บทสนทนานี้กำลังถูกใช้งานบนคอมพิวเตอร์ของคุณ โปรดส่งอีกครั้งเมื่อว่างแล้ว",
+  "The settings of this conversation could not be confirmed. Continue it on your computer first, then send again.": "ไม่สามารถยืนยันการตั้งค่าของบทสนทนานี้ได้ โปรดสนทนาต่อบนคอมพิวเตอร์ของคุณก่อน แล้วส่งอีกครั้ง",
+  "This older conversation needs a newer Node.js. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.": "บทสนทนาเก่านี้ต้องใช้ Node.js เวอร์ชันใหม่กว่า โปรดอัปเดต Node.js บนคอมพิวเตอร์ของคุณเป็น 22.15 ขึ้นไป รีสตาร์ท Clawket ที่นั่น แล้วส่งอีกครั้ง",
   "A task may still be running in this conversation. Continue it on your computer.": "อาจยังมีงานที่กำลังทำอยู่ในบทสนทนานี้ โปรดทำต่อบนคอมพิวเตอร์",
   "The Agent did not start in this folder. If your computer is asking for access to the folder, allow it there, then send again.": "Agent เริ่มทำงานในโฟลเดอร์นี้ไม่ได้ หากคอมพิวเตอร์กำลังขอสิทธิ์เข้าถึงโฟลเดอร์ โปรดอนุญาตที่นั่นแล้วส่งอีกครั้ง",
   "The Agent did not start. Check its sign-in on your computer.": "Agent เริ่มทำงานไม่ได้ โปรดตรวจสอบการลงชื่อเข้าใช้บนคอมพิวเตอร์",

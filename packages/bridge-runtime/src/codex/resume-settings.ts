@@ -1,15 +1,22 @@
 import { constants } from 'node:fs';
-import { open, realpath } from 'node:fs/promises';
+import { open, realpath, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { pipeline, Readable, type Transform } from 'node:stream';
+import zlib from 'node:zlib';
 import { permissionPatch } from './settings.js';
 
 // A supported 5 MiB image is ~6.7 MiB of base64 and native rollout formats
 // may record it more than once. A small preview-size tail would reject a
 // legitimate conversation just after it acquired image input.
 const TAIL_BYTES = 32 * 1024 * 1024;
+/** Content read to find a setting outside that tail or in a compressed file; the owner's largest is 0.3 GiB. */
+const SCAN_BYTES = 1024 ** 3;
+const HEAD_BYTES = 512, READ_BYTES = 1024 * 1024, MAX_BLOCKS = 65_536;
 export interface ResumePermissions { resume: Record<string, unknown>; expected: Record<string, unknown>; anonymous?: true }
-export type ResumeSpeed = { kind: 'native'; serviceTier: string | null; permissions?: ResumePermissions } | { kind: 'absent' | 'unknown' };
+export type ResumeSpeed = { kind: 'native'; serviceTier: string | null; permissions?: ResumePermissions }
+  | { kind: 'absent' } | { kind: 'unknown'; /** Stored compressed; this Node cannot read it. */ needsNewerNode?: true };
+type Thread = { id: string; cwd: string; path?: string | null; modelProvider?: string };
 
 /** Decode only audited native standard profiles; unknown anonymous policies must not become the global default. */
 function resumePermissions(settings: any, cwd: string): ResumePermissions | undefined {
@@ -60,48 +67,151 @@ function resumePermissions(settings: any, cwd: string): ResumePermissions | unde
   return { resume: { ...common, sandbox }, expected: { ...permissionPatch(mode, cwd), ...common }, anonymous: true };
 }
 
-/** Native 0.153/0.158 resume omits persisted speed and anonymous permissions; never use an old Bridge cache. */
-export async function nativeResumeSpeed(thread: { id: string; cwd: string; path?: string | null; modelProvider?: string }, env?: NodeJS.ProcessEnv): Promise<ResumeSpeed> {
+/** A long conversation continues in `rollout-…-<thread>_<segment>.jsonl`; native reports the latest file. */
+function ownsRollout(path: string, threadId: string): boolean {
+  const name = basename(path), at = name.lastIndexOf(`-${threadId}`);
+  return at > 0 && /^(?:_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?\.jsonl$/.test(name.slice(at + threadId.length + 1));
+}
+
+/** What one parsed record proves: a setting, a file that starts this conversation, or one that continues earlier records. */
+function evidence(row: any, thread: Thread): { settings: any } | 'started' | 'continued' | undefined {
+  const event = row?.payload;
+  if (row?.type === 'event_msg' && event?.type === 'thread_settings_applied' && event.thread_id === thread.id) return { settings: event.thread_settings };
+  if (row?.type !== 'session_meta' || event?.id !== thread.id || typeof event.cwd !== 'string' || resolve(event.cwd) !== resolve(thread.cwd)) return;
+  return event.history_base == null ? 'started' : 'continued';
+}
+
+function settingsSpeed(settings: any, thread: Thread): ResumeSpeed {
+  if (!settings || typeof settings.cwd !== 'string' || resolve(settings.cwd) !== resolve(thread.cwd)
+    || typeof settings.model_provider_id !== 'string' || settings.model_provider_id !== thread.modelProvider
+    || !(settings.service_tier === null || (typeof settings.service_tier === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(settings.service_tier)))) return { kind: 'unknown' };
+  const permissions = resumePermissions(settings, thread.cwd);
+  return { kind: 'native', serviceTier: settings.service_tier, ...(permissions ? { permissions } : {}) };
+}
+
+/** Only a head that names another record type lets a line be dropped unread; anything unfamiliar is parsed. */
+function irrelevant(head: string): boolean {
+  const match = /^\{(?:"timestamp":"[^"\\]*",)?(?:"ordinal":\d+,)?"type":"(\w+)"(?:,"payload":\{"type":"(\w+)")?/.exec(head);
+  if (!match || match[1] === 'session_meta') return false;
+  return match[1] !== 'event_msg' || (match[2] !== undefined && match[2] !== 'thread_settings_applied');
+}
+
+/**
+ * Declared content size of a file that is exactly one complete zstd frame, as
+ * native writes it. Node's streaming decoder ends without an error on a
+ * truncated frame and ignores whatever follows the first one, so an incomplete
+ * file could otherwise pass off an older setting as the latest.
+ */
+async function packedContentSize(handle: FileHandle, size: number): Promise<number | undefined> {
+  const head = Buffer.alloc(14); await handle.read(head, 0, head.length, 0);
+  const flags = head[4], single = (flags >> 5) & 1, width = [single ? 1 : 0, 2, 4, 8][flags >> 6];
+  // No dictionary, no reserved bit, and a declared size to compare the output with.
+  if (head.readUInt32LE(0) !== 0xfd2fb528 || flags & 0b1011 || !width) return;
+  const field = single ? 5 : 6, content = width === 8 ? Number(head.readBigUInt64LE(field)) : head.readUIntLE(field, width) + (width === 2 ? 256 : 0);
+  const block = Buffer.alloc(3);
+  let at = field + width;
+  for (let count = 0; count < MAX_BLOCKS; count++) {
+    if ((await handle.read(block, 0, 3, at)).bytesRead !== 3) return;
+    const header = block.readUIntLE(0, 3), type = (header >> 1) & 3;
+    if (type === 3) return;
+    at += 3 + (type === 1 ? 1 : header >>> 3);
+    if (header & 1) return at + (flags & 4 ? 4 : 0) === size ? content : undefined;
+  }
+}
+
+/** Reads a whole rollout front to back in bounded memory; the last setting wins. */
+async function scanRollout(handle: FileHandle, size: number, thread: Thread, unpack?: () => Transform): Promise<ResumeSpeed> {
+  const content = unpack ? await packedContentSize(handle, size) : size;
+  if (!content || content > SCAN_BYTES) return { kind: 'unknown' };
+  // A stream made from the handle would close it; the caller still compares the file afterwards.
+  const raw = Readable.from((async function* () {
+    for (let at = 0; at < size;) {
+      const part = await handle.read(Buffer.allocUnsafe(READ_BYTES), 0, Math.min(READ_BYTES, size - at), at);
+      if (!part.bytesRead) return;
+      at += part.bytesRead; yield part.buffer.subarray(0, part.bytesRead);
+    }
+  })(), { objectMode: false });
+  const source: Readable = unpack ? pipeline(raw, unpack(), () => {}) : raw;
+  let latest: { settings: any } | undefined, started = false, continued = false;
+  let parts: Buffer[] = [], length = 0, total = 0, dropped = false;
+  const take = (piece: Buffer) => {
+    if (dropped || !piece.length) return;
+    const checked = length >= HEAD_BYTES; parts.push(piece); length += piece.length;
+    // Messages and images can be megabytes long, so most lines are decided by their start.
+    if (!checked && length >= HEAD_BYTES && irrelevant(Buffer.concat(parts).toString('utf8', 0, HEAD_BYTES))) { parts = []; dropped = true; }
+    else if (length > TAIL_BYTES) throw new Error('Unrecognized oversized record');
+  };
+  const finish = () => {
+    const line = dropped ? '' : Buffer.concat(parts).toString('utf8');
+    parts = []; length = 0; dropped = false;
+    if (!line.trim()) return;
+    const found = evidence(JSON.parse(line), thread);
+    if (found === 'started') started = true; else if (found === 'continued') continued = true; else if (found) latest = found;
+  };
+  try {
+    for await (const chunk of source as AsyncIterable<Buffer>) {
+      total += chunk.length; if (total > content) return { kind: 'unknown' };
+      let from = 0;
+      for (let at = chunk.indexOf(10); at >= 0; at = chunk.indexOf(10, from)) { take(chunk.subarray(from, at)); finish(); from = at + 1; }
+      take(chunk.subarray(from));
+    }
+  } finally { source.destroy(); raw.destroy(); }
+  // Native ends every record with a newline; a partial last one may be a newer setting.
+  if (total !== content || length || dropped) return { kind: 'unknown' };
+  if (latest) return settingsSpeed(latest.settings, thread);
+  return { kind: started && !continued ? 'absent' : 'unknown' };
+}
+
+/** Native resume omits persisted speed and anonymous permissions; never use an old Bridge cache. */
+export async function nativeResumeSpeed(thread: Thread, env?: NodeJS.ProcessEnv): Promise<ResumeSpeed> {
   const path = thread.path;
-  if (!path || !isAbsolute(path) || !basename(path).endsWith(`-${thread.id}.jsonl`)) return { kind: 'unknown' };
-  let handle;
+  if (!path || !isAbsolute(path) || !ownsRollout(path, thread.id)) return { kind: 'unknown' };
+  let handle: FileHandle | undefined;
   try {
     const home = await realpath(env?.CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex'));
     const parent = await realpath(dirname(path));
     const local = relative(home, parent);
     if (isAbsolute(local) || local === '..' || local.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)
       || !['sessions', 'archived_sessions'].includes(local.split(/[/\\]/)[0])) return { kind: 'unknown' };
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+    let packed = false;
+    // Native compresses a conversation in place after about an idle week and still reports the plain name.
+    try { handle = await open(path, flags); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      handle = await open(`${path}.zst`, flags); packed = true;
+    }
     const before = await handle.stat();
     if (!before.isFile() || before.nlink !== 1 || before.size === 0) return { kind: 'unknown' };
+    const unchanged = async () => {
+      const after = await handle!.stat();
+      return after.size === before.size && after.mtimeMs === before.mtimeMs && after.nlink === 1;
+    };
+    // Node 22.15+/23.8+ only.
+    const unpack = (zlib as unknown as { createZstdDecompress?: () => Transform }).createZstdDecompress;
+    if (packed && !unpack) return { kind: 'unknown', needsNewerNode: true };
     const length = Math.min(before.size, TAIL_BYTES), offset = before.size - length;
-    const bytes = Buffer.alloc(length); let read = 0;
-    while (read < length) {
-      const part = await handle.read(bytes, read, length - read, offset + read);
-      if (!part.bytesRead) return { kind: 'unknown' };
-      read += part.bytesRead;
+    if (!packed) {
+      const bytes = Buffer.alloc(length); let read = 0;
+      while (read < length) {
+        const part = await handle.read(bytes, read, length - read, offset + read);
+        if (!part.bytesRead) return { kind: 'unknown' };
+        read += part.bytesRead;
+      }
+      if (!await unchanged()) return { kind: 'unknown' };
+      const lines = bytes.toString('utf8').split('\n');
+      if (offset) lines.shift();
+      let started = false, continued = false;
+      for (let index = lines.length - 1; index >= 0; index--) {
+        if (!lines[index].trim()) continue;
+        const found = evidence(JSON.parse(lines[index]), thread);
+        if (found === 'started') started = true; else if (found === 'continued') continued = true;
+        else if (found) return settingsSpeed(found.settings, thread);
+      }
+      if (!offset) return { kind: started && !continued ? 'absent' : 'unknown' };
     }
-    const after = await handle.stat();
-    if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) return { kind: 'unknown' };
-    const lines = bytes.toString('utf8').split('\n');
-    if (offset) lines.shift();
-    let matchingSession = false;
-    for (let index = lines.length - 1; index >= 0; index--) {
-      if (!lines[index].trim()) continue;
-      let row: any;
-      try { row = JSON.parse(lines[index]); } catch { return { kind: 'unknown' }; }
-      const event = row?.payload;
-      if (row?.type === 'session_meta' && event?.id === thread.id && typeof event.cwd === 'string' && resolve(event.cwd) === resolve(thread.cwd)) matchingSession = true;
-      if (row?.type !== 'event_msg' || event?.type !== 'thread_settings_applied' || event.thread_id !== thread.id) continue;
-      const settings = event.thread_settings;
-      if (!settings || typeof settings.cwd !== 'string' || resolve(settings.cwd) !== resolve(thread.cwd)
-        || typeof settings.model_provider_id !== 'string' || settings.model_provider_id !== thread.modelProvider
-        || !(settings.service_tier === null || (typeof settings.service_tier === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(settings.service_tier)))) return { kind: 'unknown' };
-      const permissions = resumePermissions(settings, thread.cwd);
-      return { kind: 'native', serviceTier: settings.service_tier, ...(permissions ? { permissions } : {}) };
-    }
-    // A bounded tail without a matching event does not prove none exists.
-    return { kind: !offset && matchingSession ? 'absent' : 'unknown' };
+    // A tail without a matching event does not prove none exists.
+    const found = await scanRollout(handle, before.size, thread, packed ? unpack : undefined);
+    return await unchanged() ? found : { kind: 'unknown' };
   } catch { return { kind: 'unknown' }; }
   finally { await handle?.close(); }
 }

@@ -200,6 +200,8 @@
   "Message not sent. Check your connection.": "Сообщение не отправлено. Проверьте соединение.",
   "Review message": "Просмотреть сообщение",
   "This conversation is in use on your computer. Send again when it is idle there.": "Эта переписка сейчас используется на компьютере. Отправьте ещё раз, когда она освободится.",
+  "The settings of this conversation could not be confirmed. Continue it on your computer first, then send again.": "Не удалось подтвердить настройки этой переписки. Сначала продолжите её на компьютере, затем отправьте ещё раз.",
+  "This older conversation needs a newer Node.js. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.": "Для этой старой переписки нужна более новая версия Node.js. Обновите Node.js на компьютере до 22.15 или новее, перезапустите там Clawket и отправьте ещё раз.",
   "A task may still be running in this conversation. Continue it on your computer.": "Возможно, в этой переписке ещё выполняется задача. Продолжите на компьютере.",
   "The Agent did not start in this folder. If your computer is asking for access to the folder, allow it there, then send again.": "Агент не смог запуститься в этой папке. Если компьютер запрашивает доступ к папке, разрешите его там и отправьте ещё раз.",
   "The Agent did not start. Check its sign-in on your computer.": "Агент не смог запуститься. Проверьте вход в его аккаунт на компьютере.",

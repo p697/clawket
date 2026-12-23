@@ -1,20 +1,30 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { linkSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import nodeZlib from 'node:zlib';
 import { nativeResumeSpeed } from './resume-settings.js';
 import { permissionPatch } from './settings.js';
 
+const node = vi.hoisted(() => ({ old: false }));
+vi.mock('node:zlib', async original => {
+  const real = (await original<{ default: any }>()).default;
+  return { default: { zstdCompressSync: real.zstdCompressSync, get createZstdDecompress() { return node.old ? undefined : real.createZstdDecompress; } } };
+});
 let home: string, thread: { id: string; cwd: string; path: string; modelProvider: string };
 const event = (tier: unknown, patch: object = {}) => JSON.stringify({ type: 'event_msg', payload: { type: 'thread_settings_applied', thread_id: thread.id,
   thread_settings: { cwd: thread.cwd, model_provider_id: 'openai', service_tier: tier, ...patch } } }) + '\n';
+const session = (patch: object = {}) => JSON.stringify({ type: 'session_meta', payload: { id: thread.id, cwd: thread.cwd, ...patch } }) + '\n';
+const message = (bytes: number) => JSON.stringify({ type: 'response_item', payload: { text: 'x'.repeat(bytes) } }) + '\n';
+const pack = (text: string) => (nodeZlib as unknown as { zstdCompressSync(input: Buffer): Buffer }).zstdCompressSync(Buffer.from(text));
+const writePacked = (data: Buffer) => writeFileSync(`${thread.path}.zst`, data);
 const read = () => nativeResumeSpeed(thread, { CODEX_HOME: home });
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'clawket-resume-settings-')); mkdirSync(join(home, 'sessions'));
   const id = randomUUID(); thread = { id, cwd: resolve(home, 'project'), path: join(home, 'sessions', `rollout-qa-${id}.jsonl`), modelProvider: 'openai' };
 });
-afterEach(() => rmSync(home, { recursive: true, force: true }));
+afterEach(() => { node.old = false; rmSync(home, { recursive: true, force: true }); });
 it('restores the newest exact native setting, including Standard instead of a stale Fast preference', async () => {
   writeFileSync(thread.path, event('priority') + event(null));
   expect(await read()).toEqual({ kind: 'native', serviceTier: null });
@@ -27,11 +37,77 @@ it.each([{ cwd: '/another-project' }, { model_provider_id: 'another-provider' },
   writeFileSync(thread.path, event('priority') + event('default', patch));
   expect(await read()).toEqual({ kind: 'unknown' });
 });
-it('distinguishes proven absence in a complete file from a bounded tail without evidence', async () => {
-  writeFileSync(thread.path, JSON.stringify({ type: 'session_meta', payload: { id: thread.id, cwd: thread.cwd } }) + '\n');
+it('distinguishes proven absence in a complete file from missing evidence', async () => {
+  writeFileSync(thread.path, session());
   expect(await read()).toEqual({ kind: 'absent' });
-  writeFileSync(thread.path, event('priority') + JSON.stringify({ type: 'response_item', payload: { text: 'x'.repeat(32 * 1024 * 1024) } }) + '\n');
+  writeFileSync(thread.path, message(10));
   expect(await read()).toEqual({ kind: 'unknown' });
+});
+it('finds the latest setting written before the 32 MiB tail', async () => {
+  writeFileSync(thread.path, session() + event('priority') + event('flex') + message(32 * 1024 * 1024));
+  expect(await read()).toEqual({ kind: 'native', serviceTier: 'flex' });
+  // No setting anywhere is proven by the whole file, not by its tail.
+  writeFileSync(thread.path, session() + message(32 * 1024 * 1024));
+  expect(await read()).toEqual({ kind: 'absent' });
+  writeFileSync(thread.path, event('priority') + '{"type":"event_msg"\n' + message(32 * 1024 * 1024));
+  expect(await read()).toEqual({ kind: 'unknown' });
+});
+it('reads a setting whose fields arrive in another order instead of falling back to an older one', async () => {
+  const { type, payload } = JSON.parse(event(null));
+  const reordered = JSON.stringify({ payload: { thread_settings: { note: 'x'.repeat(2048), ...payload.thread_settings }, thread_id: thread.id, type: payload.type }, type }) + '\n';
+  writeFileSync(thread.path, event('priority') + reordered + message(32 * 1024 * 1024));
+  expect(await read()).toEqual({ kind: 'native', serviceTier: null });
+});
+it('reads the latest file of a conversation native split, and only that conversation', async () => {
+  const segment = randomUUID(), base = { history_base: { thread_id: thread.id, end_ordinal_exclusive: 9, end_byte_offset: 9 } };
+  thread.path = join(home, 'sessions', `rollout-qa-${thread.id}_${segment}.jsonl`);
+  writeFileSync(thread.path, session(base) + event('priority'));
+  expect(await read()).toEqual({ kind: 'native', serviceTier: 'priority' });
+  // The earlier file may hold the setting, so its absence here proves nothing.
+  writeFileSync(thread.path, session(base) + message(10));
+  expect(await read()).toEqual({ kind: 'unknown' });
+  writeFileSync(thread.path, session(base) + event('priority').replace(thread.id, randomUUID()));
+  expect(await read()).toEqual({ kind: 'unknown' });
+  for (const name of [`rollout-qa-${segment}_${thread.id}.jsonl`, `rollout-qa-${thread.id}_other.jsonl`, `rollout-qa-${thread.id}_${segment}.bak.jsonl`]) {
+    thread.path = join(home, 'sessions', name); writeFileSync(thread.path, session() + event('priority'));
+    expect(await read(), name).toEqual({ kind: 'unknown' });
+  }
+});
+it('reads a conversation native compressed in place under its plain name', async () => {
+  writePacked(pack(session() + event('priority') + message(3 * 1024 * 1024) + event(null) + event('flex').replace(thread.id, randomUUID()) + message(10)));
+  expect(await read()).toEqual({ kind: 'native', serviceTier: null });
+  writePacked(pack(session() + message(10)));
+  expect(await read()).toEqual({ kind: 'absent' });
+  // A conversation continued since then is plain again, and that file is the current one.
+  writeFileSync(thread.path, session() + event('priority'));
+  expect(await read()).toEqual({ kind: 'native', serviceTier: 'priority' });
+});
+it('refuses compressed files that are damaged, incomplete or followed by more data', async () => {
+  const filler = Array.from({ length: 20_000 }, (_, index) => JSON.stringify({ type: 'response_item', payload: { id: createHash('sha256').update(String(index)).digest('hex') } }) + '\n').join('');
+  const whole = pack(session() + event('priority') + filler + event(null));
+  // Past the frame and first block headers, so the structure stays intact and the decoder has to object.
+  const damaged = Buffer.from(whole); damaged.fill(0xff, 16, 80);
+  for (const [name, data] of Object.entries({
+    // Node decodes the first two without an error and would report the older setting.
+    truncated: whole.subarray(0, whole.length >> 1), 'second frame': Buffer.concat([pack(event('priority')), pack(event(null))]),
+    damaged, garbage: Buffer.from('not compressed at all'), short: whole.subarray(0, 5), 'trailing bytes': Buffer.concat([whole, Buffer.from('x')]),
+    'partial last record': pack(event('priority') + '{"type":"event_msg"'),
+  })) { writePacked(data); expect(await read(), name).toEqual({ kind: 'unknown' }); }
+  writePacked(whole); expect(await read()).toEqual({ kind: 'native', serviceTier: null });
+});
+it('refuses a compressed file that declares more content than the scan allows', async () => {
+  const data = pack(event('priority')), declared = Buffer.alloc(8); declared.writeBigUInt64LE(1n << 40n);
+  // Single segment, eight-byte content size, then one empty last block.
+  writePacked(Buffer.concat([data.subarray(0, 4), Buffer.from([0b11100000]), declared, Buffer.from([1, 0, 0])]));
+  expect(await read()).toEqual({ kind: 'unknown' });
+});
+it('says when this Node cannot read a compressed conversation', async () => {
+  node.old = true;
+  expect(await read()).toEqual({ kind: 'unknown' });
+  writePacked(pack(event('priority')));
+  expect(await read()).toEqual({ kind: 'unknown', needsNewerNode: true });
+  writeFileSync(thread.path, event('priority'));
+  expect(await read()).toEqual({ kind: 'native', serviceTier: 'priority' });
 });
 it('reads a valid tail without scanning the full transcript', async () => {
   writeFileSync(thread.path, JSON.stringify({ type: 'response_item', payload: { text: 'x'.repeat(32 * 1024 * 1024) } }) + '\n' + event('priority'));
@@ -55,6 +131,9 @@ it('refuses truncated records, missing files and foreign paths', async () => {
 it.skipIf(process.platform === 'win32')('does not follow a swapped transcript symlink', async () => {
   const target = join(home, 'private.jsonl'); writeFileSync(target, event('priority')); symlinkSync(target, thread.path);
   expect(await read()).toEqual({ kind: 'unknown' });
+  rmSync(thread.path); const packed = join(home, 'private.zst'); writeFileSync(packed, pack(event('priority')));
+  symlinkSync(packed, `${thread.path}.zst`); expect(await read()).toEqual({ kind: 'unknown' });
+  rmSync(`${thread.path}.zst`); linkSync(packed, `${thread.path}.zst`); expect(await read()).toEqual({ kind: 'unknown' });
 });
 
 it.each(['full-access', 'read-only', 'workspace'] as const)('restores the latest anonymous native %s profile without using a global default', async mode => {

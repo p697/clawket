@@ -200,6 +200,8 @@
   "Message not sent. Check your connection.": "Повідомлення не надіслано. Перевірте з’єднання.",
   "Review message": "Переглянути повідомлення",
   "This conversation is in use on your computer. Send again when it is idle there.": "Ця розмова зараз використовується на комп’ютері. Надішліть ще раз, коли вона звільниться.",
+  "The settings of this conversation could not be confirmed. Continue it on your computer first, then send again.": "Не вдалося підтвердити налаштування цієї розмови. Спершу продовжте її на комп’ютері, а потім надішліть ще раз.",
+  "This older conversation needs a newer Node.js. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.": "Для цієї давнішої розмови потрібна новіша версія Node.js. Оновіть Node.js на комп’ютері до 22.15 або новішої, перезапустіть там Clawket і надішліть ще раз.",
   "A task may still be running in this conversation. Continue it on your computer.": "Можливо, у цій розмові ще виконується завдання. Продовжте на комп’ютері.",
   "The Agent did not start in this folder. If your computer is asking for access to the folder, allow it there, then send again.": "Агент не зміг запуститися в цій папці. Якщо комп’ютер запитує доступ до папки, дозвольте його там і надішліть ще раз.",
   "The Agent did not start. Check its sign-in on your computer.": "Агент не зміг запуститися. Перевірте вхід у його обліковий запис на комп’ютері.",

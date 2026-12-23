@@ -200,6 +200,8 @@
   "Message not sent. Check your connection.": "Chưa gửi tin nhắn. Hãy kiểm tra kết nối.",
   "Review message": "Xem tin nhắn",
   "This conversation is in use on your computer. Send again when it is idle there.": "Cuộc trò chuyện này đang được dùng trên máy tính của bạn. Hãy gửi lại khi nó rảnh.",
+  "The settings of this conversation could not be confirmed. Continue it on your computer first, then send again.": "Không thể xác nhận cài đặt của cuộc trò chuyện này. Hãy tiếp tục cuộc trò chuyện trên máy tính trước, rồi gửi lại.",
+  "This older conversation needs a newer Node.js. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.": "Cuộc trò chuyện cũ này cần Node.js mới hơn. Hãy cập nhật Node.js trên máy tính lên 22.15 trở lên, khởi động lại Clawket ở đó, rồi gửi lại.",
   "A task may still be running in this conversation. Continue it on your computer.": "Có thể vẫn còn tác vụ đang chạy trong cuộc trò chuyện này. Hãy tiếp tục trên máy tính.",
   "The Agent did not start in this folder. If your computer is asking for access to the folder, allow it there, then send again.": "Agent không khởi động được trong thư mục này. Nếu máy tính đang hỏi quyền truy cập thư mục, hãy cho phép ở đó rồi gửi lại.",
   "The Agent did not start. Check its sign-in on your computer.": "Agent không khởi động được. Hãy kiểm tra đăng nhập của nó trên máy tính.",
