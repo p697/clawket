@@ -422,6 +422,7 @@ export function projectHistory(output: unknown): History {
       id: str(m.id),
       ...(m.role === 'system' &&
         (m.boundary === 'compaction' || m.boundary === 'reset') && { boundary: m.boundary }),
+      ...(m.startsTurn === true && { startsTurn: true as const }),
       timestampMs: typeof m.timestampMs === 'number' ? m.timestampMs : undefined,
       text: m.text,
       idempotencyKey: str(m.idempotencyKey),

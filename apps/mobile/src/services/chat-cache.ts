@@ -14,6 +14,7 @@ export type CachedMessage = {
   id: string;
   historyMessageId?: string;
   turnId?: string;
+  startsTurn?: true;
   role: "user" | "assistant" | "system" | "tool";
   text: string;
   attribution?: UiMessage["attribution"];
@@ -140,7 +141,7 @@ function sanitizeCachedMessages(messages: unknown[]): CachedMessage[] {
   return messages
     .filter(isStoredCachedMessage)
     .filter(isCacheableMessage)
-    .map(message => ({ ...message, turnId: validTurnIdentity(message.turnId), attribution: normalizeMessageAttribution(message.attribution), sentLocally: message.sentLocally === true ? true as const : undefined }))
+    .map(message => ({ ...message, turnId: validTurnIdentity(message.turnId), startsTurn: message.startsTurn === true ? true as const : undefined, attribution: normalizeMessageAttribution(message.attribution), sentLocally: message.sentLocally === true ? true as const : undefined }))
     .filter((message) => !shouldHideMessage(message));
 }
 
@@ -154,6 +155,7 @@ function toSlim(msg: UiMessage): CachedMessage {
   if (msg.sentLocally) slim.sentLocally = true;
   if (msg.sendUncertain) slim.sendUncertain = true;
   if (validTurnIdentity(msg.turnId)) slim.turnId = msg.turnId;
+  if (msg.startsTurn) slim.startsTurn = true;
   if (msg.historyMessageId) slim.historyMessageId = msg.historyMessageId;
   if (msg.idempotencyKey) slim.idempotencyKey = msg.idempotencyKey;
   if (msg.timestampMs) slim.timestampMs = msg.timestampMs;
@@ -613,7 +615,7 @@ export const ChatCacheService = {
         // Cache user, assistant and tool messages and transcript boundaries; skip other system noise.
         const cacheable = messages
           .filter(isCacheableMessage)
-          .map(message => ({ ...message, turnId: validTurnIdentity(message.turnId), attribution: normalizeMessageAttribution(message.attribution), sentLocally: message.sentLocally === true ? true as const : undefined }))
+          .map(message => ({ ...message, turnId: validTurnIdentity(message.turnId), startsTurn: message.startsTurn === true ? true as const : undefined, attribution: normalizeMessageAttribution(message.attribution), sentLocally: message.sentLocally === true ? true as const : undefined }))
           .filter((message) => !shouldHideMessage(message))
           .map(toSlim);
 

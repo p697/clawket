@@ -223,6 +223,7 @@ function message(
     role: tool ? 'tool' : m.role,
     text: m.artifactDisplayText ?? text,
     timestampMs: m.timestampMs || m.timestamp,
+    ...(m.startsTurn === true && { startsTurn: true as const }),
     tool,
     // OpenClaw stores the user turn as <client run ID>:user. Only normalize
     // our UUID-shaped echoes, never collapse two distinct sends with identical text.

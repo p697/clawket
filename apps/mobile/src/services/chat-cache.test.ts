@@ -103,6 +103,14 @@ describe("ChatCacheService", () => {
     expect(rows?.map(row => row.turnId)).toEqual(["native-turn", "native-turn", undefined]);
   });
 
+  it("retains where a turn nobody prompted starts across cache reload", async () => {
+    const scope = { gatewayConfigId: "gw1", agentId: "main", sessionKey: "chat" };
+    await ChatCacheService.saveMessages(scope, [makeMsg({ id: "first", role: "assistant" }),
+      makeMsg({ id: "second", role: "assistant", startsTurn: true })]);
+    const rows = await ChatCacheService.getMessages(scope.gatewayConfigId, scope.agentId, scope.sessionKey);
+    expect(rows?.map(row => row.startsTurn)).toEqual([undefined, true]);
+  });
+
   it.each(["openclaw", "hermes"].flatMap(backend => [true, false].map(known => [backend, known] as const)))(
     "restores the current %s snapshot before network history (known generation: %s)", async (backendKind, known) => {
       const key = "agent:main:main";

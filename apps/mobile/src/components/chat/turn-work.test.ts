@@ -291,3 +291,42 @@ describe('turn timeline ends', () => {
     expect(finished.endedAt).toBe(3_000);
   });
 });
+
+describe('a turn nobody prompted', () => {
+  const conversation = () => {
+    const rows = {
+      ask: prompt('add a filter', { timestampMs: 1_000 }), first: call('exec', {}, { timestampMs: 2_000 }), added: reply('Added.', { timestampMs: 3_000 }),
+      woken: call('exec', {}, { startsTurn: true, timestampMs: 60_000 }), updated: reply('Also updated.', { timestampMs: 70_000 }),
+    };
+    return { ...rows, messages: newestFirst(rows.ask, rows.first, rows.added, rows.woken, rows.updated) };
+  };
+
+  it('keeps the finished reply in the conversation and gives each turn its own receipt', () => {
+    const { ask, first, added, woken, updated, messages } = conversation();
+    const folded = foldTurnSteps(messages, false);
+    expect(keys(folded.messages)).toEqual(keys([updated, added, ask]));
+    expect(folded.receipts.get(added.id)?.steps).toEqual([first]);
+    expect(folded.receipts.get(updated.id)?.steps).toEqual([woken]);
+    expect(formatReceipt(folded.receipts.get(updated.id)!.shape, t).text).toBe('Worked 10 s · Ran a command');
+  });
+
+  it('opens each record with only its own steps', () => {
+    const { ask, first, added, woken, updated, messages } = conversation();
+    expect(collectTurnWorkAround(messages, updated.id)).toMatchObject({ steps: [woken], prompt: undefined });
+    expect(collectTurnWorkAround(messages, woken.id).steps).toEqual([woken]);
+    expect(collectTurnWorkAround(messages, added.id)).toMatchObject({ steps: [first], prompt: ask });
+  });
+
+  it('counts its first step while it still runs', () => {
+    const { ask, added, woken, messages } = conversation();
+    const live = messages.slice(1);
+    expect(collectLiveTurnWork(live)).toMatchObject({ steps: [woken], prompt: undefined });
+    expect(keys(foldTurnSteps(live, true).messages)).toEqual(keys([added, ask]));
+  });
+
+  it('starts with a reply that used no tools', () => {
+    const { ask, added, messages } = conversation();
+    const plain = reply('Nothing else is running.', { startsTurn: true });
+    expect(keys(foldTurnSteps([plain, ...messages.slice(2)], false).messages)).toEqual(keys([plain, added, ask]));
+  });
+});

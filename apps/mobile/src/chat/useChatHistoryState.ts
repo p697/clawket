@@ -151,7 +151,7 @@ function areUiMessagesEquivalent(prev: UiMessage[], next: UiMessage[]): boolean 
     const b = next[index];
     if (a.id !== b.id) return false;
     if (a.historyMessageId !== b.historyMessageId) return false;
-    if (a.turnId !== b.turnId) return false;
+    if (a.turnId !== b.turnId || a.startsTurn !== b.startsTurn) return false;
     if (a.renderKey !== b.renderKey) return false;
     if (a.presentationRunId !== b.presentationRunId) return false;
     if (a.role !== b.role) return false;
@@ -756,6 +756,7 @@ export function useChatHistoryState({
       let currentHistoryMessageId: string | undefined;
       let currentNormalizedMessageId: string | undefined;
       let currentNativeTurnId: string | undefined;
+      let currentStartsTurn = false;
       let currentTurnModel = '';
       let hasAssistantTurn = false;
       const currentTurnHasContent = () => (
@@ -775,6 +776,7 @@ export function useChatHistoryState({
             id: currentNormalizedMessageId ?? stableMessageId('assistant', currentTurnTimestamp, idSeed),
             historyMessageId: currentHistoryMessageId,
             turnId: currentNativeTurnId,
+            ...(currentStartsTurn ? { startsTurn: true as const } : {}),
             role: 'assistant',
             text: currentTurnText,
             timestampMs: currentTurnTimestamp > 0 ? currentTurnTimestamp : undefined,
@@ -793,6 +795,7 @@ export function useChatHistoryState({
         currentHistoryMessageId = undefined;
         currentNormalizedMessageId = undefined;
         currentNativeTurnId = undefined;
+        currentStartsTurn = false;
         currentTurnModel = '';
         hasAssistantTurn = false;
       };
@@ -937,6 +940,7 @@ export function useChatHistoryState({
           currentNormalizedMessageId = typeof message.normalizedMessageId === 'string' && message.normalizedMessageId
             ? message.normalizedMessageId : undefined;
           currentNativeTurnId = validTurnIdentity(message.turnId);
+          currentStartsTurn ||= message.startsTurn === true;
           prevRole = 'assistant';
           if (msgTs > 0) currentTurnTimestamp = msgTs;
 
@@ -1077,6 +1081,7 @@ export function useChatHistoryState({
                 ? `toolcall_${toolCallId}` : `toolresult_${toolCallId ?? uiMessages.length}`,
               role: 'tool',
               turnId: validTurnIdentity(message.turnId),
+              ...(message.startsTurn === true ? { startsTurn: true as const } : {}),
               text: '',
               toolName: name,
               toolStatus: msgRecord.toolStatus === 'unknown' ? 'unknown'

@@ -53,6 +53,13 @@ describe('nearby devices over pinned TLS', () => {
     expect(page.run?.stoppable).toBe(false);
     expect(page.messages[0].attachments).toBeUndefined();
   });
+  it('carries where a turn nobody prompted starts, and nothing but a true mark', () => {
+    const row = (id: string, startsTurn: unknown) => ({ role: 'assistant', text: 'ok', id, startsTurn });
+    expect(projectHistory({ messages: [row('a', true), row('b', 'yes')] }).messages.map((m) => m.startsTurn)).toEqual([
+      true,
+      undefined,
+    ]);
+  });
   it.each([true, false])('single redemption and revocation, write=%s', async (write) => {
     const source = desktop(),
       sink = desktop();

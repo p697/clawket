@@ -176,3 +176,27 @@ describe('receipt', () => {
     expect(formatSpan(3_900_000, t)).toBe('1 h 5 min');
   });
 });
+
+describe('a turn nobody prompted', () => {
+  const rows = () => [
+    user('ask'), step('c1', 'Bash'), said('first', 'Added.'),
+    step('c2', 'Bash', {}, {}), said('second', 'Also updated.'),
+  ];
+  const woken = () => rows().map((row) => (row.id === 'c2' ? { ...row, startsTurn: true } : row));
+
+  it('keeps both replies once the backend marks where the Agent was woken', () => {
+    // Without the mark (older Bridges) the two replies still read as one turn.
+    expect(shapeTurns(rows(), false).map((turn) => turn.folded)).toEqual([[1, 2, 3]]);
+    const turns = shapeTurns(woken(), false);
+    expect(turns.map((turn) => [turn.folded, turn.anchor, turn.prompt])).toEqual([[[1], 2, 0], [[3], 4, undefined]]);
+  });
+
+  it('reports its time and never claims steps in older messages', () => {
+    const turn = shapeTurns(woken(), false)[1]!;
+    expect(formatReceipt(turn, t, true).text).toBe('Worked 1 s · Ran a command');
+  });
+
+  it('ignores the mark on a prompt', () => {
+    expect(turnStarts([user('a'), user('b', { pending: true, startsTurn: true })])).toEqual([true, false]);
+  });
+});

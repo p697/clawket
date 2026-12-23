@@ -7,6 +7,7 @@ import {
   shapeTurn,
   systemEventOf,
   turnStarts,
+  wakesTurn,
   type SystemEvent,
   type TurnRow,
   type TurnShape,
@@ -51,6 +52,7 @@ export function toTurnRow(message: UiMessage): TurnRow {
     turnId: message.turnId,
     idempotencyKey: message.idempotencyKey,
     boundary: isTranscriptBoundaryNotice(message),
+    startsTurn: message.startsTurn,
     pending: message.delivery !== undefined,
     incoming: isIncomingParticipant(message),
     attachments: Boolean(message.imageUris?.length || message.fileAttachments?.length || message.artifactAttachments?.length),
@@ -81,9 +83,13 @@ export function opensTurn(message: UiMessage): boolean {
   return rowOpensTurn(toTurnRow(message));
 }
 
+/** The oldest row of a turn nobody prompted. A prompt stands before its turn's rows; this row is one of them. */
+const wakes = (message: UiMessage | undefined) => !!message && wakesTurn(toTurnRow(message));
+
 /**
  * Where turns start, newest-first: prompts that open one (same native
- * execution guides do not; legacy users still do) and transcript boundaries.
+ * execution guides do not; legacy users still do), Agent output nobody
+ * prompted, and transcript boundaries.
  */
 function workBoundaries(messages: ReadonlyArray<UiMessage>, active?: RunWorkIdentity): boolean[] {
   const oldest = [...messages].reverse().map(toTurnRow);
@@ -105,6 +111,7 @@ export function liveTurnMessages(messages: ReadonlyArray<UiMessage>, active?: Ru
   const boundaries = workBoundaries(messages, active);
   let end = 0;
   while (end < messages.length && !boundaries[end]) end += 1;
+  if (wakes(messages[end])) end += 1;
   const turn = messages.slice(0, end);
   return active && originalRunUserIndex(messages, active.turnId, active.inputMessageId, active.inputMessageKey) < 0
     ? turn.filter(message => message.turnId === active.turnId) : turn;
@@ -238,7 +245,8 @@ export function collectTurnWorkAround(messages: ReadonlyArray<UiMessage>, anchor
   let newest = anchor;
   while (newest > 0 && !boundaries[newest - 1]) newest -= 1;
   let oldest = anchor;
-  while (oldest < messages.length - 1 && !boundaries[oldest + 1]) oldest += 1;
+  while (oldest < messages.length - 1 && !wakes(messages[oldest]) && (!boundaries[oldest + 1] || wakes(messages[oldest + 1]))) oldest += 1;
+  if (wakes(messages[oldest])) return buildTurnWork(messages.slice(newest, oldest + 1));
   const next = messages[oldest + 1];
   const prompt = next && boundaries[oldest + 1] && opensTurn(next) ? next : undefined;
   return buildTurnWork(messages.slice(newest, oldest + 1), false, prompt);
@@ -292,8 +300,10 @@ export function foldTurnSteps(messages: ReadonlyArray<UiMessage>, liveTurnOpen: 
   while (index < messages.length) {
     const start = index;
     while (index < messages.length && !boundaries[index]) index += 1;
+    const woken = wakes(messages[index]);
+    if (woken) index += 1;
     const turn = messages.slice(start, index);
-    const next = messages[index];
+    const next = woken ? undefined : messages[index];
     const prompt = next && opensTurn(next) ? next : undefined;
     const live = newestTurn && liveTurnOpen;
     newestTurn = false;
@@ -315,7 +325,7 @@ export function foldTurnSteps(messages: ReadonlyArray<UiMessage>, liveTurnOpen: 
         else standalone.set(renderKeyOf(newestStep), receipt);
       }
     }
-    if (index < messages.length) {
+    if (!woken && index < messages.length) {
       shown.push(messages[index]!);
       index += 1;
     }

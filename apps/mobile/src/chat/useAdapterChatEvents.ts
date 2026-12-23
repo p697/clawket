@@ -262,6 +262,7 @@ export function mapAdapterChatMessage(
     id: message.id,
     role: message.role,
     turnId: validTurnIdentity(message.turnId),
+    ...(message.startsTurn === true ? { startsTurn: true as const } : {}),
     ...(message.attribution ? { attribution: normalizeMessageAttribution(message.attribution) } : {}),
     ...(message.sentLocally ? { sentLocally: true as const } : {}),
     text: message.role === 'system' ? localizeAgentSystemNotice(message.text, translate) : message.text,

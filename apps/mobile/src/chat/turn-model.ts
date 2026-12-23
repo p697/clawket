@@ -59,6 +59,8 @@ export type TurnRow = Readonly<{
   idempotencyKey?: string;
   /** A transcript boundary (session reset, compaction): no turn spans it. */
   boundary?: boolean;
+  /** Agent output that opens a turn nobody prompted (`ChatMessage.startsTurn`). */
+  startsTurn?: boolean;
   /** A queued, sending or held prompt has not reached the Agent yet. */
   pending?: boolean;
   /** Another participant's message in a shared conversation. */
@@ -105,6 +107,8 @@ export type TurnShape = Readonly<{
   first: number;
   last: number;
   prompt?: number;
+  /** The Agent was woken by its own work: the turn has no prompt, yet nothing of it is missing. */
+  woken?: true;
   entries: ReadonlyArray<TurnEntry>;
   steps: ReadonlyArray<TurnStep>;
   /** Rows the conversation no longer shows: steps and narration. */
@@ -239,8 +243,18 @@ export function opensTurn(row: TurnRow): boolean {
 }
 
 /**
- * Prompts that start a new turn, oldest-first. A guide sent into a running
- * execution (same `turnId`, no new idempotency key) continues that turn.
+ * Agent output that opens a turn by itself: background work ended, or another
+ * conversation wrote, after the previous reply was finished. Unlike a prompt,
+ * the row belongs to the turn's content.
+ */
+export function wakesTurn(row: TurnRow): boolean {
+  return !!row.startsTurn && (row.role === 'assistant' || row.role === 'tool');
+}
+
+/**
+ * Rows that start a new turn, oldest-first: prompts and Agent output nobody
+ * prompted. A guide sent into a running execution (same `turnId`, no new
+ * idempotency key) continues that turn.
  */
 export function turnStarts(rows: ReadonlyArray<TurnRow>): boolean[] {
   const starts = new Array<boolean>(rows.length).fill(false);
@@ -248,6 +262,11 @@ export function turnStarts(rows: ReadonlyArray<TurnRow>): boolean[] {
   rows.forEach((row, index) => {
     if (row.boundary) {
       original = undefined;
+      return;
+    }
+    if (wakesTurn(row)) {
+      original = undefined;
+      starts[index] = true;
       return;
     }
     if (!opensTurn(row)) return;
@@ -358,6 +377,7 @@ export function shapeTurn(rows: ReadonlyArray<TurnRow>, first: number, last: num
     first,
     last,
     prompt,
+    ...(rows[first] && wakesTurn(rows[first]!) ? { woken: true as const } : {}),
     entries,
     steps,
     folded,
@@ -499,10 +519,11 @@ export function systemEventLabel(event: SystemEvent, t: Translate): string {
 export function formatReceipt(turn: TurnShape, t: Translate, earlier = false): Readonly<{ text: string; failed: string }> {
   const parts: string[] = [];
   const span = turn.startedAt !== undefined && turn.endedAt !== undefined ? turn.endedAt - turn.startedAt : 0;
-  if (span >= 1000 && turn.prompt !== undefined) parts.push(t('Worked {{time}}', { ns: 'chat', time: formatSpan(span, t) }));
+  const complete = turn.prompt !== undefined || !!turn.woken;
+  if (span >= 1000 && complete) parts.push(t('Worked {{time}}', { ns: 'chat', time: formatSpan(span, t) }));
   const phrase = stepsPhrase(turn.steps, t);
   if (phrase) parts.push(phrase);
   else if (turn.entries.some((entry) => entry.type === 'event')) parts.push(t('System event', { ns: 'chat' }));
-  if (earlier && turn.prompt === undefined) parts.push(t('Earlier steps are in older messages', { ns: 'chat' }));
+  if (earlier && !complete) parts.push(t('Earlier steps are in older messages', { ns: 'chat' }));
   return { text: parts.join(' · '), failed: turn.failed > 0 ? failedPhrase(turn.failed, t) : '' };
 }
