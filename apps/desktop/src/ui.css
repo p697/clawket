@@ -3492,6 +3492,14 @@ dialog .checkAgain {
   color: var(--warn);
   animation: reveal 160ms ease-out;
 }
+.deliveryReason {
+  display: block;
+}
+.note.refusal,
+.note.prior:has(.deliveryReason) {
+  text-align: center;
+  text-wrap: balance;
+}
 .priorActions {
   display: flex;
   gap: 5px;

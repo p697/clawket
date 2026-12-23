@@ -119,6 +119,33 @@ it('correlates responses, filters unauthenticated events and never replays a wri
   expect(sent).toEqual(['connect', 'sessions.list', 'questions.list', 'chat.send', 'connect']);
 });
 
+it('names a refusal only for an exact pre-dispatch sentence of a coding send', async () => {
+  const held = 'This conversation is in use by Codex on your computer. Send again when it is idle there.';
+  const port = await listen((socket, url) => socket.on('message', raw => {
+    const { id, method, params } = JSON.parse(raw.toString());
+    if (method === 'connect') reply(socket, id, { backend: url?.split('/')[2] });
+    else socket.send(JSON.stringify({ type: 'res', id, ok: false, error: { message: params.reason } }));
+  }));
+  for (const backend of ['codex', 'claude-code', 'deepseek-harness'] as const) save(port, backend);
+  await host.inventory();
+  for (const backend of ['codex', 'claude-code']) {
+    await expect(host.call(backend, 'chat.send', { reason: held })).rejects.toMatchObject({ code: 'send_in_use', message: 'send_in_use' });
+  }
+  await expect(host.call('codex', 'chat.send', { reason: 'This older conversation is stored compressed. Update Node.js on your computer to 22.15 or later, restart Clawket there, then send again.' }))
+    .rejects.toMatchObject({ code: 'send_node_outdated' });
+  for (const [backend, method, reason, code] of [
+    // The same words elsewhere, or near-identical ones, prove nothing about a send.
+    ['codex', 'chat.queue', held, 'request_failed'],
+    ['codex', 'chat.history', held, 'request_failed'],
+    ['deepseek-harness', 'chat.send', held, 'request_failed'],
+    ['codex', 'chat.send', held + ' /Users/private', 'request_failed'],
+    ['codex', 'chat.send', 'send_in_use', 'in_use'],
+    ['codex', 'chat.send', 'Codex request timed out', 'request_failed'],
+  ]) {
+    await expect(host.call(backend, method, { reason })).rejects.toMatchObject({ code, message: code });
+  }
+});
+
 it('keeps the verified socket and pending writes during local congestion, then retires a failed probe', async () => {
   const held: Array<() => void> = [];
   let probes = 0;

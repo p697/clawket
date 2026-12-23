@@ -174,6 +174,41 @@ describe('temporary browser', () => {
       s.close();
     }
   });
+  it('gives a refused sender the fixed code alone, and a read-only visitor nothing', async () => {
+    const { chat, rpc, guest } = setup();
+    const writer = guest(true);
+    const reader = guest();
+    const call = rpc.getMockImplementation()!;
+    let failure: object = Object.assign(Error('/Users/private'), { code: 'send_settings_unconfirmed' });
+    rpc.mockImplementation(async (id, method, params) => {
+      if (method === 'chat.send') throw failure;
+      return call(id, method, params);
+    });
+    const s = await serve(chat, '.');
+    const send = async (token: string) => {
+      const r = await fetch(s.origin + '/api', {
+        method: 'POST',
+        headers: {
+          origin: s.origin, 'content-type': 'application/json', 'x-clawket': '1', authorization: 'Bearer ' + token,
+        },
+        body: JSON.stringify({ op: 'send', ...scope, text: 'hi', nonce: crypto.randomUUID() }),
+      });
+      return [r.status, await r.json()];
+    };
+    const sends = () => rpc.mock.calls.filter(([, method]) => method === 'chat.send').length;
+    try {
+      for (const token of [chat.access.owner, writer.token]) {
+        expect(await send(token)).toEqual([409, { error: 'send_settings_unconfirmed' }]);
+      }
+      expect(sends()).toBe(2);
+      expect(await send(reader.token)).toEqual([403, { error: 'unavailable' }]);
+      expect(sends()).toBe(2);
+      failure = Object.assign(Error('/Users/private'), { code: 'request_failed' });
+      expect(await send(chat.access.owner)).toEqual([409, { error: 'unavailable' }]);
+    } finally {
+      s.close();
+    }
+  });
 });
 describe('actions', () => {
   it('checks live approval IDs and never sends persistent consent', async () => {

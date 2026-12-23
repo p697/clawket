@@ -550,6 +550,26 @@ it('refuses an old queue action or receipt after the same visible conversation r
   expect(queued).toEqual(['chat.queue']);
 });
 
+it('tells a writable visit why the Bridge refused, without the error text', async () => {
+  const f = fixture();
+  const call = f.host.call;
+  let failure: object = Object.assign(Error('/Users/private'), { code: 'send_in_use' });
+  let sends = 0;
+  f.host.call = async (id, op, params) => {
+    if (op !== 'chat.send') return call(id, op, params);
+    sends++;
+    throw failure;
+  };
+  const write = await f.visit(true);
+  const read = await f.visit();
+  const message = () => ({ ...f.thread, nonce: randomUUID(), text: 'hello' });
+  expect(await write.client.call('send', message())).toEqual({ status: 409, data: { error: 'send_in_use' } });
+  expect(await read.client.call('send', message())).toEqual({ status: 403, data: { error: 'unavailable' } });
+  expect(sends).toBe(1);
+  failure = Error('/Users/private');
+  expect(await write.client.call('send', message())).toEqual({ status: 409, data: { error: 'unavailable' } });
+});
+
 it('keeps an ordinary limited visit unable to request future access', async () => {
   const {client} = await fixture().visit(true);
   for (const op of ['remember','webComputer','desktop.follow','desktop.invite']) {

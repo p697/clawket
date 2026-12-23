@@ -93,7 +93,8 @@ import { buildTurns, findTurn, type Turn } from './work';
 import { LiveWork, WorkRecord } from './work-record';
 import type { WorkLayout } from './timeline-rows';
 import { canFillStarter, conversationStarters, emptyConversationNotice } from '../../mobile/src/chat/conversation-starters';
-import { t as chatText } from './copy';
+import { refusalText, t as chatText } from './copy';
+import { isSendRefusal, type SendRefusal } from '@clawket/agent-protocol';
 import { draftCopy } from '../../mobile/src/chat/draft-copy';
 import { stopNotice, type StopRequest } from '../../mobile/src/chat/stop-request';
 
@@ -824,6 +825,10 @@ export function Conversation({
   const [startMain, beginMain] = useState(false);
   const fresh = !!(local && t.canStartMain && startMain);
   const canWrite = write && (t.mode !== 'watch' || fresh);
+  // Once the list reports the same occupancy, the line under the composer
+  // already explains it, or offers the queue instead of waiting.
+  const heldHere = draft.refusal === 'send_in_use' && (queue || (!canWrite && t.reason === 'in_use'));
+  const refusal = draft.receipt === 'rejected' && draft.refusal && !heldHere ? refusalText(draft.refusal) : undefined;
   const emptyNotice = emptyConversationNotice(chatText, canWrite, queue);
   const composing = useRef(false);
   useLayoutEffect(() => {
@@ -914,6 +919,7 @@ export function Conversation({
     warn('');
     input.current?.focus({ preventScroll: true });
     let result: Receipt;
+    let refused: SendRefusal | undefined;
     try {
       result = await api<Receipt>(fresh ? 'send' : t.mode, {
         ...target,
@@ -923,11 +929,13 @@ export function Conversation({
         image: sent.image,
       });
     } catch (e) {
+      // Both prove the message was never dispatched. Everything else is unknown.
+      if (e instanceof Failure && isSendRefusal(e.code)) refused = e.code;
       result = {
-        status: e instanceof Failure && e.status === 403 ? 'rejected' : 'unknown',
+        status: refused || (e instanceof Failure && e.status === 403) ? 'rejected' : 'unknown',
       };
     }
-    drafts.settle(key, nonce, result.status);
+    drafts.settle(key, nonce, result.status, refused);
     if (!alive.current) return;
     // An uncertain turn may be confirmed while the four-second placeholder
     // is still alive. Don't bring back “sending” when the real row appears.
@@ -1603,6 +1611,7 @@ export function Conversation({
             <PendingDelivery
               key={JSON.stringify([draft.nonce, epoch, h?.transcript, offline, changed])}
               draft={draft}
+              reason={refusal}
               changed={changed}
               blocked={!!blocked}
               busy={busy}
@@ -1619,7 +1628,11 @@ export function Conversation({
               }}
             />
           ) : draft.receipt === 'rejected' ? (
-            <div className="note" role="status">未发送，已放回输入框。</div>
+            <div className={refusal ? 'note refusal' : 'note'} role="status">
+              {refusal
+                ? `${chatText('Not sent')} · ${refusal}`
+                : heldHere && !canWrite ? chatText('Not sent') : '未发送，已放回输入框。'}
+            </div>
           ) : sourceReady && draft.queuedText ? (
             <QueuedDelivery key={draft.nonce} text={draft.queuedText} />
           ) : null)}
@@ -1649,7 +1662,7 @@ export function Conversation({
             {imageIssue && !offline && !stale && !changed && !unknown && (
               <div className="note" role="status">{imageIssue}</div>
             )}
-            {queue && !draft.receipt && !draft.image && (
+            {queue && (!draft.receipt || heldHere) && !draft.image && (
               <div className="note">原应用正在使用这条对话。新消息将加入原队列，执行时间由 Codex 决定。</div>
             )}
             {draft.quote && (

@@ -4,6 +4,7 @@ import type { Echo } from './transcript';
 import { draftCopy } from '../../mobile/src/chat/draft-copy';
 import { sameQueueOwner } from '../../mobile/src/chat/queue-owner';
 import { t, unconfirmedSendLabel } from './copy';
+import type { SendRefusal } from '@clawket/agent-protocol';
 
 const draftLabel = draftCopy(t).label;
 
@@ -17,6 +18,8 @@ export type Draft = Composition & {
   image?: Echo['image'];
   pending?: boolean;
   receipt?: Receipt['status'];
+  // Why this receipt is a rejection, when the Bridge named a reason.
+  refusal?: SendRefusal;
   nonce?: string;
   queue?: boolean;
   echo?: Echo & { composition?: Composition };
@@ -180,10 +183,11 @@ export class Drafts extends Map<string, Draft> {
     });
     return echo;
   }
-  settle(key: string, nonce: string, status: Receipt['status']) {
+  settle(key: string, nonce: string, status: Receipt['status'], refusal?: SendRefusal) {
     const current = this.get(key);
     if (!current || current.nonce !== nonce || !current.echo) return;
-    const next = { ...current, pending: false, receipt: status };
+    const next: Draft = { ...current, pending: false, receipt: status };
+    if (status === 'rejected' && refusal) next.refusal = refusal;
     if (status === 'rejected' && !current.text && !current.image && !current.quote) {
       Object.assign(next, current.echo.composition ?? { text: current.echo.text });
       next.image = current.echo.image;

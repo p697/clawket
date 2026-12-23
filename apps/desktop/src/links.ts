@@ -8,6 +8,7 @@ import { Access, Denied, secret } from './access';
 import { object, str } from './conversations';
 import { configuredAgentName } from '../../mobile/src/services/agent-display-name';
 import type { Agent, Workspace, History, Thread } from './model';
+import { isSendRefusal } from '@clawket/agent-protocol';
 
 type Params = Record<string, unknown>;
 type Invitation = { ip: string; port: number; ca: string; proof: string };
@@ -90,6 +91,11 @@ async function call(peer: Invitation, token: string, data: Params): Promise<unkn
           }
           if (res.statusCode === 401 || res.statusCode === 410) throw new Expired();
           if (res.statusCode === 403) throw new Denied();
+          if (res.statusCode === 409 && data.op === 'send') {
+            // A computer before this version answers without a body.
+            const { error } = object(JSON.parse(Buffer.concat(chunks).toString() || '{}'));
+            if (isSendRefusal(error)) throw Object.assign(Error(), { code: error });
+          }
           if (res.statusCode !== 200) throw Error();
           resolve(JSON.parse(Buffer.concat(chunks).toString()));
         } catch (e) {
@@ -162,7 +168,11 @@ export class Links {
           } catch {
             status = 410;
           }
-          res.writeHead(status).end();
+          // Only a send's fixed refusal code leaves this computer.
+          const { code } = object(e);
+          if (status === 409 && isSendRefusal(code))
+            res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: code }));
+          else res.writeHead(status).end();
         }
       },
     );

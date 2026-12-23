@@ -132,6 +132,41 @@ describe('replacement conversations at the same address', () => {
   });
 });
 
+describe('a refusal with a reason', () => {
+  function refused(next = '') {
+    const drafts = new Drafts();
+    const quote = { text: 'quoted', attribution: 'Kite' };
+    const image = { type: 'image' as const, mimeType: 'image/png', content: 'AA==' };
+    drafts.set('a', { text: 'original', quote, image, epoch: 1 });
+    const echo = drafts.begin('a', false, undefined, 'chat', 1)!;
+    if (next) drafts.set('a', { ...drafts.get('a')!, text: next });
+    drafts.settle('a', echo.nonce, 'rejected', 'send_in_use');
+    return { drafts, echo, quote, image };
+  }
+
+  it('returns the exact composition to an empty composer and forgets the reason on the next send', () => {
+    const { drafts, quote, image } = refused();
+    expect(drafts.get('a')).toMatchObject({ text: 'original', quote, image, receipt: 'rejected', refusal: 'send_in_use' });
+    expect(drafts.get('a')?.echo).toBeUndefined();
+    const again = drafts.begin('a', false, undefined, 'chat', 1)!;
+    expect(drafts.get('a')?.refusal).toBeUndefined();
+    drafts.settle('a', again.nonce, 'unknown', undefined);
+    expect(drafts.get('a')).toMatchObject({ receipt: 'unknown', echo: again });
+    expect(drafts.get('a')?.refusal).toBeUndefined();
+  });
+
+  it('never overwrites a next draft or settles a later send', () => {
+    const { drafts, echo } = refused('next');
+    expect(drafts.get('a')).toMatchObject({ text: 'next', echo, receipt: 'rejected', refusal: 'send_in_use' });
+    expect(drafts.begin('a', false, undefined, 'chat', 1)).toBeUndefined();
+    drafts.dismiss('a', echo.nonce);
+    expect(drafts.get('a')).toEqual({ text: 'next', epoch: 1, source: 'chat' });
+    const later = drafts.begin('a', false, undefined, 'chat', 1)!;
+    drafts.settle('a', echo.nonce, 'rejected', 'send_in_use');
+    expect(drafts.get('a')).toMatchObject({ text: '', pending: true, echo: later });
+  });
+});
+
 describe('checking an uncertain send', () => {
   it('requires the actual user row, never the on-screen echo, matching text, or a reply', async () => {
     const { drafts, echo, message, reads } = pending();
