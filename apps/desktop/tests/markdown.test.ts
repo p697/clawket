@@ -1,6 +1,8 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import emphasisCases from '../../../tests/markdown/emphasis-cases.json';
+import { streamMarkdown } from '../../mobile/src/chat/streamMarkdown';
 import { withoutAppDirectives } from '../src/directives';
 import { Prose } from '../src/elements';
 import { tablePage, tableWindow } from '../src/message-table';
@@ -107,6 +109,38 @@ describe('Prose', () => {
     expect(out).toContain('<span>打开 Clawket QA</span>');
     expect(out).not.toContain('<a');
     expect(out).not.toContain('href=');
+  });
+
+  const plain = (text: string) =>
+    html(text).replace(/<\/?(?:p|span)>/g, '').replace(/&quot;/g, '"').replace(/&#x27;/g, "'");
+
+  it('renders emphasis beside Chinese punctuation like the phone', () => {
+    expect(emphasisCases.length).toBeGreaterThanOrEqual(30);
+    for (const [markdown, expected] of emphasisCases) expect(plain(markdown), markdown).toBe(expected);
+  });
+
+  it('ends a bare address at Chinese punctuation and leaves labels and spaced addresses to GFM', () => {
+    for (const [markdown, expected] of [
+      ['看https://a.com/b。后面', '<p>看<span>https://a.com/b</span>。后面</p>'],
+      ['看 https://a.com/b，**好。**后', '<p>看 <span>https://a.com/b</span>，<strong>好。</strong>后</p>'],
+      ['见www.a.com/b；后面', '<p>见<span>www.a.com/b</span>；后面</p>'],
+      ['https://a.com/_x_/y?q=中文 后面', '<p><span>https://a.com/_x_/y?q=中文</span> 后面</p>'],
+      ['[https://a.com/b。说明](https://c.d/)，后', '<p><span>https://a.com/b。说明</span>，后</p>'],
+    ]) expect(html(markdown), markdown).toBe(expected);
+  });
+
+  it('never shows an emphasis mark while a Chinese reply arrives', () => {
+    const visible = (text: string) => plain(text).replace(/<[^>]+>/g, '').trimEnd();
+    let checked = 0;
+    for (const [text] of emphasisCases) {
+      const full = visible(text);
+      if (/[*_~]/.test(full)) continue;
+      for (let end = 1; end < text.length; end++) {
+        expect(full.startsWith(visible(streamMarkdown(text.slice(0, end), true, text[end]))), text.slice(0, end)).toBe(true);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(200);
   });
 
   it('marks search hits inside table cells and list items', () => {

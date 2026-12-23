@@ -30,6 +30,31 @@ it('holds bare openers between words, including across a network pause', () => {
   expect(streamMarkdown('\\**', true)).toBe('\\**');
 });
 
+it('closes emphasis against Chinese text without a space beside it', () => {
+  for (const [shown, next, display] of [
+    ['用**', '“', '用'],
+    ['用**“引', '号', '用**“引**'],
+    ['**已经装好。*', '*', '**已经装好。**'],
+    ['**已经装好。**商', '店', '**已经装好。**商'],
+    ['先说*重点', '。', '先说*重点*'],
+    ['先说*重点。*后', '面', '先说*重点。*后'],
+    ['***全都。**', '*', '***全都。***'],
+    ['在**粗体*里面', '。', '在**粗体*里面***'],
+    ['这行~', '~', '这行'],
+    ['这行~~删掉', '。', '这行~~删掉~~'],
+    ['看[**', '文', '看'],
+    ['请看**`code', '`', '请看**`code`**'],
+    ['- **第一项\n- 第二', '项', '- **第一项\n- 第二'],
+    ['| **好', '。', '| **好**'],
+    ['结果 **2 *', ' ', '结果 **2**'],
+    ['共5*3', '=', '共5*3'],
+    ['中文__init', '_', '中文__init'],
+    ['看 https://a.com/_x', '/', '看 https://a.com/_x'],
+  ]) expect(streamMarkdown(shown, true, next)).toBe(display);
+  expect(streamMarkdown('用**', true)).toBe('用');
+  expect(streamMarkdown('用**', false)).toBe('用**');
+});
+
 it('keeps link text, comparisons and code examples stable while more words arrive', () => {
   expect(streamMarkdown('看[说明](https://example.invalid/unfinished', true)).toBe('看说明');
   for (const text of [

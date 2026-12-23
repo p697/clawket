@@ -11,9 +11,9 @@ import {
 } from 'react';
 import { X, Copy, Check } from 'lucide-react';
 import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { literalMatches } from '../../mobile/src/chat/text-matches';
 import { withoutAppDirectives } from './directives';
+import { markdownPlugins } from './markdown-plugins';
 import { MessageTable } from './message-table';
 
 export function Popup({
@@ -109,9 +109,6 @@ function ChapterHeading({ children }: { children?: ReactNode }) {
   );
 }
 
-// Agents write GitHub-flavored Markdown (tables, task lists, strikethrough).
-// Links stay text: chat content never navigates or fetches.
-const plugins = [remarkGfm];
 // Search marks text inside each block, keeping its alignment and task state.
 const marked = (tag: 'p' | 'li' | 'td' | 'th', match: string) =>
   function Marked({ node: _, children, ...rest }: { node?: unknown; children?: ReactNode }) {
@@ -182,11 +179,12 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   );
 }
 
+// Links stay text: chat content never navigates or fetches.
 export const Prose = memo(function Prose({ text, match }: { text: string; match?: string }) {
   return (
     <Markdown
       skipHtml
-      remarkPlugins={plugins}
+      remarkPlugins={markdownPlugins}
       components={{
         h3: ChapterHeading,
         pre: CodeBlock,
