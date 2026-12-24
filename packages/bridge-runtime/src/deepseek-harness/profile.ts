@@ -24,6 +24,8 @@ export interface DshProfileOptions {
   catalog: DshCatalog;
   store: DshStore;
   selection(): ModelSelectionState;
+  /** What a stored default runs on under the current sign-in. */
+  usableModel(model: string, provider?: string): string;
   defaultProject(): string;
   agentsHome?: string;
 }
@@ -98,7 +100,7 @@ export class DshProfile {
     const levels = (selection.thinkingLevels ?? []) as string[];
     const stored = this.options.store.defaults;
     return {
-      model: stored.model, thinking: stored.effort, version: this.version(), editable: true,
+      model: stored.model && this.options.usableModel(stored.model, stored.provider ?? undefined), thinking: stored.effort, version: this.version(), editable: true,
       models: selection.models.map(model => ({ id: model.id, name: model.name, isDefault: model.id === selection.currentModel && !stored.model,
         levels, ...(selection.thinkingLevel ? { defaultLevel: selection.thinkingLevel } : {}) })),
     };
