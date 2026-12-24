@@ -87,7 +87,7 @@ export class DshStore {
     } catch (error) { this.close(); throw error; }
   }
 
-  /** Last model/effort options dsh reported; lets the picker work before a conversation is open. */
+  /** Last model/effort options dsh reported, with its defaults for a new conversation as current values; lets the picker work before a conversation is open. */
   catalog: unknown[] = [];
   /** How dsh was signed in when it reported `catalog`; another sign-in offers other models. */
   catalogSignIn?: DshSignIn;

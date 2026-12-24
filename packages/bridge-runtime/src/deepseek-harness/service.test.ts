@@ -339,6 +339,49 @@ describe('DshService', () => {
       await h.instance.stop();
     });
 
+    it('shows what a new conversation will use, not what another one uses', async () => {
+      const h = harness({ key: true, account: false });
+      const shown = async (key?: string) => { const { currentModel, currentProvider } = await h.list(key); return `${currentProvider}/${currentModel}`; };
+      const first = await h.create();
+      await h.send(first);
+      await h.instance.request(req('models.select', { sessionKey: first, model: 'deepseek-v4-pro', provider: 'deepseek-official' }));
+
+      // Without a choice: dsh's default, although the other conversation moved to another model.
+      const plain = await h.create();
+      expect(await shown(plain)).toBe('deepseek-official/deepseek-v4-flash');
+      expect(await shown()).toBe('deepseek-official/deepseek-v4-flash');
+
+      // With a choice: the choice, in the reply and in later reads.
+      expect(await h.instance.request(req('models.select', { sessionKey: plain, model: 'deepseek-flash', provider: 'deepseek-official' })))
+        .toMatchObject({ currentModel: 'deepseek-flash', currentProvider: 'deepseek-official' });
+      expect(await shown(plain)).toBe('deepseek-official/deepseek-flash');
+      expect(await h.send(plain)).toBe('end_turn');
+      expect(h.models.get('new-2')).toBe(pair('deepseek-official', 'deepseek-flash'));
+
+      // A saved default, with its thinking level, is what the next conversation shows; dsh's own default stays marked.
+      const { version } = await h.instance.request(req('profile.defaults')) as { version: string };
+      expect(await h.instance.request(req('profile.defaults.set', { model: 'deepseek-v4-pro', thinking: 'max', version }))).toMatchObject({ model: 'deepseek-v4-pro', thinking: 'max',
+        models: expect.arrayContaining([expect.objectContaining({ id: 'deepseek-v4-flash', defaultLevel: 'high' })]) });
+      const next = await h.create();
+      expect(await h.list(next)).toMatchObject({ currentModel: 'deepseek-v4-pro', thinkingLevel: 'max' });
+      expect(await h.list()).toMatchObject({ currentModel: 'deepseek-v4-pro', thinkingLevel: 'max' });
+
+      // A choice whose route lost its credential shows its substitute, as the turn will use.
+      Object.assign(h.signIn, { key: false, account: true });
+      expect(await shown(next)).toBe('deepseek-account/deepseek-v4-pro');
+      expect(await h.send(next)).toBe('end_turn');
+      expect(h.models.get('new-3')).toBe(pair('deepseek-account', 'deepseek-v4-pro'));
+      await h.instance.stop();
+    });
+
+    it('does not take a computer conversation’s model for the default', async () => {
+      const h = harness({ key: true, account: false }, { current: pair('deepseek-official', 'deepseek-v4-pro') });
+      await h.instance.request(req('sessions.list'));
+      await h.send('desk-1');
+      expect(await h.list()).toMatchObject({ currentModel: '' });
+      await h.instance.stop();
+    });
+
     it('does not open a computer conversation only to refresh the models', async () => {
       const h = harness({ key: false, account: true });
       await h.instance.request(req('sessions.list'));
