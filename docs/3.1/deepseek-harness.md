@@ -42,6 +42,17 @@ A confirmed missing sign-in or API key appears in the phone conversation. The us
 - The Bridge closes an idle owned conversation (`session/close`) two minutes after its turn settles, so the desktop can open it again. A conversation with a pending approval or a running turn is never closed.
 - Sends are serialised per conversation; a send whose outcome is uncertain is never retried automatically.
 
+## Sign-in and model
+
+dsh has two DeepSeek routes: `deepseek-official` needs an API key, `deepseek-account` the account sign-in. A new ACP conversation starts on dsh's own default, `deepseek-official`, even when only the account is signed in, and ACP lists the current model even when its route has no credential (measured on 0.2.2, 2026-12-24). Without the following rules every first message of an account-only user fails.
+
+- The Bridge checks only whether a credential exists, never its value, and logs nothing: `refs.DEEPSEEK_API_KEY` and `records["deepseek-account-platform/default"]` in `$DSH_HOME/.credentials.yaml`, then `DEEPSEEK_API_KEY` in its own environment, in `.env` of the home directory (where it launches dsh) and in `$DSH_HOME/.env`. An unreadable file counts as having the credential. A route that lists more than one model under the current sign-in has one from elsewhere, such as a custom `apiKeyEnv`.
+- A route without a credential is neither listed nor reported as the default. Before each turn, new or continued, a conversation on such a route moves to the same model on the other route, else to that route's first model. A saved default and a model chosen before the first message follow the same rule.
+- Providers the user configured are never judged, and a conversation is never moved to one: that would send its content to another company. With no DeepSeek credential nothing changes, and dsh's refusal becomes the fixed sign-in message.
+- The cached model list records the sign-in it was read under. After a change, the next model or profile read opens a phone-created conversation briefly to ask again, because ACP reports models only for an open conversation and opening one appends to its log. Computer-created conversations are not opened for this. An idle dsh process is replaced, since it reads `.env` only at launch.
+
+Clients: phone done through the Bridge (no App change), desktop and web identical through the same Bridge. Takes effect with the next Bridge release.
+
 ## Scope of this increment (本期)
 
 1. Pairing: `clawket pair` detects dsh (CLI on PATH, else the desktop bundle) and emits a DeepSeek Harness QR alongside other backends; `clawket pair --backend deepseek-harness [--local] [--preview] [--project <dir>]`; lifecycle `clawket deepseek-harness start|restart|stop|status|doctor|logs|reset`.
@@ -63,6 +74,6 @@ Public visibility (owner decision 2026-12-01, Bridge 3.1.21): no store App pairs
 
 ## Verification
 
-- Self-contained tests: zstd frame splitting, log projection (messages, tools, reasoning, turn ends, interruption), catalog/projection parsing with corrupted input, ACP client against a scripted fake server (prompt, cancel, permission, lease refusal, process exit), ownership/idle release, executable discovery.
+- Self-contained tests: zstd frame splitting, log projection (messages, tools, reasoning, turn ends, interruption), catalog/projection parsing with corrupted input, ACP client against a scripted fake server (prompt, cancel, permission, lease refusal, process exit), ownership/idle release, executable discovery, model choice by sign-in (account only, key only, both, neither, own provider, sign-in after a failure).
 - Explicit live test (`CLAWKET_DSH_LIVE=1`): real `dsh --profile acp` in an isolated `DSH_HOME`, two replies in one conversation, cancel, resume after restart. Fails when prerequisites are absent; excluded from the CI-safe gate.
 - Local Relay test against local Workers; device QA on the owner's phone through Preview.

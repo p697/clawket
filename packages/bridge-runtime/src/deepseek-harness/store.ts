@@ -3,6 +3,7 @@ import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readF
 import { isAbsolute, join } from 'node:path';
 import { ClaudeOwnerLock } from '../claude-code/owner-lock.js';
 import { DshFault } from './errors.js';
+import type { DshSignIn } from './sign-in.js';
 
 /** Acceptance receipts for one native conversation; the conversation itself lives in `$DSH_HOME`. */
 export type DshRecord = {
@@ -75,6 +76,8 @@ export class DshStore {
       if (saved.catalog !== undefined) {
         if (!Array.isArray(saved.catalog) || saved.catalog.length > 16) throw new DshFault('Invalid DeepSeek Harness model catalog');
         this.catalog = saved.catalog;
+        const signIn = saved.catalogSignIn;
+        if (typeof signIn?.key === 'boolean' && typeof signIn.account === 'boolean') this.catalogSignIn = { key: signIn.key, account: signIn.account };
       }
       const defaults = saved.defaults;
       if (defaults !== undefined) {
@@ -86,6 +89,8 @@ export class DshStore {
 
   /** Last model/effort options dsh reported; lets the picker work before a conversation is open. */
   catalog: unknown[] = [];
+  /** How dsh was signed in when it reported `catalog`; another sign-in offers other models. */
+  catalogSignIn?: DshSignIn;
 
   record(key: string): DshRecord | undefined { return this.records.find(row => row.key === key); }
   byNative(id: string): DshRecord | undefined { return this.records.find(row => row.nativeId === id); }
@@ -103,7 +108,7 @@ export class DshStore {
   save(): void {
     if (this.closed) throw new DshFault('DeepSeek Harness store is closed');
     validate(this.records);
-    const json = JSON.stringify({ version: 1, ...this.scope, sessions: this.records, defaults: this.defaults, catalog: this.catalog });
+    const json = JSON.stringify({ version: 1, ...this.scope, sessions: this.records, defaults: this.defaults, catalog: this.catalog, catalogSignIn: this.catalogSignIn });
     if (Buffer.byteLength(json) > MAX_BYTES) throw new DshFault('DeepSeek Harness metadata storage limit reached');
     const temporary = join(this.directory, `sessions-${randomUUID()}.pending`);
     try {

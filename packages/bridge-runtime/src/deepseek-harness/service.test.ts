@@ -10,6 +10,7 @@ import type { SessionUpdate } from '@clawket/agent-protocol';
 import { AcpConnection } from './acp.js';
 import { DshService, dshPromptFailure } from './service.js';
 import { sampleEvents } from './log-fixture.test.js';
+import type { DshSignIn } from './sign-in.js';
 
 const compress = (zlib as unknown as { zstdCompressSync: (input: Buffer) => Buffer }).zstdCompressSync;
 const OPTIONS = [
@@ -87,7 +88,7 @@ function service(script: Script, extra: Partial<ConstructorParameters<typeof Dsh
   const fake = new FakeAcp(script);
   const updates: SessionUpdate[] = [];
   const instance = new DshService({ home, directory: state, executable: '/bin/dsh', defaultProject: join(project, 'chats'), idleCloseMs: 10,
-    lockHolders: async () => new Set(), acp: () => new AcpConnection({ executable: '/bin/dsh', spawnProcess: () => fake.child as unknown as ChildProcessWithoutNullStreams }),
+    lockHolders: async () => new Set(), signIn: () => ({ key: true, account: false }), acp: () => new AcpConnection({ executable: '/bin/dsh', spawnProcess: () => fake.child as unknown as ChildProcessWithoutNullStreams }),
     ...extra });
   instance.on('update', update => updates.push(update));
   return { instance, fake, updates };
@@ -199,6 +200,156 @@ describe('DshService', () => {
     await until(() => updates.some(update => update.type === 'run_finished'));
     expect(updates.find(update => update.type === 'run_finished')).toMatchObject({ stopReason: 'cancelled' });
     await instance.stop();
+  });
+
+  describe('model by sign-in', () => {
+    const pair = (provider: string, model: string) => JSON.stringify([provider, model]);
+    /** What dsh 0.2.2 lists: the current model always, a route's full list only with its credential. */
+    const optionsFor = (signIn: DshSignIn, current: string, custom = false) => {
+      const [provider, model] = JSON.parse(current) as [string, string];
+      const groups = new Map<string, string[]>([
+        ...(signIn.key ? [['deepseek-official', ['deepseek-v4-flash', 'deepseek-flash', 'deepseek-v4-pro']] as [string, string[]]] : []),
+        ...(signIn.account ? [['deepseek-account', ['deepseek-flash', 'deepseek-v4-pro']] as [string, string[]]] : []),
+        ...(custom ? [['my-provider', ['my-model']] as [string, string[]]] : []),
+      ]);
+      if (!groups.get(provider)?.includes(model)) groups.set(provider, [model, ...groups.get(provider) ?? []]);
+      return [{ ...OPTIONS[0], currentValue: current, options: [...groups].map(([group, models]) => ({ group, name: group, options: models.map(id => ({ value: pair(group, id), name: id })) })) }, OPTIONS[1]];
+    };
+    const DEFAULT = pair('deepseek-official', 'deepseek-v4-flash');
+    /** A dsh that refuses a turn on a route without a credential, as the real one does. */
+    const harness = (start: DshSignIn, { current = DEFAULT, custom = false } = {}) => {
+      const signIn = { ...start };
+      const models = new Map<string, string>([['desk-1', current]]);
+      let created = 0;
+      const script: Script = (method, params) => {
+        const id = String(params.sessionId);
+        if (method === 'session/new') { const sessionId = `new-${++created}`; models.set(sessionId, current); return { sessionId, configOptions: optionsFor(signIn, current, custom) }; }
+        if (method === 'session/set_config_option' && params.configId === 'model') models.set(id, String(params.value));
+        if (method === 'session/resume' || method === 'session/set_config_option') return { configOptions: optionsFor(signIn, models.get(id)!, custom) };
+        if (method === 'session/prompt') {
+          const [provider] = JSON.parse(models.get(id)!) as [string];
+          if (provider === 'deepseek-official' && !signIn.key || provider === 'deepseek-account' && !signIn.account) throw new Error(`no API key for provider route "${provider}"`);
+          return { stopReason: 'end_turn' };
+        }
+        return {};
+      };
+      // A sign-in change replaces the process, so each connection gets its own.
+      const fakes: FakeAcp[] = [];
+      const made = service(script, { signIn: () => ({ ...signIn }), acp: () => {
+        const fake = new FakeAcp(script);
+        fakes.push(fake);
+        return new AcpConnection({ executable: '/bin/dsh', spawnProcess: () => fake.child as unknown as ChildProcessWithoutNullStreams });
+      } });
+      const calls = () => fakes.flatMap(fake => fake.calls);
+      let sent = 0;
+      const send = async (sessionKey: string) => {
+        const { runId } = await made.instance.request(req('chat.send', { sessionKey, text: 'hi', idempotencyKey: `s-${++sent}` })) as { runId: string };
+        const done = () => made.updates.find(update => update.type === 'run_finished' && update.runId === runId) as Extract<SessionUpdate, { type: 'run_finished' }> | undefined;
+        await until(() => !!done());
+        return done()!.stopReason;
+      };
+      const create = async () => (await made.instance.request(req('sessions.create')) as { key: string }).key;
+      const list = (sessionKey?: string) => made.instance.request(req('models.list', sessionKey ? { sessionKey } : {})) as Promise<{ currentModel: string; currentProvider: string; models: Array<{ id: string; provider: string }> }>;
+      return { ...made, calls, signIn, models, send, create, list };
+    };
+
+    it('uses the account when there is no API key, for new and existing conversations', async () => {
+      const h = harness({ key: false, account: true });
+      const key = await h.create();
+      expect(await h.send(key)).toBe('end_turn');
+      expect(h.models.get('new-1')).toBe(pair('deepseek-account', 'deepseek-flash'));
+      await h.instance.request(req('sessions.list'));
+      expect(await h.send('desk-1')).toBe('end_turn');
+      expect(h.models.get('desk-1')).toBe(pair('deepseek-account', 'deepseek-flash'));
+      const listed = await h.list();
+      expect(listed.models.map(row => `${row.provider}/${row.id}`)).toEqual(['deepseek-account/deepseek-flash', 'deepseek-account/deepseek-v4-pro']);
+      expect(listed).toMatchObject({ currentProvider: 'deepseek-account', currentModel: 'deepseek-flash' });
+      await h.instance.stop();
+    });
+
+    it('keeps the same model when the account offers it', async () => {
+      const h = harness({ key: false, account: true }, { current: pair('deepseek-official', 'deepseek-v4-pro') });
+      expect(await h.send(await h.create())).toBe('end_turn');
+      expect(h.models.get('new-1')).toBe(pair('deepseek-account', 'deepseek-v4-pro'));
+      await h.instance.stop();
+    });
+
+    it.each([['an API key alone', { key: true, account: false }], ['both', { key: true, account: true }]])('leaves the native default with %s', async (_label, signIn) => {
+      const h = harness(signIn);
+      expect(await h.send(await h.create())).toBe('end_turn');
+      expect(h.calls().filter(call => call.method === 'session/set_config_option')).toEqual([]);
+      const providers = new Set((await h.list()).models.map(row => row.provider));
+      expect([...providers]).toEqual(signIn.account ? ['deepseek-official', 'deepseek-account'] : ['deepseek-official']);
+      await h.instance.stop();
+    });
+
+    it('changes nothing without any sign-in, so dsh reports it, and offers no dead model', async () => {
+      const h = harness({ key: false, account: false });
+      expect(await h.send(await h.create())).toBe('error');
+      expect(h.updates.find(update => update.type === 'error')).toMatchObject({ message: expect.stringMatching(/no usable sign-in/) });
+      expect(h.calls().filter(call => call.method === 'session/set_config_option')).toEqual([]);
+      expect(await h.list()).toMatchObject({ models: [], currentModel: '' });
+      await h.instance.stop();
+    });
+
+    it('never moves a conversation off or onto a provider the user configured', async () => {
+      const own = harness({ key: false, account: true }, { current: pair('my-provider', 'my-model'), custom: true });
+      expect(await own.send(await own.create())).toBe('end_turn');
+      expect(own.models.get('new-1')).toBe(pair('my-provider', 'my-model'));
+      expect((await own.list()).models.map(row => row.provider)).toContain('my-provider');
+      await own.instance.stop();
+
+      const none = harness({ key: false, account: false }, { custom: true });
+      expect(await none.send(await none.create())).toBe('error');
+      expect(none.models.get('new-1')).toBe(DEFAULT);
+      expect((await none.list()).models.map(row => row.provider)).toEqual(['my-provider']);
+      await none.instance.stop();
+    });
+
+    it('continues a conversation that failed before the user signed in, and asks for the models again', async () => {
+      const h = harness({ key: false, account: false });
+      const key = await h.create();
+      expect(await h.send(key)).toBe('error');
+      h.signIn.account = true;
+      expect((await h.list(key)).models.map(row => row.provider)).toEqual(['deepseek-account', 'deepseek-account']);
+      expect(h.calls().filter(call => call.method === 'session/new')).toHaveLength(1);
+      expect(await h.send(key)).toBe('end_turn');
+      expect(h.models.get('new-1')).toBe(pair('deepseek-account', 'deepseek-flash'));
+      // Back to a key alone: the same conversation moves again.
+      Object.assign(h.signIn, { key: true, account: false });
+      expect(await h.send(key)).toBe('end_turn');
+      expect(h.models.get('new-1')).toBe(pair('deepseek-official', 'deepseek-flash'));
+      await h.instance.stop();
+    });
+
+    it('moves a saved default and a model chosen before the first message to the account', async () => {
+      const h = harness({ key: true, account: false });
+      const key = await h.create();
+      await h.send(await h.create());
+      const { version } = await h.instance.request(req('profile.defaults')) as { version: string };
+      await h.instance.request(req('profile.defaults.set', { model: 'deepseek-v4-flash', thinking: null, version }));
+      await h.instance.request(req('models.select', { sessionKey: key, model: 'deepseek-v4-pro', provider: 'deepseek-official' }));
+      Object.assign(h.signIn, { key: false, account: true });
+      expect(await h.instance.request(req('profile.defaults'))).toMatchObject({ model: 'deepseek-flash' });
+      const next = await h.create();
+      expect(await h.send(key)).toBe('end_turn');
+      expect(await h.send(next)).toBe('end_turn');
+      expect(h.models.get('new-2')).toBe(pair('deepseek-account', 'deepseek-v4-pro'));
+      expect(h.models.get('new-3')).toBe(pair('deepseek-account', 'deepseek-flash'));
+      await h.instance.stop();
+    });
+
+    it('does not open a computer conversation only to refresh the models', async () => {
+      const h = harness({ key: false, account: true });
+      await h.instance.request(req('sessions.list'));
+      await h.send('desk-1');
+      await until(() => h.calls().some(call => call.method === 'session/close'));
+      const before = h.calls().length;
+      h.signIn.key = true;
+      await h.list('desk-1');
+      expect(h.calls()).toHaveLength(before);
+      await h.instance.stop();
+    });
   });
 
   it('turns provider failures into fixed messages', () => {

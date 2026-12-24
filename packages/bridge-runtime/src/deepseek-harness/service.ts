@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { ApprovalRequest, ModelSelectionState, SessionDescriptor, SessionHistory, SessionUpdate } from '@clawket/agent-protocol';
 import { DeliveredArtifacts } from '../delivered-artifacts.js';
@@ -16,8 +17,9 @@ import { AcpConnection, AcpError, type AcpConfigOption, type AcpPermissionOutcom
 import { DshCatalog, type DshNativeEntry } from './catalog.js';
 import { DshFault } from './errors.js';
 import { dshHistory } from './log.js';
-import { dshCurrentModel, dshEffortLevels, dshModelValue, dshSelection } from './models.js';
+import { dshCurrentModel, dshEffortLevels, dshModelForTurn, dshModelValue, dshSelection, dshUsableModel, dshUsableOptions } from './models.js';
 import { DshProfile } from './profile.js';
+import { dshSignIn, sameSignIn, type DshSignIn } from './sign-in.js';
 import { DshStore, type DshRecord } from './store.js';
 
 export interface DshRequest { type: 'req'; id: string; method: string; params?: Record<string, unknown> }
@@ -34,6 +36,7 @@ export interface DshOptions {
   defaultProject: string;
   /** Test seams. */
   acp?: () => AcpConnection;
+  signIn?: () => DshSignIn;
   idleCloseMs?: number;
   watchIntervalMs?: number;
   lockHolders?: (paths: string[]) => Promise<Set<string> | undefined>;
@@ -43,6 +46,7 @@ const AGENT_ID = 'deepseek-harness';
 const IDLE_CLOSE_MS = 5_000;
 /** The ACP process stays for quick follow-ups, then is stopped to free memory. */
 const PROCESS_IDLE_MS = 10 * 60_000;
+const CATALOG_RETRY_MS = 60_000;
 const WATCH_MS = 1_500;
 /** How long a conversation the phone opened is followed while the computer holds it. */
 const WATCH_LIFETIME_MS = 10 * 60_000;
@@ -60,7 +64,7 @@ function string(value: unknown, label: string, max = 300): string {
 type Run = { id: string; text: string; started: number; keyframeAt: number; cancelling: boolean; model?: string;
   tools: Map<string, { title: string; rawInput?: unknown }> };
 type Approval = { approval: Extract<ApprovalRequest, { kind: 'exec' }>; options: AcpPermissionRequest['options']; settle(outcome: AcpPermissionOutcome): void };
-type Open = { nativeId: string; key: string; cwd: string; options: AcpConfigOption[]; run?: Run; approvals: Map<string, Approval>;
+type Open = { nativeId: string; key: string; cwd: string; options: AcpConfigOption[]; /** Sign-in the options were read under. */ signIn: DshSignIn; run?: Run; approvals: Map<string, Approval>;
   closeTimer?: ReturnType<typeof setTimeout>; closing?: Promise<void>; context?: { used: number; size: number } };
 type Blocked = NonNullable<SessionDescriptor['continuationBlockedReason']>;
 
@@ -96,6 +100,8 @@ export class DshService extends EventEmitter {
   readonly profile: DshProfile;
   private acp?: AcpConnection;
   private acpPid?: number;
+  private acpSignIn?: DshSignIn;
+  private catalogRetryAt = 0;
   private open = new Map<string, Open>();
   private blocked = new Map<string, { reason: Blocked; at: number }>();
   private watchers = new Map<string, { timer: ReturnType<typeof setInterval>; until: number; stamp: string }>();
@@ -113,7 +119,7 @@ export class DshService extends EventEmitter {
     this.catalog = new DshCatalog(options.home, options.helperNode);
     this.store = new DshStore(options.directory, { home: options.home });
     this.profile = new DshProfile({ home: options.home, catalog: this.catalog, store: this.store,
-      selection: () => this.defaultSelection(), defaultProject: () => this.defaultProjectPath() });
+      selection: () => this.defaultSelection(), usableModel: (model, provider) => this.usableModel(model, provider).model, defaultProject: () => this.defaultProjectPath() });
   }
 
   // ── plumbing ──────────────────────────────────────────────────────────
@@ -149,7 +155,11 @@ export class DshService extends EventEmitter {
   private async connection(): Promise<AcpConnection> {
     if (this.stopped) throw new DshFault('DeepSeek Harness Bridge is stopped');
     if (this.processTimer) { clearTimeout(this.processTimer); this.processTimer = undefined; }
+    const signIn = this.signIn();
+    // dsh reads `.env` only at launch, so an idle process from before a sign-in change is replaced.
+    if (this.acp?.alive && !this.open.size && !sameSignIn(this.acpSignIn, signIn)) { const old = this.acp; this.acp = undefined; old.close(); }
     if (this.acp?.alive) { await this.acp.start(); return this.acp; }
+    this.acpSignIn = signIn;
     const acp = this.options.acp?.() ?? new AcpConnection({ executable: this.options.executable, env: { DSH_HOME: this.options.home } });
     this.acp = acp;
     acp.permissionHandler = request => this.permission(request);
@@ -178,10 +188,53 @@ export class DshService extends EventEmitter {
     this.processTimer.unref?.();
   }
 
-  private rememberCatalog(options: AcpConfigOption[] | undefined): void {
+  /** Launched in the home directory with this process's environment, as `AcpConnection` starts dsh. */
+  private signIn(): DshSignIn {
+    return this.options.signIn?.() ?? dshSignIn({ home: this.options.home, env: process.env, launchDirectory: homedir() });
+  }
+  private rememberCatalog(options: AcpConfigOption[] | undefined, signIn: DshSignIn): void {
     if (!Array.isArray(options) || !options.length) return;
     this.store.catalog = options.filter(option => option && (option.id === 'model' || option.id === 'reasoning_effort'));
+    this.store.catalogSignIn = signIn;
     try { this.store.save(); } catch { /* Catalog is a cache. */ }
+  }
+  private usable(open: Open): AcpConfigOption[] {
+    const signIn = this.signIn();
+    return dshUsableOptions(open.options, signIn, sameSignIn(open.signIn, signIn));
+  }
+  private usableCatalog(): AcpConfigOption[] {
+    const signIn = this.signIn();
+    return dshUsableOptions(this.store.catalog as AcpConfigOption[], signIn, sameSignIn(this.store.catalogSignIn, signIn));
+  }
+  private usableModel(model: string, provider?: string): { model: string; provider?: string } {
+    const signIn = this.signIn();
+    return dshUsableModel(this.store.catalog as AcpConfigOption[], signIn, sameSignIn(this.store.catalogSignIn, signIn), model, provider);
+  }
+
+  /**
+   * Asks dsh for its models again after the user signed in or out. ACP reports
+   * them only for an open conversation, and opening one appends to its log, so
+   * only a conversation the phone created is used. Without one, the cached list
+   * stays filtered until the next message brings the new one.
+   */
+  private async refreshCatalog(): Promise<void> {
+    const stale = () => {
+      const signIn = this.signIn();
+      return this.store.catalog.length > 0 && (signIn.key || signIn.account) && !sameSignIn(this.store.catalogSignIn, signIn);
+    };
+    if (!stale() || Date.now() < this.catalogRetryAt) return;
+    await this.serial(async () => {
+      if (!stale() || Date.now() < this.catalogRetryAt) return;
+      const records = this.store.records.filter(record => record.nativeId && record.key !== record.nativeId && !this.open.get(record.nativeId)?.run)
+        .sort((a, b) => b.createdAt - a.createdAt).slice(0, 2);
+      for (const record of records) {
+        const watched = this.watchers.has(record.key);
+        try { await this.closeOpen(await this.ensureOpen(record)); } catch { continue; }
+        if (watched && this.catalog.has(record.nativeId!)) this.watch(record.key, record.nativeId!);
+        if (!stale()) return;
+      }
+      this.catalogRetryAt = Date.now() + CATALOG_RETRY_MS;
+    });
   }
 
   // ── ownership ─────────────────────────────────────────────────────────
@@ -192,10 +245,13 @@ export class DshService extends EventEmitter {
     if (existing) {
       if (existing.closeTimer) { clearTimeout(existing.closeTimer); existing.closeTimer = undefined; }
       if (existing.closing) { await existing.closing; return this.ensureOpen(record); }
+      // Its options predate a sign-in change; opening it again reads the new ones.
+      if (!existing.run && !sameSignIn(existing.signIn, this.signIn())) { await this.closeOpen(existing); return this.ensureOpen(record); }
       return existing;
     }
     try { if (!statSync(record.cwd).isDirectory()) throw new Error('not a directory'); }
     catch { this.markBlocked(record.key, 'project_unavailable'); throw new DshFault('The folder of this conversation no longer exists on the computer.'); }
+    const signIn = this.signIn();
     const acp = await this.connection();
     let result: { sessionId?: unknown; configOptions?: AcpConfigOption[] };
     try {
@@ -215,9 +271,9 @@ export class DshService extends EventEmitter {
       throw error instanceof DshFault && !(error instanceof AcpError) ? error : new DshFault('DeepSeek Harness could not open this conversation.');
     }
     this.blocked.delete(record.key);
-    const open: Open = { nativeId: record.nativeId!, key: record.key, cwd: record.cwd, options: result?.configOptions ?? [], approvals: new Map() };
+    const open: Open = { nativeId: record.nativeId!, key: record.key, cwd: record.cwd, options: result?.configOptions ?? [], signIn, approvals: new Map() };
     this.open.set(open.nativeId, open);
-    this.rememberCatalog(open.options);
+    this.rememberCatalog(open.options, signIn);
     this.stopWatching(record.key);
     return open;
   }
@@ -233,14 +289,18 @@ export class DshService extends EventEmitter {
     open.closeTimer = setTimeout(() => {
       open.closeTimer = undefined;
       if (open.run || open.approvals.size || this.open.get(open.nativeId) !== open) return;
-      open.closing = (async () => {
-        try { await this.acp?.request('session/close', { sessionId: open.nativeId }, 30_000); } catch { /* the process may be gone */ }
-        if (this.open.get(open.nativeId) === open) this.open.delete(open.nativeId);
-        open.closing = undefined;
-        this.armProcessIdle();
-      })();
+      void this.closeOpen(open);
     }, delayMs);
     open.closeTimer.unref?.();
+  }
+  private closeOpen(open: Open): Promise<void> {
+    if (open.closeTimer) { clearTimeout(open.closeTimer); open.closeTimer = undefined; }
+    return open.closing ??= (async () => {
+      try { await this.acp?.request('session/close', { sessionId: open.nativeId }, 30_000); } catch { /* the process may be gone */ }
+      if (this.open.get(open.nativeId) === open) this.open.delete(open.nativeId);
+      open.closing = undefined;
+      this.armProcessIdle();
+    })();
   }
 
   // ── live turn ─────────────────────────────────────────────────────────
@@ -292,7 +352,7 @@ export class DshService extends EventEmitter {
         if (typeof update.used === 'number' && typeof update.size === 'number') open.context = { used: update.used, size: update.size };
         return;
       case 'config_option_update':
-        if (Array.isArray(update.configOptions)) { open.options = update.configOptions as AcpConfigOption[]; this.rememberCatalog(open.options); }
+        if (Array.isArray(update.configOptions)) { open.options = update.configOptions as AcpConfigOption[]; open.signIn = this.signIn(); this.rememberCatalog(open.options, open.signIn); }
         return;
       default:
     }
@@ -550,7 +610,7 @@ export class DshService extends EventEmitter {
           eligible: true, deletable: false, requirements: {}, missing: {}, configChecks: [], install: [] })) };
       }
       case 'profile.projects': return this.profile.projects();
-      case 'profile.defaults': return this.profile.defaults();
+      case 'profile.defaults': await this.refreshCatalog(); return this.profile.defaults();
       case 'profile.defaults.set': return this.profile.setDefaults(p as { model: string | null; thinking: string | null; version: string });
       case 'profile.usage': return this.profile.usage();
       case 'profile.skills': return this.profile.skills(string(p.projectId, 'project', 100), p.forceReload === true);
@@ -595,10 +655,10 @@ export class DshService extends EventEmitter {
     const acp = await this.connection();
     // Choices made before the first message, or the phone's thinking level, apply before the turn.
     try {
-      if (created && record.model) {
-        const value = dshModelValue(open.options, record.model, record.provider);
-        if (open.options.find(option => option.id === 'model')?.currentValue !== value) open.options = await this.setOption(acp, open, 'model', value);
-      }
+      // A model on a DeepSeek route without a credential, dsh's own default included, moves to the other route.
+      const signIn = this.signIn();
+      const model = dshModelForTurn(open.options, signIn, sameSignIn(open.signIn, signIn), created && record.model ? { model: record.model, provider: record.provider } : undefined);
+      if (model) open.options = await this.setOption(acp, open, 'model', model);
       const effort = typeof p.thinkingLevel === 'string' ? p.thinkingLevel : created ? record.effort : undefined;
       if (effort && dshEffortLevels(open.options).levels.includes(effort as never) && dshEffortLevels(open.options).current !== effort) {
         open.options = await this.setOption(acp, open, 'reasoning_effort', effort);
@@ -621,29 +681,32 @@ export class DshService extends EventEmitter {
   private async setOption(acp: AcpConnection, open: Open, configId: string, value: string): Promise<AcpConfigOption[]> {
     const result = await acp.request('session/set_config_option', { sessionId: open.nativeId, configId, value }, 30_000) as { configOptions?: AcpConfigOption[] };
     const options = Array.isArray(result?.configOptions) ? result.configOptions : open.options;
-    this.rememberCatalog(options);
+    this.rememberCatalog(options, open.signIn);
     return options;
   }
 
   private defaultSelection(): ModelSelectionState {
     const defaults = this.store.defaults;
-    return dshSelection(this.store.catalog as AcpConfigOption[], { model: defaults.model ?? undefined, provider: defaults.provider ?? undefined, effort: defaults.effort ?? undefined });
+    return dshSelection(this.usableCatalog(), { model: defaults.model ?? undefined, provider: defaults.provider ?? undefined, effort: defaults.effort ?? undefined });
   }
 
   private async models(sessionKey: unknown): Promise<ModelSelectionState> {
+    await this.refreshCatalog();
     if (sessionKey === undefined || sessionKey === null || sessionKey === '') return this.defaultSelection();
     const key = string(sessionKey, 'session', 200);
     const nativeId = this.nativeOf(key);
     const open = nativeId ? this.open.get(nativeId) : undefined;
-    if (open) return dshSelection(open.options);
+    if (open) return dshSelection(this.usable(open));
     const record = this.store.record(key);
-    const catalog = this.store.catalog as AcpConfigOption[];
+    const catalog = this.usableCatalog();
     if (!nativeId) return dshSelection(catalog, { model: record?.model ?? this.store.defaults.model ?? undefined, provider: record?.provider, effort: record?.effort });
-    let model: string | undefined;
-    try { model = (await this.catalog.log(nativeId)).summary.model; } catch { model = this.catalog.has(nativeId) ? this.catalog.entry(nativeId).model : undefined; }
+    let model: string | undefined, provider: string | undefined;
+    try { ({ model, provider } = (await this.catalog.log(nativeId)).summary); } catch { /* dsh's own projection may still name it */ }
+    // A conversation without a reply has no model in its log.
+    model ??= this.catalog.has(nativeId) ? this.catalog.entry(nativeId).model : undefined;
     // The catalog's current model belongs to another conversation; this one reports its own.
     const options: AcpConfigOption[] = catalog.map(option => option.id === 'model' ? { ...option, currentValue: undefined } : option);
-    return dshSelection(options, { model, effort: record?.effort });
+    return dshSelection(options, { ...(model ? this.usableModel(model, provider) : {}), effort: record?.effort });
   }
 
   private async selectModel(p: Record<string, unknown>): Promise<ModelSelectionState & { ok: true; scope: 'session' }> {
@@ -653,17 +716,17 @@ export class DshService extends EventEmitter {
     const provider = typeof p.provider === 'string' && p.provider ? p.provider : undefined;
     if (!record.nativeId) {
       // Applied when the first message creates the conversation.
-      dshModelValue(this.store.catalog as AcpConfigOption[], model, provider);
+      dshModelValue(this.usableCatalog(), model, provider);
       record.model = model; if (provider) record.provider = provider;
       this.store.save();
-      return { ...dshSelection(this.store.catalog as AcpConfigOption[], { model, provider, effort: record.effort }), ok: true, scope: 'session' };
+      return { ...dshSelection(this.usableCatalog(), { model, provider, effort: record.effort }), ok: true, scope: 'session' };
     }
     const open = await this.ensureOpen(record);
     try {
       if (open.run) throw new DshFault('Wait for DeepSeek Harness to finish before changing models');
       const acp = await this.connection();
-      open.options = await this.setOption(acp, open, 'model', dshModelValue(open.options, model, provider));
-      return { ...dshSelection(open.options), ok: true, scope: 'session' };
+      open.options = await this.setOption(acp, open, 'model', dshModelValue(this.usable(open), model, provider));
+      return { ...dshSelection(this.usable(open)), ok: true, scope: 'session' };
     } finally { if (!open.run) this.scheduleClose(open); }
   }
 
