@@ -50,6 +50,7 @@ dsh has two DeepSeek routes: `deepseek-official` needs an API key, `deepseek-acc
 - A route without a credential is neither listed nor reported as the default. Before each turn, new or continued, a conversation on such a route moves to the same model on the other route, else to that route's first model. A saved default and a model chosen before the first message follow the same rule.
 - Providers the user configured are never judged, and a conversation is never moved to one: that would send its content to another company. With no DeepSeek credential nothing changes, and dsh's refusal becomes the fixed sign-in message.
 - The cached model list records the sign-in it was read under. After a change, the next model or profile read opens a phone-created conversation briefly to ask again, because ACP reports models only for an open conversation and opening one appends to its log. Computer-created conversations are not opened for this. An idle dsh process is replaced, since it reads `.env` only at launch.
+- A new conversation always starts on dsh's own model and effort, whatever other conversations use. The cached defaults therefore come only from a newly created conversation. Before the first message the picker shows, in order, the choice made in this conversation, the saved default it was created with, then dsh's default, each after the rules above; a default not yet known is left blank.
 
 Clients: phone done through the Bridge (no App change), desktop and web identical through the same Bridge. Takes effect with the next Bridge release.
 

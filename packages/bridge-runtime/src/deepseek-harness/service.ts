@@ -119,7 +119,7 @@ export class DshService extends EventEmitter {
     this.catalog = new DshCatalog(options.home, options.helperNode);
     this.store = new DshStore(options.directory, { home: options.home });
     this.profile = new DshProfile({ home: options.home, catalog: this.catalog, store: this.store,
-      selection: () => this.defaultSelection(), usableModel: (model, provider) => this.usableModel(model, provider).model, defaultProject: () => this.defaultProjectPath() });
+      selection: () => dshSelection(this.usableCatalog()), usableModel: (model, provider) => this.usableModel(model, provider).model, defaultProject: () => this.defaultProjectPath() });
   }
 
   // ── plumbing ──────────────────────────────────────────────────────────
@@ -192,9 +192,17 @@ export class DshService extends EventEmitter {
   private signIn(): DshSignIn {
     return this.options.signIn?.() ?? dshSignIn({ home: this.options.home, env: process.env, launchDirectory: homedir() });
   }
-  private rememberCatalog(options: AcpConfigOption[] | undefined, signIn: DshSignIn): void {
+  /**
+   * Only a new conversation (`created`) reports dsh's own defaults as current
+   * values. Any other one reports its own choices, which never carry over to the
+   * next conversation, so the defaults already known are kept.
+   */
+  private rememberCatalog(options: AcpConfigOption[] | undefined, signIn: DshSignIn, created = false): void {
     if (!Array.isArray(options) || !options.length) return;
-    this.store.catalog = options.filter(option => option && (option.id === 'model' || option.id === 'reasoning_effort'));
+    // Lists saved before the sign-in was recorded hold some conversation's choice.
+    const known = this.store.catalogSignIn ? this.store.catalog as AcpConfigOption[] : [];
+    this.store.catalog = options.filter(option => option && (option.id === 'model' || option.id === 'reasoning_effort'))
+      .map(option => created ? option : { ...option, currentValue: known.find(row => row.id === option.id)?.currentValue });
     this.store.catalogSignIn = signIn;
     try { this.store.save(); } catch { /* Catalog is a cache. */ }
   }
@@ -252,6 +260,7 @@ export class DshService extends EventEmitter {
     try { if (!statSync(record.cwd).isDirectory()) throw new Error('not a directory'); }
     catch { this.markBlocked(record.key, 'project_unavailable'); throw new DshFault('The folder of this conversation no longer exists on the computer.'); }
     const signIn = this.signIn();
+    const created = !record.nativeId;
     const acp = await this.connection();
     let result: { sessionId?: unknown; configOptions?: AcpConfigOption[] };
     try {
@@ -273,7 +282,7 @@ export class DshService extends EventEmitter {
     this.blocked.delete(record.key);
     const open: Open = { nativeId: record.nativeId!, key: record.key, cwd: record.cwd, options: result?.configOptions ?? [], signIn, approvals: new Map() };
     this.open.set(open.nativeId, open);
-    this.rememberCatalog(open.options, signIn);
+    this.rememberCatalog(open.options, signIn, created);
     this.stopWatching(record.key);
     return open;
   }
@@ -685,9 +694,13 @@ export class DshService extends EventEmitter {
     return options;
   }
 
+  /** What the first message of a conversation will use. */
+  private newSelection(chosen: { model?: string; provider?: string; effort?: string }): ModelSelectionState {
+    return dshSelection(this.usableCatalog(), { ...(chosen.model ? this.usableModel(chosen.model, chosen.provider) : {}), effort: chosen.effort });
+  }
   private defaultSelection(): ModelSelectionState {
     const defaults = this.store.defaults;
-    return dshSelection(this.usableCatalog(), { model: defaults.model ?? undefined, provider: defaults.provider ?? undefined, effort: defaults.effort ?? undefined });
+    return this.newSelection({ model: defaults.model ?? undefined, provider: defaults.provider ?? undefined, effort: defaults.effort ?? undefined });
   }
 
   private async models(sessionKey: unknown): Promise<ModelSelectionState> {
@@ -698,14 +711,14 @@ export class DshService extends EventEmitter {
     const open = nativeId ? this.open.get(nativeId) : undefined;
     if (open) return dshSelection(this.usable(open));
     const record = this.store.record(key);
-    const catalog = this.usableCatalog();
-    if (!nativeId) return dshSelection(catalog, { model: record?.model ?? this.store.defaults.model ?? undefined, provider: record?.provider, effort: record?.effort });
+    // Defaults were copied into the record when it was created; a later change does not reach it.
+    if (!nativeId) return record ? this.newSelection(record) : this.defaultSelection();
     let model: string | undefined, provider: string | undefined;
     try { ({ model, provider } = (await this.catalog.log(nativeId)).summary); } catch { /* dsh's own projection may still name it */ }
     // A conversation without a reply has no model in its log.
     model ??= this.catalog.has(nativeId) ? this.catalog.entry(nativeId).model : undefined;
     // The catalog's current model belongs to another conversation; this one reports its own.
-    const options: AcpConfigOption[] = catalog.map(option => option.id === 'model' ? { ...option, currentValue: undefined } : option);
+    const options: AcpConfigOption[] = this.usableCatalog().map(option => option.id === 'model' ? { ...option, currentValue: undefined } : option);
     return dshSelection(options, { ...(model ? this.usableModel(model, provider) : {}), effort: record?.effort });
   }
 
@@ -719,7 +732,7 @@ export class DshService extends EventEmitter {
       dshModelValue(this.usableCatalog(), model, provider);
       record.model = model; if (provider) record.provider = provider;
       this.store.save();
-      return { ...dshSelection(this.usableCatalog(), { model, provider, effort: record.effort }), ok: true, scope: 'session' };
+      return { ...this.newSelection(record), ok: true, scope: 'session' };
     }
     const open = await this.ensureOpen(record);
     try {

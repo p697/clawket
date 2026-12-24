@@ -115,11 +115,12 @@ export function dshModelValue(options: readonly AcpConfigOption[] | undefined, m
   return match.value;
 }
 
-export function dshSelection(options: readonly AcpConfigOption[] | undefined, fallback?: { model?: string; provider?: string; effort?: string }): ModelSelectionState {
+/** `chosen` is what the user picked for this conversation; it wins over the options' current values. */
+export function dshSelection(options: readonly AcpConfigOption[] | undefined, chosen?: { model?: string; provider?: string; effort?: string }): ModelSelectionState {
   const choices = dshModelChoices(options);
-  const current = dshCurrentModel(options) ?? (fallback?.model ? { model: fallback.model, provider: fallback.provider ?? '' } : undefined);
+  const current = chosen?.model ? { model: chosen.model, provider: chosen.provider ?? choices.find(choice => choice.model === chosen.model)?.provider ?? '' } : dshCurrentModel(options);
   const effort = dshEffortLevels(options);
-  const level = effort.current ?? (fallback?.effort && LEVELS.has(fallback.effort) ? fallback.effort as ThinkingLevel : undefined);
+  const level = chosen?.effort && LEVELS.has(chosen.effort) ? chosen.effort as ThinkingLevel : effort.current;
   const models: ModelInfo[] = choices.map((choice, index) => ({ id: choice.model, name: choice.name, provider: choice.provider, sortOrder: index,
     ...(effort.levels.length ? { reasoning: true, reasoningLevels: effort.levels } : {}) }));
   return { currentModel: current?.model ?? '', currentProvider: current?.provider ?? '', currentBaseUrl: '', models,
