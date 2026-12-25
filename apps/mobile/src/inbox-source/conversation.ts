@@ -292,7 +292,9 @@ export class Conversation {
         this.deps.live.idle(this.session);
       },
       reload: () => {
-        this.want();
+        // It is empty now. Reading that from Claude Code would start Claude for nothing.
+        if (this.deps.sparing) this.hear({ key: this.key, messages: [], hasActiveRun: false });
+        else this.want();
         this.deps.changed();
       },
     }));

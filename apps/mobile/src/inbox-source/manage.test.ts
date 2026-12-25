@@ -260,6 +260,26 @@ describe('a conversation that begins anew', () => {
   });
 });
 
+describe('a conversation of Claude Code that begins anew', () => {
+  it('is empty without asking for that', async () => {
+    const { adapter, begins, computer, conv, done, ends, key, send, source, list, wait } = await writing('claude-code');
+    await list({ allowedActions: ALL });
+    computer.messages = [said('a', 'user', 'before')];
+    await begins('run-1');
+    await ends('run-1');
+    await wait(5_000);
+    expect((await conv()).turns).toHaveLength(1);
+    const reads = computer.reads.length;
+    adapter.contacts.splice(0);
+    await source.ask('reset', { key });
+    expect((await conv()).turns).toEqual([]);
+    expect([adapter.contacts, computer.reads.length]).toEqual([[], reads]);
+    computer.messages = [];
+    expect(await send(1)).toEqual({ to: 'sent' });
+    await done();
+  });
+});
+
 describe('a mark', () => {
   const shown = (row: { unread: boolean; put?: true; pinned: boolean } | undefined) => [row?.unread, row?.put === true, row?.pinned];
 
