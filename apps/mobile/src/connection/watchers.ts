@@ -41,6 +41,8 @@ export type ConnectionWatcherHost = Readonly<{
   ): Promise<void>;
   sessions(connectionId: string, sessions: ReadonlyArray<SessionDescriptor>): void;
   update(connectionId: string, update: SessionUpdate): void;
+  /** Every update, also before the first read is in place. Called after `update`. */
+  observed(connectionId: string, adapter: AgentAdapter, update: SessionUpdate): void;
   /** The watcher stopped being a live source; its rows return to the saved copy. */
   lost(connectionId: string): void;
   /** Live watchers changed, a slot freed up, or a retry delay ran out. */
@@ -328,13 +330,16 @@ export class ConnectionWatchers {
       }),
       adapter.on('update', (update) => {
         if (!this.current(entry)) return;
+        // It waits for the user now, and nobody but the user's own opening shows its request.
         if (update.type === 'pairing_required') {
           this.fail(entry, true);
           return;
         }
-        if (entry.adapter.state !== 'ready') return;
-        if (update.type === 'session_info_update') entry.sessionRevision += 1;
-        if (entry.live) this.host.update(connectionId, update);
+        if (entry.adapter.state === 'ready') {
+          if (update.type === 'session_info_update') entry.sessionRevision += 1;
+          if (entry.live) this.host.update(connectionId, update);
+        }
+        this.host.observed(connectionId, adapter, update);
       }),
     );
     return entry;
