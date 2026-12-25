@@ -392,6 +392,7 @@
   "Unable to restore draft.": "ड्राफ़्ट पुनर्प्राप्त नहीं हो सका।",
   "Always allow?": "हमेशा अनुमति दें?",
   "Future matching commands will not ask again.": "मिलते-जुलते कमांड दोबारा पुष्टि नहीं माँगेंगे।",
+  "This plugin action will not ask again.": "प्लगइन की यह कार्रवाई दोबारा पुष्टि नहीं माँगेगी।",
   "Archive actions": "संग्रह की कार्रवाइयाँ",
   "Pinned archives": "पिन किए गए",
   "With files": "फ़ाइलों के साथ",

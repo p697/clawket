@@ -248,6 +248,7 @@ export class GatewayProtocolClient {
   private connectResponseCapabilities: readonly string[] | undefined;
   private connectResponseBridgeVersion: string | undefined;
   private supportedMethods = new Set<string>();
+  private readonly heartbeatRuns = new Set<string>();
   private gatewayInfo: GatewayInfo | null = null;
 
   constructor(options: GatewayProtocolClientOptions) {
@@ -666,7 +667,7 @@ export class GatewayProtocolClient {
       return;
     }
 
-    const routed = routeGatewayEvent(frame.event, frame.payload, this.emit.bind(this), this.now);
+    const routed = routeGatewayEvent(frame.event, frame.payload, this.emit.bind(this), this.now, this.heartbeatRuns);
     const pairingResolution = routed.pairingResolution;
     if (
       pairingResolution?.requestId
@@ -1939,6 +1940,34 @@ export class GatewayProtocolClient {
     await this.request('exec.approval.resolve', { id, decision });
   }
 
+  /** What waits on the whole Gateway. The rows are read by `adapters/openclaw-asks.ts`. */
+  public async listPendingApprovals(kind: 'exec' | 'plugin'): Promise<unknown[]> {
+    const rows = await this.request<unknown>(`${kind}.approval.list`);
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  public async resolvePluginApproval(
+    id: string,
+    decision: 'allow-once' | 'allow-always' | 'deny',
+  ): Promise<void> {
+    await this.request('plugin.approval.resolve', { id, decision });
+  }
+
+  public async listPendingQuestions(): Promise<unknown[]> {
+    const result = await this.request<{ questions?: unknown }>('question.list');
+    return Array.isArray(result?.questions) ? result.questions : [];
+  }
+
+  /** The Gateway refuses any other field, so an answer and a cancellation never travel together. */
+  public async resolveQuestion(
+    id: string,
+    outcome: { answers: Record<string, string[]> } | 'cancel',
+  ): Promise<void> {
+    await this.request('question.resolve', outcome === 'cancel'
+      ? { id, cancel: true }
+      : { id, answers: { answers: outcome.answers } });
+  }
+
   public async requestDoctor(): Promise<DoctorResult> {
     const control = await this.requestRelayControl(
       'doctor.request',
@@ -1990,6 +2019,8 @@ function createListenerStore(): {
     chatAborted: new Set(),
     chatError: new Set(),
     chatRunStart: new Set(),
+    heartbeatActivity: new Set(),
+    heartbeatFinished: new Set(),
     chatCompaction: new Set(),
     pairingRequired: new Set(),
     pairingResolved: new Set(),
@@ -1997,6 +2028,10 @@ function createListenerStore(): {
     pairApprovalResolved: new Set(),
     execApprovalRequested: new Set(),
     execApprovalResolved: new Set(),
+    pluginApprovalRequested: new Set(),
+    pluginApprovalResolved: new Set(),
+    questionRequested: new Set(),
+    questionResolved: new Set(),
     seqGap: new Set(),
     sessionsChanged: new Set(),
     health: new Set(),

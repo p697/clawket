@@ -392,6 +392,7 @@
   "Unable to restore draft.": "กู้คืนฉบับร่างไม่ได้",
   "Always allow?": "อนุญาตเสมอหรือไม่?",
   "Future matching commands will not ask again.": "คำสั่งที่ตรงกันจะไม่ขอการยืนยันอีก",
+  "This plugin action will not ask again.": "การดำเนินการของปลั๊กอินนี้จะไม่ขอการยืนยันอีก",
   "Archive actions": "การดำเนินการกับรายการที่บันทึก",
   "Pinned archives": "ปักหมุด",
   "With files": "มีไฟล์",

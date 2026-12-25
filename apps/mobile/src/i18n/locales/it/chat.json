@@ -392,6 +392,7 @@
   "Unable to restore draft.": "Impossibile recuperare la bozza.",
   "Always allow?": "Consentire sempre?",
   "Future matching commands will not ask again.": "I comandi corrispondenti non richiederanno più conferma.",
+  "This plugin action will not ask again.": "Questa azione del plugin non richiederà più conferma.",
   "Archive actions": "Azioni archivio",
   "Pinned archives": "Fissati",
   "With files": "Con file",
