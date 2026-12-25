@@ -15,7 +15,7 @@ const PARSE_BYTES = 512 * 1024;
 const LINE_END = 10;
 const ROW_TYPES = new Set(['user', 'assistant', 'progress', 'system', 'attachment']);
 
-type Row = Record<string, any> & { uuid: string };
+type Row = { type: string; uuid: string; message?: unknown; [key: string]: any };
 type Kept = { preservedMessages?: { anchorUuid?: string; uuids?: string[] }; preservedSegment?: { headUuid?: string; anchorUuid?: string; tailUuid?: string } };
 
 /**
