@@ -153,6 +153,8 @@ export interface Backend {
   evidence(nonce: string, session?: string): Promise<Evidence | undefined>;
   /** Files only. */
   skills?(at: { session?: string; folder?: string }): Promise<Skill[]>;
+  /** What the `artifactId` of an attachment in `page` stands for. Undefined when it is gone or too large. */
+  file?(session: string, id: string): Promise<Attachment | undefined>;
   /** The only folders where a conversation can start. */
   folders?(): string[];
   readonly browser?: ReadOptions['browser'];

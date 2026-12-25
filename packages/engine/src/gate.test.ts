@@ -302,12 +302,46 @@ describe('a right that changes', () => {
     void read;
   });
 
+  it('counts for a conversation that moves while it is looked at', () => {
+    const { gate, hub, clear, got } = world(LIMITED);
+    gate.view('codex:loose');
+    clear();
+    hub.log.length = 0;
+    ITEMS['codex:loose'] = { agent: 'codex', folder: '/work/app' };
+    try {
+      hub.tell({ t: 'item', item: item('codex:loose') });
+      hub.tell({ t: 'item', item: item('codex:loose') });
+      expect(hub.log).toEqual(['view p codex:loose']);
+    } finally {
+      ITEMS['codex:loose'] = { agent: 'codex' };
+    }
+    hub.tell({ t: 'item', item: item('codex:loose') });
+    expect(hub.log).toEqual(['view p codex:loose', 'view p -']);
+    expect(got.map(({ t }) => t)).toEqual(['item', 'item', 'gone']);
+  });
+
+  it('waits for the first list before anything is gone, and says only what the device may know', async () => {
+    const { gate, hub } = world(LIMITED);
+    hub.unread.set('codex', new Refused({ say: 'error.noAnswer' }));
+    hub.unread.set('claude-code', new Refused({ say: 'error.noAnswer' }));
+    expect(await gate.request('conv', { key: 'codex:new' })).toMatchObject({ ok: false, error: { say: 'error.noAnswer' } });
+    expect(await gate.request('create', { agent: 'codex', from: 'codex:new' })).toMatchObject({ ok: false, error: { say: 'error.noAnswer' } });
+    expect(await gate.request('conv', { key: 'claude-code:new' })).toMatchObject({ code: 'gone', error: { say: 'route.gone' } });
+    ITEMS['codex:new'] = { agent: 'codex', folder: '/work/app' };
+    try {
+      expect(await gate.request('conv', { key: 'codex:new' })).toMatchObject({ ok: true });
+    } finally {
+      delete ITEMS['codex:new'];
+    }
+    expect(hub.asked.map(({ name }) => name)).toEqual(['conv']);
+  });
+
   it('takes back what was being read', async () => {
     const { gate, hub, now } = world(WRITER);
     let finish = (_value?: unknown): void => {};
     hub.answer = () => new Promise((done) => { finish = done; });
     const read = gate.request('conv', { key: 'codex:secret' });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(hub.asked).toHaveLength(1));
     now.who = LIMITED;
     finish(conv('codex:secret'));
     expect(await read).toMatchObject({ ok: false, code: 'gone' });
@@ -324,7 +358,7 @@ describe('a right that changes', () => {
     expect(got).toMatchObject([{ t: 'hello', me: { limited: true } }]);
     old({ t: 'touch', key: 'codex:app' });
     expect(got).toHaveLength(1);
-    expect(hub.log).toEqual(['attach w', 'front w true', 'view w codex:secret', 'close w', 'attach p', 'front p true', 'view p -']);
+    expect(hub.log).toEqual(['attach w', 'front w true', 'view w codex:secret', 'close w', 'attach p', 'front p true']);
     gate.close();
     gate.open();
     expect(hub.open.size).toBe(0);

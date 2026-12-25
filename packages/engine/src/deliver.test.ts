@@ -53,7 +53,7 @@ describe('what waits', () => {
   it('is held when its Agent goes away in the middle of a turn', async () => {
     const { backend, key, page, send, states, reread } = await start();
     const window = page();
-    window.attached.view(key);
+    window.gate.view(key);
     backend.begin('a');
     await send(key, 'one');
     backend.seated({ state: 'offline', note: { say: 'seat.offline' } });
@@ -87,7 +87,7 @@ describe('what waits', () => {
     backend.hold('a', { holder: { app: 'ChatGPT', quit: 'idle' } });
     await reread();
     const window = page();
-    window.attached.view(key);
+    window.gate.view(key);
     expect((await ask('conv', { key })).route).toMatchObject({ how: 'handover' });
     await send(key, 'one', { agree: 'quit' });
     expect(window.of('asks').at(-1)?.route).toEqual({ how: 'steer' });
@@ -127,7 +127,7 @@ describe('what waits', () => {
     const caught = (error: unknown) => void uncaught.push(error);
     process.on('unhandledRejection', caught);
     try {
-      queue.add('codex:a', { device: 'owner', nonce: nonce('one'), text: 'one', files: [{ name: 'a.txt', mime: 'text/plain', data: '' }] });
+      queue.add('codex:a', { device: 'here', nonce: nonce('one'), text: 'one', files: [{ name: 'a.txt', mime: 'text/plain', data: '' }] });
       backend.say({ type: 'changed' });
       await vi.waitFor(() => expect(queue.of('codex:a')).toMatchObject([{ state: 'held', held: { say: 'error.other' } }]), { timeout: 2_000 });
       await vi.waitFor(() => expect(window.item('codex:a')).toMatchObject({ state: 'stuck', line: { say: 'stop.queueFailed' } }));
@@ -214,7 +214,7 @@ describe('for an account that is only used when the user has just acted', () => 
     crash();
     const again = new FakeBackend(CAREFUL, backend.records);
     const second = await startHub([again], { home });
-    second.page().attached.view(key);
+    second.page().gate.view(key);
     again.say({ type: 'changed' });
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(second.queue.of(key)).toMatchObject([{ text: 'one', state: 'held' }]);

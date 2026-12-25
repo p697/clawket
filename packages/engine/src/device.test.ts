@@ -1,32 +1,16 @@
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { COMMANDS, type Command, type Params } from '@clawket/inbox';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeBackend } from '../test/fake-backend';
-import { nonce, PHONE, startHub } from '../test/fake-hub';
+import { nonce, OWNER, PHONE, startHub } from '../test/fake-hub';
 import { temporaryHome } from '../test/home';
-import { allow, sees, type Viewer } from './scope';
+import { Gate } from './gate';
+import { LocalShelf } from './local-shelf';
+import type { Receiver } from './permissions';
+import { Uploads } from './uploads';
 
-const device = (id: string, more: Partial<Viewer>): Viewer => ({ ...PHONE, id, ...more });
-
-describe('a folder', () => {
-  const work = (): { root: string; viewer: Viewer } => {
-    const root = temporaryHome();
-    for (const folder of ['site', 'site/inner', 'site-secret']) mkdirSync(join(root, folder), { recursive: true });
-    return { root, viewer: device('project', { scope: [{ agent: 'codex', roots: [join(root, 'site')] }] }) };
-  };
-
-  it('is compared by where it really is, name by name', () => {
-    const { root, viewer } = work();
-    symlinkSync(join(root, 'site-secret'), join(root, 'site/link'), 'junction');
-    symlinkSync(join(root, 'site'), join(root, 'alias'), 'junction');
-    const seen = (folder?: string, agent = 'codex') => sees(viewer, { agent, folder: folder && join(root, folder) });
-    expect(['site', 'site/inner', 'alias/inner', 'site/removed/deep'].map((folder) => seen(folder))).toEqual([true, true, true, true]);
-    expect(['site-secret', 'site/link', 'site/../site-secret', 'site/link/new', 'elsewhere'].map((folder) => seen(folder))).toEqual(Array(5).fill(false));
-    expect(seen(undefined)).toBe(false);
-    expect(seen('site', 'pi')).toBe(false);
-  });
-});
+const device = (id: string, more: Partial<Receiver>): Receiver => ({ ...PHONE, id, ...more });
 
 /** What each command is asked about: a conversation, an Agent, or neither. */
 const ASKED: Partial<Record<Command, (key: string, agent: string) => unknown>> = {
@@ -51,9 +35,12 @@ const ASKED: Partial<Record<Command, (key: string, agent: string) => unknown>> =
   rename: (key) => ({ key, title: 'Another title' }),
   official: (key) => ({ key }),
   setup: () => ({}),
+  upload: () => ({ id: 'one', name: 'a', mime: 'a/b', size: 1, at: 0, data: '' }),
+  show: () => ({ ref: 'f', how: 'open' }),
+  retire: () => ({ version: '9.0.0', when: 'now' }),
 };
-/** Commands about no conversation and no Agent, which answer everybody with what is theirs. */
-const OPEN = ['quota', 'fate', 'forget', 'setup'];
+/** Commands that need name no conversation and no Agent. */
+const OPEN = ['quota', 'fate', 'setup', 'upload', 'show', 'retire'];
 
 const start = async () => {
   const codex = new FakeBackend();
@@ -64,14 +51,15 @@ const start = async () => {
   pi.row('secret', { folder: '/work/site', title: 'secret' });
   return { codex, pi, ...(await startHub([codex, pi])) };
 };
-const DEVICES: { viewer: Viewer; hidden: string[] }[] = [
+const DEVICES: { viewer: Receiver; hidden: string[] }[] = [
   { viewer: device('all', {}), hidden: [] },
   { viewer: device('agent', { scope: [{ agent: 'codex' }] }), hidden: ['pi:secret'] },
   { viewer: device('project', { scope: [{ agent: 'codex', roots: ['/work/site'] }] }), hidden: ['pi:secret', 'codex:secret', 'codex:loose'] },
   { viewer: device('looks', { write: false, scope: [{ agent: 'codex', roots: ['/work/site'] }] }), hidden: ['pi:secret', 'codex:secret', 'codex:loose'] },
 ];
 
-describe('a device', () => {
+/** The rule itself is tested in `permissions.test.ts`, the gate in front of a hub that hides nothing in `gate.test.ts`. */
+describe('a device in front of the hub', () => {
   it.each(DEVICES)('$viewer.id gets no answer about what it may not see, from any command', async ({ hidden, viewer }) => {
     const { hub, refusal } = await start();
     const names = Object.keys(ASKED) as Command[];
@@ -83,16 +71,21 @@ describe('a device', () => {
         const agent = key.split(':')[0]!;
         const params = ASKED[name]!(key, agent) as Params<typeof name>;
         const refused = await refusal(name, params, viewer);
-        const mayRun = viewer.write || COMMANDS[name].who === 'read';
         const isAboutAgent = name === 'projects' || name === 'check';
         // An Agent it may use in one folder is known to it.
         if (isAboutAgent && agent === 'codex') expect(refused, name).not.toContain('secret');
-        else expect(refused, `${name} ${key}`).toMatch(mayRun ? /^(route\.gone|error\.unsupported)$/ : /^error\.viewOnly$/);
+        else expect(refused, `${name} ${key}`).toBe(isAboutAgent ? 'error.projectGone' : 'route.gone');
         checked += 1;
       }
       const own = await refusal(name, ASKED[name]!('codex:site', 'codex') as Params<typeof name>, viewer);
       if (!viewer.write && COMMANDS[name].who === 'write') expect(own, name).toBe('error.viewOnly');
-      else expect(own, name).not.toMatch(/^(route\.gone|error\.viewOnly|failed)/);
+      else expect(own, name).not.toMatch(/^(route\.gone|error\.(viewOnly|uncertain)|failed)/);
+    }
+    expect(checked).toBe(hidden.length * (names.length - OPEN.length));
+    for (const name of OPEN as Command[]) {
+      const { who } = COMMANDS[name];
+      const said = await refusal(name, ASKED[name]!('codex:site', 'codex') as Params<typeof name>, viewer);
+      expect(said, name).toMatch(who === 'owner' ? /^error\.ownerOnly$/ : who === 'write' && !viewer.write ? /^error\.viewOnly$/ : /^answered/);
     }
     console.log(`${viewer.id}: ${names.length} commands, ${checked} times about something hidden`);
   });
@@ -102,7 +95,7 @@ describe('a device', () => {
     const window = page(viewer);
     for (const [backend, session] of [[codex, 'secret'], [codex, 'loose'], [pi, 'secret'], [codex, 'site']] as const) {
       const key = `${backend.agent}:${session}`;
-      window.attached.view(key);
+      window.gate.view(key);
       backend.begin(session);
       backend.update(session, { type: 'agent_message_chunk', text: 'secret words' });
       backend.asks(session, { id: `ask-${key}`, type: 'question', fields: [] });
@@ -120,25 +113,59 @@ describe('a device', () => {
     else expect(window.of('hello')[0]!.host.agents.map(({ id }) => id)).toEqual(['codex']);
   });
 
+  it.each([...DEVICES, { viewer: OWNER, hidden: [] }])('$viewer.id reads the files of the conversations it sees, and no other', async ({ hidden, viewer }) => {
+    const user = temporaryHome();
+    const home = join(user, 'engine');
+    const codex = new FakeBackend();
+    const pi = new FakeBackend({ agent: 'pi' });
+    const site = join(user, 'site');
+    const folders: [FakeBackend, string, string | undefined][] = [[codex, 'site', site], [codex, 'secret', join(user, 'secret')], [codex, 'loose', undefined], [pi, 'secret', site]];
+    for (const [backend, session, folder] of folders) {
+      if (folder) mkdirSync(folder, { recursive: true });
+      const file = join(folder ?? user, `${backend.agent}.txt`);
+      writeFileSync(file, `words of ${session}`);
+      backend.row(session, folder ? { folder } : {});
+      backend.write(session, 'user', 'go');
+      backend.write(session, 'assistant', `See [it](${file})`);
+    }
+    mkdirSync(home);
+    const uploads = new Uploads(home, () => []);
+    const { ask, devices, hub } = await startHub([codex, pi], { home, shelf: new LocalShelf({ home, user, uploads }) });
+    const scope = viewer.scope === 'all' ? 'all' : viewer.scope.map((grant) => ({ ...grant, ...(grant.roots ? { roots: [site] } : {}) }));
+    devices.set(viewer.id, { ...viewer, scope });
+    const gate = new Gate({ hub, link: { host: () => ({ devices: [] }), cameFrom: () => [], ask: () => undefined, waiting: () => [] }, who: () => devices.get(viewer.id), send: () => {} });
+    for (const [{ agent }, session] of folders) {
+      const key = `${agent}:${session}`;
+      const { turns } = await ask('conv', { key });
+      const ref = Object.values(turns[0]!.reply[0]!.links!)[0]!.ref!;
+      const read = await gate.request('bytes', { ref, at: 0, n: 5 });
+      if (hidden.includes(key)) expect(read, key).toEqual({ ok: false, code: 'gone', error: { say: 'file.gone' } });
+      else expect(read, key).toMatchObject({ ok: true, name: `${agent}.txt`, size: `words of ${session}`.length, data: Buffer.from('words') });
+    }
+    expect(await gate.request('bytes', { ref: 'f_unknown' })).toMatchObject({ ok: false, error: { say: 'file.gone' } });
+  });
+
   it('that may only look gets no actions', async () => {
     const { ask, page } = await start();
     const viewer = device('looks', { write: false });
     const [hello] = page(viewer).of('hello');
     expect(hello!.items.every(({ may }) => may?.length === 0)).toBe(true);
     expect(hello!.host.agents.every(({ may }) => may.length === 0)).toBe(true);
-    expect(hello!.me).toMatchObject({ limited: true, write: false });
+    expect(hello!.me).toEqual({ id: 'looks', owner: false, write: false });
+    expect(page(DEVICES[2]!.viewer).of('hello')[0]!.me).toEqual({ id: 'project', owner: false, write: true, limited: true });
     expect((await ask('conv', { key: 'codex:site' }, viewer)).route).toEqual({ how: 'no', why: { say: 'error.viewOnly' } });
   });
 
   it('is told when a conversation or its rights move', async () => {
-    const { codex, page } = await start();
+    const { codex, devices, page } = await start();
     const viewer = DEVICES[2]!.viewer;
     const window = page(viewer);
     expect(window.item('codex:site')).toBeDefined();
     codex.row('site', { folder: '/work/secret' });
     codex.say({ type: 'changed' });
     await vi.waitFor(() => expect(window.of('gone')).toEqual([{ t: 'gone', key: 'codex:site', why: 'scope' }]), { timeout: 2_000 });
-    window.attached.change({ ...viewer, scope: 'all' });
+    devices.set(viewer.id, { ...viewer, scope: 'all' });
+    window.gate.open();
     expect(window.of('hello').at(-1)!.items).toHaveLength(4);
   });
 
@@ -152,30 +179,47 @@ describe('a device', () => {
     expect(codex.contacts).toEqual([]);
     expect(await ask('create', { agent: 'codex', place: 'project-site', text: 'one', nonce: nonce('one') }, viewer)).toMatchObject({ to: 'sent' });
   });
-});
 
-describe('the kind of a device', () => {
-  it('decides for every command there is', () => {
-    const refusedFor = (viewer: Viewer, name: Command, params: object = {}): string | undefined => {
-      try {
-        allow(viewer, name, params as Params<Command>);
-        return undefined;
-      } catch (error) {
-        return (error as { why: { say: string } }).why.say;
-      }
-    };
-    const names = Object.keys(COMMANDS) as Command[];
-    for (const name of names) {
-      const { who } = COMMANDS[name];
-      expect(refusedFor({ ...PHONE, owner: true, write: false }, name), name).toBeUndefined();
-      expect(refusedFor(PHONE, name), name).toBe(who === 'owner' ? 'error.ownerOnly' : undefined);
-      if (name !== 'mark') expect(refusedFor({ ...PHONE, write: false }, name), name).toBe(who === 'read' ? undefined : who === 'write' ? 'error.viewOnly' : 'error.ownerOnly');
-    }
-    const looks = { ...PHONE, write: false };
-    expect(refusedFor(looks, 'mark', { what: 'read' })).toBeUndefined();
-    expect(refusedFor(looks, 'mark', { what: 'put' })).toBe('error.viewOnly');
-    expect(refusedFor(looks, 'models', { open: true })).toBe('error.viewOnly');
-    expect(names.length).toBeGreaterThan(30);
-    console.log(`Checked ${names.length} commands for the owner, a device and one that may only look`);
+  it('waits for the first list instead of losing a conversation that nobody has read yet', async () => {
+    const codex = new FakeBackend();
+    codex.row('site', { folder: '/work/site' });
+    codex.row('secret', { folder: '/work/secret' });
+    let listed = () => {};
+    codex.before.list = () => new Promise<void>((resolve) => { listed = resolve; });
+    const { ask, page, refusal } = await startHub([codex], { waits: false });
+    const { viewer } = DEVICES[2]!;
+    const window = page(viewer);
+    window.gate.view('codex:site');
+    const answers = [ask('conv', { key: 'codex:site' }, viewer), refusal('conv', { key: 'codex:secret' }, viewer), refusal('conv', { key: 'pi:secret' }, viewer)];
+    // The Agent that it does not know about gives nothing away, by waiting either.
+    expect(await answers[2]).toBe('route.gone');
+    expect(window.of('gone')).toEqual([]);
+    await vi.waitFor(() => listed());
+    expect(await answers[0]).toMatchObject({ key: 'codex:site' });
+    expect(await answers[1]).toBe('route.gone');
+    // What the page looked at before anybody knew the conversation is followed by now.
+    codex.begin('site');
+    codex.finish('site');
+    await vi.waitFor(() => expect(window.conv('codex:site')).toBeDefined());
+    expect(JSON.stringify(window.events)).not.toContain('secret');
+  });
+
+  it('that has gone looks at nothing any more, and a line that breaks at its first word leaves nothing', async () => {
+    const { codex, hub, page } = await start();
+    const window = page(PHONE);
+    const { viewer } = DEVICES[0]!;
+    const heard: string[] = [];
+    const attached = hub.attach(viewer, ({ t }) => heard.push(t));
+    attached.close();
+    attached.close();
+    attached.view('codex:site');
+    attached.front(true);
+    expect(() => hub.attach(viewer, () => { throw new Error('broken'); })).toThrow('broken');
+    const read = codex.pages.length;
+    codex.begin('site');
+    codex.finish('site');
+    await vi.waitFor(() => expect(window.of('item').length).toBeGreaterThan(0));
+    expect(heard).toEqual(['hello']);
+    expect(codex.pages.slice(read).every(({ quiet }) => quiet)).toBe(true);
   });
 });

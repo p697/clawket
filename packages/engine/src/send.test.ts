@@ -19,7 +19,7 @@ describe('a message', () => {
     answers.push(await send(KEY, 'one'));
     expect(answers).toEqual(Array(4).fill({ to: 'sent' }));
     expect(codex.got.map(({ text }) => text)).toEqual(['one']);
-    expect(receipts.fate({ device: 'owner', nonce: nonce('one') })).toMatchObject({ state: 'done', to: 'sent', key: KEY });
+    expect(receipts.fate({ device: 'here', nonce: nonce('one') })).toMatchObject({ state: 'done', to: 'sent', key: KEY });
   });
 
   it.each([
@@ -77,7 +77,7 @@ describe('a message', () => {
     const { codex, receipts, refusal, send } = await start();
     codex.hold('a', { holder: 'terminal' });
     expect(await refusal('send', { key: KEY, text: 'one', nonce: nonce('one') })).toBe('route.inTerminal');
-    expect(receipts.fate({ device: 'owner', nonce: nonce('one') })).toEqual({ state: 'unknown' });
+    expect(receipts.fate({ device: 'here', nonce: nonce('one') })).toEqual({ state: 'unknown' });
     codex.hold('a', {});
     expect(await send(KEY, 'one')).toEqual({ to: 'sent' });
   });
@@ -231,12 +231,12 @@ describe('while an app holds the conversation', () => {
 
       // The user takes the second one back in the app.
       const window = page();
-      window.attached.view(KEY);
+      window.gate.view(KEY);
       await pass(20_000);
-      window.attached.view(KEY);
+      window.gate.view(KEY);
       await pass(5_000);
       // Nothing of the hub's own notes gets into the file.
-      expect(queue.unsure(KEY)).toEqual([{ device: 'owner', by: 'This computer', nonce: nonce('two'), text: 'two', at: expect.any(Number) }]);
+      expect(queue.unsure(KEY)).toEqual([{ device: 'here', nonce: nonce('two'), text: 'two', at: expect.any(Number) }]);
       expect(window.of('sent')).toContainEqual({ t: 'sent', key: KEY, nonce: nonce('two'), to: 'unsure' });
     } finally {
       vi.useRealTimers();
@@ -334,7 +334,7 @@ describe('a new conversation', () => {
     const unsure = { key: 'codex:new-1', to: 'unsure', received: true };
     expect([await ask('create', params), await ask('create', params)]).toEqual([unsure, unsure]);
     expect(await ask('fate', { nonces: [nonce('one')] })).toEqual({ [nonce('one')]: { state: 'done', key: 'codex:new-1', to: 'unsure' } });
-    expect(receipts.get({ device: 'owner', nonce: nonce('one') })).toMatchObject({ key: 'codex:new-1' });
+    expect(receipts.get({ device: 'here', nonce: nonce('one') })).toMatchObject({ key: 'codex:new-1' });
     expect(queue.unsure('codex:new-1')).toHaveLength(1);
   });
 

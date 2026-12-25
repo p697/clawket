@@ -16,18 +16,18 @@ describe('where a message goes', () => {
     expect(AGENTS, agent).toHaveProperty([agent]);
     const backend = new FakeBackend({ agent: AGENTS[agent], without: live?.steer === false ? ['steer'] : [] });
     backend.row('a', { holding, ...(channel ? { via: { id: 'channel', name: channel } } : {}) });
-    const { ask, hub } = await startHub([backend]);
+    const { ask, hub, page } = await startHub([backend]);
     const viewer = viewOnly ? { ...OWNER, id: 'guest', owner: false, write: false } : OWNER;
     if (live) backend.begin('a');
     if (asked) backend.asks('a', { id: 'q', type: 'approval', kind: 'command', title: 'Run it?', picks: ['once'] });
     if (seat) backend.seated({ state: 'signed-out', note: seat });
     if (down) {
       // Nothing can be asked any more, so the route is what the open pages are told.
-      const events: unknown[] = [];
-      hub.attach(viewer, (event) => events.push(event)).view(`${AGENTS[agent]}:a`);
+      const window = page(viewer);
+      window.gate.view(`${AGENTS[agent]}:a`);
       await hub.close();
       backend.asks('a', { id: 'q', type: 'approval', kind: 'command', title: 'Run it?', picks: ['once'] });
-      expect(events.at(-1)).toMatchObject({ t: 'asks', route });
+      expect(window.events.at(-1)).toMatchObject({ t: 'asks', route });
       return;
     }
     expect((await ask('conv', { key: `${AGENTS[agent]}:a` }, viewer)).route).toEqual(route);

@@ -61,7 +61,7 @@ describe('one Agent among others', () => {
     codex.before.page = () => new Promise((resolve) => setTimeout(resolve, 8_000));
     const { page, refusal } = await startHub([codex]);
     const window = page();
-    window.attached.view('codex:a');
+    window.gate.view('codex:a');
     const refused = refusal('conv', { key: 'codex:a' });
     await pass(6_000);
     expect(await refused).toBe('error.noAnswer');
@@ -84,13 +84,13 @@ describe('one Agent among others', () => {
     expect(pi.pages.length).toBe(2);
     expect(codex.pages.length).toBeGreaterThan(0);
     // What was read ahead and hangs does not count for whoever opens it.
-    window.attached.view('codex:a');
+    window.gate.view('codex:a');
     const refused = refusal('conv', { key: 'codex:a' });
     await pass(6_000);
     expect(await refused).toBe('error.noAnswer');
     codex.before.page = undefined;
     for (let at = 0; at < 3; at += 1) {
-      window.attached.view('codex:a');
+      window.gate.view('codex:a');
       await pass(15_000);
     }
     expect(window.conv('codex:a')?.turns).toMatchObject([{ me: { text: 'Hello' } }]);
@@ -138,7 +138,7 @@ describe('an engine that nobody uses', () => {
     const { ask, page } = await startHub([backend]);
     for (let round = 0; round < 60; round += 1) {
       const window = page();
-      window.attached.view('claude-code:a');
+      window.gate.view('claude-code:a');
       await ask('conv', { key: 'claude-code:a' });
       await ask('models', { agent: 'claude-code' });
       await ask('skills', { agent: 'claude-code', key: 'claude-code:a' });
@@ -149,8 +149,8 @@ describe('an engine that nobody uses', () => {
       await ask('mark', { key: 'claude-code:a', what: 'read', at: Date.now() });
       backend.say({ type: 'changed' });
       await pass(HOUR / 60);
-      window.attached.front(false);
-      window.attached.close();
+      window.gate.front(false);
+      window.gate.close();
     }
     expect(backend.contacts).toEqual([]);
     // Reading ahead never counts as opened.
@@ -166,7 +166,7 @@ describe('an engine that nobody uses', () => {
     const { ask, page } = await startHub([codex]);
     const window = page();
     codex.begin('a');
-    window.attached.close();
+    window.gate.close();
     await pass(20 * 60_000);
     expect(codex.rests).toBe(0);
     codex.finish('a');
@@ -357,8 +357,8 @@ describe('an open conversation', () => {
   it('is told to the window that shows it, once for each change', async () => {
     const { ask, codex, page } = await start();
     const [first, second] = [page(), page()];
-    first.attached.view('codex:a');
-    second.attached.view('codex:b');
+    first.gate.view('codex:a');
+    second.gate.view('codex:b');
     await ask('conv', { key: 'codex:a' });
     await ask('conv', { key: 'codex:b' });
     await pass(5_000);
@@ -376,7 +376,7 @@ describe('an open conversation', () => {
     codex.write('a', 'user', 'again');
     await pass(5_000);
     expect(first.of('conv')).toHaveLength(1);
-    first.attached.view('codex:a');
+    first.gate.view('codex:a');
     await pass(1_600);
     expect(first.of('conv').length).toBeGreaterThan(1);
   });
@@ -384,7 +384,7 @@ describe('an open conversation', () => {
   it('streams at most every 60 ms, and keeps the text until the history has it', async () => {
     const { ask, codex, page } = await start();
     const window = page();
-    window.attached.view('codex:a');
+    window.gate.view('codex:a');
     await ask('conv', { key: 'codex:a' });
     codex.begin('a');
     window.events.length = 0;
@@ -415,7 +415,7 @@ describe('an open conversation', () => {
   it('tells its requests to everybody and its route to who looks at it', async () => {
     const { codex, page } = await start();
     const [first, second] = [page(), page()];
-    first.attached.view('codex:a');
+    first.gate.view('codex:a');
     await pass(100);
     for (const window of [first, second]) window.events.length = 0;
     codex.hold('a', { holder: 'terminal' });

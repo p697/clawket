@@ -1,11 +1,11 @@
 import { agentFace, Refused, splitInner, type Delivered, type Fate, type Text } from '@clawket/inbox';
 import type { RunUpdate } from './backend';
 import type { Accepted } from './accepted';
-import type { Found, List } from './list';
+import { targetOf, type Found, type List } from './list';
 import type { Aside } from './patience';
+import { may, OWNER, type Receiver } from './permissions';
 import { refusal, type Post, type Way } from './post';
 import type { Routes } from './route';
-import { sees, type Viewer } from './scope';
 import type { Entry, Queue } from './store/queue';
 import { handled, NotNow, type Id, type Receipts } from './store/receipts';
 import type { State } from './store/state';
@@ -36,13 +36,11 @@ interface DeliverParts {
   state: State;
   post: Post;
   /** The sender as it is now. Undefined for a device that was removed. */
-  device(id: string): Viewer | undefined;
+  device(id: string): Receiver | undefined;
   changed(key: string): void;
   sent(key: string, nonce: string, to: Delivered): void;
   aside: Aside;
 }
-
-const OWNER: Viewer = { id: ENGINE, name: '', owner: true, write: true, scope: 'all' };
 
 /** Messages that wait: when they go out, and what becomes of them. */
 export class Deliver {
@@ -56,20 +54,19 @@ export class Deliver {
   constructor(private readonly parts: DeliverParts) {}
 
   /** As whom a message goes: its sender, if that one still may, or the owner, who let it go. */
-  private sender(entry: Entry, { lane, row }: Found): Viewer | undefined {
+  private sender(entry: Entry, found: Found): Receiver | undefined {
     const isOwners = entry.device === ENGINE || this.approved.has(entry.nonce);
     const sender = isOwners ? OWNER : this.parts.device(entry.device);
-    if (!sender || (!sender.owner && !sender.write)) return undefined;
-    return sees(sender, { agent: lane.backend.agent, folder: row.folder }) ? sender : undefined;
+    return sender && may(sender, 'send', targetOf(found)) ? sender : undefined;
   }
 
   /** A message whose sender has lost the right to send it is only shown to the owner. */
-  shows(viewer: Viewer, entry: Entry, found: Found): boolean {
+  shows(viewer: Receiver, entry: Entry, found: Found): boolean {
     return viewer.owner || this.sender(entry, found) !== undefined;
   }
 
   /** A message of the queue that this receiver may see. Any other has been handled. */
-  entry(viewer: Viewer, key: string, nonce: string): Entry {
+  entry(viewer: Receiver, key: string, nonce: string): Entry {
     const found = this.parts.list.open(viewer, key);
     const entry = this.parts.queue.of(key).find((other) => other.nonce === nonce);
     if (!entry || !this.shows(viewer, entry, found)) throw handled();
@@ -91,7 +88,7 @@ export class Deliver {
     const entry = queue.next(key);
     if (!found || !entry || this.isStopped) return;
     const { backend } = found.lane;
-    const route = routes.of(OWNER, found);
+    const route = routes.of(found);
     const isFree = route.how === 'send' || (cause === 'release' && route.how === 'official');
     const isOver = route.how === 'handover' || (route.how === 'no' && !PASSES.has(sayOf(route.why)));
     if (!isFree && !isOver) return;
@@ -164,10 +161,10 @@ export class Deliver {
    * The user lets one message go. Refused before anything changes where the hub knows by itself that it could not go.
    * Who holds the conversation may be another one by now, so `Post` asks, and a message it refuses is held again.
    */
-  release(viewer: Viewer, key: string, nonce: string): void {
+  release(viewer: Receiver, key: string, nonce: string): void {
     const { list, queue, routes } = this.parts;
     this.entry(viewer, key, nonce);
-    const route = routes.of(viewer, list.open(viewer, key), {});
+    const route = routes.of(list.open(viewer, key), {});
     if (route.how === 'no') throw refusal(route);
     queue.release(key, nonce);
     if (viewer.owner) this.approved.add(nonce);
@@ -189,7 +186,7 @@ export class Deliver {
   }
 
   /** What became of the messages that a page lost sight of. */
-  async fate(viewer: Viewer, nonces: string[]): Promise<Record<string, Fate>> {
+  async fate(viewer: Receiver, nonces: string[]): Promise<Record<string, Fate>> {
     const { receipts } = this.parts;
     const asked = nonces.slice(0, MOST_FATES).map(async (nonce): Promise<[string, Fate]> => {
       const id: Id = { device: viewer.id, nonce };
