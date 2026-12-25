@@ -20,6 +20,7 @@ import { CodexProfile } from './profile.js';
 import { CodexRpc, CodexRpcError } from './rpc.js';
 import { checkNativeQueue, enqueueNativeText, isSubmission, queueReceipt, rejected, supportsNativeQueue, type QueueIndex } from './native-queue.js';
 import { acquireCodexOwnerLock } from './owner-lock.js';
+import { CodexThreadOwners } from './thread-owners.js';
 import { codexMessages, codexGeneratedImage, codexTool, codexTurnFailure, codexReplyTimestamp, codexFinalReplyId, codexItemClock, codexItemTimestamp,
   codexToolTiming, codexDesktopItemClock, mergeCodexLiveItems, type CodexItemClock } from './history.js';
 import { loadDesktopHistory } from './desktop-history.js';
@@ -69,6 +70,8 @@ export function hasNativeWriterLock(version: string | undefined): boolean {
  * (about 20 seconds before the next reply on the owner's Mac, 2026-11-21).
  */
 const OPENED_WRITER_RELEASE_MS = 30_000, CHAT_WRITER_RELEASE_MS = 300_000;
+/** Native frees the writer lock about a minute after `thread/unsubscribe`; until then this Bridge is still the owner others meet. */
+const NATIVE_UNLOAD_MS = 90_000;
 /**
  * A turn running in another process (Codex on the computer) sends this Bridge
  * no events. Its history reads as status "interrupted" with no completion time
@@ -121,6 +124,9 @@ export class CodexService extends EventEmitter {
   private archivedNative = new Map<string, any>();
   private nativePreviews = new Map<string, { version: string; preview?: string; lastActivityAt: number | null; checkedAt: number; failed?: boolean }>();
   private loaded = new Set<string>();
+  private readonly threadOwners = new CodexThreadOwners(
+    threadId => { const r = this.records.find(row => row.threadId === threadId); return !!r && !this.runs.has(r.id) && !this.queues.has(r.id) && !this.desktop?.ready; },
+    threadId => { const r = this.records.find(row => row.threadId === threadId); if (r) this.leaveIdle(r); });
   private freshThreads = new Map<Entry, { rpc: CodexRpc; recordId: string; threadId: string; cwd: string }>();
   private effectiveSettings = new Map<string, NativeSettings>();
   private settingsWaiters = new Map<string, { patch: Record<string, unknown>; resolve: (s: NativeSettings) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
@@ -250,6 +256,8 @@ export class CodexService extends EventEmitter {
       for (const r of this.records) if (this.runs.has(r.id)) this.update({ type: 'error', sessionKey: r.id,
         code: 'frame_too_large', message: 'A large Codex response could not be loaded. Your task was not stopped; refresh its history.' });
     });
+    // Nothing it had loaded can still be written, whether or not this Bridge is ever used again.
+    rpc.on('exit', () => { if (this.rpc === rpc) this.threadOwners.close(); });
     rpc.on('closed', () => {
       if (this.rpc !== rpc || this.stopped) return;
       this.disconnected = true; this.queueProbes.clear(); this.loaded.clear(); this.freshThreads.clear(); this.effectiveSettings.clear(); this.invalidateDesktopHistory(); this.retireDesktopFollowers();
@@ -267,6 +275,7 @@ export class CodexService extends EventEmitter {
     if (Date.now() < this.nextRecoveryAt) throw new Error('Codex is reconnecting; try again shortly.');
     this.recovery = (async () => {
       await this.rpc.stop();
+      this.threadOwners.close();
       if (this.stopped) throw new Error('Codex Bridge stopped');
       this.rpc = this.createRpc();
       await this.rpc.request('account/read', { refreshToken: false });
@@ -1079,6 +1088,8 @@ export class CodexService extends EventEmitter {
       }
     }
     if (permissionSelection) restoredPermissions = { resume: permissionSelection, expected: permissionSelection };
+    // Codex refuses a second writer only from some versions on; between Clawket's own processes none may load it twice.
+    if (resume && !this.threadOwners.claim(r.threadId!, hasNativeWriterLock(rpc.nativeVersion))) throw new CodexRpcError(EXTERNAL_BUSY, 'rejected', 'native_writer_busy');
     // Audited cold resume drops service tier and anonymous permission profiles.
     // Restore fresh native evidence, never an old Bridge permission preference.
     const expectedPermissions = restoredPermissions?.expected ?? (!resume ? PERMISSIONS : undefined);
@@ -1100,13 +1111,17 @@ export class CodexService extends EventEmitter {
         if (resume && this.rpc === rpc && error.code === 'native_writer_busy') this.setHeld(r, true, error.matchesRequestedWriter);
         else if (resume) this.retireQueue(r);
       }
+      // After an unknown outcome native may have loaded it, so this process stays its owner while that App Server lives.
+      if (resume && !(error instanceof CodexRpcError && error.outcome === 'uncertain')) this.threadOwners.release(r.threadId);
+      else if (resume && this.rpc === rpc && !this.disconnected) this.threadOwners.loaded(r.threadId!, hasNativeWriterLock(rpc.nativeVersion));
       throw error;
     }
     if (!ID.test(result.thread?.id) || result.thread.cwd !== (r.cwd ?? this.project)) throw new Error('Codex returned a different project');
     r.threadId = result.thread.id; r.model = result.model ?? result.thread.model; r.provider = result.modelProvider ?? result.thread.modelProvider;
     r.effort = result.reasoningEffort ?? undefined;
     if (hasServiceTier(result)) r.serviceTier = result.serviceTier;
-    this.loaded.add(r.id); this.save(); this.armWriterRelease(r, OPENED_WRITER_RELEASE_MS); this.setHeld(r, false);
+    this.loaded.add(r.id); this.threadOwners.loaded(result.thread.id, hasNativeWriterLock(rpc.nativeVersion));
+    this.save(); this.armWriterRelease(r, OPENED_WRITER_RELEASE_MS); this.setHeld(r, false);
     // 0.153.3 cold resume initializes normal collaboration mode in native core. Newer native
     // responses expose it explicitly; unknown shapes cannot publish an invented Desktop state.
     const effective = nativeSettings(result, true, !resume || this.rpc.nativeVersion === '0.153.3');
@@ -1308,7 +1323,7 @@ export class CodexService extends EventEmitter {
         const rpc = this.rpc;
         const result = await this.rpc.request('thread/fork', { ...PERMISSIONS, threadId, cwd, excludeTurns: true });
         if (!ID.test(result.thread?.id) || result.thread.cwd !== cwd) throw new Error('Invalid Codex branch');
-        const r = this.create(p.title as string, cwd); r.threadId = result.thread.id; r.model = result.model; r.provider = result.modelProvider; r.effort = result.reasoningEffort; if (hasServiceTier(result)) r.serviceTier = result.serviceTier; r.activity = Date.now(); this.loaded.add(r.id); this.save(); const effective = nativeSettings(result, true, this.rpc.nativeVersion === '0.153.3'); if (effective) this.rememberSettings(r, effective);
+        const r = this.create(p.title as string, cwd); r.threadId = result.thread.id; r.model = result.model; r.provider = result.modelProvider; r.effort = result.reasoningEffort; if (hasServiceTier(result)) r.serviceTier = result.serviceTier; r.activity = Date.now(); this.loaded.add(r.id); this.threadOwners.loaded(result.thread.id, hasNativeWriterLock(rpc.nativeVersion)); this.save(); const effective = nativeSettings(result, true, this.rpc.nativeVersion === '0.153.3'); if (effective) this.rememberSettings(r, effective);
         this.announceDesktopOwnership(r, rpc, result.thread.id); return this.descriptor(r);
       }
       case 'sessions.rename': return this.serial(this.record(p.sessionKey), async () => {
@@ -1353,6 +1368,7 @@ export class CodexService extends EventEmitter {
           if (archived) await this.assertArchivable(r);
           await this.rpc.request(archived ? 'thread/archive' : 'thread/unarchive', { threadId: r.threadId });
           r.archived = archived; this.loaded.delete(r.id); this.freshThreads.delete(r); this.effectiveSettings.delete(r.id);
+          this.threadOwners.release(r.threadId);
           this.invalidateDesktopHistory(r); this.retireDesktopFollowers(r.threadId); this.save();
           this.desktop?.broadcast(archived ? 'thread-archived' : 'thread-unarchived', { hostId: 'local', conversationId: r.threadId });
           this.update({ type: 'session_info_update', session: this.descriptor(r) }); return { ok: true };
@@ -1364,6 +1380,7 @@ export class CodexService extends EventEmitter {
           if (r.threadId && (r.activity || this.loaded.has(r.id))) { await this.assertArchivable(r); await this.rpc.request('thread/archive', { threadId: r.threadId }); }
           this.invalidateDesktopHistory(r);
           if (r.threadId) this.retireDesktopFollowers(r.threadId);
+          this.threadOwners.release(r.threadId);
           if (frame.method === 'sessions.delete') { this.records = this.records.filter(row => row !== r); }
           else { r.threadId = undefined; r.model = undefined; r.provider = undefined; r.preview = undefined; r.activity = undefined; r.effort = undefined; r.serviceTier = undefined; r.speedPreference = undefined; }
           this.loaded.delete(r.id); this.freshThreads.delete(r); this.effectiveSettings.delete(r.id); delete r.permissionsUnconfirmed; this.save(); return { ok: true };
@@ -1969,6 +1986,7 @@ export class CodexService extends EventEmitter {
    * Whether another process holds the conversation: proven only by a refused
    * resume; one that succeeds is left again at once. Concurrent askers share one
    * probe. Undefined when it cannot tell (an unknown outcome concludes nothing).
+   * Asked only of native versions with the writer lock.
    */
   private probeHeld(r: Entry): Promise<boolean | undefined> {
     const last = this.heldProbes.get(r.id);
@@ -1977,18 +1995,24 @@ export class CodexService extends EventEmitter {
     const result = this.serial(r, async (): Promise<boolean | undefined> => {
       const run = this.runs.get(r.id);
       if (this.rpc !== rpc || !threadId || r.threadId !== threadId || this.loaded.has(r.id) || (run && !run.external)) return undefined;
-      try { await rpc.request('thread/resume', { threadId, excludeTurns: true }); }
-      catch (error) {
+      try {
+        if (!this.threadOwners.claim(threadId, true)) throw new CodexRpcError(EXTERNAL_BUSY, 'rejected', 'native_writer_busy');
+        await rpc.request('thread/resume', { threadId, excludeTurns: true });
+      } catch (error) {
         if (this.rpc !== rpc || this.stopped || this.disconnected || r.threadId !== threadId) return undefined;
         if (!(error instanceof CodexRpcError && error.outcome === 'rejected' && error.code === 'native_writer_busy')) {
+          if (error instanceof CodexRpcError && error.outcome === 'uncertain') this.threadOwners.loaded(threadId, true);
           this.retireQueue(r);
           return undefined;
         }
+        this.threadOwners.release(threadId);
         this.setHeld(r, true, error.matchesRequestedWriter);
         this.lookUpHolderApp(r);
         return true;
       }
       this.setHeld(r, false);
+      // Until native unloads it, other processes are refused because of this one.
+      this.threadOwners.loaded(threadId, true); this.threadOwners.release(threadId, NATIVE_UNLOAD_MS);
       await rpc.request('thread/unsubscribe', { threadId }).catch(() => {});
       return false;
     });
@@ -2181,19 +2205,26 @@ export class CodexService extends EventEmitter {
     if (this.stopped) return;
     const timer = setTimeout(() => {
       this.writerReleases.delete(r.id);
-      const rpc = this.rpc;
-      if (this.stopped || this.disconnected || !this.loaded.has(r.id) || !this.records.includes(r)) return;
-      void this.serial(r, async () => {
-        if (this.rpc !== rpc || !this.loaded.has(r.id) || !r.threadId || !r.activity) return;
-        if (this.desktop?.ready || !hasNativeWriterLock(rpc.nativeVersion)) return;
-        const waiting = this.settingsWaiters.has(r.id) || [...this.approvals.values()].some(c => c.entry === r) || [...this.questions.values()].some(g => g.entry === r);
-        if (this.runs.has(r.id) || waiting) { this.armWriterRelease(r, delayMs); return; }
-        this.loaded.delete(r.id); this.freshThreads.delete(r); this.effectiveSettings.delete(r.id);
-        await rpc.request('thread/unsubscribe', { threadId: r.threadId });
-      }).catch(() => { /* The next send reads native state again. */ });
+      this.leaveIdle(r, () => this.armWriterRelease(r, delayMs));
     }, delayMs);
     timer.unref?.();
     this.writerReleases.set(r.id, timer);
+  }
+  /** `busy` is called instead when work or a question is pending. */
+  private leaveIdle(r: Entry, busy?: () => void): void {
+    const rpc = this.rpc;
+    // A resume with an unknown outcome can have loaded it without this Bridge using it.
+    const here = () => this.loaded.has(r.id) || this.threadOwners.has(r.threadId);
+    if (this.stopped || this.disconnected || !here() || !this.records.includes(r)) return;
+    void this.serial(r, async () => {
+      if (this.rpc !== rpc || !here() || !r.threadId || !r.activity) return;
+      if (this.desktop?.ready || !hasNativeWriterLock(rpc.nativeVersion)) return;
+      const waiting = this.settingsWaiters.has(r.id) || [...this.approvals.values()].some(c => c.entry === r) || [...this.questions.values()].some(g => g.entry === r);
+      if (this.runs.has(r.id) || waiting) { busy?.(); return; }
+      this.loaded.delete(r.id); this.freshThreads.delete(r); this.effectiveSettings.delete(r.id);
+      this.threadOwners.release(r.threadId, NATIVE_UNLOAD_MS);
+      await rpc.request('thread/unsubscribe', { threadId: r.threadId });
+    }).catch(() => { /* The next send reads native state again. */ });
   }
   // A turn another process runs is not this Bridge's work and does not hold back an update.
   prepareForUpdate(): boolean { return this.updateAdmission.prepare(() => [...this.runs.values()].some(run => !run.external) || this.pendingStarts.size > 0); }
@@ -2207,6 +2238,6 @@ export class CodexService extends EventEmitter {
     for (const waiter of this.settingsWaiters.values()) { clearTimeout(waiter.timer); waiter.reject(new Error('Codex Bridge stopped')); }
     this.settingsWaiters.clear(); this.sessionActivity?.stop(); this.desktop?.stop();
     this.profile.clear(); await this.rpc.stop(); this.artifacts.clear();
-    this.releaseOwnerLock();
+    this.threadOwners.close(); this.releaseOwnerLock();
   }
 }
