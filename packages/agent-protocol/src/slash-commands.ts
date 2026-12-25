@@ -31,7 +31,10 @@ const ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 type CommandSupport = Readonly<{
-  /** Commands the Agent answers itself; `slashCommands` stands for the whole menu. */
+  /**
+   * Commands the Agent answers itself; `slashCommands` stands for the whole menu.
+   * A trailing colon also accepts the `/name:value` spelling, which not every reader does.
+   */
   answers: readonly string[];
   /**
    * It also runs commands, skills or templates kept on the computer. Clawket
@@ -43,7 +46,7 @@ type CommandSupport = Readonly<{
 const SUPPORT: Readonly<Record<BackendKind, CommandSupport>> = {
   openclaw: { answers: [] },
   // The Bridge interprets these; the native run API posts anything else to the model.
-  hermes: { answers: ['model', 'think', 'reasoning', 'fast'] },
+  hermes: { answers: ['model', 'think', 'reasoning', 'fast', 'fast:'] },
   // App Server has no slash commands: they belong to the terminal.
   codex: { answers: [] },
   // Dispatched by the Agent SDK. An unknown name costs a model turn.
@@ -54,8 +57,9 @@ const SUPPORT: Readonly<Record<BackendKind, CommandSupport>> = {
 };
 
 /** The command a message starts with, lower case. A path such as `/usr/bin` is not one. */
-function slashCommandName(text: string): string | undefined {
-  return /^\s*\/([a-z][a-z0-9_-]*)(?=[:\s]|$)/i.exec(text)?.[1]!.toLowerCase();
+function readSlashCommand(text: string): { name: string; colon: string } | undefined {
+  const [, name, colon] = /^\s*\/([a-z][a-z0-9_-]*)(?:(:)|(?=\s|$))/i.exec(text) ?? [];
+  return name ? { name: name.toLowerCase(), colon: colon ?? '' } : undefined;
 }
 
 /**
@@ -68,11 +72,13 @@ export function slashCommandRoute(
   backendKind: BackendKind,
   capabilities: Capabilities,
 ): SlashCommandRoute {
-  const name = slashCommandName(text);
-  const setting = name !== undefined && SETTINGS.has(name);
-  if (name === undefined || (!setting && !ACTIONS.has(name))) return 'text';
+  const command = readSlashCommand(text);
+  if (!command) return 'text';
+  const { name, colon } = command;
+  const setting = SETTINGS.has(name);
+  if (!setting && !ACTIONS.has(name)) return 'text';
   const { answers, ownNames } = SUPPORT[backendKind];
-  if (capabilities.slashCommands || answers.includes(name)) return 'command';
+  if (capabilities.slashCommands || answers.includes(name + colon)) return 'command';
   const control = SETTINGS.get(name);
   if (control && capabilities[control]) return 'setting';
   return ownNames && !setting ? 'text' : 'unsupported';
@@ -85,5 +91,5 @@ export function unsentSlashCommand(
   capabilities: Capabilities,
 ): string | undefined {
   const route = slashCommandRoute(text, backendKind, capabilities);
-  return route === 'setting' || route === 'unsupported' ? `/${slashCommandName(text)}` : undefined;
+  return route === 'setting' || route === 'unsupported' ? `/${readSlashCommand(text)?.name}` : undefined;
 }

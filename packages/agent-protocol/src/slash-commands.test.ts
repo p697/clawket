@@ -29,7 +29,22 @@ describe('slash command routing', () => {
 
   it.each(BACKENDS)('decides each command on %s, with and without a value', (backend) => {
     for (const [name, want] of Object.entries(expected[backend])) {
-      for (const text of [`/${name}`, `/${name} high`, `/${name}: high`, `  /${name.toUpperCase()}\nhigh`]) {
+      for (const text of [`/${name}`, `/${name} high`, `  /${name.toUpperCase()}\nhigh`]) {
+        expect([text, route(text, backend)]).toEqual([text, want]);
+      }
+    }
+  });
+
+  // The Hermes Bridge reads only `/fast` with a colon; the model would get the others as a message.
+  it.each([
+    ['openclaw', { think: 'command', reasoning: 'command', fast: 'command', model: 'command', status: 'command' }],
+    ['hermes', { think: 'setting', reasoning: 'setting', fast: 'command', model: 'setting', status: 'unsupported' }],
+    ['codex', { think: 'setting', fast: 'setting', status: 'unsupported' }],
+    ['claude-code', { think: 'unsupported', model: 'setting', compact: 'text', status: 'text' }],
+    ['local-model', { think: 'unsupported', model: 'setting', status: 'unsupported' }],
+  ] as const)('decides the colon spelling on %s', (backend, commands) => {
+    for (const [name, want] of Object.entries(commands)) {
+      for (const text of [`/${name}:high`, `/${name}: high`, `/${name}:`]) {
         expect([text, route(text, backend)]).toEqual([text, want]);
       }
     }
@@ -52,6 +67,8 @@ describe('slash command routing', () => {
     expect(unsent(' /Think:high', 'claude-code')).toBe('/think');
     expect(unsent('/think high', 'codex')).toBe('/think');
     expect(unsent('/think high', 'hermes')).toBeUndefined();
+    expect(unsent('/think:high', 'hermes')).toBe('/think');
+    expect(unsent('/fast:', 'hermes')).toBeUndefined();
     expect(unsent('/compact', 'claude-code')).toBeUndefined();
     expect(unsent('/usr/bin', 'claude-code')).toBeUndefined();
   });
