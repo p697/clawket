@@ -57,6 +57,55 @@ test('whatever is done to a frame, a command runs once or not at all, and the de
   console.info(`verified ${2 * Object.keys(attacks).length} attacks on a frame`);
 });
 
+test('a request that somebody kept on the way is not run once the device has moved on', async () => {
+  const { world, channel } = await inTheRoom();
+  const wire = world.live;
+  const line = wire.line!;
+  const kept: Uint8Array[] = [];
+  wire.toComputer = (frame) => { kept.push(frame); return []; };
+  const reply = follow(channel.request('mode', { mode: 'all' }));
+  await turns();
+  // The relay ends the socket of the device, and does not say so to the computer.
+  wire.line = undefined;
+  wire.cut();
+  await pass(3000);
+  expect(reply.reply).toEqual({ ok: false, written: true, code: 'failed' });
+  expect(world.take()).toEqual(['down starting', 'up far', 'hello']);
+  expect([kept.length, world.desk.peers.length]).toEqual([1, 1]);
+  await pass(60_000);
+  for (const frame of kept) line.frame(frame);
+  await turns();
+  expect(world.desk.asked).toEqual([]);
+  expect(await channel.request('conv', {})).toMatchObject({ ok: true });
+
+  // The same when it moves to the local network and closes the socket in the room itself.
+  const room = world.live;
+  const left = room.line!;
+  room.line = undefined;
+  room.toComputer = (frame) => { left.frame(frame); return []; };
+  world.near = 'up';
+  await pass(61_000);
+  expect(world.take()).toEqual(['up near', 'hello']);
+  expect([room.readyState, left.recognised, world.desk.peers.map(({ way }) => way)]).toEqual([3, true, ['near']]);
+});
+
+test('a phone that left the local network without a word is not heard there any more', async () => {
+  const world = new World();
+  const channel = world.device();
+  channel.connect();
+  await pass(500);
+  expect(world.desk.peers.map(({ way }) => way)).toEqual(['near']);
+  const gone = world.live;
+  gone.close = () => { gone.readyState = 3; };
+  gone.dead = true;
+  world.near = 'down';
+  channel.front(true);
+  channel.wake();
+  await pass(10_000);
+  expect(world.take()).toEqual(['down starting', 'up near', 'hello', 'down starting', 'up far', 'hello']);
+  expect(world.desk.peers.map(({ way }) => way)).toEqual(['far']);
+});
+
 test('two frames in the wrong order end the channel, and neither is taken for the other', async () => {
   const { world, channel } = await inTheRoom();
   const held: Uint8Array[] = [];

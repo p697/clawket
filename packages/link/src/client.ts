@@ -9,8 +9,11 @@ import { farUrl, nearUrls, readNear, readReach, type Reach } from './routes';
 import { readFields, type Claim, type Way } from './wire';
 
 export interface ChannelOptions {
-  /** The computer: its public key and its room, base64url, and where to find it. */
-  link: { pub: string; room: string } & Reach;
+  /**
+   * The computer: its public key and its room, base64url, and where to find it. `invited` is the
+   * relay of its invitation. It never changes, so that a computer can always return to it.
+   */
+  link: { pub: string; room: string; invited: string } & Reach;
   /** This device's own key for that computer. */
   self: StaticKey;
   /** Opens a WebSocket. It may throw, where a page is not allowed to reach that address. */
@@ -34,6 +37,8 @@ type Down = Extract<ChannelEvent, { t: 'down' }>['why'];
 const TICK_MS = 1000;
 /** A tick this much later than it should be means that the app was frozen or the clock was set. */
 const LATE_MS = 2000;
+/** Two wake-ups within this time are one. */
+const TOGETHER_MS = 1000;
 /** A channel that has held for so many ticks was no accident, and the next loss starts over with short waits. */
 const STEADY = 20;
 /** In the room, the local addresses are tried again: soon after the start, then once a minute. */
@@ -73,9 +78,12 @@ class DeviceLink implements DeviceChannel {
   #retry?: ReturnType<typeof setTimeout>;
   #ticker?: ReturnType<typeof setTimeout>;
   #tickedAt = 0;
-  /** Ticks since the attempt under way began. */
-  #attemptTicks = 0;
+  #dialledAt = 0;
 
+  /** Tells this channel from that of another tab with the same key. It protects nothing. */
+  readonly #id = Math.random().toString(36).slice(2);
+  /** Roads that are tried together share it. */
+  #attempt = 0;
   #asked = 0;
   #view?: { key?: string };
   #front?: boolean;
@@ -128,8 +136,10 @@ class DeviceLink implements DeviceChannel {
       return this.#home();
     }
     this.#tries = 0;
-    // Coming back to the screen and to a network are often told one after the other.
-    if (this.#retry !== undefined || this.#attemptTicks > 0) this.#dial();
+    // Coming back to the screen and to a network are often told one after the other. Only the
+    // clock knows how old an attempt is, because an app that was frozen has counted nothing.
+    const age = Date.now() - this.#dialledAt;
+    if (this.#retry !== undefined || age < 0 || age > TOGETHER_MS) this.#dial();
   }
 
   async request(name: string, params: unknown): Promise<Reply> {
@@ -139,12 +149,12 @@ class DeviceLink implements DeviceChannel {
 
   view(key?: string): void {
     this.#view = key === undefined ? {} : { key };
-    this.#live?.send('view', this.#view);
+    this.#share('view', this.#view);
   }
 
   front(on: boolean): void {
     this.#front = on;
-    this.#live?.send('front', { on });
+    this.#share('front', { on });
   }
 
   on(event: (e: ChannelEvent) => void): () => void {
@@ -155,7 +165,7 @@ class DeviceLink implements DeviceChannel {
 
   learn(said: unknown): Reach | undefined {
     const before = this.#reach;
-    const reach = readReach(said, before, this.#options.official);
+    const reach = readReach(said, before, [this.#options.link.invited, this.#options.official]);
     if (!reach) return undefined;
     this.#reach = reach;
     if (JSON.stringify(reach.near) !== JSON.stringify(before.near)) this.#home();
@@ -180,7 +190,7 @@ class DeviceLink implements DeviceChannel {
     this.#retry = undefined;
     this.#keepOnly();
     this.#whys = [];
-    this.#attemptTicks = 0;
+    this.#dialledAt = Date.now();
     const far = farUrl(this.#reach, this.#options.link.room);
     this.#open([...this.#near(), ...(far ? [new Road('far', far, this.#use)] : [])]);
     if (this.#roads.size === 0) this.#settle();
@@ -191,6 +201,7 @@ class DeviceLink implements DeviceChannel {
   }
 
   #open(roads: readonly Road[]): void {
+    this.#attempt += 1;
     for (const road of roads) this.#roads.add(road);
     for (const road of roads) road.open();
   }
@@ -204,7 +215,8 @@ class DeviceLink implements DeviceChannel {
   #met(road: Road, version: number): void {
     if (road === this.#live) this.#lose(road, 'starting');
     if (!this.#roads.has(road)) return;
-    road.send('open', { v: version, caps: [], app: this.#options.app, lang: this.#options.lang });
+    const { app, lang } = this.#options;
+    road.send('open', { v: version, caps: [], app, lang, id: this.#id, n: this.#attempt });
     if (!this.#claim) return this.#tell(road);
     // A code works once, so it goes to the computer on one road only.
     this.#keepOnly(road);
@@ -215,6 +227,11 @@ class DeviceLink implements DeviceChannel {
   #tell(road: Road): void {
     if (this.#view) road.send('view', this.#view);
     if (this.#front !== undefined) road.send('front', { on: this.#front });
+  }
+
+  /** To every road on which the computer may accept this device, or the one it takes would show something old. */
+  #share(name: 'view' | 'front', fields: object): void {
+    for (const road of [...this.#roads]) road.send(name, fields);
   }
 
   #event(road: Road, name: string, body: Uint8Array): void {
@@ -244,7 +261,7 @@ class DeviceLink implements DeviceChannel {
   #claimed(road: Road, ok: boolean): void {
     if (!this.#claim) return;
     this.#claim = undefined;
-    if (ok || road.ready) this.#tell(road);
+    if (ok) this.#tell(road);
     else this.#refuse(road, this.#verdict ?? 'stranger');
   }
 
@@ -267,6 +284,9 @@ class DeviceLink implements DeviceChannel {
     this.#live = road;
     this.#liveTicks = 0;
     this.#keepOnly(road);
+    // Before any request: from here on the computer takes nothing that was written on an earlier road.
+    road.send('use');
+    if (this.#live !== road) return; // A socket can fail while it takes this.
     this.#say({ t: 'up', way: road.way });
     for (const event of events) if (this.#live === road) this.#emit({ t: 'event', event });
   }
@@ -275,7 +295,6 @@ class DeviceLink implements DeviceChannel {
   #move(): void {
     const spare = this.#spare;
     if (!spare || !this.#live || this.#live.busy) return;
-    this.#tell(spare.road);
     this.#adopt(spare.road, spare.events);
   }
 
@@ -333,7 +352,6 @@ class DeviceLink implements DeviceChannel {
     const late = now - this.#tickedAt > TICK_MS + LATE_MS;
     this.#tickedAt = now;
     if (late) return this.#roads.forEach((road) => road.thaw());
-    this.#attemptTicks += 1;
     const front = this.#front !== false;
     for (const road of [...this.#roads]) road.tick(front);
     if (this.#spare && (this.#spare.left -= 1) <= 0) this.#forget(this.#spare.road);

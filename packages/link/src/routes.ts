@@ -19,12 +19,12 @@ export function farUrl({ relay }: Reach, room: string): string | undefined {
 
 /**
  * What a computer announced about itself, or undefined when there is nothing to change. A link
- * must not lead a device anywhere new: only private addresses count, and besides the relay it
- * uses, which came with its invitation, only the official one of this build.
+ * must not lead a device anywhere new: only private addresses count, and of relays only those in
+ * `allowed`, which are the one of its invitation and the official one of this build.
  */
-export function readReach(said: unknown, now: Reach, official: string): Reach | undefined {
+export function readReach(said: unknown, now: Reach, allowed: readonly string[]): Reach | undefined {
   if (!isObject(said)) return undefined;
-  const relay = said.relay === official && relayHost(official) ? official : now.relay;
+  const relay = allowed.find((one) => one === said.relay && relayHost(one)) ?? now.relay;
   const near = Array.isArray(said.near) ? readNear(said.near) : now.near;
   return relay === now.relay && JSON.stringify(near) === JSON.stringify(now.near) ? undefined : { relay, near };
 }

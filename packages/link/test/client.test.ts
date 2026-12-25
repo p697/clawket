@@ -49,6 +49,24 @@ test('a code is sent again when its answer was lost, and a wrong one leaves the 
   expect(world.desk.log.filter((line) => line.startsWith('claim'))).toHaveLength(2);
   channel.close();
 
+  // The same when the computer reads its Agents before it says `hello`, so that the answer to the code comes first.
+  const slow = new World();
+  slow.desk.devices.clear();
+  slow.desk.late = 300;
+  const accept = slow.desk.claim.bind(slow.desk);
+  slow.desk.claim = async (...args) => {
+    const ok = await accept(...args);
+    if (ok) slow.live.cut();
+    return ok;
+  };
+  const patient = slow.device({ claim });
+  patient.view('one');
+  patient.connect();
+  await pass(5000);
+  expect(slow.take()).toEqual(['down starting', 'up near', 'hello']);
+  expect(slow.desk.log).toEqual(['claim Phone phone', 'join near', 'claim Phone phone', 'view one']);
+  patient.close();
+
   const other = new World();
   other.desk.devices.clear();
   other.desk.code = 'another';
@@ -60,7 +78,7 @@ test('a code is sent again when its answer was lost, and a wrong one leaves the 
 
 test('local addresses and the room are tried together, the first to be accepted is used and the other closed', async () => {
   const world = new World();
-  world.device({ link: { pub: Buffer.from(world.keys.pub).toString('base64url'), room: 'AAECAwQFBgcICQoLDA0ODw', relay: 'https://link.clawket.ai', near: [{ host: '10.0.0.1', port: 1 }, { host: 'fd00::1', port: 2 }, { host: '8.8.8.8', port: 3 }] } }).connect();
+  world.device({ link: { pub: Buffer.from(world.keys.pub).toString('base64url'), room: 'AAECAwQFBgcICQoLDA0ODw', invited: 'https://link.clawket.ai', relay: 'https://link.clawket.ai', near: [{ host: '10.0.0.1', port: 1 }, { host: 'fd00::1', port: 2 }, { host: '8.8.8.8', port: 3 }] } }).connect();
   expect(world.wires.map(({ url }) => url)).toEqual(['ws://10.0.0.1:1/v1/link', 'ws://[fd00::1]:2/v1/link', 'wss://link.clawket.ai/v1/device/AAECAwQFBgcICQoLDA0ODw']);
   await pass(500);
   expect(world.wires.map(({ readyState }) => readyState).sort()).toEqual([1, 3, 3]);
@@ -201,6 +219,52 @@ test('from the room to the local network it moves only with nothing in flight', 
   expect(world.take()).toEqual(['down starting', 'up far', 'hello']);
 });
 
+test('what the page shows reaches a computer that takes its time to say hello', async () => {
+  const world = new World();
+  world.room = 'down';
+  world.desk.late = 300;
+  const channel = world.device();
+  channel.view('one');
+  channel.front(false);
+  channel.connect();
+  await pass(100);
+  expect(world.take()).toEqual(['down starting']);
+  expect(world.desk.log).toEqual(['join near', 'view one']);
+  channel.view('two');
+  channel.front(true);
+  await pass(1000);
+  expect(world.take()).toEqual(['up near', 'hello']);
+  expect(world.desk.log).toEqual(['join near', 'view one', 'view two', 'front true']);
+  channel.close();
+
+  // And one that waits at home while the room is still in use knows the same, also when it has to take over at once.
+  const other = new World();
+  other.near = 'down';
+  other.desk.late = 300;
+  const moving = other.device();
+  moving.view('one');
+  moving.front(true);
+  moving.connect();
+  await pass(1000);
+  other.desk.answer = () => new Promise(() => undefined);
+  void moving.request('conv', {});
+  other.near = 'up';
+  other.desk.late = 1000;
+  for (let turn = 0; turn < 60 && other.desk.peers.length < 2; turn += 1) await pass(250);
+  expect(other.desk.peers.map(({ way }) => way)).toEqual(['far', 'near']);
+  const seen: Record<string, unknown> = {};
+  other.desk.view = (peer, key) => void (seen[peer.way] = key);
+  other.desk.front = (peer, on) => void (seen[`${peer.way} front`] = on);
+  moving.view('two');
+  moving.front(false);
+  await pass(1500);
+  expect(other.take()).toEqual(['down starting', 'up far', 'hello']);
+  other.wires.find(({ way }) => way === 'far')!.cut();
+  await turns();
+  expect(other.take()).toEqual(['up near', 'hello']);
+  expect(seen).toMatchObject({ near: 'two', 'near front': false });
+});
+
 test('a local channel that finds no quiet moment is given up, and takes over when the room goes', async () => {
   const world = new World();
   world.near = 'down';
@@ -255,6 +319,27 @@ test('only `hello` opens the channel, and what only this side can know is not ta
   world.device().connect();
   await pass(500);
   expect(world.take()).toEqual(['down starting', 'up near', 'hello', 'items']);
+});
+
+test('a socket that fails in the moment it is chosen was never up', async () => {
+  const world = new World();
+  world.room = 'down';
+  let sent = 0;
+  const channel = world.device({
+    dial: (url) => {
+      const wire = world.dial(url);
+      const send = wire.send.bind(wire);
+      // After the hello and `open` comes `use`.
+      wire.send = (frame) => { if ((sent += 1) === 3) throw new Error('gone'); send(frame); };
+      return wire;
+    },
+  });
+  channel.connect();
+  await pass(250);
+  expect([sent, world.take()]).toEqual([3, ['down starting']]);
+  expect(await channel.request('conv', {})).toEqual({ ok: false, written: false, code: 'offline' });
+  await pass(2000);
+  expect(world.take()).toEqual(['up near', 'hello']);
 });
 
 test('a stranger keeps its link and stops, and a removed device stops for good', async () => {
@@ -326,7 +411,7 @@ test('the key is asked for its two secrets, and for one of them only once', asyn
 test('an announcement changes only what a link may follow, and says what to save', async () => {
   const world = new World();
   world.near = 'down';
-  const channel = world.device({ link: { pub: Buffer.from(world.keys.pub).toString('base64url'), room: 'AAECAwQFBgcICQoLDA0ODw', relay: 'https://mine.example:8443', near: [] } });
+  const channel = world.device({ link: { pub: Buffer.from(world.keys.pub).toString('base64url'), room: 'AAECAwQFBgcICQoLDA0ODw', invited: 'https://mine.example:8443', relay: 'https://mine.example:8443', near: [] } });
   channel.connect();
   await pass(500);
   expect(world.live.url).toBe('wss://mine.example:8443/v1/device/AAECAwQFBgcICQoLDA0ODw');
@@ -339,7 +424,13 @@ test('an announcement changes only what a link may follow, and says what to save
   await pass(500);
   expect(world.live.url).toBe('ws://10.0.0.7:4417/v1/link');
   expect(channel.learn({ relay: 'https://link.clawket.ai', near })).toEqual({ relay: 'https://link.clawket.ai', near });
-  expect(channel.learn({ relay: 'https://mine.example:8443', near })).toBeUndefined();
+  expect(channel.learn({ relay: 'https://evil.example', near })).toBeUndefined();
+  // The computer may return to the relay of its invitation, and the device finds it there.
+  world.near = 'down';
+  expect(channel.learn({ relay: 'https://mine.example:8443', near })).toEqual({ relay: 'https://mine.example:8443', near });
+  world.live.cut();
+  await pass(2000);
+  expect(world.live.url).toBe('wss://mine.example:8443/v1/device/AAECAwQFBgcICQoLDA0ODw');
 });
 
 test('a listener that fails disturbs neither the others nor the channel, and one that closes is obeyed', async () => {
@@ -367,7 +458,7 @@ test('a listener that fails disturbs neither the others nor the channel, and one
 
 test('a link without a usable key, room or relay is refused or goes without', async () => {
   const world = new World();
-  const good = { pub: Buffer.from(world.keys.pub).toString('base64url'), room: 'AAECAwQFBgcICQoLDA0ODw', relay: 'https://link.clawket.ai', near: [] };
+  const good = { pub: Buffer.from(world.keys.pub).toString('base64url'), room: 'AAECAwQFBgcICQoLDA0ODw', invited: 'https://link.clawket.ai', relay: 'https://link.clawket.ai', near: [] };
   for (const bad of [{ pub: '' }, { pub: 'AAAA' }, { room: '../x' }, { room: '' }]) expect(() => world.device({ link: { ...good, ...bad } }), JSON.stringify(bad)).toThrow('bad_key');
   for (const relay of ['', 'http://link.clawket.ai', 'https://a/b', 'wss://a', 'https://user@a']) {
     world.events.length = 0;

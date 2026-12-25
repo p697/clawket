@@ -3,7 +3,7 @@ import type { Reply, WireCode } from './channel';
 import { toBase64Url } from './dh';
 import { LinkError, codeOf } from './errors';
 import type { Greeting } from './hello';
-import { FRONT_MS, REQUESTS } from './limits';
+import { FRONT_MS } from './limits';
 import { Stream, type Pipe } from './stream';
 import { readFields, type Claim, type Message, type Way } from './wire';
 
@@ -15,6 +15,12 @@ export interface About {
   caps: string[];
   app: string;
   lang: string;
+}
+
+/** `id` belongs to one tab or one run of an app. `n` rises whenever that connects, and what it tries together shares it. */
+export interface Place {
+  id: string;
+  n: number;
 }
 
 /** One channel of a recognised device. A device can have several at once, on both ways. */
@@ -38,7 +44,10 @@ export interface Desk {
   view(peer: Peer, key?: string): void;
   /** Whether the device is on screen. Turns false by itself when its pings stop. */
   front(peer: Peer, on: boolean): void;
-  /** A rejection is answered with `failed`, which means that nobody knows what happened. */
+  /**
+   * A rejection is answered with `failed`, which means that nobody knows what happened. It has to
+   * settle: until then it takes one of the places of its device, on whatever line that comes back.
+   */
   request(peer: Peer, name: string, params: unknown): Promise<Answer>;
 }
 
@@ -49,6 +58,10 @@ export interface VisitUse {
   /** Gzip. Without it nothing is packed. */
   pack?(body: Uint8Array): Uint8Array;
   recognised(): void;
+  /** The device has changed over to this channel. */
+  used(): void;
+  /** Takes a place for one more request of this device. Returns what frees it, or nothing when all are taken. */
+  begin(): (() => void) | undefined;
   wrongCode(): void;
   ended(): void;
 }
@@ -64,10 +77,10 @@ export class Visit implements Peer {
   readonly stream: Stream;
   readonly #use: VisitUse;
   #about?: About;
+  #place?: Place;
   #recognised = false;
   #joined = false;
   #claiming = false;
-  #working = 0;
   /** What the device last said, and what the desk was told. */
   #wantsFront = false;
   #inFront = false;
@@ -88,6 +101,10 @@ export class Visit implements Peer {
 
   get about(): About {
     return this.#about ?? { v: 0, caps: [], app: '', lang: '' };
+  }
+
+  get place(): Place | undefined {
+    return this.#place;
   }
 
   /** Right after the first frame: a stored device is no longer held to the limits of a stranger. */
@@ -126,7 +143,9 @@ export class Visit implements Peer {
   #message({ head, body }: Message): void {
     if (!this.#about) {
       if (!('t' in head) || head.t !== 'open') throw new LinkError('bad_message');
-      this.#about = readAbout(body);
+      const fields = readFields(body);
+      this.#about = readAbout(fields);
+      this.#place = readPlace(fields);
       return this.#received();
     }
     if ('a' in head) throw new LinkError('bad_message');
@@ -145,7 +164,7 @@ export class Visit implements Peer {
     } else if (head.t === 'front') {
       this.#wantsFront = readFields(body).on === true;
       this.#seen();
-    }
+    } else if (head.t === 'use') this.#use.used();
   }
 
   /** The device has said who it is. One that has a code sends it now, whatever it hears. */
@@ -163,38 +182,39 @@ export class Visit implements Peer {
   async #claim(claim: Claim | undefined): Promise<void> {
     if (this.#claiming) return this.#use.ended();
     this.#claiming = true;
-    const known = this.#recognised;
-    let ok = false;
+    let good = false;
     try {
-      ok = claim !== undefined && await this.#use.desk.claim(this.key, claim);
+      good = claim !== undefined && await this.#use.desk.claim(this.key, claim);
     } catch {
       // The code was not accepted, and the reason is not for the device.
     }
     this.#claiming = false;
     if (this.stream.ended) return;
-    // What counts for a stranger is that it is stored now, also when another line of the same device was faster.
-    if (!known) ok = this.recognise();
+    // What counts is that the device is stored now. A code works once, and when its answer was lost
+    // the device shows it again, on a line where it is known or while another line lets it in.
+    const ok = this.recognise();
     this.#say('claim', { ok });
-    if (!ok) this.#use.wrongCode();
-    else if (this.#recognised) this.#join();
+    if (ok) this.#join();
+    if (!good) this.#use.wrongCode();
   }
 
   async #work(q: number, name: string, body: Uint8Array): Promise<void> {
-    if (this.#working >= REQUESTS) return this.#answer(q, { ok: false, code: 'busy' });
+    const done = this.#use.begin();
+    if (!done) return this.#answer(q, { ok: false, code: 'busy' });
     let params: unknown;
     try {
       params = body.length > 0 ? fromJson(body) : undefined;
     } catch {
+      done();
       return this.#use.ended();
     }
-    this.#working += 1;
     let answer: Answer;
     try {
       answer = await this.#use.desk.request(this, name, params);
     } catch {
       answer = { ok: false, code: 'failed' };
     }
-    this.#working -= 1;
+    done();
     this.#answer(q, answer);
   }
 
@@ -234,14 +254,18 @@ export class Visit implements Peer {
   }
 }
 
-function readAbout(body: Uint8Array): About {
-  const { v, caps, app, lang } = readFields(body);
+function readAbout({ v, caps, app, lang }: Record<string, unknown>): About {
   return {
     v: Number.isSafeInteger(v) ? (v as number) : 0,
     caps: Array.isArray(caps) ? caps.filter((cap): cap is string => typeof cap === 'string').slice(0, 32) : [],
     app: text(app, 64),
     lang: text(lang, 32),
   };
+}
+
+function readPlace({ id, n }: Record<string, unknown>): Place | undefined {
+  const known = text(id, 64);
+  return known && Number.isSafeInteger(n) ? { id: known, n: n as number } : undefined;
 }
 
 function readClaim(body: Uint8Array): Claim | undefined {

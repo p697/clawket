@@ -64,12 +64,20 @@ test('a device that was let in on another line meanwhile is let in here, and a f
   unlucky.say('claim', { code: CODE, name: 'n', kind: 'k' });
   await turns();
   expect(unlucky.closed).toBe(true);
-  // A known device may show a new code, and stays when it is a wrong one.
+  // A known device may show a code again, hears that it is known, and guesses no more often than a stranger.
   const known = phone;
   setting.desk.claim = async () => false;
   known.say('claim', { code: 'x', name: 'n', kind: 'k' });
   await known.read();
-  expect([known.closed, text(known.messages.at(-1)!.body)]).toEqual([false, '{"ok":false}']);
+  expect([known.closed, text(known.messages.at(-1)!.body)]).toEqual([false, '{"ok":true}']);
+  expect(setting.desk.log.filter((line) => line.startsWith('join'))).toHaveLength(1);
+  // The one that came too late, above, was the first.
+  for (let turn = 2; turn < WRONG_CODES; turn += 1) {
+    expect(known.closed).toBe(false);
+    known.say('claim', { code: 'x', name: 'n', kind: 'k' });
+    await known.read();
+  }
+  expect(known.closed).toBe(true);
 });
 
 test('a request gets one answer, whatever the engine does', async () => {
@@ -117,6 +125,40 @@ test('one device has 128 requests under way at most', async () => {
   phone.stream.send({ q: 999, c: 'conv' });
   await turns();
   expect(waiting).toHaveLength(REQUESTS + 1);
+
+  // Neither a new channel on its line, nor another line, nor the end of the first one gives it more.
+  const codes = (one: Phone) => one.messages.filter(({ head }) => 'a' in head).map(({ body }) => text(body));
+  await phone.open();
+  phone.messages.length = 0;
+  phone.stream.send({ q: 1, c: 'conv' });
+  await phone.read();
+  expect(codes(phone)).toEqual(['{"code":"busy"}']);
+  phone.line.close();
+  const second = await known(setting, { keys: phone.keys });
+  second.stream.send({ q: 1, c: 'conv' });
+  await second.read();
+  expect(codes(second)).toEqual(['{"code":"busy"}']);
+  // Another device has its own, and an answer that nobody hears any more makes room.
+  const other = await known(setting);
+  other.stream.send({ q: 1, c: 'conv' });
+  await turns();
+  expect(waiting).toHaveLength(REQUESTS + 2);
+  waiting[1]!();
+  await turns();
+  for (const q of [2, 3]) second.stream.send({ q, c: 'conv' });
+  second.messages.length = 0;
+  await second.read();
+  expect([waiting.length, codes(second)]).toEqual([REQUESTS + 3, ['{"code":"busy"}']]);
+  // Nor does one that cannot be read keep a place.
+  waiting[2]!();
+  await turns();
+  second.stream.send({ q: 4, c: 'conv' }, bytes('{'));
+  await turns();
+  expect(second.closed).toBe(true);
+  const third = await known(setting, { keys: phone.keys });
+  third.stream.send({ q: 1, c: 'conv' });
+  await turns();
+  expect(waiting).toHaveLength(REQUESTS + 4);
 });
 
 test('a device counts as in front until 45 seconds after its last ping', async () => {

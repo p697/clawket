@@ -25,7 +25,7 @@ export const LINES = { recognised: 32, unrecognised: 8 } as const;
 export const HANDSHAKES = 4;
 /** The wrong code of this number closes its line. */
 export const WRONG_CODES = 3;
-/** Requests of one device a computer works on at once. One more is answered `busy`. */
+/** Requests of one device a computer works on at once, over all its lines. One more is answered `busy`. */
 export const REQUESTS = 128;
 /** A device counts as in front until this long after its last ping. */
 export const FRONT_MS = 45_000;

@@ -1,12 +1,17 @@
 import type { StaticKey } from './dh';
 import { LinkError, codeOf } from './errors';
 import { VERSIONS, answerHello, type Greeting } from './hello';
-import { HANDSHAKES, LINES, STRANGER, WRONG_CODES } from './limits';
+import { HANDSHAKES, LINES, REQUESTS, STRANGER, WRONG_CODES } from './limits';
 import type { Pipe } from './stream';
-import { Visit, type Desk } from './visit';
+import { Visit, type Desk, type Place } from './visit';
 import { FRAME, type Hint, type Way } from './wire';
 
-/** One connection of a device as the engine holds it: a socket on the local network, or a number in the room. */
+/**
+ * One connection of a device as the engine holds it: a socket on the local network, or a number in
+ * the room. Whoever holds it finds out when it is dead and calls `Line.close`: the relay in the
+ * room, and on the local network the engine with TCP keep-alive, which the system of a frozen
+ * phone still answers. A WebSocket ping would need the app.
+ */
 export interface Door extends Pipe {
   readonly way: Way;
   /** To the device, outside the encryption. */
@@ -36,6 +41,8 @@ export class Lines {
   #heard = 0;
   #computing = 0;
   readonly #queue: (() => void)[] = [];
+  /** Requests under way, by device. One goes on when its line has ended. */
+  readonly #working = new Map<string, number>();
 
   constructor(options: LinesOptions) {
     this.#options = options;
@@ -45,6 +52,8 @@ export class Lines {
     const line: Line = new Line(door, this.#options, {
       heard: () => (this.#heard += 1),
       recognised: () => this.#trim(true, LINES.recognised, (one) => one.key),
+      used: () => this.#used(line),
+      begin: (key) => this.#begin(key),
       closed: () => void this.#lines.delete(line),
       compute: (run) => this.#compute(run),
     });
@@ -77,6 +86,30 @@ export class Lines {
     lines.filter((line) => held.get(holder(line)) === largest).reduce((one, other) => (other.heard < one.heard ? other : one)).end();
   }
 
+  /**
+   * A device uses one line at a time. It has left those it opened earlier or together with this
+   * one, but whoever carries the bytes need not say so, and could deliver a day later what the
+   * device wrote there and has given up. A newer one stays, because `line` may only have been slow.
+   */
+  #used(line: Line): void {
+    const { key, place } = line;
+    if (!place) return;
+    for (const one of [...this.#lines]) {
+      if (one !== line && one.key === key && one.place?.id === place.id && one.place.n <= place.n) one.end();
+    }
+  }
+
+  #begin(key: string): (() => void) | undefined {
+    const working = this.#working.get(key) ?? 0;
+    if (working >= REQUESTS) return undefined;
+    this.#working.set(key, working + 1);
+    return () => {
+      const left = this.#working.get(key)! - 1;
+      if (left > 0) this.#working.set(key, left);
+      else this.#working.delete(key);
+    };
+  }
+
   async #compute<T>(run: () => Promise<T>): Promise<T> {
     if (this.#computing >= HANDSHAKES) await new Promise<void>((turn) => this.#queue.push(turn));
     else this.#computing += 1;
@@ -94,6 +127,8 @@ export class Lines {
 interface LineUse {
   heard(): number;
   recognised(): void;
+  used(): void;
+  begin(key: string): (() => void) | undefined;
   closed(): void;
   compute<T>(run: () => Promise<T>): Promise<T>;
 }
@@ -135,6 +170,10 @@ export class Line {
   /** The device of the channel in use. */
   get key(): string | undefined {
     return this.#visit?.key;
+  }
+
+  get place(): Place | undefined {
+    return this.#visit?.place;
   }
 
   /** Takes one binary frame as it came. */
@@ -205,6 +244,8 @@ export class Line {
         this.#door.keep();
         this.#use.recognised();
       },
+      used: () => this.#use.used(),
+      begin: () => this.#use.begin(visit.key),
       wrongCode: () => { if ((this.#wrongCodes += 1) >= WRONG_CODES) this.end(); },
       ended: () => this.#ended(visit),
     });

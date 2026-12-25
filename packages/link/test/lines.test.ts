@@ -207,6 +207,45 @@ test('over 32 recognised lines the device with the most gives up its quietest on
   expect([early.closed, early.names]).toEqual([false, ['hello']]);
 }, 60_000);
 
+test('a line that is taken into use ends the other ones of the same tab, and no newer one', async () => {
+  const setting = setup();
+  const keys = KeyPair.create();
+  const line = async (place: object, own = keys) => {
+    const phone = new Phone(setting.lines, { keys: own });
+    setting.desk.devices.add(phone.key);
+    return phone.open(place);
+  };
+  const lines = {
+    first: await line({ id: 'tab', n: 1 }),
+    beside: await line({ id: 'tab', n: 2 }),
+    second: await line({ id: 'tab', n: 2 }),
+    third: await line({ id: 'tab', n: 3 }),
+    otherTab: await line({ id: 'other', n: 1 }),
+    otherDevice: await line({ id: 'tab', n: 1 }, KeyPair.create()),
+    unnamed: await line({}),
+    odd: await line({ id: 'tab', n: 0.5 }),
+  };
+  const closed = () => Object.entries(lines).filter(([, phone]) => phone.closed).map(([name]) => name);
+  expect(setting.desk.peers).toHaveLength(8);
+  for (const quiet of [lines.unnamed, lines.odd, lines.first]) quiet.say('use');
+  await turns();
+  expect(closed()).toEqual([]);
+  // One that comes late, because the way was slow, leaves the newer line alone.
+  lines.second.say('use');
+  await turns();
+  expect(closed()).toEqual(['first', 'beside']);
+  lines.third.say('use');
+  await turns();
+  expect(closed()).toEqual(['first', 'beside', 'second']);
+  expect(setting.desk.peers).toHaveLength(5);
+
+  // A stranger cannot say it.
+  const stranger = await new Phone(setting.lines).open({ id: 'tab', n: 9 });
+  stranger.say('use');
+  await turns();
+  expect(closed()).toEqual(['first', 'beside', 'second']);
+});
+
 test('a removed device hears that, and nothing that was still waiting for it', async () => {
   const setting = setup();
   const phone = await known(setting);

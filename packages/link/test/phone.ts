@@ -64,9 +64,9 @@ export class Phone {
     return this;
   }
 
-  async open(): Promise<this> {
+  async open(place: object = {}): Promise<this> {
     await this.shake();
-    this.say('open', { v: 1, caps: ['x'], app: '4', lang: 'zh-Hans' });
+    this.say('open', { v: 1, caps: ['x'], app: '4', lang: 'zh-Hans', ...place });
     return this.read();
   }
 }

@@ -35,6 +35,8 @@ export class FakeDesk implements Desk {
   readonly log: string[] = [];
   readonly asked: { name: string; params: unknown }[] = [];
   code = CODE;
+  /** How long this engine reads its Agents before it says `hello`. */
+  late = 0;
   answer: (name: string, params: any) => Promise<Answer> | Answer = (name, params) => ({ ok: true, json: { name, params } });
 
   standing(key: string) { return this.devices.has(key) ? 'device' as const : this.removed.has(key) ? 'removed' as const : 'unknown' as const; }
@@ -49,7 +51,9 @@ export class FakeDesk implements Desk {
   join(peer: Peer) {
     this.log.push(`join ${peer.way}`);
     this.peers.push(peer);
-    peer.send({ t: 'hello', host: { name: 'Mac' } } as { t: string });
+    const hello = () => peer.send({ t: 'hello', host: { name: 'Mac' } } as { t: string });
+    if (this.late) setTimeout(hello, this.late);
+    else hello();
   }
   leave(peer: Peer) {
     this.log.push(`leave ${peer.way}`);
@@ -169,7 +173,7 @@ export class World {
 
   device(options: Partial<ChannelOptions> = {}) {
     const channel = createChannel({
-      link: { pub: toBase64Url(this.keys.pub), room: ROOM, relay: RELAY, near: [HOME] },
+      link: { pub: toBase64Url(this.keys.pub), room: ROOM, invited: RELAY, relay: RELAY, near: [HOME] },
       self: { pub: this.self.pub, dh: (pub) => { this.dhs += 1; return this.self.dh(pub); } },
       dial: (url) => this.dial(url), official: RELAY, app: '4.0.0', lang: 'en', ...options,
     });

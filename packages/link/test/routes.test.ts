@@ -25,11 +25,14 @@ test('only private addresses are kept, each once, in one spelling, and four at m
   console.info(`verified ${junk.length + elsewhere.length} addresses that are not kept`);
 });
 
-test('a relay changes only to the official one of this build', () => {
-  const now = { relay: 'https://mine.example', near: [] };
-  expect(readReach({ relay: 'https://evil.example' }, now, OFFICIAL)).toBeUndefined();
-  expect(readReach({ relay: OFFICIAL }, now, OFFICIAL)).toEqual({ relay: OFFICIAL, near: [] });
-  expect(readReach({ relay: 'https://mine.example' }, { ...now, relay: OFFICIAL }, OFFICIAL)).toBeUndefined();
+test('a relay changes only to the official one of this build, and back to the one of the invitation', () => {
+  const mine = 'https://mine.example';
+  const now = { relay: mine, near: [] };
+  const allowed = [mine, OFFICIAL];
+  expect(readReach({ relay: 'https://evil.example' }, now, allowed)).toBeUndefined();
+  expect(readReach({ relay: OFFICIAL }, now, allowed)).toEqual({ relay: OFFICIAL, near: [] });
+  expect(readReach({ relay: mine }, { ...now, relay: OFFICIAL }, allowed)).toEqual(now);
+  expect(readReach({ relay: mine }, { ...now, relay: OFFICIAL }, [OFFICIAL, OFFICIAL])).toBeUndefined();
   // A build without an official relay takes no word for one.
-  expect(readReach({ relay: '' }, now, '')).toBeUndefined();
+  expect(readReach({ relay: '' }, now, [mine, ''])).toBeUndefined();
 });

@@ -86,6 +86,25 @@ test('it dials again after half a second to thirty seconds, never in step, and a
   expect(at.length).toBe(before + 1);
 });
 
+test('an attempt the app was frozen in is not taken for a new one', async () => {
+  for (const [before, jump] of [[300, 600_000], [1300, 600_000], [300, -600_000]] as const) {
+    const world = new World();
+    Object.assign(world, { near: 'silent', room: 'silent' });
+    const channel = world.device();
+    channel.connect();
+    await pass(before);
+    for (const wire of world.wires) wire.dead = true;
+    vi.setSystemTime(Date.now() + jump);
+    Object.assign(world, { near: 'up', room: 'up' });
+    channel.wake();
+    channel.wake();
+    expect(world.wires).toHaveLength(4);
+    await pass(1000);
+    expect(world.take(), `${before} ${jump}`).toEqual(['down starting', 'up near', 'hello']);
+    channel.close();
+  }
+});
+
 test('a dead line is noticed by its silence, and a slow one is not taken for dead', async () => {
   const world = new World();
   const channel = world.device();
