@@ -1,0 +1,136 @@
+.rowBox {
+  position: relative;
+  overflow: hidden;
+}
+[data-layout=wide] .rowBox {
+  margin-inline: 8px;
+  border-radius: 14px;
+}
+/* A copy of a row that has left, on its way out. */
+.gone {
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+}
+.swipe {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block: 0;
+  width: calc(84rem / 17);
+  padding-inline: 6px;
+  background: var(--ink);
+  color: var(--canvas);
+  font-size: var(--sub);
+  font-weight: 500;
+  text-align: center;
+  overflow-wrap: anywhere;
+  animation: fade var(--fast);
+}
+
+.row {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  width: 100%;
+  padding: 10px var(--edge);
+  background: var(--canvasGrouped);
+  transition: transform var(--norm) var(--out);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.row.dragged { transition: none; }
+.row .face { margin-top: 3px; }
+.row:active, .row[aria-current] {
+  background: color-mix(in srgb, var(--ink) 7%, var(--canvasGrouped));
+  --on: color-mix(in srgb, var(--ink) 7%, var(--canvasGrouped));
+}
+@media (hover: hover) {
+  .row:not([aria-current]):hover {
+    background: color-mix(in srgb, var(--ink) 3.5%, var(--canvasGrouped));
+    --on: color-mix(in srgb, var(--ink) 3.5%, var(--canvasGrouped));
+  }
+}
+[data-layout=wide] .row {
+  padding: 10px 12px;
+  border-radius: 14px;
+}
+.row:focus-visible { outline-offset: -2px; }
+
+.rowText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.l1 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.l1 b {
+  flex: 1;
+  font-size: var(--body);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fresh .l1 b { font-weight: 600; }
+.l1 time, .l3 {
+  font-size: var(--meta);
+  color: var(--inkTertiary);
+}
+.l1 time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.l2 {
+  font-size: var(--sub);
+  line-height: max(1.45, var(--lh-min));
+  color: var(--inkSecondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+/* The state takes a line of its own before the place becomes too short to tell. */
+.l3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  line-height: max(1.55, var(--lh-min));
+  margin-top: 1px;
+}
+.where {
+  flex: 1 1 4em;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.l3 em {
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.tAsk { color: var(--ask); }
+.tStuck { color: var(--stuck); }
+.tRun { color: var(--inkSecondary); }
+.locked {
+  flex: none;
+  color: var(--inkTertiary);
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--new);
+  flex: none;
+}
