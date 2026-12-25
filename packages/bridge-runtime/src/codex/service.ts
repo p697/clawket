@@ -23,6 +23,7 @@ import { acquireCodexOwnerLock } from './owner-lock.js';
 import { CodexThreadOwners } from './thread-owners.js';
 import { codexMessages, codexGeneratedImage, codexTool, codexTurnFailure, codexReplyTimestamp, codexFinalReplyId, codexItemClock, codexItemTimestamp,
   codexToolTiming, codexDesktopItemClock, mergeCodexLiveItems, type CodexItemClock } from './history.js';
+import { indexedHistory, type IndexedHistory } from './history-index.js';
 import { loadDesktopHistory } from './desktop-history.js';
 import { nativeResumeSpeed, rolloutStamp } from './resume-settings.js';
 import { desktopTurns, desktopState } from './desktop-state.js';
@@ -1416,7 +1417,7 @@ export class CodexService extends EventEmitter {
       });
       case 'clawket.artifacts.open': return this.artifacts.resolve(p.sessionKey, p.artifactId, cursor => this.history(String(p.sessionKey), cursor));
       case 'clawket.artifacts.read': return this.artifacts.read(p.sessionKey, p.id, p.offset);
-      case 'chat.history': return this.history(p.sessionKey, p.cursor);
+      case 'chat.history': return p.quiet === true ? this.historyAhead(p.sessionKey, p.cursor) : this.history(p.sessionKey, p.cursor);
       case 'chat.queue': return this.queuePrompt(p);
       case 'chat.queueReceipt': {
         const key = readPromptIdentity(p.idempotencyKey);
@@ -1634,11 +1635,109 @@ export class CodexService extends EventEmitter {
     if (owned && (!owned.threadId || !owned.activity)) return { key: owned.id, messages: [], hasActiveRun: false };
     const threadId = owned?.threadId ?? native.id;
     if (owned && !this.loaded.has(owned.id)) { this.desktop?.follow(threadId); const snapshot = this.desktop?.snapshots.get(threadId); if (snapshot?.fresh) this.desktopSnapshot(threadId, snapshot); }
-    if (owned) this.watchExternalRun(owned);
+    const read = (epoch: number) => this.historyPage(String(key), cursor, threadId, owned, owned?.cwd ?? native?.cwd ?? this.project, epoch);
+    if (!owned) return read(artifactEpoch);
+    if (cursor === undefined) return this.historyHead(owned, threadId, () => read(artifactEpoch), () => read(this.artifacts.epoch));
     // A conversation seen held is checked before answering, so a recheck reads fresh ownership.
-    const heldCheck = owned ? this.checkHeld(owned) : undefined;
-    if (heldCheck && this.heldElsewhere.has(owned!.id)) await heldCheck.catch(() => {});
-    else void heldCheck?.catch(() => {});
+    const held = this.askWhoHolds(owned);
+    if (this.heldElsewhere.has(owned.id)) await held;
+    return read(artifactEpoch);
+  }
+  /** Looks out for a turn of another process and, when it is due or already under way, finds out who holds the conversation. Never fails. */
+  private askWhoHolds(r: Entry): Promise<boolean | undefined> | undefined {
+    this.watchExternalRun(r);
+    const last = this.heldProbes.get(r.id);
+    return (this.checkHeld(r) ?? (last?.pending ? last.result : undefined))?.catch(() => undefined);
+  }
+  /** Whether native can show a conversation this process has not loaded completely, as it now lies on the disk. */
+  private async indexed(threadId: string): Promise<IndexedHistory> {
+    const path = await this.rpc.request('thread/read', { threadId, includeTurns: false }).then(result => result.thread?.path, () => undefined);
+    return typeof path === 'string' ? indexedHistory({ id: threadId, path }, this.options.env) : 'unknown';
+  }
+  /**
+   * The newest page of a conversation somebody opened. Asking who holds it loads it, which takes native seconds with a
+   * long one, so the page goes first when native provably has all of it. Otherwise loading is also what completes it.
+   */
+  private async historyHead(r: Entry, threadId: string, read: () => Promise<SessionHistory>, again: () => Promise<SessionHistory>): Promise<SessionHistory> {
+    if (this.options.heldProbe === 'beforeSend') return this.provenHistory(r, threadId, read);
+    const due = this.heldCheckDue(r) || !!this.heldProbes.get(r.id)?.pending;
+    const proof = due && !this.heldElsewhere.has(r.id) ? await this.indexed(threadId) : undefined;
+    let page: SessionHistory, asked: Promise<boolean | undefined> | undefined;
+    if (proof === 'complete') {
+      // Asked before the page is handed out, so that a send which follows it finds the question already there.
+      try { page = await read(); } finally { asked = this.askWhoHolds(r); }
+    } else {
+      asked = this.askWhoHolds(r);
+      // Native answers from a short index even while it is loading the conversation. One seen held is asked about first,
+      // so that a recheck reads fresh ownership.
+      if (asked && (proof === 'short' || this.heldElsewhere.has(r.id))) { await asked; return read(); }
+      page = await read();
+    }
+    if (asked) void asked.then(() => this.correctHistory(r, threadId, page, again)).catch(() => {});
+    return page;
+  }
+  /** Loading a conversation may complete it. Whoever has it open is told when that changed the page they were given. */
+  private async correctHistory(r: Entry, threadId: string, shown: SessionHistory, read: () => Promise<SessionHistory>): Promise<void> {
+    // A run brings its own updates, and its end a new reading.
+    const superseded = () => this.stopped || this.disconnected || !this.records.includes(r) || r.threadId !== threadId || this.runs.has(r.id);
+    let history: SessionHistory;
+    do {
+      await this.queues.get(r.id)?.catch(() => {});
+      if (superseded()) return;
+      history = await read();
+      // Never between a send and the start of its run, where it would read as the end of the send.
+    } while (this.queues.has(r.id));
+    if (superseded() || isDeepStrictEqual([history.messages, history.nextCursor], [shown.messages, shown.nextCursor])) return;
+    this.update({ type: 'history_reconciled', sessionKey: r.id, history });
+  }
+  /**
+   * The newest page for a caller that is never asked to correct it later: complete, or marked `incomplete`. Loading the
+   * conversation and leaving it again is the mildest request that completes its index; reading it whole does not.
+   */
+  private async provenHistory(r: Entry, threadId: string, read: () => Promise<SessionHistory>): Promise<SessionHistory> {
+    if (this.loaded.has(r.id)) return read();
+    let completed: boolean | undefined;
+    if (this.heldElsewhere.has(r.id)) completed = await this.askWhoHolds(r) === false;
+    else {
+      if (await this.indexed(threadId) !== 'complete') completed = await this.completeIndex(r);
+      this.watchExternalRun(r);
+    }
+    // Looked at again, because another process may have written, or started a new file, while the page was read.
+    let page = await read(), proof = await this.indexed(threadId);
+    if (proof !== 'complete' && completed === undefined) {
+      completed = await this.completeIndex(r);
+      page = await read(); proof = await this.indexed(threadId);
+    }
+    return proof === 'complete' || (proof === 'unknown' && completed) || this.loaded.has(r.id) ? page : { ...page, incomplete: true };
+  }
+  /** Whether native has just indexed the whole newest file. It has not when another process holds the conversation. */
+  private async completeIndex(r: Entry): Promise<boolean> {
+    if (!this.canAskWhoHolds(r)) return false;
+    const last = this.heldProbes.get(r.id);
+    // Native keeps what it loaded for longer than this, and nobody else can write meanwhile.
+    if (last && !last.pending && Date.now() - last.at < HELD_RECHECK_MS && await last.result.catch(() => undefined) === false) return true;
+    return await this.probeHeld(r).catch(() => undefined) === false;
+  }
+  /**
+   * The newest page before anybody opens the conversation. It is answered only when native provably has all of it, by the
+   * process that is already running: nothing is imported, loaded, followed, asked or published, and its attachments stay
+   * out of the cache an open conversation uses.
+   */
+  private async historyAhead(key: unknown, cursor: unknown): Promise<SessionHistory> {
+    const owned = this.records.find(r => r.id === key), native = this.native.get(String(key));
+    if (!owned && !native) throw new Error('Session unavailable; refresh the conversation list');
+    if (owned && (!owned.threadId || !owned.activity)) return { key: owned.id, messages: [], hasActiveRun: false };
+    const threadId = owned?.threadId ?? native.id;
+    const available = async () => !this.stopped && !this.disconnected && !(owned && (this.loaded.has(owned.id) || this.runs.has(owned.id)))
+      && await this.indexed(threadId) === 'complete';
+    if (cursor === undefined && await available()) {
+      const page = await this.historyPage(String(key), undefined, threadId, owned, owned?.cwd ?? native?.cwd ?? this.project);
+      if (await available()) return page;
+    }
+    throw new Error('This conversation cannot be read ahead now');
+  }
+  /** Without an artifact epoch nothing about the page is kept for an open conversation. */
+  private async historyPage(key: string, cursor: unknown, threadId: string, owned: Entry | undefined, cwd: string, artifactEpoch?: number): Promise<SessionHistory> {
     let page: { kind?: 'items'; native?: string; end?: number } = {};
     if (cursor !== undefined) {
       if (typeof cursor !== 'string' || cursor.length > 4096) throw new Error('Invalid history cursor');
@@ -1646,7 +1745,7 @@ export class CodexService extends EventEmitter {
       if (!page || typeof page !== 'object' || (page.kind !== undefined && page.kind !== 'items') || (page.native !== undefined && typeof page.native !== 'string') || (page.end !== undefined && (!Number.isSafeInteger(page.end) || page.end < 0))) throw new Error('Invalid history cursor');
     }
     const metadata = await this.rpc.request('thread/read', { threadId, includeTurns: false });
-    if (metadata.thread?.cwd !== (owned?.cwd ?? native?.cwd ?? this.project)) throw new Error('Session belongs to another project');
+    if (metadata.thread?.cwd !== cwd) throw new Error('Session belongs to another project');
     const legacyCursor = cursor !== undefined && page.kind !== 'items';
     let result: any, turns: any[];
     if (legacyCursor) {
@@ -1683,7 +1782,10 @@ export class CodexService extends EventEmitter {
     // An older item page may begin midway through the first turn. Its last
     // phase-less paragraph is not evidence of that turn's final reply.
     const unconfirmedLegacyTurnId = !legacyCursor && page.native ? result.data[0]?.turnId : undefined;
-    const messages = this.artifacts.project(String(key), codexMessages(turns, { unconfirmedLegacyTurnId }), [metadata.thread.cwd], artifactEpoch, cursor);
+    const artifacts = artifactEpoch === undefined ? new DeliveredArtifacts() : this.artifacts;
+    let messages: SessionHistory['messages'];
+    try { messages = artifacts.project(key, codexMessages(turns, { unconfirmedLegacyTurnId }), [cwd], artifactEpoch, cursor); }
+    finally { if (artifacts !== this.artifacts) artifacts.clear(); }
     const end = page.end ?? messages.length;
     if (end > messages.length) throw new Error('History changed; refresh this conversation');
     let start = end, bytes = 0;
@@ -1692,7 +1794,7 @@ export class CodexService extends EventEmitter {
     const identity = legacyCursor ? {} : { kind: 'items' };
     const next = start ? { ...identity, native: page.native, end: start } : result.nextCursor ? { ...identity, native: result.nextCursor } : undefined;
     const run = owned ? this.runs.get(owned.id) : undefined;
-    return { key: String(key), messages: messages.slice(start, end), nextCursor: next ? Buffer.from(JSON.stringify(next)).toString('base64url') : undefined, sessionId: threadId, thinkingLevel: owned?.effort, hasActiveRun: !!run, activeRun: run ? { runId: run.id, text: run.text, startedAtMs: run.started, messageTimestampMs: run.desktop ? run.textClock : run.itemId ? run.itemClocks?.get(run.itemId)?.startedAtMs : undefined, sessionAbortable: !!run.turnId, turnId: run.turnId, inputMessageId: run.inputMessageId, inputMessageKey: run.inputMessageKey } : undefined };
+    return { key, messages: messages.slice(start, end), nextCursor: next ? Buffer.from(JSON.stringify(next)).toString('base64url') : undefined, sessionId: threadId, thinkingLevel: owned?.effort, hasActiveRun: !!run, activeRun: run ? { runId: run.id, text: run.text, startedAtMs: run.started, messageTimestampMs: run.desktop ? run.textClock : run.itemId ? run.itemClocks?.get(run.itemId)?.startedAtMs : undefined, sessionAbortable: !!run.turnId, turnId: run.turnId, inputMessageId: run.inputMessageId, inputMessageKey: run.inputMessageKey } : undefined };
   }
   private prompt(r: Entry, input: PromptInput, desktopOverrides?: Record<string, unknown>): Promise<{ runId: string }> {
     return this.serial(r, async () => {
@@ -2031,14 +2133,16 @@ export class CodexService extends EventEmitter {
    * resume. Find out when a phone opens it, so the phone offers a copy before
    * anything is typed instead of refusing the send.
    */
-  private checkHeld(r: Entry): Promise<boolean | undefined> | undefined {
-    if (this.stopped || this.disconnected || !r.native || !r.threadId || !r.activity || this.loaded.has(r.id) || this.runs.has(r.id)
-      || this.desktop?.ready || !hasNativeWriterLock(this.rpc.nativeVersion)) return;
+  private checkHeld(r: Entry): Promise<boolean | undefined> | undefined { return this.heldCheckDue(r) ? this.probeHeld(r) : undefined; }
+  private heldCheckDue(r: Entry): boolean {
+    if (!r.native || this.runs.has(r.id) || !this.canAskWhoHolds(r)) return false;
     // Asking loads a free conversation, which keeps others out for about a minute. Once known as held it is asked again, so that it can clear.
-    if (this.options.heldProbe === 'beforeSend' && !this.heldElsewhere.has(r.id)) return;
+    if (this.heldElsewhere.has(r.id)) return true;
     const last = this.heldProbes.get(r.id);
-    if (!this.heldElsewhere.has(r.id) && last && Date.now() - last.at < HELD_RECHECK_MS) return;
-    return this.probeHeld(r);
+    return this.options.heldProbe !== 'beforeSend' && !(last && Date.now() - last.at < HELD_RECHECK_MS);
+  }
+  private canAskWhoHolds(r: Entry): boolean {
+    return !this.stopped && !this.disconnected && !!r.threadId && !!r.activity && !this.loaded.has(r.id) && !this.desktop?.ready && hasNativeWriterLock(this.rpc.nativeVersion);
   }
   /**
    * Whether another process holds the conversation: proven only by a refused
