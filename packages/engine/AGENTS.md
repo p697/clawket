@@ -2,7 +2,7 @@
 
 One process for each user of a computer that turns every Agent there into one inbox. The contract is [`docs/4.0/unified-architecture.md`](../../docs/4.0/unified-architecture.md); when code and contract disagree, fix one of them in the same change. Nothing starts or ships it yet.
 
-`startEngine` gives the opened folder to `serve`. The loopback server with the `Hub` plugs in there; until it exists, `test/serve.ts` plays both, and `test/fake-hub.ts` runs the hub over the Agents of `test/fake-backend.ts`. `version` in `package.json` rises with every change of what the engine does: it alone decides whether a running engine is replaced.
+`startEngine` gives the opened folder to `serve`. The loopback server, the `Hub` with its Agents and `Tunnel` plug in there; until they do, `test/serve.ts` plays all of it, and `test/fake-hub.ts` runs the hub over the Agents of `test/fake-backend.ts`. `version` in `package.json` rises with every change of what the engine does: it alone decides whether a running engine is replaced.
 
 | In `src` | Holds |
 |---|---|
@@ -14,6 +14,8 @@ One process for each user of a computer that turns every Agent there into one in
 | `client.ts`, `loopback.ts` | `@clawket/engine/client`, the only way to a running engine |
 | `hub.ts`, `backend.ts` and the other files beside them | Every Agent as one inbox: lists, conversations, sending. Read [`docs/rules/hub.md`](docs/rules/hub.md) first |
 | `openclaw` | The backend of OpenClaw. Read [`docs/rules/openclaw.md`](docs/rules/openclaw.md) first |
+| `identity.ts`, `devices.ts`, `permissions.ts`, `pairing.ts`, `gate.ts` | Keys, paired devices, what each may see and do. Read [`docs/rules/link.md`](docs/rules/link.md) first |
+| `tunnel.ts`, `lan.ts`, `room.ts` | The ways to this computer: local network and relay. The same rules |
 | `platform` | Everything that differs between macOS, Linux and Windows, and every program of the system |
 
 ## Messages
