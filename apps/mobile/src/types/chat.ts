@@ -29,10 +29,11 @@ export type UiApprovalStatus = 'pending' | 'allowed' | 'denied' | 'expired';
 export type UiApproval =
   | {
     /** Optional for compatibility with approval cards restored from the pre-3.0 cache. */
-    kind?: 'exec';
+    kind?: 'exec' | 'plugin';
     id: string;
     resolving?: boolean;
     resolutionError?: boolean;
+    /** What is reviewed: a command, a file change, or a plugin's whole request. */
     command: string;
     category?: 'command' | 'file' | 'network' | 'permissions';
     reason?: string;

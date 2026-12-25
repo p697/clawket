@@ -3904,6 +3904,16 @@ describe('ThreadView', () => {
     expect(view.queryByText('Expired')).toBeNull();
   });
 
+  it.each([
+    ['exec', 'Future matching commands will not ask again.'],
+    ['plugin', 'This plugin action will not ask again.'],
+  ] as const)('says what a permanent %s approval covers', (kind, message) => {
+    const view = render(<ThreadView {...createProps({ onResolveApproval: jest.fn(), messages: [{ id: 'consent', role: 'system', text: '',
+      approval: { kind, id: 'request', command: 'Send an email', category: 'permissions', expiresAtMs: null, status: 'pending' } }] })} />);
+    fireEvent(view.getByTestId('thread-approval-consent-primary'), 'longPress');
+    expect(view.getByText(message)).toBeTruthy();
+  });
+
   it.each(['openclaw', 'hermes'] as const)('confirms permanent approval and discards stale consent for %s', (backend) => {
     const resolve = jest.fn();
     const approval: Exclude<NonNullable<UiMessage['approval']>, { kind: 'pair' }> = {

@@ -8,6 +8,7 @@ import { useChatController } from './useChatController';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { routeGatewayEvent } from '../connection/protocol/events';
 import { mapGatewayAdapterEvent, type GatewayAdapterEvent } from '../connection/adapters/gateway-session-update';
+import { connectOpenClaw, disconnectOpenClaw } from '../connection/adapters/__fixtures__/openclaw-gateway.fixture';
 import { buildChildSessionActivityCards } from './childSessionActivity';
 import { useChildRunRecords } from './useChildRunRecords';
 import { buildThreadTimelineItems } from '../screens/Thread/model';
@@ -987,5 +988,87 @@ describe('useChatController adapter event migration', () => {
     expect(historyMock.messages).toEqual([
       expect.objectContaining({ role: 'system', text }),
     ]);
+  });
+});
+
+/* From the frames of the Gateway through the real client, adapter and mapping to the conversation. */
+describe('OpenClaw heartbeats in the open conversation', () => {
+  const key = 'agent:main:main';
+  const text = 'The disk is almost full.';
+  const says = { role: 'assistant', content: [{ type: 'text', text }] };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    historyMock.sessionKey = key;
+    historyMock.messages = [];
+    historyMock.activitySnapshot = null;
+  });
+  afterEach(() => { disconnectOpenClaw(); jest.mocked(console.error).mockRestore(); });
+
+  async function open(replies: Record<string, unknown> = {}) {
+    const gateway = await connectOpenClaw([], replies);
+    const rendered = renderController();
+    gateway.adapter.on('update', (update) => latestAdapterHandlers().onUpdate?.(mapAdapterSessionUpdate(update)));
+    act(() => rendered.handlers.onState?.('ready'));
+    const frame = (event: string, payload: object) => act(() => gateway.event(event, { sessionKey: key, ...payload }));
+    return {
+      ...rendered,
+      frame,
+      heartbeat: (phase: 'start' | 'end') => frame('agent', { runId: 'heartbeat-1', isHeartbeat: true, stream: 'lifecycle', data: { phase } }),
+      readHistory: async () => {
+        const requestedAtMs = Date.now();
+        historyMock.activitySnapshot = { ...await gateway.adapter.loadSession(key), requestedAtMs };
+        rendered.rerender({});
+      },
+    };
+  }
+  const texts = () => historyMock.messages.map((message) => message.text);
+
+  it('shows what one has to say, and never a run', async () => {
+    const { result, heartbeat, frame } = await open();
+    heartbeat('start');
+    expect(result.current.isSending).toBe(false);
+    heartbeat('end');
+    frame('chat', { runId: 'heartbeat-1', state: 'final', message: says });
+    expect(texts()).toEqual([text]);
+    expect(result.current.isSending).toBe(false);
+    // The transcript's own row replaces it.
+    await waitFor(() => expect(historyMock.loadHistory).toHaveBeenCalled());
+  });
+
+  it.each([
+    ['named', { inFlightRun: { runId: 'heartbeat-1', text: '', startedAt: 1, sessionAbortable: true } }],
+    ['not named', {}],
+  ])('stops showing one the history passed off as a run, %s', async (_name, run) => {
+    const { result, heartbeat, frame, readHistory } = await open({
+      'chat.history': { sessionKey: key, sessionId: 'session', messages: [], hasMore: false, sessionInfo: { key, hasActiveRun: true }, ...run },
+    });
+    await readHistory();
+    expect(result.current.isSending).toBe(true);
+    heartbeat('end');
+    expect(result.current.isSending).toBe(false);
+    // Still running for the Gateway, which now counts for nothing.
+    await readHistory();
+    expect(result.current.isSending).toBe(false);
+    frame('chat', { runId: 'heartbeat-1', state: 'final' });
+    expect(result.current.isSending).toBe(false);
+    expect(result.current.activeRunId).toBeNull();
+    expect(texts()).toEqual([]);
+  });
+
+  it('leaves a message on its way alone', async () => {
+    const { result, adapter, heartbeat, frame } = await open();
+    adapter.prompt.mockReturnValue(new Promise(() => undefined));
+    heartbeat('start');
+    act(() => result.current.setInput('Hello'));
+    await act(async () => { result.current.onSend(); });
+    expect(result.current.isSending).toBe(true);
+    const pending = result.current.activeRunId;
+    heartbeat('end');
+    frame('chat', { runId: 'heartbeat-1', state: 'final', message: says });
+    expect(texts()).toEqual(['Hello', text]);
+    expect(result.current.isSending).toBe(true);
+    expect(result.current.activeRunId).toBe(pending);
   });
 });
