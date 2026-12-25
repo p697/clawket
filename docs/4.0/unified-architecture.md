@@ -627,7 +627,7 @@ One engine per user account, a process of its own. The CLI service and the deskt
 | Module | Added |
 | --- | --- |
 | `ClaudeOptions` | `query?` (conversation processes only), `listOwners?()` (list reads take holders from files), `maxSessions?` (3.x 2, engine 6), `maxRecords?` (3.x 500, engine 5000) |
-| `ClaudeService`, `claude-code/desktop-holder.ts` | `nativeRef(key)`, `addProject(path)`, `isLive(key)`, `isSettling(key)`, `release(key)`, `historyStamp(key)`; `claudeHolders()`, `claudeDesk()`, read-only |
+| `ClaudeService`, `claude-code/desktop-holder.ts` | `nativeRef(key)`, `addProject(path)`, `isLive(key)`, `isSettling(key)`, `release(key)`, `historyStamp(key)`; `prepareModel(key, {model?, level?})` for the next message, `modelChoices({key?, cwd?}, open)`; `claudeHolders()`, `claudeDesk()`, read-only |
 | `CodexService` | `elicitation` event and `answerElicitation(id, allow)`, `nativeRef`, `activeRun`, `turns`, `readConfig`, `modelCatalog`, `addProject`, `historyStamp`, `maxRecords`, `heldProbe: 'onOpen' \| 'beforeSend'` |
 | Both services | `chat.history {quiet: true}` reads ahead without counting as opened; the fast first page of a history |
 | Pi, DeepSeek Harness; Hermes, OpenClaw | `PiRpc.pid`, path, history and RPC exports, `nativeRef`, `addProject`, `prepareModel`; `hermesApiKey`, `ensureHermesGateway`; artifact and tool-result helpers |

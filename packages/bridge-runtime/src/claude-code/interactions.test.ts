@@ -60,6 +60,18 @@ describe('Claude pending interactions', () => {
     expect(await edited).toMatchObject({ updatedInput: edit });
   });
 
+  it('names the site or app a wrapper found, and nothing for a request without one', async () => {
+    const { interactions, options } = setup();
+    const subject = { kind: 'site' as const, name: 'example.com' };
+    const named = interactions.canUseTool('mcp__browser__navigate', { url: 'https://example.com' }, { ...options, title: 'Open example.com', subject });
+    const plain = interactions.canUseTool('Bash', { command: 'pwd' }, options);
+    const [first, second] = interactions.approvals();
+    expect(first).toMatchObject({ category: 'permissions', reason: 'Open example.com', subject });
+    expect(second).toEqual({ kind: 'exec', id: second.id, command: 'pwd', category: 'command', reason: 'Allow Bash?', decisions: ['allow-once', 'deny'], expiresAtMs: null });
+    interactions.approve(first.id, 'allow-once'); interactions.approve(second.id, 'deny');
+    expect(await named).toMatchObject({ behavior: 'allow' }); expect(await plain).toMatchObject({ behavior: 'deny' });
+  });
+
   it('refuses malformed/ambiguous questions and closes outstanding permissions', async () => {
     const { interactions, options } = setup();
     const ambiguous = { questions: [input.questions[0], input.questions[0]] };

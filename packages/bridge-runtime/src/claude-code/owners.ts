@@ -10,6 +10,11 @@ export type ClaudeOwner = {
 };
 export type ClaudeOwnerSnapshot = { known: true; owners: ClaudeOwner[] } | { known: false; owners: [] };
 
+/** A state this version does not know still means that the conversation is held. */
+export function ownerStatus(value: unknown): ClaudeOwner['status'] {
+  return value === 'busy' || value === 'idle' || value === 'waiting' ? value : 'unknown';
+}
+
 /** Malformed or incomplete native evidence never means that a session is free. */
 export function parseClaudeOwners(value: unknown): ClaudeOwnerSnapshot {
   if (!Array.isArray(value) || value.length > 1_000) return { known: false, owners: [] };
@@ -20,7 +25,7 @@ export function parseClaudeOwners(value: unknown): ClaudeOwnerSnapshot {
       || typeof row.cwd !== 'string' || !row.cwd) return { known: false, owners: [] };
     owners.push({ sessionId: row.sessionId, cwd: row.cwd,
       ...(Number.isSafeInteger(row.pid) && row.pid > 0 ? { pid: row.pid } : {}),
-      status: ['busy', 'idle', 'waiting'].includes(row.status) ? row.status : 'unknown' });
+      status: ownerStatus(row.status) });
   }
   return { known: true, owners };
 }
@@ -39,18 +44,22 @@ const FAILED_MS = 5_000;
 const AT_WORK_MS = 10_000;
 
 /** Whether the process still exists. Only a definite "no such process" counts as gone. */
-function gone(pid: number | undefined): boolean {
+export function gone(pid: number | undefined): boolean {
   if (pid === undefined) return false;
   try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; }
 }
 
-/** Official read-only CLI roster; does not inspect credentials or terminate any process. */
+/**
+ * Official read-only CLI roster; does not inspect credentials or terminate any process. With `listOwners` everything
+ * that only looks is answered by that instead, and Claude Code is asked for `snapshot()` alone.
+ */
 export class ClaudeOwners {
   private pending?: Promise<ClaudeOwnerSnapshot>;
   private last?: { startedAt: number; endedAt: number; value: ClaudeOwnerSnapshot };
-  constructor(private readonly executable: string, private readonly clientVersion?: string) {}
+  constructor(private readonly executable: string, private readonly clientVersion?: string,
+    private readonly listOwners?: () => Promise<ClaudeOwnerSnapshot>) {}
 
-  /** Asks Claude Code now. Sending, changing a model, adopting a conversation and reusing a process decide on this only. */
+  /** Asks Claude Code now. Starting and reusing a process decide on this only. */
   snapshot(): Promise<ClaudeOwnerSnapshot> {
     if (this.pending) return this.pending;
     const startedAt = Date.now();
@@ -74,6 +83,7 @@ export class ClaudeOwners {
 
   /** What lists and activity show: one short-lived answer for every phone. Never evidence that a conversation is free. */
   async shared(): Promise<ClaudeOwnerSnapshot> {
+    if (this.listOwners) { try { return await this.listOwners(); } catch { return { known: false, owners: [] }; } }
     const last = this.last;
     return last && isFresh(last.endedAt, last.value.known ? SHARED_MS : FAILED_MS) ? last.value : this.snapshot();
   }
@@ -83,6 +93,7 @@ export class ClaudeOwners {
    * so an answer that keeps the reader out is confirmed now, unless its holder was at work moments ago and still runs.
    */
   async shownFor(sessionId: string): Promise<ClaudeOwnerSnapshot> {
+    if (this.listOwners) return this.shared();
     const askedAt = Date.now(), shared = await this.shared(), last = this.last;
     if (last && last.startedAt >= askedAt) return shared;
     const holders = shared.owners.filter(owner => owner.sessionId === sessionId);
