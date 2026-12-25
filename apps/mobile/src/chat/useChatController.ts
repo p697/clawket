@@ -3,11 +3,16 @@ import { approvalMessage } from './approval-message';
 import { appendDraftText } from './appendDraftText';
 import { canFillStarter } from './conversation-starters';
 import { requestExpired } from './request-deadline';
-import { sameLiveToolCall, withToolMessage } from './liveToolMessages';
+import { sameLiveToolCall } from './liveToolMessages';
+import { mergeToolUpdate, reduceLiveRun, settleLiveTail, trackRun, type LiveRun } from './run-reducer';
+import { mergeStreamText, validStreamTimestamp } from './streamText';
+import { classifySendError, sendErrorDetails } from './send-outcome';
+import { beginSend, settleSend, withdrawSend } from './send-ledger';
+import { useConversationClaim } from './useConversationClaim';
 import { hasBackendEcho, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
 import { deepSeekReplyFailureNotice } from "./agentSystemNotice";
 import { describeReplyFailure, sanitizeReplyFailure } from './reply-failure';
-import { localizeSendFailure, localizeSendRefusal } from './sendFailureNotice';
+import { localizeSendFailure, sendRefusalCopy } from './sendFailureNotice';
 import { unconfirmedSendCopy } from './send-confirmation';
 import { triggerRigidImpact, triggerSendHaptic, triggerSuccessHaptic, triggerWarningHaptic } from '../services/haptics';
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
@@ -22,7 +27,6 @@ import * as Clipboard from "expo-clipboard";
 import * as Network from "expo-network";
 import { useTranslation } from "react-i18next";
 import {
-  AdapterError,
   isImageAttachmentMimeType,
   normalizeAttachmentMimeType,
   slashCommandRoute,
@@ -97,8 +101,6 @@ import {
 } from "./liveRunThread";
 import {
   clearSessionRunState,
-  markSessionRunDelta,
-  markSessionRunStarted,
   rememberSessionRunIdentity,
   rememberSessionRunTool,
   SessionRunState,
@@ -136,11 +138,13 @@ import { useQueueReview } from "./useQueueReview";
 import { stopNotice, type StopRequest } from "./stop-request";
 import {
   canEnqueueMessage,
+  createSendNonce,
   holdMessageQueue,
   markQueuedMessageSending,
   nextDeliverableMessage,
   queuedMessageDelivery,
   removeQueuedMessage,
+  returnQueuedMessage,
 } from "./messageQueue";
 import { useChatPasteAttachments } from "./useChatPasteAttachments";
 import { useChatAgentIdentity } from "./useChatAgentIdentity";
@@ -208,10 +212,6 @@ function mapAdapterAgent(agent: AgentDescriptor) {
   };
 }
 
-function validStreamTimestamp(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 8.64e15 ? value : undefined;
-}
-
 function latestVisibleAssistant(history: SessionHistory): {
   text: string;
   timestampMs: number;
@@ -238,14 +238,6 @@ async function readSendNetworkHint() {
 
 function reconnectAdapter(adapter: AgentAdapter | null): void {
   void recoverAdapterConnection(adapter).catch(() => undefined);
-}
-
-function mergeStreamText(previous: string | null, incoming: string, textMode?: 'snapshot' | 'delta'): string {
-  if (textMode === 'snapshot') return incoming;
-  if (textMode === 'delta') return `${previous ?? ''}${incoming}`;
-  if (!previous || incoming.startsWith(previous)) return incoming;
-  if (previous.startsWith(incoming)) return previous;
-  return `${previous}${incoming}`;
 }
 
 function appendUniqueMessage(previous: UiMessage[], message: UiMessage): UiMessage[] {
@@ -476,34 +468,45 @@ export function useChatController({
     [],
   );
 
-  const commitCurrentStreamSegment = useCallback((timestampMs?: number) => {
-    const currentText = chatStreamRef.current ?? "";
-    const commentaryItemId = liveCommentaryItemRef.current;
-    liveCommentaryItemRef.current = null;
-    if (!currentText.trim()) {
-      return;
+  const liveRunContext = useCallback(() => ({
+    runId: currentRunIdRef.current,
+    startedAt: streamStartedAtRef.current,
+    datesParagraphs: adapter?.connection.backendKind === 'codex',
+    now: Date.now(),
+  }), [adapter]);
+  const readLiveRun = useCallback((): LiveRun => ({
+    segments: chatStreamSegmentsRef.current,
+    tools: chatToolMessagesRef.current,
+    tail: chatStreamRef.current,
+    tailAt: chatStreamTimestampRef.current,
+    commentaryItemId: liveCommentaryItemRef.current,
+  }), []);
+  const showLiveRun = useCallback((next: LiveRun) => {
+    const before = readLiveRun();
+    if (next.tools !== before.tools) {
+      chatToolMessagesRef.current = next.tools;
+      setChatToolMessages(next.tools);
     }
-    const ts = timestampMs ?? chatStreamTimestampRef.current ?? Date.now();
-    const startedAt = streamStartedAtRef.current;
-    const runId = currentRunIdRef.current;
-    const previous = chatStreamSegmentsRef.current;
-    const next = [...previous, {
-      id: `stream_segment_${ts}_${previous.length}`,
-      ...(runId ? { renderKey: liveReplyRenderKey(startedAt, runId, previous.length) } : {}),
-      text: currentText, timestampMs: ts,
-      afterToolCount: chatToolMessagesRef.current.length,
-      ...(commentaryItemId ? { commentaryItemId } : {}),
-    }];
-    chatStreamSegmentsRef.current = next;
-    setChatStreamSegments(next);
-    chatStreamRef.current = null;
-    setChatStream(null);
-    chatStreamTimestampRef.current = null;
-    setChatStreamTimestampMs(null);
+    if (next.tail !== before.tail) {
+      chatStreamRef.current = next.tail;
+      setChatStream(next.tail);
+    }
+    if (next.tailAt !== before.tailAt) {
+      chatStreamTimestampRef.current = next.tailAt;
+      setChatStreamTimestampMs(next.tailAt);
+    }
+    liveCommentaryItemRef.current = next.commentaryItemId;
+    if (next.segments === before.segments) return;
+    chatStreamSegmentsRef.current = next.segments;
+    setChatStreamSegments(next.segments);
+    if (next.segments.length === before.segments.length) return;
     const key = sessionKeyRef.current;
     const remembered = key ? sessionRunStateRef.current.get(key) : undefined;
-    if (remembered?.runId === runId) remembered.streamTimestampMs = undefined;
-  }, []);
+    if (remembered?.runId === currentRunIdRef.current) remembered.streamTimestampMs = undefined;
+  }, [readLiveRun]);
+  const commitCurrentStreamSegment = useCallback(() => {
+    showLiveRun(settleLiveTail(readLiveRun(), liveRunContext()));
+  }, [liveRunContext, readLiveRun, showLiveRun]);
 
   const armPendingRunTimeout = useCallback(() => {
     clearPendingRunTimeout();
@@ -2080,10 +2083,13 @@ export function useChatController({
     }
     if (update.type !== "error") markTransportConfirmed();
 
-    const markActivityStarted = (sessionKey: string, runId: string) => {
-      markSessionRunStarted(sessionRunStateRef.current, sessionKey, runId);
-      if ('turnId' in update && 'inputMessageId' in update
-        && rememberSessionRunIdentity(sessionRunStateRef.current, sessionKey, runId, update.turnId, update.inputMessageId, update.inputMessageKey)) setNativeRunIdentityEpoch(epoch => epoch + 1);
+    const track = (change: Parameters<typeof trackRun>[1]) => {
+      if (trackRun(sessionRunStateRef.current, change, liveRunContext())) setNativeRunIdentityEpoch(epoch => epoch + 1);
+    };
+
+    const markActivityStarted = (change: Parameters<typeof trackRun>[1]) => {
+      track(change);
+      const { sessionKey } = change;
       const agentId = agentIdFromSessionKey(sessionKey);
       if (agentId && agentId !== currentAgentId) {
         if (applyRunStart(agentActivityRef.current, agentId)) {
@@ -2096,8 +2102,9 @@ export function useChatController({
       }
     };
 
-    const markActivityFinished = (sessionKey: string, runId: string, result?: { text?: string; failed?: boolean }) => {
-      clearSessionRunState(sessionRunStateRef.current, sessionKey, runId);
+    const markActivityFinished = (change: Extract<AdapterChatUpdate, { type: 'run_finished' }>, result?: { text?: string; failed?: boolean }) => {
+      track(change);
+      const { sessionKey } = change;
       const agentId = agentIdFromSessionKey(sessionKey);
       if (agentId && agentId !== currentAgentId) {
         if (applyRunEnd(agentActivityRef.current, agentId)) {
@@ -2167,7 +2174,7 @@ export function useChatController({
       case "run_started":
         if (lastAdapterStateRef.current !== "ready") return;
         markRunSignal();
-        markActivityStarted(update.sessionKey, update.runId);
+        markActivityStarted(update);
         if (!matchesCurrentSession(update.sessionKey)) return;
         // Foreign/channel turns have no optimistic user bubble. Hydrate their author
         // through the existing coalesced history path as soon as execution starts.
@@ -2182,60 +2189,31 @@ export function useChatController({
         if (lastAdapterStateRef.current !== "ready") return;
         if (!update.visible) return;
         markRunSignal();
-        const remembered = sessionRunStateRef.current.get(update.sessionKey);
-        const mergedText = mergeStreamText(
-          remembered?.runId === update.runId ? remembered.streamText : null,
-          update.text, update.textMode,
-        );
-        markSessionRunDelta(
-          sessionRunStateRef.current,
-          update.sessionKey,
-          update.runId,
-          mergedText,
-          undefined,
-          update.textMode !== undefined,
-          adapter?.connection.backendKind === 'codex' && update.text.trim()
-            ? (remembered?.runId === update.runId ? validStreamTimestamp(remembered.streamTimestampMs) : undefined)
-              ?? validStreamTimestamp(update.timestampMs) ?? Date.now() : undefined,
-        );
-        if (rememberSessionRunIdentity(sessionRunStateRef.current, update.sessionKey, update.runId, update.turnId, update.inputMessageId, update.inputMessageKey)) setNativeRunIdentityEpoch(epoch => epoch + 1);
+        track(update);
+        const replyText = sessionRunStateRef.current.get(update.sessionKey)?.streamText ?? "";
         const agentId = agentIdFromSessionKey(update.sessionKey);
         if (agentId && agentId !== currentAgentId) {
-          applyActivityDelta(agentActivityRef.current, agentId, mergedText);
+          applyActivityDelta(agentActivityRef.current, agentId, replyText);
         }
         if (update.sessionKey.includes(":subagent:")) {
-          applyChildDelta(childSessionActivityRef.current, update.sessionKey, mergedText);
+          applyChildDelta(childSessionActivityRef.current, update.sessionKey, replyText);
           onChildSessionActivityChange();
         }
         if (!matchesCurrentSession(update.sessionKey)) return;
         if (!acceptRun(update.sessionKey, update.runId)) return;
         if (update.textMode === 'snapshot') recoverNativeParagraphs(update.text, sessionRunStateRef.current.get(update.sessionKey));
-        // OpenClaw snapshots cover the entire run's reply text, including text
-        // committed before tools, but never commentary. Delta backends must
-        // retain repeated tokens.
-        const replyTail = () => update.textMode === 'snapshot'
-          ? finalReplyTail(update.text, replyTextSegments(chatStreamSegmentsRef.current))
-          : mergeStreamText(chatStreamRef.current, update.text, update.textMode);
-        if (liveCommentaryItemRef.current) {
-          // A live commentary paragraph ends only when reply text follows it.
-          if (!replyTail().trim()) return;
-          commitCurrentStreamSegment();
-        }
-        const nextText = replyTail();
-        if (adapter?.connection.backendKind === 'codex' && nextText.trim() && chatStreamTimestampRef.current === null) {
-          chatStreamTimestampRef.current = validStreamTimestamp(update.timestampMs) ?? Date.now();
-          setChatStreamTimestampMs(chatStreamTimestampRef.current);
-        }
-        if (adapter?.connection.backendKind === 'codex') sessionRunStateRef.current.get(update.sessionKey)!.streamTimestampMs = chatStreamTimestampRef.current ?? undefined;
-        chatStreamRef.current = nextText;
-        setChatStream(nextText);
+        const before = readLiveRun();
+        const live = reduceLiveRun(before, update, liveRunContext());
+        if (live === before) return;
+        showLiveRun(live);
+        if (adapter?.connection.backendKind === 'codex') sessionRunStateRef.current.get(update.sessionKey)!.streamTimestampMs = live.tailAt ?? undefined;
         setActivityLabel(null);
         return;
       }
       case "agent_thought_chunk":
         if (lastAdapterStateRef.current !== "ready") return;
         markRunSignal();
-        markActivityStarted(update.sessionKey, update.runId);
+        markActivityStarted(update);
         if (matchesCurrentSession(update.sessionKey)) {
           acceptRun(update.sessionKey, update.runId);
         }
@@ -2243,35 +2221,22 @@ export function useChatController({
       case "agent_commentary_chunk": {
         if (lastAdapterStateRef.current !== "ready") return;
         markRunSignal();
-        markActivityStarted(update.sessionKey, update.runId);
+        markActivityStarted(update);
         if (!matchesCurrentSession(update.sessionKey)) return;
-        if (!acceptRun(update.sessionKey, update.runId) || !update.text.trim()) return;
-        // Each commentary item is its own paragraph. A late update refreshes the
-        // row that already shows it instead of opening a second one.
-        const outdated = (shown: string) => shown === update.text || shown.startsWith(update.text);
-        const settled = chatStreamSegmentsRef.current.findIndex((segment) => segment.commentaryItemId === update.itemId);
-        if (settled >= 0) {
-          if (outdated(chatStreamSegmentsRef.current[settled]!.text)) return;
-          const next = chatStreamSegmentsRef.current.map((segment, index) => index === settled ? { ...segment, text: update.text } : segment);
-          chatStreamSegmentsRef.current = next;
-          setChatStreamSegments(next);
-          return;
-        }
-        if (liveCommentaryItemRef.current !== update.itemId) {
-          // Reply text that turns out to be this commentary continues in place.
-          const shown = chatStreamRef.current?.trim() ?? "";
-          if (liveCommentaryItemRef.current || !shown || !update.text.startsWith(shown)) commitCurrentStreamSegment();
-          liveCommentaryItemRef.current = update.itemId;
-        } else if (outdated(chatStreamRef.current ?? "")) return;
-        chatStreamRef.current = update.text;
-        setChatStream(update.text);
+        if (!acceptRun(update.sessionKey, update.runId)) return;
+        const before = readLiveRun();
+        const live = reduceLiveRun(before, update, liveRunContext());
+        if (live === before) return;
+        showLiveRun(live);
+        // A late refresh of an earlier paragraph is not what the Agent does now.
+        if (live.commentaryItemId !== update.itemId) return;
         setActivityLabel(null);
         return;
       }
       case "tool_call": {
         if (lastAdapterStateRef.current !== "ready") return;
         markRunSignal();
-        markActivityStarted(update.sessionKey, update.runId);
+        markActivityStarted(update);
         const agentId = agentIdFromSessionKey(update.sessionKey);
         const toolName = update.message.toolName ?? "tool";
         const running = update.message.toolStatus === "running";
@@ -2288,39 +2253,29 @@ export function useChatController({
           return;
         }
         if (!acceptRun(update.sessionKey, update.runId)) return;
-        if (chatToolMessagesRef.current.some(message => sameLiveToolCall(message, update.message))) return;
-        commitCurrentStreamSegment();
+        const before = readLiveRun();
+        const live = reduceLiveRun(before, { ...update, message: {
+          ...update.message, toolSummary: formatToolOneLinerLocalized(toolName, update.message.toolArgs, t),
+        } }, liveRunContext());
+        if (live === before) return;
         if (running) setActivityLabel(formatToolActivity(unwrapToolCall(toolName, update.message.toolArgs).name, t));
-        const message = {
-          ...update.message,
-          toolSummary: formatToolOneLinerLocalized(toolName, update.message.toolArgs, t),
-        };
-        chatToolMessagesRef.current = withToolMessage(chatToolMessagesRef.current, message);
-        setChatToolMessages(chatToolMessagesRef.current);
+        showLiveRun(live);
         return;
       }
       case "tool_call_update": {
         if (lastAdapterStateRef.current !== "ready") return;
         markRunSignal();
-        markSessionRunStarted(sessionRunStateRef.current, update.sessionKey, update.runId);
-        if (rememberSessionRunIdentity(sessionRunStateRef.current, update.sessionKey, update.runId, update.turnId, update.inputMessageId, update.inputMessageKey)) setNativeRunIdentityEpoch(epoch => epoch + 1);
-        // The producer's native run time wins; otherwise measure between this phone's clocks.
+        track(update);
         const settleTool = (previousMessage: UiMessage | undefined): UiMessage => {
-          const toolName = previousMessage?.toolName ?? "tool";
-          const finishedAt = update.message.toolFinishedAt;
-          const startedAt = update.message.toolStartedAt ?? previousMessage?.toolStartedAt;
-          const localizedSummary = formatToolOneLinerLocalized(toolName, previousMessage?.toolArgs, t);
+          const merged = mergeToolUpdate(previousMessage, update.message);
+          const localizedSummary = formatToolOneLinerLocalized(merged.toolName ?? "tool", previousMessage?.toolArgs, t);
           return {
-            ...previousMessage,
-            ...update.message,
-            toolName,
+            ...merged,
             toolSummary: update.message.toolStatus === "error"
               ? t("Failed {{name}}", { name: localizedSummary })
               : update.message.toolStatus === "success"
                 ? t("Completed {{name}}", { name: localizedSummary })
                 : localizedSummary,
-            toolDurationMs: update.message.toolDurationMs
-              ?? (finishedAt && startedAt ? Math.max(0, finishedAt - startedAt) : undefined),
           };
         };
         if (!matchesCurrentSession(update.sessionKey)) {
@@ -2334,8 +2289,7 @@ export function useChatController({
         const toolName = previousMessage?.toolName ?? "tool";
         const message = settleTool(previousMessage);
         const durationMs = message.toolDurationMs;
-        chatToolMessagesRef.current = withToolMessage(chatToolMessagesRef.current, message);
-        setChatToolMessages(chatToolMessagesRef.current);
+        showLiveRun(reduceLiveRun(readLiveRun(), { ...update, message }, liveRunContext()));
         if (update.message.toolStatus === "running" || update.message.toolStatus === "unknown") {
           measuredToolsRef.current = measuredToolsRef.current.filter((measured) => !sameLiveToolCall(measured, message));
           clearToolSettledRecoveryTimer();
@@ -2380,7 +2334,7 @@ export function useChatController({
         const finishedIdentity = sessionRunStateRef.current.get(update.sessionKey)?.runId === update.runId
           ? sessionRunStateRef.current.get(update.sessionKey) : undefined;
         const finishedTurnId = finishedIdentity?.turnId;
-        markActivityFinished(update.sessionKey, update.runId, {
+        markActivityFinished(update, {
           text: update.finalMessage?.text ?? update.systemMessage?.text,
           failed: update.stopReason === "error" || update.stopReason === "cancelled",
         });
@@ -2622,6 +2576,9 @@ export function useChatController({
     consumeSilentCommandUpdate,
     currentAgentId,
     showExecApprovalRequests,
+    liveRunContext,
+    readLiveRun,
+    showLiveRun,
     history,
     holdQueuedMessages,
     markRunSignal,
@@ -2853,18 +2810,22 @@ export function useChatController({
       const submittedAt = Date.now();
       const submissionScope = sendScopeRef.current;
       const localTimestamp = queued?.createdAt ?? submittedAt;
-      const idempotencyKey = `${submittedAt}_${Math.random().toString(36).slice(2, 10)}`;
+      const idempotencyKey = queued?.nonce ?? createSendNonce(submittedAt);
       const effectiveText = getUserMessageText(text, images);
       const prompt = { text: effectiveText || " ", attachments: buildPromptAttachments(images), idempotencyKey };
       // Validate the prepared payload while its original outbox item still owns every attachment.
       adapter.validatePrompt?.(sessionKey, prompt);
+      const messageId = options?.messageId ?? `usr_${localTimestamp}`;
+      if (!beginSend(sourceQueue.scopeKey, {
+        id: messageId, nonce: idempotencyKey, text: effectiveText, images: queued?.images ?? images, createdAt: localTimestamp,
+      })) throw new Error("The dispatch of this message could not be recorded");
       setMessageSubmittedAt(submittedAt);
       if (!queued) setScrollToBottomRequestAt(submittedAt);
       setSendFailure(null);
       const realImages = images.filter((image) => isImageAttachmentMimeType(image.mimeType));
       const uiMsg = buildUserUiMessage({
         // A queued message keeps its id so its bubble settles in place once sent.
-        id: options?.messageId ?? `usr_${localTimestamp}`,
+        id: messageId,
         text: effectiveText,
         images: queued?.images ?? images,
         idempotencyKey,
@@ -2927,9 +2888,18 @@ export function useChatController({
           .catch((err) => dbg(`cache write failed: ${String(err)}`));
       }
 
-      adapter
-        .prompt(sessionKey, prompt)
+      let answer: ReturnType<AgentAdapter["prompt"]>;
+      try {
+        answer = adapter.prompt(sessionKey, prompt);
+      } catch (error) {
+        // An adapter throws here only before it writes to its connection, so the
+        // message, which is still in the queue, may go again under the same nonce.
+        withdrawSend(sourceQueue.scopeKey, idempotencyKey);
+        throw error;
+      }
+      answer
         .then(({ runId: serverRunId }) => {
+          settleSend(sourceQueue.scopeKey, idempotencyKey, 'sent');
           if (submissionScope.active && sendScopeRef.current === submissionScope && sessionKeyRef.current === sessionKey) {
             setMessageAcceptedAt(submittedAt);
             setAcceptedSubmission({ at: submittedAt, text: effectiveText, attachmentUris: images.map((image) => image.uri) });
@@ -2988,40 +2958,38 @@ export function useChatController({
             sessionRunStateRef.current.delete(sessionKey);
           }
           sourceQueue.store.update(sourceQueue.scopeKey, holdMessageQueue);
-          if (adapter.capabilities.sessionPermissions && error instanceof AdapterError
-            && error.recoveryAction === 'confirm_permissions') {
+          const outcome = classifySendError(error, adapter.capabilities);
+          if (outcome === 'permissions') {
             requirePermissionsConfirmation(adapter, sessionKey);
-            // This fixed native guard rejects before dispatch. Keep the original
-            // input reviewable and paused, without labelling it uncertain or replaying it.
-            const restoredQueue = queued ? sourceQueue.store.update(sourceQueue.scopeKey, current => holdMessageQueue(
-              !current.items.some(item => item.id === queued.id) && canEnqueueMessage(current)
-                ? { ...current, items: [queued, ...current.items] } : current,
-            )) : null;
+            // Keep the original input reviewable and paused, without labelling it uncertain or replaying it.
+            const restoredQueue = queued
+              ? sourceQueue.store.update(sourceQueue.scopeKey, current => returnQueuedMessage(current, queued)) : null;
+            withdrawSend(sourceQueue.scopeKey, idempotencyKey);
             if (submissionScope.active && sendScopeRef.current === submissionScope && sessionKeyRef.current === sessionKey) {
               history.setMessages(previous => previous.map(message => message.id === uiMsg.id
-                ? { ...message, delivery: restoredQueue?.items.some(item => item.id === uiMsg.id) ? 'held' : undefined } : message));
+                ? { ...message, delivery: restoredQueue ? 'held' : undefined } : message));
               setSendFailure(null);
               setSendFailureDetails(null);
             }
             return;
           }
-          if (error instanceof LocalSendRejectedError) {
-            const item = queued ?? { id: uiMsg.id, text, images, createdAt: localTimestamp };
-            const held = sourceQueue.store.update(sourceQueue.scopeKey, current => holdMessageQueue(
-              current.items.some(row => row.id === item.id) || !canEnqueueMessage(current)
-                ? current : { ...current, items: [item, ...current.items] },
-            ));
+          if (outcome === 'tooLarge') {
+            const item = queued ?? { id: uiMsg.id, nonce: idempotencyKey, text, images, createdAt: localTimestamp };
+            sourceQueue.store.update(sourceQueue.scopeKey, current => returnQueuedMessage(current, item));
+            withdrawSend(sourceQueue.scopeKey, idempotencyKey);
             if (submissionScope.active && sendScopeRef.current === submissionScope && sessionKeyRef.current === sessionKey) {
-              if (held.items.some(row => row.id === item.id)) history.setMessages(previous => previous.filter(message => message.id !== uiMsg.id));
+              history.setMessages(previous => previous.filter(message => message.id !== uiMsg.id));
               setSendFailure(t('Message too large to send'));
               setSendFailureDetails(null);
             }
             return;
           }
+          // The Thread shows a refusal beside its message as it always has, and
+          // the ledger keeps it with the unsettled ones, so nobody sends it again.
           rememberUncertainSend(sourceQueue.scopeKey, uiMsg);
           if (messageQueueRef.current.scopeKey !== sourceQueue.scopeKey) return;
-          const details = sanitizeReplyFailure(error instanceof Error ? error.message : String(error ?? ''));
-          const reason = localizeSendRefusal(details, t);
+          const details = sendErrorDetails(error);
+          const reason = outcome === 'unsure' ? undefined : sendRefusalCopy(outcome, t);
           setSendFailure(reason ?? unconfirmedSendCopy(t).detail);
           uncertainFailureRef.current = { scope: sourceQueue.scopeKey, message: uiMsg, specificReason: Boolean(reason) };
           setSendFailureDetails(details || null);
@@ -3484,7 +3452,8 @@ export function useChatController({
     });
   }, [adapter, connectionState, history.messages, history.sessionKey, history.setMessages, input, pendingImages.length, readOnly, requestVisibleHistoryReload, settleUnsentCommand, t]);
 
-  const queueDeliveryReady = !readOnly && !runtimeSettingsBusy && !runtimeSettingsUnconfirmed
+  const queueClaim = useConversationClaim(messageQueue.scopeKey);
+  const queueDeliveryReady = !readOnly && queueClaim !== null && !runtimeSettingsBusy && !runtimeSettingsUnconfirmed
     && history.historyLoaded
     && canSendMessage({
       connectionState,
@@ -3499,12 +3468,12 @@ export function useChatController({
     : null;
   const queueDeliveryInFlightRef = useRef(false);
   useEffect(() => {
-    if (!nextQueuedMessage || queueDeliveryInFlightRef.current || runtimeSettingsPendingRef.current || runtimeSettingsUnconfirmedRef.current) return;
-    const item = nextQueuedMessage;
+    if (!queueClaim || !nextQueuedMessage || queueDeliveryInFlightRef.current || runtimeSettingsPendingRef.current || runtimeSettingsUnconfirmedRef.current) return;
     const { scopeKey, store } = messageQueue;
+    const item = store.take(queueClaim);
+    if (!item) return;
     const stillQueued = () => store.read(scopeKey).items.some((entry) => entry.id === item.id);
     queueDeliveryInFlightRef.current = true;
-    store.update(scopeKey, (current) => markQueuedMessageSending(current, item.id));
     void (async () => {
       let sent = false;
       try {
@@ -3530,7 +3499,7 @@ export function useChatController({
         }
       }
     })();
-  }, [adapter, messageQueue, nextQueuedMessage, submitMessageWithConnectionCheck, runtimeSettingsPendingRef, runtimeSettingsUnconfirmedRef]);
+  }, [adapter, messageQueue, nextQueuedMessage, queueClaim, submitMessageWithConnectionCheck, runtimeSettingsPendingRef, runtimeSettingsUnconfirmedRef]);
 
   // The lifted menu hands actions back after its closing animation. Read the
   // current queue again before changing an item or the user's next draft.
