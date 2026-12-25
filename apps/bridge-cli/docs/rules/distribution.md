@@ -12,6 +12,12 @@ Codex foreground/background native RPC diagnostics use the runtime's bounded met
 
 Codex `permission_configuration_diagnostic` logs only the runtime's fixed failure category, allowlisted permission modes, field type categories and thread/cwd/idle comparison booleans. Omit native values, profile names, paths, IDs and errors; configuration confirmation does not attest to a turn's actual execution permissions.
 
+## 4.0 engine switch
+
+`CLAWKET_ENGINE` is a build value, off by default ([switches](../../../../docs/4.0/unified-architecture.md#21-switches-and-what-3x-keeps)). `src/engine-control.ts` is its only reader; a user's environment cannot change it. `scripts/verify-package.mjs` reads the value back from the bundle and refuses to package anything but `"0"`, so a build with the engine on is run from its folder, never packed.
+
+`scripts/cli-output.test.mjs` builds the CLI and compares `help`, `pair`, `status`, `doctor` and `update` with the published 3.1.24 on four canned computers: no Agent, OpenClaw, Hermes, both. New 4.0 output must leave it green. Re-record it only from the published package (the command is in the file); a Bridge patch that changes 3.x output on purpose edits the fixture by hand.
+
 ## Pairing progress
 
 `src/progress.ts` draws one live status line while `pair`, `pair choose` discovery, `refresh-code` and Agent/local-model pairing wait. It draws only on an interactive stderr outside CI and `TERM=dumb`; `--json`, pipes and scripts keep byte-identical output. Detached Agent children forward step text over IPC (`<backend>.progress`), and the launching terminal closes the line with ✔/✖ before printing a code, QR or error. Step text must never contain codes, tokens or payloads. A detached `--foreground` child that fails before readiness sends its error once as one bounded line (`<backend>.failed`, `src/agent-startup.ts`) and the launcher settles on `close`, after the IPC channel drains, so the terminal shows the actual reason (for example an outdated Codex) plus the logs command instead of only "exited during startup". `pair choose` prints a not-ready Agent's reason on an indented line under its row.

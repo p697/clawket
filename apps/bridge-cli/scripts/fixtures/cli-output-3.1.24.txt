@@ -1,0 +1,983 @@
+=== no Agent: clawket help
+clawket local-model pair [--preview] [--base-url <http://127.0.0.1:8080>] [--engine <llamacpp|ollama|openai-compatible>] [--endpoints <file.json>] [--config <file.json>] [--qr-file <file.png>]
+clawket local-model pair --llama-server <executable> --models-preset <file.ini> [--base-url <loopback-url>]
+clawket local-model run [--config <file.json>]
+clawket pair choose   Discover and select one installed Agent (interactive terminal)
+clawket pair [--backend <openclaw|hermes|codex|claude-code|pi>] [--preview] [--open] [backend-specific options]
+clawket pair          Without --backend, keep the legacy OpenClaw/Hermes automatic pairing flow
+clawket pair local [--backend <openclaw|hermes>] [--url <ws://host:port>] [--public-host <192.168.x.x>] [--port <4319>] [--qr-file <path>] [--json]
+clawket pair --local [--backend <openclaw|hermes>] [--url <ws://host:port>] [--public-host <192.168.x.x>] [--port <4319>] [--qr-file <path>] [--json]
+clawket refresh-code [--preview] [--qr-file <path>] [--open] [--json]
+clawket start
+clawket install
+clawket update       Update saved Bridge runtimes without pairing again
+  [--backend <name>] [--config <path> | --project <directory>] [--preview] [--version <stable version>] [--json]
+clawket restart
+clawket stop
+clawket uninstall
+clawket reset [--preview] [--backend <name>] [--json]   Default scope: OpenClaw + Hermes; select newer Agents explicitly
+clawket status [--backend <name>] [--preview] [--verbose] [--json]   All saved Agent connections
+clawket logs [--backend <name>] [--project <directory>|--config <file>] [--last <2m>] [--lines <200>] [--follow] [--json]
+Logs include stderr by default; --errors remains a compatibility alias. JSON follow emits one object per line.
+clawket doctor [--backend <name>] [--preview] [--verbose] [--json]   Read-only local checks and remedies
+start/install/restart/stop/uninstall manage the OpenClaw + Hermes service by default; use Codex/Claude Code/Pi commands for those runtimes.
+clawket run [--preview] [--gateway-url <ws://127.0.0.1:18789>] [--replace]
+clawket claude-code pair [--local] [--project <directory>] [--preview]
+clawket claude-code <start|restart|stop|status|doctor|logs|reset>
+clawket codex pair [--local] [--project <directory>] [--registry <url>] [--qr-file <path>]
+clawket codex <start|restart|stop|status|doctor|logs|reset> [--project <directory>]
+clawket pi pair [--local] [--project <directory>] [--registry <url>] [--port <port>] [--qr-file <path>]
+clawket pi <start|restart|stop|status|doctor|logs|reset> [--project <directory>]
+clawket pair --backend pi [--project <directory>] [--local]
+clawket hermes dev [--public-host <192.168.x.x>] [--host <0.0.0.0>] [--port <4319>] [--api-url <http://127.0.0.1:8642>] [--qr-file <path>] [--restart-hermes] [--json]
+clawket hermes run [--host <0.0.0.0>] [--port <4319>] [--api-url <http://127.0.0.1:8642>] [--restart-hermes]
+clawket hermes pair local [--public-host <192.168.x.x>] [--port <4319>] [--qr-file <path>] [--restart-hermes] [--json]
+clawket hermes pair relay [--server <url>] [--name <displayName>] [--qr-file <path>] [--restart-hermes] [--json]
+clawket hermes relay run [--host <127.0.0.1>] [--port <4319>] [--api-url <http://127.0.0.1:8642>] [--restart-hermes] [--json]
+[exit 0]
+=== no Agent: clawket pair
+[stderr]
+No OpenClaw or Hermes installation was detected on this machine. To pair Codex, Claude Code or Pi, run `npx @p697/clawket@latest pair choose`, or add `--backend codex`, `--backend claude-code` or `--backend pi`.
+[exit 1]
+=== no Agent: clawket pair --json
+[stderr]
+No OpenClaw or Hermes installation was detected on this machine. To pair Codex, Claude Code or Pi, run `npx @p697/clawket@latest pair choose`, or add `--backend codex`, `--backend claude-code` or `--backend pi`.
+[exit 1]
+=== no Agent: clawket status
+Clawket <version>
+OpenClaw · service · production: not paired
+Hermes · service · production: not paired
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+[exit 1]
+=== no Agent: clawket status --verbose
+Clawket <version>
+OpenClaw · service · production: not paired
+Hermes · service · production: not paired
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+Version: <version>
+
+[OpenClaw]
+Paired: no
+Gateway ID: -
+Instance: -
+Server URL: -
+Relay URL: -
+Local Gateway: ws://127.0.0.1:18789
+Local Gateway Reachable: no
+Service: not installed (systemd-user)
+Service Running: no
+Service Path: ~/.config/systemd/user/ai.clawket.bridge.cli.service
+CLI Log: ~/.clawket/logs/bridge-cli.log
+CLI Error Log: ~/.clawket/logs/bridge-cli-error.log
+Bridge Capabilities: -
+
+[OpenClaw Preview]
+Paired: no
+Gateway ID: -
+Server URL: -
+Relay URL: -
+
+[Hermes]
+Source: missing (~/.hermes/hermes-agent)
+Bridge Config: missing (~/.clawket/hermes-bridge.json)
+Bridge Runtime Running: no
+Bridge URL: -
+Bridge Health: -
+Bridge Reachable: no
+Hermes API Reachable: -
+Bridge Capabilities: -
+Relay Paired: no (~/.clawket/hermes-relay.json)
+Relay Server: -
+Relay URL: -
+Relay Runtime Running: no
+Hermes Bridge Log: ~/.clawket/logs/hermes-bridge.log
+Hermes Bridge Error Log: ~/.clawket/logs/hermes-bridge-error.log
+Hermes Relay Log: ~/.clawket/logs/hermes-relay.log
+Hermes Relay Error Log: ~/.clawket/logs/hermes-relay-error.log
+[exit 1]
+=== no Agent: clawket doctor --verbose
+Doctor: missing
+OpenClaw · service · production: not paired
+Hermes · service · production: not paired
+- No matching saved pairing. Run clawket pair choose, or select --backend and the original --config.
+Next: clawket logs --follow, or select --backend and the original --project / --config.
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+[OpenClaw]
+Paired: no
+Gateway ID: -
+Server URL: -
+Relay URL: -
+Instance ID: -
+Service: not installed (systemd-user)
+Service running: no
+Service path: ~/.config/systemd/user/ai.clawket.bridge.cli.service
+Log path: ~/.clawket/logs/bridge-cli.log
+Error log path: ~/.clawket/logs/bridge-cli-error.log
+Bridge capabilities: -
+OpenClaw dir: ~/.openclaw
+OpenClaw media: ~/.openclaw/media
+OpenClaw config: missing
+OpenClaw token: missing
+Gateway URL: ws://127.0.0.1:18789
+Gateway reachable: no
+
+[Hermes]
+Source: missing (~/.hermes/hermes-agent)
+Bridge config: missing (~/.clawket/hermes-bridge.json)
+Bridge runtime running: no
+Bridge URL: -
+Bridge health: -
+Bridge reachable: no
+Hermes API reachable: -
+Bridge capabilities: -
+Relay paired: no (~/.clawket/hermes-relay.json)
+Relay server: -
+Relay URL: -
+Relay runtime running: no
+Hermes bridge log: ~/.clawket/logs/hermes-bridge.log
+Hermes bridge error log: ~/.clawket/logs/hermes-bridge-error.log
+Hermes relay log: ~/.clawket/logs/hermes-relay.log
+Hermes relay error log: ~/.clawket/logs/hermes-relay-error.log
+[exit 1]
+=== no Agent: clawket doctor --json
+{
+  "paired": false,
+  "gatewayId": null,
+  "serverUrl": null,
+  "relayUrl": null,
+  "instanceId": null,
+  "serviceInstalled": false,
+  "serviceRunning": false,
+  "serviceMethod": "systemd-user",
+  "servicePath": "~/.config/systemd/user/ai.clawket.bridge.cli.service",
+  "logPath": "~/.clawket/logs/bridge-cli.log",
+  "errorLogPath": "~/.clawket/logs/bridge-cli-error.log",
+  "openclawBridgeCapabilities": [],
+  "openclawConfigDir": "~/.openclaw",
+  "openclawMediaDir": "~/.openclaw/media",
+  "openclawConfigFound": false,
+  "openclawAuthMode": null,
+  "openclawTokenFound": false,
+  "openclawPasswordFound": false,
+  "localGatewayUrl": "ws://127.0.0.1:18789",
+  "localGatewayReachable": false,
+  "hermesSourcePath": "~/.hermes/hermes-agent",
+  "hermesSourceFound": false,
+  "hermesBridgeConfigPath": "~/.clawket/hermes-bridge.json",
+  "hermesBridgeConfigFound": false,
+  "hermesBridgeUrl": null,
+  "hermesBridgeHealthUrl": null,
+  "hermesBridgeReachable": false,
+  "hermesApiReachable": null,
+  "hermesBridgeCapabilities": [],
+  "hermesBridgeRuntimeRunning": false,
+  "hermesRelayConfigPath": "~/.clawket/hermes-relay.json",
+  "hermesRelayPaired": false,
+  "hermesRelayServerUrl": null,
+  "hermesRelayUrl": null,
+  "hermesRelayRuntimeRunning": false,
+  "hermesBridgeLogPath": "~/.clawket/logs/hermes-bridge.log",
+  "hermesBridgeErrorLogPath": "~/.clawket/logs/hermes-bridge-error.log",
+  "hermesRelayLogPath": "~/.clawket/logs/hermes-relay.log",
+  "hermesRelayErrorLogPath": "~/.clawket/logs/hermes-relay-error.log",
+  "version": "<version>",
+  "connections": [
+    {
+      "backend": "openclaw",
+      "environment": "production",
+      "scope": "service",
+      "transport": "relay",
+      "state": "unpaired",
+      "finding": null
+    },
+    {
+      "backend": "hermes",
+      "environment": "production",
+      "scope": "service",
+      "transport": "local",
+      "state": "unpaired",
+      "finding": null
+    }
+  ],
+  "summary": {
+    "overall": "missing",
+    "findings": [
+      "No matching saved pairing. Run clawket pair choose, or select --backend and the original --config."
+    ]
+  }
+}
+[exit 1]
+=== no Agent: clawket update
+[stderr]
+No saved Bridge configurations match this scope. Use the original --backend / --config.
+[exit 1]
+=== OpenClaw: clawket pair
+Environment: Production
+Gateway ID: gw_test
+
+Scan this QR code in the Clawket app:
+
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+█ ▄▄▄▄▄ █▄▄▀█ ▀ █ ▀ ▄█ █ █ ▀█▀▀▄▄██ ▄▄▄▄▄ █
+█ █   █ █ ▄█▄█ ▀▄█▀▄ ▀▀    ▀▄▀▀██▀█ █   █ █
+█ █▄▄▄█ █▄█ █▀▀▀▄▀ ▄ █▀ ██▄▀▄▀ ▄ ██ █▄▄▄█ █
+█▄▄▄▄▄▄▄█▄█ █▄█ ▀▄▀▄█ █ █▄█▄▀▄▀▄▀ █▄▄▄▄▄▄▄█
+█▄ ▄ ▀▀▄▀   ▀██▄ ▀▄▀ ▀ █ ▀█ █▄▄█  ▄▀█  ▄▀▄█
+█▄ ▀▄ ▄▄▀▄███ ▀█▀▄▄▄▀██ ▄▄▀█▀▀█▄█▄██▄▄▀█ ▀█
+████ ▄▀▄▀▀█▄▀█▄  ▄▄█▀▄▀▄▄█▄▄▀█▄▄▀▀▀▀▀██  ▀█
+███▀█▄ ▄▀▀ ██ ▄ █▄█ ▄ ▀█▀▀███▄▄▀▄▀▀▀▀█ ▄  █
+█ █▄ ▀█▄▄█ ▀ █ ▀▀▄██▄ ▄    █▀ ██▄▄██▄▄▀▄█▀█
+██  ▀▀ ▄ ▀▄▀▀██▄  ▀▀▀█▄ █▄▄▀ ▄ ▄██▄▀ ▀█ █▀█
+█▀▀▀ █▀▄▀▄▀▀███ █▄▄▄▀▀ ▀▀▀█ █ ▄█▀█  █ █▄▀ █
+█▀▄ ▄██▄ ▄▀█▀▀  █████▀██ ▀▀▀▀ ██▀███▄▄ █▀██
+██ █▄▀█▄ ▄██▄ ▄▄ ▀ █ ▀█ ▄▀▄   ▄█▀▀█▀██▄▄▄ █
+██▀  ▀█▄██▀ ▀▀█▀█▄▄▀▄▀  ██▄ ▀▄▄▀ █▀ █ ▄▄▀ █
+██ ▄▄▄▄▄  ▀█▄█ ▀▀▄███ ▄▄ ▀ █▀▄▀▀████▄▄ █▀▄█
+█▄█▄▀▄█▄▀▄ ▀▀▀█  █ ▀▀ █ █▄▄▄ █▀▄▀▀ ▀█▄█ ███
+██▄███▄▄▄ █▄ ▀███▄▄▀   █▀▄█▄█▀▄▄█ ▄▄▄ █▄▄ █
+█ ▄▄▄▄▄ ██▄▀▄▀▀█▀▀██▀▀█  ▄▀▀████  █▄█ ▀████
+█ █   █ █▀▄▄▄▀▄▀▀█ ▄▀█▀██▄ ▀ █ ▄█  ▄  █ ▄██
+█ █▄▄▄█ █ ▄ ▀▀██▀ ▄▀▄█  ██▄▀▀ █  ▀ ██▀█▄▀██
+█▄▄▄▄▄▄▄█▄▄█▄█▄▄▄▄███▄▄▄█▄▄█▄▄█▄█▄█▄█▄▄█▄██
+
+
+Or connect without scanning:
+Pairing page: https://pair.example.test/p/test#k=<key>&c=<code>
+Pairing code: <code>
+Expires: <time>
+QR image: ~/.openclaw/media/gw_test.png
+Background service already running. Left unchanged.
+Service: installed, running
+
+To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair choose
+[exit 0]
+=== OpenClaw: clawket pair --json
+{
+  "ok": true,
+  "action": "refreshed",
+  "message": "Background service already running. Left unchanged.",
+  "gatewayId": "gw_test",
+  "relayUrl": "wss://relay.clawket.ai/ws",
+  "serverUrl": "https://registry.clawket.ai",
+  "instanceId": "inst-test",
+  "accessCode": "ABC234",
+  "accessCodeExpiresAt": "2030-01-01T00:00:00.000Z",
+  "pairingSession": {
+    "pairingUrl": "https://pair.example.test/p/test#k=<key>&c=<code>",
+    "pairingCode": "<code>",
+    "protocol": 2,
+    "expiresAt": "2030-01-01T00:00:00.000Z"
+  },
+  "qrImagePath": "~/.openclaw/media/gw_test.png",
+  "service": {
+    "installed": true,
+    "running": true,
+    "method": "systemd-user",
+    "servicePath": "~/.config/systemd/user/ai.clawket.bridge.cli.service",
+    "logPath": "~/.clawket/logs/bridge-cli.log",
+    "errorLogPath": "~/.clawket/logs/bridge-cli-error.log",
+    "pid": 4101
+  },
+  "environment": "production"
+}
+[exit 0]
+=== OpenClaw: clawket status
+Clawket <version>
+OpenClaw · service · production: running (relay)
+Hermes · service · production: not paired
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+[exit 0]
+=== OpenClaw: clawket status --verbose
+Clawket <version>
+OpenClaw · service · production: running (relay)
+Hermes · service · production: not paired
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+Version: <version>
+
+[OpenClaw]
+Paired: yes
+Gateway ID: gw_test
+Instance: inst-test
+Server URL: https://registry.clawket.ai
+Relay URL: wss://relay.clawket.ai/ws
+Local Gateway: ws://127.0.0.1:18789
+Local Gateway Reachable: yes
+Service: installed (systemd-user)
+Service Running: yes
+Service Path: ~/.config/systemd/user/ai.clawket.bridge.cli.service
+CLI Log: ~/.clawket/logs/bridge-cli.log
+CLI Error Log: ~/.clawket/logs/bridge-cli-error.log
+Bridge Capabilities: pairing.secure-short-code.v2, bridge.capabilities.v2
+
+[OpenClaw Preview]
+Paired: no
+Gateway ID: -
+Server URL: -
+Relay URL: -
+
+[Hermes]
+Source: missing (~/.hermes/hermes-agent)
+Bridge Config: missing (~/.clawket/hermes-bridge.json)
+Bridge Runtime Running: yes
+Bridge URL: -
+Bridge Health: -
+Bridge Reachable: no
+Hermes API Reachable: -
+Bridge Capabilities: -
+Relay Paired: no (~/.clawket/hermes-relay.json)
+Relay Server: -
+Relay URL: -
+Relay Runtime Running: yes
+Hermes Bridge Log: ~/.clawket/logs/hermes-bridge.log
+Hermes Bridge Error Log: ~/.clawket/logs/hermes-bridge-error.log
+Hermes Relay Log: ~/.clawket/logs/hermes-relay.log
+Hermes Relay Error Log: ~/.clawket/logs/hermes-relay-error.log
+[exit 0]
+=== OpenClaw: clawket doctor --verbose
+Doctor: healthy
+OpenClaw · service · production: running (relay)
+Hermes · service · production: not paired
+Next: clawket logs --follow, or select --backend and the original --project / --config.
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+[OpenClaw]
+Paired: yes
+Gateway ID: gw_test
+Server URL: https://registry.clawket.ai
+Relay URL: wss://relay.clawket.ai/ws
+Instance ID: inst-test
+Service: installed (systemd-user)
+Service running: yes
+Service path: ~/.config/systemd/user/ai.clawket.bridge.cli.service
+Log path: ~/.clawket/logs/bridge-cli.log
+Error log path: ~/.clawket/logs/bridge-cli-error.log
+Bridge capabilities: pairing.secure-short-code.v2, bridge.capabilities.v2
+OpenClaw dir: ~/.openclaw
+OpenClaw media: ~/.openclaw/media
+OpenClaw config: found
+OpenClaw token: found
+Gateway URL: ws://127.0.0.1:18789
+Gateway reachable: yes
+
+[Hermes]
+Source: missing (~/.hermes/hermes-agent)
+Bridge config: missing (~/.clawket/hermes-bridge.json)
+Bridge runtime running: yes
+Bridge URL: -
+Bridge health: -
+Bridge reachable: no
+Hermes API reachable: -
+Bridge capabilities: -
+Relay paired: no (~/.clawket/hermes-relay.json)
+Relay server: -
+Relay URL: -
+Relay runtime running: yes
+Hermes bridge log: ~/.clawket/logs/hermes-bridge.log
+Hermes bridge error log: ~/.clawket/logs/hermes-bridge-error.log
+Hermes relay log: ~/.clawket/logs/hermes-relay.log
+Hermes relay error log: ~/.clawket/logs/hermes-relay-error.log
+[exit 0]
+=== OpenClaw: clawket doctor --json
+{
+  "paired": true,
+  "gatewayId": "gw_test",
+  "serverUrl": "https://registry.clawket.ai",
+  "relayUrl": "wss://relay.clawket.ai/ws",
+  "instanceId": "inst-test",
+  "serviceInstalled": true,
+  "serviceRunning": true,
+  "serviceMethod": "systemd-user",
+  "servicePath": "~/.config/systemd/user/ai.clawket.bridge.cli.service",
+  "logPath": "~/.clawket/logs/bridge-cli.log",
+  "errorLogPath": "~/.clawket/logs/bridge-cli-error.log",
+  "openclawBridgeCapabilities": [
+    "pairing.secure-short-code.v2",
+    "bridge.capabilities.v2"
+  ],
+  "openclawConfigDir": "~/.openclaw",
+  "openclawMediaDir": "~/.openclaw/media",
+  "openclawConfigFound": true,
+  "openclawAuthMode": "token",
+  "openclawTokenFound": true,
+  "openclawPasswordFound": false,
+  "localGatewayUrl": "ws://127.0.0.1:18789",
+  "localGatewayReachable": true,
+  "hermesSourcePath": "~/.hermes/hermes-agent",
+  "hermesSourceFound": false,
+  "hermesBridgeConfigPath": "~/.clawket/hermes-bridge.json",
+  "hermesBridgeConfigFound": false,
+  "hermesBridgeUrl": null,
+  "hermesBridgeHealthUrl": null,
+  "hermesBridgeReachable": false,
+  "hermesApiReachable": null,
+  "hermesBridgeCapabilities": [],
+  "hermesBridgeRuntimeRunning": true,
+  "hermesRelayConfigPath": "~/.clawket/hermes-relay.json",
+  "hermesRelayPaired": false,
+  "hermesRelayServerUrl": null,
+  "hermesRelayUrl": null,
+  "hermesRelayRuntimeRunning": true,
+  "hermesBridgeLogPath": "~/.clawket/logs/hermes-bridge.log",
+  "hermesBridgeErrorLogPath": "~/.clawket/logs/hermes-bridge-error.log",
+  "hermesRelayLogPath": "~/.clawket/logs/hermes-relay.log",
+  "hermesRelayErrorLogPath": "~/.clawket/logs/hermes-relay-error.log",
+  "version": "<version>",
+  "connections": [
+    {
+      "backend": "openclaw",
+      "environment": "production",
+      "scope": "service",
+      "transport": "relay",
+      "state": "running",
+      "finding": null
+    },
+    {
+      "backend": "hermes",
+      "environment": "production",
+      "scope": "service",
+      "transport": "local",
+      "state": "unpaired",
+      "finding": null
+    }
+  ],
+  "summary": {
+    "overall": "healthy",
+    "findings": []
+  }
+}
+[exit 0]
+=== OpenClaw: clawket update
+Installing Bridge <version>; saved connections are retained. Replies still in progress are interrupted.
+Bridge <version>: managed runtime update confirmed. Pairing and history retained.
+openclaw: kept stopped
+[exit 0]
+=== Hermes: clawket pair
+Hermes Bridge ID: hbg_test
+
+Scan this Hermes Relay QR in the Clawket app:
+
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+█ ▄▄▄▄▄ █ █▀▄▀ ▄▄ ▄▄▄ ▀█▄█ ▄█▄ ▄ ▀▄▀▀██▄  ▄ ▀██ ▄▄▄▄▄ █
+█ █   █ █ ▄▀▀▄ █▀█ ▄▀▀█ ▀ ▄▀ █▄█▀▄█ ▄█▀▀▄▀▄▀▄▀█ █   █ █
+█ █▄▄▄█ █▀█▄█▀▀▀ ▀▀█▄▄▄▄▄ ▄▄▄  ▄▄▄▄█▀ ▀▄▄█▄ ███ █▄▄▄█ █
+█▄▄▄▄▄▄▄█▄▀▄█ ▀▄█ ▀ █▄█ █ █▄█ █▄█ █ ▀ █▄█ ▀▄█▄█▄▄▄▄▄▄▄█
+█  ██▄▄▄▀▀▄█ ▀▄ ▄█▄▀▄▄▀█▄     ▀   ██  ▄  ▀  ▄▀▀█▄█ ▄  █
+████▄█▀▄▄▄ ▄▀ ▀▀▀ █ ▀  ▄▀█▀▄█ ▀ ▄ ▄▀▀██▄ ▄▀ ▀▀ ▀▄▀ ▄█ █
+█████▀ ▄█▀▀▀▄ █▄▀▄█▄█▀ ▀▄ ██ ▀  ▀ █▄▄▄█▀▄▀▀  ▀▀▄▄▄ ▀▄▀█
+█▄ ▀ ▀█▄▄ ▀ ▀▄▄ █ ▄███▀██▄ █ ▄ ██▀▀▀ ▀█▄▄▄▄▄█  █ ▀▀▄█▄█
+█▄ ▄█ ▀▄  ▄▀▄▄▀▀▀▀▀ ▀ ▄▄█▀ ▀█▀▀▀ ▄█▄ ▄█  █ ▀▄▀ ▄█ █▀▄▀█
+█▄▀ ▄▄ ▄█ ▄ ▄█▄█▄██ ▄█▀▄▄▀▀▄▀ ▄ ▀▀█▀  ▀▄▀▄ ▄▄▄ █▀  █▀▄█
+█▀▄▀▄█▄▄▀▄███ █▄▀▄▄▄█▀▄▀▀█▄▀█ ▀▀█▄▄██▄█ ██▀▀▀▀ █▄▄▀▀ ▀█
+█▀▄█▀██▄██▄▄▀▄▀█ ▀▀ ▀█▄  ▄ █   ▄█▀▀█  ▄ ▀█  █▄ █ ▀ ▄█ █
+█▀▄▀  ▄▄▄ ▀█▄ ▄ ▄█▄▀▄▄▀██ ▄▄▄   ▄▄█▄ ▄█  █ ▀▄ ▄▄▄ ▄▀▀▀█
+██▀██ █▄█  ▄▀▀█▀▀  ▄▀ █ █ █▄█  ▄▀▀▄▀▄▀▄▄▀█▄▄▄ █▄█ ██▀▄█
+█ ▄█▄  ▄ ▄▀██ █▄ ▄▄▄█▀ ▀▄ ▄▄ ▄  █ █▄█▄█▀█▀ ▀▄  ▄▄  ██▀█
+███▄▄ █▄█▀▀ █▄▄ █▄▄█▀█▀█ ▄ █▄ ▄ ▀ ▀▀ ▀▄▄ ▄██▀█▀▄▀█ █▀ █
+██████▄▄██▀ █ ▀▀▀▀▀ ▀ ▄▄▀ ▀▄█▄▀▀█ ▀▄   ▀▄▀   ▄▄██▀▄█▄ █
+██▄█ █▀▄ ▀▄▀█▀▀▄▄███▄█ ▄▄█▀▀█▀█ ▄▀▄▀ ▀█▄ ▄█ ▀█▀▄▄▀▀▄▄▄█
+█ ▄▀▀▀▀▄ ▀▀  █ ▄█▄ ▄█▀█▀█▄ ▄█▄  ▀ ▄▄▀ █▀██ ▀▄ ▄ ▄▀▄██ █
+██ ▀█▀█▄ ▄▄▄▄█▀█▀▀▀ █▀▄ █▀▄▄ ▀ ▄▄▀ █▀▀███▄█▄ ▀▀▄   ▄█▄█
+█▄▀▀ ▄█▄▀ ▄██▀▄ ▄█▄▀▄▄▀█  ▀▄█  ▀█ ▀█▄▄ ▀ █▀  ▀ ▀█▀ ▀▀▀█
+█▄ ▀▄▄▄▄▀  ██▄ ▀▀  ▀▀  ▄ ▄█▀█▀█▄▄  ▀ ▀█▄█▄██ ▄▀▄ ▄ █▀▄█
+████▄██▄▄ █ ▄▀██ ▄▄▄▄▀▀▀▄ ▄▄▄ ▄ ▀▄█▄▄ █▀ ▀▀   ▄▄▄ ▄██▀█
+█ ▄▄▄▄▄ █▀▄█ ▄▀▄█ ▄██▄▀█  █▄█  ▄█▀▄▀▀▀▀  ▄▄ ▄ █▄█ █▄▀▄█
+█ █   █ █▄▄▄▄█ ▀▀▀▀ ▀ ▄▄▀ ▄   ▀ ▀▄ █▄▄  ▄█ ▀   ▄ ▄ █▄▄█
+█ █▄▄▄█ █▀ ████▄▄██▄▄█ ██ ▄▄██ ▄█▀██ ▀▀ ▄█▄▄ █   ▀▄█▀▀█
+█▄▄▄▄▄▄▄█▄██▄██▄█▄▄▄▄███▄▄█▄████▄▄██▄▄██▄█▄▄█▄█▄█▄▄█▄██
+
+Hermes Relay URL: wss://hermes-relay.clawket.ai/ws
+Pairing code: DEF567
+Expires: <time>
+QR image: ~/.openclaw/media/clawket-hermes-relay-pair.png
+Hermes relay runtime already running (pid 4103) and confirmed by relay.
+
+To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair choose
+[exit 0]
+=== Hermes: clawket pair --json
+{
+  "ok": true,
+  "backend": "hermes",
+  "transport": "relay",
+  "bridgeId": "hbg_test",
+  "relayUrl": "wss://hermes-relay.clawket.ai/ws",
+  "pairingCode": "DEF567",
+  "accessCodeExpiresAt": "2030-01-01T00:00:00.000Z",
+  "qrImagePath": "~/.openclaw/media/clawket-hermes-relay-pair.png",
+  "runtimeMessage": "Hermes relay runtime already running (pid 4103) and confirmed by relay."
+}
+[exit 0]
+=== Hermes: clawket status
+Clawket <version>
+OpenClaw · service · production: not paired
+Hermes · service · production: ready (relay)
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+[exit 0]
+=== Hermes: clawket status --verbose
+Clawket <version>
+OpenClaw · service · production: not paired
+Hermes · service · production: ready (relay)
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+Version: <version>
+
+[OpenClaw]
+Paired: no
+Gateway ID: -
+Instance: -
+Server URL: -
+Relay URL: -
+Local Gateway: ws://127.0.0.1:18789
+Local Gateway Reachable: yes
+Service: not installed (systemd-user)
+Service Running: no
+Service Path: ~/.config/systemd/user/ai.clawket.bridge.cli.service
+CLI Log: ~/.clawket/logs/bridge-cli.log
+CLI Error Log: ~/.clawket/logs/bridge-cli-error.log
+Bridge Capabilities: -
+
+[OpenClaw Preview]
+Paired: no
+Gateway ID: -
+Server URL: -
+Relay URL: -
+
+[Hermes]
+Source: found (~/.hermes/hermes-agent)
+Bridge Config: found (~/.clawket/hermes-bridge.json)
+Bridge Runtime Running: yes
+Bridge URL: http://127.0.0.1:4319
+Bridge Health: http://127.0.0.1:4319/health
+Bridge Reachable: yes
+Hermes API Reachable: yes
+Bridge Capabilities: bridge.capabilities.v2
+Relay Paired: yes (~/.clawket/hermes-relay.json)
+Relay Server: https://hermes-registry.clawket.ai
+Relay URL: wss://hermes-relay.clawket.ai/ws
+Relay Runtime Running: yes
+Hermes Bridge Log: ~/.clawket/logs/hermes-bridge.log
+Hermes Bridge Error Log: ~/.clawket/logs/hermes-bridge-error.log
+Hermes Relay Log: ~/.clawket/logs/hermes-relay.log
+Hermes Relay Error Log: ~/.clawket/logs/hermes-relay-error.log
+[exit 0]
+=== Hermes: clawket doctor --verbose
+Doctor: healthy
+OpenClaw · service · production: not paired
+Hermes · service · production: ready (relay)
+Next: clawket logs --follow, or select --backend and the original --project / --config.
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+[OpenClaw]
+Paired: no
+Gateway ID: -
+Server URL: -
+Relay URL: -
+Instance ID: -
+Service: not installed (systemd-user)
+Service running: no
+Service path: ~/.config/systemd/user/ai.clawket.bridge.cli.service
+Log path: ~/.clawket/logs/bridge-cli.log
+Error log path: ~/.clawket/logs/bridge-cli-error.log
+Bridge capabilities: -
+OpenClaw dir: ~/.openclaw
+OpenClaw media: ~/.openclaw/media
+OpenClaw config: missing
+OpenClaw token: missing
+Gateway URL: ws://127.0.0.1:18789
+Gateway reachable: yes
+
+[Hermes]
+Source: found (~/.hermes/hermes-agent)
+Bridge config: found (~/.clawket/hermes-bridge.json)
+Bridge runtime running: yes
+Bridge URL: http://127.0.0.1:4319
+Bridge health: http://127.0.0.1:4319/health
+Bridge reachable: yes
+Hermes API reachable: yes
+Bridge capabilities: bridge.capabilities.v2
+Relay paired: yes (~/.clawket/hermes-relay.json)
+Relay server: https://hermes-registry.clawket.ai
+Relay URL: wss://hermes-relay.clawket.ai/ws
+Relay runtime running: yes
+Hermes bridge log: ~/.clawket/logs/hermes-bridge.log
+Hermes bridge error log: ~/.clawket/logs/hermes-bridge-error.log
+Hermes relay log: ~/.clawket/logs/hermes-relay.log
+Hermes relay error log: ~/.clawket/logs/hermes-relay-error.log
+[exit 0]
+=== Hermes: clawket doctor --json
+{
+  "paired": false,
+  "gatewayId": null,
+  "serverUrl": null,
+  "relayUrl": null,
+  "instanceId": null,
+  "serviceInstalled": false,
+  "serviceRunning": false,
+  "serviceMethod": "systemd-user",
+  "servicePath": "~/.config/systemd/user/ai.clawket.bridge.cli.service",
+  "logPath": "~/.clawket/logs/bridge-cli.log",
+  "errorLogPath": "~/.clawket/logs/bridge-cli-error.log",
+  "openclawBridgeCapabilities": [],
+  "openclawConfigDir": "~/.openclaw",
+  "openclawMediaDir": "~/.openclaw/media",
+  "openclawConfigFound": false,
+  "openclawAuthMode": null,
+  "openclawTokenFound": false,
+  "openclawPasswordFound": false,
+  "localGatewayUrl": "ws://127.0.0.1:18789",
+  "localGatewayReachable": true,
+  "hermesSourcePath": "~/.hermes/hermes-agent",
+  "hermesSourceFound": true,
+  "hermesBridgeConfigPath": "~/.clawket/hermes-bridge.json",
+  "hermesBridgeConfigFound": true,
+  "hermesBridgeUrl": "http://127.0.0.1:4319",
+  "hermesBridgeHealthUrl": "http://127.0.0.1:4319/health",
+  "hermesBridgeReachable": true,
+  "hermesApiReachable": true,
+  "hermesBridgeCapabilities": [
+    "bridge.capabilities.v2"
+  ],
+  "hermesBridgeRuntimeRunning": true,
+  "hermesRelayConfigPath": "~/.clawket/hermes-relay.json",
+  "hermesRelayPaired": true,
+  "hermesRelayServerUrl": "https://hermes-registry.clawket.ai",
+  "hermesRelayUrl": "wss://hermes-relay.clawket.ai/ws",
+  "hermesRelayRuntimeRunning": true,
+  "hermesBridgeLogPath": "~/.clawket/logs/hermes-bridge.log",
+  "hermesBridgeErrorLogPath": "~/.clawket/logs/hermes-bridge-error.log",
+  "hermesRelayLogPath": "~/.clawket/logs/hermes-relay.log",
+  "hermesRelayErrorLogPath": "~/.clawket/logs/hermes-relay-error.log",
+  "version": "<version>",
+  "connections": [
+    {
+      "backend": "openclaw",
+      "environment": "production",
+      "scope": "service",
+      "transport": "relay",
+      "state": "unpaired",
+      "finding": null
+    },
+    {
+      "backend": "hermes",
+      "environment": "production",
+      "scope": "service",
+      "transport": "relay",
+      "state": "ready",
+      "finding": null
+    }
+  ],
+  "summary": {
+    "overall": "healthy",
+    "findings": []
+  }
+}
+[exit 0]
+=== Hermes: clawket update
+Installing Bridge <version>; saved connections are retained. Replies still in progress are interrupted.
+Bridge <version>: managed runtime update confirmed. Pairing and history retained.
+hermes-relay: kept stopped
+hermes: kept stopped
+[exit 0]
+=== OpenClaw and Hermes: clawket pair
+Detected backends:
+- OpenClaw
+- Hermes
+
+[OpenClaw · Relay]
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+█ ▄▄▄▄▄ █▄▄▀█ ▀ █ ▀ ▄█ █ █ ▀█▀▀▄▄██ ▄▄▄▄▄ █
+█ █   █ █ ▄█▄█ ▀▄█▀▄ ▀▀    ▀▄▀▀██▀█ █   █ █
+█ █▄▄▄█ █▄█ █▀▀▀▄▀ ▄ █▀ ██▄▀▄▀ ▄ ██ █▄▄▄█ █
+█▄▄▄▄▄▄▄█▄█ █▄█ ▀▄▀▄█ █ █▄█▄▀▄▀▄▀ █▄▄▄▄▄▄▄█
+█▄ ▄ ▀▀▄▀   ▀██▄ ▀▄▀ ▀ █ ▀█ █▄▄█  ▄▀█  ▄▀▄█
+█▄ ▀▄ ▄▄▀▄███ ▀█▀▄▄▄▀██ ▄▄▀█▀▀█▄█▄██▄▄▀█ ▀█
+████ ▄▀▄▀▀█▄▀█▄  ▄▄█▀▄▀▄▄█▄▄▀█▄▄▀▀▀▀▀██  ▀█
+███▀█▄ ▄▀▀ ██ ▄ █▄█ ▄ ▀█▀▀███▄▄▀▄▀▀▀▀█ ▄  █
+█ █▄ ▀█▄▄█ ▀ █ ▀▀▄██▄ ▄    █▀ ██▄▄██▄▄▀▄█▀█
+██  ▀▀ ▄ ▀▄▀▀██▄  ▀▀▀█▄ █▄▄▀ ▄ ▄██▄▀ ▀█ █▀█
+█▀▀▀ █▀▄▀▄▀▀███ █▄▄▄▀▀ ▀▀▀█ █ ▄█▀█  █ █▄▀ █
+█▀▄ ▄██▄ ▄▀█▀▀  █████▀██ ▀▀▀▀ ██▀███▄▄ █▀██
+██ █▄▀█▄ ▄██▄ ▄▄ ▀ █ ▀█ ▄▀▄   ▄█▀▀█▀██▄▄▄ █
+██▀  ▀█▄██▀ ▀▀█▀█▄▄▀▄▀  ██▄ ▀▄▄▀ █▀ █ ▄▄▀ █
+██ ▄▄▄▄▄  ▀█▄█ ▀▀▄███ ▄▄ ▀ █▀▄▀▀████▄▄ █▀▄█
+█▄█▄▀▄█▄▀▄ ▀▀▀█  █ ▀▀ █ █▄▄▄ █▀▄▀▀ ▀█▄█ ███
+██▄███▄▄▄ █▄ ▀███▄▄▀   █▀▄█▄█▀▄▄█ ▄▄▄ █▄▄ █
+█ ▄▄▄▄▄ ██▄▀▄▀▀█▀▀██▀▀█  ▄▀▀████  █▄█ ▀████
+█ █   █ █▀▄▄▄▀▄▀▀█ ▄▀█▀██▄ ▀ █ ▄█  ▄  █ ▄██
+█ █▄▄▄█ █ ▄ ▀▀██▀ ▄▀▄█  ██▄▀▀ █  ▀ ██▀█▄▀██
+█▄▄▄▄▄▄▄█▄▄█▄█▄▄▄▄███▄▄▄█▄▄█▄▄█▄█▄█▄█▄▄█▄██
+
+Environment: Production
+Gateway ID: gw_test
+Pairing page: https://pair.example.test/p/test#k=<key>&c=<code>
+Pairing code: <code>
+Expires: <time>
+QR image: ~/.openclaw/media/gw_test.png
+Background service already running. Left unchanged.
+Service: installed, running
+
+[Hermes · Relay]
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+█ ▄▄▄▄▄ █ █▀▄▀ ▄▄ ▄▄▄ ▀█▄█ ▄█▄ ▄ ▀▄▀▀██▄  ▄ ▀██ ▄▄▄▄▄ █
+█ █   █ █ ▄▀▀▄ █▀█ ▄▀▀█ ▀ ▄▀ █▄█▀▄█ ▄█▀▀▄▀▄▀▄▀█ █   █ █
+█ █▄▄▄█ █▀█▄█▀▀▀ ▀▀█▄▄▄▄▄ ▄▄▄  ▄▄▄▄█▀ ▀▄▄█▄ ███ █▄▄▄█ █
+█▄▄▄▄▄▄▄█▄▀▄█ ▀▄█ ▀ █▄█ █ █▄█ █▄█ █ ▀ █▄█ ▀▄█▄█▄▄▄▄▄▄▄█
+█  ██▄▄▄▀▀▄█ ▀▄ ▄█▄▀▄▄▀█▄     ▀   ██  ▄  ▀  ▄▀▀█▄█ ▄  █
+████▄█▀▄▄▄ ▄▀ ▀▀▀ █ ▀  ▄▀█▀▄█ ▀ ▄ ▄▀▀██▄ ▄▀ ▀▀ ▀▄▀ ▄█ █
+█████▀ ▄█▀▀▀▄ █▄▀▄█▄█▀ ▀▄ ██ ▀  ▀ █▄▄▄█▀▄▀▀  ▀▀▄▄▄ ▀▄▀█
+█▄ ▀ ▀█▄▄ ▀ ▀▄▄ █ ▄███▀██▄ █ ▄ ██▀▀▀ ▀█▄▄▄▄▄█  █ ▀▀▄█▄█
+█▄ ▄█ ▀▄  ▄▀▄▄▀▀▀▀▀ ▀ ▄▄█▀ ▀█▀▀▀ ▄█▄ ▄█  █ ▀▄▀ ▄█ █▀▄▀█
+█▄▀ ▄▄ ▄█ ▄ ▄█▄█▄██ ▄█▀▄▄▀▀▄▀ ▄ ▀▀█▀  ▀▄▀▄ ▄▄▄ █▀  █▀▄█
+█▀▄▀▄█▄▄▀▄███ █▄▀▄▄▄█▀▄▀▀█▄▀█ ▀▀█▄▄██▄█ ██▀▀▀▀ █▄▄▀▀ ▀█
+█▀▄█▀██▄██▄▄▀▄▀█ ▀▀ ▀█▄  ▄ █   ▄█▀▀█  ▄ ▀█  █▄ █ ▀ ▄█ █
+█▀▄▀  ▄▄▄ ▀█▄ ▄ ▄█▄▀▄▄▀██ ▄▄▄   ▄▄█▄ ▄█  █ ▀▄ ▄▄▄ ▄▀▀▀█
+██▀██ █▄█  ▄▀▀█▀▀  ▄▀ █ █ █▄█  ▄▀▀▄▀▄▀▄▄▀█▄▄▄ █▄█ ██▀▄█
+█ ▄█▄  ▄ ▄▀██ █▄ ▄▄▄█▀ ▀▄ ▄▄ ▄  █ █▄█▄█▀█▀ ▀▄  ▄▄  ██▀█
+███▄▄ █▄█▀▀ █▄▄ █▄▄█▀█▀█ ▄ █▄ ▄ ▀ ▀▀ ▀▄▄ ▄██▀█▀▄▀█ █▀ █
+██████▄▄██▀ █ ▀▀▀▀▀ ▀ ▄▄▀ ▀▄█▄▀▀█ ▀▄   ▀▄▀   ▄▄██▀▄█▄ █
+██▄█ █▀▄ ▀▄▀█▀▀▄▄███▄█ ▄▄█▀▀█▀█ ▄▀▄▀ ▀█▄ ▄█ ▀█▀▄▄▀▀▄▄▄█
+█ ▄▀▀▀▀▄ ▀▀  █ ▄█▄ ▄█▀█▀█▄ ▄█▄  ▀ ▄▄▀ █▀██ ▀▄ ▄ ▄▀▄██ █
+██ ▀█▀█▄ ▄▄▄▄█▀█▀▀▀ █▀▄ █▀▄▄ ▀ ▄▄▀ █▀▀███▄█▄ ▀▀▄   ▄█▄█
+█▄▀▀ ▄█▄▀ ▄██▀▄ ▄█▄▀▄▄▀█  ▀▄█  ▀█ ▀█▄▄ ▀ █▀  ▀ ▀█▀ ▀▀▀█
+█▄ ▀▄▄▄▄▀  ██▄ ▀▀  ▀▀  ▄ ▄█▀█▀█▄▄  ▀ ▀█▄█▄██ ▄▀▄ ▄ █▀▄█
+████▄██▄▄ █ ▄▀██ ▄▄▄▄▀▀▀▄ ▄▄▄ ▄ ▀▄█▄▄ █▀ ▀▀   ▄▄▄ ▄██▀█
+█ ▄▄▄▄▄ █▀▄█ ▄▀▄█ ▄██▄▀█  █▄█  ▄█▀▄▀▀▀▀  ▄▄ ▄ █▄█ █▄▀▄█
+█ █   █ █▄▄▄▄█ ▀▀▀▀ ▀ ▄▄▀ ▄   ▀ ▀▄ █▄▄  ▄█ ▀   ▄ ▄ █▄▄█
+█ █▄▄▄█ █▀ ████▄▄██▄▄█ ██ ▄▄██ ▄█▀██ ▀▀ ▄█▄▄ █   ▀▄█▀▀█
+█▄▄▄▄▄▄▄█▄██▄██▄█▄▄▄▄███▄▄█▄████▄▄██▄▄██▄█▄▄█▄█▄█▄▄█▄██
+
+Hermes Bridge ID: hbg_test
+Hermes Relay URL: wss://hermes-relay.clawket.ai/ws
+Pairing code: DEF567
+Expires: <time>
+QR image: ~/.openclaw/media/clawket-hermes-relay-pair.png
+Hermes relay runtime already running (pid 4103) and confirmed by relay.
+
+To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair choose
+[exit 0]
+=== OpenClaw and Hermes: clawket pair --json
+{
+  "ok": true,
+  "partialFailure": false,
+  "mode": "pair",
+  "backends": [
+    "openclaw",
+    "hermes"
+  ],
+  "results": [
+    {
+      "backend": "openclaw",
+      "transport": "relay",
+      "label": "OpenClaw · Relay",
+      "ok": true,
+      "action": "refreshed",
+      "message": "Background service already running. Left unchanged.",
+      "gatewayId": "gw_test",
+      "relayUrl": "wss://relay.clawket.ai/ws",
+      "serverUrl": "https://registry.clawket.ai",
+      "instanceId": "inst-test",
+      "accessCode": "ABC234",
+      "accessCodeExpiresAt": "2030-01-01T00:00:00.000Z",
+      "pairingSession": {
+        "pairingUrl": "https://pair.example.test/p/test#k=<key>&c=<code>",
+        "pairingCode": "<code>",
+        "protocol": 2,
+        "expiresAt": "2030-01-01T00:00:00.000Z"
+      },
+      "qrImagePath": "~/.openclaw/media/gw_test.png",
+      "service": {
+        "installed": true,
+        "running": true,
+        "method": "systemd-user",
+        "servicePath": "~/.config/systemd/user/ai.clawket.bridge.cli.service",
+        "logPath": "~/.clawket/logs/bridge-cli.log",
+        "errorLogPath": "~/.clawket/logs/bridge-cli-error.log",
+        "pid": 4101
+      },
+      "environment": "production"
+    },
+    {
+      "backend": "hermes",
+      "transport": "relay",
+      "label": "Hermes · Relay",
+      "ok": true,
+      "bridgeId": "hbg_test",
+      "relayUrl": "wss://hermes-relay.clawket.ai/ws",
+      "pairingCode": "DEF567",
+      "accessCodeExpiresAt": "2030-01-01T00:00:00.000Z",
+      "qrImagePath": "~/.openclaw/media/clawket-hermes-relay-pair.png",
+      "runtimeMessage": "Hermes relay runtime already running (pid 4103) and confirmed by relay."
+    }
+  ],
+  "failures": []
+}
+[exit 0]
+=== OpenClaw and Hermes: clawket status
+Clawket <version>
+OpenClaw · service · production: running (relay)
+Hermes · service · production: ready (relay)
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+[exit 0]
+=== OpenClaw and Hermes: clawket status --verbose
+Clawket <version>
+OpenClaw · service · production: running (relay)
+Hermes · service · production: ready (relay)
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+Version: <version>
+
+[OpenClaw]
+Paired: yes
+Gateway ID: gw_test
+Instance: inst-test
+Server URL: https://registry.clawket.ai
+Relay URL: wss://relay.clawket.ai/ws
+Local Gateway: ws://127.0.0.1:18789
+Local Gateway Reachable: yes
+Service: installed (systemd-user)
+Service Running: yes
+Service Path: ~/.config/systemd/user/ai.clawket.bridge.cli.service
+CLI Log: ~/.clawket/logs/bridge-cli.log
+CLI Error Log: ~/.clawket/logs/bridge-cli-error.log
+Bridge Capabilities: pairing.secure-short-code.v2, bridge.capabilities.v2
+
+[OpenClaw Preview]
+Paired: no
+Gateway ID: -
+Server URL: -
+Relay URL: -
+
+[Hermes]
+Source: found (~/.hermes/hermes-agent)
+Bridge Config: found (~/.clawket/hermes-bridge.json)
+Bridge Runtime Running: yes
+Bridge URL: http://127.0.0.1:4319
+Bridge Health: http://127.0.0.1:4319/health
+Bridge Reachable: yes
+Hermes API Reachable: yes
+Bridge Capabilities: bridge.capabilities.v2
+Relay Paired: yes (~/.clawket/hermes-relay.json)
+Relay Server: https://hermes-registry.clawket.ai
+Relay URL: wss://hermes-relay.clawket.ai/ws
+Relay Runtime Running: yes
+Hermes Bridge Log: ~/.clawket/logs/hermes-bridge.log
+Hermes Bridge Error Log: ~/.clawket/logs/hermes-bridge-error.log
+Hermes Relay Log: ~/.clawket/logs/hermes-relay.log
+Hermes Relay Error Log: ~/.clawket/logs/hermes-relay-error.log
+[exit 0]
+=== OpenClaw and Hermes: clawket doctor --verbose
+Doctor: healthy
+OpenClaw · service · production: running (relay)
+Hermes · service · production: ready (relay)
+Next: clawket logs --follow, or select --backend and the original --project / --config.
+Local checks only; Relay/phone connectivity and successful inference are unverified.
+[OpenClaw]
+Paired: yes
+Gateway ID: gw_test
+Server URL: https://registry.clawket.ai
+Relay URL: wss://relay.clawket.ai/ws
+Instance ID: inst-test
+Service: installed (systemd-user)
+Service running: yes
+Service path: ~/.config/systemd/user/ai.clawket.bridge.cli.service
+Log path: ~/.clawket/logs/bridge-cli.log
+Error log path: ~/.clawket/logs/bridge-cli-error.log
+Bridge capabilities: pairing.secure-short-code.v2, bridge.capabilities.v2
+OpenClaw dir: ~/.openclaw
+OpenClaw media: ~/.openclaw/media
+OpenClaw config: found
+OpenClaw token: found
+Gateway URL: ws://127.0.0.1:18789
+Gateway reachable: yes
+
+[Hermes]
+Source: found (~/.hermes/hermes-agent)
+Bridge config: found (~/.clawket/hermes-bridge.json)
+Bridge runtime running: yes
+Bridge URL: http://127.0.0.1:4319
+Bridge health: http://127.0.0.1:4319/health
+Bridge reachable: yes
+Hermes API reachable: yes
+Bridge capabilities: bridge.capabilities.v2
+Relay paired: yes (~/.clawket/hermes-relay.json)
+Relay server: https://hermes-registry.clawket.ai
+Relay URL: wss://hermes-relay.clawket.ai/ws
+Relay runtime running: yes
+Hermes bridge log: ~/.clawket/logs/hermes-bridge.log
+Hermes bridge error log: ~/.clawket/logs/hermes-bridge-error.log
+Hermes relay log: ~/.clawket/logs/hermes-relay.log
+Hermes relay error log: ~/.clawket/logs/hermes-relay-error.log
+[exit 0]
+=== OpenClaw and Hermes: clawket doctor --json
+{
+  "paired": true,
+  "gatewayId": "gw_test",
+  "serverUrl": "https://registry.clawket.ai",
+  "relayUrl": "wss://relay.clawket.ai/ws",
+  "instanceId": "inst-test",
+  "serviceInstalled": true,
+  "serviceRunning": true,
+  "serviceMethod": "systemd-user",
+  "servicePath": "~/.config/systemd/user/ai.clawket.bridge.cli.service",
+  "logPath": "~/.clawket/logs/bridge-cli.log",
+  "errorLogPath": "~/.clawket/logs/bridge-cli-error.log",
+  "openclawBridgeCapabilities": [
+    "pairing.secure-short-code.v2",
+    "bridge.capabilities.v2"
+  ],
+  "openclawConfigDir": "~/.openclaw",
+  "openclawMediaDir": "~/.openclaw/media",
+  "openclawConfigFound": true,
+  "openclawAuthMode": "token",
+  "openclawTokenFound": true,
+  "openclawPasswordFound": false,
+  "localGatewayUrl": "ws://127.0.0.1:18789",
+  "localGatewayReachable": true,
+  "hermesSourcePath": "~/.hermes/hermes-agent",
+  "hermesSourceFound": true,
+  "hermesBridgeConfigPath": "~/.clawket/hermes-bridge.json",
+  "hermesBridgeConfigFound": true,
+  "hermesBridgeUrl": "http://127.0.0.1:4319",
+  "hermesBridgeHealthUrl": "http://127.0.0.1:4319/health",
+  "hermesBridgeReachable": true,
+  "hermesApiReachable": true,
+  "hermesBridgeCapabilities": [
+    "bridge.capabilities.v2"
+  ],
+  "hermesBridgeRuntimeRunning": true,
+  "hermesRelayConfigPath": "~/.clawket/hermes-relay.json",
+  "hermesRelayPaired": true,
+  "hermesRelayServerUrl": "https://hermes-registry.clawket.ai",
+  "hermesRelayUrl": "wss://hermes-relay.clawket.ai/ws",
+  "hermesRelayRuntimeRunning": true,
+  "hermesBridgeLogPath": "~/.clawket/logs/hermes-bridge.log",
+  "hermesBridgeErrorLogPath": "~/.clawket/logs/hermes-bridge-error.log",
+  "hermesRelayLogPath": "~/.clawket/logs/hermes-relay.log",
+  "hermesRelayErrorLogPath": "~/.clawket/logs/hermes-relay-error.log",
+  "version": "<version>",
+  "connections": [
+    {
+      "backend": "openclaw",
+      "environment": "production",
+      "scope": "service",
+      "transport": "relay",
+      "state": "running",
+      "finding": null
+    },
+    {
+      "backend": "hermes",
+      "environment": "production",
+      "scope": "service",
+      "transport": "relay",
+      "state": "ready",
+      "finding": null
+    }
+  ],
+  "summary": {
+    "overall": "healthy",
+    "findings": []
+  }
+}
+[exit 0]
+=== OpenClaw and Hermes: clawket update
+Installing Bridge <version>; saved connections are retained. Replies still in progress are interrupted.
+Bridge <version>: managed runtime update confirmed. Pairing and history retained.
+openclaw: kept stopped
+hermes-relay: kept stopped
+hermes: kept stopped
+[exit 0]
