@@ -1,6 +1,13 @@
 import { OwnerLockError, SessionOwnerLock, sessionOwner, sessionWanted } from '../session-owner.js';
 
 const WANTED_POLL_MS = 2_000;
+/**
+ * Windows ends a Bridge without letting it clean up and reports no start time
+ * here, so its lock would turn whatever program gets its process number later
+ * into an owner that refuses the conversation for good. Bridges without this
+ * lock never refused; there, a live owner is only a name.
+ */
+const provesOwner = () => process.platform !== 'win32';
 
 /**
  * The conversations this process's App Server has loaded, told to Clawket's
@@ -23,17 +30,20 @@ export class CodexThreadOwners {
     if (nativeLock) {
       // Native does not know an owner whose Codex version takes no native lock.
       const owner = sessionOwner('codex', threadId);
-      return !owner || owner.native;
+      return !owner || owner.native || !provesOwner();
     }
     try { this.held.set(threadId, { lock: new SessionOwnerLock('codex', threadId), native: false }); }
     catch (error) {
       // Unusable local files name no owner: continue as Bridges without this lock do.
-      return !(error instanceof OwnerLockError && error.contended);
+      return !(provesOwner() && error instanceof OwnerLockError && error.contended);
     }
     return true;
   }
 
-  /** Native has loaded the conversation: an existing one after `claim`, a new one or a branch. */
+  /** Whether native has the conversation loaded, or may have it after an unknown outcome. */
+  has(threadId: string | undefined): boolean { return !!threadId && this.held.has(threadId); }
+
+  /** Native has loaded the conversation, or may have: an existing one after `claim`, a new one or a branch. */
   loaded(threadId: string, nativeLock: boolean): void {
     if (!this.held.has(threadId)) {
       try { this.held.set(threadId, { lock: new SessionOwnerLock('codex', threadId, { native: nativeLock }), native: nativeLock }); }

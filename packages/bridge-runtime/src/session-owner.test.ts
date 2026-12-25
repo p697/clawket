@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,6 +91,15 @@ describe('one owner per native conversation', () => {
     expect(problem(take)).toEqual(['recovering', true]);
     write({ pid: GONE, nonce: 'recovering' }, 'owner-recovery.lock');
     expect(problem(take)).toEqual(['recovering', false]);
+  });
+
+  // Windows has no such directory permission, and root may write everywhere.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('does not take a directory it may not write to for another process at work', () => {
+    write({ pid: GONE, nonce: 'gone' });
+    chmodSync(directory(), 0o500);
+    try { expect(problem(take)).toEqual(['recovering', false]); }
+    finally { chmodSync(directory(), 0o700); }
+    take().close();
   });
 
   it('counts a process it may not check as running', () => {

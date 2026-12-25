@@ -86,7 +86,7 @@ export class OwnerLock {
     // Two contenders must not both decide the same old lock is stale and unlink a replacement.
     const recovery = join(directory, RECOVERY);
     try { writeFileSync(recovery, this.content, { flag: 'wx', mode: 0o600 }); }
-    catch { throw new OwnerLockError('recovering', occupied(recovery)); }
+    catch (error) { throw new OwnerLockError('recovering', (error as NodeJS.ErrnoException).code === 'EEXIST' && occupied(recovery), error); }
     try { this.replace(); }
     finally { removeOwn(recovery, this.content); }
   }
@@ -160,8 +160,9 @@ export function sessionOwner(backend: SessionBackend, nativeId: string, root?: s
  * it is idle. The request stands until the returned function withdraws it or
  * this process is gone. It is a wish, not a claim: the conversation still has to
  * be acquired. Codex conversations honour it where native keeps a second writer
- * out. Claude Code ones do not: their Bridge cannot see background work that
- * outlives a reply, and closing the process would end it.
+ * out, unless a Desktop broker is connected. Claude Code ones do not: their
+ * Bridge cannot see background work that outlives a reply, and closing the
+ * process would end it.
  */
 export function requestSession(backend: SessionBackend, nativeId: string, root?: string): () => void {
   const directory = sessionDirectory(backend, nativeId, root);

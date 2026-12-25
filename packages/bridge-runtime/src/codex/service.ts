@@ -256,6 +256,8 @@ export class CodexService extends EventEmitter {
       for (const r of this.records) if (this.runs.has(r.id)) this.update({ type: 'error', sessionKey: r.id,
         code: 'frame_too_large', message: 'A large Codex response could not be loaded. Your task was not stopped; refresh its history.' });
     });
+    // Nothing it had loaded can still be written, whether or not this Bridge is ever used again.
+    rpc.on('exit', () => { if (this.rpc === rpc) this.threadOwners.close(); });
     rpc.on('closed', () => {
       if (this.rpc !== rpc || this.stopped) return;
       this.disconnected = true; this.queueProbes.clear(); this.loaded.clear(); this.freshThreads.clear(); this.effectiveSettings.clear(); this.invalidateDesktopHistory(); this.retireDesktopFollowers();
@@ -1109,8 +1111,9 @@ export class CodexService extends EventEmitter {
         if (resume && this.rpc === rpc && error.code === 'native_writer_busy') this.setHeld(r, true, error.matchesRequestedWriter);
         else if (resume) this.retireQueue(r);
       }
-      // After an unknown outcome native may have loaded it, so this process stays its owner.
+      // After an unknown outcome native may have loaded it, so this process stays its owner while that App Server lives.
       if (resume && !(error instanceof CodexRpcError && error.outcome === 'uncertain')) this.threadOwners.release(r.threadId);
+      else if (resume && this.rpc === rpc && !this.disconnected) this.threadOwners.loaded(r.threadId!, hasNativeWriterLock(rpc.nativeVersion));
       throw error;
     }
     if (!ID.test(result.thread?.id) || result.thread.cwd !== (r.cwd ?? this.project)) throw new Error('Codex returned a different project');
@@ -1983,6 +1986,7 @@ export class CodexService extends EventEmitter {
    * Whether another process holds the conversation: proven only by a refused
    * resume; one that succeeds is left again at once. Concurrent askers share one
    * probe. Undefined when it cannot tell (an unknown outcome concludes nothing).
+   * Asked only of native versions with the writer lock.
    */
   private probeHeld(r: Entry): Promise<boolean | undefined> {
     const last = this.heldProbes.get(r.id);
@@ -1991,18 +1995,24 @@ export class CodexService extends EventEmitter {
     const result = this.serial(r, async (): Promise<boolean | undefined> => {
       const run = this.runs.get(r.id);
       if (this.rpc !== rpc || !threadId || r.threadId !== threadId || this.loaded.has(r.id) || (run && !run.external)) return undefined;
-      try { await rpc.request('thread/resume', { threadId, excludeTurns: true }); }
-      catch (error) {
+      try {
+        if (!this.threadOwners.claim(threadId, true)) throw new CodexRpcError(EXTERNAL_BUSY, 'rejected', 'native_writer_busy');
+        await rpc.request('thread/resume', { threadId, excludeTurns: true });
+      } catch (error) {
         if (this.rpc !== rpc || this.stopped || this.disconnected || r.threadId !== threadId) return undefined;
         if (!(error instanceof CodexRpcError && error.outcome === 'rejected' && error.code === 'native_writer_busy')) {
+          if (error instanceof CodexRpcError && error.outcome === 'uncertain') this.threadOwners.loaded(threadId, true);
           this.retireQueue(r);
           return undefined;
         }
+        this.threadOwners.release(threadId);
         this.setHeld(r, true, error.matchesRequestedWriter);
         this.lookUpHolderApp(r);
         return true;
       }
       this.setHeld(r, false);
+      // Until native unloads it, other processes are refused because of this one.
+      this.threadOwners.loaded(threadId, true); this.threadOwners.release(threadId, NATIVE_UNLOAD_MS);
       await rpc.request('thread/unsubscribe', { threadId }).catch(() => {});
       return false;
     });
@@ -2203,9 +2213,11 @@ export class CodexService extends EventEmitter {
   /** `busy` is called instead when work or a question is pending. */
   private leaveIdle(r: Entry, busy?: () => void): void {
     const rpc = this.rpc;
-    if (this.stopped || this.disconnected || !this.loaded.has(r.id) || !this.records.includes(r)) return;
+    // A resume with an unknown outcome can have loaded it without this Bridge using it.
+    const here = () => this.loaded.has(r.id) || this.threadOwners.has(r.threadId);
+    if (this.stopped || this.disconnected || !here() || !this.records.includes(r)) return;
     void this.serial(r, async () => {
-      if (this.rpc !== rpc || !this.loaded.has(r.id) || !r.threadId || !r.activity) return;
+      if (this.rpc !== rpc || !here() || !r.threadId || !r.activity) return;
       if (this.desktop?.ready || !hasNativeWriterLock(rpc.nativeVersion)) return;
       const waiting = this.settingsWaiters.has(r.id) || [...this.approvals.values()].some(c => c.entry === r) || [...this.questions.values()].some(g => g.entry === r);
       if (this.runs.has(r.id) || waiting) { busy?.(); return; }
