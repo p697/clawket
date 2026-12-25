@@ -130,6 +130,9 @@ export class CodexService extends EventEmitter {
   private missingArchiveProbe?: { signature: string; expiresAt: number; nextCursor?: string };
   private native = new Map<string, any>();
   private archivedNative = new Map<string, any>();
+  private listReads = 0;
+  /** Native IDs of conversations a run changed, with the number of list reads begun by its end: only a later one names the file it ended in. */
+  private readonly changedSinceList = new Map<string, number>();
   private nativePreviews = new Map<string, { version: string; preview?: string; lastActivityAt: number | null; checkedAt: number; failed?: boolean }>();
   private loaded = new Set<string>();
   private readonly threadOwners = new CodexThreadOwners(
@@ -703,7 +706,7 @@ export class CodexService extends EventEmitter {
   private discover(): Promise<{ complete: boolean; entries: Map<string, any> }> {
     if (this.discovery) return this.discovery;
     this.discovery = (async () => {
-      const baseline = this.metadataBaseline();
+      const baseline = this.metadataBaseline(), read = ++this.listReads;
       const found = new Map<string, any>();
       let complete = true;
       const cursors = new Set<string>(); let cursor: string | undefined;
@@ -745,6 +748,7 @@ export class CodexService extends EventEmitter {
           else found.delete(key);
         }
       }
+      for (const [id, before] of this.changedSinceList) if (before < read && found.has(`native:${id}`)) this.changedSinceList.delete(id);
       return { complete, entries: found };
     })().finally(() => { this.discovery = undefined; });
     return this.discovery;
@@ -1017,7 +1021,9 @@ export class CodexService extends EventEmitter {
     if (this.records.length < (this.options.maxRecords ?? MAX_RECORDS)) return;
     const spare = this.options.maxRecords === undefined ? [] : this.records.filter(r => r.native && this.native.has(r.id)
       && !Object.keys(r.keys).length && !r.queueReceipts && !r.speedPreference && !r.permissionsUnconfirmed
-      && !this.loaded.has(r.id) && !this.runs.has(r.id) && !this.queues.has(r.id) && !this.externalWatches.has(r.threadId!));
+      && !this.loaded.has(r.id) && !this.runs.has(r.id) && !this.queues.has(r.id) && !this.externalWatches.has(r.threadId!)
+      // Without its record, a conversation this process may still have loaded would never be left again.
+      && !this.threadOwners.has(r.threadId));
     if (!spare.length) throw new Error(refusal);
     const oldest = spare.reduce((a, b) => (b.activity ?? b.created) < (a.activity ?? a.created) ? b : a);
     this.records = this.records.filter(r => r !== oldest);
@@ -1923,6 +1929,7 @@ export class CodexService extends EventEmitter {
   private finish(r: Entry, stopReason: 'end_turn' | 'cancelled' | 'error', nativeTurn?: any): void {
     const run = this.runs.get(r.id); if (!run) return;
     this.runs.delete(r.id);
+    if (r.threadId) this.changedSinceList.set(r.threadId, this.listReads);
     this.invalidateDesktopHistory(r);
     for (const [id, c] of this.approvals) if (c.entry === r) { this.approvals.delete(id); this.update({ type: 'approval_resolved', approvalId: id, decision: 'expired' }); }
     for (const [id, group] of this.questions) if (group.entry === r) { this.questions.delete(id); for (const q of group.pending.keys()) this.update({ type: 'question_resolved', sessionKey: r.id, questionId: q }); }
@@ -2316,10 +2323,11 @@ export class CodexService extends EventEmitter {
     this.rememberProject(project.path);
     return this.projects.get(project.id)!;
   }
-  /** Equal stamps: the stored history has not changed since. As fresh as the last session list; undefined when nothing proves it, and while a run is active. */
+  /** Equal stamps: the stored history has not changed since. As fresh as the last session list, so undefined from the start of a run until the first list after it, and when nothing proves it. */
   historyStamp(key: string): string | undefined {
-    const native = !this.runs.has(key) && this.nativeRef(key);
-    const thread = native && (this.native.get(`native:${native.nativeId}`) ?? this.archivedNative.get(`native:${native.nativeId}`));
+    const nativeId = this.runs.has(key) ? undefined : this.nativeRef(key)?.nativeId;
+    if (!nativeId || this.changedSinceList.has(nativeId)) return undefined;
+    const thread = this.native.get(`native:${nativeId}`) ?? this.archivedNative.get(`native:${nativeId}`);
     return thread ? rolloutStamp(thread) : undefined;
   }
   private readNative<T>(operation: () => Promise<T>): Promise<T> {

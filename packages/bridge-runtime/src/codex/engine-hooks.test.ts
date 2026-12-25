@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, appendFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 const mock = vi.hoisted(() => ({ instances: [] as any[], request: vi.fn(), respond: vi.fn(), refuse: vi.fn() }));
 vi.mock('./resume-settings.js', async importOriginal => ({ ...await importOriginal<typeof import('./resume-settings.js')>(), nativeResumeSpeed: async () => ({ kind: 'absent' }) }));
 vi.mock('./rpc.js', async importOriginal => {
@@ -25,9 +25,10 @@ vi.mock('./desktop-ipc.js', async importOriginal => {
     follow() {} stop() {} broadcast() {} observe() { return true; } unobserve() {} isObservationOnly() { return false; }
   } };
 });
-import { CodexService, type CodexOptions } from './service.js';
+// The entry the engine imports: what is missing there does not exist for it.
+import { CodexService, requestSession, sessionOwner, type CodexElicitation, type CodexOptions } from '../engine.js';
+import { DesktopIpc } from './desktop-ipc.js';
 import { CodexRpcError } from './rpc.js';
-import type { CodexElicitation } from './elicitation.js';
 
 let root: string, project: string, service: CodexService, updates: any[], asked: CodexElicitation[];
 /** Native conversations by ID, as `thread/list` reports them. */
@@ -91,7 +92,7 @@ describe('a yes-or-no question from a tool', () => {
   it('reaches the listener, and an allowed app stays allowed for this conversation only', async () => {
     const run = await running();
     ask(run, 7);
-    expect(asked).toEqual([{ id: expect.any(String), key: run.key, app: 'com.example.notes', message: 'Allow Computer Use to use "Notes"?' }]);
+    expect(asked).toEqual([{ id: expect.any(String), key: run.key, serverName: 'node_repl', app: 'com.example.notes', message: 'Allow Computer Use to use "Notes"?' }]);
     expect(mock.refuse).not.toHaveBeenCalled(); expect(mock.respond).not.toHaveBeenCalled();
     service.answerElicitation(asked[0].id, true);
     expect(mock.respond.mock.calls).toEqual([[7, { action: 'accept', content: {}, _meta: { persist: 'session' } }]]);
@@ -120,10 +121,40 @@ describe('a yes-or-no question from a tool', () => {
     ask(run, 2, { _meta: { ...meta, tool_params: { app: 'com.example.notes', text: 'typed' } } });
     ask(run, 3, { _meta: { ...meta, tool_params: { code: code + code } } }); ask(run, 4, { message: code + code });
     expect(asked).toEqual([
-      { id: expect.any(String), key: run.key, message: 'Run JavaScript?', detail: JSON.stringify({ code, app: 'demo' }) },
-      { id: expect.any(String), key: run.key, app: 'com.example.notes', message: expect.any(String), detail: '{"text":"typed"}' },
+      { id: expect.any(String), key: run.key, serverName: 'node_repl', message: 'Run JavaScript?', detail: JSON.stringify({ code, app: 'demo' }) },
+      { id: expect.any(String), key: run.key, serverName: 'node_repl', app: 'com.example.notes', message: expect.any(String), detail: '{"text":"typed"}' },
     ]);
     expect(mock.refuse.mock.calls).toEqual([[3], [4]]);
+  });
+  // Both as computer use sends them: on Windows the request looks like one for an app.
+  it.each([
+    ['Windows', { app: 'computer-audio' }, { detail: '{"app":"computer-audio"}' }],
+    ['macOS', {}, {}],
+  ])('never takes recording the sound of a %s computer for an app, and allows it one time', async (_name, tool_params, shown) => {
+    const run = await running(), message = 'Allow Computer Use to record computer audio?';
+    ask(run, 1, { message, _meta: { ...meta, persist: ['session'], riskLevel: 'high', tool_name: 'start_audio_recording', tool_params } });
+    expect(asked).toEqual([{ id: expect.any(String), key: run.key, serverName: 'node_repl', message, highRisk: true, ...shown }]);
+    service.answerElicitation(asked[0].id, true);
+    expect(mock.respond.mock.calls).toEqual([[1, { action: 'accept', content: {}, _meta: null }]]);
+  });
+  it('recognises that recording by either of its two marks', async () => {
+    const run = await running();
+    ask(run, 1, { _meta: { ...meta, tool_params: { app: 'computer-audio' } } }); ask(run, 2, { _meta: { ...meta, tool_name: 'start_audio_recording' } });
+    expect(asked.map(({ app }) => app)).toEqual([undefined, undefined]);
+  });
+  it('passes on who asks, the warning and the risk', async () => {
+    const run = await running(), subtitle = 'Terminal can run any command.';
+    ask(run, 1, { _meta: { ...meta, riskLevel: 'high', subtitle } });
+    ask(run, 2, { serverName: 'my-server', message: 'Delete 3 files?', _meta: null });
+    ask(run, 3, { _meta: { ...meta, riskLevel: 'low', subtitle: null } });
+    expect(asked).toEqual([
+      { id: expect.any(String), key: run.key, serverName: 'node_repl', app: 'com.example.notes', message: expect.any(String), subtitle, highRisk: true },
+      { id: expect.any(String), key: run.key, serverName: 'my-server', message: 'Delete 3 files?' },
+      { id: expect.any(String), key: run.key, serverName: 'node_repl', app: 'com.example.notes', message: expect.any(String) },
+    ]);
+    // Message and warning are shown together, so together they have to fit.
+    const half = 'x'.repeat(70_000); ask(run, 4, { message: half, _meta: { ...meta, subtitle: half } });
+    expect(asked).toHaveLength(3); expect(mock.refuse.mock.calls).toEqual([[4]]);
   });
   it('is declined when the run ends without an answer', async () => {
     const run = await running(), other = await running('two');
@@ -160,6 +191,8 @@ describe('a yes-or-no question from a tool', () => {
     ['a sign-in', { _meta: { ...meta, codex_approval_kind: 'browser_auth' } }],
     ['a plugin to install', { _meta: { ...meta, codex_approval_kind: 'tool_suggestion' } }],
     ['nothing said', { message: ' ' }],
+    ['nobody named', { serverName: undefined }],
+    ['a warning that is no text', { _meta: { ...meta, subtitle: { text: 'Careful' } } }],
     ['another turn', { turnId: 'turn-old' }],
     ['an unknown conversation', { threadId: randomUUID() }],
   ])('is refused when a bare yes would not answer it: %s', async (_name, params) => {
@@ -282,12 +315,19 @@ describe('what the engine reads', () => {
     threads = [{ ...threads[0], path: join(project, 'notes.jsonl') }]; writeFileSync(threads[0].path, '');
     await request('sessions.list'); expect(service.historyStamp(key)).toBeUndefined();
   });
-  it('gives no stamp while a run is active', async () => {
-    const run = await running(), path = join(root, `rollout-2026-01-01T00-00-00-${run.threadId}.jsonl`);
-    writeFileSync(path, 'one\n'); threads = [{ ...thread(5), id: run.threadId, path }];
-    await request('sessions.list');
+  it('gives no stamp from the start of a run until a list read after it, which alone names the file it ended in', async () => {
+    const run = await running(), file = (segment = '') => join(root, `rollout-2026-01-01T00-00-00-${run.threadId}${segment}.jsonl`);
+    const first = file(), next = file(`_${randomUUID()}`), before = { ...thread(5), id: run.threadId, path: first };
+    writeFileSync(first, 'one\n'); threads = [before];
+    await request('sessions.list'); expect(service.historyStamp(run.key)).toBeUndefined();
+    // A list read begun during the run and answered after it still names the old file, which did not change.
+    let answer: (() => void) | undefined;
+    answers['thread/list'] = () => new Promise(resolve => { answer = () => resolve({ data: [before] }); });
+    const late = request('sessions.list'); await vi.waitFor(() => expect(answer).toBeDefined());
+    writeFileSync(next, 'one\ntwo\n'); run.end(); answer!(); await late;
     expect(service.historyStamp(run.key)).toBeUndefined();
-    run.end(); expect(service.historyStamp(run.key)).toEqual(expect.any(String));
+    delete answers['thread/list']; threads = [{ ...before, updatedAt: 6, path: next }];
+    await request('sessions.list'); expect(service.historyStamp(run.key)).toContain(basename(next));
   });
 });
 
@@ -318,6 +358,73 @@ describe('the size of the index', () => {
     await expect(request('sessions.create')).rejects.toThrow('Project session limit reached');
     expect(await request('chat.promptStatus', { sessionKey: `native:${sent.id}`, idempotencyKey: 'receipt' })).toMatchObject({ status: 'recorded' });
     expect(stored()).toHaveLength(2);
+  });
+  /** A conversation that fills an index of one, oldest and only. */
+  const only = async (more: object = {}, options: Partial<CodexOptions> = {}) => {
+    const native = thread(5), key = `native:${native.id}`; threads = [native];
+    await service.stop();
+    writeFileSync(join(root, 'state', 'sessions.json'), JSON.stringify({ project, sessions: [{ id: key, native: true, threadId: native.id, cwd: project, title: native.name, created: 1, activity: 5000, keys: {}, ...more }] }));
+    await open({ maxRecords: 1, heldProbe: 'beforeSend', ...options }); await request('sessions.list');
+    return { native, key, kept: async () => {
+      const outcome = await request('sessions.create').then(() => 'forgotten', (error: Error) => error.message);
+      return outcome === 'Project session limit reached' && stored().map(row => row.id).join() === key ? 'kept' : outcome;
+    } };
+  };
+  it.each<[string, object, string]>([
+    ['nothing', {}, 'forgotten'],
+    ['a prompt receipt', { keys: { sent: { hash: 'hash', runId: 'run' } } }, 'kept'],
+    ['a queue receipt', { queueReceipts: { sent: { hash: 'hash', status: 'unknown' } } }, 'kept'],
+    ['a speed choice', { speedPreference: { serviceTier: 'priority', provider: 'openai' } }, 'kept'],
+    ['unconfirmed permissions', { permissionsUnconfirmed: true }, 'kept'],
+  ])('with %s in its record, a conversation is dealt with accordingly', async (_name, more, outcome) => {
+    expect(await (await only(more)).kept()).toBe(outcome);
+  });
+  it('keeps a conversation while a send is being prepared', async () => {
+    const { key, kept } = await only();
+    let answer: (() => void) | undefined;
+    answers['thread/resume'] = ({ threadId }) => new Promise(resolve => { answer = () => resolve({ ...settings(), thread: { id: threadId, cwd: project } }); });
+    const sent = request('chat.send', { sessionKey: key, text: 'hello', idempotencyKey: 'slow' });
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(await kept()).toBe('kept');
+    answer!(); expect((await sent).runId).toEqual(expect.any(String));
+  });
+  it('keeps a conversation native has loaded, also when the shared record of it cannot be written', async () => {
+    const { native, key, kept } = await only(), owners = join(homedir(), '.clawket', 'codex', 'session-owners');
+    mkdirSync(owners, { recursive: true }); writeFileSync(join(owners, createHash('sha256').update(native.id).digest('hex')), 'not a directory');
+    // Refused after loading it and before anything is recorded.
+    await expect(request('chat.send', { sessionKey: key, text: 'hello', idempotencyKey: 'level', thinkingLevel: 'unknown' })).rejects.toThrow('reasoning level');
+    expect(sessionOwner('codex', native.id)).toBeUndefined();
+    expect(await kept()).toBe('kept');
+  });
+  it('keeps a conversation the desktop app is running', async () => {
+    const desktop = new DesktopIpc(), { native, key, kept } = await only({}, { desktop });
+    desktop.emit('snapshot', native.id, { state: { turns: [{ turnId: 'theirs', status: 'inProgress', items: [] }], requests: [] }, source: 'desktop', fresh: true });
+    expect(service.activeRun(key)).toMatchObject({ turnId: 'theirs' });
+    expect(await kept()).toBe('kept');
+  });
+  it('keeps a conversation somebody is reading, and forgets it a while after', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const { key, kept } = await only();
+    answers['thread/turns/list'] = () => ({ data: [{ id: 'done', status: 'completed', completedAt: 2, items: [] }] });
+    await request('chat.history', { sessionKey: key }); await vi.advanceTimersByTimeAsync(10);
+    expect(await kept()).toBe('kept');
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect(await kept()).toBe('forgotten');
+  });
+  it('keeps a conversation native may have loaded after an unknown outcome, so that it can still be left for another process', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    const { native, key, kept } = await only();
+    answers['thread/resume'] = () => { throw new CodexRpcError('Codex request timed out', 'uncertain'); };
+    await expect(request('chat.send', { sessionKey: key, text: 'hello', idempotencyKey: 'unknown' })).rejects.toThrow('timed out');
+    expect(await kept()).toBe('kept');
+    const withdraw = requestSession('codex', native.id);
+    try {
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(called('thread/unsubscribe')).toEqual([['thread/unsubscribe', { threadId: native.id }]]);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(sessionOwner('codex', native.id)).toBeUndefined();
+      expect(await kept()).toBe('forgotten');
+    } finally { withdraw(); }
   });
   it('stays at 1000 without the option, where a full index refuses', async () => {
     const native = Array.from({ length: 1000 }, (_, index) => thread(index + 1));
