@@ -20,6 +20,9 @@ const DESKTOP_PREFIXES = [
   'scripts/',
   'tests/',
 ];
+// The client page arrives with its own CI job (docs/ci.md). Without this, every change to its
+// wording or styles would run both systems. Its dependencies still count, through package-lock.json.
+const NON_DESKTOP_PREFIX = 'packages/ui/';
 // Root files that cannot change what the desktop jobs install, build or run.
 const NON_DESKTOP_ROOT_FILE = /^(?:[^/]+\.md|LICENSE|\.gitignore|\.gitleaks\.toml|\.gitleaksignore)$/;
 
@@ -35,7 +38,8 @@ export function affectsDesktop(paths, packageJson) {
     return { desktop: true, matched: [], reason: 'the changed paths could not be listed' };
   }
   const installScripts = new Set(postinstallScripts(packageJson));
-  const matched = paths.filter((entry) => DESKTOP_PREFIXES.some((prefix) => entry.startsWith(prefix))
+  const matched = paths.filter((entry) => (DESKTOP_PREFIXES.some((prefix) => entry.startsWith(prefix))
+      && !entry.startsWith(NON_DESKTOP_PREFIX))
     || installScripts.has(entry)
     || (!entry.includes('/') && !NON_DESKTOP_ROOT_FILE.test(entry)));
   return { desktop: matched.length > 0, matched, reason: matched.length ? 'desktop paths changed' : 'no desktop paths changed' };
@@ -49,11 +53,13 @@ export function desktopJobMatrix(decision) {
   })) };
 }
 
-function changedPaths(base, head) {
+/** Every path the pull request touches, or null when git cannot say. A moved file counts at both ends. */
+export function changedPaths(base, head, cwd = REPOSITORY_ROOT) {
   if (!/^[0-9a-f]{40}$/.test(base ?? '') || !/^[0-9a-f]{40}$/.test(head ?? '')) return null;
   try {
-    return execFileSync('git', ['diff', '--name-only', `${base}...${head}`], { cwd: REPOSITORY_ROOT, encoding: 'utf8' })
-      .split('\n').filter(Boolean);
+    // By default git lists a rename at its new path only, and quotes a path outside ASCII.
+    return execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', `${base}...${head}`], { cwd, encoding: 'utf8' })
+      .split('\0').filter(Boolean);
   } catch {
     return null;
   }
