@@ -1,6 +1,7 @@
 import { createCipheriv } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { toBase64Url } from '../src/bytes';
+import { NOTICE_CHARS } from '../src/limits';
 import { seal, unseal, type PushKey, type SealUse } from '../src/seal';
 import { bytes, codeFrom, hex, toHex, vectors, zeros } from './kit';
 
@@ -53,6 +54,11 @@ test('two seals of the same thing differ, and their length says nothing', () => 
   expect(two).toHaveLength(one.length);
   expect(new Set(Array.from({ length: 100 }, () => toHex(seal(push, 'up', { do: 'once' }).subarray(0, 12)))).size).toBe(100);
   expect(seal(push, 'down', { text: 'x'.repeat(300) })).toHaveLength(12 + 512 + 16);
+});
+
+test('a notification of 2,816 bytes is the largest the relay takes', () => {
+  const size = (json: number) => toBase64Url(seal(push, 'down', { t: 'x'.repeat(json - '{"t":""}'.length) })).length;
+  expect([size(2_816) <= NOTICE_CHARS, size(2_817) <= NOTICE_CHARS]).toEqual([true, false]);
 });
 
 test('a key or id of the wrong size is refused', async () => {
