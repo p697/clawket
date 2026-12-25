@@ -33,10 +33,17 @@ credentials.json
 credentials/
 *keystore.properties
 !android-keystore.properties.example
+google-services.json
+GoogleService-Info.plist
+*[Ss]ervice*[Aa]ccount*.json
+*firebase-adminsdk*.json
 
 apps/mobile/.expo/
 apps/mobile/coverage/
 apps/mobile/ios/build/
+# The client page the phone build copies in from packages/ui
+apps/mobile/modules/clawket-client/ios/client/
+apps/mobile/modules/clawket-client/android/src/main/assets/client/
 
 apps/*/wrangler.local.toml
 apps/*/wrangler.*.local.toml
