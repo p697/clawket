@@ -192,12 +192,13 @@ export const isSubAgent = ({ kind, subAgent }: Pick<SessionDescriptor, 'kind' | 
 
 /**
  * `job`: many conversations are one row, and nobody could point at the one that would go. `main`: its row has the
- * name of the assistant. `busy`: a coding Agent refuses these while it works.
+ * name of the assistant. `busy`: a coding Agent refuses these while it works. `open`: messages go there, and so
+ * do the settings they are answered with.
  */
 function mayOf(
   { allowedActions }: SessionDescriptor,
   offered: readonly ItemAction[],
-  { busy, job, main }: { busy: boolean; job: boolean; main: boolean },
+  { busy, job, main, open }: { busy: boolean; job: boolean; main: boolean; open: boolean },
 ): string | undefined {
   if (job) return offered.length ? '' : undefined;
   const allowed: Partial<Record<ItemAction, boolean>> = {
@@ -205,6 +206,7 @@ function mayOf(
     archive: allowedActions.archive === true && !busy,
     remove: allowedActions.delete && !busy,
     reset: allowedActions.reset && !busy,
+    model: open,
   };
   const may = offered.filter((action) => allowed[action] !== false);
   return may.length === offered.length ? undefined : may.join(' ');
@@ -252,7 +254,7 @@ class Rows {
     const asking = requestKind(session.attention);
     const heldBy = open ? undefined : session.continuationHolderApp;
     const running = current && this.isRunning(session);
-    const actions = mayOf(session, may, { busy: running && !person, job, main });
+    const actions = mayOf(session, may, { busy: running && !person, job, main, open });
     const pinned = pins.get(agent.agentId);
     return {
       source,

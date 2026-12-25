@@ -71,20 +71,21 @@ describe('what a conversation can have done to it', () => {
         talk('two', { allowedActions: { rename: false, reset: false, delete: false, pin: true } }),
         talk('busy', { hasActiveRun: true }),
         talk('agent:main:cron:job:run:1', { kind: 'cron' }),
+        talk('held', { canContinue: false }),
       ]);
       const seat = seen('alpha', 'hello').at(-1)!.host.agents[0]!;
       const of = (key: string) => { const found = row(key); return found ? (found.may ?? seat.may).join(' ') : '-'; };
-      offered.push([backend, of('one'), of('two'), of('busy'), of('agent:main:cron:job'), of(MAIN)].join(' | '));
+      offered.push([backend, of('one'), of('two'), of('busy'), of('agent:main:cron:job'), of('held'), of(MAIN)].join(' | '));
       await done();
     }
     expect(offered).toEqual([
-      'openclaw | rename remove reset |  | rename remove reset |  | reset',
-      'hermes | rename remove reset |  | rename remove reset |  | reset',
-      'local-model |  |  |  |  | ',
-      'pi | rename remove reset |  | rename |  | rename reset',
-      'codex | rename archive remove reset |  | rename |  | rename reset',
-      'claude-code | rename remove reset |  | rename |  | rename reset',
-      'deepseek-harness |  |  |  |  | ',
+      'openclaw | rename remove reset model | model | rename remove reset model |  | rename remove reset | reset model',
+      'hermes | rename remove reset model | model | rename remove reset model |  | rename remove reset | reset model',
+      'local-model | model | model | model |  |  | model',
+      'pi | rename remove reset model | model | rename model |  | rename remove reset | rename reset model',
+      'codex | rename archive remove reset model | model | rename model |  | rename archive remove reset | rename reset model',
+      'claude-code | rename remove reset model | model | rename model |  | rename remove reset | rename reset model',
+      'deepseek-harness | model | model | model |  |  | model',
     ]);
   });
 

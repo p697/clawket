@@ -3,7 +3,6 @@ import { splitInner, type Access, type Ask, type Item, type ItemAction, type Lev
 
 import type { RosterConnectionGroup } from '../connection';
 import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
-import { runtimeSettingsStatus } from '../connection/runtime-settings-status';
 import type { Asks } from './asks';
 import { levelIn, type ItemTable } from './items';
 import type { LiveRuns } from './live';
@@ -27,6 +26,8 @@ export interface RowsDeps {
   live: LiveRuns;
   /** A message of this phone is on its way there, or was taken and its run has not been heard of. */
   taken: (session: string) => boolean;
+  /** Nobody can tell with which settings a message would be answered. */
+  unconfirmed: (session: string) => boolean;
 }
 
 /** A row, and what the connection has for it. */
@@ -119,7 +120,7 @@ export class Rows {
   }
 
   standing(row: Row): { asks: Ask[]; route: Route } {
-    const { agentName, asks: pending, capabilities, connectionId, up } = this.deps;
+    const { agentName, asks: pending, capabilities, unconfirmed, up } = this.deps;
     const asks = [...pending.byRow().get(row.session) ?? []];
     return {
       asks,
@@ -129,7 +130,7 @@ export class Rows {
         level: row.level,
         session: row.descriptor,
         capabilities: capabilities(),
-        unconfirmed: runtimeSettingsStatus.requiresPermissions(connectionId, row.session),
+        unconfirmed: unconfirmed(row.session),
         asked: asks.length > 0,
         runId: this.runOf(row),
         channel: row.item.via?.name,

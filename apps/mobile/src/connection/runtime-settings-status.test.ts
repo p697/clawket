@@ -39,3 +39,19 @@ it('retains a required permission choice across reads and writes until the curre
   expect(state.version('computer', 'thread')).toBeUndefined();
   expect(state.requiresPermissions('computer', 'thread')).toBe(false);
 });
+
+it('is over once the computer names the settings, and not before', () => {
+  const status = new RuntimeSettingsStatus();
+  const permissions = { mode: 'ask', scope: 'session', available: true } as never;
+  const told = (permission: object | undefined, sessionPermissions = true) => status.told('c', 's', { permissions: permission as never }, {
+    revision: status.version('c', 's'), sessionPermissions,
+  });
+  status.begin('c', 's');
+  expect([told(undefined), status.version('c', 's')]).toEqual(['unknown', 1]);
+  expect([told({ ...(permissions as object), requiresConfirmation: true }), status.requiresPermissions('c', 's')]).toEqual(['required', true]);
+  // An answer that says nothing of having to choose again does not lift that.
+  expect([told(permissions), status.requiresPermissions('c', 's')]).toEqual(['told', true]);
+  expect([told({ ...(permissions as object), requiresConfirmation: false }), status.version('c', 's')]).toEqual(['told', undefined]);
+  status.begin('c', 's');
+  expect([told(undefined, false), status.version('c', 's')]).toEqual(['told', undefined]);
+});

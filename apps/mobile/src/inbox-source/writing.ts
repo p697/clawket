@@ -10,6 +10,7 @@ import type { Conversations } from './conversations';
 import type { Listing } from './listing';
 import type { LiveRuns } from './live';
 import { Manage } from './manage';
+import { Models } from './models';
 import { Post, type SendTools } from './post';
 import { QueueRunner } from './queue-runner';
 import type { SendReport } from './report';
@@ -19,7 +20,7 @@ import { Stop } from './stop';
 import { Taken } from './taken';
 
 type Written = 'answer' | 'fate' | 'forget' | 'release' | 'send' | 'stop' | 'unqueue';
-type Handlers = { [C in Written]: (params: Params<C>) => Promise<Result<C>> } & Manage['handlers'];
+type Handlers = { [C in Written]: (params: Params<C>) => Promise<Result<C>> } & Manage['handlers'] & Models['handlers'];
 
 /** What a source needs to write. The shell gives the last two. */
 export interface WriteTools {
@@ -44,6 +45,7 @@ const PLAIN: SendTools = { prepare: async (images) => [...images], wordless: () 
 const nothing = () => undefined;
 const SILENT: SendReport = {
   approvalResolved: nothing,
+  chatModelSelected: nothing,
   chatAbortTapped: nothing,
   chatMessageQueued: nothing,
   chatQueueHeld: nothing,
@@ -58,6 +60,7 @@ export class Writing {
   readonly taken: Taken;
   readonly accepted = new Accepted();
   readonly handlers: Handlers;
+  private readonly models: Models;
   private readonly post: Post;
   private readonly runner: QueueRunner;
   private readonly sender: Send;
@@ -69,7 +72,12 @@ export class Writing {
     this.taken = new Taken(live, now, () => this.look());
     const messages: SendDeps['messages'] = (session) => conversations().messagesOf(session);
     const shared = { ...deps, messages, report, tools, taken: this.taken, accepted: this.accepted };
-    this.post = new Post({ ...shared, posted: (session, letter, posted) => this.runner.posted(session, letter, posted) });
+    this.post = new Post({
+      ...shared,
+      posted: (session, letter, posted) => this.runner.posted(session, letter, posted),
+      ...(deps.backend === 'claude-code' ? { before: (loan, row) => this.models.apply(loan, row) } : {}),
+    });
+    this.models = new Models({ ...shared, post: this.post });
     this.runner = new QueueRunner({
       ...shared,
       post: this.post,
@@ -92,6 +100,7 @@ export class Writing {
     const manage = new Manage({ ...shared, post: this.post, runner: this.runner, leave: (session) => conversations().gone(session) });
     this.handlers = {
       ...manage.handlers,
+      ...this.models.handlers,
       answer: async (params) => answer.answer(params),
       fate: ({ nonces }) => this.sender.fate(nonces),
       forget: async (params) => {
@@ -141,6 +150,10 @@ export class Writing {
   /** The backend told a conversation: `messages` is all that is known of it now. */
   told(session: string, messages: readonly ChatMessage[], { hasActiveRun }: Pick<SessionHistory, 'hasActiveRun'>, askedAt: number): void {
     this.sender.told(session, messages, askedAt, hasActiveRun);
+  }
+
+  isUnconfirmed(session: string): boolean {
+    return this.models.isUnconfirmed(session);
   }
 
   isReceived(nonce: string): boolean {

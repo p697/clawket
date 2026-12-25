@@ -248,7 +248,7 @@ describe('the list of a source', () => {
       const error = await asked.then(() => null, (reason: unknown) => reason);
       expect((error as Refused).why).toEqual({ say: 'error.unsupported' });
     }
-    expect(seen('alpha', 'hello')[0]!.host).toMatchObject({ can: { list: true }, agents: [{ may: [] }] });
+    expect(seen('alpha', 'hello')[0]!.host).toMatchObject({ can: { list: true }, agents: [{ may: ['rename', 'remove', 'reset', 'model'] }] });
     await end();
   });
 });

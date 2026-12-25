@@ -1,3 +1,5 @@
+import type { ModelSelectionState } from '@clawket/agent-protocol';
+
 /** In-memory write uncertainty survives screen/adapter replacement, never a message log. */
 export class RuntimeSettingsStatus {
   private scopes = new Map<string, { connectionId: string; revision: number; permissionsRequired?: boolean }>();
@@ -34,6 +36,25 @@ export class RuntimeSettingsStatus {
     const key = JSON.stringify([connectionId, sessionKey]);
     const scope = this.scopes.get(key);
     if (scope?.revision === revision && (!scope?.permissionsRequired || permissionsConfirmed)) this.scopes.delete(key);
+  }
+
+  /**
+   * What the computer told of the settings, read when the uncertainty was at `revision`. `required`: they have to
+   * be chosen again. `unknown`: it names no permissions, which does not prove that an interrupted change failed.
+   */
+  told(
+    connectionId: string,
+    sessionKey: string | null,
+    { permissions }: Pick<ModelSelectionState, 'permissions'>,
+    { revision, sessionPermissions }: { revision: number | undefined; sessionPermissions: boolean | undefined },
+  ): 'required' | 'unknown' | 'told' {
+    if (sessionPermissions && permissions?.requiresConfirmation === true) {
+      if (sessionKey) this.requirePermissions(connectionId, sessionKey);
+      return 'required';
+    }
+    if (sessionPermissions && permissions?.mode == null) return 'unknown';
+    this.confirm(connectionId, sessionKey, revision, permissions?.requiresConfirmation === false);
+    return 'told';
   }
 
   clearConnection(connectionId: string): void {

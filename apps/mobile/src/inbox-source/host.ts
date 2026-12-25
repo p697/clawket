@@ -53,7 +53,7 @@ const ACTIONS: Readonly<Record<ItemAction, [Command, (can: Capabilities) => bool
   archive: ['archive', (can) => can.sessionArchive],
   remove: ['remove', (can) => can.sessionDelete],
   reset: ['reset', (can) => can.sessionReset],
-  model: ['model', (can) => can.models && can.modelPerSession],
+  model: ['model', (can) => can.models],
   copy: ['create', (can) => can.sessionBranch],
 };
 

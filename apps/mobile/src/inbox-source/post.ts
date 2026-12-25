@@ -67,6 +67,8 @@ export interface PostDeps {
   /** What the computer said, before anything that waits can go because of it. */
   posted: (session: string, letter: Letter, posted: Posted) => void;
   tools: SendTools;
+  /** What has to be done with the conversation right before a message goes there. Throws why it cannot go. */
+  before?: (loan: Loan, row: Row) => Promise<void>;
 }
 
 export interface Order {
@@ -113,6 +115,11 @@ export class Post {
     return this.isOpen && this.claim(session).owns();
   }
 
+  /** Neither a native Thread nor another message is in the way. */
+  private isFree(session: string): boolean {
+    return this.owns(session) && !this.deps.taken.has(session);
+  }
+
   private claim(session: string): ConversationClaim {
     const known = this.claims.get(session);
     if (known) return known;
@@ -145,11 +152,15 @@ export class Post {
 
   /** Undefined: it has not been sent and has to wait. Rejects with `Refused` when it never left this phone. */
   async hand(key: string, letter: Letter, order: Order): Promise<Posted | undefined> {
-    const { broker, connectionId, tools } = this.deps;
+    const { before, broker, connectionId, tools } = this.deps;
     const images = letter.images.length ? await tools.prepare(letter.images).catch(() => []) : [];
     // After a restart a message knows its files by their copies on this phone, and those can be gone.
     if (images.length < letter.images.length || images.some(({ base64 }) => !base64)) return refuse({ say: 'error.uploadGone' });
-    return broker.withActive(connectionId, (loan) => this.put(loan, key, letter, images, order), { errand: order.errand });
+    return broker.withActive(connectionId, async (loan) => {
+      const row = this.row(key);
+      if (before && order.way(this.deps.rows.standing(row).route, row) === 'send' && this.isFree(row.session)) await before(loan, row);
+      return this.put(loan, key, letter, images, order);
+    }, { errand: order.errand });
   }
 
   /** Without a pause up to the request: the route it is decided by is the one of the moment it goes out. */
@@ -157,7 +168,7 @@ export class Post {
     const { accepted, messages, now, rows, taken } = this.deps;
     const row = this.row(key);
     const { session } = row;
-    if (!this.owns(session) || taken.has(session)) return undefined;
+    if (!this.isFree(session)) return undefined;
     const how = way(rows.standing(row).route, row);
     if (!how) return undefined;
     const call = this.callOf(how, loan, row, letter, images);

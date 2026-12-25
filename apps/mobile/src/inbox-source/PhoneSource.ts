@@ -121,7 +121,7 @@ export class PhoneSource implements Source {
       host: () => this.readHost(),
       emit: (event) => this.emit(event),
     });
-    const rows = new Rows({ ...shared, source: this.id, rows: () => this.publisher.rows(), taken: (session) => this.writing.taken.has(session) });
+    const rows = new Rows({ ...shared, source: this.id, rows: () => this.publisher.rows(), taken: (session) => this.writing.taken.has(session), unconfirmed: (session) => this.writing.isUnconfirmed(session) });
     this.writing = new Writing({
       ...shared,
       ...deps.writing,

@@ -23,8 +23,8 @@ describe('a connection as a computer', () => {
     }));
     expect(offers).toEqual({
       openclaw: 'person | each | rename remove reset model | conv list create models remove reset',
-      hermes: 'person | shared | rename remove reset | conv list create models remove reset',
-      'local-model': 'none | shared |  | conv list models',
+      hermes: 'person | shared | rename remove reset model | conv list create models remove reset',
+      'local-model': 'none | shared | model | conv list models',
       pi: 'none | each | rename remove reset model copy | conv list create models remove reset',
       codex: 'project | each | rename archive remove reset model copy | conv list create models archive remove reset permissions',
       'claude-code': 'project | each | rename remove reset model copy | conv list create models remove reset',

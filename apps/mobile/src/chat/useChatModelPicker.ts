@@ -116,25 +116,21 @@ export function useChatModelPicker({
 
   const confirmRuntimeSettings = useCallback((selection: ModelSelectionState, revision?: number) => {
     if (!adapter) return;
-    if (adapter.capabilities.sessionPermissions && selection.permissions?.requiresConfirmation === true) {
-      runtimeSettingsUnconfirmedRef.current = true;
-      setRuntimeSettingsUnconfirmed(true);
-      if (sessionKey) runtimeSettingsStatus.requirePermissions(adapter.connection.id, sessionKey);
-      return;
+    const { capabilities: { sessionPermissions }, connection: { id } } = adapter;
+    const show = (unconfirmed: boolean) => {
+      runtimeSettingsUnconfirmedRef.current = unconfirmed;
+      setRuntimeSettingsUnconfirmed(unconfirmed);
+    };
+    if (sessionPermissions && selection.permissions?.requiresConfirmation === true) show(true);
+    const told = runtimeSettingsStatus.told(id, sessionKey, selection, { revision, sessionPermissions });
+    if (told === 'required') return;
+    const unconfirmed = runtimeSettingsStatus.version(id, sessionKey) !== undefined;
+    if (told === 'told') show(unconfirmed);
+    // Send stays paused until the computer resolves it.
+    else if (unconfirmed) {
+      setModelPickerError('Codex has not confirmed these settings. Refresh before sending a message.');
+      setModelPickerVisible(true);
     }
-    // A read with missing native settings is not proof that an interrupted
-    // permission change failed. Keep Send paused until the computer resolves it.
-    if (adapter?.capabilities.sessionPermissions && selection.permissions?.mode == null) {
-      if (runtimeSettingsStatus.version(adapter.connection.id, sessionKey) !== undefined) {
-        setModelPickerError('Codex has not confirmed these settings. Refresh before sending a message.');
-        setModelPickerVisible(true);
-      }
-      return;
-    }
-    runtimeSettingsStatus.confirm(adapter.connection.id, sessionKey, revision, selection.permissions?.requiresConfirmation === false);
-    const unconfirmed = runtimeSettingsStatus.version(adapter.connection.id, sessionKey) !== undefined;
-    runtimeSettingsUnconfirmedRef.current = unconfirmed;
-    setRuntimeSettingsUnconfirmed(unconfirmed);
   }, [adapter, sessionKey]);
 
   const hydrateRuntimeSettings = useCallback((selection: ModelSelectionState, revision?: number) => {
