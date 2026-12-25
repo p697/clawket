@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { PendingImage } from '../types/chat';
+import { closeSend } from './send-ledger';
 import {
   createQueuedMessageId,
+  createSendNonce,
   enqueueMessage,
   getMessageQueueStore,
   holdMessageQueue,
@@ -56,6 +58,7 @@ export function useChatMessageQueue({ connectionId, sessionKey, store }: Params)
       const createdAt = Date.now();
       const item: QueuedMessage = {
         id: createQueuedMessageId(createdAt),
+        nonce: createSendNonce(createdAt),
         text,
         images: [...images],
         createdAt,
@@ -66,6 +69,7 @@ export function useChatMessageQueue({ connectionId, sessionKey, store }: Params)
     },
     remove: (id) => {
       const item = resolvedStore.read(scopeRef.current).items.find((entry) => entry.id === id) ?? null;
+      if (item?.nonce) closeSend(scopeRef.current, item.nonce);
       if (item) resolvedStore.update(scopeRef.current, (current) => removeQueuedMessage(current, id));
       return item;
     },

@@ -1,4 +1,4 @@
-import { formatPreviewLine } from '../../mobile/src/utils/message-display';
+import { formatPreviewLine } from '@clawket/inbox';
 import { quotedMessage } from '../../mobile/src/chat/messageQuote';
 import { numberedLabel, recipientLabels } from '../../mobile/src/chat/recipientLabels';
 import { requestKind } from '../../mobile/src/chat/inbox-status';

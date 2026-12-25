@@ -3,6 +3,7 @@ function trimEnv(value: string | undefined | null): string {
 }
 
 type PublicEnv = Partial<Record<
+  | 'EXPO_PUBLIC_CLIENT'
   | 'EXPO_PUBLIC_DISCORD_INVITE_URL'
   | 'EXPO_PUBLIC_PRIVACY_POLICY_URL'
   | 'EXPO_PUBLIC_TERMS_OF_USE_URL'
@@ -25,6 +26,7 @@ type PublicEnv = Partial<Record<
 >> & Partial<NodeJS.ProcessEnv>;
 
 const STATIC_PUBLIC_ENV: PublicEnv = {
+  EXPO_PUBLIC_CLIENT: process.env.EXPO_PUBLIC_CLIENT,
   EXPO_PUBLIC_DISCORD_INVITE_URL: process.env.EXPO_PUBLIC_DISCORD_INVITE_URL,
   EXPO_PUBLIC_PRIVACY_POLICY_URL: process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL,
   EXPO_PUBLIC_TERMS_OF_USE_URL: process.env.EXPO_PUBLIC_TERMS_OF_USE_URL,
@@ -66,6 +68,11 @@ function resolveIntegrationEnabled(params: {
   const explicit = parseBooleanEnv(params.env[params.envFlagName]);
   if (explicit != null) return explicit;
   return params.values.some(Boolean);
+}
+
+/** The 4.0 interface, off in everything shipped before its release (docs/4.0/unified-architecture.md, section 21). */
+export function isClientEnabled(env: PublicEnv = STATIC_PUBLIC_ENV): boolean {
+  return readOptionalEnv('EXPO_PUBLIC_CLIENT', env) === '1';
 }
 
 export type PublicAppLinks = {

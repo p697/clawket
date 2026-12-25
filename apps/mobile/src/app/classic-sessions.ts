@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { StackActions } from '@react-navigation/native';
+import { forgetConversationSends } from '../chat/sendRecovery';
 import { getConnectionRuntime } from '../connection';
 import { resetSessionHistory } from '../connection/session-reset';
 import type { RootStackParamList } from '../navigation/root-stack';
@@ -90,6 +91,7 @@ export function useClassicSessions() {
     if (action === 'reset') await resetSessionHistory(adapter, row.agentId, row.key);
     if (action === 'delete') {
       await adapter.deleteSession?.(row.key);
+      forgetConversationSends(row.connectionId, row.key);
       await SessionPreferencesService.clearSession(row.connectionId, row.agentId, row.key);
     }
     await getConnectionRuntime().refreshRoster();

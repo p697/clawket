@@ -1,5 +1,5 @@
 import { conversationSource, isFreeConversation } from '../../utils/session-preview';
-import { formatSearchSnippet } from '../../utils/message-display';
+import { formatSearchSnippet } from '@clawket/inbox';
 import { numberedAgent, rosterAgentLabels } from '../../chat/rosterLabels';
 import { sessionProjectLabels } from '../../chat/projectLabels';
 import { literalMatches, type MatchExcerpt } from '../../chat/text-matches';

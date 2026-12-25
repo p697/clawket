@@ -1,0 +1,62 @@
+{
+  "about": "A Gateway page of Hermes: a skill named by its instruction, inputs as plain previews, a failed call.",
+  "messages": [
+    {
+      "id": "he-ask",
+      "role": "user",
+      "text": "Use the installed skill \"weather\" for this request. Read its instructions with skill_view before proceeding. Will it rain in Lyon?",
+      "timestampMs": 1793581200000
+    },
+    {
+      "id": "he-skill",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "skill_view",
+        "status": "success",
+        "callId": "h1",
+        "input": "{\"name\":\"weather\"}",
+        "output": "Weather skill"
+      },
+      "timestampMs": 1793581201000
+    },
+    {
+      "id": "he-curl",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "terminal",
+        "status": "error",
+        "callId": "h2",
+        "input": "curl https://weather.example.com/lyon",
+        "output": "Could not resolve host"
+      },
+      "timestampMs": 1793581203000
+    },
+    {
+      "id": "he-retry",
+      "role": "assistant",
+      "text": "The first address did not answer, trying another.",
+      "timestampMs": 1793581204000
+    },
+    {
+      "id": "he-curl-2",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "terminal",
+        "status": "success",
+        "callId": "h3",
+        "input": "curl https://weather.example.org/lyon",
+        "output": "Rain"
+      },
+      "timestampMs": 1793581206000
+    },
+    {
+      "id": "he-answer",
+      "role": "assistant",
+      "text": "<think>It will rain.</think>Yes, from noon on.",
+      "timestampMs": 1793581209000
+    }
+  ]
+}

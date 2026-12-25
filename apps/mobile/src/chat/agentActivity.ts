@@ -1,4 +1,4 @@
-import { sanitizeSilentPreviewText } from '../utils/message-display';
+import { sanitizeSilentPreviewText } from '@clawket/inbox';
 
 export type AgentActivityStatus = 'idle' | 'streaming' | 'tool_calling';
 
