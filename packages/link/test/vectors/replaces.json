@@ -1,0 +1,109 @@
+[
+  {
+    "agent": "openclaw",
+    "kind": "relay",
+    "value": "gateway-1",
+    "fp": "OUDudwBZhaGfKAp7Nh3IeQ"
+  },
+  {
+    "agent": "hermes",
+    "kind": "relay",
+    "value": "gateway-2",
+    "fp": "JRSipIZJ0An2T30n4s9EQQ"
+  },
+  {
+    "agent": "codex",
+    "kind": "relay",
+    "value": "gateway-3",
+    "fp": "6yCpy9r98kllxT_Dk8iRhA"
+  },
+  {
+    "agent": "claude-code",
+    "kind": "relay",
+    "value": "gateway-4",
+    "fp": "ZzRuKGqgN3xitLYh_rvrLw"
+  },
+  {
+    "agent": "pi",
+    "kind": "relay",
+    "value": "gateway-5",
+    "fp": "xWaoLM3yzXKM4scxTIt8KQ"
+  },
+  {
+    "agent": "deepseek-harness",
+    "kind": "relay",
+    "value": "gateway-6",
+    "fp": "noSzrDGUlqctGF9VL3dhdQ"
+  },
+  {
+    "agent": "hermes",
+    "kind": "direct",
+    "value": "example token of hermes",
+    "fp": "pVgYWYt86TxS7z6I8VxvJw"
+  },
+  {
+    "agent": "codex",
+    "kind": "direct",
+    "value": "example token of codex",
+    "fp": "yXTNK6zxVQpP3cCWbRYgrA"
+  },
+  {
+    "agent": "claude-code",
+    "kind": "direct",
+    "value": "example token of claude-code",
+    "fp": "z7KIT8MmBIgDj-lcB3CWJw"
+  },
+  {
+    "agent": "pi",
+    "kind": "direct",
+    "value": "example token of pi",
+    "fp": "-NLeHgErAD8w2oXS0AaWhQ"
+  },
+  {
+    "agent": "deepseek-harness",
+    "kind": "direct",
+    "value": "example token of deepseek-harness",
+    "fp": "_smG4N3rdUKFgswT733ZWg"
+  },
+  {
+    "agent": "codex",
+    "kind": "relay",
+    "value": "网关 1",
+    "fp": "pFPhWP9m-5iOeI7gNPg-Og"
+  },
+  {
+    "agent": "openclaw",
+    "kind": "direct",
+    "value": "chosen by a person",
+    "fp": null,
+    "why": "could be guessed from its hash"
+  },
+  {
+    "agent": "local-model",
+    "kind": "relay",
+    "value": "gateway-7",
+    "fp": null,
+    "why": "never covered"
+  },
+  {
+    "agent": "local-model",
+    "kind": "direct",
+    "value": "example",
+    "fp": null,
+    "why": "never covered"
+  },
+  {
+    "agent": "codex",
+    "kind": "relay",
+    "value": "",
+    "fp": null,
+    "why": "nothing to compare"
+  },
+  {
+    "agent": "co\ndex",
+    "kind": "relay",
+    "value": "gateway-3",
+    "fp": null,
+    "why": "no Agent id"
+  }
+]
