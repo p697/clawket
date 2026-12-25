@@ -17,6 +17,14 @@ export const PARTIAL_BYTES = 64 * MB;
 export const UNPACK_TIMES = 4;
 /** Bulk bytes are asked for in ranges of this size, so other messages pass in between. */
 export const RANGE_BYTES = 400_000;
+/** Why the room closes a socket. A hint like every other word outside the encryption: it never changes what is stored. */
+export const ROOM_CLOSE = {
+  stranger: 4001, // the proof does not fit the room
+  removed: 4003, // the computer dropped this device
+  limited: 4008,
+  replaced: 4011, // the same computer connected again
+  slow: 4012, // no proof, no recognition or no ping in time
+} as const;
 /** What a line gets before its device is recognised. */
 export const STRANGER = { bytes: 4 * KB, hellos: 3, ms: 10_000 } as const;
 /** Lines of devices a computer keeps: the recognised ones, and apart from them the rest. */

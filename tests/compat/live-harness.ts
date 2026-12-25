@@ -118,7 +118,7 @@ export class CompatWranglerDevProcess {
       cwd: this.cwd,
       env: process.env,
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    });
+    }) as ChildProcessByStdio<null, Readable, Readable>;
     // Only the child can tell us which port it bound. A different local
     // listener can answer a health probe on a previously free port.
     this.process.on('message', message => {
