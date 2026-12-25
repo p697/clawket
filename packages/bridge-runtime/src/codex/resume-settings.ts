@@ -162,24 +162,40 @@ async function scanRollout(handle: FileHandle, size: number, thread: Thread, unp
   return { kind: started && !continued ? 'absent' : 'unknown' };
 }
 
+export function codexHome(env?: NodeJS.ProcessEnv): string { return env?.CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex'); }
+
+/** Opens the file native reports for a conversation, only inside its own folders. Throws when it cannot or may not be read. */
+async function openRollout(thread: Pick<Thread, 'id' | 'path'>, env?: NodeJS.ProcessEnv): Promise<{ handle: FileHandle; packed: boolean }> {
+  const path = thread.path;
+  if (!path || !isAbsolute(path) || !ownsRollout(path, thread.id)) throw new Error('Not a file of this conversation');
+  const local = relative(await realpath(codexHome(env)), await realpath(dirname(path)));
+  if (isAbsolute(local) || local === '..' || local.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)
+    || !['sessions', 'archived_sessions'].includes(local.split(/[/\\]/)[0])) throw new Error('Outside the conversation folders');
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+  // Native compresses a conversation in place after about an idle week and still reports the plain name.
+  try { return { handle: await open(path, flags), packed: false }; } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return { handle: await open(`${path}.zst`, flags), packed: true };
+  }
+}
+
+/** How many bytes native has written to a conversation, unpacked. Undefined for one it split into several files, and when unsure. */
+export async function rolloutBytes(thread: Pick<Thread, 'id' | 'path'>, env?: NodeJS.ProcessEnv): Promise<number | undefined> {
+  if (!thread.path?.endsWith(`-${thread.id}.jsonl`)) return undefined;
+  const { handle, packed } = await openRollout(thread, env);
+  try {
+    const file = await handle.stat();
+    if (!file.isFile() || file.nlink !== 1) return undefined;
+    return packed ? await packedContentSize(handle, file.size) : file.size;
+  } finally { await handle.close(); }
+}
+
 /** Native resume omits persisted speed and anonymous permissions; never use an old Bridge cache. */
 export async function nativeResumeSpeed(thread: Thread, env?: NodeJS.ProcessEnv): Promise<ResumeSpeed> {
-  const path = thread.path;
-  if (!path || !isAbsolute(path) || !ownsRollout(path, thread.id)) return { kind: 'unknown' };
   let handle: FileHandle | undefined;
   try {
-    const home = await realpath(env?.CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex'));
-    const parent = await realpath(dirname(path));
-    const local = relative(home, parent);
-    if (isAbsolute(local) || local === '..' || local.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)
-      || !['sessions', 'archived_sessions'].includes(local.split(/[/\\]/)[0])) return { kind: 'unknown' };
-    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
-    let packed = false;
-    // Native compresses a conversation in place after about an idle week and still reports the plain name.
-    try { handle = await open(path, flags); } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      handle = await open(`${path}.zst`, flags); packed = true;
-    }
+    const rollout = await openRollout(thread, env), { packed } = rollout;
+    handle = rollout.handle;
     const before = await handle.stat();
     if (!before.isFile() || before.nlink !== 1 || before.size === 0) return { kind: 'unknown' };
     const unchanged = async () => {
