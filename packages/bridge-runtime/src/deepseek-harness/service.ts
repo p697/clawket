@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import type { ApprovalRequest, ModelSelectionState, SessionDescriptor, SessionHistory, SessionUpdate } from '@clawket/agent-protocol';
+import type { ApprovalRequest, ModelSelectionState, ProjectDescriptor, SessionDescriptor, SessionHistory, SessionUpdate } from '@clawket/agent-protocol';
 import { DeliveredArtifacts } from '../delivered-artifacts.js';
 import { InteractionAttention } from '../interaction-attention.js';
 import { readPromptIdentity, recordedPromptStatus } from '../prompt-status.js';
@@ -741,6 +741,48 @@ export class DshService extends EventEmitter {
       open.options = await this.setOption(acp, open, 'model', dshModelValue(this.usable(open), model, provider));
       return { ...dshSelection(this.usable(open)), ok: true, scope: 'session' };
     } finally { if (!open.run) this.scheduleClose(open); }
+  }
+
+  // From here to `prepareModel`: called by the 4.0 engine, by no 3.x Bridge (docs/rules/claude-pi-deepseek.md, Hooks for the 4.0 engine).
+
+  /** The dsh conversation behind a session key. Undefined before its first message. */
+  nativeRef(key: string): { nativeId: string; cwd: string } | undefined {
+    const nativeId = this.nativeOf(key), cwd = this.cwdOf(key);
+    return nativeId && cwd ? { nativeId, cwd } : undefined;
+  }
+
+  /** Makes a folder the user chose usable as `projectId` in `sessions.create`. */
+  async addProject(path: string): Promise<ProjectDescriptor> {
+    const project = await this.catalog.addProject(path);
+    if (!project.available) throw new DshFault('The selected folder no longer exists on the computer');
+    return project;
+  }
+
+  /**
+   * Sets the model and thinking level of the next message. A conversation without
+   * messages keeps them until dsh creates it; any other one is changed at once, as
+   * `models.select` does. `level: null` forgets a level chosen before the first
+   * message; dsh cannot unset one later.
+   */
+  prepareModel(key: string, { model, provider, level }: { model?: string; provider?: string; level?: string | null }): Promise<void> {
+    return this.updateAdmission.request(() => this.serial(async () => {
+      if (!this.catalog.has(key) && !this.store.record(key)) await this.catalog.discover();
+      const record = this.recordFor(key);
+      if (model !== undefined) await this.selectModel({ sessionKey: key, model, provider });
+      if (level !== undefined) await this.selectEffort(record, level);
+    }));
+  }
+  private async selectEffort(record: DshRecord, effort: string | null): Promise<void> {
+    const open = record.nativeId && effort ? await this.ensureOpen(record) : undefined;
+    try {
+      if (open?.run) throw new DshFault('Wait for DeepSeek Harness to finish before changing models');
+      const { levels, current } = dshEffortLevels(open ? open.options : this.usableCatalog());
+      if (effort && !levels.includes(effort as never)) throw new DshFault('This thinking level is not available for this DeepSeek Harness model');
+      if (open && effort && current !== effort) open.options = await this.setOption(await this.connection(), open, 'reasoning_effort', effort);
+    } finally { if (open && !open.run) this.scheduleClose(open); }
+    if (record.nativeId && !effort) return;
+    record.effort = effort ?? undefined;
+    this.store.save();
   }
 
   private async history(key: string, cursor: unknown): Promise<SessionHistory> {

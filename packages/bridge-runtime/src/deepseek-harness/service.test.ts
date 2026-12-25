@@ -395,6 +395,98 @@ describe('DshService', () => {
     });
   });
 
+  describe('hooks for the 4.0 engine', () => {
+    /** A dsh that keeps what is set per conversation. */
+    const harness = () => {
+      const chosen = new Map<string, Record<string, string>>();
+      const options = (id: string) => ({ configOptions: OPTIONS.map(option => ({ ...option, currentValue: chosen.get(id)?.[option.id] ?? option.currentValue })) });
+      const made = service((method, params) => {
+        const id = String(params.sessionId);
+        if (method === 'session/new') return { sessionId: 'new-1', ...options('new-1') };
+        if (method === 'session/set_config_option') chosen.set(id, { ...chosen.get(id), [String(params.configId)]: String(params.value) });
+        if (method === 'session/resume' || method === 'session/set_config_option') return options(id);
+        return method === 'session/prompt' ? { stopReason: 'end_turn' } : {};
+      });
+      made.instance.store.catalog = OPTIONS;
+      made.instance.store.catalogSignIn = { key: true, account: false };
+      return { ...made, chosen, methods: () => made.fake.calls.map(call => call.method),
+        send: async (sessionKey: string) => {
+          made.updates.length = 0;
+          await made.instance.request(req('chat.send', { sessionKey, text: 'hi', idempotencyKey: `k-${Math.random()}` }));
+          await until(() => made.updates.some(update => update.type === 'run_finished'));
+        } };
+    };
+    const PRO = '["deepseek-official","deepseek-v4-pro"]';
+
+    it('names the native conversation only once there is one', async () => {
+      const { instance, send } = harness();
+      expect(instance.nativeRef('desk-1')).toBeUndefined();
+      await instance.request(req('sessions.list'));
+      expect(instance.nativeRef('desk-1')).toEqual({ nativeId: 'desk-1', cwd: project });
+      const { key, project: chats } = await instance.request(req('sessions.create')) as { key: string; project: { path: string } };
+      expect(instance.nativeRef(key)).toBeUndefined();
+      await send(key);
+      expect(instance.nativeRef(key)).toEqual({ nativeId: 'new-1', cwd: chats.path });
+      await instance.stop();
+    });
+
+    it('starts a conversation in a folder the user chose, and refuses one that is gone', async () => {
+      const { instance } = harness();
+      const folder = join(project, 'chosen');
+      mkdirSync(folder);
+      const { id } = await instance.addProject(folder);
+      expect(await instance.request(req('sessions.create', { projectId: id }))).toMatchObject({ project: { id, name: 'chosen', available: true } });
+      await expect(instance.addProject(join(project, 'missing'))).rejects.toThrow(/no longer exists/);
+      await expect(instance.addProject('relative')).rejects.toThrow(/Invalid/);
+      await instance.stop();
+    });
+
+    it('keeps the choice for a conversation without messages until dsh creates it', async () => {
+      const { instance, chosen, methods, send } = harness();
+      const { key } = await instance.request(req('sessions.create')) as { key: string };
+      await instance.prepareModel(key, { model: 'deepseek-v4-pro', provider: 'deepseek-official', level: 'max' });
+      expect(methods()).toEqual([]);
+      expect(await instance.request(req('models.list', { sessionKey: key }))).toMatchObject({ currentModel: 'deepseek-v4-pro', thinkingLevel: 'max' });
+      await send(key);
+      expect(chosen.get('new-1')).toEqual({ model: PRO, reasoning_effort: 'max' });
+
+      const { key: plain } = await instance.request(req('sessions.create')) as { key: string };
+      await instance.prepareModel(plain, { level: 'max' });
+      await instance.prepareModel(plain, { level: null });
+      expect(await instance.request(req('models.list', { sessionKey: plain }))).toMatchObject({ currentModel: 'deepseek-v4-flash', thinkingLevel: 'high' });
+      await instance.stop();
+    });
+
+    it('changes a conversation that exists before the message, opening it once', async () => {
+      const { instance, chosen, methods, send } = harness();
+      await instance.prepareModel('desk-1', { model: 'deepseek-v4-pro', level: 'low' });
+      expect(chosen.get('desk-1')).toEqual({ model: PRO, reasoning_effort: 'low' });
+      await send('desk-1');
+      expect(methods().slice(0, 5)).toEqual(['initialize', 'session/resume', 'session/set_config_option', 'session/set_config_option', 'session/prompt']);
+      await until(() => methods().includes('session/close'));
+      expect(await instance.request(req('models.list', { sessionKey: 'desk-1' }))).toMatchObject({ thinkingLevel: 'low' });
+      await instance.prepareModel('desk-1', { level: null });
+      expect(methods().filter(method => method === 'session/resume')).toHaveLength(1);
+      await instance.stop();
+    });
+
+    it('refuses what dsh does not offer, a conversation another process holds and an unknown one', async () => {
+      const { instance, fake, chosen } = harness();
+      const { key } = await instance.request(req('sessions.create')) as { key: string };
+      for (const target of [key, 'desk-1']) {
+        await expect(instance.prepareModel(target, { model: 'unknown' })).rejects.toThrow(/model is not available/);
+        await expect(instance.prepareModel(target, { level: 'xhigh' })).rejects.toThrow(/thinking level is not available/);
+      }
+      expect(instance.store.record(key)).not.toHaveProperty('model');
+      expect(chosen.size).toBe(0);
+      await until(() => fake.calls.some(call => call.method === 'session/close'));
+      fake.hold('desk-1');
+      await expect(instance.prepareModel('desk-1', { level: 'max' })).rejects.toThrow(/open in DeepSeek Harness on the computer/);
+      await expect(instance.prepareModel('missing', { level: 'max' })).rejects.toThrow(/Unknown DeepSeek Harness conversation/);
+      await instance.stop();
+    });
+  });
+
   it('turns provider failures into fixed messages', () => {
     expect(dshPromptFailure(new Error('401 Unauthorized: invalid api key'))).toMatch(/sign-in/);
     expect(dshPromptFailure(new Error('stack trace with secrets'))).toBe('DeepSeek Harness could not finish this reply. Check the computer, then send again.');

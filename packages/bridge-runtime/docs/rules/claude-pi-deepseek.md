@@ -45,3 +45,12 @@ Claude device discovery supplements native session directories with bounded, rea
 Claude metadata commits must flush the writable exclusive-create handle before atomic rename; reopening it read-only fails `fsync` on Windows. Preserve the old index on write/flush failure. Cross-platform IPC tests use Windows named pipes and platform-native path comparisons.
 
 Claude service project scope uses `realpathSync.native` to match the catalog’s asynchronous native realpath; Windows 8.3 and full paths must not create different scope/cwd identities on restart.
+
+## Hooks for the 4.0 engine
+
+`@clawket/bridge-runtime/engine` exports these; no 3.x Bridge calls them.
+
+- `PiRpc.pid` is the running child, so a search for another Pi on the same session file can leave it out.
+- `DshService.nativeRef(key)` names the dsh conversation and its folder, and is undefined before the first message.
+- `DshService.addProject(path)` makes a folder the user chose usable as `projectId` in `sessions.create` and refuses one that is gone. It stays in memory; dsh's own list of folders is not written.
+- `DshService.prepareModel(key, choice)` sets the model and thinking level of the next message. Before the first message it only stores them, so no empty conversation appears in dsh. Later it changes the conversation at once like `models.select`, with the same sign-in rules (`src/deepseek-harness/sign-in.ts`), and refuses a level the model does not offer.
