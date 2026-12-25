@@ -1,4 +1,4 @@
-import { innerKey, Refused, splitInner, type Route, type Say, type Text } from '@clawket/inbox';
+import { innerKey, Refused, splitInner, type Outgoing, type Route, type Say, type Text } from '@clawket/inbox';
 import type { Accepted } from './accepted';
 import type { Attachment, Evidence, Holding, Outbound } from './backend';
 import { gone, type Found, type List } from './list';
@@ -8,16 +8,32 @@ import type { Runs } from './runs';
 import { sees, type Viewer } from './scope';
 import type { Shelf } from './shelf';
 import type { Message, Queue, Settled } from './store/queue';
+import { notSent } from './store/receipts';
 import type { State } from './store/state';
 
 /** A message with its sender. */
 export type Letter = Message & { at: number };
 /** Which way a message takes where the route is this. `wait`: none now. Throws where it must not go. */
 export type Way = (route: Route) => 'send' | 'steer' | 'official' | 'wait' | 'quit';
+interface Handing {
+  way: Way;
+  mark(): void;
+  /** It has to wait, and nothing has been marked. Comes before the next message of the conversation is looked at. */
+  wait?(): void;
+}
+/** A message on its way, its checks included. */
+interface Turn {
+  /** Its checks are over: the Agent is being called, or it has ended without that. */
+  checked: Promise<void>;
+  over: Promise<void>;
+}
 
+/** Reading its files. */
+const LOAD_LIMIT = 15_000;
 /** Asking who holds a conversation. After that nobody knows. */
 const STAND_LIMIT = 8_000;
-/** A message waits this long for the one before it, so that it finds the conversation as that one leaves it. */
+const QUIT_LIMIT = 20_000;
+/** A message waits this long for the Agent to take the one before it, so that it finds the conversation as that one leaves it. */
 const TURN_LIMIT = 10_000;
 /** After this time nobody can tell whether the Agent has the message. */
 const SEND_LIMIT = 120_000;
@@ -41,22 +57,29 @@ interface PostParts {
 
 /** The one way a user's text takes to an Agent. The callers bring it a receipt. */
 export class Post {
-  private readonly turns = new Map<string, Promise<unknown>>();
+  private readonly turns = new Map<string, Turn>();
 
   constructor(private readonly parts: PostParts) {}
 
-  /** One after the other in each conversation, in the order in which they came. */
-  async inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
+  /**
+   * One after the other in each conversation, in the order in which they came. The checks of the one before have no
+   * limit here, because each has its own: nothing else shows yet that it is on its way.
+   */
+  private async inTurn<T>(key: string, work: (passed: () => void) => Promise<T>): Promise<T> {
     const before = this.turns.get(key);
+    let passed = () => {};
+    const checked = new Promise<void>((resolve) => (passed = resolve));
     const mine = (async () => {
-      if (before) await inTime(TURN_LIMIT, before).catch(() => {});
-      return work();
+      await before?.checked;
+      if (before) await inTime(TURN_LIMIT, before.over).catch(() => {});
+      return work(passed);
     })();
-    this.turns.set(key, mine);
+    const turn = { checked, over: mine.then(passed, passed) };
+    this.turns.set(key, turn);
     try {
       return await mine;
     } finally {
-      if (this.turns.get(key) === mine) this.turns.delete(key);
+      if (this.turns.get(key) === turn) this.turns.delete(key);
     }
   }
 
@@ -68,23 +91,36 @@ export class Post {
   /** Resolves when no message is on its way, or after a while. */
   async settled(key: string): Promise<void> {
     const last = this.turns.get(key);
-    if (last) await inTime(TURN_LIMIT, last).catch(() => {});
+    if (last) await inTime(TURN_LIMIT, last.over).catch(() => {});
   }
 
-  /**
-   * Checks everything again, marks the receipt and hands the message over. Undefined: it has to wait, and nothing
-   * has been marked. Between the last check and the Agent nothing else can happen.
-   */
-  async hand(key: string, from: Viewer, letter: Letter, way: Way, mark: () => void): Promise<Settled | undefined> {
-    const { list, routes, shelf } = this.parts;
-    const files = await Promise.all((letter.files ?? []).map((file) => shelf.load(file)));
+  /** Hands a message over when its turn has come. Undefined: it has to wait. */
+  hand(key: string, from: Viewer, letter: Letter, { mark, wait, way }: Handing): Promise<Settled | undefined> {
+    return this.inTurn(key, async (passed) => {
+      const to = await this.check(key, from, letter, way, () => {
+        mark();
+        passed();
+      });
+      if (!to) wait?.();
+      return to;
+    });
+  }
+
+  /** Checks everything again, marks the receipt and calls the Agent. Between the last check and that nothing else can happen. */
+  private async check(key: string, from: Viewer, letter: Letter, way: Way, mark: () => void): Promise<Settled | undefined> {
+    const { queue, routes } = this.parts;
+    const files = await this.load(letter.files);
     for (let hasQuit = false; ; hasQuit = true) {
-      const holding = await this.stand(key);
-      const found = list.find(key);
-      if (!found || !sees(from, { agent: found.lane.backend.agent, folder: found.row.folder })) throw gone();
+      const listed = this.find(key, from);
+      const hasToWait = routes.isTaken(key) || queue.isBehind(key, letter.nonce);
+      // Nobody has to ask the Agent for this, and some accounts suffer from every question.
+      if (hasToWait && routes.of(from, listed).how === 'wait') return undefined;
+      const holding = await this.stand(listed);
+      const found = this.find(key, from);
       const route = routes.of(from, found, holding);
       const to = way(route);
-      if (to === 'wait') return undefined;
+      // The order in the conversation is the order of sending: nothing overtakes a message that waits.
+      if (to === 'wait' || ((to === 'send' || to === 'official') && queue.isBehind(key, letter.nonce))) return undefined;
       if (to !== 'quit') {
         if (files.length > 0 && route.textOnly) throw new Refused(route.textOnly as Say);
         return this.dispatch(found, letter, files, to, mark);
@@ -95,18 +131,35 @@ export class Post {
     }
   }
 
-  private async stand(key: string): Promise<Holding> {
+  /** What the sender may not see does not exist for it, also when that has only just changed. */
+  private find(key: string, from: Viewer): Found {
     const found = this.parts.list.find(key);
-    if (!found) throw gone();
-    const { backend } = found.lane;
+    if (!found || !sees(from, { agent: found.lane.backend.agent, folder: found.row.folder })) throw gone();
+    return found;
+  }
+
+  private async load(files: readonly Outgoing[] = []): Promise<Attachment[]> {
+    try {
+      return await inTime(LOAD_LIMIT, Promise.all(files.map((file) => this.parts.shelf.load(file))));
+    } catch (error) {
+      throw notSent(error);
+    }
+  }
+
+  /** Who holds it now. The list and the page go by that as well, until a newer list says something else. */
+  private async stand({ key, lane, row, session }: Found): Promise<Holding> {
+    const { backend } = lane;
     // Its route says why not. Nobody asks an Agent that is not there.
-    if (backend.seat.state !== 'ready' || this.parts.routes.isClosing) return found.row.holding;
-    return inTime(STAND_LIMIT, backend.stand(found.session)).catch((): Holding => ({ holder: 'unknown' }));
+    if (backend.seat.state !== 'ready' || this.parts.routes.isClosing) return row.holding;
+    const holding = await inTime(STAND_LIMIT, backend.stand(session)).catch(() => undefined);
+    if (!holding) return { holder: 'unknown' };
+    if (lane.hold(session, holding)) this.parts.changed(key);
+    return holding;
   }
 
   private async quit({ lane: { backend }, session }: Found, app: Text): Promise<void> {
     if (!backend.quit) throw new Refused({ say: 'error.unsupported' });
-    const end = await inTime(TURN_LIMIT * 2, backend.quit(session)).catch(() => 'stayed' as const);
+    const end = await inTime(QUIT_LIMIT, backend.quit(session)).catch(() => 'stayed' as const);
     if (end !== 'gone') throw new Refused({ say: end === 'busy' ? 'error.appBusy' : 'error.appStayed', with: { app } });
   }
 

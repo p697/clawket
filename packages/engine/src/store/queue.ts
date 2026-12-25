@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { Refused, isSay, type Delivered, type Outgoing, type Text } from '@clawket/inbox';
 import { VersionedFile, isJson, type Json, type Trouble } from './files';
-import { deliveredTo, handled, notSaved, uncertain, type Id, type Receipts } from './receipts';
+import { deliveredTo, handled, NotNow, notSent, uncertain, type Id, type Receipts } from './receipts';
 
 /** A message as it was sent, with everything its delivery needs. */
 export interface Entry extends Id {
@@ -24,9 +24,6 @@ export type Message = Omit<Entry, 'at' | 'forgotten'>;
 export type QueueState = 'waiting' | 'sending' | 'held';
 /** What a delivery ends with. */
 export type Settled = Exclude<Delivered, 'waiting'>;
-
-/** Something came up between the choice of a message and its last check. It waits on, and nothing is held. */
-export class NotNow extends Error {}
 
 interface Line {
   queue: Entry[];
@@ -113,6 +110,15 @@ export class Queue {
   next(key: string): Entry | undefined {
     const { queue } = this.line(key);
     return queue.some((entry) => this.state(entry) === 'sending') ? undefined : queue.find((entry) => this.state(entry) === 'waiting');
+  }
+
+  /** Another message that has not gone out yet stands before this one, so this one lines up behind it. */
+  isBehind(key: string, nonce: string): boolean {
+    for (const entry of this.line(key).queue) {
+      if (entry.nonce === nonce) return false;
+      if (entry.held === undefined && this.receipts.get(entry)?.state !== 'started') return true;
+    }
+    return false;
   }
 
   /** Deliveries that a restart cut off. The Agent's own records or `unsure` settle them. */
@@ -276,7 +282,7 @@ export class Queue {
       this.receipts.queued(entry, key);
     } catch (error) {
       this.update(key, before);
-      throw error instanceof Refused ? error : notSaved(error);
+      throw notSent(error);
     }
   }
 

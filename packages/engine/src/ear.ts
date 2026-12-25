@@ -5,6 +5,7 @@ import type { Backend, BackendEvent, RunUpdate } from './backend';
 import type { Convs } from './conv';
 import type { Deliver } from './deliver';
 import type { List } from './list';
+import type { Aside } from './patience';
 import type { Rounds } from './rounds';
 import type { Runs } from './runs';
 import type { Queue } from './store/queue';
@@ -20,6 +21,7 @@ interface EarParts {
   rounds: Rounds;
   queue: Queue;
   state: State;
+  aside: Aside;
 }
 
 /** What the Agents tell by themselves, and what it changes. */
@@ -94,7 +96,7 @@ export class Ear {
     if (hadAsks) this.parts.convs.way(key, true);
     const item = this.parts.list.publish(key);
     if (item) this.parts.audience.tell(key, { t: 'done', key, state: item.state, line: item.line });
-    void this.parts.convs.end(key, run?.words ?? '');
+    this.parts.aside('conv', this.parts.convs.end(key, run?.words ?? ''));
     this.parts.rounds.refreshSoon(agent);
   }
 

@@ -28,6 +28,28 @@ function read(viewer: Viewer, nonce: string, { files, skill, text }: Pick<Params
   };
 }
 
+/** Which way a message goes that a page has just sent. `Post` sees to it that it overtakes none. */
+function wayOf({ agree, as }: Pick<Params<'send'>, 'agree' | 'as'>, { files }: Letter): Way {
+  return (route) => {
+    switch (route.how) {
+      case 'no':
+        throw refusal(route);
+      case 'handover':
+        if (route.cost === 'quit' && agree === 'quit') return 'quit';
+        throw refusal(route);
+      case 'official':
+        return 'official';
+      case 'steer':
+        return as === 'steer' && !files?.length ? 'steer' : 'wait';
+      case 'wait':
+        return 'wait';
+      default:
+        if (as === 'steer') throw new Refused({ say: 'error.justFinished' });
+        return 'send';
+    }
+  };
+}
+
 interface SendParts {
   list: List;
   runs: Runs;
@@ -43,20 +65,17 @@ export class Send {
   constructor(private readonly parts: SendParts) {}
 
   async send(viewer: Viewer, params: Params<'send'>): Promise<Result<'send'>> {
-    const { post, queue, receipts } = this.parts;
+    const { post, receipts } = this.parts;
     const { key } = this.parts.list.open(viewer, params.key);
     const id = idOf(viewer, params.nonce);
     const letter = read(viewer, id.nonce, params);
     const was = receipts.get(id)?.state;
     const sent = await receipts.once<Result<'send'>>(id, {
       key,
-      work: (mark) => post.inTurn(key, async () => {
-        const to = await post.hand(key, viewer, letter, this.wayOf(key, params, letter), mark);
-        if (to) return { to };
-        queue.add(key, letter);
-        this.parts.changed(key);
-        return { to: 'waiting' };
-      }),
+      work: async (mark) => {
+        const wait = () => this.wait(key, letter);
+        return { to: (await post.hand(key, viewer, letter, { way: wayOf(params, letter), mark, wait })) ?? 'waiting' };
+      },
       answer: (to) => ({ to, ...(to === 'unsure' ? { received: true as const } : {}) }),
       proof: async () => {
         const found = await post.evidence({ key, agent: this.agentOf(key) }, id.nonce);
@@ -71,27 +90,9 @@ export class Send {
     return this.parts.list.find(key)?.lane.backend.agent ?? '';
   }
 
-  /** The order in the conversation is the order of sending: nothing overtakes a message that waits. */
-  private wayOf(key: string, { agree, as }: Pick<Params<'send'>, 'agree' | 'as'>, letter: Letter): Way {
-    const { queue } = this.parts;
-    return (route) => {
-      switch (route.how) {
-        case 'no':
-          throw refusal(route);
-        case 'handover':
-          if (route.cost === 'quit' && agree === 'quit') return 'quit';
-          throw refusal(route);
-        case 'official':
-          return 'official';
-        case 'steer':
-          return as === 'steer' && !letter.files?.length ? 'steer' : 'wait';
-        case 'wait':
-          return 'wait';
-        default:
-          if (as === 'steer') throw new Refused({ say: 'error.justFinished' });
-          return queue.next(key) ? 'wait' : 'send';
-      }
-    };
+  private wait(key: string, letter: Letter, held?: Say): void {
+    this.parts.queue.add(key, { ...letter, ...(held ? { held } : {}) });
+    this.parts.changed(key);
   }
 
   /** Nobody can tell whether it arrived. */
@@ -135,18 +136,14 @@ export class Send {
 
   /** The conversation exists, so a refusal keeps the text there instead of in the page. */
   private async first(key: string, viewer: Viewer, letter: Letter, mark: () => void): Promise<Result<'create'>> {
-    const { post, queue } = this.parts;
-    let held: Say | undefined;
     try {
-      const to = await post.inTurn(key, () => post.hand(key, viewer, letter, this.wayOf(key, {}, letter), mark));
-      if (to) return { key, to };
+      const wait = () => this.wait(key, letter);
+      return { key, to: (await this.parts.post.hand(key, viewer, letter, { way: wayOf({}, letter), mark, wait })) ?? 'waiting' };
     } catch (error) {
       if (!(error instanceof Refused) || error.why.say === 'error.uncertain') throw error;
-      held = error.why;
+      this.wait(key, letter, error.why);
+      return { key, to: 'waiting' };
     }
-    queue.add(key, { ...letter, ...(held ? { held } : {}) });
-    this.parts.changed(key);
-    return { key, to: 'waiting' };
   }
 
   /** A folder of a known project or an assistant, within the scope of the device. */

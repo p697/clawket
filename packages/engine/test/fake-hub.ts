@@ -54,6 +54,18 @@ export interface FakeHub {
   crash(): void;
 }
 
+export const SHELF: HubOptions['shelf'] = {
+  desk: () => ({ path: () => undefined, put: () => undefined, prs: () => [], mentions: () => ({ files: [], prs: [] }) }),
+  carried: () => undefined,
+  shown: (_, { mime, name }) => ({ name, image: mime.startsWith('image/') }),
+  load: async (file) => {
+    if ('upload' in file && file.upload === 'gone') throw new Refused({ say: 'error.uploadGone' });
+    return { name: file.name, mime: file.mime, data: new Uint8Array(1) };
+  },
+};
+/** As a disk answers that has a fault. */
+export const broken = () => Promise.reject(Object.assign(new Error('Something private'), { code: 'EIO' }));
+
 const open: FakeHub[] = [];
 afterEach(() => {
   for (const one of open.splice(0)) one.crash();
@@ -70,15 +82,7 @@ export async function startHub(backends: FakeBackend[], more: Partial<HubOptions
   const logged: unknown[] = [];
   const hub = new Hub({
     state, receipts, queue, backends,
-    shelf: {
-      desk: () => ({ path: () => undefined, put: () => undefined, prs: () => [], mentions: () => ({ files: [], prs: [] }) }),
-      carried: () => undefined,
-      shown: (_, { mime, name }) => ({ name, image: mime.startsWith('image/') }),
-      load: async (file) => {
-        if ('upload' in file && file.upload === 'gone') throw new Refused({ say: 'error.uploadGone' });
-        return { name: file.name, mime: file.mime, data: new Uint8Array(1) };
-      },
-    },
+    shelf: SHELF,
     places: { of: (folder) => ({ id: `project-${basename(folder)}`, name: basename(folder), path: folder, root: folder }) },
     device: (id) => devices.get(id),
     host: () => ({ name: 'Computer', version: '1.0.0', devices: [], can: {} }),

@@ -6,6 +6,7 @@ import type { Convs } from './conv';
 import type { Deliver } from './deliver';
 import type { List } from './list';
 import type { Pages, Source } from './pages';
+import type { Aside } from './patience';
 import type { Runs } from './runs';
 import type { State } from './store/state';
 
@@ -32,6 +33,7 @@ interface RoundsParts {
   isKeen(): boolean;
   /** `Hub.turns`. */
   turns(): number;
+  aside: Aside;
 }
 
 /** Everything the engine does without being asked. It reads files and memory, and contacts nobody. */
@@ -60,7 +62,7 @@ export class Rounds {
     convs.follow();
     const every = isFront ? EVERY.front : isKeen() ? EVERY.keen : EVERY.else;
     if (now - this.readAt < every) return;
-    void this.refresh().then(() => (isFront ? pages.ahead(this.wanted()) : undefined));
+    this.parts.aside('pass', this.refresh().then(() => (isFront ? pages.ahead(this.wanted()) : undefined)));
   }
 
   async refresh(agents: AgentId[] = this.parts.backends.map(({ agent }) => agent)): Promise<void> {
@@ -78,7 +80,7 @@ export class Rounds {
     this.soon.set(agent, setTimeout(() => {
       this.soon.delete(agent);
       const { readAt } = this;
-      void this.refresh([agent]);
+      this.parts.aside('pass', this.refresh([agent]));
       // The other Agents keep their time.
       this.readAt = readAt;
     }, SOON));
@@ -108,7 +110,7 @@ export class Rounds {
     this.lastUse = Date.now();
     if (!this.isAsleep) return;
     this.isAsleep = false;
-    void this.refresh();
+    this.parts.aside('pass', this.refresh());
   }
 
   stop(): void {

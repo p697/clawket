@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { Refused, type Sent } from '@clawket/inbox';
 import { describe, expect, it } from 'vitest';
 import { temporaryHome } from '../../test/home';
-import { MOST_QUEUED, NotNow, Queue, type Entry, type Message, type Settled } from './queue';
-import { Receipts, type Call } from './receipts';
+import { MOST_QUEUED, Queue, type Entry, type Message, type Settled } from './queue';
+import { NotNow, Receipts, type Call } from './receipts';
 
 const KEY = 'claude-code:a';
 const message = (text: string, more: Partial<Message> = {}): Message => ({ device: 'phone', nonce: nonceOf(text), text, ...more });
@@ -88,8 +88,8 @@ describe('the queue', () => {
   it('holds instead of trying forever when the checks themselves fail', async () => {
     const { queue } = engine();
     queue.add(KEY, message('one'));
-    await expect(queue.deliver(KEY, message('one'), async () => { throw new TypeError('a mistake of ours'); })).rejects.toThrow('mistake');
-    expect(queue.of(KEY).map(({ held }) => held)).toEqual([true]);
+    await expect(queue.deliver(KEY, message('one'), async () => { throw new TypeError('a mistake of ours'); })).rejects.toThrow('error.other');
+    expect(queue.of(KEY).map(({ held }) => held)).toEqual([{ say: 'error.other' }]);
   });
 
   it('lets a message wait on, and the others with it, when its last check says not now', async () => {

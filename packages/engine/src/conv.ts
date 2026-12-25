@@ -7,7 +7,7 @@ import { itemFor, type Client } from './clients';
 import type { Deliver } from './deliver';
 import type { Found, List } from './list';
 import type { Pages, Source } from './pages';
-import { inTime, NoAnswer } from './patience';
+import { inTime, NoAnswer, type Aside } from './patience';
 import type { Routes } from './route';
 import type { Runs } from './runs';
 import type { Viewer } from './scope';
@@ -37,6 +37,7 @@ interface ConvParts {
   /** The clock of this source, which always moves on. */
   tick(): number;
   sent(key: string, nonce: string, to: Delivered): void;
+  aside: Aside;
 }
 
 /** What a conversation shows to everybody. */
@@ -122,7 +123,7 @@ export class Convs {
     const cursor = page.cursor === undefined ? {} : { cursor: page.cursor };
     if (!isNewest) return { turns, ...cursor };
     const marked = accepted.mark(key, turns, !isRunning);
-    for (const { at: _, files: __, ...lost } of marked.lost) {
+    for (const lost of marked.lost) {
       queue.addUnsure(key, lost);
       sent(key, lost.nonce, 'unsure');
     }
@@ -194,7 +195,7 @@ export class Convs {
     if (this.due.has(key) || this.viewers(key).length === 0) return;
     this.due.set(key, setTimeout(() => {
       this.due.delete(key);
-      if (!this.ending.has(key)) void this.push(key);
+      if (!this.ending.has(key)) this.push(key);
     }, GATHER));
   }
 
@@ -222,14 +223,14 @@ export class Convs {
       // During a run of ours its events say more than its history.
       if ((live && !live.there) || routes.busy.has(key) || this.ending.has(key) || this.reading.has(key)) continue;
       const isOpened = this.opened.has(key);
-      if (!isOpened || !pages.isSettled(sourceOf(found)) || accepted.isWaiting(key)) void this.push(key, !isOpened);
+      if (!isOpened || !pages.isSettled(sourceOf(found)) || accepted.isWaiting(key)) this.push(key, !isOpened);
     }
   }
 
   /** Sends the conversation to those who look at it and do not have it like this. */
-  private async push(key: string, anew = false): Promise<void> {
-    const body = await this.latest(key, anew).catch(() => undefined);
-    if (body) this.show(key, body);
+  private push(key: string, anew = false): void {
+    // One that cannot be read is tried again with the next `follow`.
+    this.parts.aside('conv', this.latest(key, anew).catch(() => undefined).then((body) => body && this.show(key, body)));
   }
 
   private async latest(key: string, anew: boolean): Promise<Body | undefined> {
@@ -266,10 +267,15 @@ export class Convs {
     try {
       for (const [at, wait] of WRITTEN_AFTER.entries()) {
         await pause(wait);
-        const body = await this.latest(key, true).catch(() => undefined);
+        let isLost = false;
+        const body = await this.latest(key, true).catch((error) => {
+          isLost = error instanceof NoAnswer;
+          return undefined;
+        });
         const isWritten = !words || !!body?.turns.at(-1)?.reply.length || runs.get(key) !== undefined;
         if (body && (isWritten || at === WRITTEN_AFTER.length - 1)) this.show(key, body);
-        if (isWritten || this.viewers(key).length === 0 || this.isStopped) break;
+        // `follow` goes on with one that does not answer.
+        if (isWritten || isLost || this.viewers(key).length === 0 || this.isStopped) break;
       }
     } finally {
       this.ending.delete(key);

@@ -14,6 +14,8 @@ import { uncertain } from './store/receipts';
 const LIMIT = 30_000;
 const QUOTA_LIMIT = 15_000;
 const QUOTA_EVERY = 60_000;
+/** The contract, section 13: some accounts suffer from every contact. */
+const CHECK_EVERY = 5 * 60_000;
 const DAY = 86_400_000;
 
 interface SettingsParts {
@@ -40,6 +42,7 @@ const change = async <T>(work: Promise<T>): Promise<T> => {
 /** What can be set for a conversation, an Agent or the inbox, and what a page needs to offer it. */
 export class Settings {
   private readonly quotaAt = new Map<AgentId, number>();
+  private readonly checkedAt = new Map<AgentId, number>();
 
   constructor(private readonly parts: SettingsParts) {}
 
@@ -79,7 +82,11 @@ export class Settings {
   }
 
   async check(viewer: Viewer, { agent }: Params<'check'>): Promise<Result<'check'>> {
-    await this.backend(viewer, agent).check?.();
+    const backend = this.backend(viewer, agent);
+    if (backend.check && Date.now() - (this.checkedAt.get(agent) ?? 0) >= CHECK_EVERY) {
+      this.checkedAt.set(agent, Date.now());
+      await change(backend.check());
+    }
     this.parts.audience.hostChanged();
     return {};
   }

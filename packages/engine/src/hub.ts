@@ -12,7 +12,7 @@ import { Deliver } from './deliver';
 import { Ear } from './ear';
 import { List, type Places } from './list';
 import { Pages } from './pages';
-import { inTime, NoAnswer } from './patience';
+import { inTime, NoAnswer, type Aside } from './patience';
 import { Post } from './post';
 import { Rounds } from './rounds';
 import { Routes } from './route';
@@ -55,7 +55,12 @@ export interface Attached {
 const FIRST_LIST = 6_000;
 const LOOK_AGAIN = 50;
 
-const nameOf = (error: unknown): string => (error instanceof Refused ? error.why.say : error instanceof Error ? error.name : 'unknown');
+function nameOf(error: unknown): string {
+  if (error instanceof Refused) return error.cause === undefined ? error.why.say : `${error.why.say} (${nameOf(error.cause)})`;
+  if (!(error instanceof Error)) return 'unknown';
+  // Such as `EIO`, where the name is only `Error`.
+  return 'code' in error && typeof error.code === 'string' ? error.code : error.name;
+}
 
 type Handler<C extends Command> = (viewer: Viewer, params: Params<C>) => Result<C> | Promise<Result<C>>;
 type Handlers = { [C in Command]?: Handler<C> };
@@ -78,6 +83,9 @@ export class Hub {
   private readonly ear: Ear;
   private readonly settings: Settings;
   private readonly handlers: Handlers;
+  private readonly aside: Aside = (command, work) => {
+    work.catch((error) => this.options.log({ command, error: nameOf(error) }));
+  };
   /** Commands that are not answered yet. */
   private readonly open = new Set<Promise<unknown>>();
   private creating = 0;
@@ -86,7 +94,7 @@ export class Hub {
 
   constructor(private readonly options: HubOptions) {
     const { backends, device, host, isKeen, log, places, queue, receipts, shelf, state } = options;
-    const { accepted, clients } = this;
+    const { accepted, aside, clients } = this;
     const tick = () => this.tick();
     const changed = (key: string) => this.changed(key);
     const sent = (key: string, nonce: string, to: Delivered) => this.audience.tell(key, { t: 'sent', key, nonce, to });
@@ -109,15 +117,16 @@ export class Hub {
         this.deliver.look();
       },
       (agent, error) => log({ agent, command: 'list', error: nameOf(error) }),
+      aside,
     );
     const audience = this.audience = new Audience({ list, state, backends, clients, host, tick });
     const post = this.post = new Post({ list, runs, routes, accepted, queue, state, shelf, changed, free: (key) => this.deliver.free(key) });
     this.sending = new Send({ list, runs, routes, receipts, queue, post, changed });
-    const deliver = this.deliver = new Deliver({ list, routes, accepted, receipts, queue, state, post, device, changed, sent });
+    const deliver = this.deliver = new Deliver({ list, routes, accepted, receipts, queue, state, post, device, changed, sent, aside });
     const pages = this.pages = new Pages(() => this.convs.isBusy);
-    const convs = this.convs = new Convs({ list, runs, asks, routes, accepted, queue, deliver, pages, shelf, clients, tick, sent });
-    const rounds = this.rounds = new Rounds({ backends, clients, state, list, runs, asks, convs, deliver, pages, isKeen, turns: () => this.turns() });
-    this.ear = new Ear({ list, runs, asks, convs, deliver, audience, rounds, queue, state });
+    const convs = this.convs = new Convs({ list, runs, asks, routes, accepted, queue, deliver, pages, shelf, clients, tick, sent, aside });
+    const rounds = this.rounds = new Rounds({ backends, clients, state, list, runs, asks, convs, deliver, pages, isKeen, turns: () => this.turns(), aside });
+    this.ear = new Ear({ list, runs, asks, convs, deliver, audience, rounds, queue, state, aside });
     this.settings = new Settings({
       list, runs, routes, state, audience, refresh: (agent) => rounds.refreshSoon(agent),
       keepQuota: (agent, quota) => this.ear.keepQuota(agent, quota),
@@ -131,7 +140,7 @@ export class Hub {
     // What was there before Clawket is nobody's turn.
     if (state.now.since === 0) state.set({ since: Date.now() });
     this.rounds.start();
-    void this.deliver.recover();
+    this.aside('recover', this.deliver.recover());
     // One that does not start holds nobody back. Its seat says what is wrong.
     await Promise.all(backends.map(async (backend) => {
       try {
@@ -202,8 +211,9 @@ export class Hub {
     try {
       return await answer;
     } catch (error) {
-      if (error instanceof Refused) throw error;
+      if (error instanceof Refused && error.cause === undefined) throw error;
       this.options.log({ command: name, error: nameOf(error) });
+      if (error instanceof Refused) throw error;
       if (COMMANDS[name].who === 'read') throw new Refused({ say: error instanceof NoAnswer ? 'error.noAnswer' : 'error.other' });
       return unknownOutcome(name);
     } finally {

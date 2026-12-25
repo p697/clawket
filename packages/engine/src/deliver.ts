@@ -2,11 +2,12 @@ import { agentFace, Refused, splitInner, type Delivered, type Fate, type Text } 
 import type { RunUpdate } from './backend';
 import type { Accepted } from './accepted';
 import type { Found, List } from './list';
-import { refusal, type Post } from './post';
+import type { Aside } from './patience';
+import { refusal, type Post, type Way } from './post';
 import type { Routes } from './route';
 import { sees, type Viewer } from './scope';
-import { NotNow, type Entry, type Queue } from './store/queue';
-import { handled, type Id, type Receipts } from './store/receipts';
+import type { Entry, Queue } from './store/queue';
+import { handled, NotNow, type Id, type Receipts } from './store/receipts';
 import type { State } from './store/state';
 
 /**
@@ -38,6 +39,7 @@ interface DeliverParts {
   device(id: string): Viewer | undefined;
   changed(key: string): void;
   sent(key: string, nonce: string, to: Delivered): void;
+  aside: Aside;
 }
 
 const OWNER: Viewer = { id: ENGINE, name: '', owner: true, write: true, scope: 'all' };
@@ -74,8 +76,12 @@ export class Deliver {
     return entry;
   }
 
-  /** Sends the next message that waits, if it may go now. */
-  async pump(key: string, cause: Cause): Promise<void> {
+  private pump(key: string, cause: Cause): void {
+    this.parts.aside('deliver', this.sendNext(key, cause));
+  }
+
+  /** Sends the next message that waits, if it may go now. Rejects when it could not, for the log. */
+  private async sendNext(key: string, cause: Cause): Promise<void> {
     const { list, queue, routes } = this.parts;
     if (routes.busy.has(key) || this.pumping.has(key)) {
       if (cause !== 'free' || !this.missed.has(key)) this.missed.set(key, cause);
@@ -87,18 +93,17 @@ export class Deliver {
     const { backend } = found.lane;
     const route = routes.of(OWNER, found);
     const isFree = route.how === 'send' || (cause === 'release' && route.how === 'official');
-    if (!isFree) {
-      const isOver = route.how === 'handover' || (route.how === 'no' && !PASSES.has(sayOf(route.why)));
-      if (isOver) this.hold(key, refusal(route).why);
-      return;
-    }
-    if (cause === 'free' && !backend.sendsWhenFree) return this.hold(key);
+    const isOver = route.how === 'handover' || (route.how === 'no' && !PASSES.has(sayOf(route.why)));
+    if (!isFree && !isOver) return;
+    if (cause === 'free' && !backend.sendsWhenFree) return this.hold(key, isOver ? refusal(route).why : undefined);
+    // The list that says it is over can be old. `Post` asks anew, and only that refuses the message.
     this.pumping.add(key);
     try {
       await this.deliver(found, entry, cause);
     } catch (error) {
+      if (error instanceof NotNow) return;
       if (error instanceof Refused) this.fail(key, error.why);
-      else if (!(error instanceof NotNow)) throw error;
+      throw error;
     } finally {
       this.pumping.delete(key);
       this.parts.changed(key);
@@ -111,12 +116,12 @@ export class Deliver {
     const cause = this.missed.get(key);
     if (this.parts.routes.busy.has(key) || this.pumping.has(key)) return;
     this.missed.delete(key);
-    if (cause) void this.pump(key, cause);
+    if (cause) this.pump(key, cause);
   }
 
   /** Looks after everything that waits, such as after a new list. */
   look(): void {
-    for (const key of this.parts.queue.waiting()) void this.pump(key, 'free');
+    for (const key of this.parts.queue.waiting()) this.pump(key, 'free');
   }
 
   private async deliver(found: Found, entry: Entry, cause: Cause): Promise<void> {
@@ -127,17 +132,18 @@ export class Deliver {
       this.hold(key, { say: this.parts.device(entry.device) ? 'error.viewOnly' : 'error.notPaired' });
       return;
     }
-    const to = await queue.deliver(key, entry, (now, mark) => post.inTurn(key, async () => {
-      const done = await post.hand(key, sender, now, (route) => {
-        if (route.how === 'send') return 'send';
-        if (route.how === 'official' && cause === 'release') return 'official';
-        if (route.how === 'no' && PASSES.has(sayOf(route.why))) return 'wait';
-        if (route.how === 'no' || route.how === 'handover') throw refusal(route);
-        return 'wait';
-      }, mark);
+    const way: Way = (route) => {
+      if (route.how === 'send') return 'send';
+      if (route.how === 'official' && cause === 'release') return 'official';
+      if (route.how === 'no' && PASSES.has(sayOf(route.why))) return 'wait';
+      if (route.how === 'no' || route.how === 'handover') throw refusal(route);
+      return 'wait';
+    };
+    const to = await queue.deliver(key, entry, async (now, mark) => {
+      const done = await post.hand(key, sender, now, { way, mark });
       if (!done) throw new NotNow();
       return done;
-    }));
+    });
     this.approved.delete(entry.nonce);
     this.parts.sent(key, entry.nonce, to);
   }
@@ -154,16 +160,19 @@ export class Deliver {
     state.set({ failed: { ...state.now.failed, [key]: { at: Date.now(), line } } });
   }
 
-  /** The user lets one message go. Refused before anything changes where it could not go at all. */
+  /**
+   * The user lets one message go. Refused before anything changes where the hub knows by itself that it could not go.
+   * Who holds the conversation may be another one by now, so `Post` asks, and a message it refuses is held again.
+   */
   release(viewer: Viewer, key: string, nonce: string): void {
     const { list, queue, routes } = this.parts;
     this.entry(viewer, key, nonce);
-    const route = routes.of(viewer, list.open(viewer, key));
-    if (route.how === 'no' || route.how === 'handover') throw refusal(route);
+    const route = routes.of(viewer, list.open(viewer, key), {});
+    if (route.how === 'no') throw refusal(route);
     queue.release(key, nonce);
     if (viewer.owner) this.approved.add(nonce);
     this.parts.changed(key);
-    void this.pump(key, 'release');
+    this.pump(key, 'release');
   }
 
   /** A run is over. `isOurs`: Clawket started it. */
@@ -175,7 +184,7 @@ export class Deliver {
     }
     accepted.endRun(key, runId);
     if (stopReason !== 'end_turn') this.hold(key);
-    else void this.pump(key, isOurs ? 'turn' : 'free');
+    else this.pump(key, isOurs ? 'turn' : 'free');
     this.parts.changed(key);
   }
 

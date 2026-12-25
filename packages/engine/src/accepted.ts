@@ -1,4 +1,5 @@
 import type { Img, Turn } from '@clawket/inbox';
+import type { Message } from './store/queue';
 
 /** A message on its way, before the Agent has it. */
 interface Parcel {
@@ -9,8 +10,13 @@ interface Parcel {
   at: number;
   files?: Img[];
 }
-interface Note extends Parcel {
+interface Note {
+  nonce: string;
   to: 'sent' | 'steered' | 'official';
+  /** When it went to the Agent, which can be long after it was written. */
+  since: number;
+  /** As long as it may have to be shown here: until the history has it, or its run is over. */
+  parcel?: Parcel;
   runId?: string;
   /** User rows that were in the history before, so none of them can be this message. Absent: it was not read. */
   before?: ReadonlySet<string>;
@@ -41,7 +47,9 @@ export class Accepted {
 
   /** Called before the Agent gets the message. `accepted` and `refused` say what it answered. */
   expect(key: string, parcel: Parcel, to: Note['to'], runId?: string): { accepted(runId?: string): void; refused(): void } {
-    const note: Note = { ...parcel, to, runId, before: this.rows.get(key), isOpen: true };
+    const note: Note = {
+      nonce: parcel.nonce, to, since: Date.now(), ...(to === 'sent' ? {} : { parcel }), runId, before: this.rows.get(key), isOpen: true,
+    };
     this.notes.set(key, [...(this.notes.get(key) ?? []), note].slice(-MOST));
     return {
       accepted: (answered = runId) => {
@@ -68,7 +76,11 @@ export class Accepted {
   }
 
   endRun(key: string, runId: string): void {
-    for (const note of this.notes.get(key) ?? []) if (note.runId === runId) note.over = true;
+    for (const note of this.notes.get(key) ?? []) {
+      if (note.runId !== runId) continue;
+      note.over = true;
+      delete note.parcel;
+    }
   }
 
   /**
@@ -76,7 +88,7 @@ export class Accepted {
    * nothing ran there when the page was read. `lost`: accepted by the app that holds the conversation, but it is
    * at rest and does not show them.
    */
-  mark(key: string, page: Turn[], idle: boolean): { turns: Turn[]; lost: Parcel[] } {
+  mark(key: string, page: Turn[], idle: boolean): { turns: Turn[]; lost: Message[] } {
     const rows = page.flatMap(({ me, id }) => (me && !me.from ? [{ id, at: me.at, nonce: me.nonce }] : []));
     this.rows.set(key, new Set(rows.map(({ id }) => id)));
     const notes = this.notes.get(key)?.filter(({ isOpen }) => !isOpen);
@@ -89,9 +101,14 @@ export class Accepted {
     }
     for (const note of notes.filter(({ row }) => !row)) {
       const isNew = ({ at, id }: { at?: number; id: string }) =>
-        !note.before?.has(id) && (at === undefined ? note.before !== undefined : at >= note.at - SKEW);
+        !note.before?.has(id) && (at === undefined ? note.before !== undefined : at >= note.since - SKEW);
       note.row = rows.find((row) => !taken.has(row.id) && isNew(row))?.id;
       if (note.row) taken.add(note.row);
+    }
+    // Only the nonce of these is still needed: a page that starts again looks for it.
+    for (const note of notes.filter(({ row }) => row)) {
+      delete note.parcel;
+      delete note.before;
     }
 
     const nonces = new Map(notes.flatMap(({ nonce, row }) => (row ? [[row, nonce] as const] : [])));
@@ -103,22 +120,22 @@ export class Accepted {
     // One that never appears must not take the place of a later message.
     const given = new Set(missing.filter((note) => this.isGivenUp(note, idle)));
     if (given.size > 0) this.notes.set(key, this.notes.get(key)!.filter((note) => !given.has(note)));
-    const lost = [...given].filter(({ to }) => to === 'official');
-    const waiting = missing.filter((note) => !given.has(note) && !note.over && note.to !== 'sent').map(({ at, files, nonce, text, to }): Turn => ({
-      id: `wait-${nonce}`,
-      me: { text, at, nonce, wait: to as 'steered' | 'official', ...(files ? { files } : {}) },
-      reply: [],
-    }));
+    const lost = [...given].flatMap(({ parcel, to }): Message[] => {
+      if (!parcel || to !== 'official') return [];
+      const { by, device, nonce, text } = parcel;
+      return [{ device, nonce, text, ...(by ? { by } : {}) }];
+    });
+    const waiting = missing.flatMap((note): Turn[] => {
+      const { parcel, to } = note;
+      if (!parcel || to === 'sent' || given.has(note)) return [];
+      const { at, files, nonce, text } = parcel;
+      return [{ id: `wait-${nonce}`, me: { text, at, nonce, wait: to, ...(files ? { files } : {}) }, reply: [] }];
+    });
     return { turns: [...turns, ...waiting], lost };
   }
 
   private isGivenUp(note: Note, idle: boolean): boolean {
     note.idleSince = idle ? note.idleSince ?? Date.now() : undefined;
     return note.idleSince !== undefined && Date.now() - note.idleSince >= IDLE_FOR;
-  }
-
-  forget(key: string): void {
-    this.notes.delete(key);
-    this.rows.delete(key);
   }
 }

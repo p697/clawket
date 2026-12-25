@@ -32,6 +32,12 @@ export class Routes {
     return routeOf(standing);
   }
 
+  /** A message has to wait here whoever holds the conversation. The hub knows that by itself. */
+  isTaken(key: string): boolean {
+    const run = this.runs.get(key);
+    return this.busy.has(key) || this.asks.of(key).length > 0 || (run !== undefined && !run.there);
+  }
+
   private live(key: string, canSteer: boolean, isRunning: boolean): Standing['live'] {
     const run = this.runs.get(key);
     if (run) return { steer: canSteer && !run.there && !this.busy.has(key) };

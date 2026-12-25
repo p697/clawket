@@ -177,6 +177,7 @@ export interface Backend {
   create(start: { folder?: string; person?: string; from?: string; choice: Choice; nonce: string }): Promise<Row>;
   interrupt(session: string, runId: string): Promise<void>;
   answer(session: string, askId: string, answer: { pick?: Decision; answers?: Record<string, string[]>; dismiss?: true }): Promise<void>;
+  /** Looks anew at what the seat says. The hub calls it at most once in five minutes. */
   check?(): Promise<void>;
   /** Contacts the Agent only with `open`. Otherwise it answers from what is known, or with an empty list. */
   models?(at: { session?: string; folder?: string }, open: boolean): Promise<Picker>;

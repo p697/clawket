@@ -1,6 +1,7 @@
 import type { ChatMessage } from '@clawket/agent-protocol';
 import { spoken } from '@clawket/inbox';
 import type { Backend, Page } from './backend';
+import { inTime, NoAnswer } from './patience';
 
 /** A conversation and who has it. */
 export interface Source {
@@ -22,6 +23,8 @@ const SETTLED = 8_000;
 /** One that changes all the time, is too large or could not be read is tried again after this time. */
 const AGAIN = 45_000;
 const REST = 100;
+/** Reading that takes longer is given up, so that one call that hangs neither ends all reading nor is waited for by everybody. */
+const LOST_AFTER = { quiet: 6_000, else: 30_000 };
 /** A page can begin in the middle of a turn. It is completed up to the prompt with at most this many more. */
 const MOST_OLDER = 5;
 /** The output of a step is shown only when it failed. A short one can name the conversation it started. */
@@ -52,7 +55,7 @@ const beginsWithPrompt = ({ messages }: Page): boolean => {
  */
 export class Pages {
   private readonly kept = new Map<string, Kept>();
-  private readonly reading = new Map<string, Promise<Page>>();
+  private readonly reading = new Map<string, { page: Promise<Page>; quiet?: true }>();
   /** Since when a mark is as it is. */
   private readonly marks = new Map<string, { mark: string; since: number }>();
   /** The mark of the last page that was current. */
@@ -68,7 +71,12 @@ export class Pages {
   /** The newest page. `anew`: not from here, although the mark is the same. `quiet`: nobody has opened it. */
   async latest(source: Source, { anew, quiet }: { anew?: boolean; quiet?: true } = {}): Promise<Page> {
     if (anew) return this.read(source);
-    return this.current(source) ?? this.reading.get(source.key) ?? this.read(source, quiet);
+    const kept = this.current(source);
+    if (kept) return kept;
+    const reading = this.reading.get(source.key);
+    if (!reading) return this.read(source, quiet);
+    // What is read ahead is given up early. Whoever opens the conversation reads it then.
+    return reading.quiet && !quiet ? reading.page.catch(() => this.latest(source)) : reading.page;
   }
 
   /** Nothing has happened since it was read, whether the page was small enough to be kept or not. */
@@ -96,7 +104,7 @@ export class Pages {
     const { backend, key, session } = source;
     const reading = (async () => {
       const before = this.look(source);
-      const page = await complete(backend, session, await backend.page(session, quiet ? { quiet } : {}), quiet);
+      const page = await inTime(quiet ? LOST_AFTER.quiet : LOST_AFTER.else, newest(backend, session, quiet));
       const after = this.look(source);
       const isCurrent = before && after && before.mark === after.mark && (after.exact || after.stands >= STOOD);
       this.drop(key);
@@ -107,9 +115,9 @@ export class Pages {
       }
       return page;
     })();
-    this.reading.set(key, reading);
+    this.reading.set(key, { page: reading, quiet });
     const done = () => {
-      if (this.reading.get(key) === reading) this.reading.delete(key);
+      if (this.reading.get(key)?.page === reading) this.reading.delete(key);
     };
     reading.then(done, done);
     return reading;
@@ -155,17 +163,25 @@ export class Pages {
       const keys = new Set(wanted.map(({ key }) => key));
       if (this.size > MOST.all * 0.7) for (const key of [...this.kept.keys()]) if (!keys.has(key)) this.drop(key);
       for (const known of [this.tried, this.marks]) for (const key of [...known.keys()]) if (!keys.has(key)) known.delete(key);
+      const silent = new Set<Backend>();
       for (const source of wanted) {
         const now = this.look(source);
-        const isDue = now && now.stands >= SETTLED && this.kept.get(source.key)?.mark !== now.mark
+        const isDue = now && !silent.has(source.backend) && now.stands >= SETTLED && this.kept.get(source.key)?.mark !== now.mark
           && !this.reading.has(source.key) && Date.now() - (this.tried.get(source.key) ?? 0) >= AGAIN;
         if (!isDue) continue;
         while (this.isBusy() && !this.isStopped) await pause(200);
         if (this.isStopped) return;
         this.tried.set(source.key, Date.now());
         const began = performance.now();
-        // Whoever opens it reads it then.
-        await this.read(source, true).catch(() => {});
+        try {
+          await this.read(source, true);
+        } catch (error) {
+          // Whoever opens it reads it then. An Agent that does not answer now would not answer for the others either.
+          if (error instanceof NoAnswer) {
+            silent.add(source.backend);
+            continue;
+          }
+        }
         await pause(Math.max(REST, (performance.now() - began) * 4));
       }
     } finally {
@@ -179,6 +195,9 @@ export class Pages {
     this.size = 0;
   }
 }
+
+const newest = async (backend: Backend, session: string, quiet?: true): Promise<Page> =>
+  complete(backend, session, await backend.page(session, quiet ? { quiet } : {}), quiet);
 
 async function complete(backend: Backend, session: string, page: Page, quiet?: true): Promise<Page> {
   let whole = page;

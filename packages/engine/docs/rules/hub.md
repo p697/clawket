@@ -18,19 +18,21 @@ Read this before changing how the engine lists, opens, sends or delivers. The co
 ## Agents
 
 1. The hub never asks which product a `Backend` is. What one can do is which optional members it has. The one difference in behavior is `sendsWhenFree`.
-2. The members of `Backend` are in two groups. The first reads files and memory and may be called at any time. The second contacts the Agent and is called only as the direct result of what a user did, once each time. Lists, opening, following, reading ahead, reconnecting and quota never touch the second group; `hub.test.ts` runs an hour of them and expects no contact. Reading ahead passes `quiet`, so that it does not count as opened.
-3. Every call to an Agent has a time limit, and each Agent has a lane of its own. A list that is late still comes in; one that fails leaves the old rows. A row disappears only when a whole list lacks it.
+2. The members of `Backend` are in two groups. The first reads files and memory and may be called at any time. The second contacts the Agent and is called only as the direct result of what a user did, once each time. Lists, opening, following, reading ahead, reconnecting and quota never touch the second group; `hub.test.ts` runs an hour of them and expects no contact. Reading ahead passes `quiet`, so that it does not count as opened. `check` goes through at most once in five minutes.
+3. Every call to an Agent has a time limit, and each Agent has a lane of its own. A list that is late still comes in; one that fails leaves the old rows. A row disappears only when a whole list lacks it. A history that does not come is given up, so that the next one who opens it asks again.
 4. The log gets codes and names of errors, never what anybody wrote.
+5. Work that nobody waits for goes through `aside`, never through a bare `void`: an error that nobody catches ends the process and the runs of every Agent.
 
 ## Sending
 
-1. `Post.hand` is the only caller of `send`, `steer` and `enqueue`. It asks again who holds the conversation, decides the route, marks the receipt and hands over, with nothing in between.
-2. Messages of one conversation go one after the other. A new message never overtakes one that waits.
-3. `Deliver.finished` comes before anything that publishes the end of a run. Every change of the list looks after waiting messages, and from then on one counts as merely free: a message for a careful Agent would be held, and one after a failed turn would go out.
-4. A waiting message goes out after a turn that ended well. After a stop, an error or a lost Agent it is held for the user. With `sendsWhenFree: false` the turn has to be Clawket's own as well.
-5. When a message fails, the ones behind it are held, because they were written to follow it.
-6. A message whose sender may no longer send is held and shown only to the owner, who can release or drop it.
-7. A delivery that finds the conversation taken at its last check throws `NotNow` before `mark()`. The message goes on waiting and nothing is held.
+1. `Post.hand` is the only caller of `send`, `steer` and `enqueue`. It asks again who holds the conversation, decides the route, marks the receipt and hands over, with nothing in between. It does not ask where the hub knows by itself that the message has to wait.
+2. Messages of one conversation go one after the other. The next one waits for the checks of the one before, however long they take, so each check has its own limit. A new message never overtakes one that waits.
+3. What the last list says about the holder can be old. Only the answer to `stand` refuses a message, and it goes into the row, where no list begun before it overwrites it. The one exception is an Agent with `sendsWhenFree: false`, which is not asked unless the user or the end of Clawket's own turn is the cause.
+4. `Deliver.finished` comes before anything that publishes the end of a run. Every change of the list looks after waiting messages, and from then on one counts as merely free: a message for a careful Agent would be held, and one after a failed turn would go out.
+5. A waiting message goes out after a turn that ended well. After a stop, an error or a lost Agent it is held for the user. With `sendsWhenFree: false` the turn has to be Clawket's own as well.
+6. When a message fails, the ones behind it are held, because they were written to follow it.
+7. A message whose sender may no longer send is held and shown only to the owner, who can release or drop it.
+8. A delivery that finds the conversation taken at its last check throws `NotNow` before `mark()`. The message goes on waiting and nothing is held.
 
 ## Devices
 

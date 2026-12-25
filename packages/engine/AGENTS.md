@@ -20,7 +20,7 @@ One process for each user of a computer that turns every Agent there into one in
 Losing or doubling a user's message is the worst thing this package can do.
 
 1. A command with a nonce runs through `Receipts.once`. A message leaves the queue only through `Queue.deliver`, `unqueue` or `forget`. Nothing else calls an Agent with a user's text. A sender that finds out before `mark()` that the message has to wait on throws `NotNow`.
-2. Call `mark()` right before the Agent and after every check. A `Refused` says that nothing reached the Agent; any other error says that nobody knows. Never turn the second into the first, not even for a full disk.
+2. Call `mark()` right before the Agent and after every check. Any error before it is told as a refusal, because nothing was sent. After it a `Refused` says that nothing reached the Agent, and any other error that nobody knows. Never turn the second into the first, not even for a full disk.
 3. The queue and the receipts are two files. A message enters the queue before its receipt and leaves it after. `Queue.recover` handles a crash between the two, and a damaged or older copy of either file. After a start nothing is sent by itself.
 4. For ten minutes after receipts were lost, a command without one runs only when the Agent's records would show it and do not. So every command with a nonce needs a `Call.proof`, which rejects when it cannot tell.
 5. What is written before an Agent is called throws when the disk refuses it. What is written afterwards does not: the message has arrived.

@@ -69,6 +69,48 @@ describe('one Agent among others', () => {
     expect(window.conv('codex:a')?.turns).toMatchObject([{ me: { text: 'Hello' } }]);
   });
 
+  it('that never answers for one history neither ends reading ahead nor closes that conversation for good', async () => {
+    const [codex, pi] = [new FakeBackend(), new FakeBackend({ agent: 'pi' })];
+    for (const backend of [codex, pi]) {
+      for (const session of ['a', 'b']) {
+        backend.row(session);
+        backend.write(session, 'user', 'Hello');
+      }
+    }
+    const { ask, page, refusal } = await startHub([codex, pi]);
+    const window = page();
+    codex.before.page = never;
+    await pass(30_000);
+    expect(pi.pages.length).toBe(2);
+    expect(codex.pages.length).toBeGreaterThan(0);
+    // What was read ahead and hangs does not count for whoever opens it.
+    window.attached.view('codex:a');
+    const refused = refusal('conv', { key: 'codex:a' });
+    await pass(6_000);
+    expect(await refused).toBe('error.noAnswer');
+    codex.before.page = undefined;
+    for (let at = 0; at < 3; at += 1) {
+      window.attached.view('codex:a');
+      await pass(15_000);
+    }
+    expect(window.conv('codex:a')?.turns).toMatchObject([{ me: { text: 'Hello' } }]);
+    expect((await ask('conv', { key: 'codex:a' })).turns).toHaveLength(1);
+    expect((await ask('conv', { key: 'codex:b' })).turns).toHaveLength(1);
+  });
+
+  it('that lists for another one which comes back does not end the engine', async () => {
+    const [codex, openclaw] = [new FakeBackend(), new FakeBackend({ agent: 'openclaw' })];
+    openclaw.row('a', { of: 'codex' });
+    openclaw.write('a', 'assistant', 'Hello');
+    codex.seat = { ...codex.seat, state: 'absent' };
+    const { logged } = await startHub([codex, openclaw]);
+    openclaw.before.list = () => Promise.reject(new Error('Broken'));
+    codex.seated({ state: 'connecting' });
+    await pass(60_000);
+    expect(JSON.stringify(logged)).not.toContain('judge');
+    expect(logged.length).toBeGreaterThan(0);
+  });
+
   it('is not asked about a conversation nobody has heard of before its first list', async () => {
     const codex = new FakeBackend();
     codex.row('a');
@@ -140,11 +182,37 @@ describe('an engine that nobody uses', () => {
 
   it('starts one contact for each tap that needs one', async () => {
     const backend = claude();
-    const { ask } = await startHub([backend]);
+    const { ask, send } = await startHub([backend]);
     await ask('check', { agent: 'claude-code' });
     await ask('models', { agent: 'claude-code', open: true });
     await ask('send', { key: 'claude-code:a', text: 'one', nonce: nonce('one') });
     expect(backend.contacts).toEqual(['check', 'models', 'stand', 'send']);
+
+    // What is typed during that turn has to wait, which nobody has to ask the Agent for.
+    backend.contacts.length = 0;
+    for (const text of ['two', 'three']) expect(await send('claude-code:a', text)).toEqual({ to: 'waiting' });
+    expect(backend.contacts).toEqual([]);
+    backend.finish('a');
+    await pass(100);
+    expect(backend.contacts).toEqual(['stand', 'send']);
+    backend.asks('a', { id: 'q', type: 'question', fields: [] });
+    await send('claude-code:a', 'four');
+    expect(backend.contacts).toEqual(['stand', 'send']);
+  });
+
+  it('checks an Agent at most once in five minutes, and not for ever when it hangs', async () => {
+    const backend = claude();
+    const { ask, refusal } = await startHub([backend]);
+    for (let at = 0; at < 4; at += 1) expect(await ask('check', { agent: 'claude-code' })).toEqual({});
+    await pass(4 * 60_000);
+    await ask('check', { agent: 'claude-code' });
+    expect(backend.contacts).toEqual(['check']);
+    await pass(60_000);
+    backend.before.check = never;
+    const checked = refusal('check', { agent: 'claude-code' });
+    await pass(30_000);
+    expect(await checked).toBe('error.uncertain');
+    expect(backend.contacts).toEqual(['check', 'check']);
   });
 });
 

@@ -1,4 +1,4 @@
-import type { Backend, Row } from './backend';
+import type { Backend, Holding, Row } from './backend';
 import { inTime } from './patience';
 
 /** A list that takes longer is shown as it was and comes in later. */
@@ -21,6 +21,8 @@ export class Lane {
   private readonly ended = new Map<string, number>();
   /** A conversation does not go back to the time before what happened in it here. */
   private readonly touched = new Map<string, number>();
+  /** What the Agent said when it was asked who holds a conversation. */
+  private readonly stood = new Map<string, { at: number; holding: Holding }>();
 
   /** `changed`: the rows are others now. */
   constructor(
@@ -64,8 +66,14 @@ export class Lane {
     const next = new Map<string, Row>();
     for (const row of rows) {
       const hasEnded = (this.ended.get(row.session) ?? 0) >= began;
-      next.set(row.session, hasEnded && row.running ? { ...row, running: undefined } : row);
+      const stood = this.stood.get(row.session);
+      next.set(row.session, {
+        ...row,
+        ...(hasEnded && row.running ? { running: undefined } : {}),
+        ...(stood && stood.at >= began ? { holding: stood.holding } : {}),
+      });
     }
+    for (const [session, { at }] of this.stood) if (at < began) this.stood.delete(session);
     for (const [session, { at, row }] of this.born) {
       if (at < began) this.born.delete(session);
       else if (!next.has(session)) next.set(session, row);
@@ -84,6 +92,15 @@ export class Lane {
   /** The user wrote, or was answered. */
   touch(session: string): void {
     this.touched.set(session, Date.now());
+  }
+
+  /** The Agent was asked anew who holds it. True when that is news. */
+  hold(session: string, holding: Holding): boolean {
+    this.stood.set(session, { at: Date.now(), holding });
+    const row = this.rows.get(session);
+    if (!row || JSON.stringify(row.holding) === JSON.stringify(holding)) return false;
+    this.rows = new Map(this.rows).set(session, { ...row, holding });
+    return true;
   }
 
   endRun(session: string): void {

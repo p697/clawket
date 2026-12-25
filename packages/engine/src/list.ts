@@ -4,6 +4,7 @@ import {
 } from '@clawket/inbox';
 import type { Backend, Row } from './backend';
 import { Lane } from './lane';
+import type { Aside } from './patience';
 import { sees, seesAgent, type Target, type Viewer } from './scope';
 import type { State } from './store/state';
 import { oneLine, Verdicts } from './verdicts';
@@ -68,6 +69,7 @@ export class List {
     private readonly now: Now,
     private readonly told: (changes: ReadonlyMap<string, Change>) => void,
     failed: (agent: AgentId, error: unknown) => void,
+    private readonly aside: Aside,
   ) {
     this.lanes = new Map(backends.map((backend) => [
       backend.agent, new Lane(backend, () => this.publish(), (error) => failed(backend.agent, error)),
@@ -80,7 +82,7 @@ export class List {
       const lane = this.lanes.get(agent);
       if (!lane) return;
       await lane.refresh();
-      void this.judge(lane);
+      this.aside('judge', this.judge(lane));
     }));
   }
 
@@ -89,7 +91,10 @@ export class List {
     const oldest = Date.now() - JUDGED_DAYS * DAY;
     const newest = [...this.items.values()].filter(({ at }) => at > oldest).sort((a, b) => b.at - a.at).slice(0, JUDGED);
     const wanted = newest.filter(({ agent }) => agent === lane.backend.agent).flatMap(({ key }) => {
-      const { row, session } = this.find(key)!;
+      const found = this.find(key);
+      // Hidden since the rows were derived last.
+      if (!found) return [];
+      const { row, session } = found;
       return row.running || this.now.live(key) || lane.isFresh(session) ? [] : [{ key, session, at: lane.timeOf(row) }];
     });
     await this.verdicts.read(lane.backend, wanted, (key) => this.publish(key));

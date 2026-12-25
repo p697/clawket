@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FakeBackend, type FakeOptions } from '../test/fake-backend';
-import { nonce, PHONE, startHub } from '../test/fake-hub';
+import { broken, nonce, PHONE, SHELF, startHub } from '../test/fake-hub';
 
 const start = async (options: FakeOptions = {}) => {
   const backend = new FakeBackend(options);
@@ -80,6 +80,64 @@ describe('what waits', () => {
     await reread();
     expect(states()).toEqual(['two held']);
     expect(backend.contacts).not.toContain('quit');
+  });
+
+  it('goes out after the turn of a message for which the app had to quit, whatever the last list says', async () => {
+    const { ask, backend, key, page, reread, send, states, texts } = await start();
+    backend.hold('a', { holder: { app: 'ChatGPT', quit: 'idle' } });
+    await reread();
+    const window = page();
+    window.attached.view(key);
+    expect((await ask('conv', { key })).route).toMatchObject({ how: 'handover' });
+    await send(key, 'one', { agree: 'quit' });
+    expect(window.of('asks').at(-1)?.route).toEqual({ how: 'steer' });
+    expect(await send(key, 'two')).toEqual({ to: 'waiting' });
+    expect(states()).toEqual(['two waiting']);
+    backend.finish('a');
+    await vi.waitFor(() => expect(texts()).toEqual(['one', 'two']));
+  });
+
+  it('goes by what the Agent has just said, not by a list that was begun before', async () => {
+    const { ask, backend, key, send, texts } = await start();
+    const holding = { holder: { app: 'ChatGPT', quit: 'busy' as const } };
+    let answer = () => {};
+    backend.before.list = () => {
+      backend.records.rows.set('a', { ...backend.records.rows.get('a')! });
+      return new Promise<void>((resolve) => (answer = resolve));
+    };
+    const { lists } = backend;
+    backend.say({ type: 'changed' });
+    await vi.waitFor(() => expect(backend.lists).toBeGreaterThan(lists), { timeout: 2_000 });
+    backend.hold('a', holding);
+    expect(await send(key, 'one')).toEqual({ to: 'waiting' });
+    // The list has it as it was at its beginning.
+    backend.hold('a', {});
+    answer();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await ask('conv', { key })).route).toMatchObject({ how: 'wait' });
+    expect(texts()).toEqual([]);
+  });
+
+  it('is held, and the engine goes on, when its file cannot be read', async () => {
+    const backend = new FakeBackend();
+    backend.row('a');
+    const { logged, page, queue, send } = await startHub([backend], { shelf: { ...SHELF, load: broken } });
+    const window = page();
+    const uncaught: unknown[] = [];
+    const caught = (error: unknown) => void uncaught.push(error);
+    process.on('unhandledRejection', caught);
+    try {
+      queue.add('codex:a', { device: 'owner', nonce: nonce('one'), text: 'one', files: [{ name: 'a.txt', mime: 'text/plain', data: '' }] });
+      backend.say({ type: 'changed' });
+      await vi.waitFor(() => expect(queue.of('codex:a')).toMatchObject([{ state: 'held', held: { say: 'error.other' } }]), { timeout: 2_000 });
+      await vi.waitFor(() => expect(window.item('codex:a')).toMatchObject({ state: 'stuck', line: { say: 'stop.queueFailed' } }));
+      expect(logged).toEqual([{ command: 'deliver', error: 'error.other (EIO)' }]);
+      expect(uncaught).toEqual([]);
+      await send('codex:a', 'two');
+      expect(backend.got.map(({ text }) => text)).toEqual(['two']);
+    } finally {
+      process.off('unhandledRejection', caught);
+    }
   });
 
   it('waits on when something comes up at the last moment', async () => {
@@ -235,12 +293,18 @@ describe('the user', () => {
   });
 
   it('lets one held message go before the others', async () => {
-    const { ask, backend, key, refusal, send, states, texts } = await start();
+    const { ask, backend, key, queue, refusal, send, states, texts } = await start();
     backend.begin('a');
     for (const text of ['one', 'two', 'three']) await send(key, text);
     await ask('stop', { key });
     backend.hold('a', { holder: 'terminal' });
     expect(await refusal('send', { key, text: 'x', nonce: nonce('x') })).toBe('route.inTerminal');
+    backend.hold('a', {});
+    // Still in the terminal, although the list has not seen it: held again, with the reason.
+    backend.before.stand = () => backend.hold('a', { holder: 'terminal' });
+    await ask('release', { key, nonce: nonce('two') });
+    await vi.waitFor(() => expect(queue.of(key).find(({ text }) => text === 'two')?.held).toEqual({ say: 'route.inTerminal' }));
+    backend.before.stand = undefined;
     backend.hold('a', {});
     await ask('release', { key, nonce: nonce('two') });
     await vi.waitFor(() => expect(texts()).toEqual(['two']));

@@ -40,7 +40,7 @@ export class FakeBackend implements Backend {
   permissions?: Backend['permissions'];
 
   /** For a test to put in the way of a call. It runs before the Agent has the message. */
-  before: Partial<Record<'list' | 'page' | 'last' | 'stand' | 'send' | 'steer' | 'create' | 'answer' | 'evidence' | 'interrupt', () => Promise<unknown> | unknown>> = {};
+  before: Partial<Record<'list' | 'page' | 'last' | 'stand' | 'send' | 'steer' | 'create' | 'answer' | 'evidence' | 'interrupt' | 'quit' | 'check', () => Promise<unknown> | unknown>> = {};
   /** The same, after it has the message: what fails here fails without anybody knowing. */
   after: Partial<Record<'send' | 'steer' | 'create', () => Promise<unknown> | unknown>> = {};
   /** What `quit` answers. The app lets go when it is gone. */
@@ -76,6 +76,7 @@ export class FakeBackend implements Backend {
     if (has('quit')) {
       this.quit = async (session) => {
         this.contacts.push('quit');
+        await this.before.quit?.();
         if (this.quits === 'gone') this.hold(session, {});
         return this.quits;
       };
@@ -243,6 +244,7 @@ export class FakeBackend implements Backend {
 
   async check(): Promise<void> {
     this.contacts.push('check');
+    await this.before.check?.();
   }
 
   async models(_: unknown, open: boolean) {

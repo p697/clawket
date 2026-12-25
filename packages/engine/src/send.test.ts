@@ -1,7 +1,7 @@
 import { cpSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeBackend, FakeRecords } from '../test/fake-backend';
-import { nonce, pass, PHONE, startHub } from '../test/fake-hub';
+import { broken, nonce, pass, PHONE, SHELF, startHub } from '../test/fake-hub';
 import { temporaryHome } from '../test/home';
 
 const KEY = 'codex:a';
@@ -115,6 +115,45 @@ describe('a message', () => {
     await vi.waitFor(() => expect(codex.got.map(({ text }) => text)).toEqual(['one', 'two', 'three']));
   });
 
+  it('is not overtaken either while the one before it still waits for an app to quit', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date'] });
+    try {
+      const { codex, send } = await start();
+      codex.hold('a', { holder: { app: 'ChatGPT', quit: 'idle' } });
+      codex.before.quit = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        codex.hold('a', {});
+        await new Promise((resolve) => setTimeout(resolve, 8_000));
+      };
+      const first = send(KEY, 'one', { agree: 'quit' });
+      await pass(500);
+      const second = send(KEY, 'two');
+      await pass(20_000);
+      expect([await first, await second]).toEqual([{ to: 'sent' }, { to: 'waiting' }]);
+      expect(codex.got.map(({ text }) => text)).toEqual(['one']);
+      codex.finish('a');
+      await pass(100);
+      expect(codex.got.map(({ text }) => text)).toEqual(['one', 'two']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('whose file cannot be read is refused, and the page keeps it', async () => {
+    const codex = new FakeBackend();
+    codex.row('a');
+    const { ask, logged, queue, refusal } = await startHub([codex], { shelf: { ...SHELF, load: broken } });
+    const files = [{ name: 'a.txt', mime: 'text/plain', data: '' }];
+    expect(await refusal('send', { key: KEY, text: 'one', nonce: nonce('one'), files })).toBe('error.other');
+    expect(queue.unsure(KEY)).toEqual([]);
+    expect(await ask('fate', { nonces: [nonce('one')] })).toEqual({ [nonce('one')]: { state: 'unknown' } });
+    expect(logged).toEqual([{ command: 'send', error: 'error.other (EIO)' }]);
+    // The new conversation exists, so the text stays there.
+    expect(await ask('create', { agent: 'codex', text: 'two', nonce: nonce('two'), files })).toEqual({ key: 'codex:new-1', to: 'waiting' });
+    expect(queue.of('codex:new-1')).toMatchObject([{ text: 'two', state: 'held', held: { say: 'error.other' } }]);
+    expect(codex.got).toEqual([]);
+  });
+
   it('is never written to a full disk without anybody noticing', async () => {
     const { codex, receipts, refusal } = await start();
     receipts.end();
@@ -196,11 +235,45 @@ describe('while an app holds the conversation', () => {
       await pass(20_000);
       window.attached.view(KEY);
       await pass(5_000);
-      expect(queue.unsure(KEY).map(({ text }) => text)).toEqual(['two']);
+      // Nothing of the hub's own notes gets into the file.
+      expect(queue.unsure(KEY)).toEqual([{ device: 'owner', by: 'This computer', nonce: nonce('two'), text: 'two', at: expect.any(Number) }]);
       expect(window.of('sent')).toContainEqual({ t: 'sent', key: KEY, nonce: nonce('two'), to: 'unsure' });
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('that waited is not taken for what somebody typed there meanwhile', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date'] });
+    try {
+      const { ask, codex, send } = await start();
+      codex.hold('a', { holder: { app: 'ChatGPT', quit: 'busy' } });
+      expect(await send(KEY, 'mine')).toEqual({ to: 'waiting' });
+      await pass(5_000);
+      codex.write('a', 'user', 'typed in the app');
+      await pass(5_000);
+      codex.hold('a', {});
+      codex.say({ type: 'changed' });
+      await pass(1_000);
+      const { turns } = await ask('conv', { key: KEY });
+      expect(turns.map(({ me }) => [me?.text, me?.nonce])).toEqual([['typed in the app', undefined], ['mine', nonce('mine')]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lines up behind one that waits already, although that queue would take it', async () => {
+    const { codex, send } = await start();
+    codex.hold('a', { holder: 'clawket' });
+    expect(await send(KEY, 'one')).toEqual({ to: 'waiting' });
+    codex.hold('a', { holder, queue: true });
+    expect(await send(KEY, 'two')).toEqual({ to: 'waiting' });
+    expect(codex.got).toEqual([]);
+    codex.hold('a', {});
+    codex.say({ type: 'changed' });
+    await vi.waitFor(() => expect(codex.got).toHaveLength(1), { timeout: 2_000 });
+    codex.finish('a');
+    await vi.waitFor(() => expect(codex.got.map(({ text }) => text)).toEqual(['one', 'two']));
   });
 
   it('asks before the app has to quit, and then sends under the same nonce', async () => {
@@ -252,6 +325,17 @@ describe('a new conversation', () => {
     codex.seated({ state: 'signed-out', note: { say: 'seat.signIn' } });
     expect(await refusal('create', { agent: 'codex', text: 'two', nonce: nonce('two') })).toBe('route.offline');
     expect(codex.got).toEqual([]);
+  });
+
+  it('whose first message may not have arrived is known by its key', async () => {
+    const { ask, codex, queue, receipts } = await start();
+    codex.after.send = failing;
+    const params = { agent: 'codex', text: 'one', nonce: nonce('one') };
+    const unsure = { key: 'codex:new-1', to: 'unsure', received: true };
+    expect([await ask('create', params), await ask('create', params)]).toEqual([unsure, unsure]);
+    expect(await ask('fate', { nonces: [nonce('one')] })).toEqual({ [nonce('one')]: { state: 'done', key: 'codex:new-1', to: 'unsure' } });
+    expect(receipts.get({ device: 'owner', nonce: nonce('one') })).toMatchObject({ key: 'codex:new-1' });
+    expect(queue.unsure('codex:new-1')).toHaveLength(1);
   });
 
   it('is found again after a crash', async () => {
