@@ -71,10 +71,10 @@ export class Tunnel {
     return device && receiverOf(device);
   }
 
-  /** A client that has shown the owner token. */
-  owner(send: (event: SourceEvent) => void): Gate {
-    const gate = this.gate(OWNER.id, send);
-    gate.open();
+  /** For whoever has shown the owner token. Without `send` it only asks. */
+  owner(send?: (event: SourceEvent) => void): Gate {
+    const gate = this.gate(OWNER.id, send ?? (() => {}));
+    if (send) gate.open();
     return gate;
   }
 
