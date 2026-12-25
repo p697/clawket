@@ -27,6 +27,7 @@ test('Xcode Release validates after loading local Node with a GUI-style PATH', (
       'EXPO_PUBLIC_REVENUECAT_APPLE_API_KEY=appl_test',
       'EXPO_PUBLIC_REVENUECAT_PRO_ENTITLEMENT_ID=pro',
       'EXPO_PUBLIC_SPEECH_URL=wss://speech.clawket.ai/v1/speech',
+      'EXPO_PUBLIC_CLIENT=0',
     ].join('\n'));
     // No inherited terminal environment or node on PATH, as in Xcode GUI phases.
     const env = { PATH: '/usr/bin:/bin', PODS_ROOT: join(ios, 'Pods'), CONFIGURATION: 'Release', CLAWKET_OFFICIAL_BUILD: '1' };
@@ -36,6 +37,10 @@ test('Xcode Release validates after loading local Node with a GUI-style PATH', (
     const valid = run();
     assert.equal(valid.status, 0, valid.stdout + valid.stderr);
     assert.match(valid.stdout, /Public config check \(ios\)/);
+    assert.match(valid.stdout, /4\.0 interface: off/);
+    const unreleased = run({ EXPO_PUBLIC_CLIENT: '1' });
+    assert.equal(unreleased.status, 1);
+    assert.match(unreleased.stdout, /Official builds require EXPO_PUBLIC_CLIENT=0/);
     const preview = run({ EXPO_PUBLIC_SPEECH_URL: 'wss://clawket-speech-preview.clawket.workers.dev/v1/speech' });
     assert.equal(preview.status, 1);
     assert.match(preview.stdout, /Store builds require EXPO_PUBLIC_SPEECH_URL/);
@@ -142,8 +147,67 @@ test('EAS store profiles provide the production speech endpoint', () => {
   assert.equal(production.env.CLAWKET_OFFICIAL_BUILD, '1');
   assert.equal(production.env.CLAWKET_REQUIRE_SPEECH, '1');
   assert.equal(production.env.EXPO_PUBLIC_SPEECH_URL, 'wss://speech.clawket.ai/v1/speech');
+  assert.equal(production.env.EXPO_PUBLIC_CLIENT, '0');
   assert.equal(eas.build.testflight.extends, 'production');
   assert.match(validateConfig(buildConfig(production.env), 'android', production.env).join('\n'), /RevenueCat must be enabled/);
   assert.equal(eas.build.community.env.CLAWKET_OFFICIAL_BUILD, '0');
   assert.deepEqual(validateConfig(buildConfig({}), 'android', eas.build.community.env), []);
+});
+
+test('the 4.0 interface stays out of official builds and accepts no value but 0 and 1', () => {
+  const check = (env) => validateConfig(buildConfig(env), 'android', env).filter((error) => error.includes('EXPO_PUBLIC_CLIENT'));
+  const official = (value) => check({ CLAWKET_OFFICIAL_BUILD: '1', ...(value === undefined ? {} : { EXPO_PUBLIC_CLIENT: value }) });
+
+  assert.deepEqual(official('0'), []);
+  for (const value of [undefined, '', '1']) {
+    assert.deepEqual(official(value), ['Official builds require EXPO_PUBLIC_CLIENT=0 (environment or .env.local): the 4.0 interface is not released yet.']);
+  }
+  for (const env of [{}, { EXPO_PUBLIC_CLIENT: '0' }, { EXPO_PUBLIC_CLIENT: '1' }]) assert.deepEqual(check(env), []);
+  for (const value of ['true', 'yes', 'on', '2', '01', ' 1', '1 ', '"1"']) {
+    for (const errors of [official(value), check({ EXPO_PUBLIC_CLIENT: value })]) {
+      assert.deepEqual(errors, ['EXPO_PUBLIC_CLIENT must be exactly 0 or 1.'], JSON.stringify(value));
+    }
+  }
+});
+
+test('the check reads the .env files a release bundle reads, in the same order', () => {
+  const app = realpathSync(mkdtempSync(join(tmpdir(), 'clawket-env-')));
+  try {
+    mkdirSync(join(app, 'scripts'));
+    const script = join(app, 'scripts/check-public-config.mjs');
+    copyFileSync(new URL('./check-public-config.mjs', import.meta.url), script);
+    const client = (env = {}) => JSON.parse(spawnSync(process.execPath, [script, '--json', '--platform=android'], {
+      env: { PATH: process.env.PATH, ...env }, encoding: 'utf8',
+    }).stdout).config.client;
+
+    assert.equal(client(), '');
+    // Lowest priority first, so every step proves that the new file wins over the ones before it.
+    const steps = [['.env', '0'], ['.env.production', '1'], ['.env.local', '0'], ['.env.production.local', '1']];
+    for (const [name, value] of steps) {
+      writeFileSync(join(app, name), `EXPO_PUBLIC_CLIENT=${value}\n`);
+      assert.equal(client(), value, name);
+    }
+    writeFileSync(join(app, '.env.production.local'), 'EXPO_PUBLIC_CLIENT=0\nEXPO_PUBLIC_CLIENT=1\n');
+    assert.equal(client(), '1', 'the last line of a file wins');
+    assert.equal(client({ EXPO_PUBLIC_CLIENT: '0' }), '0', 'the environment wins over every file');
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+  }
+});
+
+test('a local 4.0 test value is never synced to EAS store environments', () => {
+  const app = realpathSync(mkdtempSync(join(tmpdir(), 'clawket-sync-')));
+  try {
+    for (const name of ['scripts', 'bin']) mkdirSync(join(app, name));
+    copyFileSync(new URL('./sync-eas-env-from-local.mjs', import.meta.url), join(app, 'scripts/sync.mjs'));
+    writeFileSync(join(app, '.env.local'), 'EXPO_PUBLIC_CLIENT=1\nEXPO_PUBLIC_DOCS_URL=https://example.test\n');
+    writeFileSync(join(app, 'bin/npx'), '#!/bin/sh\n', { mode: 0o755 });
+    const sync = spawnSync(process.execPath, [join(app, 'scripts/sync.mjs')], { env: { PATH: join(app, 'bin') }, encoding: 'utf8' });
+
+    assert.equal(sync.status, 0, sync.stderr);
+    assert.match(sync.stdout, /^Syncing EXPO_PUBLIC_DOCS_URL -> production, preview, development$/m);
+    assert.match(sync.stdout, /^Syncing EXPO_PUBLIC_CLIENT -> development$/m);
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+  }
 });

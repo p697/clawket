@@ -14,15 +14,16 @@ function trim(value) {
 function loadEnvFile(filePath) {
   if (!existsSync(filePath)) return;
   const content = readFileSync(filePath, 'utf8');
+  const values = new Map();
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
     const separatorIndex = line.indexOf('=');
     if (separatorIndex <= 0) continue;
-    const key = line.slice(0, separatorIndex).trim();
-    if (!key || process.env[key] != null) continue;
-    const value = line.slice(separatorIndex + 1).trim();
-    process.env[key] = value;
+    values.set(line.slice(0, separatorIndex).trim(), line.slice(separatorIndex + 1).trim());
+  }
+  for (const [key, value] of values) {
+    if (key && process.env[key] == null) process.env[key] = value;
   }
 }
 
@@ -62,6 +63,8 @@ export function buildConfig(env = process.env) {
   ]);
 
   return {
+    // Untrimmed: the bundler inlines the raw value, so the check must judge exactly that.
+    client: env.EXPO_PUBLIC_CLIENT ?? '',
     speech: { url: readEnv('EXPO_PUBLIC_SPEECH_URL') },
     posthog: {
       enabled: posthogEnabled,
@@ -83,9 +86,12 @@ export function buildConfig(env = process.env) {
   };
 }
 
+// The files a release bundle reads, in Expo's order: the first file that sets a value wins, and the
+// last line inside a file. A file left out here could change a build after it passed the check.
 const appRoot = resolve(import.meta.dirname, '..');
-loadEnvFile(resolve(appRoot, '.env.local'));
-loadEnvFile(resolve(appRoot, '.env'));
+for (const name of ['.env.production.local', '.env.local', '.env.production', '.env']) {
+  loadEnvFile(resolve(appRoot, name));
+}
 
 export function validateConfig(config, platform, env = process.env, root = appRoot) {
   const errors = [];
@@ -110,6 +116,13 @@ export function validateConfig(config, platform, env = process.env, root = appRo
   const requirePostHog = officialBuild || parseBoolean(env.CLAWKET_REQUIRE_POSTHOG) === true;
   const requireRevenueCat = officialBuild || parseBoolean(env.CLAWKET_REQUIRE_REVENUECAT) === true;
   const requireSpeech = officialBuild || parseBoolean(env.CLAWKET_REQUIRE_SPEECH) === true;
+
+  // docs/4.0/unified-architecture.md, section 21. The 4.0 release pull request removes this switch.
+  if (!['', '0', '1'].includes(config.client)) {
+    errors.push('EXPO_PUBLIC_CLIENT must be exactly 0 or 1.');
+  } else if (officialBuild && config.client !== '0') {
+    errors.push('Official builds require EXPO_PUBLIC_CLIENT=0 (environment or .env.local): the 4.0 interface is not released yet.');
+  }
 
   if (requirePostHog && !config.posthog.enabled) {
     errors.push('PostHog must be enabled for this build, but no EXPO_PUBLIC_POSTHOG_* configuration was found.');
@@ -194,6 +207,7 @@ export function runCli(argv = process.argv.slice(2)) {
     console.log(`- PostHog: ${config.posthog.enabled ? 'enabled' : 'disabled'}`);
     console.log(`- RevenueCat: ${config.revenueCat.enabled ? 'enabled' : 'disabled'}`);
     console.log(`- Speech: ${config.speech.url ?? 'disabled'}`);
+    console.log(`- 4.0 interface: ${config.client === '1' ? 'on' : 'off'}`);
     if (errors.length > 0) {
       console.log('');
       for (const error of errors) {
