@@ -1,6 +1,6 @@
 import { foldTurnSteps } from '../components/chat/turn-work';
 import type { UiMessage } from '../types/chat';
-import { preserveOptimisticAssistantMessage } from './historyMergePolicy';
+import { preserveLocalTimelineRows, preserveOptimisticAssistantMessage } from './historyMergePolicy';
 import { buildLiveRunListData, finishLiveRunPresentation, type StreamSegment } from './liveRunThread';
 
 const START = 1_000;
@@ -22,7 +22,15 @@ const ask = user('ask', 'Is the roof dry?', { idempotencyKey: 'ask' });
 const guide = user('guide', 'Only the shed, please.', { timestampMs: START + 5_000 });
 const native = (rows: UiMessage[]) => rows.map((row) => ({ ...row, turnId: 'turn' }));
 
-const outline = (rows: UiMessage[]) => rows.map((row) => (row.role === 'tool' ? `#${row.id.slice('toolcall_'.length)}` : row.text));
+/** What only the phone has: a request to answer, and a notice. */
+const approval = (status: NonNullable<UiMessage['approval']>['status']): UiMessage => ({
+  id: 'approval_1', role: 'system', text: '', timestampMs: START + 2_000, approval: { kind: 'exec', id: '1', command: 'rm gutter', status },
+});
+const notice = (extra: Extra = {}): UiMessage => ({ id: 'notice', role: 'system', text: 'Compacted', timestampMs: START + 2_000, ...extra });
+
+const labelOf = (row: UiMessage | StreamSegment) => ('role' in row && row.role === 'tool' ? `#${row.id.slice('toolcall_'.length)}`
+  : 'approval' in row && row.approval ? `?${row.approval.status}` : row.text);
+const outline = (rows: UiMessage[]) => rows.map(labelOf);
 const keyOf = (row: UiMessage | undefined) => row?.renderKey ?? row?.id;
 /** Oldest first, as the reader sees it: without the words and steps that fold into the work record. */
 const visible = (rows: UiMessage[], live: boolean) => [...foldTurnSteps([...rows].reverse(), live).messages].reverse();
@@ -62,6 +70,13 @@ const SHAPES: Record<string, Shape> = {
   'the beginning of the reply in the history': { history: [ask, said('h1', FIRST), step('read1'), said('h2', 'The')], ...seen, written: 'The' },
   'the beginning of the reply, and a step after it': { history: [...unreported.slice(0, 3), said('h2', 'The'), step('exec1')], ...seen, written: 'The' },
   'a message steered into the turn': { history: native([...unreported.slice(0, 3), guide]), ...seen, codex: true, below: [guide.text] },
+  'an approval that waits': { history: [...unreported.slice(0, 3), approval('pending')], ...seen, below: ['?pending'] },
+  'an approval that waits, and a step only the history knows': {
+    history: [...unreported.slice(0, 3), approval('pending'), step('exec1', 'running')], ...seen, below: ['?pending'],
+  },
+  'an answered approval, and a step after it': { history: [...unreported.slice(0, 3), approval('allowed'), step('exec1')], ...seen },
+  'a notice of this phone': { history: [...unreported, notice()], ...seen, below: ['Compacted'] },
+  'a notice of the history': { history: [...unreported, notice({ historyMessageId: 'n1' })], ...seen },
   'a step after the steered message': { history: native([...unreported.slice(0, 3), guide, step('exec1')]), ...seen, codex: true },
 };
 
@@ -83,7 +98,7 @@ describe('a reply that is being written', () => {
       expect(keyOf(shown.find((row) => row.streaming))).toBe(key);
       // Nothing is lost, and nothing is there twice.
       const told = [...shape.history.filter((row) => row.text !== shape.written), ...(shape.paragraphs ?? [])]
-        .map((row) => ('role' in row && row.role === 'tool' ? `#${row.id.slice('toolcall_'.length)}` : row.text));
+        .map(labelOf);
       expect(outline(rows).sort()).toEqual([...new Set(told), text].sort());
     }
   });
@@ -138,6 +153,17 @@ describe('a reply that is over', () => {
     },
   );
 
+  it.each([['stopped', true], ['failed', false]])('%s while an approval waits: the words stay above it', (_how, cancelled) => {
+    const history = [...unreported.slice(0, 3), approval('pending')];
+    const order = [ask.text, FIRST, '#read1', 'Now the gutter.', '?pending'];
+    const rows = end(history, 'Now the gutter.', cancelled);
+    expect(outline(rows)).toEqual(order);
+    expect(outline(visible(rows, false))).toEqual([ask.text, 'Now the gutter.', '?pending']);
+    // The history never tells the card. It is put back beside its neighbour.
+    const again = preserveLocalTimelineRows([...rows].reverse(), preserveOptimisticAssistantMessage(rows, history.slice(0, 3)).reverse()).reverse();
+    expect(outline(again)).toEqual(order);
+  });
+
   it('takes the rest of a stopped reply from the history', () => {
     const rows = end([...unreported, said('h2', WHOLE, 9_000)], 'The roof of', true);
     expect(outline(rows)).toEqual([ask.text, FIRST, '#read1', '#exec1', WHOLE]);
@@ -180,5 +206,23 @@ describe('the last words of a run without steps', () => {
   it('do not come back in a later turn', () => {
     const later = [ask, said('h1', FIRST, 200_000), step('exec1')];
     expect(flat(WHOLE, later)).toEqual([FIRST, '#exec1']);
+  });
+
+  it('are never the answer to the next question, which came from elsewhere', () => {
+    const next = user('next', 'And the gutter?', { timestampMs: 200_000 });
+    for (const [history, known] of [
+      [two, [FIRST, '#exec1', 'Now the shed.', '#exec2']], [unreported, [FIRST, '#read1', '#exec1']], [[ask], []],
+    ] as const) {
+      for (const text of ['The roof of the', `${FIRST}\nNow the shed.\nThe roof of the`]) {
+        expect(flat(text, [...history, next], 'abort_run')).toEqual([...known, next.text]);
+        expect(flat(text, [...history, next, said('h9', 'It is.', 201_000)], 'abort_run', 199_000)).toEqual([...known, next.text, 'It is.']);
+      }
+    }
+  });
+
+  it('stay below their own question where the phone is behind the computer', () => {
+    // By the two clocks the question came after the reply.
+    expect(flat(WHOLE, unreported, 'final_run', START + 1_000)).toEqual([FIRST, '#read1', '#exec1', WHOLE]);
+    expect(flat(WHOLE, [ask], 'final_run', START - 500)).toEqual([WHOLE]);
   });
 });

@@ -19,7 +19,7 @@ import type { RosterConnectionGroup } from '../connection';
 import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
 import { runtimeSettingsStatus } from '../connection/runtime-settings-status';
 import type { Asks } from './asks';
-import { lastTwo, waitingIn } from './conv-parts';
+import { lastTwo, startIn, waitingIn } from './conv-parts';
 import { Conversation, type InUse } from './conversation';
 import { levelIn, type ItemTable } from './items';
 import type { LiveRuns } from './live';
@@ -286,7 +286,8 @@ export class Conversations {
     return { ...conv, turns: conv.turns.slice(0, older + 1) };
   }
 
-  private turnsOf(messages: Transcript['messages'], older: boolean, live: boolean, writing?: Live): Turn[] {
+  private turnsOf(messages: Transcript['messages'], older: boolean, live: boolean, run?: Live): Turn[] {
+    const writing = run && { text: run.text, startedAt: startIn(messages, run.startedAt) };
     return toTurns(messages, { agent: this.deps.backend, live, older, ...(writing ? { writing } : {}) }).turns;
   }
 
@@ -296,8 +297,9 @@ export class Conversations {
     const { cursor, messages } = transcript;
     const live = open && this.liveOf(row, open);
     const { asks, route } = this.asksOf(row);
-    const turns = this.turnsOf(messages, cursor !== undefined, live !== undefined || row.running || asks.length > 0, live);
     const preview = row.level === 'preview';
+    // A preview does not get the run, so whatever the history has of its words stays in the turns.
+    const turns = this.turnsOf(messages, cursor !== undefined, live !== undefined || row.running || asks.length > 0, preview ? undefined : live);
     if (open) this.told.set(row.session, { asks: JSON.stringify(asks), route: JSON.stringify(route) });
     return {
       key,

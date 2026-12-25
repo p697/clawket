@@ -488,13 +488,15 @@ export function preserveOptimisticAssistantMessage(
     && message.historyMessageId === previousLastAssistant.historyMessageId
   ))) return mergedMessages;
 
+  const lastUserIndex = findLastUserIndex(mergedMessages);
+  const isEarlierTurn = isAskedAfter(mergedMessages[lastUserIndex], previousLastAssistant, previousMessages);
   const nextLastAssistant = findLastAssistant(mergedMessages);
   if (!nextLastAssistant) {
-    return [...mergedMessages, previousLastAssistant];
+    return isEarlierTurn ? mergedMessages : [...mergedMessages, previousLastAssistant];
   }
 
-  const lastUserIndex = findLastUserIndex(mergedMessages);
   const nextCurrentTurnAssistant = findLastAssistantAfterIndex(mergedMessages, lastUserIndex);
+  if (isEarlierTurn && nextCurrentTurnAssistant) return mergedMessages;
   const turnAssistants = mergedMessages.slice(lastUserIndex + 1).filter(message => message.role === 'assistant');
   const completed = withUnseenReply(mergedMessages, mergedMessages.slice(lastUserIndex + 1), previousLastAssistant);
   if (completed) return completed;
@@ -557,13 +559,22 @@ export function preserveOptimisticAssistantMessage(
 
   const previousTimestamp = previousLastAssistant.timestampMs ?? 0;
   const nextTimestamp = nextLastAssistant.timestampMs ?? 0;
-  if (nextTimestamp > 0 && previousTimestamp > 0 && nextTimestamp + ASSISTANT_MATCH_GRACE_MS >= previousTimestamp) {
+  if (isEarlierTurn || (nextTimestamp > 0 && previousTimestamp > 0 && nextTimestamp + ASSISTANT_MATCH_GRACE_MS >= previousTimestamp)) {
     return mergedMessages;
   }
 
   return [...mergedMessages, previousLastAssistant];
 }
 
+/**
+ * Whether the newest prompt was sent after that reply, which then belongs to an earlier turn and must not stand
+ * below it as its answer. A prompt that was here before is the reply's own, whatever the two clocks say.
+ */
+function isAskedAfter(prompt: UiMessage | undefined, reply: UiMessage, previous: UiMessage[]): boolean {
+  if (!prompt?.timestampMs || !reply.timestampMs || prompt.timestampMs <= reply.timestampMs) return false;
+  return !previous.some(row => row.role === 'user' && (areLikelySameUserMessage(row, prompt)
+    || (row.renderKey !== undefined && row.renderKey === prompt.renderKey)));
+}
 
 /** Reconcile an interrupted rollup only from complete same-turn split history. */
 function splitConfirmedInterruptedGuideTail(message: UiMessage, remote: UiMessage[], turnId: string | undefined, retained: UiMessage[]): UiMessage[] {
@@ -662,6 +673,11 @@ function findUnfinishedWords(words: UiMessage, remote: UiMessage[], consumed: Re
   return row?.role === 'assistant' && !consumed.has(newest) && sameWords(row.text, words.text, !words.streaming) ? newest : -1;
 }
 
+/** A card or a notice that only this phone has. It says nothing about how far the history has got. */
+function isLocalRow(row: UiMessage): boolean {
+  return row.approval !== undefined || (row.role === 'system' && !row.historyMessageId);
+}
+
 /**
  * What the history holds happened before the words it does not have yet, so a step that only the history
  * knows must not stand behind them: words before a later step fold into the work record. Returns the last
@@ -673,9 +689,9 @@ function lastRowBeforeWords(words: UiMessage | undefined, found: number | undefi
   if (words.streaming) {
     const partly = found !== undefined && normalizeAssistantText(remote[found]!.text).length < normalizeAssistantText(words.text).length;
     // Nobody knows whether the words began before a guide that is the newest row. It stays where it was sent.
-    return found === undefined || partly ? unseen(row => row.role !== 'user') : -1;
+    return found === undefined || partly ? unseen(row => row.role !== 'user' && !isLocalRow(row)) : -1;
   }
-  const work = unseen(row => row.role === 'tool' || Boolean(row.approval));
+  const work = unseen(row => row.role === 'tool' && !isLocalRow(row));
   // Other words after the last step are how the history tells the end of this turn.
   return found === undefined && unseen(row => row.role === 'assistant') <= work ? work : -1;
 }
@@ -761,11 +777,14 @@ export function preserveCompletedRunPresentation(previous: UiMessage[], incoming
     // A newly discovered pre-tool paragraph belongs before its confirmed next
     // row, not after the final answer. Preserve existing live row identities
     // and order while using the transcript's anchors for previously unseen rows.
-    const behindWords = lastRowBeforeWords(rows.at(-1), canonicalPositions.at(-1), remote, consumed);
+    const words = rows.at(-1);
+    const behindWords = lastRowBeforeWords(words, canonicalPositions.at(-1), remote, consumed);
     remote.forEach((message, index) => {
       if (consumed.has(index)) return;
       const before = canonicalPositions.findIndex(position => position !== undefined && position > index);
-      const position = before >= 0 ? before : index <= behindWords ? rows.length - 1 : rows.length;
+      // The words explain what a waiting approval is about, so it stays below them.
+      const isAbove = index <= behindWords && message.approval?.status !== 'pending';
+      const position = before >= 0 ? before : isAbove ? rows.indexOf(words!) : rows.length;
       rows.splice(position, 0, message);
       canonicalPositions.splice(position, 0, index);
     });

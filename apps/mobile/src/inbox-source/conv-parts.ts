@@ -1,3 +1,4 @@
+import type { ChatMessage } from '@clawket/agent-protocol';
 import type { Queued, Turn, Unsure } from '@clawket/inbox';
 
 import { getMessageQueueStore, messageQueueScopeKey } from '../chat/messageQueue';
@@ -5,6 +6,8 @@ import { knowsSend, unsureSends } from '../chat/send-ledger';
 import type { UiMessage } from '../types/chat';
 
 const MOST_UNSURE = 20;
+/** How far this phone's clock may be ahead of the computer's. */
+const CLOCK_SLACK_MS = 15_000;
 
 /** What an account without Pro may read: the last two messages, and nothing of the work. */
 export function lastTwo(turns: readonly Turn[]): Turn[] {
@@ -19,6 +22,15 @@ export function lastTwo(turns: readonly Turn[]): Turn[] {
     if (said.length || asked) shown.unshift({ id, reply: said, ...(asked ? { me: asked } : {}) });
   }
   return shown;
+}
+
+/**
+ * When a run began, by the clock of the history. This phone notes the start by its own, and what the run wrote
+ * must not look older than the run. So a prompt from just before it is the one it answers.
+ */
+export function startIn(messages: readonly ChatMessage[], startedAt: number): number {
+  const asked = messages.findLast(({ role }) => role === 'user')?.timestampMs ?? 0;
+  return asked < startedAt && startedAt - asked <= CLOCK_SLACK_MS ? asked : startedAt;
 }
 
 /**

@@ -337,6 +337,52 @@ describe('a gap', () => {
     }
   });
 
+  it('shows a paragraph once where this phone is ahead of the computer, and keeps the reply before the run', async () => {
+    const paragraph = said('h1', 'assistant', 'The roof of the shed', -7_000);
+    for (const [name, prompt, reply] of [
+      // The run began 10 seconds ago by the computer's clock, and just now by this phone's.
+      ['its own question', said('q2', 'user', 'question 2', -10_000), []],
+      ['an earlier question', said('q2', 'user', 'question 2', -60_000), [paragraph.text]],
+    ] as const) {
+      jest.setSystemTime(T0);
+      await AsyncStorage.clear();
+      const told = new Told([...talk(1), prompt]);
+      const { conv, end, say, seen } = await talking({ alpha: 'codex' }, { alpha: told });
+      await conv('alpha');
+      told.messages = [...talk(1), prompt, paragraph];
+      told.activeRun = { runId: 'r1', text: '' };
+      await say('alpha', ...run('r1', { chunk: 'The roof of the shed is' }));
+      await pass(1_500);
+      const { live, turns } = seen('alpha', 'conv').at(-1)!.conv;
+      expect([name, live?.text, turns.at(-1)!.reply.map(({ text }) => text)]).toEqual([name, 'The roof of the shed is', reply]);
+      await end();
+    }
+  });
+
+  it('does not put what a stop cut off below the next question', async () => {
+    const step = (id: string, at: number) => ({ id: `toolcall_${id}`, role: 'tool', text: '', timestampMs: T0 + at, tool: { name: 'exec', status: 'success', input: { command: 'date' }, output: 'Friday' } }) as ChatMessage;
+    // In the second round the computer is a minute ahead, so the run ends before it was asked for.
+    for (const ahead of [0, 60_000]) {
+      jest.setSystemTime(T0);
+      await AsyncStorage.clear();
+      const told = new Told([...talk(1), said('q2', 'user', 'question 2', ahead)]);
+      const { conv, end, say, seen } = await talking({ alpha: 'codex' }, { alpha: told });
+      const last = () => words([seen('alpha', 'conv').at(-1)!.conv.turns.at(-1)!]);
+      await conv('alpha');
+      if (!ahead) told.messages = [...told.messages, said('h1', 'assistant', 'I look first.', 10), step('w1', 20), said('h2', 'assistant', 'Now the shed.', 30), step('w2', 40)];
+      await say('alpha', ...run('r1', { chunk: 'The roof of the' }));
+      await pass(500);
+      await say('alpha', ended('r1', undefined, 'cancelled'));
+      await pass(1_500);
+      expect([ahead, last()]).toEqual([ahead, ['question 2', 'The roof of the']]);
+      told.messages = [...told.messages, said('q3', 'user', 'question 3', ahead + 90_000)];
+      await say('alpha', { type: 'agent_message', sessionKey: MAIN, messageId: 'q3', message: { role: 'user', content: 'question 3' } } as SessionUpdate);
+      await pass(2_500);
+      expect([ahead, last()]).toEqual([ahead, ['question 3']]);
+      await end();
+    }
+  });
+
   it('drops an answer that belongs to the socket before it', async () => {
     const told = new Told(talk(1));
     const { adaptersOf, conv, coordinator, end, seen } = await talking({ alpha: 'codex' }, { alpha: told });
@@ -521,6 +567,24 @@ describe('what an account may see', () => {
     allow();
     expect(await why(conv('alpha'))).toEqual({ say: 'error.locked' });
     expect(await why(conv('alpha', { ahead: true }))).toEqual({ say: 'error.locked' });
+    await end();
+  });
+
+  it('leaves the words of a run in a preview, which does not get the run', async () => {
+    const told = new Told([...talk(1), said('q2', 'user', 'question 2', 0), said('h1', 'assistant', 'The roof of the shed', 10)]);
+    const { conv, end, say, seen, source, sources } = await talking({ alpha: 'codex' }, { alpha: told });
+    sources.surround({ access: { full: false, canAdd: false, rules: [{ source: source('alpha').id, level: 'preview' }] } });
+    const before = words((await conv('alpha')).turns);
+    expect(before).toEqual(['question 2', 'The roof of the shed']);
+    told.activeRun = { runId: 'r1', text: 'The roof of the shed is', startedAtMs: T0 };
+    await say('alpha', ...run('r1', { chunk: 'The roof of the shed is' }));
+    await pass(1_500);
+    const during = seen('alpha', 'conv').at(-1)!.conv;
+    expect([words(during.turns), during.live, seen('alpha', 'live')]).toEqual([before, undefined, []]);
+    // Bought while it is written.
+    sources.surround({ access: FULL });
+    const { live, turns } = seen('alpha', 'conv').at(-1)!.conv;
+    expect([live?.text, turns.at(-1)!.reply]).toEqual(['The roof of the shed is', []]);
     await end();
   });
 });
