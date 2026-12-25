@@ -389,8 +389,8 @@ Each registry connection is one `PhoneSource`, a plain class, never a hidden mou
 
 1. `coordinator.observe(connectionId, listener)` delivers every update of the active or watched adapter with its `generation`. An older generation is ignored.
 2. Every write goes through `broker.withActive(connectionId, op)`, one at a time, `stop` and `answer` before deliveries. It refuses at once when the connection is paused, locked, removed or needs the user; otherwise it activates, waits at most 10 s for `ready`, checks route and access again, then runs `op`. Where the connection can stay watched, `op` ends once the request is written and its adapter lives until the request settles; elsewhere `op` ends when it settles, 30 s at most. A command whose time ran out in the line is taken out of it, never run later. A failure before `op` is proven not sent.
-3. Afterwards activation returns to the connection being viewed. `view` activates its connection, except a paused, locked or needs-user one. Only the user un-pauses.
-4. A mounted native page pins its connection; background deliveries wait, an explicit user command moves the pin.
+3. Afterwards activation returns to the connection being viewed. `view` activates its connection, except a paused, locked or needs-user one. Only the user un-pauses. Only the user's own opening lists and checks. A command [swaps in an open socket](live-connections.md#writing-for-the-40-client) as it is and connects a closed one; a delivery, a restored page and this return only swap.
+4. A mounted native page pins its connection; background deliveries wait. An explicit user command runs all the same, then activation returns to the page.
 5. A watcher never writes and never loads history. Reading pending asks is allowed.
 
 | Topic | Rule |
