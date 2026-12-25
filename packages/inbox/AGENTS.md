@@ -13,8 +13,18 @@ What every 4.0 client and every source of conversations agrees on. The contract 
 | `look.ts`, `layout.ts` | Appearance, one pane or two |
 | `host.ts` | What page and shell say to each other, and the parser of what the page says |
 | `replace.ts` | When a link stands in for a 3.x connection |
+| `route.ts`, `route-cases.ts` | Where a message goes: `routeOf` over what a source knows, and the cases every source's own test runs. Tests import the cases from `@clawket/inbox/route-cases`; the index leaves them out |
 
-1. A change to one of these files is its own small pull request that updates every consumer.
+The rules for reading Agent data, which the released phone, desktop and web clients already use, live here too:
+
+| File in `src` | Holds |
+|---|---|
+| `turn-model.ts` | Turn boundaries, narration, failures, step kinds, the receipt and the wording of all of it. A source sends `receiptOf`; `formatReceipt` and `WORK_PHRASES` use the keys of the phone's catalogs |
+| `tool-display.ts` | Tool names, what a call was about, and unwrapped shell and tool calls |
+| `app-directives.ts`, `markdown-fence.ts` | Codex app directives that nobody should read, and which lines are code |
+| `time-rhythm.ts` | When the timeline shows a time, and which |
+
+1. A change to a file of the first table is its own small pull request that updates every consumer.
 2. Import only `packages/agent-protocol`. Use nothing of the DOM, Node, Electron, React Native or Expo: the source also runs in a WebView and in Hermes. The type check has no library for them, and `npm run check:boundaries` checks the imports.
 3. Consumers compile this source themselves, so it has no build output. It must compile under the TypeScript settings of phone, desktop and Node.
 4. A source never sends a sentence for people. Words we show are phrase codes; a plain string was written by an Agent or a person, or is a product name. `createWord` runs in the page, Electron and Node; the phone shell passes a `Say` on unworded.
@@ -25,6 +35,7 @@ What every 4.0 client and every source of conversations agrees on. The contract 
 
 Rules both clients follow belong here. Until one has moved, change it where it is and never add a second copy.
 
-- To move, in `apps/mobile/src`: `chat/turn-model`, `utils/tool-display`, `utils/app-directives`, `utils/markdown-fence`, the time rhythm of `screens/Thread/timestamps`, and for `look.ts` `theme/monochrome.json` with the accent and wallpaper palettes. Desktop `src/work.ts` and `src/directives.ts` and phone `components/chat/turn-work.ts` already read these: change a turn or directive rule in the module, not there.
+- To move, in `apps/mobile/src`: for `look.ts`, `theme/monochrome.json` with the accent and wallpaper palettes.
 - To move, in `apps/desktop/src`: the Markdown syntax in `markdown-plugins.ts`.
+- Not copies: desktop `src/work.ts` and phone `components/chat/turn-work.ts` map their own rows to `turn-model.ts`. Change a rule in the module, not there.
 - Without a planned move: what else desktop imports from `apps/mobile/src` by relative path, such as `chat/streamTextPacer` and `web-access/*`.

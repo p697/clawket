@@ -128,6 +128,11 @@ export interface Receipt {
   ms?: number;
   /** Most telling first, two at most. */
   did: { kind: TurnKind; n: number }[];
+  /**
+   * `did` names the leading kind alone, because there were more than two. The total is said beside it.
+   * Never when edits lead: they stand beside the second kind, and the rest is left out.
+   */
+  more?: true;
   steps: number;
   failed: number;
   event?: SystemEvent;
@@ -223,7 +228,7 @@ export type Route = {
   /** Into the running reply, or wait: the user's choice. */
   | { how: 'steer' }
   | { how: 'wait'; why: Text }
-  /** Queued into the official app. */
+  /** Queued for the program that holds it. `app` is its name, or the Agent's where nobody knows it. */
   | { how: 'official'; app: Text }
   | { how: 'handover'; app: Text; cost: Agree; agreed: boolean }
   | { how: 'no'; why: Text; copy?: true; page?: NativePage['name'] }

@@ -9,7 +9,7 @@ import { FloatingButton, Sheet } from '../ui';
 import { useAppTheme } from '../../theme';
 import type { MessageUsage } from '../../types/chat';
 import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Radius, Space } from '../../theme/tokens';
-import { formatToolDisplayName } from '../../utils/tool-display';
+import { formatToolDisplayName } from '@clawket/inbox';
 import { JsonTree } from './JsonTree';
 import { formatToolDuration, prepareToolPayload } from './tool-detail-model';
 

@@ -511,6 +511,8 @@
   "Searched {{count}} times": "{{count}}回検索",
   "Opened a page": "ページを1件表示",
   "Opened {{count}} pages": "ページを{{count}}件表示",
+  "Took a step in the browser": "ブラウザで1ステップ操作",
+  "Took {{count}} steps in the browser": "ブラウザで{{count}}ステップ操作",
   "Used a tool": "ツールを1回使用",
   "Used {{count}} tools": "ツールを{{count}}回使用",
   "{{first}}, {{second}}": "{{first}}、{{second}}",

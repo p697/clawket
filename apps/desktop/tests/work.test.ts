@@ -1,6 +1,7 @@
 import { it, expect } from 'vitest';
+import { isSystemPrompt } from '@clawket/inbox';
 import type { HistoryMessage } from '../src/model';
-import { buildTurns, findTurn, receipt, stepsPhrase, systemPrompt, describe } from '../src/work';
+import { buildTurns, findTurn, receipt, stepsPhrase, describe } from '../src/work';
 
 let clock = 1_000_000;
 const at = () => (clock += 1000);
@@ -77,7 +78,7 @@ it('treats OpenClaw continuation prompts as events, not as a new turn of the use
     'sys',
     '[System] Your previous turn was interrupted by a gateway restart while OpenClaw was waiting on tool/model work.',
   );
-  expect(systemPrompt(injected)).toBe(true);
+  expect(isSystemPrompt(injected)).toBe(true);
   const rows = [user('u1'), tool('t1', 'exec', { command: 'a' }), injected, tool('t2', 'exec', { command: 'b' }), said('r', 'ok')];
   const turns = buildTurns(rows, false);
   expect(turns).toHaveLength(1);

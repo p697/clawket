@@ -1,7 +1,7 @@
 import { literalMatches, matchExcerpt, MAX_CHAT_MATCHES, stepChatMatch, type MatchExcerpt } from '../../chat/text-matches';
 import { isIncomingParticipant, messageSenderLabel } from '../../chat/messageAttribution';
 import { quoteSearchTerms, visibleQuote } from '../../chat/messageQuote';
-import { nextFence } from '../../utils/markdown-fence';
+import { nextFence } from '@clawket/inbox';
 import type { ThreadTimelineItem } from './model';
 
 export type OutlineEntry = Readonly<{
