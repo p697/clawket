@@ -2,6 +2,8 @@
 
 Read the matching file before changing an area, and record new detail there.
 
+Superseded for 4.0 by [`docs/4.0/unified-architecture.md`](../../docs/4.0/unified-architecture.md): `packages/ui` replaces this renderer, browser access and the desktop phone pairing. Every rule here and in both topic files stays valid until that code is deleted.
+
 | Before changing | Read |
 |---|---|
 | The Electron host, renderer isolation, first setup, browser access, phone chooser, nearby access | [`docs/rules/access.md`](docs/rules/access.md) |

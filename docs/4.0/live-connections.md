@@ -2,6 +2,8 @@
 
 Owner decision 2026-12-14: Clawket puts every Agent on every computer in one place. The 3.0 rule "connect only the active connection" (`../3.0/00-decisions.md` §3) is overturned for the phone. Remote push and a Relay-side activity summary remain out of scope.
 
+Superseded for 4.0 by [`unified-client.md`](unified-client.md) decision 10 and [`unified-architecture.md`](unified-architecture.md#18-push): push over the encrypted channel, with text by default. Everything here stays valid for 3.x connections and the 3.x interface.
+
 ## What the phone holds open
 
 One connection is in use. It is the only adapter that screens can reach, send through, recover or show errors for. Nothing about it changes.
