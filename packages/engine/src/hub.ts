@@ -14,7 +14,7 @@ import type { Attached, Hub as Inbox, Part } from './gate';
 import { List, targetOf, type Places } from './list';
 import { Pages } from './pages';
 import { inTime, NoAnswer, type Aside } from './patience';
-import { OWNER, type Receiver, type Target } from './permissions';
+import { covers, type Receiver, type Target } from './permissions';
 import { Post } from './post';
 import { Rounds } from './rounds';
 import { Routes } from './route';
@@ -211,7 +211,7 @@ export class Hub implements Inbox {
   project(agent: AgentId, id: string): Target | undefined {
     const seat = this.list.lanes.get(agent)?.backend.seat;
     if (seat?.members?.some((member) => member.id === id)) return { agent };
-    const root = this.list.projects(OWNER, agent).find((project) => project.id === id)?.root;
+    const root = this.list.root(agent, id);
     return root === undefined ? undefined : { agent, folder: root };
   }
 
@@ -231,9 +231,10 @@ export class Hub implements Inbox {
     if (!handler) throw new Refused({ say: 'error.unsupported' });
     this.rounds.wake();
     const answer = (async () => {
-      const { key } = params as { key?: unknown };
+      const { agent, key, place, project = place } = params as Record<string, unknown>;
       // Whoever asks about a message next finds that it has begun.
       if (typeof key === 'string' && !this.list.find(key)) await this.known(key);
+      if (typeof agent === 'string' && typeof project === 'string' && !this.project(agent, project)) await this.knownProject(viewer, agent, project);
       return handler(viewer, params);
     })();
     this.open.add(answer);
@@ -253,11 +254,23 @@ export class Hub implements Inbox {
   /** Waits for the first list of its Agent, which is not there right after a start. What it answers says why there is none. */
   async known(key: string): Promise<Refused | undefined> {
     const lane = this.list.lanes.get(splitInner(key)?.agent ?? '');
-    const until = Date.now() + FIRST_LIST;
-    while (lane && !lane.isListed && !this.list.find(key) && Date.now() < until && !this.isStopped) {
-      await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN));
-    }
+    await this.until(() => !lane || lane.isListed || !!this.list.find(key));
     return this.list.unread(key)?.why;
+  }
+
+  /** The same for a project, for which every list counts. One outside the scope of `by` is waited for like one that is nowhere. */
+  async knownProject(by: Receiver, agent: AgentId, id: string): Promise<Refused | undefined> {
+    const isThere = (): boolean => {
+      const found = this.project(agent, id);
+      return !!found && covers(by.scope, found);
+    };
+    await this.until(() => isThere() || (this.audience.isReady && this.list.isListed));
+    return isThere() ? undefined : this.list.unreadProjects(agent);
+  }
+
+  private async until(isDone: () => boolean): Promise<void> {
+    const end = Date.now() + FIRST_LIST;
+    while (!isDone() && Date.now() < end && !this.isStopped) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN));
   }
 
   private commands(): Handlers {

@@ -40,8 +40,9 @@ Read this before changing how the engine lists, opens, sends or delivers. The co
 ## Devices
 
 1. The hub says everything to everybody, and says where a conversation, a project or a file is. What a receiver may see and do is decided in front of it, by [`may`](link.md#what-a-device-may-do) in its `Gate`. The hub itself asks `covers` only where it would otherwise count or cut before the gate can look: windows of the list, counts and projects. A new command joins `ASKED` in `device.test.ts`, which fails without it.
-2. A conversation is in no list right after a start. The gate then waits for the first one instead of calling it gone, and only for an Agent that the device knows about.
-3. Each window attaches its own client with one view. A view lasts 20 seconds without a sign of life from its page.
+2. A conversation is in no list right after a start. The gate then waits for the first one instead of calling it gone, and only for an Agent that the device knows about. For a project it waits for the lists of all Agents, and never lets out whether one outside the scope is there. As long as nobody can tell, `fate` says `started`: a page offers to send again what is `unknown`.
+3. Each window attaches its own client with one view. A view lasts 20 seconds without a sign of life from its page. Nobody is in front before saying so, neither at the hub nor at the gate nor in the channel.
+4. A cut for display, such as the 60 newest projects or the window of the list, never decides what a command may name. Whoever no longer sees a conversation hears `gone` for it, also when so many change that one `items` goes out.
 
 ## What a file needs to be read
 

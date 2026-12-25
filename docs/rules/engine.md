@@ -23,6 +23,6 @@ Read this before changing who runs the engine of a computer, how a program finds
 ## Replacing it
 
 1. Only the version in `packages/engine/package.json` counts, and only a strictly newer engine replaces another. It asks the older one itself, every two seconds, with `retire` and `idle`; the older one stays until nothing runs and no message is about to go out. `now`, for an explicit update or restart, ends running turns.
-2. From its answer on, the leaving engine refuses commands with `offline`. It lets started answers out, writes `handover.json`, closes its files, removes `endpoint.json` and releases the lock, in that order. A write after the lock is gone would undo what the next engine has written, so a closed file refuses it.
+2. From its answer on, the leaving engine refuses commands with `offline`. It lets started answers out for a few seconds, writes `handover.json`, closes its files, removes `endpoint.json` and releases the lock, in that order. A write after the lock is gone would undo what the next engine has written, so a closed file refuses it.
 3. `handover.json` names the leaving engine and lasts 15 seconds. Only a starter that asked this engine to leave, or was started with `after` and its nonce, may pass. Whoever ends an engine with `now` to start another passes `after`.
 4. A change here runs `packages/engine/src/start.test.ts`, which races real processes for a folder and kills one before every change to it.

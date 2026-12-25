@@ -156,11 +156,7 @@ export class Send {
       if (lane.backend.agent !== agent || !may.includes('copy')) throw new Refused({ say: 'error.unsupported' });
       return { from: session, ...(row.folder ? { folder: row.folder } : {}), ...(row.person ? { person: row.person } : {}) };
     }
-    if (seat.place === 'project' && place !== undefined) {
-      const root = list.projects(viewer, agent).find(({ id }) => id === place)?.root;
-      if (!root) throw new Refused({ say: 'error.projectGone' });
-      return { folder: root };
-    }
+    if (seat.place === 'project' && place !== undefined) return { folder: list.folder(viewer, agent, place) };
     if (!covers(viewer.scope, { agent })) throw new Refused({ say: 'error.projectGone' });
     if (seat.place === 'project' && folders) throw new Refused({ say: 'error.projectGone' });
     if (seat.place !== 'person' || place === undefined) return {};

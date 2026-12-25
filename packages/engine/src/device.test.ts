@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { COMMANDS, type Command, type Params } from '@clawket/inbox';
 import { describe, expect, it, vi } from 'vitest';
-import { FakeBackend } from '../test/fake-backend';
+import { FakeBackend, FakeRecords } from '../test/fake-backend';
 import { nonce, OWNER, PHONE, startHub } from '../test/fake-hub';
 import { temporaryHome } from '../test/home';
 import { Gate } from './gate';
@@ -202,6 +202,71 @@ describe('a device in front of the hub', () => {
     codex.finish('site');
     await vi.waitFor(() => expect(window.conv('codex:site')).toBeDefined());
     expect(JSON.stringify(window.events)).not.toContain('secret');
+  });
+
+  it('is told what became of its message, and starts in its project, as soon as the first list is there', async () => {
+    const { viewer } = DEVICES[2]!;
+    const home = temporaryHome();
+    const records = new FakeRecords();
+    records.rows.set('site', { session: 'site', title: 'Site', at: Date.now(), folder: '/work/site', holding: {} });
+    records.rows.set('secret', { session: 'secret', title: 'Secret', at: Date.now(), folder: '/work/secret', holding: {} });
+    const first = await startHub([new FakeBackend({}, records)], { home });
+    expect(await first.send('codex:site', 'one', {}, viewer)).toEqual({ to: 'sent' });
+    first.crash();
+
+    const codex = new FakeBackend({}, records);
+    let listed = () => {};
+    codex.before.list = () => new Promise<void>((resolve) => { listed = resolve; });
+    const { ask, refusal } = await startHub([codex], { home, waits: false });
+    const nonces = [nonce('one'), nonce('never sent')];
+    const answers = [
+      ask('fate', { nonces }, viewer),
+      ask('create', { agent: 'codex', place: 'project-site', text: 'two', nonce: nonce('two') }, viewer),
+      refusal('models', { agent: 'codex', project: 'project-site' }, viewer),
+      refusal('models', { agent: 'codex', project: 'project-secret' }, viewer),
+      // The owner is asked to wait like everybody else.
+      refusal('skills', { agent: 'codex', project: 'project-site' }),
+    ];
+    let isAnswered = false;
+    void Promise.race(answers).then(() => { isAnswered = true; });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(isAnswered).toBe(false);
+    listed();
+    const [fate, made, ...said] = await Promise.all(answers);
+    expect(fate).toEqual({ [nonces[0]!]: { state: 'done', key: 'codex:site', to: 'sent' }, [nonces[1]!]: { state: 'unknown' } });
+    expect(made).toMatchObject({ to: 'sent' });
+    expect(said).toEqual([expect.stringMatching(/^answered/), 'error.projectGone', expect.not.stringMatching(/projectGone|noAnswer/)]);
+  });
+
+  it('starts in its project however many newer ones this computer has', async () => {
+    const codex = new FakeBackend();
+    const at = Date.now();
+    codex.row('site', { folder: '/work/site', at: at - 1_000_000 });
+    for (let one = 0; one < 60; one += 1) codex.row(`new${one}`, { folder: `/work/new${one}`, at: at - one });
+    const { ask, refusal } = await startHub([codex]);
+    const { viewer } = DEVICES[2]!;
+    expect((await ask('projects', { agent: 'codex' })).map(({ id }) => id)).not.toContain('project-site');
+    expect((await ask('projects', { agent: 'codex' }, viewer)).map(({ id }) => id)).toEqual(['project-site']);
+    expect(await refusal('models', { agent: 'codex', project: 'project-site' }, viewer)).toMatch(/^answered/);
+    expect(await ask('create', { agent: 'codex', place: 'project-site', text: 'one', nonce: nonce('one') }, viewer)).toMatchObject({ to: 'sent' });
+    expect(await refusal('create', { agent: 'codex', place: 'project-new1', text: 'one', nonce: nonce('two') }, viewer)).toBe('error.projectGone');
+  });
+
+  it('hears of every conversation that leaves its scope, also when many do at once', async () => {
+    const codex = new FakeBackend();
+    for (let one = 0; one < 60; one += 1) codex.row(`a${one}`, { folder: '/work/site' });
+    for (const session of ['stays', 'goes']) codex.row(session, { folder: '/work/site' });
+    const { page } = await startHub([codex]);
+    const [window, whole] = [page(DEVICES[2]!.viewer), page(DEVICES[0]!.viewer)];
+    expect(window.of('hello')[0]!.items).toHaveLength(62);
+    for (let one = 0; one < 60; one += 1) codex.row(`a${one}`, { folder: '/work/secret' });
+    codex.records.rows.delete('goes');
+    codex.say({ type: 'changed' });
+    await vi.waitFor(() => expect(window.of('gone')).toHaveLength(61), { timeout: 2_000 });
+    expect(window.of('items').at(-1)!.items.map(({ key }) => key)).toEqual(['codex:stays']);
+    expect(window.of('gone').filter(({ why }) => why === 'scope').map(({ key }) => key).sort()).toEqual(Array.from({ length: 60 }, (_, one) => `codex:a${one}`).sort());
+    expect(window.of('gone').filter(({ why }) => why === 'removed')).toEqual([{ t: 'gone', key: 'codex:goes', why: 'removed' }]);
+    expect(whole.of('gone')).toEqual([{ t: 'gone', key: 'codex:goes', why: 'removed' }]);
   });
 
   it('that has gone looks at nothing any more, and a line that breaks at its first word leaves nothing', async () => {

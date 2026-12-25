@@ -160,6 +160,30 @@ describe('an engine that nobody uses', () => {
     console.log(`No contact in an hour with ${backend.lists} lists and ${backend.pages.length} pages`);
   });
 
+  it('reads at the pace of a page in front only for one that says it is, also when it starts over', async () => {
+    const codex = new FakeBackend();
+    for (let at = 0; at < 20; at += 1) codex.row(`a${at}`);
+    const { gate } = await startHub([codex]);
+    const phone = gate(PHONE);
+    phone.open();
+    const counted = async (): Promise<number> => {
+      const { lists } = codex;
+      await pass(18_000);
+      return codex.lists - lists;
+    };
+    const quiet = [await counted()];
+    phone.open();
+    quiet.push(await counted());
+    expect(quiet).toEqual([0, 0]);
+    expect(codex.pages).toEqual([]);
+    phone.front(true);
+    expect(await counted()).toBeGreaterThanOrEqual(2);
+    phone.open();
+    expect(await counted()).toBeGreaterThanOrEqual(2);
+    phone.front(false);
+    expect(await counted()).toBeLessThan(2);
+  });
+
   it('goes to sleep after ten minutes and wakes on the next request, but never during a turn', async () => {
     const codex = new FakeBackend();
     codex.row('a');

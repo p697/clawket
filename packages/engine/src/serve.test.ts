@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { Refused, type SourceEvent } from '@clawket/inbox';
@@ -62,6 +62,7 @@ async function engine(more: Partial<ServeParts> & { home?: string; version?: str
     const client = (await attach(home))!;
     open.push(() => client.close());
     const events: SourceEvent[] = [];
+    client.front(true);
     client.on((event) => events.push(event));
     await until(() => events.some(({ t }) => t === 'hello'));
     return { client, events };
@@ -194,6 +195,42 @@ describe('the end of an engine', () => {
     await until(() => linked.down);
     expect(new Receipts(home).fate({ device: 'here', nonce: nonce('one') })).toMatchObject({ state: 'done', to: 'sent' });
     expect(codex.got.map(({ text }) => text).sort()).toEqual(['one', 'two']);
+  });
+
+  it('has closed its ways and asked its Agents to stop before the folder is free, also when an answer never comes', async () => {
+    const { codex, home, pi, running, window, phone } = await engine();
+    const { client } = await window();
+    const linked = await phone(client);
+    const { port } = JSON.parse(readFileSync(join(home, 'endpoint.json'), 'utf8')) as { port: number };
+    const isLocked = () => names(home).includes('owner.lock');
+    let arrive = () => {};
+    codex.before.send = () => new Promise<void>((resolve) => { arrive = resolve; });
+    // Neither does the end of an Agent.
+    pi.stop = () => new Promise(() => {});
+    const order: string[] = [];
+    codex.stop = async () => {
+      order.push(`agents, ${isLocked() ? 'locked' : 'free'}`);
+      order.push(await fetch(`http://127.0.0.1:${port}/v1/info`).then(({ status }) => `answered ${status}`, () => 'nobody listens'));
+      await until(() => linked.down);
+      order.push(`phone is told, ${isLocked() ? 'locked' : 'free'}`);
+    };
+    const lost = why(client.ask('send', { key: 'codex:a', text: 'slow', nonce: nonce('slow') }));
+    await until(() => codex.contacts.includes('send'));
+    const began = performance.now();
+    await running.stop();
+    const took = Math.round(performance.now() - began);
+    expect(order).toEqual(['agents, locked', 'nobody listens', 'phone is told, locked']);
+    expect(isLocked()).toBe(false);
+    expect(await lost).toBe('answered {"to":"unsure"}');
+    // Shorter than a starter waits for an engine that is silent.
+    expect(took).toBeLessThan(15_000);
+    const before = readFileSync(join(home, 'receipts.json'), 'utf8');
+    arrive();
+    await until(() => codex.got.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(readFileSync(join(home, 'receipts.json'), 'utf8')).toBe(before);
+    expect(new Receipts(home).fate({ device: 'here', nonce: nonce('slow') })).toMatchObject({ state: 'started' });
+    console.log(`The end took ${took} ms with a send and an Agent that hang`);
   });
 
   it('comes at once for a newer engine when nothing runs, and not before that', async () => {

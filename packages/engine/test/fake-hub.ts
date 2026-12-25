@@ -121,6 +121,7 @@ export async function startHub(backends: Backend[], more: Partial<HubOptions> & 
     page: (viewer = OWNER) => {
       const page = new Page();
       page.gate = gateOf(viewer, (event) => page.events.push(structuredClone(event)));
+      page.gate.front(true);
       page.gate.open();
       return page;
     },

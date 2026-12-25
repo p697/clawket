@@ -94,8 +94,13 @@ export class List {
     await this.verdicts.read(lane.backend, wanted, (key) => this.publish(key));
   }
 
-  get isReady(): boolean {
-    return [...this.lanes.values()].every(({ isListed }) => isListed);
+  /** False while the first list of an Agent that can answer is still to come. */
+  get isListed(): boolean {
+    return this.shownLanes().every(({ backend, isListed }) => isListed || backend.seat.state !== 'ready');
+  }
+
+  private shownLanes(): Lane[] {
+    return [...this.lanes.values()].filter(({ backend }) => !this.state.now.hidden.includes(backend.agent));
   }
 
   /** Whoever it is for. Only the hub itself may ask like this. */
@@ -118,9 +123,14 @@ export class List {
   unread(key: string): { agent: AgentId; why: Refused } | undefined {
     const agent = typeof key === 'string' ? splitInner(key)?.agent : undefined;
     const lane = agent === undefined ? undefined : this.lanes.get(agent);
-    if (!lane || lane.isRead || this.find(key)) return undefined;
-    const { agent: known, seat: { note: why, state } } = lane.backend;
-    return { agent: known, why: new Refused(state === 'ready' ? { say: 'error.noAnswer' } : { say: 'route.offline', with: { agent: agentFace(known).name, why } }) };
+    return !lane || lane.isRead || this.find(key) ? undefined : { agent: lane.backend.agent, why: whyUnread(lane) };
+  }
+
+  /** The same for a project. Any Agent can have worked in it, so every list counts. */
+  unreadProjects(agent: AgentId): Refused | undefined {
+    const unread = this.shownLanes().filter(({ isRead }) => !isRead);
+    const lane = unread.find(({ backend }) => backend.agent === agent) ?? unread.find(({ backend }) => backend.seat.state === 'ready');
+    return lane && whyUnread(lane);
   }
 
   /** The user has hidden its Agent, or another Agent lists it. */
@@ -199,6 +209,25 @@ export class List {
     for (const folder of only ?? []) use(folder, 0);
     const allowed = only && new Set(only.flatMap((folder) => this.places.of(folder)?.id ?? []));
     return [...used.values()].filter(({ id }) => !allowed || allowed.has(id)).sort((a, b) => b.at - a.at).slice(0, MOST_PROJECTS);
+  }
+
+  /** Where a project is, also one that is too old to be shown. */
+  root(agent: AgentId, id: string): string | undefined {
+    const backend = this.lanes.get(agent)?.backend;
+    if (backend?.seat.place !== 'project') return undefined;
+    const used = [...this.lanes.values()].flatMap(({ rows }) => [...rows.values()].flatMap(({ folder }) => folder ?? []));
+    for (const folder of new Set(backend.folders?.() ?? used)) {
+      const place = this.places.of(folder);
+      if (place?.id === id) return place.root;
+    }
+    return undefined;
+  }
+
+  /** The folder a command names by its project. What lies outside the scope of the device does not exist for it. */
+  folder(viewer: Receiver, agent: AgentId, id: string): string {
+    const root = this.root(agent, id);
+    if (root !== undefined && covers(viewer.scope, { agent, folder: root })) return root;
+    throw this.unreadProjects(agent) ?? new Refused({ say: 'error.projectGone' });
   }
 
   /** Derives rows again and tells which are others now. A line alone goes out once a second. */
@@ -321,6 +350,10 @@ export class List {
 
 /** Without a folder it belongs to no project, so only a grant of the whole Agent reaches it. */
 export const targetOf = ({ lane, row }: Found): Target => ({ agent: lane.backend.agent, ...(row.folder ? { folder: row.folder } : {}) });
+
+function whyUnread({ backend: { agent, seat: { note: why, state } } }: Lane): Refused {
+  return new Refused(state === 'ready' ? { say: 'error.noAnswer' } : { say: 'route.offline', with: { agent: agentFace(agent).name, why } });
+}
 
 function titleOf({ title }: Row): Text {
   if (typeof title !== 'string') return title;

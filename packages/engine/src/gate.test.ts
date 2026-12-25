@@ -327,6 +327,14 @@ describe('a right that changes', () => {
     expect(await gate.request('conv', { key: 'codex:new' })).toMatchObject({ ok: false, error: { say: 'error.noAnswer' } });
     expect(await gate.request('create', { agent: 'codex', from: 'codex:new' })).toMatchObject({ ok: false, error: { say: 'error.noAnswer' } });
     expect(await gate.request('conv', { key: 'claude-code:new' })).toMatchObject({ code: 'gone', error: { say: 'route.gone' } });
+    // The same for a project that nobody knows yet and for one that the device may not see.
+    for (const id of ['/work/app-secret', '/work/new']) {
+      for (const [name, params] of [['create', { place: id }], ['models', { project: id }], ['skills', { project: id }]] as const) {
+        expect(await gate.request(name, { agent: 'codex', ...params }), `${name} ${id}`).toMatchObject({ ok: false, error: { say: 'error.noAnswer' } });
+        expect(await gate.request(name, { agent: 'claude-code', ...params }), `${name} ${id}`).toMatchObject({ code: 'gone', error: { say: 'error.projectGone' } });
+      }
+    }
+    expect(hub.asked).toEqual([]);
     ITEMS['codex:new'] = { agent: 'codex', folder: '/work/app' };
     try {
       expect(await gate.request('conv', { key: 'codex:new' })).toMatchObject({ ok: true });
@@ -334,6 +342,11 @@ describe('a right that changes', () => {
       delete ITEMS['codex:new'];
     }
     expect(hub.asked.map(({ name }) => name)).toEqual(['conv']);
+    // Never `unknown`, after which a page would offer to send it again.
+    const nonces = ['codex:app', 'codex:new', 'claude-code:new'];
+    expect(await gate.request('fate', { nonces })).toMatchObject({ json: { 'codex:app': { state: 'done' }, 'codex:new': { state: 'started' }, 'claude-code:new': { state: 'unknown' } } });
+    hub.unread.clear();
+    expect(await gate.request('fate', { nonces })).toMatchObject({ json: { 'codex:app': { state: 'done' }, 'codex:new': { state: 'unknown' }, 'claude-code:new': { state: 'unknown' } } });
   });
 
   it('takes back what was being read', async () => {

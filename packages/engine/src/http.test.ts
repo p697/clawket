@@ -1,5 +1,6 @@
+import { once } from 'node:events';
 import { request as send, type IncomingHttpHeaders } from 'node:http';
-import { connect } from 'node:net';
+import { connect, type Socket } from 'node:net';
 import { Refused, type SourceEvent } from '@clawket/inbox';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
@@ -199,6 +200,26 @@ describe('a window that listens', () => {
 });
 
 describe('the end', () => {
+  it('waits for nobody who was turned away and does not hang up', async () => {
+    const { call, hub, loopback, port } = await world();
+    const held: Socket[] = [];
+    const knock = async (headers: string): Promise<string> => {
+      const socket = connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+      socket.on('error', () => {});
+      held.push(socket);
+      socket.write(`GET /v1/events HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${headers}\r\n`);
+      return String((await once(socket, 'data'))[0]).split('\r\n')[0]!;
+    };
+    // More than the server takes at once.
+    for (let time = 0; time < 130; time += 1) expect(await knock('')).toBe('HTTP/1.1 401 Unauthorized');
+    expect((await call('/v1/info')).status).toBe(200);
+    hub.isClosing = true;
+    expect(await knock(`X-Clawket: ${token}\r\n`)).toBe('HTTP/1.1 503 Service Unavailable');
+    await loopback.close();
+    console.log(`loopback: ${held.length} refused sockets held open, and the end waits for none`);
+    for (const socket of held) socket.destroy();
+  });
+
   it('waits for the answers under way and leaves no connection open', async () => {
     const { ask, call, hub, listen, loopback } = await world();
     const { socket } = await listen();

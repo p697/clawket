@@ -3,6 +3,7 @@ import { Hub, type HubOptions } from './hub';
 import { Loopback } from './http';
 import { LocalShelf } from './local-shelf';
 import { computerName } from './platform';
+import { inTime } from './patience';
 import type { Opened, Served } from './start';
 import { Tunnel, type TunnelOptions } from './tunnel';
 import { Uploads } from './uploads';
@@ -13,6 +14,9 @@ export interface ServeParts extends Pick<TunnelOptions, 'relay' | 'addresses' | 
   /** For tests. The user's folder, where files named with `~` are. */
   user?: string;
 }
+
+/** How long each step of the end may take. Together they are over before `start.ts` stops waiting for them. */
+const LIMIT = { answers: 4_000, ways: 2_000, agents: 2_000 };
 
 const SYSTEMS: Partial<Record<NodeJS.Platform, 'mac' | 'windows' | 'linux'>> = { darwin: 'mac', win32: 'windows', linux: 'linux' };
 
@@ -41,8 +45,8 @@ export async function serve(opened: Opened, { addresses, backends, log, places, 
   const end = async (): Promise<void> => {
     // An answer of the hub is out when its gate has handed it on, which is before the next turn of the loop.
     await new Promise((resolve) => setImmediate(resolve));
-    await Promise.allSettled([loopback.close(), tunnel.close()]);
-    await hub.stop();
+    await step(LIMIT.ways, Promise.allSettled([loopback.close(), tunnel.close()]));
+    await step(LIMIT.agents, hub.stop());
   };
   let port: number;
   try {
@@ -62,9 +66,14 @@ export async function serve(opened: Opened, { addresses, backends, log, places, 
     interrupt: () => (interrupting ??= hub.interrupt()),
     close: () => (closing ??= (async () => {
       // The first word of this refuses everything new, before it waits for anything.
-      await hub.close();
-      await interrupting?.catch(() => {});
+      const answered = hub.close();
+      await step(LIMIT.answers, answered.then(() => interrupting));
       await end();
     })()),
   };
+}
+
+/** What fails or hangs holds the next step up for a while, and never for good. */
+async function step(ms: number, work: Promise<unknown>): Promise<void> {
+  await inTime(ms, work).catch(() => {});
 }

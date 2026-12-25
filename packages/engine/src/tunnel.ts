@@ -95,9 +95,11 @@ export class Tunnel {
     this.lines?.close();
     for (const gate of [...this.gates.keys()]) this.leave(gate);
     this.room?.close();
-    await this.lan?.turn(false);
+    // It may still ask the system for its addresses. From here on nobody comes in there any more.
+    const off = this.lan?.turn(false);
     this.devices.end();
     this.identity.end();
+    await off;
   }
 
   private gate(id: string, send: (event: SourceEvent) => void): Gate {

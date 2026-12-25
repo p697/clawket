@@ -64,10 +64,7 @@ export class Settings {
       if (lane.backend.agent !== agent) throw unsupported();
       return { session, ...(row.folder ? { folder: row.folder } : {}) };
     }
-    if (project === undefined) return {};
-    const root = this.parts.list.projects(viewer, agent).find(({ id }) => id === project)?.root;
-    if (!root) throw new Refused({ say: 'error.projectGone' });
-    return { folder: root };
+    return project === undefined ? {} : { folder: this.parts.list.folder(viewer, agent, project) };
   }
 
   async models(viewer: Receiver, params: Params<'models'>): Promise<Result<'models'>> {

@@ -19,7 +19,7 @@ export interface Attached extends Pick<Source, 'view' | 'front'> {
 export interface Hub {
   /** The engine is about to end. Nothing new begins. */
   readonly isClosing: boolean;
-  /** `on` gets `hello` first, and may get it before this returns. */
+  /** `on` gets `hello` first, and may get it before this returns. Nobody is in front before `front` says so. */
   attach(by: Receiver, on: (event: SourceEvent) => void): Attached;
   /** Both reject as those of a `Source` do. */
   ask<C extends Command>(by: Receiver, name: C, params: Params<C>): Promise<Result<C>>;
@@ -30,6 +30,8 @@ export interface Hub {
    * whether the conversation exists.
    */
   known(key: string): Promise<Refused | undefined>;
+  /** The same for a project. It tells nothing about one that `by` may not see. */
+  knownProject(by: Receiver, agent: AgentId, id: string): Promise<Refused | undefined>;
   /**
    * Where something is: any conversation the hub has handed out, listed or not, a project or assistant
    * (`Seat.place`), and a file by its `ref`. For a device with a limited scope, undefined is `gone`.
@@ -68,7 +70,8 @@ type Naming = Partial<Record<(typeof NAMING)[number], string>>;
 /** A device gives up after 60 seconds. What takes longer goes on here, but no longer holds one of its places. */
 const PATIENCE = 120_000;
 
-const BARS: Record<Bar, Extract<Answer, { ok: false }>> = {
+type Refusal = Extract<Answer, { ok: false }>;
+const BARS: Record<Bar, Refusal> = {
   owner: { ok: false, code: 'forbidden', error: { say: 'error.ownerOnly' } },
   view: { ok: false, code: 'forbidden', error: { say: 'error.viewOnly' } },
   gone: { ok: false, code: 'gone', error: { say: 'route.gone' } },
@@ -172,9 +175,13 @@ export class Gate {
   private async carryOut(name: string, params: Json): Promise<Answer> {
     if (name !== 'bytes' && !isCommand(name)) return UNSUPPORTED;
     const { hub } = this.use;
-    const bar = this.bar(name, params);
-    const now = bar?.code === 'gone' ? (await this.unread(params)) ?? this.bar(name, params) : bar;
-    if (now) return now;
+    let bar = this.bar(name, params);
+    if (bar?.code === 'gone') {
+      const why = await this.unread(params);
+      bar = this.bar(name, params);
+      if (bar?.code === 'gone') return why ?? bar;
+    }
+    if (bar) return bar;
     const who = this.use.who();
     if (!who || this.isClosed) return BARS.gone;
     // A newer engine may ask again while this one ends.
@@ -184,8 +191,9 @@ export class Gate {
       return this.bar(name, params) ?? { ok: true, ...read };
     }
     if (COMMANDS[name].link && who.owner) return UNSUPPORTED;
-    const result = await (this.use.link.ask(who, name, params) ?? hub.ask(who, name, params as Params<Command>));
+    let result = await (this.use.link.ask(who, name, params) ?? hub.ask(who, name, params as Params<Command>));
     if (name === 'leave') return { ok: true, json: result };
+    if (name === 'fate' && who.scope !== 'all') result = await this.fates(result as Result<'fate'>);
     // Rights can change while an Agent is read. What was carried out is reported as it happened.
     const still = this.use.who();
     if (!still) return BARS.gone;
@@ -193,22 +201,37 @@ export class Gate {
   }
 
   /**
-   * Right after a start a conversation is in no list yet, so nobody knows whether it is in scope. Waits for that, and
-   * says why it is still not known. Only for an Agent that the device knows about.
+   * Right after a start a conversation is in no list yet, and no project is known, so nobody knows whether it is in
+   * scope. Waits for that, and says why it is still not known. Only for an Agent that the device knows about.
    */
-  private async unread({ key, from }: Json): Promise<Extract<Answer, { ok: false }> | undefined> {
+  private async unread({ key, from, agent, place, project }: Json): Promise<Refusal | undefined> {
+    const { hub } = this.use;
     for (const named of [key, from]) {
-      const agent = typeof named === 'string' ? splitInner(named)?.agent : undefined;
-      const who = this.use.who();
-      if (agent === undefined || !who || !covers(who.scope, { agent, any: true })) continue;
-      const why = await this.use.hub.known(named as string);
-      if (why) return refusalOf(why);
+      const why = typeof named === 'string' && (await this.wait(splitInner(named)?.agent, () => hub.known(named)));
+      if (why) return why;
     }
-    return undefined;
+    const inside = place ?? project;
+    return typeof inside === 'string' ? this.wait(agent, (who, of) => hub.knownProject(who, of, inside)) : undefined;
+  }
+
+  private async wait(agent: unknown, known: (who: Receiver, agent: AgentId) => Promise<Refused | undefined>): Promise<Refusal | undefined> {
+    const who = this.use.who();
+    if (typeof agent !== 'string' || !who || !covers(who.scope, { agent, any: true })) return undefined;
+    const why = await known(who, agent);
+    return why && refusalOf(why);
+  }
+
+  /**
+   * A page takes `unknown` for a message that may be lost, and sends it again. So while nobody knows whether its
+   * conversation is in scope, the answer is the one after which the page asks again.
+   */
+  private async fates(fates: Result<'fate'>): Promise<Result<'fate'>> {
+    return Object.fromEntries(await Promise.all(Object.entries(fates).map(async ([nonce, fate]): Promise<[string, Fate]> =>
+      [nonce, (await this.unread({ key: fate.key })) ? { state: 'started' } : fate])));
   }
 
   /** The answer that stops a command here, if one does. */
-  private bar(name: Command | 'bytes', params: Json): Extract<Answer, { ok: false }> | undefined {
+  private bar(name: Command | 'bytes', params: Json): Refusal | undefined {
     const who = this.use.who();
     if (!who || NAMING.some((field) => params[field] !== undefined && typeof params[field] !== 'string')) return BARS.gone;
     const targets = name === 'bytes' ? [this.use.hub.file(String(params.ref)) ?? UNKNOWN] : this.targets(name, params);
@@ -240,8 +263,19 @@ export class Gate {
     if (!who || event.t === 'up' || event.t === 'down' || (!this.host && event.t !== 'hello')) return;
     const seen = this.event(who, event);
     if (seen && this.isNews(seen)) this.use.send(seen);
+    if (event.t === 'items') this.dropLost(who);
     if (event.t === 'hello' && who.owner) for (const missed of this.use.link.waiting()) this.use.send(missed);
     if (event.t === 'item' || event.t === 'items' || event.t === 'gone') this.follow();
+  }
+
+  /** A window does not name what is no longer in it, and older rows that the receiver holds may have left its scope as well. */
+  private dropLost(who: Receiver): void {
+    for (const key of this.shown) {
+      // One that is nowhere any more gets its own `gone` from the hub.
+      if (!this.use.hub.conversation(key) || this.sees(who, 'item', key)) continue;
+      this.shown.delete(key);
+      this.use.send({ t: 'gone', key, why: 'scope' });
+    }
   }
 
   private isNews(event: SourceEvent): boolean {
@@ -363,7 +397,7 @@ function answerOf(error: unknown): Answer | undefined {
   return error instanceof Refused && error.why.say !== 'error.uncertain' ? refusalOf(error) : undefined;
 }
 
-function refusalOf({ why }: Refused): Extract<Answer, { ok: false }> {
+function refusalOf({ why }: Refused): Refusal {
   const { say } = why;
   return { ok: false, code: say === 'error.unsupported' ? 'unsupported' : say === 'error.offline' ? 'offline' : 'refused', error: why };
 }

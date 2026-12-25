@@ -33,7 +33,7 @@ Read this before changing `identity`, `devices`, `permissions`, `pairing`, `gate
 2. Paths are compared as they were sent. Nothing is decoded, no `..` is followed, and a parameter that is not known is refused.
 3. Neither the token nor a path of this computer is ever in an address, an answer, an error or the log. A failure of the server itself is a bare 500, which the client reads as an unknown outcome.
 4. The owner passes a `Gate` like everybody else: one for all commands and files, and one for each window that listens.
-5. The end has one order. Everything new is refused with `offline`, `retire` excepted; answers and messages on their way come out; then the ways close; then the Agents stop; only then does `start.ts` free the folder. A step that fails or hangs holds the next one up for seconds, never for good.
+5. The end has one order. Everything new is refused with `offline`, `retire` excepted; answers and messages on their way come out; then the ways close; then the Agents stop; only then does `start.ts` free the folder. A step that fails or hangs holds the next one up for seconds, never for good: each has its limit in `serve.ts`, and `start.ts` waits longer than all of them together. A socket that is turned away is destroyed as soon as the refusal is out, because after an upgrade the server neither counts nor closes it.
 6. Bytes go through `answerBytes`, for the desktop app too. Only pictures, sound and films may be drawn; anything else is a file to keep.
 
 ## Testing it

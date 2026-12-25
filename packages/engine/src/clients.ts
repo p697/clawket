@@ -6,8 +6,8 @@ const LEASE = 20_000;
 
 /** One window or device that listens. Two windows of one computer are two clients, each with its own view. */
 export class Client {
-  /** On screen and unlocked. */
-  isFront = true;
+  /** On screen and unlocked. Nobody is before saying so: a phone can connect in a pocket. */
+  isFront = false;
   private view?: { key: string; until: number; conv?: string; way?: string };
 
   constructor(readonly viewer: Receiver, readonly send: (event: SourceEvent) => void) {}

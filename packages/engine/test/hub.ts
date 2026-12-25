@@ -70,7 +70,8 @@ export class FakeHub implements Hub {
   host = (): Host => host();
   /** Why nobody can say yet whether a conversation exists, by its Agent. */
   readonly unread = new Map<string, Refused>();
-  known = async (key: string): Promise<Refused | undefined> => this.unread.get(key.split(':')[0]!);
+  known = async (key: string): Promise<Refused | undefined> => (this.conversation(key) ? undefined : this.unread.get(key.split(':')[0]!));
+  knownProject = async (_by: Receiver, agent: string): Promise<Refused | undefined> => this.unread.get(agent);
 
   tell(event: SourceEvent): void {
     for (const on of [...this.open.values()]) on(event);

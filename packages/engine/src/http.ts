@@ -5,6 +5,7 @@ import { TO_ENGINE_BYTES } from '@clawket/link/limits';
 import WebSocket, { WebSocketServer } from 'ws';
 import { answerBytes } from './byte-answer';
 import type { Gate } from './gate';
+import { refuse } from './lan';
 import { turnedAway } from './loopback-policy';
 import { listen, type Info } from './owner/endpoint';
 import { inTime } from './patience';
@@ -26,8 +27,8 @@ const MOST_WAITING = 64 * 1024 * 1024;
 /** What a window says: what it looks at. */
 const LARGEST_WORD = 16 * 1024;
 const HEAD_WITHIN = 10_000;
-/** A reader that takes nothing holds the end of the engine up no longer than this. */
-const LAST_ANSWERS = 3_000;
+/** The hub has given its answers by then, so this is only for their way out. */
+const LAST_ANSWERS = 1_000;
 /** No web page and no program that keeps files gets anything out of an answer. */
 const HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" };
 
@@ -148,7 +149,7 @@ export class Loopback {
     socket.on('error', () => socket.destroy());
     const status = turnedAway(request, { port: this.port, token: this.options.token })
       ?? (request.url !== '/v1/events' ? 404 : this.options.isClosing() ? 503 : undefined);
-    if (status) return void socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    if (status) return refuse(socket, status);
     this.sockets.handleUpgrade(request, socket, head, (client) => {
       try {
         this.listener(client);
