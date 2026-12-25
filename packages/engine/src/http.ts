@@ -149,7 +149,14 @@ export class Loopback {
     const status = turnedAway(request, { port: this.port, token: this.options.token })
       ?? (request.url !== '/v1/events' ? 404 : this.options.isClosing() ? 503 : undefined);
     if (status) return void socket.end(`HTTP/1.1 ${status} Refused\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
-    this.sockets.handleUpgrade(request, socket, head, (client) => this.listener(client));
+    this.sockets.handleUpgrade(request, socket, head, (client) => {
+      try {
+        this.listener(client);
+      } catch {
+        // What an Agent has said can break a `hello`. The window comes back, and the other Agents go on.
+        client.terminate();
+      }
+    });
   }
 
   private listener(client: WebSocket): void {

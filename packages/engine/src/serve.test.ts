@@ -127,7 +127,7 @@ describe('a whole engine', () => {
     writeFileSync(join(work, 'one.txt'), 'words');
     for (const [backend, session] of [[codex, 'a'], [codex, 'b'], [pi, 'c']] as const) {
       backend.write(session, 'user', 'go');
-      backend.write(session, 'assistant', `[one](${join(work, 'one.txt')})`);
+      backend.write(session, 'assistant', `[one](${join(work, 'one.txt').replaceAll('\\', '/')})`);
     }
     const { client, events } = await window();
     const refs = Object.fromEntries(await Promise.all(['codex:a', 'codex:b', 'pi:c'].map(async (key) =>

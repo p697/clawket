@@ -126,7 +126,7 @@ describe('a device in front of the hub', () => {
       writeFileSync(file, `words of ${session}`);
       backend.row(session, folder ? { folder } : {});
       backend.write(session, 'user', 'go');
-      backend.write(session, 'assistant', `See [it](${file})`);
+      backend.write(session, 'assistant', `See [it](${file.replaceAll('\\', '/')})`);
     }
     mkdirSync(home);
     const uploads = new Uploads(home, () => []);

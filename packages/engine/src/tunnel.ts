@@ -74,7 +74,13 @@ export class Tunnel {
   /** For whoever has shown the owner token. Without `send` it only asks. */
   owner(send?: (event: SourceEvent) => void): Gate {
     const gate = this.gate(OWNER.id, send ?? (() => {}));
-    if (send) gate.open();
+    if (!send) return gate;
+    try {
+      gate.open();
+    } catch (error) {
+      this.leave(gate);
+      throw error;
+    }
     return gate;
   }
 

@@ -179,6 +179,17 @@ describe('a window that listens', () => {
     expect(left).toHaveLength(1);
   });
 
+  it('ends alone when its first event cannot be made', async () => {
+    const { ask, hub, listen } = await world();
+    const attach = hub.attach.bind(hub);
+    hub.attach = () => { throw new Error('An odd row'); };
+    const { socket } = await listen();
+    await vi.waitFor(() => expect(socket.readyState).toBe(WebSocket.CLOSED));
+    hub.attach = attach;
+    expect((await ask('conv', { key: 'codex:app' })).status).toBe(200);
+    expect((await listen()).status).toBe(101);
+  });
+
   it('is not listened to when it says too much at once', async () => {
     const { hub, listen } = await world();
     const { socket } = await listen();

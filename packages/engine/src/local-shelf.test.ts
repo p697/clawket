@@ -1,5 +1,5 @@
 import { linkSync, mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Refused, type Img } from '@clawket/inbox';
 import { describe, expect, it } from 'vitest';
 import { FakeBackend } from '../test/fake-backend';
@@ -34,7 +34,7 @@ function world() {
       return { jpeg: Buffer.from('small') };
     }),
     open: async (path, how) => {
-      opened.push(`${how} ${path.slice(path.lastIndexOf('/') + 1)}`);
+      opened.push(`${how} ${basename(path)}`);
       return true;
     },
   });
@@ -86,7 +86,7 @@ describe('a file that a text names', () => {
     symlinkSync(join(user, 'work'), join(user, '.gnupg'));
     file('work/open.txt');
     const named = ['~/.ssh/id_rsa', '../.ssh/id_rsa', '~/.codex/auth.json', '~/.clawket/engine/owner.token', '.env', 'notes.txt', 'innocent.txt', 'folder/id_rsa', '~/.gnupg/open.txt'];
-    for (const path of named) expect(put(path), path).toEqual({ name: path.split('/').at(-1), image: false, gone: 'secret' });
+    for (const path of named) expect(put(path), path).toEqual({ name: basename(path), image: false, gone: 'secret' });
 
     // Checked at every read, because the way to a file can change after it was named.
     const { ref } = put('open.txt')!;
