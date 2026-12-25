@@ -1,4 +1,4 @@
-import { connectionSource, type Delivered } from '@clawket/inbox';
+import { connectionSource, isSay, type Delivered } from '@clawket/inbox';
 import { sha256 } from 'js-sha256';
 import { isClientEnabled } from '../config/public';
 import type { PendingImage } from '../types/chat';
@@ -191,8 +191,8 @@ function prune(sends: Map<string, SendRecord>, now: number): void {
 }
 
 function serialize({ queues, sends }: KeptSends, images: Map<string, PendingImage>): string {
-  const message = ({ id, nonce, text, createdAt, images: attached }: QueuedMessage) => ({
-    id, nonce, text, at: createdAt,
+  const message = ({ id, nonce, text, createdAt, skill, held, replaces, images: attached }: QueuedMessage) => ({
+    id, nonce, text, at: createdAt, skill, held, replaces,
     files: attached.map((image, index) => {
       const name = copyName(id, index, image);
       images.set(name, image);
@@ -239,6 +239,9 @@ function parse(text: string | null, locate: (name: string, uri: string, session:
       ...(typeof value.nonce === 'string' ? { nonce: value.nonce } : {}),
       text: value.text,
       createdAt: number(value.at) ?? Date.now(),
+      ...(typeof value.skill === 'string' ? { skill: value.skill } : {}),
+      ...(value.held === true || isSay(value.held) ? { held: value.held } : {}),
+      ...(Array.isArray(value.replaces) ? { replaces: value.replaces.map(String) } : {}),
       images: list(value.files).flatMap(({ name, uri, mimeType, fileName, width, height }): PendingImage[] =>
         typeof name === 'string' && typeof mimeType === 'string' ? [{
           uri: locate(name, string(uri) ?? '', session), base64: '', mimeType,

@@ -2897,6 +2897,31 @@ export function useChatController({
           .catch((err) => dbg(`cache write failed: ${String(err)}`));
       }
 
+      // A message that did not go out leaves no run behind it: the conversation
+      // is free again for the next one, or for the same one.
+      const releaseClaim = () => {
+        if (submissionScope.reviewRunId === idempotencyKey) submissionScope.reviewRunId = null;
+        setUnconfirmedMessageIds((previous) => {
+          if (!previous.has(uiMsg.id)) return previous;
+          const next = new Set(previous);
+          next.delete(uiMsg.id);
+          return next;
+        });
+        if (
+          pendingOptimisticRunIdsRef.current.get(sessionKey) ===
+          idempotencyKey
+        ) {
+          pendingOptimisticRunIdsRef.current.delete(sessionKey);
+        }
+        if (claimsActiveRun && currentRunIdRef.current === idempotencyKey) {
+          setIsSending(false);
+          setChatStream(null);
+          currentRunIdRef.current = null;
+          streamStartedAtRef.current = null;
+          sessionRunStateRef.current.delete(sessionKey);
+        }
+      };
+
       let answer: ReturnType<AgentAdapter["prompt"]>;
       try {
         answer = adapter.prompt(sessionKey, prompt);
@@ -2904,6 +2929,7 @@ export function useChatController({
         // An adapter throws here only before it writes to its connection, so the
         // message, which is still in the queue, may go again under the same nonce.
         withdrawSend(sourceQueue.scopeKey, idempotencyKey);
+        releaseClaim();
         throw error;
       }
       answer
@@ -2946,26 +2972,7 @@ export function useChatController({
           }
         })
         .catch((error: unknown) => {
-          if (submissionScope.reviewRunId === idempotencyKey) submissionScope.reviewRunId = null;
-          setUnconfirmedMessageIds((previous) => {
-            if (!previous.has(uiMsg.id)) return previous;
-            const next = new Set(previous);
-            next.delete(uiMsg.id);
-            return next;
-          });
-          if (
-            pendingOptimisticRunIdsRef.current.get(sessionKey) ===
-            idempotencyKey
-          ) {
-            pendingOptimisticRunIdsRef.current.delete(sessionKey);
-          }
-          if (claimsActiveRun && currentRunIdRef.current === idempotencyKey) {
-            setIsSending(false);
-            setChatStream(null);
-            currentRunIdRef.current = null;
-            streamStartedAtRef.current = null;
-            sessionRunStateRef.current.delete(sessionKey);
-          }
+          releaseClaim();
           sourceQueue.store.update(sourceQueue.scopeKey, holdMessageQueue);
           const outcome = classifySendError(error, adapter.capabilities);
           if (outcome === 'permissions') {

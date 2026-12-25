@@ -40,7 +40,8 @@ export class LocalModelAdapter implements AgentAdapter {
   private bridgeVersion: string | undefined;
   getConnectionRuntimeMetadata(): ConnectionAdapterRuntimeMetadata { return { bridgeVersion: this.bridgeVersion }; }
   private model = '';
-  private active = false;
+  /** Whether a reply is being written. Unknown after connecting, because one may have begun or gone on meanwhile. */
+  private active: boolean | undefined;
   private epoch = 0;
   private handshakeError: AdapterError | null = null;
   private unavailableAttempts = 0;
@@ -84,7 +85,7 @@ export class LocalModelAdapter implements AgentAdapter {
   get state(): ConnectionState { return this.currentState; }
 
   private setState(state: ConnectionState): void {
-    if (state !== 'ready') { this.activityEnabled = false; this.active = false; }
+    if (state !== 'ready') { this.activityEnabled = false; this.active = undefined; }
     this.currentState = state;
     for (const listener of this.listeners.state) listener(state);
   }
@@ -155,8 +156,10 @@ export class LocalModelAdapter implements AgentAdapter {
   }
 
   async listSessions(): Promise<SessionDescriptor[]> {
+    // Only the history says so. The page before the first message is empty, however long the conversation is.
+    if (this.active === undefined) await this.loadSession('main', { cursor: '0' });
     return [{ connectionId: this.record.id, agentId: 'main', key: 'main', kind: 'main', title: this.record.label,
-      updatedAt: null, model: this.model, modelProvider: 'local-model', hasActiveRun: this.active,
+      updatedAt: null, model: this.model, modelProvider: 'local-model', hasActiveRun: this.active === true,
       allowedActions: { rename: false, reset: false, delete: false, pin: false } }];
   }
 

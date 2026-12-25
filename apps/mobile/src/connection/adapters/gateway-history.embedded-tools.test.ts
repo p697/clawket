@@ -7,6 +7,15 @@ describe('recorded OpenClaw CLI resumed input', () => {
   it('keeps one canonical user bubble for the recorded resumed input', () => {
     expect(project(resumeHistory)).toEqual([mapGatewayHistoryMessages('main', resumeHistory)[0]]);
   });
+  it.each(['nonce-of-message', 'AbCdEfGhIjKlMnOpQrStUv', '0f8fad5b-d9cb-469f-a165-70867728950e'])('keeps one for a message of the 4.0 client as well: %s', (nonce) => {
+    const key = `${nonce}:user`;
+    const sent = { ...resumeHistory[0], idempotencyKey: key, __openclaw: { ...resumeHistory[0].__openclaw, idempotencyKey: key } };
+    const rows = [sent, resumeHistory[1]];
+    expect(project(rows)).toEqual([expect.objectContaining({ id: 'persisted-user', idempotencyKey: nonce })]);
+    // A copy saved before the ending was known goes by the same name.
+    const saved = { ...mapGatewayHistoryMessages('main', [sent])[0]!, id: 'saved', idempotencyKey: key };
+    expect(mergeGatewayHistory(mapGatewayHistoryMessages('main', [sent]), [saved], { openclawUserEchoes: true }).map(({ id }) => id)).toEqual(['persisted-user']);
+  });
   it('keeps intentionally repeated sends', () => {
     const repeated = { ...resumeHistory[0], id: 'second-send', idempotencyKey: '1789650198142_another:user' };
     expect(project([resumeHistory[0], repeated, resumeHistory[1]]).map(m => m.id)).toEqual(['persisted-user', 'second-send']);
@@ -23,6 +32,7 @@ describe('recorded OpenClaw CLI resumed input', () => {
     ['intervening reply', [resumeHistory[0], { id: 'reply', role: 'assistant', content: 'Hi' }, resumeHistory[1]]],
     ['attachment', [resumeHistory[0], { ...resumeHistory[1], content: [{ type: 'text', text: resumeHistory[1].content }, { type: 'image', uri: 'file:///photo.png' }] }]],
     ['opaque original identity', [{ ...resumeHistory[0], idempotencyKey: 'external:user' }, resumeHistory[1]]],
+    ['original identity with other signs', [{ ...resumeHistory[0], idempotencyKey: 'external.message.identity:user' }, resumeHistory[1]]],
   ])('preserves unproven copies: %s', (_, values) => {
     expect(project(values)).toHaveLength(values.length);
   });
