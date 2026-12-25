@@ -8,7 +8,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { assertEngineOff } from "./verify-package.mjs";
+import { assertEngineOff, verifyPackage } from "./verify-package.mjs";
 
 const BASELINE_VERSION = "3.1.24";
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -16,6 +16,7 @@ const appDir = path.resolve(scriptDir, "..");
 const fixturePath = path.join(scriptDir, "fixtures", `cli-output-${BASELINE_VERSION}.txt`);
 const preload = pathToFileURL(path.join(scriptDir, "fixtures", "canned-computer.mjs")).href;
 const baselinePackage = process.env.CLAWKET_BASELINE_PACKAGE;
+const buildEnv = { ...process.env, CLAWKET_ENGINE: "", CLAWKET_PACKAGE_DEFAULT_REGISTRY_URL: "https://registry.clawket.ai" };
 
 const COMPUTERS = {
   "no Agent": [],
@@ -28,6 +29,10 @@ const SCENARIOS = [
   { title: "no Agent: clawket help", agents: [], args: ["help"] },
   ...Object.entries(COMPUTERS).flatMap(([computer, agents]) => COMMANDS.map((command) => ({
     title: `${computer}: clawket ${command}`, agents, args: command.split(" "),
+  }))),
+  // The first pairing registers the computer and starts its Bridge.
+  ...Object.entries(COMPUTERS).filter(([, agents]) => agents.length > 0).flatMap(([computer, agents]) => ["pair", "pair --json"].map((command) => ({
+    title: `${computer}, never paired: clawket ${command}`, agents, paired: false, args: command.split(" "),
   }))),
 ];
 
@@ -49,8 +54,7 @@ beforeAll(() => {
     return;
   }
   const build = spawnSync(process.execPath, [path.join(scriptDir, "build-bundle.mjs"), "--out-dir", path.join(packageDirectory, "dist")], {
-    encoding: "utf8",
-    env: { ...process.env, CLAWKET_ENGINE: "", CLAWKET_PACKAGE_DEFAULT_REGISTRY_URL: "https://registry.clawket.ai" },
+    encoding: "utf8", env: buildEnv,
   });
   if (build.status !== 0) throw new Error(build.stdout + build.stderr);
 }, 120_000);
@@ -64,14 +68,14 @@ function writeHome(home, files) {
   }
 }
 
-function run({ agents, args }) {
+function run({ agents, args, paired = true }) {
   const home = mkdtempSync(path.join(workspace, "home-"));
   // `update` would have to replace live processes, so it runs where the saved runtimes are stopped.
-  const running = agents.length > 0 && args[0] !== "update";
+  const running = paired && args[0] !== "update";
   const times = { createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" };
   if (agents.includes("openclaw")) {
-    writeHome(home, {
-      ".openclaw/openclaw.json": { gateway: { port: 18789, auth: { mode: "token", token: "test" } } },
+    writeHome(home, { ".openclaw/openclaw.json": { gateway: { port: 18789, auth: { mode: "token", token: "test" } } } });
+    if (paired) writeHome(home, {
       ".clawket/bridge-cli.json": {
         serverUrl: "https://registry.clawket.ai", gatewayId: "gw_test", relaySecret: "test", relayUrl: "wss://relay.clawket.ai/ws",
         instanceId: "inst-test", displayName: "Test computer", ...times,
@@ -83,8 +87,8 @@ function run({ agents, args }) {
     });
   }
   if (agents.includes("hermes")) {
-    writeHome(home, {
-      ".hermes/hermes-agent/README.md": "",
+    writeHome(home, { ".hermes/hermes-agent/README.md": "" });
+    if (paired) writeHome(home, {
       ".clawket/hermes-bridge.json": { token: "test", port: 4319, host: "0.0.0.0", apiBaseUrl: "http://127.0.0.1:8642" },
       ".clawket/hermes-relay.json": {
         serverUrl: "https://hermes-registry.clawket.ai", bridgeId: "hbg_test", relaySecret: "test", relayUrl: "wss://hermes-relay.clawket.ai/ws",
@@ -102,7 +106,7 @@ function run({ agents, args }) {
       NODE_OPTIONS: `--import=${preload}`, NODE_NO_WARNINGS: "1", npm_execpath: path.join(home, "npm-cli.js"),
       // The user's environment cannot turn the engine on: only a build can.
       CLAWKET_ENGINE: "1",
-      CLAWKET_TEST_COMPUTER: JSON.stringify({ running, packageDirectory, version }),
+      CLAWKET_TEST_COMPUTER: JSON.stringify({ agents, running, packageDirectory, version }),
     },
   });
   if (result.error) throw result.error;
@@ -162,4 +166,14 @@ if (baselinePackage) {
       expect(() => assertEngineOff(bundle.replace(line, odd))).toThrow(/Refusing to publish/);
     }
   });
+
+  it("lets the package check pass this build and refuse the same build with the engine on", async () => {
+    await expect(verifyPackage({ packageDirectory, env: buildEnv })).resolves.toMatchObject({ files: ["dist/index.js", "package.json"] });
+
+    const engineOn = path.join(workspace, "engine-on");
+    cpSync(packageDirectory, engineOn, { recursive: true });
+    const bundle = readFileSync(path.join(packageDirectory, "dist", "index.js"), "utf8");
+    writeFileSync(path.join(engineOn, "dist", "index.js"), bundle.replace('var CLAWKET_ENGINE = "0";', 'var CLAWKET_ENGINE = "1";'));
+    await expect(verifyPackage({ packageDirectory: engineOn, env: buildEnv })).rejects.toThrow(/CLAWKET_ENGINE is "1"/);
+  }, 60_000);
 }

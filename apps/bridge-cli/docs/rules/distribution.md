@@ -16,7 +16,7 @@ Codex `permission_configuration_diagnostic` logs only the runtime's fixed failur
 
 `CLAWKET_ENGINE` is a build value, off by default ([switches](../../../../docs/4.0/unified-architecture.md#21-switches-and-what-3x-keeps)). `src/engine-control.ts` is its only reader; a user's environment cannot change it. `scripts/verify-package.mjs` reads the value back from the bundle and refuses to package anything but `"0"`, so a build with the engine on is run from its folder, never packed.
 
-`scripts/cli-output.test.mjs` builds the CLI and compares `help`, `pair`, `status`, `doctor` and `update` with the published 3.1.24 on four canned computers: no Agent, OpenClaw, Hermes, both. New 4.0 output must leave it green. Re-record it only from the published package (the command is in the file); a Bridge patch that changes 3.x output on purpose edits the fixture by hand.
+`scripts/cli-output.test.mjs` builds the CLI and compares `help`, `pair`, `status`, `doctor` and `update` with the published 3.1.24 on four canned computers: no Agent, OpenClaw, Hermes, both; `pair` also on a computer that was never paired. It then runs the package check on that build, and on the same build with the engine on. New 4.0 output must leave it green. Re-record it only from the published package (the command is in the file); a Bridge patch that changes 3.x output on purpose edits the fixture by hand.
 
 ## Pairing progress
 

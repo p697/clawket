@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 
 const XCODE_ENV_BLOCK_START = '# @generated begin clawket-xcode-env';
 const XCODE_ENV_BLOCK_END = '# @generated end clawket-xcode-env';
@@ -11,19 +12,13 @@ function trim(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/** Expo's reading of a file: Node's parser, trimmed keys (a byte order mark is trimmed too), last line wins. */
 function loadEnvFile(filePath) {
   if (!existsSync(filePath)) return;
-  const content = readFileSync(filePath, 'utf8');
-  const values = new Map();
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const separatorIndex = line.indexOf('=');
-    if (separatorIndex <= 0) continue;
-    values.set(line.slice(0, separatorIndex).trim(), line.slice(separatorIndex + 1).trim());
-  }
-  for (const [key, value] of values) {
-    if (key && process.env[key] == null) process.env[key] = value;
+  const values = {};
+  for (const [key, value] of Object.entries(parseEnv(readFileSync(filePath, 'utf8')))) values[key.trim()] = value;
+  for (const [key, value] of Object.entries(values)) {
+    if (process.env[key] == null) process.env[key] = value;
   }
 }
 

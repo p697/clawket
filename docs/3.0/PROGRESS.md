@@ -1,6 +1,6 @@
 # PROGRESS · Clawket 3.0 进度日志
 
-- 2026-12-25 [没做完的 4.0 不会随正式版发出去](../4.0/unified-architecture.md#21-switches-and-what-3x-keeps)。手机和电脑端各加一个构建开关，默认关闭，都不是用户设置。手机的正式包必须写明 `EXPO_PUBLIC_CLIENT=0`，漏写、写成 1 或别的值，打包检查直接失败；社区自建包不写也能照常构建。检查现在按 Expo 打包时的顺序读取全部 `.env` 文件，不会漏看某个文件。电脑端的 `CLAWKET_ENGINE` 写死在构建产物里，不是 0 就不能打包，用户电脑上的环境变量改不了它；`clawket link`、`engine`、`open` 只回答这个版本不可用。新增对照测试：把当前代码构建出来，和已发布的 3.1.24 逐条比较 `help`、`pair`、`status`、`doctor`、`update` 的输出，覆盖没有 Agent、只有 OpenClaw、只有 Hermes、两者都有四种电脑，共 29 条，全部一致。手机上还没有代码读取这个开关。本机打正式包前，要在 `.env.local` 里加一行 `EXPO_PUBLIC_CLIENT=0`。未发布。
+- 2026-12-25 [没做完的 4.0 不会随正式版发出去](../4.0/unified-architecture.md#21-switches-and-what-3x-keeps)。手机和电脑端各加一个构建开关，默认关闭，都不是用户设置。手机的正式包必须写明 `EXPO_PUBLIC_CLIENT=0`，漏写、写成 1 或别的值，打包检查直接失败；社区自建包不写也能照常构建。检查现在按 Expo 打包时的顺序和写法读取全部 `.env` 文件，测试直接和已安装的 Expo 读取结果对照，不会漏看某个文件或某种写法。电脑端的 `CLAWKET_ENGINE` 写死在构建产物里，不是 0 就不能打包，用户电脑上的环境变量改不了它；`clawket link`、`engine`、`open` 只回答这个版本不可用。新增对照测试：把当前代码构建出来，和已发布的 3.1.24 逐条比较 `help`、`pair`、`status`、`doctor`、`update` 的输出，覆盖没有 Agent、只有 OpenClaw、只有 Hermes、两者都有四种电脑，以及从没配对过的电脑第一次 `pair`，共 35 条，全部一致。手机上还没有代码读取这个开关。本机打 iOS Release 包或 Android 安装包之前，要先在 `.env.local` 里加一行，见 HUMAN TODO `HT-SWITCH-1225`。未发布。
 
 - 2026-12-25 [只看不发时，电脑端少启动 Claude Code](../3.1/claude-code.md#how-clawket-starts-claude-code)。以前手机每刷新一次列表、每打开一条对话，电脑都会重新启动一次 `claude`。现在列表和运行状态 20 秒内共用一次查询，模型列表按文件夹保存 12 小时，已登录的检查保存 10 分钟；发送、换模型、接着聊之前仍然每次现查。用假程序计数：三台手机看一小时从 1132 次降到 167 次，十条对话打开又离开从 35 次降到 22 次，重连十次从 42 次降到 7 次，盯着电脑上正在跑的对话一分钟从 43 次降到 6 次。启动时去掉外层 Claude 会话留下的标记，并写明自己是 Clawket。代价：打开对话不再提前启动，第一条消息要等 Claude Code 启动；手机 3.2.0 起会等 45 秒，3.1.2 及更早只等 20 秒，启动更慢时会提示超时，但电脑照常处理，重试不会重复发送。改的是电脑端，未发布，未用真实 Claude Code 和真机验证（HUMAN TODO `HT-CLAUDE-START-1225`）。
 
@@ -3120,6 +3120,7 @@ Clawket 3.0 围绕统一 Agent 花名册与持续线程重构：新增 Hermes �
 
 | 编号 | 事项 | 怎么做 | 验证方法 | 状态 |
 |---|---|---|---|---|
+| HT-SWITCH-1225 | 本机打正式包之前，在 `.env.local` 里写明 4.0 关闭 | 在主目录的 `apps/mobile/.env.local` 加一行 `EXPO_PUBLIC_CLIENT=0`。这个文件不进仓库；链接到它的工作副本共用这一份，只需加一次。 | 在主目录运行 `npm run mobile:config:check:ios`，显示 `4.0 interface: off`，没有 `ERROR`。 | 未完成。文件里写着 `CLAWKET_OFFICIAL_BUILD=1`，加上这行之前，iOS Release 构建和 Android AAB、APK 脚本都会停在配置检查；EAS 构建不受影响 |
 | HT-CLAUDE-START-1225 | 发布少启动 Claude Code 的电脑端之前，量一次第一条消息的等待 | 用含本改动的电脑端，把 Clawket 里新建的 Claude Code 对话闲置半小时以上，再从手机发一条消息，记下多久开始处理；平时开着较多 MCP 服务的电脑也量一次。然后决定是否发布。 | 等待在 20 秒以内，3.1.2 及更早的手机也不会提示超时；超过时，先确认还有多少人在用这些版本。 | 未开始，未发布 |
 | HT-UNSEEN-1225 | 链接文字和斜杠命令的真机验收 | 用含本改动的 `main` 构建，OpenClaw、Hermes、Claude Code、Codex、Pi 各开一个新的测试对话：① 输入框先留一句草稿，再从备忘录点开 `clawket://agent?message=hello`，应进入主对话，文字接在草稿后面，没有发出；冷启动再试一次；② 在 Claude Code 输入 `/think` 和 `/fast`，应提示不支持，文字还在；`/compact` 正常执行；③ 在 Codex 输入 `/think`，应打开模型设置；在 Pi 先留一句草稿，再到模型设置里换思考强度，草稿应还在，对话里没有多出消息，下一条回复按新强度；④ OpenClaw 的 `/status`、`/think` 和 Hermes 的 `/think`、`/fast` 与以前一致；⑤ 桌面小组件的各个入口照常。 | 待验收 |
 | HT-NPM-1225 | 发布 4.0 的电脑端到 npm | 负责人确认要发布后，本人登录 npm，并在发布时按提示用安全密钥确认。凭据只在 npm 的页面和本机终端里输入。 | `npm view @p697/clawket version` 是新版本；一台用 3.x 配对的电脑更新后，旧手机照常能用。 | 未开始，等 4.0 做到可以发布 |

@@ -170,8 +170,11 @@ test('the 4.0 interface stays out of official builds and accepts no value but 0 
   }
 });
 
-test('the check reads the .env files a release bundle reads, in the same order', () => {
+test('the check reads the .env files a release bundle reads, as Expo reads them', () => {
   const app = realpathSync(mkdtempSync(join(tmpdir(), 'clawket-env-')));
+  // The loader the installed Expo CLI bundles with, so an Expo upgrade that reads files differently fails here.
+  const expo = createRequire(createRequire(import.meta.url).resolve('expo/package.json'));
+  const { parseProjectEnv } = createRequire(expo.resolve('@expo/cli/package.json'))('@expo/env');
   try {
     mkdirSync(join(app, 'scripts'));
     const script = join(app, 'scripts/check-public-config.mjs');
@@ -179,17 +182,32 @@ test('the check reads the .env files a release bundle reads, in the same order',
     const client = (env = {}) => JSON.parse(spawnSync(process.execPath, [script, '--json', '--platform=android'], {
       env: { PATH: process.env.PATH, ...env }, encoding: 'utf8',
     }).stdout).config.client;
+    const bundled = () => parseProjectEnv(app, { mode: 'production', silent: true, systemEnv: {} }).env.EXPO_PUBLIC_CLIENT;
 
     assert.equal(client(), '');
     // Lowest priority first, so every step proves that the new file wins over the ones before it.
     const steps = [['.env', '0'], ['.env.production', '1'], ['.env.local', '0'], ['.env.production.local', '1']];
     for (const [name, value] of steps) {
       writeFileSync(join(app, name), `EXPO_PUBLIC_CLIENT=${value}\n`);
-      assert.equal(client(), value, name);
+      assert.deepEqual([client(), bundled()], [value, value], name);
     }
-    writeFileSync(join(app, '.env.production.local'), 'EXPO_PUBLIC_CLIENT=0\nEXPO_PUBLIC_CLIENT=1\n');
-    assert.equal(client(), '1', 'the last line of a file wins');
     assert.equal(client({ EXPO_PUBLIC_CLIENT: '0' }), '0', 'the environment wins over every file');
+
+    const lines = [
+      ['EXPO_PUBLIC_CLIENT=0\nEXPO_PUBLIC_CLIENT=1\n', '1'],
+      ['EXPO_PUBLIC_CLIENT=0\nexport EXPO_PUBLIC_CLIENT=1\n', '1'],
+      ['export EXPO_PUBLIC_CLIENT=1\r\nEXPO_PUBLIC_CLIENT=0\r\n', '0'],
+      ['EXPO_PUBLIC_CLIENT="1"\n', '1'],
+      ["EXPO_PUBLIC_CLIENT = '0'\n", '0'],
+      ['EXPO_PUBLIC_CLIENT=0 # off\n', '0'],
+      ['EXPO_PUBLIC_CLIENT="0 "\n', '0 '],
+      ['\uFEFFEXPO_PUBLIC_CLIENT=1\n', '1'],
+      ['# EXPO_PUBLIC_CLIENT=0\nEXPO_PUBLIC_CLIENT=1', '1'],
+    ];
+    for (const [content, value] of lines) {
+      writeFileSync(join(app, '.env.production.local'), content);
+      assert.deepEqual([client(), bundled()], [value, value], JSON.stringify(content));
+    }
   } finally {
     rmSync(app, { recursive: true, force: true });
   }
