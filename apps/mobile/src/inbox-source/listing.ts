@@ -36,6 +36,8 @@ export class Listing {
   private put: PutMarks = {};
   private readonly outcomes: Outcomes;
   private readonly pins = new Map<string, AgentRosterPreferences>();
+  /** What a backend said went wrong in a run that has not ended, by session. */
+  private readonly troubles = new Map<string, { runId?: string; text: string }>();
 
   constructor(private readonly deps: ListingDeps) {
     this.outcomes = new Outcomes(deps.judge);
@@ -99,14 +101,23 @@ export class Listing {
 
   started(session: string): void {
     this.outcomes.started(session);
+    this.troubles.delete(session);
+  }
+
+  /** Why the run may be about to fail. Not every backend names the run, and not every one repeats it at the end. */
+  troubled(session: string, { message, runId }: Extract<SessionUpdate, { type: 'error' }>): void {
+    this.troubles.set(session, { runId, text: message });
   }
 
   /** How the conversation stands now, unless nobody has to hear of it. `streamed`: what was there of the reply. */
   finished(session: string, update: Extract<SessionUpdate, { type: 'run_finished' }>, streamed?: string): Omit<Verdict, 'until'> | undefined {
-    const { message, stopReason, terminalMessage } = update;
+    const { message, runId, stopReason, terminalMessage } = update;
+    const trouble = this.troubles.get(session);
+    this.troubles.delete(session);
+    const notice = terminalMessage ?? (trouble && (trouble.runId ?? runId) === runId ? { role: 'system', text: trouble.text } : undefined);
     const reply = message?.content || (stopReason === 'cancelled' ? undefined : streamed);
     const failure = stopReason === 'error'
-      ? (terminalMessage && failureOf(terminalMessage, this.deps.agentName())) ?? { say: 'stop.error' }
+      ? (notice && failureOf(notice, this.deps.agentName())) ?? { say: 'stop.error' }
       : undefined;
     this.outcomes.finished(session, this.deps.now(), { reply, failure });
     if (stopReason === 'cancelled' || (!failure && (!reply?.trim() || isSilentReplyText(reply)))) return undefined;

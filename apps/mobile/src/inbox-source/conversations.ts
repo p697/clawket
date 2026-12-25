@@ -71,6 +71,9 @@ export class Conversations {
   private open?: Conversation;
   /** Opened by the user before its row was here. The page goes on saying that it shows it. */
   private opening?: string;
+  /** The conversation on screen is said to be of this connection. */
+  private looking = false;
+  private inFront = true;
   private lease?: ReturnType<typeof setTimeout>;
   private readonly livePace: Pace;
   /** What the page was last told, by session. */
@@ -91,22 +94,28 @@ export class Conversations {
       return;
     }
     const row = this.find(key);
-    if (!row || row.level === 'locked') return;
+    if (row?.level === 'locked') return;
     const by = this.opening === key ? 'user' : 'page';
+    if (!row) {
+      if (by === 'user') this.expect(from);
+      return;
+    }
     this.opening = undefined;
     this.hold();
-    this.deps.look(true, by);
+    this.look(by);
     if (this.open?.session !== row.session) this.show(row, by);
     else if (by === 'user') this.open.opened();
   }
 
   /** In the background the page cannot say that it still shows it. */
   front(on: boolean): void {
-    if (on && this.open) this.hold();
+    this.inFront = on;
+    if (on && (this.open || this.opening !== undefined)) this.hold();
     else clearTimeout(this.lease);
   }
 
   stop(): void {
+    this.opening = undefined;
     this.close();
     this.told.clear();
   }
@@ -126,7 +135,7 @@ export class Conversations {
     if (this.open?.session !== row.session) this.view(key, 'page');
     const open = this.open!;
     if (cursor && row.level === 'open') return this.older(key, open, cursor);
-    if (!open.transcript.told) await open.restore();
+    await open.restore();
     if (!open.transcript.messages.length && !open.transcript.told) {
       if (this.deps.blocked()) throw new Refused({ say: 'error.offline' });
       await open.first();
@@ -151,6 +160,7 @@ export class Conversations {
   /** After every change of the connection, its list or its requests. */
   follow(): void {
     this.tellAsks();
+    if (this.inFront && this.opening !== undefined && this.find(this.opening)) this.view(this.opening, 'page');
     const { open } = this;
     const row = open && this.rowOf(open.session);
     if (!row) return;
@@ -210,9 +220,24 @@ export class Conversations {
     }
   };
 
+  /** The user opened what has no row. Another conversation is no longer on screen, and only the connection can bring this one. */
+  private expect(from: 'user' | 'page'): void {
+    this.leave();
+    this.hold();
+    if (!this.deps.up()) this.look(from);
+  }
+
+  private look(by: 'user' | 'page'): void {
+    this.looking = true;
+    this.deps.look(true, by);
+  }
+
   private hold(): void {
     clearTimeout(this.lease);
-    this.lease = setTimeout(() => this.close(), VIEW_LEASE_MS);
+    this.lease = setTimeout(() => {
+      this.opening = undefined;
+      this.close();
+    }, VIEW_LEASE_MS);
   }
 
   private show(row: Row, by: 'user' | 'page'): void {
@@ -231,11 +256,16 @@ export class Conversations {
 
   private close(): void {
     clearTimeout(this.lease);
-    this.livePace.cancel();
-    if (!this.open) return;
-    this.open.close();
-    this.open = undefined;
+    this.leave();
+    if (!this.looking) return;
+    this.looking = false;
     this.deps.look(false, 'page');
+  }
+
+  private leave(): void {
+    this.livePace.cancel();
+    this.open?.close();
+    this.open = undefined;
   }
 
   private async older(key: string, open: Conversation, cursor: string): Promise<Conv> {
@@ -277,7 +307,7 @@ export class Conversations {
       ...(live && !preview ? { live } : {}),
       asks,
       route,
-      ...waitingIn(this.deps.connectionId, row.session),
+      ...waitingIn(this.deps.connectionId, row.session, transcript.unsure),
       asOf: this.deps.asOf(),
     };
   }

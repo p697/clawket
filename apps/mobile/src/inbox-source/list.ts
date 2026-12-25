@@ -6,8 +6,6 @@ const PAGE = 50;
 const PATCHES = 50;
 /** A row whose line is all that changes, such as during a run, goes out at most this often. */
 const LINE_EVERY_MS = 1_000;
-/** As many conversations as a backend lists at most. What falls off the end of such a list still exists. */
-const LONGEST_LIST = 200;
 
 const newestFirst = (a: Item, b: Item): number => b.at - a.at || (a.key < b.key ? -1 : 1);
 
@@ -38,20 +36,21 @@ export class ListFeed {
 
   /**
    * The events for what changed, and in how many milliseconds to look again for a line that has to wait.
-   * `complete`: the list is as the computer has it, so a missing conversation is gone. `archived`: those
-   * still there, but put away.
+   * `complete`: the list is as the computer has it, so a missing conversation is gone, unless it is not newer
+   * than `cutAt`. `archived`: those still there, but put away.
    */
   change(
     rows: ReadonlyMap<string, Item>,
-    { asOf, archived, complete, now }: {
+    { asOf, archived, complete, cutAt, now }: {
       asOf: () => number;
       archived: ReadonlySet<string>;
       complete: boolean;
+      cutAt: number;
       now: number;
     },
   ): { events: SourceEvent[]; again?: number } {
     const events: SourceEvent[] = [];
-    if (complete) events.push(...this.missing(rows, archived));
+    if (complete) events.push(...this.missing(rows, archived, cutAt));
     let again: number | undefined;
     const known = [...this.sent].flatMap(([key, before]) => {
       const item = rows.get(key);
@@ -103,12 +102,11 @@ export class ListFeed {
     return { t: 'item', item };
   }
 
-  private missing(rows: ReadonlyMap<string, Item>, archived: ReadonlySet<string>): SourceEvent[] {
-    const oldest = rows.size < LONGEST_LIST ? -1 : Math.min(...[...rows.values()].flatMap(({ at, pinned }) => at && !pinned ? [at] : []));
+  private missing(rows: ReadonlyMap<string, Item>, archived: ReadonlySet<string>, cutAt: number): SourceEvent[] {
     return [...this.sent].flatMap(([key, item]): SourceEvent[] => {
       if (rows.has(key) || item.archived) return [];
       if (archived.has(key)) return [this.item({ ...item, archived: true, mine: false, state: 'idle', line: '' })];
-      if (item.at < oldest) return [];
+      if (item.at <= cutAt) return [];
       this.sent.delete(key);
       this.paged.delete(key);
       return [{ t: 'gone', key, why: 'removed' }];

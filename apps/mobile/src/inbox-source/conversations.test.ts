@@ -3,6 +3,7 @@ import type { BackendKind, ChatMessage, SessionUpdate } from '@clawket/agent-pro
 import { innerKey, Refused, type Access, type Conv, type Turn } from '@clawket/inbox';
 
 import { enqueueMessage, getMessageQueueStore, messageQueueScopeKey, resetMessageQueueStore } from '../chat/messageQueue';
+import { beginSend, closeSend, settleSend } from '../chat/send-ledger';
 import { flush, session } from '../connection/__fixtures__/live-connections';
 import { resetSessionHistory } from '../connection/session-reset';
 import { ChatCacheService } from '../services/chat-cache';
@@ -204,6 +205,37 @@ describe('older messages', () => {
     await end();
   });
 
+  it.each([
+    ['a cursor of the backend', 'codex', 60],
+    ['the last so many', 'openclaw', 60],
+    ['what this phone saved', 'openclaw', 0],
+  ] as const)('asked for twice at once from %s are there once', async (_, backend, told) => {
+    const all = talk(60);
+    if (!told) {
+      await ChatCacheService.saveMessages(
+        { gatewayConfigId: 'alpha', agentId: 'main', sessionKey: MAIN },
+        all.map(({ id, role, text, timestampMs }) => ({ id: id!, role: role as 'user' | 'assistant', text, timestampMs })),
+      );
+    }
+    const computer = new Told(talk(told), backend === 'codex');
+    if (!told) computer.broken = true;
+    const { conv, end } = await talking({ alpha: backend }, { alpha: computer });
+    let page = await conv('alpha');
+    let turns = page.turns;
+    const cursors: string[] = [];
+    while (page.cursor && cursors.length < 9) {
+      cursors.push(page.cursor);
+      const [first, second] = await Promise.all([conv('alpha', { cursor: page.cursor }), conv('alpha', { cursor: page.cursor })]);
+      expect(second.turns).toEqual(first.turns);
+      page = first;
+      turns = [...page.turns, ...turns];
+    }
+    expect(cursors[0]).toMatch({ codex: /^page:/, openclaw: told ? /^last:/ : /^saved:/ }[backend]);
+    expect(words(turns)).toEqual(all.map(({ text }) => text));
+    expect(words((await conv('alpha')).turns)).toEqual(all.map(({ text }) => text));
+    await end();
+  });
+
   it('that come late do not undo what is newer', async () => {
     const told = new Told(talk(40));
     const { conv, end, say, seen } = await talking({ alpha: 'codex' }, { alpha: told });
@@ -379,14 +411,54 @@ describe('several connections', () => {
 });
 
 describe('the end of a run', () => {
+  const trouble = (message: string, runId?: string): SessionUpdate => ({ type: 'error', sessionKey: MAIN, code: 'server', message, ...(runId ? { runId } : {}) });
+  const QUOTA = 'The model account has insufficient credits or quota.';
+
+  it.each(BACKENDS)('of %s is not an error said while it goes on', async (backend) => {
+    const told = new Told(talk(1));
+    const { conv, end, forget, say, seen, source } = await talking({ alpha: backend }, { alpha: told });
+    source('alpha').view(innerKey(backend, MAIN), 'user');
+    await conv('alpha');
+    told.activeRun = { runId: 'r1', text: 'before ', startedAtMs: T0 };
+    await say('alpha', ...run('r1', { chunk: 'before ' }));
+    forget();
+    await say('alpha', trouble('Not confirmed yet.', 'r1'));
+    await pass(2_000);
+    expect(seen('alpha', 'done')).toEqual([]);
+    await say('alpha', { type: 'agent_message_chunk', sessionKey: MAIN, runId: 'r1', text: 'after', mode: 'append' } as SessionUpdate);
+    await pass(100);
+    expect(seen('alpha', 'live').at(-1)!.live).toMatchObject({ runId: 'r1', text: 'before after' });
+    told.activeRun = undefined;
+    await say('alpha', ended('r1', 'before after'));
+    await pass(1_000);
+    expect(seen('alpha', 'done').map(({ line, state }) => ({ line, state }))).toEqual([{ state: 'done', line: 'before after' }]);
+    await end();
+  });
+
+  it('that nobody tells after an error comes from the history', async () => {
+    const told = new Told(talk(1));
+    const { conv, end, say, seen } = await talking({ alpha: 'codex' }, { alpha: told });
+    await conv('alpha');
+    await say('alpha', ...run('r1', { chunk: 'x' }), trouble('Not confirmed yet.', 'r1'));
+    await pass(100);
+    expect(seen('alpha', 'live').at(-1)!.live).toMatchObject({ runId: 'r1' });
+    await say('alpha', { type: 'history_reconciled', sessionKey: MAIN, history: told.page(MAIN) } as SessionUpdate);
+    expect(seen('alpha', 'conv').at(-1)!.conv.live).toBeUndefined();
+    await end();
+  });
+
   it.each([
     ['that asks for something is told with what it asks', ended('r1', 'Shall I go on?'), [{ state: 'ask', line: 'go on?' }]],
     ['that only says that it is done is told as done', ended('r1', 'All done.'), [{ state: 'done', line: 'All done.' }]],
     ['that failed for a known reason is told with it', {
       ...ended('r1', undefined, 'error'),
-      terminalMessage: { id: 'n1', role: 'system', text: 'The model account has insufficient credits or quota.', timestampMs: T0 },
+      terminalMessage: { id: 'n1', role: 'system', text: QUOTA, timestampMs: T0 },
     }, [{ state: 'stuck', line: { say: 'stop.usage' } }]],
-    ['that is lost with an error is told without the words of a provider', { type: 'error', sessionKey: MAIN, runId: 'r1', code: 'unknown', message: 'raw words of a provider' }, [{ state: 'stuck', line: { say: 'stop.error' } }]],
+    ['is told once with the reason of the error before it', [trouble(QUOTA, 'r1'), ended('r1', undefined, 'error')], [{ state: 'stuck', line: { say: 'stop.usage' } }]],
+    ['is told with the reason of an error that names no run', [trouble(QUOTA), ended('r1', undefined, 'error')], [{ state: 'stuck', line: { say: 'stop.usage' } }]],
+    ['is told without the reason of another run', [trouble(QUOTA, 'r0'), ended('r1', undefined, 'error')], [{ state: 'stuck', line: { say: 'stop.error' } }]],
+    ['is told without the words of a provider', [trouble('raw words of a provider', 'r1'), ended('r1', undefined, 'error')], [{ state: 'stuck', line: { say: 'stop.error' } }]],
+    ['that comes twice is told once', [ended('r1', 'All done.'), ended('r1', 'All done.')], [{ state: 'done', line: 'All done.' }]],
     ['that the user stopped is not told', ended('r1', 'Half', 'cancelled'), []],
     ['of a sub-agent is not told', { ...ended('r1', 'x'), sessionKey: 'agent:main:subagent:helper' }, []],
   ])('%s', async (_, last, expected) => {
@@ -394,7 +466,7 @@ describe('the end of a run', () => {
       reply.endsWith('?') ? { state: 'ask', line: 'go on?' } : { state: 'done', line: reply });
     const { end, forget, key, say, seen } = await talking({ alpha: 'openclaw' }, {}, { judge });
     forget();
-    await say('alpha', ...run('r1', { chunk: 'x' }), last as SessionUpdate);
+    await say('alpha', ...run('r1', { chunk: 'x' }), ...[last].flat() as SessionUpdate[]);
     await pass(1_000);
     expect(seen('alpha', 'done')).toEqual(expected.map((each) => ({ t: 'done', key: key('alpha'), ...each })));
     await end();
@@ -461,6 +533,87 @@ describe('the conversation on screen', () => {
     store.update(scope, (state) => enqueueMessage(state, { id: 'm1', text: 'and then', createdAt: T0, images: [] }));
     await flush();
     expect(seen('alpha', 'conv').at(-1)!.conv.queued).toEqual([{ nonce: 'm1', text: 'and then', at: T0, state: 'waiting' }]);
+    await end();
+  });
+
+  describe('with a message in the saved copy that may never have arrived', () => {
+    const lost = (nonce: string, text: string, timestampMs = T0 - 5_000) => ({ id: `usr_${nonce}`, role: 'user' as const, text, timestampMs, idempotencyKey: nonce, sendUncertain: true });
+    const keep = (...rows: ReturnType<typeof lost>[]) => ChatCacheService.saveMessages(
+      { gatewayConfigId: 'alpha', agentId: 'main', sessionKey: MAIN, sessionId: 'first' },
+      [{ id: 'q1', role: 'user', text: 'question 1', timestampMs: T0 - 899_000 }, ...rows],
+    );
+    const kept = async () => (await ChatCacheService.getTimelinePage('alpha', 'main', MAIN, { pageSize: 50 })).messages
+      .flatMap(({ sendUncertain, text }) => (sendUncertain ? [text] : []));
+
+    it.each(['the computer', 'this phone'])('shows and keeps it when %s answers first', async (first) => {
+      await keep(lost('n1', 'never arrived'));
+      const told = new Told(talk(1));
+      if (first === 'this phone') told.gate = [];
+      const { conv, end, key, seen, source } = await talking({ alpha: 'openclaw' }, { alpha: told });
+      source('alpha').view(key('alpha'), 'user');
+      if (first === 'the computer') await pass(100);
+      const expected = [{ nonce: 'n1', text: 'never arrived', at: T0 - 5_000 }];
+      const page = await conv('alpha');
+      expect(page.unsure).toEqual(expected);
+      expect(words(page.turns)).not.toContain('never arrived');
+      told.gate?.[0]!.release();
+      await pass(500);
+      expect(seen('alpha', 'conv').at(-1)!.conv).toMatchObject({ unsure: expected, turns: [{ me: { text: 'question 1' }, reply: [{ text: 'answer 1' }] }] });
+      expect(await kept()).toEqual(['never arrived']);
+      await end();
+    });
+
+    it('says no more of it than the ledger, and nothing once it has arrived', async () => {
+      await keep(lost('n1', 'in both'), lost('n2', 'let go'), lost('n3', 'arrived'), lost('n4', 'only saved'));
+      const scope = messageQueueScopeKey('alpha', MAIN);
+      for (const [nonce, text] of [['n1', 'in both'], ['n2', 'let go']] as const) {
+        beginSend(scope, { id: `usr_${nonce}`, nonce, text, createdAt: T0 - 6_000, images: [] });
+      }
+      settleSend(scope, 'n1', 'unsure');
+      closeSend(scope, 'n2');
+      const { conv, end } = await talking({ alpha: 'openclaw' }, { alpha: new Told([{ ...said('q1', 'user', 'arrived', -5_000), idempotencyKey: 'n3' }]) });
+      await conv('alpha');
+      await pass(500);
+      expect((await conv('alpha')).unsure.map(({ text }) => text)).toEqual(['in both', 'only saved']);
+      expect(await kept()).not.toContain('arrived');
+      await end();
+    });
+  });
+
+  it('that has no row yet is opened with its connection, and read once the row is there', async () => {
+    // Four are watched beside the one in use, so nobody watches the last.
+    const ids = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'];
+    const told = new Told(talk(2));
+    const { coordinator, end, open, prepare, seen, source, told: events } = await setUp({ ids, backends: { zeta: 'claude-code' } });
+    prepare.set('zeta', (adapter) => {
+      told.serve((one) => coordinator.getAdapter('zeta') === one)(adapter);
+      adapter.sessions = [session('zeta'), session('zeta', { key: 'late', kind: 'direct', updatedAt: T0 })];
+    });
+    await open(...ids);
+    await pass(20_000);
+    expect(events('zeta').filter((event) => event.startsWith('down')).at(-1)).toBe('down unwatched');
+    // A restored page connects nothing.
+    source('zeta').view('claude-code:late');
+    await pass(1_000);
+    expect(coordinator.getSnapshot().activeConnectionId).toBe('alpha');
+    source('zeta').view('claude-code:late', 'user');
+    await pass(1_000);
+    expect(coordinator.getSnapshot().activeConnectionId).toBe('zeta');
+    expect(told.reads).toHaveLength(1);
+    expect(words(seen('zeta', 'conv').at(-1)!.conv.turns).at(-1)).toBe('answer 2');
+    await end();
+  });
+
+  it('is not opened any more when the page stopped saying that it shows it', async () => {
+    const told = new Told(talk(1));
+    const { adaptersOf, end, source } = await talking({ alpha: 'claude-code' }, { alpha: told });
+    source('alpha').view('claude-code:late', 'user');
+    await pass(21_000);
+    adaptersOf('alpha')[0]!.emitSessions([session('alpha'), session('alpha', { key: 'late', kind: 'direct', updatedAt: T0 })]);
+    await pass(1_000);
+    source('alpha').view('claude-code:late');
+    await pass(1_000);
+    expect(told.reads).toEqual([]);
     await end();
   });
 
@@ -581,8 +734,8 @@ describe('Claude Code', () => {
     await pass(8_000);
     source('alpha').view(late);
     adaptersOf('alpha')[0]!.emitSessions([session('alpha'), session('alpha', { key: 'late', kind: 'direct', updatedAt: T0 })]);
-    await pass(8_000);
-    expect(told.reads).toHaveLength(0);
+    await pass(500);
+    expect(told.reads).toHaveLength(1);
     source('alpha').view(late);
     await pass(100);
     expect(told.reads).toHaveLength(1);

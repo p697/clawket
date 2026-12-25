@@ -29,21 +29,21 @@ function doingOf({ rawInput, title }: Extract<SessionUpdate, { type: 'tool_call'
 export class LiveRuns {
   private readonly states = new Map<string, SessionRunState>();
   private readonly runs = new Map<string, Run>();
-  /** A run that is over does not come back, whatever arrives late. */
-  private readonly over = new Map<string, string>();
+  /** A run that is over does not come back, whatever arrives late. By session. */
+  private readonly over = new Map<string, Set<string>>();
   private readonly heard = new Map<string, number>();
 
   constructor(private readonly backend: BackendKind, private readonly now: () => number) {}
 
   /** `session`: the conversation that shows it. True when there is something new to show. */
   observe(session: string, update: SessionUpdate): boolean {
-    if (!('runId' in update) || !update.runId || this.over.get(session) === update.runId) return false;
+    if (!('runId' in update) || !update.runId || this.isOver(session, update.runId)) return false;
     const now = this.now();
     const change = mapAdapterSessionUpdate({ ...update, sessionKey: session }, { now: () => now });
     switch (change.type) {
       case 'run_finished':
         this.end(session, update.runId);
-        this.over.set(session, update.runId);
+        this.over.set(session, (this.over.get(session) ?? new Set()).add(update.runId));
         return true;
       case 'run_started':
       case 'agent_thought_chunk':
@@ -78,7 +78,7 @@ export class LiveRuns {
    * since then is in there as well: both came over one socket, in order.
    */
   adopt(session: string, { activeRun, messages }: Pick<SessionHistory, 'activeRun' | 'messages'>): void {
-    if (!activeRun || this.over.get(session) === activeRun.runId) return;
+    if (!activeRun || this.isOver(session, activeRun.runId)) return;
     const { inputMessageId, inputMessageKey, runId, startedAtMs, turnId } = activeRun;
     const state = this.states.get(session);
     const same = state?.runId === runId ? state : undefined;
@@ -97,6 +97,11 @@ export class LiveRuns {
       whole: true,
     });
     this.heard.set(session, now);
+  }
+
+  /** Its end was heard. Some backends tell it twice. */
+  isOver(session: string, runId: string): boolean {
+    return this.over.get(session)?.has(runId) === true;
   }
 
   /** The backend says that nothing runs there. */

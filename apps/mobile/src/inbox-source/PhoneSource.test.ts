@@ -175,18 +175,53 @@ describe('the list of a source', () => {
     await end();
   });
 
-  it('does not call a conversation gone that fell off the end of what a backend lists', async () => {
-    const { adaptersOf, end, forget, open, seen } = await setUp({ ids: ['alpha'] });
-    const adapter = adaptersOf('alpha')[0]!;
-    adapter.emitSessions(rows(200));
-    await open('alpha');
-    await pass(1_000);
-    forget();
-    adapter.emitSessions([...rows(200).slice(1), session('alpha', { key: 'new', kind: 'direct', updatedAt: 9_000 })]);
-    await pass(1_000);
-    expect(seen('alpha', 'gone')).toEqual([]);
-    expect(seen('alpha', 'item').map(({ item }) => item.key)).toEqual(['openclaw:new']);
-    await end();
+  describe('of 200, which is all that a backend tells,', () => {
+    const helper = (index: number) => ({ key: `agent:main:subagent:${index}`, kind: 'subagent' as const });
+    const jobRun = (index: number) => ({ key: `agent:main:cron:job:run:${index}`, kind: 'cron' as const });
+    /** Newest first, as a backend lists them. `rest`: what the first 150 are. */
+    const full = (rest: (index: number) => object) => rows(200, (index) => (index < 50 ? {} : rest(index))).reverse();
+    const next = (patch: object) => session('alpha', { key: 'new', kind: 'direct', updatedAt: 9_000, ...patch });
+
+    it.each([
+      ['conversations', () => ({}), {}],
+      ['mostly sub-agents', helper, helper(999)],
+      ['mostly runs of one schedule', jobRun, jobRun(999)],
+      ['mostly archived ones', () => ({ archived: true }), { archived: true }],
+    ])('%s, keeps a conversation that fell off its end', async (_, rest, added) => {
+      const { adaptersOf, end, forget, open, seen } = await setUp({ ids: ['alpha'] });
+      const adapter = adaptersOf('alpha')[0]!;
+      adapter.emitSessions(full(rest));
+      await open('alpha');
+      await pass(1_000);
+      expect(seen('alpha', 'hello').at(-1)!.items.map(({ key }) => key)).toContain('openclaw:talk-0');
+      forget();
+      adapter.emitSessions([next(added), ...full(rest).slice(0, -1)]);
+      await pass(1_000);
+      expect(seen('alpha', 'gone')).toEqual([]);
+      // One in the middle is missing for another reason.
+      adapter.emitSessions([next(added), ...full(rest).filter(({ key }) => key !== 'talk-20')]);
+      await pass(1_000);
+      expect(seen('alpha', 'gone')).toEqual([{ t: 'gone', key: 'openclaw:talk-20', why: 'removed' }]);
+      await end();
+    });
+
+    it('keeps one that is newer than a pinned one, or was only written to by a heartbeat', async () => {
+      const { adaptersOf, end, forget, open, seen } = await setUp({ ids: ['alpha'] });
+      const adapter = adaptersOf('alpha')[0]!;
+      const pinned = session('alpha', { key: 'pinned', kind: 'direct', updatedAt: 5 });
+      const listed = [pinned, ...full(() => ({})).slice(0, -1)];
+      // Written to after `talk-1`, though nobody has said anything since long.
+      const quiet = { ...listed.at(-2)!, lastActivityAt: 7 };
+      adapter.emitSessions([...listed.slice(0, -2), quiet, listed.at(-1)!]);
+      await open('alpha');
+      await pass(1_000);
+      forget();
+      adapter.emitSessions([pinned, next({}), ...listed.slice(1, -2), quiet]);
+      await pass(1_000);
+      expect(seen('alpha', 'item').map(({ item }) => item.key)).toEqual(['openclaw:new']);
+      expect(seen('alpha', 'gone')).toEqual([]);
+      await end();
+    });
   });
 
   it('stays still in the background and starts over on return', async () => {

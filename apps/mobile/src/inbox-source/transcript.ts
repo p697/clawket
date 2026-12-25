@@ -76,13 +76,15 @@ export class Transcript {
   private savedMore = false;
   /** The saved row to go on before, as the copy names it. */
   private savedFrom?: string;
-  /** What the user may have to send again is only in the saved copy. */
-  private uncertain: UiMessage[] = [];
+  /** What the user may have to send again is only in the saved copy. Undefined until that is read. */
+  private uncertain?: UiMessage[];
   /** Steps with the time this phone measured, for a backend that tells none. */
   private measured: UiMessage[] = [];
   /** The last words of a run, until the history has them. */
   private last?: UiMessage;
   private epoch = 0;
+  /** Older pages taken over. */
+  private pages = 0;
 
   /** `key` is how the backend names the conversation. */
   constructor(private readonly key: string, private readonly scope: CacheScope) {}
@@ -103,9 +105,19 @@ export class Transcript {
     return this.savedMore ? `saved:${this.savedFrom}` : undefined;
   }
 
+  /** What was sent from here and may never have arrived, oldest first. */
+  get unsure(): UiMessage[] {
+    if (!this.uncertain?.length) return [];
+    const arrived = new Set(this.messages.map(({ idempotencyKey }) => idempotencyKey));
+    return this.uncertain.filter(({ idempotencyKey }) => !idempotencyKey || !arrived.has(idempotencyKey));
+  }
+
   /** The newest page this phone keeps. */
   async restore(): Promise<void> {
+    if (this.uncertain) return;
     const { first, messages, more, uncertain } = await this.readSaved();
+    // Someone else was faster, or the conversation was reset.
+    if (this.uncertain) return;
     this.uncertain = uncertain;
     if (this.told) return;
     this.saved = messages;
@@ -136,8 +148,9 @@ export class Transcript {
 
   /** Older messages. `cursor` is the present one. Without `history` only this phone's own can be read. */
   async older(history: History | undefined, stale: () => boolean): Promise<boolean> {
-    const { cursor, epoch, window: before } = this;
-    const late = () => stale() || epoch !== this.epoch;
+    const { cursor, epoch, pages: known, window: before } = this;
+    // The page may ask twice. Only the first answer is taken over.
+    const late = () => stale() || epoch !== this.epoch || known !== this.pages;
     if (!cursor?.startsWith('saved:')) {
       if (!history) return false;
       if (before) {
@@ -146,6 +159,7 @@ export class Transcript {
         await this.readOn(history, window, late, () => window.snapshot().messages.length > had);
         if (late()) return false;
         this.window = window;
+        this.pages += 1;
         return true;
       }
       const limit = this.limit + HISTORY_PAGE_SIZE;
@@ -162,11 +176,13 @@ export class Transcript {
     const rows = toUi(present);
     let from = this.savedFrom ?? present[0]?.id;
     let found: ChatMessage[] = [];
+    let uncertain: UiMessage[] = [];
     let left = true;
     // The copy may hold the same messages under names of its own, so a page can have nothing older.
     for (let pages = 0; left && !found.length && pages < MOST_PAGES; pages += 1) {
-      const { first, messages, more } = await this.readSaved(from);
+      const { first, messages, more, uncertain: waiting } = await this.readSaved(from);
       if (late()) return false;
+      uncertain = [...waiting, ...uncertain];
       const older = prependOlderCachedMessages(rows, toUi(messages));
       const kept = new Set(older.slice(0, older.length - rows.length).map(({ id }) => id));
       found = messages.filter(({ id }) => kept.has(id));
@@ -176,6 +192,9 @@ export class Transcript {
     this.saved = [...found, ...this.saved];
     this.savedFrom = from;
     this.savedMore = left && found.length > 0;
+    const ids = new Set(uncertain.map(({ id }) => id));
+    this.uncertain = [...uncertain, ...(this.uncertain ?? []).filter(({ id }) => !ids.has(id))];
+    this.pages += 1;
     return true;
   }
 
@@ -195,14 +214,11 @@ export class Transcript {
     this.limit = HISTORY_PAGE_SIZE;
   }
 
-  /** For the next start, and for the old interface, which reads the same copy. */
+  /** For the next start, and for the old interface, which reads the same copy. Never without what only that has. */
   async save(): Promise<void> {
-    const rows = toUi(this.messages);
-    const sent = new Set(rows.map(({ idempotencyKey }) => idempotencyKey));
-    await ChatCacheService.saveMessages(
-      { ...this.scope, sessionId: this.page?.sessionId },
-      [...rows, ...this.uncertain.filter(({ idempotencyKey }) => !sent.has(idempotencyKey))],
-    );
+    await this.restore();
+    if (!this.page) return;
+    await ChatCacheService.saveMessages({ ...this.scope, sessionId: this.page.sessionId }, [...toUi(this.messages), ...this.unsure]);
   }
 
   private fromBackend(): readonly ChatMessage[] {

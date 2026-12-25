@@ -1,7 +1,8 @@
 import type { Queued, Turn, Unsure } from '@clawket/inbox';
 
 import { getMessageQueueStore, messageQueueScopeKey } from '../chat/messageQueue';
-import { unsureSends } from '../chat/send-ledger';
+import { knowsSend, unsureSends } from '../chat/send-ledger';
+import type { UiMessage } from '../types/chat';
 
 const MOST_UNSURE = 20;
 
@@ -20,13 +21,20 @@ export function lastTwo(turns: readonly Turn[]): Turn[] {
   return shown;
 }
 
-/** What the user sent that is not in the history: the native Thread keeps both lists, and they are the same here. */
-export function waitingIn(connectionId: string, session: string): { queued: Queued[]; unsure: Unsure[] } {
+/**
+ * What the user sent that is not in the history: the native Thread keeps both lists, and they are the same here.
+ * `saved`: what may never have arrived as the saved copy has it. The ledger knows better, but not of old sends.
+ */
+export function waitingIn(connectionId: string, session: string, saved: readonly UiMessage[]): { queued: Queued[]; unsure: Unsure[] } {
   const scope = messageQueueScopeKey(connectionId, session);
   const { held, items, sendingId } = getMessageQueueStore().read(scope);
+  const old = saved
+    .map(({ id, idempotencyKey, text, timestampMs }): Unsure => ({ nonce: idempotencyKey ?? id, text, at: timestampMs ?? 0 }))
+    .filter(({ nonce }) => !knowsSend(scope, nonce) && !items.some((item) => item.nonce === nonce));
+  const known = unsureSends(scope).map(({ createdAt, id, nonce, text }): Unsure => ({ nonce: nonce ?? id, text, at: createdAt }));
   return {
     queued: items.map(({ createdAt, id, nonce, text }) => (
       { nonce: nonce ?? id, text, at: createdAt, state: id === sendingId ? 'sending' : held ? 'held' : 'waiting' })),
-    unsure: unsureSends(scope).slice(-MOST_UNSURE).map(({ createdAt, id, nonce, text }) => ({ nonce: nonce ?? id, text, at: createdAt })),
+    unsure: [...old, ...known].sort((a, b) => a.at - b.at).slice(-MOST_UNSURE),
   };
 }

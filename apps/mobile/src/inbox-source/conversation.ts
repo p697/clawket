@@ -104,7 +104,10 @@ export class Conversation {
 
   /** What this phone kept of it. Read once. */
   restore(): Promise<void> {
-    this.restored ??= this.transcript.restore().catch(() => undefined);
+    this.restored ??= this.transcript.restore().then(() => {
+      // A page that was here first went out without them.
+      if (!this.closed && this.transcript.told && this.transcript.unsure.length) this.deps.changed();
+    }, () => undefined);
     return this.restored;
   }
 
@@ -237,6 +240,7 @@ export class Conversation {
     if (this.due === undefined) this.ending = undefined;
     for (const { resolve } of [...this.waiting]) resolve();
     this.watch();
+    void this.restore();
     if (!page.hasActiveRun) void this.transcript.save().catch(() => undefined);
     this.deps.changed();
   }

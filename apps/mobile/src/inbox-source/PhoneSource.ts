@@ -313,6 +313,7 @@ export class PhoneSource implements Source {
       asOf: () => this.asOf(),
       archived: this.connection.archived,
       complete: current && this.connection.listed,
+      cutAt: this.connection.cutAt,
       now: this.deps.now(),
     });
     events.forEach((event) => this.emit(event));
@@ -379,9 +380,13 @@ export class PhoneSource implements Source {
     if (LASTING.has(update.type) || update.type === 'error') this.touched();
   }
 
-  private said(session: string, told: SessionUpdate): void {
-    const update: SessionUpdate = told.type === 'error' && told.runId
-      ? { type: 'run_finished', sessionKey: session, runId: told.runId, stopReason: 'error' } : told;
+  private said(session: string, update: SessionUpdate): void {
+    if (update.type === 'error') {
+      // No end: a Bridge says so also while the run goes on. Where it ends the run, `run_finished` follows.
+      this.listing.troubled(session, update);
+      return;
+    }
+    if (update.type === 'run_finished' && this.live.isOver(session, update.runId)) return;
     const streamed = this.live.textOf(session);
     if (update.type === 'run_started') this.listing.started(session);
     const verdict = update.type === 'run_finished' ? this.listing.finished(session, update, streamed) : undefined;
