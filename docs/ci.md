@@ -25,7 +25,7 @@ For every package:
 | Workspace | Also in the pull request that creates it |
 |---|---|
 | `packages/engine` | Its typecheck goes after `bridge:typecheck`, which builds Bridge Core and Runtime. The `desktop` matrix job gains steps for the engine and link tests. Once the CLI ships the engine, the same job packs the CLI and starts it on Windows and macOS; a separate job would not be required for merging. |
-| `packages/ui` | The `client` job below. Its wording, safety and CSS direction checks join `check:static`. |
+| `packages/ui` | The `client` job below. Its safety and CSS direction checks join `check:static`. The [wording check](../apps/mobile/docs/localization.md#the-40-clients) already reads its catalogs, and from the first `package.json` on it also requires source files. |
 
 Still to do for `apps/link-worker`, which exists: add the folder to `DESKTOP_PREFIXES` in `scripts/ci/desktop-changes.mjs` once the replay starts this Worker.
 
