@@ -114,7 +114,8 @@ async function asksOnlyForATap() {
   };
 
   await page.load('phone-scripted', { ...PHONE, from: 'link' });
-  assert.deepEqual(await asked(), ['conv claude-code:home']);
+  // What it reads ahead comes a moment later, and only where that is a file.
+  assert.deepEqual((await asked()).filter((one) => !one.startsWith('ahead ')), ['conv claude-code:home']);
   assert.ok(await title(page), 'nothing stands beside the list');
 
   await page.load('phone-scripted', { ...PHONE, from: 'connection' });

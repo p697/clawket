@@ -1,7 +1,7 @@
 import { useContext } from 'react';
 import { agentPicture } from '../agents';
 import { say } from '../i18n/t';
-import type { Row } from '../store/store';
+import type { Row } from '../store/merge';
 import { Pictures } from './pictures';
 import { Tile } from './tile';
 
@@ -14,15 +14,16 @@ export function Face({ row, size = 46, busy, bare }: { row: Row; size?: number; 
   const alone = item.place.kind === 'none';
   const ring = size + 8;
   const box = { width: size, height: size };
+  const live = row.asOf === undefined;
   const small = { width: size * 0.4, height: size * 0.4 };
   return (
     <span className="face" style={box}>
       {item.place.kind !== 'none' ? (
-        <Tile source={source} name={item.place.name} icon={item.place.icon} size={size} />
+        <Tile source={source} name={item.place.name} icon={item.place.icon} size={size} live={live} />
       ) : picture ? (
         drawn ? <img className="tile round" src={picture} alt={agentName} style={box} /> : <span className="tile round" style={box} />
       ) : (
-        <Tile source={source} name={agentName} size={size} />
+        <Tile source={source} name={agentName} size={size} live={live} />
       )}
       {busy && (
         <svg className="arc" viewBox={`0 0 ${ring} ${ring}`} aria-hidden="true">
