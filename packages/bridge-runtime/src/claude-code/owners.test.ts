@@ -23,6 +23,25 @@ describe('Claude native ownership', () => {
   });
 });
 
+describe('An answer from files in place of the shown roster', () => {
+  beforeEach(() => { asked.answers.length = 0; });
+  it('serves everything that is only shown, while a start still asks Claude Code', async () => {
+    const files = vi.fn(async () => ({ known: true as const, owners: [{ sessionId: 'one', cwd: '/project', status: 'idle' as const }] }));
+    const owners = new ClaudeOwners('/fake/claude', undefined, files);
+    expect(await owners.shared()).toEqual(await files()); expect(await owners.shownFor('one')).toEqual(await files());
+    expect(files).toHaveBeenCalledTimes(4); expect(asked.answers).toHaveLength(0);
+    const decision = owners.snapshot(); expect(asked.answers).toHaveLength(1); asked.answers[0]([]);
+    expect(await decision).toEqual({ known: true, owners: [] });
+    // What Claude Code said for that start does not replace the files.
+    expect((await owners.shared()).owners).toHaveLength(1);
+  });
+  it('shows an answer that failed as unknown and does not ask Claude Code instead', async () => {
+    const owners = new ClaudeOwners('/fake/claude', undefined, async () => { throw new Error('unreadable'); });
+    expect(await owners.shared()).toEqual({ known: false, owners: [] }); expect(await owners.shownFor('one')).toEqual({ known: false, owners: [] });
+    expect(asked.answers).toHaveLength(0);
+  });
+});
+
 describe('How long a shown roster is reused', () => {
   const owner = { sessionId: 'one', cwd: '/project', pid: process.pid, status: 'busy' };
   const answer = (value: unknown) => asked.answers.at(-1)!(value);

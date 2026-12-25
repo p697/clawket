@@ -45,6 +45,8 @@ Optional `tool_call.startedAtMs` and `tool_call_update.startedAtMs`/`finishedAtM
 
 `SkillStatusEntry.invocation` is an optional adapter-authored draft prefix for an available installed skill. `SkillsOperations.install` is an optional source-pinned native installation with a verified installed-status result. `Capabilities.steer` and `AgentAdapter.steer` describe exact active-run guidance; Hermes may enable it only after explicit API/Bridge capability negotiation. Other backends and legacy peers keep it absent/disabled.
 
+An execution approval's `subject` names the site or app it is about, for display beside the command. It is absent when the backend does not say; never derive it from the command text.
+
 Execution approvals may carry `expiresAtMs: null` when the backend publishes no deadline. Consumers wait for the authoritative resolution/termination and must not invent an expiry or treat null as an expired timestamp. Known OpenClaw deadlines retain their normal behavior.
 
 Hermes per-job model selection is declared in the product matrix but downgraded until `hermes.cron-model.v1` is positively negotiated. It does not permit per-session model configuration.

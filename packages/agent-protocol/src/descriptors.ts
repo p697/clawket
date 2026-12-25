@@ -294,6 +294,13 @@ export interface FinalMessage {
   model?: string;
 }
 
+/** `name` is the site's host or the app's name as the user knows it. */
+export interface ApprovalSubject {
+  kind: 'site' | 'app';
+  name: string;
+  icon?: string;
+}
+
 export type ApprovalRequest =
   | {
       kind: 'exec';
@@ -304,6 +311,8 @@ export type ApprovalRequest =
       decisions?: ReadonlyArray<'allow-once' | 'allow-always' | 'deny'>;
       cwd?: string;
       host?: string;
+      /** What the permission is about, when that is a website or an app. Clients that do not know it show `command` and `reason`. */
+      subject?: ApprovalSubject;
       /** Null when the backend does not publish a deadline; its response remains authoritative. */
       expiresAtMs: number | null;
     }
