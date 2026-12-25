@@ -1,0 +1,44 @@
+name = "clawket-link-preview"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+# Copy this file to wrangler.preview.local.toml, which git ignores, and fill in your own host and account there.
+# Its own name gives Preview its own Durable Objects and secrets.
+routes = [{ pattern = "clawket-link-preview.example.com", custom_domain = true }]
+account_id = "00000000000000000000000000000000"
+
+# Cloudflare stores the request's URL and the room's object id beside every log line and trace, so none is stored.
+# The two finer settings are for the day somebody turns logs on in the dashboard.
+[observability]
+enabled = false
+redact_query_string = true
+
+[observability.logs]
+enabled = false
+invocation_logs = false
+
+[observability.traces]
+enabled = false
+
+# Fixed words only, see src/observe.ts.
+[[analytics_engine_datasets]]
+binding = "COUNTS"
+dataset = "clawket_link_preview"
+
+# Sockets one address may ask for in one room, each minute and Cloudflare location. The id is one this account uses for nothing else.
+[[ratelimits]]
+name = "UPGRADES"
+namespace_id = "4002"
+simple = { limit = 60, period = 60 }
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "LIMITS"
+class_name = "Limiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room", "Limiter"]

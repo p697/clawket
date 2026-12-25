@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { relayProblems } from '../ci/wrangler-examples.mjs';
 import { npmInvocation } from '../node-command.mjs';
 
 /** Execute JS entrypoints directly: Windows cannot spawn .cmd without a shell. */
@@ -104,6 +105,14 @@ export function runWrangler(rawArgs, dependencies = {}) {
   );
 
   logError(`[run-wrangler] using ${path.relative(workspaceRoot, selectedConfig)}`);
+
+  // Git ignores the file with the real values, so no check in CI ever sees it.
+  const problems = command === 'deploy' && appName === 'link-worker' ? relayProblems(readFile(selectedConfig, 'utf8')) : [];
+  if (problems.length) {
+    for (const problem of problems) logError(`[run-wrangler] ${problem}`);
+    logError('[run-wrangler] copy the missing parts from the committed template; deployment blocked');
+    return 1;
+  }
 
   if (!runCompatGate({ command, workspaceRoot, spawn, platform, env, logError })) {
     return 1;
