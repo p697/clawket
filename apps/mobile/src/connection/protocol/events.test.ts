@@ -167,3 +167,78 @@ describe('commentary progress', () => {
     expect(route('agent', { ...run, stream: 'item' })).toEqual([]);
   });
 });
+
+describe('heartbeats', () => {
+  const run = { sessionKey: 'agent:main:main', runId: 'heartbeat-1' };
+
+  /** Everything one connection emits for these frames, in order. */
+  function replay(...frames: Array<[event: string, payload: unknown]>): EmittedEvent[] {
+    const emitted: EmittedEvent[] = [];
+    const heartbeatRuns = new Set<string>();
+    for (const [event, payload] of frames) {
+      routeGatewayEvent(event, payload, ((name: keyof GatewayProtocolEvents, value: never) => {
+        emitted.push({ event: name, payload: value });
+      }) as never, () => 999, heartbeatRuns);
+    }
+    return emitted;
+  }
+  const agent = (stream: string, data: object): [string, unknown] => ['agent', { ...run, isHeartbeat: true, stream, data }];
+  const chat = (payload: object): [string, unknown] => ['chat', { ...run, ...payload }];
+  const start = agent('lifecycle', { phase: 'start', startedAt: 900 });
+  const end = agent('lifecycle', { phase: 'end' });
+
+  it.each([
+    ['a silent final', { state: 'final' }],
+    ['a final that only says it is silent', { state: 'final', message: { role: 'assistant', content: [{ type: 'text', text: 'NO_REPLY' }] } }],
+    ['a final with thoughts only', { state: 'final', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'Nothing new.' }] } }],
+    ['an abort', { state: 'aborted' }],
+    ['an error', { state: 'error', errorMessage: 'The model is unavailable.' }],
+  ])('starts and ends without a run, ending in %s', (_name, terminal) => {
+    expect(replay(
+      start,
+      agent('tool', { phase: 'start', toolCallId: 'call-1', name: 'exec' }),
+      agent('item', { itemId: 'msg-1', kind: 'preamble', phase: 'update', progressText: 'Looking around.' }),
+      agent('compaction', { phase: 'start' }),
+      chat({ state: 'delta', message: { role: 'assistant', content: [{ type: 'text', text: 'All quiet' }] } }),
+      end,
+      chat(terminal),
+    )).toEqual([{ event: 'sessionsChanged', payload: {} }]);
+  });
+
+  it('delivers what a heartbeat has to say', () => {
+    const message = { role: 'assistant', content: [{ type: 'text', text: 'The disk is almost full.' }] };
+    expect(replay(start, end, chat({ state: 'final', message })).map(({ event }) => event))
+      .toEqual(expect.arrayContaining(['chatFinal', 'sessionsChanged']));
+    expect(replay(start, end, chat({ state: 'final', message })).map(({ event }) => event)).not.toContain('chatRunStart');
+    expect(replay(start, end, chat({ state: 'final', message: { role: 'assistant', content: [{ type: 'image' }] } }))
+      .map(({ event }) => event)).toContain('chatFinal');
+  });
+
+  it('still asks for an approval raised during one', () => {
+    const exec = { id: 'approval-1', request: { command: 'df -h', runId: run.runId, sessionKey: run.sessionKey }, createdAtMs: 1, expiresAtMs: 2 };
+    expect(replay(start, ['exec.approval.requested', exec], end, chat({ state: 'final' }))).toEqual([
+      { event: 'execApprovalRequested', payload: exec },
+      { event: 'sessionsChanged', payload: {} },
+    ]);
+  });
+
+  it('leaves other runs alone, and a later run that takes the same ID', () => {
+    const other = { sessionKey: run.sessionKey, runId: 'run-1', stream: 'lifecycle', data: { phase: 'start', startedAt: 900 } };
+    expect(replay(start, ['agent', other])).toEqual([expect.objectContaining({ event: 'chatRunStart' })]);
+    expect(replay(start, ['agent', { ...other, isHeartbeat: false }])).toEqual([expect.objectContaining({ event: 'chatRunStart' })]);
+    expect(replay(start, chat({ state: 'final' }), chat({ state: 'aborted' }))).toEqual([
+      { event: 'sessionsChanged', payload: {} },
+      expect.objectContaining({ event: 'chatAborted' }),
+      { event: 'sessionsChanged', payload: {} },
+    ]);
+  });
+
+  it('remembers a bounded number of heartbeats that never finished', () => {
+    const heartbeatRuns = new Set<string>();
+    for (let index = 0; index < 100; index += 1) {
+      routeGatewayEvent('agent', { ...run, runId: `heartbeat-${index}`, isHeartbeat: true }, (() => undefined) as never, () => 999, heartbeatRuns);
+    }
+    expect(heartbeatRuns.size).toBe(64);
+    expect(heartbeatRuns.has('heartbeat-99')).toBe(true);
+  });
+});

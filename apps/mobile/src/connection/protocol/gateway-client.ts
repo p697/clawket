@@ -248,6 +248,7 @@ export class GatewayProtocolClient {
   private connectResponseCapabilities: readonly string[] | undefined;
   private connectResponseBridgeVersion: string | undefined;
   private supportedMethods = new Set<string>();
+  private readonly heartbeatRuns = new Set<string>();
   private gatewayInfo: GatewayInfo | null = null;
 
   constructor(options: GatewayProtocolClientOptions) {
@@ -666,7 +667,7 @@ export class GatewayProtocolClient {
       return;
     }
 
-    const routed = routeGatewayEvent(frame.event, frame.payload, this.emit.bind(this), this.now);
+    const routed = routeGatewayEvent(frame.event, frame.payload, this.emit.bind(this), this.now, this.heartbeatRuns);
     const pairingResolution = routed.pairingResolution;
     if (
       pairingResolution?.requestId

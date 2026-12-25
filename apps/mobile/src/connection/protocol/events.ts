@@ -12,17 +12,26 @@ export type RoutedEventResult = {
   terminalSessionChange?: boolean;
 };
 
+/** A heartbeat whose chat event never comes must not be remembered for ever. */
+const MAX_HEARTBEAT_RUNS = 64;
+
+/**
+ * `heartbeatRuns` belongs to the connection. A heartbeat's own chat event says
+ * nothing about being one, so its run ID is remembered from the agent events
+ * that come before it.
+ */
 export function routeGatewayEvent(
   event: string,
   payload: unknown,
   emit: Emit,
   now: () => number,
+  heartbeatRuns: Set<string> = new Set(),
 ): RoutedEventResult {
   switch (event) {
     case 'chat':
-      return routeChatEvent(payload as ChatEventPayload, emit, now);
+      return routeChatEvent(payload as ChatEventPayload, emit, now, heartbeatRuns);
     case 'agent':
-      return routeAgentEvent(payload as AgentEventPayload, emit, now);
+      return routeAgentEvent(payload as AgentEventPayload, emit, now, heartbeatRuns);
     case 'exec.approval.requested':
       if (isRecord(payload)) {
         emit('execApprovalRequested', payload as GatewayProtocolEvents['execApprovalRequested']);
@@ -107,11 +116,22 @@ function routeChatEvent(
   payload: ChatEventPayload,
   emit: Emit,
   now: () => number,
+  heartbeatRuns: Set<string>,
 ): RoutedEventResult {
   if (!payload || typeof payload.runId !== 'string' || typeof payload.sessionKey !== 'string') {
     return {};
   }
   const { runId, sessionKey, message } = payload;
+  if (heartbeatRuns.has(runId)) {
+    if (payload.state === 'delta') return {};
+    heartbeatRuns.delete(runId);
+    // Only a heartbeat that has something to say reaches the conversation. The
+    // list still reads again, because the run may have changed its rows.
+    if (payload.state !== 'final' || !hasVisibleReply(message)) {
+      emit('sessionsChanged', {});
+      return { terminalSessionChange: true };
+    }
+  }
   if (payload.state === 'delta') {
     const text = extractText(message);
     if (text && !isSilentReplyPrefixText(text)) {
@@ -159,10 +179,16 @@ function routeAgentEvent(
   payload: AgentEventPayload,
   emit: Emit,
   now: () => number,
+  heartbeatRuns: Set<string>,
 ): RoutedEventResult {
   if (!payload) return {};
   const runId = readString(payload.runId);
   if (!runId) return {};
+  if (payload.isHeartbeat === true) {
+    heartbeatRuns.add(runId);
+    if (heartbeatRuns.size > MAX_HEARTBEAT_RUNS) heartbeatRuns.delete(heartbeatRuns.values().next().value!);
+    return {};
+  }
   const sessionKey = readString(payload.sessionKey);
   if (payload.stream === 'compaction') {
     const phase = payload.data?.phase;
@@ -235,6 +261,13 @@ export function extractText(message?: ChatEventPayload['message']): string {
     .filter((block) => block.type === 'text')
     .map((block) => block.text ?? '')
     .join('');
+}
+
+/** Text the reader would see, or anything else than text, such as a picture. */
+function hasVisibleReply(message: ChatEventPayload['message']): boolean {
+  const text = extractText(message);
+  if (text) return !isSilentReplyPrefixText(text);
+  return Array.isArray(message?.content) && message.content.some((block) => block.type !== 'text' && block.type !== 'thinking');
 }
 
 function extractToolBlocks(content: unknown): Array<{

@@ -212,6 +212,8 @@ export interface ChatEventPayload {
 export interface AgentEventPayload {
   runId: string;
   seq?: number;
+  /** A scheduled self-check, not work somebody asked for. */
+  isHeartbeat?: boolean;
   stream?: 'lifecycle' | 'assistant' | 'tool' | 'error' | string;
   ts?: number;
   sessionKey?: string;
