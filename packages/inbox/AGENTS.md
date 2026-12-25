@@ -15,6 +15,7 @@ What every 4.0 client and every source of conversations agrees on. The contract 
 | `look.ts`, `layout.ts` | Appearance, one pane or two |
 | `host.ts` | What page and shell say to each other, and the parser of what the page says |
 | `replace.ts` | When a link stands in for a 3.x connection |
+| `row.ts` | How a row of the inbox stands: its state, whether it is the user's turn, and whether it is unread. Every source uses it |
 | `route.ts`, `route-cases.ts` | Where a message goes: `routeOf` over what a source knows, and the cases every source's own test runs. Tests import the cases from `@clawket/inbox/route-cases`; the index leaves them out |
 
 What an Agent wrote is read here, for 4.0 only except where noted. Both folders are entries of their own (`@clawket/inbox/markdown`, `@clawket/inbox/judge`), because they bring the Markdown parser; never import them from `index.ts`.
@@ -32,6 +33,7 @@ The rules for reading Agent data, which the released phone, desktop and web clie
 | `tool-display.ts` | Tool names, what a call was about, and unwrapped shell and tool calls |
 | `app-directives.ts`, `markdown-fence.ts` | Codex app directives that nobody should read, and which lines are code |
 | `time-rhythm.ts` | When the timeline shows a time, and which |
+| `language.ts` | Which of our languages a device or browser gets |
 | `message-display.ts` | Agent text without leaked reasoning, envelopes and silent replies; previews and search excerpts |
 | `openclaw-stream.ts` | The text of an OpenClaw reply while it is written: whole texts, additions, replacements, and never a text whose beginning is missing. One `OpenClawReplies` for each Gateway connection |
 | `spoken.ts` | What a person wrote in a user row, without the context an Agent or its client put around it |

@@ -136,6 +136,31 @@ describe('receipts', () => {
     expect(open().fate(id())).toEqual({ state: 'done', key: 'codex:new', to: 'sent' });
   });
 
+  it('keep the key when the message for the new conversation is marked', async () => {
+    const { open } = settledIn();
+    const receipts = open();
+    const call: Call<{ key?: string } & Sent> = {
+      work: async (mark) => {
+        mark();
+        mark('codex:new');
+        mark();
+        throw new Error('The connection broke off');
+      },
+      answer: (to, key) => ({ to, ...(key ? { key } : {}) }),
+    };
+    expect(await receipts.once(id(), call)).toEqual({ key: 'codex:new', to: 'unsure' });
+    expect(receipts.fate(id())).toEqual({ state: 'done', key: 'codex:new', to: 'unsure' });
+  });
+
+  it('tell every error before the mark as a refusal, and leave nothing behind', async () => {
+    const receipts = settledIn().open();
+    const cause = new Error('EIO');
+    const refusal = await receipts.once(id(), { ...send(), work: () => Promise.reject(cause) }).catch((error) => error);
+    expect(refusal).toMatchObject({ why: { say: 'error.other' }, cause });
+    expect(receipts.fate(id())).toEqual({ state: 'unknown' });
+    expect(await receipts.once(id(), send())).toEqual({ to: 'sent' });
+  });
+
   it('refuse a command they cannot write down before the Agent hears of it', async () => {
     const { home, open } = settledIn();
     const receipts = open();

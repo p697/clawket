@@ -17,6 +17,10 @@ export function fromBase64Url(text: string): Bytes | undefined {
   }
 }
 
+export const isNumber = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+/** The 8 bytes that name a push key. */
+export const isKeyId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{11}$/.test(value);
+
 export const randomText = (bytes: number): string => toBase64Url(crypto.getRandomValues(new Uint8Array(bytes)));
 
 const encoder = new TextEncoder();

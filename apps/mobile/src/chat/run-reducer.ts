@@ -9,7 +9,7 @@ import {
   type SessionRunState,
 } from './sessionRunState';
 import { finalReplyTail, mergeStreamText, validStreamTimestamp } from './streamText';
-import type { AdapterChatUpdate } from './useAdapterChatEvents';
+import type { AdapterChatUpdate } from './adapterUpdates';
 
 type Update<T extends AdapterChatUpdate['type']> = Extract<AdapterChatUpdate, { type: T }>;
 

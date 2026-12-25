@@ -23,8 +23,9 @@ export interface Call<T> {
   key?: string;
   /**
    * Checks first, then `mark()`, then the Agent. `mark` puts the receipt on the disk and throws if it cannot;
-   * called again it adds the key of a conversation that exists by now. A `Refused` proves that nothing reached
-   * the Agent, `error.uncertain` excepted; any other error proves nothing.
+   * called again it adds the key of a conversation that exists by now. An error before it is told as a refusal.
+   * After it a `Refused` proves that nothing reached the Agent, `error.uncertain` excepted; any other error proves
+   * nothing.
    */
   work(mark: (key?: string) => void): Promise<T>;
   /** For `send` and `create`: their answer while the message waits, and when nobody can tell. */
@@ -47,8 +48,12 @@ const DELIVERED = ['sent', 'steered', 'official', 'waiting', 'unsure'] as const;
 export const uncertain = (): Refused => new Refused({ say: 'error.uncertain' });
 export const handled = (): Refused => new Refused({ say: 'error.handled' });
 
-/** The disk did not take it, so nothing was sent. */
-export function notSaved(cause: unknown): Refused {
+/** Something came up between the choice of a message and its last check. It waits on, and nothing is held. */
+export class NotNow extends Error {}
+
+/** Whatever went wrong, it did so before anything was sent. */
+export function notSent(cause: unknown): Refused {
+  if (cause instanceof Refused) return cause;
   const refused = new Refused({ say: 'error.other' });
   refused.cause = cause;
   return refused;
@@ -179,7 +184,7 @@ export class Receipts {
   private async perform<T>(id: Id, call: Call<T>): Promise<T> {
     const before = this.get(id);
     let marked = false;
-    const mark = (key = call.key): void => {
+    const mark = (key = this.get(id)?.key ?? call.key): void => {
       const started: Receipt = { state: 'started', at: this.now(), key };
       if (!marked) {
         // Whoever asks: only a message that is new or waits can go out.
@@ -197,7 +202,7 @@ export class Receipts {
       this.settle(id, result);
       return result;
     } catch (error) {
-      if (!marked) throw error;
+      if (!marked) throw error instanceof NotNow ? error : notSent(error);
       if (!provesNothingSent(error)) return this.lost(id, call);
       this.restore(id, before);
       throw error;
@@ -290,7 +295,7 @@ export class Receipts {
       this.keep();
     } catch (error) {
       this.change(id, before);
-      throw notSaved(error);
+      throw notSent(error);
     }
   }
 
