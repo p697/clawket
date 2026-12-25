@@ -1,6 +1,6 @@
 import type { AgentAdapter, SessionDescriptor } from '@clawket/agent-protocol';
 import type { UiMessage } from '../types/chat';
-import { sanitizeDisplayText } from '../utils/chat-message';
+import { sanitizeDisplayText } from '@clawket/inbox';
 import { FreshSessions } from './fresh-sessions';
 import { ManualSessions } from './manual-sessions';
 import { StorageService } from './storage';

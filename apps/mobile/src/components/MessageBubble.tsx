@@ -16,7 +16,7 @@ import {
 } from '../features/chat-appearance/resolver';
 import { useAppTheme } from '../theme';
 import { BorderWidth, FontSize, FontWeight, Radius, Shadow, Space, createThemedShadowStyle } from '../theme/tokens';
-import { sanitizeDisplayText, sanitizeUserMessageText } from '../utils/chat-message';
+import { sanitizeDisplayText, sanitizeUserMessageText } from '@clawket/inbox';
 import { resolveAgentAvatarImageSource } from '../utils/agent-avatar-uri';
 import { triggerSelectionHaptic } from '../services/haptics';
 import { AGENT_AVATAR_SIZE, AGENT_AVATAR_SLOT_WIDTH } from './chat/messageLayout';

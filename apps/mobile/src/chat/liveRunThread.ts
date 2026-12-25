@@ -1,7 +1,7 @@
 import { preserveCompletedRunPresentation } from './historyMergePolicy';
 import { canShowLiveText, finalReplyTail } from './streamText';
 import { UiMessage } from '../types/chat';
-import { isSilentReplyPrefixText, isSilentReplyText } from '../utils/chat-message';
+import { isSilentReplyPrefixText, isSilentReplyText } from '@clawket/inbox';
 import { isNewUserTurn, originalRunUserIndex } from './turnIdentity';
 import { sameLiveToolCall } from './liveToolMessages';
 

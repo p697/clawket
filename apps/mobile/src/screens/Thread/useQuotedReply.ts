@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { sha256 } from 'js-sha256';
 import { draftQuote, quoteBlock, type MessageQuote } from '../../chat/messageQuote';
 import type { UiMessage } from '../../types/chat';
-import { sanitizeDisplayText, sanitizeUserMessageText } from '../../utils/chat-message';
+import { sanitizeDisplayText, sanitizeUserMessageText } from '@clawket/inbox';
 
 export function messageBody(message: UiMessage): string {
   if (message.role === 'assistant') return sanitizeDisplayText(message.text);

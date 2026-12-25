@@ -1,6 +1,6 @@
 import type { History, Thread, HistoryMessage } from './model';
 import type { ChatMessage } from '@clawket/agent-protocol';
-import { formatPreviewLine, sanitizeDisplayText } from '../../mobile/src/utils/message-display';
+import { formatPreviewLine, sanitizeDisplayText } from '@clawket/inbox';
 
 // Some runtimes stream tools and a reply before writing the user's prompt to history.
 // Place the local copy at the original send boundary, never after the agent's response.

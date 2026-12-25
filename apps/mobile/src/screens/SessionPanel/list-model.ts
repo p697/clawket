@@ -1,6 +1,7 @@
 import type { SessionDescriptor } from '@clawket/agent-protocol';
 import { SessionInfo } from '../../types';
-import { formatPreviewLine, sessionLabel } from '../../utils/chat-message';
+import { sessionLabel } from '../../utils/chat-message';
+import { formatPreviewLine } from '@clawket/inbox';
 
 /** Shared list-mode projection used by the 3.0 SessionPanel. */
 

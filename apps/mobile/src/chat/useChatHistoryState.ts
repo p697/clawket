@@ -24,14 +24,17 @@ import {
   extractImageUris,
   extractText,
   hasImageBlocks,
-  isAssistantDeliveryMirrorMessage,
   isAssistantSilentReplyMessage,
   parseMessageTimestamp,
-  sanitizeUserMessageText,
-  shouldHideMessage,
   stableMessageId,
 } from '../utils/chat-message';
-import { formatToolOneLinerLocalized, stripToolStatusPrefix } from '@clawket/inbox';
+import {
+  formatToolOneLinerLocalized,
+  isAssistantDeliveryMirrorMessage,
+  sanitizeUserMessageText,
+  shouldHideMessage,
+  stripToolStatusPrefix,
+} from '@clawket/inbox';
 import { HISTORY_PAGE_SIZE } from './constants';
 import { CursorHistoryWindow } from './cursorHistoryWindow';
 import { mapAdapterSession } from './adapterChatMapping';

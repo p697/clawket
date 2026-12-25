@@ -120,8 +120,8 @@ export interface Step {
   /** Key of the sub-agent conversation this step started. */
   child?: string;
 }
-/** `say` is the Agent's own words between steps, not a phrase. */
-export type WorkEntry = { say: string } | { steps: Step[] };
+/** `say` is the Agent's own words between steps, not a phrase. `event` is what the page words with `wordEvent`. */
+export type WorkEntry = { say: string } | { event: SystemEvent } | { steps: Step[] };
 
 /** What a finished turn did. The page words it. */
 export interface Receipt {
@@ -290,8 +290,8 @@ export interface Member {
 /** One Agent of a source, and what can be done with it there. */
 export interface Seat {
   id: AgentId;
-  /** Product name, never translated. */
-  name: string;
+  /** Product name, never translated. A phrase for a local model, which is no product. */
+  name: Text;
   note: Text;
   tip?: Text;
   state: 'connecting' | 'ready' | 'signed-out' | 'offline' | 'absent' | 'outdated' | 'denied' | 'failed';

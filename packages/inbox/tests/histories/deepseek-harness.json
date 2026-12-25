@@ -1,0 +1,44 @@
+{
+  "about": "An interrupted step, then a reply that needs a sign-in.",
+  "messages": [
+    {
+      "id": "ds-ask:text:0",
+      "role": "user",
+      "text": "Count the tables",
+      "timestampMs": 1793581200000
+    },
+    {
+      "id": "toolcall_d1",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "Bash",
+        "status": "unknown",
+        "callId": "d1",
+        "input": {
+          "command": "wc -l tables.csv"
+        },
+        "output": "14 tables.csv"
+      },
+      "timestampMs": 1793581202000
+    },
+    {
+      "id": "ds-answer:text:0",
+      "role": "assistant",
+      "text": "There are 14.",
+      "timestampMs": 1793581204000
+    },
+    {
+      "id": "ds-ask-2:text:0",
+      "role": "user",
+      "text": "And chairs?",
+      "timestampMs": 1793581230000
+    },
+    {
+      "id": "dsh-reply-error:run-2",
+      "role": "system",
+      "text": "Sign in to DeepSeek Harness or configure its API key on your computer, then resend this message.",
+      "timestampMs": 1793581231000
+    }
+  ]
+}

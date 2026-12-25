@@ -38,7 +38,7 @@ import { extractDisplayAgentEmoji } from '../../utils/agent-emoji';
 import { getAgentInitials } from '../ui/AgentAvatar';
 import { isProductFacePlatform, PlatformDisc, type PlatformKind } from '../ui/PlatformMark';
 import { resolveAgentAvatarImageSource } from '../../utils/agent-avatar-uri';
-import { sanitizeDisplayText } from '../../utils/chat-message';
+import { sanitizeDisplayText } from '@clawket/inbox';
 import { PosterThemePicker } from '../poster/PosterThemePicker';
 import { getPosterThemeForAccent } from '../poster/posterThemes';
 import { ThemedSwitch } from '../ui/ThemedSwitch';
