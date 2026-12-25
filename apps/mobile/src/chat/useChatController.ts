@@ -1,4 +1,5 @@
 import { originalRunUserIndex } from './turnIdentity';
+import { approvalMessage } from './approval-message';
 import { appendDraftText } from './appendDraftText';
 import { canFillStarter } from './conversation-starters';
 import { requestExpired } from './request-deadline';
@@ -31,6 +32,7 @@ import {
   type AgentAdapter,
   type AgentDescriptor,
   type ConnectionState as AdapterConnectionState,
+  type PendingApproval,
   type SessionDescriptor,
   type SessionHistory,
 } from "@clawket/agent-protocol";
@@ -2376,7 +2378,8 @@ export function useChatController({
         return;
       }
       case "run_finished": {
-        if (recoveredActiveSessionRef.current === update.sessionKey) recoveredActiveSessionRef.current = null;
+        const recovered = recoveredActiveSessionRef.current === update.sessionKey;
+        if (recovered) recoveredActiveSessionRef.current = null;
         markRunSignal();
         const finishedIdentity = sessionRunStateRef.current.get(update.sessionKey)?.runId === update.runId
           ? sessionRunStateRef.current.get(update.sessionKey) : undefined;
@@ -2391,6 +2394,11 @@ export function useChatController({
           activeRunId !== update.runId
           && !adoptPendingRunId(update.sessionKey, update.runId)
         ) {
+          // History can call a conversation active without naming the run, so this may be its end.
+          if (recovered && !activeRunId) {
+            clearActiveRunState(update.sessionKey, "recovered-run-finished");
+            schedulePostStreamHistoryRefresh();
+          }
           return;
         }
         if (update.unappliedInput?.trim()) {
@@ -2492,6 +2500,11 @@ export function useChatController({
         }
         return;
       }
+      case "agent_message":
+        if (!matchesCurrentSession(update.sessionKey) || !update.message) return;
+        history.setMessages((previous) => appendUniqueMessage(previous, update.message!));
+        schedulePostStreamHistoryRefresh();
+        return;
       case "compaction":
         if (!matchesCurrentSession(update.sessionKey)) return;
         if (compactionTimerRef.current) clearTimeout(compactionTimerRef.current);
@@ -2513,8 +2526,7 @@ export function useChatController({
       case "approval_requested":
         if (update.approval.kind === "pair") return;
         if (
-          update.approval.kind === "exec"
-          && showExecApprovalRequests
+          showExecApprovalRequests
           && (!update.sessionKey || matchesCurrentSession(update.sessionKey))
           && update.message
           && !resolvedExecApprovalsRef.current.ids.has(update.message.id)
@@ -3910,7 +3922,8 @@ export function useChatController({
   }, [adapter, chatStream, chatStreamTimestampMs, chatStreamSegments, chatToolMessages, nativeRunIdentityEpoch, getUserMessageText, history.messages, messageQueue.state, pairApprovalProjection, presentationRunId, presentationStartedAt, recoverableMessages]);
 
   useEffect(() => {
-    const list = adapter?.management?.approvals?.listExec;
+    const approvals = adapter?.management?.approvals;
+    const list: ((key: string) => Promise<PendingApproval[]>) | undefined = approvals?.listPending ?? approvals?.listExec;
     const key = history.sessionKey;
     if (!showExecApprovalRequests || connectionState !== 'ready' || !history.historyLoaded || !key || !list) return;
     let active = true;
@@ -3918,9 +3931,7 @@ export function useChatController({
       if (!active) return;
       history.setMessages((messages) => requests.filter((request) => request.sessionKey === key
         && !resolvedExecApprovalsRef.current.ids.has(`approval_${request.approval.id}`))
-        .reduce((current, { approval }) => appendUniqueMessage(current, {
-          id: `approval_${approval.id}`, role: 'system', text: '', timestampMs: Date.now(), approval: { ...approval, status: 'pending' },
-        }), messages));
+        .reduce((current, { approval }) => appendUniqueMessage(current, approvalMessage(approval, Date.now)), messages));
     }).catch(() => undefined);
     return () => { active = false; };
   }, [adapter, connectionState, showExecApprovalRequests, history.historyLoaded, history.sessionKey, history.setMessages]);
@@ -3955,8 +3966,9 @@ export function useChatController({
           store.failResolution(id, target);
         });
       }
-      const operation = adapter?.management?.approvals?.resolveExec;
       const request = history.messages.find((message) => message.approval?.id === id)?.approval;
+      const approvals = adapter?.management?.approvals;
+      const operation = request?.kind === 'plugin' ? approvals?.resolvePlugin : approvals?.resolveExec;
       if (!operation || !request || request.kind === 'pair' || request.status !== 'pending' || requestExpired(request.expiresAtMs, Date.now())) return;
       const execDecision = decision === 'approve' ? 'allow-once' : decision === 'reject' ? 'deny' : decision;
       if (request.decisions && !request.decisions.includes(execDecision)) return;
@@ -3972,7 +3984,7 @@ export function useChatController({
       patch({ resolving: true, resolutionError: false });
       return operation(id, execDecision).then(() => {
         patch({ resolving: false, resolutionError: false, status: execDecision === 'deny' ? 'denied' : 'allowed' });
-        analyticsEvents.approvalResolved({ kind: 'exec', decision: execDecision });
+        analyticsEvents.approvalResolved({ kind: request.kind ?? 'exec', decision: execDecision });
       }).catch(() => {
         patch({ resolving: false, resolutionError: true });
       }).finally(() => { approvalResolutionRef.current.delete(lock); });

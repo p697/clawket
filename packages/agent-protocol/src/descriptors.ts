@@ -305,8 +305,14 @@ export type ApprovalRequest =
   | {
       kind: 'plugin';
       id: string;
-      pluginId: string;
+      /** Null when the backend does not say which plugin asks. */
+      pluginId: string | null;
       title: string;
+      description?: string;
+      /** The complete input under review; show it whole. */
+      detail?: string;
+      /** Absence offers all three, as for an execution approval. */
+      decisions?: ReadonlyArray<'allow-once' | 'allow-always' | 'deny'>;
       expiresAtMs: number;
     }
   | {
@@ -317,6 +323,12 @@ export type ApprovalRequest =
       platform: string | null;
       receivedAtMs: number;
     };
+
+/** An approval the user has not answered yet, with the conversation that asks. */
+export type PendingApproval = Readonly<{
+  sessionKey: string;
+  approval: Extract<ApprovalRequest, { kind: 'exec' | 'plugin' }>;
+}>;
 
 /** RPC extension questions are user interaction, not execution permission grants. */
 export interface AgentQuestion {

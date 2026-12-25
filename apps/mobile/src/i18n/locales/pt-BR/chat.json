@@ -392,6 +392,7 @@
   "Unable to restore draft.": "Não foi possível recuperar o rascunho.",
   "Always allow?": "Permitir sempre?",
   "Future matching commands will not ask again.": "Comandos correspondentes não pedirão confirmação novamente.",
+  "This plugin action will not ask again.": "Esta ação do plugin não pedirá confirmação novamente.",
   "Archive actions": "Ações do arquivo",
   "Pinned archives": "Fixados",
   "With files": "Com arquivos",

@@ -80,10 +80,17 @@ export type SessionUpdate =
       terminalMessage?: Pick<ChatMessage, 'id' | 'text' | 'timestampMs'> & { role: 'system' };
       usage?: Usage;
     }
+  /**
+   * A whole message that no run on screen produced, such as what an OpenClaw heartbeat has to say.
+   * It starts, ends and settles nothing. `messageId` tells it from other live messages.
+   */
+  | { type: 'agent_message'; sessionKey: string; messageId: string; message: FinalMessage }
   | { type: 'compaction'; sessionKey: string; phase: 'start' | 'end' }
   | { type: 'pairing_required'; requestId?: string }
   | { type: 'pairing_resolved'; requestId?: string; decision: 'approved' | 'rejected' }
-  | { type: 'approval_requested'; sessionKey?: string; approval: ApprovalRequest }
+  | { type: 'approval_requested'; sessionKey?: string;
+      /** Whose approval it is, when the backend names no conversation. */
+      agentId?: string; approval: ApprovalRequest }
   | {
       type: 'approval_resolved';
       approvalId: string;
@@ -149,6 +156,8 @@ export interface AgentAdapter {
   projects?: { list(): Promise<ProjectDescriptor[]> };
   questions?: {
     list(key: string): Promise<AgentQuestion[]>;
+    /** Every question waiting on the connection, for backends that can say so in one read. */
+    listPending?(): Promise<Array<{ sessionKey: string; question: AgentQuestion }>>;
     respond(key: string, id: string, answer: { value?: string; confirmed?: boolean; cancelled?: boolean; answers?: Record<string, string[]> }): Promise<void>;
   };
   management?: ManagementOperations;
