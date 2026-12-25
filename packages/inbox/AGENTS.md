@@ -23,8 +23,8 @@ What every 4.0 client and every source of conversations agrees on. The contract 
 
 ## Shared modules still elsewhere
 
-Rules both clients follow belong here. These have not moved yet:
+Rules both clients follow belong here. Until one has moved, change it where it is and never add a second copy.
 
-- In `apps/mobile/src`, imported by desktop with a relative path: `utils/tool-display`, `screens/Thread/timestamps`, `chat/streamTextPacer`, `web-access/*`.
-- Written twice: desktop `src/directives.ts` beside mobile `stripAppDirectives`, desktop `src/work.ts` beside mobile `turn-work.ts`.
-- `monochrome.json` and the accent and wallpaper palettes in `apps/mobile/src/theme`, which `look.ts` will resolve.
+- To move, in `apps/mobile/src`: `chat/turn-model`, `utils/tool-display`, `utils/app-directives`, `utils/markdown-fence`, the time rhythm of `screens/Thread/timestamps`, and for `look.ts` `theme/monochrome.json` with the accent and wallpaper palettes. Desktop `src/work.ts` and `src/directives.ts` and phone `components/chat/turn-work.ts` already read these: change a turn or directive rule in the module, not there.
+- To move, in `apps/desktop/src`: the Markdown syntax in `markdown-plugins.ts`.
+- Without a planned move: what else desktop imports from `apps/mobile/src` by relative path, such as `chat/streamTextPacer` and `web-access/*`.

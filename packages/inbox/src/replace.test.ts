@@ -102,6 +102,65 @@ describe('hiding a 3.x source a link stands in for', () => {
   });
 });
 
+describe('several links that cover the same 3.x source', () => {
+  const link = (id: string, since?: number): LinkHealth =>
+    since === undefined ? { id } : { id, up: since * s, host: host() };
+  /** `l1` stood in until second 100, when it went down. */
+  const lost: Cover = { by: 'l1', lost: 100 * s };
+
+  it.each([
+    ['keeps the one that stands in', { by: 'l2' }, [link('l1', 0), link('l2', 0)], 60, { by: 'l2' }],
+    [
+      'keeps it when it has just returned and another has been up for longer',
+      lost,
+      [link('l2', 0), link('l1', 109)],
+      110,
+      { by: 'l1' },
+    ],
+    [
+      'lets another that has been up for 5 s take over at once',
+      { by: 'l1' },
+      [link('l1'), link('l2', 95)],
+      100,
+      { by: 'l2' },
+    ],
+    [
+      'looks again when another will have been up for 5 s',
+      { by: 'l1' },
+      [link('l1'), link('l2', 98)],
+      100,
+      { ...lost, again: 103 * s },
+    ],
+    [
+      'looks again after 20 s when that comes before the other has been up for 5 s',
+      lost,
+      [link('l1'), link('l2', 117)],
+      118,
+      { ...lost, again: 120 * s },
+    ],
+    ['then waits for the other alone', lost, [link('l1'), link('l2', 117)], 120, { again: 122 * s }],
+    [
+      'looks again at the earlier of two that just came up, listed first',
+      {},
+      [link('l1', 1), link('l2', 3)],
+      4,
+      { again: 6 * s },
+    ],
+    [
+      'looks again at the earlier of two that just came up, listed last',
+      {},
+      [link('l1', 3), link('l2', 1)],
+      4,
+      { again: 6 * s },
+    ],
+  ] satisfies [string, Cover, LinkHealth[], number, ReturnType<typeof nextCover>][])(
+    '%s',
+    (_name, before, links, second, after) => {
+      expect(nextCover(before, old, links, second * s)).toEqual(after);
+    },
+  );
+});
+
 describe('one conversation on both sides', () => {
   const row = (key: string, agent: string, was?: string[]): Item => ({
     key,

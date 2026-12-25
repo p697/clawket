@@ -16,7 +16,7 @@ export interface Access {
   rules: {
     source: string;
     agent?: AgentId;
-    /** Id of an assistant. */
+    /** `place.id` of an assistant as the page keeps it: `scopedId(source, id)`, never the source's own id. */
     person?: string;
     main?: true;
     /** Page keys of single conversations, such as those made in the app. */
@@ -25,7 +25,7 @@ export interface Access {
   }[];
 }
 
-/** The first rule that fits decides. Without one the conversation is locked. */
+/** Takes a row as the page holds it. The first rule that fits decides. Without one it is locked. */
 export function levelOf(access: Access, item: Item): Level {
   if (access.full || access.loading) return 'open';
   const source = splitKey(item.key)?.source;

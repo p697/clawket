@@ -124,15 +124,19 @@ describe('languages', () => {
     expect(arabic('ChatGPT')).toBe('ChatGPT');
   });
 
-  it('spaces Chinese beside Latin names only, and leaves the names alone', () => {
+  it.each([
+    ['zh-Hans', '正在用 {{app}} 处理', '微信', '周末 市集'],
+    ['zh-Hant', '正在用 {{app}} 處理', '訊息', '週末 市集'],
+  ])('spaces %s beside Latin names only, and leaves the names alone', (language, appBusy, han, spaced) => {
     const chinese = createWord([
-      { language: 'zh-Hans', phrases: { 'error.appBusy': '正在用 {{app}} 处理', 'note.two': '{{a}} {{b}}' } },
+      { language, phrases: { 'error.appBusy': appBusy, 'note.two': '{{a}} {{b}}' } },
     ]);
+    const [before, after] = appBusy.split(' {{app}} ');
     const busy = (app: string) => chinese({ say: 'error.appBusy', with: { app } });
-    expect(busy('ChatGPT')).toBe('正在用 ChatGPT 处理');
-    expect(busy('微信')).toBe('正在用微信处理');
-    expect(busy('微信 Mac 版')).toBe('正在用微信 Mac 版处理');
-    expect(busy('周末 市集')).toBe('正在用周末 市集处理');
+    expect(busy('ChatGPT')).toBe(`${before} ChatGPT ${after}`);
+    expect(busy(han)).toBe(`${before}${han}${after}`);
+    expect(busy(`${han} Mac 版`)).toBe(`${before}${han} Mac 版${after}`);
+    expect(busy(spaced)).toBe(`${before}${spaced}${after}`);
     expect(chinese({ say: 'note.two', with: { a: '甲', b: '乙' } })).toBe('甲乙');
     expect(chinese({ say: 'note.two', with: { a: '甲', b: 'B' } })).toBe('甲 B');
   });
