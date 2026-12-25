@@ -730,10 +730,10 @@ The reasons, the answers to an action and how it is run are in [its rules](../ru
 | Routes | `GET /v1/computer/:room`, `GET /v1/device/:room` (upgrades), `POST /v1/act/:room`, `GET /v1/health`. A room is 22 base64url characters. Everything else is 404 |
 | Computer | Signs the challenge within 10 s. At most 4 unproven sockets; a fifth evicts the oldest unproven, never the proven one |
 | Device | 6 unconfirmed slots of 20 s, 24 confirmed by the computer. The 20 s run only while the computer is there. One more takes the place of the oldest unconfirmed, or of the quietest confirmed one. An unconfirmed device may send 64 KB in all |
-| Limits | 64 MB burst and 1 MB/s each way, kept in the socket attachment. New rooms: 10 an hour per hashed address. A room unused for 90 days is deleted |
+| Limits | 64 MB burst and 1 MB/s each way, kept in the socket attachment. New sockets: 60 a minute per address and room, then 429. Clients that ignore their close make the room restart once they have sent as much as one device may, or at 2,000 sockets. New rooms: 10 an hour per hashed address. A room unused for 90 days is deleted |
 | Actions, push | An action's body starts with the 8-byte key id; an id the computer did not register is 404. 10 a minute per id, 30 per hashed address. Push: 60 at once, then 1 per 6 s per room; 30 a minute per token |
 | Close codes | 4001 not yours, 4003 removed, 4008 over a limit, 4011 replaced, 4012 too slow. An engine replaced 3 times in 10 minutes stops and says another copy of this computer is running |
-| Logs, configuration | Counters of fixed categories. No room, token, key id, address, URL or payload; invocation logs and traces off. Only example files with placeholders are committed. Secrets go in from standard input. Test hosts are honored only on loopback |
+| Logs, configuration | Counters of fixed categories. No room, token, key id, address, URL or payload; Workers Logs and traces off. Only example files with placeholders are committed. Secrets go in from standard input. Test hosts are honored only on loopback |
 
 Between computer and Worker, frames of a device are binary with its u32be number in front; the Worker adds and removes it. Everything else is JSON text:
 

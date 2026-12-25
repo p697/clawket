@@ -1,9 +1,10 @@
 import type { Env } from './env';
-import { addressKey } from './limiter';
+import { addressKey, networkOf } from './limiter';
 import { ACTS_PER_ADDRESS, ACT_BYTES } from './limits';
+import { roomObject } from './names';
 import { count } from './observe';
 import { PUSH } from './push';
-import type { Bytes } from './text';
+import { sha256, toBase64Url, utf8, type Bytes } from './text';
 
 export { Limiter } from './limiter';
 export { Room } from './room';
@@ -18,7 +19,7 @@ export default {
       return await answer(request, env);
     } catch {
       // What was thrown can name a room or an address, so it is counted and not passed on.
-      count('failed');
+      count(env.COUNTS, 'failed');
       return empty(503);
     }
   },
@@ -32,8 +33,12 @@ async function answer(request: Request, env: Env): Promise<Response> {
   if (!side || !room) return empty(404);
   if (side === 'act') return request.method === 'POST' ? act(request, env, room) : empty(404);
   if (!get || request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return empty(404);
+  if (!(await mayUpgrade(request, env, room))) {
+    count(env.COUNTS, 'upgrade.limited');
+    return empty(429);
+  }
   // A new request: what the caller sent beside it never reaches the room.
-  return env.ROOMS.getByName(room).fetch(`https://room/${side}`, {
+  return (await roomObject(env.ROOMS, room)).fetch(`https://room/${side}`, {
     headers: {
       upgrade: 'websocket',
       // Cloudflare chose this Worker by its host, so a caller cannot choose another one.
@@ -46,17 +51,28 @@ async function answer(request: Request, env: Env): Promise<Response> {
 async function act(request: Request, env: Env, room: string): Promise<Response> {
   const caller = env.LIMITS.getByName(`act|${await addressKey(env.LIMITS, addressOf(request))}`);
   if (!(await caller.take(ACTS_PER_ADDRESS))) {
-    count('act.limited');
+    count(env.COUNTS, 'act.limited');
     return empty(429);
   }
   const body = await readUpTo(request, ACT_BYTES.max);
   if (!body || body.length < ACT_BYTES.min) {
-    count('act.bad');
+    count(env.COUNTS, 'act.bad');
     return empty(body ? 400 : 413);
   }
-  const { status, answer: sealed } = await env.ROOMS.getByName(room).act(body);
+  const { status, answer: sealed } = await (await roomObject(env.ROOMS, room)).act(body);
   if (!sealed) return empty(status);
   return new Response(sealed, { status, headers: { ...NO_STORE, 'content-type': 'application/octet-stream' } });
+}
+
+/**
+ * Whether this address may have one more socket of this room. A client can ignore that the room
+ * closed it, and only a restart of the room ends such a socket, so they must not pile up quickly.
+ * Unlike `Limiter` this counts for one Cloudflare location and needs no other object, so a known
+ * computer still depends on nothing but its room.
+ */
+async function mayUpgrade(request: Request, env: Env, room: string): Promise<boolean> {
+  const key = toBase64Url(await sha256(utf8(`${networkOf(addressOf(request))}|${room}`)));
+  return (await env.UPGRADES.limit({ key })).success;
 }
 
 const addressOf = (request: Request): string => request.headers.get('cf-connecting-ip') ?? '';

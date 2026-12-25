@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
+import { FRAME_BYTES } from '@clawket/link/limits';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Limiter } from '../src/limiter';
+import { BURST_BYTES, FRAME_COST, ROOM_SOCKETS } from '../src/limits';
 import { Room } from '../src/room';
 import { FakeSocket, FakeState, pass } from './fake';
 import { Identity, numbered } from './relay';
@@ -22,7 +24,8 @@ function wake(): void {
     if (!limiters.has(name)) limiters.set(name, new Limiter(new FakeState() as never, {}));
     return limiters.get(name)!;
   };
-  room = new Room(state as never, { LIMITS: { getByName } } as never);
+  const COUNTS = { writeDataPoint: ({ indexes }: { indexes: string[] }) => void log.push(indexes[0]!) };
+  room = new Room(state as never, { LIMITS: { getByName }, COUNTS } as never);
 }
 
 beforeEach(() => {
@@ -32,7 +35,6 @@ beforeEach(() => {
   // Node refuses the status that only a runtime with sockets can send.
   vi.stubGlobal('Response', class { constructor(readonly body: unknown, readonly init: { status: number }) {} });
   log = [];
-  vi.spyOn(console, 'log').mockImplementation((line: string) => void log.push((JSON.parse(line) as { link: string }).link));
   identity = new Identity();
   state = new FakeState();
   limiters = new Map();
@@ -53,9 +55,9 @@ const say = (socket: FakeSocket, message: object | Uint8Array) => room.webSocket
 const leave = (socket: FakeSocket) => room.webSocketClose(socket as never);
 
 async function dial(side: 'computer' | 'device', address = '192.0.2.1'): Promise<FakeSocket> {
-  const known = new Set([...state.getWebSockets('computer'), ...state.getWebSockets('device')]);
+  const known = new Set(state.getWebSockets());
   await room.fetch(new Request(`https://room/${side}`, { headers: { 'x-room': identity.room, 'x-host': HOST, 'x-address': address } }));
-  return [...state.getWebSockets(side)].find((socket) => !known.has(socket))!;
+  return state.getWebSockets().find((socket) => !known.has(socket))!;
 }
 
 /** One whose pings never stop. */
@@ -196,6 +198,61 @@ describe('who takes part', () => {
     await say(device, Buffer.from('late'));
     leave(device);
     expect([computer.got.length, words(computer)]).toEqual([before, ['who', 'ok', 'bye']]);
+  });
+});
+
+describe('sockets that ignore their close', () => {
+  /** What the room reads to pass one frame on. */
+  async function readsFor(device: FakeSocket, computer: FakeSocket): Promise<number> {
+    const [before, passed] = [FakeSocket.reads, computer.got.length];
+    await say(device, Buffer.from('frame'));
+    expect(computer.got.length).toBe(passed + 1);
+    return FakeSocket.reads - before;
+  }
+
+  it('cost a frame nothing, also after a hibernation', async () => {
+    const computer = await computerIn();
+    const { device } = await deviceIn(computer);
+    const alone = await readsFor(device, computer);
+    for (let i = 0; i < 300; i++) await dial(i % 2 ? 'computer' : 'device');
+    const closed = state.getWebSockets().filter((socket) => socket.closed === 4008);
+    expect(closed).toHaveLength(300 - 4 - 6);
+    // Of the others only the four computers that may still prove the room is theirs are looked at.
+    expect(await readsFor(device, computer)).toBe(alone + 4);
+    wake();
+    expect(await readsFor(device, computer)).toBe(alone + 4);
+    await time(20 * SECOND);
+    computer.lastPing = new Date();
+    expect(await readsFor(device, computer)).toBe(alone);
+  });
+
+  it('end with a restart when there are too many, and the computer gets its room back', async () => {
+    const computer = await computerIn();
+    await deviceIn(computer);
+    while (state.getWebSockets().length < ROOM_SOCKETS) await dial('device');
+    expect([computer.closed, log.includes('room.restarted')]).toEqual([undefined, false]);
+    await expect(dial('device')).rejects.toThrow('Closed sockets went on');
+    expect([state.getWebSockets().length, log.at(-1)]).toEqual([0, 'room.restarted']);
+    wake();
+    const { device } = await deviceIn(await computerIn());
+    expect([words(device), log.filter((word) => word === 'room.new').length]).toEqual([['here'], 1]);
+  });
+
+  it('may together still send as much as one device, and then the room restarts', async () => {
+    const computer = await computerIn();
+    const strangers = [await dial('device'), await dial('device')];
+    for (const stranger of strangers) await say(stranger, Buffer.alloc(FRAME_BYTES + 1));
+    expect(strangers.map(({ closed }) => closed)).toEqual([1009, 1009]);
+    const fits = Math.floor(BURST_BYTES / (FRAME_BYTES + FRAME_COST));
+    for (let i = 0; i < fits; i++) await say(strangers[i % 2]!, Buffer.alloc(FRAME_BYTES));
+    expect([computer.got.length, computer.closed, log.includes('room.restarted')]).toEqual([0, undefined, false]);
+    // A second gives 1 MB back.
+    await time(SECOND);
+    for (let i = 0; i < 15; i++) await say(strangers[0]!, Buffer.alloc(FRAME_BYTES));
+    await expect(async () => {
+      for (let i = 0; i < 3; i++) await say(strangers[1]!, Buffer.alloc(FRAME_BYTES));
+    }).rejects.toThrow('Closed sockets went on');
+    expect([state.getWebSockets().length, log.at(-1)]).toEqual([0, 'room.restarted']);
   });
 });
 
@@ -359,10 +416,10 @@ describe('actions', () => {
 });
 
 describe('an error', () => {
-  it('ends the socket and leaves no text in the log', async () => {
+  it('ends the socket and leaves nothing but its word', async () => {
     const computer = await computerIn();
     const { device } = await deviceIn(computer);
-    vi.spyOn(state, 'getWebSockets').mockImplementationOnce(() => {
+    vi.spyOn(state, 'getWebSocketAutoResponseTimestamp').mockImplementationOnce(() => {
       throw new Error(`what was sent: ${identity.room}`);
     });
     await say(device, Buffer.from('hello'));

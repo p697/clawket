@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { checkWranglerExamples } from './wrangler-examples.mjs';
+import { checkWranglerExamples, relayProblems } from './wrangler-examples.mjs';
 
 const TEMPLATES = ['apps/link-worker/wrangler.example.toml', 'apps/link-worker/wrangler.preview.example.toml'];
 const read = (path) => ({ path, text: readFileSync(path, 'utf8') });
@@ -44,20 +44,35 @@ test('a real account, database, team, host or app id fails, also in a comment', 
   }
 });
 
-test('the relay may not log requests, trace them or answer on a second host', () => {
+test('nothing may store requests of the relay, and it needs its counters and its limit', () => {
+  const top = 'workers_dev = false\n';
   const cases = [
-    ['invocation_logs = false', 'invocation_logs = true', /invocation logs are not off/],
-    ['invocation_logs = false\n', '', /invocation logs are not off/],
-    [/(\[observability\.traces\]\nenabled = )false/, '$1true', /traces are not off/],
-    [/\[observability\.traces\]\nenabled = false\n/, '', /traces are not off/],
-    ['redact_query_string = true', 'redact_query_string = false', /query strings/],
-    ['workers_dev = false', 'workers_dev = true', /second host/],
+    ['[observability]\nenabled = false', '[observability]\nenabled = true', /"observability\.enabled = false" is missing/],
+    ['[observability.logs]\nenabled = false', '[observability.logs]\nenabled = true', /"observability\.logs\.enabled = false" is missing/],
+    ['[observability.logs]\nenabled = false', '[observability.logs]\n# enabled = false', /"observability\.logs\.enabled = false" is missing/],
+    ['invocation_logs = false', 'invocation_logs = true', /invocation_logs = false" is missing/],
+    ['invocation_logs = false\n', '', /invocation_logs = false" is missing/],
+    ['[observability.traces]\nenabled = false', '[observability.traces]\nenabled = true', /traces\.enabled = false" is missing/],
+    ['[observability.traces]\nenabled = false\n', '', /traces\.enabled = false" is missing/],
+    ['redact_query_string = true', 'redact_query_string = false', /redact_query_string = true" is missing/],
+    [top, 'workers_dev = true\n', /"workers_dev = false" is missing/],
+    // Below a table it is a setting of that table.
+    [/workers_dev = false\n([^]*\[observability\]\n)/, '$1workers_dev = false\n', /"workers_dev = false" is missing/],
+    ['binding = "COUNTS"', 'binding = "OTHER"', /the counters would have no place/],
+    ['name = "UPGRADES"', 'name = "OTHER"', /nothing would limit new sockets/],
+    [top, `${top}logpush = true\n`, /"logpush" sends requests to another place/],
+    [top, `${top}tail_consumers = [{ service = "other" }]\n`, /"tail_consumers" sends requests/],
+    ['[[migrations]]', '[[streaming_tail_consumers]]\nservice = "other"\n\n[[migrations]]', /"streaming_tail_consumers\.service" sends requests/],
+    ['invocation_logs = false\n', 'invocation_logs = false\ndestinations = ["other"]\n', /"observability\.logs\.destinations" sends requests/],
+    ['[[migrations]]', '[env.other.observability]\nenabled = true\n\n[[migrations]]', /"env\.other\.observability\.enabled" would replace checked settings/],
   ];
   for (const [from, to, expected] of cases) {
     const failures = after(from, to);
     assert.equal(failures.length, 1, `${to}: ${failures}`);
     assert.match(failures[0], expected);
   }
+  assert.equal(relayProblems('').length, 8);
+  assert.deepEqual(relayProblems(templates[0].text.replaceAll(' = ', '=').replaceAll('\n', ' # why\r\n')), []);
 });
 
 test('missing, local and unreadable configurations fail', () => {

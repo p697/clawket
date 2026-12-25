@@ -1,4 +1,5 @@
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
+import { connect, type Socket } from 'node:net';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -117,6 +118,42 @@ export class Line {
 
   closed(ms?: number): Promise<number> {
     return this.until('close', () => this.code, ms);
+  }
+}
+
+/** A client that asks for a socket and then never answers a close, which every real client does. */
+export class Mute {
+  closed = false;
+  ended = false;
+  readonly open: Promise<void>;
+  readonly #socket: Socket;
+
+  constructor(url: string, headers: Record<string, string>) {
+    const { host, hostname, port, pathname } = new URL(url);
+    this.#socket = connect(Number(port), hostname);
+    let got = Buffer.alloc(0);
+    this.open = new Promise((resolve, reject) => {
+      this.#socket.on('data', (data) => {
+        got = Buffer.concat([got, data]);
+        if (got.includes(' 101 ') && got.includes('\r\n\r\n')) resolve();
+        // The first byte of a close frame, its length and the 4 of every code above 4000.
+        this.closed ||= got.includes(Buffer.from([0x88, 0x02, 0x0f]));
+      });
+      this.#socket.once('error', reject);
+    });
+    for (const event of ['end', 'close', 'error']) this.#socket.on(event, () => (this.ended = true));
+    const all = { host, upgrade: 'websocket', connection: 'Upgrade', 'sec-websocket-key': randomBytes(16).toString('base64'), 'sec-websocket-version': '13', ...headers };
+    this.#socket.write(`GET ${pathname} HTTP/1.1\r\n${Object.entries(all).map(([name, value]) => `${name}: ${value}\r\n`).join('')}\r\n`);
+  }
+
+  /** Sends so many binary frames of 64,000 bytes, as fast as the other side takes them. */
+  send(frames: number): void {
+    const frame = Buffer.concat([Buffer.from([0x82, 0xfe, 64_000 >> 8, 64_000 & 255, 0, 0, 0, 0]), randomBytes(64_000)]);
+    for (let i = 0; i < frames; i++) this.#socket.write(frame);
+  }
+
+  end(): void {
+    this.#socket.destroy();
   }
 }
 

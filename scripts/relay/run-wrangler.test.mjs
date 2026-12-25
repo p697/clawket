@@ -301,6 +301,45 @@ test('gives the Preview and the production relay separate names and the same obj
     ]);
     assert.match(source, /^new_sqlite_classes = \["Room", "Limiter"\]$/m);
     assert.match(source, /^compatibility_date = "2026-10-01"$/m);
+    assert.match(source, /^simple = \{ limit = 60, period = 60 \}$/m);
+  }
+  // Two Workers of one account that share a dataset or a limit would count together.
+  for (const [table, key] of [['analytics_engine_datasets', 'dataset'], ['ratelimits', 'namespace_id']]) {
+    const [one, two] = [production, preview].map((source) => readArrayTables(source, table)[0]?.[key]);
+    assert.ok(one && two && one !== two, `${table}: ${one}, ${two}`);
+  }
+});
+
+test('stops a deploy of the 4.0 relay before anything runs when its ignored configuration would store requests', () => {
+  const committed = readFileSync('apps/link-worker/wrangler.preview.example.toml', 'utf8');
+  const deploy = (config, args = ['deploy', 'link-worker', '--config-file', 'wrangler.preview.local.toml']) => {
+    const calls = [];
+    const messages = [];
+    const status = runWrangler(args, {
+      ...createDependencies((command, given) => {
+        calls.push(given[0]);
+        return given[0] === 'whoami' ? { status: 0, stdout: JSON.stringify({ accounts: [{ id: '0'.repeat(32), name: 'Mine' }] }) } : { status: 0 };
+      }),
+      readFile: (file) => (assert.match(file, /wrangler\.(preview\.)?local\.toml$/), config),
+      logError: (message) => messages.push(message),
+    });
+    return { status, calls, text: messages.join('\n') };
+  };
+  const own = committed.replace('example.com', 'a-real-host.dev');
+  assert.deepEqual(deploy(own).calls, ['run', 'whoami', 'deploy']);
+  for (const [from, to, expected] of [
+    ['invocation_logs = false\n', '', /invocation_logs = false" is missing/],
+    [/\[observability\.logs\][^[]*/, '', /logs\.enabled = false" is missing/],
+    ['[observability]\nenabled = false', '[observability]\nenabled = true', /"observability\.enabled = false" is missing/],
+  ]) {
+    const changed = own.replace(from, to);
+    assert.notEqual(changed, own);
+    for (const args of [undefined, ['deploy', 'link-worker']]) {
+      const { status, calls, text } = deploy(changed, args);
+      assert.deepEqual([status, calls], [1, []]);
+      assert.match(text, expected);
+      assert.match(text, /deployment blocked/);
+    }
   }
 });
 

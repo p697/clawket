@@ -13,7 +13,7 @@ export type Tag =
   | { k: 'proven'; at: number; kids?: string[]; acts: Map<string, Span>; said: Budget }
   /** A device. `kept`: the computer recognised it. `up` is what it may send, `down` what it may be sent. */
   | { k: 'device'; at: number; id: number; kept: boolean; up: Budget; down: Budget; bytes: number }
-  /** Closed from here. A frame that was still under way finds nobody. */
+  /** Closed from here. The runtime still delivers what its other side sends, for as long as that one keeps it open. */
   | { k: 'gone' };
 
 type Kind = Tag['k'];
@@ -31,8 +31,8 @@ export function setTag(socket: WebSocket, tag: Tag): void {
   socket.serializeAttachment(tag);
 }
 
-export function membersOf<K extends Kind>(sockets: WebSocket[], ...kinds: K[]): Member<K>[] {
-  return sockets.flatMap((socket) => {
+export function membersOf<K extends Kind>(sockets: Iterable<WebSocket>, ...kinds: K[]): Member<K>[] {
+  return [...sockets].flatMap((socket) => {
     const tag = tagOf(socket);
     return (kinds as Kind[]).includes(tag.k) ? [{ socket, tag: tag as Tagged<K> }] : [];
   });

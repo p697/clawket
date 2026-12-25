@@ -4,6 +4,6 @@ The relay of the 4.0 clients on Cloudflare: one Durable Object `Room` for each c
 
 1. Import only `@clawket/link/limits`. The Worker holds no key and opens nothing, so it needs nothing else of that package. Limits both sides need go there; those only the Worker needs go into `src/limits.ts`.
 2. `src/room.ts` decides, the files beside it are pure: `budget.ts`, `control.ts`, `proof.ts`, `sockets.ts`, `text.ts`.
-3. Only `src/observe.ts` writes to the log. A new event is a new word in its list, never a value.
+3. Only `src/observe.ts` writes anything down, and nothing uses `console`. A new event is a new word in its list, never a value. Reach a room only through `src/names.ts`.
 4. A new field of a computer's word is copied by name in `src/control.ts`. Unknown words are ignored, so that a newer computer works with an older relay.
-5. Tests run with `npx vitest run test/<file>` in this folder. `room.test.ts`, `limiter.test.ts` and `words.test.ts` use a fake clock. `relay.test.ts` starts the committed template with `wrangler dev` on a free port and takes about 45 s, because it waits for the real deadlines and a real sleep. Keys and addresses are made for each run.
+5. Tests run with `npx vitest run test/<file>` in this folder. `room.test.ts`, `limiter.test.ts` and `words.test.ts` use a fake clock. `relay.test.ts` starts the committed template with `wrangler dev` on a free port and takes about 55 s, because it waits for the real deadlines and a real sleep. Keys and addresses are made for each run.

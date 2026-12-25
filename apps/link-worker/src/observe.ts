@@ -1,11 +1,14 @@
 import type { End } from './limits';
 
 /**
- * Everything this Worker writes to its log: one of these words, and for a device that left the
- * class of its traffic. There is no field for anything else, and no other file may use `console`.
+ * Everything this Worker writes down: one of these words, and for a device that left the class of
+ * its traffic. It goes to a dataset that stores what it is given and the time. A log line would not
+ * do: Cloudflare stores the request's URL and the room's object id beside it. So no file here
+ * uses `console`, and no other file counts.
  */
 type Count =
-  | 'room.new' | 'room.refused' | 'room.deleted'
+  | 'upgrade.limited'
+  | 'room.new' | 'room.refused' | 'room.deleted' | 'room.restarted'
   | 'computer.proven' | `computer.${End | 'left'}`
   | 'device.joined' | 'device.kept' | `device.${End | 'left'}`
   | `act.${'answered' | 'away' | 'bad' | 'late' | 'limited' | 'unknown'}`
@@ -21,6 +24,6 @@ export function trafficOf(bytes: number): Traffic {
   return bytes < 64 * MB ? 'under 64 MB' : 'more';
 }
 
-export function count(what: Count, traffic?: Traffic): void {
-  console.log(JSON.stringify({ link: what, ...(traffic ? { traffic } : {}) }));
+export function count(counts: AnalyticsEngineDataset, what: Count, traffic?: Traffic): void {
+  counts.writeDataPoint({ indexes: [what], blobs: traffic ? [traffic] : [] });
 }

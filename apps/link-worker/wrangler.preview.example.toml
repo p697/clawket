@@ -7,17 +7,29 @@ workers_dev = false
 routes = [{ pattern = "clawket-link-preview.example.com", custom_domain = true }]
 account_id = "00000000000000000000000000000000"
 
-# The Worker writes fixed words only. An invocation log or a trace would add the address and the room.
+# Cloudflare stores the request's URL and the room's object id beside every log line and trace, so none is stored.
+# The two finer settings are for the day somebody turns logs on in the dashboard.
 [observability]
-enabled = true
+enabled = false
 redact_query_string = true
 
 [observability.logs]
-enabled = true
+enabled = false
 invocation_logs = false
 
 [observability.traces]
 enabled = false
+
+# Fixed words only, see src/observe.ts.
+[[analytics_engine_datasets]]
+binding = "COUNTS"
+dataset = "clawket_link_preview"
+
+# Sockets one address may ask for in one room, each minute and Cloudflare location. The id is one this account uses for nothing else.
+[[ratelimits]]
+name = "UPGRADES"
+namespace_id = "4002"
+simple = { limit = 60, period = 60 }
 
 [[durable_objects.bindings]]
 name = "ROOMS"

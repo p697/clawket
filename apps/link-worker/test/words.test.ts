@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { fullBudget, spend, type Budget } from '../src/budget';
 import { readControl } from '../src/control';
@@ -99,13 +101,25 @@ describe('text', () => {
   });
 });
 
-describe('the log', () => {
-  it('has a word and a class of traffic, and no field for more', () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    count('failed');
-    count('device.left', trafficOf(20 * MB));
-    expect(log.mock.calls).toEqual([['{"link":"failed"}'], ['{"link":"device.left","traffic":"under 64 MB"}']]);
-    log.mockRestore();
+describe('the counters', () => {
+  it('have a word and a class of traffic, and no field for more', () => {
+    const counts = { writeDataPoint: vi.fn() };
+    count(counts, 'failed');
+    count(counts, 'device.left', trafficOf(20 * MB));
+    expect(counts.writeDataPoint.mock.calls).toEqual([
+      [{ indexes: ['failed'], blobs: [] }],
+      [{ indexes: ['device.left'], blobs: ['under 64 MB'] }],
+    ]);
     expect([0, MB - 1, MB, 16 * MB, 64 * MB].map(trafficOf)).toEqual(['under 1 MB', 'under 1 MB', 'under 16 MB', 'under 64 MB', 'more']);
+  });
+
+  it('are the only thing written down: no file logs, and only one counts', () => {
+    const folder = fileURLToPath(new URL('../src/', import.meta.url));
+    const files = readdirSync(folder).map((name) => ({ name, text: readFileSync(folder + name, 'utf8') }));
+    console.log(`Looked for logging in ${files.length} source files`);
+    expect(files.length).toBeGreaterThan(10);
+    // A call, not the word: one comment explains why there is none.
+    expect(files.filter(({ text }) => /console\s*[.[]/.test(text)).map(({ name }) => name)).toEqual([]);
+    expect(files.filter(({ text }) => text.includes('writeDataPoint')).map(({ name }) => name)).toEqual(['observe.ts']);
   });
 });

@@ -12,6 +12,8 @@ export class FakeSocket {
   readonly got: Uint8Array[] = [];
   closed?: number;
   lastPing?: Date;
+  /** How often any attachment was read. It is what a room spends on sockets it only looks at. */
+  static reads = 0;
   #attachment: unknown = null;
 
   /** Copies as the runtime does, and holds as much. */
@@ -21,6 +23,7 @@ export class FakeSocket {
   }
 
   deserializeAttachment(): unknown {
+    FakeSocket.reads += 1;
     return structuredClone(this.#attachment);
   }
 
@@ -37,7 +40,7 @@ export class FakeSocket {
 
 /** The state of one Durable Object: storage, its alarm and its sockets, which outlive the object. */
 export class FakeState {
-  readonly #sockets: { socket: FakeSocket; tags: string[] }[] = [];
+  #sockets: { socket: FakeSocket; tags: string[] }[] = [];
   readonly values = new Map<string, unknown>();
   alarmAt: number | null = null;
   /** The runtime keeps an object that ever wrote something, if only an alarm, until `deleteAll`. */
@@ -64,13 +67,19 @@ export class FakeState {
     },
   };
 
-  acceptWebSocket(socket: FakeSocket, tags: string[]): void {
+  acceptWebSocket(socket: FakeSocket, tags: string[] = []): void {
     this.#sockets.push({ socket, tags });
   }
 
-  /** The runtime still lists a socket for a while after it was closed, so this does as well. */
-  getWebSockets(tag: string): FakeSocket[] {
-    return this.#sockets.filter(({ tags }) => tags.includes(tag)).map(({ socket }) => socket);
+  /** The runtime lists a closed socket until its other side agrees. Here nobody ever does. */
+  getWebSockets(tag?: string): FakeSocket[] {
+    return this.#sockets.filter(({ tags }) => tag === undefined || tags.includes(tag)).map(({ socket }) => socket);
+  }
+
+  /** Ends the object at once and every connection with it. */
+  abort(reason: string): never {
+    this.#sockets = [];
+    throw new Error(reason);
   }
 
   setWebSocketAutoResponse(): void {}

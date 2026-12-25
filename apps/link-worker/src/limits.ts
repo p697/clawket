@@ -13,6 +13,8 @@ export const UNPROVEN = { sockets: 4, ms: 10 * SECOND } as const;
 export const UNKEPT = { sockets: 6, ms: 20 * SECOND, bytes: FRAME_BYTES } as const;
 /** Devices the computer recognised. */
 export const KEPT_SOCKETS = 24;
+/** All sockets of a room, with those it closed whose other side never answers. At 32,768 the runtime takes no more. */
+export const ROOM_SOCKETS = 2_000;
 
 /** What a device may send, and separately be sent. */
 export const BURST_BYTES = 64 * MB;

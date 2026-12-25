@@ -5,8 +5,8 @@ import { readControl, type Control } from './control';
 import type { Env } from './env';
 import { addressKey } from './limiter';
 import {
-  ACTS_PER_KEY, ACT_MS, AWAY_MS, ENDS, KEPT_SOCKETS, KEY_ID_BYTES, NEW_ROOMS, ROOM_UNUSED_MS, UNKEPT, UNPROVEN,
-  type End,
+  ACTS_PER_KEY, ACT_MS, AWAY_MS, ENDS, KEPT_SOCKETS, KEY_ID_BYTES, NEW_ROOMS, ROOM_SOCKETS, ROOM_UNUSED_MS, UNKEPT,
+  UNPROVEN, type End,
 } from './limits';
 import { count, trafficOf } from './observe';
 import { provesRoom } from './proof';
@@ -22,6 +22,8 @@ const ID_BYTES = 4;
 /** When this room last had its computer. It is the only thing a room stores. */
 const USED = 'used';
 
+const sizeOf = (message: string | ArrayBuffer): number => (typeof message === 'string' ? message.length : message.byteLength);
+
 /** The time to be recognised runs only while the computer is there: a phone may wait for one that sleeps. */
 const keepBy = (device: Device, computer: Computer): number => Math.max(device.tag.at, computer.tag.at) + UNKEPT.ms;
 
@@ -35,15 +37,28 @@ export class Room extends DurableObject<Env> {
   readonly #heard = new WeakMap<WebSocket, number>();
   /** Actions that wait for the computer's answer. Their timers keep the room awake. */
   readonly #acts = new Map<number, (answer?: Bytes) => void>();
+  /**
+   * The sockets that take part. A client that ignores its close stays in the runtime's own list, so
+   * that list is read once after each sleep and for nothing that happens often.
+   */
+  readonly #computers = new Set<WebSocket>();
+  readonly #devices = new Set<WebSocket>();
+  /** What the sockets that this room closed may still send, all together: as much as one device. */
+  #late = fullBudget(Date.now());
+  readonly #count = count.bind(null, this.env.COUNTS);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // Answered by the runtime, without waking the room.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    for (const { socket, tag } of membersOf(ctx.getWebSockets(), 'asked', 'checking', 'proven', 'device')) {
+      (tag.k === 'device' ? this.#devices : this.#computers).add(socket);
+    }
   }
 
   /** Takes a socket in. Only this Worker's own `fetch` calls it, after it checked the route. */
   override async fetch(request: Request): Promise<Response> {
+    if (this.ctx.getWebSockets().length >= ROOM_SOCKETS) this.#restart();
     const { 0: theirs, 1: ours } = new WebSocketPair();
     if (new URL(request.url).pathname === '/computer') await this.#ask(ours, request.headers);
     else await this.#admit(ours);
@@ -55,12 +70,12 @@ export class Room extends DurableObject<Env> {
     const now = Date.now();
     const computer = this.#computer(now);
     // A computer names its keys right after it is let in. Until then "unknown" would be wrong.
-    if (!computer?.tag.kids) return refuse('act.away', 503);
+    if (!computer?.tag.kids) return this.#refuse('act.away', 503);
     const { socket, tag } = computer;
     const kid = toBase64Url(body.subarray(0, KEY_ID_BYTES));
-    if (!tag.kids?.includes(kid)) return refuse('act.unknown', 404);
+    if (!tag.kids?.includes(kid)) return this.#refuse('act.unknown', 404);
     const span = oneMore(tag.acts.get(kid), ACTS_PER_KEY, now);
-    if (!span) return refuse('act.limited', 429);
+    if (!span) return this.#refuse('act.limited', 429);
     setTag(socket, { ...tag, acts: new Map([...tag.acts].filter(([, { until }]) => until > now)).set(kid, span) });
     // Random, not counted up: after a restart an old answer would fit a new action.
     const n = crypto.getRandomValues(new Uint32Array(1))[0]!;
@@ -73,14 +88,25 @@ export class Room extends DurableObject<Env> {
       say(socket, { t: 'act', n, b: toBase64Url(body) });
     });
     this.#acts.delete(n);
-    if (!answer) return refuse('act.late', 504);
-    count('act.answered');
+    if (!answer) return this.#refuse('act.late', 504);
+    this.#count('act.answered');
     return { status: 200, answer };
   }
 
+  #refuse(what: 'act.away' | 'act.late' | 'act.limited' | 'act.unknown', status: number): { status: number } {
+    this.#count(what);
+    return { status };
+  }
+
   override async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const tag = tagOf(socket);
+    if (tag.k === 'gone') {
+      const late = spend(this.#late, sizeOf(message), Date.now());
+      if (!late) this.#restart();
+      else this.#late = late;
+      return;
+    }
     try {
-      const tag = tagOf(socket);
       if (tag.k === 'device') this.#fromDevice({ socket, tag }, message);
       else if (tag.k === 'proven') this.#fromComputer({ socket, tag }, message);
       else if (tag.k === 'asked') await this.#prove({ socket, tag }, message);
@@ -111,7 +137,7 @@ export class Room extends DurableObject<Env> {
       if (computer) this.ctx.storage.kv.put(USED, now);
       else {
         this.ctx.storage.kv.delete(USED);
-        count('room.deleted');
+        this.#count('room.deleted');
       }
     }
     // With nothing ahead there is nothing to remember, not even that this alarm was once set.
@@ -126,7 +152,8 @@ export class Room extends DurableObject<Env> {
     const counted = this.#used() === undefined ? { address: await addressKey(this.env.LIMITS, address) } : {};
     this.#makeRoom(this.#unproven(), UNPROVEN.sockets);
     const nonce = randomText(32);
-    this.ctx.acceptWebSocket(socket, ['computer']);
+    this.ctx.acceptWebSocket(socket);
+    this.#computers.add(socket);
     setTag(socket, { k: 'asked', at: Date.now(), room, host, nonce, ...counted });
     say(socket, { t: 'who', nonce });
     await this.#plan();
@@ -138,18 +165,18 @@ export class Room extends DurableObject<Env> {
     if (typeof message !== 'string' || !(await provesRoom(tag, message))) return this.#close(socket, 'stranger');
     if (tag.address !== undefined && this.#used() === undefined) {
       if (!(await this.env.LIMITS.getByName(`room|${tag.address}`).take(NEW_ROOMS))) {
-        count('room.refused');
+        this.#count('room.refused');
         return this.#close(socket, 'limited');
       }
-      count('room.new');
+      this.#count('room.new');
     }
     // It may have left, run out of time or been put out while this waited.
     if (tagOf(socket).k !== 'checking') return;
-    for (const old of membersOf(this.ctx.getWebSockets('computer'), 'proven')) this.#close(old.socket, 'replaced');
+    for (const old of membersOf(this.#computers, 'proven')) this.#close(old.socket, 'replaced');
     const now = Date.now();
     this.ctx.storage.kv.put(USED, now);
     setTag(socket, { k: 'proven', at: now, acts: new Map(), said: fullBudget(now) });
-    count('computer.proven');
+    this.#count('computer.proven');
     say(socket, { t: 'ok', push: PUSH });
     this.#tellDevices('here');
     await this.#plan();
@@ -159,29 +186,36 @@ export class Room extends DurableObject<Env> {
     this.#makeRoom(this.#unkept(), UNKEPT.sockets);
     const now = Date.now();
     const id = this.#freeId();
-    this.ctx.acceptWebSocket(socket, ['device', `d${id}`]);
+    this.ctx.acceptWebSocket(socket, [`d${id}`]);
+    this.#devices.add(socket);
     const up = { left: UNKEPT.bytes, at: now };
     setTag(socket, { k: 'device', at: now, id, kept: false, up, down: fullBudget(now), bytes: 0 });
-    count('device.joined');
+    this.#count('device.joined');
     say(socket, { t: this.#computer(now) ? 'here' : 'away' });
     await this.#plan();
   }
 
   #keep({ socket, tag }: Device, now: number): void {
     if (tag.kept) return;
-    const kept = this.#devices().filter((device) => device.tag.kept);
+    const kept = membersOf(this.#devices, 'device').filter((device) => device.tag.kept);
     // A phone that lost its network leaves a socket behind that nobody closes. The quietest is most likely one.
     const lastSign = (device: Device) => Math.max(device.tag.up.at, device.tag.down.at, this.#lastPing(device.socket));
     kept.sort((a, b) => lastSign(a) - lastSign(b));
     for (const quiet of kept.slice(0, Math.max(0, kept.length + 1 - KEPT_SOCKETS))) this.#close(quiet.socket, 'limited');
     setTag(socket, { ...tag, kept: true, up: fullBudget(now) });
-    count('device.kept');
+    this.#count('device.kept');
   }
 
   /** The oldest of `members` go until one more fits. */
   #makeRoom(members: (Member<'asked' | 'checking'> | Device)[], limit: number): void {
     members.sort((a, b) => a.tag.at - b.tag.at);
     for (const { socket } of members.slice(0, Math.max(0, members.length + 1 - limit))) this.#close(socket, 'limited');
+  }
+
+  /** Cuts off every socket. Nothing less ends one whose other side ignores its close. Clients connect again. */
+  #restart(): void {
+    this.#count('room.restarted');
+    this.ctx.abort('Closed sockets went on');
   }
 
   #close(socket: WebSocket, why: End): void {
@@ -199,13 +233,15 @@ export class Room extends DurableObject<Env> {
     const tag: Tag = tagOf(socket);
     if (tag.k === 'gone') return;
     setTag(socket, { k: 'gone' });
+    this.#computers.delete(socket);
+    this.#devices.delete(socket);
     if (tag.k === 'device') {
-      count(`device.${why}`, trafficOf(tag.bytes));
+      this.#count(`device.${why}`, trafficOf(tag.bytes));
       const computer = this.#computer(Date.now());
       if (computer) say(computer.socket, { t: 'bye', id: tag.id });
       return;
     }
-    if (tag.k === 'proven' || why !== 'left') count(`computer.${why}`);
+    if (tag.k === 'proven' || why !== 'left') this.#count(`computer.${why}`);
     if (tag.k !== 'proven') return;
     this.ctx.storage.kv.put(USED, Date.now());
     for (const done of this.#acts.values()) done();
@@ -216,7 +252,7 @@ export class Room extends DurableObject<Env> {
 
   #fromDevice({ socket, tag }: Device, message: string | ArrayBuffer): void {
     const now = Date.now();
-    const size = typeof message === 'string' ? message.length : message.byteLength;
+    const size = sizeOf(message);
     if (size > FRAME_BYTES) return this.#close(socket, 'big');
     const up = spend(tag.up, size, now, tag.kept);
     if (!up) return this.#close(socket, 'limited');
@@ -234,7 +270,7 @@ export class Room extends DurableObject<Env> {
   #fromComputer({ socket, tag }: Computer, message: string | ArrayBuffer): void {
     const now = Date.now();
     this.#heard.set(socket, now);
-    const size = typeof message === 'string' ? message.length : message.byteLength - ID_BYTES;
+    const size = sizeOf(message) - (typeof message === 'string' ? 0 : ID_BYTES);
     if (size < 0 || size > FRAME_BYTES) return this.#close(socket, 'big');
     if (typeof message !== 'string') {
       const id = new DataView(message).getUint32(0);
@@ -273,7 +309,7 @@ export class Room extends DurableObject<Env> {
 
   /** The proven computer. One that stopped pinging is closed here, so that it connects again when it wakes. */
   #computer(now: number): Computer | undefined {
-    const [computer] = membersOf(this.ctx.getWebSockets('computer'), 'proven');
+    const [computer] = membersOf(this.#computers, 'proven');
     if (!computer) return undefined;
     const { socket, tag } = computer;
     if (now - Math.max(tag.at, this.#heard.get(socket) ?? 0, this.#lastPing(socket)) <= AWAY_MS) return computer;
@@ -282,15 +318,11 @@ export class Room extends DurableObject<Env> {
   }
 
   #unproven(): Member<'asked' | 'checking'>[] {
-    return membersOf(this.ctx.getWebSockets('computer'), 'asked', 'checking');
-  }
-
-  #devices(): Device[] {
-    return membersOf(this.ctx.getWebSockets('device'), 'device');
+    return membersOf(this.#computers, 'asked', 'checking');
   }
 
   #unkept(): Device[] {
-    return this.#devices().filter(({ tag }) => !tag.kept);
+    return membersOf(this.#devices, 'device').filter(({ tag }) => !tag.kept);
   }
 
   #device(id: number): Device | undefined {
@@ -305,7 +337,7 @@ export class Room extends DurableObject<Env> {
   }
 
   #tellDevices(t: 'here' | 'away'): void {
-    for (const { socket } of this.#devices()) say(socket, { t });
+    for (const socket of this.#devices) say(socket, { t });
   }
 
   #lastPing(socket: WebSocket): number {
@@ -330,9 +362,4 @@ export class Room extends DurableObject<Env> {
     if (set === null || set > next) await this.ctx.storage.setAlarm(next);
     return true;
   }
-}
-
-function refuse(what: 'act.away' | 'act.late' | 'act.limited' | 'act.unknown', status: number): { status: number } {
-  count(what);
-  return { status };
 }

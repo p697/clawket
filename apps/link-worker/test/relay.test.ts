@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { address, Identity, Line, numbered, startRelay, wait } from './relay';
+import { ROOM_SOCKETS } from '../src/limits';
+import { address, Identity, Line, Mute, numbered, startRelay, wait } from './relay';
 
 let relay: Awaited<ReturnType<typeof startRelay>>;
-/** Everything that must never be found in the log. */
+/** Everything that Cloudflare must never store. */
 const secrets = new Set<string>();
 
 beforeAll(async () => {
@@ -45,6 +46,9 @@ const act = (room: string, kid: Buffer, headers = address(), rest = randomBytes(
   secrets.add(room).add(kid.toString('base64url'));
   return fetch(`${relay.url}/v1/act/${room}`, { method: 'POST', headers, body: Buffer.concat([kid, rest]) });
 };
+
+/** Asks the room itself, see `fixture.ts`. */
+const ask = async (what: string, room: string): Promise<string> => (await fetch(`${relay.url}/${what}/${room}`)).text();
 
 describe('routes', () => {
   it('answers health, and everything it does not know with an empty 404', async () => {
@@ -197,6 +201,63 @@ describe('a room', () => {
   });
 });
 
+describe('clients that ignore their close', () => {
+  async function mute(side: 'computer' | 'device', room: string): Promise<Mute> {
+    const headers = address();
+    secrets.add(room).add(headers['cf-connecting-ip']!);
+    const client = new Mute(`${relay.url}/v1/${side}/${room}`, headers);
+    await client.open;
+    return client;
+  }
+
+  it('do not disturb the others, and are cut off when they are too many', async () => {
+    const { identity, computer } = await connect();
+    const { device } = await join(identity.room, computer);
+    const mutes = await Promise.all(Array.from({ length: 60 }, (_, i) => mute(i % 2 ? 'computer' : 'device', identity.room)));
+    await vi.waitFor(() => expect(mutes.filter(({ closed }) => closed)).toHaveLength(60 - 4 - 6), 5_000);
+    // If this fails, the runtime has learned to end such connections and the restart below can go.
+    expect(mutes.filter(({ ended }) => ended)).toEqual([]);
+
+    expect(Number(await ask('crowd', `${identity.room}/${ROOM_SOCKETS - 1}`))).toBe(ROOM_SOCKETS - 1);
+    device.send(Buffer.from('through the crowd'));
+    await computer.until('frame', () => computer.frames.some((frame) => frame.subarray(4).toString() === 'through the crowd'));
+    await join(identity.room, computer);
+    expect([computer.code, device.code]).toEqual([undefined, undefined]);
+
+    await expect(dial('device', identity.room).open).rejects.toThrow('503');
+    expect([await computer.closed(), await device.closed()]).toEqual([1006, 1006]);
+    await vi.waitFor(() => expect(mutes.filter(({ ended }) => !ended)).toEqual([]), 5_000);
+    const again = await connect(identity);
+    await join(identity.room, again.computer);
+  }, 40_000);
+
+  it('are cut off when they go on sending', async () => {
+    const { identity, computer } = await connect();
+    const stranger = await mute('device', identity.room);
+    // The second frame is over the 64 KB of a stranger. The room then takes 64 MB, and this is more.
+    stranger.send(900);
+    await vi.waitFor(() => expect(stranger.closed).toBe(true), 5_000);
+    await wait(1_000);
+    expect([stranger.ended, computer.code]).toEqual([false, undefined]);
+    stranger.send(400);
+    await vi.waitFor(() => expect(stranger.ended).toBe(true), 10_000);
+    expect(await computer.closed()).toBe(1006);
+    const again = await connect(identity);
+    await join(identity.room, again.computer);
+  }, 40_000);
+
+  it('get no more than 60 sockets a minute from one address', async () => {
+    const [{ room }, headers] = [new Identity(), address()];
+    // The minutes are those of the clock, so these can fall into two.
+    const opened = await Promise.allSettled(Array.from({ length: 121 }, () => dial('device', room, headers).open));
+    const refused = opened.filter((one) => one.status === 'rejected');
+    expect(refused.length).toBeGreaterThan(0);
+    expect(new Set(refused.map(({ reason }) => String(reason)))).toEqual(new Set(['Error: Unexpected server response: 429']));
+    await dial('device', room).open;
+    await dial('device', new Identity().room, headers).open;
+  });
+});
+
 describe('actions', () => {
   it('reach the computer only for a key it registered, and come back sealed', async () => {
     const { identity, computer } = await connect();
@@ -264,7 +325,7 @@ describe.concurrent('time', () => {
   it('survives a hibernation with its sockets, and with what was already spent', async () => {
     const { identity, computer } = await connect();
     const { device, id } = await join(identity.room, computer);
-    const born = async () => (await fetch(`${relay.url}/born/${identity.room}`)).text();
+    const born = () => ask('born', identity.room);
     const frame = randomBytes(65_536);
     // 60 MB of the 64 MB, faster than a second gives any back.
     const frames = 960;
@@ -312,21 +373,30 @@ describe.concurrent('time', () => {
   }, 40_000);
 });
 
-describe('the log', () => {
-  it('holds counted words and nothing that names a room, a key, an address or a token', () => {
+describe('what Cloudflare stores', () => {
+  it('is no name of a room', async () => {
+    const { identity } = await connect();
+    const name = await ask('called', identity.room);
+    expect(name).toMatch(/^[\w-]{43}$/);
+    expect(name).not.toContain(identity.room);
+  });
+
+  it('is counted words and nothing that names a room, a key, an address or a token', () => {
     // Wrangler prints each request itself. In production that line is the invocation log, which the templates turn off.
     const written = relay.output().split('\n').filter((line) => !/\[wrangler:info\] (GET|POST|OPTIONS) \S+ \d{3}/.test(line)).join('\n');
-    const counted = written.match(/^\{"link":.*\}$/gm) ?? [];
-    const words = new Set(counted.map((line) => (JSON.parse(line) as { link: string }).link));
-    console.log(`Checked ${counted.length} log lines with ${words.size} different words against ${secrets.size} values`);
+    const counted = written.match(/^counted \{.*\}$/gm) ?? [];
+    const words = counted.map((line) => (JSON.parse(line.slice('counted '.length)) as { indexes: [string] }).indexes[0]);
+    console.log(`Checked ${counted.length} counts with ${new Set(words).size} different words against ${secrets.size} values`);
     expect(secrets.size).toBeGreaterThan(200);
-    expect([...words]).toEqual(expect.arrayContaining([
-      'room.new', 'room.refused', 'computer.proven', 'computer.left', 'computer.stranger', 'computer.limited', 'computer.replaced', 'computer.slow',
+    expect(words).toEqual(expect.arrayContaining([
+      'upgrade.limited', 'room.new', 'room.refused', 'room.restarted',
+      'computer.proven', 'computer.left', 'computer.stranger', 'computer.limited', 'computer.replaced', 'computer.slow',
       'device.joined', 'device.kept', 'device.left', 'device.removed', 'device.limited', 'device.slow',
       'act.answered', 'act.unknown', 'act.limited', 'act.away', 'act.bad', 'act.late',
     ]));
-    expect(words.has('failed')).toBe(false);
-    for (const line of counted) expect(line).toMatch(/^\{"link":"[a-z]+(\.[a-z]+)?"(,"traffic":"(under (1|16|64) MB|more)")?\}$/);
+    // The one socket that asked a room which then restarted.
+    expect(words.filter((word) => word === 'failed')).toHaveLength(1);
+    for (const line of counted) expect(line).toMatch(/^counted \{"indexes":\["[a-z]+(\.[a-z]+)?"\],"blobs":\[("(under (1|16|64) MB|more)")?\]\}$/);
     expect([...secrets].filter((secret) => written.includes(secret))).toEqual([]);
   });
 });

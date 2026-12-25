@@ -28,14 +28,43 @@ const PLACEHOLDER = [
 /** `[durable_objects.bindings]` has a dot as well. */
 const TABLE = /^\s*\[{1,2}[\w.]+\]{1,2}\s*$/gm;
 
-/** The relay of the 4.0 clients: its log may hold counted words only (docs/rules/link.md). */
-const QUIET = 'apps/link-worker/';
-const QUIET_SETTINGS = [
-  ['invocation logs are not off', /^\[observability\.logs\][^[]*^invocation_logs = false$/m],
-  ['traces are not off', /^\[observability\.traces\][^[]*^enabled = false$/m],
-  ['query strings are not left out of the log', /^\[observability\][^[]*^redact_query_string = true$/m],
-  ['workers.dev is not off, so there is a second host', /^workers_dev = false$/m],
+/** The relay of the 4.0 clients: nothing may store its requests (docs/rules/link.md). */
+const RELAY = 'apps/link-worker/';
+const RELAY_NEEDS = [
+  ['workers_dev = false', 'there would be a second host'],
+  ['observability.enabled = false', 'a stored log line holds the URL and the room'],
+  ['observability.logs.enabled = false', 'a stored log line holds the URL and the room'],
+  ['observability.logs.invocation_logs = false', 'an invocation log holds the URL and the address'],
+  ['observability.redact_query_string = true', 'a log would hold query strings'],
+  ['observability.traces.enabled = false', 'a trace holds the URL and the room'],
+  ['analytics_engine_datasets.binding = "COUNTS"', 'the counters would have no place'],
+  ['ratelimits.name = "UPGRADES"', 'nothing would limit new sockets'],
 ];
+const RELAY_NEVER = [
+  [/^(?:logpush = true|(?:streaming_)?tail_consumers\b|observability\.\w+\.destinations\b)/, 'sends requests to another place'],
+  [/^env\./, 'would replace checked settings when that environment is deployed'],
+];
+
+/** Every `key = value` of a TOML text, with its table in front. A value over several lines gives its first one. */
+function settingsOf(text) {
+  let table = '';
+  return text.split(/\r?\n/).flatMap((line) => {
+    const [, name] = /^\s*\[{1,2}([\w.]+)\]{1,2}/.exec(line) ?? [];
+    if (name) table = `${name}.`;
+    const [, key, value] = /^\s*([\w.]+)\s*=\s*(.*?)\s*(?:#.*)?$/.exec(line) ?? [];
+    return key ? [`${table}${key} = ${value}`] : [];
+  });
+}
+
+/** Why the 4.0 relay may not run with this configuration, whether it is committed or a maintainer's own. */
+export function relayProblems(text) {
+  const settings = settingsOf(text);
+  return [
+    ...RELAY_NEEDS.filter(([setting]) => !settings.includes(setting)).map(([setting, why]) => `"${setting}" is missing: ${why}`),
+    ...RELAY_NEVER.flatMap(([never, why]) =>
+      settings.filter((setting) => never.test(setting)).map((setting) => `"${setting.split(' = ')[0]}" ${why}`)),
+  ];
+}
 
 /** Checks `files` ({ path, text } of every Wrangler configuration git knows). */
 export function checkWranglerExamples(files) {
@@ -57,11 +86,9 @@ export function checkWranglerExamples(files) {
       names += 1;
       if (!PLACEHOLDER.some((known) => known.test(name))) failures.push(`${at(index)}: a real name; use a host under example.com`);
     }
-    if (file.startsWith(QUIET)) {
-      for (const [failure, setting] of QUIET_SETTINGS) if (!setting.test(text)) failures.push(`${file}: ${failure}`);
-    }
+    if (file.startsWith(RELAY)) failures.push(...relayProblems(text).map((problem) => `${file}: ${problem}`));
   }
-  if (!files.some(({ path: file }) => file.startsWith(QUIET))) failures.push(`${QUIET}: no configuration was found`);
+  if (!files.some(({ path: file }) => file.startsWith(RELAY))) failures.push(`${RELAY}: no configuration was found`);
   if (ids === 0 || names === 0) failures.push('no ids or no names were found');
   return { failures, files: files.length, ids, names };
 }
