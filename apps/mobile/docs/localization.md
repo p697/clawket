@@ -68,10 +68,29 @@ Do not touch `supported-locales.js`, `app.json` or `plugins/with-locales.js` for
 
 Template keys such as `` t(`thinking_${level}`) `` are protected by their prefix automatically. Other runtime-selected keys must come from a finite literal table; register the call site and the table file in `DYNAMIC_KEY_ORIGINS` so the gate can prove the table still exists.
 
+## The 4.0 clients
+
+The 4.0 page, the computer's engine and the phone's source of 3.x connections share two catalogs with one file per language of `supported-locales.js`:
+
+- `packages/inbox/src/locales/{locale}.json`: phrase codes, `group.name`. A source sends the code, the client words it with `createWord`. An unknown code shows `group.other`, so every group has one.
+- `packages/ui/src/locales/{locale}.json`: what only the page says, `page.name`. It uses a code directly where one already says it.
+
+To add a phrase, add its key to all 19 files of one catalog in the same change. Then:
+
+- Write a whole sentence, never pieces to be joined. Take terms (Agent, conversation, computer, reply, allow, skills) from this app's catalogs.
+- A phrase that says a number uses `{{count}}` and one key per plural form of the language (`_one`, `_few`, `_other` and so on). Only a form that stands for a single number may leave the number out: Arabic `_two`, but not French `_one`, which is also 0, nor Russian `_one`, which is also 21. The phrases of `work` repeat this app's own, with `Many` for several.
+- Chinese puts a space on both sides of a placeholder; `createWord` drops it between two Chinese words. A path or command inside Arabic text stands between U+2066 and U+2069.
+- When you rename a label, change the phrases that quote it.
+- Tabs have at most 12 columns and buttons 24; a Chinese character fills two. A new button goes into `BUTTONS` in `scripts/ui-i18n.mjs`.
+- Text for a model is one fixed English sentence in code, not a phrase.
+- Never say that using Claude through Clawket is approved, or that an account is safe.
+
+`npm run check:ui-i18n` (root, part of `check:static`) fails on a missing or extra key, plural form or language, a different placeholder, a label that is too long, malformed or empty files and untranslated catalogs. In source it fails on a code that is in no catalog and on Chinese text outside the catalogs in `inbox`, `ui`, `engine` and the phone's `inbox-source`; in the other apps it reads only what stands behind `say:`. Codes put together at run time are written as templates (`` `doing.${kind}` ``), so the check can match them. Phrases nobody uses yet are only counted.
+
 ## Adding or removing a locale
 
 1. Add the entry to `src/i18n/supported-locales.js` (code, autonym, `rtl: true` when applicable).
-2. Add all four namespace files under `src/i18n/locales/{code}/` with exact key parity and real translations.
+2. Add all four namespace files under `src/i18n/locales/{code}/` with exact key parity and real translations, and `{code}.json` to both catalogs of [the 4.0 clients](#the-40-clients).
 3. Add the four imports and the resource entry in `src/i18n/index.ts`.
 4. Add the code to both locale arrays in `app.json`, in the same order as the shared list.
 5. Extend `resolveLocaleTag` when the locale needs region or script rules, and pin them in `src/i18n/language.test.ts`.
