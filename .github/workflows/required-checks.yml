@@ -87,6 +87,10 @@ jobs:
         if: ${{ matrix.runDesktop }}
       - run: npm run bridge:test:required
         if: ${{ matrix.runDesktop }}
+      - run: npm run link:test
+        if: ${{ matrix.runDesktop }}
+      - run: npm run engine:test
+        if: ${{ matrix.runDesktop }}
       - run: node --test scripts/bridge/local-model-supervisor.test.mjs
         if: ${{ matrix.runDesktop }}
       - run: npm run test:compat

@@ -13,6 +13,7 @@ export * from './message-display';
 export * from './models';
 export * from './news';
 export * from './notices';
+export * from './outcome';
 export * from './quota';
 export * from './receipt';
 export * from './replace';

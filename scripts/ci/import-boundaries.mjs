@@ -64,7 +64,6 @@ export const BOUNDARIES = {
   'packages/bridge-core': { may: {} },
   'packages/bridge-runtime': { may: { 'packages/agent-protocol': ANY, 'packages/bridge-core': ANY } },
   'packages/engine': {
-    planned: true,
     may: {
       'packages/agent-protocol': ANY,
       'packages/bridge-core': ANY,
