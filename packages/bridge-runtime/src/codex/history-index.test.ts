@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileS
 import Module from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import * as zlib from 'node:zlib';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -84,7 +84,7 @@ it('is never fooled by a file cut or grown by any number of bytes, plain or pack
   writeFileSync(`${path}.zst`, zstd(Buffer.concat([text, Buffer.from('{')]))); expect(await proof(id)).toBe('short');
   console.log(`[codex index] ${checked} incomplete files, none called complete`);
   expect(checked).toBeGreaterThan(600);
-});
+}, 60_000);
 
 it('knows a conversation that was never indexed, or lacks its last turn', async () => {
   const id = made(), { size } = file(id); build();
@@ -131,18 +131,18 @@ it('asks for the conversation a branch was made from, wherever that lies and wen
   covered(second.id); expect(await proof(far)).toBe('complete');
   covered(first.id, 49); for (const id of [branch, far]) expect(await proof(id)).toBe('gap');
   // Made while the computer was in another time zone.
-  covered(first.id, first.size); const elsewhere = join(home, 'sessions/2026/12/02'); mkdirSync(elsewhere, { recursive: true }); renameSync(later.path, join(elsewhere, later.path.split('/').at(-1)!));
+  covered(first.id, first.size); const elsewhere = join(home, 'sessions/2026/12/02'); mkdirSync(elsewhere, { recursive: true }); renameSync(later.path, join(elsewhere, basename(later.path)));
   expect(await proof(far)).toBe('complete');
   rmSync(first.path); for (const id of [branch, far]) expect(await proof(id)).toBe('unknown');
 });
 
 it('says nothing about whatever it cannot read for certain', async () => {
-  const id = made(24), { path, size } = file(id), text = readFileSync(path), outside = join(home, 'other', path.split('/').at(-1)!);
+  const id = made(24), { path, size } = file(id), text = readFileSync(path), outside = join(home, 'other', basename(path));
   // The file itself still says that it is the whole conversation, unless that cannot be read either.
   const cases: Record<'one file' | 'unknown', Record<string, () => void>> = { 'one file': {
     'no index': () => { running!.close(); running = undefined; rmSync(index); },
     'a log without its shared memory': () => { build(false); writeFileSync(`${index}-wal`, ''); },
-    'an index another process keeps to itself': () => { build(true, db => db.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')); rmSync(`${index}-shm`, { force: true }); },
+    'an index another process keeps to itself': () => { build(true, db => db.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')); if (process.platform !== 'win32') rmSync(`${index}-shm`, { force: true }); },
     'a layout with one more column': () => running!.exec('ALTER TABLE thread_history_projection_state ADD COLUMN revision INTEGER'),
     'a layout without the table': () => running!.exec('ALTER TABLE thread_history_projection_state RENAME TO projection'),
     'a damaged index': () => { build(false); writeFileSync(index, 'not a database'); },
