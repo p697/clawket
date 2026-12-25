@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ClaudeSession, macProtectedFolder } from './session.js';
 
-function fixture(cwd = '/qa-project') {
+function fixture(cwd = '/qa-project', effort?: string) {
   let input!: AsyncIterator<SDKUserMessage>;
   let next: ((value: IteratorResult<SDKMessage>) => void) | undefined;
   let closed = false;
@@ -34,7 +34,7 @@ function fixture(cwd = '/qa-project') {
     input = (args.prompt as AsyncIterable<SDKUserMessage>)[Symbol.asyncIterator]();
     return iterator as unknown as Query;
   });
-  const session = new ClaudeSession({ key: 'owned', cwd, executable: '/native/claude' }, factory);
+  const session = new ClaudeSession({ key: 'owned', cwd, executable: '/native/claude', effort }, factory);
   const events: SessionUpdate[] = [];
   session.on('update', update => events.push(update));
   return { session, factory, iterator, events, push, takeInput: () => input.next() };
@@ -61,6 +61,39 @@ describe('Claude owned streaming session', () => {
     await new Promise(resolve => setImmediate(resolve));
     finish({ model: 'old-model' }); await models;
     expect(session.currentModel).toBe('new-model');
+    await session.close();
+  });
+
+  it('starts with a chosen thinking level and otherwise leaves it to Claude Code', async () => {
+    const usual = fixture(); await usual.session.start(); expect(usual.factory.mock.calls[0][0].options).not.toHaveProperty('effort'); await usual.session.close();
+    const chosen = fixture(undefined, 'max'); await chosen.session.start(); expect(chosen.factory.mock.calls[0][0].options).toMatchObject({ effort: 'max' }); await chosen.session.close();
+  });
+
+  it('takes a choice between turns only, and tells a refusal from a process that cannot say what it uses', async () => {
+    const { session, iterator, push } = fixture();
+    iterator.supportedModels.mockResolvedValue([{ value: 'native-model', displayName: 'Native model', description: '', supportsEffort: true, supportedEffortLevels: ['low', 'high'] }]);
+    const applyFlagSettings = vi.fn().mockResolvedValue(undefined), getSettings = vi.fn().mockResolvedValue({ applied: { model: 'native-model', effort: 'high' } });
+    Object.assign(iterator, { applyFlagSettings, getSettings });
+    await session.start(); session.send('00000000-0000-4000-8000-000000000001', { text: 'Hello', idempotencyKey: 'send-1' }); await expect(session.choose({ effort: 'low' })).rejects.toThrow('Wait for Claude');
+    push({ type: 'result', subtype: 'success', is_error: false, result: 'Reply' }); await vi.waitFor(() => expect(session.activeRun).toBeUndefined());
+    await expect(session.choose({ effort: 'max' })).rejects.toMatchObject({ name: 'ClaudeChoiceRefused', what: 'level' });
+    expect(applyFlagSettings).not.toHaveBeenCalled();
+    // Still at the old level after the change: put back, and refused.
+    await expect(session.choose({ effort: 'low' })).rejects.toMatchObject({ name: 'ClaudeChoiceRefused', what: 'level' });
+    expect(applyFlagSettings.mock.calls).toEqual([[{ effortLevel: 'low' }], [{ effortLevel: 'high' }]]);
+    applyFlagSettings.mockRejectedValue(new Error('gone'));
+    await expect(session.choose({ effort: 'low' })).rejects.toMatchObject({ name: 'ClaudeFault', message: 'Claude Code did not confirm the model or thinking level' });
+    await session.close();
+  });
+
+  it('does not wait longer than ten seconds for a process that never answers a choice', async () => {
+    const { session, iterator } = fixture(); await session.start();
+    Object.assign(iterator, { applyFlagSettings: vi.fn(), getSettings: () => new Promise(() => {}) });
+    vi.useFakeTimers();
+    try {
+      const refused = expect(session.choose({ model: 'native-model' })).rejects.toThrow('did not confirm');
+      await vi.advanceTimersByTimeAsync(10_000); await refused; expect(iterator.setModel).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
     await session.close();
   });
 

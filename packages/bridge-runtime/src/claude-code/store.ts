@@ -1,6 +1,7 @@
 import { ClaudeFault } from './errors.js';
 import { ClaudeOwnerLock } from './owner-lock.js';
 import { claudeModelId } from './models.js';
+import { isClaudeEffort, type ClaudeChoice } from './model-choice.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -14,13 +15,18 @@ export type ClaudeRecord = {
   createdAt: number;
   lastActivityAt?: number;
   model?: string;
+  /** Thinking level the user chose; absent leaves it to Claude Code. */
+  effort?: string;
+  /** Chosen since the last message. The next one takes it along, and it becomes `model` and `effort` once Claude Code took it. */
+  next?: ClaudeChoice;
   /** Observed native model is display metadata, never a launch override. Legacy model pins remain intact. */
   observedModel?: string;
   materialized?: boolean;
   fingerprints: Record<string, { hash: string; runId: string; clientKey: string }>;
 };
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
-const MAX_BYTES = 4 * 1024 * 1024;
+export const MAX_RECORDS = 500;
+const RECORD_BYTES = 4 * 1024 * 1024 / MAX_RECORDS;
 const MAX_HIDDEN = 2_000;
 
 function validateHidden(hidden: unknown): asserts hidden is string[] {
@@ -28,8 +34,15 @@ function validateHidden(hidden: unknown): asserts hidden is string[] {
     || new Set(hidden).size !== hidden.length) throw new ClaudeFault('Invalid Claude index');
 }
 
-function validate(records: unknown): asserts records is ClaudeRecord[] {
-  if (!Array.isArray(records) || records.length > 500) throw new ClaudeFault('Invalid Claude index');
+function validModel(model: unknown): boolean { return typeof model === 'string' && model.length <= 300; }
+function validNext(next: unknown): boolean {
+  if (!next || typeof next !== 'object' || Array.isArray(next)) return false;
+  const { model, effort } = next as ClaudeChoice;
+  return (model === undefined || validModel(model)) && (effort === undefined || effort === null || isClaudeEffort(effort));
+}
+
+function validate(records: unknown, maxRecords: number): asserts records is ClaudeRecord[] {
+  if (!Array.isArray(records) || records.length > maxRecords) throw new ClaudeFault('Invalid Claude index');
   const keys = new Set<string>();
   const nativeIds = new Set<string>();
   for (const row of records) {
@@ -39,7 +52,9 @@ function validate(records: unknown): asserts records is ClaudeRecord[] {
       || typeof row.cwd !== 'string' || !isAbsolute(row.cwd) || typeof row.title !== 'string' || row.title.length > 300
       || !Number.isFinite(row.createdAt) || row.createdAt < 0
       || row.lastActivityAt !== undefined && (!Number.isFinite(row.lastActivityAt) || row.lastActivityAt < 0)
-      || row.model !== undefined && (typeof row.model !== 'string' || row.model.length > 300)
+      || row.model !== undefined && !validModel(row.model)
+      || row.effort !== undefined && !isClaudeEffort(row.effort)
+      || row.next !== undefined && !validNext(row.next)
       || row.observedModel !== undefined && claudeModelId(row.observedModel) !== row.observedModel
       || row.materialized !== undefined && typeof row.materialized !== 'boolean'
       || row.nativeId !== undefined && (!UUID.test(row.nativeId) || nativeIds.has(row.nativeId))
@@ -69,9 +84,11 @@ export class ClaudeStore {
   hidden: string[] = [];
   private readonly indexPath: string;
   private readonly lock: ClaudeOwnerLock;
+  private readonly maxBytes: number;
   private closed = false;
 
-  constructor(private readonly directory: string, private readonly scope: { project: string; device: boolean }) {
+  constructor(private readonly directory: string, private readonly scope: { project: string; device: boolean }, private readonly maxRecords = MAX_RECORDS) {
+    this.maxBytes = maxRecords * RECORD_BYTES;
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     if (!lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) throw new ClaudeFault('Invalid Claude state directory');
     this.indexPath = join(directory, 'sessions.json');
@@ -79,10 +96,10 @@ export class ClaudeStore {
     try {
       if (!existsSync(this.indexPath)) return;
       const stat = lstatSync(this.indexPath);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > MAX_BYTES) throw new ClaudeFault('Invalid Claude index file');
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > this.maxBytes) throw new ClaudeFault('Invalid Claude index file');
       const saved = JSON.parse(readFileSync(this.indexPath, 'utf8'));
       if (saved.version !== 1 || saved.project !== scope.project || saved.device !== scope.device) throw new ClaudeFault('Claude pairing scope mismatch');
-      validate(saved.sessions);
+      validate(saved.sessions, maxRecords);
       if (!scope.device && saved.sessions.some((row: ClaudeRecord) => row.cwd !== scope.project)) throw new ClaudeFault('Claude project scope mismatch');
       this.records = saved.sessions;
       // Additive since 2026-11-21: an index written by an earlier Bridge has none.
@@ -92,11 +109,11 @@ export class ClaudeStore {
 
   save(): void {
     if (this.closed) throw new ClaudeFault('Claude store is closed');
-    validate(this.records);
+    validate(this.records, this.maxRecords);
     if (this.hidden.length > MAX_HIDDEN) this.hidden = this.hidden.slice(-MAX_HIDDEN);
     validateHidden(this.hidden);
     const json = JSON.stringify({ version: 1, ...this.scope, sessions: this.records, ...(this.hidden.length ? { hidden: this.hidden } : {}) });
-    if (Buffer.byteLength(json) > MAX_BYTES) throw new ClaudeFault('Claude metadata storage limit reached');
+    if (Buffer.byteLength(json) > this.maxBytes) throw new ClaudeFault('Claude metadata storage limit reached');
     const temporary = join(this.directory, `sessions-${randomUUID()}.pending`);
     try {
       // Flush the writable handle itself: Windows rejects fsync on a read-only handle.

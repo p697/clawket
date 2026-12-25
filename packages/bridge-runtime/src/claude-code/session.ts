@@ -8,6 +8,7 @@ import { query, type Options, type Query, type SDKMessage, type SDKUserMessage }
 import type { PromptInput, SessionUpdate } from '@clawket/agent-protocol';
 import { ClaudeInteractions } from './interactions.js';
 import { claudeModelId } from './models.js';
+import { applyChoice, ClaudeChoiceRefused, type ClaudeChoice } from './model-choice.js';
 import { claudeSignedOutNotice } from './history.js';
 
 /**
@@ -30,6 +31,8 @@ type SessionOptions = {
   resume?: string;
   sessionId?: string;
   model?: string;
+  /** Thinking level; absent leaves it to Claude Code. */
+  effort?: string;
   /** QA can disable settings; product callers retain native user/project/local settings. */
   settingSources?: Options['settingSources'];
   tools?: Options['tools'];
@@ -122,6 +125,7 @@ export class ClaudeSession extends EventEmitter {
       ...(this.options.resume ? { resume: this.options.resume } : {}),
       ...(!this.options.resume && this.options.sessionId ? { sessionId: this.options.sessionId } : {}),
       ...(this.options.model ? { model: this.options.model } : {}),
+      ...(this.options.effort ? { effort: this.options.effort as Options['effort'] } : {}),
       ...(this.options.tools ? { tools: this.options.tools } : {}),
       abortController: this.controller, includePartialMessages: true,
       permissionMode: 'default', systemPrompt: { type: 'preset', preset: 'claude_code' },
@@ -330,6 +334,23 @@ export class ClaudeSession extends EventEmitter {
     if (!models.some(row => row.value === model || row.resolvedModel === model)) throw new ClaudeFault('Unsupported Claude model');
     await this.runner!.setModel(model);
     this.rememberModel(model);
+  }
+  /**
+   * Applies what the user chose for the next message, or throws `ClaudeChoiceRefused` and goes on as before. After any
+   * other error the caller ends this process: nobody can tell what it would use.
+   */
+  async choose(choice: ClaudeChoice): Promise<void> {
+    if (this.run) throw new ClaudeFault('Wait for Claude to finish before changing models');
+    const models = await this.models();
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([applyChoice(this.runner!, models, choice, this.model),
+        new Promise<never>((_, reject) => { deadline = setTimeout(() => reject(new Error('No answer')), 10_000); })]);
+    } catch (error) {
+      if (error instanceof ClaudeChoiceRefused) throw error;
+      throw new ClaudeFault('Claude Code did not confirm the model or thinking level');
+    } finally { clearTimeout(deadline); }
+    if (choice.model !== undefined) this.rememberModel(choice.model);
   }
   async close(): Promise<void> {
     this.closed = true;
