@@ -591,15 +591,22 @@ export class ConnectionCoordinator {
     }
     if (this.active?.connectionId === connectionId) return { previous: connectionId };
     if (!this.canSwapTo(connectionId)) return null;
-    this.swapOnly = connectionId;
+    let target = connectionId;
+    this.swapOnly = target;
     try {
-      const { previousConnectionId } = await this.store.setActive(connectionId);
-      if (this.active?.connectionId === connectionId) return { previous: previousConnectionId };
+      const { previousConnectionId: previous } = await this.store.setActive(target);
+      if (this.active?.connectionId === target) return { previous };
       // Its socket was lost while the change was saved. The reconcile that follows must not dial.
       await this.whenIdle();
+      if (previous && this.swapOnly === target && this.canSwapTo(previous)) {
+        // Nobody would open it now, so the one before, still open, goes on.
+        target = previous;
+        this.swapOnly = target;
+        await this.store.setActive(target);
+      }
       return null;
     } finally {
-      if (this.swapOnly === connectionId) this.swapOnly = null;
+      if (this.swapOnly === target) this.swapOnly = null;
     }
   }
 

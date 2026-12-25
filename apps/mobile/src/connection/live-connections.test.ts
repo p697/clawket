@@ -623,7 +623,14 @@ describe('observing a connection', () => {
     beta!.emitUpdate(APPROVAL);
     await coordinator.activate('beta');
     beta!.emitUpdate(APPROVAL);
+    const known = coordinator.generationOf('beta')!;
+    const read: Array<number | null> = [];
+    const unsubscribe = coordinator.subscribe(() => read.push(coordinator.generationOf('beta')));
     beta!.emitState('reconnecting', 'socket_close');
+    unsubscribe();
+    // Whoever hears of the lost socket must not still read the old number.
+    expect(read.length).toBeGreaterThan(0);
+    expect(read.every((generation) => generation! > known)).toBe(true);
     beta!.emitState('ready');
     beta!.emitUpdate(APPROVAL);
     await flush();
@@ -734,8 +741,9 @@ describe('taking a connection into use for a source', () => {
 
   it('dials nobody when the watched socket is lost while the swap is saved', async () => {
     const { adaptersOf, coordinator, created } = await started({ backends: { beta: 'claude-code' } });
+    const [alpha] = adaptersOf('alpha');
     const [beta] = adaptersOf('beta');
-    const before = [...beta!.contacts];
+    const before = [[...alpha!.contacts], [...beta!.contacts]];
 
     const swap = coordinator.takeIntoUse('beta', 'background');
     beta!.emitState('reconnecting', 'socket_close');
@@ -743,9 +751,10 @@ describe('taking a connection into use for a source', () => {
     await flush();
 
     expect(created).toHaveLength(2);
-    expect(beta!.contacts).toEqual(before);
-    expect(coordinator.getAdapter('beta')).toBeNull();
-    expect(coordinator.getSnapshot().switching).toBe(false);
+    expect([alpha!.contacts, beta!.contacts]).toEqual(before);
+    // Not left with a connection that nobody would open.
+    expect(coordinator.getAdapter('alpha')).toBe(alpha);
+    expect(coordinator.getSnapshot()).toMatchObject({ activeConnectionId: 'alpha', activeState: 'ready', switching: false });
 
     // The user's own opening is not held back by it.
     await coordinator.activate('beta');

@@ -9,6 +9,8 @@ export type ObservedUpdate = Readonly<{
 
 export type ConnectionObserver = (event: ObservedUpdate) => void;
 
+type AdapterLife = { generation: number; ready: boolean };
+
 /**
  * Hands the updates of live adapters to the sources of the 4.0 client. It only
  * passes on what arrives anyway and asks an adapter for nothing. Without an
@@ -16,7 +18,7 @@ export type ConnectionObserver = (event: ObservedUpdate) => void;
  */
 export class ConnectionObservers {
   private readonly listeners = new Map<string, Set<ConnectionObserver>>();
-  private readonly generations = new WeakMap<AgentAdapter, number>();
+  private readonly lives = new WeakMap<AgentAdapter, AdapterLife>();
   private last = 0;
 
   add(connectionId: string, listener: ConnectionObserver): () => void {
@@ -38,14 +40,21 @@ export class ConnectionObservers {
 
   /** The same adapter keeps its generation when it moves between in use and watched. */
   generationOf(adapter: AgentAdapter): number {
-    const known = this.generations.get(adapter);
-    if (known !== undefined) return known;
-    let ready = adapter.state === 'ready';
-    adapter.on('state', (state) => {
-      if (ready && state !== 'ready') this.generations.set(adapter, ++this.last);
-      ready = state === 'ready';
-    });
-    this.generations.set(adapter, ++this.last);
-    return this.last;
+    let life = this.lives.get(adapter);
+    if (!life) {
+      const added = { generation: ++this.last, ready: false };
+      life = added;
+      this.lives.set(adapter, added);
+      adapter.on('state', () => this.follow(adapter, added));
+    }
+    // Also on reading: the coordinator hears of a lost socket before the listener above does.
+    this.follow(adapter, life);
+    return life.generation;
+  }
+
+  private follow(adapter: AgentAdapter, life: AdapterLife): void {
+    const ready = adapter.state === 'ready';
+    if (life.ready && !ready) life.generation = ++this.last;
+    life.ready = ready;
   }
 }
