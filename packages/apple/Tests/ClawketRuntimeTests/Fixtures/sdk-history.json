@@ -3,7 +3,7 @@
   "synthetic": true,
   "sourceDigests": {
     "codex/history.ts": "02bb32c5b39fc7445e2343b8aa896a816a6fcae24779ca318b0e60095c8c3128",
-    "codex/service.ts": "8e86b9e35fe6de488e221fe60dd91d6783e8583ac2ee3ae476a0196f72c4967d",
+    "codex/service.ts": "462e33b20e0d43f8b3239abbc86dfecb00381fa51c873a17c788700caaa11135",
     "pi/history.ts": "a3fa4ab2cc49e14e2547d59f6988a6154410e87061504cfb4f59d8cfebfcc582",
     "claude-code/history.ts": "32b8b9b0df4a0979cf13eff670a7f84acdfd42d5470e2d06678c963467ceb579",
     "claude-code/models.ts": "669d11e25032a3df4af946abe0206cea9cf96e6899752261e987503973975506"
