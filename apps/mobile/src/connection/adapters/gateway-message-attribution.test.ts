@@ -1,7 +1,13 @@
-import { mapGatewayHistoryMessage, mergeGatewayHistory } from './gateway-history';
+import {
+  mapGatewayHistoryMessage,
+  normalizeMessageAttribution,
+  publicAvatarUrl,
+  readGatewayMessageAttribution,
+  sessionChannelAttribution,
+} from '@clawket/inbox';
+import { mergeGatewayHistory } from './gateway-history';
 import { mapAdapterChatMessage } from '../../chat/useAdapterChatEvents';
-import { readGatewayMessageAttribution, sessionChannelAttribution } from './gateway-message-attribution';
-import { canMatchMessageAuthors, isIncomingParticipant, publicAvatarUrl } from '../../chat/messageAttribution';
+import { canMatchMessageAuthors, isIncomingParticipant } from '../../chat/messageAttribution';
 import { resolveUserMessageStatus } from '../../chat/messageDelivery';
 import { preserveMessagePresentation, preserveOptimisticAssistantMessage } from '../../chat/historyMergePolicy';
 
@@ -72,12 +78,12 @@ it.each(['http://example.com/a', 'https://user:pass@example.com/a', 'https://exa
 
 
 it('restores old channel caches without claiming unknown participants are self', () => {
-  const { restoreCachedAttribution, normalizeMessageAttribution } = require('../../chat/messageAttribution');
+  const { restoreCachedAttribution } = require('../../chat/messageAttribution');
   const unknown = restoreCachedAttribution({ id: 'history-a', role: 'user' }, key);
   expect(isIncomingParticipant(unknown)).toBe(true);
   expect(unknown.attribution.sender).toBeUndefined();
   expect(restoreCachedAttribution({ id: 'usr_123', role: 'user' }, key).sentLocally).toBe(true);
-  expect(normalizeMessageAttribution({ channel: 'slack', sender: { id: 'U\u0000A' } }).sender).toBeUndefined();
+  expect(normalizeMessageAttribution({ channel: 'slack', sender: { id: 'U\u0000A' } })?.sender).toBeUndefined();
   expect(sessionChannelAttribution('agent:main:linear:12345678-1234-1234-1234-123456789012')?.channel).toBe('linear');
   expect(publicAvatarUrl('https://cdn.example.com/avatar?%74oken=secret')).toBeUndefined();
 });

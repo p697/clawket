@@ -1,4 +1,4 @@
-import { normalizeMessageAttribution } from '../../chat/messageAttribution';
+import { normalizeMessageAttribution } from '@clawket/inbox';
 import type { MessageAttribution } from '@clawket/agent-protocol';
 import type {
   CachedMessage,

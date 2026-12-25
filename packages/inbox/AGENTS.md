@@ -36,8 +36,13 @@ The rules for reading Agent data, which the released phone, desktop and web clie
 | `language.ts` | Which of our languages a device or browser gets |
 | `message-display.ts` | Agent text without leaked reasoning, envelopes and silent replies; previews and search excerpts |
 | `openclaw-stream.ts` | The text of an OpenClaw reply while it is written: whole texts, additions, replacements, and never a text whose beginning is missing. One `OpenClawReplies` for each Gateway connection |
+| `openclaw-events.ts`, `openclaw-headless.ts` | What each event frame of a Gateway means, heartbeats included, and reading the history for a reply whose beginning is missing. Both belong to one connection |
+| `openclaw-sessions.ts`, `openclaw-activity.ts`, `openclaw-heartbeats.ts` | What a session key and row of a Gateway say: kind, job of a run, thinking levels, the time a person was last there, and active runs that are only heartbeats |
+| `openclaw-asks.ts`, `ask-shapes.ts` | Approvals and questions of a Gateway, and the `Ask` made of any Agent's |
+| `gateway-history.ts`, `gateway-attachments.ts`, `message-attribution.ts`, `openclaw-cli-history.ts` | Rows of an OpenClaw or Hermes history as messages: tools, files, who wrote them, reset and compaction, heartbeats, and what a CLI import tells twice |
 | `spoken.ts` | What a person wrote in a user row, without the context an Agent or its client put around it |
 | `notices.ts` | The sentences our own sources write into a history as `system` rows, and which of them end a reply badly |
+| `reply-failure.ts` | Which of those sentences an error of a model or a provider comes to, and its text without credentials |
 | `models.ts` | Who made a model; for 4.0 also what a choice comes to (`settle`), what to send of it (`asked`), and the phrases for the makers' own descriptions |
 
 On top of them, for 4.0 only:

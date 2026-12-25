@@ -1,8 +1,7 @@
 import { sessionActivityAt, type Capabilities, type SessionDescriptor } from '@clawket/agent-protocol';
-import { splitInner, type Access, type Ask, type Item, type Level, type Route } from '@clawket/inbox';
+import { resolveCronRunSessionKey, splitInner, type Access, type Ask, type Item, type Level, type Route } from '@clawket/inbox';
 
 import type { RosterConnectionGroup } from '../connection';
-import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
 import { runtimeSettingsStatus } from '../connection/runtime-settings-status';
 import type { Asks } from './asks';
 import { levelIn, type ItemTable } from './items';

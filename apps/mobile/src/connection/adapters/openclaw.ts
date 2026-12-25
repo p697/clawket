@@ -1,9 +1,20 @@
-import { stripOpenClawMediaDirectives } from '@clawket/inbox';
-import { reconcileOpenClawArtifactHistory } from './gateway-attachments';
+import {
+  inferOpenClawAgentId,
+  inferOpenClawSessionKind,
+  normalizeSessionUpdatedAt,
+  OpenClawActivityClock,
+  OpenClawHeartbeats,
+  readOpenClawSessionThinking,
+  reconcileOpenClawArtifactHistory,
+  resolveCronRunSessionKey,
+  resolveOpenClawActivityAt,
+  stripOpenClawMediaDirectives,
+  type OpenClawSessionMapOptions,
+  type OpenClawSessionThinking,
+} from '@clawket/inbox';
 import type { GatewayAdapterEvent } from './gateway-session-update';
 import type { AgentAdapter, SessionUpdate, SessionHistory } from '@clawket/agent-protocol';
 import { OpenClawAsks } from './openclaw-asks';
-import { OpenClawHeartbeats } from './openclaw-heartbeats';
 import { readRebuildingOpenClawHistory } from './openclaw-history-retry';
 import { OpenClawArtifactReader } from './openclaw-artifacts';
 import { requestLocalUsage } from '../../services/usage-time-zone';
@@ -54,15 +65,7 @@ import { buildModelCatalogPatch, buildModelCatalogState } from '../../utils/mode
 import { analyzeModelDeletion, buildDeleteModelConfig } from '../../utils/model-config-delete';
 import { buildAddModelPatch, buildModelCostPatch } from '../../utils/model-cost-config';
 import {
-  normalizeSessionUpdatedAt,
-  OpenClawActivityClock,
-  resolveOpenClawActivityAt,
-  type OpenClawSessionMapOptions,
-} from './gateway-activity';
-import {
   GatewayAdapterBase,
-  inferOpenClawAgentId,
-  inferOpenClawSessionKind,
   sessionTitle,
   toAdapterError,
   type GatewayAdapterOptions,
@@ -70,7 +73,7 @@ import {
   type GatewayHistoryPayload,
 } from './gateway-adapter';
 import { OPENCLAW_GATEWAY_PROTOCOL_PROFILE } from './gateway-profiles';
-import { extractCronDeliveries, resolveCronRunSessionKey } from './cron-run-content';
+import { extractCronDeliveries } from './cron-run-content';
 import { BRIDGE_REMOTE_UPDATE_CAPABILITY, BRIDGE_UPDATE_START_METHOD, type BridgeUpdateOperations } from '@clawket/agent-protocol';
 import { bridgeUpdateOperations } from './bridge-update';
 
@@ -509,7 +512,7 @@ export class OpenClawAdapter extends GatewayAdapterBase {
     const models = await this.gateway.listModels();
     let modelRef = '';
     let provider = '';
-    let thinking: SessionThinking = {};
+    let thinking: OpenClawSessionThinking = {};
     if (sessionKey) {
       const session = (await this.gateway.listSessions()).find((item) => item.key === sessionKey);
       modelRef = session?.model?.trim() ?? '';
@@ -535,7 +538,7 @@ export class OpenClawAdapter extends GatewayAdapterBase {
     const reference = model.includes('/') || !input.provider ? model : `${input.provider}/${model}`;
     if (!model) throw new AdapterError('server', 'A model is required');
     const scope = input.scope ?? 'global';
-    let thinking: SessionThinking = {};
+    let thinking: OpenClawSessionThinking = {};
     if (scope === 'session') {
       if (!input.sessionKey) throw new AdapterError('server', 'A session is required');
       // The result carries the new model's levels and the level the Gateway kept,
@@ -880,42 +883,6 @@ export class OpenClawAdapter extends GatewayAdapterBase {
     const result = await this.invoke(() => this.gateway.patchConfig(JSON.stringify(patch), view.hash!));
     if (!result.ok) throw new AdapterError('server', 'Gateway rejected the tool policy');
   }
-}
-
-type SessionThinking = Pick<ModelSelectionState, 'thinkingLevel' | 'thinkingLevels'>;
-
-/** Depth from none to the most, then `adaptive`, where the model decides each time. */
-const OPENCLAW_THINKING_ORDER: readonly ThinkingLevel[] = [
-  'off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'adaptive',
-];
-
-function readOpenClawThinkingId(value: unknown): ThinkingLevel | undefined {
-  const raw = typeof value === 'string'
-    ? value
-    : value && typeof value === 'object' ? (value as { id?: unknown }).id : undefined;
-  if (typeof raw !== 'string') return undefined;
-  const id = raw.trim().toLowerCase();
-  return OPENCLAW_THINKING_ORDER.find((level) => level === id);
-}
-
-/**
- * The thinking levels an OpenClaw session row or `sessions.patch` result reports
- * for the session's current model (2026.x Gateways): `thinkingLevels` objects,
- * else the `thinkingOptions` labels, in display order, plus the level in effect.
- * Unknown ids are dropped. Rows from older Gateways yield nothing, so their
- * sessions keep the static list and the `/think` command path.
- */
-export function readOpenClawSessionThinking(source: unknown): SessionThinking {
-  if (!source || typeof source !== 'object') return {};
-  const row = source as Record<string, unknown>;
-  const reported = Array.isArray(row.thinkingLevels) ? row.thinkingLevels
-    : Array.isArray(row.thinkingOptions) ? row.thinkingOptions : [];
-  const ids = new Set(reported.map(readOpenClawThinkingId));
-  const thinkingLevels = OPENCLAW_THINKING_ORDER.filter((level) => ids.has(level));
-  if (thinkingLevels.length === 0) return {};
-  // Session rows name the stored and effective levels; patch results name the effective one.
-  const thinkingLevel = readOpenClawThinkingId(row.effectiveThinkingLevel ?? row.thinkingLevel ?? row.thinkingDefault);
-  return { thinkingLevels, ...(thinkingLevel ? { thinkingLevel } : {}) };
 }
 
 export function mapOpenClawSession(

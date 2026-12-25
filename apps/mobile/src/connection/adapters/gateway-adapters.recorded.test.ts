@@ -1,3 +1,4 @@
+import { OpenClawActivityClock, readOpenClawSessionThinking, resolveOpenClawActivityAt } from '@clawket/inbox';
 import { usageTimeZone } from '../../services/usage-time-zone';
 import type { ConnectionRecord, SessionUpdate } from '@clawket/agent-protocol';
 import openClawFixture from '../../../../../tests/compat/fixtures/v1/bridge/openclaw-forwarding-v1.json';
@@ -11,14 +12,8 @@ import {
   legacyHermesMainSession,
   mapHermesSession,
 } from './hermes';
-import { OpenClawActivityClock, resolveOpenClawActivityAt } from './gateway-activity';
 import { SessionCatalogSupersededError } from './session-catalog';
-import {
-  mapOpenClawSession,
-  OPENCLAW_BRIDGE_CAPABILITY,
-  OpenClawAdapter,
-  readOpenClawSessionThinking,
-} from './openclaw';
+import { mapOpenClawSession, OPENCLAW_BRIDGE_CAPABILITY, OpenClawAdapter } from './openclaw';
 import { readConnectionRuntimeMetadata } from '../runtime-details';
 
 type GatewayEventName =
