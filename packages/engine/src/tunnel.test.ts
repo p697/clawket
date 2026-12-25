@@ -255,6 +255,18 @@ describe('a device', () => {
     expect([...hub.open.keys()].find((by) => by.id === id)?.name).toBe('Yours');
   });
 
+  it('that is here already goes on with the rights of a new code, and the owner sees them', async () => {
+    const { pair, phone, ask, host } = computer();
+    const first = await pair({ write: false, scope: [{ agent: 'codex' }] });
+    const { id } = first.hello.me;
+    for (const rights of [{ write: true, scope: 'all' }, { write: false, scope: [{ agent: 'claude-code' }] }]) {
+      const again = phone(read((await ask('invite', rights)).url), first.self);
+      await until(() => again.hello?.me.write === rights.write && first.hello.me.write === rights.write);
+      expect(host().devices).toMatchObject([{ id, ...rights }]);
+      again.close();
+    }
+  });
+
   it('asks for the rest, and only the owner can give it', async () => {
     const { pair, ask, told, tunnel } = computer();
     const phone = await pair({ scope: [{ agent: 'codex' }], write: false });

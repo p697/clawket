@@ -24,7 +24,7 @@ function world(who: Receiver | undefined) {
   };
   const gate = new Gate({ hub, link, who: () => now.who, send: (event) => got.push(event) });
   gate.open();
-  return { hub, got, now, gate, pending, last: () => got.at(-1), clear: () => got.splice(0) };
+  return { hub, got, now, gate, link, pending, last: () => got.at(-1), clear: () => got.splice(0) };
 }
 type Hello = ReturnType<typeof hello>;
 const PARAMS: Record<string, object> = { find: { text: 'x' }, fate: { nonces: ['codex:app', 'codex:secret'] }, forget: { nonce: 'n' }, list: { of: 'older' } };
@@ -327,6 +327,18 @@ describe('a right that changes', () => {
     expect(hub.log).toEqual(['attach w', 'front w true', 'view w codex:secret', 'close w', 'attach p', 'front p true', 'view p -']);
     gate.close();
     gate.open();
+    expect(hub.open.size).toBe(0);
+  });
+
+  it('leaves nothing at the hub when the hello was too much for the line and ended it', () => {
+    const { hub, link } = world(undefined);
+    const got: SourceEvent[] = [];
+    const slow: Gate = new Gate({ hub, link, who: () => WRITER, send: (event) => { got.push(event); slow.close(); } });
+    slow.front(true);
+    slow.view('codex:app');
+    slow.open();
+    expect(got.map(({ t }) => t)).toEqual(['hello']);
+    expect(hub.log).toEqual(['attach w', 'close w']);
     expect(hub.open.size).toBe(0);
   });
 });

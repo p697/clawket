@@ -71,7 +71,10 @@ export class Room {
   turn(on: boolean): void {
     this.isOn = on;
     this.replaced = [];
-    this.copied = false;
+    if (this.copied) {
+      this.copied = false;
+      this.options.changed();
+    }
     if (!on) this.drop();
     else if (!this.socket) {
       this.failures = 0;

@@ -251,6 +251,8 @@ describe('the computer in its room', () => {
     await quiet();
     expect(relay.sockets).toHaveLength(3);
     room.turn(true);
+    // Said at once: the relay may be out of reach by now, and then nothing else would take the reason back.
+    expect(changes.at(-1)).toBe('away');
     await until(() => room.isOk);
     expect(room.isCopied).toBe(false);
   });

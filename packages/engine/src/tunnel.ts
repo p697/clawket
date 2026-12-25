@@ -275,13 +275,16 @@ export class Tunnel {
       change();
     } finally {
       this.rightsChanged(id);
-      this.hostChanged();
     }
   }
 
-  /** Whatever the device holds may be more or less than it may see now, so it gets everything anew. The hub gets its name. */
+  /**
+   * Whatever the device holds may be more or less than it may see now, so it gets everything anew. The hub gets its
+   * name, the owner what the list of devices says now.
+   */
   private rightsChanged(id: string): void {
     for (const [gate, whose] of this.gates) if (whose === id) gate.open();
+    this.hostChanged();
   }
 
   private hostChanged(): void {

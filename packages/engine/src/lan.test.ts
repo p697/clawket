@@ -128,6 +128,27 @@ describe('the local listener', () => {
     await vi.waitFor(() => expect(closed()).toBe(2));
   });
 
+  it('lets go of a refused socket whose other side does not hang up', async () => {
+    const { port, doors } = await listener();
+    const held: Socket[] = [];
+    // As many as the server takes at once, refused by us and by the WebSocket library.
+    for (const reason of ['Origin: https://example.com', 'Sec-WebSocket-Protocol: ,']) {
+      for (let time = 0; time < 64; time += 1) {
+        const socket = connect({ port, host: '127.0.0.1', allowHalfOpen: true });
+        socket.on('error', () => {});
+        socket.write(`GET ${LINK_PATH} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${Buffer.alloc(16).toString('base64')}\r\n${reason}\r\n\r\n`);
+        held.push(socket);
+        expect((await once(socket, 'data')).toString()).toMatch(/^HTTP\/1\.1 404 /);
+      }
+      const app = dial(port);
+      expect(await outcome(app), reason).toBe('open');
+      app.close();
+    }
+    expect(doors).toHaveLength(2);
+    console.log(`lan: ${held.length} refused sockets held open, none of them takes a place`);
+    for (const socket of held) socket.destroy();
+  });
+
   it('has room for 6 sockets of one address and 32 in all, and for new ones when some end', async () => {
     let from = '192.168.1.1';
     // Behind `remoteAddress`, which cannot be replaced. This computer has only a few addresses of its own.

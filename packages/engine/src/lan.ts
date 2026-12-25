@@ -164,7 +164,9 @@ export function end(socket: WebSocket, patience = 2000): void {
   setTimeout(() => socket.terminate(), patience).unref();
 }
 
+/** After an upgrade the server no longer watches the socket, and the other side could keep its half open for ever. */
 function refuse(socket: Duplex): void {
+  socket.once('finish', () => socket.destroy());
   socket.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
 }
 

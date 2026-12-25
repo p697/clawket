@@ -97,6 +97,8 @@ export class Gate {
     if (!who || this.isClosed) return;
     let isCurrent = true;
     const attached = this.use.hub.attach(who, (event) => { if (isCurrent) this.heard(event); });
+    // A `hello` that is too much for a slow line ends it, and with it this gate, before the hub has returned.
+    if (this.isClosed) return attached.close();
     this.attached = {
       ask: (name, params) => attached.ask(name, params),
       bytes: (ref, part) => attached.bytes(ref, part),
