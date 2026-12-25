@@ -1,12 +1,12 @@
 import { basename } from 'node:path';
 import { Refused, type Command, type Conv, type Item, type Params, type Result, type SourceEvent } from '@clawket/inbox';
 import { afterEach, vi } from 'vitest';
+import type { Backend } from '../src/backend';
 import { Hub, type Attached, type HubOptions } from '../src/hub';
 import type { Viewer } from '../src/scope';
 import { Queue } from '../src/store/queue';
 import { Receipts } from '../src/store/receipts';
 import { State } from '../src/store/state';
-import type { FakeBackend } from './fake-backend';
 import { temporaryHome } from './home';
 
 export const OWNER: Viewer = { id: 'owner', name: 'This computer', owner: true, write: true, scope: 'all' };
@@ -73,7 +73,7 @@ afterEach(() => {
 
 export const nonce = (text: string): string => `nonce-${text.replace(/[^a-z0-9]/gi, '-')}`.padEnd(20, '-');
 
-export async function startHub(backends: FakeBackend[], more: Partial<HubOptions> & { home?: string; waits?: false } = {}): Promise<FakeHub> {
+export async function startHub(backends: Backend[], more: Partial<HubOptions> & { home?: string; waits?: false } = {}): Promise<FakeHub> {
   const { home = temporaryHome(), waits, ...options } = more;
   const state = new State(home);
   const receipts = new Receipts(home);
