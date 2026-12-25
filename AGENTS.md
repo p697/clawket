@@ -10,6 +10,7 @@ React Native `apps/mobile` is the supported client on iOS and Android. Native iO
 2. `docs/3.0/PROGRESS.md` is the shared progress log. Read its newest entries at the start of 3.x and 4.0 work, search it for the area you touch, and update it after every milestone.
 3. Record human-only work in the `HUMAN TODO` table of `docs/3.0/PROGRESS.md` and continue only independent, authorized work. Respect owner testing checkpoints and the Release Authorization Rule below. Do not expand scope beyond the spec.
 4. The v1 client protocol replay tests in `tests/compat/` are a deployment gate for Relay, Registry, and Bridge. Never deploy on a red run.
+5. 4.0 work follows `docs/4.0/unified-architecture.md`; its product decisions are in `docs/4.0/unified-client.md`.
 
 ## Working Principles
 
