@@ -1,4 +1,4 @@
-import { extractText } from './events';
+import { gatewayMessageText } from '@clawket/inbox';
 import { requiresConnectionAction } from '../recovery-window';
 import { OpenClawAdapter } from '../adapters/openclaw';
 import { GatewayProtocolClient } from './gateway-client';
@@ -103,28 +103,28 @@ class MockWebSocket {
 // Assign MockWebSocket to globalThis
 (globalThis as any).WebSocket = MockWebSocket;
 
-// ---- extractText tests ----
+// ---- gatewayMessageText tests ----
 
-describe('extractText', () => {
+describe('gatewayMessageText', () => {
   it('returns empty string for undefined message', () => {
-    expect(extractText(undefined)).toBe('');
+    expect(gatewayMessageText(undefined)).toBe('');
   });
 
   it('returns empty string for message with no content', () => {
-    expect(extractText({ role: 'assistant' })).toBe('');
+    expect(gatewayMessageText({ role: 'assistant' })).toBe('');
   });
 
   it('returns empty string for message with empty string content', () => {
-    expect(extractText({ role: 'assistant', content: '' })).toBe('');
+    expect(gatewayMessageText({ role: 'assistant', content: '' })).toBe('');
   });
 
   it('returns string content directly', () => {
-    expect(extractText({ role: 'assistant', content: 'hello world' })).toBe('hello world');
+    expect(gatewayMessageText({ role: 'assistant', content: 'hello world' })).toBe('hello world');
   });
 
   it('extracts text blocks from array content', () => {
     expect(
-      extractText({
+      gatewayMessageText({
         role: 'assistant',
         content: [
           { type: 'text', text: 'hello ' },
@@ -136,7 +136,7 @@ describe('extractText', () => {
 
   it('filters out non-text blocks (e.g. thinking)', () => {
     expect(
-      extractText({
+      gatewayMessageText({
         role: 'assistant',
         content: [
           { type: 'thinking', text: 'hmm' },
@@ -149,7 +149,7 @@ describe('extractText', () => {
 
   it('handles text blocks with missing text field', () => {
     expect(
-      extractText({
+      gatewayMessageText({
         role: 'assistant',
         content: [{ type: 'text' }, { type: 'text', text: 'ok' }],
       }),
@@ -158,7 +158,7 @@ describe('extractText', () => {
 
   it('returns empty string for array content with no text blocks', () => {
     expect(
-      extractText({
+      gatewayMessageText({
         role: 'assistant',
         content: [{ type: 'tool_use' }],
       }),
@@ -166,7 +166,7 @@ describe('extractText', () => {
   });
 
   it('works with message without role', () => {
-    expect(extractText({ content: 'no role' })).toBe('no role');
+    expect(gatewayMessageText({ content: 'no role' })).toBe('no role');
   });
 });
 
