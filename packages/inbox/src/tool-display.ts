@@ -3,7 +3,7 @@ type Translate = (key: string, options?: Record<string, unknown>) => string;
 /**
  * OpenClaw can record a call through its generic `tool_call` tool, naming the
  * real tool in `args.id` and passing its arguments in `args.args` (see
- * `cron-run-content.ts`). Names, icons and summaries read the real tool; the
+ * the phone's `cron-run-content.ts`). Names, icons and summaries read the real tool; the
  * detail sheet keeps the raw input.
  */
 export function unwrapToolCall(name: string, args?: string): { name: string; args?: string } {

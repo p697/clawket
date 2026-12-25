@@ -20,7 +20,7 @@ import { Prose } from './elements';
 import { shortTime, shortDay } from './inbox';
 import { PacedBubble, type StreamSeed } from './stream';
 import { startsWithHeading } from '../../mobile/src/chat/streamMarkdown';
-import { THREAD_TIME_GAP_MS, formatThreadTimestamp } from '../../mobile/src/screens/Thread/timestamps';
+import { THREAD_TIME_GAP_MS, formatThreadTimestamp } from '@clawket/inbox';
 import { QUOTE_PREVIEW_LINES, quotedMessage, quoteSearchTerms } from '../../mobile/src/chat/messageQuote';
 import { t, unconfirmedSendLabel } from './copy';
 import { timeLineBefore, type TimeCursor } from './rhythm';

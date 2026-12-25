@@ -12,7 +12,7 @@ import {
 import { X, Copy, Check } from 'lucide-react';
 import Markdown from 'react-markdown';
 import { literalMatches } from '../../mobile/src/chat/text-matches';
-import { withoutAppDirectives } from './directives';
+import { stripAppDirectives } from '@clawket/inbox';
 import { markdownPlugins } from './markdown-plugins';
 import { MessageTable } from './message-table';
 
@@ -199,7 +199,7 @@ export const Prose = memo(function Prose({ text, match }: { text: string; match?
         }),
       }}
     >
-      {withoutAppDirectives(text)}
+      {stripAppDirectives(text)}
     </Markdown>
   );
 });

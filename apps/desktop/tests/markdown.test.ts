@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import addressCases from '../../../tests/markdown/address-cases.json';
 import emphasisCases from '../../../tests/markdown/emphasis-cases.json';
 import { streamMarkdown } from '../../mobile/src/chat/streamMarkdown';
-import { withoutAppDirectives } from '../src/directives';
 import { Prose } from '../src/elements';
 import { tablePage, tableWindow } from '../src/message-table';
 import { PacedBubble } from '../src/stream';
@@ -160,26 +159,6 @@ describe('Prose', () => {
 
   it('hides Codex app directives', () => {
     expect(html('::browser-complete{title="Verified"}\n\n完成')).toBe('<p>完成</p>');
-  });
-});
-
-describe('withoutAppDirectives', () => {
-  it('drops whole-line directives, including an unfinished streaming tail', () => {
-    expect(withoutAppDirectives('::browser-complete{title="Verified desktop onboarding screen"}')).toBe('');
-    expect(withoutAppDirectives('完成\n\n::git-commit{cwd="/repo"}\n')).toBe('完成');
-    expect(withoutAppDirectives('完成\r\n::code-comment[note]{file="a.ts"}\r\n')).toBe('完成');
-    expect(withoutAppDirectives('正在核对\n\n::browser-complete{title="Veri')).toBe('正在核对');
-    expect(withoutAppDirectives('::')).toBe('');
-  });
-
-  it('keeps directive-like text in code fences, inline and mid-text', () => {
-    const fenced = '```css\n::before{content:""}\n```';
-    expect(withoutAppDirectives(fenced)).toBe(fenced);
-    const tilde = '~~~~\n::a{}\n~~~\n::b{}\n~~~~';
-    expect(withoutAppDirectives(tilde)).toBe(tilde);
-    expect(withoutAppDirectives('use `::after{}` here')).toBe('use `::after{}` here');
-    expect(withoutAppDirectives('std::vector{1}')).toBe('std::vector{1}');
-    expect(withoutAppDirectives('::Note{x}\nmore')).toBe('::Note{x}\nmore');
   });
 });
 

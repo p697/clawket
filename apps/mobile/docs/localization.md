@@ -62,7 +62,7 @@ Do not touch `supported-locales.js`, `app.json` or `plugins/with-locales.js` for
 - interpolation tokens that differ from the English value;
 - a non-English catalog whose values are more than 40% identical to English (an untranslated placeholder; real locales stay near 10%);
 - a source `t()` call whose literal key is absent from every namespace its lexical `useTranslation` binding declares;
-- a catalog key no source file references (run `npm run i18n:prune:write` to delete such keys);
+- a catalog key no source file of the phone or of `packages/inbox` references (run `npm run i18n:prune:write` to delete such keys);
 - a dynamic `t(expression)` call that is not registered in `DYNAMIC_KEY_ORIGINS` inside the script, or a registry entry whose call site or literal key table no longer exists;
 - `app.json` locale registration drifting from the shared list.
 

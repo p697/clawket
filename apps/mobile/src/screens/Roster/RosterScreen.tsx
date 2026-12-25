@@ -72,7 +72,7 @@ import {
   relativeTime,
   type RelativeTimeTranslator,
 } from '../../utils/chat-message';
-import { formatThreadClockTime, localDayNumber } from '../Thread/timestamps';
+import { formatThreadClockTime, localDayNumber } from '@clawket/inbox';
 import { NewChatSheet, chatTargets } from './NewChatSheet';
 import { buildButler } from './butler';
 import { buildInbox, inboxAgents, inboxSources, scopeInbox, type InboxTab } from './inbox';
