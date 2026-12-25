@@ -88,6 +88,14 @@ export interface Evidence {
   to: 'sent' | 'steered' | 'official';
 }
 
+/** Messages that hold the words of a search. */
+export interface Finds {
+  /** `id`: that of the message, as `page` gives it. `text`: the words around. */
+  hits: { session: string; id: string; text: string; at: number; mine: boolean }[];
+  /** There may be more: not everything was searched, or there were too many. */
+  partial?: true;
+}
+
 type Update<T extends SessionUpdate['type']> = Extract<SessionUpdate, { type: T }>;
 /** A run, as the services of `bridge-runtime` tell it, with a few words more. */
 export type RunUpdate =
@@ -153,6 +161,10 @@ export interface Backend {
   evidence(nonce: string, session?: string): Promise<Evidence | undefined>;
   /** Files only. */
   skills?(at: { session?: string; folder?: string }): Promise<Skill[]>;
+  /** Searches these conversations with an index that the Agent has of its own. */
+  find?(query: string, sessions: readonly string[]): Promise<Finds>;
+  /** What the `artifactId` of an attachment in `page` stands for. Undefined when it is gone or too large. */
+  file?(session: string, id: string): Promise<Attachment | undefined>;
   /** The only folders where a conversation can start. */
   folders?(): string[];
   readonly browser?: ReadOptions['browser'];
@@ -185,6 +197,8 @@ export interface Backend {
   choose?(session: string, choice: Choice): Promise<void>;
   permissions?(session: string, mode?: string): Promise<Modes>;
   rename?(session: string, title: string): Promise<void>;
+  /** Begins anew under the same name, and ends a run there. `page` goes on into what was before, where it can. */
+  reset?(session: string): Promise<void>;
   official?(session: string): Promise<{ app: Text }>;
   /** Not for an account that must not be asked for it. */
   quota?(): Promise<Quota[]>;
