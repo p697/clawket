@@ -3678,10 +3678,15 @@ export function useChatController({
       setStaticThinkPickerVisible(false);
 
       if (selectNativeThinkingLevel(level)) return;
+      const commandText = `/think ${level}`;
+      // Nothing was changed, so neither the sheet nor the draft may say otherwise.
+      if (commandRoute(commandText) !== 'command') {
+        setSendFailure(t('This Agent does not support {{command}}.', { command: '/think' }));
+        return;
+      }
       const effectiveLevel = level === "off" ? null : level;
       history.setThinkingLevel(effectiveLevel);
 
-      const commandText = `/think ${level}`;
       if (connectionState !== "ready" || !history.sessionKey) {
         setInput(commandText);
         return;
@@ -3692,7 +3697,7 @@ export function useChatController({
         }
       });
     },
-    [connectionState, history, selectNativeThinkingLevel, submitMessageWithConnectionCheck],
+    [commandRoute, connectionState, history, selectNativeThinkingLevel, setSendFailure, submitMessageWithConnectionCheck, t],
   );
 
   const openSession = useCallback(

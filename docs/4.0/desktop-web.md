@@ -302,13 +302,14 @@ Codex 的入队回执仅归属接收请求的原连接和对话。手机把排�
 
 ### 只发出用户看过的内容
 
-别处送来的文字只放进输入框。点开 `clawket://agent` 链接会打开对应的对话，把链接里的文字接在原有草稿后面，由用户自己按发送。规则和系统分享相同：不覆盖草稿，同一段文字不重复添加。链接里看不见的字符、改变阅读顺序的控制符和大段空行会先去掉。
+别处送来的文字只放进输入框。点开 `clawket://agent` 链接会打开对应的对话，把链接里的文字接在原有草稿后面，由用户自己按发送。规则和系统分享相同：不覆盖草稿，同一段文字不重复添加。链接里看不见的字符、改变阅读顺序的控制符和大段空行会先去掉。表情的样式符和阿拉伯文、印度系文字用的连接符会影响显示，每处只保留一个。
 
 `/think`、`/fast` 这类命令按 Agent 的能力处理，三端共用[同一张表](../../packages/agent-protocol/src/slash-commands.ts)：
 
-- Agent 自己认识的命令照常发送。OpenClaw 支持完整命令，Hermes 认识 `/model`、`/think`、`/reasoning` 和 `/fast`，Claude Code 认识 `/compact`、`/context` 和 `/usage`。
+- Agent 自己认识的命令照常发送。OpenClaw 支持完整命令，Hermes 认识 `/model`、`/think`、`/reasoning` 和 `/fast`，其中只有 `/fast` 可以写成 `/fast:on`，Claude Code 认识 `/compact`、`/context` 和 `/usage`。
 - Agent 不认识、但界面里有同样设置的，手机打开模型设置，不发送。
 - 都没有的，提示「这个 Agent 不支持 /think。」，文字留在输入框。
+- Pi 和 DeepSeek Harness 在模型设置里选的思考强度从下一条消息起生效，不另发消息，草稿不变。
 - Claude Code、Pi 和 DeepSeek Harness 可以在电脑上自定义命令，Clawket 不知道它们的名字，所以模型和思考类设置以外的命令照常发送。
 - 路径、普通文字和 Clawket 不认识的命令照常发送。
 

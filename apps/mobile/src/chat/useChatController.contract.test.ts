@@ -1647,11 +1647,36 @@ describe('useChatController contract', () => {
       expect(controller().sendFailure).toBe(refusal);
     });
 
-    it('refuses a thinking level written as a command when there is no native operation', async () => {
-      const { adapter, controller } = mount('codex');
-      await act(async () => { controller().onSelectStaticThinkLevel('high'); await Promise.resolve(); });
+    it.each(['pi', 'codex', 'deepseek-harness'] as const)('changes nothing on %s when a thinking level can only be written as a command', async (backend) => {
+      const { adapter, type, controller } = mount(backend);
+      await type('My long unsent draft');
+      historyMock.setThinkingLevel.mockClear();
+      await act(async () => { controller().onSelectStaticThinkLevel('high'); await Promise.resolve(); await Promise.resolve(); });
+      expect(modelPickerHookMock.selectNativeThinkingLevel).toHaveBeenLastCalledWith('high');
       expect(adapter.prompt).not.toHaveBeenCalled();
+      expect(controller().input).toBe('My long unsent draft');
+      expect(historyMock.setThinkingLevel).not.toHaveBeenCalled();
       expect(controller().sendFailure).toBe(refusal);
+    });
+
+    it.each(['openclaw', 'hermes'] as const)('still writes the thinking level to %s as its command, beside the draft', async (backend) => {
+      const { adapter, type, controller } = mount(backend);
+      await type('My long unsent draft');
+      historyMock.setThinkingLevel.mockClear();
+      await act(async () => { controller().onSelectStaticThinkLevel('high'); await Promise.resolve(); await Promise.resolve(); });
+      expect(adapter.prompt).toHaveBeenCalledWith('agent:main:main', expect.objectContaining({ text: '/think high' }));
+      expect(historyMock.setThinkingLevel).toHaveBeenCalledWith('high');
+      expect(controller().sendFailure).toBeNull();
+      expect(controller().input).toBe('My long unsent draft');
+    });
+
+    it('opens the setting of Hermes for the colon spelling its Bridge does not read', async () => {
+      const { adapter, send } = mount('hermes');
+      await send('/think:high');
+      expect(modelPickerHookMock.openModelPicker).toHaveBeenCalledTimes(1);
+      expect(adapter.prompt).not.toHaveBeenCalled();
+      await send('/fast:on');
+      expect(adapter.prompt).toHaveBeenCalledWith('agent:main:main', expect.objectContaining({ text: '/fast:on' }));
     });
   });
 
