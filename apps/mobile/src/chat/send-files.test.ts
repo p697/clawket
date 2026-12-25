@@ -15,7 +15,7 @@ import {
   type QueuedMessage,
 } from './messageQueue';
 import { getSendFiles } from './send-files';
-import { beginSend, clearSends, closeSend, settleSend, unsureSends, withdrawSend } from './send-ledger';
+import { beginSend, clearSends, closeSend, sendRecord, settleSend, unsureSends, withdrawSend } from './send-ledger';
 
 const SCOPE = messageQueueScopeKey('connection-a', 'agent:main:main');
 const OTHER = messageQueueScopeKey('connection-b', 'agent:main:main');
@@ -56,6 +56,21 @@ describe('a queue after a restart', () => {
     expect(queue().held).toBe(true);
     expect(getMessageQueueStore().update(SCOPE, state => promoteQueuedMessage(state, 'usr_two')).held).toBe(false);
     expect(nextDeliverableMessage(queue())?.nonce).toBe('nonce-two');
+  });
+
+  it('comes back with the skill, the reason it was held for and what it replaces', () => {
+    const disk = new MemorySendDisk();
+    startOn(disk);
+    const extra = { skill: 'review', held: { say: 'route.gone' as const }, replaces: ['nonce-x'] };
+    getMessageQueueStore().update(SCOPE, state => (
+      { ...state, items: [{ ...message('a'), ...extra }, { ...message('b'), held: true }] }));
+    // What is not a reason of ours is none.
+    const [[source, text]] = [...disk.texts];
+    expect(text).toContain('"held":true');
+    disk.texts.set(source, text.replace('"held":true', '"held":"soon"'));
+    startOn(disk);
+    expect(queue().items[0]).toMatchObject(extra);
+    expect(queue().items[1]!.held).toBeUndefined();
   });
 
   it('keeps every message up to the limit and still refuses the one after it', () => {
@@ -346,6 +361,19 @@ describe('what the ledger forgets', () => {
     // Its text is gone, not the fact that it was sent once.
     expect(beginSend(SCOPE, message('0'))).toBe(false);
   });
+});
+
+it('makes a settled message unsure again, with its text, and tells of any message by its connection', () => {
+  const disk = new MemorySendDisk();
+  startOn(disk);
+  expect(beginSend(SCOPE, message('a'))).toBe(true);
+  settleSend(SCOPE, 'nonce-a', 'official');
+  expect(sendRecord('connection-a', 'nonce-a')).toMatchObject({ state: 'done', to: 'official' });
+  settleSend(SCOPE, 'nonce-a', 'unsure', message('a'));
+  expect(unsure()).toEqual(['Text a']);
+  startOn(disk);
+  expect(unsure()).toEqual(['Text a']);
+  expect(sendRecord('connection-b', 'nonce-a')).toBeUndefined();
 });
 
 it('makes nonces OpenClaw recognizes in its echo', () => {

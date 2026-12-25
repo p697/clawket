@@ -97,3 +97,33 @@ it('reports authenticated Bridge-version evidence and replaces it after reconnec
   adapter.disconnect(); const next = adapter.connect(); sockets.at(-1)!.open(); expect(adapter.getConnectionRuntimeMetadata().bridgeVersion).toBeUndefined();
   reply(sockets.at(-1)!, '3.1.11'); await next; expect(adapter.getConnectionRuntimeMetadata().bridgeVersion).toBe('3.1.11');
 });
+
+it('says whether a reply is being written only after asking, and again over every new connection', async () => {
+  let running = false;
+  const asked: unknown[] = [];
+  const serve = (socket: Socket) => {
+    const { send } = socket;
+    socket.send = (data) => {
+      send.call(socket, data);
+      const { id, method, params } = JSON.parse(String(data));
+      if (method === 'chat.history') asked.push(params);
+      const payload = method === 'chat.history' ? { key: 'main', messages: [], hasActiveRun: running } : { backend: 'local-model', model: 'test', vision: false };
+      void Promise.resolve().then(() => socket.onmessage?.({ data: JSON.stringify({ type: 'res', id, ok: true, payload }) }));
+    };
+    socket.open();
+  };
+  const tell = (type: string) => sockets.at(-1)!.onmessage?.({ data: JSON.stringify({ type: 'event', event: 'local-model.update', payload: { type, sessionKey: 'main', runId: 'run-1' } }) });
+  const active = async () => (await adapter.listSessions())[0]!.hasActiveRun;
+  const first = adapter.connect(); serve(sockets[0]!); await first;
+  expect(await active()).toBe(false);
+  tell('run_started');
+  expect(await active()).toBe(true);
+  running = true;
+  // The phone changes its network while the reply is written.
+  adapter.disconnect(); const second = adapter.connect(); serve(sockets.at(-1)!); await second;
+  expect(await active()).toBe(true);
+  tell('run_finished');
+  expect(await active()).toBe(false);
+  // Without its messages, which can hold pictures.
+  expect(asked).toEqual([{ cursor: '0' }, { cursor: '0' }]);
+});

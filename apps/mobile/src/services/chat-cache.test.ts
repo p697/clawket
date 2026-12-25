@@ -1261,3 +1261,21 @@ it('confirmed Reset deletes every old cache generation after an in-flight write 
   expect(store['clawket.conversation-archives.v1']).toBe(savedBytes);
   expect((await ConversationArchives.list()).some(entry => entry.id === saved.id)).toBe(true);
 });
+
+it('drops an unsure message from every generation of its conversation, and nothing that arrived', async () => {
+  const scope = { gatewayConfigId: 'let-go', agentId: 'main', sessionKey: 'one' };
+  const unsure = makeMsg({ id: 'usr_1', sendUncertain: true, idempotencyKey: 'nonce-1' });
+  const arrived = makeMsg({ id: 'usr_2', idempotencyKey: 'nonce-2' });
+  const other = makeMsg({ id: 'usr_3', sendUncertain: true, idempotencyKey: 'nonce-3' });
+  await ChatCacheService.saveMessages({ ...scope, sessionId: 'first' }, [unsure]);
+  await ChatCacheService.saveMessages({ ...scope, sessionId: 'second' }, [arrived, unsure, other]);
+  await ChatCacheService.saveMessages({ ...scope, sessionKey: 'two' }, [unsure]);
+  for (const nonce of ['nonce-1', 'nonce-2']) {
+    await ChatCacheService.dropUncertainMessage(scope.gatewayConfigId, scope.agentId, scope.sessionKey, nonce);
+  }
+  const ids = async (sessionKey: string) => (
+    await ChatCacheService.getMessages(scope.gatewayConfigId, scope.agentId, sessionKey)).map(({ id }) => id);
+  expect(await ids('one')).toEqual(['usr_2', 'usr_3']);
+  expect(await ids('two')).toEqual(['usr_1']);
+  expect(await ChatCacheService.getSessionLineage(scope.gatewayConfigId, scope.agentId, scope.sessionKey)).toHaveLength(1);
+});
