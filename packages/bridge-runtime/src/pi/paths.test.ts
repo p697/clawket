@@ -13,6 +13,7 @@ it('discovers native session locations with Pi precedence, including project-loc
     writeFileSync(join(root, '.pi/settings.json'), JSON.stringify({ sessionDir: 'project-history' }));
     expect(nativePiDirectory(root, agent, undefined, {})).toBe(join(root, 'project-history'));
     expect(nativePiDirectory(root, agent, undefined, { PI_CODING_AGENT_SESSION_DIR: 'env-history' })).toBe(join(root, 'env-history'));
+    expect(nativePiDirectory(root, agent, undefined, { PI_CODING_AGENT_SESSION_DIR: '' })).toBe(join(root, 'project-history'));
     expect(nativePiDirectory(root, agent, 'explicit', { PI_CODING_AGENT_SESSION_DIR: 'env-history' })).toBe(join(root, 'explicit'));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

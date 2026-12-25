@@ -39,6 +39,9 @@ Read the matching file before changing an area, and record new detail there.
 | `src/hermes/stream-mapping.ts` | Image input, `/v1/runs` streaming, protocol events, and active-run cancellation |
 | `src/hermes/python-runner.ts` | Hermes Python resolution and isolated subprocess execution |
 | `src/hermes/gateway-process.ts` | Clawket-managed gateway spawn and its ownership evidence |
+| `src/hermes/gateway-start.ts` | Waiting for a started gateway, and starting one for the 4.0 engine |
+| `src/hermes/api-key.ts` | API key of a managed gateway |
+| `src/pi/catalog.ts` | Native Pi sessions of every project, for the 4.0 engine |
 | `src/hermes/relay.ts` | Hermes Relay transport, probes, reconnect, and runtime health |
 | `src/hermes/internal.ts` | Hermes-only constants, normalizers, and module composition helpers |
 
