@@ -1,5 +1,5 @@
 import type { Capabilities, ConnectionDescriptor, SessionUpdate } from '@clawket/agent-protocol';
-import { failureOf, formatPreviewLine, isSilentReplyText, type Access, type Item, type ItemAction, type Text } from '@clawket/inbox';
+import { failureOf, formatPreviewLine, isSilentReplyText, type Access, type Item, type ItemAction, type Say, type Text } from '@clawket/inbox';
 
 import { getMessageQueueStore, messageQueueScopeKey } from '../chat/messageQueue';
 import type { RosterConnectionGroup } from '../connection';
@@ -102,6 +102,11 @@ export class Listing {
   started(session: string): void {
     this.outcomes.started(session);
     this.troubles.delete(session);
+  }
+
+  /** A message that waited could not go. */
+  unsent(session: string, why: Say): void {
+    this.outcomes.unsent(session, this.deps.now(), why);
   }
 
   /** Why the run may be about to fail. Not every backend names the run, and not every one repeats it at the end. */

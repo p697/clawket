@@ -35,6 +35,8 @@ export interface ConversationDeps {
   generation: () => number | null;
   /** Every read may start the Agent's program, so only the user's opening, a gap and the end of a run are worth one. */
   sparing: boolean;
+  /** The backend told it, asked at `askedAt`. It may know what became of a message. */
+  told: (page: SessionHistory, askedAt: number) => void;
   /** Something else is to be shown. */
   changed: () => void;
 }
@@ -180,7 +182,8 @@ export class Conversation {
 
   /** The backend told its history without being asked. */
   hear(history: SessionHistory): void {
-    if (this.transcript.hear(history)) this.accepted(history, this.deps.now());
+    // Nobody asked, so it can be older than what was sent a moment ago.
+    if (this.transcript.hear(history)) this.accepted(history, this.deps.now(), Number.NEGATIVE_INFINITY);
     else this.trail();
   }
 
@@ -230,7 +233,7 @@ export class Conversation {
     };
   }
 
-  private accepted(page: SessionHistory, askedAt: number): void {
+  private accepted(page: SessionHistory, askedAt: number, knownAt = askedAt): void {
     const { live } = this.deps;
     // What a run said since it was asked is newer than what the history says about it.
     if (page.hasActiveRun) {
@@ -242,6 +245,7 @@ export class Conversation {
     this.watch();
     void this.restore();
     if (!page.hasActiveRun) void this.transcript.save().catch(() => undefined);
+    this.deps.told(page, knownAt);
     this.deps.changed();
   }
 

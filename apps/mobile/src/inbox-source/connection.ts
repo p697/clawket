@@ -10,7 +10,7 @@ import { hasAssistants } from './ids';
 
 export type SourceCoordinator = Pick<
   ConnectionCoordinator,
-  'fingerprintOf' | 'generationOf' | 'getAdapter' | 'getSnapshot' | 'observe' | 'readerOf' | 'standingOf'
+  'fingerprintOf' | 'generationOf' | 'getAdapter' | 'getSnapshot' | 'markPromptSucceeded' | 'observe' | 'readerOf' | 'standingOf'
 >;
 
 /** As many conversations as OpenClaw and Hermes are asked for. No other backend stops earlier. */

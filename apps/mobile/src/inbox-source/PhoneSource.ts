@@ -19,6 +19,7 @@ import { Asks } from './asks';
 import { SavedConnection, type SourceCoordinator } from './connection';
 import { contain } from './contain';
 import { Conversations } from './conversations';
+import { whyDown } from './down';
 import { actionsOf, hostOf, meOf } from './host';
 import { sourceIdOf } from './ids';
 import { ListFeed } from './list';
@@ -26,6 +27,8 @@ import { Listing } from './listing';
 import { LiveRuns } from './live';
 import type { Judge } from './outcomes';
 import { Pace } from './pace';
+import { Rows } from './rows';
+import { Writing, type WriteTools } from './writing';
 
 const LIST_EVERY_MS = 250;
 
@@ -44,6 +47,7 @@ export interface SourceDeps {
   look: (on: boolean, by: 'user' | 'page') => void;
   /** Reads the last reply of a conversation. Without it a finished conversation is only read or unread. */
   judge?: Judge;
+  writing: WriteTools;
 }
 
 /** What a row shows of a run, which is less than the conversation does. */
@@ -69,15 +73,10 @@ export class PhoneSource implements Source {
   private readonly live: LiveRuns;
   private readonly listing: Listing;
   private readonly conversations: Conversations;
+  private readonly writing: Writing;
   private readonly pairRequests = new Set<string>();
   private readonly pace: Pace;
-  private readonly handlers: Handlers = {
-    list: async ({ of, cursor }) => {
-      if (of !== 'older') throw new Refused({ say: 'error.unsupported' });
-      return { ...this.feed.older(cursor), asOf: this.asOf() };
-    },
-    conv: (params) => this.conversations.conv(params),
-  };
+  private readonly handlers: Handlers;
 
   private fingerprint?: string;
   private unobserve?: () => void;
@@ -112,28 +111,52 @@ export class PhoneSource implements Source {
     const access = () => this.deps.around().access;
     this.live = new LiveRuns(this.agent, now);
     this.asks = new Asks({ reader: () => deps.coordinator.readerOf(saved.id), group, now, changed: () => this.asked() });
-    const shared = { source: this.id, now, group, capabilities, access, agentName: () => saved.agentName, asks: this.asks, live: this.live };
+    const up = () => this.generation !== null;
+    const inUse = () => saved.inUse;
+    const shared = { connectionId: saved.id, now, up, group, capabilities, access, inUse, agentName: () => saved.agentName, asks: this.asks, live: this.live };
     this.listing = new Listing({
       ...shared,
+      source: this.id,
       connection,
       judge: deps.judge,
       may: (offered) => actionsOf(offered, this.commands()),
       running: () => saved.running,
       changed: () => this.touched(),
     });
+    const rows = new Rows({ ...shared, source: this.id, rows: () => this.rows(), taken: (session) => this.writing.taken.has(session) });
+    this.writing = new Writing({
+      ...shared,
+      ...deps.writing,
+      backend: this.agent,
+      rows,
+      conversations: () => this.conversations,
+      failed: (session, why) => {
+        this.listing.unsent(session, why);
+        this.touched();
+      },
+      emit: (event) => this.emit(event),
+    });
     this.conversations = new Conversations({
       ...shared,
-      connectionId: saved.id,
       backend: this.agent,
       asOf: () => this.asOf(),
-      up: () => this.generation !== null,
       blocked: () => this.blocked,
-      rows: () => this.rows(),
-      inUse: () => saved.inUse,
+      table: rows,
+      accepted: this.writing.accepted,
+      isReceived: (nonce) => this.writing.isReceived(nonce),
+      heard: (session, messages, page, askedAt) => this.writing.told(session, messages, page, askedAt),
       generation: () => saved.generation,
       look: deps.look,
       emit: (event) => this.emit(event),
     });
+    this.handlers = {
+      list: async ({ of, cursor }) => {
+        if (of !== 'older') throw new Refused({ say: 'error.unsupported' });
+        return { ...this.feed.older(cursor), asOf: this.asOf() };
+      },
+      conv: (params) => this.conversations.conv(params),
+      ...this.writing.handlers,
+    };
     this.pace = new Pace(LIST_EVERY_MS, deps.now, () => contain(() => this.publish()));
   }
 
@@ -145,10 +168,12 @@ export class PhoneSource implements Source {
   start(): void {
     if (this.unobserve) return;
     this.unobserve = this.deps.coordinator.observe(this.connection.id, (event) => contain(() => this.observed(event)));
-    this.unqueue = getMessageQueueStore().subscribe(() => {
+    this.unqueue = getMessageQueueStore().subscribe(() => contain(() => {
       this.touched();
       this.conversations.tell();
-    });
+      this.writing.look();
+    }));
+    this.writing.start();
     this.downSince = this.deps.now();
     this.sync();
     void this.load();
@@ -160,6 +185,7 @@ export class PhoneSource implements Source {
     this.unobserve = undefined;
     this.pace.cancel();
     this.conversations.stop();
+    this.writing.stop();
     this.asks.clear();
     this.live.clear();
     clearTimeout(this.timer);
@@ -213,6 +239,7 @@ export class PhoneSource implements Source {
       if (generation === this.generation) {
         this.asks.follow();
         this.conversations.follow();
+        this.writing.look();
         this.pace.ask();
       } else if (this.listing.since !== undefined) this.rise(generation);
       return;
@@ -233,6 +260,7 @@ export class PhoneSource implements Source {
     this.emit({ t: 'up', way: transportKind === 'relay' || transportKind === 'cloudflare' ? 'far' : 'near' });
     this.greet(true);
     this.conversations.connected(gap);
+    this.writing.look();
   }
 
   private fall(standing: ConnectionStanding, generation: number | null): void {
@@ -245,7 +273,12 @@ export class PhoneSource implements Source {
     this.hear(null);
     this.asks.clear();
     const left = this.downSince + CONNECTION_RECOVERY_GRACE_MS - now();
-    const why = this.whyDown(standing, generation, left > 0);
+    const why = whyDown(standing, {
+      early: left > 0,
+      isOld: this.connection.descriptor.bridgeOutdated === true,
+      online: this.deps.around().online,
+      isOpen: generation !== null,
+    });
     clearTimeout(this.timer);
     if (why === 'starting') this.timer = setTimeout(() => this.sync(), left);
     // Saved rows first, so that the page has something to draw them from.
@@ -258,23 +291,6 @@ export class PhoneSource implements Source {
       this.emit({ t: 'down', why });
     }
     if (this.greeted) this.pace.ask();
-  }
-
-  private whyDown(standing: ConnectionStanding, generation: number | null, early: boolean): DownWhy {
-    switch (standing) {
-      case 'removed':
-      case 'paused':
-        return standing;
-      case 'needs-user':
-        return 'needs-you';
-      case 'locked':
-        return 'unwatched';
-      default:
-    }
-    if (early) return 'starting';
-    if (this.connection.descriptor.bridgeOutdated) return 'old-computer';
-    if (!this.deps.around().online) return 'net';
-    return generation === null && standing === 'open' ? 'unwatched' : 'away';
   }
 
   private emit(event: SourceEvent): void {
@@ -360,7 +376,10 @@ export class PhoneSource implements Source {
 
   private asked(): void {
     this.touched();
-    contain(() => this.conversations.follow());
+    contain(() => {
+      this.conversations.follow();
+      this.writing.look();
+    });
   }
 
   /** What still runs over a new socket nobody knows, until something is heard of it or the history says so. */
@@ -368,6 +387,7 @@ export class PhoneSource implements Source {
     if (generation === this.heardOn) return;
     this.heardOn = generation;
     this.live.clear();
+    this.writing.taken.gap();
   }
 
   private observed({ generation, update }: ObservedUpdate): void {
@@ -391,7 +411,9 @@ export class PhoneSource implements Source {
     if (update.type === 'run_started') this.listing.started(session);
     const verdict = update.type === 'run_finished' ? this.listing.finished(session, update, streamed) : undefined;
     this.stale ||= LASTING.has(update.type);
+    this.writing.hear(session, update);
     this.conversations.observe(session, update);
+    if (update.type === 'run_finished') this.writing.finished(session, update);
     if (LASTING.has(update.type)) this.conversations.follow();
     if (verdict) this.conversations.done(session, verdict.state, verdict.line);
   }

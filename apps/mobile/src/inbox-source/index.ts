@@ -5,16 +5,23 @@ import { SourceBroker, type BrokerCoordinator } from './broker';
 import type { SourceCoordinator } from './connection';
 import type { Judge } from './outcomes';
 import { PhoneSource, type Around } from './PhoneSource';
+import type { SendTools } from './post';
+import type { SendReport } from './report';
 
 export { accessOf, type AccessInputs } from './access';
 export { sourceIdOf } from './ids';
 export type { PhoneSource } from './PhoneSource';
+export type { SendTools } from './post';
+export type { SendReport } from './report';
 
 export type SourcesCoordinator = SourceCoordinator & BrokerCoordinator;
 
 export interface SourcesOptions {
   now?: () => number;
   judge?: Judge;
+  /** Makes attachments ready to be sent. */
+  send?: SendTools;
+  report?: SendReport;
 }
 
 const UNKNOWN: Access = { loading: true, full: false, canAdd: false, rules: [] };
@@ -86,6 +93,7 @@ export class PhoneSources {
       look: (on, by) => this.look(connection.id, on, by),
       now: this.options.now ?? Date.now,
       judge: this.options.judge,
+      writing: { broker: this.broker, coordinator: this.coordinator, send: this.options.send, report: this.options.report },
     });
   }
 

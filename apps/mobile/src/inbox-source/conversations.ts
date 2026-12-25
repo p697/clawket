@@ -1,51 +1,44 @@
-import { sessionActivityAt, type BackendKind, type Capabilities, type SessionDescriptor, type SessionUpdate } from '@clawket/agent-protocol';
+import type { BackendKind, Capabilities, ChatMessage, SessionHistory, SessionUpdate } from '@clawket/agent-protocol';
 import {
   Refused,
-  splitInner,
   toTurns,
-  type Access,
   type Conv,
-  type Item,
   type Level,
   type Live,
-  type Route,
   type SourceEvent,
   type Text,
   type Turn,
 } from '@clawket/inbox';
 
 import { takesMessage } from '../chat/inbox-rows';
-import type { RosterConnectionGroup } from '../connection';
-import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
-import { runtimeSettingsStatus } from '../connection/runtime-settings-status';
+import { ChatCacheService } from '../services/chat-cache';
+import type { Accepted } from './accepted';
 import type { Asks } from './asks';
 import { lastTwo, waitingIn } from './conv-parts';
 import { Conversation, type InUse } from './conversation';
-import { levelIn, type ItemTable } from './items';
 import type { LiveRuns } from './live';
 import { Pace } from './pace';
-import { routeFor } from './route';
-import { Transcript, type CacheScope } from './transcript';
+import type { Row, Rows } from './rows';
+import { Transcript } from './transcript';
 
 const LIVE_EVERY_MS = 60;
 const VIEW_LEASE_MS = 20_000;
 
 export interface ConversationsDeps {
-  source: string;
   connectionId: string;
   backend: BackendKind;
-  agentName: () => string;
   now: () => number;
   asOf: () => number;
   /** The page has been told that the connection is up. */
   up: () => boolean;
   /** Only the user can bring it back. */
   blocked: () => boolean;
-  access: () => Access;
   capabilities: () => Capabilities;
-  group: () => RosterConnectionGroup | undefined;
-  /** The rows as they are now. */
-  rows: () => ItemTable;
+  table: Rows;
+  accepted: Accepted;
+  isReceived: (nonce: string) => boolean;
+  /** The backend told a conversation, on screen or not. */
+  heard: (session: string, messages: readonly ChatMessage[], page: SessionHistory, askedAt: number) => void;
   asks: Asks;
   live: LiveRuns;
   inUse: () => InUse | null;
@@ -53,17 +46,6 @@ export interface ConversationsDeps {
   /** The conversation on screen is this connection's, or no longer. */
   look: (on: boolean, by: 'user' | 'page') => void;
   emit: (event: SourceEvent) => void;
-}
-
-/** A row, and what the connection has for it. */
-interface Row {
-  key: string;
-  item: Item;
-  level: Level;
-  session: string;
-  /** Absent for a standing conversation nobody has written to. */
-  descriptor?: SessionDescriptor;
-  running: boolean;
 }
 
 /** The conversations of one connection: the one on screen, and what every other one asks. */
@@ -93,7 +75,7 @@ export class Conversations {
       this.close();
       return;
     }
-    const row = this.find(key);
+    const row = this.deps.table.find(key);
     if (row?.level === 'locked') return;
     const by = this.opening === key ? 'user' : 'page';
     if (!row) {
@@ -121,11 +103,11 @@ export class Conversations {
   }
 
   async conv({ ahead, cursor, key }: { key: string; cursor?: string; ahead?: true }): Promise<Conv> {
-    const row = this.find(key);
+    const row = this.deps.table.find(key);
     if (!row) throw new Refused({ say: this.deps.up() ? 'route.gone' : 'error.offline' });
     if (row.level === 'locked') throw new Refused({ say: 'error.locked' });
     if (ahead) {
-      const { key: name, scope } = this.scopeOf(row);
+      const { key: name, scope } = this.deps.table.scopeOf(row);
       const saved = new Transcript(name, scope);
       await saved.restore().catch(() => undefined);
       if (!saved.messages.length) throw new Refused({ say: 'error.notCached' });
@@ -160,9 +142,9 @@ export class Conversations {
   /** After every change of the connection, its list or its requests. */
   follow(): void {
     this.tellAsks();
-    if (this.inFront && this.opening !== undefined && this.find(this.opening)) this.view(this.opening, 'page');
+    if (this.inFront && this.opening !== undefined && this.deps.table.find(this.opening)) this.view(this.opening, 'page');
     const { open } = this;
-    const row = open && this.rowOf(open.session);
+    const row = open && this.deps.table.of(open.session);
     if (!row) return;
     // The account may read more of it now, or less.
     if (row.level !== this.level) this.tell();
@@ -183,7 +165,10 @@ export class Conversations {
     const open = this.open?.session === session ? this.open : undefined;
     if (update.type === 'history_reconciled') {
       if (open) open.hear(update.history);
-      else if (!update.history.hasActiveRun) live.end(session);
+      else {
+        if (!update.history.hasActiveRun) live.end(session);
+        this.deps.heard(session, update.history.messages, update.history, Number.NEGATIVE_INFINITY);
+      }
       return;
     }
     if (update.type === 'agent_message') {
@@ -205,20 +190,42 @@ export class Conversations {
 
   /** What an ended run is worth telling someone who does not look. A sub-agent has no row, so its end is not told. */
   done(session: string, state: 'ask' | 'stuck' | 'done', line: Text | undefined): void {
-    const row = this.rowOf(session);
+    const row = this.deps.table.of(session);
     if (!row || row.level === 'locked') return;
     this.deps.emit({ t: 'done', key: row.key, state, line: line ?? '' });
   }
 
   /** The whole conversation on screen, as it is now. */
   tell = (): void => {
-    const row = this.open && this.rowOf(this.open.session);
+    const row = this.open && this.deps.table.of(this.open.session);
     if (!this.open || !row || row.level === 'locked' || !this.deps.up()) return;
     this.livePace.cancel();
     if (this.open.transcript.messages.length || this.open.transcript.told) {
       this.deps.emit({ t: 'conv', conv: this.build(row.key, this.open.transcript, this.open) });
     }
   };
+
+  /** What the backend has told of the conversation on screen. */
+  messagesOf(session: string): readonly ChatMessage[] | undefined {
+    const transcript = this.open?.session === session ? this.open.transcript : undefined;
+    return transcript?.told ? transcript.messages : undefined;
+  }
+
+  /** A message of this phone went there, or what is known of one has changed. */
+  wrote(session: string): void {
+    if (this.open?.session !== session) return;
+    this.open.trail();
+    this.tell();
+  }
+
+  /** The user let go of a message that may never have arrived. */
+  async drop(session: string, nonce: string): Promise<void> {
+    if (this.open?.session === session) await this.open.transcript.drop(nonce);
+    const row = this.deps.table.of(session);
+    if (!row) return;
+    const { agentId, gatewayConfigId, sessionKey } = this.deps.table.scopeOf(row).scope;
+    await ChatCacheService.dropUncertainMessage(gatewayConfigId, agentId, sessionKey, nonce);
+  }
 
   /** The user opened what has no row. Another conversation is no longer on screen, and only the connection can bring this one. */
   private expect(from: 'user' | 'page'): void {
@@ -243,13 +250,16 @@ export class Conversations {
   private show(row: Row, by: 'user' | 'page'): void {
     this.open?.close();
     const { generation, inUse, live, now } = this.deps;
-    const { key, scope } = this.scopeOf(row);
+    const { key, scope } = this.deps.table.scopeOf(row);
     this.level = row.level;
     this.wasRunning = row.running;
     this.wasInUse = inUse() !== null;
     this.open = new Conversation(row.session, key, scope, {
       now, live, inUse, generation,
       sparing: this.deps.backend === 'claude-code',
+      told: (page, askedAt) => {
+        if (this.open?.session === row.session) this.deps.heard(row.session, this.open.transcript.messages, page, askedAt);
+      },
       changed: this.tell,
     }, by);
   }
@@ -278,7 +288,7 @@ export class Conversations {
     const { messages } = transcript;
     const at = messages.findIndex(({ id }) => id === first);
     if (at < 0) return conv;
-    const known = this.turnsOf(messages.slice(at), true, false);
+    const known = this.turnsOf(open.session, messages.slice(at), true, false);
     const older = conv.turns.length - known.length;
     if (conv.turns[older]?.id === known[0]?.id) return { ...conv, turns: conv.turns.slice(0, older) };
     // A turn began before the page the client has: its two halves are one now.
@@ -286,17 +296,19 @@ export class Conversations {
     return { ...conv, turns: conv.turns.slice(0, older + 1) };
   }
 
-  private turnsOf(messages: Transcript['messages'], older: boolean, live: boolean): Turn[] {
-    return toTurns(messages, { agent: this.deps.backend, live, older }).turns;
+  /** With what was accepted and is not in the history yet. */
+  private turnsOf(session: string, told: readonly ChatMessage[], older: boolean, live: boolean): Turn[] {
+    const { ahead, messages } = this.deps.accepted.read(session, told);
+    return [...toTurns(messages, { agent: this.deps.backend, live, older }).turns, ...ahead];
   }
 
   private build(key: string, transcript: Transcript, open?: Conversation): Conv {
-    const row = this.find(key);
+    const row = this.deps.table.find(key);
     if (!row) throw new Refused({ say: 'route.gone' });
     const { cursor, messages } = transcript;
     const live = open && this.liveOf(row, open);
-    const { asks, route } = this.asksOf(row);
-    const turns = this.turnsOf(messages, cursor !== undefined, live !== undefined || row.running || asks.length > 0);
+    const { asks, route } = this.deps.table.standing(row);
+    const turns = this.turnsOf(row.session, messages, cursor !== undefined, live !== undefined || row.running || asks.length > 0);
     const preview = row.level === 'preview';
     if (open) this.told.set(row.session, { asks: JSON.stringify(asks), route: JSON.stringify(route) });
     return {
@@ -307,7 +319,7 @@ export class Conversations {
       ...(live && !preview ? { live } : {}),
       asks,
       route,
-      ...waitingIn(this.deps.connectionId, row.session, transcript.unsure),
+      ...waitingIn(this.deps.connectionId, row.session, transcript.unsure, this.deps.isReceived),
       asOf: this.deps.asOf(),
     };
   }
@@ -330,33 +342,14 @@ export class Conversations {
     };
   }
 
-  private asksOf(row: Row): { asks: Conv['asks']; route: Route } {
-    const { agentName, capabilities, connectionId, live, up } = this.deps;
-    const asks = [...this.deps.asks.byRow().get(row.session) ?? []];
-    return {
-      asks,
-      route: routeFor({
-        agent: agentName(),
-        up: up(),
-        level: row.level,
-        session: row.descriptor,
-        capabilities: capabilities(),
-        unconfirmed: runtimeSettingsStatus.requiresPermissions(connectionId, row.session),
-        asked: asks.length > 0,
-        runId: live.read(row.session)?.runId ?? (row.running ? '' : undefined),
-        channel: row.item.via?.name,
-      }),
-    };
-  }
-
   /** Of the one on screen also when only its route changed. Of the others only what they ask. */
   private tellAsks(): void {
     if (!this.deps.up()) return;
     const sessions = new Set([...this.deps.asks.byRow().keys(), ...this.told.keys(), ...(this.open ? [this.open.session] : [])]);
     for (const session of sessions) {
-      const row = this.rowOf(session);
+      const row = this.deps.table.of(session);
       if (!row || row.level === 'locked') continue;
-      const { asks, route } = this.asksOf(row);
+      const { asks, route } = this.deps.table.standing(row);
       const shown = this.open?.session === session;
       const now = { asks: JSON.stringify(asks), route: JSON.stringify(route) };
       const before = this.told.get(session);
@@ -370,53 +363,9 @@ export class Conversations {
 
   private tellLive(): void {
     const { open } = this;
-    const row = open && this.rowOf(open.session);
+    const row = open && this.deps.table.of(open.session);
     if (!row || row.level !== 'open' || !this.deps.up()) return;
     const live = this.liveOf(row, open);
     this.deps.emit({ t: 'live', key: row.key, ...(live ? { live } : {}) });
-  }
-
-  private find(key: string): Row | undefined {
-    const { access, group, rows, source } = this.deps;
-    const table = rows();
-    const session = splitInner(key)?.session;
-    const known = session === undefined ? undefined : table.get(session);
-    if (!known || known.item.key !== key) return undefined;
-    const { item, running } = known;
-    const sessions = group()?.agents.flatMap((agent) => agent.sessions) ?? [];
-    return {
-      key,
-      item,
-      level: levelIn(access(), source, item),
-      session: session!,
-      // A schedule without a conversation of its own has one for each run: the newest is shown.
-      descriptor: sessions.find((candidate) => candidate.key === session) ?? sessions
-        .filter((candidate) => resolveCronRunSessionKey(candidate.key) === session)
-        .sort((a, b) => (sessionActivityAt(b) ?? 0) - (sessionActivityAt(a) ?? 0))[0],
-      running,
-    };
-  }
-
-  private rowOf(session: string): Row | undefined {
-    const key = this.deps.rows().get(session)?.item.key;
-    return key === undefined ? undefined : this.find(key);
-  }
-
-  private scopeOf({ descriptor, item, session }: Row): { key: string; scope: CacheScope } {
-    const key = descriptor?.key ?? session;
-    const agents = this.deps.group()?.agents ?? [];
-    const agent = (agents.find(({ agent: { agentId } }) => agentId === descriptor?.agentId)
-      ?? agents.find(({ agent: { mainSessionKey } }) => mainSessionKey === session))?.agent;
-    return {
-      key,
-      scope: {
-        gatewayConfigId: this.deps.connectionId,
-        agentId: descriptor?.agentId ?? agent?.agentId ?? 'main',
-        agentName: agent?.name,
-        agentEmoji: agent?.emoji,
-        sessionKey: key,
-        ...(typeof item.title === 'string' ? { sessionLabel: item.title } : {}),
-      },
-    };
   }
 }
