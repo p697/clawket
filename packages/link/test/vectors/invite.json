@@ -1,0 +1,193 @@
+{
+  "valid": [
+    {
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAA",
+      "invite": {
+        "pub": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+        "room": "PD0-P0BBQkNERUZHSElKSw",
+        "code": "WltcXV5fYGFiY2RlZmdoaQ",
+        "relay": "production",
+        "near": []
+      }
+    },
+    {
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAQTAqAEIEUE",
+      "invite": {
+        "pub": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+        "room": "PD0-P0BBQkNERUZHSElKSw",
+        "code": "WltcXV5fYGFiY2RlZmdoaQ",
+        "relay": "production",
+        "near": [
+          {
+            "host": "192.168.1.8",
+            "port": 4417
+          }
+        ]
+      }
+    },
+    {
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkBBAQKAAACAAEErB__Af__BGRAAAERQQSp_gcHAFA",
+      "invite": {
+        "pub": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+        "room": "PD0-P0BBQkNERUZHSElKSw",
+        "code": "WltcXV5fYGFiY2RlZmdoaQ",
+        "relay": "preview",
+        "near": [
+          {
+            "host": "10.0.0.2",
+            "port": 1
+          },
+          {
+            "host": "172.31.255.1",
+            "port": 65535
+          },
+          {
+            "host": "100.64.0.1",
+            "port": 4417
+          },
+          {
+            "host": "169.254.7.7",
+            "port": 80
+          }
+        ]
+      }
+    },
+    {
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkCEXJlbGF5LmV4YW1wbGUuY29tAgb9EjRWeJoAAAAAAAAAAAABEUEG_oAAAAAAAAAB__4jRWeJChFB",
+      "invite": {
+        "pub": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+        "room": "PD0-P0BBQkNERUZHSElKSw",
+        "code": "WltcXV5fYGFiY2RlZmdoaQ",
+        "relay": {
+          "origin": "https://relay.example.com"
+        },
+        "near": [
+          {
+            "host": "fd12:3456:789a::1",
+            "port": 4417
+          },
+          {
+            "host": "fe80::1ff:fe23:4567:890a",
+            "port": 4417
+          }
+        ]
+      }
+    },
+    {
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkCFnJlbGF5LmV4YW1wbGUuY29tOjg0NDMBBv0AAAAAAAABAAAAAAAAAAARQQ",
+      "invite": {
+        "pub": "CgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCk",
+        "room": "PD0-P0BBQkNERUZHSElKSw",
+        "code": "WltcXV5fYGFiY2RlZmdoaQ",
+        "relay": {
+          "origin": "https://relay.example.com:8443"
+        },
+        "near": [
+          {
+            "host": "fd00:0:0:1::",
+            "port": 4417
+          }
+        ]
+      }
+    }
+  ],
+  "public": [
+    {
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkABAQICAgIAbsEwKgBCBFBBiYGRwAAAAAAAAAAAAAAEREBuwR_AAABAFA",
+      "near": [
+        {
+          "host": "192.168.1.8",
+          "port": 4417
+        }
+      ]
+    },
+    {
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkABAR_AAABAFAGAAAAAAAAAAAAAAAAAAAAAQBQBAAAAAAAUAYAAAAAAAAAAAAA___AqAEIAFA",
+      "near": []
+    }
+  ],
+  "newer": [
+    {
+      "why": "a newer address",
+      "text": "https://web.clawket.ai/link#2.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAA"
+    },
+    {
+      "why": "a newer first byte",
+      "text": "https://web.clawket.ai/link#1.AgoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAA"
+    }
+  ],
+  "refused": [
+    {
+      "why": "the first byte is no version",
+      "text": "https://web.clawket.ai/link#1.AAoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAA"
+    },
+    {
+      "why": "an unknown relay kind",
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkDAA"
+    },
+    {
+      "why": "five addresses",
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkABQQKAAABAAEECgAAAQABBAoAAAEAAQQKAAABAAEECgAAAQAB"
+    },
+    {
+      "why": "an unknown address family",
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAQUAAAAAAAA"
+    },
+    {
+      "why": "port 0",
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAQQKAAABAAA"
+    },
+    {
+      "why": "a byte too many",
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAAA"
+    },
+    {
+      "why": "an empty relay",
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkCAAA"
+    },
+    {
+      "why": "a relay with a path",
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkCC2EuZXhhbXBsZS94AA"
+    },
+    {
+      "why": "a relay with a user",
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkCC3VAYS5leGFtcGxlAA"
+    },
+    {
+      "why": "a relay in upper case",
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkCCUEuZXhhbXBsZQA"
+    },
+    {
+      "why": "a relay port over 65535",
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkCD2EuZXhhbXBsZTo2NTUzNgA"
+    },
+    {
+      "why": "another site",
+      "text": "https://web.clawket.ai.example/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAA"
+    },
+    {
+      "why": "no TLS",
+      "text": "http://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAA"
+    },
+    {
+      "why": "the code before the fragment",
+      "text": "https://web.clawket.ai/link?1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAA"
+    },
+    {
+      "why": "padding",
+      "text": "https://web.clawket.ai/link#1.AQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpPD0-P0BBQkNERUZHSElKS1pbXF1eX2BhYmNkZWZnaGkAAA="
+    },
+    {
+      "why": "not base64url",
+      "text": "https://web.clawket.ai/link#1.***"
+    },
+    {
+      "why": "nothing",
+      "text": ""
+    },
+    {
+      "why": "only a number",
+      "text": "https://web.clawket.ai/link#1."
+    }
+  ]
+}
