@@ -1,0 +1,90 @@
+[hidden] { display: none !important; }
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  scrollbar-color: var(--fillOn) transparent;
+}
+
+html { font-size: calc(17px * var(--text-scale)); }
+
+html, body, #app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: var(--body);
+  line-height: max(1.5, var(--lh-min));
+  color: var(--ink);
+  background: var(--canvasGrouped);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+/* Han characters differ by country, so each language names its own font. */
+:lang(zh-Hans) body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; }
+:lang(zh-Hant) body { font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+:lang(ja) body { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif; }
+:lang(ko) body { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; }
+
+/* The edges a notch or a rounded corner covers. They belong to the device and do not turn with the text. */
+#app {
+  padding-left: var(--sal);
+  padding-right: var(--sar);
+}
+
+button, input, textarea {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  outline: 0;
+}
+
+button {
+  cursor: pointer;
+  text-align: start;
+  touch-action: manipulation;
+}
+button:disabled { cursor: default; }
+
+h1, h2, h3, h4, p, ul, fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+em, i { font-style: normal; }
+
+/* Commands and paths read from the left in every language. */
+code, kbd, pre, samp {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+:focus-visible {
+  outline: 2px solid var(--new);
+  outline-offset: 2px;
+}
+textarea:focus-visible, input:focus-visible, [tabindex="-1"]:focus-visible { outline: 0; }
+::placeholder {
+  color: var(--inkTertiary);
+  opacity: 1;
+}
+::selection { background: color-mix(in srgb, var(--new) 28%, transparent); }
+
+/* `none`, not a very short time: a short one would run on every element, one level of the tree after another. */
+:root[data-calm] *, :root[data-calm] ::before, :root[data-calm] ::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }

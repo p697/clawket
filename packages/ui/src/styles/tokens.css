@@ -1,0 +1,93 @@
+/* What every other style is made of. build.mjs writes the palette of apps/mobile/src/theme/monochrome.json
+   before this file. How the clients should look: docs/4.0/unified-client.md. */
+:root {
+  color-scheme: light;
+  /* waiting for you, not seen yet, connected, stuck */
+  --ask: #9A5208;
+  --new: #1F6FE0;
+  --ok: #1B7A58;
+  --stuck: #B3352B;
+  /* translucent, so they show on any ground */
+  --fill: rgba(23, 23, 24, .055);
+  --fillOn: rgba(23, 23, 24, .1);
+  --hair: rgba(23, 23, 24, .1);
+  --mine: #E3EEFB;
+  --onMine: var(--ink);
+  --picked: var(--surfaceFloating);
+  --veil: rgba(17, 17, 18, .3);
+  --float: 0 0 0 .5px rgba(23, 23, 24, .07), 0 1px 2px rgba(23, 23, 24, .04), 0 6px 22px rgba(23, 23, 24, .08);
+  --lift: 0 0 0 .5px rgba(23, 23, 24, .06), 0 10px 44px rgba(23, 23, 24, .16);
+
+  /* small blocks, icon grounds, bubbles and cards, sheets */
+  --r-s: 8px;
+  --r-m: 12px;
+  --r-l: 20px;
+  --r-xl: 28px;
+  --r-full: 999px;
+
+  --fast: .12s;
+  --norm: .2s;
+  --slow: .34s;
+  --out: cubic-bezier(.22, .8, .28, 1);
+  --push: cubic-bezier(.32, .72, 0, 1);
+  --pop: cubic-bezier(.2, 1, .3, 1.28);
+
+  /* 1rem is the text size of the system, 17 px unless the user changed it. The caps keep a line on a phone. */
+  --big: min(22rem / 17, 36px);
+  --title: min(1rem, 28px);
+  --body: min(15rem / 17, 26px);
+  --sub: min(14rem / 17, 23px);
+  --meta: min(12.5rem / 17, 20px);
+  --lh-read: max(1.74, var(--lh-min));
+
+  --edge: 20px;
+  --hit: 36px;
+  --mono: ui-monospace, Menlo, monospace;
+
+  /* look.ts keeps these as the shell says */
+  --text-scale: 1;
+  --chat-scale: 1;
+  --sat: 0px;
+  --sar: 0px;
+  --sab: 0px;
+  --sal: 0px;
+  --keyboard: 0px;
+
+  /* what depends on the language */
+  --dir: 1;
+  --lh-min: 0;
+  --tight: -.01em;
+}
+
+:root[data-pointer=coarse] {
+  --big: min(1.53rem, 36px);
+  --title: min(1.12rem, 28px);
+  --body: min(1rem, 26px);
+  --sub: min(.885rem, 23px);
+  --meta: min(.765rem, 20px);
+  --lh-read: max(1.64, var(--lh-min));
+  --hit: 44px;
+}
+
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --ask: #F0A85A;
+  --new: #6BA6FF;
+  --ok: #5CC79C;
+  --stuck: #FF8F85;
+  --fill: rgba(255, 255, 255, .075);
+  --fillOn: rgba(255, 255, 255, .13);
+  --hair: rgba(255, 255, 255, .1);
+  --mine: #223E5B;
+  --picked: #4A4A4E;
+  --veil: rgba(0, 0, 0, .56);
+  --float: inset 0 0 0 .5px rgba(255, 255, 255, .13), 0 6px 22px rgba(0, 0, 0, .3);
+  --lift: inset 0 0 0 .5px rgba(255, 255, 255, .13), 0 12px 44px rgba(0, 0, 0, .5);
+}
+
+/* A length along the line is multiplied by this, because `translateX` knows no reading direction. */
+:root[dir=rtl] { --dir: -1; }
+
+/* Joined letters and marks above and below them do not survive tighter spacing. */
+:root:lang(ar), :root:lang(hi), :root:lang(th) { --tight: normal; }
+:root:lang(hi), :root:lang(th) { --lh-min: 1.6; }
