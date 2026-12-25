@@ -161,6 +161,7 @@ export const VERB: Record<Kind, string> = {
   edit: '修改',
   search: '搜索',
   web: '联网',
+  browser: '浏览器',
   memory: '记忆',
   schedule: '定时',
   message: '发送',

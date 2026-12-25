@@ -511,6 +511,8 @@
   "Searched {{count}} times": "Đã tìm kiếm {{count}} lần",
   "Opened a page": "Đã mở 1 trang",
   "Opened {{count}} pages": "Đã mở {{count}} trang",
+  "Took a step in the browser": "Đã thực hiện 1 bước trong trình duyệt",
+  "Took {{count}} steps in the browser": "Đã thực hiện {{count}} bước trong trình duyệt",
   "Used a tool": "Đã dùng 1 công cụ",
   "Used {{count}} tools": "Đã dùng {{count}} công cụ",
   "{{first}}, {{second}}": "{{first}}, {{second}}",

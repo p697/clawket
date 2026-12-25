@@ -511,6 +511,8 @@
   "Searched {{count}} times": "搜索了 {{count}} 次",
   "Opened a page": "打开了 1 个网页",
   "Opened {{count}} pages": "打开了 {{count}} 个网页",
+  "Took a step in the browser": "在浏览器里做了 1 步",
+  "Took {{count}} steps in the browser": "在浏览器里做了 {{count}} 步",
   "Used a tool": "用了 1 个工具",
   "Used {{count}} tools": "用了 {{count}} 个工具",
   "{{first}}, {{second}}": "{{first}}，{{second}}",

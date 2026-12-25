@@ -45,6 +45,7 @@ const ICON: Record<Kind, typeof Terminal> = {
   edit: Pencil,
   search: Search,
   web: Globe,
+  browser: Globe,
   memory: Database,
   schedule: CalendarClock,
   message: Send,

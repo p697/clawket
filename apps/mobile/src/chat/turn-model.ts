@@ -27,6 +27,7 @@ export type TurnKind =
   | 'edit'
   | 'search'
   | 'web'
+  | 'browser'
   | 'memory'
   | 'schedule'
   | 'message'
@@ -407,6 +408,7 @@ const KIND_COPY: Record<TurnKind, readonly [one: string, many: string]> = {
   edit: ['Edited a file', 'Edited {{count}} files'],
   search: ['Searched once', 'Searched {{count}} times'],
   web: ['Opened a page', 'Opened {{count}} pages'],
+  browser: ['Took a step in the browser', 'Took {{count}} steps in the browser'],
   memory: ['Checked memory once', 'Checked memory {{count}} times'],
   schedule: ['Changed a scheduled task', 'Changed scheduled tasks {{count}} times'],
   message: ['Sent a message', 'Sent {{count}} messages'],
