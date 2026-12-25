@@ -1,6 +1,6 @@
 import {
-  inferOpenClawAgentId, isSilentReplyText, resolveCronRunSessionKey, resolveOpenClawActivityAt, viaOf, type ItemAction, type Member,
-  type OpenClawSessionMapOptions, type Via,
+  inferOpenClawAgentId, isOpenClawSubAgent, isSilentReplyText, resolveCronRunSessionKey, resolveOpenClawActivityAt, viaOf,
+  type ItemAction, type Member, type OpenClawSessionMapOptions, type Via,
 } from '@clawket/inbox';
 import type { Row } from '../backend';
 import type { Json } from '../store/files';
@@ -30,15 +30,11 @@ const isJob = (key: string): boolean => /^agent:[^:]+:cron:/.test(key);
 const isHidden = ({ key, kind }: Json): boolean =>
   !text(key) || kind === 'global' || kind === 'unknown' || key === 'global' || key === 'unknown' || String(key).endsWith(':heartbeat');
 
-/**
- * The conversation that started this one. A key of a parent alone says nothing: since 2026.10 a Gateway writes the
- * main conversation there for every new one, and for a copy the conversation it was made from.
- */
+/** The conversation that started this one. */
 function parentOf(row: Json, roster: Roster): string | undefined {
   const key = String(row.key);
-  const spawner = text(row.spawnedBy);
-  if (!spawner && !key.includes(':subagent:') && !(Number(row.spawnDepth) > 0)) return undefined;
-  const parent = resolveCronRunSessionKey(spawner ?? text(row.parentSessionKey));
+  if (!isOpenClawSubAgent({ ...row, key })) return undefined;
+  const parent = resolveCronRunSessionKey(text(row.spawnedBy) ?? text(row.parentSessionKey));
   return parent && parent !== key ? parent : mainOf(roster, inferOpenClawAgentId(key, roster.usual));
 }
 

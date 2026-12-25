@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isRequestSettled, runRefusal, type RunRefusal } from '@clawket/agent-protocol';
+import { isRequestSettled, runRefusal, sendRefusal, type RunRefusal } from '@clawket/agent-protocol';
 
 /**
  * Everything the Bridge throws for `chat.steer` and `chat.abort` before it asks the Agent, read from its own
@@ -44,6 +44,19 @@ describe('sentences that refuse a guidance or a stop', () => {
     expect(end, `${file} no longer has "${to}"`).toBeGreaterThan(start);
     const thrown = [...source.slice(start, end).matchAll(/throw new \w+\((['"`])(.*?)\1\)/g)].map((match) => match[2]!);
     expect(Object.fromEntries(thrown.map((sentence) => [sentence, runRefusal(sentence)]))).toEqual(expected);
+  });
+});
+
+describe('the sentence that refuses a message during a run', () => {
+  it.each(['codex/service.ts', 'pi/service.ts'])('%s throws it only before the message is recorded', (file) => {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+    const start = source.indexOf('  private prompt(');
+    const recorded = source.indexOf('Object.defineProperty(', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(recorded).toBeGreaterThan(start);
+    const places = [...source.matchAll(/throw new Error\('(This session is busy\.[^']*)'\)/g)];
+    expect(places.map(([, sentence]) => sendRefusal(sentence))).toEqual(['send_task_running', 'send_task_running']);
+    expect(places.filter(({ index }) => index < start || index > recorded)).toEqual([]);
   });
 });
 

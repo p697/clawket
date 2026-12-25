@@ -242,13 +242,15 @@ describe('the list of a source', () => {
     const { end, open, seen, source } = await setUp({ ids: ['alpha'] });
     await open('alpha');
     for (const asked of [
-      source('alpha').ask('find', { text: 'x' }),
+      source('alpha').ask('skills', { agent: 'openclaw' }),
       source('alpha').ask('list', { of: 'archived' }),
     ]) {
       const error = await asked.then(() => null, (reason: unknown) => reason);
       expect((error as Refused).why).toEqual({ say: 'error.unsupported' });
     }
-    expect(seen('alpha', 'hello')[0]!.host).toMatchObject({ can: { list: true }, agents: [{ may: [] }] });
+    const { can } = seen('alpha', 'hello')[0]!.host;
+    expect(Object.keys(can).sort()).toEqual(['create', 'find', 'list', 'models', 'remove', 'reset']);
+    expect(seen('alpha', 'hello')[0]!.host).toMatchObject({ agents: [{ may: ['rename', 'remove', 'reset', 'model'] }] });
     await end();
   });
 });

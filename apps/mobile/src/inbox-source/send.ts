@@ -1,27 +1,24 @@
-import { isImageAttachmentMimeType, unsentSlashCommand, type Capabilities, type ChatMessage } from '@clawket/agent-protocol';
-import { innerKey, Refused, splitInner, type Fate, type Img, type Outgoing, type Params, type Route, type Sent } from '@clawket/inbox';
+import type { Capabilities, ChatMessage } from '@clawket/agent-protocol';
+import { innerKey, Refused, splitInner, type Fate, type Img, type Params, type Route, type Sent } from '@clawket/inbox';
 
-import { extractSlashCommand, summarizeAttachmentFormats } from '../chat/chatControllerUtils';
-import { createQueuedMessageId, getMessageQueueStore, removeQueuedMessage } from '../chat/messageQueue';
+import { getMessageQueueStore, removeQueuedMessage } from '../chat/messageQueue';
 import { getSendFiles } from '../chat/send-files';
 import { closeSend, sendRecord, settleSend, unsureSends } from '../chat/send-ledger';
 import { forgetUncertainSend } from '../chat/sendRecovery';
 import { noncesIn } from './accepted';
 import type { InUse } from './conversation';
+import { nonceOf, readLetter, refuseCommand, reportTapped } from './letter';
 import type { Post, PostDeps, Way } from './post';
 import { isWaiting, type Letter } from './queue';
 import { isUsed, type QueueRunner } from './queue-runner';
 import { HANDLED, JUST_FINISHED, refuse, UNCERTAIN, UNSUPPORTED, whyNoRoute } from './refusals';
 import type { SendReport } from './report';
 import type { Row } from './rows';
+import { Until } from './until';
 
-const NONCE = /^[A-Za-z0-9_-]{16,64}$/;
 const MOST_FATES = 50;
 /** The computer tells that the app let go right after it has. */
 const LET_GO_LIMIT_MS = 10_000;
-
-export const nonceOf = (nonce: unknown): string => (
-  typeof nonce === 'string' && NONCE.test(nonce) ? nonce : refuse(UNSUPPORTED));
 
 export interface SendDeps extends Omit<PostDeps, 'posted'> {
   post: Post;
@@ -37,12 +34,6 @@ export interface SendDeps extends Omit<PostDeps, 'posted'> {
 
 type Ways = Pick<Params<'send'>, 'agree' | 'as'>;
 
-/** Files the page can only name by a handle are read by the shell (see the module table in `inbox-source.md`). */
-function imagesOf(files: readonly Outgoing[]): Letter['images'] {
-  return files.map((file) => (
-    'data' in file ? { uri: '', base64: file.data, mimeType: file.mime, fileName: file.name } : refuse(UNSUPPORTED)));
-}
-
 /** The commands about messages of the user: send one, take one back, let one go. */
 export class Send {
   private readonly running = new Map<string, Promise<Sent>>();
@@ -50,18 +41,22 @@ export class Send {
   private readonly quitting = new Set<string>();
   /** The computer has these. Whether the Agent got them nobody knows. */
   private readonly received = new Set<string>();
-  private readonly waiting = new Set<() => void>();
+  private readonly until = new Until();
 
   constructor(private readonly deps: SendDeps) {}
 
-  /** A repeat of a nonce never sends anything: it gets what is known of the first one. */
   async send(params: Params<'send'>): Promise<Sent> {
     const nonce = nonceOf(params.nonce);
+    return this.once(nonce, () => this.start(params, nonce));
+  }
+
+  /** A repeat of a nonce never sends anything: it gets what is known of the first one. */
+  async once(nonce: string, start: () => Promise<Sent>): Promise<Sent> {
     const running = this.running.get(nonce);
     if (running) return running;
     const known = this.known(nonce);
     if (known) return known;
-    const sent = this.start(params, nonce);
+    const sent = start();
     this.running.set(nonce, sent);
     try {
       return await sent;
@@ -74,7 +69,7 @@ export class Send {
 
   /** A change may have ended what a send waits for. */
   look(): void {
-    for (const wake of [...this.waiting]) wake();
+    this.until.look();
   }
 
   /** Takes a message back into the composer. */
@@ -136,11 +131,11 @@ export class Send {
   }
 
   private async start(params: Params<'send'>, nonce: string): Promise<Sent> {
-    const { backend, capabilities, post, rows } = this.deps;
-    const letter = this.read(params, nonce);
+    const { backend, capabilities, post, report, rows } = this.deps;
+    const letter = readLetter(params, nonce, this.deps.now());
     const row = post.row(params.key);
-    if (unsentSlashCommand(letter.text, backend, capabilities())) return refuse(UNSUPPORTED);
-    this.tapped(letter);
+    refuseCommand(letter, backend, capabilities());
+    reportTapped(letter, backend, report);
     const { route } = rows.standing(row);
     if (route.how === 'handover' && params.agree === 'quit') await this.quit(row, route.app);
     const met = rows.runOf(row);
@@ -156,13 +151,6 @@ export class Send {
     // The user let go of it while it was on its way.
     if (this.isClosed(nonce)) return refuse(HANDLED);
     return { to: 'refused' in posted ? 'waiting' : posted.to };
-  }
-
-  private read({ files = [], skill, text }: Params<'send'>, nonce: string): Letter {
-    const words = typeof text === 'string' ? text.trim() : '';
-    if (!words && !files.length) return refuse({ say: 'error.empty' });
-    const createdAt = this.deps.now();
-    return { id: createQueuedMessageId(createdAt), nonce, text: words, images: imagesOf(files), createdAt, ...(skill ? { skill } : {}) };
   }
 
   /** Undefined: it waits. The last word is the route of the moment it goes out. */
@@ -218,35 +206,10 @@ export class Send {
       if (!answer) return;
       report.nativeHolderRelease({ backend, result: answer.released ? 'released' : answer.reason });
       if (!answer.released) return refuse({ say: answer.reason === 'busy' ? 'error.appBusy' : 'error.appStayed', with: { app } });
-      await this.until(() => !isHeld(), LET_GO_LIMIT_MS);
+      await this.until.wait(() => !isHeld(), LET_GO_LIMIT_MS);
     } finally {
       this.quitting.delete(session);
     }
-  }
-
-  private until(isDone: () => boolean, limit: number): Promise<void> {
-    if (isDone()) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      const end = () => {
-        clearTimeout(timer);
-        this.waiting.delete(wake);
-      };
-      const wake = () => {
-        try {
-          if (!isDone()) return;
-          end();
-          resolve();
-        } catch (error) {
-          end();
-          reject(error);
-        }
-      };
-      const timer = setTimeout(() => {
-        end();
-        resolve();
-      }, limit);
-      this.waiting.add(wake);
-    });
   }
 
   /** What is known of a nonce that was used before. */
@@ -264,7 +227,7 @@ export class Send {
     }
   }
 
-  private fateOf(nonce: string): Fate {
+  fateOf(nonce: string): Fate {
     const { backend, connectionId } = this.deps;
     const record = sendRecord(connectionId, nonce);
     if (record) {
@@ -298,22 +261,5 @@ export class Send {
       this.received.add(nonce);
       this.deps.changed(record.session);
     }));
-  }
-
-  private tapped({ images, text }: Letter): void {
-    const { backend, report } = this.deps;
-    const pictures = images.filter(({ mimeType }) => isImageAttachmentMimeType(mimeType)).length;
-    report.chatSendTapped({
-      backend,
-      has_text: text.length > 0,
-      text_length: text.length,
-      attachment_count: images.length,
-      image_count: pictures,
-      file_count: images.length - pictures,
-      attachment_formats: summarizeAttachmentFormats([...images]) ?? undefined,
-      is_command: text.startsWith('/'),
-      slash_command: extractSlashCommand(text) ?? undefined,
-      session_key_present: true,
-    });
   }
 }

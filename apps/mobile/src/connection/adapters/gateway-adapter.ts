@@ -76,6 +76,8 @@ export type GatewaySessionRecord = SessionInfo & {
   hasActiveRun?: boolean;
   attention?: SessionDescriptor['attention'];
   parentSessionKey?: string;
+  /** The group the user put it into (OpenClaw). */
+  category?: string;
   source?: SessionDescriptor['source'];
   allowedActions?: Partial<SessionDescriptor['allowedActions']>;
 };

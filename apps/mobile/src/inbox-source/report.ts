@@ -5,6 +5,7 @@ export type SendReport = Pick<typeof analyticsEvents,
   | 'approvalResolved'
   | 'chatAbortTapped'
   | 'chatMessageQueued'
+  | 'chatModelSelected'
   | 'chatQueueHeld'
   | 'chatQueuedMessageDelivered'
   | 'chatQueuedMessageEdited'

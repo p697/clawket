@@ -1,6 +1,7 @@
 import {
   inferOpenClawAgentId,
   inferOpenClawSessionKind,
+  isOpenClawSubAgent,
   normalizeSessionUpdatedAt,
   OpenClawActivityClock,
   OpenClawHeartbeats,
@@ -912,6 +913,7 @@ export function mapOpenClawSession(
     hasActiveRun: session.hasActiveRun === true,
     attention: session.attention ?? null,
     parentSessionKey: session.parentSessionKey || session.spawnedBy,
+    ...(isOpenClawSubAgent(session) ? { subAgent: true as const } : {}),
     source: session.source,
     allowedActions: {
       rename: actions?.rename ?? true,

@@ -476,7 +476,7 @@ it.each([false, true])('retains the native thread ID and reversible archive acti
   const storage = new MemoryCacheStorage();
   const cache = new RosterCache({ storage });
   const saved = await cache.set('c', [agent('c', 'codex')], [session('c', 'codex', 'bridge-session', 10, {
-    sessionId: 'native-thread-id', archived, allowedActions: { ...actions, archive: true },
+    sessionId: 'native-thread-id', archived, subAgent: true, allowedActions: { ...actions, archive: true },
   })]);
   const cold = await new RosterCache({ storage }).get('c');
   expect(cold).not.toBeNull();
@@ -486,6 +486,7 @@ it.each([false, true])('retains the native thread ID and reversible archive acti
       agents: snapshot.agents, sessions: snapshot.sessions, source: 'cache', syncedAt: snapshot.savedAt,
     }], 'c')[0];
     const row = buildSessionPanelRows(group)[0];
+    expect(snapshot.sessions[0].subAgent).toBe(true);
     expect(row).toMatchObject({ sessionId: 'native-thread-id', archived, allowedActions: { archive: true } });
     const menu = availableSessionActions(row, resolveCapabilities('codex'));
     expect(menu).toEqual(expect.arrayContaining(['copy_id', 'archive']));

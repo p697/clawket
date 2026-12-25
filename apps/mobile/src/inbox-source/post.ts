@@ -1,12 +1,6 @@
-import {
-  supportsPromptAttachment,
-  type BackendKind,
-  type ChatMessage,
-  type PromptInput,
-} from '@clawket/agent-protocol';
+import type { BackendKind, ChatMessage, PromptInput } from '@clawket/agent-protocol';
 import type { Route, Say } from '@clawket/inbox';
 
-import { buildPromptAttachments } from '../chat/chatControllerUtils';
 import { claimConversation, onConversationOwnerChange, type ConversationClaim } from '../chat/conversation-owner';
 import { messageQueueScopeKey } from '../chat/messageQueue';
 import { beginSend, sendRecord, settleSend, withdrawSend } from '../chat/send-ledger';
@@ -16,8 +10,10 @@ import type { PendingImage } from '../types/chat';
 import type { Accepted } from './accepted';
 import type { Errand, Loan, SourceBroker } from './broker';
 import type { SourceCoordinator } from './connection';
+import { attachmentsFor } from './letter';
 import type { Letter } from './queue';
 import {
+  HANDLED,
   OFFLINE,
   refuse,
   TOO_LARGE,
@@ -67,6 +63,8 @@ export interface PostDeps {
   /** What the computer said, before anything that waits can go because of it. */
   posted: (session: string, letter: Letter, posted: Posted) => void;
   tools: SendTools;
+  /** What has to be done with the conversation right before a message goes there. Throws why it cannot go. */
+  before?: (loan: Loan, row: Row) => Promise<void>;
 }
 
 export interface Order {
@@ -76,6 +74,10 @@ export interface Order {
    * refusal of a message that cannot go at all.
    */
   way: (route: Route, row: Row) => Way | undefined;
+  /** The ledger has it already, because its conversation was made for it. */
+  begun?: true;
+  /** What the user chose for this message. Throws why it cannot go. */
+  before?: PostDeps['before'];
   /** The last look before the ledger. False: something else has become of the message. */
   start?: () => boolean;
 }
@@ -96,11 +98,10 @@ export class Post {
     return messageQueueScopeKey(this.deps.connectionId, session);
   }
 
-  /** The row a command is for. */
-  row(key: string): Row {
-    const { rows, up } = this.deps;
-    if (!up()) return refuse(OFFLINE);
-    const row = rows.find(key) ?? refuse({ say: 'route.gone' });
+  /** The row a command is for. `find`: one that is not in the list. */
+  row(key: string, find: () => Row | undefined = () => this.deps.rows.find(key)): Row {
+    if (!this.deps.up()) return refuse(OFFLINE);
+    const row = find() ?? refuse({ say: 'route.gone' });
     return row.level === 'open' ? row : refuse({ say: 'error.locked' });
   }
 
@@ -112,6 +113,11 @@ export class Post {
   /** False while a native Thread is there: it sends, and nobody else does. */
   owns(session: string): boolean {
     return this.isOpen && this.claim(session).owns();
+  }
+
+  /** Neither a native Thread nor another message is in the way. */
+  private isFree(session: string): boolean {
+    return this.owns(session) && !this.deps.taken.has(session);
   }
 
   private claim(session: string): ConversationClaim {
@@ -147,18 +153,35 @@ export class Post {
   /** Undefined: it has not been sent and has to wait. Rejects with `Refused` when it never left this phone. */
   async hand(key: string, letter: Letter, order: Order): Promise<Posted | undefined> {
     const { broker, connectionId, tools } = this.deps;
+    const before = order.before ?? this.deps.before;
     const images = letter.images.length ? await tools.prepare(letter.images).catch(() => []) : [];
     // After a restart a message knows its files by their copies on this phone, and those can be gone.
     if (images.length < letter.images.length || images.some(({ base64 }) => !base64)) return refuse({ say: 'error.uploadGone' });
-    return broker.withActive(connectionId, (loan) => this.put(loan, key, letter, images, order), { errand: order.errand });
+    return broker.withActive(connectionId, async (loan) => {
+      const row = this.row(key);
+      if (before && order.way(this.deps.rows.standing(row).route, row) === 'send' && this.isFree(row.session)) {
+        await before(loan, row);
+        this.refuseLapsed(loan);
+      }
+      return this.put(loan, key, letter, images, order);
+    }, { errand: order.errand });
+  }
+
+  /** Choosing a model can take longer than a loan lasts. The message has not gone and can go again. */
+  private refuseLapsed(loan: Loan): void {
+    try {
+      void loan.adapter;
+    } catch {
+      refuse(OFFLINE);
+    }
   }
 
   /** Without a pause up to the request: the route it is decided by is the one of the moment it goes out. */
-  private async put(loan: Loan, key: string, letter: Letter, images: readonly PendingImage[], { errand, start, way }: Order): Promise<Posted | undefined> {
+  private async put(loan: Loan, key: string, letter: Letter, images: readonly PendingImage[], { begun, errand, start, way }: Order): Promise<Posted | undefined> {
     const { accepted, messages, now, rows, taken } = this.deps;
     const row = this.row(key);
     const { session } = row;
-    if (!this.owns(session) || taken.has(session)) return undefined;
+    if (!this.isFree(session)) return undefined;
     const how = way(rows.standing(row).route, row);
     if (!how) return undefined;
     const call = this.callOf(how, loan, row, letter, images);
@@ -167,7 +190,7 @@ export class Post {
     const entry = { letter, at: now(), ...(told ? { before: new Set(told.map(({ id }) => id)) } : {}) };
     const runId = how === 'steer' ? rows.runOf(row) : undefined;
     if (how === 'send') taken.begin(session);
-    const flight = this.dispatch(loan, row, letter, call);
+    const flight = this.dispatch(loan, row, letter, call, begun);
     if (how === 'send') this.flights.set(session, flight);
     try {
       const posted = await flight;
@@ -210,8 +233,7 @@ export class Post {
         failed: () => ({ to: 'unsure' }),
       };
     }
-    const attachments = buildPromptAttachments(images);
-    if (attachments?.some((attachment) => !supportsPromptAttachment(adapter.capabilities, attachment))) return refuse(UNSUPPORTED);
+    const attachments = attachmentsFor([...images], adapter.capabilities);
     const input: PromptInput = {
       text: letter.text || this.deps.tools.wordless(images),
       ...(attachments ? { attachments } : {}),
@@ -236,11 +258,13 @@ export class Post {
     };
   }
 
-  private async dispatch(loan: Loan, { session }: Row, letter: Letter, { failed, go }: Call): Promise<Posted> {
+  private async dispatch(loan: Loan, { session }: Row, letter: Letter, { failed, go }: Call, begun = false): Promise<Posted> {
     const scope = this.scopeKey(session);
     const { nonce } = letter;
+    if (begun) {
+      if (sendRecord(this.deps.connectionId, nonce)?.state !== 'started') return refuse(HANDLED);
     // The phone could not write it down, or it has been sent or let go before.
-    if (!beginSend(scope, letter)) return refuse({ say: 'error.other' });
+    } else if (!beginSend(scope, letter)) return refuse({ say: 'error.other' });
     let answer: Promise<Outcome>;
     try {
       answer = go();

@@ -6,6 +6,7 @@ import {
   levelOf,
   resolveCronRunSessionKey,
   scopedId,
+  standOf,
   viaOf,
   type Access,
   type Ask,
@@ -13,7 +14,6 @@ import {
   type ItemAction,
   type Level,
   type Place,
-  type State,
   type Text,
 } from '@clawket/inbox';
 
@@ -98,30 +98,34 @@ interface RowFacts {
   access: Access;
 }
 
-function lineOf(ask: Ask): Text {
-  if (ask.type === 'approval') return ask.title;
-  const title = ask.fields[0]?.title || ask.message;
-  return (typeof title === 'string' ? title.split('\n')[0] : title) || { say: 'ask.choose' };
+/** A verdict speaks for the row until something newer happens. */
+const newest = (known: Verdict | undefined, at: number): Verdict | undefined => (known && at <= known.until ? known : undefined);
+
+function doingOf({ askedThere, doing, heldBy, running }: RowFacts): Text | undefined {
+  if (askedThere) return { say: 'doing.askingInApp', with: { app: heldBy! } };
+  if (!running) return undefined;
+  return doing ?? (heldBy ? { say: 'doing.inApp', with: { app: heldBy } } : { say: 'doing.thinking' });
 }
 
-type Standing = { state: State; line?: Text; asked?: true };
-
-/** The one order of the contract ("How a row is derived"): the first that fits decides. */
-function standingOf(row: RowFacts): Standing {
-  const { ask, asking, at, failed, verdict } = row;
-  if (!row.current) return { state: 'idle' };
-  if (ask) return { state: ask.type === 'question' ? 'ask' : 'allow', line: lineOf(ask), asked: true };
-  if (asking === 'input') return { state: 'ask', line: { say: 'state.ask' }, asked: true };
-  if (asking === 'approval') return { state: 'allow', line: { say: 'state.allow' }, asked: true };
-  const newest = (known: Verdict | undefined): known is Verdict => !!known && at <= known.until;
-  if (!row.running && newest(failed)) return failed;
-  if (row.askedThere) return { state: 'run', line: { say: 'doing.askingInApp', with: { app: row.heldBy! } } };
-  if (row.running) {
-    const elsewhere: Text | undefined = row.heldBy ? { say: 'doing.inApp', with: { app: row.heldBy } } : undefined;
-    return { state: 'run', line: row.doing ?? elsewhere ?? { say: 'doing.thinking' } };
-  }
-  if (newest(verdict)) return verdict;
-  return { state: row.unread ? 'done' : 'idle' };
+/** What a saved row says of its Agent is long over, so it only names a conversation. */
+function standing(row: RowFacts): ReturnType<typeof standOf> {
+  const { ask, asking, at, current, job, put = Number.NEGATIVE_INFINITY, running, shared, since, unread } = row;
+  const doing = doingOf(row);
+  return standOf({
+    at,
+    preview: formatPreviewLine(row.preview),
+    since,
+    put,
+    read: !unread,
+    ...(job || shared ? { quiet: true as const } : {}),
+    ...(current ? {
+      ask,
+      asking: asking && (asking === 'input' ? { state: 'ask', line: { say: 'state.ask' } } : { state: 'allow', line: { say: 'state.allow' } }),
+      failed: running ? undefined : newest(row.failed, at),
+      running: doing ? { line: doing } : undefined,
+      verdict: newest(row.verdict, at),
+    } : {}),
+  });
 }
 
 function placeOf({ placeKind, placeId, placeName }: RowFacts): Place {
@@ -158,19 +162,10 @@ function deriveItem(row: RowFacts): Item {
   // Only title and time leave the shell. The page needs the assistant to come to the same level.
   if (levelIn(row.access, source, item) === 'locked') return place.kind === 'project' ? { ...item, place: { kind: 'none' } } : item;
 
-  const { state, line, asked } = standingOf(row);
   const via = viaOf(row.channel);
-  // A request keeps the Agent waiting whatever the user said about the conversation before.
-  const put = row.put !== undefined && row.put >= at && !asked;
-  const waits = state === 'ask' || state === 'allow' || state === 'stuck';
   return {
     ...item,
-    state,
-    line: line ?? formatPreviewLine(row.preview) ?? '',
-    unread: row.unread,
-    mine: waits && !put && (asked === true || (at > row.since && !job && !row.shared)),
-    ...(row.ask ? { ask: row.ask.id } : {}),
-    ...(put ? { put } : {}),
+    ...standing(row),
     ...(via ? { via } : {}),
     ...(row.queued ? { queued: row.queued } : {}),
     ...(row.may === undefined ? {} : { may: row.may ? row.may.split(' ') as ItemAction[] : [] }),
@@ -178,15 +173,27 @@ function deriveItem(row: RowFacts): Item {
 }
 
 /** Its work and its requests show in the conversation that started it. */
-export const isSubAgent = (session: Pick<SessionDescriptor, 'key' | 'kind' | 'parentSessionKey'>): boolean =>
-  session.kind === 'subagent' || !!session.parentSessionKey || session.key.includes(':subagent:');
+export const isSubAgent = ({ kind, subAgent }: Pick<SessionDescriptor, 'kind' | 'subAgent'>): boolean =>
+  subAgent === true || kind === 'subagent';
 
-function mayOf({ allowedActions }: SessionDescriptor, offered: readonly ItemAction[]): string | undefined {
+/**
+ * `job`: many conversations are one row, and nobody could point at the one that would go. `main`: its row has the
+ * name of the assistant. `busy`: a coding Agent refuses these while it works. `open`: messages go there, and so
+ * do the settings they are answered with.
+ */
+function mayOf(
+  { allowedActions, project, source }: SessionDescriptor,
+  offered: readonly ItemAction[],
+  { busy, job, main, open }: { busy: boolean; job: boolean; main: boolean; open: boolean },
+): string | undefined {
+  if (job) return offered.length ? '' : undefined;
   const allowed: Partial<Record<ItemAction, boolean>> = {
-    rename: allowedActions.rename,
-    archive: allowedActions.archive === true,
-    remove: allowedActions.delete,
-    reset: allowedActions.reset,
+    rename: allowedActions.rename && !main,
+    archive: allowedActions.archive === true && !busy,
+    remove: allowedActions.delete && !busy,
+    reset: allowedActions.reset && !busy,
+    model: open,
+    copy: (source === 'native' || !open) && project?.available !== false,
   };
   const may = offered.filter((action) => allowed[action] !== false);
   return may.length === offered.length ? undefined : may.join(' ');
@@ -233,7 +240,8 @@ class Rows {
     const waiting = asks.get(key);
     const asking = requestKind(session.attention);
     const heldBy = open ? undefined : session.continuationHolderApp;
-    const actions = mayOf(session, may);
+    const running = current && this.isRunning(session);
+    const actions = mayOf(session, may, { busy: running && !person, job, main, open });
     const pinned = pins.get(agent.agentId);
     return {
       source,
@@ -256,7 +264,7 @@ class Rows {
         ? pinned?.agentPinned === true
         : session.allowedActions.pin && pinned?.pinnedSessionKeys.includes(key) === true,
       unread,
-      running: current && this.isRunning(session),
+      running,
       doing: runs.get(key),
       heldBy,
       asking: open && ((asking === 'input' && support.questions) || (asking === 'approval' && support.approvals)) ? asking : undefined,
@@ -327,6 +335,11 @@ export class ItemTable {
     }
     this.rows = rows;
     return items;
+  }
+
+  /** By conversation, as they were read last. */
+  all(): [string, Item][] {
+    return [...this.rows].map(([session, { item }]) => [session, item]);
   }
 
   /** As it was read last. */

@@ -23,6 +23,8 @@ const SENTENCES: ReadonlyMap<string, SendRefusal> = new Map([
   ['This conversation is controlled by another Codex process. Continue there or release it before trying again.', 'send_in_use'],
   ['This conversation is still open in Claude. Close that conversation on your computer, then try again.', 'send_in_use'],
   ['A native task may still be running. Continue it on your computer.', 'send_task_running'],
+  // Codex and Pi: a run is going in this conversation.
+  ['This session is busy. Stop it or send guidance.', 'send_task_running'],
   // An own model: another message is being answered, or its model is being changed.
   ['Model is busy', 'send_task_running'],
   ['Claude Code did not start in this folder. If your Mac is asking whether it may access the folder, allow it on the computer, then send again.', 'send_folder_access'],

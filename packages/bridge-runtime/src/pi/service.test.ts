@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, appendFileSync, realp
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { sendRefusal } from '@clawket/agent-protocol';
 import { PiService } from './service.js';
 import { nativePiDirectory } from './paths.js';
 
@@ -32,6 +33,8 @@ function setup() {
   service = new PiService({ project: root, directory: join(root, 'bridge'), agentDirectory: join(root, 'agent') }); return service;
 }
 const request = (method: string, params: any = {}) => service!.request({ type: 'req', id: 'test', method, params }) as Promise<any>;
+/** The code clients read from a refusal, or what happened instead. */
+const refusalOf = (asked: Promise<unknown>) => asked.then(() => 'accepted', (error: Error) => sendRefusal(error.message) ?? error.message);
 it('sync preserves a temporarily unreadable native row, updates other rows, and removes only a confirmed missing file', async () => {
   setup();
   const dir = nativePiDirectory(root!, join(root!, 'agent')); mkdirSync(dir, { recursive: true });
@@ -93,7 +96,7 @@ it('does not record or dispatch a prompt when an extension starts work during th
     return nativeRequest(type, params, options);
   });
   const input = { sessionKey: key, text: 'new input', idempotencyKey: 'raced-extension' };
-  await expect(request('chat.send', input)).rejects.toThrow('busy');
+  expect(await refusalOf(request('chat.send', input))).toBe('send_task_running');
   expect(await request('chat.promptStatus', input)).toEqual({ status: 'unknown' });
   expect(child.sent.some((row: any) => row.type === 'prompt')).toBe(false);
   expect((await request('chat.history', { sessionKey: key })).hasActiveRun).toBe(true);
@@ -226,7 +229,8 @@ it('persists acceptance, serializes concurrent sends, and never replays duplicat
   const [one, two] = await Promise.all([request('chat.send', p), request('chat.send', p)]);
   expect(one).toEqual(two); expect(children[0].sent.filter((r: any) => r.type === 'prompt')).toHaveLength(1);
   await expect(request('chat.send', { ...p, text: 'different' })).rejects.toThrow('different content');
-  await expect(request('chat.send', { ...p, idempotencyKey: 'other' })).rejects.toThrow('busy');
+  expect(await refusalOf(request('chat.send', { ...p, idempotencyKey: 'other' }))).toBe('send_task_running');
+  expect(await request('chat.promptStatus', { ...p, idempotencyKey: 'other' })).toEqual({ status: 'unknown' });
   await service!.stop(); service = new PiService({ project: root!, directory: join(root!, 'bridge'), agentDirectory: join(root!, 'agent') });
   expect(await request('chat.send', p)).toEqual(one); expect(children[1].sent.filter((r: any) => r.type === 'prompt')).toHaveLength(0);
 });

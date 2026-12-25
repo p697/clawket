@@ -41,18 +41,19 @@ export function ownerOf({ agentId, session }: Pick<PendingAsk, 'agentId' | 'sess
   }
   const known = new Map(agents.flatMap(({ sessions }) => sessions.map((row) => [row.key, row])));
   let key = session;
-  for (let steps = 0; steps < 8; steps += 1) {
-    const parent = known.get(key)?.parentSessionKey;
-    if (!parent) break;
-    key = parent;
+  let row = known.get(key);
+  // Up to whoever handed out the work. Ordinary conversations can have a parent too, and keep what they ask.
+  for (let steps = 0; steps < 8 && row && isSubAgent(row) && row.parentSessionKey; steps += 1) {
+    key = row.parentSessionKey;
+    row = known.get(key);
   }
-  const row = known.get(key);
   if (row ? isSubAgent(row) : key.includes(':subagent:')) {
-    const child = agentIdFromSessionKey(key);
+    const child = row?.agentId ?? agentIdFromSessionKey(key);
     const parents = [...agents.map(({ agent }) => agent.mainSessionKey), ...known.keys()]
       .filter((candidate) => candidate !== key && child && inferChildSessionOwnership(candidate, child, key));
     // The closest one: a sub-agent of a conversation, before one of the Agent.
-    key = parents.sort((a, b) => b.length - a.length)[0] ?? key;
+    key = parents.sort((a, b) => b.length - a.length)[0]
+      ?? agents.find(({ agent }) => agent.agentId === child)?.agent.mainSessionKey ?? key;
   }
   return resolveCronRunSessionKey(key) ?? key;
 }

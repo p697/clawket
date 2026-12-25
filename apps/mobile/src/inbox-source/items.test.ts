@@ -196,11 +196,16 @@ describe('the list of one connection', () => {
   it('has no row for a sub-agent, an archived conversation or one of another Agent', () => {
     const items = read('openclaw', [
       row('openclaw', { key: 'agent:main:subagent:x', kind: 'subagent' }),
-      row('openclaw', { key: 'child', parentSessionKey: MAIN }),
+      row('openclaw', { key: 'child', subAgent: true, parentSessionKey: MAIN }),
       row('openclaw', { key: 'old', archived: true }),
       row('openclaw', { key: 'other', agentId: 'someone' }),
     ]);
     expect([...items.keys()]).toEqual([`openclaw:${MAIN}`]);
+  });
+
+  it('shows a new conversation under the main one as what it is: a conversation', () => {
+    const items = read('openclaw', [row('openclaw', { key: 'agent:main:dashboard:x', title: 'A trip to the sea', parentSessionKey: MAIN })]);
+    expect(items.get('openclaw:agent:main:dashboard:x')).toMatchObject({ title: 'A trip to the sea' });
   });
 
   it('names what has no name, and says where a row offers less than its seat', () => {

@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Socket } from 'node:net';
 import { execFileSync } from 'node:child_process';
+import { sendRefusal } from '@clawket/agent-protocol';
 const mock = vi.hoisted(() => ({ instances: [] as any[], request: vi.fn(), respond: vi.fn(), refuse: vi.fn(), resumeSpeed: vi.fn() }));
 vi.mock('./resume-settings.js', () => ({ nativeResumeSpeed: (...args: any[]) => mock.resumeSpeed(...args) }));
 vi.mock('./rpc.js', async importOriginal => {
@@ -61,6 +62,8 @@ function response(cwd = project) {
   return { ...settings, cwd, thread: { id: threadId, cwd }, sandbox: settings.sandboxPolicy, reasoningEffort: settings.effort };
 }
 const request = (method: string, params: Record<string, unknown> = {}) => service.request({ type: 'req', id: randomUUID(), method, params }) as Promise<any>;
+/** The code clients read from a refusal, or what happened instead. */
+const refusalOf = (asked: Promise<unknown>) => asked.then(() => 'accepted', (error: Error) => sendRefusal(error.message) ?? error.message);
 const notify = (method: string, params: object, emittedAtMs?: unknown) => mock.instances.at(-1).emit('notification', { method, params: { threadId, ...params }, emittedAtMs });
 /** A history row's identity, state and output; step clocks are presentation metadata compared separately. */
 const untimed = ({ timestampMs: _timestampMs, tool, ...row }: any) => {
@@ -254,7 +257,8 @@ describe('Codex owned sessions', () => {
       mock.request.mockImplementation((method, params) => method === 'turn/start' ? Promise.reject(new Error('Unknown acknowledgement')) : original(method, params));
       const accepted = await input(); await Promise.resolve();
       expect(await request('chat.promptStatus', { sessionKey: key, idempotencyKey: 'first' })).toMatchObject({ status: 'recorded', runId: accepted.runId });
-      await expect(request('chat.send', { sessionKey: key, text: 'later input', idempotencyKey: 'later' })).rejects.toThrow('busy');
+      expect(await refusalOf(request('chat.send', { sessionKey: key, text: 'later input', idempotencyKey: 'later' }))).toBe('send_task_running');
+      expect(await request('chat.promptStatus', { sessionKey: key, idempotencyKey: 'later' })).toEqual({ status: 'unknown' });
       expect(mock.request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1);
       expect(mock.request.mock.calls.filter(([method]) => method === 'thread/start')).toHaveLength(1);
     });
@@ -1688,7 +1692,7 @@ describe('device project discovery and desktop routing', () => {
       const snapshot = { fresh: true, state: { turns: [{ id: 'active-owner', status: 'inProgress', items: [] }], requests: [] } };
       desktop.snapshots.set(threadId, snapshot); desktop.emit('snapshot', threadId, snapshot);
     });
-    await expect(request('chat.send', { sessionKey: key, text: 'Continue', idempotencyKey: 'active-renewal' })).rejects.toThrow('busy');
+    expect(await refusalOf(request('chat.send', { sessionKey: key, text: 'Continue', idempotencyKey: 'active-renewal' }))).toBe('send_task_running');
     expect((service as any).runs.get(key)).toMatchObject({ desktop: true, turnId: 'active-owner' });
     expect(await request('chat.promptStatus', { sessionKey: key, idempotencyKey: 'active-renewal' })).toEqual({ status: 'unknown' });
     expect(desktop.request.mock.calls.filter(([method]) => method === 'thread-follower-start-turn')).toHaveLength(0);

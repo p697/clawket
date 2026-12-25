@@ -23,11 +23,21 @@ export class Computer extends Told {
   readonly stops: { key: string; runId?: string }[] = [];
   readonly quits: string[] = [];
   readonly misplaced: string[] = [];
-  /** For the next prompt, steer, queued prompt, stop or quit, in order. */
+  /** Everything else that changes something, as `what key more`. */
+  readonly changes: string[] = [];
+  /** For the next request that is counted here, in order. */
   next: Array<() => Promise<unknown>> = [];
   /** Nonces it says it has. */
   recorded = new Set<string>();
   private runs = 0;
+
+  /** A conversation it has just made. */
+  fresh(): SessionDescriptor {
+    return session('alpha', {
+      key: `new-${this.changes.length}`, kind: 'direct', title: '', updatedAt: Date.now(),
+      allowedActions: { rename: true, reset: true, delete: true, pin: true, archive: true },
+    });
+  }
 
   private answer<T>(otherwise: () => T): Promise<T> {
     const answer = this.next.shift();
@@ -37,7 +47,21 @@ export class Computer extends Told {
   attach(adapter: AgentAdapter, inUse: (one: AgentAdapter) => boolean): void {
     this.serve(inUse)(adapter);
     const seen = (what: string) => { if (!inUse(adapter)) this.misplaced.push(what); };
+    const change = (what: string) => (key: string, more?: unknown) => {
+      seen(what);
+      this.changes.push([what, key, ...(more === undefined ? [] : [JSON.stringify(more)])].join(' '));
+      return this.answer(() => undefined);
+    };
     Object.assign(adapter, {
+      createSession: (agentId: string, options: object) => {
+        seen('create');
+        this.changes.push(`create ${agentId} ${JSON.stringify(options)}`);
+        return this.answer(() => this.fresh());
+      },
+      patchSession: change('rename'),
+      archiveSession: change('archive'),
+      deleteSession: change('delete'),
+      resetSession: change('reset'),
       validatePrompt: undefined,
       prompt: (key: string, { attachments, idempotencyKey, skillId, text }: PromptInput) => {
         seen('prompt');
@@ -102,7 +126,7 @@ export async function writing(backend: BackendKind, { isOpen = true, rows, setti
   const key = innerKey(backend, MAIN);
   const source = world.source('alpha');
   if (isOpen) {
-    source.view(key, 'user');
+    source.view(key, true);
     await source.ask('conv', { key });
   }
   const send = (n: number, text = `message ${n}`, more: Partial<Params<'send'>> = {}) => source.ask('send', { key, text, nonce: nonce(n), ...more });

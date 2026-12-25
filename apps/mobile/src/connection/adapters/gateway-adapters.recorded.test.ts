@@ -671,6 +671,19 @@ describe('OpenClawAdapter recorded v1 boundary', () => {
     expect(mapOpenClawSession('c', { key: 'agent:main:main', updatedAt: 500, lastActivityAt: 90 }).lastActivityAt).toBe(90);
   });
 
+  it('marks what an Agent handed out, and leaves its place in the released list as it was', () => {
+    const map = (row: Partial<Parameters<typeof mapOpenClawSession>[1]> & { key: string }) => {
+      const { kind, parentSessionKey, subAgent } = mapOpenClawSession('c', { updatedAt: 1, ...row });
+      return { kind, parentSessionKey, subAgent };
+    };
+    const parentSessionKey = 'agent:main:main';
+    expect(map({ key: 'agent:main:dashboard:new', kind: 'direct', parentSessionKey })).toEqual({ kind: 'direct', parentSessionKey, subAgent: undefined });
+    expect(map({ key: 'agent:main:subagent:1', spawnedBy: parentSessionKey })).toEqual({ kind: 'subagent', parentSessionKey, subAgent: true });
+    expect(map({ key: 'agent:codex:acp:1', kind: 'direct', spawnedBy: parentSessionKey })).toEqual({ kind: 'direct', parentSessionKey, subAgent: true });
+    expect(mapHermesSession('c', { key: 'h1', kind: 'direct', channel: 'subagent', updatedAt: 1 })).toMatchObject({ kind: 'direct', subAgent: true });
+    expect(mapHermesSession('c', { key: 'h2', kind: 'direct', channel: 'cli', updatedAt: 1 })).not.toHaveProperty('subAgent');
+  });
+
   it('keeps the recorded v1 prompt body and maps agents, sessions, and events', async () => {
     const fake = new RecordedGateway();
     fake.onConnect = () => fake.emit('connection', { state: 'ready' });

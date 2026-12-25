@@ -39,3 +39,36 @@ it('retains a required permission choice across reads and writes until the curre
   expect(state.version('computer', 'thread')).toBeUndefined();
   expect(state.requiresPermissions('computer', 'thread')).toBe(false);
 });
+
+it('counts for every conversation of a connection where one selection answers them all', () => {
+  const status = new RuntimeSettingsStatus();
+  const told = (revision: number | undefined) => status.told('c', 'two', {}, { isShared: true, revision, sessionPermissions: false });
+  status.begin('other', 'one');
+  expect(status.version('c', 'two', true)).toBeUndefined();
+  const one = status.begin('c', 'one');
+  expect([status.version('c', 'two', true), status.version('c', 'two')]).toEqual([one, undefined]);
+  // A change that began after the read did is not over with it.
+  const three = status.begin('c', 'three');
+  told(one);
+  expect([status.version('c', 'one'), status.version('c', 'two', true)]).toEqual([undefined, three]);
+  told(undefined);
+  expect(status.version('c', 'three')).toBe(three);
+  told(three);
+  expect([status.version('c', 'two', true), status.version('other', 'one')]).toEqual([undefined, 1]);
+});
+
+it('is over once the computer names the settings, and not before', () => {
+  const status = new RuntimeSettingsStatus();
+  const permissions = { mode: 'ask', scope: 'session', available: true } as never;
+  const told = (permission: object | undefined, sessionPermissions = true) => status.told('c', 's', { permissions: permission as never }, {
+    revision: status.version('c', 's'), sessionPermissions,
+  });
+  status.begin('c', 's');
+  expect([told(undefined), status.version('c', 's')]).toEqual(['unknown', 1]);
+  expect([told({ ...(permissions as object), requiresConfirmation: true }), status.requiresPermissions('c', 's')]).toEqual(['required', true]);
+  // An answer that says nothing of having to choose again does not lift that.
+  expect([told(permissions), status.requiresPermissions('c', 's')]).toEqual(['told', true]);
+  expect([told({ ...(permissions as object), requiresConfirmation: false }), status.version('c', 's')]).toEqual(['told', undefined]);
+  status.begin('c', 's');
+  expect([told(undefined, false), status.version('c', 's')]).toEqual(['told', undefined]);
+});

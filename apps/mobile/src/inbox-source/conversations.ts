@@ -1,46 +1,26 @@
-import type { BackendKind, Capabilities, ChatMessage, SessionHistory, SessionUpdate } from '@clawket/agent-protocol';
-import {
-  Refused,
-  toTurns,
-  type Conv,
-  type Level,
-  type Live,
-  type SourceEvent,
-  type Text,
-  type Turn,
-} from '@clawket/inbox';
+import type { ChatMessage, SessionHistory, SessionUpdate } from '@clawket/agent-protocol';
+import { Refused, type Conv, type Level, type SourceEvent, type Text } from '@clawket/inbox';
 
-import { takesMessage } from '../chat/inbox-rows';
 import { ChatCacheService } from '../services/chat-cache';
-import type { Accepted } from './accepted';
 import type { Asks } from './asks';
-import { lastTwo, startIn, waitingIn } from './conv-parts';
 import { Conversation, type InUse } from './conversation';
-import type { LiveRuns } from './live';
+import { Drawing, type DrawingDeps } from './drawing';
 import { Pace } from './pace';
-import type { Row, Rows } from './rows';
+import type { Row } from './rows';
 import { Transcript } from './transcript';
 
 const LIVE_EVERY_MS = 60;
 const VIEW_LEASE_MS = 20_000;
 
-export interface ConversationsDeps {
-  connectionId: string;
-  backend: BackendKind;
+export interface ConversationsDeps extends DrawingDeps {
   now: () => number;
-  asOf: () => number;
   /** The page has been told that the connection is up. */
   up: () => boolean;
   /** Only the user can bring it back. */
   blocked: () => boolean;
-  capabilities: () => Capabilities;
-  table: Rows;
-  accepted: Accepted;
-  isReceived: (nonce: string) => boolean;
   /** The backend told a conversation, on screen or not. */
   heard: (session: string, messages: readonly ChatMessage[], page: SessionHistory, askedAt: number) => void;
   asks: Asks;
-  live: LiveRuns;
   inUse: () => InUse | null;
   generation: () => number | null;
   /** The conversation on screen is this connection's, or no longer. */
@@ -58,6 +38,7 @@ export class Conversations {
   private inFront = true;
   private lease?: ReturnType<typeof setTimeout>;
   private readonly livePace: Pace;
+  private readonly drawing: Drawing;
   /** What the page was last told, by session. */
   private readonly told = new Map<string, { asks: string; route: string }>();
   private level?: Level;
@@ -65,6 +46,7 @@ export class Conversations {
   private wasRunning = false;
 
   constructor(private readonly deps: ConversationsDeps) {
+    this.drawing = new Drawing(deps);
     this.livePace = new Pace(LIVE_EVERY_MS, deps.now, () => this.tellLive());
   }
 
@@ -218,6 +200,11 @@ export class Conversations {
     this.tell();
   }
 
+  /** It was removed. Whatever is still read of it is dropped. */
+  gone(session: string): void {
+    if (this.open?.session === session) this.leave();
+  }
+
   /** The user let go of a message that may never have arrived. */
   async drop(session: string, nonce: string): Promise<void> {
     if (this.open?.session === session) await this.open.transcript.drop(nonce);
@@ -287,64 +274,15 @@ export class Conversations {
     if (cursor !== transcript.cursor) return this.build(key, transcript, open);
     const first = transcript.messages[0]?.id;
     await open.older();
-    const conv = this.build(key, transcript, open);
-    const { messages } = transcript;
-    const at = messages.findIndex(({ id }) => id === first);
-    if (at < 0) return conv;
-    const known = this.turnsOf(open.session, messages.slice(at), true, false);
-    const older = conv.turns.length - known.length;
-    if (conv.turns[older]?.id === known[0]?.id) return { ...conv, turns: conv.turns.slice(0, older) };
-    // A turn began before the page the client has: its two halves are one now.
-    this.tell();
-    return { ...conv, turns: conv.turns.slice(0, older + 1) };
-  }
-
-  /** With what was accepted and is not in the history yet. */
-  private turnsOf(session: string, told: readonly ChatMessage[], older: boolean, live: boolean, run?: Live): Turn[] {
-    const { ahead, messages } = this.deps.accepted.read(session, told);
-    const writing = run && { text: run.text, startedAt: startIn(messages, run.startedAt) };
-    return [...toTurns(messages, { agent: this.deps.backend, live, older, ...(writing ? { writing } : {}) }).turns, ...ahead];
+    const { conv, joined } = this.drawing.before(this.build(key, transcript, open), open.session, transcript.messages, first);
+    if (joined) this.tell();
+    return conv;
   }
 
   private build(key: string, transcript: Transcript, open?: Conversation): Conv {
-    const row = this.deps.table.find(key);
-    if (!row) throw new Refused({ say: 'route.gone' });
-    const { cursor, messages } = transcript;
-    const live = open && this.liveOf(row, open);
-    const { asks, route } = this.deps.table.standing(row);
-    const preview = row.level === 'preview';
-    // A preview does not get the run, so whatever the history has of its words stays in the turns.
-    const turns = this.turnsOf(row.session, messages, cursor !== undefined, live !== undefined || row.running || asks.length > 0, preview ? undefined : live);
-    if (open) this.told.set(row.session, { asks: JSON.stringify(asks), route: JSON.stringify(route) });
-    return {
-      key,
-      item: row.item,
-      turns: preview ? lastTwo(turns) : turns,
-      ...(cursor && !preview ? { cursor } : {}),
-      ...(live && !preview ? { live } : {}),
-      asks,
-      route,
-      ...waitingIn(this.deps.connectionId, row.session, transcript.unsure, this.deps.isReceived),
-      asOf: this.deps.asOf(),
-    };
-  }
-
-  private liveOf(row: Row, open: Conversation): Live | undefined {
-    const live = this.deps.live.read(row.session) ?? open.ending;
-    if (!live && !row.running) return undefined;
-    const elsewhere = row.descriptor && !takesMessage(row.descriptor, this.deps.capabilities().sessionBranch === true);
-    return {
-      // Only the list says that something runs, and no more than that.
-      ...(live ?? {
-        runId: '',
-        text: '',
-        startedAt: open.transcript.messages.findLast(({ role }) => role === 'user')?.timestampMs ?? open.openedAt,
-        doing: { say: 'doing.thinking' },
-        steps: 0,
-        said: [],
-      }),
-      ...(elsewhere ? { there: true as const } : {}),
-    };
+    const conv = this.drawing.conv(key, transcript, open);
+    if (open) this.told.set(open.session, { asks: JSON.stringify(conv.asks), route: JSON.stringify(conv.route) });
+    return conv;
   }
 
   /** Of the one on screen also when only its route changed. Of the others only what they ask. */
@@ -370,7 +308,7 @@ export class Conversations {
     const { open } = this;
     const row = open && this.deps.table.of(open.session);
     if (!row || row.level !== 'open' || !this.deps.up()) return;
-    const live = this.liveOf(row, open);
+    const live = this.drawing.live(row, open);
     this.deps.emit({ t: 'live', key: row.key, ...(live ? { live } : {}) });
   }
 }

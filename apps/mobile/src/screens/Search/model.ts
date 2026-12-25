@@ -2,7 +2,7 @@ import { conversationSource, isFreeConversation } from '../../utils/session-prev
 import { formatSearchSnippet } from '@clawket/inbox';
 import { numberedAgent, rosterAgentLabels } from '../../chat/rosterLabels';
 import { sessionProjectLabels } from '../../chat/projectLabels';
-import { literalMatches, type MatchExcerpt } from '../../chat/text-matches';
+import { literalMatches, matchedLine, type MatchExcerpt } from '../../chat/text-matches';
 import {
   sessionActivityAt,
   type AgentDescriptor,
@@ -425,22 +425,6 @@ function freeConversation(
     entry.connectionId === connectionId && entry.agentId === agentId && entry.key === sessionKey));
 }
 
-// The cache can match a tool's summary even when the row also has body text.
-// Navigation uses the message id, so the row only needs the matching line.
-function resultText(find: ReturnType<typeof literalMatches>, message: CachedMessage | FavoritedMessage): {
-  text: string; match?: MatchExcerpt;
-} {
-  let text = '';
-  for (const [index, field] of [message.text, message.toolSummary, message.toolName].entries()) {
-    const line = field && formatSearchSnippet(field, index === 0 && message.role === 'user');
-    if (!line) continue;
-    text ||= line;
-    const match = find.preview(line);
-    if (match) return { text: match.before + match.hit + match.after, match };
-  }
-  return { text };
-}
-
 function buildMessageResults(
   input: SearchModelInput,
   query: string,
@@ -459,7 +443,7 @@ function buildMessageResults(
         `message:${meta.sessionKey}:${message.id}`,
       );
       const lockedReason = historyLockReason(input, meta.gatewayConfigId, meta.agentId, meta.sessionKey);
-      const body = lockedReason ? undefined : resultText(find, message);
+      const body = lockedReason ? undefined : matchedLine(find, message);
       if (body && !body.match) continue;
       results.set(id, {
         id,
@@ -495,7 +479,7 @@ function buildFavoriteResults(
     if (!byName && !matchesQuery(query, favorite.text, favorite.toolName, favorite.toolSummary)) continue;
     const id = resultKey(favorite.gatewayConfigId, `favorite:${favorite.favoriteKey}`);
     const lockedReason = historyLockReason(input, favorite.gatewayConfigId, favorite.agentId, favorite.sessionKey);
-    const body = lockedReason ? undefined : resultText(find, favorite);
+    const body = lockedReason ? undefined : matchedLine(find, favorite);
     if (body && !byName && !body.match) continue;
     results.set(id, {
       id,

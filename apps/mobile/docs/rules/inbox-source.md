@@ -7,10 +7,12 @@ The contract is [`unified-architecture.md` §8](../../../../docs/4.0/unified-arc
 | Module | Owns |
 |---|---|
 | `index.ts` | One `PhoneSource` per saved connection, the shared broker, and which connection the conversation on screen belongs to |
-| `PhoneSource.ts` | Up, down and `hello`, the front and the background, where each update goes |
-| `connection.ts` | What the coordinator knows of the connection. It asks no computer for anything |
+| `PhoneSource.ts` | Up and down, the front and the background, where each update goes |
+| `publisher.ts` | `hello`, and when the page hears of a changed row or host |
+| `connection.ts`, `cut-off.ts`, `ours.ts` | What the coordinator knows of the connection, what fell off the end of its list, and what this phone made and removed before the list says so. They ask no computer for anything |
 | `listing.ts`, `items.ts`, `list.ts`, `outcomes.ts` | The rows, what this phone adds to them, and what the page is told of a change |
-| `conversations.ts` | `conv`, `live`, `asks` and `done` of one connection |
+| `conversations.ts` | Which conversation is on screen, and when the page is told `conv`, `live`, `asks` and `done` |
+| `drawing.ts`, `conv-parts.ts` | What is in a `conv` |
 | `conversation.ts` | When the conversation on screen is read |
 | `transcript.ts` | Its messages: pages of the backend, then what only this phone still has, behind one opaque cursor |
 | `live.ts` | The runs as this phone hears them, over the shared `run-reducer.ts` |
@@ -20,11 +22,16 @@ The contract is [`unified-architecture.md` §8](../../../../docs/4.0/unified-arc
 | `post.ts` | The only place that calls `prompt`, `steer` and `queuePrompt`, and that claims a conversation |
 | `send.ts` | `send`, `unqueue`, `forget`, `fate`, and an app that quits before a hand-over |
 | `queue-runner.ts`, `queue.ts` | `release`, what waits and what is held, over `chat/messageQueue.ts` |
+| `create.ts` | `create`: a conversation, its settings and its first message |
+| `letter.ts`, `until.ts` | One message as the user wrote it, and waiting for something the connection will tell. `send.ts` and `create.ts` share them |
 | `stop.ts`, `answer.ts` | `stop`, `answer` |
+| `manage.ts` | `rename`, `archive`, `remove`, `reset`, `mark`, `projects` |
+| `models.ts` | `models`, `model`, and whether anybody can tell the settings of a conversation |
+| `find.ts` | `find`, in the titles and the messages this phone has |
 | `taken.ts`, `accepted.ts` | A conversation a message has just gone to, and which row of the history is which message |
-| `refusals.ts` | From what an adapter throws to a phrase. The sentences themselves are in `packages/agent-protocol/src/send-refusal.ts` |
+| `refusals.ts` | From what an adapter throws to a phrase. The sentences themselves are in `packages/agent-protocol/src`: `send-refusal.ts` for a message, a run and an answer, `change-refusal.ts` for everything else |
 
-Rules shared with the 3.x screens live in one module that both import: `chat/inbox-rows.ts` (which sessions are rows, titles, whether one takes a message), `chat/adapterUpdates.ts` (from an adapter's update to what the Thread shows), the recovery times in `chat/constants.ts`, and `packages/inbox` for the rest. Never write one of them a second time here.
+Rules shared with the 3.x screens live in one module that both import: `chat/inbox-rows.ts` (which sessions are rows, titles, whether one takes a message), `chat/adapterUpdates.ts` (from an adapter's update to what the Thread shows), the recovery times in `chat/constants.ts`, `connection/runtime-settings-status.ts` (whether anybody can tell the settings), `chat/text-matches.ts` (which line of a message was found), and `packages/inbox` for the rest. Never write one of them a second time here. Only the adapter knows what its backend calls a sub-agent (`SessionDescriptor.subAgent`); a `parentSessionKey` is no sign of one.
 
 ## Reading
 
@@ -36,7 +43,7 @@ Rules shared with the 3.x screens live in one module that both import: `chat/inb
 - Only `run_finished`, or a history without an active run, ends a run. A Bridge also sends `error` with a run that goes on. Its words are kept as the possible reason, for backends that end the run without one.
 - When that last event is lost, a history without a run or a stop refused with `run_over` ends the run as well. The coordinator still has it in `runActivities`, so `LiveRuns` leaves it out until it gives a sign again. A list that says nothing runs is not enough. After a refused guidance the run may still go on.
 - After a gap a current list decides whether a conversation is free, so an adapter never lists `hasActiveRun: false` without knowing. `local-model` asks for an empty page of its history first.
-- What is missing from a full list of OpenClaw or Hermes is gone only when it is newer than the end of that list. Count every conversation the backend told, not the rows (`SavedConnection.cutAt`).
+- What is missing from a full list of OpenClaw or Hermes is gone only when it is newer than the end of that list. Count every conversation the backend told, not the rows. The list of any other backend is whole, however long. Anything older only fell off: `CutOff` puts it back into `SavedConnection.group`, so it keeps its row, can be opened, and hears its events. Read the group there and nowhere else.
 - A page that says less than what is known, such as a history pushed without a cursor, is not taken over. It is read again instead.
 - The saved copy is the one 3.x keeps. Rows with `sendUncertain` exist only there, so read it before the first write. They are not shown as messages: they reach the page as `unsure`, unless the send ledger knows what became of them.
 
@@ -64,5 +71,21 @@ Sending twice and losing a message are the worst failures here. Every test count
 - Only what the user sends or releases marks a conversation as read. The queue also delivers where nobody looks.
 - In the background the queue goes on over the socket it knows. After a new one it waits until the app is in front.
 - Analytics never get the text of a message or an answer.
+
+## Changing
+
+Making a conversation twice, removing one the user did not point at, and finding words in a locked one are the worst failures here.
+
+- `create` writes the nonce into the ledger, under no conversation, before it asks for one, and moves it there as soon as there is one. A repeat gets the key and what became of the message. When the answer got lost the outcome is `unsure` without a key, for good: nothing looks for the conversation and nothing makes another. A copy that Codex refuses because its index is full counts as lost: released Bridges have made it by then.
+- Once the conversation exists the first message is never lost. It is sent, or it is `held` there with the reason, and that includes settings that could not be chosen.
+- A new conversation may be opened only when the shell says so, after `ManualSessions.remember`. `create` waits 5 s for that. The shell must call `surround` when the remembered conversations change.
+- A row offers what `Item.may` or its `Seat` says. `Rows.may` decides, before and after the wait for the broker. A schedule offers nothing, because many conversations are one row. `copy` is for what came from the computer, or takes no message here.
+- `remove` takes along the saved messages, the draft, the pin, the marks and what waits of that key only, and only after the computer said that it is gone. Its row goes at once and comes back when something newer happens there.
+- `reset` holds what waits, also when nobody knows whether it was done.
+- After a change the list is read again, except for `claude-code`, where that would start Claude.
+- `mark` needs no computer. Its `at` is what the page showed, so a newer reply stays unread.
+- From the request to an answer that names the settings, nobody can tell them, and then no message goes. Reading them ends that. A provable refusal leaves them as they were. Where one model answers every conversation (`modelPerSession` is false), one lost answer stops all of them, and a read from any of them ends it.
+- The list of models of `claude-code` is read only with `open`. A chosen model goes out in `Post.hand`, in the same turn of the broker as the user's message and right before it. If it is refused, or nobody can tell, the message has not been sent, the choice stays, and the message is `held`. Never answer `error.offline` there: the queue would try again by itself, and each time the Bridge would start Claude. It is forgotten when the app closes.
+- `find` looks into messages only where the account may open the conversation, and into titles only where it may look. It asks for the level after it has read the saved messages.
 
 The page can only send files whose bytes it has (`data`). `pic` and `upload`, and taking back a message with files, are refused with `error.unsupported` until files follow. The shell that creates the sources must give them `send` (`prepare`, and the words for a message with files only) and `report`.

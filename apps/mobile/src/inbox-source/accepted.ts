@@ -88,6 +88,11 @@ export class Accepted {
     return [...gone].flatMap(({ before, letter, to }) => (to === 'official' && before ? [letter] : []));
   }
 
+  /** The conversation is gone, or begins anew. */
+  forget(session: string): void {
+    this.bySession.delete(session);
+  }
+
   clear(): void {
     this.bySession.clear();
   }

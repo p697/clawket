@@ -1,8 +1,7 @@
 import { sessionActivityAt, type Capabilities, type SessionDescriptor } from '@clawket/agent-protocol';
-import { resolveCronRunSessionKey, splitInner, type Access, type Ask, type Item, type Level, type Route } from '@clawket/inbox';
+import { resolveCronRunSessionKey, splitInner, type Access, type Ask, type Item, type ItemAction, type Level, type Route } from '@clawket/inbox';
 
 import type { RosterConnectionGroup } from '../connection';
-import { runtimeSettingsStatus } from '../connection/runtime-settings-status';
 import type { Asks } from './asks';
 import { levelIn, type ItemTable } from './items';
 import type { LiveRuns } from './live';
@@ -20,10 +19,14 @@ export interface RowsDeps {
   group: () => RosterConnectionGroup | undefined;
   /** The rows as they are now. */
   rows: () => ItemTable;
+  /** What the Agent can have done to a conversation. A row says so where it can have less. */
+  may: () => readonly ItemAction[];
   asks: Asks;
   live: LiveRuns;
   /** A message of this phone is on its way there, or was taken and its run has not been heard of. */
   taken: (session: string) => boolean;
+  /** Nobody can tell with which settings a message would be answered. */
+  unconfirmed: (session: string) => boolean;
 }
 
 /** A row, and what the connection has for it. */
@@ -62,6 +65,31 @@ export class Rows {
     };
   }
 
+  /** One that was put away. The list names it only as that, so it has no row. */
+  away(key: string): Row | undefined {
+    const { access, group, source } = this.deps;
+    const { agent, session } = splitInner(key) ?? {};
+    const all = group();
+    const descriptor = all?.agents.flatMap(({ sessions }) => sessions).find((known) => known.archived && known.key === session);
+    if (!all || !descriptor || agent !== all.connection.backendKind) return undefined;
+    const item: Item = {
+      key, agent, title: descriptor.title, place: { kind: 'none' }, at: sessionActivityAt(descriptor) ?? 0,
+      pinned: false, unread: false, state: 'idle', line: '', mine: false, archived: true,
+      ...(descriptor.allowedActions.archive ? {} : { may: [] }),
+    };
+    return { key, item, level: levelIn(access(), source, item), session: descriptor.key, descriptor, running: false };
+  }
+
+  may({ item }: Row, action: ItemAction): boolean {
+    return (item.may ?? this.deps.may()).includes(action);
+  }
+
+  /** Every row, and what the account may do with it. */
+  all(): Pick<Row, 'item' | 'level' | 'session'>[] {
+    const { access, rows, source } = this.deps;
+    return rows().all().map(([session, item]) => ({ session, item, level: levelIn(access(), source, item) }));
+  }
+
   of(session: string): Row | undefined {
     const key = this.deps.rows().get(session)?.item.key;
     return key === undefined ? undefined : this.find(key);
@@ -97,7 +125,7 @@ export class Rows {
   }
 
   standing(row: Row): { asks: Ask[]; route: Route } {
-    const { agentName, asks: pending, capabilities, connectionId, up } = this.deps;
+    const { agentName, asks: pending, capabilities, unconfirmed, up } = this.deps;
     const asks = [...pending.byRow().get(row.session) ?? []];
     return {
       asks,
@@ -107,7 +135,7 @@ export class Rows {
         level: row.level,
         session: row.descriptor,
         capabilities: capabilities(),
-        unconfirmed: runtimeSettingsStatus.requiresPermissions(connectionId, row.session),
+        unconfirmed: unconfirmed(row.session),
         asked: asks.length > 0,
         runId: this.runOf(row),
         channel: row.item.via?.name,

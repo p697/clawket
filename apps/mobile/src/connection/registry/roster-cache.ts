@@ -215,6 +215,7 @@ function normalizeSession(value: unknown, connectionId: string): SessionDescript
     hasActiveRun: record.hasActiveRun,
     attention,
     ...(parentSessionKey ? { parentSessionKey } : {}),
+    ...(record.subAgent === true ? { subAgent: true as const } : {}),
     ...(source ? { source } : {}),
     ...(nativeOrigin ? { nativeOrigin } : {}),
     ...(project ? { project } : {}),
