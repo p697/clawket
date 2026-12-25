@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
+import { messageChannelName, publicAvatarUrl } from '@clawket/inbox';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import type { MessageAttribution } from '@clawket/agent-protocol';
 import { useTranslation } from 'react-i18next';
-import { messageChannelName, messageParticipantKey, messageSenderLabel, publicAvatarUrl } from '../../chat/messageAttribution';
+import { messageParticipantKey, messageSenderLabel } from '../../chat/messageAttribution';
 import { builtInAccents } from '../../theme/accents';
 import { useConversationTheme } from './ChatPresentation';
 import { ControlSize, FontSize, FontWeight, LineHeight, Radius, Space } from '../../theme/tokens';

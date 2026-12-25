@@ -5,7 +5,7 @@ import {
   type Capabilities,
   type SendRefusal,
 } from '@clawket/agent-protocol';
-import { sanitizeReplyFailure } from './reply-failure';
+import { sanitizeReplyFailure } from '@clawket/inbox';
 
 /**
  * What a failed `prompt` proves. Every value but `unsure` means that nothing

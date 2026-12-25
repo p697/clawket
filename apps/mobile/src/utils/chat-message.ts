@@ -4,23 +4,6 @@ import type { UiFileAttachment } from '../types/chat';
 import { SessionInfo } from '../types';
 import { isSilentReplyPrefixText, isSilentReplyText, stripAppDirectives } from '@clawket/inbox';
 
-/**
- * Fast non-cryptographic string hash (djb2 variant).
- * Produces a short hex digest suitable for dedup IDs.
- */
-function djb2Hash(str: string): string {
-  let hash = 5381;
-  for (let i = 0; i < str.length; i++) {
-    hash = ((hash << 5) + hash + str.charCodeAt(i)) >>> 0;
-  }
-  return hash.toString(16);
-}
-
-export function stableMessageId(role: string, timestampMs: number, text: string): string {
-  const textHash = djb2Hash(text);
-  return `h_${role}_${timestampMs}_${textHash}`;
-}
-
 export function extractText(content: unknown): string {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {

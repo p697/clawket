@@ -38,7 +38,7 @@ export class Ear {
       case 'quota':
         return this.keepQuota(agent, event.quota);
       case 'asked':
-        return this.parts.asks.add(innerKey(agent, event.sessionKey), event.ask);
+        return this.parts.asks.add(innerKey(agent, event.sessionKey), event.ask, event.lasts);
       case 'settled':
         return this.parts.asks.settle(event.askId);
       default:

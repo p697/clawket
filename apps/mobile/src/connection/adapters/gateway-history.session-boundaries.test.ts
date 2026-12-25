@@ -1,7 +1,7 @@
-import { toTurns } from '@clawket/inbox';
+import { mapGatewayHistoryMessages, toTurns } from '@clawket/inbox';
 import { localizeAgentSystemNotice } from '../../chat/agentSystemNotice';
 import zhHansChat from '../../i18n/locales/zh-Hans/chat.json';
-import { mapGatewayHistoryMessages, mergeGatewayHistory } from './gateway-history';
+import { mergeGatewayHistory } from './gateway-history';
 // OpenClaw 2026.9.1 `chat.history` after a daily session reset; message text replaced.
 import resetHistory from './__fixtures__/openclaw-session-reset.json';
 

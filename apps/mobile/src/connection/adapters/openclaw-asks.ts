@@ -5,33 +5,31 @@ import type {
   PendingApproval,
   SessionUpdate,
 } from '@clawket/agent-protocol';
+import {
+  isSettledOpenClawAsk,
+  openClawAnswers,
+  readOpenClawExecApproval,
+  readOpenClawPluginApproval,
+  readOpenClawQuestion,
+  type OpenClawDecision,
+  type OpenClawOwner,
+  type OpenClawQuestion,
+} from '@clawket/inbox';
 import { requestExpired } from '../../chat/request-deadline';
 import type { GatewayClient } from '../protocol';
 import { toAdapterError } from './gateway-adapter';
 import type { GatewayAdapterEvent } from './gateway-session-update';
 
-type Decision = 'allow-once' | 'allow-always' | 'deny';
 type Approval = PendingApproval['approval'];
 type Questions = NonNullable<AgentAdapter['questions']>;
-
-/** The conversation a request names, or at least the Agent it comes from. */
-type Owner = Readonly<{ sessionKey?: string; agentId?: string }>;
 
 /** What answering takes beyond the question itself. */
 type AskedQuestion = Readonly<{
   sessionKey: string;
   /** The question names this conversation, instead of falling back to the main one. */
   named: boolean;
-  /** Field ID to option label to the value the Gateway stores, where the two differ. */
-  values: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  values: OpenClawQuestion['values'];
 }>;
-
-const DECISIONS: readonly Decision[] = ['allow-once', 'allow-always', 'deny'];
-
-/** The Gateway's own words for a request that no longer waits. */
-const SETTLED_REASONS: readonly unknown[] = [
-  'APPROVAL_NOT_FOUND', 'APPROVAL_ALREADY_RESOLVED', 'QUESTION_NOT_FOUND', 'QUESTION_ALREADY_TERMINAL',
-];
 
 /**
  * What an OpenClaw Gateway asks the user: command approvals, plugin approvals
@@ -92,13 +90,13 @@ export class OpenClawAsks {
   public updates(event: GatewayAdapterEvent, mapped: SessionUpdate[]): SessionUpdate[] {
     switch (event.type) {
       case 'execApprovalRequested': {
-        const read = this.offered.execList ? readExecApproval(event.payload) : undefined;
+        const read = this.offered.execList ? readOpenClawExecApproval(event.payload) : undefined;
         if (!read) return mapped;
         // Without a conversation it stays without one, as before: the open chat shows it.
         return [{ type: 'approval_requested', ...read.owner, approval: read.approval }];
       }
       case 'pluginApprovalRequested': {
-        const read = this.offered.plugins ? readPluginApproval(event.payload.record) : undefined;
+        const read = this.offered.plugins ? readOpenClawPluginApproval(event.payload.record) : undefined;
         return read ? [{ type: 'approval_requested', sessionKey: this.home(read.owner), approval: read.approval }] : [];
       }
       case 'pluginApprovalResolved':
@@ -116,7 +114,7 @@ export class OpenClawAsks {
     }
   }
 
-  private home(owner: Owner): string {
+  private home(owner: OpenClawOwner): string {
     return owner.sessionKey ?? this.host.mainSessionKey(owner.agentId);
   }
 
@@ -129,18 +127,18 @@ export class OpenClawAsks {
       execList ? gateway.listPendingApprovals('exec') : [],
       plugins ? gateway.listPendingApprovals('plugin') : [],
     ]));
-    return [...exec.map(readExecApproval), ...plugin.map(readPluginApproval)]
+    return [...exec.map(readOpenClawExecApproval), ...plugin.map(readOpenClawPluginApproval)]
       .flatMap((read) => (read && !requestExpired(read.approval.expiresAtMs, Date.now())
         ? [{ sessionKey: this.home(read.owner), approval: read.approval }]
         : []));
   };
 
-  private readonly resolveExec = (id: string, decision: Decision): Promise<void> => this.answer(
+  private readonly resolveExec = (id: string, decision: OpenClawDecision): Promise<void> => this.answer(
     () => this.host.gateway.resolveExecApproval(id, decision),
     () => (this.offered.execList ? [expiredApproval(id, 'exec')] : []),
   );
 
-  private readonly resolvePlugin = (id: string, decision: Decision): Promise<void> => this.answer(
+  private readonly resolvePlugin = (id: string, decision: OpenClawDecision): Promise<void> => this.answer(
     () => this.host.gateway.resolvePluginApproval(id, decision),
     () => [expiredApproval(id, 'plugin')],
   );
@@ -170,46 +168,26 @@ export class OpenClawAsks {
       if (asked?.named) await request(() => gateway.abortChat(asked.sessionKey));
       return;
     }
-    const answers = Object.fromEntries(Object.entries(answer.answers ?? {}).map(([field, chosen]) => (
-      [field, chosen.map((label) => asked?.values.get(field)?.get(label) ?? label)]
-    )));
+    const answers = openClawAnswers(asked?.values, answer.answers ?? {});
     await this.answer(() => gateway.resolveQuestion(id, { answers }), settled);
   }
 
   /** The Gateway tells a late answer only that it came too late, so say it to everyone who still shows the request. */
   private async answer(send: () => Promise<void>, settled: () => SessionUpdate[]): Promise<void> {
     await request(send, (error) => {
-      if (isRecord(error) && isRecord(error.details) && SETTLED_REASONS.includes(error.details.reason)) {
+      if (isSettledOpenClawAsk(error)) {
         for (const update of settled()) this.host.emit(update);
       }
     });
   }
 
   private readQuestion(record: unknown): { sessionKey: string; question: AgentQuestion } | undefined {
-    if (!isRecord(record) || (record.status !== undefined && record.status !== 'pending')) return undefined;
-    const expiresAtMs = typeof record.expiresAtMs === 'number' ? record.expiresAtMs : null;
-    if (requestExpired(expiresAtMs, Date.now())) return undefined;
-    const id = text(record.id);
-    const rows = Array.isArray(record.questions) ? record.questions : [];
-    const fields = rows.flatMap((row) => readField(row) ?? []);
-    if (!id || !fields.length || fields.length !== rows.length) return undefined;
-    const owner = readOwner(record);
+    const read = readOpenClawQuestion(record, Date.now());
+    if (!read) return undefined;
+    const { owner, question, values } = read;
     const sessionKey = this.home(owner);
-    this.asked.set(id, {
-      sessionKey,
-      named: owner.sessionKey !== undefined,
-      values: new Map(fields.map(({ field, values }) => [field.id, values])),
-    });
-    return {
-      sessionKey,
-      question: {
-        id,
-        kind: 'form',
-        title: fields[0]!.field.title,
-        fields: fields.map(({ field }) => field),
-        expiresAtMs,
-      },
-    };
+    this.asked.set(question.id, { sessionKey, named: owner.sessionKey !== undefined, values });
+    return { sessionKey, question };
   }
 
   private settleQuestion(id: string): SessionUpdate[] {
@@ -230,101 +208,4 @@ async function request<T>(send: () => Promise<T>, onError?: (error: unknown) => 
 
 function expiredApproval(approvalId: string, kind: Approval['kind']): SessionUpdate {
   return { type: 'approval_resolved', approvalId, decision: 'expired', kind };
-}
-
-function readExecApproval(row: unknown): { owner: Owner; approval: Approval } | undefined {
-  if (!isRecord(row) || !isRecord(row.request)) return undefined;
-  const id = text(row.id);
-  const command = text(row.request.command);
-  if (!id || !command) return undefined;
-  return {
-    owner: readOwner(row.request),
-    approval: {
-      kind: 'exec',
-      id,
-      command,
-      reason: text(row.request.warningText),
-      decisions: readDecisions(row.request.allowedDecisions),
-      cwd: text(row.request.cwd),
-      host: text(row.request.host),
-      expiresAtMs: typeof row.expiresAtMs === 'number' ? row.expiresAtMs : null,
-    },
-  };
-}
-
-function readPluginApproval(row: unknown): { owner: Owner; approval: Approval } | undefined {
-  if (!isRecord(row) || !isRecord(row.request)) return undefined;
-  const id = text(row.id);
-  const title = text(row.request.title);
-  if (!id || !title || typeof row.expiresAtMs !== 'number') return undefined;
-  return {
-    owner: readOwner(row.request),
-    approval: {
-      kind: 'plugin',
-      id,
-      pluginId: text(row.request.pluginId) ?? null,
-      title,
-      description: text(row.request.description),
-      detail: text(row.request.detail),
-      decisions: readDecisions(row.request.allowedDecisions),
-      expiresAtMs: row.expiresAtMs,
-    },
-  };
-}
-
-/** Refusing is always allowed; the Gateway accepts it even when it is not on the list. */
-function readDecisions(value: unknown): readonly Decision[] | undefined {
-  return Array.isArray(value)
-    ? DECISIONS.filter((decision) => decision === 'deny' || value.includes(decision))
-    : undefined;
-}
-
-/**
- * One question as a form field, or nothing when the phone's form cannot answer
- * it faithfully: it saves drafts on the phone, which a secret must never reach,
- * and it can neither pick a file nor leave an optional field blank. Such a
- * question stays with the computer, as it did before.
- */
-function readField(row: unknown): {
-  field: NonNullable<AgentQuestion['fields']>[number];
-  values: ReadonlyMap<string, string>;
-} | undefined {
-  if (!isRecord(row) || row.isSecret || row.secretStore || row.resource || row.allowEmpty) return undefined;
-  const id = text(row.questionId);
-  const title = text(row.question);
-  if (!id || !title) return undefined;
-  const options = (Array.isArray(row.options) ? row.options : []).filter(isRecord);
-  if (options.some((option) => !text(option.label))) return undefined;
-  const header = text(row.header);
-  return {
-    field: {
-      id,
-      title,
-      ...(header ? { header } : {}),
-      options: options.map((option) => {
-        const description = text(option.description);
-        return { label: String(option.label), ...(description ? { description } : {}) };
-      }),
-      allowCustom: row.isOther === true || options.length === 0,
-      ...(row.multiSelect === true ? { multiSelect: true } : {}),
-    },
-    values: new Map(options.flatMap(({ label, value }) => (
-      typeof value === 'string' && value !== label ? [[String(label), value] as const] : []
-    ))),
-  };
-}
-
-function readOwner(record: Record<string, unknown>): Owner {
-  const sessionKey = text(record.sessionKey);
-  const agentId = text(record.agentId);
-  if (sessionKey) return { sessionKey };
-  return agentId ? { agentId } : {};
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

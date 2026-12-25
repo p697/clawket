@@ -13,6 +13,7 @@ One process for each user of a computer that turns every Agent there into one in
 | `start.ts`, `owner` | One engine for a folder: lock, port, token, handover. Read [`docs/rules/engine.md`](../../docs/rules/engine.md) first |
 | `client.ts`, `loopback.ts` | `@clawket/engine/client`, the only way to a running engine |
 | `hub.ts`, `backend.ts` and the other files beside them | Every Agent as one inbox: lists, conversations, sending. Read [`docs/rules/hub.md`](docs/rules/hub.md) first |
+| `openclaw` | The backend of OpenClaw. Read [`docs/rules/openclaw.md`](docs/rules/openclaw.md) first |
 | `identity.ts`, `devices.ts`, `permissions.ts`, `pairing.ts`, `gate.ts` | Keys, paired devices, what each may see and do. Read [`docs/rules/link.md`](docs/rules/link.md) first |
 | `tunnel.ts`, `lan.ts`, `room.ts` | The ways to this computer: local network and relay. The same rules |
 | `platform` | Everything that differs between macOS, Linux and Windows, and every program of the system |

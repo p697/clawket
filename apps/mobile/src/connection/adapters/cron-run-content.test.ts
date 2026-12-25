@@ -1,4 +1,5 @@
-import { extractCronDeliveries, resolveCronRunSessionKey } from './cron-run-content';
+import { resolveCronRunSessionKey } from '@clawket/inbox';
+import { extractCronDeliveries } from './cron-run-content';
 
 const BRIEF = '早。昨天周五，主站 DAU 36.5k，比七日均低了 26%。';
 

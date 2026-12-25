@@ -21,7 +21,8 @@ Read this before changing how the engine lists, opens, sends or delivers. The co
 2. The members of `Backend` are in two groups. The first reads files and memory and may be called at any time. The second contacts the Agent and is called only as the direct result of what a user did, once each time. Lists, opening, following, reading ahead, reconnecting and quota never touch the second group; `hub.test.ts` runs an hour of them and expects no contact. Reading ahead passes `quiet`, so that it does not count as opened. `check` goes through at most once in five minutes.
 3. Every call to an Agent has a time limit, and each Agent has a lane of its own. A list that is late still comes in; one that fails leaves the old rows. A row disappears only when a whole list lacks it. A history that does not come is given up, so that the next one who opens it asks again.
 4. The log gets codes and names of errors, never what anybody wrote.
-5. Work that nobody waits for goes through `aside`, never through a bare `void`: an error that nobody catches ends the process and the runs of every Agent.
+5. A request ends with the run that asked, unless its Agent told it with `lasts`: then only `settled` or its own time ends it. The same request told again is no news.
+6. Work that nobody waits for goes through `aside`, never through a bare `void`: an error that nobody catches ends the process and the runs of every Agent.
 
 ## Sending
 

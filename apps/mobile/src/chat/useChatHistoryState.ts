@@ -1,7 +1,5 @@
 import { validTurnIdentity } from './turnIdentity';
 import { onSessionReset } from '../connection/session-reset';
-import { extractHistoryAttachments } from '../connection/adapters/gateway-attachments';
-import { normalizeMessageAttribution } from './messageAttribution';
 import { RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AgentAdapter,
@@ -26,13 +24,15 @@ import {
   hasImageBlocks,
   isAssistantSilentReplyMessage,
   parseMessageTimestamp,
-  stableMessageId,
 } from '../utils/chat-message';
 import {
+  extractHistoryAttachments,
   formatToolOneLinerLocalized,
   isAssistantDeliveryMirrorMessage,
+  normalizeMessageAttribution,
   sanitizeUserMessageText,
   shouldHideMessage,
+  stableMessageId,
   stripToolStatusPrefix,
 } from '@clawket/inbox';
 import { HISTORY_PAGE_SIZE } from './constants';

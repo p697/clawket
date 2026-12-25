@@ -1,5 +1,6 @@
 import type { AgentAdapter, AgentQuestion, ApprovalRequest } from '@clawket/agent-protocol';
-import type { Ask, Field, Pick, Text } from '@clawket/inbox';
+import type { Ask, Field, Pick } from './types';
+import type { Text } from './say';
 
 type Approval = Extract<ApprovalRequest, { kind: 'exec' | 'plugin' }>;
 type Decision = NonNullable<Approval['decisions']>[number];
