@@ -49,6 +49,7 @@ import { loadAgentAvatars } from '../services/agent-avatar';
 import { getCurrentAppIconAsync, type AppIconVariant } from '../services/app-icon';
 import type { NodeCapabilityToggles } from '../services/node-capabilities';
 import type { NodeClient } from '../services/node-client';
+import { isRosterSettling } from '../services/session-owner';
 import { StorageService, type LastOpenedSessionSnapshot } from '../services/storage';
 import { useAppTheme } from '../theme';
 import type { ChatAppearanceSettings } from '../types';
@@ -258,15 +259,17 @@ export function AppServices({
       }),
     [activeConnection?.id, activeConnection?.backendKind, connections.roster, currentAgentId],
   );
+  const accessDeniedReason = useCallback((connectionId: string, targetAgentId: string) => (
+    !canAccessConnection(connectionId) ? 'gatewayConnections' as const
+      : !canAccessRosterAgent(connectionId, targetAgentId) ? 'agents' as const : null
+  ), [canAccessConnection, canAccessRosterAgent]);
   const deepLinkTarget = useMemo(() => {
     const group = connections.roster.find(item => item.connection.id === connections.activeConnectionId);
     const agent = group?.agents.find(item => item.agent.agentId === currentAgentId)?.agent
       ?? group?.agents.find(item => item.agent.isMain)?.agent;
     if (!agent) return null;
-    const accessDeniedReason = !canAccessConnection(agent.connectionId) ? 'gatewayConnections' as const
-      : !canAccessRosterAgent(agent.connectionId, agent.agentId) ? 'agents' as const : null;
-    return { agentId: agent.agentId, sessionKey: agent.mainSessionKey, accessDeniedReason };
-  }, [connections.roster, connections.activeConnectionId, currentAgentId, canAccessConnection, canAccessRosterAgent]);
+    return { agentId: agent.agentId, sessionKey: agent.mainSessionKey, accessDeniedReason: accessDeniedReason(agent.connectionId, agent.agentId) };
+  }, [connections.roster, connections.activeConnectionId, currentAgentId, accessDeniedReason]);
   const isMultiAgent = agents.length > 1;
 
   const setCurrentAgentId = useCallback((id: string) => {
@@ -635,13 +638,9 @@ export function AppServices({
               agentTarget={deepLinkTarget}
               activeConnectionId={connections.activeConnectionId}
               activeAdapter={connections.activeAdapter}
-              currentAgentId={currentAgentId}
               canAddConnection={accountSettings.canAddSettingsConnection}
-              activeAccessDeniedReason={activeConnection && !canAccessConnection(activeConnection.id)
-                ? 'gatewayConnections'
-                : activeConnection && !canAccessRosterAgent(activeConnection.id, currentAgentId)
-                  ? 'agents'
-                  : null}
+              rosterSettling={isRosterSettling(connections)}
+              accessDeniedReason={accessDeniedReason}
               onOpenPaywall={presentPaywall}
             />
           ) : null}

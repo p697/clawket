@@ -1,9 +1,9 @@
+import { askOfApproval, askOfQuestion } from '@clawket/inbox';
 import type { AgentQuestion, ApprovalRequest, SessionDescriptor } from '@clawket/agent-protocol';
 
 import type { ConnectionReader } from '../connection';
 import { flush, session } from '../connection/__fixtures__/live-connections';
 import { aggregateRoster } from '../connection/registry/roster-cache';
-import { askOfApproval, askOfQuestion } from './ask-shapes';
 import { Asks, ownerOf } from './asks';
 
 type Approval = Extract<ApprovalRequest, { kind: 'exec' | 'plugin' }>;

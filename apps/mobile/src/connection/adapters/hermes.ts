@@ -1,3 +1,4 @@
+import { normalizeSessionUpdatedAt } from '@clawket/inbox';
 import type { SessionFilesOperations } from '@clawket/agent-protocol';
 import { isHermesSubAgent } from '@clawket/inbox';
 import { withSkillInvocations } from './skill-invocation';
@@ -35,7 +36,6 @@ import type {
   HermesCronJobUpsert,
   HermesCronOutputEntry,
 } from '../../types/hermes-cron';
-import { normalizeSessionUpdatedAt } from './gateway-activity';
 import {
   GatewayAdapterBase,
   sessionTitle,

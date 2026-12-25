@@ -4,8 +4,10 @@ import {
   innerKey,
   itemKey,
   levelOf,
+  resolveCronRunSessionKey,
   scopedId,
   standOf,
+  viaOf,
   type Access,
   type Ask,
   type Item,
@@ -13,16 +15,13 @@ import {
   type Level,
   type Place,
   type Text,
-  type Via,
 } from '@clawket/inbox';
 
 import { isInboxChat, isPrimaryChat, sessionTitle, takesMessage } from '../chat/inbox-rows';
 import { inboxWorking, requestKind } from '../chat/inbox-status';
 import type { RosterConnectionGroup } from '../connection';
-import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
 import type { PutMarks } from '../services/inbox-marks';
 import type { AgentRosterPreferences } from '../services/session-preferences';
-import { formatChannelName } from '../utils/chat-message';
 import { hasAssistants } from './ids';
 
 /** How a conversation stands, by its last complete reply. */
@@ -97,19 +96,6 @@ interface RowFacts {
   /** Absent: the same as its seat. Joined, to be compared as one value. */
   may?: string;
   access: Access;
-}
-
-const CHANNEL_PHRASES: Readonly<Record<string, Text>> = {
-  feishu: { say: 'name.channel.feishu' },
-  lark: { say: 'name.channel.feishu' },
-  wechat: { say: 'name.channel.wechat' },
-  weixin: { say: 'name.channel.wechat' },
-};
-
-function viaOf(channel: string | undefined): Via | undefined {
-  const id = channel?.trim().toLowerCase();
-  if (!id) return undefined;
-  return { id, name: Object.hasOwn(CHANNEL_PHRASES, id) ? CHANNEL_PHRASES[id]! : formatChannelName(id) };
 }
 
 /** A verdict speaks for the row until something newer happens. */

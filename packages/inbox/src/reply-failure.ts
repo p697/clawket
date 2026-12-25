@@ -9,10 +9,8 @@ export function sanitizeReplyFailure(message: string): string {
     .replace(/((?:["']?)(?:access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?(?:secret|token)|token|secret|password|authorization)(?:["']?)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi, '$1[redacted]')
     .replace(/(?:https?|wss?):\/\/[^\s<>`]+/gi, (value) => {
       try {
-        const url = new URL(value);
-        url.username = ''; url.password = '';
-        url.search = ''; url.hash = '';
-        return url.toString();
+        const { host, pathname, protocol } = new URL(value);
+        return `${protocol}//${host}${pathname}`;
       } catch { return '[url]'; }
     })
     .trim().slice(0, 12_000);

@@ -1,7 +1,7 @@
 import { sessionActivityAt, type SessionDescriptor } from '@clawket/agent-protocol';
+import { resolveCronRunSessionKey } from '@clawket/inbox';
 
 import type { RosterConnectionGroup } from '../connection';
-import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
 import { isSubAgent } from './items';
 
 type RosterAgentSummary = RosterConnectionGroup['agents'][number];

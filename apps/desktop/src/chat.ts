@@ -1,3 +1,4 @@
+import { OpenClawActivityClock } from '@clawket/inbox';
 import { startable } from './local-agents';
 import { preferences } from './inbox';
 import type { Reading } from './reading';
@@ -12,7 +13,6 @@ import { PhonePairing } from './phone-pairing';
 import { Trusted, type Vault } from './trusted';
 import { WebDevices } from './web-devices';
 import type { SocketFactory } from '../../mobile/src/web-access/guest';
-import { OpenClawActivityClock } from '../../mobile/src/connection/adapters/gateway-activity';
 import { agentIdFromSessionKey } from '../../mobile/src/chat/agentActivity';
 import { requestExpired } from '../../mobile/src/chat/request-deadline';
 import {

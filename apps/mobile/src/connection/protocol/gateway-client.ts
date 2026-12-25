@@ -45,7 +45,14 @@ import {
   normalizeWsUrl,
 } from '../../services/gateway-auth';
 import { StorageService } from '../../services/storage';
-import { sanitizeSilentPreviewText } from '@clawket/inbox';
+import {
+  HeadlessReplies,
+  isSilentReplyPrefixText,
+  OpenClawReplies,
+  routeGatewayEvent,
+  sanitizeSilentPreviewText,
+  type HeadlessReply,
+} from '@clawket/inbox';
 import {
   getRuntimeClientId,
   getRuntimeDeviceFamily,
@@ -57,7 +64,6 @@ import {
   RelayWsTransport,
   type TransportStateChange,
 } from '../transports';
-import { routeGatewayEvent } from './events';
 import { scheduleRequestTimeout } from '../transports/request-timeout';
 import {
   buildRelayClientWsUrl,
@@ -94,6 +100,7 @@ const CONNECT_REQUEST_TIMEOUT_MS = 8_000;
 const HANDSHAKE_TIMEOUT_MS = 20_000;
 const RELAY_BOOTSTRAP_TIMEOUT_MS = 12_000;
 const RELAY_CONTROL_TIMEOUT_MS = 30_000;
+const HEADLESS_REPLY_READ_TIMEOUT_MS = 5_000;
 
 const DEFAULT_CONNECT_SCOPES = Object.freeze([
   'operator.admin',
@@ -249,6 +256,12 @@ export class GatewayProtocolClient {
   private connectResponseBridgeVersion: string | undefined;
   private supportedMethods = new Set<string>();
   private readonly heartbeatRuns = new Set<string>();
+  private readonly replies = new OpenClawReplies();
+  private readonly headlessReplies = new HeadlessReplies({
+    route: ({ event, payload }) => this.routeEvent(event, payload),
+    read: (reply) => this.readReplyFromHistory(reply),
+    show: (reply, text) => this.emit('chatDelta', { ...reply, text }),
+  });
   private gatewayInfo: GatewayInfo | null = null;
 
   constructor(options: GatewayProtocolClientOptions) {
@@ -376,6 +389,7 @@ export class GatewayProtocolClient {
     this.epoch += 1;
     this.handshakeSerial += 1;
     this.clearReadinessTimer();
+    this.headlessReplies.reset();
     this.rejectPendingRequests('Connection closed', 'connection_closed');
     this.rejectPendingControls('Connection closed');
     this.stopTransport('Connection closed');
@@ -565,6 +579,8 @@ export class GatewayProtocolClient {
     this.connectResponseCapabilities = undefined;
     this.connectResponseBridgeVersion = undefined;
     this.supportedMethods.clear();
+    this.replies.reset();
+    this.headlessReplies.reset();
     const serial = this.handshakeSerial;
     const timeoutMs = this.#options[this.profile.readinessTimeoutOption]
       ?? this.profile.readinessTimeoutMs;
@@ -609,6 +625,7 @@ export class GatewayProtocolClient {
       return;
     }
     if (frame.type !== 'event' || typeof frame.event !== 'string') return;
+    this.replies.follow(frame.seq);
 
     if (frame.event === this.profile.challengeEvent) {
       const nonce = isRecord(frame.payload) ? readString(frame.payload.nonce) : undefined;
@@ -667,8 +684,13 @@ export class GatewayProtocolClient {
       return;
     }
 
-    const routed = routeGatewayEvent(frame.event, frame.payload, this.emit.bind(this), this.now, this.heartbeatRuns);
-    const pairingResolution = routed.pairingResolution;
+    this.headlessReplies.receive({ event: frame.event, payload: frame.payload });
+  }
+
+  private routeEvent(event: string, payload: unknown): HeadlessReply | undefined {
+    const { headlessReply, pairingResolution } = routeGatewayEvent(
+      event, payload, (name, value) => this.emit(name, value as never), this.now, this.heartbeatRuns, this.replies,
+    );
     if (
       pairingResolution?.requestId
       && this.pairingPending
@@ -679,6 +701,16 @@ export class GatewayProtocolClient {
       this.pendingSelfPairRequestId = null;
       if (pairingResolution.decision === 'approved') this.reconnect();
     }
+    return headlessReply;
+  }
+
+  private async readReplyFromHistory({ runId, sessionKey }: HeadlessReply): Promise<string | undefined> {
+    const { inFlightRun: run } = await this.request<{ inFlightRun?: { runId?: unknown; text?: unknown } }>(
+      'chat.history', { sessionKey, limit: 1 }, HEADLESS_REPLY_READ_TIMEOUT_MS,
+    );
+    // A whole text or the end may have overtaken the answer.
+    if (run?.runId !== runId || typeof run.text !== 'string' || !this.replies.isHeadless(runId, sessionKey)) return undefined;
+    return isSilentReplyPrefixText(run.text) ? undefined : run.text;
   }
 
   private handleResponseFrame(frame: Record<string, unknown>): void {

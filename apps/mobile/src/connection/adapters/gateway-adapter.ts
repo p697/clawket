@@ -1,5 +1,6 @@
 import { scheduleRequestTimeout } from '../transports/request-timeout';
 import { createTransportDiagnosticReporter } from '../../services/transport-diagnostics';
+import { mapGatewayHistoryMessages, preserveOpenClawCliHistorySegments } from '@clawket/inbox';
 import {
   AdapterError,
   resolveCapabilities,
@@ -31,16 +32,13 @@ import {
 } from './gateway-session-update';
 import {
   DEFAULT_GATEWAY_HISTORY_CACHE,
-  mapGatewayHistoryMessages,
   mergeGatewayHistory,
   normalizeToolCallAliases,
-  preserveOpenClawCliHistorySegments,
   type GatewayHistoryCache,
 } from './gateway-history';
 import type { ConnectionAdapterRuntimeMetadata } from '../runtime-details';
 
 export {
-  mapGatewayHistoryMessage,
   mergeGatewayHistory,
   type GatewayHistoryCache,
 } from './gateway-history';
@@ -784,21 +782,6 @@ const FORWARDED_GATEWAY_EVENTS = [
   'pairingResolved',
   'error',
 ] as const satisfies ReadonlyArray<keyof GatewayEvents>;
-
-export function inferOpenClawAgentId(key: string, fallback = 'main'): string {
-  const match = key.match(/^agent:([^:]+):/);
-  return match?.[1] || fallback;
-}
-
-export function inferOpenClawSessionKind(session: Pick<SessionInfo, 'key' | 'kind' | 'channel'>): SessionKind {
-  if (/^agent:[^:]+:main$/.test(session.key) || session.key === 'main') return 'main';
-  if (session.key.includes(':cron:')) return 'cron';
-  if (session.key.includes(':subagent:')) return 'subagent';
-  if (session.channel) return 'channel';
-  if (session.kind === 'direct') return 'direct';
-  if (session.kind === 'group') return 'group';
-  return 'other';
-}
 
 export function toAdapterError(error: unknown): AdapterError {
   if (error instanceof AdapterError) return error;

@@ -16,7 +16,7 @@ The contract is [`unified-architecture.md` §8](../../../../docs/4.0/unified-arc
 | `conversation.ts` | When the conversation on screen is read |
 | `transcript.ts` | Its messages: pages of the backend, then what only this phone still has, behind one opaque cursor |
 | `live.ts` | The runs as this phone hears them, over the shared `run-reducer.ts` |
-| `asks.ts`, `ask-shapes.ts` | Open questions and approvals, whose row shows them, and when they end |
+| `asks.ts` | Open questions and approvals, whose row shows them, and when they end |
 | `rows.ts`, `route.ts` | From a key of the page to its row, its run and the shared `routeOf` |
 | `writing.ts` | Builds what follows and hears every update for it. `report.ts` names the analytics events |
 | `post.ts` | The only place that calls `prompt`, `steer` and `queuePrompt`, and that claims a conversation |

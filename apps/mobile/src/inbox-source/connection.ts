@@ -1,9 +1,8 @@
 import { resolveCapabilities, type Capabilities, type ConnectionDescriptor, type SessionDescriptor } from '@clawket/agent-protocol';
-import { agentFace, innerKey } from '@clawket/inbox';
+import { agentFace, innerKey, resolveCronRunSessionKey } from '@clawket/inbox';
 
 import { isSavedCopy, readyConnectionOf } from '../chat/inbox-rows';
 import type { ConnectionCoordinator, ConnectionRuntimeSnapshot, RosterConnectionGroup } from '../connection';
-import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
 import { sessionKeysMatch } from '../utils/session-key';
 import type { InUse } from './conversation';
 import { CutOff } from './cut-off';

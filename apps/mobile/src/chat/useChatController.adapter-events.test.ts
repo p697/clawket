@@ -6,7 +6,7 @@ import {
 } from './useAdapterChatEvents';
 import { useChatController } from './useChatController';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { routeGatewayEvent } from '../connection/protocol/events';
+import { routeGatewayEvent } from '@clawket/inbox';
 import { mapGatewayAdapterEvent, type GatewayAdapterEvent } from '../connection/adapters/gateway-session-update';
 import { connectOpenClaw, disconnectOpenClaw } from '../connection/adapters/__fixtures__/openclaw-gateway.fixture';
 import { buildChildSessionActivityCards } from './childSessionActivity';
@@ -1070,5 +1070,67 @@ describe('OpenClaw heartbeats in the open conversation', () => {
     expect(texts()).toEqual(['Hello', text]);
     expect(result.current.isSending).toBe(true);
     expect(result.current.activeRunId).toBe(pending);
+  });
+});
+
+describe('OpenClaw replies that arrive in additions', () => {
+  const key = 'agent:main:main';
+  const run = { runId: 'run', sessionKey: key };
+  const message = (text: string) => ({ role: 'assistant', content: [{ type: 'text', text }], timestamp: 5_000 });
+
+  beforeEach(() => {
+    jest.useRealTimers();
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    historyMock.sessionKey = key;
+    historyMock.activitySnapshot = null;
+  });
+  afterEach(() => { disconnectOpenClaw(); jest.mocked(console.error).mockRestore(); });
+
+  /** The rows on screen after every frame, and what stays when the run is over. */
+  async function follow(additions: boolean) {
+    historyMock.messages = [{ id: 'ask', role: 'user', text: 'Is the roof dry?', timestampMs: 1_000 }];
+    const gateway = await connectOpenClaw([]);
+    const rendered = renderController();
+    gateway.adapter.on('update', (update) => latestAdapterHandlers().onUpdate?.(mapAdapterSessionUpdate(update)));
+    act(() => rendered.handlers.onState?.('ready'));
+    const frames: unknown[] = [];
+    const receive = (event: string, payload: object) => {
+      act(() => gateway.event(event, { ...run, ...payload }));
+      frames.push([...rendered.result.current.listData].reverse().filter((row) => row.text).map((row) => `${row.role}: ${row.text}`));
+    };
+    let text = '';
+    const say = (added: string, replace = false) => {
+      const whole = !additions || !text || replace;
+      text = replace ? added : text + added;
+      receive('chat', { state: 'delta', ...(additions ? { deltaText: added, replace } : {}), ...(whole ? { message: message(text) } : {}) });
+    };
+    receive('agent', { stream: 'lifecycle', data: { phase: 'start' } });
+    say('I look at the roof');
+    say(' of the shed first.');
+    receive('agent', { stream: 'tool', data: { phase: 'start', toolCallId: 'call', name: 'exec', args: { command: 'date' } } });
+    receive('agent', { stream: 'tool', data: { phase: 'result', toolCallId: 'call', name: 'exec', result: 'Friday' } });
+    receive('agent', { stream: 'item', data: { itemId: 'c1', kind: 'preamble', phase: 'update', progressText: 'The forecast is in.' } });
+    say('\n\nThe roof of the shed is');
+    say(' very wet.');
+    say('I look at the roof of the shed first.\n\nNothing on the roof is wet', true);
+    say(' today.');
+    receive('chat', { state: 'final', message: message(text) });
+    const sending = rendered.result.current.isSending;
+    rendered.unmount();
+    return { frames, sending, kept: historyMock.messages.map((row) => `${row.role}: ${row.text}`) };
+  }
+
+  it('grow on screen exactly as those of an older Gateway, and are there once at the end', async () => {
+    const seen = await follow(true);
+    expect(seen).toEqual(await follow(false));
+    const asked = 'user: Is the roof dry?';
+    const first = 'assistant: I look at the roof of the shed first.';
+    const note = 'assistant: The forecast is in.';
+    expect(seen.frames.slice(1, 3)).toEqual([[asked, 'assistant: I look at the roof'], [asked, first]]);
+    expect(seen.frames.slice(-5)).toEqual([
+      'The roof of the shed is', 'The roof of the shed is very wet.', 'Nothing on the roof is wet', 'Nothing on the roof is wet today.', 'Nothing on the roof is wet today.',
+    ].map((tail) => [asked, first, note, `assistant: ${tail}`]));
+    expect(seen.sending).toBe(false);
+    expect(seen.kept.filter((row) => !row.startsWith('tool'))).toEqual([asked, first, note, 'assistant: Nothing on the roof is wet today.']);
   });
 });

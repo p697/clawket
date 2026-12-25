@@ -194,45 +194,6 @@ export interface SessionsListPayload {
   sessions: SessionInfo[];
 }
 
-export interface ChatEventPayload {
-  unappliedInput?: string;
-  runId: string;
-  sessionKey: string;
-  seq: number;
-  state: 'delta' | 'final' | 'aborted' | 'error';
-  message?: {
-    role?: string;
-    content?: string | Array<{ type: string; text?: string }>;
-  };
-  errorMessage?: string;
-  usage?: unknown;
-  stopReason?: string;
-}
-
-export interface AgentEventPayload {
-  runId: string;
-  seq?: number;
-  /** A turn OpenClaw started itself: a scheduled check, or a finished background command or cron event that woke it. */
-  isHeartbeat?: boolean;
-  stream?: 'lifecycle' | 'assistant' | 'tool' | 'error' | string;
-  ts?: number;
-  sessionKey?: string;
-  data?: {
-    phase?: 'start' | 'update' | 'result' | string;
-    text?: string;
-    aborted?: boolean;
-    terminalReply?: { disposition?: string; text?: string };
-    name?: string;
-    toolCallId?: string;
-    args?: unknown;
-    result?: unknown;
-    partialResult?: unknown;
-    isError?: boolean;
-    error?: unknown;
-    meta?: string;
-  };
-}
-
 // ---- Connections (Nodes / Devices) ----
 
 export interface NodeInfo {
