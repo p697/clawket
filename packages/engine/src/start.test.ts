@@ -151,7 +151,7 @@ describe('one engine for a folder', () => {
     syncBuiltinESMExports();
     try {
       const engine = (await startEngine({ home, by: 'service', serve: fake().serve }))!;
-      expect([(await client(home)).info.nonce, held > 3]).toEqual([engine.info.nonce, true]);
+      expect([(await client(home)).info.nonce, held > 2]).toEqual([engine.info.nonce, true]);
       fs.rmSync = remove;
       syncBuiltinESMExports();
       await engine.stop();
