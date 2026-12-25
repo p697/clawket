@@ -13,6 +13,7 @@ describe('a private folder', () => {
     const sys = fakeSystem('win32', { env: { USERDOMAIN: 'DESK', USERNAME: 'some one' }, programs: { [ICACLS]: '' } });
     expect(await makePrivate('C:\\x\\engine', sys)).toBe(true);
     expect(sys.calls.map(({ program, args }) => [program, ...args])).toEqual([
+      [ICACLS, 'C:\\x\\engine', '/reset', '/Q'],
       [ICACLS, 'C:\\x\\engine', '/inheritance:r', '/grant:r', 'DESK\\some one:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', '/Q'],
     ]);
   });
@@ -33,11 +34,13 @@ describe('a private folder', () => {
 
   it.runIf(process.platform === 'win32')('passes its access list on to files on this Windows', async () => {
     const home = temporaryHome();
+    // Everyone may read it before.
+    execFileSync('icacls.exe', [home, '/grant', '*S-1-1-0:(OI)(CI)R', '/Q']);
     expect(await makePrivate(home)).toBe(true);
     writeFileSync(join(home, 'owner.token'), 'x');
     const list = execFileSync('icacls.exe', [join(home, 'owner.token')], { encoding: 'utf8' });
     const entries = list.split(/\r?\n/).filter((line) => line.includes(':('));
-    expect(entries).toHaveLength(2);
+    expect(entries, list).toHaveLength(2);
     expect(entries.every((line) => line.includes('(I)(F)'))).toBe(true);
   });
 });

@@ -13,7 +13,7 @@ const answer = (env: Record<string, string>) =>
   `Last login: today\n<<<\0${Object.entries(env).map(([name, value]) => `${name}=${value}\0`).join('')}>>>\nbye\n`;
 
 describe('the environment of the user', () => {
-  it('takes programs and settings from the login shell, asked once', async () => {
+  it.skipIf(process.platform === 'win32')('takes programs and settings from the login shell, asked once', async () => {
     const sys = fakeSystem('darwin', {
       env: { SHELL: '/bin/fish', PATH: '/usr/bin:/bin', HOME: '/home/someone', ELECTRON_RUN_AS_NODE: '1', OWN: 'mine' },
       programs: { '/bin/fish': answer({ PATH: '/opt/homebrew/bin:/usr/bin:relative', CODEX_HOME: '/work/a=b', OWN: 'theirs', PWD: '/x', SHLVL: '2', LINES: 'one\ntwo' }) },
@@ -29,7 +29,7 @@ describe('the environment of the user', () => {
     expect(sys.calls[0]!.options.env).not.toHaveProperty('ELECTRON_RUN_AS_NODE');
   });
 
-  it('knows the usual folders when the shell does not answer', async () => {
+  it.skipIf(process.platform === 'win32')('knows the usual folders when the shell does not answer', async () => {
     for (const said of ['', '<<<\0PATH=/half', undefined]) {
       const sys = fakeSystem('linux', { env: { SHELL: '/bin/bash', PATH: '/usr/bin' }, programs: said === undefined ? {} : { '/bin/bash': said } });
       expect((await userEnvironment(sys)).PATH, String(said)).toMatch(/^\/usr\/bin:\/opt\/homebrew\/bin:.*:\/home\/someone\/\.bun\/bin$/);

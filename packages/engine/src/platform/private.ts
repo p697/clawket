@@ -6,7 +6,8 @@ const SYSTEM_ACCOUNT = '*S-1-5-18';
 
 /**
  * Leaves a folder, and everything created in it later, to its user alone. False when the system refused.
- * Windows ignores file modes, so there the folder gets an access list that its files inherit.
+ * Windows ignores file modes, so there the folder gets an access list that its files inherit. `/grant:r`
+ * replaces entries of the accounts it names only, so what others were given is taken away first.
  */
 export async function makePrivate(folder: string, sys: System = system): Promise<boolean> {
   if (sys.platform !== 'win32') {
@@ -21,7 +22,9 @@ export async function makePrivate(folder: string, sys: System = system): Promise
   if (!user) return false;
   const account = domain ? `${domain}\\${user}` : user;
   const everything = '(OI)(CI)F';
-  const done = await sys.run(windowsProgram(sys, 'icacls.exe'), [
+  const icacls = windowsProgram(sys, 'icacls.exe');
+  if (await sys.run(icacls, [folder, '/reset', '/Q']) === undefined) return false;
+  const done = await sys.run(icacls, [
     folder, '/inheritance:r', '/grant:r', `${account}:${everything}`, `${SYSTEM_ACCOUNT}:${everything}`, '/Q',
   ]);
   return done !== undefined;

@@ -1,0 +1,18 @@
+{
+  "name": "@clawket/link-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "@clawket/link": "0.1.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260220.0"
+  },
+  "scripts": {
+    "deploy": "node ../../scripts/relay/run-wrangler.mjs deploy link-worker",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json --noEmit",
+    "test": "vitest run"
+  }
+}

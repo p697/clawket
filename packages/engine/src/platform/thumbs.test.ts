@@ -37,7 +37,7 @@ function png(size: number): Buffer {
 }
 
 describe('small versions of files', () => {
-  it('are drawn by macOS, a video by way of its cover, and leave nothing behind', async () => {
+  it.skipIf(process.platform === 'win32')('are drawn by macOS, a video by way of its cover, and leave nothing behind', async () => {
     const before = left();
     const mac = fakeSystem('darwin', { programs: {
       [QLMANAGE]: (args) => { writeFileSync(join(after(args, '-o'), 'clip.mp4.png'), 'cover'); return ''; },
