@@ -183,6 +183,7 @@ export class ClaudeCatalog {
       allowedActions: { rename: false, reset: false, delete: false, pin: true } };
   }
 
+  has(key: string): boolean { return this.entries.has(key); }
   native(key: string): { sessionId: string; cwd: string; title: string } {
     const entry = this.entries.get(key);
     if (!entry) throw new ClaudeFault('Unknown Claude session');
@@ -192,6 +193,8 @@ export class ClaudeCatalog {
   async history(key: string, cursor?: unknown): Promise<SessionHistory> {
     const entry = this.entries.get(key);
     if (!entry) throw new ClaudeFault('Unknown Claude session');
-    return { key, ...await claudeHistoryPage(entry.info.sessionId, entry.project.path, cursor, this.sdk.getSessionMessages), hasActiveRun: false };
+    // The SDK's own reader is replaced by the one that reads a long transcript from its end.
+    const read = this.sdk.getSessionMessages === getSessionMessages ? undefined : this.sdk.getSessionMessages;
+    return { key, ...await claudeHistoryPage(entry.info.sessionId, entry.project.path, cursor, read), hasActiveRun: false };
   }
 }

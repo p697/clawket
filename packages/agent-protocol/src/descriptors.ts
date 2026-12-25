@@ -276,6 +276,8 @@ export interface SessionHistory {
    * including the first empty page. Omission preserves legacy limit/local paging. */
   pagination?: 'cursor';
   nextCursor?: string;
+  /** Messages may be missing, at the end or at the beginning, that cannot be read now. Only the 4.0 engine is told. */
+  incomplete?: true;
   hasActiveRun: boolean;
   /** Backend recovery snapshot; absent on peers that do not expose live runs. */
   activeRun?: { runId: string; text: string; startedAtMs?: number; messageTimestampMs?: number; sessionAbortable?: boolean;
