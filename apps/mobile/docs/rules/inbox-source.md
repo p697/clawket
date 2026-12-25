@@ -15,7 +15,14 @@ The contract is [`unified-architecture.md` §8](../../../../docs/4.0/unified-arc
 | `transcript.ts` | Its messages: pages of the backend, then what only this phone still has, behind one opaque cursor |
 | `live.ts` | The runs as this phone hears them, over the shared `run-reducer.ts` |
 | `asks.ts`, `ask-shapes.ts` | Open questions and approvals, whose row shows them, and when they end |
-| `route.ts` | From a 3.x session to the shared `routeOf` |
+| `rows.ts`, `route.ts` | From a key of the page to its row, its run and the shared `routeOf` |
+| `writing.ts` | Builds what follows and hears every update for it. `report.ts` names the analytics events |
+| `post.ts` | The only place that calls `prompt`, `steer` and `queuePrompt`, and that claims a conversation |
+| `send.ts` | `send`, `unqueue`, `forget`, `fate`, and an app that quits before a hand-over |
+| `queue-runner.ts`, `queue.ts` | `release`, what waits and what is held, over `chat/messageQueue.ts` |
+| `stop.ts`, `answer.ts` | `stop`, `answer` |
+| `taken.ts`, `accepted.ts` | A conversation a message has just gone to, and which row of the history is which message |
+| `refusals.ts` | From what an adapter throws to a phrase. The sentences themselves are in `packages/agent-protocol/src/send-refusal.ts` |
 
 Rules shared with the 3.x screens live in one module that both import: `chat/inbox-rows.ts` (which sessions are rows, titles, whether one takes a message), `chat/adapterUpdates.ts` (from an adapter's update to what the Thread shows), the recovery times in `chat/constants.ts`, and `packages/inbox` for the rest. Never write one of them a second time here.
 
@@ -37,3 +44,21 @@ Rules shared with the 3.x screens live in one module that both import: `chat/inb
 - In the background only `done` and `asks` leave the source. A `done` is never told for a run the user stopped, for a silent reply or for a sub-agent.
 - A locked row leaves with its title and time only. `preview` leaves with the last two messages, without steps, cursor or `live`.
 - The page renews `view` every 8 seconds and loses it after 20. In the background the lease stands still, so that coming back is a gap or nothing.
+
+## Writing
+
+Sending twice and losing a message are the worst failures here. Every test counts `prompt`.
+
+- One nonce is one message: in the queue, in the send ledger and as the `idempotencyKey` on the wire. A repeat of it never sends. It is told what became of the first.
+- `Post.put` has no pause between its last look at the route, the ledger and the request. Keep it that way: whatever was true before an `await` is asked again there.
+- A command is refused only when the message provably never reached the Agent. When nobody knows, a send answers `unsure`, a stop and an answer `error.uncertain`. An `unsure` message is never sent again. It ends with a user row that has exactly its nonce, or with `forget`. A receipt of the computer (`promptStatus`) only adds `received`.
+- One message for each turn. `Taken` keeps a conversation busy from the request until its run is heard, for at most 30 s after the acceptance.
+- What waits is held for the user after a stop, a reply that failed or was cancelled, a refusal, an `unsure` send, a hand-over and a restart. A new message releases none of them, and `release` lets out one.
+- `claude-code` sends by itself only a message that waited for a turn whose good end this phone heard. A list, a new socket or a clock that says the conversation is free is not enough: then it is held. A stop reads nothing afterwards.
+- A message of the user never becomes guidance unless the page says `as: 'steer'`, and guidance is for the run that was there when it was sent. Afterwards the answer is `error.justFinished`.
+- An app is asked to quit only with `agree: 'quit'`, once, and the message goes only after the computer says that the conversation is free. For Claude Code the page offers a copy instead.
+- While a native Thread of a conversation is there, it alone sends (`conversation-owner.ts`). It pauses a whole queue, so one held message holds them all for it (`pauseAll`).
+- Rows are matched to messages by nonce, and for backends that keep none by order: the first new user row after the last one known at the request. Never compare texts, the same one can be sent twice.
+- Analytics never get the text of a message or an answer.
+
+The page can only send files whose bytes it has (`data`). `pic` and `upload`, and taking back a message with files, are refused with `error.unsupported` until files follow. The shell that creates the sources must give them `send` (`prepare`, and the words for a message with files only) and `report`.
