@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { FRAME_BYTES, PARTIAL_BYTES, PARTIAL_MESSAGES, PIECE_BYTES, STRANGER, TO_DEVICE_BYTES, TO_ENGINE_BYTES } from '../src/limits';
 import type { Cipher } from '../src/noise';
 import { packMessage, type Head } from '../src/wire';
-import { bytes, codeFrom, settle, streams, text, toHex, zeros, type End } from './kit';
+import { bytes, codeFrom, settle, streams, text, zeros, type End } from './kit';
 
 afterEach(() => vi.useRealTimers());
 
@@ -162,7 +162,12 @@ test('the 17th unfinished message is refused, and a sender never begins it', asy
   expect([names(full.computer), full.computer.ends]).toEqual([['small'], []]);
 
   const honest = await streams();
+  honest.device.held = 1e9;
+  vi.useFakeTimers();
   for (let q = 0; q < 40; q += 1) honest.device.stream.send({ q, c: 'bytes' }, zeros(3 * PIECE_BYTES));
+  honest.device.held = 0;
+  vi.advanceTimersByTime(20);
+  vi.useRealTimers();
   for (const one of honest.device.frames) honest.computer.stream.take(one);
   await settle();
   expect(honest.computer.ends).toEqual([]);
@@ -201,6 +206,15 @@ test('one message and all unfinished ones together have a size limit', async () 
   }
   expect(all.computer.ends).toEqual(['limited']);
   expect(sent).toBeGreaterThan(PARTIAL_BYTES);
+
+  // Whole messages count as well, until their receiver has had a turn to take them.
+  const whole = await streams();
+  for (let turn = 0; turn < 3; turn += 1) {
+    expect(whole.device.ends).toEqual([]);
+    whole.device.stream.send({ q: turn, c: 'send' }, zeros(30_000_000));
+    for (const one of whole.device.frames.splice(0)) whole.computer.stream.take(one);
+  }
+  expect(whole.computer.ends).toEqual(['limited']);
 }, 60_000);
 
 test('a sender refuses what the other side would, and stops buffering for one that takes nothing', async () => {
@@ -282,5 +296,14 @@ test('nothing is delivered after the end', async () => {
   computer.stream.close();
   await settle();
   expect(computer.messages).toEqual([]);
-  expect(toHex(device.frames[0]!)).not.toBe('');
+
+  // Also not when the end comes while a body is being unpacked.
+  const other = await streams();
+  other.device.stream.send({ t: 'x', z: 1 }, gzipSync('{}'));
+  other.computer.stream.take(other.device.frames[0]!);
+  await Promise.resolve();
+  await Promise.resolve();
+  other.computer.stream.close();
+  await new Promise((done) => setTimeout(done, 50));
+  expect(other.computer.messages).toEqual([]);
 });

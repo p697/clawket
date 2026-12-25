@@ -20,9 +20,8 @@ export async function gunzip(packed: Uint8Array, limit: number): Promise<Uint8Ar
     for (let at = 0; at < packed.length; at += SLICE) await writer.write(packed.subarray(at, at + SLICE));
     await writer.close();
   };
-  const fed = feed();
   // A damaged pack fails here and in the reader. The reader reports it.
-  fed.catch(() => undefined);
+  feed().catch(() => undefined);
   const parts: Uint8Array[] = [];
   let size = 0;
   try {
@@ -33,7 +32,6 @@ export async function gunzip(packed: Uint8Array, limit: number): Promise<Uint8Ar
       if (size > limit) throw new LinkError('too_large');
       parts.push(value);
     }
-    await fed;
   } catch (error) {
     reader.cancel().catch(() => undefined);
     writer.abort().catch(() => undefined);

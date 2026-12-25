@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { KeyPair } from '../src/dh';
 import { answerHello, commonVersion, sayHello } from '../src/hello';
+import { respond } from '../src/noise';
 import { ROOM, bytes, codeFrom, shake, toHex } from './kit';
 
 const device = KeyPair.create();
@@ -79,6 +80,21 @@ test('a device led to an old version finds out inside the encryption', async () 
   expect(await forced(1, { min: 1, max: 1 })).toBeUndefined();
   expect(commonVersion({ min: 4, max: 9 }, versions)).toBeUndefined();
   expect(commonVersion({ min: 1, max: 1 }, { min: 2, max: 3 })).toBeUndefined();
+});
+
+test('terms that make no sense end the handshake, although the computer is the right one', async () => {
+  const good = { v: 1, min: 1, max: 1, caps: [] };
+  const answers: [unknown, string][] = [
+    [good, 'accepted'], [{ ...good, v: 2, max: 2 }, 'bad_handshake'], [{ ...good, min: 2, max: 3 }, 'bad_handshake'], [{ ...good, max: 256 }, 'bad_handshake'],
+    [{ ...good, min: '1' }, 'bad_handshake'], [{ ...good, caps: [1] }, 'bad_handshake'], [{ v: 1, min: 1, max: 1 }, 'bad_handshake'], [[], 'bad_handshake'], ['x', 'bad_handshake'],
+  ];
+  for (const [terms, expected] of answers) {
+    const { frame, finish } = await say();
+    const read = await respond(computer, bytes(`clawket-link/1|${ROOM}`), frame.subarray(2));
+    const { message } = read.answer(KeyPair.create(), bytes(JSON.stringify(terms)));
+    const result = finish(new Uint8Array([2, ...message]));
+    expect(expected === 'accepted' ? (await result) && expected : await codeFrom(() => result), JSON.stringify(terms)).toBe(expected);
+  }
 });
 
 test('no two handshakes share a key, even between the same two sides', async () => {
