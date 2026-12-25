@@ -286,8 +286,8 @@ export class Conversations {
     return { ...conv, turns: conv.turns.slice(0, older + 1) };
   }
 
-  private turnsOf(messages: Transcript['messages'], older: boolean, live: boolean): Turn[] {
-    return toTurns(messages, { agent: this.deps.backend, live, older }).turns;
+  private turnsOf(messages: Transcript['messages'], older: boolean, live: boolean, writing?: Live): Turn[] {
+    return toTurns(messages, { agent: this.deps.backend, live, older, ...(writing ? { writing } : {}) }).turns;
   }
 
   private build(key: string, transcript: Transcript, open?: Conversation): Conv {
@@ -296,7 +296,7 @@ export class Conversations {
     const { cursor, messages } = transcript;
     const live = open && this.liveOf(row, open);
     const { asks, route } = this.asksOf(row);
-    const turns = this.turnsOf(messages, cursor !== undefined, live !== undefined || row.running || asks.length > 0);
+    const turns = this.turnsOf(messages, cursor !== undefined, live !== undefined || row.running || asks.length > 0, live);
     const preview = row.level === 'preview';
     if (open) this.told.set(row.session, { asks: JSON.stringify(asks), route: JSON.stringify(route) });
     return {

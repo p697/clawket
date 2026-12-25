@@ -305,6 +305,38 @@ describe('a gap', () => {
     await end();
   });
 
+  it('in the middle of a reply after a tool shows it once, whatever the history has of it', async () => {
+    const step = { id: 'toolcall_w1', role: 'tool', text: '', timestampMs: T0 + 20, tool: { name: 'exec', status: 'success', input: { command: 'date' }, output: 'Friday' } } as ChatMessage;
+    const asked = [...talk(1), said('q2', 'user', 'question 2', 0), said('h1', 'assistant', 'I look first.', 10), step];
+    const whole = 'The roof is dry.';
+    for (const backend of ['openclaw', 'codex'] as const) {
+      const told = new Told(asked, backend !== 'openclaw');
+      const { adaptersOf, conv, coordinator, end, forget, say, seen } = await talking({ alpha: backend }, { alpha: told });
+      await conv('alpha');
+      await say('alpha', ...run('r1', { chunk: backend === 'openclaw' ? 'I look first.' : 'The roof' }));
+      for (const [index, written] of [[], ['The'], [whole]].entries()) {
+        told.messages = [...asked, ...written.map((text) => said('h2', 'assistant', text, 30))];
+        told.activeRun = { runId: 'r1', text: 'I look first.\nThe roof is dr', startedAtMs: T0 };
+        forget();
+        const [adapter] = adaptersOf('alpha');
+        adapter!.emitState('reconnecting');
+        adapter!.emitState('ready');
+        await coordinator.whenIdle();
+        await pass(200);
+        const { live, turns } = seen('alpha', 'conv').at(-1)!.conv;
+        expect([backend, index, live?.text, turns.at(-1)!.reply]).toEqual([backend, index, 'The roof is dr', []]);
+      }
+      // The history is late with the last words.
+      told.messages = asked;
+      told.activeRun = undefined;
+      forget();
+      await say('alpha', ended('r1', backend === 'openclaw' ? `I look first.\n${whole}` : whole));
+      await pass(1_500);
+      expect(seen('alpha', 'conv').at(-1)!.conv.turns.at(-1)!.reply.map(({ text }) => text)).toEqual([whole]);
+      await end();
+    }
+  });
+
   it('drops an answer that belongs to the socket before it', async () => {
     const told = new Told(talk(1));
     const { adaptersOf, conv, coordinator, end, seen } = await talking({ alpha: 'codex' }, { alpha: told });

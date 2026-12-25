@@ -111,10 +111,12 @@ export class Convs {
   private read(found: Found, page: Page, isNewest: boolean): Pick<Body, 'cursor' | 'turns'> {
     const { accepted, asks, queue, runs, sent, shelf } = this.parts;
     const { key, lane: { backend }, row } = found;
-    const isRunning = runs.get(key) !== undefined || row.running === true;
+    const writing = runs.get(key);
+    const isRunning = writing !== undefined || row.running === true;
     const { turns } = toTurns(page.messages, {
       agent: backend.agent,
       live: isNewest && (isRunning || asks.of(key).length > 0),
+      ...(writing ? { writing } : {}),
       older: page.cursor !== undefined,
       files: (message) => shelf.carried(found, message),
       desk: shelf.desk(found),

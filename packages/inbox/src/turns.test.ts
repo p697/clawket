@@ -324,6 +324,32 @@ describe('the newest turn', () => {
   });
 });
 
+describe('a reply that is being written', () => {
+  const shown = (text: string, ...rows: ChatMessage[]) => {
+    const ask = message('user', 'Is the roof dry?');
+    const all = [ask, ...rows.map((row, index) => ({ ...row, timestampMs: ask.timestampMs! + 1 + index }))];
+    const { turns, skipped } = read('openclaw', { live: true, writing: { text, startedAt: ask.timestampMs! } }, all);
+    return { reply: turns.at(-1)!.reply.map((said) => said.text), work: turns.at(-1)!.work?.entries.length ?? 0, skipped: skipped.length };
+  };
+  const done = [message('assistant', 'I look.'), step('exec', { command: 'date' })];
+
+  it('stands below the steps, and not in the turn as well', () => {
+    expect(shown('The roof of the shed', ...done)).toEqual({ reply: [], work: 2, skipped: 0 });
+    expect(shown('The roof of the shed', ...done, message('assistant', 'The roof'))).toEqual({ reply: [], work: 2, skipped: 1 });
+    expect(shown('The roof of the shed', ...done, message('assistant', 'The roof of the shed is dry.'))).toEqual({ reply: [], work: 2, skipped: 1 });
+    expect(shown('I look.\nThe roof', message('assistant', 'I look.'), message('assistant', 'The'))).toEqual({ reply: [], work: 0, skipped: 2 });
+  });
+
+  it('hides nothing else', () => {
+    expect(shown('The', ...done, message('assistant', 'The forecast is in.'))).toEqual({ reply: ['The forecast is in.'], work: 2, skipped: 0 });
+    expect(shown('', ...done, message('assistant', 'The roof'))).toEqual({ reply: ['The roof'], work: 2, skipped: 0 });
+    // The reply before this run, whose prompt the history does not have yet.
+    const before = message('assistant', 'Yes');
+    const { turns } = read('openclaw', { live: true, writing: { text: 'Yes, it is.', startedAt: before.timestampMs! + 1 } }, [message('user', 'Dry?'), { ...before }]);
+    expect(turns.at(-1)!.reply.map((said) => said.text)).toEqual(['Yes']);
+  });
+});
+
 it('says that a turn began earlier only when there is an older page', () => {
   const rows = [step('Bash', { command: 'ls' }), message('assistant', 'Done.')];
   expect(read('codex', { older: true }, rows).turns[0]!.work!.receipt.earlier).toBe(true);
