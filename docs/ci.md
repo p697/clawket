@@ -10,6 +10,8 @@ Desktop and Web share the existing typecheck and remaining-tests jobs. The latte
 
 `npm run check:boundaries` (part of `check:static`) holds every workspace to one table of allowed imports, `BOUNDARIES` in `scripts/ci/import-boundaries.mjs`. That table is the source: a document that repeats a row changes in the same pull request. The check reads the imports of every source file git knows, tests included, and prints the number of files, workspaces and crossing imports. The Swift folders are outside it. It fails on a workspace without a row, a row without source files, a file that does not parse, and an exception nothing uses. It cannot see paths a build script passes as strings, such as the bundler entry points in `apps/desktop/build.mjs`.
 
+`npm run check:engine`, also part of `check:static`, reads the shipped source of `packages/engine` for two things its type check lets pass: a way around the public members of `bridge-runtime` (`any`, a double assertion, a member name in brackets, a replaced method, a subclass, a suppressed error), and a program of the operating system started or named outside `src/platform`. It prints the number of files.
+
 ## Adding a workspace
 
 A script or job that names an absent package either fails or passes on nothing, so the pull request that creates a package also adds its checks. Until then its row in the import table is marked `planned`; once the folder exists, its rules apply and the check fails until the mark is removed.
@@ -24,9 +26,10 @@ For every package:
 
 | Workspace | Also in the pull request that creates it |
 |---|---|
-| `packages/engine` | Its typecheck goes after `bridge:typecheck`, which builds Bridge Core and Runtime. The `desktop` matrix job gains steps for the engine and link tests. Once the CLI ships the engine, the same job packs the CLI and starts it on Windows and macOS; a separate job would not be required for merging. |
 | `packages/ui` | The `client` job below. Its wording, safety and CSS direction checks join `check:static`. |
 | `apps/link-worker` | Root scripts for local development, a dry run, Preview deploy and Production deploy. Both deploy scripts go through `scripts/relay/run-wrangler.mjs`, which runs `test:compat` first. Add the folder to `DESKTOP_PREFIXES` in `scripts/ci/desktop-changes.mjs` once the replay starts this Worker. |
+
+`packages/engine` exists: its typecheck runs after `bridge:typecheck`, which builds Bridge Core and Runtime, and the `desktop` matrix job runs the engine and link tests on Windows and macOS. Once the CLI ships the engine, the same job packs the CLI and starts it there; a separate job would not be required for merging.
 
 ### Phone wiring
 
