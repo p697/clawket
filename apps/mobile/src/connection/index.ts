@@ -12,6 +12,7 @@ import { updateRunActivities, type RunActivity } from './run-activity';
 import { clearUncertainSends } from '../chat/sendRecovery';
 import { runtimeSettingsStatus } from './runtime-settings-status';
 import { ConnectionWatchers, MAX_WATCHED_CONNECTIONS } from './watchers';
+import { ConnectionObservers, type ConnectionObserver } from './observers';
 import { hasRosterProfiles, readRosterAgents, type RosterAgents } from './roster-agents';
 import { HUMAN_SESSION_KINDS, sessionActivityAt } from '@clawket/agent-protocol';
 import type {
@@ -86,6 +87,12 @@ export type WatchedConnection = Readonly<{
   approvals: boolean;
   nativeBranch: boolean;
 }>;
+
+/**
+ * Whether a source may act through a connection. `starting`: not known yet.
+ * Everything but `open` and `starting` lasts until the user does something.
+ */
+export type ConnectionStanding = 'open' | 'starting' | 'removed' | 'paused' | 'locked' | 'needs-user';
 
 export type ConnectionRuntimeSnapshot = Readonly<{
   revision: number;
@@ -278,11 +285,23 @@ export class ConnectionCoordinator {
   private nextConnectReason: ConnectReason = 'launch';
   private runActivities: ReadonlyArray<RunActivity> = [];
   private watchable: ReadonlySet<string> = new Set();
+  /** False until the app has said once which connections the account may use. */
+  private accessKnown = false;
+  private readonly unpublishedListeners = new Set<() => void>();
   private watchReconcileScheduled = false;
   private watchPublishPending = false;
   private watchedMemo: ReadonlyArray<WatchedConnection> = EMPTY_WATCHED;
   /** The user asked to reconnect this connection: its live watcher must not be taken over as it is. */
   private freshHandshakeFor: string | null = null;
+  /** Coming into use as a swap: only its open socket may be taken over, as it is. */
+  private swapOnly: string | null = null;
+  /** Openings and reconnects of the user that are not carried out yet: no swap may come between. */
+  private choosing = 0;
+  /** The connection in use for which no adapter is on its way: creating it failed, or a swap found its socket lost. */
+  private leftWithoutAdapter: string | null = null;
+  /** Watchers a source still needs, kept before others at the cap. */
+  private keptOpen: ReadonlySet<string> = new Set();
+  private readonly observers = new ConnectionObservers();
   private readonly synced = new Set<string>();
   /** When each connection was last the one in use, to rank watchers at the cap. */
   private readonly watchRecency = new Map<string, number>();
@@ -298,6 +317,7 @@ export class ConnectionCoordinator {
     snapshot: (connectionId, adapter, agents, sessions) => this.acceptWatchSnapshot(connectionId, adapter, agents, sessions),
     sessions: (connectionId, sessions) => this.acceptWatchSessions(connectionId, sessions),
     update: (connectionId, update) => this.acceptWatchUpdate(connectionId, update),
+    observed: (connectionId, adapter, update) => this.observers.deliver(connectionId, adapter, 'watched', update),
     lost: (connectionId) => this.handleWatchLost(connectionId),
     changed: () => this.scheduleWatchReconcile(true),
     now: () => this.now(),
@@ -452,9 +472,12 @@ export class ConnectionCoordinator {
    */
   setWatchableConnections(connectionIds: ReadonlyArray<string>): void {
     const next = new Set(connectionIds);
-    if (next.size === this.watchable.size && [...next].every((id) => this.watchable.has(id))) return;
+    const same = next.size === this.watchable.size && [...next].every((id) => this.watchable.has(id));
     this.watchable = next;
-    this.scheduleWatchReconcile(false);
+    if (!same) this.scheduleWatchReconcile(false);
+    if (same && this.accessKnown) return;
+    this.accessKnown = true;
+    this.notifyUnpublished();
   }
 
   /** A superseded process owner must never be revived by a stale React effect. */
@@ -488,18 +511,135 @@ export class ConnectionCoordinator {
   }
 
   async activate(connectionId: string): Promise<ConnectionRuntimeSnapshot> {
+    if (this.swapOnly === connectionId) this.swapOnly = null;
     if (this.store.getSnapshot().activeConnectionId !== connectionId) {
       this.nextConnectReason = 'switch';
     }
-    if (this.pausedIds.includes(connectionId)) {
-      const next = this.pausedIds.filter((id) => id !== connectionId);
-      await this.pausedStore.write(next);
-      this.pausedIds = next;
-    }
-    await this.store.setActive(connectionId);
-    this.scheduleReconcile();
+    await this.whileChoosing(async () => {
+      if (this.pausedIds.includes(connectionId)) {
+        const next = this.pausedIds.filter((id) => id !== connectionId);
+        await this.pausedStore.write(next);
+        this.pausedIds = next;
+      }
+      await this.store.setActive(connectionId);
+      this.scheduleReconcile();
+    });
     await this.whenIdle();
     return this.snapshot;
+  }
+
+  /**
+   * Every update of a connection's adapter, in use or watched, after the
+   * coordinator has applied it. Observing opens, reads and sends nothing.
+   */
+  observe(connectionId: string, listener: ConnectionObserver): () => void {
+    return this.observers.add(connectionId, listener);
+  }
+
+  /** The generation `observe` reports for this connection now; null without an adapter. */
+  generationOf(connectionId: string): number | null {
+    const adapter = this.getAdapter(connectionId) ?? this.watchers.adapterOf(connectionId);
+    return adapter ? this.observers.generationOf(adapter) : null;
+  }
+
+  standingOf(connectionId: string): ConnectionStanding {
+    if (!this.started || !this.snapshot.initialized) return 'starting';
+    if (!this.connectionDescriptor(connectionId)) return 'removed';
+    if (this.pausedIds.includes(connectionId)) return 'paused';
+    if (!this.accessKnown) return 'starting';
+    if (!this.watchable.has(connectionId)) return 'locked';
+    const waits = this.active?.connectionId === connectionId
+      ? this.active.needsUserAction || this.active.pairingRequired
+      : this.watchers.needsUser(connectionId);
+    return waits ? 'needs-user' : 'open';
+  }
+
+  /**
+   * After a change that no snapshot shows, so that `subscribe` does not say it: the
+   * account's connections were named anew, or a choice of the user was carried out.
+   */
+  onUnpublishedChange(listener: () => void): () => void {
+    this.unpublishedListeners.add(listener);
+    return () => { this.unpublishedListeners.delete(listener); };
+  }
+
+  private notifyUnpublished(): void {
+    for (const listener of [...this.unpublishedListeners]) listener();
+  }
+
+  private async whileChoosing<T>(choice: () => Promise<T>): Promise<T> {
+    this.choosing += 1;
+    try {
+      return await choice();
+    } finally {
+      this.choosing -= 1;
+      this.notifyUnpublished();
+    }
+  }
+
+  /**
+   * Whether another connection may take the place of the one in use now: that one stays
+   * open as a watcher, or has no adapter and none is on its way.
+   */
+  canStepAside(): boolean {
+    if (this.active) return this.canStayWatched(this.active);
+    const { activeConnectionId } = this.store.getSnapshot();
+    return !activeConnectionId || this.adapterFactory === null || this.pausedIds.includes(activeConnectionId)
+      || this.leftWithoutAdapter === activeConnectionId;
+  }
+
+  /** Whether `takeIntoUse` can put this connection into use without connecting it. */
+  canSwapTo(connectionId: string): boolean {
+    return this.choosing === 0 && this.standingOf(connectionId) === 'open'
+      && this.watchers.liveAdapter(connectionId)?.state === 'ready'
+      && this.rosterInputs.get(connectionId)?.source === 'watch';
+  }
+
+  setKeptOpen(connectionIds: ReadonlySet<string>): void {
+    this.keptOpen = connectionIds;
+  }
+
+  /**
+   * Puts a connection into use for a source of the 4.0 client; false when it may
+   * not or cannot. Unlike `activate` it never resumes a paused connection and does
+   * not wait until the new one is ready.
+   *
+   * `open` is the user opening the connection, with everything that does today.
+   * With `swap` two open sockets change roles and nothing else happens: no
+   * connect, no list, no health check. For Claude Code each of those starts a
+   * program under the user's account, which only the user's opening may cause.
+   */
+  async takeIntoUse(connectionId: string, how: 'open' | 'swap'): Promise<boolean> {
+    if (this.standingOf(connectionId) !== 'open') return false;
+    if (how === 'open') {
+      if (this.swapOnly === connectionId) this.swapOnly = null;
+      if (this.store.getSnapshot().activeConnectionId !== connectionId) this.nextConnectReason = 'switch';
+      await this.store.setActive(connectionId);
+      this.scheduleReconcile();
+      return true;
+    }
+    if (this.active?.connectionId === connectionId) return true;
+    if (!this.canSwapTo(connectionId)) return false;
+    let target = connectionId;
+    this.swapOnly = target;
+    try {
+      const { previousConnectionId: previous } = await this.store.setActive(target);
+      if (this.active?.connectionId === target) return true;
+      // Its socket was lost while the change was saved. The reconcile that follows must not dial.
+      await this.whenIdle();
+      if (this.active?.connectionId === target) return true;
+      if (previous && this.swapOnly === target && this.canSwapTo(previous)
+        // Someone may have chosen another connection meanwhile.
+        && this.store.getSnapshot().activeConnectionId === target) {
+        // Nobody would open it now, so the one before, still open, goes on.
+        target = previous;
+        this.swapOnly = target;
+        await this.store.setActive(target);
+      }
+      return false;
+    } finally {
+      if (this.swapOnly === target) this.swapOnly = null;
+    }
   }
 
   async pauseConnection(connectionId: string): Promise<void> {
@@ -514,7 +654,11 @@ export class ConnectionCoordinator {
   }
 
   /** An explicit user reconnect always creates a fresh adapter and backend handshake. */
-  async reconnectConnection(connectionId: string): Promise<ConnectionRuntimeSnapshot> {
+  reconnectConnection(connectionId: string): Promise<ConnectionRuntimeSnapshot> {
+    return this.whileChoosing(() => this.performReconnect(connectionId));
+  }
+
+  private async performReconnect(connectionId: string): Promise<ConnectionRuntimeSnapshot> {
     const alreadyActive = this.active?.connectionId === connectionId;
     if (!alreadyActive) {
       // A connection kept live beside the active one would be taken over as it
@@ -897,6 +1041,8 @@ export class ConnectionCoordinator {
 
   private readonly handleStoreChange = (): void => {
     if (!this.started) return;
+    // The reconcile below tries again, and the snapshot before it must not say otherwise.
+    this.leftWithoutAdapter = null;
     const storeSnapshot = this.store.getSnapshot();
     if (this.active && this.active.connectionId !== storeSnapshot.activeConnectionId) {
       // Published once below, after a live watcher (if any) has taken its place.
@@ -919,6 +1065,7 @@ export class ConnectionCoordinator {
   };
 
   private scheduleReconcile(): void {
+    this.leftWithoutAdapter = null;
     if (!this.started || this.reconcileScheduled) return;
     this.reconcileScheduled = true;
     void this.enqueue(async () => {
@@ -951,6 +1098,11 @@ export class ConnectionCoordinator {
 
     this.disconnectActiveImmediately(true);
     if (this.promoteWatcher(storeSnapshot)) return;
+    if (this.swapOnly === connectionId) {
+      this.leftWithoutAdapter = connectionId;
+      this.publish({ switching: false });
+      return;
+    }
     // A watcher that is still connecting is replaced by the user's own attempt.
     this.watchers.retire(connectionId);
     this.publish({ switching: true });
@@ -960,6 +1112,7 @@ export class ConnectionCoordinator {
     } catch (error) {
       if (requiresConnectionAction(error)) this.recovery.fail();
       this.error = failure('connect', error, connectionId);
+      this.leftWithoutAdapter = connectionId;
       this.publish({ switching: false });
       return;
     }
@@ -1021,6 +1174,17 @@ export class ConnectionCoordinator {
     const adapter = this.watchers.release(connectionId);
     if (!adapter) return false;
     this.rosterInputs.set(connectionId, { ...watched, source: 'live' });
+    if (this.swapOnly === connectionId) {
+      this.swapOnly = null;
+      const entry = this.installActive(connectionId, adapter, this.adapterFactoryRevision, true);
+      entry.readyRevision += 1;
+      entry.hasReportedReady = true;
+      this.captureConnectionReady(entry);
+      this.startActiveMaintenance(entry);
+      // Found by the reconcile instead of the store listener, nothing else would say so.
+      this.publish({ switching: false });
+      return true;
+    }
     const entry = this.installActive(connectionId, adapter, this.adapterFactoryRevision);
     // Its rows are already live on this socket. The usual ready refresh runs
     // behind the switch instead of holding it, and so does a health check: a
@@ -1032,7 +1196,13 @@ export class ConnectionCoordinator {
   }
 
   /** Puts an adapter into use: from here it is the one screens act through. */
-  private installActive(connectionId: string, adapter: AgentAdapter, factoryRevision: number): ActiveAdapterEntry {
+  private installActive(
+    connectionId: string,
+    adapter: AgentAdapter,
+    factoryRevision: number,
+    /** Not the user's connection attempt: the funnel does not count it. */
+    quiet = false,
+  ): ActiveAdapterEntry {
     const entry: ActiveAdapterEntry = {
       connectionId,
       adapter,
@@ -1061,9 +1231,13 @@ export class ConnectionCoordinator {
       sessionSnapshotRevision: 0,
       rosterReadRevision: 0,
     };
-    const connectReason = this.nextConnectReason;
-    this.nextConnectReason = 'retry';
-    this.telemetry.attempt(adapter.connection, connectReason);
+    if (quiet) {
+      entry.diagnostic.cancel();
+    } else {
+      const connectReason = this.nextConnectReason;
+      this.nextConnectReason = 'retry';
+      this.telemetry.attempt(adapter.connection, connectReason);
+    }
     entry.unsubscribers.push(
       adapter.on('state', (state, reason) => {
         if (this.active !== entry) return;
@@ -1103,17 +1277,8 @@ export class ConnectionCoordinator {
       }),
       adapter.on('update', (update) => {
         if (this.active !== entry) return;
-        if (update.type === 'pairing_required' || update.type === 'pairing_resolved') {
-          entry.pairingRequired = update.type === 'pairing_required';
-          this.publish();
-        }
-        if (update.type === 'session_info_update') {
-          this.acceptSessionPatch(entry, update.session);
-        }
-        const next = updateRunActivities(this.runActivities, entry.connectionId, update);
-        if (next === this.runActivities) return;
-        this.runActivities = next;
-        this.publish();
+        this.acceptActiveUpdate(entry, update);
+        this.observers.deliver(connectionId, adapter, 'active', update);
       }),
       adapter.on('sessions', (sessions) => {
         if (this.active === entry) this.acceptSessionSnapshot(entry, sessions);
@@ -1124,6 +1289,20 @@ export class ConnectionCoordinator {
       ? this.probeEntry(entry, timeoutMs, reason) : Promise.resolve(false));
     this.error = null;
     return entry;
+  }
+
+  private acceptActiveUpdate(entry: ActiveAdapterEntry, update: SessionUpdate): void {
+    if (update.type === 'pairing_required' || update.type === 'pairing_resolved') {
+      entry.pairingRequired = update.type === 'pairing_required';
+      this.publish();
+    }
+    if (update.type === 'session_info_update') {
+      this.acceptSessionPatch(entry, update.session);
+    }
+    const next = updateRunActivities(this.runActivities, entry.connectionId, update);
+    if (next === this.runActivities) return;
+    this.runActivities = next;
+    this.publish();
   }
 
   private async hydrateRosterCaches(storeSnapshot: ConnectionStoreSnapshot): Promise<void> {
@@ -1401,17 +1580,15 @@ export class ConnectionCoordinator {
    * Everything else is disposed, as before watchers existed.
    */
   private disconnectActiveImmediately(keepWatching = false, publish = true): void {
-    this.networkRecovery.cancelPending();
+    // Opening a connection checks its socket. A swap does not, so a check that is due still comes.
+    if (this.swapOnly === null) this.networkRecovery.cancelPending();
     this.recovery.finish();
     const entry = this.active;
     if (!entry) return;
     this.active = null;
     entry.diagnostic.cancel();
     const liveRoster = this.rosterInputs.get(entry.connectionId);
-    const keep = keepWatching && this.appActive && entry.adapter.state === 'ready'
-      && !entry.needsUserAction && !entry.pairingRequired
-      && entry.factoryRevision === this.adapterFactoryRevision
-      && liveRoster?.source === 'live' && this.watchEligible(entry.connectionId);
+    const keep = keepWatching && this.canStayWatched(entry);
     if (!keep) this.dropRunActivities(entry.connectionId);
     this.clearActiveMaintenance(entry);
     let cleanupFailed = false;
@@ -1455,6 +1632,13 @@ export class ConnectionCoordinator {
     // Left while it waited for pairing or authentication: watching it would ask again.
     if (entry.needsUserAction || entry.pairingRequired) this.watchers.holdForUser(entry.connectionId);
     if (publish) this.publish({ switching: false });
+  }
+
+  private canStayWatched(entry: ActiveAdapterEntry): boolean {
+    return this.appActive && entry.adapter.state === 'ready'
+      && !entry.needsUserAction && !entry.pairingRequired
+      && entry.factoryRevision === this.adapterFactoryRevision
+      && this.rosterInputs.get(entry.connectionId)?.source === 'live' && this.watchEligible(entry.connectionId);
   }
 
   private probeEntry(
@@ -1737,7 +1921,9 @@ export class ConnectionCoordinator {
         || (!holdNew && candidate.id !== storeSnapshot.activeConnectionId && (candidate.readyAt > 0 || this.synced.has(candidate.id))
           // One that waits for the user takes no place until the user opens it.
           && !this.watchers.needsUser(candidate.id)))
-      .sort((a, b) => Number(b.watching) - Number(a.watching) || b.recency - a.recency || a.id.localeCompare(b.id))
+      // Keeping a socket open is not a reason to open one.
+      .sort((a, b) => Number(b.watching && this.keptOpen.has(b.id)) - Number(a.watching && this.keptOpen.has(a.id))
+        || Number(b.watching) - Number(a.watching) || b.recency - a.recency || a.id.localeCompare(b.id))
       .slice(0, MAX_WATCHED_CONNECTIONS)
       .map((candidate) => candidate.id);
     this.watchers.reconcile(desired, eligible);
@@ -2079,6 +2265,7 @@ export function useRoster(): ReadonlyArray<RosterConnectionGroup> {
   return useConnectionRuntimeSnapshot().roster;
 }
 
+export type { ConnectionObserver, ObservedUpdate } from './observers';
 export type {
   ConnectionAdapterFactory,
   ConnectionAdapterFactoryContext,
