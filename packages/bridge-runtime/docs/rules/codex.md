@@ -91,3 +91,13 @@ Codex owner locks retain the legacy plain PID format. Serialize dead-owner recov
 Negotiated `chat.promptStatus` is a read-only lookup of a bounded, durable input fingerprint. `recorded` proves Bridge receipt only, never native execution/completion; `unknown` never authorizes automatic resend. Codex echoes use exact native client message IDs. Pi may persist an exact native entry mapping only with the owned process/session, pre-dispatch leaf, ordered acknowledgement and a single unambiguous native user entry; any branching, extension ordering, persistence or bounded-read uncertainty leaves the receipt unresolved. Store identity metadata only, never duplicate transcript text.
 
 Codex steering stays inside its original native turn. Project bounded native `turnId` on history items and retain the original input independently of the bounded item cache. Owned input identity requires canonical `clientId` bound to this run's durable receipt; publish same-run metadata immediately. Desktop original input needs an authoritative full item window (`itemsView=full` or `hasLoadedOldest=true`); summary/unknown pages cannot identify the main input. Never promote a guide or issue another native dispatch for presentation metadata.
+
+## Hooks for the 4.0 engine
+
+`CodexService` has members only the engine calls, listed in [the contract](../../../../docs/4.0/unified-architecture.md#what-the-engine-uses-from-bridge-runtime). A 3.x Bridge calls none of them and has no `elicitation` listener, so it behaves as before.
+
+- **`elicitation`, `answerElicitation(id, allow)`.** A tool's yes-or-no question (`mcpServer/elicitation/request`), such as computer use asking to operate an app. It is taken over only with a listener, during a run of this process and within the shared limit of 32. Without a listener it gets the same refusal as every unknown request.
+  - Only `mode: form` without fields qualifies. Links, identity checks, `openai/form`, sign-in, plugin installation and a form hidden in `_meta` take the same `accept` for something nobody was shown, so they stay refused. Add a kind only together with its own wording.
+  - Allowing an app that computer use names lasts for the conversation when the request offers `session`. Every other allow is for one time, and `always` is never sent.
+  - A request whose message or call parameters exceed what can be shown is refused, never cut: `detail` carries the parameters because the message need not mention them.
+  - The end of the run declines what is open. Native's own resolution and the end of its process drop it unanswered: request IDs mean nothing to the next process. However it ends, one `approval_resolved` update names the ID.

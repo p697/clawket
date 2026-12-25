@@ -27,6 +27,7 @@ import { loadDesktopHistory } from './desktop-history.js';
 import { nativeResumeSpeed } from './resume-settings.js';
 import { desktopTurns, desktopState } from './desktop-state.js';
 import { canonicalProject, projectDescriptor, savedCodexProjects } from './projects.js';
+import { DECLINED_ELICITATION, plainElicitation, type CodexElicitation } from './elicitation.js';
 import { DesktopIpc, DesktopIpcError, type DesktopSnapshot } from './desktop-ipc.js';
 import { descendsFrom, fileHolders, findHolderApp, nodeHolderSystem, requestAppQuit, waitForLockRelease, type HolderApp, type HolderSystem } from './desktop-holder.js';
 import { handleRemoteUpdateRequest, isRemoteUpdateMethod, remoteUpdateHealth, type RemoteUpdateControl } from '../remote-update.js';
@@ -47,6 +48,7 @@ type Run = { desktop?: boolean;
   textClock?: number };
 type Consent = { desktop?: boolean; wireId: string | number; entry: Entry; turnId: string; approval: Extract<ApprovalRequest, { kind: 'exec' }>; permissions?: object };
 type QuestionGroup = { desktop?: boolean; wireId: string | number; entry: Entry; turnId: string; pending: Map<string, { question: AgentQuestion; nativeId: string }>; answers: Record<string, { answers: string[] }> };
+type PendingElicitation = { wireId: string | number; entry: Entry; accept: object };
 type MetadataBaseline = Map<Entry, { threadId: string; revision: number; pending: boolean }>;
 const ID = /^[a-f0-9-]{36}$/;
 const PERMISSIONS = { approvalPolicy: 'on-request', approvalsReviewer: 'user', permissions: ':workspace' };
@@ -159,6 +161,7 @@ export class CodexService extends EventEmitter {
   private queues = new Map<string, Promise<unknown>>();
   private approvals = new Map<string, Consent>();
   private questions = new Map<string, QuestionGroup>();
+  private elicitations = new Map<string, PendingElicitation>();
   private items = new Map<string, any>();
   private stopped = false;
   private readonly updateAdmission = new UpdateAdmission();
@@ -264,6 +267,8 @@ export class CodexService extends EventEmitter {
       this.nextRecoveryAt = Date.now() + 1000;
       for (const waiter of this.settingsWaiters.values()) { clearTimeout(waiter.timer); waiter.reject(new Error('Codex settings could not be confirmed; reconnect before sending.')); }
       this.settingsWaiters.clear();
+      // The process that asked is gone; its request IDs mean nothing to the next one.
+      for (const id of [...this.elicitations.keys()]) this.settleElicitation(id, 'expired');
       for (const record of this.records) if (this.runs.has(record.id)) this.update({ type: 'error', sessionKey: record.id,
         runId: this.runs.get(record.id)!.id, code: 'gateway_offline', message: 'Codex disconnected. The task outcome is unknown; reconnecting without resending your message.' });
     });
@@ -1775,6 +1780,7 @@ export class CodexService extends EventEmitter {
         this.questions.delete(`${r.id}:${typeof p.requestId}:${p.requestId}`);
         for (const id of group.pending.keys()) this.update({ type: 'question_resolved', sessionKey: r.id, questionId: id });
       }
+      for (const [id, asked] of this.elicitations) if (asked.entry === r && asked.wireId === p.requestId) this.settleElicitation(id, 'expired');
       this.scheduleDesktop(r); return;
     }
     const run = this.runs.get(r.id);
@@ -1849,7 +1855,8 @@ export class CodexService extends EventEmitter {
   }
   private interaction(frame: any, desktop = false): void {
     const p = frame.params ?? {}, r = this.records.find(row => row.threadId === p.threadId), run = r && this.runs.get(r.id);
-    if (!r || !run?.turnId || p.turnId !== run.turnId || this.approvals.size + this.questions.size >= 32) { if (!desktop) this.rpc.refuse(frame.id); return; }
+    if (!desktop && frame.method === 'mcpServer/elicitation/request' && r && run && this.elicit(frame, r, run)) return;
+    if (!r || !run?.turnId || p.turnId !== run.turnId || this.approvals.size + this.questions.size + this.elicitations.size >= 32) { if (!desktop) this.rpc.refuse(frame.id); return; }
     const remember = () => { if (!desktop) { if (this.rawRequests.size >= 64) this.rawRequests.delete(this.rawRequests.keys().next().value!); this.rawRequests.set(`${r.id}:${typeof frame.id}:${frame.id}`, frame); this.scheduleDesktop(r); } };
     if (['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'item/permissions/requestApproval'].includes(frame.method)) {
       const id = randomUUID(), item = this.items.get(p.itemId);
@@ -1875,12 +1882,37 @@ export class CodexService extends EventEmitter {
     if (!desktop) this.rpc.refuse(frame.id);
     else throw new Error('Unsupported native request');
   }
+  /** Whether a listener took the request over; without one it is refused as every unknown request is. */
+  private elicit(frame: any, r: Entry, run: Run): boolean {
+    const p = frame.params, request = plainElicitation(p);
+    // Native cannot always name the turn a tool asked in; one it does name must be this one.
+    if (!request || !this.listenerCount('elicitation') || run.desktop || !run.turnId || (p.turnId != null && p.turnId !== run.turnId)
+      || this.approvals.size + this.questions.size + this.elicitations.size >= 32) return false;
+    const { accept, ...shown } = request, id = randomUUID();
+    this.elicitations.set(id, { wireId: frame.id, entry: r, accept });
+    this.emit('elicitation', { id, key: r.id, ...shown } satisfies CodexElicitation);
+    return true;
+  }
+  /** The user's answer to an `elicitation`. Throws once it is settled. However it ends, an `approval_resolved` update names it. */
+  answerElicitation(id: string, allow: boolean): void {
+    const asked = this.elicitations.get(id);
+    if (!asked) throw new Error('Approval is no longer pending');
+    this.rpc.respond(asked.wireId, allow ? asked.accept : DECLINED_ELICITATION);
+    this.settleElicitation(id, allow ? 'allow-once' : 'deny');
+  }
+  private settleElicitation(id: string, decision: 'allow-once' | 'deny' | 'expired'): void {
+    this.elicitations.delete(id); this.update({ type: 'approval_resolved', approvalId: id, decision });
+  }
   private finish(r: Entry, stopReason: 'end_turn' | 'cancelled' | 'error', nativeTurn?: any): void {
     const run = this.runs.get(r.id); if (!run) return;
     this.runs.delete(r.id);
     this.invalidateDesktopHistory(r);
     for (const [id, c] of this.approvals) if (c.entry === r) { this.approvals.delete(id); this.update({ type: 'approval_resolved', approvalId: id, decision: 'expired' }); }
     for (const [id, group] of this.questions) if (group.entry === r) { this.questions.delete(id); for (const q of group.pending.keys()) this.update({ type: 'question_resolved', sessionKey: r.id, questionId: q }); }
+    for (const [id, asked] of this.elicitations) if (asked.entry === r) {
+      try { this.rpc.respond(asked.wireId, DECLINED_ELICITATION); } catch { /* The process that asked is gone. */ }
+      this.settleElicitation(id, 'expired');
+    }
     const reply = sessionPreview(run.final);
     if (reply) { r.preview = reply; r.activity = Date.now(); }
     this.save(); this.scheduleDesktop(r);
@@ -2230,7 +2262,7 @@ export class CodexService extends EventEmitter {
   prepareForUpdate(): boolean { return this.updateAdmission.prepare(() => [...this.runs.values()].some(run => !run.external) || this.pendingStarts.size > 0); }
 
   async stop(): Promise<void> {
-    if (this.stopped) return; this.stopped = true; this.freshThreads.clear(); this.artifacts.clear();
+    if (this.stopped) return; this.stopped = true; this.freshThreads.clear(); this.artifacts.clear(); this.elicitations.clear();
     for (const timer of this.writerReleases.values()) clearTimeout(timer); this.writerReleases.clear();
     if (this.externalTimer) clearInterval(this.externalTimer); this.externalTimer = undefined; this.externalWatches.clear();
     this.invalidateDesktopHistory();
