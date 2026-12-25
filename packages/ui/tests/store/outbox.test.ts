@@ -1,35 +1,10 @@
-import { type Command, type Conv, type Echo, type Params, type Pic, Refused, type Result } from '@clawket/inbox';
+import { type Params, type Pic, Refused } from '@clawket/inbox';
 import { describe, expect, it } from 'vitest';
-import type { Store } from '../../src/store/store';
-import type { ScriptedSource } from '../scripted/source';
-import { computer, convOf, item, keptBy, NOON, page, pass, shell, turn, useClock } from './bench';
+import {
+  answers, computer, convOf, desk, echo, item, KEY, keptBy, NOON, open, page, pass, sends, shell, states, texts, turn, useClock,
+} from './bench';
 
 useClock();
-const KEY = 'desk/codex:a';
-const desk = (more: Partial<Conv> = {}) => computer('desk', [item('codex:a')], { more: { 'codex:a': more } });
-const open = async (source: ScriptedSource, host = shell()) => {
-  const made = await page([source], host);
-  made.store.open(KEY);
-  await pass();
-  return made;
-};
-const states = (store: Store) => (store.now().echoes[KEY] ?? []).map(({ state }) => state);
-/** Texts of the user, in the conversation and beside it. What stands there twice was shown twice. */
-const texts = (store: Store): string[] => {
-  const conv = store.now().convs[KEY]!;
-  return [...conv.turns.map(({ me }) => me!.text), ...conv.queued.map(({ text }) => text), ...conv.unsure.map(({ text }) => text), ...(store.now().echoes[KEY] ?? []).map(({ text }) => text)];
-};
-const sends = (source: ScriptedSource) => source.asked.filter((one) => one.startsWith('send'));
-const echo = (nonce: string, more: Partial<Echo> = {}): Echo => ({ nonce, key: KEY, text: `Text ${nonce}`, pics: [], at: NOON - 1_000, state: 'sending', ...more });
-/** Answers one command by hand, and everything else as before. */
-function answers<C extends Command>(source: ScriptedSource, name: C, answer: (params: Params<C>) => Result<C> | Promise<Result<C>>): void {
-  const { ask } = source;
-  source.ask = (async (asked: Command, params: never) => {
-    if (asked !== name) return ask(asked, params);
-    source.asked.push(name);
-    return answer(params);
-  }) as typeof ask;
-}
 
 describe('a message', () => {
   it('is kept before it goes out, shows at once, and gives way to the conversation in one step', async () => {
@@ -258,6 +233,25 @@ describe('after a restart of the page', () => {
     expect(Object.keys(now())).toEqual(['queued', 'unknown', 'odd']);
   });
 
+  it('goes on asking about each one that is under way, whatever it is asked about in between', async () => {
+    const source = desk();
+    let isOver = false;
+    answers(source, 'fate', ({ nonces }) => Object.fromEntries(nonces.flatMap((nonce) =>
+      (nonce === 'unclear' ? [] : [[nonce, isOver ? { state: 'done', to: 'sent', key: 'codex:made' } : { state: 'started' }]]))));
+    answers(source, 'forget', () => Promise.reject(new Refused({ say: 'error.other' })));
+    const beginning = { agent: 'desk/codex', text: 'Plan', nonce: 'begun' };
+    const { store } = await open(source, shell({ last: { outbox: [echo('begun', { key: undefined, create: beginning }), echo('unclear')] } }));
+    expect([store.now().echoes.new?.map(({ state }) => state), states(store)]).toEqual([['sending'], ['unsure']]);
+    await store.edit(KEY, 'unclear');
+    isOver = true;
+    await pass(5_000);
+    expect([store.now().echoes.new, store.now().echoes['desk/codex:made']?.map(({ state }) => state)]).toEqual([undefined, ['sent']]);
+    // Everything is settled, and nothing is asked any more.
+    const { length } = source.asked;
+    await pass(60_000);
+    expect(source.asked.length).toBe(length);
+  });
+
   it('says after 20 s without its source that nobody can tell, and asks when that is back', async () => {
     const source = desk();
     const host = shell({ last: { outbox: [echo('n1'), echo('n2', { state: 'failed', why: { say: 'error.busy' } })] } });
@@ -276,103 +270,6 @@ describe('after a restart of the page', () => {
     answers(source, 'fate', () => Promise.reject(new Refused({ say: 'error.unsupported' })));
     const { store } = await open(source, shell({ last: { outbox: [echo('n1')] } }));
     expect(states(store)).toEqual(['unsure']);
-  });
-});
-
-describe('a message that may not have arrived', () => {
-  const unsure = async (more: Partial<Conv> = {}) => {
-    const source = desk(more);
-    const made = await open(source, shell({ last: { outbox: [echo('n1')] } }));
-    expect(states(made.store)).toEqual(['unsure']);
-    return { ...made, source };
-  };
-
-  it('goes out under a new nonce only after the old one was given up', async () => {
-    const { source, store } = await unsure();
-    const answer = source.hold();
-    void store.again(KEY, 'n1');
-    void store.again(KEY, 'n1');
-    await pass();
-    expect(sends(source).length).toBe(0);
-    answer();
-    await pass(1_000);
-    expect([texts(store), sends(source).length]).toEqual([['Question codex:a/1', 'Text n1'], 1]);
-    await expect(source.ask('send', { key: 'codex:a', text: 'Text n1', nonce: 'n1' })).rejects.toMatchObject({ why: { say: 'error.handled' } });
-  });
-
-  it('stays where it is while its source cannot give it up', async () => {
-    const { source, store } = await unsure();
-    source.fall();
-    await store.again(KEY, 'n1');
-    await store.edit(KEY, 'n1');
-    await store.discard(KEY, 'n1');
-    expect([states(store), store.now().drafts[KEY], store.now().toast]).toEqual([['unsure'], undefined, { say: 'error.offline' }]);
-  });
-
-  it('comes back to the composer, together with what is written there', async () => {
-    const { store } = await unsure();
-    store.draft(KEY, { text: 'More' });
-    await store.edit(KEY, 'n1');
-    expect([states(store), store.now().drafts[KEY]]).toEqual([[], { text: 'Text n1\n\nMore' }]);
-  });
-
-  it('or that waits can be taken back from its source, with files only that one has', async () => {
-    const files = [{ ref: 'f1', name: 'a.png', image: true }];
-    const source = desk({ queued: [{ nonce: 'q1', text: 'Waits', at: NOON, state: 'waiting' }], unsure: [{ nonce: 'u1', text: 'Unclear', at: NOON, files }] });
-    answers(source, 'unqueue', () => ({ text: 'Waits', files }));
-    const { store } = await open(source);
-    expect(await store.edit(KEY, 'q1')).toEqual(files);
-    expect([texts(store), store.now().drafts[KEY]]).toEqual([['Question codex:a/1', 'Unclear'], { text: 'Waits' }]);
-    // Its files cannot go out again from here, so it goes back to the user.
-    expect(await store.again(KEY, 'u1')).toEqual(files);
-    expect(store.now().drafts[KEY]).toEqual({ text: 'Unclear\n\nWaits' });
-    expect(sends(source)).toEqual([]);
-  });
-
-  it('has the text of one that is being taken back in the outbox, also when the page ends right then', async () => {
-    const source = desk({ queued: [{ nonce: 'q1', text: 'Waits', at: NOON, state: 'waiting' }] });
-    const { host, store } = await open(source);
-    source.hold();
-    void store.edit(KEY, 'q1');
-    expect(texts(store)).toEqual(['Question codex:a/1', 'Waits']);
-    // It is read again before the source has let go.
-    source.tell({ t: 'conv', conv: { ...convOf(item('codex:a')), queued: [{ nonce: 'q1', text: 'Waits', at: NOON, state: 'waiting' }], asOf: NOON + 60_000 } });
-    expect(texts(store)).toEqual(['Question codex:a/1', 'Waits']);
-    store.stop();
-    const next = desk();
-    answers(next, 'fate', () => ({ q1: { state: 'closed' } }));
-    const after = await page([next], shell({ last: keptBy(host) }));
-    await pass(100);
-    expect([after.store.now().drafts[KEY], texts(after.store)]).toEqual([{ text: 'Waits' }, ['Question codex:a/1']]);
-  });
-
-  it('that is no longer there takes back nothing', async () => {
-    const source = desk();
-    const { store } = await open(source);
-    expect(await Promise.all([store.edit(KEY, 'n1'), store.again(KEY, 'n1'), store.discard(KEY, 'n1')])).toEqual([undefined, undefined, undefined]);
-    expect([source.asked.filter((one) => /^(forget|unqueue)/.test(one)), store.now().drafts, store.now().toast]).toEqual([[], {}, undefined]);
-  });
-
-  it('keeps the text of one that was taken back when nobody heard the answer', async () => {
-    for (const isTaken of [true, false]) {
-      const source = desk({ queued: [{ nonce: 'q1', text: 'Waits', at: NOON, state: 'waiting' }] });
-      answers(source, 'unqueue', () => Promise.reject(new Refused({ say: 'error.uncertain' })));
-      const { store } = await open(source);
-      const ends = source.hold();
-      const edit = store.edit(KEY, 'q1');
-      await pass();
-      await edit;
-      expect(texts(store)).toEqual(['Question codex:a/1', 'Waits']);
-      answers(source, 'fate', () => ({ q1: { state: isTaken ? 'closed' : 'queued' } }));
-      ends();
-      source.fall();
-      source.rise();
-      await pass();
-      expect([texts(store), store.now().drafts[KEY]]).toEqual(isTaken
-        ? [['Question codex:a/1', 'Waits'], { text: 'Waits' }]
-        : [['Question codex:a/1', 'Waits'], undefined]);
-      store.stop();
-    }
   });
 });
 

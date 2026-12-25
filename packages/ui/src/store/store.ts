@@ -8,7 +8,7 @@ import { releasePictures } from './bytes';
 import { Conversations } from './conversations';
 import { Covers } from './cover';
 import { Drafts, NEW } from './drafts';
-import { isUnsettled } from './echoes';
+import { isUnsettled, sourceOfEcho } from './echoes';
 import { eventIn, sourceOf } from './ids';
 import { createKeep, type Keep } from './keep';
 import { countsOf, merge, twins } from './merge';
@@ -16,7 +16,7 @@ import { Outbox, whyOf } from './outbox';
 import { Prefs } from './prefs';
 import { Report } from './report';
 import { askSource, Requests } from './requests';
-import { Held, PATIENCE } from './sources';
+import { announced, Held, PATIENCE } from './sources';
 import { Shared, type State } from './state';
 import { TakeBack } from './take-back';
 import { Viewing } from './viewing';
@@ -88,7 +88,9 @@ export class Store {
       changed: (echoes) => change({ echoes: byKey(echoes) }, true),
     });
     this.takeBack = new TakeBack(this.outbox, this.conversations, this.drafts, {
-      ask: this.ask, toast: this.toast, batch: (work) => this.shared.batch(work),
+      ask: this.ask, toast: this.toast, isGone: this.isGone,
+      batch: (work) => this.shared.batch(work),
+      reread: (key) => this.viewing.reread(key),
     });
     this.viewing = new Viewing({
       host, keep, conversations: this.conversations,
@@ -135,12 +137,19 @@ export class Store {
       const before = this.held;
       this.held = sources.map((source) => before.find((held) => held.source === source) ?? this.add(source, before));
       for (const old of before) if (!this.held.includes(old)) this.end(old);
+      // Also what the last page left for one that was removed since.
+      for (const id of new Set(this.outbox.echoes.now().map(sourceOfEcho))) {
+        if (id !== undefined && this.isGone(id)) this.outbox.forget(id);
+      }
       this.shared.listChanged();
     });
     for (const held of this.held) {
       if (this.offs.has(held)) continue;
-      this.offs.set(held, held.source.on((event) => this.hear(held, event)));
-      this.guard(held, () => held.source.start(), () => this.hear(held, { t: 'down', why: 'away' }));
+      this.offs.set(held, () => undefined);
+      this.guard(held, () => {
+        this.offs.set(held, held.source.on((event) => this.hear(held, event)));
+        held.source.start();
+      }, () => this.hear(held, { t: 'down', why: 'away' }));
     }
     if (this.place !== undefined && this.heldOf(this.place)) this.open(this.place, 'page');
     if (this.pending) this.arrive(this.pending);
@@ -197,10 +206,9 @@ export class Store {
     try {
       return await this.ask(source, name, params);
     } catch (error) {
-      const { key } = this.viewing;
-      const isOpen = key !== undefined && 'key' in params && params.key === key;
-      if (isOpen && error instanceof Refused && error.why.say === 'error.uncertain') void this.conversations.reload(key);
-      this.toast(whyOf(error));
+      const why = whyOf(error);
+      if (why.say === 'error.uncertain' && 'key' in params && typeof params.key === 'string') this.viewing.reread(params.key);
+      this.toast(why);
       return undefined;
     }
   }
@@ -234,6 +242,8 @@ export class Store {
 
   private byId = (id: string): Held | undefined => this.held.find(({ source }) => source.id === id);
   private heldOf = (key: string): Held | undefined => this.byId(sourceOf(key) ?? '');
+  /** It was removed, and is not only late. */
+  private isGone = (id: string): boolean => !this.byId(id) && !announced(this.host).includes(id);
 
   private add(source: Source, before: readonly Held[]): Held {
     // The same computer over a new connection goes on where the last one ended.
@@ -246,7 +256,7 @@ export class Store {
 
   private quit(held: Held): void {
     held.isRemoved = true;
-    this.offs.get(held)?.();
+    this.guard(held, () => this.offs.get(held)?.());
     this.offs.delete(held);
     clearTimeout(this.ages.get(held));
     this.ages.delete(held);
@@ -302,7 +312,7 @@ export class Store {
         if (event.key === this.viewing.key && !this.viewing.row()) this.viewing.close();
         return;
       case 'touch':
-        if (event.key === this.viewing.key) void this.conversations.reload(event.key);
+        this.viewing.reread(event.key);
         return;
       case 'sent':
         this.outbox.settled(event.nonce, event.to);

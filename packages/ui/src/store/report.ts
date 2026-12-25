@@ -3,7 +3,7 @@ import { kindOf, type UiHost } from '@clawket/inbox';
 import { sourceOf } from './ids';
 import type { Keep } from './keep';
 import type { Counts, Row } from './merge';
-import { type SourceView, STAYS_DOWN } from './sources';
+import { announced, type SourceView, STAYS_DOWN } from './sources';
 
 export class Report {
   private badge?: number;
@@ -14,8 +14,11 @@ export class Report {
   constructor(private readonly host: UiHost, private readonly keep: Keep) {}
 
   tell(rows: readonly Row[], { mine }: Counts, sources: readonly SourceView[]): void {
-    // Rows from the last time do not know what a notification has said since, so they never take a badge down.
-    const isKnown = sources.every(({ wasLive, why }) => wasLive || (why !== undefined && STAYS_DOWN.includes(why)));
+    // Rows from the last time do not know what a notification has said since, so they never take a badge down. Nor
+    // does a page that waits for its first source.
+    const isKnown = sources.length > 0
+      ? sources.every(({ wasLive, why }) => wasLive || (why !== undefined && STAYS_DOWN.includes(why)))
+      : announced(this.host).length === 0;
     if (mine !== this.badge && (isKnown || (this.badge !== undefined && mine > this.badge))) {
       this.badge = mine;
       this.host.send({ t: 'badge', n: mine });

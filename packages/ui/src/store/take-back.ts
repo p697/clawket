@@ -4,8 +4,16 @@ import type { Img, Queued, Unsure } from '@clawket/inbox';
 import { newNonce } from './bytes';
 import type { Conversations } from './conversations';
 import { type Drafts, NEW } from './drafts';
-import { sourceOfEcho } from './echoes';
+import { isHandedOver, sourceOfEcho } from './echoes';
 import { type Outbox, type OutboxParts, whyOf } from './outbox';
+
+interface TakeBackParts extends Pick<OutboxParts, 'ask' | 'toast'> {
+  batch(work: () => void): void;
+  /** Whether the source is no longer one of the page. */
+  isGone(source: string): boolean;
+  /** Reads a conversation again if it may. */
+  reread(key: string): void;
+}
 
 export class TakeBack {
   /** Being taken back. A second tap must not make a second message. */
@@ -13,7 +21,7 @@ export class TakeBack {
 
   constructor(
     private readonly outbox: Outbox, private readonly conversations: Conversations, private readonly drafts: Drafts,
-    private readonly parts: Pick<OutboxParts, 'ask' | 'toast'> & { batch(work: () => void): void },
+    private readonly parts: TakeBackParts,
   ) {}
 
   /**
@@ -26,7 +34,7 @@ export class TakeBack {
     const echo = this.outbox.echoes.find(nonce);
     if (echo?.state === 'failed') return void this.outbox.retry(nonce);
     const text = echo?.text ?? entry?.text;
-    if (text === undefined || !(await this.release(key, nonce))) return undefined;
+    if (text === undefined || !(await this.release(key, nonce, true))) return undefined;
     this.outbox.remove([nonce]);
     if (echo?.create && echo.key === undefined) {
       const fresh = newNonce();
@@ -61,12 +69,13 @@ export class TakeBack {
 
   /**
    * The source lets go of a message. Only then it may become another one. The text is in the outbox before that: the
-   * source may give it up, and the page ends or the connection breaks before anybody hears of it.
+   * source may give it up, and the page ends or the connection breaks before anybody hears of it. A source that was
+   * removed cannot be asked. Then the user may have the text back, but it does not go out again (`isResent`).
    */
-  private async release(key: string, nonce: string): Promise<{ text?: string; files?: Img[] } | undefined> {
+  private async release(key: string, nonce: string, isResent = false): Promise<{ text?: string; files?: Img[] } | undefined> {
     if (this.leaving.has(nonce)) return undefined;
     this.leaving.add(nonce);
-    const { ask, batch } = this.parts;
+    const { ask, batch, isGone, reread, toast } = this.parts;
     const { echoes } = this.outbox;
     const isQueued = this.conversations.get(key)?.queued.some((one) => one.nonce === nonce) === true;
     const { text } = this.entry(key, nonce) ?? {};
@@ -78,19 +87,21 @@ export class TakeBack {
     });
     const echo = echoes.find(nonce);
     const source = echo && sourceOfEcho(echo);
-    if (!echo || source === undefined) return void this.leaving.delete(nonce);
+    if (!echo || source === undefined || isHandedOver(echo)) return void this.leaving.delete(nonce);
     try {
       let back = {};
-      if (echo.to === 'waiting') back = await ask(source, 'unqueue', { key, nonce });
-      else await ask(source, 'forget', { nonce, ...(echo.key !== undefined && { key }) });
+      const isAsked = isResent || !isGone(source);
+      if (isAsked && echo.to === 'waiting') back = await ask(source, 'unqueue', { key, nonce });
+      else if (isAsked) await ask(source, 'forget', { nonce, ...(echo.key !== undefined && { key }) });
       this.leaving.delete(nonce);
-      // Its source was asked about it meanwhile, and the text is in the composer already.
-      return echoes.find(nonce) ? back : undefined;
+      // Its source has said meanwhile what became of it: the text is in the composer already, or it did arrive.
+      const now = echoes.find(nonce);
+      return now && !isHandedOver(now) ? back : undefined;
     } catch (error) {
       this.leaving.delete(nonce);
-      this.parts.toast(whyOf(error));
+      toast(whyOf(error));
       this.outbox.inquire(nonce);
-      this.conversations.look(key);
+      reread(key);
       return undefined;
     }
   }

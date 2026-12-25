@@ -9,6 +9,8 @@ const REMEMBERED = 24 * 60 * 60_000;
 export const sourceOfEcho = ({ create, key }: Echo): string | undefined =>
   (key !== undefined ? sourceOf(key) : create && splitScoped(create.agent)?.source);
 export const isDelivered = ({ state, to }: Echo): boolean => state === 'sent' && (to === 'sent' || to === 'steered');
+/** It is with the Agent, or with the program that holds the conversation. Another one like it would be a second message. */
+export const isHandedOver = ({ state, to }: Echo): boolean => state === 'sent' && to !== 'waiting';
 /** The source of the message has its text, so it is safe with it. */
 export const isUnsettled = ({ state }: Echo): boolean => state !== 'sent';
 

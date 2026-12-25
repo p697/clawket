@@ -4,13 +4,14 @@ import type { Command, Params, Result, SourceEvent } from '@clawket/inbox';
 import { paramsOut, resultIn } from './ids';
 import type { Held } from './sources';
 
-/** Events that carry the whole state of what they name. */
-const SAYS_HOW: readonly SourceEvent['t'][] = ['asks', 'conv', 'done', 'gone', 'item', 'items', 'live', 'sent'];
+/** Events that carry the whole state of what they name: of a row, and of anything about one conversation. */
+const OF_ROW: readonly SourceEvent['t'][] = ['done', 'gone', 'item'];
+const OF_ONE: readonly SourceEvent['t'][] = [...OF_ROW, 'asks', 'conv', 'live', 'sent'];
 
 /** An answer the page waits for, and what its source has said since. */
 interface Request {
   held: Held;
-  /** Absent: about the whole list. */
+  /** The conversation it is about. Absent: it is about rows. */
   key?: string;
   since: SourceEvent[];
 }
@@ -33,9 +34,16 @@ export class Requests {
   heard(held: Held, event: SourceEvent): void {
     for (const request of this.open) {
       if (request.held !== held) continue;
-      if (SAYS_HOW.includes(event.t) && (request.key === undefined || event.t === 'items' || keyOf(event) === request.key)) {
-        request.since.push(event);
-      }
+      const { key, since } = request;
+      if (key === undefined) {
+        if (event.t === 'items' || OF_ROW.includes(event.t)) since.push(event);
+      } else if (event.t === 'items') {
+        // Never applied again: it would take back what was said of all other rows since. Its own row of this one
+        // is newer than what came before, and `asOf` protects it from the answer.
+        if (event.asOf < held.asOf) continue;
+        const isThere = event.items.some((item) => item.key === key);
+        request.since = since.filter(({ t }) => !OF_ROW.includes(t) || (t === 'gone' && !isThere));
+      } else if (keyOf(event) === key && OF_ONE.includes(event.t)) since.push(event);
     }
   }
 
@@ -46,7 +54,7 @@ export class Requests {
   async follow<C extends 'conv' | 'list'>(
     held: Held, name: C, params: Params<C>, take: (result: Result<C>, since: readonly SourceEvent[]) => void,
   ): Promise<Result<C>> {
-    const request: Request = { held, since: [], ...('key' in params && { key: params.key }) };
+    const request: Request = { held, since: [], ...(name === 'conv' && 'key' in params && { key: params.key }) };
     const { epoch } = held;
     this.open.add(request);
     try {

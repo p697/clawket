@@ -1,5 +1,5 @@
 // What the page has of one source: whether it can be asked, what it said about itself, and its rows.
-import type { DownWhy, Host, Item, Kept, Me, Params, Source, SourceEvent, Way } from '@clawket/inbox';
+import type { DownWhy, Host, Item, Kept, Me, Params, Source, SourceEvent, UiHost, Way } from '@clawket/inbox';
 
 /**
  * live: everything is current.
@@ -10,6 +10,9 @@ export type Phase = 'starting' | 'live' | 'old';
 export const PATIENCE = 20_000;
 /** A source that is down for one of these does not come back by itself, so nobody waits for it. */
 export const STAYS_DOWN: readonly DownWhy[] = ['needs-you', 'old-app', 'old-computer', 'paused', 'removed', 'unwatched'];
+
+/** Sources there are, whether the page has them already or not. */
+export const announced = ({ links, sources }: UiHost): string[] => [...sources, ...links].map(({ id }) => id);
 
 /** One source as components see it. A new object after every change. */
 export interface SourceView {

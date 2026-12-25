@@ -8,6 +8,7 @@ import { newNonce, pack } from './bytes';
 import type { Shown } from './conversations';
 import { type Drafts, NEW } from './drafts';
 import { Echoes, isDelivered, isUnsettled, shownBy, sourceOfEcho } from './echoes';
+import { Fates } from './fates';
 import { sourceOf } from './ids';
 import type { Keep } from './keep';
 import { type Held, PATIENCE } from './sources';
@@ -16,9 +17,6 @@ import { type Held, PATIENCE } from './sources';
 const REPEATS_FOR = 10 * 60_000;
 /** A source notices that its connection is gone up to this long after the answer was lost. */
 const NOTICED_WITHIN = 5_000;
-const ASK_AGAIN = 5_000;
-/** The most nonces of one `fate`. */
-const FATES = 50;
 /** Refused before anything was sent, for a reason that asks the user to decide again: text and files go back. */
 const STAYS = [
   'error.queueFull', 'error.appBusy', 'error.appStayed', 'error.textOnly', 'route.askFirst',
@@ -81,11 +79,12 @@ export class Outbox {
   private readonly flights = new Map<string, Flight>();
   /** Delivered for certain, and its source may have forgotten the nonce: then no turn will ever carry it. */
   private readonly certain = new Set<string>();
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly fates: Fates;
   private isAwake = true;
 
   constructor(private readonly parts: OutboxParts) {
     this.echoes = new Echoes(parts.host, parts.keep, parts.changed);
+    this.fates = new Fates(parts.ask, (nonce, fate) => this.fated(nonce, fate));
   }
 
   /** Takes over the text of the composer. */
@@ -125,7 +124,8 @@ export class Outbox {
         this.give(nonce, flight);
       } else if (!flight?.isOpen || flight.isLost) doubtful.push(nonce);
     }
-    void this.askFates(source, doubtful);
+    this.fates.forget(source.source.id);
+    void this.fates.inquire(source, doubtful);
   }
 
   fall(source: string): void {
@@ -137,7 +137,7 @@ export class Outbox {
     }
   }
 
-  /** 20 s without its source. What the last page left under way is no longer simply on its way. */
+  /** 20 s without its source, or without it for good. What the last page left under way is no longer simply on its way. */
   lapse(source: string): void {
     for (const echo of this.echoes.of(source)) {
       if (echo.state === 'sending' && !this.flights.has(echo.nonce)) this.echoes.put({ ...echo, state: 'unsure', to: 'unsure' });
@@ -166,7 +166,8 @@ export class Outbox {
 
   /** The source is no longer one of the page. Its messages are kept, for it may be paired again. */
   forget(source: string): void {
-    clearTimeout(this.timers.get(source));
+    this.fates.forget(source);
+    this.lapse(source);
     for (const { nonce } of this.echoes.of(source)) {
       const flight = this.flights.get(nonce);
       if (!flight) continue;
@@ -184,14 +185,15 @@ export class Outbox {
   }
 
   stop(): void {
-    for (const timer of [...this.timers.values(), ...[...this.flights.values()].map(({ timer }) => timer)]) clearTimeout(timer);
+    this.fates.stop();
+    for (const { timer } of this.flights.values()) clearTimeout(timer);
   }
 
   /** Asks what became of one. While its source is away the next `hello` does. */
   inquire(nonce: string): void {
     const echo = this.echoes.find(nonce);
     const source = echo && this.parts.held(sourceOfEcho(echo) ?? '');
-    if (source?.isLive) void this.askFates(source, [nonce]);
+    if (source?.isLive) void this.fates.inquire(source, [nonce]);
   }
 
   /** Kept before anything goes out. */
@@ -354,28 +356,6 @@ export class Outbox {
   private finish(nonce: string, flight: Flight, { key = this.echoes.find(nonce)?.key, refused }: Outcome = {}): void {
     flight.done?.({ ...(key !== undefined && { key }), ...(refused !== undefined && { refused }) });
     flight.done = undefined;
-  }
-
-  private async askFates(source: Held, nonces: readonly string[]): Promise<void> {
-    const { id } = source.source;
-    const { epoch } = source;
-    const running: string[] = [];
-    clearTimeout(this.timers.get(id));
-    for (let at = 0; at < nonces.length; at += FATES) {
-      const some = nonces.slice(at, at + FATES);
-      let fates: Record<string, Fate>;
-      try {
-        fates = await this.parts.ask(id, 'fate', { nonces: some });
-      } catch (error) {
-        // A source that does not know the question cannot tell. Otherwise it is asked again.
-        const isUnknown = whyOf(error).say === 'error.unsupported';
-        fates = isUnknown ? {} : Object.fromEntries(some.map((nonce) => [nonce, { state: 'started' }]));
-      }
-      // The next `hello` asks itself.
-      if (source.isRemoved || !source.isLive || source.epoch !== epoch) return;
-      running.push(...some.filter((nonce) => this.fated(nonce, Object.hasOwn(fates, nonce) ? fates[nonce]! : { state: 'unknown' })));
-    }
-    if (running.length) this.timers.set(id, setTimeout(() => void this.askFates(source, running), ASK_AGAIN));
   }
 
   /** Returns whether it is worth asking again. */

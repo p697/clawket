@@ -1,5 +1,7 @@
 // Small invented computers and a shell that remembers what it was told. Time stands still until a test moves it.
-import type { Access, AskHost, Conv, FromHost, Host, HostState, Item, Kept, KeptConv, Source, ToHost, Turn, UiHost } from '@clawket/inbox';
+import type {
+  Access, AskHost, Command, Conv, Echo, FromHost, Host, HostState, Item, Kept, KeptConv, Params, Result, Source, ToHost, Turn, UiHost,
+} from '@clawket/inbox';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { Store } from '../../src/store/store';
 import type { Scene } from '../scripted/scenes';
@@ -49,7 +51,7 @@ export function shell(more: Partial<Omit<HostState, 'last'>> & { last?: Partial<
   const convs = new Map<string, KeptConv>();
   const { last, ...rest } = more;
   const state = {
-    kind: 'phone', access: FULL, prefs: {}, ...rest, ...(last && { last: { ...NOTHING, ...last } }),
+    kind: 'phone', access: FULL, prefs: {}, links: [], sources: [], ...rest, ...(last && { last: { ...NOTHING, ...last } }),
   } as HostState;
   return Object.assign(state, {
     sent, convs,
@@ -94,4 +96,31 @@ export function useClock(): void {
     running.clear();
     vi.useRealTimers();
   });
+}
+
+/** The one conversation of `desk`. */
+export const KEY = 'desk/codex:a';
+export const desk = (more: Partial<Conv> = {}) => computer('desk', [item('codex:a')], { more: { 'codex:a': more } });
+export const open = async (source: ScriptedSource, host = shell()) => {
+  const made = await page([source], host);
+  made.store.open(KEY);
+  await pass();
+  return made;
+};
+export const states = (store: Store) => (store.now().echoes[KEY] ?? []).map(({ state }) => state);
+/** Texts of the user, in the conversation and beside it. What stands there twice was shown twice. */
+export const texts = (store: Store): string[] => {
+  const conv = store.now().convs[KEY]!;
+  return [...conv.turns.map(({ me }) => me!.text), ...conv.queued.map(({ text }) => text), ...conv.unsure.map(({ text }) => text), ...(store.now().echoes[KEY] ?? []).map(({ text }) => text)];
+};
+export const sends = (source: ScriptedSource) => source.asked.filter((one) => one.startsWith('send'));
+export const echo = (nonce: string, more: Partial<Echo> = {}): Echo => ({ nonce, key: KEY, text: `Text ${nonce}`, pics: [], at: NOON - 1_000, state: 'sending', ...more });
+/** Answers one command by hand, and everything else as before. */
+export function answers<C extends Command>(source: ScriptedSource, name: C, answer: (params: Params<C>) => Result<C> | Promise<Result<C>>): void {
+  const { ask } = source;
+  source.ask = (async (asked: Command, params: never) => {
+    if (asked !== name) return ask(asked, params);
+    source.asked.push(name);
+    return answer(params);
+  }) as typeof ask;
 }

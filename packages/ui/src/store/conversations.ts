@@ -118,7 +118,8 @@ export class Conversations {
     if (event.t === 'live') this.live(event.key, event.live);
     else if (event.t === 'asks') this.amend(event.key, { asks: event.asks, route: event.route });
     else if (event.t === 'item') this.amend(event.item.key, { item: event.item });
-    else if (event.t === 'gone' && this.all[event.key]) this.leave(event.key, event.why);
+    // Also one that is only kept, or was let go.
+    else if (event.t === 'gone') this.leave(event.key, event.why);
   }
 
   private live(key: string, live: Conv['live']): void {
@@ -154,12 +155,18 @@ export class Conversations {
     } else this.drop([key]);
   }
 
+  /** They are gone for good. */
   drop(keys: readonly string[]): void {
     for (const key of keys) {
-      this.settle(key);
       this.readAt.delete(key);
       this.triedAt.delete(key);
     }
+    this.unload(keys);
+  }
+
+  /** Out of memory. When they were read stays known, or reading ahead would bring them all back at once. */
+  private unload(keys: readonly string[]): void {
+    for (const key of keys) this.settle(key);
     this.edit((key, conv) => (keys.includes(key) ? undefined : conv));
     if (keys.some((key) => key in this.errors)) {
       this.errors = Object.fromEntries(Object.entries(this.errors).filter(([key]) => !keys.includes(key)));
@@ -170,10 +177,8 @@ export class Conversations {
   /** All of one source, after it was removed. */
   forget(source: string): void {
     this.stopAhead(source);
-    const keys = Object.keys(this.all).filter((key) => sourceOf(key) === source);
-    const open = this.parts.viewed();
-    for (const key of keys) this.leave(key, 'removed');
-    this.drop(keys.filter((key) => key !== open));
+    const known = [...Object.keys(this.all), ...Object.keys(this.errors), ...this.readAt.keys(), ...this.triedAt.keys()];
+    for (const key of new Set(known)) if (sourceOf(key) === source) this.leave(key, 'removed');
   }
 
   /** What was kept of it, for the moment until its source has answered. */
@@ -285,14 +290,13 @@ export class Conversations {
   trim(most = MOST): void {
     const keys = Object.values(this.all).sort((a, b) => b.seen - a.seen).map(({ key }) => key);
     const open = this.parts.viewed();
-    if (keys.length > most) this.drop(keys.filter((key, index) => index >= most && key !== open));
+    if (keys.length > most) this.unload(keys.filter((key, index) => index >= most && key !== open));
   }
 
   stop(): void {
     for (const timer of [...this.aheads.values(), ...this.endings.values()]) clearTimeout(timer);
   }
 
-  /** Changes what is shown of one that is in memory. */
   /** Shows a message no longer, neither now nor after a restart. */
   without(key: string, nonce: string): void {
     const conv = this.all[key];
@@ -304,12 +308,8 @@ export class Conversations {
     this.parts.keep.flush(`conv/${key}`);
   }
 
-  /** Reads the one on screen again. */
-  look(key: string): void {
-    if (key === this.parts.viewed()) void this.reload(key);
-  }
-
-  amend(key: string, part: Partial<Shown>): void {
+  /** Changes what is shown of one that is in memory. */
+  private amend(key: string, part: Partial<Shown>): void {
     const had = this.all[key];
     if (had) this.put(key, { ...had, ...part });
   }
@@ -321,7 +321,7 @@ export class Conversations {
 
   private keep(key: string): void {
     const conv = this.all[key]!;
-    if (conv.turns.length) this.parts.keep.conv(key, { conv, seen: conv.seen, ...(conv.cut && { cut: true }) });
+    if (conv.turns.length && !conv.gone) this.parts.keep.conv(key, { conv, seen: conv.seen, ...(conv.cut && { cut: true }) });
   }
 
   private fail(key: string, why?: Text): void {

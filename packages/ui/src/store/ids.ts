@@ -1,7 +1,7 @@
 // The one place where the ids of a source get the form of the page (`source/id`), and where they lose it again.
-// A source is not trusted to be well formed: a row that cannot be named is left out, and the others stay.
+// A source is not trusted to be well formed: a row or an Agent that cannot be named is left out, and the others stay.
 import {
-  type Command, type Conv, type Host, type Item, itemKey, type Params, type Result, scopedId, type SourceEvent, splitInner, splitKey, type Turn,
+  type Command, type Conv, type Host, type Item, itemKey, type Params, type Result, scopedId, type Seat, type SourceEvent, splitInner, splitKey, type Turn,
 } from '@clawket/inbox';
 
 const scoped = (source: string, id: string): string => (id ? scopedId(source, id) : id);
@@ -16,15 +16,17 @@ function itemIn(source: string, item: Item): Item {
   };
 }
 
-function itemsIn(source: string, items: readonly Item[]): Item[] {
-  return items.flatMap((item) => {
+/** Without the ones that cannot be named. */
+function each<T>(all: readonly T[], enter: (one: T) => T): T[] {
+  return all.flatMap((one) => {
     try {
-      return [itemIn(source, item)];
+      return [enter(one)];
     } catch {
       return [];
     }
   });
 }
+const itemsIn = (source: string, items: readonly Item[]): Item[] => each(items, (item) => itemIn(source, item));
 
 function turnIn(source: string, turn: Turn): Turn {
   const { work } = turn;
@@ -39,12 +41,13 @@ const convIn = (source: string, conv: Conv): Conv => ({
   ...conv, key: itemKey(source, conv.key), item: itemIn(source, conv.item), turns: conv.turns.map((turn) => turnIn(source, turn)),
 });
 
-const hostIn = (source: string, host: Host): Host => ({
-  ...host,
-  agents: host.agents.map((seat) => (seat.members
-    ? { ...seat, members: seat.members.map((member) => ({ ...member, id: scoped(source, member.id) })) }
-    : seat)),
-});
+function seatIn(source: string, seat: Seat): Seat {
+  // Its id stays as it is, but the page has to be able to name it.
+  scopedId(source, seat.id);
+  const { members } = seat;
+  return members ? { ...seat, members: members.map((member) => ({ ...member, id: scoped(source, member.id) })) } : seat;
+}
+const hostIn = (source: string, host: Host): Host => ({ ...host, agents: each(host.agents, (seat) => seatIn(source, seat)) });
 
 /** Throws where an event names a conversation that no key can be made of. */
 export function eventIn(source: string, event: SourceEvent): SourceEvent {

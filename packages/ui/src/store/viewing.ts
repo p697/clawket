@@ -28,7 +28,9 @@ interface ViewingParts {
 export class Viewing {
   key?: string;
   private held?: Held;
-  /** The user has opened it, and it has not been read since. */
+  /** The user has opened it, not the page by itself. */
+  private isOpened = false;
+  /** It is to be read, and has not been since. */
   private isWanted = false;
   private readonly timer: ReturnType<typeof setInterval>;
 
@@ -46,6 +48,7 @@ export class Viewing {
     const last = this.held;
     this.key = key;
     this.held = this.parts.held(key);
+    this.isOpened = by === 'user' || (this.isOpened && before === key);
     this.isWanted = by === 'user' || this.held?.source.kind !== 'connection';
     if (before !== undefined && before !== key) this.part(before, last);
     changed(key);
@@ -84,6 +87,14 @@ export class Viewing {
     void conversations.load(key).then(() => {
       if (this.key === key && !this.row() && conversations.hasFailed(key)) failed(key);
     });
+  }
+
+  /** Something happened in a conversation. Reads it again if it is on screen, a 3.x one only if the user has opened it. */
+  reread(key: string): void {
+    const { access, conversations, held: find } = this.parts;
+    const held = key === this.key ? find(key) : undefined;
+    if (!held?.isLive || access().loading || this.isLocked(held)) return;
+    if (this.isOpened || held.source.kind !== 'connection') void conversations.reload(key);
   }
 
   /** Its source said `hello`. `hasMore`: older conversations are not in its list. */

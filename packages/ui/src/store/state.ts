@@ -59,15 +59,15 @@ export class Shared {
     try {
       work();
     } finally {
-      if (this.depth === 1 && this.isListChanged) {
-        const list = this.relist();
-        this.isListChanged = false;
-        this.change(list);
-      }
-      this.depth -= 1;
-      if (this.depth === 0 && this.isChanged) {
-        this.isChanged = false;
-        for (const watcher of [...this.watchers]) watcher();
+      try {
+        if (this.depth === 1 && this.isListChanged) this.renew();
+      } finally {
+        // Whatever went wrong, or nothing would ever be drawn again.
+        this.depth -= 1;
+        if (this.depth === 0 && this.isChanged) {
+          this.isChanged = false;
+          for (const watcher of [...this.watchers]) watcher();
+        }
       }
     }
   }
@@ -83,5 +83,15 @@ export class Shared {
 
   listChanged(): void {
     this.batch(() => void (this.isListChanged = true));
+  }
+
+  private renew(): void {
+    let list: Partial<State>;
+    try {
+      list = this.relist();
+    } finally {
+      this.isListChanged = false;
+    }
+    this.change(list);
   }
 }

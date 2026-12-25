@@ -227,6 +227,42 @@ describe('a conversation', () => {
     expect(paired.asked).toEqual(['conv codex:a']);
   });
 
+  it('that changed is read again on a 3.x connection only where the user has opened it', async () => {
+    const paired = computer('paired', two(), { kind: 'connection' });
+    const { store } = await page([paired], shell({ last: { ui: { key: 'paired/codex:a' } } }));
+    const change = async () => {
+      paired.tell({ t: 'touch', key: 'codex:a' });
+      paired.lose('answers');
+      const stopping = store.act('paired', 'stop', { key: 'paired/codex:a' });
+      await pass();
+      paired.fall();
+      paired.rise();
+      await stopping;
+      await pass(1_000);
+    };
+    expect(store.now().openKey).toBe('paired/codex:a');
+    await change();
+    expect(paired.asked).toEqual(['stop codex:a']);
+    store.open('paired/codex:a');
+    await pass();
+    // The page draws it again, with two panes for example. That takes nothing back.
+    store.open('paired/codex:a', 'page');
+    paired.asked.length = 0;
+    paired.tell({ t: 'touch', key: 'codex:a' });
+    paired.tell({ t: 'touch', key: 'codex:b' });
+    await pass();
+    expect(paired.asked).toEqual(['conv codex:a']);
+  });
+
+  it('that is locked is not read, whatever happens in it', async () => {
+    const desk = computer('desk', two());
+    const { store } = await page([desk], shell({ access: { full: false, canAdd: false, rules: [] } }));
+    store.open(KEY);
+    desk.tell({ t: 'touch', key: 'codex:a' });
+    await pass(1_000);
+    expect(desk.asked).toEqual([]);
+  });
+
   it('keeps its older turns, and takes a page of them only where it belongs', async () => {
     const pages: Record<string, { turns: ReturnType<typeof turn>[]; cursor?: string }> = {
       '': { turns: [turn('5'), turn('6')], cursor: 'c1' }, c1: { turns: [turn('3'), turn('4'), turn('5')], cursor: 'c2' }, c2: { turns: [turn('1'), turn('2')] },
@@ -343,6 +379,30 @@ describe('a conversation', () => {
     desk.tell({ t: 'item', item: { ...news[0]!, at: NOON + 9 } });
     await pass(10_000);
     expect(desk.asked.slice(3)).toEqual(['ahead codex:1']);
+  });
+
+  it('that was let go for want of memory is read ahead again only after something happened in it', async () => {
+    const news = Array.from({ length: 12 }, (_, at) => item(`codex:${at}`, { at: NOON + at, unread: true, state: 'done' }));
+    const desk = computer('desk', [...news, item('codex:quiet')]);
+    const { host, store } = await page([desk]);
+    await pass(10_000);
+    expect([desk.asked.length, Object.keys(store.now().convs).length]).toEqual([12, 12]);
+    host.tell({ t: 'trim' });
+    desk.tell({ t: 'item', item: item('codex:quiet', { title: 'Renamed' }) });
+    await pass(10_000);
+    expect([desk.asked.length, Object.keys(store.now().convs).length]).toEqual([12, 1]);
+    desk.tell({ t: 'item', item: { ...news[3]!, at: NOON + 99 } });
+    await pass(10_000);
+    expect(desk.asked.slice(12)).toEqual(['ahead codex:3']);
+    // Gone, and what was kept of it as well, though it is not in memory.
+    desk.tell({ t: 'gone', key: 'codex:4', why: 'scope' });
+    expect(host.of('keep/conv').at(-1)).toEqual({ t: 'keep/conv', key: 'desk/codex:4' });
+    // Paired anew it is another list, and nothing of it has been read.
+    store.use([]);
+    const again = computer('desk', news);
+    store.use([again]);
+    await pass(10_000);
+    expect(again.asked.length).toBe(12);
   });
 
   it('comes back with the next start before its source has said a word', async () => {
