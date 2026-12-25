@@ -8,6 +8,7 @@ import { carried, shownBy, withFiles, type Desk, type Shown } from './turn-files
 import {
   isSystemPrompt,
   receiptOf,
+  sameWords,
   segmentTurns,
   shapeTurn,
   type TurnRow,
@@ -15,12 +16,14 @@ import {
   type TurnStep,
   type TurnTool,
 } from './turn-model';
-import type { AgentId, Img, Receipt, Said, Step, Turn, WorkEntry } from './types';
+import type { AgentId, Img, Live, Receipt, Said, Step, Turn, WorkEntry } from './types';
 
 export interface ReadOptions {
   agent: AgentId;
   /** The Agent is at work, or waits for an answer, on the newest turn. */
   live?: boolean;
+  /** The run in progress. A client shows its text below the newest turn. */
+  writing?: Pick<Live, 'text' | 'startedAt'>;
   /** An older page exists. The page's first turn may have begun there. */
   older?: boolean;
   /** Pictures and files of a message, under refs of this source. */
@@ -143,22 +146,41 @@ class Reader {
     });
   }
 
-  turn(first: number, last: number, live: boolean, note: Text | undefined): Turn {
+  /** Returns the rows that stay out of it as well. */
+  turn(first: number, last: number, live: boolean, note: Text | undefined): { turn: Turn; hidden: Row[] } {
     const { browser, older } = this.options;
     const shape = shapeTurn(this.rows, first, last, live);
     const own = shape.steps.map((step) => browser?.(this.rows[step.row]!.tool!, live));
-    const said = this.told(shape);
+    const told = this.told(shape);
+    const hidden = live ? this.beingWritten(told) : [];
+    const said = told.filter((row) => !hidden.includes(row));
     const shown = shownBy(said.flatMap((row) => row.gift ?? []));
     const entries = this.entries(shape, own);
     const receipt: Receipt = receiptOf(counted(shape, own), first === 0 && !!older);
     const prompt = shape.prompt === undefined ? undefined : this.rows[shape.prompt];
-    return {
+    const turn = {
       id: (prompt ?? this.rows[first]!).id,
       ...(prompt ? { me: this.me(prompt) } : {}),
       ...(note ? { note } : {}),
       reply: said.map((row) => this.said(row, shown)),
       ...(entries.length ? { work: { receipt, entries } } : {}),
     };
+    return { turn, hidden };
+  }
+
+  /**
+   * The history can already hold what is still being written, in part or further than the run has come. Those
+   * rows are left to the run, so that nothing stands there twice.
+   */
+  private beingWritten(told: readonly Row[]): Row[] {
+    const { startedAt = 0, text: written = '' } = this.options.writing ?? {};
+    let rest = written.trim();
+    return told.filter(({ attachments, text, timestampMs }) => {
+      // Older rows are the reply before this run, whose prompt is not in the history yet.
+      if (attachments || timestampMs === undefined || timestampMs < startedAt || !sameWords(text, rest)) return false;
+      rest = rest.slice(text.trim().length).trimStart();
+      return true;
+    });
   }
 
   /**
@@ -192,7 +214,9 @@ export function toTurns(messages: readonly ChatMessage[], options: ReadOptions):
       return turn ? [turn] : [];
     }
     const note = [...notes].filter(([row]) => row >= first && row <= last).at(-1)?.[1];
-    return [reader.turn(first, last, !!options.live && last === rows.length - 1, note)];
+    const { turn, hidden } = reader.turn(first, last, !!options.live && last === rows.length - 1, note);
+    skipped.push(...hidden.map((row) => row.id));
+    return [turn];
   });
   return { turns, skipped };
 }

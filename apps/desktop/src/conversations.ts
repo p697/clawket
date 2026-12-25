@@ -1,3 +1,4 @@
+import { OpenClawActivityClock, resolveOpenClawActivityAt, type OpenClawSessionMapOptions } from '@clawket/inbox';
 import {
   CAPABILITY_MATRIX,
   sessionActivityAt,
@@ -8,11 +9,6 @@ import {
   type SessionFileChunk,
   type SessionHistory,
 } from '@clawket/agent-protocol';
-import {
-  OpenClawActivityClock,
-  resolveOpenClawActivityAt,
-  type OpenClawSessionMapOptions,
-} from '../../mobile/src/connection/adapters/gateway-activity';
 import { names, isGateway as gateway } from './model';
 import { agentIdFromSessionKey } from '../../mobile/src/chat/agentActivity';
 import { configuredAgentName } from '../../mobile/src/services/agent-display-name';

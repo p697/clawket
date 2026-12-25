@@ -6,6 +6,7 @@ import {
   formatReceipt,
   formatSpan,
   receiptOf,
+  sameWords,
   shapeTurn,
   shapeTurns,
   stepCountLabel,
@@ -264,5 +265,21 @@ describe('formatElapsedClock', () => {
     expect(formatElapsedClock(160_000)).toBe('2:40');
     expect(formatElapsedClock(3_903_000)).toBe('1:05:03');
     expect(formatElapsedClock(-5)).toBe('0:00');
+  });
+});
+
+describe('the words of a history and of a run', () => {
+  it('are the same where either holds the beginning of the other', () => {
+    for (const [history, run] of [['The roof is dry.', 'The roof is dry.'], ['The', 'The roof is dry.'], ['The roof is dry.\n', 'The roof is dry']]) {
+      expect(sameWords(history!, run!)).toBe(true);
+    }
+    for (const [history, run] of [['The shed', 'The roof is dry.'], ['', 'The roof'], ['The roof', ' ']]) {
+      expect(sameWords(history!, run!)).toBe(false);
+    }
+  });
+
+  it('say nothing while the run has written a few letters only, unless it is over', () => {
+    expect(sameWords('The roof is dry.', 'The')).toBe(false);
+    expect(sameWords('The roof is dry.', 'The', true)).toBe(true);
   });
 });

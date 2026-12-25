@@ -1,15 +1,143 @@
-import type { AgentEventPayload, ChatEventPayload } from '../../types';
-import { gatewayMessageText, isSilentReplyPrefixText, OpenClawReplies } from '@clawket/inbox';
-import type { HeadlessReply } from './headless-replies';
-import type { GatewayProtocolEvents } from './types';
+import { isSilentReplyPrefixText } from './message-display';
+import type { HeadlessReply } from './openclaw-headless';
+import { gatewayMessageText, OpenClawReplies } from './openclaw-stream';
 
-type Emit = <K extends keyof GatewayProtocolEvents>(
+/** What the event frames of an OpenClaw Gateway come to. */
+export type OpenClawEvents = {
+  chatDelta: { runId: string; sessionKey: string; text: string };
+  /** One commentary item's whole text so far; never part of `chatDelta`. */
+  chatCommentary: { runId: string; sessionKey: string; itemId: string; text: string };
+  chatTool: {
+    runId: string;
+    sessionKey?: string;
+    toolCallId: string;
+    name: string;
+    phase: 'start' | 'update' | 'result';
+    timestampMs?: number;
+    args?: unknown;
+    output?: string;
+    status: 'running' | 'success' | 'error';
+  };
+  chatFinal: {
+    unappliedInput?: string;
+    runId: string;
+    sessionKey?: string;
+    message?: {
+      role?: string;
+      content?: string | Array<{ type: string; text?: string }>;
+      provider?: string;
+      model?: string;
+    };
+    usage?: {
+      input?: number;
+      output?: number;
+      cacheRead?: number;
+      cacheWrite?: number;
+      total?: number;
+    };
+  };
+  chatAborted: { runId: string; sessionKey?: string };
+  chatError: { runId: string; sessionKey?: string; message: string };
+  chatRunStart: { runId: string; sessionKey?: string };
+  /** A heartbeat shows signs of life. It has no chat events of its own but the last one. */
+  heartbeatActivity: { runId: string; sessionKey?: string };
+  /** `message` is there only when the heartbeat has something to say. */
+  heartbeatFinished: { runId: string; sessionKey: string; message?: OpenClawEvents['chatFinal']['message'] };
+  chatCompaction: { runId: string; sessionKey?: string; phase: 'start' | 'end' };
+  pairingResolved: {
+    requestId?: string;
+    deviceId?: string;
+    decision: 'approved' | 'rejected';
+  };
+  pairApprovalRequested: {
+    requestId: string;
+    target: 'device' | 'node';
+    displayName: string | null;
+    platform: string | null;
+    ts: number;
+  };
+  pairApprovalResolved: {
+    requestId: string;
+    target: 'device' | 'node';
+    decision: 'approved' | 'rejected';
+    ts: number;
+  };
+  execApprovalRequested: {
+    id: string;
+    request: {
+      command: string;
+      decisions?: ReadonlyArray<'allow-once' | 'allow-always' | 'deny'>;
+      commandArgv?: string[];
+      cwd?: string;
+      host?: string;
+      security?: string;
+      sessionKey?: string;
+    };
+    createdAtMs: number;
+    expiresAtMs: number | null;
+  };
+  execApprovalResolved: { id: string; decision: string };
+  /** `record` is as the Gateway sent it: `openclaw-asks.ts` reads it like a list row. */
+  pluginApprovalRequested: { record: unknown };
+  pluginApprovalResolved: { id: string; decision: string };
+  questionRequested: { record: unknown };
+  questionResolved: { id: string };
+  seqGap: { sessionKey?: string; fromSeq?: number; toSeq?: number };
+  sessionsChanged: { sessions?: unknown[] };
+};
+
+interface ChatEventPayload {
+  unappliedInput?: string;
+  runId: string;
+  sessionKey: string;
+  seq: number;
+  state: 'delta' | 'final' | 'aborted' | 'error';
+  message?: {
+    role?: string;
+    content?: string | Array<{ type: string; text?: string }>;
+  };
+  /** What this frame adds to the text, or with `replace` the whole text. See `openclaw-stream.ts`. */
+  deltaText?: string;
+  replace?: boolean;
+  errorMessage?: string;
+  usage?: unknown;
+  stopReason?: string;
+}
+
+interface AgentEventPayload {
+  runId: string;
+  seq?: number;
+  /** A turn OpenClaw started itself: a scheduled check, or a finished background command or cron event that woke it. */
+  isHeartbeat?: boolean;
+  stream?: 'lifecycle' | 'assistant' | 'tool' | 'error' | string;
+  ts?: number;
+  sessionKey?: string;
+  data?: {
+    phase?: 'start' | 'update' | 'result' | string;
+    text?: string;
+    delta?: string;
+    replace?: boolean;
+    itemId?: string;
+    aborted?: boolean;
+    terminalReply?: { disposition?: string; text?: string };
+    name?: string;
+    toolCallId?: string;
+    args?: unknown;
+    result?: unknown;
+    partialResult?: unknown;
+    isError?: boolean;
+    error?: unknown;
+    meta?: string;
+  };
+}
+
+type Emit = <K extends keyof OpenClawEvents>(
   event: K,
-  payload: GatewayProtocolEvents[K],
+  payload: OpenClawEvents[K],
 ) => void;
 
 export type RoutedEventResult = {
-  pairingResolution?: GatewayProtocolEvents['pairingResolved'];
+  pairingResolution?: OpenClawEvents['pairingResolved'];
   terminalSessionChange?: boolean;
   /** Text was added to a reply whose beginning never reached this connection. */
   headlessReply?: HeadlessReply;
@@ -38,12 +166,12 @@ export function routeGatewayEvent(
       return routeAgentEvent(payload as AgentEventPayload, emit, now, heartbeatRuns, replies);
     case 'exec.approval.requested':
       if (isRecord(payload)) {
-        emit('execApprovalRequested', payload as GatewayProtocolEvents['execApprovalRequested']);
+        emit('execApprovalRequested', payload as OpenClawEvents['execApprovalRequested']);
       }
       return {};
     case 'exec.approval.resolved':
       if (isRecord(payload)) {
-        emit('execApprovalResolved', payload as GatewayProtocolEvents['execApprovalResolved']);
+        emit('execApprovalResolved', payload as OpenClawEvents['execApprovalResolved']);
       }
       return {};
     case 'plugin.approval.requested':
@@ -109,7 +237,7 @@ export function routeGatewayEvent(
           ts,
         });
       }
-      const pairingResolution: GatewayProtocolEvents['pairingResolved'] = {
+      const pairingResolution: OpenClawEvents['pairingResolved'] = {
         requestId,
         deviceId: readString(resolved.deviceId),
         decision,
@@ -172,7 +300,7 @@ function routeChatEvent(
   if (payload.state === 'final' || payload.state === 'aborted' || payload.state === 'error') replies.end(runId);
   if (payload.state === 'final') {
     const usage = isRecord(payload.usage)
-      ? payload.usage as GatewayProtocolEvents['chatFinal']['usage']
+      ? payload.usage as OpenClawEvents['chatFinal']['usage']
       : undefined;
     emit('chatFinal', { runId, sessionKey, message, usage, ...(typeof payload.unappliedInput === 'string' && payload.unappliedInput.length <= 100_000 ? { unappliedInput: payload.unappliedInput } : {}) });
     emit('sessionsChanged', {});

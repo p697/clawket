@@ -1,3 +1,4 @@
+import type { OpenClawEvents } from '@clawket/inbox';
 import type {
   ConnectionState,
   DeviceIdentity,
@@ -5,89 +6,9 @@ import type {
 } from '../../types';
 import type { WebSocketFactory } from '../transports';
 
-export type GatewayProtocolEvents = {
+export type GatewayProtocolEvents = OpenClawEvents & {
   connection: { state: ConnectionState; reason?: string };
-  chatDelta: { runId: string; sessionKey: string; text: string };
-  /** One commentary item's whole text so far; never part of `chatDelta`. */
-  chatCommentary: { runId: string; sessionKey: string; itemId: string; text: string };
-  chatTool: {
-    runId: string;
-    sessionKey?: string;
-    toolCallId: string;
-    name: string;
-    phase: 'start' | 'update' | 'result';
-    timestampMs?: number;
-    args?: unknown;
-    output?: string;
-    status: 'running' | 'success' | 'error';
-  };
-  chatFinal: {
-    unappliedInput?: string;
-    runId: string;
-    sessionKey?: string;
-    message?: {
-      role?: string;
-      content?: string | Array<{ type: string; text?: string }>;
-      provider?: string;
-      model?: string;
-    };
-    usage?: {
-      input?: number;
-      output?: number;
-      cacheRead?: number;
-      cacheWrite?: number;
-      total?: number;
-    };
-  };
-  chatAborted: { runId: string; sessionKey?: string };
-  chatError: { runId: string; sessionKey?: string; message: string };
-  chatRunStart: { runId: string; sessionKey?: string };
-  /** A heartbeat shows signs of life. It has no chat events of its own but the last one. */
-  heartbeatActivity: { runId: string; sessionKey?: string };
-  /** `message` is there only when the heartbeat has something to say. */
-  heartbeatFinished: { runId: string; sessionKey: string; message?: GatewayProtocolEvents['chatFinal']['message'] };
-  chatCompaction: { runId: string; sessionKey?: string; phase: 'start' | 'end' };
   pairingRequired: { requestId?: string };
-  pairingResolved: {
-    requestId?: string;
-    deviceId?: string;
-    decision: 'approved' | 'rejected';
-  };
-  pairApprovalRequested: {
-    requestId: string;
-    target: 'device' | 'node';
-    displayName: string | null;
-    platform: string | null;
-    ts: number;
-  };
-  pairApprovalResolved: {
-    requestId: string;
-    target: 'device' | 'node';
-    decision: 'approved' | 'rejected';
-    ts: number;
-  };
-  execApprovalRequested: {
-    id: string;
-    request: {
-      command: string;
-      decisions?: ReadonlyArray<'allow-once' | 'allow-always' | 'deny'>;
-      commandArgv?: string[];
-      cwd?: string;
-      host?: string;
-      security?: string;
-      sessionKey?: string;
-    };
-    createdAtMs: number;
-    expiresAtMs: number | null;
-  };
-  execApprovalResolved: { id: string; decision: string };
-  /** `record` is as the Gateway sent it: `adapters/openclaw-asks.ts` reads it like a list row. */
-  pluginApprovalRequested: { record: unknown };
-  pluginApprovalResolved: { id: string; decision: string };
-  questionRequested: { record: unknown };
-  questionResolved: { id: string };
-  seqGap: { sessionKey?: string; fromSeq?: number; toSeq?: number };
-  sessionsChanged: { sessions?: unknown[] };
   health: { status?: string; ts?: number; [key: string]: unknown };
   tick: Record<string, never>;
   error: { code: string; message: string; retryable?: boolean; hint?: string };

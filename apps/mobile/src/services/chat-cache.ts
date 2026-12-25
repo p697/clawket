@@ -1,9 +1,13 @@
 import { validTurnIdentity } from '../chat/turnIdentity';
-import { normalizeMessageAttribution } from '../chat/messageAttribution';
 import { isDeepSeekReplyFailureNotice } from '../chat/agentSystemNotice';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { UiMessage } from "../types/chat";
-import { isTranscriptBoundaryNotice, sanitizeSilentPreviewText, shouldHideMessage } from "@clawket/inbox";
+import {
+  isTranscriptBoundaryNotice,
+  normalizeMessageAttribution,
+  sanitizeSilentPreviewText,
+  shouldHideMessage,
+} from '@clawket/inbox';
 
 // ---------------------------------------------------------------------------
 // Types

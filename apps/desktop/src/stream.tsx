@@ -7,10 +7,19 @@ import {
   SMOOTHED_STREAM_TEXT_TICK_MS,
   visibleStreamText,
 } from '../../mobile/src/chat/streamTextPacer';
+import { sameWords } from '@clawket/inbox';
+import type { HistoryMessage } from './model';
 import { Prose } from './elements';
 
 /** Only raw text crosses from the live bubble to its saved replacement. */
 export type StreamSeed = { text: string; open: boolean };
+
+/** How much the newest row of the history has of the reply that is being written. Only one of the two shows it. */
+export function savedPart(row: HistoryMessage | undefined, streaming: string): 'all' | 'beginning' | undefined {
+  if (row?.role !== 'assistant' || !sameWords(row.text, streaming)) return undefined;
+  if (row.text.trim().length >= streaming.trim().length) return 'all';
+  return row.attachments?.length ? undefined : 'beginning';
+}
 
 const preference = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 const reduced = () => !!preference?.matches;

@@ -1,10 +1,10 @@
-import { OpenClawReplies } from '@clawket/inbox';
-import type { GatewayProtocolEvents } from './types';
-import { routeGatewayEvent, type RoutedEventResult } from './events';
+import { describe, expect, it } from 'vitest';
+import { routeGatewayEvent, type OpenClawEvents, type RoutedEventResult } from './openclaw-events';
+import { OpenClawReplies } from './openclaw-stream';
 
 type EmittedEvent = {
-  event: keyof GatewayProtocolEvents;
-  payload: GatewayProtocolEvents[keyof GatewayProtocolEvents];
+  event: keyof OpenClawEvents;
+  payload: OpenClawEvents[keyof OpenClawEvents];
 };
 
 function routeWithResult(event: string, payload: unknown): {
@@ -15,7 +15,7 @@ function routeWithResult(event: string, payload: unknown): {
   const result = routeGatewayEvent(
     event,
     payload,
-    ((name: keyof GatewayProtocolEvents, value: GatewayProtocolEvents[keyof GatewayProtocolEvents]) => {
+    ((name: keyof OpenClawEvents, value: OpenClawEvents[keyof OpenClawEvents]) => {
       emitted.push({ event: name, payload: value });
     }) as never,
     () => 999,
@@ -153,7 +153,7 @@ describe('a reply that arrives in additions', () => {
   function connection() {
     const emitted: EmittedEvent[] = [];
     const replies = new OpenClawReplies();
-    const receive = (event: string, payload: object) => routeGatewayEvent(event, payload, ((name: keyof GatewayProtocolEvents, value: never) => {
+    const receive = (event: string, payload: object) => routeGatewayEvent(event, payload, ((name: keyof OpenClawEvents, value: never) => {
       emitted.push({ event: name, payload: value });
     }) as never, () => 999, new Set(), replies);
     return { emitted, receive };
@@ -290,7 +290,7 @@ describe('heartbeats', () => {
     const emitted: EmittedEvent[] = [];
     const heartbeatRuns = new Set<string>();
     for (const [event, payload] of frames) {
-      routeGatewayEvent(event, payload, ((name: keyof GatewayProtocolEvents, value: never) => {
+      routeGatewayEvent(event, payload, ((name: keyof OpenClawEvents, value: never) => {
         emitted.push({ event: name, payload: value });
       }) as never, () => 999, heartbeatRuns);
     }

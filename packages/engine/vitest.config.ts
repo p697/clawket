@@ -1,8 +1,18 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 const slow = process.platform === 'win32';
 
+const source = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
+
 export default defineConfig({
+  resolve: {
+    // Both are published as built files. The tests read their source, so nothing has to be built first.
+    alias: {
+      '@clawket/bridge-core': source('bridge-core/src/index.ts'),
+      '@clawket/bridge-runtime/engine': source('bridge-runtime/src/engine.ts'),
+    },
+  },
   test: {
     include: ['src/**/*.test.ts'],
     // Every test file gets its own home folder, so none reads or writes the user's.

@@ -43,7 +43,7 @@ export const DYNAMIC_KEY_ORIGINS = Object.freeze([
   Object.freeze({
     file: 'src/chat/useChatController.ts',
     argument: 'failure.summaryKey',
-    origin: 'src/chat/reply-failure.ts',
+    origin: `${SHARED_SOURCE}/reply-failure.ts`,
   }),
   Object.freeze({
     file: 'src/components/chat/ChatColorPicker.tsx',
