@@ -139,7 +139,7 @@
 .menu small {
   margin-inline-start: auto;
   padding-inline-start: 18px;
-  flex: none;
+  text-align: end;
   font-size: var(--meta);
   color: var(--inkTertiary);
   font-variant-numeric: tabular-nums;
