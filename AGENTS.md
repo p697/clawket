@@ -57,6 +57,7 @@ Read the matching file before changing an area. Workspaces keep their own under 
 | Hermes, Pi, Codex, Claude Code or DeepSeek Harness support | [`docs/rules/backends.md`](docs/rules/backends.md) |
 | `status`, `doctor`, `logs`, `reset`, `start`, `stop`, `install`, `uninstall` | [`docs/rules/cli.md`](docs/rules/cli.md) |
 | CI jobs, check scripts, test isolation, dependency advisories, pinned toolchain | [`docs/rules/quality-gate.md`](docs/rules/quality-gate.md) |
+| Who runs the 4.0 engine, how a program finds it, how one replaces another | [`docs/rules/engine.md`](docs/rules/engine.md) |
 | `apps/ios` or `packages/apple` | [`docs/rules/native-ios.md`](docs/rules/native-ios.md) |
 
 ## Workspace Layout
@@ -77,7 +78,7 @@ Read the matching file before changing an area. Workspaces keep their own under 
 | `packages/relay-shared` | Relay shared protocol/types |
 | `packages/inbox` | 4.0: shapes, keys, commands, phrases and client rules shared by every client and source |
 | `packages/link` | 4.0: encrypted channel, invitation, sealing, 3.x fingerprint and limits; `@noble/*` only |
-| `packages/engine` | 4.0, planned: one inbox over every Agent on a computer |
+| `packages/engine` | 4.0: one inbox over every Agent on a computer |
 | `packages/ui` | 4.0, planned: the client page for phone, desktop and web |
 | `apps/link-worker` | 4.0: Cloudflare worker for rooms and notifications it cannot read |
 
