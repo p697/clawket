@@ -10,10 +10,10 @@ import {
   type ReactNode,
 } from 'react';
 import { X, Copy, Check } from 'lucide-react';
+import { markdownPlugins } from '@clawket/inbox/markdown';
 import Markdown from 'react-markdown';
 import { literalMatches } from '../../mobile/src/chat/text-matches';
 import { withoutAppDirectives } from './directives';
-import { markdownPlugins } from './markdown-plugins';
 import { MessageTable } from './message-table';
 
 export function Popup({
