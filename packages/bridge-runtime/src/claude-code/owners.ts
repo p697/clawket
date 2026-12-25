@@ -1,4 +1,5 @@
 import { claudeCommand } from './executable.js';
+import { isFresh } from './freshness.js';
 import { execFile } from 'node:child_process';
 
 export type ClaudeOwner = {
@@ -24,13 +25,30 @@ export function parseClaudeOwners(value: unknown): ClaudeOwnerSnapshot {
   return { known: true, owners };
 }
 
+/**
+ * How long lists and activity may reuse one roster. Just above the phone's 15-second activity timer, so its
+ * 15- and 30-second timers, and those of every other phone, are answered by one process start.
+ */
+const SHARED_MS = 20_000;
+/** A failed read says nothing, so it is asked again sooner, but not by every caller in turn. */
+const FAILED_MS = 5_000;
+
+/** Whether the process still exists. Only a definite "no such process" counts as gone. */
+function gone(pid: number | undefined): boolean {
+  if (pid === undefined) return false;
+  try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; }
+}
+
 /** Official read-only CLI roster; does not inspect credentials or terminate any process. */
 export class ClaudeOwners {
   private pending?: Promise<ClaudeOwnerSnapshot>;
+  private last?: { startedAt: number; endedAt: number; value: ClaudeOwnerSnapshot };
   constructor(private readonly executable: string, private readonly clientVersion?: string) {}
 
+  /** Asks Claude Code now. Sending, changing a model, adopting a conversation and reusing a process decide on this only. */
   snapshot(): Promise<ClaudeOwnerSnapshot> {
     if (this.pending) return this.pending;
+    const startedAt = Date.now();
     const request = new Promise<ClaudeOwnerSnapshot>(resolve => {
       const invocation = claudeCommand(this.executable, ['agents', '--json', '--all'], this.clientVersion);
       execFile(invocation.command, invocation.args, {
@@ -41,8 +59,32 @@ export class ClaudeOwners {
         catch { resolve({ known: false, owners: [] }); }
       });
     });
-    const attempt = request.finally(() => { if (this.pending === attempt) this.pending = undefined; });
+    const attempt: Promise<ClaudeOwnerSnapshot> = request.then(value => {
+      if (this.pending === attempt) { this.pending = undefined; this.last = { startedAt, endedAt: Date.now(), value }; }
+      return value;
+    });
     this.pending = attempt;
     return attempt;
   }
+
+  /** What lists and activity show: one short-lived answer for every phone. Never evidence that a conversation is free. */
+  async shared(): Promise<ClaudeOwnerSnapshot> {
+    const last = this.last;
+    return last && isFresh(last.endedAt, last.value.known ? SHARED_MS : FAILED_MS) ? last.value : this.snapshot();
+  }
+
+  /**
+   * What an opened conversation shows. The phone's "I've closed it on my computer" reads the conversation again,
+   * so an answer that keeps the reader out is confirmed now, unless its holder is visibly still at work.
+   */
+  async shownFor(sessionId: string): Promise<ClaudeOwnerSnapshot> {
+    const askedAt = Date.now(), shared = await this.shared();
+    if ((this.last?.startedAt ?? 0) >= askedAt) return shared;
+    const holders = shared.owners.filter(owner => owner.sessionId === sessionId);
+    if (shared.known && holders.every(owner => ['busy', 'waiting'].includes(owner.status) && !gone(owner.pid))) return shared;
+    return this.snapshot();
+  }
+
+  /** This Bridge's own process changed state; an earlier or unfinished answer would describe it wrongly. */
+  forget(): void { this.pending = undefined; this.last = undefined; }
 }

@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ starts: vi.fn(), send: vi.fn(), close: vi.fn(), roster: vi.fn(), list: vi.fn(), history: vi.fn(), info: vi.fn(), fork: vi.fn(), questions: vi.fn(), interrupt: vi.fn() }));
+const mocks = vi.hoisted(() => ({ starts: vi.fn(), send: vi.fn(), close: vi.fn(), roster: vi.fn(), forget: vi.fn(), list: vi.fn(), history: vi.fn(), info: vi.fn(), fork: vi.fn(), questions: vi.fn(), interrupt: vi.fn() }));
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ listSessions: mocks.list, getSessionMessages: mocks.history, getSessionInfo: mocks.info, forkSession: mocks.fork }));
 vi.mock('./saved-projects.js', () => ({ savedClaudeProjects: async () => [] }));
-vi.mock('./owners.js', () => ({ ClaudeOwners: class { snapshot = mocks.roster; } }));
+// owners.test.ts covers how long the shown roster is reused; here every read is answered at once.
+vi.mock('./owners.js', () => ({ ClaudeOwners: class { snapshot = mocks.roster; shared = () => mocks.roster(); shownFor = () => mocks.roster(); forget = mocks.forget; } }));
 vi.mock('./session.js', () => ({ claudePromptContent: (input: { text: string }) => { if (!input.text.trim()) throw new Error('empty'); },
   ClaudeSession: class extends EventEmitter {
     constructor(options: unknown) { super(); mocks.starts(options, this); }
@@ -55,16 +56,20 @@ describe('Claude service durable send and ownership boundary', () => {
   it('persists observed model metadata without turning it into a launch override on restart', async () => {
     const { service, open } = fixture();
     const row = await request(service, 'sessions.create') as { key: string };
-    await request(service, 'models.list', { sessionKey: row.key });
+    await request(service, 'chat.send', { sessionKey: row.key, text: 'Hello', idempotencyKey: 'one' });
     const session = mocks.starts.mock.calls.at(-1)![1];
     session.currentModel = 'claude-effective'; session.emit('model', 'claude-effective');
     expect(await request(service, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'claude-effective' });
+    expect(mocks.starts).toHaveBeenCalledTimes(1);
     expect((await request(service, 'sessions.list') as any[])[0].model).toBe('claude-effective');
     expect((service as any).store.records[0]).toMatchObject({ observedModel: 'claude-effective' });
     expect((service as any).store.records[0].model).toBeUndefined();
     await service.stop(); const restarted = open();
     expect((await request(restarted, 'sessions.list') as any[])[0].model).toBe('claude-effective');
-    await request(restarted, 'models.list', { sessionKey: row.key });
+    expect(await request(restarted, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'claude-effective' });
+    expect(mocks.starts.mock.calls.at(-1)![0].key).toBe('model-catalog');
+    await request(restarted, 'chat.send', { sessionKey: row.key, text: 'Again', idempotencyKey: 'two' });
+    expect(mocks.starts.mock.calls.at(-1)![0]).toMatchObject({ key: row.key });
     expect(mocks.starts.mock.calls.at(-1)![0].model).toBeUndefined();
   });
 
@@ -72,8 +77,18 @@ describe('Claude service durable send and ownership boundary', () => {
     const { service } = fixture();
     const row = await request(service, 'sessions.create') as { key: string };
     (service as any).store.records[0].model = 'legacy-pin';
-    expect(await request(service, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'sonnet' });
+    expect(await request(service, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'legacy-pin' });
+    await request(service, 'chat.send', { sessionKey: row.key, text: 'Hello', idempotencyKey: 'one' });
     expect(mocks.starts.mock.calls.at(-1)![0].model).toBe('legacy-pin');
+    expect(await request(service, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'sonnet' });
+  });
+
+  it('shows the model of an unused conversation from its folder without starting a process for the conversation', async () => {
+    const { service } = fixture();
+    const row = await request(service, 'sessions.create') as { key: string };
+    expect(await request(service, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'sonnet', models: [{ id: 'sonnet' }] });
+    expect(mocks.starts.mock.calls.map(([options]) => options.key)).toEqual(['model-catalog']);
+    expect((service as any).locks.size).toBe(0);
   });
 
   it('rejects an unknown scoped model read before starting a catalog probe', async () => {
@@ -680,4 +695,28 @@ it('reports Claude Code sign-in in health, reusing the answer and rechecking a s
     await vi.advanceTimersByTimeAsync(30_000); await subject.health();
     expect(inspect).toHaveBeenCalledTimes(2);
   } finally { vi.useRealTimers(); }
+});
+
+it('asks about the sign-in again after a turn Claude refused for it', async () => {
+  const { service: subject } = fixture();
+  const inspect = vi.fn(async () => 'signed-in' as const);
+  (subject as any).options.inspectSignIn = inspect;
+  const row = await request(subject, 'sessions.create') as { key: string };
+  await request(subject, 'chat.send', { sessionKey: row.key, text: 'Hello', idempotencyKey: 'one' });
+  await subject.health(); await subject.health(); expect(inspect).toHaveBeenCalledTimes(1);
+  const session = mocks.starts.mock.calls.at(-1)![1];
+  session.emit('update', { type: 'run_finished', sessionKey: row.key, runId: 'one', stopReason: 'end_turn', message: { role: 'assistant', content: 'Reply' } });
+  await subject.health(); expect(inspect).toHaveBeenCalledTimes(1);
+  session.emit('update', { type: 'run_finished', sessionKey: row.key, runId: 'two', stopReason: 'error', terminalMessage: { id: 'claude-signed-out:reply', role: 'system', text: 'Signed out' } });
+  await subject.health(); expect(inspect).toHaveBeenCalledTimes(2);
+});
+
+it('never shows a roster from before its own turn ended or its own process closed', async () => {
+  const { service: subject } = fixture();
+  const row = await request(subject, 'sessions.create') as { key: string };
+  await request(subject, 'chat.send', { sessionKey: row.key, text: 'Hello', idempotencyKey: 'one' });
+  const session = mocks.starts.mock.calls.at(-1)![1]; mocks.forget.mockClear();
+  session.activeRun = undefined; session.emit('replied', { text: 'Reply', timestampMs: 1 }); expect(mocks.forget).toHaveBeenCalledTimes(1);
+  session.emit('settled', { text: 'Reply', timestampMs: 1 }); expect(mocks.forget).toHaveBeenCalledTimes(2);
+  session.emit('closed'); await vi.waitFor(() => expect(mocks.close).toHaveBeenCalled()); await vi.waitFor(() => expect(mocks.forget).toHaveBeenCalledTimes(3));
 });
