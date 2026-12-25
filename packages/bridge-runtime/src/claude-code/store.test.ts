@@ -70,5 +70,26 @@ describe('Claude durable metadata ownership', () => {
     restored.records[0].key = 'native:' + 'a'.repeat(32);
     expect(() => restored.save()).toThrow('Invalid Claude index');
   });
-
+  it('keeps a thinking level and the choice of the next message, and refuses anything else in their place', () => {
+    const { dir, open } = fixture(); const store = open();
+    store.records.push({ key: randomUUID(), cwd: dir, title: '', createdAt: 1, model: 'opus', effort: 'low', next: { model: 'haiku', effort: null }, fingerprints: {} });
+    store.save(); store.close(); const [record] = open().records;
+    expect(record).toMatchObject({ effort: 'low', next: { model: 'haiku', effort: null } });
+    // Null is a choice of its own, not the same as none.
+    const other = new ClaudeStore(join(dir, 'other'), { project: dir, device: false }); other.records = [{ ...record, effort: null }]; other.save(); other.close();
+    const reread = new ClaudeStore(join(dir, 'other'), { project: dir, device: false }); cleanups.push(() => reread.close()); expect(reread.records[0].effort).toBeNull();
+    const wrong = [{ effort: '' }, { effort: 'Very high' }, { effort: 5 }, { next: [] }, { next: 'low' }, { next: { effort: 5 } }, { next: { model: 5 } }];
+    const later = new ClaudeStore(join(dir, 'later'), { project: dir, device: false }); cleanups.push(() => later.close());
+    for (const fields of wrong) { later.records = [{ ...record, ...fields } as any]; expect(() => later.save(), JSON.stringify(fields)).toThrow('Invalid Claude index'); }
+  });
+  it('holds 500 conversations, or as many as it was opened for', () => {
+    const { dir, scope, open } = fixture();
+    const rows = (count: number) => Array.from({ length: count }, () => ({ key: randomUUID(), cwd: dir, title: '', createdAt: 1, fingerprints: {} }));
+    const usual = open(); usual.records = rows(500); usual.save(); usual.records = rows(501); expect(() => usual.save()).toThrow('Invalid Claude index'); usual.close();
+    const large = () => { const store = new ClaudeStore(dir, scope, 5_000); cleanups.push(() => store.close()); return store; };
+    const store = large(); expect(store.records).toHaveLength(500); store.records = rows(5_000); store.save(); store.close();
+    const again = large(); expect(again.records).toHaveLength(5_000); again.close();
+    // A Bridge that keeps 500 does not cut the list of another one short.
+    expect(() => open()).toThrow('Invalid Claude index');
+  });
 });

@@ -1,4 +1,4 @@
-import { constants } from 'node:fs';
+import { constants, lstatSync } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -20,6 +20,14 @@ export async function claudeTranscriptSize(sessionId: string, cwd: string, confi
   const path = transcriptPath(sessionId, cwd, configDir);
   if (!path) return undefined;
   try { const info = await lstat(path); return info.isFile() && info.nlink === 1 ? info.size : undefined; }
+  catch { return undefined; }
+}
+
+/** Equal stamps: the transcript is the same as before. Undefined proves nothing; read the conversation again. */
+export function claudeTranscriptStamp(sessionId: string, cwd: string, configDir = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')): string | undefined {
+  const path = transcriptPath(sessionId, cwd, configDir);
+  if (!path) return undefined;
+  try { const info = lstatSync(path); return info.isFile() ? `${info.ino}:${info.size}:${info.mtimeMs}` : undefined; }
   catch { return undefined; }
 }
 

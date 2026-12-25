@@ -25,6 +25,7 @@ import {
   readRecentCliLogs,
 } from './diagnostics.js';
 import { isClawketBridgeRuntimeCommand } from './clawket-process.js';
+import { refuseEngineCommand } from './engine-control.js';
 import { productConnections, productLogSources, printOperations, requestedBackend } from './operations.js';
 import { showLogs } from './cli-logs.js';
 import { buildGatewayControlUiOrigin, buildLocalPairingInfo, detectLanIp, resolveLocalPairGatewayUrl } from './local-pair.js';
@@ -113,6 +114,7 @@ async function main(): Promise<void> {
     return;
   }
 
+  refuseEngineCommand(command);
   const backend = requestedBackend(args);
   if (command === 'update') { await handleUpdateCommand(args); return; }
   if (['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model'].includes(rawCommand) && backend && backend !== rawCommand) {

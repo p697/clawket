@@ -41,7 +41,8 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
     getContextUsage: () => answered(claude.usage()), supportedModels: () => answered(claude.models()), close: () => { stopped = true; wake(); } };
   },
 }));
-import { ClaudeService } from './service.js';
+import { claudeDesk, claudeHolders } from './desktop-holder.js';
+import { ClaudeService, type ClaudeOptions } from './service.js';
 
 const START = Date.parse('2026-01-01T00:00:00Z');
 const directories: string[] = [], services: ClaudeService[] = [];
@@ -52,11 +53,11 @@ const call = (service: ClaudeService, method: string, params?: Record<string, un
   service.request({ type: 'req', id: randomUUID(), method, params });
 
 /** One computer with ten conversations from Claude itself, in two folders. */
-function computer(): { service: ClaudeService; folders: string[] } {
+function computer(options: Partial<ClaudeOptions> = {}): { service: ClaudeService; folders: string[] } {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'clawket-claude-starts-'))); directories.push(root);
   const folders = ['one', 'two'].map(name => { const path = join(root, name); mkdirSync(path); return path; });
   native.rows = Array.from({ length: 10 }, (_, index) => ({ sessionId: randomUUID(), cwd: folders[index % 2], summary: `Conversation ${index}`, lastModified: 100 + index }));
-  const service = new ClaudeService({ project: folders[0], directory: join(root, 'state'), ownershipDirectory: join(root, 'writers'), executable: claude.executable, device: true });
+  const service = new ClaudeService({ project: folders[0], directory: join(root, 'state'), ownershipDirectory: join(root, 'writers'), executable: claude.executable, device: true, ...options });
   services.push(service);
   return { service, folders };
 }
@@ -69,7 +70,7 @@ beforeEach(() => {
 afterEach(async () => {
   for (const service of services.splice(0)) await service.stop();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
-  vi.useRealTimers();
+  vi.useRealTimers(); vi.unstubAllEnvs();
 });
 
 describe('Claude Code starts caused by a phone that only looks', () => {
@@ -177,6 +178,63 @@ describe('Reading ahead with `quiet`', () => {
     expect(claude.starts).toEqual([]); expect(updates).toEqual([]);
     await call(service, 'chat.history', { sessionKey: key, quiet: 'true' });
     expect(count('agents')).toBe(1); expect(updates).toHaveLength(1);
+  });
+});
+
+describe('Claude Code starts of the 4.0 engine, which reads who holds a conversation from files', () => {
+  const keysOf = async (service: ClaudeService) => (await call(service, 'sessions.list') as Array<{ key: string }>).map(row => row.key);
+
+  it('lists, reads ahead and opens conversations for an hour without a start, except for the model list the user opened', async () => {
+    const config = realpathSync.native(mkdtempSync(join(tmpdir(), 'clawket-claude-config-'))); directories.push(config);
+    vi.stubEnv('CLAUDE_CONFIG_DIR', config); mkdirSync(join(config, 'sessions'));
+    const { service } = computer({ listOwners: claudeHolders, maxSessions: 6, maxRecords: 5_000 });
+    // One conversation is open in Claude on this computer, in a process that really exists: this one.
+    const held = native.rows[0]; let status = 'busy';
+    const write = () => writeFileSync(join(config, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: held.sessionId, cwd: held.cwd, status, kind: 'interactive', entrypoint: 'cli' }));
+    write();
+    const keys = await keysOf(service); expect(keys).toHaveLength(10);
+    const own = await call(service, 'sessions.create'); keys.push(own.key);
+    let reads = 0, opened = 0, blocked = 0;
+    for (let second = 0; second < 3_600; second += 5) {
+      await claudeHolders(); await claudeDesk(); reads += 2;
+      if (second % 30 === 0) {
+        const { sessions } = await call(service, 'sessions.sync') as { sessions?: Array<{ canContinue?: boolean }> };
+        blocked += (sessions ?? []).filter(row => row.canContinue === false).length;
+        await call(service, 'sessions.activity', { keys }); reads += 2;
+      }
+      if (second % 300 === 0) for (const key of keys) { service.historyStamp(key); await call(service, 'chat.history', { sessionKey: key }); reads++; }
+      if (second % 60 === 0) {
+        // The user goes through the conversations; the page shows the chosen model and level, and nobody opened their list.
+        const key = keys[opened++ % keys.length];
+        await call(service, 'chat.history', { sessionKey: key }); await service.modelChoices({ key }); service.nativeRef(key); service.isLive(key); reads += 2;
+      }
+      if (second === 1_800) { status = 'idle'; write(); }
+      seconds(5);
+    }
+    console.log(`[process starts] the engine, one hour, ${reads} reads, ${opened} conversations opened:`, tally());
+    expect(opened).toBe(60); expect(reads).toBeGreaterThan(1_800); expect(blocked).toBeGreaterThan(0);
+    expect(tally()).toEqual({ total: 0, agents: 0, session: 0, auth: 0 });
+
+    expect((await service.modelChoices({ key: own.key }, true)).models).toHaveLength(1);
+    for (let again = 0; again < 60; again++) { await service.modelChoices({ key: own.key }, again % 2 === 0); await call(service, 'sessions.sync'); seconds(1_800); }
+    console.log('[process starts] the model list the user opened, then opened 30 times more in 30 hours:', tally());
+    expect(tally()).toEqual({ total: 1, agents: 0, session: 1, auth: 0 }); expect(claude.prompts).toEqual([]);
+  });
+
+  it('asks Claude Code once and starts one process for a message, and asks nothing when files already show a holder', async () => {
+    let owners: Awaited<ReturnType<typeof claudeHolders>> = { known: true, owners: [] };
+    const { service } = computer({ listOwners: async () => owners });
+    const [first, second] = await keysOf(service);
+    await call(service, 'chat.send', { sessionKey: first, text: 'Hello', idempotencyKey: 'one' });
+    console.log('[process starts] the engine, one message to a conversation from the computer:', tally());
+    expect(tally()).toEqual({ total: 2, agents: 1, session: 1, auth: 0 });
+    await vi.waitFor(() => expect(claude.prompts).toHaveLength(1));
+    owners = { known: true, owners: [{ sessionId: service.nativeRef(second)!.nativeId, cwd: '', pid: 4242, status: 'idle' }] };
+    await expect(call(service, 'chat.send', { sessionKey: second, text: 'Hello', idempotencyKey: 'two' })).rejects.toThrow('unavailable for continuation');
+    // Files may be late: what Claude Code itself says just before the start decides.
+    owners = { known: true, owners: [] }; claude.roster = () => [{ sessionId: service.nativeRef(second)!.nativeId, cwd: '/one', pid: 4242, status: 'idle' }];
+    await expect(call(service, 'chat.send', { sessionKey: second, text: 'Hello', idempotencyKey: 'two' })).rejects.toThrow('still open in Claude');
+    expect(tally()).toEqual({ total: 3, agents: 2, session: 1, auth: 0 }); expect(claude.prompts).toHaveLength(1);
   });
 });
 
