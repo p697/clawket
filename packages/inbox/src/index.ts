@@ -7,6 +7,7 @@ export * from './layout';
 export * from './look';
 export * from './markdown-fence';
 export * from './replace';
+export * from './route';
 export * from './say';
 export * from './source';
 export * from './time-rhythm';
