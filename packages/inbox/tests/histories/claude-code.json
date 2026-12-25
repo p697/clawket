@@ -62,7 +62,7 @@
       "role": "tool",
       "text": "",
       "tool": {
-        "name": "mcp__clawket__SendUserFile",
+        "name": "mcp__clawket__send_files",
         "status": "error",
         "callId": "g2",
         "input": {
@@ -78,7 +78,7 @@
       "role": "tool",
       "text": "",
       "tool": {
-        "name": "mcp__clawket__SendUserFile",
+        "name": "mcp__clawket__send_files",
         "status": "success",
         "callId": "g3",
         "input": {

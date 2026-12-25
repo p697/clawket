@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agentFace } from './agents';
-import { fileKind, fileSize, filesSent, mimeOf, pullRequestId, takeMedia } from './files';
+import { fileKind, fileSize, filesSent, mimeOf, pullRequestId, stripOpenClawMediaDirectives, takeMedia } from './files';
 
 describe('a file', () => {
   it.each([
@@ -42,6 +42,16 @@ it('takes a line that hands a file over out of the text, never an example in cod
   expect(asked).toEqual(['/a/b.png', '/a/c.png']);
 });
 
+it('leaves a web address to open, and takes away what the 3.x clients take away', () => {
+  const lines = ['See', 'MEDIA:https://example.com/a.png', 'MEDIA:report.pdf', 'MEDIA: ./b.png'];
+  expect(takeMedia(lines.join('\n'), (address) => !/^https?:/.test(address))).toBe('See\nhttps://example.com/a.png');
+  expect(stripOpenClawMediaDirectives(lines.join('\n'))).toBe('See\nMEDIA:report.pdf');
+  // Code is told apart the same way for both: a longer fence holds shorter ones, and may stand in a list.
+  for (const code of ['````\n```\nMEDIA:/a.png\n```\n````', '1. So:\n     ```\n     MEDIA:/a.png\n     ```', '```\r\nMEDIA:/a.png\r\n```\r']) {
+    expect([stripOpenClawMediaDirectives(code), takeMedia(code, () => true)]).toEqual([code, code]);
+  }
+});
+
 it('knows a pull request by its address', () => {
   expect(pullRequestId('https://github.com/example/cafe/pull/12/files#diff')).toBe('example/cafe#12');
   for (const other of ['https://github.com/example/cafe/issues/12', 'https://github.com.example.com/a/b/pull/1', 'http://github.com/a/b/pull/1']) {
@@ -49,7 +59,8 @@ it('knows a pull request by its address', () => {
   }
 });
 
-it('names an Agent this client does not know by its id', () => {
+it('names an Agent this client does not know by its id, and a local model in the language of the reader', () => {
+  expect(agentFace('local-model').name).toEqual({ say: 'name.localModel' });
   expect(agentFace('claude-code')).toMatchObject({ name: 'Claude Code', window: 'Claude' });
   expect(agentFace('pi').window).toEqual({ say: 'name.app.terminal' });
   for (const id of ['newcomer', 'constructor']) expect(agentFace(id)).toEqual({ name: id, picture: 'agent.png', window: id });

@@ -4,8 +4,8 @@ import type { AgentId } from './types';
 
 /** How a product looks and is called where no source has said so. */
 export interface AgentFace {
-  /** Product name, never translated. A `Seat` may carry a better one. */
-  name: string;
+  /** Product name, never translated, or a phrase where there is no product. A `Seat` may carry a better one. */
+  name: Text;
   /** File name of its picture. */
   picture: string;
   /** What its own window is called: a conversation opens in ChatGPT, or runs in Terminal. */
@@ -16,7 +16,7 @@ const TERMINAL: Text = { say: 'name.app.terminal' };
 const FACES: Readonly<Record<BackendKind, AgentFace>> = {
   openclaw: { name: 'OpenClaw', picture: 'openclaw.png', window: 'OpenClaw' },
   hermes: { name: 'Hermes', picture: 'hermes.png', window: 'Hermes' },
-  'local-model': { name: 'Local model', picture: 'local-model.png', window: TERMINAL },
+  'local-model': { name: { say: 'name.localModel' }, picture: 'local-model.png', window: TERMINAL },
   pi: { name: 'Pi', picture: 'pi.png', window: TERMINAL },
   codex: { name: 'Codex', picture: 'codex.png', window: 'ChatGPT' },
   'claude-code': { name: 'Claude Code', picture: 'claude-code.png', window: 'Claude' },

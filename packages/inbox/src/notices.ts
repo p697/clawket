@@ -3,7 +3,7 @@
  * released bridges and the phone's gateway mapping send it, and every client recognizes it by its text.
  */
 
-import type { Say } from './say';
+import type { Say, Text } from './say';
 
 /** OpenClaw transcript boundaries, normalized by the phone's `mapGatewayHistoryMessage`. */
 const TRANSCRIPT_BOUNDARIES: ReadonlySet<string> = new Set(['Session reset', 'Context compacted']);
@@ -27,8 +27,8 @@ const FAILURES: ReadonlyMap<string, string> = new Map([
   ["The agent couldn't complete this reply. Please try again.", 'stop.error'],
 ]);
 
-/** Why the reply before this row ended, when the row is one of the sentences above. `agent` is the product name. */
-export function failureOf(row: Readonly<{ role: string; text: string }>, agent: string): Say | undefined {
+/** Why the reply before this row ended, when the row is one of the sentences above. `agent` is what the Agent is called. */
+export function failureOf(row: Readonly<{ role: string; text: string }>, agent: Text): Say | undefined {
   const say = row.role === 'system' ? FAILURES.get(row.text) : undefined;
   return say ? { say, ...(say === 'stop.signIn' ? { with: { agent } } : {}) } : undefined;
 }

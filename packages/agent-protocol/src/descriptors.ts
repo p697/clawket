@@ -229,10 +229,11 @@ export interface ChatMessage {
    */
   startsTurn?: true;
   /**
-   * OpenClaw only: this Agent row begins what the Gateway ran on its own, such as a heartbeat. What it has to
-   * say is a message of its own, never the end of the reply before it and never a turn of work.
+   * OpenClaw only. True: this Agent row begins what the Gateway ran on its own, such as a heartbeat. What it has to
+   * say is a message of its own, never the end of the reply before it and never a turn of work. False: that run is
+   * over, and work whose prompt the Gateway left out begins here.
    */
-  heartbeat?: true;
+  heartbeat?: boolean;
   text: string;
   timestampMs?: number;
   idempotencyKey?: string;

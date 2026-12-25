@@ -1,7 +1,7 @@
 /* What a turn did, in the words of the 4.0 catalog. How a receipt is put together stays in `turn-model.ts`. */
 import type { createWord, Say } from './say';
-import { formatSpan, receiptText, WORK_PHRASES, type Translate } from './turn-model';
-import type { Receipt } from './types';
+import { formatSpan, receiptText, systemEventLabel, WORK_PHRASES, type Translate } from './turn-model';
+import type { Receipt, SystemEvent } from './types';
 
 type Word = ReturnType<typeof createWord>;
 
@@ -21,6 +21,8 @@ export const RECEIPT_CODES: ReadonlyMap<string, string> = new Map([
   ['{{hours}} h {{minutes}} min', 'work.hours'],
   ['Earlier steps are in older messages', 'work.earlier'],
   ['System event', 'work.event'],
+  ['System message', 'work.systemMessage'],
+  ['The Agent carried on after the Gateway restarted', 'work.gatewayRestart'],
 ]);
 
 const translate = (word: Word): Translate => (key, options) =>
@@ -29,6 +31,9 @@ const translate = (word: Word): Translate => (key, options) =>
 /** `time: false` where the duration stands elsewhere. What failed comes apart, because it is drawn in another color. */
 export const wordReceipt = (receipt: Receipt, word: Word, { time }: { time: boolean }): Readonly<{ text: string; failed: string }> =>
   receiptText(receipt, translate(word), time);
+
+/** What stands in the work record where the Gateway itself wrote to the Agent. */
+export const wordEvent = (event: SystemEvent, word: Word): string => systemEventLabel(event, translate(word));
 
 /** "38 s", "2 min 40 s", "1 h 5 min". */
 export const spell = (ms: number, word: Word): string => formatSpan(ms, translate(word));

@@ -23,8 +23,12 @@ export interface Desk {
   mentions(markdown: string): Mentions;
 }
 
-/** A tool call that hands files to the user. */
-export const isGift = (name: string | undefined): boolean => /(^|__)SendUserFile$/.test(name ?? '');
+/** Clawket's own tool that hands files to the user. The engine serves it under these names. */
+export const GIFT = { server: 'clawket', tool: 'send_files' } as const;
+
+/** A tool call that hands files to the user: ours, or the one of the official desktop app. */
+export const isGift = (name: string | undefined): boolean =>
+  name === `mcp__${GIFT.server}__${GIFT.tool}` || /(^|__)SendUserFile$/.test(name ?? '');
 
 export interface Gift {
   text: string;

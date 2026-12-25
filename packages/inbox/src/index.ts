@@ -23,7 +23,7 @@ export * from './time';
 export * from './time-rhythm';
 export * from './tool-display';
 export type { Desk, Mentions } from './turn-files';
-export { isGift } from './turn-files';
+export { GIFT, isGift } from './turn-files';
 export * from './turn-model';
 export { stepOf, toTurns, type HistoryPage, type ReadOptions } from './turns';
 export * from './types';

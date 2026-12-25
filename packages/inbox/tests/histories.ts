@@ -1,4 +1,4 @@
-/* The written histories of `tests/histories`, one for each Agent, and a short way to read what became of them. */
+/* The written histories of `tests/histories`, at least one for each Agent, and a short way to read what became of them. */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChatMessage } from '@clawket/agent-protocol';
@@ -9,11 +9,13 @@ import { toTurns, type ReadOptions } from '../src/turns';
 import type { Img, Receipt, Step, Turn, WorkEntry } from '../src/types';
 
 const FOLDER = join(__dirname, 'histories');
-export const AGENTS = readdirSync(FOLDER).map((file) => file.replace(/\.json$/, ''));
+/** `codex`, or `claude-code.commands` where an Agent has more than one. */
+export const NAMES = readdirSync(FOLDER).map((file) => file.replace(/\.json$/, ''));
+export const agentOf = (name: string): string => name.split('.')[0]!;
 
-export function historyOf(agent: string): ChatMessage[] {
-  const { messages } = JSON.parse(readFileSync(join(FOLDER, `${agent}.json`), 'utf8')) as { messages: ChatMessage[] };
-  if (!messages?.length) throw new Error(`The history of ${agent} is empty`);
+export function historyOf(name: string): ChatMessage[] {
+  const { messages } = JSON.parse(readFileSync(join(FOLDER, `${name}.json`), 'utf8')) as { messages: ChatMessage[] };
+  if (!messages?.length) throw new Error(`The history ${name} is empty`);
   return messages;
 }
 
@@ -38,8 +40,8 @@ export const desk: Desk = {
 export const attached = (message: ChatMessage): Img[] | undefined =>
   message.attachments?.map((file) => ({ ref: file.artifactId ?? 'inline', name: file.name, image: file.type === 'image' }));
 
-export const read = (agent: string, options: Partial<ReadOptions> = {}, messages = historyOf(agent)) =>
-  toTurns(messages, { agent, files: attached, ...options });
+export const read = (name: string, options: Partial<ReadOptions> = {}, messages = historyOf(name)) =>
+  toTurns(messages, { agent: agentOf(name), files: attached, ...options });
 
 const wording = (text: Text | undefined): string =>
   text === undefined ? '' : typeof text === 'string' ? text : [text.say, ...Object.values(text.with ?? {})].join(' ');
@@ -54,7 +56,8 @@ const receiptLine = ({ ms, did, more, steps, failed, event, earlier }: Receipt):
     `${steps} in all`, failed && `${failed} failed`, event, earlier && 'earlier']
     .filter(Boolean)
     .join('; ');
-const entryLines = (entry: WorkEntry): string[] => ('say' in entry ? [`| ${entry.say}`] : entry.steps.map(stepLine));
+const entryLines = (entry: WorkEntry): string[] =>
+  'say' in entry ? [`| ${entry.say}`] : 'event' in entry ? [`event ${entry.event}`] : entry.steps.map(stepLine);
 
 /** One line for everything a reader sees, in the order of the page. */
 export const outline = (turns: readonly Turn[]): string[] =>

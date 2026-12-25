@@ -63,6 +63,27 @@ const peel = (raw: string): string =>
     .replace(/<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>/g, '')
     .replace(/<artifact-content-authored-by-others\/>/g, '');
 
+const COMMAND_PART = /<(command-(?:name|message|args)|skill-format)>([\s\S]*?)<\/\1>/g;
+
+/**
+ * A command typed in Claude Code, as it was typed. One that is a prompt, such as a skill, names its message first.
+ * The others begin with their name and run in the client (`local`), and the Agent rarely gets to work on them.
+ */
+export function commandOf(raw: string): { text: string; local: boolean } | undefined {
+  const first = /^\s*<command-(name|message)>/.exec(peel(raw))?.[1];
+  if (!first) return undefined;
+  const parts = new Map<string, string>();
+  const rest = peel(raw).replace(COMMAND_PART, (_, tag: string, value: string) => {
+    parts.set(tag, value.trim());
+    return '';
+  });
+  const name = parts.get('command-name')?.replace(/^\//, '');
+  // Words beside the tags are a person's, who may well write about such a row.
+  if (!name || rest.trim()) return undefined;
+  const args = parts.get('command-args');
+  return { text: args ? `/${name} ${args}` : `/${name}`, local: first === 'name' };
+}
+
 const OTHER_CONVERSATION = /^\s*(?:<cross-session-message|Another Claude session sent)/;
 const WAKE = /^\s*(?:<(?:task-notification|side-sessions-event|ci-monitor-event)|\[SYSTEM NOTIFICATION)/;
 const STOPPED = /^\s*\[Request interrupted/;
@@ -88,10 +109,12 @@ export const isHeartbeatAcknowledgement = (text: string): boolean =>
 
 /** Rows that a client or the Agent wrote as a whole, by how they begin. */
 const CLIENT_ROW =
-  /^\s*(?:<(?:local-command|command-name|command-message|user-prompt-submit-hook|environment_context|user_instructions|turn_aborted|bash-stdout|bash-stderr)|Caveat: The messages below|This session is being continued from a previous|The summarized conversation included |Stop hook feedback|OpenClaw runtime context)/;
+  /^\s*(?:<(?:local-command|user-prompt-submit-hook|environment_context|user_instructions|turn_aborted|bash-stdout|bash-stderr)|Caveat: The messages below|This session is being continued from a previous|The summarized conversation included |Stop hook feedback|OpenClaw runtime context)/;
 
 /** What the person said, without what the clients of every Agent put around it. Empty when nobody spoke. */
 export function spoken(raw: string): string {
+  const command = commandOf(raw);
+  if (command) return command.local ? '' : command.text;
   const text = stripCronEnvelope(sanitizeUserMessageText(peel(raw)));
   if (cue(text) || STOPPED.test(text) || CLIENT_ROW.test(text)) return '';
   if (isHeartbeatPrompt(text) || isSystemPrompt({ role: 'user', text })) return '';

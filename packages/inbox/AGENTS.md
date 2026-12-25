@@ -33,12 +33,12 @@ On top of them, for 4.0 only:
 
 | File in `src` | Holds |
 |---|---|
-| `turns.ts` | `toTurns`: one page of any Agent's history as turns. `history-rows.ts` decides which rows count, `turn-files.ts` finds the files and links of a reply. Whatever only a program on that computer can do comes in as an option: opening files, reading Markdown, naming browser tools |
-| `agents.ts`, `files.ts` | Name, picture and window of each Agent; what kind of file a name means, and how a text hands one over |
+| `turns.ts` | `toTurns`: one page of any Agent's history as turns. `history-rows.ts` decides which rows count, `turn-files.ts` finds the files and links of a reply and names Clawket's own tool that hands files over (`GIFT`). Whatever only a program on that computer can do comes in as an option: opening files, reading Markdown, naming browser tools |
+| `agents.ts`, `files.ts` | Name, picture and window of each Agent; what kind of file a name means, and the one reader of OpenClaw's `MEDIA:` lines, which 3.x uses too |
 | `news.ts` | What is worth a notification, and that it is told once |
-| `receipt.ts`, `time.ts`, `quota.ts` | A receipt and a time in the user's language; the limit that runs out first |
+| `receipt.ts`, `time.ts`, `quota.ts` | A receipt, an event of the work record and a time in the user's language; the limit that runs out first |
 
-`tests/histories` holds one written history per Agent. `turns.test.ts` checks each line by line, and that every message of 2000 random histories stands in exactly one place: a prompt, a reply, the work record or `skipped`. Never add a real conversation: the repository is public.
+`tests/histories` holds written histories, at least one per Agent (`<agent>.json`, `<agent>.<what>.json`). `turns.test.ts` checks each line by line, and that every message of 2000 random histories stands in exactly one place: a prompt, a reply, the work record or `skipped`. Never add a real conversation: the repository is public.
 
 1. A change to a file of the first table is its own small pull request that updates every consumer.
 2. Import only `packages/agent-protocol`. Use nothing of the DOM, Node, Electron, React Native or Expo: the source also runs in a WebView and in Hermes. The type check has no library for them, and `npm run check:boundaries` checks the imports.

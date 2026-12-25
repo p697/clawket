@@ -6,6 +6,7 @@ import { innerKey } from './key';
 import type { Text } from './say';
 import { carried, shownBy, withFiles, type Desk, type Shown } from './turn-files';
 import {
+  isSystemPrompt,
   receiptOf,
   segmentTurns,
   shapeTurn,
@@ -83,8 +84,6 @@ function counted(shape: TurnShape, browser: ReadonlyArray<Step[] | undefined>): 
   };
 }
 
-const withoutPrefix = (text: string): string => text.replace(/^\s*\[System\]\s*/, '').trim();
-
 /** Someone else in a group. The user's own words in the same group carry `sentLocally`. */
 function authorOf({ attribution, sentLocally }: ChatMessage): Text | undefined {
   if (!attribution?.sender || sentLocally) return undefined;
@@ -135,7 +134,11 @@ class Reader {
         );
         return steps.length ? [{ steps }] : [];
       }
-      if (entry.type === 'event') return [{ say: withoutPrefix(this.rows[entry.row]!.text) }];
+      if (entry.type === 'event') {
+        // OpenClaw's own prompt is nobody's words. A summary the Agent wrote is.
+        const row = this.rows[entry.row]!;
+        return [isSystemPrompt(row) ? { event: entry.event } : { say: row.text }];
+      }
       return entry.type === 'said' && shape.folded.includes(entry.row) ? [{ say: this.rows[entry.row]!.text }] : [];
     });
   }

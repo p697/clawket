@@ -1,6 +1,7 @@
 import type { ChatMessage } from '@clawket/agent-protocol';
 import { describe, expect, it } from 'vitest';
-import { AGENTS, desk, historyOf, outline, read } from '../tests/histories';
+import { agentOf, desk, historyOf, NAMES, outline, read } from '../tests/histories';
+import { GIFT } from './turn-files';
 import type { ReadOptions } from './turns';
 
 const START = Date.parse('2026-11-02T01:00:00Z');
@@ -14,6 +15,9 @@ const message = (role: ChatMessage['role'], text: string, more: Partial<ChatMess
 });
 const step = (name: string, input: unknown = {}, more: Partial<NonNullable<ChatMessage['tool']>> = {}): ChatMessage =>
   message('tool', '', { tool: { name, input, status: 'success', ...more } });
+
+/** Clawket's own tool that hands over files, as Claude Code writes its name. */
+const OURS = `mcp__${GIFT.server}__${GIFT.tool}`;
 
 /** What the engine passes for Chrome: a call may be one step, several or none. */
 const browser: ReadOptions['browser'] = ({ name, input }) => {
@@ -37,7 +41,7 @@ const HISTORIES: Record<string, { lines: string[]; skipped: string[] }> = {
       'Mina: Can we bring a dog?',
       '  work 36000 ms; command 1; 1 in all; gateway-restart',
       '    - step.command cat rules.md',
-      '    | Your previous turn was interrupted by a gateway restart. Continue from where you left off.',
+      '    event gateway-restart',
       '  said Yes, dogs are welcome outside.',
       'name.colleague: Thanks!',
     ],
@@ -120,6 +124,22 @@ const HISTORIES: Record<string, { lines: string[]; skipped: string[] }> = {
     ],
     skipped: ['toolcall_g2', 'cc-notice', 'cc-other', 'cc-stop'],
   },
+  'claude-code.commands': {
+    lines: [
+      'me: What does the menu look like?',
+      '  said It has six dishes and two desserts.',
+      'me: /review the login page',
+      '  work 12000 ms; command 1; 1 in all',
+      '    - step.command cat login.ts',
+      '  said The login page is fine.',
+      // The Agent answered this command, and none of the others the client ran.
+      'me: /plan a page for the desserts',
+      '  said First the pictures, then the prices.',
+      '(nobody asked)',
+      '  said The pictures are ready.',
+    ],
+    skipped: ['cd-2', 'cd-1', 'cd-11', 'cd-10', 'cd-13'],
+  },
   'deepseek-harness': {
     lines: [
       'me: Count the tables',
@@ -134,14 +154,14 @@ const HISTORIES: Record<string, { lines: string[]; skipped: string[] }> = {
 };
 
 it('has a history for each of the seven Agents', () => {
-  expect(AGENTS).toEqual(Object.keys(HISTORIES).sort());
-  expect(AGENTS).toHaveLength(7);
+  expect([...NAMES].sort()).toEqual(Object.keys(HISTORIES).sort());
+  expect(new Set(NAMES.map(agentOf)).size).toBe(7);
 });
 
-it.each(AGENTS)('reads the history of %s', (agent) => {
-  const { turns, skipped } = read(agent, { desk, browser });
-  expect(outline(turns)).toEqual(HISTORIES[agent]!.lines);
-  expect(skipped).toEqual(HISTORIES[agent]!.skipped);
+it.each(NAMES)('reads the history %s', (name) => {
+  const { turns, skipped } = read(name, { desk, browser });
+  expect(outline(turns)).toEqual(HISTORIES[name]!.lines);
+  expect(skipped).toEqual(HISTORIES[name]!.skipped);
 });
 
 it('keeps what a source needs to find a message again', () => {
@@ -193,6 +213,34 @@ describe('a turn nobody asked for', () => {
   });
 });
 
+describe('a command typed in Claude Code', () => {
+  const command = (name: string, args = '') =>
+    message('user', `<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${args}</command-args>`);
+  const asked = [message('user', 'Go'), step('Bash', { command: 'ls' }), message('assistant', 'Done.')];
+
+  it('that is a prompt opens a turn before anything is said', () => {
+    const skill = message('user', '<command-message>tidy</command-message>\n<command-name>/tidy</command-name>');
+    const { turns, skipped } = read('claude-code', { live: true }, [...asked, skill]);
+    expect(outline(turns).at(-1)).toBe('me: /tidy');
+    expect(skipped).toEqual([]);
+  });
+
+  it('that the client ran leaves no trace, but the reply before it is over', () => {
+    const rows = [...asked, command('compact'), message('user', '<local-command-stdout>ok</local-command-stdout>')];
+    const { turns, skipped } = read('claude-code', { live: true }, rows);
+    expect(outline(turns)).toEqual(outline(read('claude-code', { live: false }, asked).turns));
+    expect(skipped).toHaveLength(2);
+  });
+
+  it('that the client ran is a prompt only when the Agent goes to work on it', () => {
+    const last = (...rows: ChatMessage[]) => outline(read('claude-code', {}, [...asked, command('cost'), ...rows]).turns).slice(-2);
+    expect(last(message('assistant', 'Little.'))).toEqual(['me: /cost', '  said Little.']);
+    expect(last(message('user', 'Next'), message('assistant', 'Fine.'))).toEqual(['me: Next', '  said Fine.']);
+    expect(last(message('user', '<task-notification>done</task-notification>'), message('assistant', 'Built.')))
+      .toEqual(['(nobody asked)', '  said Built.']);
+  });
+});
+
 describe('a heartbeat', () => {
   const asked = [message('user', 'Tidy up'), step('exec', { command: 'rm -r old' }), message('assistant', 'Tidy.')];
   const poll = '[OpenClaw heartbeat poll]';
@@ -218,6 +266,34 @@ describe('a heartbeat', () => {
     const { turns } = read('openclaw', { live: true }, [...asked, ...marked]);
     expect(outline(turns)).toEqual([...base, '(nobody asked)', '  said You have mail.']);
     expect(turns[1]).toEqual({ id: marked[2]!.id, reply: [{ id: marked[2]!.id, at: START + 9_002_000, text: 'You have mail.' }] });
+  });
+
+  it('ends where the Gateway goes on with the work it broke off', () => {
+    const rows = [
+      message('user', poll), message('assistant', 'HEARTBEAT_OK'),
+      message('user', '[System] Your previous turn was interrupted by a gateway restart. Continue from where you left off.'),
+      message('assistant', 'First part of the answer.'), step('exec', { command: 'make' }), message('assistant', 'Built.'),
+    ];
+    const { turns, skipped } = read('openclaw', {}, [...asked, ...later(rows)]);
+    expect(outline(turns)).toEqual([
+      ...base, '(nobody asked)', '  work command 1; 1 in all; gateway-restart', '    event gateway-restart',
+      '    | First part of the answer.', '    - step.command make', '  said Built.',
+    ]);
+    expect(skipped).toEqual([rows[0]!.id, rows[1]!.id]);
+  });
+
+  it('ends where the source says so, and hides nothing of the work after it', () => {
+    const rows = [
+      message('assistant', 'Your server is down.', { heartbeat: true }),
+      { ...step('read', { path: 'notes.md' }), heartbeat: false }, message('assistant', 'The research is done.'),
+      message('system', 'The model is rate limited. Try again shortly.'),
+    ];
+    const { turns, skipped } = read('openclaw', {}, [...asked, ...later(rows)]);
+    expect(outline(turns)).toEqual([
+      ...base, '(nobody asked)', '  said Your server is down.',
+      '(nobody asked)', '  work 2000 ms; read 1; 1 in all', '    - step.read notes.md', '  said The research is done.', '  said stop.modelBusy',
+    ]);
+    expect(skipped).toEqual([]);
   });
 
   it('ends at the next prompt', () => {
@@ -279,16 +355,16 @@ describe('without the files of a computer', () => {
     expect(turn!.reply).toEqual([{ id: rows[1]!.id, at: rows[1]!.timestampMs, text: 'See it', files: [{ ref: 'file_1', name: 'report.txt', image: false }] }]);
   });
 
-  it('counts a call that hands over files as a step', () => {
-    const rows = [message('user', 'Show me'), step('SendUserFile', { files: ['a.png'] }), message('assistant', 'There.')];
+  it.each(['SendUserFile', OURS])('counts a call of %s as a step', (tool) => {
+    const rows = [message('user', 'Show me'), step(tool, { files: ['a.png'] }), message('assistant', 'There.')];
     expect(outline(read('claude-code', {}, rows).turns)).toEqual([
       'me: Show me', '  work 2000 ms; message 1; 1 in all', '    - step.message', '  said There.',
     ]);
   });
 });
 
-it('shows files that were handed over in their place, and the same picture once', () => {
-  const give = (files: unknown, more = {}) => step('SendUserFile', { files }, more);
+it.each(['SendUserFile', OURS])('shows files that %s handed over in their place, and the same picture once', (tool) => {
+  const give = (files: unknown, more = {}) => step(tool, { files }, more);
   const rows = [
     message('user', 'Look'),
     give(['one/shot.png']),
@@ -347,7 +423,7 @@ function anyHistory(seed: number): ChatMessage[] {
   };
   for (let length = 1 + pick(24); length > 0; length -= 1) {
     const starts = marks && pick(4) === 0 ? { startsTurn: true as const } : {};
-    switch (pick(14)) {
+    switch (pick(17)) {
       case 0: add('user', 'please #'); break;
       case 1: add('user', 'please #', { turnId: 'same' }); break;
       case 2: add('user', '', { text: '<task-notification>done</task-notification>' }); break;
@@ -358,7 +434,7 @@ function anyHistory(seed: number): ChatMessage[] {
       case 7: add('assistant', 'words #', { heartbeat: true }); break;
       case 8: add('assistant', pick(2) ? 'NO_REPLY' : '<heartbeat></heartbeat>', starts); break;
       case 9: add('tool', '', { ...tool('Bash', { command: 'ls' }), ...starts }); break;
-      case 10: add('tool', '', tool('SendUserFile', { files: ['a.png'], caption: `id${messages.length}.` }, pick(3) ? {} : { status: 'error' })); break;
+      case 10: add('tool', '', tool(pick(2) ? OURS : 'SendUserFile', { files: ['a.png'], caption: `id${messages.length}.` }, pick(3) ? {} : { status: 'error' })); break;
       case 11: {
         const callId = `call-${messages.length}`;
         open.push({ id: callId, name: 'exec' });
@@ -371,6 +447,9 @@ function anyHistory(seed: number): ChatMessage[] {
         if (call) add('tool', 'result', tool(call.name, {}, { callId: call.id }));
         break;
       }
+      case 13: add('user', '<command-message>go</command-message>\n<command-name>/go</command-name>\n<command-args>#</command-args>'); break;
+      case 14: add('user', '<command-name>/plan</command-name>\n<command-message>plan</command-message>\n<command-args>#</command-args>'); break;
+      case 15: add('assistant', 'words #', { heartbeat: false }); break;
       default:
         add('system', ['Session reset', 'something happened #', 'The model is rate limited. Try again shortly.'][pick(3)]!);
     }
@@ -380,6 +459,7 @@ function anyHistory(seed: number): ChatMessage[] {
 
 it('puts every message in exactly one place, whatever the history', () => {
   const places = { me: 0, reply: 0, work: 0, skipped: 0 };
+  let events = 0;
   for (let seed = 0; seed < 2000; seed += 1) {
     const messages = anyHistory(seed);
     const options = { desk: seed % 3 ? desk : undefined, live: seed % 2 === 0, older: seed % 5 === 0 };
@@ -387,7 +467,12 @@ it('puts every message in exactly one place, whatever the history', () => {
     const replies = turns.flatMap((turn) => turn.reply.map((said) => said.id));
     const me = turns.map((turn) => turn.me?.text ?? '').join('\n');
     const work = JSON.stringify(turns.map((turn) => turn.work?.entries));
-    for (const { id } of messages) {
+    // The Gateway's own prompts stand in the work record as events, without their text.
+    const prompts = messages.filter(({ text }) => text.startsWith('[System]'));
+    const told = turns.flatMap((turn) => turn.work?.entries ?? []).filter((entry) => 'event' in entry);
+    if (told.length !== prompts.length) throw new Error(`History ${seed}: ${told.length} of ${prompts.length} events`);
+    events += told.length;
+    for (const { id } of messages.filter((message) => !prompts.includes(message))) {
       const found = {
         me: me.split(id).length - 1,
         reply: replies.filter((other) => other === id).length,
@@ -399,6 +484,6 @@ it('puts every message in exactly one place, whatever the history', () => {
       for (const place of Object.keys(places) as (keyof typeof places)[]) places[place] += found[place];
     }
   }
-  console.log(`2000 histories: ${JSON.stringify(places)}`);
-  expect(Math.min(...Object.values(places))).toBeGreaterThan(500);
+  console.log(`2000 histories: ${JSON.stringify({ ...places, events })}`);
+  expect(Math.min(events, ...Object.values(places))).toBeGreaterThan(500);
 });

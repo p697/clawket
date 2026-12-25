@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sanitizeUserMessageText, shouldHideMessage, stripOpenClawInputContext } from './spoken';
+import { commandOf, sanitizeUserMessageText, shouldHideMessage, spoken, stripOpenClawInputContext } from './spoken';
 
 describe('sanitizeUserMessageText', () => {
   it('strips gateway prefixes and bracketed system message blocks from user text', () => {
@@ -59,4 +59,15 @@ it('recovers the original skill request and document caption', () => {
 });
 it('preserves quoted, malformed and unmatched wrappers', () => {
   for (const text of ['Explain: '+skillInput, '```\n'+fileInput+'\n```', fileInput.replace('id="abc123">>>\n</file>', 'id="other">>>\n</file>'), fileInput+'\nExtra user text', skillInput.replace('$apple-notes', '$other')]) expect(stripOpenClawInputContext(text)).toBe(text);
+});
+
+it('reads a command of Claude Code as it was typed', () => {
+  const skill = '<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the <b>login</b> page\nand the menu</command-args>';
+  expect(spoken(skill)).toBe('/review the <b>login</b> page\nand the menu');
+  expect(spoken('<system-reminder>context</system-reminder>\n<command-message>tidy</command-message>\n<command-name>/tidy</command-name>')).toBe('/tidy');
+  const compact = '<command-name>/compact</command-name>\n  <command-message>compact</command-message>\n  <command-args></command-args>';
+  expect([spoken(compact), commandOf(compact)]).toEqual(['', { text: '/compact', local: true }]);
+  for (const words of ['Explain <command-name>/model</command-name> please', '<command-name>/model</command-name> does nothing']) {
+    expect([spoken(words), commandOf(words)]).toEqual([words, undefined]);
+  }
 });

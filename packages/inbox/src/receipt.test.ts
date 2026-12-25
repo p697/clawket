@@ -1,10 +1,10 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { RECEIPT_CODES, spell, wordReceipt } from './receipt';
+import { RECEIPT_CODES, spell, wordEvent, wordReceipt } from './receipt';
 import { createWord, type Catalog } from './say';
-import { receiptText, type Translate } from './turn-model';
-import type { Receipt } from './types';
+import { receiptText, systemEventLabel, type Translate } from './turn-model';
+import type { Receipt, SystemEvent } from './types';
 
 const read = (path: string) => JSON.parse(readFileSync(join(__dirname, path), 'utf8')) as Record<string, string>;
 const LANGUAGES = readdirSync(join(__dirname, 'locales')).map((file) => file.replace('.json', ''));
@@ -20,10 +20,9 @@ const EARLIER: Receipt = { did: [{ kind: 'browser', n: 1 }], steps: 1, failed: 0
 it('has a code for every phrase, and a phrase for every code', () => {
   const english = catalogOf('en').phrases;
   for (const [text, code] of RECEIPT_CODES) expect(english[code], code).toBe(text);
-  // Its wording belongs to the event inside the work record.
   const others = Object.keys(english).filter((code) => code.startsWith('work.') && ![...RECEIPT_CODES.values()].includes(code));
-  expect(others).toEqual(['work.gatewayRestart']);
-  expect(RECEIPT_CODES.size).toBe(38);
+  expect(others).toEqual([]);
+  expect(RECEIPT_CODES.size).toBe(40);
 });
 
 describe('a receipt', () => {
@@ -60,9 +59,13 @@ describe('a receipt', () => {
         expect({ text: text.replace(/[\u2068\u2069]/g, ''), failed }, language).toEqual(receiptText(receipt, t));
         compared += 1;
       }
+      for (const event of ['gateway-restart', 'system'] satisfies SystemEvent[]) {
+        expect(wordEvent(event, wordIn(language)), language).toBe(systemEventLabel(event, t));
+        compared += 1;
+      }
     }
-    console.log(`compared ${compared} receipts in ${LANGUAGES.length} languages`);
-    expect(compared).toBe(4 * 19);
+    console.log(`compared ${compared} receipts and events in ${LANGUAGES.length} languages`);
+    expect(compared).toBe(6 * 19);
   });
 });
 

@@ -6,8 +6,9 @@ import {
   isSilentReplyText,
 } from './message-display';
 import { failureOf, isTranscriptBoundaryNotice } from './notices';
-import type { Say } from './say';
+import type { Say, Text } from './say';
 import {
+  commandOf,
   cue,
   isHeartbeatAcknowledgement,
   isHeartbeatPrompt,
@@ -58,7 +59,7 @@ function settled(call: Row, result: ChatMessage): Tool {
  * Rows carry neither `turnId` nor `incoming`: a `Turn` has room for one message, so a guide sent into a running
  * reply and the words of someone else in a group each begin a turn. Otherwise nobody would see them.
  */
-export function readRows(messages: readonly ChatMessage[], agent: string, desk?: Desk): Rows {
+export function readRows(messages: readonly ChatMessage[], agent: Text, desk?: Desk): Rows {
   const rows: Row[] = [];
   const notes = new Map<number, Say>();
   const heartbeats = new Set<number>();
@@ -69,6 +70,8 @@ export function readRows(messages: readonly ChatMessage[], agent: string, desk?:
   let woken = false;
   let heartbeat: 'begins' | 'goes on' | undefined;
   let arrived: Say | undefined;
+  /** A command the client ran. It is a prompt if the Agent then goes to work, and nothing to see otherwise. */
+  let tried: { message: ChatMessage; text: string } | undefined;
 
   const skip = (message: ChatMessage) => skipped.push(message.id);
   const last = () => rows.length - 1;
@@ -84,7 +87,18 @@ export function readRows(messages: readonly ChatMessage[], agent: string, desk?:
     rows.push({ id: message.id, ...(timestampMs === undefined ? {} : { timestampMs }), ...row, message });
   };
 
+  const dropCommand = () => {
+    if (tried) skip(tried.message);
+    tried = undefined;
+  };
+
   const pushAgent = (message: ChatMessage, row: Omit<Row, 'id' | 'message'>) => {
+    if (tried) {
+      heartbeat = undefined;
+      push(tried.message, { role: 'user', text: tried.text });
+      tried = undefined;
+      woken = false;
+    }
     if (arrived) notes.set(rows.length, arrived);
     arrived = undefined;
     if (woken) heartbeat = undefined;
@@ -93,26 +107,44 @@ export function readRows(messages: readonly ChatMessage[], agent: string, desk?:
   };
 
   const startHeartbeat = (message: ChatMessage) => {
+    dropCommand();
     boundary(message);
     heartbeat = 'begins';
     woken = false;
     arrived = undefined;
   };
 
+  /** What comes next is the Agent's work for the user again, even if no prompt says so. */
+  const endHeartbeat = (message: ChatMessage) => {
+    if (heartbeat) boundary(message);
+    heartbeat = undefined;
+  };
+
   const readUser = (message: ChatMessage) => {
     const clean = sanitizeUserMessageText(message.text);
-    if (isSystemPrompt({ role: 'user', text: clean })) return push(message, { role: 'user', text: clean });
+    if (isSystemPrompt({ role: 'user', text: clean })) {
+      endHeartbeat(message);
+      return push(message, { role: 'user', text: clean });
+    }
     const text = spoken(message.text);
     if (text || message.attachments?.length) {
+      dropCommand();
       woken = false;
       heartbeat = arrived = undefined;
       const { idempotencyKey } = message;
       return push(message, { role: 'user', text, ...(idempotencyKey ? { idempotencyKey } : {}) });
     }
+    const command = commandOf(message.text);
+    if (command) {
+      dropCommand();
+      tried = { message, text: command.text };
+      return;
+    }
     skip(message);
     if (isHeartbeatPrompt(message.text)) return startHeartbeat(message);
     const said = note('user', message.text);
     if (cue(message.text)) {
+      dropCommand();
       if (!marked) woken = true;
       arrived = said;
     } else if (said && rows.length) notes.set(last(), said);
@@ -147,14 +179,15 @@ export function readRows(messages: readonly ChatMessage[], agent: string, desk?:
       const gift = giftOf(tool, desk);
       if (gift) return pushAgent(message, { role: 'assistant', text: '', attachments: true, gift });
     }
-    if (message.role === 'assistant' && tool.callId) calls.set(tool.callId, rows.length);
     const output = tool.output ?? (message.role === 'tool' && message.text ? message.text : undefined);
     pushAgent(message, { role: 'tool', text: '', tool: { ...tool, output } });
+    if (message.role === 'assistant' && tool.callId) calls.set(tool.callId, last());
   };
 
   for (const message of messages) {
     if (message.heartbeat) startHeartbeat(message);
-    if (message.startsTurn) woken = true;
+    else if (message.heartbeat === false) endHeartbeat(message);
+    if (message.startsTurn || message.heartbeat === false) woken = true;
     if (message.role === 'user') readUser(message);
     else if (message.role === 'system') {
       const failure = failureOf(message, agent);
@@ -173,7 +206,8 @@ export function readRows(messages: readonly ChatMessage[], agent: string, desk?:
       if (message.role === 'tool' || message.tool) readTool(message);
     }
   }
-  // Woken, but nothing said yet: the reply before it is over all the same.
-  if (woken && !marked) boundary(messages.at(-1)!);
+  // Woken or given a command, but nothing said yet: the reply before it is over all the same.
+  if ((woken && !marked) || tried) boundary(messages.at(-1)!);
+  dropCommand();
   return { rows, notes, heartbeats, skipped };
 }

@@ -66,30 +66,44 @@ export function filesSent(names: readonly string[]): Say | undefined {
   return { say, with: { count: names.length } };
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE = /^\s*(`{3,}|~{3,})([^\n]*)$/;
 const MEDIA = /^\s*MEDIA:\s*([^\r\n]+?)\s*$/;
 
-/** OpenClaw hands a file over with a line of its own, `MEDIA:` and where the file is. */
-export const mediaAddress = (line: string): string | undefined => MEDIA.exec(line)?.[1];
-
-/** The text without the lines whose file `take` accepts. An example inside code is no such line. */
-export function takeMedia(text: string, take: (address: string) => boolean): string {
+/**
+ * OpenClaw hands a file over with a line of its own, `MEDIA:` and where the file is. `read` gives what stands in
+ * its place, or undefined to leave the line out. An example inside code is no such line.
+ */
+function mapMedia(text: string, read: (address: string, line: string) => string | undefined): string {
   if (!/^\s*MEDIA:/m.test(text)) return text;
   let fence = '';
   return text
     .split('\n')
-    .filter((line) => {
+    .flatMap((line) => {
       const mark = FENCE.exec(line);
-      if (mark) {
-        fence = nextFence(fence, mark[1]!, mark[2]!);
-        return true;
-      }
-      const address = fence ? undefined : mediaAddress(line)?.replace(/^[`"'<]|[`"'>]$/g, '');
-      return !address || !take(address);
+      if (mark) fence = nextFence(fence, mark[1]!, mark[2]!);
+      const address = mark || fence ? undefined : MEDIA.exec(line)?.[1];
+      return address === undefined ? line : (read(address, line) ?? []);
     })
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+    .join('\n');
+}
+
+const DELIVERED = /^(?:\/|\.\/|~\/|https?:\/\/)\S/;
+
+/** For the 3.x clients, which get the file itself as an attachment. Any other address is left as it was written. */
+export const stripOpenClawMediaDirectives = (text: string): string =>
+  mapMedia(text, (address, line) => (DELIVERED.test(address) ? undefined : line));
+
+/**
+ * The text without the lines whose file `take` accepts. A web address names no file of that computer, so it stays
+ * as an address to open.
+ */
+export function takeMedia(text: string, take: (address: string) => boolean): string {
+  const taken = mapMedia(text, (quoted, line) => {
+    const address = quoted.replace(/^[`"'<]|[`"'>]$/g, '');
+    if (take(address)) return undefined;
+    return /^https?:\/\//i.test(address) ? address : line;
+  });
+  return taken === text ? text : taken.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 const PULL_REQUEST = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/;
