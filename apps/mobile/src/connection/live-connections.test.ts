@@ -1,22 +1,7 @@
-import {
-  AdapterError,
-  resolveCapabilities,
-  type AgentAdapter,
-  type AgentDescriptor,
-  type ConnectionDescriptor,
-  type ConnectionState,
-  type SessionDescriptor,
-  type SessionUpdate,
-} from '@clawket/agent-protocol';
+import { AdapterError, type AgentDescriptor, type SessionUpdate } from '@clawket/agent-protocol';
 
-import {
-  ConnectionStore,
-  type LegacyConnectionStorage,
-  type SecureConnectionStorage,
-} from './registry/connection-store';
-import { RosterCache, type RosterCacheStorage } from './registry/roster-cache';
-import { UnreadWatermarks } from './registry/unread-watermarks';
-import { ConnectionCoordinator, type ConnectionRuntimeSnapshot, type ConnectionTelemetry } from './index';
+import { agent, createHarness, flush, session, started } from './__fixtures__/live-connections';
+import type { ConnectionRuntimeSnapshot, ObservedUpdate } from './index';
 import {
   MAX_WATCHED_CONNECTIONS,
   WATCH_BACKGROUND_KEEP_MS,
@@ -24,204 +9,6 @@ import {
   WATCH_REFRESH_INTERVAL_MS,
   WATCH_RETRY_MIN_MS,
 } from './watchers';
-
-class MemorySecureStorage implements SecureConnectionStorage {
-  private readonly values = new Map<string, string>();
-  async getItemAsync(key: string): Promise<string | null> { return this.values.get(key) ?? null; }
-  async setItemAsync(key: string, value: string): Promise<void> { this.values.set(key, value); }
-  async deleteItemAsync(key: string): Promise<void> { this.values.delete(key); }
-}
-
-class MemoryDashboardStorage implements RosterCacheStorage {
-  private readonly values = new Map<string, unknown>();
-  async getDashboardCache<T>(scopeKey: string): Promise<T | null> { return (this.values.get(scopeKey) as T | undefined) ?? null; }
-  async setDashboardCache<T>(scopeKey: string, entry: T): Promise<void> { this.values.set(scopeKey, entry); }
-}
-
-const legacyStorage: LegacyConnectionStorage = {
-  async readLegacyGatewayConfigsState() { return { activeId: null, configs: [] }; },
-};
-
-function connectionInput(id: string, index: number) {
-  return {
-    id,
-    createdAt: index + 1,
-    backendKind: 'openclaw' as const,
-    transportKind: 'relay' as const,
-    label: id,
-    environment: 'preview' as const,
-    url: `wss://${id}.example/ws`,
-    relay: { serverUrl: `https://${id}.example`, gatewayId: `gw_${id}`, clientToken: `gct_${id}` },
-  };
-}
-
-function agent(connectionId: string): AgentDescriptor {
-  return { connectionId, agentId: 'main', name: `${connectionId} agent`, isMain: true, mainSessionKey: 'agent:main:main' };
-}
-
-function session(connectionId: string, patch: Partial<SessionDescriptor> = {}): SessionDescriptor {
-  return {
-    connectionId,
-    agentId: 'main',
-    key: 'agent:main:main',
-    kind: 'main',
-    title: `${connectionId} session`,
-    updatedAt: 20,
-    preview: `${connectionId} preview`,
-    hasActiveRun: false,
-    attention: null,
-    allowedActions: { rename: true, reset: true, delete: false, pin: true },
-    ...patch,
-  };
-}
-
-type FakeAdapter = AgentAdapter & {
-  readonly writes: string[];
-  readonly calls: { connect: number; disconnect: number; probe: number; listSessions: number };
-  sessions: SessionDescriptor[];
-  healthy: boolean;
-  connectError: Error | null;
-  listError: Error | null;
-  emitState(state: ConnectionState, reason?: string): void;
-  emitSessions(sessions: SessionDescriptor[]): void;
-  emitUpdate(update: SessionUpdate): void;
-};
-
-/** A complete stand-in: every way of writing to the backend is recorded. */
-function fakeAdapter(descriptor: ConnectionDescriptor): FakeAdapter {
-  const listeners = {
-    state: new Set<(state: ConnectionState, reason?: string) => void>(),
-    sessions: new Set<(sessions: SessionDescriptor[]) => void>(),
-    update: new Set<(update: SessionUpdate) => void>(),
-  };
-  let state: ConnectionState = 'idle';
-  const writes: string[] = [];
-  const calls = { connect: 0, disconnect: 0, probe: 0, listSessions: 0 };
-  const emitState = (next: ConnectionState, reason?: string) => {
-    state = next;
-    for (const listener of [...listeners.state]) listener(next, reason);
-  };
-  const target = {
-    connection: { ...descriptor },
-    capabilities: { ...resolveCapabilities(descriptor.backendKind), agentQuestions: true, execApproval: true },
-    writes,
-    calls,
-    sessions: [session(descriptor.id)],
-    healthy: true,
-    connectError: null as Error | null,
-    listError: null as Error | null,
-    get state() { return state; },
-    async connect() {
-      calls.connect += 1;
-      emitState('connecting');
-      if (target.connectError) {
-        emitState('offline', target.connectError.message);
-        throw target.connectError;
-      }
-      emitState('handshaking');
-      emitState('ready');
-    },
-    disconnect() {
-      calls.disconnect += 1;
-      emitState('idle', 'disconnected');
-    },
-    async probe() {
-      calls.probe += 1;
-      return target.healthy && state === 'ready';
-    },
-    async listAgents() { return [agent(descriptor.id)]; },
-    async listSessions() {
-      calls.listSessions += 1;
-      if (target.listError) throw target.listError;
-      return target.sessions.map((row) => ({ ...row }));
-    },
-    on(event: 'state' | 'sessions' | 'update', listener: never) {
-      (listeners[event] as Set<unknown>).add(listener);
-      return () => { (listeners[event] as Set<unknown>).delete(listener); };
-    },
-    emitState,
-    emitSessions(next: SessionDescriptor[]) {
-      target.sessions = next;
-      for (const listener of [...listeners.sessions]) listener(next.map((row) => ({ ...row })));
-    },
-    emitUpdate(update: SessionUpdate) {
-      for (const listener of [...listeners.update]) listener(update);
-    },
-  };
-  // Anything else an adapter can do changes the backend or reads a conversation.
-  return new Proxy(target, {
-    get(object, property, receiver) {
-      if (property in object || typeof property === 'symbol' || property === 'then'
-        || property === 'dispose' || property === 'getConnectionRuntimeMetadata'
-        || property === 'bridgeUpdate') return Reflect.get(object, property, receiver);
-      return (...args: unknown[]) => {
-        writes.push(String(property));
-        void args;
-        return Promise.resolve(undefined);
-      };
-    },
-  }) as unknown as FakeAdapter;
-}
-
-async function flush(turns = 80): Promise<void> {
-  for (let index = 0; index < turns; index += 1) await Promise.resolve();
-}
-
-async function createHarness(options: {
-  ids?: string[];
-  /** Connections this phone reached before: they have a saved roster. */
-  reached?: string[];
-  watchable?: string[] | null;
-  now?: () => number;
-} = {}) {
-  const ids = options.ids ?? ['alpha', 'beta'];
-  const store = new ConnectionStore({
-    secureStorage: new MemorySecureStorage(),
-    legacyStorage,
-    now: () => 100,
-    random: () => 0.5,
-  });
-  await store.load();
-  for (const [index, id] of ids.entries()) await store.add(connectionInput(id, index));
-  await store.setActive(ids[0]!);
-  const dashboardStorage = new MemoryDashboardStorage();
-  const now = options.now ?? (() => 50);
-  const cache = new RosterCache({ storage: dashboardStorage, now });
-  for (const id of options.reached ?? ids) await cache.set(id, [agent(id)], [session(id)], 'ready');
-  const created: FakeAdapter[] = [];
-  const telemetry: jest.Mocked<ConnectionTelemetry> = {
-    attempt: jest.fn(), ready: jest.fn(), failed: jest.fn(), reconnect: jest.fn(),
-  };
-  const prepare = new Map<string, (adapter: FakeAdapter) => void>();
-  const coordinator = new ConnectionCoordinator({
-    store,
-    cache,
-    watermarks: new UnreadWatermarks({ storage: dashboardStorage, now }),
-    adapterFactory: (_record, descriptor) => {
-      const adapter = fakeAdapter(descriptor);
-      prepare.get(descriptor.id)?.(adapter);
-      created.push(adapter);
-      return adapter;
-    },
-    telemetry,
-    now,
-    rosterRefreshIntervalMs: 0,
-    hermesProbeIntervalMs: 0,
-  });
-  const watchable = options.watchable === undefined ? ids : options.watchable;
-  if (watchable) coordinator.setWatchableConnections(watchable);
-  const adaptersOf = (id: string) => created.filter((adapter) => adapter.connection.id === id);
-  const group = (id: string) => coordinator.getSnapshot().roster.find((row) => row.connection.id === id);
-  return { adaptersOf, cache, coordinator, created, group, prepare, store, telemetry };
-}
-
-async function started(options: Parameters<typeof createHarness>[0] = {}) {
-  const harness = await createHarness(options);
-  await harness.coordinator.start();
-  await harness.coordinator.whenIdle();
-  await flush();
-  return harness;
-}
 
 describe('connections that stay live beside the active one', () => {
   afterEach(() => {
@@ -765,6 +552,224 @@ describe('connections that stay live beside the active one', () => {
     await flush();
 
     expect(created.flatMap((adapter) => adapter.writes)).toEqual([]);
+    await coordinator.stop();
+  });
+});
+
+const APPROVAL: SessionUpdate = {
+  type: 'approval_requested',
+  sessionKey: 'agent:main:main',
+  approval: { kind: 'exec', id: 'ask-1', command: 'ls', expiresAtMs: 100 },
+};
+
+describe('observing a connection', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('passes on every update of the connection in use and of a watched one, after the rows changed', async () => {
+    const { adaptersOf, coordinator, group } = await started();
+    const seen: Array<ObservedUpdate & { id: string; title?: string }> = [];
+    for (const id of ['alpha', 'beta']) {
+      coordinator.observe(id, (event) => seen.push({
+        ...event, id, title: group(id)?.agents[0]?.sessions[0]?.title,
+      }));
+    }
+    const rename: SessionUpdate = { type: 'session_info_update', session: { key: 'agent:main:main', title: 'Renamed' } };
+    for (const id of ['alpha', 'beta']) {
+      adaptersOf(id)[0]!.emitUpdate(rename);
+      adaptersOf(id)[0]!.emitUpdate(APPROVAL);
+    }
+
+    expect(seen.map(({ id, mode, title, update }) => [id, mode, title, update.type])).toEqual([
+      ['alpha', 'active', 'Renamed', 'session_info_update'],
+      ['alpha', 'active', 'Renamed', 'approval_requested'],
+      ['beta', 'watched', 'Renamed', 'session_info_update'],
+      ['beta', 'watched', 'Renamed', 'approval_requested'],
+    ]);
+    await coordinator.stop();
+  });
+
+  it('hears a watched connection before its first list is in place, but never its pairing request', async () => {
+    const { adaptersOf, coordinator, prepare } = await createHarness();
+    let answer!: () => void;
+    const listed = new Promise<void>((resolve) => { answer = resolve; });
+    prepare.set('beta', (adapter) => {
+      const list = adapter.listSessions.bind(adapter);
+      Object.assign(adapter, { listSessions: () => listed.then(() => list()) });
+    });
+    const seen: string[] = [];
+    coordinator.observe('beta', ({ update }) => seen.push(update.type));
+    await coordinator.start();
+    await flush();
+    const [beta] = adaptersOf('beta');
+    expect(coordinator.getSnapshot().watchedConnections).toEqual([]);
+
+    beta!.emitUpdate(APPROVAL);
+    answer();
+    await flush();
+    beta!.emitUpdate({ type: 'pairing_required' });
+
+    expect(seen).toEqual(['approval_requested']);
+    expect(coordinator.standingOf('beta')).toBe('needs-user');
+    await coordinator.stop();
+  });
+
+  it('keeps the generation through a change of roles and raises it with every lost socket and new adapter', async () => {
+    const { adaptersOf, coordinator } = await started();
+    const seen: Array<[number, string]> = [];
+    const stop = coordinator.observe('beta', ({ generation, mode }) => seen.push([generation, mode]));
+    const [beta] = adaptersOf('beta');
+    beta!.emitUpdate(APPROVAL);
+    await coordinator.activate('beta');
+    beta!.emitUpdate(APPROVAL);
+    beta!.emitState('reconnecting', 'socket_close');
+    beta!.emitState('ready');
+    beta!.emitUpdate(APPROVAL);
+    await flush();
+    await coordinator.reconnectConnection('beta');
+    adaptersOf('beta')[1]!.emitUpdate(APPROVAL);
+    // The adapter that was replaced is nobody's source any more.
+    beta!.emitUpdate(APPROVAL);
+
+    const [first, second, third, fourth] = seen;
+    expect(seen).toHaveLength(4);
+    expect([first![1], second![1], third![1], fourth![1]]).toEqual(['watched', 'active', 'active', 'active']);
+    expect(second![0]).toBe(first![0]);
+    expect(third![0]).toBeGreaterThan(second![0]);
+    expect(fourth![0]).toBeGreaterThan(third![0]);
+    expect(coordinator.generationOf('beta')).toBe(fourth![0]);
+
+    stop();
+    adaptersOf('beta')[1]!.emitUpdate(APPROVAL);
+    expect(seen).toHaveLength(4);
+    await coordinator.stop();
+    expect(coordinator.generationOf('beta')).toBeNull();
+  });
+
+  it.each(['openclaw', 'claude-code'] as const)('asks a %s computer for nothing', async (backendKind) => {
+    const backends = { alpha: backendKind, beta: backendKind };
+    const contacts = async (observed: boolean) => {
+      const { adaptersOf, coordinator, created } = await createHarness({ backends });
+      const heard: string[] = [];
+      if (observed) for (const id of ['alpha', 'beta']) coordinator.observe(id, ({ mode }) => heard.push(mode));
+      await coordinator.start();
+      await flush();
+      for (const id of ['alpha', 'beta']) {
+        coordinator.generationOf(id);
+        adaptersOf(id)[0]!.emitUpdate(APPROVAL);
+      }
+      await flush();
+      await coordinator.stop();
+      expect(heard).toEqual(observed ? ['active', 'watched'] : []);
+      return created.map((adapter) => adapter.contacts);
+    };
+
+    const alone = await contacts(false);
+    expect(alone.flat().length).toBeGreaterThan(0);
+    expect(await contacts(true)).toEqual(alone);
+  });
+});
+
+describe('taking a connection into use for a source', () => {
+  it('says why a connection may not be used, and then leaves everything as it is', async () => {
+    const ids = ['alpha', 'locked', 'paused', 'waiting', 'cold'];
+    const harness = await createHarness({ ids, reached: ['alpha', 'paused', 'waiting'], watchable: null });
+    const { coordinator, created, prepare } = harness;
+    prepare.set('waiting', (adapter) => {
+      adapter.connectError = new AdapterError('unauthorized', 'pairing required');
+    });
+    expect(coordinator.standingOf('alpha')).toBe('starting');
+    await coordinator.start();
+    // Nobody has said yet what this account may use.
+    expect(coordinator.standingOf('alpha')).toBe('starting');
+    coordinator.setWatchableConnections(ids.filter((id) => id !== 'locked'));
+    await coordinator.pauseConnection('paused');
+    await flush();
+
+    expect(Object.fromEntries([...ids, 'gone'].map((id) => [id, coordinator.standingOf(id)]))).toEqual({
+      alpha: 'open', locked: 'locked', paused: 'paused', waiting: 'needs-user', cold: 'open', gone: 'removed',
+    });
+    const before = created.length;
+    for (const id of ['locked', 'paused', 'waiting', 'gone']) {
+      expect(await coordinator.takeIntoUse(id, 'user')).toBeNull();
+      expect(await coordinator.takeIntoUse(id, 'background')).toBeNull();
+    }
+    // Without the user a connection that is not open already stays closed.
+    expect(await coordinator.takeIntoUse('cold', 'background')).toBeNull();
+    await flush();
+
+    expect(created).toHaveLength(before);
+    expect(coordinator.getSnapshot().activeConnectionId).toBe('alpha');
+    expect(coordinator.getSnapshot().pausedConnectionIds).toEqual(['paused']);
+    await coordinator.stop();
+  });
+
+  it('swaps two open sockets without the user and asks neither computer anything', async () => {
+    const { adaptersOf, coordinator, created, group, telemetry } = await started({
+      backends: { alpha: 'claude-code', beta: 'claude-code' },
+    });
+    const contacts = () => created.map((adapter) => [...adapter.contacts]);
+    const before = contacts();
+
+    expect(await coordinator.takeIntoUse('beta', 'background')).toEqual({ previous: 'alpha' });
+    expect(coordinator.getAdapter('beta')).toBe(adaptersOf('beta')[0]);
+    await flush();
+    expect([group('alpha')?.source, group('beta')?.source]).toEqual(['watch', 'live']);
+    expect(await coordinator.takeIntoUse('alpha', 'background')).toEqual({ previous: 'beta' });
+    await flush();
+
+    expect(contacts()).toEqual(before);
+    // The funnel counts connections the user opened.
+    expect(telemetry.attempt).toHaveBeenCalledTimes(1);
+    expect(telemetry.ready).toHaveBeenCalledTimes(1);
+    expect(coordinator.getSnapshot()).toMatchObject({ activeState: 'ready', switching: false, error: null });
+
+    // Opening it by hand reads its list and checks the socket, as before.
+    await coordinator.takeIntoUse('beta', 'user');
+    await flush();
+    expect(adaptersOf('beta')[0]!.contacts.slice(before[1]!.length).sort()).toEqual(['listAgents', 'listSessions', 'probe']);
+    await coordinator.stop();
+  });
+
+  it('dials nobody when the watched socket is lost while the swap is saved', async () => {
+    const { adaptersOf, coordinator, created } = await started({ backends: { beta: 'claude-code' } });
+    const [beta] = adaptersOf('beta');
+    const before = [...beta!.contacts];
+
+    const swap = coordinator.takeIntoUse('beta', 'background');
+    beta!.emitState('reconnecting', 'socket_close');
+    expect(await swap).toBeNull();
+    await flush();
+
+    expect(created).toHaveLength(2);
+    expect(beta!.contacts).toEqual(before);
+    expect(coordinator.getAdapter('beta')).toBeNull();
+    expect(coordinator.getSnapshot().switching).toBe(false);
+
+    // The user's own opening is not held back by it.
+    await coordinator.activate('beta');
+    expect(coordinator.getAdapter('beta')?.state).toBe('ready');
+    await coordinator.stop();
+  });
+
+  it('keeps the watchers a source still needs when more are usable than can be watched', async () => {
+    const ids = ['alpha', 'b', 'c', 'd', 'e', 'f'];
+    const { adaptersOf, coordinator } = await started({ ids });
+    await flush(400);
+    const watched = () => (coordinator.getSnapshot().watchedConnections ?? []).map(({ connectionId }) => connectionId);
+    const needed = watched().at(-1)!;
+    const closed = ids.find((id) => id !== 'alpha' && !watched().includes(id))!;
+    const [adapter] = adaptersOf(needed);
+    coordinator.setKeptOpen(new Set([needed]));
+
+    for (const id of [closed, 'alpha', ...ids.filter((id) => id !== 'alpha' && id !== closed && id !== needed)]) {
+      await coordinator.activate(id);
+      await flush(200);
+      expect(watched()).toContain(needed);
+    }
+    expect(adapter!.calls.disconnect).toBe(0);
+    expect(watched().length).toBeLessThanOrEqual(MAX_WATCHED_CONNECTIONS);
     await coordinator.stop();
   });
 });
