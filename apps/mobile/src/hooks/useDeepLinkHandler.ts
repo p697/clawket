@@ -6,7 +6,6 @@ import {
   type AgentAdapter,
 } from '@clawket/agent-protocol';
 import { parseDeepLink, DeepLinkAction } from '../services/deepLinks';
-import { createCompositeHash } from '../services/crypto-hash';
 import { getConnectionRuntime } from '../connection';
 import type { RootStackParamList } from '../navigation/root-stack';
 import { useGatewayScanner } from '../contexts/GatewayScannerContext';
@@ -19,9 +18,9 @@ export type DeepLinkDeps = {
   activeAdapter?: AgentAdapter | null;
   activeConnectionId: string | null;
   currentAgentId: string;
-  mainSessionKey: string;
   navigationReady: boolean;
-  widgetTarget: { agentId: string; sessionKey: string; accessDeniedReason?: 'gatewayConnections' | 'agents' | null } | null;
+  /** The active Agent once its roster entry is known, with its main conversation. */
+  agentTarget: { agentId: string; sessionKey: string; accessDeniedReason?: 'gatewayConnections' | 'agents' | null } | null;
   canAddConnection?: boolean;
   activeAccessDeniedReason?: 'gatewayConnections' | 'agents' | null;
   onOpenPaywall?: (
@@ -31,107 +30,70 @@ export type DeepLinkDeps = {
   requestConfirmation: (request: DeepLinkConfirmationRequest) => void;
 };
 
+/**
+ * Opens a conversation with something ready for the user. Neither asks first:
+ * nothing leaves the phone until the user sends it there.
+ */
+type ConversationAction = Extract<DeepLinkAction, { type: 'agent' | 'widget' }>;
+
+function isConversationAction(action: DeepLinkAction | null | undefined): action is ConversationAction {
+  return action?.type === 'agent' || action?.type === 'widget';
+}
+
 export type DeepLinkConfirmationRequest = Readonly<{
-  action: Exclude<DeepLinkAction, { type: 'pair' | 'widget' }>;
+  action: Exclude<DeepLinkAction, { type: 'pair' } | ConversationAction>;
   onConfirm: () => void;
 }>;
-
-export function createDeepLinkPromptIdempotencyKey(input: Readonly<{
-  connectionId: string;
-  agentId: string;
-  sessionKey: string;
-  message: string;
-  receivedAtMs: number;
-}>): string {
-  const timestamp = Number.isFinite(input.receivedAtMs)
-    ? Math.max(0, Math.trunc(input.receivedAtMs)).toString(36)
-    : '0';
-  const fingerprint = createCompositeHash([
-    input.connectionId,
-    input.agentId,
-    input.sessionKey,
-    input.message,
-  ]);
-  return `deeplink_${timestamp}_${fingerprint}`;
-}
 
 async function executeAction(
   action: DeepLinkAction,
   deps: DeepLinkDeps,
-  promptIdempotencyKey?: string,
 ): Promise<void> {
   const {
     rootNavigationRef,
     activeAdapter,
     activeConnectionId,
     currentAgentId,
-    mainSessionKey,
   } = deps;
 
-  if ((action.type === 'agent' || action.type === 'session') && deps.activeAccessDeniedReason) {
+  if (action.type === 'session' && deps.activeAccessDeniedReason) {
     deps.onOpenPaywall?.(
       deps.activeAccessDeniedReason,
-      () => executeAction(action, { ...deps, activeAccessDeniedReason: null }, promptIdempotencyKey),
+      () => executeAction(action, { ...deps, activeAccessDeniedReason: null }),
     );
     return;
   }
 
   switch (action.type) {
+    case 'agent':
     case 'widget': {
       if (!rootNavigationRef.isReady()) break;
       if (!activeConnectionId) {
-        rootNavigationRef.navigate('Onboarding', { presentation: 'modal' });
+        if (action.type === 'widget') rootNavigationRef.navigate('Onboarding', { presentation: 'modal' });
+        else showNoticeAlert(i18n.t('Connection required', { ns: 'common' }), i18n.t('Connect to an Agent before sending this message.', { ns: 'common' }));
         break;
       }
-      const target = deps.widgetTarget;
+      const target = deps.agentTarget;
       if (!target) break;
       if (target.accessDeniedReason) {
         deps.onOpenPaywall?.(target.accessDeniedReason, () => {
           const current = getConnectionRuntime().getSnapshot();
           if (current.activeConnectionId !== activeConnectionId || (activeAdapter && current.activeAdapter !== activeAdapter)) return;
-          return executeAction(action, { ...deps, widgetTarget: { ...target, accessDeniedReason: null } });
+          return executeAction(action, { ...deps, agentTarget: { ...target, accessDeniedReason: null } });
         });
         break;
       }
-      rootNavigationRef.navigate('Thread', { connectionId: activeConnectionId, agentId: target.agentId,
-        sessionKey: target.sessionKey, from: 'deeplink', shortcut: action.action });
-      break;
-    }
-    case 'agent': {
-      if (!activeConnectionId) {
-        showNoticeAlert(i18n.t('Connection required', { ns: 'common' }), i18n.t('Connect to an Agent before sending this message.', { ns: 'common' }));
-        break;
-      }
-      const sessionKey = action.sessionKey ?? mainSessionKey;
-      if (rootNavigationRef.isReady()) {
-        rootNavigationRef.navigate('Thread', {
-          connectionId: activeConnectionId,
-          agentId: currentAgentId,
-          sessionKey,
-          from: 'deeplink',
-        });
-      }
-      const adapter = activeAdapter?.connection.id === activeConnectionId
-        ? activeAdapter
-        : getConnectionRuntime().getAdapter(activeConnectionId);
-      if (!adapter) {
-        showNoticeAlert(i18n.t('Send failed', { ns: 'common' }), i18n.t('Connection is not ready. Please try again in the thread.', { ns: 'common' }));
-        break;
-      }
-      try {
-        await adapter.prompt(sessionKey, {
-          text: action.message,
-          idempotencyKey: promptIdempotencyKey ?? createDeepLinkPromptIdempotencyKey({
-            connectionId: activeConnectionId,
-            agentId: currentAgentId,
-            sessionKey,
-            message: action.message,
-            receivedAtMs: Date.now(),
+      rootNavigationRef.navigate('Thread', {
+        connectionId: activeConnectionId,
+        agentId: target.agentId,
+        from: 'deeplink',
+        ...(action.type === 'widget'
+          ? { sessionKey: target.sessionKey, shortcut: action.action }
+          : {
+            sessionKey: action.sessionKey ?? target.sessionKey,
+            composerDraft: { id: `deeplink:${Date.now()}`, text: action.message },
           }),
-        });
-      } catch {
-        showNoticeAlert(i18n.t('Send failed', { ns: 'common' }), i18n.t('Connection is not ready. Please try again in the thread.', { ns: 'common' }));
-      }
+      });
       break;
     }
     case 'session': {
@@ -159,7 +121,7 @@ async function executeAction(
       if (deps.canAddConnection === false) {
         deps.onOpenPaywall?.(
           'gatewayConnections',
-          () => executeAction(action, { ...deps, canAddConnection: true }, promptIdempotencyKey),
+          () => executeAction(action, { ...deps, canAddConnection: true }),
         );
         break;
       }
@@ -201,24 +163,24 @@ async function executeAction(
 }
 
 export function useDeepLinkHandler(deps: DeepLinkDeps) {
-  const processedRef = useRef<{ url: string | null; initialConsumed: boolean; pendingWidget?: Extract<DeepLinkAction, { type: 'widget' }> } | null>(null);
+  const processedRef = useRef<{ url: string | null; initialConsumed: boolean; pending?: ConversationAction } | null>(null);
   const { connectPairingLink } = useGatewayScanner();
 
-  const flushPendingWidget = () => {
-    const pending = processedRef.current?.pendingWidget;
+  const flushPending = () => {
+    const pending = processedRef.current?.pending;
     if (!pending || !deps.navigationReady || !deps.rootNavigationRef.isReady()
-      || (deps.activeConnectionId && !deps.widgetTarget)) return;
-    delete processedRef.current!.pendingWidget;
+      || (deps.activeConnectionId && !deps.agentTarget)) return;
+    delete processedRef.current!.pending;
     void executeAction(pending, deps);
   };
   const handleUrl = (url: string, initial = false) => {
     const previous = processedRef.current;
     if (initial && previous?.initialConsumed) return;
     processedRef.current = { ...previous, url, initialConsumed: initial || previous?.initialConsumed === true };
-    // A new widget tap is intentional; replaying the launch URL is not.
-    if (previous?.url === url && (initial || parseDeepLink(url)?.type !== 'widget')) return;
-
     const action = parseDeepLink(url);
+    // A new tap on a widget or link is intentional; replaying the launch URL is not.
+    if (previous?.url === url && (initial || !isConversationAction(action))) return;
+
     if (!action) return;
     if (action.type === 'pair') {
       if (deps.canAddConnection === false) {
@@ -234,28 +196,19 @@ export function useDeepLinkHandler(deps: DeepLinkDeps) {
       return;
     }
 
-    if (action.type === 'widget') { processedRef.current.pendingWidget = action; flushPendingWidget(); return; }
-    delete processedRef.current.pendingWidget;
+    if (isConversationAction(action)) { processedRef.current.pending = action; flushPending(); return; }
+    delete processedRef.current.pending;
 
-    const promptIdempotencyKey = action.type === 'agent' && deps.activeConnectionId
-      ? createDeepLinkPromptIdempotencyKey({
-        connectionId: deps.activeConnectionId,
-        agentId: deps.currentAgentId,
-        sessionKey: action.sessionKey ?? deps.mainSessionKey,
-        message: action.message,
-        receivedAtMs: Date.now(),
-      })
-      : undefined;
     deps.requestConfirmation({
       action,
       onConfirm: () => {
-        void executeAction(action, deps, promptIdempotencyKey);
+        void executeAction(action, deps);
       },
     });
   };
 
   useEffect(() => {
-    flushPendingWidget();
+    flushPending();
     // Handle cold-start deep link
     let active = true;
     Linking.getInitialURL().then((url) => {
@@ -276,9 +229,8 @@ export function useDeepLinkHandler(deps: DeepLinkDeps) {
     deps.activeAccessDeniedReason,
     deps.canAddConnection,
     deps.currentAgentId,
-    deps.mainSessionKey,
     deps.navigationReady,
-    deps.widgetTarget,
+    deps.agentTarget,
     deps.requestConfirmation,
     deps.rootNavigationRef,
     deps.onOpenPaywall,

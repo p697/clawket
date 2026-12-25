@@ -98,6 +98,14 @@ it('does not record or dispatch a prompt when an extension starts work during th
   expect(child.sent.some((row: any) => row.type === 'prompt')).toBe(false);
   expect((await request('chat.history', { sessionKey: key })).hasActiveRun).toBe(true);
 });
+it('applies the thinking level of a message before Pi receives it', async () => {
+  setup(); const key = (await request('sessions.list'))[0].key;
+  await request('chat.send', { sessionKey: key, text: 'think hard', idempotencyKey: 'level', thinkingLevel: 'high' });
+  const sent = children[0].sent;
+  const level = sent.findIndex((row: any) => row.type === 'set_thinking_level');
+  expect(sent[level]).toEqual({ type: 'set_thinking_level', level: 'high' });
+  expect(sent.findIndex((row: any) => row.type === 'prompt')).toBeGreaterThan(level);
+});
 it('ignores malformed legacy receipt metadata when projecting owned history', async () => {
   setup(); const key = (await request('sessions.list'))[0].key;
   await service!.stop(); children.length = 0;
