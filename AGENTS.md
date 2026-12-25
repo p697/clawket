@@ -79,7 +79,7 @@ Read the matching file before changing an area. Workspaces keep their own under 
 | `packages/inbox` | 4.0: shapes, keys, commands, phrases and client rules shared by every client and source |
 | `packages/link` | 4.0: encrypted channel, invitation, sealing, 3.x fingerprint and limits; `@noble/*` only |
 | `packages/engine` | 4.0: one inbox over every Agent on a computer |
-| `packages/ui` | 4.0, planned: the client page for phone, desktop and web |
+| `packages/ui` | 4.0: the client page for phone, desktop and web |
 | `apps/link-worker` | 4.0: Cloudflare worker for rooms that cannot read what they pass on; push delivery follows |
 
 ## External Source Boundary

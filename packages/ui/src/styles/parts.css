@@ -1,0 +1,115 @@
+/* A button that is only a picture. Its size does not follow the text, its hit area is the platform's. */
+.ib {
+  width: var(--hit);
+  height: var(--hit);
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-m);
+  color: var(--inkSecondary);
+  transition: background var(--fast), color var(--fast);
+}
+.ib:active { background: var(--fillOn); }
+@media (hover: hover) {
+  .ib:hover {
+    background: var(--fill);
+    color: var(--ink);
+  }
+}
+
+/* Pictures that point along the line. A magnifier or a sheet of paper looks the same in every language. */
+.mirrored { transform: scaleX(var(--dir)); }
+
+/* The ground that slides under the chosen one. thumb.tsx places it. */
+.thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: var(--r-full);
+  background: var(--picked);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .1);
+  pointer-events: none;
+}
+.moves { transition: transform var(--norm) var(--out), width var(--norm) var(--out); }
+
+/* Two eyes that watch for you: whatever is going on. */
+.eyes {
+  flex: none;
+  display: inline-flex;
+  gap: .24em;
+  width: 1.3em;
+  height: 1em;
+  align-items: center;
+  justify-content: center;
+  animation: gaze 3.6s var(--out) infinite;
+}
+.eyes i {
+  width: .27em;
+  height: .5em;
+  border-radius: .14em;
+  background: currentColor;
+  animation: blink 3.6s infinite;
+}
+.eyes.write { animation: scan 1.5s ease-in-out infinite; }
+@keyframes gaze {
+  0%, 22%, 100% { transform: none; }
+  30%, 48% { transform: translateX(-.17em); }
+  58%, 78% { transform: translateX(.17em); }
+  88% { transform: none; }
+}
+@keyframes blink {
+  0%, 50%, 56%, 100% { transform: none; }
+  53% { transform: scaleY(.12); }
+}
+@keyframes scan {
+  0%, 100% { transform: translate(-.14em, .1em); }
+  50% { transform: translate(.14em, .1em); }
+}
+
+.tile {
+  display: block;
+  flex: none;
+  object-fit: cover;
+  background: var(--fill);
+}
+.tile.round {
+  border-radius: 50%;
+  object-fit: contain;
+  background: #fff;
+}
+.tile.letter {
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  line-height: 1;
+  background: var(--fillOn);
+  color: var(--inkSecondary);
+}
+.face {
+  position: relative;
+  flex: none;
+  display: block;
+}
+.badge {
+  position: absolute;
+  inset-inline-end: -4px;
+  bottom: -4px;
+  box-sizing: content-box;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--on, var(--canvasGrouped));
+}
+.arc {
+  position: absolute;
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  overflow: visible;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-dasharray: 22 78;
+  animation: arc 1.6s linear infinite, fade var(--norm);
+}
+@keyframes arc { to { stroke-dashoffset: -100; } }

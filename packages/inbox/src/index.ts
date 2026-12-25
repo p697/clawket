@@ -5,6 +5,7 @@ export * from './commands';
 export * from './files';
 export * from './host';
 export * from './key';
+export * from './language';
 export * from './layout';
 export * from './look';
 export * from './markdown-fence';

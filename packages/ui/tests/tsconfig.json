@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["node"], "allowJs": true },
+  "include": ["**/*.ts", "**/*.tsx", "../src", "../vitest.config.ts"]
+}
