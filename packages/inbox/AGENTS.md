@@ -17,6 +17,13 @@ What every 4.0 client and every source of conversations agrees on. The contract 
 | `replace.ts` | When a link stands in for a 3.x connection |
 | `route.ts`, `route-cases.ts` | Where a message goes: `routeOf` over what a source knows, and the cases every source's own test runs. Tests import the cases from `@clawket/inbox/route-cases`; the index leaves them out |
 
+What an Agent wrote is read here, for 4.0 only except where noted. Both folders are entries of their own (`@clawket/inbox/markdown`, `@clawket/inbox/judge`), because they bring the Markdown parser; never import them from `index.ts`.
+
+| Folder in `src` | Holds |
+|---|---|
+| `markdown` | `syntax.ts`, the emphasis and address rules that desktop and web of 3.x use too; preparing, completing while it streams, drawing in blocks, one line, clean text; `html.ts`, the fixed list of tags; `url.ts`, the one function that decides on addresses |
+| `judge` | Whether a reply waits for its reader. `rules.ts` holds the phrases per script |
+
 The rules for reading Agent data, which the released phone, desktop and web clients already use, live here too:
 
 | File in `src` | Holds |
@@ -42,17 +49,18 @@ On top of them, for 4.0 only:
 `tests/histories` holds written histories, at least one per Agent (`<agent>.json`, `<agent>.<what>.json`). `turns.test.ts` checks each line by line, and that every message of 2000 random histories stands in exactly one place: a prompt, a reply, the work record or `skipped`. Never add a real conversation: the repository is public.
 
 1. A change to a file of the first table is its own small pull request that updates every consumer.
-2. Import only `packages/agent-protocol`. Use nothing of the DOM, Node, Electron, React Native or Expo: the source also runs in a WebView and in Hermes. The type check has no library for them, and `npm run check:boundaries` checks the imports.
+2. Import only `packages/agent-protocol`, and the Markdown parser in `src/markdown`. Use nothing of the DOM, Node, Electron, React Native or Expo: the source also runs in a WebView and in Hermes. The type check has no library for them, and `npm run check:boundaries` checks the imports.
 3. Consumers compile this source themselves, so it has no build output. It must compile under the TypeScript settings of phone, desktop and Node.
 4. A source never sends a sentence for people. Words we show are phrase codes; a plain string was written by an Agent or a person, or is a product name. `createWord` runs in the page, Electron and Node; the phone shell passes a `Say` on unworded.
 5. Names and codes that arrive from outside are looked up as own properties only.
 6. `access.ts` is a client rule, not a security boundary. A source enforces scope and `COMMANDS` itself. Two rules do not fit the table: a view-only device may only `mark` `read`, and `models` with `open` needs `write`.
+7. Agent text is hostile. No element, attribute or address of it reaches the page except through `html.ts` and `url.ts`, no remote picture loads, and `hostile.test.ts` gets every new trick.
+8. Calling the reader for nothing is worse than missing a question. A new phrase in `judge/rules.ts` needs an example that asks and a finished reply that comes close to it, in `tests/judge/<language>.json`. Write the examples; never copy a real conversation.
 
 ## Shared modules still elsewhere
 
 Rules both clients follow belong here. Until one has moved, change it where it is and never add a second copy.
 
 - To move, in `apps/mobile/src`: for `look.ts`, `theme/monochrome.json` with the accent and wallpaper palettes.
-- To move, in `apps/desktop/src`: the Markdown syntax in `markdown-plugins.ts`.
 - Not copies: desktop `src/work.ts` and phone `components/chat/turn-work.ts` map their own rows to `turn-model.ts`. Change a rule in the module, not there.
 - Without a planned move: what else desktop imports from `apps/mobile/src` by relative path, such as `chat/streamTextPacer` and `web-access/*`.
