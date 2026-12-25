@@ -60,18 +60,26 @@ export class QueueRunner {
   }
 
   pump(session: string): void {
-    const { backend, connectionId, post, rows, taken, up } = this.deps;
+    const { connectionId, post, rows, taken, up } = this.deps;
+    const row = up() ? rows.of(session) : undefined;
+    if (!row) return;
+    const { asks, route } = rows.standing(row);
+    // Before anything else, because a message in the line of the broker goes by it as well.
+    const told = rows.runTold(row) ?? (asks.length ? '' : undefined);
+    if (told !== undefined) taken.met(session, told);
     const item = nextDeliverableMessage(this.read(session));
-    if (!item || !up() || isUsed(connectionId, item) || this.inLine.has(session) || !post.owns(session)) return;
-    const row = rows.of(session);
+    if (!item || isUsed(connectionId, item) || this.inLine.has(session) || !post.owns(session)) return;
     // Whatever closes the way during a turn may be settled by its end.
-    if (!row || rows.runOf(row) !== undefined) return;
-    const { route } = rows.standing(row);
+    if (rows.runOf(row) !== undefined) return;
     if (this.isOver(route)) this.fail(session, whyNoRoute(route));
     if (route.how !== 'send') return;
-    // Nothing goes to Claude because a clock, a list or a new socket says that it could.
-    if (backend === 'claude-code' && !taken.hasEndedWell(session)) this.hold(session, 'preflight_failed');
-    else void this.deliver(session, row.key, item, 'delivery');
+    if (this.mayFollow(session)) void this.deliver(session, row.key, item, 'delivery');
+    else this.hold(session, 'preflight_failed');
+  }
+
+  /** Nothing goes to Claude because a clock, a list or a new socket says that it could. */
+  private mayFollow(session: string): boolean {
+    return this.deps.backend !== 'claude-code' || this.deps.taken.hasEndedWell(session);
   }
 
   /** The user lets one message go. The others stay as they are. */
@@ -186,9 +194,10 @@ export class QueueRunner {
     this.deps.failed(session, why);
   }
 
-  private wayOf(route: Route, { images }: QueuedMessage, errand: Errand): Way | undefined {
+  private wayOf(session: string, route: Route, { images }: QueuedMessage, errand: Errand): Way | undefined {
     if (this.isOver(route)) return refuse(whyNoRoute(route));
-    if (route.how === 'send') return 'send';
+    // It may have been in the line for long, and the turn it waited for may not be the last thing known any more.
+    if (route.how === 'send') return errand === 'command' || this.mayFollow(session) ? 'send' : undefined;
     if (route.how !== 'official' || errand === 'delivery') return undefined;
     if (images.length) return refuse(typeof route.textOnly === 'object' ? route.textOnly : UNSUPPORTED);
     return 'official';
@@ -220,7 +229,7 @@ export class QueueRunner {
       return isOut;
     };
     try {
-      const posted = await post.hand(key, letter, { errand, start, way: (route) => this.wayOf(route, letter, errand) });
+      const posted = await post.hand(key, letter, { errand, start, way: (route) => this.wayOf(session, route, letter, errand) });
       if (!posted || 'refused' in posted) return true;
       if (posted.to !== 'unsure') {
         const { items } = this.read(session);

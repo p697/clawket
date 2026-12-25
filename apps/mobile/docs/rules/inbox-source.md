@@ -34,6 +34,8 @@ Rules shared with the 3.x screens live in one module that both import: `chat/inb
 - A conversation the user opens may have no row yet. Its connection is opened all the same, and it is read as soon as the row is there, for as long as the page says that it shows it.
 - An answer over an older socket is dropped, and so is an older page that arrives after something newer. An update that names a finished run changes nothing, and a second end of it is not told.
 - Only `run_finished`, or a history without an active run, ends a run. A Bridge also sends `error` with a run that goes on. Its words are kept as the possible reason, for backends that end the run without one.
+- When that last event is lost, a history without a run or a stop refused with `run_over` ends the run as well. The coordinator still has it in `runActivities`, so `LiveRuns` leaves it out until it gives a sign again. A list that says nothing runs is not enough. After a refused guidance the run may still go on.
+- After a gap a current list decides whether a conversation is free, so an adapter never lists `hasActiveRun: false` without knowing. `local-model` asks for an empty page of its history first.
 - What is missing from a full list of OpenClaw or Hermes is gone only when it is newer than the end of that list. Count every conversation the backend told, not the rows (`SavedConnection.cutAt`).
 - A page that says less than what is known, such as a history pushed without a cursor, is not taken over. It is read again instead.
 - The saved copy is the one 3.x keeps. Rows with `sendUncertain` exist only there, so read it before the first write. They are not shown as messages: they reach the page as `unsure`, unless the send ledger knows what became of them.
@@ -54,11 +56,13 @@ Sending twice and losing a message are the worst failures here. Every test count
 - A command is refused only when the message provably never reached the Agent. When nobody knows, a send answers `unsure`, a stop and an answer `error.uncertain`. An `unsure` message is never sent again. It ends with a user row that has exactly its nonce, or with `forget`. A receipt of the computer (`promptStatus`) only adds `received`.
 - One message for each turn. `Taken` keeps a conversation busy from the request until its run is heard, for at most 30 s after the acceptance.
 - What waits is held for the user after a stop, a reply that failed or was cancelled, a refusal, an `unsure` send, a hand-over and a restart. A new message releases none of them, and `release` lets out one.
-- `claude-code` sends by itself only a message that waited for a turn whose good end this phone heard. A list, a new socket or a clock that says the conversation is free is not enough: then it is held. A stop reads nothing afterwards.
+- `claude-code` sends by itself only a message that waited for a turn whose good end this phone heard. A list, a new socket or a clock that says the conversation is free is not enough: then it is held. A stop reads nothing afterwards. The good end is worth nothing once another run or request is seen there or the socket is gone, and it is asked for again when the message leaves the line of the broker, which has no time limit for a delivery.
 - A message of the user never becomes guidance unless the page says `as: 'steer'`, and guidance is for the run that was there when it was sent. Afterwards the answer is `error.justFinished`.
 - An app is asked to quit only with `agree: 'quit'`, once, and the message goes only after the computer says that the conversation is free. For Claude Code the page offers a copy instead.
 - While a native Thread of a conversation is there, it alone sends (`conversation-owner.ts`). It pauses a whole queue, so one held message holds them all for it (`pauseAll`).
 - Rows are matched to messages by nonce, and for backends that keep none by order: the first new user row after the last one known at the request. Never compare texts, the same one can be sent twice.
+- Only what the user sends or releases marks a conversation as read. The queue also delivers where nobody looks.
+- In the background the queue goes on over the socket it knows. After a new one it waits until the app is in front.
 - Analytics never get the text of a message or an answer.
 
 The page can only send files whose bytes it has (`data`). `pic` and `upload`, and taking back a message with files, are refused with `error.unsupported` until files follow. The shell that creates the sources must give them `send` (`prepare`, and the words for a message with files only) and `report`.

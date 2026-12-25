@@ -109,8 +109,8 @@ export class PhoneSource implements Source {
     const group = () => saved.group;
     const capabilities = () => saved.capabilities;
     const access = () => this.deps.around().access;
-    this.live = new LiveRuns(this.agent, now);
-    this.asks = new Asks({ reader: () => deps.coordinator.readerOf(saved.id), group, now, changed: () => this.asked() });
+    this.live = new LiveRuns(this.agent, now, () => saved.running);
+    this.asks = new Asks({ reader: () => deps.coordinator.readerOf(saved.id), group, now, changed: () => this.moved() });
     const up = () => this.generation !== null;
     const inUse = () => saved.inUse;
     const shared = { connectionId: saved.id, now, up, group, capabilities, access, inUse, agentName: () => saved.agentName, asks: this.asks, live: this.live };
@@ -120,7 +120,6 @@ export class PhoneSource implements Source {
       connection,
       judge: deps.judge,
       may: (offered) => actionsOf(offered, this.commands()),
-      running: () => saved.running,
       changed: () => this.touched(),
     });
     const rows = new Rows({ ...shared, source: this.id, rows: () => this.rows(), taken: (session) => this.writing.taken.has(session) });
@@ -129,11 +128,14 @@ export class PhoneSource implements Source {
       ...deps.writing,
       backend: this.agent,
       rows,
+      // In the background a new socket is not taken over, and what is known came over the one before.
+      up: () => up() && saved.generation === this.generation,
       conversations: () => this.conversations,
       failed: (session, why) => {
         this.listing.unsent(session, why);
         this.touched();
       },
+      moved: () => this.moved(),
       emit: (event) => this.emit(event),
     });
     this.conversations = new Conversations({
@@ -144,7 +146,11 @@ export class PhoneSource implements Source {
       table: rows,
       accepted: this.writing.accepted,
       isReceived: (nonce) => this.writing.isReceived(nonce),
-      heard: (session, messages, page, askedAt) => this.writing.told(session, messages, page, askedAt),
+      heard: (session, messages, page, askedAt) => {
+        this.writing.told(session, messages, page, askedAt);
+        // Its last run may be over without its end having been heard.
+        if (!page.hasActiveRun) this.moved();
+      },
       generation: () => saved.generation,
       look: deps.look,
       emit: (event) => this.emit(event),
@@ -224,7 +230,13 @@ export class PhoneSource implements Source {
 
   /** Looks at the connection again. Called after every change of the registry, a socket or the surroundings. */
   sync(): void {
-    if (this.unobserve && this.inFront) contain(() => this.look());
+    if (!this.unobserve) return;
+    contain(() => {
+      if (this.inFront) return this.look();
+      // Nothing is told, but a message that waits still goes, and by what is known now.
+      this.stale = true;
+      this.writing.look();
+    });
   }
 
   private look(): void {
@@ -374,7 +386,8 @@ export class PhoneSource implements Source {
     this.pace.ask();
   }
 
-  private asked(): void {
+  /** What a message waits for may be gone: a request, or a run. */
+  private moved(): void {
     this.touched();
     contain(() => {
       this.conversations.follow();

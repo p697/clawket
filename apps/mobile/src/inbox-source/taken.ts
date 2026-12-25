@@ -20,8 +20,8 @@ interface Hold {
  */
 export class Taken {
   private readonly holds = new Map<string, Hold>();
-  /** Conversations whose last run was heard to end well, with nothing sent there since. */
-  private readonly well = new Set<string>();
+  /** The run that was heard to end well, for conversations where nothing has been sent and no other run seen since. */
+  private readonly well = new Map<string, string>();
 
   constructor(
     private readonly live: LiveRuns,
@@ -33,6 +33,11 @@ export class Taken {
 
   hasEndedWell(session: string): boolean {
     return this.well.has(session);
+  }
+
+  /** Something runs there, whoever says so. Empty while its name is not known. The good end of another run is history. */
+  met(session: string, runId: string): void {
+    if (this.well.get(session) !== runId) this.well.delete(session);
   }
 
   /** The run of a message that was taken, while nothing else tells of it. */
@@ -61,6 +66,11 @@ export class Taken {
     if (this.holds.get(session)?.runId === undefined) this.free(session);
   }
 
+  /** The computer does not know the run any more. */
+  over(session: string, runId: string): void {
+    if (this.holds.get(session)?.runId === runId) this.free(session);
+  }
+
   private free(session: string): void {
     const hold = this.holds.get(session);
     if (!hold) return;
@@ -72,7 +82,7 @@ export class Taken {
   /** Called before `LiveRuns` takes the update over. */
   observe(session: string, update: SessionUpdate): void {
     if (update.type === 'run_started') this.well.delete(session);
-    if (update.type === 'run_finished' && update.stopReason === 'end_turn') this.well.add(session);
+    if (update.type === 'run_finished' && update.stopReason === 'end_turn') this.well.set(session, update.runId);
     const runId = this.holds.get(session)?.runId;
     if (runId === undefined) return;
     if (update.type === 'run_started' || (update.type === 'run_finished' && update.runId === runId)) this.free(session);

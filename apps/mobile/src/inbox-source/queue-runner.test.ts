@@ -41,6 +41,52 @@ describe('what waits', () => {
     await done();
   });
 
+  it('leaves an answer nobody has seen unread', async () => {
+    for (const waits of [false, true]) {
+      const { begins, computer, done, ends, list, send, seen, wait } = await writing('codex', { isOpen: false });
+      await send(1);
+      await begins('run-1');
+      if (waits) await send(2);
+      await wait(5_000);
+      await list({ hasActiveRun: false, updatedAt: Date.now() });
+      await ends('run-1', { message: { role: 'assistant', content: 'the answer' } });
+      await wait(5_000);
+      expect(names(computer)).toHaveLength(waits ? 2 : 1);
+      expect(seen('alpha', 'item').at(-1)!.item).toMatchObject({ unread: true });
+      // Whoever writes there has read it.
+      if (waits) {
+        await begins('run-2');
+        await ends('run-2');
+      }
+      await send(3);
+      await wait(1_000);
+      expect(names(computer).at(-1)).toBe(nonce(3));
+      expect(seen('alpha', 'item').at(-1)!.item).toMatchObject({ unread: false });
+      await done();
+      startOn(null);
+      jest.setSystemTime(T0);
+    }
+  });
+
+  it('goes to an own model only after the reply its list knows of, and is held when that is busy', async () => {
+    const { adapter, computer, done, ends, list, queue, wait } = await busy('local-model', 2);
+    adapter.emitState('reconnecting', 'network');
+    adapter.emitState('ready');
+    await list({ hasActiveRun: true, updatedAt: null });
+    await wait(MINUTE);
+    expect(names(computer)).toEqual([nonce(1)]);
+    computer.next = [refusing('Model is busy')];
+    await ends('run-1');
+    await list({ hasActiveRun: false, updatedAt: null });
+    await wait(MINUTE);
+    expect(names(computer)).toEqual([nonce(1), nonce(2)]);
+    expect(await queue()).toEqual([
+      { id: nonce(2), text: 'message 2', state: 'held', held: { say: 'error.busy', with: { agent: 'alpha' } } },
+      { id: nonce(3), text: 'message 3', state: 'held' },
+    ]);
+    await done();
+  });
+
   it('does not go twice when its turn ends twice, or before the answer to the first is in', async () => {
     const { begins, computer, done, ends, send, wait } = await writing('codex');
     const answer = later<{ runId: string }>();
@@ -89,6 +135,40 @@ describe('what waits', () => {
       await done();
       startOn(null);
     }
+  });
+
+  it('is held for Claude when a list tells of another run after the good end it goes by', async () => {
+    for (const backend of ['hermes', 'claude-code'] as const) {
+      const { begins, computer, done, ends, list, queue, send, wait } = await writing(backend);
+      await send(1);
+      await begins('run-1');
+      await ends('run-1');
+      await wait(5_000);
+      await list({ hasActiveRun: true, updatedAt: 30 });
+      expect(await send(2)).toEqual({ to: 'waiting' });
+      await list({ hasActiveRun: false, updatedAt: 31 });
+      await wait(MINUTE);
+      expect(names(computer)).toEqual(backend === 'hermes' ? [nonce(1), nonce(2)] : [nonce(1)]);
+      expect(await queue()).toEqual(backend === 'hermes' ? [] : [{ id: nonce(2), text: 'message 2', state: 'held' }]);
+      await done();
+      startOn(null);
+    }
+  });
+
+  it('goes to Claude also when the run ended before the answer to its message was in', async () => {
+    const { begins, computer, done, ends, send } = await writing('claude-code');
+    const answer = later<{ runId: string }>();
+    computer.next = [answer.answer];
+    const first = send(1);
+    await flush(200);
+    await send(2);
+    await begins('first');
+    await ends('first');
+    answer.resolve({ runId: 'first' });
+    await first;
+    await flush(200);
+    expect(names(computer)).toEqual([nonce(1), nonce(2)]);
+    await done();
   });
 
   it('goes to Claude when the turn it waited for is heard to end over a new socket', async () => {
@@ -229,6 +309,95 @@ it('a waiting message of a watched connection goes out over its own computer', a
   expect([...computers.alpha.misplaced, ...computers.beta.misplaced]).toEqual([]);
   expect(world.coordinator.getSnapshot().activeConnectionId).toBe('alpha');
   await world.end();
+});
+
+/** Beta has answered message 1. Message 2 stands in the line of the broker, because a native page keeps alpha in use. */
+async function inLine(backend: 'claude-code' | 'hermes') {
+  const computers = { alpha: new Computer(), beta: new Computer() };
+  const world = await setUp({ ids: ['alpha', 'beta'], backends: { alpha: 'codex', beta: backend } });
+  for (const id of ['alpha', 'beta'] as const) {
+    world.adaptersOf(id).forEach((adapter) => computers[id].attach(adapter, (one) => world.coordinator.getAdapter(id) === one));
+    await flush(400);
+  }
+  await world.open('alpha', 'beta');
+  const [beta] = world.adaptersOf('beta');
+  const source = world.source('beta');
+  const wait = async (seconds: number) => {
+    for (let n = 0; n < seconds; n += 1) {
+      jest.advanceTimersByTime(1_000);
+      await flush(60);
+    }
+  };
+  const ask = async (n: number) => {
+    const sent = source.ask('send', { key: innerKey(backend, MAIN), text: `message ${n}`, nonce: nonce(n) });
+    await wait(1);
+    return sent;
+  };
+  expect(await ask(1)).toEqual({ to: 'sent' });
+  beta!.emitUpdate({ type: 'run_started', sessionKey: MAIN, runId: 'run-1' });
+  expect(await ask(2)).toEqual({ to: 'waiting' });
+  const unpin = world.sources.broker.pin('alpha');
+  await wait(5);
+  beta!.emitUpdate({ type: 'run_finished', sessionKey: MAIN, runId: 'run-1', stopReason: 'end_turn' });
+  await wait(60);
+  expect(names(computers.beta)).toEqual([nonce(1)]);
+  return {
+    beta: beta!, computer: computers.beta, source, wait,
+    lose: () => {
+      beta!.emitState('reconnecting', 'network');
+      beta!.emitState('ready');
+    },
+    open: async () => {
+      unpin();
+      await wait(60);
+    },
+    held: () => getMessageQueueStore().read(messageQueueScopeKey('beta', MAIN)).items.map(({ held }) => held),
+    done: async () => {
+      expect([...computers.alpha.misplaced, ...computers.beta.misplaced]).toEqual([]);
+      expect(names(computers.alpha)).toEqual([]);
+      await world.end();
+    },
+  };
+}
+
+describe('a message that waits in the line of the broker', () => {
+  it('goes to Claude when nothing has happened since the turn it waited for', async () => {
+    const { computer, done, open } = await inLine('claude-code');
+    await open();
+    expect(names(computer)).toEqual([nonce(1), nonce(2)]);
+    await done();
+  });
+
+  it.each(['front', 'back'] as const)('is held for Claude when its connection was lost meanwhile, with the app in the %s', async (where) => {
+    for (const backend of ['hermes', 'claude-code'] as const) {
+      const { computer, done, held, lose, open, source, wait } = await inLine(backend);
+      if (where === 'back') source.front(false);
+      lose();
+      await wait(5);
+      await open();
+      source.front(true);
+      await wait(60);
+      expect(names(computer)).toEqual(backend === 'hermes' ? [nonce(1), nonce(2)] : [nonce(1)]);
+      expect(held()).toEqual(backend === 'hermes' ? [] : [true]);
+      await done();
+      startOn(null);
+    }
+  });
+
+  it.each(['front', 'back'] as const)('is held for Claude when a list told of another run meanwhile, with the app in the %s', async (where) => {
+    const { beta, computer, done, held, open, source, wait } = await inLine('claude-code');
+    if (where === 'back') source.front(false);
+    beta.emitSessions([session('beta', { hasActiveRun: true, updatedAt: 40 })]);
+    await wait(1);
+    beta.emitSessions([session('beta', { hasActiveRun: false, updatedAt: 41 })]);
+    await wait(1);
+    await open();
+    source.front(true);
+    await wait(5);
+    expect(names(computer)).toEqual([nonce(1)]);
+    expect(held()).toEqual([true]);
+    await done();
+  });
 });
 
 it('a message of the past is not taken for a new row', async () => {

@@ -88,9 +88,13 @@ export class Rows {
   }
 
   /** The run a message or a stop would meet. Empty while it is only known that there is one. */
-  runOf({ running, session }: Row): string | undefined {
-    const { live, taken } = this.deps;
-    return live.read(session)?.runId ?? (running || taken(session) ? '' : undefined);
+  runOf(row: Row): string | undefined {
+    return this.runTold(row) ?? (this.deps.taken(row.session) ? '' : undefined);
+  }
+
+  /** The same, without a message of this phone whose run nobody has told of yet. */
+  runTold({ running, session }: Row): string | undefined {
+    return this.deps.live.read(session)?.runId ?? (running ? '' : undefined);
   }
 
   standing(row: Row): { asks: Ask[]; route: Route } {

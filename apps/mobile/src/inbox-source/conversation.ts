@@ -239,7 +239,7 @@ export class Conversation {
     if (page.hasActiveRun) {
       live.adopt(this.session, page);
       if (live.heardAt(this.session) < askedAt) live.confirm(this.session);
-    } else if (live.heardAt(this.session) <= askedAt) live.end(this.session);
+    } else if (live.heardAt(this.session) <= askedAt) live.idle(this.session);
     if (this.due === undefined) this.ending = undefined;
     for (const { resolve } of [...this.waiting]) resolve();
     this.watch();
@@ -289,7 +289,7 @@ export class Conversation {
       retire: () => {
         this.transcript.forget();
         this.ending = undefined;
-        this.deps.live.end(this.session);
+        this.deps.live.idle(this.session);
       },
       reload: () => {
         this.want();

@@ -12,6 +12,16 @@ import type { ChatMessage } from '@clawket/agent-protocol';
 import { ChatCacheService, type CachedMessage } from '../../services/chat-cache';
 import { stableMessageId } from '../../utils/chat-message';
 
+/** What this app gives a message as its identity: 3.x screens a time and a random part, the 4.0 client its nonce. */
+const SEND_IDENTITY = /^(?:\d{13}_[a-z0-9]{1,8}|[A-Za-z0-9_-]{16,64})$/;
+/** OpenClaw persists the user row of a send under its identity with this ending. */
+const USER_ROW = ':user';
+
+function sendIdentityOfRow(key: string | undefined): string | undefined {
+  const identity = key?.endsWith(USER_ROW) ? key.slice(0, -USER_ROW.length) : '';
+  return SEND_IDENTITY.test(identity) ? identity : undefined;
+}
+
 export type GatewayHistoryCache = {
   load(
     connectionId: string,
@@ -45,12 +55,10 @@ export function mapGatewayHistoryMessage(
   const content = value.content;
   const rawKey = readNonEmptyString(value.idempotencyKey)
     ?? (isRecord(value.__openclaw) ? readNonEmptyString(value.__openclaw.idempotencyKey) : undefined);
-  // OpenClaw persists its user transcript event under `${runId}:user`.
-  // Normalize only our generated send-key format with explicit OpenClaw metadata;
-  // arbitrary external/Hermes identities remain opaque.
+  // Normalize only the shape of our send identities with explicit OpenClaw metadata;
+  // any other external/Hermes identity remains opaque.
   const idempotencyKey = role === 'user' && isRecord(value.__openclaw)
-    && rawKey && /^\d{13}_[a-z0-9]{1,8}:user$/.test(rawKey)
-    ? rawKey.slice(0, -5) : rawKey;
+    ? sendIdentityOfRow(rawKey) ?? rawKey : rawKey;
   const id = readNonEmptyString(value.id)
     || readNonEmptyString(value.messageId)
     || (isRecord(value.__openclaw) ? readNonEmptyString(value.__openclaw.id) : undefined)
@@ -224,7 +232,7 @@ export function preserveOpenClawCliHistorySegments(
       || (Array.isArray(content) && content.every(block => isRecord(block) && block.type === 'text'));
     if (original?.role !== 'user' || echo?.role !== 'user'
       || !isRecord(previous.__openclaw) || previous.__openclaw.importedFrom
-      || !original.idempotencyKey || !/^\d{13}_[a-z0-9]{1,8}$/.test(original.idempotencyKey)
+      || !original.idempotencyKey || !SEND_IDENTITY.test(original.idempotencyKey)
       || meta.importedFrom !== 'claude-cli' || !readNonEmptyString(meta.cliSessionId)
       || !(readNonEmptyString(value.id) || readNonEmptyString(meta.id))
       || echo.idempotencyKey || !textOnly(previous.content) || !textOnly(value.content)
@@ -317,9 +325,10 @@ export function mergeGatewayHistory(
     });
   }
   if (options?.openclawUserEchoes) {
-    cachedMessages = cachedMessages.map((message) => message.role === 'user'
-      && message.idempotencyKey && /^\d{13}_[a-z0-9]{1,8}:user$/.test(message.idempotencyKey)
-      ? { ...message, idempotencyKey: message.idempotencyKey.slice(0, -5) } : message);
+    cachedMessages = cachedMessages.map((message) => {
+      const identity = message.role === 'user' ? sendIdentityOfRow(message.idempotencyKey) : undefined;
+      return identity ? { ...message, idempotencyKey: identity } : message;
+    });
   }
   const unique = (messages: ChatMessage[]) => {
     const seen = new Set<string>();

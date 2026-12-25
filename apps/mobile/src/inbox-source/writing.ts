@@ -32,6 +32,7 @@ export interface WritingDeps extends Pick<SendDeps, 'agentName' | 'backend' | 'c
   live: LiveRuns;
   conversations: () => Conversations;
   failed: (session: string, why: Say) => void;
+  moved: () => void;
   emit: (event: SourceEvent) => void;
 }
 

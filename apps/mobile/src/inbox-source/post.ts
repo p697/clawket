@@ -154,7 +154,7 @@ export class Post {
   }
 
   /** Without a pause up to the request: the route it is decided by is the one of the moment it goes out. */
-  private async put(loan: Loan, key: string, letter: Letter, images: readonly PendingImage[], { start, way }: Order): Promise<Posted | undefined> {
+  private async put(loan: Loan, key: string, letter: Letter, images: readonly PendingImage[], { errand, start, way }: Order): Promise<Posted | undefined> {
     const { accepted, messages, now, rows, taken } = this.deps;
     const row = this.row(key);
     const { session } = row;
@@ -173,7 +173,8 @@ export class Post {
       const posted = await flight;
       if ('to' in posted && posted.to !== 'unsure') {
         accepted.add(session, { ...entry, to: posted.to, ...(runId ? { runId } : {}) });
-        this.markRead(row, entry.at);
+        // Whoever answers has read what is there. A message that waited goes also when nobody looks.
+        if (errand === 'command') this.markRead(row, entry.at);
       }
       this.deps.posted(session, letter, posted);
       if ('runId' in posted) taken.accepted(session, posted.runId);
@@ -259,7 +260,6 @@ export class Post {
     return 'denied' in outcome ? refuse(outcome.denied) : outcome;
   }
 
-  /** Whoever answers has read what is there. */
   private markRead(row: Row, at: number): void {
     const { connectionId, coordinator } = this.deps;
     const { descriptor, session } = row;

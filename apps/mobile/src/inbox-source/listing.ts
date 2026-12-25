@@ -21,8 +21,6 @@ export interface ListingDeps {
   capabilities: () => Capabilities;
   access: () => Access;
   may: (capabilities: Capabilities) => readonly ItemAction[];
-  /** Runs the connection knows of, by the conversation that shows them. */
-  running: () => Iterable<string>;
   asks: Asks;
   live: LiveRuns;
   changed: () => void;
@@ -58,7 +56,7 @@ export class Listing {
 
   /** `current`: as the computer has them. Otherwise saved ones, which only name conversations. */
   read(current: boolean): Map<string, Item> {
-    const { access, asks, capabilities: readCapabilities, connection, group, live, may, running, source } = this.deps;
+    const { access, asks, capabilities: readCapabilities, connection, group, live, may, source } = this.deps;
     const capabilities = readCapabilities();
     const { ended, failed, saidAt, verdicts } = this.outcomes;
     const since = this.since ?? 0;
@@ -79,7 +77,7 @@ export class Listing {
       since,
       access: access(),
       asks: asks.byRow(),
-      runs: new Map([...running(), ...live.sessions()].map((session): [string, Text | undefined] => [session, live.doing(session)])),
+      runs: new Map([...live.sessions()].map((session): [string, Text | undefined] => [session, live.doing(session)])),
       ended,
       failed,
       verdicts,

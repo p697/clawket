@@ -9,6 +9,7 @@ describe('send refusals', () => {
     ['This conversation is controlled by another Codex process. Continue there or release it before trying again.', 'send_in_use'],
     ['This conversation is still open in Claude. Close that conversation on your computer, then try again.', 'send_in_use'],
     ['A native task may still be running. Continue it on your computer.', 'send_task_running'],
+    ['Model is busy', 'send_task_running'],
     ['Claude Code did not start in this folder. If your Mac is asking whether it may access the folder, allow it on the computer, then send again.', 'send_folder_access'],
     ['Claude Code could not initialize. Check native authentication and configuration.', 'send_agent_start'],
     ['The previous speed setting cannot be verified safely. Open this conversation on your computer before continuing.', 'send_settings_unconfirmed'],

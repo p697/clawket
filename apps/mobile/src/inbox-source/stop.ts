@@ -28,6 +28,8 @@ export interface StopDeps {
   runner: QueueRunner;
   taken: Taken;
   told: (session: string, history: SessionHistory) => void;
+  /** A conversation is free that did not look so. */
+  moved: () => void;
   report: SendReport;
 }
 
@@ -52,7 +54,11 @@ export class Stop {
       const runId = this.runOf(key) ?? refuse(JUST_FINISHED);
       const stopping = loan.adapter.cancel(rows.scopeOf(post.row(key)).key, runId || undefined);
       loan.written();
-      await stopping.catch((error: unknown) => refuse(whyRunRefused(error, names) ?? UNCERTAIN));
+      await stopping.catch((error: unknown) => {
+        const why = whyRunRefused(error, names) ?? UNCERTAIN;
+        if (why === JUST_FINISHED) this.over(session, runId);
+        return refuse(why);
+      });
       return runId;
     }, { errand: 'urgent' });
     this.lookAgain(session, stopped);
@@ -62,6 +68,15 @@ export class Stop {
   clear(): void {
     this.timers.forEach(clearTimeout);
     this.timers.clear();
+  }
+
+  /** The computer knows of no such run any more, so its end got lost. */
+  private over(session: string, runId: string): void {
+    const { live, moved, taken } = this.deps;
+    if (runId) live.end(session, runId);
+    else live.idle(session);
+    taken.over(session, runId);
+    moved();
   }
 
   /** Empty while the run is known without a name. */

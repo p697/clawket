@@ -17,6 +17,12 @@ beforeEach(async () => {
 });
 afterEach(() => jest.useRealTimers());
 
+/** What the Bridge answers to a stop when it knows of no such run. */
+const GONE: Partial<Record<BackendKind, string>> = {
+  'claude-code': 'Claude run is no longer active',
+  'deepseek-harness': 'DeepSeek Harness is no longer working on this conversation',
+};
+
 describe('a stop', () => {
   it('reaches the run of a message whose answer is not in yet', async () => {
     const { computer, done, key, queue, send, source } = await writing('codex');
@@ -82,9 +88,97 @@ describe('a stop', () => {
       expect((await conv()).live?.runId).toBe('run-1');
     } else {
       expect(computer.reads[reads]).toMatchObject({ limit: 12, inUse: true });
-      // The list may say for a while that something runs. This run is over.
-      expect((await conv()).live?.runId).toBe('');
+      // Its end was never told, and the conversation is free all the same.
+      expect(await conv()).toMatchObject({ route: { how: 'send' } });
+      expect((await conv()).live).toBeUndefined();
+      expect(await send(2)).toEqual({ to: 'sent' });
+      expect(computer.prompts.map(({ nonce: id }) => id)).toEqual([nonce(1), nonce(2)]);
     }
+    await done();
+  });
+
+  it.each<BackendKind>(['claude-code', 'deepseek-harness'])('that finds no run frees the conversation of it: %s', async (backend) => {
+    const { begins, computer, conv, done, key, queue, send, source, wait } = await writing(backend);
+    await send(1);
+    await begins('run-1');
+    await send(2);
+    computer.activeRun = undefined;
+    const reads = computer.reads.length;
+    computer.next = [refusing(GONE[backend]!)];
+    expect(await why(source.ask('stop', { key }))).toEqual({ say: 'error.justFinished' });
+    expect((await conv()).route).toMatchObject({ how: 'send' });
+    expect(await send(3)).toEqual({ to: 'sent' });
+    await wait(60_000);
+    // What waited is held by the stop, and Claude is read once for the end of a run.
+    expect(computer.prompts.map(({ nonce: id }) => id)).toEqual([nonce(1), nonce(3)]);
+    expect((await queue()).map(({ id, state }) => [id, state])).toEqual([[nonce(2), 'held']]);
+    if (backend === 'claude-code') expect(computer.reads.length - reads).toBe(1);
+    await done();
+  });
+
+  it('that finds no run says nothing of another one', async () => {
+    const { begins, computer, conv, done, key, send, source } = await writing('claude-code');
+    await send(1);
+    await begins('run-1');
+    computer.next = [async () => {
+      await begins('run-2');
+      throw new Error(GONE['claude-code']);
+    }];
+    expect(await why(source.ask('stop', { key }))).toEqual({ say: 'error.justFinished' });
+    expect(await conv()).toMatchObject({ live: { runId: 'run-2' }, route: { how: 'wait' } });
+    expect(await send(2)).toEqual({ to: 'waiting' });
+    expect(computer.prompts).toHaveLength(1);
+    await done();
+  });
+});
+
+describe('a run whose end got lost', () => {
+  it.each<BackendKind>(['codex', 'openclaw', 'claude-code'])('is over once the history does not know it, and one waiting message goes: %s', async (backend) => {
+    const { begins, computer, conv, done, ends, key, list, queue, send, source, wait } = await writing(backend);
+    await send(1);
+    await begins('run-1');
+    expect(await send(2)).toEqual({ to: 'waiting' });
+    expect(await send(3)).toEqual({ to: 'waiting' });
+    await list({ hasActiveRun: false, updatedAt: 30 });
+    await wait(10_000);
+    expect((await conv()).route).not.toMatchObject({ how: 'send' });
+    expect(computer.prompts).toHaveLength(1);
+    computer.activeRun = undefined;
+    if (backend === 'claude-code') {
+      await wait(60_000);
+      // Nobody asks about Claude by a clock. The user opens the conversation again.
+      expect(computer.prompts).toHaveLength(1);
+      source.view(undefined);
+      source.view(key, 'user');
+      await wait(1_000);
+      expect((await conv()).route).toMatchObject({ how: 'send' });
+      expect((await queue()).map(({ state }) => state)).toEqual(['held', 'held']);
+      expect(computer.prompts).toHaveLength(1);
+    } else {
+      for (let n = 0; n < 20 && computer.prompts.length < 2; n += 1) await wait(1_000);
+      await begins('run-2');
+      await wait(60_000);
+      expect(computer.prompts.map(({ nonce: id }) => id)).toEqual([nonce(1), nonce(2)]);
+      await ends('run-2');
+      // The first run does not come back with the end of the second.
+      expect(computer.prompts.map(({ nonce: id }) => id)).toEqual([nonce(1), nonce(2), nonce(3)]);
+    }
+    await done();
+  });
+
+  it('goes on when it gives a sign after all', async () => {
+    const { begins, computer, conv, done, ends, say, send, wait } = await writing('hermes');
+    await send(1);
+    await begins('run-1');
+    computer.activeRun = undefined;
+    await wait(20_000);
+    expect((await conv()).route).toMatchObject({ how: 'send' });
+    computer.activeRun = { runId: 'run-1', text: 'Still' };
+    await say({ type: 'agent_message_chunk', sessionKey: MAIN, runId: 'run-1', text: 'Still' });
+    expect((await conv()).live?.runId).toBe('run-1');
+    expect(await send(2)).toEqual({ to: 'waiting' });
+    await ends('run-1');
+    expect(computer.prompts.map(({ nonce: id }) => id)).toEqual([nonce(1), nonce(2)]);
     await done();
   });
 });

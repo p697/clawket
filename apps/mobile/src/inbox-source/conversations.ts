@@ -166,7 +166,7 @@ export class Conversations {
     if (update.type === 'history_reconciled') {
       if (open) open.hear(update.history);
       else {
-        if (!update.history.hasActiveRun) live.end(session);
+        if (!update.history.hasActiveRun) live.idle(session);
         this.deps.heard(session, update.history.messages, update.history, Number.NEGATIVE_INFINITY);
       }
       return;
@@ -258,7 +258,10 @@ export class Conversations {
       now, live, inUse, generation,
       sparing: this.deps.backend === 'claude-code',
       told: (page, askedAt) => {
-        if (this.open?.session === row.session) this.deps.heard(row.session, this.open.transcript.messages, page, askedAt);
+        if (this.open?.session !== row.session) return;
+        // Whatever ended is in there, so it is not read once more for that.
+        if (!page.hasActiveRun) this.wasRunning = false;
+        this.deps.heard(row.session, this.open.transcript.messages, page, askedAt);
       },
       changed: this.tell,
     }, by);

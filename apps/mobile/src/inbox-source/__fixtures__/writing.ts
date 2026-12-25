@@ -113,8 +113,15 @@ export async function writing(backend: BackendKind, { isOpen = true, rows, setti
   const conv = () => source.ask('conv', { key });
   return {
     ...world, adapter, computer, conv, key, reports, send, say, source,
-    begins: (runId: string) => say({ type: 'run_started', sessionKey: MAIN, runId }),
-    ends: (runId: string, more: object = {}) => say({ type: 'run_finished', sessionKey: MAIN, runId, stopReason: 'end_turn', ...more } as SessionUpdate),
+    /** The history knows of it as well. */
+    begins: (runId: string) => {
+      computer.activeRun = { runId, text: '' };
+      return say({ type: 'run_started', sessionKey: MAIN, runId });
+    },
+    ends: (runId: string, more: object = {}) => {
+      computer.activeRun = undefined;
+      return say({ type: 'run_finished', sessionKey: MAIN, runId, stopReason: 'end_turn', ...more } as SessionUpdate);
+    },
     /** What waits, as the page sees it. */
     queue: async () => (await conv()).queued.map(({ held, nonce: id, state, text }) => ({ id, text, state, ...(held ? { held } : {}) })),
     /** The page goes on showing it. */
