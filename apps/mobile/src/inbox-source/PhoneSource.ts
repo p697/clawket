@@ -1,0 +1,408 @@
+import type { BackendKind, ConnectionDescriptor, SessionUpdate } from '@clawket/agent-protocol';
+import {
+  Refused,
+  type Access,
+  type Bytes,
+  type Command,
+  type DownWhy,
+  type Host,
+  type Params,
+  type Result,
+  type Source,
+  type SourceEvent,
+} from '@clawket/inbox';
+
+import { getMessageQueueStore } from '../chat/messageQueue';
+import type { ConnectionStanding, ObservedUpdate } from '../connection';
+import { CONNECTION_RECOVERY_GRACE_MS } from '../connection/recovery-window';
+import { Asks } from './asks';
+import { SavedConnection, type SourceCoordinator } from './connection';
+import { contain } from './contain';
+import { Conversations } from './conversations';
+import { actionsOf, hostOf, meOf } from './host';
+import { sourceIdOf } from './ids';
+import { ListFeed } from './list';
+import { Listing } from './listing';
+import { LiveRuns } from './live';
+import type { Judge } from './outcomes';
+import { Pace } from './pace';
+
+const LIST_EVERY_MS = 250;
+
+/** What is the same for every source and changes while they run. */
+export interface Around {
+  access: Access;
+  /** False only while the device itself says that it has no network. */
+  online: boolean;
+}
+
+export interface SourceDeps {
+  coordinator: SourceCoordinator;
+  around: () => Around;
+  now: () => number;
+  /** The conversation on screen is this connection's, or no longer. `user`: just opened, so it may connect. */
+  look: (on: boolean, by: 'user' | 'page') => void;
+  /** Reads the last reply of a conversation. Without it a finished conversation is only read or unread. */
+  judge?: Judge;
+}
+
+/** What a row shows of a run, which is less than the conversation does. */
+const LASTING = new Set<SessionUpdate['type']>([
+  'approval_requested', 'approval_resolved', 'history_reconciled', 'run_finished', 'run_started', 'tool_call', 'tool_call_update',
+]);
+
+type Handlers = { [C in Command]?: (params: Params<C>) => Promise<Result<C>> };
+
+/**
+ * One saved 3.x connection as an inbox. It opens no connection of its own: it draws what the coordinator
+ * keeps, whether the connection is in use or only watched.
+ */
+export class PhoneSource implements Source {
+  readonly kind = 'connection';
+  readonly id: string;
+
+  private readonly listeners = new Set<(event: SourceEvent) => void>();
+  private readonly agent: BackendKind;
+  private readonly connection: SavedConnection;
+  private readonly feed = new ListFeed();
+  private readonly asks: Asks;
+  private readonly live: LiveRuns;
+  private readonly listing: Listing;
+  private readonly conversations: Conversations;
+  private readonly pairRequests = new Set<string>();
+  private readonly pace: Pace;
+  private readonly handlers: Handlers = {
+    list: async ({ of, cursor }) => {
+      if (of !== 'older') throw new Refused({ say: 'error.unsupported' });
+      return { ...this.feed.older(cursor), asOf: this.asOf() };
+    },
+    conv: (params) => this.conversations.conv(params),
+  };
+
+  private fingerprint?: string;
+  private unobserve?: () => void;
+  private unqueue?: () => void;
+  private timer?: ReturnType<typeof setTimeout>;
+  private again?: ReturnType<typeof setTimeout>;
+  /** Of the socket the page has been told about. */
+  private generation: number | null = null;
+  /** The same, but coming back to the app does not end it. */
+  private shownOn: number | null = null;
+  /** Of the socket whose events are kept here. */
+  private heardOn: number | null = null;
+  private why?: DownWhy;
+  private downSince = 0;
+  /** Only the user can change that it is down. */
+  private blocked = false;
+  /** The page has rows to draw, current or saved. */
+  private greeted = false;
+  private host = '';
+  private inFront = true;
+  private last = 0;
+  /** Something a row comes from has changed since they were read. */
+  private stale = true;
+
+  constructor(connection: ConnectionDescriptor, private readonly deps: SourceDeps) {
+    this.id = sourceIdOf(connection.id);
+    this.agent = connection.backendKind;
+    const saved = this.connection = new SavedConnection(connection, deps.coordinator);
+    const { now } = deps;
+    const group = () => saved.group;
+    const capabilities = () => saved.capabilities;
+    const access = () => this.deps.around().access;
+    this.live = new LiveRuns(this.agent, now);
+    this.asks = new Asks({ reader: () => deps.coordinator.readerOf(saved.id), group, now, changed: () => this.asked() });
+    const shared = { source: this.id, now, group, capabilities, access, agentName: () => saved.agentName, asks: this.asks, live: this.live };
+    this.listing = new Listing({
+      ...shared,
+      connection,
+      judge: deps.judge,
+      may: (offered) => actionsOf(offered, this.commands()),
+      running: () => saved.running,
+      changed: () => this.touched(),
+    });
+    this.conversations = new Conversations({
+      ...shared,
+      connectionId: saved.id,
+      backend: this.agent,
+      asOf: () => this.asOf(),
+      up: () => this.generation !== null,
+      blocked: () => this.blocked,
+      rows: () => this.rows(),
+      inUse: () => saved.inUse,
+      generation: () => saved.generation,
+      look: deps.look,
+      emit: (event) => this.emit(event),
+    });
+    this.pace = new Pace(LIST_EVERY_MS, deps.now, () => contain(() => this.publish()));
+  }
+
+  on(event: (e: SourceEvent) => void): () => void {
+    this.listeners.add(event);
+    return () => this.listeners.delete(event);
+  }
+
+  start(): void {
+    if (this.unobserve) return;
+    this.unobserve = this.deps.coordinator.observe(this.connection.id, (event) => contain(() => this.observed(event)));
+    this.unqueue = getMessageQueueStore().subscribe(() => {
+      this.touched();
+      this.conversations.tell();
+    });
+    this.downSince = this.deps.now();
+    this.sync();
+    void this.load();
+  }
+
+  stop(): void {
+    this.unobserve?.();
+    this.unqueue?.();
+    this.unobserve = undefined;
+    this.pace.cancel();
+    this.conversations.stop();
+    this.asks.clear();
+    this.live.clear();
+    clearTimeout(this.timer);
+    clearTimeout(this.again);
+    this.generation = null;
+    this.why = undefined;
+    this.greeted = false;
+  }
+
+  front(on: boolean): void {
+    if (this.inFront === on) return;
+    this.inFront = on;
+    this.conversations.front(on);
+    if (!on || !this.unobserve) return;
+    // Nothing was sent meanwhile, and the sockets may have been closed: say everything again.
+    this.generation = null;
+    this.why = undefined;
+    this.downSince = this.deps.now();
+    this.sync();
+  }
+
+  /** `user`: the user has just opened it. A restored page and the repetitions leave `by` out and connect nothing. */
+  view(key?: string, by: 'user' | 'page' = 'page'): void {
+    contain(() => this.conversations.view(key, by));
+  }
+
+  async ask<C extends Command>(name: C, params: Params<C>): Promise<Result<C>> {
+    const handler = this.handlers[name];
+    if (!handler) throw new Refused({ say: 'error.unsupported' });
+    return handler(params);
+  }
+
+  async bytes(): Promise<Bytes> {
+    throw new Refused({ say: 'file.other' });
+  }
+
+  /** Looks at the connection again. Called after every change of the registry, a socket or the surroundings. */
+  sync(): void {
+    if (this.unobserve && this.inFront) contain(() => this.look());
+  }
+
+  private look(): void {
+    const { coordinator } = this.deps;
+    const { id } = this.connection;
+    this.stale = true;
+    const standing = coordinator.standingOf(id);
+    const { generation, group } = this.connection;
+    if (group) void this.listing.loadPins(group);
+    // While a connection moves between in use and watched its socket stays, and so do its rows.
+    if (standing === 'open' && generation !== null && (this.connection.listed || generation === this.generation)) {
+      if (generation === this.generation) {
+        this.asks.follow();
+        this.conversations.follow();
+        this.pace.ask();
+      } else if (this.listing.since !== undefined) this.rise(generation);
+      return;
+    }
+    this.fall(standing, generation);
+  }
+
+  private rise(generation: number): void {
+    clearTimeout(this.timer);
+    const gap = generation !== this.shownOn;
+    this.generation = this.shownOn = generation;
+    this.why = undefined;
+    this.hear(generation);
+    // Nobody knows what waits now. The lists say it again.
+    if (gap) this.asks.connected();
+    this.stale = true;
+    const { transportKind } = this.connection.descriptor;
+    this.emit({ t: 'up', way: transportKind === 'relay' || transportKind === 'cloudflare' ? 'far' : 'near' });
+    this.greet(true);
+    this.conversations.connected(gap);
+  }
+
+  private fall(standing: ConnectionStanding, generation: number | null): void {
+    const { now } = this.deps;
+    const blocked = standing !== 'open' && standing !== 'starting';
+    if (this.generation !== null || (this.blocked && !blocked)) this.downSince = now();
+    this.blocked = blocked;
+    this.generation = this.shownOn = null;
+    this.pairRequests.clear();
+    this.hear(null);
+    this.asks.clear();
+    const left = this.downSince + CONNECTION_RECOVERY_GRACE_MS - now();
+    const why = this.whyDown(standing, generation, left > 0);
+    clearTimeout(this.timer);
+    if (why === 'starting') this.timer = setTimeout(() => this.sync(), left);
+    // Saved rows first, so that the page has something to draw them from.
+    else if (!this.greeted && why !== 'removed') {
+      if (this.listing.since === undefined) return;
+      this.greet(false);
+    }
+    if (why !== this.why) {
+      this.why = why;
+      this.emit({ t: 'down', why });
+    }
+    if (this.greeted) this.pace.ask();
+  }
+
+  private whyDown(standing: ConnectionStanding, generation: number | null, early: boolean): DownWhy {
+    switch (standing) {
+      case 'removed':
+      case 'paused':
+        return standing;
+      case 'needs-user':
+        return 'needs-you';
+      case 'locked':
+        return 'unwatched';
+      default:
+    }
+    if (early) return 'starting';
+    if (this.connection.descriptor.bridgeOutdated) return 'old-computer';
+    if (!this.deps.around().online) return 'net';
+    return generation === null && standing === 'open' ? 'unwatched' : 'away';
+  }
+
+  private emit(event: SourceEvent): void {
+    // The page sleeps in the background. Only what may become a notification is told.
+    if (!this.inFront && event.t !== 'done' && event.t !== 'asks') return;
+    for (const listener of [...this.listeners]) listener(event);
+  }
+
+  private asOf(): number {
+    this.last = Math.max(this.last + 1, this.deps.now());
+    return this.last;
+  }
+
+  /** `now`: the rows are current. Otherwise they are saved ones, which only name conversations. */
+  private greet(now: boolean): void {
+    this.greeted = true;
+    this.stale = false;
+    this.pace.cancel();
+    const host = this.readHost();
+    this.host = JSON.stringify(host);
+    const window = this.feed.hello(this.listing.read(now));
+    this.emit({ t: 'hello', host, me: meOf(this.id), ...window, asOf: this.asOf() });
+  }
+
+  private publish(): void {
+    if (!this.greeted || !this.inFront) return;
+    const host = this.readHost();
+    const text = JSON.stringify(host);
+    if (text !== this.host) {
+      this.host = text;
+      this.emit({ t: 'host', host });
+    }
+    const current = this.generation !== null;
+    this.stale = false;
+    const { events, again } = this.feed.change(this.listing.read(current), {
+      asOf: () => this.asOf(),
+      archived: this.connection.archived,
+      complete: current && this.connection.listed,
+      cutAt: this.connection.cutAt,
+      now: this.deps.now(),
+    });
+    events.forEach((event) => this.emit(event));
+    clearTimeout(this.again);
+    if (again !== undefined) this.again = setTimeout(() => this.pace.ask(), again);
+  }
+
+  private readHost(): Host {
+    const { bridgeVersion, capabilities, descriptor, group } = this.connection;
+    return hostOf({
+      agent: this.agent,
+      name: descriptor.label,
+      down: this.generation === null ? this.why ?? 'starting' : undefined,
+      capabilities,
+      commands: this.commands(),
+      parity: false,
+      group,
+      // Without a list from its computer, now or saved, it is not known yet what it has.
+      ready: (group?.syncedAt ?? 0) > 0,
+      version: bridgeVersion,
+      fingerprint: this.fingerprint,
+      since: this.listing.since ?? 0,
+      pairRequests: this.pairRequests.size,
+    });
+  }
+
+  private commands(): Set<Command> {
+    return new Set(Object.keys(this.handlers) as Command[]);
+  }
+
+  /** The rows as they are at this moment. The page may hear of a change a little later. */
+  private rows(): Listing['table'] {
+    if (this.stale) {
+      this.stale = false;
+      this.listing.read(this.generation !== null);
+    }
+    return this.listing.table;
+  }
+
+  private touched(): void {
+    this.stale = true;
+    this.pace.ask();
+  }
+
+  private asked(): void {
+    this.touched();
+    contain(() => this.conversations.follow());
+  }
+
+  /** What still runs over a new socket nobody knows, until something is heard of it or the history says so. */
+  private hear(generation: number | null): void {
+    if (generation === this.heardOn) return;
+    this.heardOn = generation;
+    this.live.clear();
+  }
+
+  private observed({ generation, update }: ObservedUpdate): void {
+    this.hear(generation);
+    if (update.type === 'approval_requested' && update.approval.kind === 'pair') this.pairRequests.add(update.approval.id);
+    else if (update.type === 'approval_resolved') this.pairRequests.delete(update.approvalId);
+    if (!this.asks.observe(update) && 'sessionKey' in update && update.sessionKey) {
+      this.said(this.connection.rowKey(update.sessionKey), update);
+    }
+    if (LASTING.has(update.type) || update.type === 'error') this.touched();
+  }
+
+  private said(session: string, update: SessionUpdate): void {
+    if (update.type === 'error') {
+      // No end: a Bridge says so also while the run goes on. Where it ends the run, `run_finished` follows.
+      this.listing.troubled(session, update);
+      return;
+    }
+    if (update.type === 'run_finished' && this.live.isOver(session, update.runId)) return;
+    const streamed = this.live.textOf(session);
+    if (update.type === 'run_started') this.listing.started(session);
+    const verdict = update.type === 'run_finished' ? this.listing.finished(session, update, streamed) : undefined;
+    this.stale ||= LASTING.has(update.type);
+    this.conversations.observe(session, update);
+    if (LASTING.has(update.type)) this.conversations.follow();
+    if (verdict) this.conversations.done(session, verdict.state, verdict.line);
+  }
+
+  private async load(): Promise<void> {
+    const [fingerprint] = await Promise.all([
+      this.deps.coordinator.fingerprintOf(this.connection.id).catch(() => undefined),
+      this.listing.load(),
+    ]);
+    this.fingerprint = fingerprint;
+    this.sync();
+    await this.listing.remember();
+  }
+}
