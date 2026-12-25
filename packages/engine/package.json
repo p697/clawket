@@ -1,6 +1,6 @@
 {
   "name": "@clawket/engine",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "commonjs",
   "license": "AGPL-3.0-only",
@@ -19,6 +19,7 @@
     "@clawket/bridge-runtime": "file:../bridge-runtime",
     "@clawket/inbox": "file:../inbox",
     "@clawket/link": "file:../link",
+    "https-proxy-agent": "^7.0.6",
     "ws": "8.23.2"
   },
   "devDependencies": {
