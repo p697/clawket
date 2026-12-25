@@ -8,7 +8,7 @@ Desktop and Web share the existing typecheck and remaining-tests jobs. The latte
 
 ## Import boundaries
 
-`npm run check:boundaries` (part of `check:static`) holds every workspace to one table of allowed imports, `BOUNDARIES` in `scripts/ci/import-boundaries.mjs`, the enforced form of the Parts table in `docs/4.0/unified-architecture.md`. Change both in the same pull request. It reads the imports of every source file git knows, tests included, and prints the number of files, workspaces and crossing imports. The Swift folders are outside it. It fails on a workspace without a row, a row without source files, a file that does not parse, and an exception nothing uses. It cannot see paths a build script passes as strings, such as the bundler entry points in `apps/desktop/build.mjs`.
+`npm run check:boundaries` (part of `check:static`) holds every workspace to one table of allowed imports, `BOUNDARIES` in `scripts/ci/import-boundaries.mjs`. That table is the source: a document that repeats a row changes in the same pull request. The check reads the imports of every source file git knows, tests included, and prints the number of files, workspaces and crossing imports. The Swift folders are outside it. It fails on a workspace without a row, a row without source files, a file that does not parse, and an exception nothing uses. It cannot see paths a build script passes as strings, such as the bundler entry points in `apps/desktop/build.mjs`.
 
 ## Adding a workspace
 
@@ -22,11 +22,20 @@ For every package:
 
 | Workspace | Also in the pull request that creates it |
 |---|---|
-| `packages/inbox` | Nothing more. The desktop selector already covers it. |
-| `packages/link` | Exact-value, path-bound entries in `.gitleaks.toml` for its published test keys and vectors. The scan reads all history, so deleting a value committed by mistake does not clear it. |
+| `packages/inbox` | The phone wiring below. |
+| `packages/link` | The phone wiring below, with `@noble/*` in Jest. Exact-value, path-bound entries in `.gitleaks.toml` for its published test keys and vectors. The scan reads all history, so deleting a value committed by mistake does not clear it. |
 | `packages/engine` | Its typecheck goes after `bridge:typecheck`, which builds Bridge Core and Runtime. The `desktop` matrix job gains steps for the engine and link tests. Once the CLI ships the engine, the same job packs the CLI and starts it on Windows and macOS; a separate job would not be required for merging. |
 | `packages/ui` | The `client` job below. Its wording, safety and CSS direction checks join `check:static`. |
 | `apps/link-worker` | Root scripts for local development, a dry run, Preview deploy and Production deploy. Both deploy scripts go through `scripts/relay/run-wrangler.mjs`, which runs `test:compat` first. Add the folder to `DESKTOP_PREFIXES` in `scripts/ci/desktop-changes.mjs` once the replay starts this Worker. |
+
+### Phone wiring
+
+`apps/mobile` has its own lockfile for builds that install inside that folder. CI installs from the root only, so it stays green when that lockfile misses a package. A package the phone imports is wired like `packages/agent-protocol`:
+
+1. A `file:../../packages/<name>` dependency in `apps/mobile/package.json`.
+2. Both `package-lock.json` and `apps/mobile/package-lock.json`, updated in the same commit.
+3. `scripts/setup-mobile-node-modules.mjs` links every dependency of `apps/mobile/package.json`. Its test gains a case for a workspace package.
+4. An npm dependency published only as ES modules, such as `@noble/*`, needs an entry in both `transform` and `transformIgnorePatterns` of `apps/mobile/jest.config.cjs`.
 
 ### The client job
 

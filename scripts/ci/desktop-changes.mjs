@@ -53,11 +53,13 @@ export function desktopJobMatrix(decision) {
   })) };
 }
 
-function changedPaths(base, head) {
+/** Every path the pull request touches, or null when git cannot say. A moved file counts at both ends. */
+export function changedPaths(base, head, cwd = REPOSITORY_ROOT) {
   if (!/^[0-9a-f]{40}$/.test(base ?? '') || !/^[0-9a-f]{40}$/.test(head ?? '')) return null;
   try {
-    return execFileSync('git', ['diff', '--name-only', `${base}...${head}`], { cwd: REPOSITORY_ROOT, encoding: 'utf8' })
-      .split('\n').filter(Boolean);
+    // By default git lists a rename at its new path only, and quotes a path outside ASCII.
+    return execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', `${base}...${head}`], { cwd, encoding: 'utf8' })
+      .split('\0').filter(Boolean);
   } catch {
     return null;
   }

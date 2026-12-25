@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** The given paths that the committed ignore files cover; the files need not exist. */
+/** The given paths that the committed ignore files cover, matching case as CI does; the files need not exist. */
 function ignored(paths) {
-  const result = spawnSync('git', ['-c', 'core.excludesFile=', 'check-ignore', '--no-index', '--stdin'], {
+  const result = spawnSync('git', ['-c', 'core.excludesFile=', '-c', 'core.ignoreCase=false', 'check-ignore', '--no-index', '--stdin'], {
     cwd: REPOSITORY_ROOT, input: paths.join('\n'), encoding: 'utf8',
   });
   assert.ok(result.status === 0 || result.status === 1, result.stderr);
@@ -23,6 +23,9 @@ test('signing files, server keys and local Worker configuration cannot be commit
     'apps/mobile/GoogleService-Info.plist',
     'apps/link-worker/fcm-service-account.json',
     'play_service_account.json',
+    'apps/link-worker/serviceAccount.json',
+    'apps/link-worker/serviceAccountKey.json',
+    'ServiceAccount-preview.json',
     'clawket-firebase-adminsdk-a1b2c-0123456789.json',
     'apps/link-worker/AuthKey_ABCDE12345.p8',
     'apps/link-worker/.dev.vars',

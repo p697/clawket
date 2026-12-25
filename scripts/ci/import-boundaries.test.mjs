@@ -36,7 +36,7 @@ const importing = (workspace, specifier) => failuresFor({ [`${workspace}/src/pro
 
 const ALLOWED = {
   'apps/bridge-cli': ['@clawket/bridge-core', '@clawket/bridge-runtime', '@clawket/engine', '@clawket/engine/client', '@clawket/link', '@clawket/link/invite'],
-  'apps/desktop': ['@clawket/agent-protocol', '@clawket/inbox', '@clawket/engine/client', '@clawket/ui/dist/ui.js', '../../mobile/src/web-access/channel'],
+  'apps/desktop': ['@clawket/agent-protocol', '@clawket/inbox', '@clawket/engine/client', '@clawket/link', '@clawket/ui/dist/ui.js', '../../mobile/src/web-access/channel'],
   'apps/link-worker': ['@clawket/link/limits'],
   'apps/mobile': [
     '@clawket/agent-protocol', '@clawket/inbox', '@clawket/link/invite', '@clawket/link/seal', '@clawket/link/fingerprint',
@@ -48,7 +48,7 @@ const ALLOWED = {
   'packages/agent-protocol': [],
   'packages/bridge-core': ['node:fs', 'tweetnacl'],
   'packages/bridge-runtime': ['@clawket/agent-protocol', '@clawket/bridge-core'],
-  'packages/engine': ['@clawket/inbox', '@clawket/link', '@clawket/bridge-runtime', '@clawket/bridge-core', '@clawket/agent-protocol', 'node:fs'],
+  'packages/engine': ['@clawket/inbox', '@clawket/link', '@clawket/bridge-runtime/engine', '@clawket/bridge-core', '@clawket/agent-protocol', 'node:fs'],
   'packages/inbox': ['@clawket/agent-protocol'],
   'packages/link': ['@noble/curves/ed25519'],
   'packages/relay-shared': [],
@@ -68,7 +68,7 @@ const REFUSED = {
   'packages/agent-protocol': ['@clawket/bridge-core', 'node:fs', 'react-native'],
   'packages/bridge-core': ['@clawket/bridge-runtime', '@clawket/agent-protocol'],
   'packages/bridge-runtime': ['clawket', '../../../apps/mobile/src/chat/turn-model', '@clawket/engine'],
-  'packages/engine': ['../../../apps/mobile/src/chat/turn-model', '../../../apps/bridge-cli/src/index', '@clawket/ui', '@clawket/shared'],
+  'packages/engine': ['../../../apps/mobile/src/chat/turn-model', '../../../apps/bridge-cli/src/index', '@clawket/bridge-runtime', '@clawket/ui', '@clawket/shared'],
   'packages/inbox': ['@clawket/link', '../../../apps/mobile/src/chat/turn-model', 'fs/promises', 'node:path', 'electron', 'expo-haptics', '@react-native-async-storage/async-storage'],
   'packages/link': ['@clawket/inbox', '@clawket/agent-protocol', '@clawket/bridge-core', 'ws', 'tweetnacl', 'node:crypto'],
   'packages/relay-shared': ['@clawket/agent-protocol'],

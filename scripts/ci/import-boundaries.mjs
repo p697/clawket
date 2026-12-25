@@ -19,7 +19,7 @@ const ENGINE_ENTRIES = ['index', 'client'];
 const BUILD_OUTPUT = ['dist'];
 
 /**
- * The enforced form of the Parts table in docs/4.0/unified-architecture.md; change both together.
+ * The source of truth for which workspace may import which. A document that repeats a row follows it.
  *
  * `may`: the workspaces a row imports, each with ANY or a list of modules. A module is named as
  * the package exports it: `packages/link/src/seal.ts` and `@clawket/link/seal` are both `seal`.
@@ -42,6 +42,7 @@ export const BOUNDARIES = {
       'packages/agent-protocol': ANY,
       'packages/engine': ENGINE_ENTRIES,
       'packages/inbox': ANY,
+      'packages/link': ANY,
       'packages/ui': BUILD_OUTPUT,
     },
   },
@@ -66,7 +67,7 @@ export const BOUNDARIES = {
     may: {
       'packages/agent-protocol': ANY,
       'packages/bridge-core': ANY,
-      'packages/bridge-runtime': ANY,
+      'packages/bridge-runtime': ['engine'],
       'packages/inbox': ANY,
       'packages/link': ANY,
     },
