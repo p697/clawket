@@ -1,6 +1,5 @@
-import { formatElapsedClock, formatElapsedLabel, stepCountLabel, type Translate } from '../../chat/turn-model';
+import { formatElapsedClock, formatElapsedLabel, stepCountLabel, unwrapShellCommand, type Translate } from '@clawket/inbox';
 import type { UiMessage } from '../../types/chat';
-import { unwrapShellCommand } from '../../utils/tool-display';
 import { liveTurnMessages, type TurnWork } from './turn-work';
 import type { RunWorkIdentity } from '../../chat/turnIdentity';
 

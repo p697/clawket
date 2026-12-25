@@ -1,5 +1,5 @@
 import type { UiMessage } from '../../types/chat';
-import { formatReceipt } from '../../chat/turn-model';
+import { formatReceipt } from '@clawket/inbox';
 import {
   collectLiveTurnWork,
   collectTurnWorkAround,

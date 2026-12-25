@@ -12,7 +12,7 @@ import {
   type TurnRow,
   type TurnShape,
   type TurnStep,
-} from '../../chat/turn-model';
+} from '@clawket/inbox';
 import type { UiMessage } from '../../types/chat';
 
 /**

@@ -36,7 +36,7 @@ import {
   type Step,
   type Turn,
 } from './work';
-import { failedPhrase, formatElapsedLabel, stepCountLabel } from '../../mobile/src/chat/turn-model';
+import { failedPhrase, formatElapsedLabel, stepCountLabel } from '@clawket/inbox';
 import { t } from './copy';
 
 const ICON: Record<Kind, typeof Terminal> = {

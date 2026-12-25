@@ -2,7 +2,7 @@ import i18next from 'i18next';
 import { normalizeAttachmentMimeType } from '@clawket/agent-protocol';
 import type { UiFileAttachment, UiMessage } from '../types/chat';
 import { SessionInfo } from '../types';
-import { stripAppDirectives } from './app-directives';
+import { stripAppDirectives } from '@clawket/inbox';
 import { formatMessageText, isSilentReplyPrefixText, isSilentReplyText } from './message-display';
 
 export {

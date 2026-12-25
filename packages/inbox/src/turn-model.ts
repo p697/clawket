@@ -1,4 +1,4 @@
-import { stripAppDirectives } from '../utils/app-directives';
+import { stripAppDirectives } from './app-directives';
 import {
   isQuestionTool,
   resolveToolDetail,
@@ -6,7 +6,8 @@ import {
   toolCategory,
   unwrapShellCommand,
   unwrapToolCall,
-} from '../utils/tool-display';
+} from './tool-display';
+import type { SystemEvent, TurnKind } from './types';
 
 /*
  * One turn of Agent work, as every client reads it (root AGENTS.md,
@@ -20,22 +21,6 @@ import {
  * Rows are oldest-first. Each client maps its own messages to `TurnRow` and
  * maps the returned row indices back.
  */
-
-export type TurnKind =
-  | 'command'
-  | 'read'
-  | 'edit'
-  | 'search'
-  | 'web'
-  | 'browser'
-  | 'memory'
-  | 'schedule'
-  | 'message'
-  | 'plan'
-  | 'agent'
-  | 'mcp'
-  | 'question'
-  | 'other';
 
 export type TurnToolStatus = 'running' | 'success' | 'error' | 'unknown';
 
@@ -93,9 +78,6 @@ export type TurnStep = Readonly<{
   /** Files a read or edit touched; repeated calls on one file count once. */
   files: ReadonlyArray<string>;
 }>;
-
-/** What a system-written prompt was about. */
-export type SystemEvent = 'gateway-restart' | 'system';
 
 export type TurnEntry =
   | Readonly<{ type: 'prompt'; row: number }>

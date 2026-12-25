@@ -12,11 +12,10 @@ import type {
 import type { ConnectionState as LegacyConnectionState } from '../../types';
 import type { UiMessage } from '../../types/chat';
 import { renderKeyOf, type FoldedTurns, type TurnReceipt } from '../../components/chat/turn-work';
-import { toolCategory, unwrapToolCall } from '../../utils/tool-display';
+import { formatThreadTimestamp, localDayNumber, THREAD_TIME_GAP_MS, toolCategory, unwrapToolCall } from '@clawket/inbox';
 import { estimateTextWidth, truncateToEstimatedWidth } from '../../utils/text-width';
 import { resolveCronRunSessionKey } from '../../connection/adapters/cron-run-content';
 import { isSystemOwnedCronJob } from '../AgentSettings/cron-model';
-import { formatThreadTimestamp, localDayNumber, THREAD_TIME_GAP_MS } from './timestamps';
 
 export type ThreadContentState =
   | Readonly<{ kind: 'loading' }>

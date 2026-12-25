@@ -13,7 +13,7 @@ import {
   type TurnRow,
   type TurnShape,
   type TurnStep,
-} from '../../mobile/src/chat/turn-model';
+} from '@clawket/inbox';
 import { t } from './copy';
 
 /*
