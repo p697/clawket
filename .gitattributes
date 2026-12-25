@@ -1,0 +1,2 @@
+# Every task adds an entry at the top. A local merge keeps both.
+docs/3.0/PROGRESS.md merge=union

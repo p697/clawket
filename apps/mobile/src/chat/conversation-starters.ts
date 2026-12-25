@@ -1,4 +1,4 @@
-import type { Translate } from './turn-model';
+import type { Translate } from '@clawket/inbox';
 
 /** Invite the first message only when this conversation takes it directly. */
 export function emptyConversationNotice(t: Translate, canWrite: boolean, queueOnly: boolean): string | null {

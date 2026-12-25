@@ -1,4 +1,4 @@
-import type { Translate } from './turn-model';
+import type { Translate } from '@clawket/inbox';
 
 /** Shared labels distinguish writing a draft from submitting it. */
 export function draftCopy(t: Translate) {

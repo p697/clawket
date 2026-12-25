@@ -1,5 +1,5 @@
 import type { RecipientLabel } from './recipientLabels';
-import type { Translate } from './turn-model';
+import type { Translate } from '@clawket/inbox';
 import { formatPreviewLine } from '../utils/message-display';
 import { splitGraphemes } from '../utils/text-width';
 import { MAX_CHAT_QUERY_LENGTH } from './text-matches';

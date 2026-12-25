@@ -366,9 +366,12 @@ export async function pending(host: Host, d: Device, sessionKey: string) {
     partial = true;
     return [];
   };
-  const questions: AgentQuestion[] = caps.agentQuestions ? await list('questions.list') : [];
+  // These calls belong to the Bridge. An OpenClaw Gateway names its own, which only the phone speaks.
+  const bridge = d.backend !== 'openclaw';
+  const questions: AgentQuestion[] =
+    caps.agentQuestions && bridge ? await list('questions.list') : [];
   const approvals: Approval[] =
-    caps.execApproval && d.backend !== 'openclaw'
+    caps.execApproval && bridge
       ? (await list(approvalMethod(d) + 'list'))
           .filter((x) => !x.sessionKey || x.sessionKey === sessionKey)
           .map((x) => x.approval ?? x)
