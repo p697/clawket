@@ -2378,7 +2378,8 @@ export function useChatController({
         return;
       }
       case "run_finished": {
-        if (recoveredActiveSessionRef.current === update.sessionKey) recoveredActiveSessionRef.current = null;
+        const recovered = recoveredActiveSessionRef.current === update.sessionKey;
+        if (recovered) recoveredActiveSessionRef.current = null;
         markRunSignal();
         const finishedIdentity = sessionRunStateRef.current.get(update.sessionKey)?.runId === update.runId
           ? sessionRunStateRef.current.get(update.sessionKey) : undefined;
@@ -2393,6 +2394,11 @@ export function useChatController({
           activeRunId !== update.runId
           && !adoptPendingRunId(update.sessionKey, update.runId)
         ) {
+          // History can call a conversation active without naming the run, so this may be its end.
+          if (recovered && !activeRunId) {
+            clearActiveRunState(update.sessionKey, "recovered-run-finished");
+            schedulePostStreamHistoryRefresh();
+          }
           return;
         }
         if (update.unappliedInput?.trim()) {
@@ -2494,6 +2500,11 @@ export function useChatController({
         }
         return;
       }
+      case "agent_message":
+        if (!matchesCurrentSession(update.sessionKey) || !update.message) return;
+        history.setMessages((previous) => appendUniqueMessage(previous, update.message!));
+        schedulePostStreamHistoryRefresh();
+        return;
       case "compaction":
         if (!matchesCurrentSession(update.sessionKey)) return;
         if (compactionTimerRef.current) clearTimeout(compactionTimerRef.current);

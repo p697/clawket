@@ -186,6 +186,8 @@ describe('heartbeats', () => {
   const chat = (payload: object): [string, unknown] => ['chat', { ...run, ...payload }];
   const start = agent('lifecycle', { phase: 'start', startedAt: 900 });
   const end = agent('lifecycle', { phase: 'end' });
+  const activity = { event: 'heartbeatActivity', payload: run };
+  const finished = [{ event: 'heartbeatFinished', payload: run }, { event: 'sessionsChanged', payload: {} }];
 
   it.each([
     ['a silent final', { state: 'final' }],
@@ -202,34 +204,40 @@ describe('heartbeats', () => {
       chat({ state: 'delta', message: { role: 'assistant', content: [{ type: 'text', text: 'All quiet' }] } }),
       end,
       chat(terminal),
-    )).toEqual([{ event: 'sessionsChanged', payload: {} }]);
+    )).toEqual([activity, activity, activity, activity, activity, ...finished]);
   });
 
   it('delivers what a heartbeat has to say', () => {
-    const message = { role: 'assistant', content: [{ type: 'text', text: 'The disk is almost full.' }] };
-    expect(replay(start, end, chat({ state: 'final', message })).map(({ event }) => event))
-      .toEqual(expect.arrayContaining(['chatFinal', 'sessionsChanged']));
-    expect(replay(start, end, chat({ state: 'final', message })).map(({ event }) => event)).not.toContain('chatRunStart');
-    expect(replay(start, end, chat({ state: 'final', message: { role: 'assistant', content: [{ type: 'image' }] } }))
-      .map(({ event }) => event)).toContain('chatFinal');
+    for (const message of [
+      { role: 'assistant', content: [{ type: 'text', text: 'The disk is almost full.' }] },
+      { role: 'assistant', content: [{ type: 'image' }] },
+    ]) {
+      expect(replay(start, end, chat({ state: 'final', message }))).toEqual([
+        activity, activity, { event: 'heartbeatFinished', payload: { ...run, message } }, finished[1],
+      ]);
+      expect(replay(start, end, chat({ state: 'aborted', message }))).toEqual([activity, activity, ...finished]);
+    }
   });
 
   it('still asks for an approval or an answer raised during one', () => {
     const exec = { id: 'approval-1', request: { command: 'df -h', runId: run.runId, sessionKey: run.sessionKey }, createdAtMs: 1, expiresAtMs: 2 };
     const question = { id: 'question-1', questions: [], runId: run.runId, status: 'pending' };
     expect(replay(start, ['exec.approval.requested', exec], ['question.requested', question], end, chat({ state: 'final' }))).toEqual([
+      activity,
       { event: 'execApprovalRequested', payload: exec },
       { event: 'questionRequested', payload: { record: question } },
-      { event: 'sessionsChanged', payload: {} },
+      activity,
+      ...finished,
     ]);
   });
 
   it('leaves other runs alone, and a later run that takes the same ID', () => {
     const other = { sessionKey: run.sessionKey, runId: 'run-1', stream: 'lifecycle', data: { phase: 'start', startedAt: 900 } };
-    expect(replay(start, ['agent', other])).toEqual([expect.objectContaining({ event: 'chatRunStart' })]);
-    expect(replay(start, ['agent', { ...other, isHeartbeat: false }])).toEqual([expect.objectContaining({ event: 'chatRunStart' })]);
+    expect(replay(start, ['agent', other])).toEqual([activity, expect.objectContaining({ event: 'chatRunStart' })]);
+    expect(replay(start, ['agent', { ...other, isHeartbeat: false }])).toEqual([activity, expect.objectContaining({ event: 'chatRunStart' })]);
     expect(replay(start, chat({ state: 'final' }), chat({ state: 'aborted' }))).toEqual([
-      { event: 'sessionsChanged', payload: {} },
+      activity,
+      ...finished,
       expect.objectContaining({ event: 'chatAborted' }),
       { event: 'sessionsChanged', payload: {} },
     ]);

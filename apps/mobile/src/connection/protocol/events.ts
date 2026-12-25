@@ -142,12 +142,11 @@ function routeChatEvent(
   if (heartbeatRuns.has(runId)) {
     if (payload.state === 'delta') return {};
     heartbeatRuns.delete(runId);
-    // Only a heartbeat that has something to say reaches the conversation. The
-    // list still reads again, because the run may have changed its rows.
-    if (payload.state !== 'final' || !hasVisibleReply(message)) {
-      emit('sessionsChanged', {});
-      return { terminalSessionChange: true };
-    }
+    // What it has to say reaches the conversation, but never as the end of a run.
+    const says = payload.state !== 'aborted' && hasVisibleReply(message);
+    emit('heartbeatFinished', { runId, sessionKey, ...(says ? { message } : {}) });
+    emit('sessionsChanged', {});
+    return { terminalSessionChange: true };
   }
   if (payload.state === 'delta') {
     const text = extractText(message);
@@ -201,12 +200,13 @@ function routeAgentEvent(
   if (!payload) return {};
   const runId = readString(payload.runId);
   if (!runId) return {};
+  const sessionKey = readString(payload.sessionKey);
   if (payload.isHeartbeat === true) {
     heartbeatRuns.add(runId);
     if (heartbeatRuns.size > MAX_HEARTBEAT_RUNS) heartbeatRuns.delete(heartbeatRuns.values().next().value!);
+    emit('heartbeatActivity', { runId, sessionKey });
     return {};
   }
-  const sessionKey = readString(payload.sessionKey);
   if (payload.stream === 'compaction') {
     const phase = payload.data?.phase;
     if (phase === 'start' || phase === 'end') {

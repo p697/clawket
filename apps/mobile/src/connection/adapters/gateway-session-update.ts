@@ -1,8 +1,17 @@
 import { extractHistoryAttachments } from './gateway-attachments';
-import type { AdapterErrorCode, SessionUpdate, Usage } from '@clawket/agent-protocol';
+import type { AdapterErrorCode, FinalMessage, SessionUpdate, Usage } from '@clawket/agent-protocol';
+
+type GatewayFinalMessage = {
+  role?: string;
+  content?: string | Array<{ type: string; text?: string; artifactDisplayText?: string }>;
+  provider?: string;
+  model?: string;
+};
 
 export type GatewayAdapterEvent =
   | { type: 'chatRunStart'; payload: { runId: string; sessionKey?: string } }
+  | { type: 'heartbeatActivity'; payload: { runId: string; sessionKey?: string } }
+  | { type: 'heartbeatFinished'; payload: { runId: string; sessionKey: string; message?: GatewayFinalMessage } }
   | { type: 'chatDelta'; payload: { runId: string; sessionKey?: string; text: string } }
   | { type: 'chatCommentary'; payload: { runId: string; sessionKey?: string; itemId: string; text: string } }
   | {
@@ -24,12 +33,7 @@ export type GatewayAdapterEvent =
         unappliedInput?: string;
         runId: string;
         sessionKey?: string;
-        message?: {
-          role?: string;
-          content?: string | Array<{ type: string; text?: string; artifactDisplayText?: string }>;
-          provider?: string;
-          model?: string;
-        };
+        message?: GatewayFinalMessage;
         usage?: Usage;
       };
     }
@@ -122,27 +126,22 @@ export function mapGatewayAdapterEvent(
         status: event.payload.status,
         rawOutput: event.payload.output,
       }];
-    case 'chatFinal': {
-      const text = extractGatewayMessageText(event.payload.message?.content);
-      const attachments = extractHistoryAttachments(event.payload.message?.content);
+    case 'heartbeatActivity':
+      return [];
+    case 'heartbeatFinished':
+      return event.payload.message
+        ? [{ type: 'agent_message', sessionKey, messageId: event.payload.runId, message: mapFinalMessage(event.payload.message) }]
+        : [];
+    case 'chatFinal':
       return [{
         type: 'run_finished',
         sessionKey,
         runId: event.payload.runId,
         stopReason: 'end_turn',
         ...(event.payload.unappliedInput ? { unappliedInput: event.payload.unappliedInput } : {}),
-        message: event.payload.message
-          ? {
-              role: 'assistant',
-              content: text,
-              ...(attachments.length ? { attachments } : {}),
-              provider: event.payload.message.provider,
-              model: event.payload.message.model,
-            }
-          : undefined,
+        message: event.payload.message ? mapFinalMessage(event.payload.message) : undefined,
         usage: event.payload.usage,
       }];
-    }
     case 'chatAborted':
       return [{
         type: 'run_finished',
@@ -231,6 +230,17 @@ export function mapGatewayAdapterEvent(
         message: event.payload.message,
       }];
   }
+}
+
+function mapFinalMessage(message: GatewayFinalMessage): FinalMessage {
+  const attachments = extractHistoryAttachments(message.content);
+  return {
+    role: 'assistant',
+    content: extractGatewayMessageText(message.content),
+    ...(attachments.length ? { attachments } : {}),
+    provider: message.provider,
+    model: message.model,
+  };
 }
 
 export function mapGatewayErrorCode(code: string): AdapterErrorCode {

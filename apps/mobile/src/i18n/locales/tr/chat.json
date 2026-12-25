@@ -392,6 +392,7 @@
   "Unable to restore draft.": "Taslak kurtarılamadı.",
   "Always allow?": "Her zaman izin verilsin mi?",
   "Future matching commands will not ask again.": "Eşleşen komutlar bir daha onay istemeyecek.",
+  "This plugin action will not ask again.": "Bu eklenti işlemi bir daha onay istemeyecek.",
   "Archive actions": "Arşiv işlemleri",
   "Pinned archives": "Sabitlenenler",
   "With files": "Dosya içeren",

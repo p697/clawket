@@ -35,29 +35,47 @@ const SETTLED_REASONS: readonly unknown[] = [
 
 /**
  * What an OpenClaw Gateway asks the user: command approvals, plugin approvals
- * and questions. Each kind counts only while the Gateway advertises its
+ * and questions. Each kind counts only when the Gateway advertises its
  * methods, so an older Gateway keeps the command approvals it had, and nothing
  * else. Reading what waits writes nothing.
  */
 export class OpenClawAsks {
+  /**
+   * What the Gateway of the last handshake offers. It stays while that Gateway
+   * is away, so an answer given then fails where the user sees it.
+   */
+  private offered = { execList: false, plugins: false, questions: false };
+
   /** By question ID: the event that settles one names no conversation. */
   private readonly asked = new Map<string, AskedQuestion>();
 
   constructor(private readonly host: Readonly<{
     gateway: GatewayClient;
+    /** Settles once the Agents and their main conversations are known, or cannot be read. */
+    readAgents(): Promise<void>;
     mainSessionKey(agentId: string | undefined): string;
     emit(update: SessionUpdate): void;
   }>) {}
 
+  /** Reads what the Gateway advertised in the handshake that just ended. */
+  public negotiated(): void {
+    const offers = (...methods: string[]) => methods.every((method) => this.host.gateway.supportsMethod?.(method) === true);
+    this.offered = {
+      execList: offers('exec.approval.list'),
+      plugins: offers('plugin.approval.list', 'plugin.approval.resolve'),
+      questions: offers('question.list', 'question.resolve'),
+    };
+  }
+
   public get offersQuestions(): boolean {
-    return this.offers('question.list', 'question.resolve');
+    return this.offered.questions;
   }
 
   public get approvals(): NonNullable<ManagementOperations['approvals']> {
-    const plugins = this.offersPlugins;
+    const { execList, plugins } = this.offered;
     return {
       resolveExec: this.resolveExec,
-      ...(plugins || this.offers('exec.approval.list') ? { listPending: this.listApprovals } : {}),
+      ...(plugins || execList ? { listPending: this.listApprovals } : {}),
       ...(plugins ? { resolvePlugin: this.resolvePlugin } : {}),
     };
   }
@@ -74,21 +92,21 @@ export class OpenClawAsks {
   public updates(event: GatewayAdapterEvent, mapped: SessionUpdate[]): SessionUpdate[] {
     switch (event.type) {
       case 'execApprovalRequested': {
-        const read = this.offers('exec.approval.list') ? readExecApproval(event.payload) : undefined;
+        const read = this.offered.execList ? readExecApproval(event.payload) : undefined;
         if (!read) return mapped;
         // Without a conversation it stays without one, as before: the open chat shows it.
         return [{ type: 'approval_requested', ...read.owner, approval: read.approval }];
       }
       case 'pluginApprovalRequested': {
-        const read = this.offersPlugins ? readPluginApproval(event.payload.record) : undefined;
+        const read = this.offered.plugins ? readPluginApproval(event.payload.record) : undefined;
         return read ? [{ type: 'approval_requested', sessionKey: this.home(read.owner), approval: read.approval }] : [];
       }
       case 'pluginApprovalResolved':
-        return this.offersPlugins
+        return this.offered.plugins
           ? [{ type: 'approval_resolved', approvalId: event.payload.id, decision: event.payload.decision, kind: 'plugin' }]
           : [];
       case 'questionRequested': {
-        const read = this.offersQuestions ? this.readQuestion(event.payload.record) : undefined;
+        const read = this.offered.questions ? this.readQuestion(event.payload.record) : undefined;
         return read ? [{ type: 'question_requested', ...read }] : [];
       }
       case 'questionResolved':
@@ -98,23 +116,18 @@ export class OpenClawAsks {
     }
   }
 
-  private offers(...methods: string[]): boolean {
-    return methods.every((method) => this.host.gateway.supportsMethod?.(method) === true);
-  }
-
-  private get offersPlugins(): boolean {
-    return this.offers('plugin.approval.list', 'plugin.approval.resolve');
-  }
-
   private home(owner: Owner): string {
     return owner.sessionKey ?? this.host.mainSessionKey(owner.agentId);
   }
 
   private readonly listApprovals = async (): Promise<PendingApproval[]> => {
     const { gateway } = this.host;
+    const { execList, plugins } = this.offered;
+    // First, so that the list also holds whatever arrived before the Agents were known.
+    await this.host.readAgents();
     const [exec, plugin] = await request(() => Promise.all([
-      this.offers('exec.approval.list') ? gateway.listPendingApprovals('exec') : [],
-      this.offersPlugins ? gateway.listPendingApprovals('plugin') : [],
+      execList ? gateway.listPendingApprovals('exec') : [],
+      plugins ? gateway.listPendingApprovals('plugin') : [],
     ]));
     return [...exec.map(readExecApproval), ...plugin.map(readPluginApproval)]
       .flatMap((read) => (read && !requestExpired(read.approval.expiresAtMs, Date.now())
@@ -124,7 +137,7 @@ export class OpenClawAsks {
 
   private readonly resolveExec = (id: string, decision: Decision): Promise<void> => this.answer(
     () => this.host.gateway.resolveExecApproval(id, decision),
-    () => (this.offers('exec.approval.list') ? [expiredApproval(id, 'exec')] : []),
+    () => (this.offered.execList ? [expiredApproval(id, 'exec')] : []),
   );
 
   private readonly resolvePlugin = (id: string, decision: Decision): Promise<void> => this.answer(
@@ -133,6 +146,7 @@ export class OpenClawAsks {
   );
 
   private async listQuestions(): Promise<Array<{ sessionKey: string; question: AgentQuestion }>> {
+    await this.host.readAgents();
     const before = [...this.asked.keys()];
     const records = await request(() => this.host.gateway.listPendingQuestions());
     const pending = records.flatMap((record) => this.readQuestion(record) ?? []);

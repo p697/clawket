@@ -392,6 +392,7 @@
   "Unable to restore draft.": "无法恢复草稿。",
   "Always allow?": "始终允许？",
   "Future matching commands will not ask again.": "以后匹配的命令将不再请求确认。",
+  "This plugin action will not ask again.": "以后这个插件操作将不再请求确认。",
   "Archive actions": "归档操作",
   "Pinned archives": "置顶",
   "With files": "含文件",

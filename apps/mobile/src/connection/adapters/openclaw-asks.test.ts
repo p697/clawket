@@ -1,15 +1,10 @@
-import type { ConnectionRecord, SessionUpdate } from '@clawket/agent-protocol';
-import openClawFixture from '../../../../../tests/compat/fixtures/v1/relay-openclaw/openclaw-v1.json';
+import type { SessionUpdate } from '@clawket/agent-protocol';
 import { GatewayClient } from '../protocol';
-import { WEB_SOCKET_CONNECTING, WEB_SOCKET_OPEN, type WebSocketLike } from '../transports';
+import { connectOpenClaw, disconnectOpenClaw, openClawRecord, Refusal } from './__fixtures__/openclaw-gateway.fixture';
 import { OPENCLAW_GATEWAY_PROTOCOL_PROFILE } from './gateway-profiles';
 import { HermesAdapter } from './hermes';
-import { OpenClawAdapter } from './openclaw';
 
-/*
- * The real adapter and client over a socket that plays an OpenClaw Gateway.
- * Requests and events have the shapes of OpenClaw 2026.10.2, unused fields included.
- */
+/* Requests and events have the shapes of OpenClaw 2026.10.2, unused fields included. */
 const NOW = 1_800_000_000_000;
 const LATER = NOW + 120_000;
 const KEY = 'agent:main:clawket:trip';
@@ -79,95 +74,20 @@ const agentQuestion = {
   expiresAtMs: LATER,
 };
 
-type Reply = { ok: true; payload: unknown } | { ok: false; error: object };
-type Sent = { id: string; method: string; params: unknown };
-
-class GatewaySocket implements WebSocketLike {
-  public readyState = WEB_SOCKET_CONNECTING;
-  public onopen: WebSocketLike['onopen'] = null;
-  public onmessage: WebSocketLike['onmessage'] = null;
-  public onerror: WebSocketLike['onerror'] = null;
-  public onclose: WebSocketLike['onclose'] = null;
-
-  constructor(private readonly answer: (request: Sent) => Reply) {}
-
-  public open(): void {
-    this.readyState = WEB_SOCKET_OPEN;
-    this.onopen?.();
-    this.receive(openClawFixture.frames.find(({ label }) => label === 'connect-start.challenge')!.payload);
-  }
-
-  public receive(frame: unknown): void {
-    this.onmessage?.({ data: JSON.stringify(frame) });
-  }
-
-  public send(data: unknown): void {
-    if (typeof data !== 'string' || !data.startsWith('{')) return;
-    const request = JSON.parse(data) as Sent;
-    const reply = this.answer(request);
-    queueMicrotask(() => this.receive({ type: 'res', id: request.id, ...reply }));
-  }
-
-  public close(code?: number, reason?: string): void {
-    this.readyState = 3;
-    this.onclose?.({ code, reason });
-  }
-}
-
-const record: ConnectionRecord = {
-  id: 'openclaw-asks', backendKind: 'openclaw', transportKind: 'local', label: 'OpenClaw', createdAt: 1, url: 'ws://127.0.0.1:18789/ws',
-};
-const connected: OpenClawAdapter[] = [];
-
 async function connect(methods: string[], replies: Record<string, unknown> = {}) {
-  let supported = methods;
-  let socket!: GatewaySocket;
-  const requests: Array<{ method: string; params: unknown }> = [];
-  const gateway = new GatewayClient({
-    profile: OPENCLAW_GATEWAY_PROTOCOL_PROFILE,
-    identityProvider: async () => ({ deviceId: 'device', publicKeyHex: '00'.repeat(32), secretKeyHex: '11'.repeat(64), createdAt: '2026-12-25T00:00:00.000Z' }),
-    credentialStore: { getDeviceTokenRecord: async () => null, setDeviceTokenRecord: async () => undefined, deleteDeviceToken: async () => undefined },
-    webSocketFactory: () => {
-      socket = new GatewaySocket(({ method, params }) => {
-        if (method === 'connect') return { ok: true, payload: { server: { version: '2026.10.2' }, features: { methods: supported } } };
-        requests.push({ method, params });
-        const reply = replies[method];
-        if (reply instanceof Refusal) return { ok: false, error: reply.error };
-        return { ok: true, payload: reply ?? {} };
-      });
-      setTimeout(() => socket.open(), 0);
-      return socket;
-    },
-  });
-  const adapter = new OpenClawAdapter(record, { gateway, historyCache: null });
-  connected.push(adapter);
-  await adapter.connect();
+  const connection = await connectOpenClaw(methods, replies);
   const updates: SessionUpdate[] = [];
-  adapter.on('update', (update) => { if (/approval|question/.test(update.type)) updates.push(update); });
+  connection.adapter.on('update', (update) => { if (/approval|question/.test(update.type)) updates.push(update); });
   return {
-    adapter,
+    ...connection,
     updates,
-    replies,
     /** Requests about approvals, questions and runs; the handshake's own reads are left out. */
-    asked: () => requests.filter(({ method }) => /approval|question|chat/.test(method)),
-    event: (event: string, payload: unknown) => socket.receive({ type: 'event', event, payload }),
-    drop: () => socket.close(1006, 'lost'),
-    reconnectWith: async (next: string[]) => { supported = next; await adapter.connect(); },
+    asked: () => connection.requests.filter(({ method }) => /approval|question|chat/.test(method)),
   };
 }
 
-class Refusal {
-  public readonly error: object;
-  constructor(reason: string) {
-    this.error = { code: 'INVALID_REQUEST', message: reason.toLowerCase().replace(/_/g, ' '), details: { reason } };
-  }
-}
-
 beforeEach(() => { jest.spyOn(Date, 'now').mockReturnValue(NOW); });
-afterEach(() => {
-  for (const adapter of connected.splice(0)) adapter.disconnect();
-  jest.restoreAllMocks();
-});
+afterEach(() => { disconnectOpenClaw(); jest.restoreAllMocks(); });
 
 describe('a Gateway that offers approvals and questions', () => {
   it('lists what waits on the whole connection and writes nothing to do it', async () => {
@@ -254,6 +174,24 @@ describe('a Gateway that offers approvals and questions', () => {
     expect((await adapter.management.approvals?.listPending?.())?.map(({ sessionKey }) => sessionKey))
       .toEqual(['agent:work:daily', 'agent:home:daily']);
     expect((await adapter.questions?.listPending?.())?.map(({ sessionKey }) => sessionKey)).toEqual(['agent:work:daily']);
+  });
+
+  it('learns the Agents before it says whose request has no conversation, also after a reconnect', async () => {
+    const lost = { sessionKey: null, agentId: null };
+    const { adapter, updates, event, drop, reconnectWith } = await connect(ALL_METHODS, {
+      'plugin.approval.list': [plugin(lost)],
+      'question.list': { questions: [question(lost)] },
+      'agents.list': { defaultId: 'home', mainKey: 'daily', agents: [{ id: 'work', name: 'Work' }, { id: 'home', name: 'Home' }] },
+    });
+    const owners = async () => (await Promise.all([
+      adapter.management.approvals?.listPending?.(), adapter.questions?.listPending?.(),
+    ])).flatMap((rows) => rows?.map(({ sessionKey }) => sessionKey));
+    expect(await owners()).toEqual(['agent:home:daily', 'agent:home:daily']);
+    drop();
+    await reconnectWith(ALL_METHODS);
+    expect(await owners()).toEqual(['agent:home:daily', 'agent:home:daily']);
+    event('question.requested', question(lost));
+    expect(updates.at(-1)).toMatchObject({ type: 'question_requested', sessionKey: 'agent:home:daily' });
   });
 
   it('offers only what the Gateway accepts, refusing always, and passes its warning on', async () => {
@@ -368,6 +306,17 @@ describe('a Gateway that offers approvals and questions', () => {
     expect(adapter.questions).toBeUndefined();
   });
 
+  it('fails an approval answered while the connection is away, instead of ignoring it', async () => {
+    const { adapter, updates, event, drop, reconnectWith } = await connect(ALL_METHODS);
+    event('plugin.approval.requested', plugin());
+    drop();
+    await expect(adapter.management.approvals!.resolvePlugin!('plugin:1', 'allow-once')).rejects.toThrow();
+    await expect(adapter.management.approvals!.listPending!()).rejects.toThrow();
+    expect(updates.map(({ type }) => type)).toEqual(['approval_requested']);
+    await reconnectWith(EXEC_METHODS);
+    expect(adapter.management.approvals!.resolvePlugin).toBeUndefined();
+  });
+
   it('asks during a heartbeat, which itself stays unseen', async () => {
     const { adapter, updates, event } = await connect(ALL_METHODS);
     const all: SessionUpdate[] = [];
@@ -435,7 +384,7 @@ describe('a Gateway that offers less', () => {
 
 it('gives Hermes nothing from these events', () => {
   const gateway = new GatewayClient({ profile: OPENCLAW_GATEWAY_PROTOCOL_PROFILE });
-  const adapter = new HermesAdapter({ ...record, id: 'hermes', backendKind: 'hermes' }, { gateway });
+  const adapter = new HermesAdapter({ ...openClawRecord, id: 'hermes', backendKind: 'hermes' }, { gateway });
   const updates: SessionUpdate[] = [];
   adapter.on('update', (update) => updates.push(update));
   const { emit } = gateway as unknown as { emit(event: string, payload: unknown): void };
@@ -443,6 +392,7 @@ it('gives Hermes nothing from these events', () => {
   emit.call(gateway, 'pluginApprovalResolved', { id: 'plugin:1', decision: 'deny' });
   emit.call(gateway, 'questionRequested', { record: question() });
   emit.call(gateway, 'questionResolved', { id: 'question-1' });
+  emit.call(gateway, 'heartbeatActivity', { runId: 'heartbeat-1', sessionKey: KEY });
   expect(updates).toEqual([]);
   expect(adapter.capabilities.agentQuestions).toBeFalsy();
 });

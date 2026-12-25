@@ -80,6 +80,11 @@ export type SessionUpdate =
       terminalMessage?: Pick<ChatMessage, 'id' | 'text' | 'timestampMs'> & { role: 'system' };
       usage?: Usage;
     }
+  /**
+   * A whole message that no run on screen produced, such as what an OpenClaw heartbeat has to say.
+   * It starts, ends and settles nothing. `messageId` tells it from other live messages.
+   */
+  | { type: 'agent_message'; sessionKey: string; messageId: string; message: FinalMessage }
   | { type: 'compaction'; sessionKey: string; phase: 'start' | 'end' }
   | { type: 'pairing_required'; requestId?: string }
   | { type: 'pairing_resolved'; requestId?: string; decision: 'approved' | 'rejected' }

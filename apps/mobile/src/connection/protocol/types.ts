@@ -42,6 +42,10 @@ export type GatewayProtocolEvents = {
   chatAborted: { runId: string; sessionKey?: string };
   chatError: { runId: string; sessionKey?: string; message: string };
   chatRunStart: { runId: string; sessionKey?: string };
+  /** A heartbeat shows signs of life. It has no chat events of its own but the last one. */
+  heartbeatActivity: { runId: string; sessionKey?: string };
+  /** `message` is there only when the heartbeat has something to say. */
+  heartbeatFinished: { runId: string; sessionKey: string; message?: GatewayProtocolEvents['chatFinal']['message'] };
   chatCompaction: { runId: string; sessionKey?: string; phase: 'start' | 'end' };
   pairingRequired: { requestId?: string };
   pairingResolved: {

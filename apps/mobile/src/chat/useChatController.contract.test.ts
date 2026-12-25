@@ -1747,6 +1747,18 @@ describe('useChatController contract', () => {
     expect(mockedAnalytics.approvalResolved).toHaveBeenCalledWith({ kind: 'plugin', decision: 'deny' });
   });
 
+  it('shows that a plugin approval answered without a connection was not sent', async () => {
+    const adapter = createAdapter('connecting');
+    Object.assign(adapter.management.approvals, { resolvePlugin: jest.fn().mockRejectedValue(new Error('not_connected')) });
+    historyMock.messages = [{ id: 'approval_plugin:1', role: 'system', text: '', approval: {
+      kind: 'plugin', id: 'plugin:1', command: 'Send an email', expiresAtMs: Date.now() + 60000, status: 'pending',
+    } }];
+    const { result } = renderHook(() => useChatController({ adapter: adapter as any, debugMode: false, showAgentAvatar: true } as any));
+    await act(async () => { await result.current.resolveApproval('plugin:1', 'allow-once'); });
+    expect(historyMock.messages[0].approval).toMatchObject({ status: 'pending', resolving: false, resolutionError: true });
+    expect(mockedAnalytics.approvalResolved).not.toHaveBeenCalled();
+  });
+
   it('does not decide an expired approval even if its card is still mounted', async () => {
     const adapter = createAdapter('ready');
     historyMock.messages = [{ id: 'approval_a', role: 'system', text: '', approval: {

@@ -2984,7 +2984,9 @@ function ThreadExecApprovalTimelineItem({
         testID="approval-always"
         visible={confirmAlwaysId === approval.id && canAllowAlways}
         title={t('Always allow?')}
-        message={t('Future matching commands will not ask again.')}
+        message={approval.kind === 'plugin'
+          ? t('This plugin action will not ask again.')
+          : t('Future matching commands will not ask again.')}
         cancelLabel={t('Cancel', { ns: 'common' })}
         confirmLabel={copy.allow}
         onClose={() => setConfirmAlwaysId(null)}

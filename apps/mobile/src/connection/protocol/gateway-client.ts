@@ -2019,6 +2019,8 @@ function createListenerStore(): {
     chatAborted: new Set(),
     chatError: new Set(),
     chatRunStart: new Set(),
+    heartbeatActivity: new Set(),
+    heartbeatFinished: new Set(),
     chatCompaction: new Set(),
     pairingRequired: new Set(),
     pairingResolved: new Set(),

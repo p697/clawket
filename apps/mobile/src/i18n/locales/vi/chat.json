@@ -392,6 +392,7 @@
   "Unable to restore draft.": "Không thể khôi phục bản nháp.",
   "Always allow?": "Luôn cho phép?",
   "Future matching commands will not ask again.": "Các lệnh phù hợp sẽ không yêu cầu xác nhận nữa.",
+  "This plugin action will not ask again.": "Thao tác này của plugin sẽ không yêu cầu xác nhận nữa.",
   "Archive actions": "Thao tác bản lưu",
   "Pinned archives": "Đã ghim",
   "With files": "Có tệp",

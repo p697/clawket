@@ -410,6 +410,11 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
     return 'main';
   }
 
+  /** Whether live events made this run one the phone shows. */
+  protected isActiveRun(runId: string): boolean {
+    return this.activeRuns.has(runId);
+  }
+
   protected hasActiveRunForSession(key: string): boolean {
     for (const sessionKey of this.activeRuns.values()) {
       if (sessionKey === key) return true;
@@ -711,7 +716,7 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
     this.emit('sessions', this.lastSessions.map(cloneSession));
   }
 
-  private refreshActiveRunSnapshots(sessionKey: string): void {
+  protected refreshActiveRunSnapshots(sessionKey: string): void {
     let changed = false;
     this.lastSessions = this.lastSessions.map((session) => {
       if (session.key !== sessionKey) return session;
@@ -756,6 +761,8 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
 
 const FORWARDED_GATEWAY_EVENTS = [
   'chatRunStart',
+  'heartbeatActivity',
+  'heartbeatFinished',
   'chatDelta',
   'chatCommentary',
   'chatTool',

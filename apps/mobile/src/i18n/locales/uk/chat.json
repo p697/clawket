@@ -392,6 +392,7 @@
   "Unable to restore draft.": "Не вдалося відновити чернетку.",
   "Always allow?": "Дозволяти завжди?",
   "Future matching commands will not ask again.": "Відповідні команди більше не запитуватимуть підтвердження.",
+  "This plugin action will not ask again.": "Ця дія плагіна більше не запитуватиме підтвердження.",
   "Archive actions": "Дії з архівом",
   "Pinned archives": "Закріплені",
   "With files": "З файлами",

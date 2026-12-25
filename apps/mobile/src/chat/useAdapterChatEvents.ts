@@ -13,6 +13,7 @@ import {
   type ApprovalRequest,
   type ChatMessage,
   type ConnectionState,
+  type FinalMessage,
   type SessionDescriptor,
   type SessionHistory,
   type SessionUpdate,
@@ -120,6 +121,7 @@ export type AdapterChatUpdate =
       usage?: MessageUsage;
       rawUsage?: Usage;
     }
+  | { type: 'agent_message'; sessionKey: string; message?: UiMessage }
   | {
       type: 'compaction';
       sessionKey: string;
@@ -299,6 +301,25 @@ function translateChatEvent(key: string): string {
   }
 }
 
+/** The row of a reply that arrived whole, until the transcript has it; nothing for a silent or empty one. */
+function mapFinalMessage(
+  id: string,
+  message: FinalMessage | undefined,
+  receivedAtMs: number,
+  translate: (key: string) => string,
+): UiMessage | undefined {
+  if (!message || isAssistantSilentReplyMessage({ role: 'assistant', text: message.content })) return undefined;
+  if (!message.content.trim() && !message.attachments?.length) return undefined;
+  const row = { id: `final_${id}`, role: 'assistant' as const, text: message.content };
+  return {
+    ...mapAdapterChatMessage({ ...row, attachments: message.attachments }, translate),
+    ...row,
+    timestampMs: typeof message.timestampMs === 'number' && message.timestampMs > 0
+      && Number.isFinite(new Date(message.timestampMs).getTime()) ? message.timestampMs : receivedAtMs,
+    modelLabel: modelLabel(message.provider, message.model),
+  };
+}
+
 function mapApprovalStatus(decision: string): ApprovalStatus {
   const normalized = decision.trim().toLowerCase();
   if (normalized.includes('expir') || normalized.includes('timeout')) return 'expired';
@@ -416,21 +437,7 @@ export function mapAdapterSessionUpdate(
     case 'run_finished': {
       const timestampMs = now();
       const usage = mapUsage(update.usage);
-      const isSilent = update.message
-        ? isAssistantSilentReplyMessage({ role: 'assistant', text: update.message.content })
-        : false;
-      const finalMessage = update.message && !isSilent && (update.message.content.trim() || update.message.attachments?.length)
-        ? {
-            ...mapAdapterChatMessage({ id: `final_${update.runId}`, role: 'assistant', text: update.message.content, attachments: update.message.attachments }, translate),
-            id: `final_${update.runId}`,
-            role: 'assistant' as const,
-            text: update.message.content,
-            timestampMs: typeof update.message.timestampMs === 'number' && update.message.timestampMs > 0
-              && Number.isFinite(new Date(update.message.timestampMs).getTime()) ? update.message.timestampMs : timestampMs,
-            modelLabel: modelLabel(update.message.provider, update.message.model),
-            usage,
-          }
-        : undefined;
+      const finalMessage = mapFinalMessage(update.runId, update.message, timestampMs, translate);
       const terminal = update.stopReason === 'error' ? update.terminalMessage : undefined;
       const failedMessage = terminal?.role === 'system'
         && typeof terminal.id === 'string' && terminal.id.length > 0 && terminal.id.length <= 256
@@ -455,12 +462,18 @@ export function mapAdapterSessionUpdate(
         ...update,
         activeRunId: null,
         isSending: false,
-        finalMessage: failedMessage && update.message?.content === terminal?.text ? undefined : finalMessage,
+        finalMessage: !finalMessage || (failedMessage && update.message?.content === terminal?.text) ? undefined : { ...finalMessage, usage },
         systemMessage,
         usage,
         rawUsage: update.usage,
       };
     }
+    case 'agent_message':
+      return {
+        type: update.type,
+        sessionKey: update.sessionKey,
+        message: mapFinalMessage(update.messageId, update.message, now(), translate),
+      };
     case 'compaction':
       return {
         ...update,

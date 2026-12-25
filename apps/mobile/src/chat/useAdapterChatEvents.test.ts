@@ -214,6 +214,22 @@ describe('mapAdapterSessionUpdate', () => {
     translate: (key: string) => `translated:${key}`,
   };
 
+  it('maps a message outside any run, and leaves a silent or empty one without a row', () => {
+    const map = (content: string) => mapAdapterSessionUpdate({
+      type: 'agent_message', sessionKey: session.key, messageId: 'heartbeat-1', message: { role: 'assistant', content, provider: 'p', model: 'm' },
+    }, options);
+    expect(map('The disk is almost full.')).toEqual({
+      type: 'agent_message',
+      sessionKey: session.key,
+      message: expect.objectContaining({
+        id: 'final_heartbeat-1', role: 'assistant', text: 'The disk is almost full.', timestampMs: 1_000, modelLabel: 'p/m',
+      }),
+    });
+    for (const nothing of ['NO_REPLY', '  ']) {
+      expect(map(nothing)).toEqual({ type: 'agent_message', sessionKey: session.key, message: undefined });
+    }
+  });
+
   it('maps history and every run-stream lifecycle update without backend knowledge', () => {
     expect(mapAdapterSessionUpdate({
       type: 'history_reconciled',
