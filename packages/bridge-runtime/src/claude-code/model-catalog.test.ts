@@ -54,6 +54,14 @@ it('returns a list without a default model but repeats the read after the same p
   const calls = read.mock.calls.length;
   vi.setSystemTime(Date.now() + 12 * 3_600_000 - 1); expect(await catalog.folder(root)).toBe(FOUND); expect(read).toHaveBeenCalledTimes(calls);
 });
+it('tells what it read before without reading, at any age, until a file changes', async () => {
+  const read = vi.fn(async () => FOUND), catalog = new ClaudeModelCatalog(executable, read);
+  expect(await catalog.cached(root)).toBeUndefined(); expect(read).not.toHaveBeenCalled();
+  await catalog.folder(root); vi.setSystemTime(Date.now() + 48 * 3_600_000);
+  expect(await catalog.cached(root)).toBe(FOUND); expect(await catalog.cached(join(root, 'elsewhere'))).toBeUndefined();
+  writeFileSync(executable, 'newer version'); expect(await catalog.cached(root)).toBeUndefined();
+  expect(read).toHaveBeenCalledTimes(1);
+});
 it('drops a failure, and nothing else, once Claude Code has started in the folder', async () => {
   const read = vi.fn(async (): Promise<FolderModels> => { throw new Error('not now'); }), catalog = new ClaudeModelCatalog(executable, read);
   await expect(catalog.folder(root)).rejects.toThrow('not now');
