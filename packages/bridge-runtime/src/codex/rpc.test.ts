@@ -75,6 +75,15 @@ it('fails pending requests on malformed framing and process loss', async () => {
   await expect(rpc.request('malformed')).rejects.toThrow('disconnected');
   await expect(rpc.request('after')).rejects.toThrow('unavailable');
 });
+it.each(['malformed', 'exit'])('says when the process itself has ended, not only its connection (%s)', async method => {
+  const events: string[] = [], child = (rpc as any).child;
+  rpc.on('closed', () => events.push('closed'));
+  rpc.on('exit', () => events.push(`exit ${child.exitCode !== null || child.signalCode !== null}`));
+  const ended = once(rpc, 'exit');
+  await expect(rpc.request(method)).rejects.toThrow('disconnected');
+  await ended;
+  expect(events).toEqual(['closed', 'exit true']);
+});
 it('bounds outbound frames before writing', async () => {
   await expect(rpc.request('large', { text: 'x'.repeat(8 * 1024 * 1024) })).rejects.toThrow('transfer limit');
   await expect(rpc.request('still-alive')).resolves.toEqual({ ok: true });

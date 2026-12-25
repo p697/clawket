@@ -96,7 +96,8 @@ export class CodexRpc extends EventEmitter {
     });
     this.child.stderr.resume(); // Native stderr can contain user paths and credentials; never forward it.
     this.child.on('error', () => this.fail('native_spawn_error'));
-    this.child.on('exit', () => this.fail('native_exit'));
+    // `closed` may have come earlier, while the process still had its conversations loaded.
+    this.child.on('exit', () => { this.fail('native_exit'); this.emit('exit'); });
     this.child.stdin.on('error', () => this.fail('native_write_error'));
     this.ready = this.call('initialize', { clientInfo: { name: 'clawket', version: '3.1.0' }, capabilities: { experimentalApi: true } }).then(result => { this.nativeVersion = typeof result?.userAgent === 'string' ? /^[^\r\n/]{1,120}\/(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\+[0-9A-Za-z.-]+)?(?:\s|$)/.exec(result.userAgent)?.[1] : undefined; this.write({ method: 'initialized' }); });
     void this.ready.catch(() => {});
