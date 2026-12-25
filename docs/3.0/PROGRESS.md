@@ -1,6 +1,6 @@
 # PROGRESS · Clawket 3.0 进度日志
 
-- 2026-12-25 [4.0 引擎用的 Codex 接口](../../packages/bridge-runtime/docs/rules/codex.md#hooks-for-the-40-engine)。Codex 问「能不能操作这个 App」时，4.0 可以交给用户回答：只接没有输入项的是非题，登录、装插件、打开链接照旧拒绝，回复结束还没答就算拒绝。另外补了读最近几轮、读默认模型、模型列表、加项目、历史有没有变这些只读接口；对话索引可以放大，满了先忘掉只打开过的；打开对话可以不再试占用。现有电脑端一个都不用，行为不变。改的是电脑端，未发布，没有用真实 Codex 验证。
+- 2026-12-25 [4.0 引擎用的 Codex 接口](../../packages/bridge-runtime/docs/rules/codex.md#codex-hooks-for-the-40-engine)。Codex 问「能不能操作这个 App」时，4.0 可以交给用户回答：只接没有输入项的是非题，登录、装插件、打开链接照旧拒绝，回复结束还没答就算拒绝。另外补了读最近几轮、读默认模型、模型列表、加项目、历史有没有变这些只读接口；对话索引可以放大，满了先忘掉只打开过的；打开对话可以不再试占用。现有电脑端一个都不用，行为不变。改的是电脑端，未发布，没有用真实 Codex 验证。
 
 - 2026-12-25 [4.0 引擎用的 Hermes、Pi、DeepSeek 接口](../../packages/bridge-runtime/docs/rules/hermes.md#starting-the-gateway-without-a-bridge)。几个 Clawket 进程同时要用 Hermes 时只启动一个网关，拿不出是 Clawket 启动的证据就不替换它；已经配好 Hermes 电脑端的，由那个电脑端负责启动。Pi 能列出这台电脑上所有项目的对话，DeepSeek 能在发送前选好模型和思考强度。这些接口只给 4.0 用。会随下一版桌面端生效的只有一处：桌面 App 和命令行共用同一份 Hermes 网关记录，桌面原来自己的那份读一次后移过去；命令行配好 Hermes 之后，或正在配对时，桌面不再启动或替换网关，密钥对不上时改连命令行的电脑端。现有 Hermes 电脑端的密钥、启动方式和提示都没有变。未发布，只用假的 Hermes、Pi 和 DeepSeek 测过，没有连真实的程序。
 

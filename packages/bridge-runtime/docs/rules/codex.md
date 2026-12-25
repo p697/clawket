@@ -92,7 +92,7 @@ Negotiated `chat.promptStatus` is a read-only lookup of a bounded, durable input
 
 Codex steering stays inside its original native turn. Project bounded native `turnId` on history items and retain the original input independently of the bounded item cache. Owned input identity requires canonical `clientId` bound to this run's durable receipt; publish same-run metadata immediately. Desktop original input needs an authoritative full item window (`itemsView=full` or `hasLoadedOldest=true`); summary/unknown pages cannot identify the main input. Never promote a guide or issue another native dispatch for presentation metadata.
 
-## Hooks for the 4.0 engine
+## Codex hooks for the 4.0 engine
 
 `CodexService` has members only the engine calls, listed in [the contract](../../../../docs/4.0/unified-architecture.md#what-the-engine-uses-from-bridge-runtime). A 3.x Bridge calls none of them, sets neither option and has no `elicitation` listener, so it behaves as before. They return typed projections: native shapes and paths stay in this package. The engine imports the class from `src/engine.ts`, the only entry it may use.
 

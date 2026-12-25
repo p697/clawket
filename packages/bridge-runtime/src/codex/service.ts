@@ -2284,7 +2284,7 @@ export class CodexService extends EventEmitter {
       await rpc.request('thread/unsubscribe', { threadId: r.threadId });
     }).catch(() => { /* The next send reads native state again. */ });
   }
-  // From here to `historyStamp`: called by the 4.0 engine, by no 3.x Bridge (docs/rules/codex.md, Hooks for the 4.0 engine).
+  // From here to `historyStamp`: called by the 4.0 engine, by no 3.x Bridge (docs/rules/codex.md, Codex hooks for the 4.0 engine).
   /** The Codex conversation behind a session key, imported or not. Undefined before its first message. */
   nativeRef(key: string): { nativeId: string; cwd: string } | undefined {
     const r = this.records.find(row => row.id === key);
