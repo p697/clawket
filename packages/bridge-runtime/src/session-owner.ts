@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync, type Stats } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync, type BigIntStats } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { processStartedAt } from './process-start.js';
+import { isSameFile } from './same-file.js';
 
 /**
  * Which process of this user has something exclusive, in files every Clawket
@@ -38,9 +39,9 @@ function describeSelf(native: boolean): string {
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 
-function read(path: string): { owner: Owner; stat: Stats } {
-  const stat = lstatSync(path), writing = Math.abs(Date.now() - stat.mtimeMs) < WRITING_MS;
-  if (!stat.isFile() || stat.size > MAX_BYTES || stat.nlink !== 1) throw new OwnerLockError('malformed', writing);
+function read(path: string): { owner: Owner; stat: BigIntStats } {
+  const stat = lstatSync(path, { bigint: true }), writing = Math.abs(Date.now() - Number(stat.mtimeMs)) < WRITING_MS;
+  if (!stat.isFile() || stat.size > MAX_BYTES || stat.nlink !== 1n) throw new OwnerLockError('malformed', writing);
   let owner: Owner;
   try { owner = JSON.parse(readFileSync(path, 'utf8')); }
   catch (error) { throw isMissing(error) ? error : new OwnerLockError('malformed', writing); }
@@ -107,9 +108,9 @@ export class OwnerLock {
       if (!state.gone && !(this.native && old.owner.native)) {
         throw new OwnerLockError(state.unverified ? 'unverified' : 'held', true, state.unverified);
       }
-      // Compare the inode again before removing the old lock.
-      const stat = lstatSync(this.path, { throwIfNoEntry: false });
-      if (stat && (stat.ino !== old.stat.ino || stat.dev !== old.stat.dev)) throw new OwnerLockError('changed', true);
+      // Look at the file again before removing the old lock.
+      const stat = lstatSync(this.path, { bigint: true, throwIfNoEntry: false });
+      if (stat && !isSameFile(stat, old.stat)) throw new OwnerLockError('changed', true);
       rmSync(this.path, { force: true });
     }
     if (!this.create()) throw new OwnerLockError('held', true);
