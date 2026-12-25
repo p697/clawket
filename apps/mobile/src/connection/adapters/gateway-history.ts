@@ -1,10 +1,10 @@
 import { extractHistoryAttachments, stripOpenClawMediaDirectives } from './gateway-attachments';
 import { readGatewayMessageAttribution } from './gateway-message-attribution';
 import { canMatchMessageAuthors, restoreCachedAttribution } from '../../chat/messageAttribution';
-import { stripOpenClawInputContext } from '../../utils/openclaw-input-context';
+import { readMalformedToolName, stripCliResumeContext, stripOpenClawInputContext } from '@clawket/inbox';
 import type { ChatMessage } from '@clawket/agent-protocol';
 import { ChatCacheService, type CachedMessage } from '../../services/chat-cache';
-import { readMalformedToolName, stableMessageId, stripCliResumeContext } from '../../utils/chat-message';
+import { stableMessageId } from '../../utils/chat-message';
 
 export type GatewayHistoryCache = {
   load(

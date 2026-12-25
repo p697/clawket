@@ -4,11 +4,7 @@ import {
   type PromptAttachment,
 } from '@clawket/agent-protocol';
 import type { PendingImage, UiFileAttachment, UiMessage } from '../types/chat';
-import {
-  isSilentReplyPrefixText,
-  isSilentReplyText,
-  sanitizeDisplayText,
-} from '../utils/chat-message';
+import { isSilentReplyPrefixText, isSilentReplyText, sanitizeDisplayText } from '@clawket/inbox';
 
 type InitialChatPreview = {
   agentName?: string;

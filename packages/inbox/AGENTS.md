@@ -23,6 +23,9 @@ The rules for reading Agent data, which the released phone, desktop and web clie
 | `tool-display.ts` | Tool names, what a call was about, and unwrapped shell and tool calls |
 | `app-directives.ts`, `markdown-fence.ts` | Codex app directives that nobody should read, and which lines are code |
 | `time-rhythm.ts` | When the timeline shows a time, and which |
+| `message-display.ts` | Agent text without leaked reasoning, envelopes and silent replies; previews and search excerpts |
+| `spoken.ts` | What a person wrote in a user row, without the context an Agent or its client put around it |
+| `notices.ts` | The sentences our own sources write into a history as `system` rows |
 
 1. A change to a file of the first table is its own small pull request that updates every consumer.
 2. Import only `packages/agent-protocol`. Use nothing of the DOM, Node, Electron, React Native or Expo: the source also runs in a WebView and in Hermes. The type check has no library for them, and `npm run check:boundaries` checks the imports.

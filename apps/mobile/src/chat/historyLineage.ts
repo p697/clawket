@@ -2,11 +2,8 @@ import { validTurnIdentity } from './turnIdentity';
 import { restoreCachedAttribution } from './messageAttribution';
 import { CachedMessage, CachedSessionSnapshot } from '../services/chat-cache';
 import { UiMessage } from '../types/chat';
-import {
-  isAssistantDeliveryMirrorMessage,
-  isAssistantSilentReplyMessage,
-  shouldHideMessage,
-} from '../utils/chat-message';
+import { isAssistantSilentReplyMessage } from '../utils/chat-message';
+import { isAssistantDeliveryMirrorMessage, shouldHideMessage } from '@clawket/inbox';
 
 function buildMessageDedupKey(message: UiMessage): string {
   return JSON.stringify([

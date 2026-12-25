@@ -1,6 +1,5 @@
 import { isIncomingParticipant, messageParticipantKey } from '../../chat/messageAttribution';
 import type { UserMessageStatus } from '../../chat/messageDelivery';
-import { isTranscriptBoundaryNotice } from '../../chat/agentSystemNotice';
 import type {
   AdapterErrorCode,
   Capabilities,
@@ -12,7 +11,14 @@ import type {
 import type { ConnectionState as LegacyConnectionState } from '../../types';
 import type { UiMessage } from '../../types/chat';
 import { renderKeyOf, type FoldedTurns, type TurnReceipt } from '../../components/chat/turn-work';
-import { formatThreadTimestamp, localDayNumber, THREAD_TIME_GAP_MS, toolCategory, unwrapToolCall } from '@clawket/inbox';
+import {
+  formatThreadTimestamp,
+  isTranscriptBoundaryNotice,
+  localDayNumber,
+  THREAD_TIME_GAP_MS,
+  toolCategory,
+  unwrapToolCall,
+} from '@clawket/inbox';
 import { estimateTextWidth, truncateToEstimatedWidth } from '../../utils/text-width';
 import { resolveCronRunSessionKey } from '../../connection/adapters/cron-run-content';
 import { isSystemOwnedCronJob } from '../AgentSettings/cron-model';

@@ -1,6 +1,6 @@
-// Shared by the phone, desktop and web. Keep display and preview text independent
+// Shared by the phone, desktop, web and 4.0. Keep display and preview text independent
 // of transport adapters, translations, UI frameworks and platform libraries.
-import { stripAppDirectives } from '@clawket/inbox';
+import { stripAppDirectives } from './app-directives';
 
 export const SILENT_REPLY_TOKEN = 'NO_REPLY';
 
@@ -24,6 +24,14 @@ export function isSilentReplyPrefixText(text: string | undefined, token: string 
   if (normalized.includes('_')) return true;
 
   return tokenUpper === SILENT_REPLY_TOKEN && normalized === 'NO';
+}
+
+/** OpenClaw's own copy of a reply it delivered to a channel. The reply itself is in the transcript too. */
+export function isAssistantDeliveryMirrorMessage(message: unknown): boolean {
+  if (!message || typeof message !== 'object') return false;
+  const entry = message as Record<string, unknown>;
+  if (entry.role !== 'assistant') return false;
+  return entry.provider === 'openclaw' && entry.model === 'delivery-mirror';
 }
 
 function stripWrappedFinalTag(text: string): string {
