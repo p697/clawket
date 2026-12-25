@@ -141,7 +141,8 @@ export class Lan {
       if (isBinary) line.frame(data as Buffer);
       else socket.terminate();
     });
-    socket.on('error', () => socket.terminate());
+    // `ws` has just said why, for example that a frame is too large. An end at once would lose that on Windows.
+    socket.on('error', () => end(socket));
     socket.on('close', () => {
       this.sockets.delete(socket);
       line.close();

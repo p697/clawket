@@ -104,7 +104,7 @@ describe('the local listener', () => {
     expect(frames[0]).toHaveLength(FRAME_BYTES);
     socket.send('{"t":"away"}');
     await once(socket, 'close');
-    expect(closed()).toBe(1);
+    await vi.waitFor(() => expect(closed()).toBe(1));
     const large = dial(port);
     large.on('error', () => {});
     await once(large, 'open');
@@ -202,7 +202,7 @@ describe('the local listener', () => {
     await lan.follow();
     expect(lan.near).toEqual([]);
     await once(socket, 'close');
-    expect(closed()).toBe(1);
+    await vi.waitFor(() => expect(closed()).toBe(1));
     expect(await outcome(dial(port))).toBe('error');
     addresses = ['127.0.0.1'];
     await lan.follow();
