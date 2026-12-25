@@ -3,11 +3,12 @@ import { addressKey, networkOf } from './limiter';
 import { ACTS_PER_ADDRESS, ACT_BYTES } from './limits';
 import { roomObject } from './names';
 import { count } from './observe';
-import { PUSH } from './push';
+import { deliverable } from './push';
 import { sha256, toBase64Url, utf8, type Bytes } from './text';
 
 export { Limiter } from './limiter';
 export { Room } from './room';
+export { Signer } from './signer';
 
 const ROUTE = /^\/v1\/(computer|device|act)\/([\w-]{22})$/;
 const NO_STORE = { 'cache-control': 'no-store' };
@@ -28,7 +29,7 @@ export default {
 async function answer(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const get = request.method === 'GET';
-  if (get && url.pathname === '/v1/health') return Response.json({ ok: true, v: 1, push: PUSH }, { headers: NO_STORE });
+  if (get && url.pathname === '/v1/health') return Response.json({ ok: true, v: 1, push: deliverable(env) }, { headers: NO_STORE });
   const [, side, room] = ROUTE.exec(url.pathname) ?? [];
   if (!side || !room) return empty(404);
   if (side === 'act') return request.method === 'POST' ? act(request, env, room) : empty(404);

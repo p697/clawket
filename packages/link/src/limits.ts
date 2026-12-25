@@ -17,6 +17,11 @@ export const PARTIAL_BYTES = 64 * MB;
 export const UNPACK_TIMES = 4;
 /** Bulk bytes are asked for in ranges of this size, so other messages pass in between. */
 export const RANGE_BYTES = 400_000;
+/**
+ * The sealed part of a notification, as text. With everything beside it that fits into the 4096
+ * bytes Apple takes and the 4000 we give Google, and it holds 11 blocks, which is 2816 bytes of JSON.
+ */
+export const NOTICE_CHARS = 3_800;
 /** Why the room closes a socket. A hint like every other word outside the encryption: it never changes what is stored. */
 export const ROOM_CLOSE = {
   stranger: 4001, // the proof does not fit the room
