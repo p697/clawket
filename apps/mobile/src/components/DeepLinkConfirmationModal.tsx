@@ -15,13 +15,11 @@ export function DeepLinkConfirmationModal({
   const { t } = useTranslation('common');
   if (!request) return null;
 
-  const message = request.action.type === 'agent'
-    ? t('Send "{{message}}" to this agent?', { message: request.action.message })
-    : request.action.type === 'session'
-      ? t('Open session "{{session}}"?', { session: request.action.key })
-      : request.action.type === 'config'
-        ? t('Open settings?')
-        : t('Connect to {{url}}?', { url: request.action.url });
+  const message = request.action.type === 'session'
+    ? t('Open session "{{session}}"?', { session: request.action.key })
+    : request.action.type === 'config'
+      ? t('Open settings?')
+      : t('Connect to {{url}}?', { url: request.action.url });
   const confirm = () => {
     onClose();
     request.onConfirm();

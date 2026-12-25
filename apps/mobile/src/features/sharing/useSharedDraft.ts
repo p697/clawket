@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { supportsAttachmentMimeType, type Capabilities } from '@clawket/agent-protocol';
 import type { PendingImage } from '../../types/chat';
 import { IncomingShareStore } from '../../services/incoming-share';
+import { appendDraftText } from '../../chat/appendDraftText';
 import { readFileAsBase64 } from '../../chat/chatControllerUtils';
 
 export function useSharedDraft({ shareId, scope, ready, capabilities, input, images, submittedAt, acceptedAt, acceptedSubmission, setInput, setImages }: Readonly<{
@@ -31,7 +32,7 @@ export function useSharedDraft({ shareId, scope, ready, capabilities, input, ima
       const fresh = files.filter((file) => !latest.current.images.some((existing) => existing.uri === file.uri));
       if (latest.current.images.length + fresh.length > 6) throw new Error('limit');
       adopted.current = { id: shareId, scope, text: share.text, attachmentUris: files.map((file) => file.uri), submittedAt: latest.current.submittedAt };
-      if (share.text) setInput((current) => current.includes(share.text) ? current : [current, share.text].filter(Boolean).join('\n\n'));
+      if (share.text) setInput((current) => appendDraftText(current, share.text));
       setImages((current) => [...current, ...fresh]);
     })().catch(() => { if (active) setFailed(true); });
     return () => { active = false; };

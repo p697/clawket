@@ -17,6 +17,7 @@ import { FontSize, Space } from '../../theme/tokens';
 import { useAppTheme } from '../../theme';
 import { Alert, AppState, Keyboard, Text, View } from 'react-native';
 import { createReplyConversation, replyConversationDraft } from '../../services/reply-conversation';
+import { appendDraftText } from '../../chat/appendDraftText';
 import { readSkillDraft } from '../../chat/skill-draft';
 import { pendingImagePreview } from '../../chat/attachment-drafts';
 import { rosterAgentNumbers } from '../../chat/rosterLabels';
@@ -412,7 +413,7 @@ function ThreadScreenContent({
       controller.setInput(`${prefix}${text}`);
       controller.composerRef.current?.focus();
     } else {
-      controller.setInput(controller.input ? `${controller.input}\n\n${draft.text}` : draft.text);
+      controller.setInput(appendDraftText(controller.input, draft.text));
     }
     navigation.setParams({ composerDraft: undefined });
   }, [route.params.composerDraft, controller.draftReady, controller.sessionKey, controller.input, controller.setInput,
