@@ -1,4 +1,7 @@
-import { type Command, type Conv, type Item, type Live, type Params, Refused, type Result, type Source, type SourceEvent, type Turn } from '@clawket/inbox';
+import {
+  type Command, type Conv, type DownWhy, type Fate, type Item, type Live, type Params, Refused, type Result, type Source, type SourceEvent, type Turn,
+  unknownOutcome,
+} from '@clawket/inbox';
 import { bytesOf } from './files';
 import type { Scene } from './scenes';
 
@@ -7,11 +10,33 @@ const MARKS = {
   pin: { pinned: true }, unpin: { pinned: false },
 } satisfies Record<Params<'mark'>['what'], Partial<Item>>;
 
+/** A promise and the way to settle it. */
+function gate(): { opened: Promise<void>; open: () => void } {
+  let open = () => {};
+  const opened = new Promise<void>((done) => (open = done));
+  return { opened, open };
+}
+
 export interface ScriptedSource extends Source {
   /** Sends any event, for what a scene cannot say. */
   tell(event: SourceEvent): void;
-  /** Every command so far, with the key it named. */
+  /** Every command so far, with the key it named. A conversation that was read ahead is `ahead <key>`. */
   readonly asked: string[];
+  /** The conversation it was last told to be on screen. */
+  readonly viewed?: string;
+  /** What it has of one conversation. */
+  read(key: string): Conv;
+  /** The connection ends. What was asked before is cut off, though it was carried out. */
+  fall(why?: DownWhy): void;
+  /** It is back, and says hello again. */
+  rise(): void;
+  /** Answers wait until the function it returns is called. The commands themselves are carried out at once. */
+  hold(): () => void;
+  /**
+   * The connection is bad until the next `rise`. `answers`: commands are carried out, and nothing of that arrives.
+   * `commands`: they never get there.
+   */
+  lose(what: 'answers' | 'commands'): void;
 }
 
 /**
@@ -28,20 +53,30 @@ export function scriptedSource(
   const listeners = new Set<(event: SourceEvent) => void>();
   const running = new Map<string, symbol>();
   const asked: string[] = [];
+  /** What became of every nonce, as an engine remembers it for a day. */
+  const fates = new Map<string, Fate>();
+  let isUp = true;
+  let losing: 'answers' | 'commands' | undefined;
+  let viewed: string | undefined;
+  let held: Promise<void> | undefined;
+  let cut = gate();
   const tell = (event: SourceEvent) => listeners.forEach((listener) => listener(event));
   const pause = () => new Promise((done) => setTimeout(done, pace));
+
+  /** What happens on the computer, as far as anyone hears of it. */
+  const say = (event: SourceEvent) => isUp && !losing && tell(event);
 
   const amend = (key: string, part: Partial<Item>) => {
     const item = { ...items.get(key)!, ...part };
     items.set(key, item);
     const conv = convs.get(key);
     if (conv) convs.set(key, { ...conv, item });
-    tell({ t: 'item', item });
+    say({ t: 'item', item });
   };
   const show = (key: string, part: Partial<Conv>) => {
     const conv = { ...convs.get(key)!, ...part, asOf: Date.now() };
     convs.set(key, conv);
-    tell({ t: 'conv', conv });
+    say({ t: 'conv', conv });
   };
   const known = (key: string): Conv => {
     const conv = convs.get(key);
@@ -53,7 +88,7 @@ export function scriptedSource(
     const line = turn.reply.at(-1)?.text ?? '';
     amend(key, { state, at: Date.now(), ...(line && { line }) });
     show(key, { live: undefined, turns: [...known(key).turns.filter((old) => old.id !== turn.id), turn] });
-    tell({ t: 'done', key, state, line });
+    say({ t: 'done', key, state, line });
   };
 
   /** What a working Agent looks like: a step, the text as it grows, and the finished turn. */
@@ -69,12 +104,21 @@ export function scriptedSource(
       written += 24;
       live = { ...live, text: answer.slice(0, written) };
       convs.set(key, { ...known(key), live });
-      tell({ t: 'live', key, live });
+      say({ t: 'live', key, live });
     }
     await pause();
     if (running.get(key) !== run) return;
     end(key, { ...turn, reply: [{ id: `${turn.id}r`, text: answer, at: Date.now() }] }, 'done');
   }
+
+  /** Runs a message once, however often it comes. */
+  const once = (nonce: string, run: () => { key?: string }): { key?: string; to: 'sent' } => {
+    const known = fates.get(nonce);
+    if (known?.state === 'closed') throw new Refused({ say: 'error.handled' });
+    if (!known) fates.set(nonce, { state: 'done', to: 'sent', ...run() });
+    const { key: made } = fates.get(nonce)!;
+    return { to: 'sent', ...(made && { key: made }) };
+  };
 
   const commands: { [C in Command]?: (params: Params<C>) => Result<C> } = {
     conv({ key, cursor }) {
@@ -88,9 +132,28 @@ export function scriptedSource(
     },
     send({ key, text, nonce }) {
       const { item } = known(key);
-      if (running.has(key)) throw new Refused({ say: 'error.busy', with: { agent: item.agent } });
-      void work(key, { id: `run/${nonce}`, me: { text, at: Date.now(), nonce }, reply: [] });
-      return { to: 'sent' };
+      return once(nonce, () => {
+        if (running.has(key)) throw new Refused({ say: 'error.busy', with: { agent: item.agent } });
+        void work(key, { id: `run/${nonce}`, me: { text, at: Date.now(), nonce }, reply: [] });
+        return {};
+      });
+    },
+    create({ agent, nonce, text }) {
+      return once(nonce, () => {
+        const key = `${agent}:${nonce}`;
+        const item: Item = {
+          key, agent, place: { kind: 'none' }, state: 'run', title: text, line: '', at: Date.now(), pinned: false, unread: false, mine: false,
+        };
+        items.set(key, item);
+        convs.set(key, { key, item, turns: [], asks: [], route: { how: 'send' }, queued: [], unsure: [], asOf: Date.now() });
+        void work(key, { id: `run/${nonce}`, me: { text, at: Date.now(), nonce }, reply: [] });
+        return { key };
+      });
+    },
+    fate: ({ nonces }) => Object.fromEntries(nonces.map((nonce) => [nonce, fates.get(nonce) ?? { state: 'unknown' }])),
+    forget({ nonce }) {
+      fates.set(nonce, { state: 'closed' });
+      return {};
     },
     stop({ key }) {
       const turn = known(key).turns.at(-1);
@@ -103,21 +166,33 @@ export function scriptedSource(
     },
   };
 
+  const rise = () => {
+    isUp = true;
+    losing = undefined;
+    tell({ t: 'up', way: 'here' });
+    tell({ t: 'hello', host, me, items: [...items.values()], asOf: Date.now() });
+  };
+
   return {
     id,
     kind,
-    start: () => queueMicrotask(() => {
-      tell({ t: 'up', way: 'here' });
-      tell({ t: 'hello', host, me, items: [...items.values()], asOf: Date.now() });
-    }),
+    start: () => queueMicrotask(rise),
     stop: () => running.clear(),
     front() {},
-    view() {},
+    view: (key) => void (viewed = key),
     async ask<C extends Command>(name: C, params: Params<C>): Promise<Result<C>> {
-      asked.push('key' in params ? `${name} ${params.key}` : name);
+      asked.push('key' in params ? `${'ahead' in params ? 'ahead' : name} ${params.key}` : name);
       const run = commands[name] as ((params: Params<C>) => Result<C>) | undefined;
       if (!run) throw new Refused({ say: 'error.unsupported' });
-      return run(params);
+      if (!isUp) throw new Refused({ say: 'error.offline' });
+      const lost = cut.opened.then(() => unknownOutcome(name));
+      lost.catch(() => undefined);
+      // It takes a moment to get there.
+      await undefined;
+      if (losing === 'commands') return lost;
+      const result = run(params);
+      if (losing) return lost;
+      return held ? Promise.race([held.then(() => result), lost]) : result;
     },
     bytes: bytesOf,
     on(listener) {
@@ -126,5 +201,25 @@ export function scriptedSource(
     },
     tell,
     asked,
+    get viewed() {
+      return viewed;
+    },
+    read: known,
+    fall(why = 'away') {
+      isUp = false;
+      cut.open();
+      cut = gate();
+      tell({ t: 'down', why });
+    },
+    rise,
+    hold() {
+      const { opened, open } = gate();
+      held = opened;
+      return () => {
+        held = undefined;
+        open();
+      };
+    },
+    lose: (what) => void (losing = what),
   };
 }
