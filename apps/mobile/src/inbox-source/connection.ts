@@ -1,0 +1,106 @@
+import { resolveCapabilities, type Capabilities, type ConnectionDescriptor } from '@clawket/agent-protocol';
+import { agentFace, innerKey } from '@clawket/inbox';
+
+import { isSavedCopy, readyConnectionOf } from '../chat/inbox-rows';
+import type { ConnectionCoordinator, ConnectionRuntimeSnapshot, RosterConnectionGroup } from '../connection';
+import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
+import { sessionKeysMatch } from '../utils/session-key';
+import type { InUse } from './conversation';
+import { hasAssistants } from './ids';
+
+export type SourceCoordinator = Pick<
+  ConnectionCoordinator,
+  'fingerprintOf' | 'generationOf' | 'getAdapter' | 'getSnapshot' | 'observe' | 'readerOf' | 'standingOf'
+>;
+
+/** As many conversations as OpenClaw and Hermes are asked for. No other backend stops earlier. */
+const FULL_LIST = 200;
+
+/** What the coordinator knows of one saved connection at this moment. It asks no computer for anything. */
+export class SavedConnection {
+  readonly id: string;
+
+  constructor(private readonly saved: ConnectionDescriptor, private readonly coordinator: SourceCoordinator) {
+    this.id = saved.id;
+  }
+
+  /** As the registry has it now: name and Bridge change while the source runs. */
+  get descriptor(): ConnectionDescriptor {
+    return this.snapshot().connections.find(({ id }) => id === this.id) ?? this.saved;
+  }
+
+  /** What the Agent is called. An own model has no name but that of its connection. */
+  get agentName(): string {
+    const { name } = agentFace(this.saved.backendKind);
+    return typeof name === 'string' ? name : this.descriptor.label;
+  }
+
+  get group(): RosterConnectionGroup | undefined {
+    return this.snapshot().roster.find(({ connection }) => connection.id === this.id);
+  }
+
+  /** Its rows are what the computer has now, not a saved copy. */
+  get listed(): boolean {
+    const runtime = this.snapshot();
+    const { group } = this;
+    return group !== undefined && !isSavedCopy(group.source, {
+      ready: readyConnectionOf(runtime) === this.id,
+      watched: runtime.watchedConnections?.some(({ connectionId }) => connectionId === this.id) === true,
+    });
+  }
+
+  /** Inner keys. */
+  get archived(): Set<string> {
+    return new Set(this.group?.agents.flatMap(({ sessions }) => sessions
+      .filter(({ archived }) => archived)
+      .map(({ key }) => innerKey(this.saved.backendKind, key))));
+  }
+
+  /**
+   * What was written to no later than this may only have fallen off the end of a full list, so it still exists.
+   * Every conversation of the backend counts, also those without a row. OpenClaw lists its pinned ones first
+   * and the others by their last write, so there the last one of each Agent tells.
+   */
+  get cutAt(): number {
+    const lists = this.group?.agents.map(({ sessions }) => sessions) ?? [];
+    if (lists.reduce((sum, { length }) => sum + length, 0) < FULL_LIST) return Number.NEGATIVE_INFINITY;
+    const ends = hasAssistants(this.saved.backendKind) ? lists.flatMap((sessions) => sessions.slice(-1)) : lists.flat();
+    return Math.min(...ends.flatMap(({ updatedAt }) => updatedAt ?? []));
+  }
+
+  get capabilities(): Capabilities {
+    return this.coordinator.readerOf(this.id)?.capabilities ?? resolveCapabilities(this.saved.backendKind);
+  }
+
+  get bridgeVersion(): string | undefined {
+    return this.snapshot().connectionDetails[this.id]?.bridgeVersion ?? undefined;
+  }
+
+  get generation(): number | null {
+    return this.coordinator.generationOf(this.id);
+  }
+
+  /** In use here, and ready. A watched connection reads no conversation. */
+  get inUse(): InUse | null {
+    const adapter = this.coordinator.getAdapter(this.id);
+    const { generation } = this;
+    return adapter?.state === 'ready' && generation !== null ? { adapter, generation } : null;
+  }
+
+  /** The conversations with a run, as events told it. */
+  get running(): string[] {
+    return (this.snapshot().runActivities ?? [])
+      .filter(({ connectionId }) => connectionId === this.id)
+      .map(({ sessionKey }) => this.rowKey(sessionKey));
+  }
+
+  /** The conversation that shows what a backend tells under `key`. */
+  rowKey(key: string): string {
+    const mains = this.group?.agents.map(({ agent }) => agent.mainSessionKey) ?? [];
+    return resolveCronRunSessionKey(key) ?? mains.find((main) => sessionKeysMatch(main, key)) ?? key;
+  }
+
+  private snapshot(): ConnectionRuntimeSnapshot {
+    return this.coordinator.getSnapshot();
+  }
+}
