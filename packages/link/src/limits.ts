@@ -32,3 +32,17 @@ export const ROOM_CLOSE = {
 } as const;
 /** What a line gets before its device is recognised. */
 export const STRANGER = { bytes: 4 * KB, hellos: 3, ms: 10_000 } as const;
+/** Lines of devices a computer keeps: the recognised ones, and apart from them the rest. */
+export const LINES = { recognised: 32, unrecognised: 8 } as const;
+/** Handshakes a computer computes at once. */
+export const HANDSHAKES = 4;
+/** The wrong code of this number closes its line. */
+export const WRONG_CODES = 3;
+/** Requests of one device a computer works on at once, over all its lines. One more is answered `busy`. */
+export const REQUESTS = 128;
+/** A device counts as in front until this long after its last ping. */
+export const FRONT_MS = 45_000;
+/** Local addresses in an invitation or an announcement. */
+export const ADDRESSES = 4;
+/** How long a device waits before it dials again, doubled each time. */
+export const RETRY = { min: 500, max: 30_000 } as const;
