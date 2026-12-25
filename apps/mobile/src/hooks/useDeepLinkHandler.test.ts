@@ -66,7 +66,6 @@ describe('useDeepLinkHandler', () => {
     } as any,
     activeAdapter: mockActiveAdapter as any,
     activeConnectionId: 'connection-1',
-    currentAgentId: 'main',
     navigationReady: true,
     agentTarget: { agentId: 'hermes', sessionKey: 'main' },
     requestConfirmation: mockRequestConfirmation,
@@ -81,6 +80,18 @@ describe('useDeepLinkHandler', () => {
     }
   }
 
+  /** The conversations every connection lists. */
+  function lists(roster: Record<string, string[]>, snapshot: object = {}) {
+    mockGetSnapshot.mockReturnValue({
+      connections: [{ id: 'existing' }],
+      roster: Object.entries(roster).map(([id, keys]) => ({
+        connection: { id, backendKind: 'hermes' },
+        agents: [{ agent: { agentId: `agent-of-${id}`, mainSessionKey: 'main-of-hermes' }, sessions: keys.map((key) => ({ key })) }],
+      })),
+      ...snapshot,
+    });
+  }
+
   function confirmRequest() {
     const lastCall = mockRequestConfirmation.mock.calls.at(-1)?.[0];
     lastCall?.onConfirm();
@@ -93,14 +104,15 @@ describe('useDeepLinkHandler', () => {
     deps.activeConnectionId = 'connection-1';
     deps.activeAdapter = mockActiveAdapter as any;
     deps.canAddConnection = undefined;
-    deps.activeAccessDeniedReason = null;
+    deps.accessDeniedReason = undefined;
+    deps.rosterSettling = false;
     deps.agentTarget = { agentId: 'hermes', sessionKey: 'main' };
     deps.navigationReady = true;
     deps.onOpenPaywall = mockOpenPaywall;
     mockIsReady.mockReturnValue(true);
     mockPrompt.mockResolvedValue({ runId: 'deep-link-run' });
     mockGetAdapter.mockReturnValue(mockActiveAdapter);
-    mockGetSnapshot.mockReturnValue({ connections: [{ id: 'existing' }] });
+    lists({ 'connection-1': ['main', 'custom', 'abc', 'test', 'test-session'] });
     mockUpsertConnection.mockResolvedValue({
       connection: { id: 'connection-from-link' },
       created: true,
@@ -226,9 +238,9 @@ describe('useDeepLinkHandler', () => {
   });
 
   describe('agent links', () => {
-    const thread = (text: string, sessionKey = 'main') => ['Thread', {
-      connectionId: 'connection-1',
-      agentId: 'hermes',
+    const thread = (text: string, sessionKey = 'main', connectionId = 'connection-1') => ['Thread', {
+      connectionId,
+      agentId: sessionKey === 'main' ? 'hermes' : `agent-of-${connectionId}`,
       sessionKey,
       from: 'deeplink',
       composerDraft: { id: expect.stringMatching(/^deeplink:\d+$/), text },
@@ -290,6 +302,68 @@ describe('useDeepLinkHandler', () => {
       mockGetSnapshot.mockReturnValue({ activeConnectionId: 'connection-1', activeAdapter: mockActiveAdapter });
       await resume();
       expect(mockNavigate.mock.calls).toEqual([thread('hello')]);
+    });
+
+    it('opens the connection that has the linked conversation, with the text as a draft', async () => {
+      lists({ 'connection-1': ['one'], 'connection-2': ['two'] });
+      setupHook();
+      await flushPromises();
+      simulateUrl('clawket://agent?message=hello&sessionKey=two');
+      expect(mockNavigate.mock.calls).toEqual([thread('hello', 'two', 'connection-2')]);
+      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(mockActivate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['none', { 'connection-1': ['one'], 'connection-2': ['two'] }, 'None of your connections lists this conversation.'],
+      ['two', { 'connection-1': ['custom'], 'connection-2': ['custom'] }, 'More than one connection has this conversation. Open it from the list.'],
+    ])('opens nothing when %s of the connections has the linked conversation', async (_count, roster, message) => {
+      lists(roster);
+      setupHook();
+      await flushPromises();
+      simulateUrl('clawket://agent?message=hello&sessionKey=custom');
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(Alert.alert).toHaveBeenCalledTimes(1);
+      expect(Alert.alert).toHaveBeenLastCalledWith('Could not open this conversation', message, [{ text: 'OK' }]);
+    });
+
+    it('waits for the list of a starting connection before it gives up', async () => {
+      lists({ 'connection-1': [] });
+      deps.rosterSettling = true;
+      setupHook();
+      await flushPromises();
+      simulateUrl('clawket://agent?message=hello&sessionKey=new');
+      setupHook();
+      await flushPromises();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(Alert.alert).not.toHaveBeenCalled();
+      lists({ 'connection-1': ['new'] });
+      deps.rosterSettling = false;
+      setupHook();
+      await flushPromises();
+      expect(mockNavigate.mock.calls).toEqual([thread('hello', 'new')]);
+      expect(Alert.alert).not.toHaveBeenCalled();
+    });
+
+    it('asks to pay for the connection it opens, and looks again afterwards', async () => {
+      lists({ 'connection-1': ['one'], 'connection-2': ['two'] });
+      deps.accessDeniedReason = (connectionId, agentId) => (
+        connectionId === 'connection-2' && agentId === 'agent-of-connection-2' ? 'gatewayConnections' : null);
+      setupHook();
+      await flushPromises();
+      simulateUrl('clawket://agent?message=hello&sessionKey=one');
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      simulateUrl('clawket://agent?message=hello&sessionKey=two');
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockOpenPaywall.mock.calls).toEqual([['gatewayConnections', expect.any(Function)]]);
+      const resume = mockOpenPaywall.mock.calls[0][1];
+      lists({ 'connection-1': ['one', 'two'], 'connection-2': ['two'] });
+      await resume();
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(Alert.alert).toHaveBeenCalledTimes(1);
+      lists({ 'connection-1': ['one'], 'connection-2': ['two'] });
+      await resume();
+      expect(mockNavigate.mock.calls[1]).toEqual(thread('hello', 'two', 'connection-2'));
     });
 
     it('asks for a connection when there is none', async () => {
@@ -354,10 +428,40 @@ describe('useDeepLinkHandler', () => {
       confirmRequest();
       expect(mockNavigate).toHaveBeenCalledWith('Thread', {
         connectionId: 'connection-1',
-        agentId: 'main',
+        agentId: 'agent-of-connection-1',
         sessionKey: 'test',
         from: 'deeplink',
       });
+    });
+
+    it('should open the connection that has the linked session', () => {
+      lists({ 'connection-1': ['one'], 'connection-2': ['two'] });
+      simulateUrl('clawket://session?key=two');
+      expect(mockNavigate).not.toHaveBeenCalled();
+      confirmRequest();
+      expect(mockNavigate.mock.calls).toEqual([['Thread', {
+        connectionId: 'connection-2', agentId: 'agent-of-connection-2', sessionKey: 'two', from: 'deeplink',
+      }]]);
+      expect(mockPrompt).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['none', { 'connection-1': ['one'], 'connection-2': ['two'] }, 'None of your connections lists this conversation.'],
+      ['two', { 'connection-1': ['test'], 'connection-2': ['test'] }, 'More than one connection has this conversation. Open it from the list.'],
+    ])('should not ask or open anything when %s of the connections has the session', (_count, roster, message) => {
+      lists(roster);
+      simulateUrl('clawket://session?key=test');
+      expect(mockRequestConfirmation).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(Alert.alert).toHaveBeenLastCalledWith('Could not open this conversation', message, [{ text: 'OK' }]);
+    });
+
+    it('should look again when the question is answered', () => {
+      simulateUrl('clawket://session?key=test');
+      lists({ 'connection-1': ['test'], 'connection-2': ['test'] });
+      confirmRequest();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(Alert.alert).toHaveBeenCalledTimes(1);
     });
 
     it('should navigate to Account Settings for a config action', () => {
@@ -445,7 +549,7 @@ describe('useDeepLinkHandler', () => {
     it('should not navigate a session action without an active connection', () => {
       deps.activeConnectionId = null;
       simulateUrl('clawket://session?key=test');
-      confirmRequest();
+      expect(mockRequestConfirmation).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(mockPrompt).not.toHaveBeenCalled();
       expect(Alert.alert).toHaveBeenLastCalledWith(

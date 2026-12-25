@@ -6,6 +6,7 @@ import {
   type AgentAdapter,
 } from '@clawket/agent-protocol';
 import { parseDeepLink, DeepLinkAction } from '../services/deepLinks';
+import { findSessionOwners, type SessionOwner } from '../services/session-owner';
 import { getConnectionRuntime } from '../connection';
 import type { RootStackParamList } from '../navigation/root-stack';
 import { useGatewayScanner } from '../contexts/GatewayScannerContext';
@@ -13,37 +14,86 @@ import { analyticsEvents } from '../services/analytics/events';
 import i18n from '../i18n';
 import { showNoticeAlert } from '../utils/notice-alert';
 
+type AccessDeniedReason = 'gatewayConnections' | 'agents';
+
 export type DeepLinkDeps = {
   rootNavigationRef: NavigationContainerRefWithCurrent<RootStackParamList>;
   activeAdapter?: AgentAdapter | null;
   activeConnectionId: string | null;
-  currentAgentId: string;
   navigationReady: boolean;
   /** The active Agent once its roster entry is known, with its main conversation. */
-  agentTarget: { agentId: string; sessionKey: string; accessDeniedReason?: 'gatewayConnections' | 'agents' | null } | null;
+  agentTarget: { agentId: string; sessionKey: string; accessDeniedReason?: AccessDeniedReason | null } | null;
+  /** The active connection is still about to list its conversations. */
+  rosterSettling?: boolean;
   canAddConnection?: boolean;
-  activeAccessDeniedReason?: 'gatewayConnections' | 'agents' | null;
+  accessDeniedReason?: (connectionId: string, agentId: string) => AccessDeniedReason | null;
   onOpenPaywall?: (
-    reason: 'gatewayConnections' | 'agents',
+    reason: AccessDeniedReason,
     onContinue?: () => void | Promise<void>,
   ) => void;
   requestConfirmation: (request: DeepLinkConfirmationRequest) => void;
 };
 
 /**
- * Opens a conversation with something ready for the user. Neither asks first:
- * nothing leaves the phone until the user sends it there.
+ * Opens a conversation. An Agent link and a widget have something ready for the user
+ * and do not ask first: nothing leaves the phone until the user sends it there.
  */
-type ConversationAction = Extract<DeepLinkAction, { type: 'agent' | 'widget' }>;
+type ConversationAction = Extract<DeepLinkAction, { type: 'agent' | 'widget' | 'session' }>;
 
 function isConversationAction(action: DeepLinkAction | null | undefined): action is ConversationAction {
-  return action?.type === 'agent' || action?.type === 'widget';
+  return action?.type === 'agent' || action?.type === 'widget' || action?.type === 'session';
+}
+
+/** The conversation a link names. Without one, it goes to the current Agent. */
+function linkedSessionKey(action: ConversationAction): string | undefined {
+  if (action.type === 'session') return action.key;
+  return action.type === 'agent' ? action.sessionKey || undefined : undefined;
+}
+
+function currentOwners(key: string): SessionOwner[] {
+  return findSessionOwners(getConnectionRuntime().getSnapshot().roster, key);
+}
+
+/** The one connection that has the conversation. Otherwise the user hears why nothing opens. */
+function requireOwner(key: string): SessionOwner | null {
+  const owners = currentOwners(key);
+  if (owners.length === 1) return owners[0];
+  showNoticeAlert(i18n.t('Could not open this conversation', { ns: 'common' }), i18n.t(owners.length
+    ? 'More than one connection has this conversation. Open it from the list.'
+    : 'None of your connections lists this conversation.', { ns: 'common' }));
+  return null;
 }
 
 export type DeepLinkConfirmationRequest = Readonly<{
-  action: Exclude<DeepLinkAction, { type: 'pair' } | ConversationAction>;
+  action: Exclude<DeepLinkAction, { type: 'pair' | 'agent' | 'widget' }>;
   onConfirm: () => void;
 }>;
+
+const linkDraft = (text: string) => ({ id: `deeplink:${Date.now()}`, text });
+
+function openLinkedSession(
+  action: Extract<ConversationAction, { type: 'agent' | 'session' }>,
+  deps: DeepLinkDeps,
+  { connectionId, agentId, sessionKey }: SessionOwner,
+  paid = false,
+): void {
+  const reason = paid ? null : deps.accessDeniedReason?.(connectionId, agentId);
+  if (reason) {
+    deps.onOpenPaywall?.(reason, () => {
+      const owner = requireOwner(sessionKey);
+      if (owner?.connectionId === connectionId) openLinkedSession(action, deps, owner, true);
+    });
+    return;
+  }
+  if (!deps.rootNavigationRef.isReady()) return;
+  deps.rootNavigationRef.navigate('Thread', {
+    connectionId,
+    agentId,
+    sessionKey,
+    from: 'deeplink',
+    ...(action.type === 'agent' ? { composerDraft: linkDraft(action.message) } : {}),
+  });
+}
 
 async function executeAction(
   action: DeepLinkAction,
@@ -53,16 +103,7 @@ async function executeAction(
     rootNavigationRef,
     activeAdapter,
     activeConnectionId,
-    currentAgentId,
   } = deps;
-
-  if (action.type === 'session' && deps.activeAccessDeniedReason) {
-    deps.onOpenPaywall?.(
-      deps.activeAccessDeniedReason,
-      () => executeAction(action, { ...deps, activeAccessDeniedReason: null }),
-    );
-    return;
-  }
 
   switch (action.type) {
     case 'agent':
@@ -71,6 +112,12 @@ async function executeAction(
       if (!activeConnectionId) {
         if (action.type === 'widget') rootNavigationRef.navigate('Onboarding', { presentation: 'modal' });
         else showNoticeAlert(i18n.t('Connection required', { ns: 'common' }), i18n.t('Connect to an Agent before sending this message.', { ns: 'common' }));
+        break;
+      }
+      const linkedKey = linkedSessionKey(action);
+      if (action.type === 'agent' && linkedKey) {
+        const owner = requireOwner(linkedKey);
+        if (owner) openLinkedSession(action, deps, owner);
         break;
       }
       const target = deps.agentTarget;
@@ -86,13 +133,9 @@ async function executeAction(
       rootNavigationRef.navigate('Thread', {
         connectionId: activeConnectionId,
         agentId: target.agentId,
+        sessionKey: target.sessionKey,
         from: 'deeplink',
-        ...(action.type === 'widget'
-          ? { sessionKey: target.sessionKey, shortcut: action.action }
-          : {
-            sessionKey: action.sessionKey ?? target.sessionKey,
-            composerDraft: { id: `deeplink:${Date.now()}`, text: action.message },
-          }),
+        ...(action.type === 'widget' ? { shortcut: action.action } : { composerDraft: linkDraft(action.message) }),
       });
       break;
     }
@@ -101,14 +144,14 @@ async function executeAction(
         showNoticeAlert(i18n.t('Connection required', { ns: 'common' }), i18n.t('Connect to an Agent before opening this session.', { ns: 'common' }));
         break;
       }
-      if (rootNavigationRef.isReady()) {
-        rootNavigationRef.navigate('Thread', {
-          connectionId: activeConnectionId,
-          agentId: currentAgentId,
-          sessionKey: action.key,
-          from: 'deeplink',
-        });
-      }
+      if (!requireOwner(action.key)) break;
+      deps.requestConfirmation({
+        action,
+        onConfirm: () => {
+          const owner = requireOwner(action.key);
+          if (owner) openLinkedSession(action, deps, owner);
+        },
+      });
       break;
     }
     case 'config': {
@@ -168,8 +211,12 @@ export function useDeepLinkHandler(deps: DeepLinkDeps) {
 
   const flushPending = () => {
     const pending = processedRef.current?.pending;
-    if (!pending || !deps.navigationReady || !deps.rootNavigationRef.isReady()
-      || (deps.activeConnectionId && !deps.agentTarget)) return;
+    if (!pending || !deps.navigationReady || !deps.rootNavigationRef.isReady()) return;
+    if (deps.activeConnectionId) {
+      const key = linkedSessionKey(pending);
+      // A conversation can be newer than the lists this phone kept.
+      if (key ? deps.rosterSettling && currentOwners(key).length !== 1 : !deps.agentTarget) return;
+    }
     delete processedRef.current!.pending;
     void executeAction(pending, deps);
   };
@@ -226,9 +273,9 @@ export function useDeepLinkHandler(deps: DeepLinkDeps) {
     connectPairingLink,
     deps.activeAdapter,
     deps.activeConnectionId,
-    deps.activeAccessDeniedReason,
+    deps.accessDeniedReason,
     deps.canAddConnection,
-    deps.currentAgentId,
+    deps.rosterSettling,
     deps.navigationReady,
     deps.agentTarget,
     deps.requestConfirmation,

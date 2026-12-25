@@ -204,6 +204,9 @@ export interface ChatEventPayload {
     role?: string;
     content?: string | Array<{ type: string; text?: string }>;
   };
+  /** What this frame adds to the text, or with `replace` the whole text. See `openclaw-stream.ts` of `@clawket/inbox`. */
+  deltaText?: string;
+  replace?: boolean;
   errorMessage?: string;
   usage?: unknown;
   stopReason?: string;
@@ -220,6 +223,9 @@ export interface AgentEventPayload {
   data?: {
     phase?: 'start' | 'update' | 'result' | string;
     text?: string;
+    delta?: string;
+    replace?: boolean;
+    itemId?: string;
     aborted?: boolean;
     terminalReply?: { disposition?: string; text?: string };
     name?: string;
