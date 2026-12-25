@@ -6,7 +6,6 @@ import type { ConnectionCoordinator, ConnectionRuntimeSnapshot, RosterConnection
 import { sessionKeysMatch } from '../utils/session-key';
 import type { InUse } from './conversation';
 import { CutOff } from './cut-off';
-import { hasAssistants } from './ids';
 import type { Activity } from './live';
 import { Ours } from './ours';
 
@@ -28,11 +27,12 @@ export type SourceCoordinator = Pick<
 export class SavedConnection {
   readonly id: string;
   /** What fell off the end of its list. */
-  readonly cutOff = new CutOff();
+  readonly cutOff: CutOff;
   private readonly ours = new Ours();
 
   constructor(private readonly saved: ConnectionDescriptor, private readonly coordinator: SourceCoordinator) {
     this.id = saved.id;
+    this.cutOff = new CutOff(saved.backendKind);
   }
 
   /** As the registry has it now: name and Bridge change while the source runs. */
@@ -49,7 +49,7 @@ export class SavedConnection {
   /** With what fell off the end of its list and what this phone made, and without what it removed. */
   get group(): RosterConnectionGroup | undefined {
     const { told } = this;
-    return told && this.ours.read(this.cutOff.read(told, this.listed, hasAssistants(this.saved.backendKind)));
+    return told && this.ours.read(this.cutOff.read(told, this.listed));
   }
 
   /** A conversation made on this phone is there before the computer lists it. */

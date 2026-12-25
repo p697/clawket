@@ -1,12 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { BackendKind, ManagementOperations, ModelSelectionState } from '@clawket/agent-protocol';
+import { AdapterError, type BackendKind, type ManagementOperations, type ModelSelectionState } from '@clawket/agent-protocol';
 
 import { startOn } from '../chat/__fixtures__/memory-send-disk';
-import { flush } from '../connection/__fixtures__/live-connections';
+import { flush, session } from '../connection/__fixtures__/live-connections';
 import { runtimeSettingsStatus } from '../connection/runtime-settings-status';
 import { SessionPreferencesService } from '../services/session-preferences';
 import { fakeTime } from './__fixtures__/sources';
-import { later, lost, MAIN, nonce, refusing, T0, why, writing } from './__fixtures__/writing';
+import { later, lost, MAIN, nonce, T0, why, writing } from './__fixtures__/writing';
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
@@ -21,6 +21,8 @@ afterEach(() => jest.useRealTimers());
 
 const SWIFT = { id: 'swift', name: 'Swift', provider: 'maker', reasoningLevels: ['low', 'high'] as const };
 const DEEP = { id: 'deep', name: 'Deep', provider: 'maker', reasoningLevels: ['none', 'max'] as const };
+/** As an adapter says it. */
+const failing = (code: AdapterError['code'], message = 'No answer') => async (): Promise<never> => { throw new AdapterError(code, message); };
 const ACCESS = { mode: 'ask', scope: 'session', available: true } as unknown as ModelSelectionState['permissions'];
 
 /** A computer with two models that remembers what was chosen, and counts what it was asked. */
@@ -174,6 +176,58 @@ describe('settings nobody can tell', () => {
     await done();
   });
 
+  it.each([
+    ['codex', 'Wait for this task to finish before changing its settings'],
+    ['pi', 'Stop the task before changing its model'],
+    ['deepseek-harness', 'Wait for DeepSeek Harness to finish before changing models'],
+    ['local-model', 'Wait for the current operation before switching models'],
+  ] as const)('are not in doubt because %s is busy', async (backend, sentence) => {
+    const { begins, choose, computer, done, ends, look, next, route, send } = await choosing(backend);
+    await look();
+    await begins('run-9');
+    const before = await route();
+    next.push(...(backend === 'local-model' ? [undefined] : []), failing('server', sentence));
+    expect(await why(choose({ model: 'maker/deep' }))).toEqual({ say: 'error.modelBusy' });
+    expect(await route()).toEqual(before);
+    await ends('run-9');
+    expect(await route()).toMatchObject({ how: 'send' });
+    expect(await send(1)).toEqual({ to: 'sent' });
+    expect(computer.prompts).toHaveLength(1);
+    await done();
+  });
+
+  it('are not in doubt because the list was out of date', async () => {
+    const { choose, done, look, next, route } = await choosing('codex');
+    await look();
+    next.push(failing('server', 'Choose an available model for this session'));
+    expect(await why(choose({ model: 'maker/deep' }))).toEqual({ say: 'error.modelGone' });
+    next.push(undefined, failing('server', 'This model does not support that reasoning level'));
+    expect(await why(choose({ level: 'high' }))).toEqual({ say: 'error.level' });
+    expect(await route()).toMatchObject({ how: 'send' });
+    await done();
+  });
+
+  it.each([['hermes', true], ['codex', false]] as const)('are those of every conversation where one model answers them all: %s', async (backend, isShared) => {
+    const { adapter, choose, computer, done, look, next, source } = await choosing(backend);
+    adapter.emitSessions([session('alpha'), session('alpha', { key: 'two', kind: 'direct', updatedAt: T0 })]);
+    await flush(200);
+    const two = `${backend}:two`;
+    const sendTwo = (n: number) => source.ask('send', { key: two, text: `message ${n}`, nonce: nonce(n) });
+    await look();
+    next.push(...(isShared ? [undefined] : []), failing('timeout'));
+    expect(await why(choose({ model: 'maker/deep' }))).toEqual({ say: 'error.uncertain' });
+    if (isShared) {
+      expect((await source.ask('conv', { key: two })).route).toMatchObject(UNCONFIRMED);
+      expect(await why(sendTwo(1))).toEqual({ say: 'route.confirmSettings' });
+      expect(computer.prompts).toEqual([]);
+      // Whichever conversation it is read from.
+      await look({ key: two });
+      expect((await source.ask('conv', { key: `${backend}:${MAIN}` })).route).toMatchObject({ how: 'send' });
+    }
+    expect(await sendTwo(2)).toEqual({ to: 'sent' });
+    await done();
+  });
+
   it('hold the message that waited for its turn when they stay unknown', async () => {
     const { choose, computer, done, look, next, send } = await choosing('codex');
     await look();
@@ -223,14 +277,38 @@ describe('Claude Code', () => {
     const { asked, choose, computer, done, look, next, send } = await choosing('claude-code');
     await look({ key: `claude-code:${MAIN}`, open: true });
     await choose({ model: 'maker/deep' });
-    next.push(refusing('This model is not available'), lost);
+    next.push(failing('server', 'This model is not available'), failing('timeout'));
     expect(await why(send(1))).toEqual({ say: 'error.modelGone' });
     expect(computer.prompts).toEqual([]);
     asked.splice(0);
-    expect(await why(send(2))).toEqual({ say: 'error.modelGone' });
+    expect(await why(send(2))).toEqual({ say: 'error.other' });
     expect(await send(3)).toEqual({ to: 'sent' });
     expect(asked).toEqual([`model deep maker session ${MAIN}`, `model deep maker session ${MAIN}`]);
     expect(computer.prompts.map(({ nonce: id }) => id)).toEqual([nonce(3)]);
+    await done();
+  });
+
+  it.each(['timeout', 'network', 'bridge_offline'] as const)('is not started again by itself for a message that waited: %s', async (code) => {
+    const { asked, begins, choose, computer, done, ends, key, list, look, next, queue, send, source, wait } = await choosing('claude-code');
+    await look({ key, open: true });
+    await begins('run-9');
+    await choose({ model: 'maker/deep' });
+    expect(await send(1)).toEqual({ to: 'waiting' });
+    asked.splice(0);
+    next.push(...Array.from({ length: 9 }, () => failing(code)));
+    await ends('run-9');
+    for (let n = 1; n <= 6; n += 1) {
+      await list({ updatedAt: T0 + n });
+      await wait(10_000);
+    }
+    expect(asked).toEqual([`model deep maker session ${MAIN}`]);
+    expect(await queue()).toEqual([{ id: nonce(1), text: 'message 1', state: 'held', held: { say: 'error.other' } }]);
+    expect(computer.prompts).toEqual([]);
+    // The user lets it go, with the model it was chosen for.
+    next.splice(0);
+    await source.ask('release', { key, nonce: nonce(1) });
+    await flush(300);
+    expect([asked.length, computer.prompts.map(({ nonce: id }) => id)]).toEqual([2, [nonce(1)]]);
     await done();
   });
 

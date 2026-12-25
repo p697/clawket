@@ -87,6 +87,21 @@ describe('a new conversation', () => {
   });
 });
 
+describe('a computer that is not there', () => {
+  it('is not asked for a conversation, and nobody waits for it', async () => {
+    const { adapter, create, created, done, seen } = await creating();
+    adapter.emitState('offline', 'gone');
+    await flush(20_000);
+    expect(seen('alpha', 'down')).toHaveLength(1);
+    let refused: unknown;
+    void why(create(1)).then((reason) => { refused = reason; });
+    await flush(200);
+    expect(refused).toEqual({ say: 'error.offline' });
+    expect([created(), sendRecord('alpha', nonce(1))]).toEqual([[], undefined]);
+    await done();
+  });
+});
+
 describe('the same conversation', () => {
   it('is made once, however often the page asks', async () => {
     const { computer, create, created, done, id } = await creating();
@@ -152,6 +167,19 @@ describe('the same conversation', () => {
     expect(await why(create(1))).toEqual({ say: 'error.unsupported' });
     computer.changes.splice(0);
     expect(await create(1)).toEqual({ key: id, to: 'sent' });
+    expect(created()).toHaveLength(1);
+    await done();
+  });
+});
+
+describe('a copy that a full Codex index refuses', () => {
+  it('may be there all the same, so no second one is made', async () => {
+    const { adapter, computer, create, created, done } = await creating();
+    adapter.emitSessions([session('alpha'), session('alpha', { key: 'native', kind: 'direct', title: 'From the desk', source: 'native', canContinue: false })]);
+    await flush(200);
+    computer.next = [refusing('Project session limit reached')];
+    expect(await create(1, { from: 'codex:native' })).toEqual({ to: 'unsure' });
+    expect(await create(1, { from: 'codex:native' })).toEqual({ to: 'unsure' });
     expect(created()).toHaveLength(1);
     await done();
   });

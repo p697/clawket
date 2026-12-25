@@ -43,7 +43,7 @@ Rules shared with the 3.x screens live in one module that both import: `chat/inb
 - Only `run_finished`, or a history without an active run, ends a run. A Bridge also sends `error` with a run that goes on. Its words are kept as the possible reason, for backends that end the run without one.
 - When that last event is lost, a history without a run or a stop refused with `run_over` ends the run as well. The coordinator still has it in `runActivities`, so `LiveRuns` leaves it out until it gives a sign again. A list that says nothing runs is not enough. After a refused guidance the run may still go on.
 - After a gap a current list decides whether a conversation is free, so an adapter never lists `hasActiveRun: false` without knowing. `local-model` asks for an empty page of its history first.
-- What is missing from a full list of OpenClaw or Hermes is gone only when it is newer than the end of that list. Count every conversation the backend told, not the rows. Anything older only fell off: `CutOff` puts it back into `SavedConnection.group`, so it keeps its row, can be opened, and hears its events. Read the group there and nowhere else.
+- What is missing from a full list of OpenClaw or Hermes is gone only when it is newer than the end of that list. Count every conversation the backend told, not the rows. The list of any other backend is whole, however long. Anything older only fell off: `CutOff` puts it back into `SavedConnection.group`, so it keeps its row, can be opened, and hears its events. Read the group there and nowhere else.
 - A page that says less than what is known, such as a history pushed without a cursor, is not taken over. It is read again instead.
 - The saved copy is the one 3.x keeps. Rows with `sendUncertain` exist only there, so read it before the first write. They are not shown as messages: they reach the page as `unsure`, unless the send ledger knows what became of them.
 
@@ -76,7 +76,7 @@ Sending twice and losing a message are the worst failures here. Every test count
 
 Making a conversation twice, removing one the user did not point at, and finding words in a locked one are the worst failures here.
 
-- `create` writes the nonce into the ledger, under no conversation, before it asks for one, and moves it there as soon as there is one. A repeat gets the key and what became of the message. When the answer got lost the outcome is `unsure` without a key, for good: nothing looks for the conversation and nothing makes another.
+- `create` writes the nonce into the ledger, under no conversation, before it asks for one, and moves it there as soon as there is one. A repeat gets the key and what became of the message. When the answer got lost the outcome is `unsure` without a key, for good: nothing looks for the conversation and nothing makes another. A copy that Codex refuses because its index is full counts as lost: released Bridges have made it by then.
 - Once the conversation exists the first message is never lost. It is sent, or it is `held` there with the reason, and that includes settings that could not be chosen.
 - A new conversation may be opened only when the shell says so, after `ManualSessions.remember`. `create` waits 5 s for that. The shell must call `surround` when the remembered conversations change.
 - A row offers what `Item.may` or its `Seat` says. `Rows.may` decides, before and after the wait for the broker. A schedule offers nothing, because many conversations are one row. `copy` is for what came from the computer, or takes no message here.
@@ -84,8 +84,8 @@ Making a conversation twice, removing one the user did not point at, and finding
 - `reset` holds what waits, also when nobody knows whether it was done.
 - After a change the list is read again, except for `claude-code`, where that would start Claude.
 - `mark` needs no computer. Its `at` is what the page showed, so a newer reply stays unread.
-- From the request to an answer that names the settings, nobody can tell them, and then no message goes. Reading them ends that. A provable refusal leaves them as they were.
-- The list of models of `claude-code` is read only with `open`. A chosen model goes out in `Post.hand`, in the same turn of the broker as the user's message and right before it. If it is refused the message has not been sent, and the choice stays. It is forgotten when the app closes.
+- From the request to an answer that names the settings, nobody can tell them, and then no message goes. Reading them ends that. A provable refusal leaves them as they were. Where one model answers every conversation (`modelPerSession` is false), one lost answer stops all of them, and a read from any of them ends it.
+- The list of models of `claude-code` is read only with `open`. A chosen model goes out in `Post.hand`, in the same turn of the broker as the user's message and right before it. If it is refused, or nobody can tell, the message has not been sent, the choice stays, and the message is `held`. Never answer `error.offline` there: the queue would try again by itself, and each time the Bridge would start Claude. It is forgotten when the app closes.
 - `find` looks into messages only where the account may open the conversation, and into titles only where it may look. It asks for the level after it has read the saved messages.
 
 The page can only send files whose bytes it has (`data`). `pic` and `upload`, and taking back a message with files, are refused with `error.unsupported` until files follow. The shell that creates the sources must give them `send` (`prepare`, and the words for a message with files only) and `report`.

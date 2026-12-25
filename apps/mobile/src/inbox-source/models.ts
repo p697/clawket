@@ -7,14 +7,14 @@ import {
   type ModelSelectionState,
   type ThinkingLevel,
 } from '@clawket/agent-protocol';
-import type { Choice, Model, Params, Picker, Result } from '@clawket/inbox';
+import type { Choice, Model, Params, Picker, Result, Say } from '@clawket/inbox';
 
 import { resolveProviderModel } from '../components/chat/model-picker-data';
 import { runtimeSettingsStatus } from '../connection/runtime-settings-status';
 import { SessionPreferencesService } from '../services/session-preferences';
 import { SETTLE_LIMIT_MS, type Loan, type SourceBroker } from './broker';
 import type { Post } from './post';
-import { OFFLINE, refuse, UNCERTAIN, UNSUPPORTED, whyUnchanged, whyUnread } from './refusals';
+import { OFFLINE, OTHER, refuse, UNCERTAIN, UNSUPPORTED, whyUnchanged, whyUnread } from './refusals';
 import type { SendReport } from './report';
 import type { Row, Rows } from './rows';
 
@@ -37,6 +37,7 @@ export interface ModelsDeps {
 
 const MODEL_BUSY = { say: 'error.modelBusy' };
 const MODEL_GONE = { say: 'error.modelGone' };
+const LEVEL_GONE = { say: 'error.level' };
 
 /** A backend that names no provider names each model once. */
 const refOf = (model: ModelInfo): string => (model.provider.trim() ? resolveProviderModel(model) : model.id.trim() || model.name);
@@ -89,7 +90,7 @@ export class Models {
   };
   /** By the id the page has. */
   private readonly known = new Map<string, ModelInfo>();
-  /** Changes on their way, by conversation, with the time they began. */
+  /** Changes on their way, with the time they began. By conversation, or one for all where one model answers them all. */
   private readonly changing = new Map<string, number>();
   /**
    * Claude Code only. Its Bridge starts Claude for the list and for every change, so the list the user opened is
@@ -103,10 +104,12 @@ export class Models {
 
   /** Nobody can tell which settings a message would be answered with. One that is being changed waits for its turn anyway. */
   isUnconfirmed(session: string): boolean {
-    const { connectionId, now } = this.deps;
+    const { capabilities, connectionId, now } = this.deps;
     if (runtimeSettingsStatus.requiresPermissions(connectionId, session)) return true;
-    const since = this.changing.get(session);
-    return runtimeSettingsStatus.version(connectionId, session) !== undefined && !(since !== undefined && now() < since + SETTLE_LIMIT_MS);
+    const isShared = !capabilities().modelPerSession;
+    const since = this.changing.get(isShared ? '' : session);
+    return runtimeSettingsStatus.version(connectionId, session, isShared) !== undefined
+      && !(since !== undefined && now() < since + SETTLE_LIMIT_MS);
   }
 
   /** Settings of a conversation that exists. The loan is this change's alone. */
@@ -125,15 +128,15 @@ export class Models {
     if (level !== undefined) {
       picker ??= await this.read(loan, row);
       if (ownOf(picker)?.levels.some(({ id }) => id === level)) {
-        picker = await this.write(loan, row, (operations) => operations.setThinkingLevel?.(key, level as ThinkingLevel));
-      } else if (model === undefined) refuse({ say: 'error.level' });
+        picker = await this.write(loan, row, LEVEL_GONE, (operations) => operations.setThinkingLevel?.(key, level as ThinkingLevel));
+      } else if (model === undefined) refuse(LEVEL_GONE);
     }
     if (speed !== undefined) {
       picker ??= await this.read(loan, row);
       const { speeds = [] } = ownOf(picker) ?? {};
       if (speed === picker.now.speed) return picker;
       if (speeds.some(({ id }) => id === speed) || (speed === 'standard' && speeds.length)) {
-        picker = await this.write(loan, row, (operations) => (
+        picker = await this.write(loan, row, UNSUPPORTED, (operations) => (
           speed === 'ultrafast' ? operations.setUltrafastMode?.(key) : operations.setFastMode?.(key, speed === 'fast')));
       } else if (model === undefined) refuse(UNSUPPORTED);
     }
@@ -142,7 +145,7 @@ export class Models {
 
   /** The user chose it for the next message. */
   choose({ session }: Row, { level, model, speed }: Choice): Picker {
-    if (level) return refuse({ say: 'error.level' });
+    if (level) return refuse(LEVEL_GONE);
     if (speed !== undefined && speed !== 'standard') return refuse(UNSUPPORTED);
     if (model !== undefined) {
       if (!this.known.has(model)) return refuse(MODEL_GONE);
@@ -159,9 +162,10 @@ export class Models {
     const model = ref === undefined ? undefined : this.known.get(ref);
     if (!model || rows.standing(row).route.how !== 'send') return;
     const operations = loan.adapter.management?.models ?? refuse(UNSUPPORTED);
-    // Without an answer the message stays here. Choosing the same model once more changes nothing.
+    // Whatever comes back instead of the model, the message stays here and only the user sends it again. That it is
+    // offline would let the queue try by itself, and each time the Bridge would start Claude.
     await operations.setSelection!(this.selectionOf(model, 'session', rows.scopeOf(row).key)).catch((error: unknown) => refuse(
-      whyUnchanged(error, MODEL_BUSY) ?? (error instanceof AdapterError && error.code !== 'server' ? OFFLINE : MODEL_GONE)));
+      whyUnchanged(error, MODEL_BUSY, MODEL_GONE) ?? (error instanceof AdapterError && error.code === 'server' ? MODEL_GONE : OTHER)));
     if (this.chosen.get(session) === ref) this.chosen.delete(session);
     this.current.set(session, ref!);
   }
@@ -205,7 +209,7 @@ export class Models {
     const { capabilities, management } = loan.adapter;
     const operations = management?.models;
     if (!capabilities.models || !operations?.getSelection) return refuse(UNSUPPORTED);
-    const revision = row && runtimeSettingsStatus.version(connectionId, row.session);
+    const revision = runtimeSettingsStatus.version(connectionId, row?.session ?? null, !capabilities.modelPerSession);
     try {
       const selection = await operations.getSelection(row && capabilities.modelPerSession ? rows.scopeOf(row).key : undefined);
       const models = selection.models?.length ? selection.models : await loan.adapter.management?.models?.list?.() ?? [];
@@ -229,7 +233,7 @@ export class Models {
       source: 'chat_model_picker',
       session_key_present: true,
     });
-    const picker = await this.write(loan, row, (operations) => (
+    const picker = await this.write(loan, row, MODEL_GONE, (operations) => (
       operations.setSelection?.(this.selectionOf(model, modelPerSession ? 'session' : 'global', rows.scopeOf(row).key))));
     void SessionPreferencesService.recordRecentModel(connectionId, ref).catch(() => undefined);
     return picker;
@@ -245,8 +249,8 @@ export class Models {
     };
   }
 
-  /** From the request to an answer that names the settings, nobody knows them. */
-  private async write(loan: Loan, row: Row, go: (operations: Operations) => Promise<ModelSelectionState> | undefined): Promise<Picker> {
+  /** From the request to an answer that names the settings, nobody knows them. `gone`: the choice is not offered any more. */
+  private async write(loan: Loan, row: Row, gone: Say, go: (operations: Operations) => Promise<ModelSelectionState> | undefined): Promise<Picker> {
     const { connectionId, moved, now } = this.deps;
     const { session } = row;
     const { capabilities, management } = loan.adapter;
@@ -258,25 +262,26 @@ export class Models {
     } catch {
       return refuse({ say: 'route.confirmSettings' });
     }
-    this.changing.set(session, now());
+    const changing = capabilities.modelPerSession ? session : '';
+    this.changing.set(changing, now());
     try {
       const selection = await (go(operations) ?? refuse(UNSUPPORTED));
       // Not every answer repeats the list.
       const models = selection.models?.length ? selection.models : [...this.known.values()];
       return this.told({ ...selection, models }, operations, capabilities, row, revision);
     } catch (error) {
-      const why = whyUnchanged(error, MODEL_BUSY);
+      const why = whyUnchanged(error, MODEL_BUSY, gone);
       if (why && before === undefined) runtimeSettingsStatus.confirm(connectionId, session, revision);
       return refuse(why ?? UNCERTAIN);
     } finally {
-      this.changing.delete(session);
+      this.changing.delete(changing);
       moved();
     }
   }
 
   private told(selection: ModelSelectionState, operations: Operations, capabilities: Capabilities, row?: Row, revision?: number): Picker {
-    const { connectionId } = this.deps;
-    if (row) runtimeSettingsStatus.told(connectionId, row.session, selection, { revision, sessionPermissions: capabilities.sessionPermissions });
+    const { modelPerSession, sessionPermissions } = capabilities;
+    runtimeSettingsStatus.told(this.deps.connectionId, row?.session ?? null, selection, { isShared: !modelPerSession, revision, sessionPermissions });
     const current = currentOf(selection);
     for (const model of [...(current ? [current] : []), ...selection.models]) this.known.set(refOf(model), model);
     return pickerOf(selection, operations, capabilities);

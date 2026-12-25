@@ -1,7 +1,8 @@
-import type { SessionDescriptor } from '@clawket/agent-protocol';
+import { changeRefusal, type SessionDescriptor } from '@clawket/agent-protocol';
 import { innerKey, Refused, type Choice, type Params, type Result, type Say } from '@clawket/inbox';
 
 import { beginSend, moveSend, sendRecord, settleSend, withdrawSend } from '../chat/send-ledger';
+import { sendErrorDetails } from '../chat/send-outcome';
 import { ManualSessions } from '../services/manual-sessions';
 import type { SavedConnection, SourceCoordinator } from './connection';
 import { hasAssistants } from './ids';
@@ -9,7 +10,7 @@ import { attachmentsFor, nonceOf, readLetter, refuseCommand, reportTapped } from
 import type { Models } from './models';
 import type { Order } from './post';
 import type { Letter } from './queue';
-import { OTHER, refuse, UNSUPPORTED, whyNoRoute, whyUnchanged } from './refusals';
+import { OFFLINE, OTHER, refuse, UNSUPPORTED, whyNoRoute, whyUnchanged } from './refusals';
 import type { Send, SendDeps } from './send';
 import { Until } from './until';
 
@@ -76,8 +77,9 @@ export class Create {
   }
 
   private plan({ agent, from, place }: Params<'create'>): Plan {
-    const { backend, capabilities, connection, post, rows } = this.deps;
+    const { backend, capabilities, connection, post, rows, up } = this.deps;
     if (agent !== backend || !capabilities().sessionCreate) return refuse(UNSUPPORTED);
+    if (!up()) return refuse(OFFLINE);
     if (from !== undefined) {
       const row = post.row(from);
       if (!rows.may(row, 'copy')) return refuse(UNSUPPORTED);
@@ -111,7 +113,9 @@ export class Create {
         moveSend(post.scopeKey(session.key), nonce);
         return session;
       } catch (error) {
-        const why = whyUnchanged(error, { say: 'error.busy', with: { agent: agentName() } });
+        // A released Codex Bridge makes the copy before it finds that it has no room for it.
+        const mayBeCopied = backend === 'codex' && options.fromSession !== undefined && changeRefusal(sendErrorDetails(error)) === 'change_full';
+        const why = mayBeCopied ? undefined : whyUnchanged(error, { say: 'error.busy', with: { agent: agentName() } });
         if (why) {
           if (!this.isClosed(nonce)) withdrawSend(nowhere, nonce);
           return refuse(why);

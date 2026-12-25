@@ -332,7 +332,7 @@ export interface Fate { state: 'unknown' | 'queued' | 'started' | 'done' | 'clos
 | `release`; `forget` | `key, nonce`; `key?, nonce` | `Done` | write | | Queue; ledger |
 | `stop` | `key` | `Done` | write | | `cancel`, checked again after 5 s; the queue is held |
 | `answer` | `key, id, nonce, pick?, answers?: Record<string, string[]>, dismiss?: true` | `Done` | write, once | | `questions.respond` or the approval's resolve call |
-| `model` | `key` + `Choice` | `Picker` | write | `models` | `management.models`; an unconfirmed result makes the route `no` with `page`. Where `Seat.models` is `shared` it is the model of every conversation. Claude Code gets it with the [next message](#13-claude-code) |
+| `model` | `key` + `Choice` | `Picker` | write | `models` | `management.models`; an unconfirmed result makes the route `no` with `page`. Where `Seat.models` is `shared` it is the model of every conversation, and so is not knowing it. Claude Code gets it with the [next message](#13-claude-code) |
 | `permissions` | `key, mode?` (absent: read) | `Modes` | write | `permissions` | `setPermissions`, confirmed by reading back |
 | `rename` | `key, title` | `Done` | write | | `patchSession` |
 | `official` | `key` | `{app: Text}` | write | `official` | — |

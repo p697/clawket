@@ -78,7 +78,7 @@ export function whyRunRefused(error: unknown, { app }: Names): Say | undefined {
 }
 
 /** A change of a conversation or of its settings that was provably not made. Undefined: nobody can tell. */
-export function whyUnchanged(error: unknown, busy: Say = OTHER): Say | undefined {
+export function whyUnchanged(error: unknown, busy: Say = OTHER, gone: Say = UNSUPPORTED): Say | undefined {
   if (error instanceof Refused) return error.why;
   if (error instanceof LocalSendRejectedError) return TOO_LARGE;
   if (error instanceof AdapterError && error.code === 'unsupported') return UNSUPPORTED;
@@ -89,6 +89,9 @@ export function whyUnchanged(error: unknown, busy: Say = OTHER): Say | undefined
       return { say: 'error.projectGone' };
     case 'change_name_taken':
       return { say: 'error.nameTaken' };
+    case 'change_choice_gone':
+      return gone;
+    case 'change_full':
     case 'change_not_here':
       return UNSUPPORTED;
     default:

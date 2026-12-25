@@ -116,13 +116,13 @@ export function useChatModelPicker({
 
   const confirmRuntimeSettings = useCallback((selection: ModelSelectionState, revision?: number) => {
     if (!adapter) return;
-    const { capabilities: { sessionPermissions }, connection: { id } } = adapter;
+    const { capabilities: { modelPerSession, sessionPermissions }, connection: { id } } = adapter;
     const show = (unconfirmed: boolean) => {
       runtimeSettingsUnconfirmedRef.current = unconfirmed;
       setRuntimeSettingsUnconfirmed(unconfirmed);
     };
     if (sessionPermissions && selection.permissions?.requiresConfirmation === true) show(true);
-    const told = runtimeSettingsStatus.told(id, sessionKey, selection, { revision, sessionPermissions });
+    const told = runtimeSettingsStatus.told(id, sessionKey, selection, { isShared: !modelPerSession, revision, sessionPermissions });
     if (told === 'required') return;
     const unconfirmed = runtimeSettingsStatus.version(id, sessionKey) !== undefined;
     if (told === 'told') show(unconfirmed);
@@ -219,7 +219,7 @@ export function useChatModelPicker({
       return;
     }
     const connectionId = requestAdapter.connection.id;
-    const settingsRevision = runtimeSettingsStatus.version(connectionId, sessionKey);
+    const settingsRevision = runtimeSettingsStatus.version(connectionId, sessionKey, !requestAdapter.capabilities.modelPerSession);
     const isSameScope = () => (
       requestId === modelLoadRequestRef.current
       && isSameAdapterRequest(requestAdapter, connectionId, sessionKey)
@@ -287,7 +287,7 @@ export function useChatModelPicker({
     if (connectionState !== 'ready' || !requestAdapter?.capabilities.models) return;
     const connectionId = requestAdapter.connection.id;
     const requestSessionKey = sessionKey;
-    const settingsRevision = runtimeSettingsStatus.version(connectionId, requestSessionKey);
+    const settingsRevision = runtimeSettingsStatus.version(connectionId, requestSessionKey, !requestAdapter.capabilities.modelPerSession);
     const isCurrentScope = () => (
       requestId === modelRefreshRequestRef.current
       && isCurrentAdapterRequest(requestAdapter, connectionId, requestSessionKey)

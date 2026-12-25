@@ -1,4 +1,4 @@
-import { sessionActivityAt, type SessionDescriptor } from '@clawket/agent-protocol';
+import { sessionActivityAt, type BackendKind, type SessionDescriptor } from '@clawket/agent-protocol';
 import { resolveCronRunSessionKey } from '@clawket/inbox';
 
 import type { RosterConnectionGroup } from '../connection';
@@ -6,8 +6,9 @@ import { isSubAgent } from './items';
 
 type RosterAgentSummary = RosterConnectionGroup['agents'][number];
 
-/** As many conversations as OpenClaw and Hermes are asked for. No other backend stops earlier. */
+/** As many conversations as OpenClaw and Hermes are asked for. The list of any other backend is whole, however long. */
 const FULL_LIST = 200;
+const isLimited = (backend: BackendKind): boolean => backend === 'openclaw' || backend === 'hermes';
 
 const rowOf = (key: string): string => resolveCronRunSessionKey(key) ?? key;
 
@@ -28,14 +29,13 @@ export class CutOff {
   private readonly unread = new Set<string>();
   private readonly dropped = new Set<string>();
 
-  /**
-   * `current`: the computer has just told it. A saved list says nothing about what is missing from it.
-   * `isPerson`: OpenClaw lists its pinned ones first and the others by their last write.
-   */
-  read(group: RosterConnectionGroup, current: boolean, isPerson: boolean): RosterConnectionGroup {
+  constructor(private readonly backend: BackendKind) {}
+
+  /** `current`: the computer has just told it. A saved list says nothing about what is missing from it. */
+  read(group: RosterConnectionGroup, current: boolean): RosterConnectionGroup {
     const { whole } = this;
     if (whole?.of === group && whole.current === current) return whole.group;
-    if (current) this.compare(group, cutAtOf(group, isPerson));
+    if (current) this.compare(group, isLimited(this.backend) ? cutAtOf(group) : Number.NEGATIVE_INFINITY);
     this.group = group;
     const full = [...this.kept.values()].some(({ length }) => length) ? { ...group, agents: group.agents.map((agent) => this.withKept(agent)) } : group;
     this.whole = { of: group, current, group: full };
@@ -83,10 +83,12 @@ export class CutOff {
   }
 }
 
-/** What was last written to no later than this may only have fallen off. Every conversation counts, also those without a row. */
-function cutAtOf({ agents }: RosterConnectionGroup, isPerson: boolean): number {
+/**
+ * What was last written to no later than this may only have fallen off. Every conversation counts, also those
+ * without a row. OpenClaw lists its pinned ones first and the others by their last write.
+ */
+function cutAtOf({ agents }: RosterConnectionGroup): number {
   const lists = agents.map(({ sessions }) => sessions);
   if (lists.reduce((sum, { length }) => sum + length, 0) < FULL_LIST) return Number.NEGATIVE_INFINITY;
-  const ends = isPerson ? lists.flatMap((sessions) => sessions.slice(-1)) : lists.flat();
-  return Math.min(...ends.flatMap(({ updatedAt }) => updatedAt ?? []));
+  return Math.min(...lists.flatMap((sessions) => sessions.slice(-1)).flatMap(({ updatedAt }) => updatedAt ?? []));
 }

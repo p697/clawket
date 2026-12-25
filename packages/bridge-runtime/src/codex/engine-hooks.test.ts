@@ -361,6 +361,14 @@ describe('the size of the index', () => {
     expect(await request('chat.promptStatus', { sessionKey: `native:${sent.id}`, idempotencyKey: 'receipt' })).toMatchObject({ status: 'recorded' });
     expect(stored()).toHaveLength(2);
   });
+  it('has room for a copy before Codex makes it', async () => {
+    await open({ maxRecords: 1 });
+    const native = thread(1); threads = [native]; await request('sessions.list');
+    const { key } = await request('sessions.create');
+    await expect(request('sessions.create', { fromSession: `native:${native.id}` })).rejects.toThrow('Project session limit reached');
+    expect(called('thread/fork')).toEqual([]);
+    expect(stored().map(row => row.id)).toEqual([key]);
+  });
   /** A conversation that fills an index of one, oldest and only. */
   const only = async (more: object = {}, options: Partial<CodexOptions> = {}) => {
     const native = thread(5), key = `native:${native.id}`; threads = [native];

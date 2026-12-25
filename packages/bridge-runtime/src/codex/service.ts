@@ -1358,6 +1358,8 @@ export class CodexService extends EventEmitter {
         if (!threadId || native?.status?.type === 'active') throw new Error('Source conversation is unavailable or still running');
         const cwd = owned?.cwd ?? native?.cwd ?? this.project;
         const rpc = this.rpc;
+        // Once Codex has made the copy it is there, whatever this answers.
+        this.makeRoom('Project session limit reached');
         const result = await this.rpc.request('thread/fork', { ...PERMISSIONS, threadId, cwd, excludeTurns: true });
         if (!ID.test(result.thread?.id) || result.thread.cwd !== cwd) throw new Error('Invalid Codex branch');
         const r = this.create(p.title as string, cwd); r.threadId = result.thread.id; r.model = result.model; r.provider = result.modelProvider; r.effort = result.reasoningEffort; if (hasServiceTier(result)) r.serviceTier = result.serviceTier; r.activity = Date.now(); this.loaded.add(r.id); this.threadOwners.loaded(result.thread.id, hasNativeWriterLock(rpc.nativeVersion)); this.save(); const effective = nativeSettings(result, true, this.rpc.nativeVersion === '0.153.3'); if (effective) this.rememberSettings(r, effective);

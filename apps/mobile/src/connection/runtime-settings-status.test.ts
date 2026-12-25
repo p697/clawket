@@ -40,6 +40,23 @@ it('retains a required permission choice across reads and writes until the curre
   expect(state.requiresPermissions('computer', 'thread')).toBe(false);
 });
 
+it('counts for every conversation of a connection where one selection answers them all', () => {
+  const status = new RuntimeSettingsStatus();
+  const told = (revision: number | undefined) => status.told('c', 'two', {}, { isShared: true, revision, sessionPermissions: false });
+  status.begin('other', 'one');
+  expect(status.version('c', 'two', true)).toBeUndefined();
+  const one = status.begin('c', 'one');
+  expect([status.version('c', 'two', true), status.version('c', 'two')]).toEqual([one, undefined]);
+  // A change that began after the read did is not over with it.
+  const three = status.begin('c', 'three');
+  told(one);
+  expect([status.version('c', 'one'), status.version('c', 'two', true)]).toEqual([undefined, three]);
+  told(undefined);
+  expect(status.version('c', 'three')).toBe(three);
+  told(three);
+  expect([status.version('c', 'two', true), status.version('other', 'one')]).toEqual([undefined, 1]);
+});
+
 it('is over once the computer names the settings, and not before', () => {
   const status = new RuntimeSettingsStatus();
   const permissions = { mode: 'ask', scope: 'session', available: true } as never;
