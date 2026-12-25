@@ -1,0 +1,99 @@
+{
+  "cases": [
+    ["done", "finish", "菜單頁做好了。價格靠右對齊，照片晚一點再載入。"],
+    ["done", "closing", "登入頁修好了，測試全部通過。\n\n如果還有其他需要，隨時告訴我。"],
+    ["done", "closing question", "匯出裡已經帶上收件地址了。\n\n還有什麼需要我處理的嗎？"],
+    ["ask", "question", "兩個版本都準備好了。現在就發佈新的那個嗎？"],
+    ["ask", "unmarked question", "有兩種做法，效果差不多。你想用哪一種，跟我說一聲"],
+    ["ask", "choice", "名稱要用哪一個？\n\n1. 菜單\n2. 菜色\n3. 餐點"],
+    ["ask", "login", "上傳停在登入頁了。需要你先在瀏覽器裡登入，然後告訴我繼續。"],
+    ["stuck", "blocked", "這一步做不下去了：伺服器拒絕連線，我也沒有權限重新啟動它。"],
+    ["done", "blocked then fixed", "一開始建置失敗，是少裝了一個套件。裝上之後已經可以正常建置了。"],
+    ["done", "earlier question", "為什麼會慢？因為一打開就載入所有照片。現在只先載入前兩張。"],
+    ["done", "address", "結果在這裡：https://example.com/search?q=menu&page=2"],
+    ["ask", "question and closing", "舊照片要不要一起刪掉？有問題隨時說。"],
+    ["done", "feature", "現在刪除訂單之前，會先跳出視窗請使用者確認。"],
+    ["done", "quote", "按鈕的字從「確定刪除嗎？」改成了「刪除訂單」。"],
+    ["done", "offer", "報告寫好了。需要的話，我可以再匯出一份 PDF。"]
+  ],
+  "held": [
+    ["done", "finish", "好了，改了三個檔案：\n\n- `menu.tsx`\n- `price.ts`\n- `photo.css`"],
+    ["done", "closing", "都弄好了，你可以打開看看，有不對的地方再跟我說。"],
+    ["done", "closing question", "兩個頁面現在共用一個頁首。這樣清楚嗎？"],
+    ["ask", "question", "舊訂單沒辦法自動轉換。要原樣留著，還是從頭開始？"],
+    ["ask", "unmarked question", "還差星期日的營業時間，麻煩你提供一下，我就能把頁面做完。"],
+    ["ask", "choice", "下面兩個方案請你選一個：\n\n- **A**：一整頁\n- **B**：分成三頁"],
+    ["ask", "login", "手機上有一則授權請求，請你按一下同意，我才能繼續。"],
+    ["stuck", "blocked", "匯入卡住了：檔案是壞的，又沒有其他備份，沒辦法繼續。"],
+    ["done", "blocked then fixed", "早上連不上印表機，剛才已經恢復，標籤全部印完了。"],
+    ["done", "earlier question", "你問備份是不是晚上跑。是的，每天凌晨兩點，一共留七份。"],
+    ["ask", "question and closing", "還剩一件事：最上面那張照片要留著嗎？\n\n其他的都沒問題，有需要再叫我。"],
+    ["done", "feature", "使用者可以自己選擇顯示哪張照片，登入過期時頁面會提示重新登入。"],
+    ["done", "waiting", "測試正在伺服器上跑，大概十分鐘後會有結果。"],
+    ["done", "advice", "想看效果的話，打開頁面按右上角的按鈕，需要重新啟動一次應用程式。"]
+  ],
+  "near": [
+    ["ask", "proceed", "方案寫好了。接下來要怎麼做，由你決定。"],
+    ["ask", "go-ahead", "資料庫我還沒動，等你點頭再繼續。"],
+    ["ask", "paste", "我這邊打開是正常的，可以把你看到的錯誤貼給我嗎？"],
+    ["ask", "either or", "兩種顏色都合適，你想要**白色**還是**灰色**？"],
+    ["ask", "confirm", "舊訂單可以刪掉嗎？請確認一下。"],
+    ["stuck", "expired", "只能先停在這裡：存取權杖過期了，我沒有辦法更新。"],
+    ["stuck", "disk", "磁碟滿了，建置沒有跑完。"],
+    ["done", "how-to", "想換主題的話，打開設定，選擇一個顏色，再按儲存。"],
+    ["done", "title", "改了什麼？\n\n- 菜單打開更快\n- 價格對齊了"],
+    ["done", "nothing to do", "你什麼都不用做，登入狀態會保留一個月。"],
+    ["done", "dialog text", "付款前，頁面會顯示「是否繼續？」。"],
+    ["done", "confirmed", "依照你昨天確認的，舊照片已經刪掉，新照片都留著。"],
+    ["done", "someone else asked", "店家問價格含不含稅，我回覆說含稅。"],
+    ["done", "condition", "腳本放好了。如果電腦詢問權限，按一次允許就行。"],
+    ["done", "was stuck", "之前一直卡在載入中的頁面，現在一打開就能看到內容。"]
+  ],
+  "blind": [
+    ["done", "others without access", "訪客現在沒有權限看後台頁面了。"],
+    ["done", "blocks something", "來自這個地址的訊息現在都會被攔住。"],
+    ["done", "how-to", "打開行事曆，選一個日期，再按儲存。"],
+    ["done", "offers a choice", "第一步讓人選尺寸，第二步確認訂單。"],
+    ["ask", "open question", "可以先做菜單，也可以先做照片。先做哪個？"],
+    ["ask", "send", "把新的標誌傳給我，我來放到頁面上。"],
+    ["stuck", "no answer", "印表機完全沒有反應，我沒辦法再往下做了。"],
+    ["done", "nothing left", "沒有遺留的事了，下一次備份在週日。"],
+    ["done", "worked in the end", "一開始登入不了，重新啟動之後就全部通過了。"],
+    ["ask", "may I", "舊檔案還在，我可以直接覆蓋嗎？🙂"]
+  ],
+  "fresh": [
+    ["done", "missing until you add it", "還沒填價格之前，卡片會一直顯示提醒，就是你想要的那樣。"],
+    ["done", "told somebody", "我告訴店家，貨會晚到，週五才能送達。"],
+    ["done", "settings text", "新開關決定頁面在傳送前要不要先問一句。"],
+    ["ask", "which day", "週一和週四都有空位，哪天方便？"],
+    ["ask", "without mark", "把尺寸告訴我，我去下單。"],
+    ["stuck", "nothing helps", "試了三次，伺服器一直沒有回應，沒辦法繼續。"],
+    ["done", "next step is mine", "前一半已經傳完了，現在接著傳後一半。"]
+  ],
+  "told": [
+    ["done", "went on by myself", "伺服器重新啟動好了，我接著做下一部分。"],
+    ["done", "the logs tell me", "店家告訴我要等到週五才有貨，頁面上已經寫明了。"],
+    ["done", "was sent to me", "店家明天把清單傳給我，頁面會自動填好。"],
+    ["done", "your choice is kept", "你選的顏色已經保存在設定裡，重新啟動後也還在。"]
+  ],
+  "last": [
+    ["done", "the form asks", "表單現在會先問尺寸，再連同訂單一起傳給我。"],
+    ["done", "I chose", "我選了第二種做法，因為打開更快，第一種已經刪掉了。"],
+    ["ask", "which is right", "清單和頁面上有兩個價格對不上，哪個是對的？"],
+    ["ask", "tell me when", "照片好了告訴我一聲，我來加上去。"]
+  ],
+  "review": [
+    ["done", "not blocked", "我沒有卡住，已經完成。"],
+    ["done", "others cannot go on", "過期的使用者無法繼續操作，這個限制已經加上。"],
+    ["done", "nothing to decide", "沒有什麼需要你確認的。"],
+    ["done", "a note if you like", "做完了。有不對的地方請傳訊息給我。"],
+    ["done", "answered by acting", "要不要保留舊檔案？我決定保留，已經提交。"],
+    ["stuck", "my work on users", "使用者資料表被鎖住了，無法繼續。"],
+    ["ask", "kept for now", "舊檔案要不要刪掉？我暫時保留了。"],
+    ["done", "nothing to decide", "沒有需要你決定的事情。"],
+    ["done", "needs nothing from you", "都做完了。我不需要你再做什麼。"],
+    ["done", "what to do if it stops", "腳本放好了。如果匯入無法完成，重新執行一次就行。"],
+    ["ask", "question before my own step", "現在要不要發布這個頁面？舊照片我已經拿掉了。"],
+    ["stuck", "blocked with a reason", "我卡住了：金鑰無效，也沒有別的可以用。"]
+  ]
+}
