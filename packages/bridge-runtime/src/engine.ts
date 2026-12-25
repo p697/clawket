@@ -5,6 +5,16 @@
 export { OwnerLockError, SessionOwnerLock, requestSession, sessionOwner, type SessionBackend } from './session-owner.js';
 export { DeliveredArtifacts } from './delivered-artifacts.js';
 
+export { claudeDesk, claudeHolders, type ClaudeDeskEntry, type ClaudeHolder, type ClaudeHolders } from './claude-code/desktop-holder.js';
+export { claudeSignInCommand, inspectClaudeInstallation, inspectClaudeSignIn, resolveClaudeExecutable } from './claude-code/executable.js';
+export type { ClaudeToolRequest } from './claude-code/interactions.js';
+export { ClaudeChoiceRefused, type ClaudeModelChoices } from './claude-code/model-choice.js';
+export { ClaudeService, type ClaudeOptions } from './claude-code/service.js';
+export { inspectCodexInstallation, resolveCodexExecutable } from './codex/executable.js';
+export { CodexService, type CodexOptions } from './codex/service.js';
+export type { CodexElicitation } from './codex/elicitation.js';
+export type { CodexDefaults, CodexModel, CodexTurn } from './codex/projections.js';
+
 export { hermesApiKey } from './hermes/api-key.js';
 export { ensureHermesGateway, type HermesGatewayOutcome } from './hermes/gateway-start.js';
 export { resolveHermesCommand, resolveHermesSourcePath } from './hermes/installation.js';

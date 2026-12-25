@@ -31,6 +31,7 @@
       "env": {
         "CLAWKET_OFFICIAL_BUILD": "1",
         "CLAWKET_REQUIRE_SPEECH": "1",
+        "EXPO_PUBLIC_CLIENT": "0",
         "EXPO_PUBLIC_SPEECH_URL": "wss://speech.clawket.ai/v1/speech"
       },
       "autoIncrement": true

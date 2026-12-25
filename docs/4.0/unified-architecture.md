@@ -12,7 +12,7 @@ The contract for the 4.0 client in [`unified-client.md`](unified-client.md) (pro
 | `packages/ui` | The React DOM page, one source for phone, desktop and web | `inbox`, `link` | ui |
 | `apps/link-worker` | Cloudflare Worker: blind rooms, push delivery | `link/limits` | link |
 | `apps/bridge-cli` | Ships and supervises the engine beside the Bridges | what it has today, `engine`, `link` | engine; `clawket link` and the upgrade: link |
-| `apps/desktop` | Electron shell, hosted web Worker, 3.x host child | `ui` build output, `engine`, `link`, `inbox`, the CLI's `src/desktop` | engine; web Worker: link |
+| `apps/desktop` | Electron shell, hosted web Worker, 3.x host child | what it has today (`agent-protocol`, `apps/mobile`, the CLI's `src/desktop`), `ui` build output, `engine`, `link`, `inbox` | engine; web Worker: link |
 | `apps/mobile` | React Native shell, 3.x sources | what it has today, `inbox`, `link` (`invite`, `seal`, `fingerprint`, `dh`), `ui` build output | shell; `src/inbox-source`: 3.x; `src/link`: link |
 
 - `packages/inbox/src/{say,types,key,commands,source,access,layout,look,host,replace}.ts` land first, in one pull request without consumers. A later change to one of them is its own small pull request that updates every consumer.
@@ -627,7 +627,7 @@ One engine per user account, a process of its own. The CLI service and the deskt
 | Module | Added |
 | --- | --- |
 | `ClaudeOptions` | `query?` (conversation processes only), `listOwners?()` (list reads take holders from files), `maxSessions?` (3.x 2, engine 6), `maxRecords?` (3.x 500, engine 5000) |
-| `ClaudeService`, `claude-code/desktop-holder.ts` | `nativeRef(key)`, `addProject(path)`, `isLive(key)`, `isSettling(key)`, `release(key)`, `historyStamp(key)`; `claudeHolders()`, `claudeDesk()`, read-only |
+| `ClaudeService`, `claude-code/desktop-holder.ts` | `nativeRef(key)`, `addProject(path)`, `isLive(key)`, `isSettling(key)`, `release(key)`, `historyStamp(key)`; `prepareModel(key, {model?, level?})` for the next message, `modelChoices({key?, cwd?}, open)`; `claudeHolders()`, `claudeDesk()`, read-only |
 | `CodexService` | `elicitation` event and `answerElicitation(id, allow)`, `nativeRef`, `activeRun`, `turns`, `readConfig`, `modelCatalog`, `addProject`, `historyStamp`, `maxRecords`, `heldProbe: 'onOpen' \| 'beforeSend'` |
 | Both services | `chat.history {quiet: true}` reads ahead without counting as opened; the fast first page of a history |
 | Pi, DeepSeek Harness; Hermes, OpenClaw | `PiRpc.pid`, path, history and RPC exports, `nativeRef`, `addProject`, `prepareModel`; `hermesApiKey`, `ensureHermesGateway`; artifact and tool-result helpers |
@@ -841,6 +841,7 @@ export type PushReg = { on: false } | {
 | Link Worker and web page | Preview addresses only |
 
 - They are not user settings. The release pull request removes them and records what was verified.
+- Both accept exactly `0` and `1`. An official phone build must state `EXPO_PUBLIC_CLIENT=0`, and `check-public-config.mjs` fails when it is missing, `1` or anything else; other builds may leave it out, which means off. A CLI build without `CLAWKET_ENGINE` is off, the value is written into the bundle, and `verify-package.mjs` packages nothing but `0`. The first 4.0 code on the phone reads the value through `src/config/public.ts`, on only for `'1'`.
 - Released apps keep working with new computers, and new apps with old computers: Bridges, identities, QR formats, Relay, Registry and `local-model` do not change. Every addition is additive and negotiated.
 - A Bridge patch may ship from `main`, because the switches are off. A 3.2.x phone fix, if the owner asks for one, branches from the released commit, iOS `6cb97dda` (3.2.1) or Android `ed3fb7d9` (3.2.0), never from `main`.
 - The old interface in 4.0 is the native app on `main`, frozen except for bug fixes. Speed baselines and every upgrade test start from the store versions with real 3.2.x data. Nothing a 3.x user has is migrated destructively. Mac Catalyst stays out of scope.
