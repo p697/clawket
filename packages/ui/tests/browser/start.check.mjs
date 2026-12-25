@@ -122,6 +122,8 @@ async function asksOnlyForATap() {
   await life();
   assert.deepEqual(await asked(), [], 'the page read a conversation nobody opened');
 
+  // Left for another one, a conversation is not read again either.
+  await page.tap(row(other));
   await page.tap(row(chosen));
   const opened = await title(page);
   assert.ok(opened);
@@ -129,9 +131,9 @@ async function asksOnlyForATap() {
   await page.run(() => window.scripted.host.tell({ t: 'back' }));
   await page.settle();
   assert.equal(await title(page), opened, 'the way back took the conversation from beside the list');
-  assert.deepEqual(await asked(), [`conv ${chosen}`]);
+  assert.deepEqual(await asked(), [`conv ${other}`, `conv ${chosen}`]);
   await page.tell({ t: 'touch', key: chosen });
-  assert.deepEqual(await asked(), [`conv ${chosen}`, `conv ${chosen}`]);
+  assert.deepEqual(await asked(), [`conv ${other}`, `conv ${chosen}`, `conv ${chosen}`]);
 
   // The conversation is gone after a new connection. The page neither takes another one nor stays empty.
   await page.run((key) => new Promise((done) => {
@@ -147,7 +149,7 @@ async function asksOnlyForATap() {
   assert.equal(await page.run(() => document.querySelector('.right > .empty') !== null), true);
   await page.resize(800);
   assert.equal(await page.run(() => document.querySelector('.home').checkVisibility({ visibilityProperty: true })), true);
-  assert.equal((await asked()).length, 2);
+  assert.equal((await asked()).length, 3);
   quiet();
   page.close();
 }

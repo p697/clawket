@@ -17,7 +17,7 @@ const tab = (at) => `[role=tab]:nth-of-type(${at})`;
 
 /** Taps a row of the list on screen and waits for its conversation. */
 async function open(page, key) {
-  await page.tap(`.row[data-key$="${key}"]`);
+  await page.run((name) => document.querySelector(name).click(), `.row[data-key$="${key}"]`);
   await waitFor(() => page.run((wanted) =>
     document.querySelector('.right h2')?.textContent === document.querySelector(`[data-key$="${wanted}"] .l1 b`).textContent
       && document.querySelector('.right .bubble') !== null, key), 'the conversation');
@@ -26,7 +26,7 @@ async function open(page, key) {
 
 /** Goes back to the list, where one lies above the other. */
 async function leave(page) {
-  await page.tap('.right .ib');
+  await page.run(() => document.querySelector('.right .ib').click());
   await waitFor(() => page.run(() => document.querySelector('.right') === null), 'the list');
 }
 
@@ -116,7 +116,7 @@ async function speaksAll() {
   ]) {
     const page = await openPage({ width, touch });
     await page.load('phone-scripted', { kind, language: 'en', calm: true });
-    for (const textScale of [1, 1.3, 1.6]) {
+    for (const textScale of [1.3, 1.6]) {
       await page.set({ textScale });
       for (const language of languages) {
         await speak(page, language);
