@@ -35,6 +35,20 @@ test('Bridge, Relay, shared package, install, test and workflow changes run them
   }
 });
 
+test('a client page change skips the desktop suites and every other new workspace package runs them', () => {
+  const page = ['packages/ui/src/styles/base.css', 'packages/ui/src/locales/de.json', 'packages/ui/package.json'];
+  assert.equal(affectsDesktop(page, manifest).desktop, false);
+  for (const entry of [
+    'packages/inbox/src/key.ts',
+    'packages/link/src/noise.ts',
+    'packages/engine/src/index.ts',
+    'packages/ui-tools/index.ts',
+    'package-lock.json',
+  ]) {
+    assert.deepEqual(affectsDesktop([...page, entry], manifest).matched, [entry]);
+  }
+});
+
 test('scripts the root postinstall runs count as desktop changes', () => {
   const scripts = postinstallScripts(manifest);
   assert.ok(scripts.includes('apps/mobile/scripts/patch-expo-sharing.mjs'), scripts.join(', '));

@@ -20,6 +20,9 @@ const DESKTOP_PREFIXES = [
   'scripts/',
   'tests/',
 ];
+// The client page arrives with its own CI job (docs/ci.md). Without this, every change to its
+// wording or styles would run both systems. Its dependencies still count, through package-lock.json.
+const NON_DESKTOP_PREFIX = 'packages/ui/';
 // Root files that cannot change what the desktop jobs install, build or run.
 const NON_DESKTOP_ROOT_FILE = /^(?:[^/]+\.md|LICENSE|\.gitignore|\.gitleaks\.toml|\.gitleaksignore)$/;
 
@@ -35,7 +38,8 @@ export function affectsDesktop(paths, packageJson) {
     return { desktop: true, matched: [], reason: 'the changed paths could not be listed' };
   }
   const installScripts = new Set(postinstallScripts(packageJson));
-  const matched = paths.filter((entry) => DESKTOP_PREFIXES.some((prefix) => entry.startsWith(prefix))
+  const matched = paths.filter((entry) => (DESKTOP_PREFIXES.some((prefix) => entry.startsWith(prefix))
+      && !entry.startsWith(NON_DESKTOP_PREFIX))
     || installScripts.has(entry)
     || (!entry.includes('/') && !NON_DESKTOP_ROOT_FILE.test(entry)));
   return { desktop: matched.length > 0, matched, reason: matched.length ? 'desktop paths changed' : 'no desktop paths changed' };
