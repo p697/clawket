@@ -52,11 +52,7 @@ jest.mock('../services/analytics/events', () => ({
 }));
 
 // Import after mocks are set up
-import {
-  createDeepLinkPromptIdempotencyKey,
-  useDeepLinkHandler,
-  type DeepLinkDeps,
-} from './useDeepLinkHandler';
+import { useDeepLinkHandler, type DeepLinkDeps } from './useDeepLinkHandler';
 
 describe('useDeepLinkHandler', () => {
   const mockNavigate = jest.fn();
@@ -71,9 +67,8 @@ describe('useDeepLinkHandler', () => {
     activeAdapter: mockActiveAdapter as any,
     activeConnectionId: 'connection-1',
     currentAgentId: 'main',
-    mainSessionKey: 'main-session',
     navigationReady: true,
-    widgetTarget: { agentId: 'hermes', sessionKey: 'main' },
+    agentTarget: { agentId: 'hermes', sessionKey: 'main' },
     requestConfirmation: mockRequestConfirmation,
   };
 
@@ -99,7 +94,7 @@ describe('useDeepLinkHandler', () => {
     deps.activeAdapter = mockActiveAdapter as any;
     deps.canAddConnection = undefined;
     deps.activeAccessDeniedReason = null;
-    deps.widgetTarget = { agentId: 'hermes', sessionKey: 'main' };
+    deps.agentTarget = { agentId: 'hermes', sessionKey: 'main' };
     deps.navigationReady = true;
     deps.onOpenPaywall = mockOpenPaywall;
     mockIsReady.mockReturnValue(true);
@@ -207,18 +202,18 @@ describe('useDeepLinkHandler', () => {
   });
 
   it('waits for a real widget Agent and navigation readiness instead of opening a fallback identity', async () => {
-    deps.widgetTarget = null; deps.navigationReady = false;
+    deps.agentTarget = null; deps.navigationReady = false;
     (Linking.getInitialURL as jest.Mock).mockResolvedValue('clawket://widget?action=skills');
     setupHook(); await flushPromises();
     expect(mockNavigate).not.toHaveBeenCalled();
-    deps.widgetTarget = { agentId: 'hermes', sessionKey: 'main' }; deps.navigationReady = true;
+    deps.agentTarget = { agentId: 'hermes', sessionKey: 'main' }; deps.navigationReady = true;
     setupHook(); await flushPromises();
     expect(mockNavigate).toHaveBeenCalledWith('Thread', expect.objectContaining({ agentId: 'hermes', sessionKey: 'main', shortcut: 'skills' }));
     expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
   it('does not resume a widget into a replaced connection after purchasing', async () => {
-    deps.widgetTarget = { agentId: 'hermes', sessionKey: 'main', accessDeniedReason: 'gatewayConnections' };
+    deps.agentTarget = { agentId: 'hermes', sessionKey: 'main', accessDeniedReason: 'gatewayConnections' };
     (Linking.getInitialURL as jest.Mock).mockResolvedValue('clawket://widget?action=chat');
     setupHook(); await flushPromises();
     const resume = mockOpenPaywall.mock.calls[0][1];
@@ -230,18 +225,92 @@ describe('useDeepLinkHandler', () => {
     expect(mockNavigate).toHaveBeenCalledWith('Thread', expect.objectContaining({ connectionId: 'connection-1', agentId: 'hermes' }));
   });
 
+  describe('agent links', () => {
+    const thread = (text: string, sessionKey = 'main') => ['Thread', {
+      connectionId: 'connection-1',
+      agentId: 'hermes',
+      sessionKey,
+      from: 'deeplink',
+      composerDraft: { id: expect.stringMatching(/^deeplink:\d+$/), text },
+    }];
+
+    afterEach(() => expect(mockPrompt).not.toHaveBeenCalled());
+
+    it.each([
+      ['clawket://agent?message=hello', 'hello', 'main'],
+      ['clawket://agent?message=hello&sessionKey=custom', 'hello', 'custom'],
+      ['clawket://agent?message=%2Fthink%20high', '/think high', 'main'],
+    ])('puts the text of %s in the composer and never sends it', async (url, text, sessionKey) => {
+      setupHook();
+      await flushPromises();
+      simulateUrl(url);
+      await flushPromises();
+      expect(mockRequestConfirmation).not.toHaveBeenCalled();
+      expect(mockNavigate.mock.calls).toEqual([thread(text, sessionKey)]);
+      expect(mockGetAdapter).not.toHaveBeenCalled();
+    });
+
+    it('opens the launch link once, and again when it is tapped again', async () => {
+      const url = 'clawket://agent?message=hello';
+      (Linking.getInitialURL as jest.Mock).mockResolvedValue(url);
+      setupHook();
+      await flushPromises();
+      setupHook();
+      await flushPromises();
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      simulateUrl(url);
+      expect(mockNavigate).toHaveBeenCalledTimes(2);
+    });
+
+    it('waits for navigation and the real Agent on a cold start', async () => {
+      deps.agentTarget = null;
+      deps.navigationReady = false;
+      (Linking.getInitialURL as jest.Mock).mockResolvedValue('clawket://agent?message=hello&sessionKey=custom');
+      setupHook();
+      await flushPromises();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      deps.agentTarget = { agentId: 'hermes', sessionKey: 'main' };
+      deps.navigationReady = true;
+      setupHook();
+      await flushPromises();
+      expect(mockNavigate.mock.calls).toEqual([thread('hello', 'custom')]);
+    });
+
+    it('keeps the same draft behind the paywall, for the same connection only', async () => {
+      deps.agentTarget = { agentId: 'hermes', sessionKey: 'main', accessDeniedReason: 'agents' };
+      setupHook();
+      await flushPromises();
+      simulateUrl('clawket://agent?message=hello');
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockOpenPaywall).toHaveBeenCalledWith('agents', expect.any(Function));
+      const resume = mockOpenPaywall.mock.calls[0][1];
+      mockGetSnapshot.mockReturnValue({ activeConnectionId: 'connection-2', activeAdapter: {} });
+      await resume();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      mockGetSnapshot.mockReturnValue({ activeConnectionId: 'connection-1', activeAdapter: mockActiveAdapter });
+      await resume();
+      expect(mockNavigate.mock.calls).toEqual([thread('hello')]);
+    });
+
+    it('asks for a connection when there is none', async () => {
+      deps.activeConnectionId = null;
+      deps.agentTarget = null;
+      setupHook();
+      await flushPromises();
+      simulateUrl('clawket://agent?message=hello');
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(Alert.alert).toHaveBeenLastCalledWith(
+        'Connection required',
+        'Connect to an Agent before sending this message.',
+        [{ text: 'OK' }],
+      );
+    });
+  });
+
   describe('confirmation requests', () => {
     beforeEach(async () => {
       setupHook();
       await flushPromises();
-    });
-
-    it('should show agent action description', () => {
-      simulateUrl('clawket://agent?message=hello');
-      expect(mockRequestConfirmation).toHaveBeenCalledWith({
-        action: { type: 'agent', message: 'hello', sessionKey: undefined },
-        onConfirm: expect.any(Function),
-      });
     });
 
     it('should show session action description', () => {
@@ -278,47 +347,6 @@ describe('useDeepLinkHandler', () => {
     beforeEach(async () => {
       setupHook();
       await flushPromises();
-    });
-
-    it('should navigate to the active Agent thread and prompt through the adapter', async () => {
-      simulateUrl('clawket://agent?message=hello');
-      confirmRequest();
-      await flushPromises();
-      expect(mockNavigate).toHaveBeenCalledWith('Thread', {
-        connectionId: 'connection-1',
-        agentId: 'main',
-        sessionKey: 'main-session',
-        from: 'deeplink',
-      });
-      expect(mockPrompt).toHaveBeenCalledWith('main-session', {
-        text: 'hello',
-        idempotencyKey: expect.stringMatching(/^deeplink_[a-z0-9]+_[a-f0-9]{8}$/),
-      });
-    });
-
-    it('should navigate and prompt a custom sessionKey for an agent action', async () => {
-      simulateUrl('clawket://agent?message=hello&sessionKey=custom');
-      confirmRequest();
-      await flushPromises();
-      expect(mockNavigate).toHaveBeenCalledWith('Thread', {
-        connectionId: 'connection-1',
-        agentId: 'main',
-        sessionKey: 'custom',
-        from: 'deeplink',
-      });
-      expect(mockPrompt).toHaveBeenCalledWith('custom', {
-        text: 'hello',
-        idempotencyKey: expect.stringMatching(/^deeplink_[a-z0-9]+_[a-f0-9]{8}$/),
-      });
-    });
-
-    it('uses the runtime adapter when the active adapter prop has not caught up yet', async () => {
-      deps.activeAdapter = null;
-      simulateUrl('clawket://agent?message=hello');
-      confirmRequest();
-      await flushPromises();
-      expect(mockGetAdapter).toHaveBeenCalledWith('connection-1');
-      expect(mockPrompt).toHaveBeenCalledWith('main-session', expect.objectContaining({ text: 'hello' }));
     });
 
     it('should navigate directly to the linked session', () => {
@@ -373,21 +401,6 @@ describe('useDeepLinkHandler', () => {
       expect(mockActivate).toHaveBeenCalledWith('connection-from-link');
     });
 
-    it('paywalls a locked active Agent and resumes the exact prompt after purchase', async () => {
-      deps.activeAccessDeniedReason = 'agents';
-      simulateUrl('clawket://agent?message=hello');
-      confirmRequest();
-      await flushPromises();
-      expect(mockPrompt).not.toHaveBeenCalled();
-      expect(mockOpenPaywall).toHaveBeenCalledWith('agents', expect.any(Function));
-      await mockOpenPaywall.mock.calls[0]?.[1]?.();
-      await flushPromises();
-      expect(mockPrompt).toHaveBeenCalledWith(
-        'main-session',
-        expect.objectContaining({ text: 'hello' }),
-      );
-    });
-
     it('should store password-only credentials in the connection registry', async () => {
       simulateUrl('clawket://connect?url=https://example.com&password=secret');
       confirmRequest();
@@ -429,48 +442,6 @@ describe('useDeepLinkHandler', () => {
       );
     });
 
-    it('should not navigate when rootNavigationRef is not ready', () => {
-      mockIsReady.mockReturnValue(false);
-      simulateUrl('clawket://agent?message=hello');
-      confirmRequest();
-      expect(mockNavigate).not.toHaveBeenCalled();
-      expect(mockPrompt).toHaveBeenCalledWith(
-        'main-session',
-        expect.objectContaining({ text: 'hello' }),
-      );
-    });
-
-    it('should preserve the send failure prompt after opening the thread', async () => {
-      mockPrompt.mockRejectedValueOnce(new Error('offline'));
-      simulateUrl('clawket://agent?message=hello');
-      confirmRequest();
-      await flushPromises();
-      expect(mockNavigate).toHaveBeenCalledWith('Thread', {
-        connectionId: 'connection-1',
-        agentId: 'main',
-        sessionKey: 'main-session',
-        from: 'deeplink',
-      });
-      expect(Alert.alert).toHaveBeenLastCalledWith(
-        'Send failed',
-        'Connection is not ready. Please try again in the thread.',
-        [{ text: 'OK' }],
-      );
-    });
-
-    it('should not navigate or send an agent action without an active connection', () => {
-      deps.activeConnectionId = null;
-      simulateUrl('clawket://agent?message=hello');
-      confirmRequest();
-      expect(mockNavigate).not.toHaveBeenCalled();
-      expect(mockPrompt).not.toHaveBeenCalled();
-      expect(Alert.alert).toHaveBeenLastCalledWith(
-        'Connection required',
-        'Connect to an Agent before sending this message.',
-        [{ text: 'OK' }],
-      );
-    });
-
     it('should not navigate a session action without an active connection', () => {
       deps.activeConnectionId = null;
       simulateUrl('clawket://session?key=test');
@@ -485,22 +456,6 @@ describe('useDeepLinkHandler', () => {
     });
   });
 
-  describe('prompt idempotency', () => {
-    it('derives the same opaque key from the same delivery identity', () => {
-      const input = {
-        connectionId: 'connection-1',
-        agentId: 'main',
-        sessionKey: 'agent:main:main',
-        message: 'do not expose this text',
-        receivedAtMs: 1_725_000_000_123,
-      };
-      const first = createDeepLinkPromptIdempotencyKey(input);
-      expect(createDeepLinkPromptIdempotencyKey(input)).toBe(first);
-      expect(first).toMatch(/^deeplink_[a-z0-9]+_[a-f0-9]{8}$/);
-      expect(first).not.toContain(input.message);
-    });
-  });
-
   describe('invalid URLs', () => {
     it('should not show alert for unknown routes', async () => {
       setupHook();
@@ -509,11 +464,12 @@ describe('useDeepLinkHandler', () => {
       expect(mockRequestConfirmation).not.toHaveBeenCalled();
     });
 
-    it('should not show alert for agent without message', async () => {
+    it('should ignore an agent link without text', async () => {
       setupHook();
       await flushPromises();
       simulateUrl('clawket://agent');
       expect(mockRequestConfirmation).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
   });
 

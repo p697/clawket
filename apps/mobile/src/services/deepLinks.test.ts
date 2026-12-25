@@ -15,6 +15,29 @@ describe('parseDeepLink', () => {
     it('returns null when message is missing', () => {
       expect(parseDeepLink('clawket://agent')).toBeNull();
     });
+
+    const agent = (text: string) => parseDeepLink(`clawket://agent?message=${encodeURIComponent(text)}`);
+    const hidden = [...'secret'].map((letter) => String.fromCodePoint(0xE0000 + letter.charCodeAt(0))).join('');
+
+    it.each([
+      ['tag characters', `Hello${hidden}`, 'Hello'],
+      ['variation selectors that carry data', 'Hello\u{E0100}\u{E01EF}', 'Hello'],
+      ['zero-width and control characters', 'He\u200Bl\u2060l\u0000o\uFEFF', 'Hello'],
+      ['text that reads in another order', 'rm \u202Efr- tset', 'rm fr- tset'],
+      ['text pushed below the composer', 'Hello\n \n\n\r\n\u2028\t\nsecond', 'Hello\n\nsecond'],
+      ['surrounding space', '\n  Hello \n', 'Hello'],
+    ])('drops %s', (_name, text, message) => {
+      expect(agent(text)).toEqual({ type: 'agent', message, sessionKey: undefined });
+    });
+
+    it('keeps text the composer shows', () => {
+      const text = 'Line one\n\tindented\n\n👨‍👩‍👧 ❤️ می‌خواهم “你好” ✅';
+      expect(agent(text)).toEqual({ type: 'agent', message: text, sessionKey: undefined });
+    });
+
+    it('returns null when nothing readable is left', () => {
+      expect(agent(` ${hidden}\u200B\n`)).toBeNull();
+    });
   });
 
   describe('session route', () => {
