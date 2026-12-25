@@ -39,6 +39,19 @@ class_name = "Room"
 name = "LIMITS"
 class_name = "Limiter"
 
+[[durable_objects.bindings]]
+name = "SIGNER"
+class_name = "Signer"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room", "Limiter"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Signer"]
+
+# The iPhone app that is notified. Everything else that notifications need is a secret, see docs/rules/link.md.
+# Without it this relay offers none.
+# [vars]
+# APNS_TOPIC = "com.example.app"
