@@ -2177,6 +2177,17 @@ test.each(['openclaw', 'hermes'] as const)('%s install draft waits for hydration
   expect(mockController.onSend).not.toHaveBeenCalled();
 });
 
+test('a draft that already holds the incoming text is left as it is', async () => {
+  const base = createNavigationProps();
+  const props = { ...base, route: { ...base.route, params: { ...base.route.params, composerDraft: { id: 'deeplink:1', text: 'Review this' } } } };
+  mockController.draftReady = true;
+  mockController.input = 'Review this today';
+  render(<ThreadScreen {...props} />);
+  await waitFor(() => expect(props.navigation.setParams).toHaveBeenCalledWith({ composerDraft: undefined }));
+  expect(mockController.setInput).toHaveBeenCalledWith('Review this today');
+  expect(mockController.onSend).not.toHaveBeenCalled();
+});
+
 test('installation input stays pending until the destination session is active and focused', () => {
   const base = createNavigationProps();
   const props = { ...base, route: { ...base.route, params: { ...base.route.params, composerDraft: { id: 'install-2', text: 'Install skill' } } } };

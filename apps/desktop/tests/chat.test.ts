@@ -7,12 +7,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Reading } from '../src/reading';
 import { catalog, history, thread } from '../src/conversations';
-import { identity, type Device, type Host } from '../src/model';
+import { identity, names, unsentCommand, type Backend, type Device, type Host } from '../src/model';
 import { buildTurns } from '../src/work';
 
 const device: Device = { id: 'codex', backend: 'codex', label: 'Codex', installed: true, connected: true };
 const scope = { id: 'codex', key: '1' };
-function setup() {
+function setup(backend: Backend = 'codex') {
   let held = false;
   const rpc = vi.fn(async (_id: string, m: string, p: Record<string, unknown>): Promise<unknown> => {
     switch (m) {
@@ -43,7 +43,7 @@ function setup() {
     }
   });
   const host: Host = {
-    inventory: async () => [device],
+    inventory: async () => [{ ...device, backend }],
     start: async () => device,
     invite: async () => ({ qr: 'payload' }),
     call: rpc,
@@ -173,6 +173,31 @@ describe('temporary browser', () => {
       expect((await fetch(s.origin + '/host.mjs')).status).toBe(403);
     } finally {
       s.close();
+    }
+  });
+  it('never hands an Agent a command it would read as a message, whoever sends it', async () => {
+    const expected: Record<Backend, [sent: string[], refused: string[]]> = {
+      openclaw: [['/status', '/think high', '/fast', '/verbose', '/model x'], []],
+      hermes: [['/think high', '/reasoning on', '/fast', '/model x'], ['/status', '/verbose']],
+      'claude-code': [['/compact', '/context', '/my-command', '/status'], ['/think high', '/reasoning', '/fast on', '/model x']],
+      codex: [['/usr/bin/env', 'use /think'], ['/think', '/reasoning high', '/fast', '/status', '/model x']],
+      pi: [['/skill:notes', '/status'], ['/think high', '/fast', '/model x']],
+      'deepseek-harness': [['/notes', '/status'], ['/think high', '/fast', '/model x']],
+    };
+    expect(Object.keys(expected).sort()).toEqual(Object.keys(names).sort());
+    for (const [backend, [sent, refused]] of Object.entries(expected) as [Backend, [string[], string[]]][]) {
+      expect(sent.map((text) => unsentCommand(text, backend))).toEqual(sent.map(() => undefined));
+      expect(refused.map((text) => unsentCommand(text, backend))).toEqual(refused.map((text) => text.split(' ')[0]));
+    }
+    const { request, rpc, chat, guest } = setup('claude-code');
+    const writer = guest(true);
+    for (const token of [chat.access.owner, writer.token]) {
+      const send = (text: string) => request('send', { text, nonce: crypto.randomUUID() }, token);
+      for (const text of expected['claude-code'][1]) await expect(send(text)).rejects.toThrow(Denied);
+      expect(rpc.mock.calls.filter(([, method]) => method === 'chat.send')).toEqual([]);
+      await expect(send('/compact')).resolves.toEqual({ status: 'accepted' });
+      expect(rpc).toHaveBeenLastCalledWith('codex', 'chat.send', expect.objectContaining({ text: '/compact' }));
+      rpc.mockClear();
     }
   });
   it('gives a refused sender the fixed code alone, and a read-only visitor nothing', async () => {

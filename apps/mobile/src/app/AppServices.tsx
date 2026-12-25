@@ -258,7 +258,7 @@ export function AppServices({
       }),
     [activeConnection?.id, activeConnection?.backendKind, connections.roster, currentAgentId],
   );
-  const widgetTarget = useMemo(() => {
+  const deepLinkTarget = useMemo(() => {
     const group = connections.roster.find(item => item.connection.id === connections.activeConnectionId);
     const agent = group?.agents.find(item => item.agent.agentId === currentAgentId)?.agent
       ?? group?.agents.find(item => item.agent.isMain)?.agent;
@@ -632,11 +632,10 @@ export function AppServices({
             <AppDeepLinkHandler
               rootNavigationRef={rootNavigationRef}
               navigationReady={navigationReady && connections.initialized}
-              widgetTarget={widgetTarget}
+              agentTarget={deepLinkTarget}
               activeConnectionId={connections.activeConnectionId}
               activeAdapter={connections.activeAdapter}
               currentAgentId={currentAgentId}
-              mainSessionKey={mainSessionKey}
               canAddConnection={accountSettings.canAddSettingsConnection}
               activeAccessDeniedReason={activeConnection && !canAccessConnection(activeConnection.id)
                 ? 'gatewayConnections'

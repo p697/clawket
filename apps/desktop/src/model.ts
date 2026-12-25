@@ -1,4 +1,11 @@
-import type { AgentQuestion, ApprovalRequest, ChatMessage, SessionDescriptor } from '@clawket/agent-protocol';
+import {
+  resolveCapabilities,
+  unsentSlashCommand,
+  type AgentQuestion,
+  type ApprovalRequest,
+  type ChatMessage,
+  type SessionDescriptor,
+} from '@clawket/agent-protocol';
 
 export const MAX_MESSAGE_CHARS = 65_536;
 
@@ -11,6 +18,13 @@ export const names = {
   'deepseek-harness': 'DeepSeek Harness',
 };
 export type Backend = keyof typeof names;
+
+/**
+ * The `/command` this Agent would only read as a message. Desktop and web have
+ * no model, thinking or speed control yet, so they refuse a setting as well.
+ */
+export const unsentCommand = (text: string, backend: Backend) =>
+  unsentSlashCommand(text, backend, resolveCapabilities(backend));
 export type Device = {
   id: string;
   backend: Backend;

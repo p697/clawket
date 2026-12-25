@@ -14,12 +14,13 @@ import { cacheMessageImages } from '../services/image-cache';
 import { StorageService } from '../services/storage';
 import { useChatAutoCache } from '../hooks/useChatAutoCache';
 import { useAdapterChatEvents } from './useAdapterChatEvents';
+import { useChatCommandPicker } from './useChatCommandPicker';
 import { useChatController as useChatControllerImpl } from './useChatController';
 import { resetMessageQueueStore } from './messageQueue';
 import { preserveOptimisticAssistantMessage } from './historyMergePolicy';
 import { readFileAsBase64 } from './chatControllerUtils';
 
-const mockT = (key: string) => key;
+const mockT = jest.fn((key: string, _options?: Record<string, unknown>) => key);
 const mockI18n = { language: 'en-US' };
 
 const historyMock = {
@@ -82,6 +83,7 @@ const modelPickerHookMock = {
   modelPickerVisible: true,
   onSelectModel: jest.fn(),
   openModelPicker: jest.fn(() => true),
+  selectNativeThinkingLevel: jest.fn(() => false),
   retryModelPickerLoad: jest.fn(),
   setModelPickerVisible: jest.fn(),
 };
@@ -1511,6 +1513,170 @@ describe('useChatController contract', () => {
       is_command: true,
       slash_command: 'status',
       session_key_present: true,
+    });
+  });
+
+  describe('commands an Agent does not read', () => {
+    const refusal = 'This Agent does not support {{command}}.';
+    const mount = (backend: keyof typeof CAPABILITY_MATRIX, state: 'ready' | 'connecting' = 'ready') => {
+      const adapter = createAdapter(state, backend);
+      const hook = renderHook(() => useChatController({ adapter: adapter as any, debugMode: false, showAgentAvatar: true } as any));
+      const type = (text: string) => act(async () => { hook.result.current.setInput(text); });
+      const send = async (text: string) => {
+        await type(text);
+        await act(async () => { hook.result.current.onSend(); await Promise.resolve(); await Promise.resolve(); });
+      };
+      return { adapter, type, send, controller: () => hook.result.current };
+    };
+
+    beforeEach(() => {
+      mockT.mockClear();
+      modelPickerHookMock.openModelPicker.mockClear().mockReturnValue(true);
+      commandPickerHookMock.openCommandPicker.mockClear();
+    });
+
+    it.each([
+      ['claude-code', '/think'], ['claude-code', '/think high'], ['claude-code', '/reasoning on'], ['claude-code', '/fast'],
+      ['codex', '/verbose'], ['codex', '/status'], ['pi', '/fast on'], ['deepseek-harness', '/fast'],
+      ['local-model', '/think high'], ['local-model', '/help'], ['hermes', '/status'],
+    ] as const)('does not send to %s: %s stays in the composer', async (backend, text) => {
+      const { adapter, send, controller } = mount(backend);
+      await send(text);
+      expect(adapter.prompt).not.toHaveBeenCalled();
+      expect(controller().queuedMessages).toEqual([]);
+      expect(controller().input).toBe(text);
+      expect(controller().sendFailure).toBe(refusal);
+      expect(mockT).toHaveBeenCalledWith(refusal, { command: text.split(' ')[0] });
+      expect(modelPickerHookMock.openModelPicker).not.toHaveBeenCalled();
+      expect(commandPickerHookMock.openCommandPicker).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['codex', '/think'], ['codex', '/reasoning high'], ['codex', '/fast on'], ['pi', '/think high'],
+      ['deepseek-harness', '/think'], ['claude-code', '/model opus'], ['local-model', '/models'], ['hermes', '/models'],
+    ] as const)('opens the setting on %s instead of sending %s', async (backend, text) => {
+      const { adapter, send, controller } = mount(backend);
+      await send(text);
+      expect(modelPickerHookMock.openModelPicker).toHaveBeenCalledTimes(1);
+      expect(adapter.prompt).not.toHaveBeenCalled();
+      expect(controller().input).toBe('');
+      expect(controller().sendFailure).toBeNull();
+      expect(commandPickerHookMock.openCommandPicker).not.toHaveBeenCalled();
+    });
+
+    it('keeps the draft when the setting cannot open yet', async () => {
+      modelPickerHookMock.openModelPicker.mockReturnValue(false);
+      const { adapter, send, controller } = mount('codex');
+      await send('/think high');
+      expect(adapter.prompt).not.toHaveBeenCalled();
+      expect(controller().input).toBe('/think high');
+      expect(controller().sendFailure).toBe('Message not sent. Check your connection.');
+    });
+
+    it.each([
+      ['openclaw', '/status'], ['openclaw', '/think high'], ['openclaw', '/verbose'], ['openclaw', '/reasoning on'],
+      ['hermes', '/think high'], ['hermes', '/fast on'], ['hermes', '/reasoning on'], ['hermes', '/model gpt-5'],
+      ['claude-code', '/compact'], ['claude-code', '/my-command'], ['pi', '/skill:notes'], ['codex', '/usr/bin/env'],
+    ] as const)('still sends %s its own text: %s', async (backend, text) => {
+      const { adapter, send, controller } = mount(backend);
+      await send(text);
+      expect(adapter.prompt).toHaveBeenCalledWith('agent:main:main', expect.objectContaining({ text }));
+      expect(controller().sendFailure).toBeNull();
+    });
+
+    it.each(['openclaw', 'hermes'] as const)('still opens the picker of %s for a bare setting command', async (backend) => {
+      const { adapter, send } = mount(backend);
+      for (const name of ['think', 'reasoning', 'fast']) await send(`/${name}`);
+      expect(commandPickerHookMock.openCommandPicker.mock.calls).toEqual([['think'], ['reasoning'], ['fast']]);
+      expect(adapter.prompt).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['openclaw', 24], ['hermes', 5], ['claude-code', 5], ['codex', 5], ['pi', 4], ['deepseek-harness', 4], ['local-model', 2],
+    ] as const)('suggests to %s only what it answers or has a setting for', async (backend, count) => {
+      const { type, controller } = mount(backend);
+      await type('/');
+      const commands = controller().slashSuggestions.map((item: { command: string }) => item.command);
+      expect(commands).toHaveLength(count);
+      expect(commands).toEqual(expect.arrayContaining(['/model', '/models']));
+      expect(commands.includes('/status')).toBe(backend === 'openclaw');
+    });
+
+    it('routes a chosen suggestion the same way', async () => {
+      const { adapter, controller } = mount('codex');
+      await act(async () => { controller().onSelectSlashCommand({ key: 'fast', command: '/fast', description: 'Toggle fast mode', action: 'fill' }); });
+      expect(modelPickerHookMock.openModelPicker).toHaveBeenCalledTimes(1);
+      expect(commandPickerHookMock.openCommandPicker).not.toHaveBeenCalled();
+      expect(adapter.prompt).not.toHaveBeenCalled();
+    });
+
+    it('never probes an Agent that would read the hidden command as a message', async () => {
+      for (const [backend, sent] of [['claude-code', 0], ['codex', 0], ['openclaw', 1], ['hermes', 1]] as const) {
+        const { adapter } = mount(backend);
+        const { runSilentCommandProbe } = jest.mocked(useChatCommandPicker).mock.calls.at(-1)![0];
+        await act(async () => {
+          const probe = runSilentCommandProbe('/think');
+          if (!sent) await expect(probe).rejects.toThrow('does not answer');
+          else void probe.catch(() => undefined);
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        expect([backend, adapter.prompt.mock.calls.length]).toEqual([backend, sent]);
+      }
+    });
+
+    it('neither steers with a command nor queues it while Codex is replying', async () => {
+      const { adapter, type, controller } = mount('codex');
+      const steer = jest.fn().mockResolvedValue(undefined);
+      Object.assign(adapter, { steer });
+      const events = jest.mocked(useAdapterChatEvents).mock.calls.at(-1)![0];
+      await act(async () => {
+        events.onState?.('ready');
+        events.onUpdate?.({ type: 'run_started', runId: 'active', sessionKey: 'agent:main:main', activeRunId: 'active', isSending: true, startedAtMs: Date.now() });
+      });
+      await type('Guidance');
+      expect(controller().canChooseRunInput).toBe(true);
+      await type('/verbose');
+      expect(controller().canChooseRunInput).toBe(false);
+      act(() => controller().onSteer('active'));
+      await act(async () => { controller().onSend(); });
+      expect(steer).not.toHaveBeenCalled();
+      expect(adapter.prompt).not.toHaveBeenCalled();
+      expect(controller().queuedMessages).toEqual([]);
+      expect(controller().input).toBe('/verbose');
+      expect(controller().sendFailure).toBe(refusal);
+    });
+
+    it.each(['pi', 'codex', 'deepseek-harness'] as const)('changes nothing on %s when a thinking level can only be written as a command', async (backend) => {
+      const { adapter, type, controller } = mount(backend);
+      await type('My long unsent draft');
+      historyMock.setThinkingLevel.mockClear();
+      await act(async () => { controller().onSelectStaticThinkLevel('high'); await Promise.resolve(); await Promise.resolve(); });
+      expect(modelPickerHookMock.selectNativeThinkingLevel).toHaveBeenLastCalledWith('high');
+      expect(adapter.prompt).not.toHaveBeenCalled();
+      expect(controller().input).toBe('My long unsent draft');
+      expect(historyMock.setThinkingLevel).not.toHaveBeenCalled();
+      expect(controller().sendFailure).toBe(refusal);
+    });
+
+    it.each(['openclaw', 'hermes'] as const)('still writes the thinking level to %s as its command, beside the draft', async (backend) => {
+      const { adapter, type, controller } = mount(backend);
+      await type('My long unsent draft');
+      historyMock.setThinkingLevel.mockClear();
+      await act(async () => { controller().onSelectStaticThinkLevel('high'); await Promise.resolve(); await Promise.resolve(); });
+      expect(adapter.prompt).toHaveBeenCalledWith('agent:main:main', expect.objectContaining({ text: '/think high' }));
+      expect(historyMock.setThinkingLevel).toHaveBeenCalledWith('high');
+      expect(controller().sendFailure).toBeNull();
+      expect(controller().input).toBe('My long unsent draft');
+    });
+
+    it('opens the setting of Hermes for the colon spelling its Bridge does not read', async () => {
+      const { adapter, send } = mount('hermes');
+      await send('/think:high');
+      expect(modelPickerHookMock.openModelPicker).toHaveBeenCalledTimes(1);
+      expect(adapter.prompt).not.toHaveBeenCalled();
+      await send('/fast:on');
+      expect(adapter.prompt).toHaveBeenCalledWith('agent:main:main', expect.objectContaining({ text: '/fast:on' }));
     });
   });
 

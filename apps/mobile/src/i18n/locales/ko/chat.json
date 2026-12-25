@@ -608,5 +608,6 @@
   "System message": "시스템 메시지",
   "Worked {{time}}": "{{time}} 작업",
   "System event": "시스템 이벤트",
-  "Earlier steps are in older messages": "이전 단계는 예전 메시지에 있습니다"
+  "Earlier steps are in older messages": "이전 단계는 예전 메시지에 있습니다",
+  "This Agent does not support {{command}}.": "이 에이전트는 {{command}} 명령을 지원하지 않습니다."
 }

@@ -608,5 +608,6 @@
   "System message": "系統提示",
   "Worked {{time}}": "工作了 {{time}}",
   "System event": "系統事件",
-  "Earlier steps are in older messages": "更早的步驟在舊訊息裡"
+  "Earlier steps are in older messages": "更早的步驟在舊訊息裡",
+  "This Agent does not support {{command}}.": "這個 Agent 不支援 {{command}}。"
 }
