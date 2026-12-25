@@ -1,4 +1,4 @@
-import { constants } from 'node:fs';
+import { constants, statSync } from 'node:fs';
 import { open, realpath, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -71,6 +71,16 @@ function resumePermissions(settings: any, cwd: string): ResumePermissions | unde
 function ownsRollout(path: string, threadId: string): boolean {
   const name = basename(path), at = name.lastIndexOf(`-${threadId}`);
   return at > 0 && /^(?:_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?\.jsonl$/.test(name.slice(at + threadId.length + 1));
+}
+
+/** Changes whenever native writes the file, compresses it in place or continues in another one. Undefined when it cannot be found. */
+export function rolloutStamp(thread: { id: string; path?: string | null; updatedAt?: number }): string | undefined {
+  if (!thread.path || !isAbsolute(thread.path) || !ownsRollout(thread.path, thread.id)) return undefined;
+  for (const path of [thread.path, `${thread.path}.zst`]) {
+    const file = statSync(path, { throwIfNoEntry: false });
+    if (file) return [basename(path), file.size, file.mtimeMs, thread.updatedAt].join(':');
+  }
+  return undefined;
 }
 
 /** What one parsed record proves: a setting, a file that starts this conversation, or one that continues earlier records. */
