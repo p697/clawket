@@ -65,18 +65,22 @@ The 4.0 client treats every connection as a source that can take a command at an
 
 | Who acts | What it may do |
 | --- | --- |
-| The user: a command, opening a conversation or a native page | Put the connection into use as opening it does today: connect it, or take over its live watcher and refresh it |
-| Nobody: a waiting message that goes out by itself, a restored page, the way back to the conversation on screen | Swap two sockets that are already open. Nothing is connected, listed or checked, and the funnel counts nothing. What cannot be done this way waits |
+| The user opens a conversation or a native page | Put the connection into use as opening it does today: connect it, or take over its live watcher, read its list and check its socket |
+| The user stops, answers, sends or asks for anything else | Swap in a socket that is already open and send that one request. Connect only what is closed |
+| Nobody: a waiting message that goes out by itself, a restored page, the way back to the conversation on screen | Swap two sockets that are already open. What cannot be done this way waits |
 
-The second row is what keeps Claude Code still: each connect, list and health check starts its program on the computer, and only the user may cause that. It holds for every backend.
+In a swap the coordinator connects, lists and checks nothing, and the funnel counts nothing. That keeps Claude Code still: each connect, list and health check starts its program on the computer, and only the user's opening may cause that. It holds for every backend. A network change is still followed by the one check of every open socket that 3.x makes.
 
 - One turn at a time: stop and answer, then other commands, then the conversation the user has just opened, then waiting messages.
 - A command waits at most 15 seconds in line, 10 for its connection, 30 for its answer: together less than the 60 after which the page calls the outcome unknown. One that has not started by then is refused and never runs later. A waiting message has no limit in line, because its queue still holds it.
 - Before a turn starts, the connection's standing, its adapter, its generation and the caller's own check are read in the same tick. Paused, locked, removed or waiting for the user is refused, and the connection stays as it is.
-- An operation can call its adapter only while that adapter is the one in use, its time has not run out and it has not said that its last request is out. Any later call throws before it sends, so a watcher still never writes.
+- An operation reads `loan.adapter` anew for every request and never keeps it across an `await`. Reading it throws once that adapter is not the one in use, its time has run out or the operation has said that its last request is out, so nothing is sent and a watcher still never writes. It is the adapter itself, not a wrapper: `ManualSessions`, `resetSessionHistory`, the queue and connection recovery keep state by its identity and share it with the native Thread.
 - When the last request is out and the adapter can stay as a watcher, the next turn begins, and that watcher keeps its place until the answer comes.
+- A connection a message waits for keeps its open socket when more are usable than can be watched, as far as there is room. A closed one is not opened for it.
 - A native page keeps its connection in use. Waiting messages for others stay where they are; a command of the user runs, then activation returns to the page.
-- If native code puts another connection into use, such as one being paired, the broker leaves it there until the user opens something else or a turn needs it.
+- If native code puts another connection into use, such as one being paired, the broker leaves it there until the user opens something else or sends a command. A waiting message comes only after that connection is ready or has been given up, and then activation returns to it. Nothing swaps between the user's choice, or a reconnect, and its adapter.
+
+Before the first source creates the broker, the phone's OpenClaw node connection must follow the connection the user chose. Today `useNodeSidecar` follows the one in use, so every swap would close the node socket, cut off a running node request and register the phone as a node of the other computer for that moment.
 
 - Phone — the coordinator and the broker are done and tested. No source uses them yet, so nothing changes for 3.x; the sources follow.
 - Desktop and web — not applicable. They reach a computer through its engine, not through this phone's connections.

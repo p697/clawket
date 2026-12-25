@@ -1,21 +1,25 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AgentAdapter, PromptInput } from '@clawket/agent-protocol';
 import { Refused } from '@clawket/inbox';
 
 import { flush, session, started } from '../connection/__fixtures__/live-connections';
+import { onSessionReset, resetSessionHistory } from '../connection/session-reset';
+import { ManualSessions } from '../services/manual-sessions';
 import {
   LINE_LIMIT_MS,
   READY_LIMIT_MS,
   SETTLE_LIMIT_MS,
   SourceBroker,
   type Errand,
+  type Loan,
   type Operation,
 } from './broker';
 
 const KEY = 'agent:main:main';
 const input = (text: string): PromptInput => ({ text, idempotencyKey: `nonce-${text}` });
-const send = (text: string): Operation<unknown> => (adapter, _generation, written) => {
-  const sent = adapter.prompt(KEY, input(text));
-  written();
+const send = (text: string): Operation<unknown> => (loan) => {
+  const sent = loan.adapter.prompt(KEY, input(text));
+  loan.written();
   return sent;
 };
 
@@ -65,11 +69,11 @@ describe('writing through the broker', () => {
     broker.view('alpha', 'user');
     const [beta] = adaptersOf('beta');
     const roles: string[] = [];
-    const record: Operation<void> = async (adapter) => {
+    const record: Operation<void> = async (loan) => {
       roles.push(inUse()!);
-      expect(adapter.connection.id).toBe('beta');
-      await adapter.loadSession(KEY);
-      await adapter.prompt(KEY, input('hello'));
+      expect(loan.adapter.connection.id).toBe('beta');
+      await loan.adapter.loadSession(KEY);
+      await loan.adapter.prompt(KEY, input('hello'));
     };
     await ask('beta', record);
     await flush();
@@ -90,7 +94,7 @@ describe('writing through the broker', () => {
       if (coordinator.getAdapter('beta')) order.push('in use');
     });
     setTimeout(() => order.push('timer'), 0);
-    await ask('beta', async (adapter, generation) => {
+    await ask('beta', async ({ adapter, generation }) => {
       order.push('operation');
       expect(adapter.state).toBe('ready');
       expect(generation).toBe(coordinator.generationOf('beta'));
@@ -138,8 +142,8 @@ describe('writing through the broker', () => {
     const answer = deferred<string>();
     const busy = coordinator.getSnapshot().watchedConnections!.at(-1)!.connectionId;
     const [adapter] = adaptersOf(busy);
-    const sent = ask(busy, (_adapter, _generation, written) => {
-      written();
+    const sent = ask(busy, (loan) => {
+      loan.written();
       return answer.promise;
     });
     await flush();
@@ -162,10 +166,10 @@ describe('writing through the broker', () => {
     const { adaptersOf, ask, broker, coordinator, end, inUse } = await setUp();
     broker.view('alpha', 'user');
     const answer = deferred();
-    const answered = ask('beta', (_adapter, _generation, written) => {
+    const answered = ask('beta', (loan) => {
       // In the background a connection that leaves its place is closed.
       coordinator.setAppActive(false);
-      written();
+      loan.written();
       return answer.promise;
     });
     await flush();
@@ -190,31 +194,35 @@ describe('writing through the broker', () => {
     await end();
   });
 
-  it('lets an operation send nothing more once its connection is not in use or it said it was done', async () => {
+  it.each([
+    ['a prompt', (adapter: AgentAdapter) => adapter.prompt(KEY, input('late'))],
+    ['an answer', (adapter: AgentAdapter) => adapter.questions!.respond(KEY, 'ask-1', { value: 'yes' })],
+    ['an approval', (adapter: AgentAdapter) => adapter.management!.approvals!.resolveExec!('ask-1', 'allow-once')],
+  ])('lets an operation not send %s once its connection is not in use or it said it was done', async (_name, late) => {
     fakeTime();
     const { adaptersOf, ask, broker, coordinator, created, end, inUse } = await setUp();
     broker.view('alpha', 'user');
     const history = deferred();
-    const steps = async (adapter: AgentAdapter, wait: Promise<void>) => {
-      await adapter.loadSession(KEY);
+    const steps = async (loan: Loan, wait: Promise<void>) => {
+      await loan.adapter.loadSession(KEY);
       await wait;
-      await adapter.prompt(KEY, input('late'));
+      await late(loan.adapter);
     };
     const outcomes = [
       // Its 30 seconds end while it still waits.
-      ask('beta', (adapter) => steps(adapter, history.promise)),
+      ask('beta', (loan) => steps(loan, history.promise)),
     ];
     await flush();
     await pass(30_000);
     expect(inUse()).toBe('alpha');
     // Native code takes another connection into use while it still waits.
-    outcomes.push(ask('beta', (adapter) => steps(adapter, history.promise)));
+    outcomes.push(ask('beta', (loan) => steps(loan, history.promise)));
     await flush();
     await coordinator.activate('alpha');
     // It writes after it said that it was done.
-    outcomes.push(ask('beta', (adapter, _generation, written) => {
-      written();
-      return steps(adapter, Promise.resolve());
+    outcomes.push(ask('beta', async (loan) => {
+      loan.written();
+      await late(loan.adapter);
     }));
     await flush();
     history.resolve();
@@ -227,6 +235,32 @@ describe('writing through the broker', () => {
     }
     expect(created.flatMap((adapter) => adapter.writes)).toEqual(['loadSession', 'loadSession']);
     expect(adaptersOf('alpha')[0]!.writes).toEqual([]);
+    // The same call goes out while the connection is in use.
+    await ask('beta', (loan) => late(loan.adapter));
+    expect(adaptersOf('beta')[0]!.writes).toHaveLength(3);
+    await end();
+  });
+
+  it('lends the adapter native screens use, so that what helpers keep for it still counts', async () => {
+    const { adaptersOf, ask, coordinator, end } = await setUp();
+    const [beta] = adaptersOf('beta');
+    await ask('beta', async (loan) => { expect(loan.adapter).toBe(coordinator.getAdapter('beta')); });
+
+    // An open native conversation hears of a reset and drops its old history.
+    const retire = jest.fn();
+    onSessionReset(beta!, () => ({ isCurrent: () => true, retire }));
+    await ask('beta', (loan) => resetSessionHistory(loan.adapter, 'main', KEY));
+    expect(beta!.writes).toEqual(['resetSession']);
+    expect(retire).toHaveBeenCalledTimes(1);
+
+    // Saving failed on the phone: trying again keeps the conversation that exists already.
+    const createSession = jest.fn(async () => session('beta', { key: 'agent:main:new' }));
+    Object.assign(beta!, { createSession });
+    jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error('storage full'));
+    const create = () => ask('beta', (loan) => ManualSessions.create(loan.adapter, 'main', 'new'));
+    await expect(create()).rejects.toThrow('storage full');
+    expect((await create()).key).toBe('agent:main:new');
+    expect(createSession).toHaveBeenCalledTimes(1);
     await end();
   });
 
@@ -270,7 +304,7 @@ describe('refusing before anything is sent', () => {
     // The user resumes it: the conversation is still open, and nothing has to be opened again.
     broker.view('paused', 'user');
     await coordinator.activate('paused');
-    expect(await ask('paused', async (adapter) => adapter.state)).toBe('ready');
+    expect(await ask('paused', async (loan) => loan.adapter.state)).toBe('ready');
     await end();
   });
 
@@ -498,6 +532,140 @@ describe('where activation belongs', () => {
     await end();
   });
 
+  it.each([
+    ['the user opens on screen', ({ broker }: Awaited<ReturnType<typeof setUp>>) => broker.view('fresh', 'user')],
+    ['native code opens', ({ coordinator }: Awaited<ReturnType<typeof setUp>>) => { void coordinator.activate('fresh'); }],
+  ])('lets a waiting delivery not come before a connection that %s', async (_name, open) => {
+    const harness = await setUp({ ids: ['alpha', 'fresh', 'gamma'], reached: ['alpha', 'gamma'] });
+    const { adaptersOf, ask, broker, coordinator, end, inUse, prepare } = harness;
+    prepare.set('fresh', (adapter) => { adapter.connectHangs = true; });
+    const order: Array<string | null> = [];
+    coordinator.subscribe(() => { if (order.at(-1) !== inUse()) order.push(inUse()); });
+    broker.view('alpha', 'user');
+    await flush();
+    adaptersOf('alpha')[0]!.emitState('reconnecting', 'socket_close');
+    const [gamma] = adaptersOf('gamma');
+    const delivery = ask('gamma', send('queued'), 'delivery');
+    await flush();
+    expect(gamma!.writes).toEqual([]);
+
+    open(harness);
+    await flush();
+    expect(inUse()).toBe('fresh');
+    expect(adaptersOf('fresh')).toHaveLength(1);
+    expect(gamma!.writes).toEqual([]);
+    adaptersOf('fresh')[0]!.emitState('ready');
+    await delivery;
+    await flush();
+    expect(gamma!.writes).toEqual(['prompt']);
+    // It goes back to where the delivery found it, also when that is not the conversation on screen.
+    expect(order).toEqual(['alpha', 'fresh', 'gamma', 'fresh']);
+    expect(adaptersOf('fresh')).toHaveLength(1);
+    await end();
+  });
+
+  it('follows the user who opens a conversation while a delivery takes over', async () => {
+    const { adaptersOf, ask, broker, end, inUse } = await setUp({ ids: ['alpha', 'beta', 'gamma'] });
+    broker.view('alpha', 'user');
+    await flush();
+    const delivery = ask('gamma', send('queued'), 'delivery');
+    broker.view('beta', 'user');
+    await delivery;
+    await flush();
+    expect(adaptersOf('gamma')[0]!.writes).toEqual(['prompt']);
+    expect(inUse()).toBe('beta');
+    await end();
+  });
+
+  it('lets a waiting delivery not come between the user and a reconnect', async () => {
+    const { adaptersOf, ask, broker, coordinator, end, inUse } = await setUp({ ids: ['alpha', 'gamma'] });
+    broker.view('alpha', 'user');
+    await flush();
+    adaptersOf('alpha')[0]!.emitState('reconnecting', 'socket_close');
+    const during: Array<string | null> = [];
+    const delivery = ask('gamma', send('queued'), 'delivery');
+    const unsubscribe = coordinator.subscribe(() => { during.push(inUse()); });
+    await coordinator.reconnectConnection('alpha');
+    unsubscribe();
+    expect(new Set(during)).toEqual(new Set(['alpha']));
+    expect(adaptersOf('alpha')).toHaveLength(2);
+    // Nothing else happens on this phone that would wake it.
+    await delivery;
+    await flush();
+    expect(adaptersOf('gamma')[0]!.writes).toEqual(['prompt']);
+    expect(inUse()).toBe('alpha');
+    expect(adaptersOf('alpha')).toHaveLength(2);
+    await end();
+  });
+
+  it.each([
+    ['is paused', async ({ coordinator }: Awaited<ReturnType<typeof setUp>>) => {
+      await coordinator.pauseConnection('alpha');
+    }],
+    ['could not even be tried', async ({ coordinator, prepare }: Awaited<ReturnType<typeof setUp>>) => {
+      prepare.set('alpha', () => { throw new Error('no credentials'); });
+      await coordinator.reconnectConnection('alpha');
+    }],
+  ])('delivers past a connection that %s', async (_name, change) => {
+    const harness = await setUp();
+    const { adaptersOf, ask, coordinator, end } = harness;
+    const [beta] = adaptersOf('beta');
+    adaptersOf('alpha')[0]!.emitState('reconnecting', 'socket_close');
+    const delivery = ask('beta', send('queued'), 'delivery');
+    await flush();
+    expect(beta!.writes).toEqual([]);
+    await change(harness);
+    await delivery;
+    expect(beta!.writes).toEqual(['prompt']);
+    expect(coordinator.getSnapshot().activeConnectionId).toBe('beta');
+    await end();
+  });
+
+  it('keeps the sockets of a waiting delivery and of the screen when more are usable than can be watched', async () => {
+    const ids = ['alpha', 'b', 'c', 'd', 'e', 'f', 'g'];
+    let tick = 50;
+    // Time passes, so the connections used last would push the others out.
+    const { adaptersOf, ask, broker, coordinator, end, inUse } = await setUp({ ids, now: () => tick += 1 });
+    await flush(400);
+    const [viewed, target] = coordinator.getSnapshot().watchedConnections!.map(({ connectionId }) => connectionId);
+    broker.view(viewed!, 'user');
+    await flush();
+    const unpin = broker.pin('alpha');
+    await flush();
+    const delivery = ask(target!, send('queued'), 'delivery');
+    for (const id of ids.filter((other) => other !== viewed && other !== target && other !== 'alpha')) {
+      await ask(id, send('asked'));
+      await flush(200);
+      expect(inUse()).toBe('alpha');
+    }
+    expect(adaptersOf(target!)[0]!.writes).toEqual([]);
+    unpin();
+    await delivery;
+    await flush();
+    expect(adaptersOf(target!)[0]!.writes).toEqual(['prompt']);
+    expect(inUse()).toBe(viewed);
+    expect([viewed, target].map((id) => adaptersOf(id!).map((adapter) => adapter.calls.connect))).toEqual([[1], [1]]);
+    await end();
+  });
+
+  it('keeps the socket of a delivery that came while a command was running', async () => {
+    const ids = ['alpha', 'b', 'c', 'd', 'e', 'f', 'g'];
+    const { adaptersOf, ask, coordinator, end } = await setUp({ ids });
+    await flush(400);
+    const target = coordinator.getSnapshot().watchedConnections!.at(-1)!.connectionId;
+    const answer = deferred();
+    const command = ask('alpha', () => answer.promise);
+    const delivery = ask(target, send('queued'), 'delivery');
+    for (const id of ids.filter((other) => other !== target && other !== 'alpha')) {
+      await coordinator.activate(id);
+      await flush(200);
+    }
+    answer.resolve();
+    await Promise.all([command, delivery]);
+    expect(adaptersOf(target).map((adapter) => [adapter.calls.connect, adapter.writes])).toEqual([[1, ['prompt']]]);
+    await end();
+  });
+
   it('delivers past a connection only when that one stays open or is given up and off screen', async () => {
     fakeTime();
     const { adaptersOf, ask, broker, coordinator, end, inUse } = await setUp();
@@ -565,6 +733,64 @@ describe('Claude Code starts only when the user does something', () => {
     await ask('mine', send('queued'), 'delivery');
     await flush();
     expect(mine!.contacts).toEqual([...before, 'prompt']);
+    await end();
+  });
+
+  it('gets exactly the one request of a stop or an answer when its socket is open', async () => {
+    const { adaptersOf, ask, broker, end, inUse } = await setUp({ ids, backends: claude });
+    const [mine] = adaptersOf('mine');
+    const before = [...mine!.contacts];
+    const stop: Operation<void> = (loan) => loan.adapter.cancel(KEY);
+    const answer: Operation<void> = (loan) => loan.adapter.questions!.respond(KEY, 'ask-1', { value: 'yes' });
+    broker.view('alpha', 'user');
+    await ask('mine', stop, 'urgent');
+    await flush();
+    await ask('mine', answer, 'urgent');
+    await flush();
+    expect(inUse()).toBe('alpha');
+    expect(mine!.contacts).toEqual([...before, 'cancel', 'questions.respond']);
+
+    // The user opens it, which reads its list and checks the socket, as in 3.x.
+    broker.view('mine', 'user');
+    await flush();
+    const opened = [...mine!.contacts];
+    expect(opened.slice(before.length + 2).sort()).toEqual(['listAgents', 'listSessions', 'probe']);
+    // Stopping the conversation on screen while a delivery is out elsewhere costs no more.
+    const sent = deferred();
+    const delivery = ask('gamma', () => sent.promise, 'delivery');
+    await flush();
+    expect(inUse()).toBe('gamma');
+    const stopped = ask('mine', stop, 'urgent');
+    sent.resolve();
+    await Promise.all([delivery, stopped]);
+    await flush();
+    expect(mine!.contacts).toEqual([...opened, 'cancel']);
+    expect(inUse()).toBe('mine');
+    await end();
+  });
+
+  it('is opened, not only swapped in, by a command that comes before the opening itself', async () => {
+    const { adaptersOf, ask, broker, end, inUse } = await setUp({ ids, backends: claude });
+    const [mine] = adaptersOf('mine');
+    const before = mine!.contacts.length;
+    const gate = deferred();
+    const first = ask('gamma', () => gate.promise);
+    broker.view('mine', 'user');
+    const read = ask('mine', async (loan) => { await loan.adapter.loadSession(KEY); });
+    gate.resolve();
+    await Promise.all([first, read]);
+    await flush();
+    expect(mine!.contacts.slice(before).sort()).toEqual(['listAgents', 'listSessions', 'loadSession', 'probe']);
+    expect(inUse()).toBe('mine');
+    await end();
+  });
+
+  it('is opened by the command when its socket is lost during the swap', async () => {
+    const { adaptersOf, ask, end } = await setUp({ ids, backends: claude });
+    const stopped = ask('mine', (loan) => loan.adapter.cancel(KEY), 'urgent');
+    adaptersOf('mine')[0]!.emitState('reconnecting', 'socket_close');
+    await stopped;
+    expect(adaptersOf('mine').map((adapter) => adapter.writes)).toEqual([[], ['cancel']]);
     await end();
   });
 

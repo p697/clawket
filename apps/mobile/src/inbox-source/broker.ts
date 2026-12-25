@@ -15,15 +15,25 @@ export const SETTLE_LIMIT_MS = 30_000;
  */
 export type Errand = 'urgent' | 'command' | 'delivery';
 
-/**
- * Runs while its connection is the one in use. It calls `written` once its last
- * request is out, so that others need not wait for the answer. A method that sends
- * several requests, such as reading history with its retries, is out when it settles.
- *
- * `adapter` works only until then and only while its connection is in use: after
- * that every call throws before it sends anything, because a watcher never writes.
- */
-export type Operation<T> = (adapter: AgentAdapter, generation: number, written: () => void) => Promise<T>;
+/** The connection in use, lent to one operation. */
+export type Loan = {
+  /**
+   * The very adapter native screens use, because helpers keep state by its identity.
+   * Read it anew for every request and never keep it across an `await`: once the
+   * connection is not in use any more, or the loan is over, reading it throws, and
+   * so nothing is sent. A watcher never writes.
+   */
+  readonly adapter: AgentAdapter;
+  readonly generation: number;
+  /**
+   * Ends the loan: the last request is out, and others need not wait for the answer.
+   * A method that sends several requests, such as reading history with its retries,
+   * is out when it settles. Without this call the loan ends when the operation does.
+   */
+  written(): void;
+};
+
+export type Operation<T> = (loan: Loan) => Promise<T>;
 
 export type BrokerCoordinator = Pick<
   ConnectionCoordinator,
@@ -32,7 +42,7 @@ export type BrokerCoordinator = Pick<
   | 'generationOf'
   | 'getAdapter'
   | 'getSnapshot'
-  | 'onAccessChange'
+  | 'onUnpublishedChange'
   | 'setKeptOpen'
   | 'standingOf'
   | 'subscribe'
@@ -61,8 +71,8 @@ const OFFLINE: Say = { say: 'error.offline' };
 
 /**
  * All 3.x sources share one: it alone decides which connection is in use while the
- * 4.0 client runs. A command of the user may connect what it needs. Everything else,
- * deliveries and the way back included, only swaps sockets that are already open.
+ * 4.0 client runs. Whatever is open already it only swaps in. A command of the user
+ * may connect what is closed; deliveries and the way back connect nothing.
  */
 export class SourceBroker {
   private readonly line: Turn[] = [];
@@ -72,7 +82,7 @@ export class SourceBroker {
   private readonly waiting = new Set<() => void>();
   private readonly unsubscribe: Array<() => void>;
   private viewed: Place | null = null;
-  /** With nothing on screen, deliveries give activation back to where they found it. */
+  /** Where a delivery found activation: on screen, chosen by native code, or just the last one used. */
   private borrowed: string | null = null;
   /** The connection in use as the broker left it; null until the registry has loaded. */
   private placed: string | null;
@@ -85,7 +95,7 @@ export class SourceBroker {
 
   constructor(private readonly coordinator: BrokerCoordinator) {
     this.placed = coordinator.getSnapshot().activeConnectionId;
-    this.unsubscribe = [coordinator.subscribe(this.advance), coordinator.onAccessChange(this.advance)];
+    this.unsubscribe = [coordinator.subscribe(this.advance), coordinator.onUnpublishedChange(this.advance)];
   }
 
   /**
@@ -135,9 +145,9 @@ export class SourceBroker {
         refuse(why);
         return;
       }
-      const start = (ready: Ready) => this.operate(connectionId, ready.adapter, (adapter, written) => {
+      const start = (ready: Ready) => this.operate(connectionId, ready, (loan) => {
         // Started at once, and an operation that throws instead of rejecting counts the same.
-        const result = (async () => operation(adapter, ready.generation, written))();
+        const result = (async () => operation(loan))();
         resolve(result);
         return result;
       });
@@ -150,6 +160,7 @@ export class SourceBroker {
         }, LINE_LIMIT_MS);
       }
       this.line.push(turn);
+      this.keepOpen();
       this.advance();
     });
   }
@@ -203,12 +214,12 @@ export class SourceBroker {
     const goHome = home && this.returning && !this.stuck;
     // The user waits for this one, so it goes before deliveries.
     if (goHome && home.mayConnect && !(home.asked && activeConnectionId === home.connectionId)
-      && this.coordinator.standingOf(home.connectionId) === 'open') return () => this.goTo(home, 'user');
+      && this.coordinator.standingOf(home.connectionId) === 'open') return () => this.goTo(home, 'open');
 
     const delivery = this.take((turn) => turn.errand === 'delivery' && this.mayDeliver(turn.connectionId, home));
     if (delivery) return () => this.run(delivery);
 
-    if (goHome && this.coordinator.canSwapTo(home.connectionId)) return () => this.goTo(home, 'background');
+    if (goHome && this.coordinator.canSwapTo(home.connectionId)) return () => this.goTo(home, 'swap');
     this.keepOpen();
     return null;
   }
@@ -222,8 +233,8 @@ export class SourceBroker {
   }
 
   private home(): Place | null {
-    return this.pins.at(-1) ?? this.viewed
-      ?? (this.borrowed === null ? null : { connectionId: this.borrowed, mayConnect: false });
+    return this.pins.at(-1)
+      ?? (this.borrowed === null ? this.viewed : { connectionId: this.borrowed, mayConnect: false });
   }
 
   /** The user has gone somewhere else: activation follows from wherever it is. */
@@ -248,15 +259,15 @@ export class SourceBroker {
       || (recoveryFailed === true && home?.connectionId !== activeConnectionId);
   }
 
-  private async goTo(home: Place, by: 'user' | 'background'): Promise<void> {
-    if (by === 'user') home.asked = true;
-    const moved = await this.move(home.connectionId, by).catch(() => null);
+  private async goTo(home: Place, how: 'open' | 'swap'): Promise<void> {
+    if (how === 'open') home.asked = true;
+    const moved = await this.move(home.connectionId, how).catch(() => false);
     if (!moved) this.stuck = true;
   }
 
-  private async move(connectionId: string, by: 'user' | 'background'): Promise<{ previous: string | null } | null> {
+  private async move(connectionId: string, how: 'open' | 'swap'): Promise<boolean> {
     this.keepOpen();
-    const moved = await this.coordinator.takeIntoUse(connectionId, by);
+    const moved = await this.coordinator.takeIntoUse(connectionId, how);
     const now = moved ? connectionId : this.coordinator.getSnapshot().activeConnectionId;
     if (now !== this.placed) this.returning = true;
     this.placed = now;
@@ -286,10 +297,16 @@ export class SourceBroker {
     const late = Date.now() + READY_LIMIT_MS;
     while (coordinator.standingOf(connectionId) === 'starting') await this.change(late);
     if (!coordinator.getAdapter(connectionId)) {
-      const moved = await this.move(connectionId, errand === 'delivery' ? 'background' : 'user');
+      const home = this.home();
+      const opening = home?.connectionId === connectionId && home.mayConnect;
+      // Noted before the swap: the user may open something else while it is saved.
+      if (errand === 'delivery' && !this.returning) this.borrowed = coordinator.getSnapshot().activeConnectionId;
+      // Opening lists and checks as well, which a stop or an answer on an open socket does not need.
+      let moved = (errand === 'delivery' || (!opening && coordinator.canSwapTo(connectionId)))
+        && await this.move(connectionId, 'swap');
+      if (!moved && errand !== 'delivery') moved = await this.move(connectionId, 'open');
       if (!moved) throw new Refused(refusal(coordinator.standingOf(connectionId)) ?? OFFLINE);
       if (errand !== 'delivery') this.borrowed = null;
-      else if (!this.home()) this.borrowed = moved.previous;
     }
     let seen: Ready | null = null;
     for (;;) {
@@ -332,8 +349,8 @@ export class SourceBroker {
    */
   private operate(
     connectionId: string,
-    adapter: AgentAdapter,
-    operation: (adapter: AgentAdapter, written: () => void) => Promise<unknown>,
+    { adapter, generation }: Ready,
+    operation: (loan: Loan) => Promise<unknown>,
   ): Promise<void> {
     return new Promise((resolve) => {
       let over = false;
@@ -357,31 +374,32 @@ export class SourceBroker {
           // One place among the watchers is left for the connection activation returns to.
           && this.unsettled.size < MAX_WATCHED_CONNECTIONS) resolve();
       };
-      const mayCall = () => !over && this.coordinator.getAdapter(connectionId) === adapter;
-      operation(guarded(adapter, mayCall), written).then(settled, settled);
+      const lent = () => {
+        // A plain error, not `Refused`: what the operation sent before stays sent.
+        if (over || this.coordinator.getAdapter(connectionId) !== adapter) {
+          throw new Error('This connection is no longer in use here');
+        }
+        return adapter;
+      };
+      operation({ get adapter() { return lent(); }, generation, written }).then(settled, settled);
     });
   }
 
-  /** Watchers that must not give way to others: those with an open request, and the one to return to. */
+  /**
+   * Watchers that must not give way to others at the cap: those with an open request,
+   * those to return to, and as far as there is room those a delivery waits for, because
+   * a delivery connects nothing.
+   */
   private keepOpen(): void {
     if (this.disposed) return;
-    const home = this.home();
-    this.coordinator.setKeptOpen(new Set([...this.unsettled.keys(), ...(home ? [home.connectionId] : [])]));
+    const kept = new Set(this.unsettled.keys());
+    for (const place of [this.home(), this.viewed]) if (place) kept.add(place.connectionId);
+    for (const { connectionId, errand } of this.line) {
+      if (kept.size >= MAX_WATCHED_CONNECTIONS) break;
+      if (errand === 'delivery') kept.add(connectionId);
+    }
+    this.coordinator.setKeptOpen(kept);
   }
-}
-
-/** The operation's view of an adapter. A plain error, not `Refused`: what it sent before stays sent. */
-function guarded(adapter: AgentAdapter, mayCall: () => boolean): AgentAdapter {
-  return new Proxy(adapter, {
-    get(target, name) {
-      const value: unknown = Reflect.get(target, name, target);
-      if (typeof value !== 'function') return value;
-      return (...args: unknown[]) => {
-        if (!mayCall()) throw new Error(`${String(name)}: this connection is no longer in use here`);
-        return Reflect.apply(value, target, args);
-      };
-    },
-  });
 }
 
 function refusal(standing: ConnectionStanding): Say | undefined {

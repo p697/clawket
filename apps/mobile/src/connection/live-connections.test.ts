@@ -699,11 +699,11 @@ describe('taking a connection into use for a source', () => {
     });
     const before = created.length;
     for (const id of ['locked', 'paused', 'waiting', 'gone']) {
-      expect(await coordinator.takeIntoUse(id, 'user')).toBeNull();
-      expect(await coordinator.takeIntoUse(id, 'background')).toBeNull();
+      expect(await coordinator.takeIntoUse(id, 'open')).toBe(false);
+      expect(await coordinator.takeIntoUse(id, 'swap')).toBe(false);
     }
     // Without the user a connection that is not open already stays closed.
-    expect(await coordinator.takeIntoUse('cold', 'background')).toBeNull();
+    expect(await coordinator.takeIntoUse('cold', 'swap')).toBe(false);
     await flush();
 
     expect(created).toHaveLength(before);
@@ -719,11 +719,11 @@ describe('taking a connection into use for a source', () => {
     const contacts = () => created.map((adapter) => [...adapter.contacts]);
     const before = contacts();
 
-    expect(await coordinator.takeIntoUse('beta', 'background')).toEqual({ previous: 'alpha' });
+    expect(await coordinator.takeIntoUse('beta', 'swap')).toBe(true);
     expect(coordinator.getAdapter('beta')).toBe(adaptersOf('beta')[0]);
     await flush();
     expect([group('alpha')?.source, group('beta')?.source]).toEqual(['watch', 'live']);
-    expect(await coordinator.takeIntoUse('alpha', 'background')).toEqual({ previous: 'beta' });
+    expect(await coordinator.takeIntoUse('alpha', 'swap')).toBe(true);
     await flush();
 
     expect(contacts()).toEqual(before);
@@ -733,7 +733,7 @@ describe('taking a connection into use for a source', () => {
     expect(coordinator.getSnapshot()).toMatchObject({ activeState: 'ready', switching: false, error: null });
 
     // Opening it by hand reads its list and checks the socket, as before.
-    await coordinator.takeIntoUse('beta', 'user');
+    await coordinator.takeIntoUse('beta', 'open');
     await flush();
     expect(adaptersOf('beta')[0]!.contacts.slice(before[1]!.length).sort()).toEqual(['listAgents', 'listSessions', 'probe']);
     await coordinator.stop();
@@ -745,9 +745,9 @@ describe('taking a connection into use for a source', () => {
     const [beta] = adaptersOf('beta');
     const before = [[...alpha!.contacts], [...beta!.contacts]];
 
-    const swap = coordinator.takeIntoUse('beta', 'background');
+    const swap = coordinator.takeIntoUse('beta', 'swap');
     beta!.emitState('reconnecting', 'socket_close');
-    expect(await swap).toBeNull();
+    expect(await swap).toBe(false);
     await flush();
 
     expect(created).toHaveLength(2);
@@ -760,6 +760,133 @@ describe('taking a connection into use for a source', () => {
     await coordinator.activate('beta');
     expect(coordinator.getAdapter('beta')?.state).toBe('ready');
     await coordinator.stop();
+  });
+
+  it('steps aside only when no adapter is on its way for the connection in use', async () => {
+    const { adaptersOf, coordinator, prepare } = await started({ ids: ['alpha', 'beta', 'fresh'], reached: ['alpha', 'beta'] });
+    expect(coordinator.canStepAside()).toBe(true);
+    const seen: boolean[] = [];
+    prepare.set('fresh', (adapter) => { adapter.connectHangs = true; });
+    const unsubscribe = coordinator.subscribe(() => {
+      if (coordinator.getSnapshot().activeConnectionId === 'fresh') seen.push(coordinator.canStepAside());
+    });
+    const opened = coordinator.activate('fresh');
+    await flush();
+    unsubscribe();
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen).not.toContain(true);
+    adaptersOf('fresh')[0]!.emitState('ready');
+    await opened;
+    expect(coordinator.canStepAside()).toBe(true);
+
+    // Both sockets are lost during a swap, and without the user nothing is opened.
+    const swap = coordinator.takeIntoUse('beta', 'swap');
+    adaptersOf('beta')[0]!.emitState('reconnecting', 'socket_close');
+    adaptersOf('fresh')[0]!.emitState('reconnecting', 'socket_close');
+    expect(await swap).toBe(false);
+    expect(coordinator.getAdapter('beta')).toBeNull();
+    expect(coordinator.canStepAside()).toBe(true);
+    // A new attempt counts from its first moment, also after one that failed.
+    const again: boolean[] = [];
+    coordinator.subscribe(() => { if (!coordinator.getAdapter('beta')) again.push(coordinator.canStepAside()); });
+    await coordinator.updateConnection('beta', { label: 'renamed' });
+    await coordinator.whenIdle();
+    expect(coordinator.getAdapter('beta')?.state).toBe('ready');
+    expect(again.length).toBeGreaterThan(1);
+    expect(again).not.toContain(true);
+
+    // It could not even be tried; then the user pulls to try again.
+    prepare.set('beta', () => { throw new Error('no credentials'); });
+    await coordinator.reconnectConnection('beta');
+    expect([coordinator.getAdapter('beta'), coordinator.canStepAside()]).toEqual([null, true]);
+    prepare.delete('beta');
+    const tried = coordinator.probeActive();
+    expect(coordinator.canStepAside()).toBe(false);
+    again.length = 0;
+    expect(await tried).toBe(true);
+    expect(again.length).toBeGreaterThan(0);
+    expect(again).not.toContain(true);
+    await coordinator.stop();
+  });
+
+  it('opens no closed connection just because a source needs it', async () => {
+    const ids = ['alpha', 'b', 'c', 'd', 'e', 'f'];
+    const { adaptersOf, coordinator } = await started({ ids });
+    await flush(400);
+    const watched = () => (coordinator.getSnapshot().watchedConnections ?? []).map(({ connectionId }) => connectionId).sort();
+    const before = watched();
+    const closed = ids.find((id) => id !== 'alpha' && !before.includes(id))!;
+    coordinator.setKeptOpen(new Set([closed]));
+    adaptersOf('alpha')[0]!.emitUpdate({ type: 'pairing_resolved' } as SessionUpdate);
+    await flush(200);
+    expect(watched()).toEqual(before);
+    expect(adaptersOf(closed)).toHaveLength(0);
+    await coordinator.stop();
+  });
+
+  it('leaves a connection chosen while a swap failed where it is', async () => {
+    const { adaptersOf, coordinator } = await started({ ids: ['alpha', 'beta', 'gamma'] });
+    const swap = coordinator.takeIntoUse('beta', 'swap');
+    adaptersOf('beta')[0]!.emitState('reconnecting', 'socket_close');
+    const chosen = coordinator.activate('gamma');
+    expect(await swap).toBe(false);
+    await chosen;
+    await flush();
+    expect(coordinator.getSnapshot()).toMatchObject({ activeConnectionId: 'gamma', activeState: 'ready' });
+    await coordinator.stop();
+  });
+
+  it('does not take the place of a connection the user has just chosen', async () => {
+    const { coordinator } = await started({ ids: ['alpha', 'beta', 'gamma'] });
+    const chosen = coordinator.activate('gamma');
+    // The choice is not saved yet, so no snapshot shows it.
+    expect(coordinator.getSnapshot().activeConnectionId).toBe('alpha');
+    expect(coordinator.canSwapTo('beta')).toBe(false);
+    expect(await coordinator.takeIntoUse('beta', 'swap')).toBe(false);
+    await chosen;
+    expect(coordinator.getSnapshot().activeConnectionId).toBe('gamma');
+    expect(coordinator.canSwapTo('beta')).toBe(true);
+    await coordinator.stop();
+  });
+
+  it('says so when the lost socket comes back before the swap is given up', async () => {
+    const { adaptersOf, cache, coordinator } = await started();
+    const [beta] = adaptersOf('beta');
+    const read = cache.getMany.bind(cache);
+    // The reconcile reads the saved rosters first. By then the socket answers again.
+    jest.spyOn(cache, 'getMany').mockImplementationOnce(async (ids) => {
+      beta!.emitState('ready');
+      await flush();
+      return read(ids);
+    });
+    const swap = coordinator.takeIntoUse('beta', 'swap');
+    beta!.emitState('reconnecting', 'socket_close');
+    expect(await swap).toBe(true);
+    expect(coordinator.getAdapter('beta')).toBe(beta);
+    expect(coordinator.getSnapshot()).toMatchObject({
+      activeConnectionId: 'beta', activeState: 'ready', activeAdapter: beta, switching: false,
+    });
+    await coordinator.stop();
+  });
+
+  it('still checks every socket after a network change when two swap in between', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    try {
+      const { coordinator, created } = await started({ now: () => Date.now() });
+      coordinator.observeNetworkState({ type: 'WIFI', isConnected: true });
+      const probes = () => created.map((adapter) => adapter.calls.probe);
+      const before = probes();
+      coordinator.observeNetworkState({ type: 'CELLULAR', isConnected: true });
+      await coordinator.takeIntoUse('beta', 'swap');
+      await flush();
+      expect(probes()).toEqual(before);
+      jest.advanceTimersByTime(300);
+      await flush();
+      expect(probes()).toEqual(before.map((count) => count + 1));
+      await coordinator.stop();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('keeps the watchers a source still needs when more are usable than can be watched', async () => {

@@ -84,7 +84,7 @@ export type FakeAdapter = AgentAdapter & {
   emitUpdate(update: SessionUpdate): void;
 };
 
-/** A complete stand-in: every way of writing to the backend is recorded. */
+/** A complete stand-in: every way of writing to the backend is recorded, also those inside a group of operations. */
 function fakeAdapter(descriptor: ConnectionDescriptor, onWrite: (adapter: AgentAdapter, method: string) => void): FakeAdapter {
   const listeners = {
     state: new Set<(state: ConnectionState, reason?: string) => void>(),
@@ -100,7 +100,15 @@ function fakeAdapter(descriptor: ConnectionDescriptor, onWrite: (adapter: AgentA
     state = next;
     for (const listener of [...listeners.state]) listener(next, reason);
   };
+  const record = (method: string) => async (): Promise<undefined> => {
+    writes.push(method);
+    contacts.push(method);
+    onWrite(adapter, method);
+    return undefined;
+  };
   const target = {
+    questions: { respond: record('questions.respond') },
+    management: { approvals: { resolveExec: record('management.approvals.resolveExec') } },
     connection: { ...descriptor },
     capabilities: { ...resolveCapabilities(descriptor.backendKind), agentQuestions: true, execApproval: true },
     writes,
@@ -164,21 +172,15 @@ function fakeAdapter(descriptor: ConnectionDescriptor, onWrite: (adapter: AgentA
     },
   };
   // Anything else an adapter can do changes the backend or reads a conversation.
-  const adapter = new Proxy(target, {
+  const adapter: AgentAdapter = new Proxy(target, {
     get(object, property, receiver) {
       if (property in object || typeof property === 'symbol' || property === 'then'
         || property === 'dispose' || property === 'getConnectionRuntimeMetadata'
         || property === 'bridgeUpdate') return Reflect.get(object, property, receiver);
-      return (...args: unknown[]) => {
-        writes.push(String(property));
-        contacts.push(String(property));
-        onWrite(adapter, String(property));
-        void args;
-        return Promise.resolve(undefined);
-      };
+      return record(String(property));
     },
   }) as unknown as FakeAdapter;
-  return adapter;
+  return adapter as FakeAdapter;
 }
 
 export async function flush(turns = 80): Promise<void> {
