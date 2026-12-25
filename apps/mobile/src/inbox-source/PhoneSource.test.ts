@@ -1,0 +1,262 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { BackendKind } from '@clawket/agent-protocol';
+import { Refused, type Access, type Item, type SourceEvent } from '@clawket/inbox';
+
+import { flush, session, started } from '../connection/__fixtures__/live-connections';
+import { InboxMarks } from '../services/inbox-marks';
+import { PhoneSources, sourceIdOf } from './index';
+
+jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+
+const MAIN = 'agent:main:main';
+const FULL: Access = { full: true, canAdd: true, rules: [] };
+const fakeTime = () => jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+const pass = async (ms: number) => {
+  jest.advanceTimersByTime(ms);
+  await flush();
+};
+type Of<T extends SourceEvent['t']> = Extract<SourceEvent, { t: T }>;
+
+async function setUp(options: Parameters<typeof started>[0] = {}) {
+  const harness = await started({ now: () => Date.now(), ...options });
+  const sources = new PhoneSources(harness.coordinator);
+  sources.surround({ access: FULL });
+  const events = new Map<string, SourceEvent[]>();
+  const source = (id: string) => sources.all().find((one) => one.id === sourceIdOf(id))!;
+  const open = async (...ids: string[]) => {
+    for (const id of ids) {
+      const seen: SourceEvent[] = [];
+      events.set(id, seen);
+      source(id).on((event) => seen.push(event));
+      source(id).start();
+    }
+    await flush(200);
+  };
+  const seen = <T extends SourceEvent['t']>(id: string, t: T) => events.get(id)!.filter((event): event is Of<T> => event.t === t);
+  const forget = () => events.forEach((list) => list.splice(0));
+  const told = (id: string) => events.get(id)!.map((event) => event.t === 'down' ? `down ${event.why}` : event.t);
+  const end = async () => {
+    sources.dispose();
+    await harness.coordinator.stop();
+    expect(harness.misplacedWrites).toEqual([]);
+  };
+  return { ...harness, end, forget, open, seen, source, sources, told };
+}
+
+const main = (items: readonly Item[]) => items.find((item) => item.main)!;
+
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  fakeTime();
+});
+afterEach(() => jest.useRealTimers());
+
+describe('the sources of the saved connections', () => {
+  it('come and go with the registry, under a name that gives nothing away', async () => {
+    const { coordinator, end, sources } = await setUp({ ids: ['alpha', 'beta'] });
+    const changed = jest.fn();
+    sources.subscribe(changed);
+    expect(sources.all().map(({ id }) => id)).toEqual([sourceIdOf('alpha'), sourceIdOf('beta')]);
+    expect(sourceIdOf('alpha')).toMatch(/^c[0-9a-f]{16}$/);
+    await InboxMarks.put('beta', MAIN, 20);
+    await coordinator.removeConnection('beta');
+    await flush();
+    expect(sources.all().map(({ id }) => id)).toEqual([sourceIdOf('alpha')]);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(await InboxMarks.read('beta')).toEqual({});
+    await end();
+  });
+
+  it('greet with current rows, whether a connection is in use or only watched', async () => {
+    const { end, open, seen, told } = await setUp({ backends: { beta: 'hermes' } });
+    await open('alpha', 'beta');
+    for (const [id, agent] of [['alpha', 'openclaw'], ['beta', 'hermes']] as const) {
+      expect(told(id).filter((event) => event !== 'down starting')).toEqual(['up', 'hello']);
+      const [hello] = seen(id, 'hello');
+      expect(hello).toMatchObject({
+        me: { id: sourceIdOf(id), owner: false, write: true },
+        host: { name: id, ready: true, onboarded: true, devices: [], can: { list: true }, agents: [{ id: agent, state: 'ready', place: 'person' }] },
+      });
+      expect(hello!.host.fp).toMatch(/^[\w-]{22}$/);
+      expect(main(hello!.items)).toMatchObject({ key: `${agent}:${MAIN}`, line: `${id} preview`, title: `${id} agent` });
+    }
+    expect(JSON.stringify(seen('alpha', 'hello'))).not.toContain('gct_');
+    await end();
+  });
+
+  it('draw what is saved when a computer does not answer, and hold nobody else back', async () => {
+    const { coordinator, end, open, prepare, seen, source, told } = await setUp({ ids: ['alpha', 'beta', 'gamma'], watchable: ['alpha'] });
+    prepare.set('beta', (adapter) => { adapter.connectHangs = true; });
+    const broken = jest.fn(() => { throw new Error('a page that broke'); });
+    source('gamma').on(broken);
+    source('gamma').start();
+    await open('alpha', 'beta');
+    coordinator.setWatchableConnections(['alpha', 'beta', 'gamma']);
+    await flush();
+    expect(told('alpha')).toEqual(['up', 'hello']);
+    // Not allowed at first, then opening without an end.
+    expect(told('beta')).toEqual(['hello', 'down unwatched', 'down starting']);
+    await pass(20_000);
+    expect(told('beta')).toContain('down away');
+    expect(seen('beta', 'hello')[0]!.items.map(({ line, mine, state, unread }) => [line, state, mine, unread]))
+      .toEqual([['beta preview', 'idle', false, false]]);
+    expect(broken.mock.calls.length).toBeGreaterThan(1);
+    await end();
+  });
+
+  it('never show a paused connection as running or waiting for the user', async () => {
+    const { adaptersOf, coordinator, end, forget, open, seen, told } = await setUp();
+    adaptersOf('alpha')[0]!.emitSessions([session('alpha', { attention: 'approval', hasActiveRun: true, updatedAt: 99 })]);
+    await open('alpha');
+    expect(main(seen('alpha', 'hello')[0]!.items)).toMatchObject({ state: 'allow' });
+    forget();
+    await coordinator.pauseConnection('alpha');
+    await flush();
+    await pass(1_000);
+    expect(told('alpha')[0]).toBe('down paused');
+    const rows = [...seen('alpha', 'item').map(({ item }) => item), ...seen('alpha', 'items').flatMap(({ items }) => items)];
+    expect(main(rows)).toMatchObject({ state: 'idle', mine: false });
+    await end();
+  });
+
+  it('keep the rows of a connection that is only taken into use', async () => {
+    const { coordinator, end, forget, open, told } = await setUp();
+    await open('alpha', 'beta');
+    forget();
+    await coordinator.takeIntoUse('beta', 'swap');
+    await flush(200);
+    expect(coordinator.getSnapshot().activeConnectionId).toBe('beta');
+    expect([...told('alpha'), ...told('beta')].filter((event) => event !== 'item' && event !== 'host')).toEqual([]);
+    await end();
+  });
+});
+
+describe('the list of a source', () => {
+  const rows = (count: number, patch: (index: number) => object = () => ({})) => Array.from({ length: count }, (_, index) => (
+    session('alpha', { key: `talk-${index}`, kind: 'direct', title: `Talk ${index}`, updatedAt: 1_000 + index, ...patch(index) })
+  ));
+
+  it('goes out at most four times a second, the first and the last change always', async () => {
+    const { adaptersOf, end, forget, open, seen } = await setUp({ ids: ['alpha'] });
+    await open('alpha');
+    await pass(1_000);
+    forget();
+    const adapter = adaptersOf('alpha')[0]!;
+    for (let index = 0; index < 10; index += 1) {
+      adapter.emitSessions([session('alpha', { title: 'x', updatedAt: 100 + index })]);
+      await flush();
+    }
+    expect(seen('alpha', 'item').map(({ item }) => item.at)).toEqual([100]);
+    await pass(250);
+    expect(seen('alpha', 'item').map(({ item }) => item.at)).toEqual([100, 109]);
+    forget();
+    adapter.emitSessions([session('alpha', { title: 'x', updatedAt: 109 })]);
+    await pass(1_000);
+    expect(seen('alpha', 'item')).toEqual([]);
+    await end();
+  });
+
+  it('sends one new window when much changed, and says what was removed or put away', async () => {
+    const { adaptersOf, end, forget, open, seen } = await setUp({ ids: ['alpha'] });
+    const adapter = adaptersOf('alpha')[0]!;
+    adapter.emitSessions(rows(60));
+    await open('alpha');
+    await pass(1_000);
+    forget();
+    adapter.emitSessions(rows(60, () => ({ preview: 'new' })));
+    await pass(1_000);
+    expect(seen('alpha', 'items')).toHaveLength(1);
+    expect(seen('alpha', 'item')).toEqual([]);
+    forget();
+    adapter.emitSessions(rows(60, (index) => ({ preview: 'new', archived: index === 3 })).filter((_, index) => index !== 5));
+    await pass(1_000);
+    expect(seen('alpha', 'gone')).toEqual([{ t: 'gone', key: 'openclaw:talk-5', why: 'removed' }]);
+    expect(seen('alpha', 'item').map(({ item }) => [item.key, item.archived])).toEqual([['openclaw:talk-3', true]]);
+    await end();
+  });
+
+  it('is a window of 500 rows, and pages the rest', async () => {
+    const { adaptersOf, end, open, seen, source } = await setUp({ ids: ['alpha'] });
+    adaptersOf('alpha')[0]!.emitSessions(rows(620));
+    await open('alpha');
+    const hello = seen('alpha', 'hello').at(-1)!;
+    // The standing conversation is always there, also as the oldest.
+    expect([hello.items.length, hello.more, hello.items.at(-1)!.main]).toEqual([501, true, true]);
+    const keys = new Set(hello.items.map(({ key }) => key));
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = await source('alpha').ask('list', { of: 'older', cursor });
+      page.items.forEach(({ key }) => keys.add(key));
+      cursor = page.cursor;
+      pages += 1;
+    } while (cursor);
+    expect([keys.size, pages]).toEqual([621, 3]);
+    await end();
+  });
+
+  it('does not call a conversation gone that fell off the end of what a backend lists', async () => {
+    const { adaptersOf, end, forget, open, seen } = await setUp({ ids: ['alpha'] });
+    const adapter = adaptersOf('alpha')[0]!;
+    adapter.emitSessions(rows(200));
+    await open('alpha');
+    await pass(1_000);
+    forget();
+    adapter.emitSessions([...rows(200).slice(1), session('alpha', { key: 'new', kind: 'direct', updatedAt: 9_000 })]);
+    await pass(1_000);
+    expect(seen('alpha', 'gone')).toEqual([]);
+    expect(seen('alpha', 'item').map(({ item }) => item.key)).toEqual(['openclaw:new']);
+    await end();
+  });
+
+  it('stays still in the background and starts over on return', async () => {
+    const { adaptersOf, end, forget, open, seen, source, told } = await setUp({ ids: ['alpha'] });
+    await open('alpha');
+    forget();
+    source('alpha').front(false);
+    adaptersOf('alpha')[0]!.emitSessions([session('alpha', { updatedAt: 500 })]);
+    await pass(5_000);
+    expect(told('alpha')).toEqual([]);
+    source('alpha').front(true);
+    expect(told('alpha')).toEqual(['up', 'hello']);
+    expect(main(seen('alpha', 'hello')[0]!.items).at).toBe(500);
+    await end();
+  });
+
+  it('refuses what it cannot do, and offers none of it', async () => {
+    const { end, open, seen, source } = await setUp({ ids: ['alpha'] });
+    await open('alpha');
+    for (const asked of [
+      source('alpha').ask('find', { text: 'x' }),
+      source('alpha').ask('list', { of: 'archived' }),
+    ]) {
+      const error = await asked.then(() => null, (reason: unknown) => reason);
+      expect((error as Refused).why).toEqual({ say: 'error.unsupported' });
+    }
+    expect(seen('alpha', 'hello')[0]!.host).toMatchObject({ can: { list: true }, agents: [{ may: [] }] });
+    await end();
+  });
+});
+
+describe('the sources and the computers', () => {
+  const backends: Record<string, BackendKind> = {
+    alpha: 'claude-code', beta: 'claude-code', gamma: 'codex', delta: 'openclaw', epsilon: 'hermes', zeta: 'pi',
+  };
+
+  it('ask nothing more of any computer in an hour on the home page than 3.x does', async () => {
+    const hour = async (withSources: boolean) => {
+      const { created, end, open, sources } = await setUp({ ids: Object.keys(backends), backends, rosterRefreshIntervalMs: 30_000 });
+      if (withSources) await open(...Object.keys(backends));
+      for (let minute = 0; minute < 60; minute += 1) {
+        for (const source of sources.all()) if (withSources) source.sync();
+        await pass(60_000);
+      }
+      const contacts = created.map((adapter) => [adapter.connection.id, ...adapter.contacts]);
+      await end();
+      return contacts;
+    };
+    const before = await hour(false);
+    expect(before.flat().filter((contact) => contact === 'listSessions').length).toBeGreaterThan(10);
+    expect(await hour(true)).toEqual(before);
+  });
+});
