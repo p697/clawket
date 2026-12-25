@@ -284,7 +284,7 @@ export interface Commands { /* one entry for each name in the table below: `name
 export type Command = keyof Commands;
 export type Params<C extends Command> = Commands[C]['params'];   export type Result<C extends Command> = Commands[C]['result'];
 export interface Rule { who: 'read' | 'write' | 'owner'; once?: true; needs?: Feature; link?: true /* only over a link */ }
-export const COMMANDS: { readonly [C in Command]: Rule };
+export const COMMANDS: { readonly [C in Command]: Rule };          export const isCommand: (name: string) => name is Command; // for a name from outside
 export interface Done { ok?: true }
 export interface Project { id: string; name: string; path: string; icon?: string; repo?: string; at: number }
 export interface Skill { id: string; kind: 'command' | 'skill'; name: string; about?: Text; insert: string }
@@ -310,7 +310,7 @@ export interface Fate { state: 'unknown' | 'queued' | 'started' | 'done' | 'clos
 | `list` | `of: 'older'\|'archived'\|'children', key?, agent?, cursor?` | `{items, asOf, cursor?}` | read | `list` | The session list in memory; archived where the adapter lists them. `children` needs `key` |
 | `find` | `text, key?, agent?, cursor?` | `{hits: Hit[], cursor?, partial?: true}` | read | `find` | Titles and cache, always `partial` |
 | `projects` | `agent` | `Project[]` | read | | `projects.list` |
-| `models` | `agent, key?, project?, open?: true` (the user opened the list) | `Picker` | read | `models` | `management.models` |
+| `models` | `agent, key?, project?, open?: true` (the user opened the list) | `Picker` | read² | `models` | `management.models` |
 | `check` | `agent` | `Done`, then `host` | write | `check` | — |
 | `skills` | `agent, key?, project?` | `Skill[]` | read | `skills` | Slash commands and skills of the adapter |
 | `quota` | | `Done`, then `host` | read | `quota` | — |
@@ -345,7 +345,7 @@ export interface Fate { state: 'unknown' | 'queued' | 'started' | 'done' | 'clos
 | `retire` | `version, when: 'idle'\|'now'` | `{turns: number}` | owner | | — |
 | `diagnose` | | `{checks: {id, state: 'ok'\|'bad'\|'unknown', code?}[]}` | owner | | — |
 
-- ¹ A view-only device may only `mark read`. `at` is the item's time as shown, so a newer reply is never dismissed unseen. The page marks read once the end is visible.
+- ¹ A view-only device may only `mark read`. ² With `open` it needs `write`. `COMMANDS` cannot say either, so the code that checks a command does. `at` is the item's time as shown, so a newer reply is never dismissed unseen. The page marks read once the end is visible.
 - The loopback API, the encrypted channel and the 3.x source carry exactly this table. An unknown command answers `error.unsupported`; unknown fields are ignored. Reading (`view`, `front`, `bytes`) is part of `Source`, not a command.
 - `place` is a project or assistant id, as `Seat.place` says. `from` copies a conversation where `may` has `copy`.
 - `create`: a prompt refused after the conversation exists leaves it in place. The answer is its `key` with `waiting`, and the text is there as a `held` message with the reason. `key` is absent only when `to` is `unsure` and no conversation is known to exist; the new-conversation page then keeps the text and marks it.
@@ -486,6 +486,9 @@ export type FromHost =
   | { t: 'draft'; key: string; draft?: Draft } | { t: 'pref'; name: string; value?: string }                      // changed in another window
   | { t: 'voice'; key: string; state: 'starting' | 'on' | 'writing' | 'done' | 'failed'; level?: number; ms?: number; text?: string; send?: boolean; why?: Say; kept?: true }
   | { t: 'sources'; sources: HostState['sources'] } | { t: 'source'; source: string; event: SourceEvent };
+export function mayCross(message: string): boolean;                               // the size limit, either way
+/** undefined: drop it. unsupported: answer the ask of that number with this code. */
+export function parseUp(message: string, run: string): Up | { unsupported: string } | undefined;
 ```
 
 - `connectHost()` returns the `UiHost`. Desktop: the preload's `window.clawketHost`, the same functions over IPC. Web: built in the page. Phone: the page installs `window.__clawket(json)` and sends `hello` every 300 ms until `boot`. Page to shell is `ReactNativeWebView.postMessage(JSON)`; shell to page is `injectJavaScript` of the twice-stringified JSON with U+2028 and U+2029 escaped. Nothing is injected before the script.
@@ -534,7 +537,16 @@ On desktop and web, Agent management, archives and posters are absent in 4.0; on
 
 ## 10. Replacing a 3.x connection
 
-One pure rule, `packages/inbox/src/replace.ts`, run only in the page:
+One pure rule, run only in the page:
+
+```ts
+// packages/inbox/src/replace.ts
+export interface LinkHealth { id: string; up?: number /* since when; absent while down */; host?: Pick<Host, 'agents' | 'replaces'> }
+export interface Cover { by?: string /* the link that stands in; absent: shown */; lost?: number /* since when it cannot */ }
+/** One 3.x source. busy: unsettled messages or an open conversation. again: look once more at that time. */
+export function nextCover(before: Cover, old: { fp?: string; busy: boolean }, links: readonly LinkHealth[], now: number): Cover & { again?: number };
+export function sameConversation(old: { host: Pick<Host, 'fp'>; item: Item }, linked: { host: Pick<Host, 'replaces'>; item: Item }): boolean;
+```
 
 | Event | Effect |
 | --- | --- |
@@ -549,7 +561,7 @@ One pure rule, `packages/inbox/src/replace.ts`, run only in the page:
 ## 11. Look, layout and access
 
 ```ts
-// packages/inbox/src/look.ts: the resolver; monochrome.json and the accent and wallpaper palettes move here with it
+// packages/inbox/src/look.ts: these types first. The resolver, monochrome.json and the accent and wallpaper palettes follow in ui 2 with every importer
 export type Accent = 'mono' | 'iceBlue' | 'jadeGreen' | 'oceanTeal' | 'sunsetOrange' | 'rosePink' | 'royalPurple';
 export interface Look {
   mode: 'light' | 'dark' | 'system'; scheme: 'light' | 'dark'; accent: Accent; textScale: number; chatFont: number;
