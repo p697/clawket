@@ -14,6 +14,8 @@ Desktop and Web share the existing typecheck and remaining-tests jobs. The latte
 
 A script or job that names an absent package either fails or passes on nothing, so the pull request that creates a package also adds its checks. Until then its row in the import table is marked `planned`; once the folder exists, its rules apply and the check fails until the mark is removed.
 
+Test keys and vectors are scanned with the pinned Gitleaks before they are committed. The CI scan reads all history, so deleting a value later does not clear it. A value it flags gets an exact-value, path-bound entry in `.gitleaks.toml`; the vectors of `packages/link` need none.
+
 For every package:
 
 1. Remove `planned` from its row.
@@ -23,7 +25,6 @@ For every package:
 | Workspace | Also in the pull request that creates it |
 |---|---|
 | `packages/inbox` | The phone wiring below. |
-| `packages/link` | The phone wiring below, with `@noble/*` in Jest. Exact-value, path-bound entries in `.gitleaks.toml` for its published test keys and vectors. The scan reads all history, so deleting a value committed by mistake does not clear it. |
 | `packages/engine` | Its typecheck goes after `bridge:typecheck`, which builds Bridge Core and Runtime. The `desktop` matrix job gains steps for the engine and link tests. Once the CLI ships the engine, the same job packs the CLI and starts it on Windows and macOS; a separate job would not be required for merging. |
 | `packages/ui` | The `client` job below. Its wording, safety and CSS direction checks join `check:static`. |
 | `apps/link-worker` | Root scripts for local development, a dry run, Preview deploy and Production deploy. Both deploy scripts go through `scripts/relay/run-wrangler.mjs`, which runs `test:compat` first. Add the folder to `DESKTOP_PREFIXES` in `scripts/ci/desktop-changes.mjs` once the replay starts this Worker. |
@@ -32,9 +33,9 @@ For every package:
 
 `apps/mobile` has its own lockfile for builds that install inside that folder. CI installs from the root only, so it stays green when that lockfile misses a package. A package the phone imports is wired like `packages/agent-protocol`:
 
-1. A `file:../../packages/<name>` dependency in `apps/mobile/package.json`.
+1. A `file:../../packages/<name>` dependency in `apps/mobile/package.json`. npm does not install what a package outside the folder depends on, so its npm dependencies are listed there as well, in the same exact versions (`@noble/*` for `packages/link`).
 2. Both `package-lock.json` and `apps/mobile/package-lock.json`, updated in the same commit.
-3. `scripts/setup-mobile-node-modules.mjs` links every dependency of `apps/mobile/package.json`. Its test gains a case for a workspace package.
+3. `scripts/setup-mobile-node-modules.mjs` links every dependency of `apps/mobile/package.json`. Its test covers a workspace package and a scoped npm package.
 4. An npm dependency published only as ES modules, such as `@noble/*`, needs an entry in both `transform` and `transformIgnorePatterns` of `apps/mobile/jest.config.cjs`.
 
 ### The client job

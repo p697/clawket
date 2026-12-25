@@ -47,9 +47,13 @@
   },
   "dependencies": {
     "@clawket/agent-protocol": "file:../../packages/agent-protocol",
+    "@clawket/link": "file:../../packages/link",
     "@gorhom/bottom-sheet": "^5.2.8",
     "@likashefqet/react-native-image-zoom": "^4.3.0",
     "@mattermost/react-native-paste-input": "^2.0.1",
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/datetimepicker": "9.1.0",
     "@react-native-menu/menu": "^2.0.0",
