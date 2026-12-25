@@ -74,7 +74,11 @@ Read the matching file before changing an area. Workspaces keep their own under 
 | `packages/bridge-core` | Bridge shared helpers |
 | `packages/bridge-runtime` | Bridge runtime |
 | `packages/relay-shared` | Relay shared protocol/types |
+| `packages/inbox` | 4.0: shapes, keys, commands, phrases and client rules shared by every client and source |
 | `packages/link` | 4.0: encrypted channel, invitation, sealing, 3.x fingerprint and limits; `@noble/*` only |
+| `packages/engine` | 4.0, planned: one inbox over every Agent on a computer |
+| `packages/ui` | 4.0, planned: the client page for phone, desktop and web |
+| `apps/link-worker` | 4.0, planned: Cloudflare worker for blind rooms and push delivery |
 
 ## External Source Boundary
 
@@ -104,7 +108,7 @@ When implementation, architecture, or release behavior changes, update the durab
 
 Owner decision 2026-12-15. Clawket has two client codebases: React Native `apps/mobile` (phone) and React DOM `apps/desktop`, whose renderer also serves the web client, so a desktop renderer change reaches the web too (check guest and read-only access there). Keep the clients consistent in rules, not in pixels.
 
-1. Interpret Agent data and word it once: turn boundaries, what counts as a failure, system-injected rows, directive filtering, tool names, time rhythm, colors and brand assets. Such a rule lives in one pure TypeScript module with no React Native, Expo, DOM or Electron import, tested beside it and imported by both clients; never write a second implementation. Today these modules sit in `apps/mobile/src` and desktop imports them by relative path (`utils/tool-display`, `screens/Thread/timestamps`, `chat/streamTextPacer`, `web-access/*`); backend contracts stay in `packages/agent-protocol`. A change that touches a rule still written twice (desktop `src/directives.ts` beside mobile `stripAppDirectives`, desktop `src/work.ts` beside mobile `turn-work.ts`) moves it to one shared module in the same change; there is no separate migration project.
+1. Interpret Agent data and word it once: turn boundaries, what counts as a failure, system-injected rows, directive filtering, tool names, time rhythm, colors and brand assets. Such a rule lives in one pure TypeScript module with no React Native, Expo, DOM or Electron import, tested beside it and imported by both clients; never write a second implementation. That module belongs in `packages/inbox`, whose `AGENTS.md` lists the ones still elsewhere; backend contracts stay in `packages/agent-protocol`. A change that touches a rule still written twice moves it there in the same change.
 2. Layout and input stay native to each client: sheets or side panels, long press or hover, density. Do not chase pixel parity.
 3. A user-visible feature has one product-decision document (`docs/4.0/<feature>.md` or the spec it extends). When you create or change one, end the feature's section with its phone / desktop / web status: done, pending (naming its HUMAN TODO or task) or not applicable (with the reason). Client `AGENTS.md` files point to that document instead of restating the decision.
 4. A pull request that changes what users see fills the template's other-clients line: synced here, identical through shared code, follow-up (named) or not applicable (reason). One pull request need not change every client. A bug fix first checks the other client's equivalent path.

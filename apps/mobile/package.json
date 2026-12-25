@@ -47,6 +47,7 @@
   },
   "dependencies": {
     "@clawket/agent-protocol": "file:../../packages/agent-protocol",
+    "@clawket/inbox": "file:../../packages/inbox",
     "@clawket/link": "file:../../packages/link",
     "@gorhom/bottom-sheet": "^5.2.8",
     "@likashefqet/react-native-image-zoom": "^4.3.0",

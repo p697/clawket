@@ -24,7 +24,6 @@ For every package:
 
 | Workspace | Also in the pull request that creates it |
 |---|---|
-| `packages/inbox` | The phone wiring below. |
 | `packages/engine` | Its typecheck goes after `bridge:typecheck`, which builds Bridge Core and Runtime. The `desktop` matrix job gains steps for the engine and link tests. Once the CLI ships the engine, the same job packs the CLI and starts it on Windows and macOS; a separate job would not be required for merging. |
 | `packages/ui` | The `client` job below. Its wording, safety and CSS direction checks join `check:static`. |
 | `apps/link-worker` | Root scripts for local development, a dry run, Preview deploy and Production deploy. Both deploy scripts go through `scripts/relay/run-wrangler.mjs`, which runs `test:compat` first. Add the folder to `DESKTOP_PREFIXES` in `scripts/ci/desktop-changes.mjs` once the replay starts this Worker. |
