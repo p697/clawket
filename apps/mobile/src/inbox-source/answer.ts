@@ -8,7 +8,7 @@ import type { Post } from './post';
 import { HANDLED, isLateAnswer, refuse, UNCERTAIN, UNSUPPORTED } from './refusals';
 import type { SendReport } from './report';
 import type { Rows } from './rows';
-import { nonceOf } from './send';
+import { nonceOf } from './letter';
 
 const MOST_KEPT = 50;
 

@@ -31,6 +31,14 @@ export class Computer extends Told {
   recorded = new Set<string>();
   private runs = 0;
 
+  /** A conversation it has just made. */
+  fresh(): SessionDescriptor {
+    return session('alpha', {
+      key: `new-${this.changes.length}`, kind: 'direct', title: '', updatedAt: Date.now(),
+      allowedActions: { rename: true, reset: true, delete: true, pin: true, archive: true },
+    });
+  }
+
   private answer<T>(otherwise: () => T): Promise<T> {
     const answer = this.next.shift();
     return answer ? answer() as Promise<T> : Promise.resolve(otherwise());
@@ -45,6 +53,11 @@ export class Computer extends Told {
       return this.answer(() => undefined);
     };
     Object.assign(adapter, {
+      createSession: (agentId: string, options: object) => {
+        seen('create');
+        this.changes.push(`create ${agentId} ${JSON.stringify(options)}`);
+        return this.answer(() => this.fresh());
+      },
       patchSession: change('rename'),
       archiveSession: change('archive'),
       deleteSession: change('delete'),

@@ -136,7 +136,7 @@ function standing(row: RowFacts): ReturnType<typeof standOf> {
       ask,
       asking: asking && (asking === 'input' ? { state: 'ask', line: { say: 'state.ask' } } : { state: 'allow', line: { say: 'state.allow' } }),
       failed: running ? undefined : newest(row.failed, at),
-      running: doing && { line: doing },
+      running: doing ? { line: doing } : undefined,
       verdict: newest(row.verdict, at),
     } : {}),
   });
@@ -196,7 +196,7 @@ export const isSubAgent = ({ kind, subAgent }: Pick<SessionDescriptor, 'kind' | 
  * do the settings they are answered with.
  */
 function mayOf(
-  { allowedActions }: SessionDescriptor,
+  { allowedActions, project, source }: SessionDescriptor,
   offered: readonly ItemAction[],
   { busy, job, main, open }: { busy: boolean; job: boolean; main: boolean; open: boolean },
 ): string | undefined {
@@ -207,6 +207,7 @@ function mayOf(
     remove: allowedActions.delete && !busy,
     reset: allowedActions.reset && !busy,
     model: open,
+    copy: (source === 'native' || !open) && project?.available !== false,
   };
   const may = offered.filter((action) => allowed[action] !== false);
   return may.length === offered.length ? undefined : may.join(' ');

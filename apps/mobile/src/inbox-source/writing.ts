@@ -7,6 +7,7 @@ import type { Asks } from './asks';
 import type { SourceBroker } from './broker';
 import type { SavedConnection, SourceCoordinator } from './connection';
 import type { Conversations } from './conversations';
+import { Create } from './create';
 import type { Listing } from './listing';
 import type { LiveRuns } from './live';
 import { Manage } from './manage';
@@ -19,7 +20,7 @@ import { Send, type SendDeps } from './send';
 import { Stop } from './stop';
 import { Taken } from './taken';
 
-type Written = 'answer' | 'fate' | 'forget' | 'release' | 'send' | 'stop' | 'unqueue';
+type Written = 'answer' | 'create' | 'fate' | 'forget' | 'release' | 'send' | 'stop' | 'unqueue';
 type Handlers = { [C in Written]: (params: Params<C>) => Promise<Result<C>> } & Manage['handlers'] & Models['handlers'];
 
 /** What a source needs to write. The shell gives the last two. */
@@ -63,6 +64,7 @@ export class Writing {
   private readonly models: Models;
   private readonly post: Post;
   private readonly runner: QueueRunner;
+  private readonly creator: Create;
   private readonly sender: Send;
   private readonly stopper: Stop;
   private end?: () => void;
@@ -83,13 +85,15 @@ export class Writing {
       post: this.post,
       sent: (key, nonce, to) => deps.emit({ t: 'sent', key, nonce, to }),
     });
-    this.sender = new Send({
+    const sending = {
       ...shared,
       post: this.post,
       runner: this.runner,
-      dropSaved: (session, nonce) => conversations().drop(session, nonce),
-      changed: (session) => conversations().wrote(session),
-    });
+      dropSaved: (session: string, nonce: string) => conversations().drop(session, nonce),
+      changed: (session: string) => conversations().wrote(session),
+    };
+    this.sender = new Send(sending);
+    this.creator = new Create({ ...sending, models: this.models, sender: this.sender });
     this.stopper = new Stop({
       ...shared,
       post: this.post,
@@ -102,6 +106,7 @@ export class Writing {
       ...manage.handlers,
       ...this.models.handlers,
       answer: async (params) => answer.answer(params),
+      create: (params) => this.creator.create(params),
       fate: ({ nonces }) => this.sender.fate(nonces),
       forget: async (params) => {
         await this.sender.forget(params);
@@ -132,6 +137,7 @@ export class Writing {
   /** After any change of the connection, its rows, its requests or a queue. */
   look(): void {
     this.sender.look();
+    this.creator.look();
     this.runner.look();
   }
 

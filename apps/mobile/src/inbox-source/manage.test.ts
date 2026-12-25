@@ -55,7 +55,7 @@ async function managing(backend: BackendKind, sessions = [talk('one'), talk('two
 }
 
 const texts = async (key: string) => (await ChatCacheService.getMessages('alpha', 'main', key)).map(({ text }) => text);
-const save = (key: string) => ChatCacheService.saveMessages({ gatewayConfigId: 'alpha', agentId: 'main', sessionKey: key }, [said(`said-${key}`, 'user', `in ${key}`)]);
+const save = (key: string) => ChatCacheService.saveMessages({ gatewayConfigId: 'alpha', agentId: 'main', sessionKey: key }, [{ id: `said-${key}`, role: 'user', text: `in ${key}`, timestampMs: T0 }]);
 /** A free account that only looks into what is no main conversation. */
 const PREVIEW: Access = { full: false, canAdd: false, rules: [
   { source: sourceIdOf('alpha'), main: true, level: 'open' }, { source: sourceIdOf('alpha'), level: 'preview' },
@@ -82,9 +82,9 @@ describe('what a conversation can have done to it', () => {
       'openclaw | rename remove reset model | model | rename remove reset model |  | rename remove reset | reset model',
       'hermes | rename remove reset model | model | rename remove reset model |  | rename remove reset | reset model',
       'local-model | model | model | model |  |  | model',
-      'pi | rename remove reset model | model | rename model |  | rename remove reset | rename reset model',
-      'codex | rename archive remove reset model | model | rename model |  | rename archive remove reset | rename reset model',
-      'claude-code | rename remove reset model | model | rename model |  | rename remove reset | rename reset model',
+      'pi | rename remove reset model | model | rename model |  | rename remove reset copy | rename reset model',
+      'codex | rename archive remove reset model | model | rename model |  | rename archive remove reset copy | rename reset model',
+      'claude-code | rename remove reset model | model | rename model |  | rename remove reset copy | rename reset model',
       'deepseek-harness | model | model | model |  |  | model',
     ]);
   });

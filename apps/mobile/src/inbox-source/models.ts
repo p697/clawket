@@ -115,8 +115,10 @@ export class Models {
     if (level === null) return refuse(UNSUPPORTED);
     let picker: Picker | undefined;
     if (model !== undefined) {
-      if (!this.known.has(model)) await this.read(loan, row);
-      picker = await this.select(loan, row, this.known.get(model) ?? refuse(MODEL_GONE));
+      // One model answers every conversation: it is not written again as it is.
+      const isShared = !loan.adapter.capabilities.modelPerSession;
+      if (isShared || !this.known.has(model)) picker = await this.read(loan, row);
+      if (!isShared || picker?.now.model !== model) picker = await this.select(loan, row, this.known.get(model) ?? refuse(MODEL_GONE));
     }
     const { key } = this.deps.rows.scopeOf(row);
     // With another model comes what that model has. A level or a speed it does not have counts as not chosen.
@@ -206,7 +208,7 @@ export class Models {
     const revision = row && runtimeSettingsStatus.version(connectionId, row.session);
     try {
       const selection = await operations.getSelection(row && capabilities.modelPerSession ? rows.scopeOf(row).key : undefined);
-      const models = selection.models?.length ? selection.models : await loan.adapter.management!.models!.list();
+      const models = selection.models?.length ? selection.models : await loan.adapter.management?.models?.list?.() ?? [];
       const picker = this.told({ ...selection, models }, operations, capabilities, row, revision);
       if (revision !== undefined) this.deps.moved();
       return picker;

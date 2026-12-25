@@ -137,6 +137,11 @@ export class QueueRunner {
     if (waited) this.deps.failed(session, why);
   }
 
+  /** It could not go to a conversation that was made for it, and nobody but the user can change that. */
+  keep(session: string, letter: Letter, why: Say): void {
+    this.giveBack(session, letter, why, 'preflight_failed');
+  }
+
   /** `run_finished`, after the live run was ended. */
   finished(session: string, { stopReason, unappliedInput }: Finished, replaces: readonly string[]): void {
     const { agentName, now, post } = this.deps;

@@ -182,7 +182,7 @@ export class Manage {
       return rows.may(row, action) ? row : refuse(action === 'rename' ? { say: 'error.renameUnsupported' } : UNSUPPORTED);
     };
     allowed();
-    let rest: Promise<unknown> | void;
+    let rest: Promise<unknown> | void = undefined;
     await broker.withActive(connectionId, async (loan) => {
       // The account, the list or a run may have changed while it waited for its turn.
       const row = allowed();

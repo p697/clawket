@@ -38,10 +38,7 @@ export const ManualSessions = {
     if (attempt.flight) return attempt.flight;
     scoped.set(operationKey, attempt);
     const flight = (async () => {
-      await serialize(async () => {
-        await load();
-        if (entries.length >= 1000) throw new Error('manual_sessions_full');
-      });
+      await ManualSessions.ready();
       // If local persistence fails after backend creation, retry the same
       // returned session instead of creating another empty conversation.
       attempt.session ??= await adapter.createSession!(agentId, options);
@@ -55,6 +52,11 @@ export const ManualSessions = {
     void flight.finally(() => { if (attempt.flight === flight) attempt.flight = undefined; }).catch(() => undefined);
     return flight;
   },
+  /** Rejects when one more could not be remembered. */
+  ready: () => serialize(async () => {
+    await load();
+    if (entries.length >= 1000) throw new Error('manual_sessions_full');
+  }),
   remember: (entry: Entry) => serialize(async () => {
     if (!valid(entry)) throw new Error('manual_sessions_invalid');
     await load();

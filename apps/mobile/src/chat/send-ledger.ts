@@ -46,6 +46,11 @@ export function closeSend(scopeKey: string | null, nonce: string): void {
   change(scopeKey, nonce, (_, session) => ({ session, state: 'closed', at: Date.now() }));
 }
 
+/** The conversation it was written for exists now. */
+export function moveSend(scopeKey: string | null, nonce: string): void {
+  change(scopeKey, nonce, (record, session) => (record?.state === 'started' ? { ...record, session } : record));
+}
+
 /** What became of a message of this connection, whichever conversation it was for. */
 export function sendRecord(connectionId: string, nonce: string): SendRecord | undefined {
   return getSendFiles().of(connectionId).sends.get(nonce);

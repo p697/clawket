@@ -27,7 +27,8 @@ const ACCESS = { mode: 'ask', scope: 'session', available: true } as unknown as 
 async function choosing(backend: BackendKind, state: Partial<ModelSelectionState> = {}) {
   const world = await writing(backend);
   const asked: string[] = [];
-  const next: Array<() => Promise<unknown>> = [];
+  /** Undefined: as usual. */
+  const next: Array<(() => Promise<unknown>) | undefined> = [];
   let now = {
     currentModel: 'swift', currentProvider: 'maker', currentBaseUrl: '', models: [SWIFT, DEEP], thinkingLevel: 'low',
     ...(backend === 'codex' ? { permissions: ACCESS, fastMode: { enabled: false, available: true } } : {}), ...state,
@@ -99,7 +100,7 @@ describe('another model', () => {
       await look();
       const { now } = await choose({ model: 'maker/deep' });
       expect(now.model).toBe('maker/deep');
-      expect(asked.slice(1)).toEqual([`model deep maker ${scope} ${session}`]);
+      expect(asked.slice(scope === 'global' ? 2 : 1)).toEqual([`model deep maker ${scope} ${session}`]);
       expect(reports.named('chatModelSelected')).toHaveLength(1);
       expect(await SessionPreferencesService.getRecentModels('alpha')).toEqual(['maker/deep']);
       await done();
@@ -126,7 +127,8 @@ describe('settings nobody can tell', () => {
   it.each(['codex', 'openclaw', 'hermes'] as const)('let no message go to %s until they have been read', async (backend) => {
     const { choose, computer, done, look, next, queue, route, send } = await choosing(backend);
     await look();
-    next.push(lost);
+    // Where one model answers all, the current one is read first.
+    next.push(...(backend === 'hermes' ? [undefined] : []), lost);
     expect(await why(choose({ model: 'maker/deep' }))).toEqual({ say: 'error.uncertain' });
     expect(await route()).toMatchObject(UNCONFIRMED);
     expect(await why(send(1))).toEqual({ say: 'route.confirmSettings' });
