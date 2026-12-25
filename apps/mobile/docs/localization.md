@@ -80,7 +80,7 @@ Template keys such as `` t(`thinking_${level}`) `` are protected by their prefix
 
 ## Right-to-left layout
 
-Arabic is the only RTL locale. `with-locales` preserves Android manifest RTL support and iOS locale registration, while React Native's `I18nManager` alone owns the process-wide direction, and `App.tsx` passes the matching `direction` to `NavigationContainer`.
+Arabic is the only RTL locale. `with-locales` preserves Android manifest RTL support and iOS locale registration, while React Native's `I18nManager` alone owns the process-wide direction, and `src/app/ClassicApp.tsx` passes the matching `direction` to `NavigationContainer`.
 
 Switching between RTL and LTR is the one language change that reloads the app: `AppLanguageProvider.syncLayoutDirection` calls `I18nManager.allowRTL` / `forceRTL` and then `reloadAppAsync`. Switching among LTR locales stays live, as before. Both direction preferences are persisted even when the current layout already matches, keeping explicit LTR choices stable on RTL devices. A matching cold start does not reload; a saved choice that differs from native direction is reconciled once.
 
