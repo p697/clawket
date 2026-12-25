@@ -12,4 +12,13 @@ export function tight({ state, quota }: Pick<Seat, 'state' | 'quota'>, now: numb
     .reduce<Quota | undefined>((least, next) => (!least || next.left < least.left ? next : least), undefined);
 }
 
+/**
+ * Equal for Agents that share one account, so that two computers show it once. Claude tells no account, and what is
+ * left comes with a reply: there the newest `Quota.asOf` counts, whichever computer has it. Undefined: nobody knows.
+ */
+export function accountKey({ account, id, quota }: Pick<Seat, 'account' | 'id' | 'quota'>): string | undefined {
+  if (account !== undefined) return `${id} ${account}`;
+  return quota?.some(({ asOf }) => asOf !== undefined) ? id : undefined;
+}
+
 export const low = (quota: Quota): boolean => quota.left < 20;

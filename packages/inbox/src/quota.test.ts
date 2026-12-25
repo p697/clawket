@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { low, tight } from './quota';
+import { accountKey, low, tight } from './quota';
 import type { Quota, Seat } from './types';
 
 const NOW = Date.parse('2026-11-02T09:00:00Z');
@@ -26,4 +26,13 @@ it('drops a limit that has started over since the last reply', () => {
 
 it('is low below a fifth', () => {
   expect([0, 19, 20, 100].map((left) => low(quota('week', left)))).toEqual([true, true, false, false]);
+});
+
+it('knows one account on two computers, and takes the newest reply of an Agent that names none', () => {
+  const seat = (id: string, more: Partial<Seat> = {}) => accountKey({ id, quota: [quota('week', 50)], ...more });
+  expect(seat('codex', { account: 'a' })).toBe(seat('codex', { account: 'a' }));
+  expect(seat('codex', { account: 'a' })).not.toBe(seat('codex', { account: 'b' }));
+  expect(seat('codex', { account: 'a' })).not.toBe(seat('pi', { account: 'a' }));
+  expect(seat('codex')).toBeUndefined();
+  expect(seat('claude-code', { quota: [quota('week', 50, { asOf: NOW })] })).toBe('claude-code');
 });
