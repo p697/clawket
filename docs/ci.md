@@ -28,7 +28,7 @@ Still to do for `packages/ui`, which exists: `check:ui-safety`, for raw HTML, `e
 
 Still to do for `apps/link-worker`, which exists: add the folder to `DESKTOP_PREFIXES` in `scripts/ci/desktop-changes.mjs` once the replay starts this Worker.
 
-`packages/engine` exists: its typecheck runs after `bridge:typecheck`, which builds Bridge Core and Runtime, and the `desktop` matrix job runs the engine and link tests on Windows and macOS. Once the CLI ships the engine, the same job packs the CLI and starts it there; a separate job would not be required for merging.
+`packages/engine` exists: its typecheck runs after `bridge:typecheck`, which builds Bridge Core and Runtime, and the `desktop` matrix job runs the engine and link tests on Windows and macOS. `tests/client-engine` drives the page's state (`packages/ui`) over the real hub, because neither package may import the other; it is part of `test:required:rest` and runs alone with `npm run test:client-engine`. Once the CLI ships the engine, the same job packs the CLI and starts it there; a separate job would not be required for merging.
 
 ### Phone wiring
 

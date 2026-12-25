@@ -6,14 +6,16 @@ Read this before changing how the engine lists, opens, sends or delivers. The co
 |---|---|
 | `backend.ts` | What an Agent has to offer the hub. `test/fake-backend.ts` plays one |
 | `hub.ts` | Puts the parts together; the one entry for commands (`ask`) and listeners (`attach`) |
-| `scope.ts` | What a device may see and do |
 | `lane.ts`, `list.ts`, `verdicts.ts` | The rows of one Agent, all of them as the inbox, and whose turn it is |
 | `pages.ts`, `conv.ts`, `runs.ts`, `asks.ts` | Histories, open conversations, runs and requests |
 | `route.ts`, `post.ts`, `send.ts` | Where a message goes, the one way to an Agent, and the commands that use it |
 | `deliver.ts`, `accepted.ts` | Messages that wait, and those the Agent has but its history does not show yet |
 | `clients.ts`, `audience.ts` | Windows and devices, and what each is told |
 | `rounds.ts`, `ear.ts` | What happens by itself: passes, reading ahead, sleep; what Agents tell |
-| `settings.ts`, `shelf.ts` | The commands about models, permissions, names and marks; the interface to files |
+| `settings.ts` | The commands about models, permissions, names and marks |
+| `shelf.ts`, `local-shelf.ts` | What the hub asks about files, and the files of this computer |
+| `uploads.ts`, `thumbs.ts` | What devices send, and small pictures |
+| `secret-paths.ts`, `mentions.ts`, `dimensions.ts` | Files that stay here, the ones a text names, how large a picture is |
 
 ## Agents
 
@@ -37,6 +39,14 @@ Read this before changing how the engine lists, opens, sends or delivers. The co
 
 ## Devices
 
-1. `scope.ts` is the only place that decides what a device sees. Every command and every event goes through it; a new command joins `ASKED` in `scope.test.ts`, which fails without it. What a device may not see does not exist for it: the answer is that of a conversation that is gone, without a word about why.
-2. Folders are compared by their real path, name by name. A conversation without a folder belongs to no project.
-3. Each window attaches its own client with one view. A view lasts 20 seconds without a sign of life from its page.
+1. The hub says everything to everybody, and says where a conversation, a project or a file is. What a receiver may see and do is decided in front of it, by [`may`](link.md#what-a-device-may-do) in its `Gate`. The hub itself asks `covers` only where it would otherwise count or cut before the gate can look: windows of the list, counts and projects. A new command joins `ASKED` in `device.test.ts`, which fails without it.
+2. A conversation is in no list right after a start. The gate then waits for the first one instead of calling it gone, and only for an Agent that the device knows about. For a project it waits for the lists of all Agents, and never lets out whether one outside the scope is there. As long as nobody can tell, `fate` says `started`: a page offers to send again what is `unknown`.
+3. Each window attaches its own client with one view. A view lasts 20 seconds without a sign of life from its page. Nobody is in front before saying so, neither at the hub nor at the gate nor in the channel.
+4. A cut for display, such as the 60 newest projects or the window of the list, never decides what a command may name. Whoever no longer sees a conversation hears `gone` for it, also when so many change that one `items` goes out.
+
+## What a file needs to be read
+
+1. A file has a `ref` only because a conversation names it, and every read asks the gate about that conversation again. There is no way to ask for a path.
+2. `isSecret` is asked about the path as it is named and as the system resolves it, when it gets its `ref` and again when it is opened, and what is opened is a plain file. A new Agent adds its login files there.
+3. A `ref` stands for one version of a file. A file that changed since then answers `file.changed`, so nobody gets half of each.
+4. An upload belongs to the device that sent it and lives for a day, or as long as a waiting message names it.

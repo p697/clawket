@@ -19,7 +19,7 @@ describe('OpenClaw in the hub', () => {
   it('is listed, opened, asked and answers, and every reader sees the same', async () => {
     const { gateway, send, window } = await setUp();
     await soon(() => expect(window.item(ITEM)).toMatchObject({ title: 'The roof' }));
-    window.attached.view(ITEM);
+    window.gate.view(ITEM);
     await soon(() => expect(JSON.stringify(window.conv(ITEM))).toContain('Good morning!'));
     await send(ITEM, 'Is it dry?');
     const [{ idempotencyKey }] = gateway.of('chat.send') as [{ idempotencyKey: string }];
@@ -41,7 +41,7 @@ describe('OpenClaw in the hub', () => {
   it('holds what cannot be sent while the Gateway is away, and sends it once', async () => {
     const { gateway, send, window } = await setUp();
     await soon(() => expect(window.item(ITEM)).toBeDefined());
-    window.attached.view(ITEM);
+    window.gate.view(ITEM);
     let answer = () => {};
     gateway.on['chat.send'] = ({ idempotencyKey }) => {
       // It arrives, and the connection ends before anybody hears that.

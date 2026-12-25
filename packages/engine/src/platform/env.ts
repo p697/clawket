@@ -52,7 +52,7 @@ async function askShell(sys: System, own: NodeJS.ProcessEnv): Promise<NodeJS.Pro
   const answer = /<<<\0([\s\S]*)>>>/.exec(said ?? '')?.[1];
   if (answer === undefined) return undefined;
   const pairs = answer.split('\0').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)] as const);
-  return Object.fromEntries(pairs.filter(([name]) => name !== '' && !OF_THE_SHELL.test(name)));
+  return Object.fromEntries(pairs.filter(([name]) => name !== '' && !OF_THE_SHELL.test(name))) as NodeJS.ProcessEnv;
 }
 
 function shellOf(): string | undefined {

@@ -43,6 +43,9 @@ describe('receipts', () => {
     let during: unknown;
     const call = send();
     const result = await receipts.once(id(), { ...call, work: async (mark) => {
+      await Promise.resolve();
+      // Nothing is known of it yet, but it is no message that never came.
+      expect(receipts.fate(id())).toEqual({ state: 'started' });
       mark();
       during = read(home).devices.phone[id().nonce];
       now.at += 5;
@@ -50,9 +53,15 @@ describe('receipts', () => {
     } });
     expect(result).toEqual({ to: 'sent' });
     expect(during).toEqual({ state: 'started', at: NOW + HOUR, key: 'codex:a' });
-    expect(read(home).devices.phone[id().nonce]).toEqual({ state: 'done', at: NOW + HOUR + 5, key: 'codex:a', result: { to: 'sent' } });
+    expect(read(home).devices.phone[id().nonce]).toEqual({ state: 'done', at: NOW + HOUR + 5, since: NOW + HOUR, key: 'codex:a', result: { to: 'sent' } });
     expect(receipts.fate(id())).toEqual({ state: 'done', key: 'codex:a', to: 'sent' });
     expect(receipts.fate(id(2))).toEqual({ state: 'unknown' });
+    now.at += 1_000;
+    await receipts.once(id(3), send());
+    receipts.close(id(4));
+    expect(open().recent()).toEqual([id(), id(3)]);
+    now.at += 10 * 60 * 1000 - 500;
+    expect(open().recent()).toEqual([id(3)]);
   });
 
   it('give a repeat the running call, then its result, also after a restart, and keep devices apart', async () => {

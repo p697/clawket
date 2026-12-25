@@ -14,6 +14,7 @@ import { isAlive } from './platform/process';
 import { isJson } from './store/files';
 import { isNewer } from './version';
 
+export { answerBytes, type ByteAnswer } from './byte-answer';
 export { engineHome } from './home';
 export type { Info } from './owner/endpoint';
 export type { Owner, Starter } from './owner/lock';

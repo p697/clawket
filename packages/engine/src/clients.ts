@@ -1,17 +1,16 @@
-import type { Item, SourceEvent } from '@clawket/inbox';
-import type { Viewer } from './scope';
+import type { SourceEvent } from '@clawket/inbox';
+import type { Receiver } from './permissions';
 
 /** Without a sign of life from the page this long, nobody looks at the conversation any more. */
 const LEASE = 20_000;
 
 /** One window or device that listens. Two windows of one computer are two clients, each with its own view. */
 export class Client {
-  /** On screen and unlocked. */
-  isFront = true;
-  host?: string;
+  /** On screen and unlocked. Nobody is before saying so: a phone can connect in a pocket. */
+  isFront = false;
   private view?: { key: string; until: number; conv?: string; way?: string };
 
-  constructor(public viewer: Viewer, readonly send: (event: SourceEvent) => void) {}
+  constructor(readonly viewer: Receiver, readonly send: (event: SourceEvent) => void) {}
 
   look(key: string | undefined, conv?: string): void {
     const until = Date.now() + LEASE;
@@ -36,6 +35,3 @@ export class Client {
     if (this.view?.key === key) this.view.conv ??= conv;
   }
 }
-
-/** What one receiver sees of a row: one that may only look can do nothing with it. */
-export const itemFor = ({ owner, write }: Viewer, item: Item): Item => (owner || write ? item : { ...item, may: [] });

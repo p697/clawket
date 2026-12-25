@@ -106,6 +106,11 @@ export class Queue {
     return this.line(key).unsure;
   }
 
+  /** Every message in here, whatever becomes of it. */
+  all(): readonly Entry[] {
+    return [...this.lines.values()].flatMap(({ queue, unsure }) => [...queue, ...unsure]);
+  }
+
   /** The next message to deliver. None while one is on its way. */
   next(key: string): Entry | undefined {
     const { queue } = this.line(key);
@@ -223,7 +228,7 @@ export class Queue {
 
   /** The user is done with this message, wherever it is and whichever device sent it. */
   forget(id: Id, key?: string): void {
-    const known = [...this.lines.values()].flatMap(({ queue, unsure }) => [...queue, ...unsure]);
+    const known = this.all();
     // A nonce is 128 random bits: the same one from another device is the same message.
     const entry = known.find(same(id)) ?? known.find(({ nonce }) => nonce === id.nonce);
     this.receipts.close(entry ?? id, key);
