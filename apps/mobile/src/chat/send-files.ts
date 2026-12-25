@@ -46,7 +46,8 @@ type Connection = {
   /** Nonces the file itself shows as waiting. */
   waiting: ReadonlySet<string>;
   copied: Set<string>;
-  restored: Set<string>;
+  /** Copies of an earlier process, with the conversation they belong to. */
+  restored: Map<string, string>;
 };
 
 const VERSION = 1;
@@ -60,6 +61,8 @@ const MAX_UNSURE = 20;
  */
 export class SendFiles {
   private readonly connections = new Map<string, Connection>();
+  /** A late answer must not write a file nobody would ever open. Connection ids are not used twice. */
+  private readonly removed = new Set<string>();
 
   constructor(private readonly disk: SendDisk | null = null) {}
 
@@ -72,7 +75,7 @@ export class SendFiles {
   save(connectionId: string): boolean {
     const connection = this.open(connectionId);
     prune(connection.kept.sends, Date.now());
-    if (!this.disk || !connection.writable) return false;
+    if (!this.disk || !connection.writable || this.removed.has(connectionId)) return false;
     const images = new Map<string, PendingImage>();
     const text = serialize(connection.kept, images);
     try {
@@ -80,7 +83,7 @@ export class SendFiles {
     } catch {
       return false;
     }
-    connection.waiting = new Set([...connection.kept.queues.values()].flat().flatMap(item => item.nonce ?? []));
+    connection.waiting = noncesIn(connection.kept.queues);
     this.keepAttachments(this.disk, connection, images);
     return true;
   }
@@ -90,9 +93,20 @@ export class SendFiles {
     return this.open(connectionId).waiting.has(nonce);
   }
 
+  /** The conversation is gone, and with it whoever could still show a copy from an earlier process. */
+  dropRestored(connectionId: string, session: string): void {
+    const { source, restored } = this.open(connectionId);
+    for (const [name, owner] of restored) {
+      if (owner !== session) continue;
+      restored.delete(name);
+      this.disk?.drop(source, name);
+    }
+  }
+
   clear(connectionId: string): void {
     this.connections.get(connectionId)?.copied.clear();
     this.connections.delete(connectionId);
+    this.removed.add(connectionId);
     this.disk?.remove(sourceOf(connectionId));
   }
 
@@ -105,7 +119,7 @@ export class SendFiles {
       writable: true,
       waiting: new Set(),
       copied: new Set(),
-      restored: new Set(),
+      restored: new Map(),
     };
     this.connections.set(connectionId, connection);
     if (this.disk) this.restore(this.disk, connection);
@@ -118,15 +132,16 @@ export class SendFiles {
     const onDisk = new Set(disk.names(source));
     let file: ReturnType<typeof parse>;
     try {
-      file = parse(disk.read(source), (name, uri) => {
+      file = parse(disk.read(source), (name, uri, session) => {
         if (!onDisk.has(name)) return uri;
-        restored.add(name);
+        restored.set(name, session);
         return disk.uriOf(source, name);
       });
     } catch {
       connection.writable = false;
       return;
     }
+    connection.waiting = noncesIn(file.queues);
     for (const [nonce, record] of file.sends) {
       kept.sends.set(nonce, record.state === 'started' ? { ...record, state: 'done', to: 'unsure' } : record);
     }
@@ -153,6 +168,9 @@ export class SendFiles {
     }
   }
 }
+
+const noncesIn = (queues: KeptSends['queues']): Set<string> =>
+  new Set([...queues.values()].flat().flatMap(item => item.nonce ?? []));
 
 const sourceOf = (connectionId: string): string => connectionSource(Uint8Array.from(sha256.array(connectionId)));
 
@@ -203,7 +221,7 @@ const number = (value: unknown): number | undefined => typeof value === 'number'
 const string = (value: unknown): string | undefined => typeof value === 'string' ? value : undefined;
 
 /** A broken file starts over. Throws for one of a newer version, which this app must not replace. */
-function parse(text: string | null, locate: (name: string, uri: string) => string): KeptSends {
+function parse(text: string | null, locate: (name: string, uri: string, session: string) => string): KeptSends {
   const kept: KeptSends = { queues: new Map(), sends: new Map() };
   let file: unknown;
   try {
@@ -214,7 +232,7 @@ function parse(text: string | null, locate: (name: string, uri: string) => strin
   if (!isObject(file)) return kept;
   if (typeof file.v === 'number' && file.v > VERSION) throw new Error('Kept by a newer version');
 
-  const readMessage = (value: unknown): QueuedMessage | undefined => {
+  const readMessage = (value: unknown, session: string): QueuedMessage | undefined => {
     if (!isObject(value) || typeof value.id !== 'string' || typeof value.text !== 'string') return undefined;
     return {
       id: value.id,
@@ -223,19 +241,19 @@ function parse(text: string | null, locate: (name: string, uri: string) => strin
       createdAt: number(value.at) ?? Date.now(),
       images: list(value.files).flatMap(({ name, uri, mimeType, fileName, width, height }): PendingImage[] =>
         typeof name === 'string' && typeof mimeType === 'string' ? [{
-          uri: locate(name, string(uri) ?? ''), base64: '', mimeType,
+          uri: locate(name, string(uri) ?? '', session), base64: '', mimeType,
           fileName: string(fileName), width: number(width), height: number(height),
         }] : []),
     };
   };
   for (const { session, items } of list(file.queues)) {
-    if (typeof session === 'string') kept.queues.set(session, list(items).flatMap(item => readMessage(item) ?? []));
+    if (typeof session === 'string') kept.queues.set(session, list(items).flatMap(item => readMessage(item, session) ?? []));
   }
   for (const { nonce, session, state, to, at, message } of list(file.sends)) {
     if (typeof nonce !== 'string' || typeof session !== 'string') continue;
     if (state !== 'started' && state !== 'done' && state !== 'closed') continue;
     kept.sends.set(nonce, {
-      session, state, at: number(at) ?? 0, message: readMessage(message),
+      session, state, at: number(at) ?? 0, message: readMessage(message, session),
       ...(to === 'sent' || to === 'steered' || to === 'official' || to === 'unsure' ? { to } : {}),
     });
   }

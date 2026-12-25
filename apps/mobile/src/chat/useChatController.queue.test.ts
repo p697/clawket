@@ -11,7 +11,7 @@ import { getMessageQueueStore, messageQueueScopeKey, MESSAGE_QUEUE_LIMIT, resetM
 import { MAX_IMAGES } from './constants';
 import { MemorySendDisk, startOn } from './__fixtures__/memory-send-disk';
 import { claimConversation } from './conversation-owner';
-import { getSendFiles } from './send-files';
+import { getSendFiles, SendFiles } from './send-files';
 import { clearUncertainSends } from './sendRecovery';
 import { notifyAdapterPathRecovered } from '../connection/adapter-recovery';
 import * as imagePreparation from './preparePendingImagesForSend';
@@ -2165,6 +2165,34 @@ describe('useChatController message queue', () => {
       await flush();
       expect(adapter.prompt).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it('lets a message go again that a disconnected adapter turned away before writing anything', async () => {
+    const disk = new MemorySendDisk();
+    startOn(disk);
+    const adapter = createAdapter('codex');
+    const { result, handlers } = renderController('codex', adapter);
+    // The coding Agents' adapters throw instead of returning a rejected promise.
+    adapter.prompt.mockImplementationOnce(() => { throw new AdapterError('bridge_offline', 'Codex Bridge is offline'); });
+    await typeAndSend(result, 'keep me');
+    expect(adapter.prompt).toHaveBeenCalledTimes(1);
+    expect(queuedRows(result).map((row: any) => [row.text, row.delivery])).toEqual([['keep me', 'held']]);
+    const item = result.current.queuedMessages[0]!;
+
+    // A restart now finds it waiting, not under way.
+    const { queues, sends } = new SendFiles(disk.snapshot()).of(adapter.connection.id);
+    expect([queues.get(SESSION_KEY)?.map(({ nonce }) => nonce), sends.size]).toEqual([[item.nonce], 0]);
+
+    act(() => handlers().onState?.('reconnecting'));
+    act(() => handlers().onState?.('ready'));
+    // The Thread first has to let go of the run it had claimed for this message.
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    act(() => result.current.sendQueuedMessageNow(item.id));
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(2);
+    expect(adapter.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'keep me', idempotencyKey: item.nonce }));
+    expect(result.current.queuedMessages).toHaveLength(0);
+    expect(result.current.listData.filter((row: any) => row.text === 'keep me')).toHaveLength(1);
   });
 
   it('delivers instead of the source while the Thread is mounted, and once', async () => {

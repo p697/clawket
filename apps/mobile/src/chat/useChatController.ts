@@ -2892,8 +2892,16 @@ export function useChatController({
           .catch((err) => dbg(`cache write failed: ${String(err)}`));
       }
 
-      adapter
-        .prompt(sessionKey, prompt)
+      let answer: ReturnType<AgentAdapter["prompt"]>;
+      try {
+        answer = adapter.prompt(sessionKey, prompt);
+      } catch (error) {
+        // An adapter throws here only before it writes to its connection, so the
+        // message, which is still in the queue, may go again under the same nonce.
+        withdrawSend(sourceQueue.scopeKey, idempotencyKey);
+        throw error;
+      }
+      answer
         .then(({ runId: serverRunId }) => {
           settleSend(sourceQueue.scopeKey, idempotencyKey, 'sent');
           if (submissionScope.active && sendScopeRef.current === submissionScope && sessionKeyRef.current === sessionKey) {

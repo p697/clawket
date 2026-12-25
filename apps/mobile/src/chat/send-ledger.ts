@@ -60,6 +60,7 @@ export function clearSends(connectionId: string, sessionKey?: string): void {
     if (sessionKey === undefined || session === sessionKey) sends.delete(nonce);
   }
   if (sends.size < before) files.save(connectionId);
+  if (sessionKey !== undefined) files.dropRestored(connectionId, sessionKey);
 }
 
 function change(

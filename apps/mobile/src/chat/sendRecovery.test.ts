@@ -1,10 +1,10 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { forgetConversationSends, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
+import { clearUncertainSends, forgetConversationSends, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
 import type { AgentAdapter } from '@clawket/agent-protocol';
 import { resolveUserMessageStatus } from './messageDelivery';
 import type { UiMessage } from '../types/chat';
 import { MemorySendDisk, startOn } from './__fixtures__/memory-send-disk';
-import { enqueueMessage, getMessageQueueStore, messageQueueScopeKey } from './messageQueue';
+import { enqueueMessage, getMessageQueueStore, messageQueueScopeKey, removeQueuedMessage } from './messageQueue';
 import { beginSend, unsureSends } from './send-ledger';
 const message: UiMessage = { id: 'usr_recovery', role: 'user', text: 'Keep me', idempotencyKey: 'request', imageUris: ['file:///photo'], timestampMs: 10 };
 
@@ -132,15 +132,28 @@ it('does not accept a reprojected uncertain cache row as a backend acknowledgeme
   expect(recoverUncertainSends([cached, confirmed], [message])).toEqual([confirmed]);
 });
 
-it('forgets the unsent and unconfirmed messages of a deleted conversation only, also on the disk', () => {
-  const disk = new MemorySendDisk();
+it.each(['this', 'an earlier'])('forgets the messages of a deleted conversation only, on the disk with their attachments: kept by %s process', async process => {
+  let disk = new MemorySendDisk();
   startOn(disk);
+  const copied = () => new Promise(resolve => setImmediate(resolve));
+  const photo = { uri: 'file:///cache/photo.jpg', base64: 'AAA', mimeType: 'image/jpeg' };
   const [deleted, other] = ['deleted', 'other'].map(key => messageQueueScopeKey('forget', key)) as [string, string];
   for (const scope of [deleted, other]) {
-    const item = { id: `usr_${scope}`, nonce: `sent-${scope}`, text: 'Lost answer', images: [], createdAt: 1 };
+    const item = { id: `usr_${scope}`, nonce: `sent-${scope}`, text: 'Lost answer', images: [photo], createdAt: 1 };
+    getMessageQueueStore().update(scope, state => enqueueMessage(state, item));
     beginSend(scope, item);
+    getMessageQueueStore().update(scope, state => removeQueuedMessage(state, item.id));
     rememberUncertainSend(scope, { ...message, id: item.id, idempotencyKey: item.nonce });
     getMessageQueueStore().update(scope, state => enqueueMessage(state, { ...item, id: `usr_2_${scope}`, nonce: `waits-${scope}`, text: 'Waiting' }));
+  }
+  await copied();
+  const names = () => [...disk.copies.values()].flatMap(copies => [...copies.keys()]);
+  const kept = names();
+  expect(kept).toHaveLength(4);
+  if (process === 'an earlier') {
+    disk = disk.snapshot();
+    clearUncertainSends('forget');
+    startOn(disk);
   }
   const left = (scope: string) => [getMessageQueueStore().read(scope).items.length, unsureSends(scope).length];
   expect([left(deleted), left(other)]).toEqual([[1, 1], [1, 1]]);
@@ -149,7 +162,10 @@ it('forgets the unsent and unconfirmed messages of a deleted conversation only, 
   act(() => forgetConversationSends('forget', 'deleted'));
   expect(view.result.current).toHaveLength(0);
   view.unmount();
+  expect(names()).toEqual(kept.filter(name => name.includes('other')));
+  expect(names()).toHaveLength(2);
   startOn(disk.snapshot());
   expect([left(deleted), left(other)]).toEqual([[0, 0], [1, 1]]);
+  clearUncertainSends('forget');
   startOn(null);
 });

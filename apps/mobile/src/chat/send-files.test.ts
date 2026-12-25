@@ -95,6 +95,25 @@ describe('a queue after a restart', () => {
     expect([texts(), unsure(), texts(second), texts(OTHER)]).toEqual([[], [], [], ['Text elsewhere']]);
   });
 
+  it('writes nothing for a removed connection when a refusal arrives late', async () => {
+    const disk = new MemorySendDisk();
+    startOn(disk);
+    const late = message('late', [photo('cat')]);
+    enqueue(late);
+    beginSend(SCOPE, late);
+    remove('late');
+    getMessageQueueStore().clearConnection('connection-a');
+    clearSends('connection-a');
+    getMessageQueueStore().update(SCOPE, state => returnQueuedMessage(state, late));
+    withdrawSend(SCOPE, late.nonce);
+    enqueue(message('elsewhere'), OTHER);
+    await settled();
+    expect(disk.texts.size).toBe(1);
+    expect([...disk.copies.values()].flatMap(copies => [...copies.keys()])).toEqual([]);
+    startOn(disk.snapshot());
+    expect([texts(), texts(OTHER)]).toEqual([[], ['Text elsewhere']]);
+  });
+
   it('stays in memory without a disk', () => {
     startOn(null);
     enqueue(message('one'));
@@ -176,6 +195,20 @@ describe('a disk that does not cooperate', () => {
     // The disk knows nothing of this one, so a full phone can still send.
     expect(beginSend(SCOPE, message('never-kept'))).toBe(true);
     disk.full = false;
+    expect(beginSend(SCOPE, message('kept'))).toBe(true);
+  });
+
+  it('keeps that rule for what an earlier process had put on the disk', () => {
+    const before = new MemorySendDisk();
+    startOn(before);
+    enqueue(message('kept'));
+    const disk = before.snapshot();
+    startOn(disk);
+    disk.full = true;
+    getMessageQueueStore().update(SCOPE, state => promoteQueuedMessage(state, 'usr_kept'));
+    expect(beginSend(SCOPE, message('kept'))).toBe(false);
+    startOn(disk.snapshot());
+    expect([texts(), unsure()]).toEqual([['Text kept'], []]);
     expect(beginSend(SCOPE, message('kept'))).toBe(true);
   });
 
