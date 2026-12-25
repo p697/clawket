@@ -1,0 +1,4 @@
+{
+  "extends": "../../../tsconfig.relay-base.json",
+  "include": ["**/*.ts", "../vitest.config.ts"]
+}
