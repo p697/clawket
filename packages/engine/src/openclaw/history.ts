@@ -61,7 +61,7 @@ export function messagesOf(session: string, rows: readonly unknown[], isActive =
 /** What a history says about runs. Undefined `isActive`: this Gateway does not say, so nobody knows. */
 export function activityOf(answer: Json): { isActive?: boolean; runs: string[] } {
   const { activeRunIds, hasActiveRun = answer.hasActiveRun } = json(answer.sessionInfo);
-  // Only the first has words. It leaves out what other programs began, which the list has where the Gateway knows it.
+  // Only the first comes with its words, and it is missing for a run that another program began.
   const runs = [...new Set([json(answer.inFlightRun).runId, ...list(activeRunIds)].flatMap((id) => text(id) ?? []))];
   const isActive = hasActiveRun === true || runs.length > 0 || (hasActiveRun === false ? false : undefined);
   return { runs, ...(isActive === undefined ? {} : { isActive }) };
