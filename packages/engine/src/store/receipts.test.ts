@@ -147,6 +147,27 @@ describe('receipts', () => {
     expect(await receipts.once(id(), call)).toEqual({ to: 'sent' });
   });
 
+  it('let nothing reach an Agent once the folder belongs to the next engine', async () => {
+    const { home, open } = settledIn();
+    const receipts = open();
+    let finish = () => {};
+    const late = receipts.once(id(1), { ...send(), work: async (mark) => {
+      mark();
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return { to: 'sent' };
+    } });
+    receipts.end();
+    const next = open();
+    await next.once(id(2), send());
+    const call = send();
+    expect([await why(receipts.once(id(3), call)), call.calls()]).toEqual(['error.other', 0]);
+    finish();
+    expect(await late).toEqual({ to: 'sent' });
+    // The late answer did not undo what the next engine has written.
+    expect(open().fate(id(2))).toEqual({ state: 'done', key: 'codex:a', to: 'sent' });
+    expect(Object.keys(read(home).devices.phone)).toEqual([id(1).nonce, id(2).nonce]);
+  });
+
   it('close a command for good, also one that was never received or is about to start', async () => {
     const { open } = settledIn();
     const receipts = open();

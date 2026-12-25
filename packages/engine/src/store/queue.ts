@@ -227,6 +227,11 @@ export class Queue {
     if (!line.unsure.some(same(message))) this.update(key, { ...line, unsure: [...line.unsure, { ...message, at: this.now() }] });
   }
 
+  /** Nothing is written afterwards. */
+  end(): void {
+    this.file.end();
+  }
+
   private state(entry: Entry): QueueState {
     if (this.sending.has(entry.nonce) || this.receipts.get(entry)?.state === 'started') return 'sending';
     return entry.held === undefined ? 'waiting' : 'held';

@@ -84,15 +84,20 @@ export class State {
     this.timer ??= setTimeout(() => this.flush(), SOON);
   }
 
-  /** Before the engine ends. A disk that does not take it is reported in `troubles`. */
-  flush(): void {
+  /** Writes what was gathered. Nothing is written afterwards. */
+  end(): void {
+    this.flush();
+    this.file.end();
+  }
+
+  private flush(): void {
     if (this.timer === undefined) return;
     clearTimeout(this.timer);
     this.timer = undefined;
     try {
       this.file.write({ ...this.saved });
     } catch {
-      // Kept in memory and written with the next change.
+      // Reported in `troubles`, kept in memory and written with the next change.
     }
   }
 }

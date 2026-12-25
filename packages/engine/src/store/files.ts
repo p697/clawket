@@ -11,9 +11,10 @@ export interface Trouble {
   file: string;
   /**
    * `broken`: it was damaged and has been set aside as `kept`. `newer`: a newer engine wrote it and this one
-   * may not open it. `unsaved`: the last write failed, so the disk is behind.
+   * may not open it. `unsaved`: the last write failed, so the disk is behind. `exposed`: the folder itself
+   * could not be closed to the other users of the computer.
    */
-  what: 'broken' | 'newer' | 'unsaved';
+  what: 'broken' | 'newer' | 'unsaved' | 'exposed';
   kept?: string;
 }
 
@@ -87,6 +88,7 @@ export class VersionedFile {
   readonly data: Json | undefined;
   private kept: Json = {};
   private locked = false;
+  private isEnded = false;
 
   constructor(
     private readonly path: string,
@@ -112,6 +114,7 @@ export class VersionedFile {
    */
   write(data: Json): void {
     if (this.locked) throw new Error(`${basename(this.path)} was written by a newer engine`);
+    if (this.isEnded) throw new Error(`${basename(this.path)} belongs to the next engine`);
     const next: Json = {
       ...this.kept,
       ...data,
@@ -133,6 +136,11 @@ export class VersionedFile {
     } catch {
       // The file itself is good; the next write tries again.
     }
+  }
+
+  /** Before the lock is released. A late write would undo what the next engine has written since. */
+  end(): void {
+    this.isEnded = true;
   }
 
   private get backup(): string {

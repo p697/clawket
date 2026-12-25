@@ -10,7 +10,7 @@ Desktop and Web share the existing typecheck and remaining-tests jobs. The latte
 
 `npm run check:boundaries` (part of `check:static`) holds every workspace to one table of allowed imports, `BOUNDARIES` in `scripts/ci/import-boundaries.mjs`. That table is the source: a document that repeats a row changes in the same pull request. The check reads the imports of every source file git knows, tests included, and prints the number of files, workspaces and crossing imports. The Swift folders are outside it. It fails on a workspace without a row, a row without source files, a file that does not parse, and an exception nothing uses. It cannot see paths a build script passes as strings, such as the bundler entry points in `apps/desktop/build.mjs`.
 
-`npm run check:engine`, also part of `check:static`, reads the shipped source of `packages/engine` for two things its type check lets pass: a way around the public members of `bridge-runtime` (`any`, a double assertion, a member name in brackets, a replaced method, a subclass, a suppressed error), and a program of the operating system started or named outside `src/platform`. It prints the number of files.
+`npm run check:engine`, also part of `check:static`, reads the shipped source of `packages/engine` for three things its type check lets pass: a way around the public members of `bridge-runtime` (`any`, a double assertion, a member name in brackets, a replaced method, a subclass, a suppressed error), a program of the operating system started or named outside `src/platform`, and `bridge-runtime` loaded by anything `src/client.ts` loads. It prints the number of files.
 
 ## Adding a workspace
 

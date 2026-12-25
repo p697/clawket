@@ -21,13 +21,17 @@ describe('what the engine remembers', () => {
     expect(new State(home).now).toEqual(state.now);
   });
 
-  it('writes at once when the engine ends, and nothing when nothing changed', () => {
+  it('writes at once when the engine ends, nothing when nothing changed, and nothing afterwards', () => {
+    vi.useFakeTimers();
     const home = temporaryHome();
-    const state = new State(home);
-    state.flush();
+    new State(home).end();
     expect(() => read(home)).toThrow('ENOENT');
+    const state = new State(home);
     state.set({ hidden: ['pi'] });
-    state.flush();
+    state.end();
+    expect(read(home).hidden).toEqual(['pi']);
+    state.set({ hidden: [] });
+    vi.advanceTimersByTime(200);
     expect(read(home).hidden).toEqual(['pi']);
   });
 
@@ -43,7 +47,7 @@ describe('what the engine remembers', () => {
       failed: { a: { at: 1, line: { say: 'state.stopped' } } }, quota: { codex: { at: 1, now: [] } },
     });
     state.set({ pins: [] });
-    state.flush();
+    state.end();
     expect(read(home)).toMatchObject({ v: 2, min: 1, later: 1, pins: [], read: { a: 1 } });
   });
 });

@@ -263,6 +263,11 @@ export class Receipts {
     this.keepIfPossible();
   }
 
+  /** Nothing can be marked afterwards, so no Agent gets a command that the next engine would not know of. */
+  end(): void {
+    this.file.end();
+  }
+
   /** In memory only once it is on the disk, so nothing acts on a receipt that a crash would take back. */
   private put(id: Id, receipt: Receipt): void {
     const before = this.get(id);

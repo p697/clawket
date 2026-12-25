@@ -2,12 +2,16 @@
 
 One process for each user of a computer that turns every Agent there into one inbox. The contract is [`docs/4.0/unified-architecture.md`](../../docs/4.0/unified-architecture.md); when code and contract disagree, fix one of them in the same change. Nothing starts or ships it yet.
 
+`startEngine` gives the opened folder to `serve`. The hub with its Agents and the loopback server plug in there; until they exist, `test/serve.ts` plays both. `version` in `package.json` rises with every change of what the engine does: it alone decides whether a running engine is replaced.
+
 | In `src` | Holds |
 |---|---|
 | `store/files.ts` | The one way to write a file: whole or not at all, versions, last good copy, damage |
 | `store/state.ts` | Read marks, pins and settings |
 | `store/receipts.ts` | How far each command came, so that none runs twice |
 | `store/queue.ts` | Messages that wait, and those that may not have arrived |
+| `start.ts`, `owner` | One engine for a folder: lock, port, token, handover. Read [`docs/rules/engine.md`](../../docs/rules/engine.md) first |
+| `client.ts`, `loopback.ts` | `@clawket/engine/client`, the only way to a running engine |
 | `platform` | Everything that differs between macOS, Linux and Windows, and every program of the system |
 
 ## Messages
@@ -28,9 +32,9 @@ Losing or doubling a user's message is the worst thing this package can do.
 ## Systems
 
 1. macOS, Linux and Windows count the same. What only one of them has goes into `src/platform`, with the answer of the other two and a test on `test/fake-system.ts` for each.
-2. `System.run` takes a list of arguments and a time limit, never a shell line, and gives undefined when the program is missing, fails or hangs. Undefined means unknown: never read it as "no" where that would start, send or replace something. The one shell is the user's login shell in `platform/env.ts`.
+2. `System.run` takes a list of arguments and a time limit, never a shell line, and gives undefined when the program is missing, fails or hangs. Undefined means unknown: never read it as "no" where that would start, send or replace something. The one shell is the user's login shell in `platform/env.ts`. `System.launch` is for what opens an app: it may become that app, so it is never ended.
 3. Nothing in `src/platform` runs when it is imported.
-4. The engine signals only processes that it started itself.
+4. The engine signals only processes that it started itself. A process number from a file is only ever asked about.
 
 ## Tests
 

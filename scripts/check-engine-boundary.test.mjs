@@ -48,8 +48,26 @@ test('lets only src/platform start and name programs', () => {
 test('names file and line, and refuses broken or missing input', () => {
   assert.match(problems('\n\nlet x: any;')[0], /^packages\/engine\/src\/hub\.ts:3: `any`/);
   assert.match(problems('const x = {;')[0], /^packages\/engine\/src\/hub\.ts: /);
-  const engine = { path: 'packages/engine/src/index.ts', text: 'export {};' };
+  const engine = { path: 'packages/engine/src/client.ts', text: 'export {};' };
   assert.deepEqual(checkEngine([engine, { path: 'packages/engine/src/index.test.ts', text: 'let x: any;' }]), { files: 1, platform: 0, failures: [] });
+  assert.match(checkEngine([{ ...engine, path: 'packages/engine/src/index.ts' }]).failures[0], /client was not found/);
   assert.match(checkEngine([]).failures[0], /no source files/);
   assert.match(checkEngine([{ path: 'packages/engine/src/index.test.ts', text: '' }]).failures[0], /no source files/);
+});
+
+test('keeps Agent code out of the client, however far away it is loaded', () => {
+  const failures = (client, others = {}) => checkEngine(
+    Object.entries({ 'client.ts': client, ...others }).map(([name, text]) => ({ path: `packages/engine/src/${name}`, text })),
+  ).failures;
+  const runtime = "import { CodexService } from '@clawket/bridge-runtime/engine';";
+  assert.match(failures(runtime)[0], /client\.ts: the client may not load @clawket\/bridge-runtime\/engine/);
+  const far = { 'owner/lock.ts': "export * from '../platform';", 'platform/index.ts': "export { a } from './a';", 'platform/a.ts': runtime };
+  assert.match(failures("import { lock } from './owner/lock';", far)[0], /client\.ts > owner\/lock\.ts > platform\/index\.ts > platform\/a\.ts: the client/);
+  for (const loads of ["const hub = import('./hub');", "const hub = require('./hub');", "import './hub';", "import { type A, b } from './hub';"]) {
+    assert.equal(failures(loads, { 'hub.ts': runtime }).length, 1, loads);
+  }
+  for (const types of ["import type { Hub } from './hub';", "import { type Hub } from './hub';", "export type { Hub } from './hub';", "import { version } from '../package.json';"]) {
+    assert.deepEqual(failures(types, { 'hub.ts': runtime }), [], types);
+  }
+  assert.match(failures("import { gone } from './gone';")[0], /\.\/gone was not found/);
 });

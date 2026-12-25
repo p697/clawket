@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks what the engine's own type check cannot: that it uses packages/bridge-runtime through public members
-// only, and that src/platform is the only place that runs a program of the operating system. Which workspace
-// it may import is a row of scripts/ci/import-boundaries.mjs. Tests are left out: they build broken objects
+// only, that src/platform is the only place that runs a program of the operating system, and that src/client.ts
+// loads no Agent code, because every `clawket status` loads the client. Which workspace it may import is a row of scripts/ci/import-boundaries.mjs. Tests are left out: they build broken objects
 // and start processes on purpose.
 
 import { execFileSync } from 'node:child_process';
@@ -13,6 +13,7 @@ import ts from 'typescript';
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = 'packages/engine/src/';
 const PLATFORM = `${SOURCE}platform/`;
+const CLIENT = `${SOURCE}client.ts`;
 const RUNTIME = '@clawket/bridge-runtime';
 
 /** Names that mean nothing but the program. Others, such as `open`, cannot be run without child_process. */
@@ -105,11 +106,52 @@ export function problemsOf({ path: file, text }) {
   return found;
 }
 
+/** What a file loads when it runs. Types are gone by then. */
+function loadedBy({ path: file, text }) {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const loaded = [];
+  const visit = (node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      const clause = ts.isImportDeclaration(node) ? node.importClause : node;
+      const named = ts.isImportDeclaration(node) ? clause?.namedBindings : clause.exportClause;
+      const elements = named && (ts.isNamedImports(named) || ts.isNamedExports(named)) ? named.elements : undefined;
+      const onlyTypes = clause?.isTypeOnly || (!clause?.name && elements?.length > 0 && elements.every((element) => element.isTypeOnly));
+      if (node.moduleSpecifier && !onlyTypes) loaded.push(node.moduleSpecifier.text);
+    } else if (ts.isCallExpression(node) && node.arguments.length > 0 && ts.isStringLiteralLike(node.arguments[0])
+      && (node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText(source) === 'require')) {
+      loaded.push(node.arguments[0].text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return loaded;
+}
+
+/** Everything the client loads, by way of the files it takes from. */
+function clientProblems(files) {
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  if (!byPath.has(CLIENT)) return [`${CLIENT}: the client was not found`];
+  const ways = new Map([[CLIENT, CLIENT]]);
+  const problems = [];
+  for (const [file, way] of ways) {
+    for (const name of loadedBy(byPath.get(file))) {
+      if (name.startsWith(RUNTIME)) problems.push(`${way}: the client may not load ${name}`);
+      if (!name.startsWith('.')) continue;
+      const target = path.posix.join(path.posix.dirname(file), name);
+      const found = [target, `${target}.ts`, `${target}/index.ts`].find((candidate) => byPath.has(candidate));
+      if (found && !ways.has(found)) ways.set(found, `${way} > ${found.slice(SOURCE.length)}`);
+      // Following only half of the way would let the rest through.
+      if (!found && !name.endsWith('.json')) problems.push(`${way}: ${name} was not found`);
+    }
+  }
+  return problems;
+}
+
 /** Checks the engine's shipped source, given as `{ path, text }` of every file in packages/engine/src. */
 export function checkEngine(files) {
   const shipped = files.filter(({ path: file }) => file.startsWith(SOURCE) && /\.[cm]?tsx?$/.test(file) && !/\.test\.[cm]?tsx?$/.test(file));
-  const failures = shipped.flatMap(problemsOf);
-  if (shipped.length === 0) failures.push(`${SOURCE}: no source files were found`);
+  if (shipped.length === 0) return { files: 0, platform: 0, failures: [`${SOURCE}: no source files were found`] };
+  const failures = [...shipped.flatMap(problemsOf), ...clientProblems(shipped)];
   return { files: shipped.length, platform: shipped.filter(({ path: file }) => file.startsWith(PLATFORM)).length, failures };
 }
 

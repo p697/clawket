@@ -56,6 +56,7 @@ Read the matching file before changing an area. Workspaces keep their own under 
 | Hermes, Pi, Codex, Claude Code or DeepSeek Harness support | [`docs/rules/backends.md`](docs/rules/backends.md) |
 | `status`, `doctor`, `logs`, `reset`, `start`, `stop`, `install`, `uninstall` | [`docs/rules/cli.md`](docs/rules/cli.md) |
 | CI jobs, check scripts, test isolation, dependency advisories, pinned toolchain | [`docs/rules/quality-gate.md`](docs/rules/quality-gate.md) |
+| Who runs the 4.0 engine, how a program finds it, how one replaces another | [`docs/rules/engine.md`](docs/rules/engine.md) |
 | `apps/ios` or `packages/apple` | [`docs/rules/native-ios.md`](docs/rules/native-ios.md) |
 
 ## Workspace Layout
