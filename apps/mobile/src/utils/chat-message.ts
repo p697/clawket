@@ -34,8 +34,6 @@ export function stableMessageId(role: string, timestampMs: number, text: string)
   return `h_${role}_${timestampMs}_${textHash}`;
 }
 
-export { stripAppDirectives };
-
 export function extractText(content: unknown): string {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {

@@ -8,7 +8,6 @@ import {
   spokenText as spoken_,
   stepsPhrase as phrase_,
   systemEventLabel,
-  textOf,
   type TurnKind,
   type TurnRow,
   type TurnShape,
@@ -22,7 +21,6 @@ import { t } from './copy';
  * it and keeps the record panel's identities. Pure and testable.
  */
 
-export { textOf };
 export type Kind = TurnKind;
 
 export type Step = Omit<TurnStep, 'neutral'> & {

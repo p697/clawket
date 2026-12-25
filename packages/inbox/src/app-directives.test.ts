@@ -13,6 +13,7 @@ describe('stripAppDirectives', () => {
   it('keeps directive-like text in code fences, inline and mid-text', () => {
     const fenced = '```css\n::before{content:""}\n```';
     expect(stripAppDirectives(fenced)).toBe(fenced);
+    expect(stripAppDirectives('```example```\n::done{}')).toBe('```example```');
     const tilde = '~~~~\n::a{}\n~~~\n::b{}\n~~~~';
     expect(stripAppDirectives(tilde)).toBe(tilde);
     expect(stripAppDirectives('use `::after{}` here')).toBe('use `::after{}` here');

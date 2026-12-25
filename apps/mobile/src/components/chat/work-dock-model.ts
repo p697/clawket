@@ -1,4 +1,4 @@
-import { formatElapsedClock, formatElapsedLabel, stepCountLabel, unwrapShellCommand, type Translate } from '@clawket/inbox';
+import { formatElapsedLabel, stepCountLabel, unwrapShellCommand, type Translate } from '@clawket/inbox';
 import type { UiMessage } from '../../types/chat';
 import { liveTurnMessages, type TurnWork } from './turn-work';
 import type { RunWorkIdentity } from '../../chat/turnIdentity';
@@ -63,9 +63,6 @@ export function resolveWorkDockPhase({
   if (isReplying(messages, active)) return { kind: 'replying' };
   return { kind: 'thinking' };
 }
-
-/** "0:42", "2:40", "1:05:03": the turn's elapsed time on the dock, shared with the desktop. */
-export { formatElapsedClock };
 
 /**
  * The dock's second line, shared with the work panel: which step and how far

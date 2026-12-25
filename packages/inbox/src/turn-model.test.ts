@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   describeStep,
+  formatElapsedClock,
   formatElapsedLabel,
   formatReceipt,
   formatSpan,
@@ -253,5 +254,15 @@ describe('a turn nobody prompted', () => {
 
   it('ignores the mark on a prompt', () => {
     expect(turnStarts([user('a'), user('b', { pending: true, startsTurn: true })])).toEqual([true, false]);
+  });
+});
+
+describe('formatElapsedClock', () => {
+  it('reads minutes and seconds, adding hours only when needed', () => {
+    expect(formatElapsedClock(0)).toBe('0:00');
+    expect(formatElapsedClock(42_400)).toBe('0:42');
+    expect(formatElapsedClock(160_000)).toBe('2:40');
+    expect(formatElapsedClock(3_903_000)).toBe('1:05:03');
+    expect(formatElapsedClock(-5)).toBe('0:00');
   });
 });
