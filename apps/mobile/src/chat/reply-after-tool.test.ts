@@ -24,7 +24,7 @@ const native = (rows: UiMessage[]) => rows.map((row) => ({ ...row, turnId: 'turn
 
 /** What only the phone has: a request to answer, and a notice. */
 const approval = (status: NonNullable<UiMessage['approval']>['status']): UiMessage => ({
-  id: 'approval_1', role: 'system', text: '', timestampMs: START + 2_000, approval: { kind: 'exec', id: '1', command: 'rm gutter', status },
+  id: 'approval_1', role: 'system', text: '', timestampMs: START + 2_000, approval: { kind: 'exec', id: '1', command: 'rm gutter', expiresAtMs: START + 60_000, status },
 });
 const notice = (extra: Extra = {}): UiMessage => ({ id: 'notice', role: 'system', text: 'Compacted', timestampMs: START + 2_000, ...extra });
 

@@ -376,7 +376,7 @@ describe('a gap', () => {
       await pass(1_500);
       expect([ahead, last()]).toEqual([ahead, ['question 2', 'The roof of the']]);
       told.messages = [...told.messages, said('q3', 'user', 'question 3', ahead + 90_000)];
-      await say('alpha', { type: 'agent_message', sessionKey: MAIN, messageId: 'q3', message: { role: 'user', content: 'question 3' } } as SessionUpdate);
+      await say('alpha', { type: 'agent_message', sessionKey: MAIN, messageId: 'm3', message: { role: 'assistant', content: 'Later.' } } as SessionUpdate);
       await pass(2_500);
       expect([ahead, last()]).toEqual([ahead, ['question 3']]);
       await end();
