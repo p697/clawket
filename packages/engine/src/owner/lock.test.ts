@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { temporaryHome } from '../../test/home';
@@ -14,7 +15,7 @@ const dead = async (): Promise<Owner> => ({ ...(await me()), pid: NOBODY });
 const claims = (home: string) => readdirSync(home).filter((name) => name !== 'owner.lock');
 const put = (home: string, name: string, owner: Owner | string) =>
   writeFileSync(join(home, name), typeof owner === 'string' ? owner : JSON.stringify({ v: 1, ...owner }));
-const old = (path: string) => utimesSync(path, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+const old = (path: string) => utimesSync(path, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
 
 const children: ReturnType<typeof spawn>[] = [];
 afterEach(() => children.splice(0).forEach((child) => child.kill('SIGKILL')));
@@ -75,6 +76,26 @@ describe('the lock', () => {
     // Its number belongs to another process by now.
     put(home, `owner.lock.${gone.nonce}`, { ...busy, startedAt: 'another time' });
     expect(await takeLock(home, await me(), gone)).toBe(true);
+  });
+
+  it('works the same on a file system without hard links', async () => {
+    const link = fs.linkSync;
+    let tried = 0;
+    fs.linkSync = () => {
+      tried += 1;
+      throw Object.assign(new Error('not here'), { code: 'ENOTSUP' });
+    };
+    syncBuiltinESMExports();
+    try {
+      const home = temporaryHome();
+      const [one, two, next] = [await dead(), await me(), await me()];
+      expect([await takeLock(home, one), await takeLock(home, two)]).toEqual([true, false]);
+      expect((await Promise.all([takeLock(home, two, one), takeLock(home, next, one)])).filter(Boolean)).toHaveLength(1);
+      expect([[two.nonce, next.nonce].includes((await readOwner(home))!.nonce), tried]).toEqual([true, 4]);
+    } finally {
+      fs.linkSync = link;
+      syncBuiltinESMExports();
+    }
   });
 
   it('that is damaged has no owner, unless it is being written', async () => {
