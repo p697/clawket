@@ -2,7 +2,10 @@ import { ClaudeFault } from './errors.js';
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import type { CanUseTool, PermissionResult } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentQuestion, ApprovalRequest, SessionUpdate } from '@clawket/agent-protocol';
+import type { AgentQuestion, ApprovalRequest, ApprovalSubject, SessionUpdate } from '@clawket/agent-protocol';
+
+/** A native permission request. Whoever wraps `canUseTool` (`ClaudeOptions.query`) may name the site or app it is about. */
+export type ClaudeToolRequest = Parameters<CanUseTool>[2] & { subject?: ApprovalSubject };
 
 type Pending = {
   input: Record<string, unknown>;
@@ -54,7 +57,7 @@ export class ClaudeInteractions {
 
   constructor(private readonly sessionKey: string, private readonly emit: (update: SessionUpdate) => void) {}
 
-  readonly canUseTool: CanUseTool = async (toolName, input, options) => {
+  readonly canUseTool = async (toolName: string, input: Record<string, unknown>, options: ClaudeToolRequest): Promise<PermissionResult> => {
     if (this.closed || options.signal.aborted || this.pending.size >= 16) {
       return { behavior: 'deny', message: 'This interaction is no longer available.', toolUseID: options.toolUseID };
     }
@@ -76,7 +79,7 @@ export class ClaudeInteractions {
       approval = { kind: 'exec', id, command,
         category: toolName === 'Bash' ? 'command' : /^(Write|Edit|NotebookEdit)$/.test(toolName) ? 'file' : 'permissions',
         reason: isPlan ? 'Review and approve this plan. Later tool permissions are checked separately.' : options.title ?? `Allow ${toolName}?`,
-        decisions: ['allow-once', 'deny'], expiresAtMs: null };
+        decisions: ['allow-once', 'deny'], ...(options.subject ? { subject: options.subject } : {}), expiresAtMs: null };
     }
     return new Promise<PermissionResult>(resolve => {
       const abort = () => settle({ behavior: 'deny', message: 'Claude cancelled this request.', toolUseID: options.toolUseID });
