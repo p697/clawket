@@ -275,6 +275,192 @@ describe('GatewayProtocolClient recorded protocol', () => {
     client.disconnect();
   });
 
+  describe('a reply that arrives in additions', () => {
+    const run = { runId: 'run-1', sessionKey: 'agent:main:main' };
+    const message = (text: string) => ({ role: 'assistant', content: [{ type: 'text', text }] });
+
+    async function connected() {
+      const { client, sockets } = harness();
+      const shown: string[] = [];
+      client.on('chatDelta', ({ text }) => shown.push(text));
+      client.configure({ url: 'ws://127.0.0.1:18789/ws', token: 'fixture-openclaw-token', backendKind: 'openclaw', transportKind: 'local' });
+      const open = async () => {
+        const count = sockets.length;
+        await waitFor(() => sockets.length > 0 && sockets.at(-1)!.socket.readyState !== 3);
+        const { socket } = sockets.at(-1)!;
+        socket.open();
+        socket.receive(frame(openClawFixture, 'connect-start.challenge'));
+        await waitFor(() => sentJson(socket).some((entry) => entry.method === 'connect'));
+        const request = sentJson(socket).find((entry) => entry.method === 'connect')!;
+        socket.receive({ ...frame(openClawFixture, 'connect-start.response'), id: request.id });
+        await waitFor(() => client.getConnectionState() === 'ready');
+        return { socket, count };
+      };
+      client.connect();
+      const { socket } = await open();
+      const delta = (on: FakeSocket, seq: number, deltaText: string, whole?: string) => on.receive({
+        type: 'event', event: 'chat', seq, payload: { ...run, seq, state: 'delta', deltaText, ...(whole ? { message: message(whole) } : {}) },
+      });
+      const reads = (on: FakeSocket) => sentJson(on).filter((entry) => entry.method === 'chat.history');
+      return { client, socket, shown, open, delta, reads };
+    }
+
+    it('grows with every frame, and starts over with the whole text after a reconnect', async () => {
+      const { client, socket, shown, open, delta, reads } = await connected();
+      delta(socket, 5, 'The', 'The');
+      socket.receive({ type: 'event', event: 'tick', seq: 6, payload: {} });
+      delta(socket, 7, ' roof');
+      client.reconnect();
+      const { socket: next } = await open();
+      expect(next).not.toBe(socket);
+      delta(next, 1, ' is', 'The roof is');
+      delta(next, 2, ' dry.');
+      expect(shown).toEqual(['The', 'The roof', 'The roof is', 'The roof is dry.']);
+      expect([...reads(socket), ...reads(next)]).toEqual([]);
+      client.disconnect();
+    });
+
+    describe('without a beginning', () => {
+      afterEach(() => jest.useRealTimers());
+
+      /** Joined in the middle. The timers of the connection itself stay real. */
+      async function joined() {
+        const { client, socket, delta, reads } = await connected();
+        jest.useFakeTimers();
+        const events: string[] = [];
+        client.on('chatDelta', ({ text }) => events.push(text));
+        client.on('chatTool', ({ toolCallId, phase }) => events.push(`${toolCallId} ${phase}`));
+        client.on('chatCommentary', ({ text }) => events.push(`commentary ${text}`));
+        client.on('chatFinal', () => events.push('final'));
+        return {
+          client, socket, delta, events,
+          reads: () => reads(socket).length,
+          pass: (time: number) => jest.advanceTimersByTimeAsync(time),
+          answer: async (text: string, runId = run.runId) => {
+            const { id, params } = reads(socket).at(-1)!;
+            expect(params).toEqual({ sessionKey: run.sessionKey, limit: 1 });
+            socket.receive({ type: 'res', id, ok: true, payload: { messages: [], inFlightRun: { runId, text } } });
+            await jest.advanceTimersByTimeAsync(0);
+          },
+          agent: (seq: number, stream: string, data: object) => socket.receive({
+            type: 'event', event: 'agent', seq, payload: { ...run, seq, stream, ts: 5, data },
+          }),
+          end: (seq: number, text: string) => socket.receive({
+            type: 'event', event: 'chat', seq, payload: { ...run, seq, state: 'final', message: message(text) },
+          }),
+        };
+      }
+
+      it('shows what the history says until a whole text arrives', async () => {
+        const { client, socket, delta, events, reads, pass, answer } = await joined();
+        delta(socket, 40, ' is');
+        delta(socket, 41, ' dry');
+        expect(reads()).toBe(1);
+        await answer('The roof is dry');
+        delta(socket, 42, ' and');
+        await pass(2_999);
+        expect(reads()).toBe(1);
+        await pass(1);
+        expect(reads()).toBe(2);
+        // A whole text that overtakes the answer is newer than it.
+        delta(socket, 43, ' warm.', 'The roof is dry and warm.');
+        await answer('The roof is dry and');
+        delta(socket, 44, ' Bye.');
+        await pass(10_000);
+        expect(events).toEqual(['The roof is dry', 'The roof is dry and warm.', 'The roof is dry and warm. Bye.']);
+        expect(reads()).toBe(2);
+        client.disconnect();
+      });
+
+      it('reads once more after the last addition, however long the reply then pauses', async () => {
+        const { client, socket, delta, events, reads, pass, answer } = await joined();
+        delta(socket, 40, ' roof');
+        await answer('I look at the roof');
+        await pass(1_000);
+        delta(socket, 41, ' of the shed first.');
+        await pass(2_000);
+        expect(reads()).toBe(2);
+        await answer('I look at the roof of the shed first.');
+        await pass(120_000);
+        expect(events).toEqual(['I look at the roof', 'I look at the roof of the shed first.']);
+        expect(reads()).toBe(2);
+        // After the pause nothing keeps the next read waiting.
+        delta(socket, 42, ' It');
+        expect(reads()).toBe(3);
+        // Nobody waits for the rest of a connection that is gone.
+        await answer('I look at the roof of the shed first. It');
+        delta(socket, 43, ' is');
+        client.disconnect();
+        await pass(10_000);
+        expect(reads()).toBe(3);
+      });
+
+      it('keeps tools and commentary behind what was written before them', async () => {
+        const { client, socket, delta, events, reads, pass, answer, agent, end } = await joined();
+        delta(socket, 40, ' roof');
+        await answer('I look at the roof');
+        // The Gateway sends the last addition right before the tool.
+        delta(socket, 41, ' of the shed first.');
+        agent(42, 'tool', { phase: 'start', toolCallId: 'call-1', name: 'exec', args: {} });
+        agent(43, 'tool', { phase: 'result', toolCallId: 'call-1', name: 'exec', result: 'Friday' });
+        expect(events).toEqual(['I look at the roof']);
+        expect(reads()).toBe(2);
+        await answer('I look at the roof of the shed first.');
+        expect(events.splice(0)).toEqual(['I look at the roof', 'I look at the roof of the shed first.', 'call-1 start', 'call-1 result']);
+
+        // An addition that the answer may lack, then a commentary, more text and another tool while it is read.
+        await pass(3_000);
+        delta(socket, 44, ' It');
+        delta(socket, 45, ' is wet.');
+        agent(46, 'item', { itemId: 'msg_1', kind: 'preamble', phase: 'update', progressText: 'The forecast is in.' });
+        delta(socket, 47, ' Bye.');
+        agent(48, 'tool', { phase: 'start', toolCallId: 'call-2', name: 'exec', args: {} });
+        await answer('I look at the roof of the shed first. It');
+        expect(reads()).toBe(4);
+        await answer('I look at the roof of the shed first. It is wet.');
+        expect(reads()).toBe(5);
+        await answer('I look at the roof of the shed first. It is wet. Bye.');
+        expect(events.splice(0)).toEqual([
+          'I look at the roof of the shed first. It', 'I look at the roof of the shed first. It is wet.', 'commentary The forecast is in.',
+          'I look at the roof of the shed first. It is wet. Bye.', 'call-2 start',
+        ]);
+
+        // A history that cannot be read, or the end of the reply, sets free what waits.
+        delta(socket, 49, ' One.');
+        agent(50, 'tool', { phase: 'start', toolCallId: 'call-3', name: 'exec', args: {} });
+        expect(events).toEqual([]);
+        await pass(5_000);
+        expect(events.splice(0)).toEqual(['call-3 start']);
+        delta(socket, 51, ' Two.');
+        agent(52, 'tool', { phase: 'start', toolCallId: 'call-4', name: 'exec', args: {} });
+        end(53, 'Whole');
+        const asked = reads();
+        await answer('Too late');
+        await pass(10_000);
+        expect(events).toEqual(['call-4 start', 'final']);
+        expect(reads()).toBe(asked);
+        client.disconnect();
+      });
+
+      it('does not close the gap a lost frame leaves, and leaves an ended or another run alone', async () => {
+        const { client, socket, delta, events, reads, pass, answer, end } = await joined();
+        delta(socket, 1, 'The', 'The');
+        delta(socket, 3, ' dry');
+        expect(events).toEqual(['The']);
+        await answer('Something else', 'run-2');
+        await pass(3_000);
+        delta(socket, 4, '.');
+        expect(reads()).toBe(2);
+        end(5, 'The roof is dry.');
+        await answer('The roof is dry.');
+        await pass(10_000);
+        expect(events).toEqual(['The', 'final']);
+        expect(reads()).toBe(2);
+        client.disconnect();
+      });
+    });
+  });
+
   it('keeps relay.ready additive, negotiates Bridge capabilities within the legacy Gateway schema, and acknowledges only capable ticks', async () => {
     const { client, identity, sockets } = harness();
     client.setConnectRequestMeta({ capabilities: ['bridge.capabilities.v2'] });

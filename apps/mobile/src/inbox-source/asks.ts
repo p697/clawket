@@ -1,4 +1,4 @@
-import type { SessionUpdate } from '@clawket/agent-protocol';
+import type { AgentQuestion, SessionUpdate } from '@clawket/agent-protocol';
 import type { Ask } from '@clawket/inbox';
 
 import { agentIdFromSessionKey } from '../chat/agentActivity';
@@ -20,12 +20,17 @@ type Where = string | typeof ALL;
 export interface PendingAsk {
   ask: Ask;
   of: 'question' | 'exec' | 'plugin';
+  /** A question with fields of its own. Any other takes one value. */
+  form?: boolean;
   /** As the backend names it. Absent: the Agent's standing conversation. */
   session?: string;
   /** Whose request it is, when the backend names no conversation. */
   agentId?: string;
 }
 type Entry = PendingAsk & { heard: number };
+
+const pendingOf = (question: AgentQuestion): PendingAsk => (
+  { ask: askOfQuestion(question), of: 'question', form: question.kind === 'form' });
 
 const entryKey = (of: PendingAsk['of'], id: string): string => (of === 'question' ? 'question ' : 'approval ') + id;
 
@@ -109,6 +114,18 @@ export class Asks {
     return byRow;
   }
 
+  /** One that still waits in the conversation that shows it. */
+  pending(session: string, id: string): PendingAsk | undefined {
+    const { group, now } = this.deps;
+    return [...this.entries.values()].find((entry) => (
+      entry.ask.id === id && !requestExpired(entry.ask.until, now()) && ownerOf(entry, group()) === session));
+  }
+
+  /** The Agent took an answer. Its own word for that may come later. */
+  answered({ ask, of }: PendingAsk): void {
+    this.settle(entryKey(of, ask.id));
+  }
+
   /** Reads a list again when the state of a conversation says that something was asked or answered elsewhere. */
   follow(): void {
     const first = this.attention.size === 0;
@@ -126,7 +143,7 @@ export class Asks {
   observe(update: SessionUpdate): boolean {
     switch (update.type) {
       case 'question_requested':
-        this.add({ ask: askOfQuestion(update.question), of: 'question', session: update.sessionKey });
+        this.add({ ...pendingOf(update.question), session: update.sessionKey });
         return true;
       case 'approval_requested': {
         const { agentId, approval, sessionKey } = update;
@@ -184,7 +201,7 @@ export class Asks {
       const [where] = this.wanted;
       this.wanted.delete(where!);
       await this.readList(generation, where!, 'question', questions, ({ question, sessionKey }) => (
-        { ask: askOfQuestion(question), of: 'question', session: sessionKey || undefined }));
+        { ...pendingOf(question), session: sessionKey || undefined }));
       await this.readList(generation, where!, 'approval', approvals, ({ approval, sessionKey }) => (
         { ask: askOfApproval(approval), of: approval.kind, session: sessionKey || undefined }));
     }

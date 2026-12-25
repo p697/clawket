@@ -1,4 +1,4 @@
-import { isSilentReplyText, type Text } from '@clawket/inbox';
+import { isSilentReplyText, type Say, type Text } from '@clawket/inbox';
 
 import type { CachedReply } from '../services/chat-cache';
 import type { Verdict } from './items';
@@ -43,6 +43,11 @@ export class Outcomes {
     this.saidAt.set(session, at);
     if (failure !== undefined) this.failed.set(session, { until: at + SETTLES_WITHIN, state: 'stuck', line: failure });
     else this.weigh(session, reply, at + SETTLES_WITHIN);
+  }
+
+  /** A message that waited could not go. Nobody may be looking at its conversation. */
+  unsent(session: string, at: number, why: Say): void {
+    this.failed.set(session, { until: at + SETTLES_WITHIN, state: 'stuck', line: { say: 'stop.queueFailed', with: { why } } });
   }
 
   private weigh(session: string, reply: string | undefined, until: number): void {

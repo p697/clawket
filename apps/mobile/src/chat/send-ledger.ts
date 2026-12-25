@@ -31,16 +31,24 @@ export function withdrawSend(scopeKey: string | null, nonce: string): void {
   change(scopeKey, nonce, () => undefined);
 }
 
-export function settleSend(scopeKey: string | null, nonce: string, to: NonNullable<SendRecord['to']>): void {
+/** `message` is for one that was settled before and may not have arrived after all: its record has no text any more. */
+export function settleSend(
+  scopeKey: string | null, nonce: string, to: NonNullable<SendRecord['to']>, message?: QueuedMessage,
+): void {
   change(scopeKey, nonce, record => record && {
     session: record.session, state: 'done', to, at: Date.now(),
-    ...(to === 'unsure' ? { message: record.message } : {}),
+    ...(to === 'unsure' ? { message: message ?? record.message } : {}),
   });
 }
 
 /** The user took back a waiting message, or let go of one that may not have arrived. */
 export function closeSend(scopeKey: string | null, nonce: string): void {
   change(scopeKey, nonce, (_, session) => ({ session, state: 'closed', at: Date.now() }));
+}
+
+/** What became of a message of this connection, whichever conversation it was for. */
+export function sendRecord(connectionId: string, nonce: string): SendRecord | undefined {
+  return getSendFiles().of(connectionId).sends.get(nonce);
 }
 
 /** Whatever became of it. A message that waits is not known here. */
