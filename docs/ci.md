@@ -2,9 +2,44 @@
 
 `.github/workflows/required-checks.yml` runs on pull requests and pushes to `main`. New PR pushes cancel obsolete runs; every main push completes. Keep all four protected check names: the aggregate gate, Windows Bridge/Relay compatibility, macOS Bridge/Relay compatibility, and the Git-history secret scan.
 
-The aggregate gate requires typecheck, three in-band Mobile test shards, the remaining self-contained tests/static checks, and v1 replay. Dependency advisory review runs independently below. The desktop selector fails closed and runs both platforms for desktop-affecting PRs and every main push. A shared OS matrix uses `fail-fast: false` so a Windows failure cannot hide the macOS result. Mobile/docs-only decisions still expand both protected OS labels on lightweight Ubuntu runners and skip the desktop steps. Do not skip the matrix job itself: GitHub otherwise emits an unresolved `${{ matrix.os }}` check name, leaving both protected checks missing even when all actual tests are green. Failed selectors or missing matrix output fall back to the full Windows/macOS suites. Malformed decisions run both platforms; malformed serialized JSON blocks the workflow rather than silently skipping verification. Typechecks, tests, coverage thresholds, v1 replay and secret scanning remain required.
+The aggregate gate requires typecheck, three in-band Mobile test shards, the remaining self-contained tests/static checks, and v1 replay. Dependency advisory review runs independently below. The desktop selector fails closed and runs both platforms for desktop-affecting PRs and every main push. A shared OS matrix uses `fail-fast: false` so a Windows failure cannot hide the macOS result. `packages/ui/` is the one workspace package the selector leaves out: it holds the client page, and every wording or style change would otherwise run both systems. Mobile/docs-only decisions still expand both protected OS labels on lightweight Ubuntu runners and skip the desktop steps. Do not skip the matrix job itself: GitHub otherwise emits an unresolved `${{ matrix.os }}` check name, leaving both protected checks missing even when all actual tests are green. Failed selectors or missing matrix output fall back to the full Windows/macOS suites. Malformed decisions run both platforms; malformed serialized JSON blocks the workflow rather than silently skipping verification. Typechecks, tests, coverage thresholds, v1 replay and secret scanning remain required.
 
 Desktop and Web share the existing typecheck and remaining-tests jobs. The latter runs the Desktop Vitest suite and builds the renderer, main process and embedded host without starting Electron or contacting an Agent.
+
+## Import boundaries
+
+`npm run check:boundaries` (part of `check:static`) holds every workspace to one table of allowed imports, `BOUNDARIES` in `scripts/ci/import-boundaries.mjs`, the enforced form of the Parts table in `docs/4.0/unified-architecture.md`. Change both in the same pull request. It reads the imports of every source file git knows, tests included, and prints the number of files, workspaces and crossing imports. The Swift folders are outside it. It fails on a workspace without a row, a row without source files, a file that does not parse, and an exception nothing uses. It cannot see paths a build script passes as strings, such as the bundler entry points in `apps/desktop/build.mjs`.
+
+## Adding a workspace
+
+A script or job that names an absent package either fails or passes on nothing, so the pull request that creates a package also adds its checks. Until then its row in the import table is marked `planned`; once the folder exists, its rules apply and the check fails until the mark is removed.
+
+For every package:
+
+1. Remove `planned` from its row.
+2. Add `<name>:typecheck` and `<name>:test` to the root scripts. Append the first to `typecheck`, the second to `test` and `test:required:rest`. Vitest uses at most two workers. A suite without tests must fail, so do not pass `--passWithNoTests`.
+3. Compare the total time of the run with the one before. The baseline of [main run 51527462896](https://github.com/p697/clawket/actions/runs/51527462896) is 9:45, and the desktop matrix should stay the slowest part.
+
+| Workspace | Also in the pull request that creates it |
+|---|---|
+| `packages/inbox` | Nothing more. The desktop selector already covers it. |
+| `packages/link` | Exact-value, path-bound entries in `.gitleaks.toml` for its published test keys and vectors. The scan reads all history, so deleting a value committed by mistake does not clear it. |
+| `packages/engine` | Its typecheck goes after `bridge:typecheck`, which builds Bridge Core and Runtime. The `desktop` matrix job gains steps for the engine and link tests. Once the CLI ships the engine, the same job packs the CLI and starts it on Windows and macOS; a separate job would not be required for merging. |
+| `packages/ui` | The `client` job below. Its wording, safety and CSS direction checks join `check:static`. |
+| `apps/link-worker` | Root scripts for local development, a dry run, Preview deploy and Production deploy. Both deploy scripts go through `scripts/relay/run-wrangler.mjs`, which runs `test:compat` first. Add the folder to `DESKTOP_PREFIXES` in `scripts/ci/desktop-changes.mjs` once the replay starts this Worker. |
+
+### The client job
+
+The pull request that creates `packages/ui` adds the `client` job on Ubuntu, with `timeout-minutes: 15`:
+
+1. Build `packages/ui`.
+2. Build the phone bundle and run its check.
+3. Run the browser checks under `xvfb` in the Electron that `apps/desktop` already installs.
+4. Pack the CLI and start its engine on Node 20.3.0 and 22.
+
+Steps 2 and 4 follow with the pull requests that create the phone bundle and the packaged engine. On failure, upload screenshots of the bundled scripted scenes only.
+
+The aggregate gate then requires five jobs. Its `needs` list, the count in its script and the printed scope change together, with a test that four and six results both fail. The four protected check names stay.
 
 ## Independent dependency security review
 
