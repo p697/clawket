@@ -84,6 +84,20 @@ describe('the runs of a Gateway', () => {
     expect(JSON.stringify(started.events)).not.toContain('private');
   });
 
+  it('can be over before the Gateway has answered', async () => {
+    const started = await startClaw((fake) => {
+      fake.row(KEY);
+      fake.on['chat.send'] = async () => {
+        fake.ends(NONCE);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { runId: NONCE, status: 'started' };
+      };
+    });
+    expect(await started.claw.send(KEY, WORDS)).toEqual({ runId: NONCE });
+    // The hub knows that this one is over, and does not wait for it.
+    expect(told(started)).toEqual([`${NONCE} ends with end_turn`]);
+  });
+
   it('stay silent where the Agent said that it has nothing to say', async () => {
     const started = await startClaw((fake) => void fake.row(KEY));
     await started.claw.send(KEY, WORDS);

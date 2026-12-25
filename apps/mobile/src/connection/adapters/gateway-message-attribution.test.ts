@@ -83,7 +83,7 @@ it('restores old channel caches without claiming unknown participants are self',
   expect(isIncomingParticipant(unknown)).toBe(true);
   expect(unknown.attribution.sender).toBeUndefined();
   expect(restoreCachedAttribution({ id: 'usr_123', role: 'user' }, key).sentLocally).toBe(true);
-  expect(normalizeMessageAttribution({ channel: 'slack', sender: { id: 'U\u0000A' } }).sender).toBeUndefined();
+  expect(normalizeMessageAttribution({ channel: 'slack', sender: { id: 'U\u0000A' } })?.sender).toBeUndefined();
   expect(sessionChannelAttribution('agent:main:linear:12345678-1234-1234-1234-123456789012')?.channel).toBe('linear');
   expect(publicAvatarUrl('https://cdn.example.com/avatar?%74oken=secret')).toBeUndefined();
 });
