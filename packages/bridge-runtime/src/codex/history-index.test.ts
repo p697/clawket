@@ -4,12 +4,13 @@ import Module from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import * as zlib from 'node:zlib';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 /** Nothing writes in most of these tests, so the second look need not wait. */
 const writer = vi.hoisted(() => ({ active: false }));
 vi.mock('node:timers/promises', async importOriginal => { const real = await importOriginal<typeof import('node:timers/promises')>(); return { ...real, setTimeout: (ms: number) => real.setTimeout(writer.active ? ms : 0) }; });
-import { indexedHistory } from './history-index.js';
+import { indexedHistory, provenComplete, type IndexedHistory } from './history-index.js';
 
 /**
  * Files and index in the shape Codex 0.177.4 and 0.180.0-alpha.5.1 left them in `history-index.integration.test.ts`:
@@ -47,7 +48,11 @@ function build(whileRunning = true, change: (db: DatabaseSync) => void = () => {
 }
 const covered = (id: string, bytes?: number) => bytes === undefined ? running!.prepare('DELETE FROM thread_history_projection_state WHERE thread_id = ?').run(id)
   : running!.prepare('UPDATE thread_history_projection_state SET next_rollout_byte_offset = ? WHERE thread_id = ?').run(bytes, id);
-const proof = (threadId: string) => indexedHistory({ id: threadId, path: paths[threadId]! }, { CODEX_HOME: home });
+/** `short`: the newest file lacks something, `gap`: an earlier one does. `one file`: nothing about the index, but that no other file belongs to it. */
+const said: Array<[string, IndexedHistory]> = [['complete', { newest: true, earlier: true }], ['short', { newest: false, earlier: true }], ['gap', { newest: true, earlier: false }],
+  ['short and a gap', { newest: false, earlier: false }], ['one file', { earlier: true }], ['unknown', {}]];
+const proof = async (threadId: string) => { const found = await indexedHistory({ id: threadId, path: paths[threadId]! }, { CODEX_HOME: home });
+  const word = said.find(([, meaning]) => isDeepStrictEqual(meaning, found))?.[0]; expect(provenComplete(found)).toBe(word === 'complete'); return word; };
 const pack = (path: string) => { writeFileSync(`${path}.zst`, zstd(readFileSync(path))); rmSync(path); };
 
 beforeEach(() => {
@@ -106,12 +111,14 @@ it.each([['plain', false], ['packed', true]])('asks for every file of a split co
   // What was taken back need not be indexed, but everything before it.
   for (const part of [first, second]) {
     covered(part.id, part.size - 100); expect(await proof(id)).toBe('complete');
-    covered(part.id, part.size - 101); expect(await proof(id)).toBe('short');
-    covered(part.id); expect(await proof(id)).toBe('short');
+    covered(part.id, part.size - 101); expect(await proof(id)).toBe('gap');
+    covered(part.id); expect(await proof(id)).toBe('gap');
     running!.prepare('INSERT INTO thread_history_projection_state VALUES (?, ?, 4)').run(part.id, part.size); expect(await proof(id)).toBe('complete');
   }
-  covered(newest.id, newest.size - 1); expect(await proof(id)).toBe('short');
-  covered(newest.id, newest.size); rmSync(packed ? `${first.path}.zst` : first.path); expect(await proof(id)).toBe('unknown');
+  covered(newest.id, newest.size - 1); expect(await proof(id)).toBe('short'); covered(second.id); expect(await proof(id)).toBe('short and a gap');
+  // An index nobody can read: other files belong to it, so that nothing can be said about any of them.
+  build(true, db => db.exec('ALTER TABLE thread_history_projection_state ADD COLUMN revision INTEGER')); expect(await proof(id)).toBe('unknown');
+  build(); expect(await proof(id)).toBe('complete'); rmSync(packed ? `${first.path}.zst` : first.path); expect(await proof(id)).toBe('unknown');
 });
 
 it('asks for the conversation a branch was made from, wherever that lies and went on', async () => {
@@ -122,7 +129,7 @@ it('asks for the conversation a branch was made from, wherever that lies and wen
   file(far, { from: again, continues: { file: later, bytes: 60 } }); build();
   for (const id of [branch, again, far]) expect(await proof(id)).toBe('complete');
   covered(second.id); expect(await proof(far)).toBe('complete');
-  covered(first.id, 49); for (const id of [branch, far]) expect(await proof(id)).toBe('short');
+  covered(first.id, 49); for (const id of [branch, far]) expect(await proof(id)).toBe('gap');
   // Made while the computer was in another time zone.
   covered(first.id, first.size); const elsewhere = join(home, 'sessions/2026/12/02'); mkdirSync(elsewhere, { recursive: true }); renameSync(later.path, join(elsewhere, later.path.split('/').at(-1)!));
   expect(await proof(far)).toBe('complete');
@@ -131,7 +138,8 @@ it('asks for the conversation a branch was made from, wherever that lies and wen
 
 it('says nothing about whatever it cannot read for certain', async () => {
   const id = made(24), { path, size } = file(id), text = readFileSync(path), outside = join(home, 'other', path.split('/').at(-1)!);
-  const cases: Record<string, () => void> = {
+  // The file itself still says that it is the whole conversation, unless that cannot be read either.
+  const cases: Record<'one file' | 'unknown', Record<string, () => void>> = { 'one file': {
     'no index': () => { running!.close(); running = undefined; rmSync(index); },
     'a log without its shared memory': () => { build(false); writeFileSync(`${index}-wal`, ''); },
     'an index another process keeps to itself': () => { build(true, db => db.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT')); rmSync(`${index}-shm`, { force: true }); },
@@ -140,27 +148,30 @@ it('says nothing about whatever it cannot read for certain', async () => {
     'a damaged index': () => { build(false); writeFileSync(index, 'not a database'); },
     'an index ahead of the file': () => covered(id, size + 1),
     'an older kind of conversation': () => { file(id, { mode: 'legacy' }); },
+    'a file with a second name': () => linkSync(path, join(home, 'second')),
+    'a Node.js without SQLite': () => {
+      const load = (Module as any)._load;
+      vi.spyOn(Module as any, '_load').mockImplementation((...args: any[]) => { if (args[0] === 'node:sqlite') throw new Error('No such built-in module'); return load(...args); });
+    },
+  }, unknown: {
+    'a kind of conversation nobody knows': () => { file(id, { mode: 'other' }); },
     'a first record of another conversation': () => writeFileSync(path, text.toString().replace(id, made())),
     'no first record': () => writeFileSync(path, 'x'.repeat(size)),
     'a conversation without a file': () => rmSync(path),
     'a path that is not of this conversation': () => { paths[id] = file(made(24)).path; },
     'a file linked from elsewhere': () => { renameSync(path, join(home, 'elsewhere')); symlinkSync(join(home, 'elsewhere'), path); },
-    'a file with a second name': () => linkSync(path, join(home, 'second')),
     'a file outside the conversation folders': () => { mkdirSync(join(home, 'other')); renameSync(path, outside); paths[id] = outside; },
     'files that continue each other': () => { const part = made(24), other = { id: part, path: '', size }; file(id, { continues: { file: other, bytes: 1 } });
       file(id, { part, continues: { file: { id, path, size }, bytes: 1 } }); },
-    'a Node.js without SQLite': () => {
-      const load = (Module as any)._load;
-      vi.spyOn(Module as any, '_load').mockImplementation((...args: any[]) => { if (args[0] === 'node:sqlite') throw new Error('No such built-in module'); return load(...args); });
-    },
-  };
-  for (const [name, arrange] of Object.entries(cases)) {
+  } };
+  let checked = 0;
+  for (const [expected, group] of Object.entries(cases)) for (const [name, arrange] of Object.entries(group)) {
     rmSync(join(home, 'sessions'), { recursive: true }); mkdirSync(join(home, 'sessions/2026/12/25'), { recursive: true });
     writeFileSync(path, text); paths[id] = path; states.set(id, size); build();
     expect(await proof(id), `before: ${name}`).toBe('complete');
-    arrange(); expect(await proof(id), name).toBe('unknown');
+    arrange(); expect(await proof(id), name).toBe(expected); checked++;
     vi.restoreAllMocks();
   }
-  console.log(`[codex index] ${Object.keys(cases).length} unreadable states, nothing claimed about any`);
+  console.log(`[codex index] ${checked} unreadable states, none called complete`);
   expect(existsSync(home)).toBe(true);
 });

@@ -7,8 +7,14 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as pause } from 'node:timers/promises';
 import { codexHome, rolloutBytes, rolloutHead } from './resume-settings.js';
 
-/** `short`: something written to the conversation is certainly missing from the index. `unknown`: nothing can be said. */
-export type IndexedHistory = 'complete' | 'short' | 'unknown';
+/** What native can show of a conversation without loading it. A property that is missing: nothing can be said about it. */
+export interface IndexedHistory {
+  /** The newest file is covered to its last byte. Loading the conversation completes it. */
+  newest?: boolean;
+  /** Each earlier file is covered as far as it is used, or there is none. Loading never completes those. */
+  earlier?: boolean;
+}
+export const provenComplete = ({ newest, earlier }: IndexedHistory): boolean => newest === true && earlier === true;
 type Thread = { id: string; path: string };
 /** One file of a conversation, by its name in the index, and how much of it the conversation uses when a later file continues it. */
 type Part = { id: string; end?: number };
@@ -28,35 +34,36 @@ const loadNodeBuiltin = createRequire(import.meta.url);
  * conversation, and then only its newest file is indexed. So every file has to be covered: the newest to its last byte,
  * and each earlier one (its own before a revert, or the one it was branched from) as far as the next file uses it.
  *
- * Only coverage is read here. What the conversation says always comes from native. `path` is the newest file, which
+ * Only coverage is read here, and the first record of each file. What the conversation says always comes from native. `path` is the newest file, which
  * changes when the conversation is reverted: ask native for it just before.
  */
 export async function indexedHistory(thread: Thread, env?: NodeJS.ProcessEnv): Promise<IndexedHistory> {
+  const head = fileNames(thread.path).owner === thread.id ? await rolloutHead(thread, env).catch(() => undefined) : undefined;
+  if (head?.id !== thread.id) return {};
+  // A file that continues no other one is the whole conversation, also when the index cannot be read or does not exist.
+  const alone: IndexedHistory = head.history_base == null && [undefined, 'legacy', 'paginated'].includes(head.history_mode) ? { earlier: true } : {};
   try {
-    const parts = await conversationParts(thread, env);
-    if (!parts) return 'unknown';
+    const parts = await conversationParts(thread, head, env);
+    if (!parts) return alone;
     const first = await compare(thread, parts, env);
-    if (first !== 'short') return first;
-    await pause(WRITE_MS);
-    return await compare(thread, parts, env);
-  } catch { return 'unknown'; }
+    if (first && !provenComplete(first)) { await pause(WRITE_MS); return await compare(thread, parts, env) ?? alone; }
+    return first ?? alone;
+  } catch { return alone; }
 }
 
-async function compare(thread: Thread, [newest, ...earlier]: Part[], env?: NodeJS.ProcessEnv): Promise<IndexedHistory> {
+async function compare(thread: Thread, [newest, ...earlier]: Part[], env?: NodeJS.ProcessEnv): Promise<IndexedHistory | undefined> {
   const covered = await coverage([newest, ...earlier].map(part => part.id), env);
   // Measured last: whatever was written since the index was read makes the file longer than what the index covers.
   const size = await rolloutBytes(thread, env);
-  if (!covered || size === undefined || covered.get(newest.id)! > size) return 'unknown';
-  return covered.get(newest.id) === size && earlier.every(part => covered.get(part.id)! >= part.end!) ? 'complete' : 'short';
+  if (!covered || size === undefined || covered.get(newest.id)! > size) return undefined;
+  return { newest: covered.get(newest.id) === size, earlier: earlier.every(part => covered.get(part.id)! >= part.end!) };
 }
 
-/** The files a conversation consists of, newest first. */
-async function conversationParts(thread: Thread, env?: NodeJS.ProcessEnv): Promise<Part[] | undefined> {
+/** The files a conversation consists of, newest first. `head` is the first record of the newest. */
+async function conversationParts(thread: Thread, head: any, env?: NodeJS.ProcessEnv): Promise<Part[] | undefined> {
   const parts: Part[] = [];
   let file = { path: thread.path, ...fileNames(thread.path) }, end: number | undefined;
-  if (file.owner !== thread.id) return undefined;
   while (parts.length < MAX_PARTS) {
-    const head = await rolloutHead({ id: file.owner!, path: file.path }, env);
     // Native reads older conversations, which have no such index, another way.
     if (head?.id !== file.owner || head.history_mode !== 'paginated') return undefined;
     parts.push({ id: file.id!, end });
@@ -66,6 +73,7 @@ async function conversationParts(thread: Thread, env?: NodeJS.ProcessEnv): Promi
     const path = await findFile(base.thread_id, dirname(file.path), env);
     if (!path) return undefined;
     file = { path, ...fileNames(path) }; end = base.end_byte_offset;
+    head = await rolloutHead({ id: file.owner!, path }, env);
   }
   return undefined;
 }

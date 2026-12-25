@@ -23,7 +23,7 @@ import { acquireCodexOwnerLock } from './owner-lock.js';
 import { CodexThreadOwners } from './thread-owners.js';
 import { codexMessages, codexGeneratedImage, codexTool, codexTurnFailure, codexReplyTimestamp, codexFinalReplyId, codexItemClock, codexItemTimestamp,
   codexToolTiming, codexDesktopItemClock, mergeCodexLiveItems, type CodexItemClock } from './history.js';
-import { indexedHistory, type IndexedHistory } from './history-index.js';
+import { indexedHistory, provenComplete, type IndexedHistory } from './history-index.js';
 import { loadDesktopHistory } from './desktop-history.js';
 import { nativeResumeSpeed, rolloutStamp } from './resume-settings.js';
 import { desktopTurns, desktopState } from './desktop-state.js';
@@ -52,6 +52,9 @@ type Run = { desktop?: boolean;
   observed?: boolean;
   /** Desktop: start clock of the first paragraph after the latest tool. */
   textClock?: number };
+/** Times and states of the turns, newest first, as far as `cursor`. */
+type TurnMetadata = { turns: Map<string, any>; cursor?: string; complete: boolean };
+const noTurnMetadata = (): TurnMetadata => ({ turns: new Map(), complete: false });
 type Consent = { desktop?: boolean; wireId: string | number; entry: Entry; turnId: string; approval: Extract<ApprovalRequest, { kind: 'exec' }>; permissions?: object };
 type QuestionGroup = { desktop?: boolean; wireId: string | number; entry: Entry; turnId: string; pending: Map<string, { question: AgentQuestion; nativeId: string }>; answers: Record<string, { answers: string[] }> };
 type PendingElicitation = { wireId: string | number; entry: Entry; accept: object };
@@ -100,6 +103,11 @@ const HELD_RECHECK_MS = 30_000, HELD_PROBE_REUSE_MS = 2_000;
  * after this long; a quit request waits this long for the conversation to be let go.
  */
 const HOLDER_APP_REUSE_MS = 15_000, HOLDER_QUIT_WAIT_MS = 20_000;
+/**
+ * A history known to be short waits this long for the load that completes it, then goes out and is corrected later.
+ * A 200 MB conversation without any index took 2.4 seconds; released phones give up on a history after 20.
+ */
+const HISTORY_LOAD_WAIT_MS = 5_000;
 type ExternalWatch = { entry: Entry; expires: number; turnId?: string; held?: boolean; probedAt: number; signature?: string; changedAt: number };
 const UNCONFIRMED_PERMISSIONS = 'Codex did not restore the conversation permissions. Select and confirm permissions before sending.';
 const permissionSettings = (settings: NativeSettings) => ({ approvalPolicy: settings.approvalPolicy,
@@ -144,7 +152,7 @@ export class CodexService extends EventEmitter {
   private settingsWaiters = new Map<string, { patch: Record<string, unknown>; resolve: (s: NativeSettings) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   private desktopHistory = new Map<string, { thread: any; cursor: string | null; complete: boolean }>();
   private desktopHistoryVersions = new WeakMap<Entry, object>();
-  private historyMetadata = new Map<string, { turns: Map<string, any>; cursor?: string; complete: boolean }>();
+  private historyMetadata = new Map<string, TurnMetadata>();
   private recovery?: Promise<void>;
   private nextRecoveryAt = 0;
   private recoveryFailures = 0;
@@ -1604,17 +1612,17 @@ export class CodexService extends EventEmitter {
     return { ok: true, scope: 'session', permissions, fastMode, thinkingLevel: effective?.effort ?? undefined, currentModel: r?.model ?? '', currentProvider: r?.provider ?? '', currentBaseUrl: '', models,
       ...(r?.permissionsUnconfirmed ? { note: 'Codex did not restore the conversation permissions. Select and confirm permissions before sending.' } : {}) };
   }
-  private async historyTurnMetadata(threadId: string, wanted: string[], head: boolean): Promise<Map<string, any>> {
-    let cached = this.historyMetadata.get(threadId);
-    if (head || !cached) {
-      cached = { turns: new Map(), complete: false };
-      if (this.historyMetadata.size >= 8) this.historyMetadata.delete(this.historyMetadata.keys().next().value!);
-      this.historyMetadata.set(threadId, cached);
-    }
+  private keepTurnMetadata(threadId: string, metadata = noTurnMetadata()): TurnMetadata {
+    this.historyMetadata.delete(threadId);
+    if (this.historyMetadata.size >= 8) this.historyMetadata.delete(this.historyMetadata.keys().next().value!);
+    this.historyMetadata.set(threadId, metadata);
+    return metadata;
+  }
+  private async historyTurnMetadata(threadId: string, wanted: string[], cached: TurnMetadata): Promise<Map<string, any>> {
     // Item pages may contain old turns. Walk metadata only, retaining cursors so
     // scrolling does not repeatedly parse recent transcripts or lose old dates.
     const cursors = new Set<string>();
-    for (let page = 0; page < 20 && !cached.complete && wanted.some(id => !cached!.turns.has(id)); page++) {
+    for (let page = 0; page < 20 && !cached.complete && wanted.some(id => !cached.turns.has(id)); page++) {
       const result = await this.rpc.request('thread/turns/list', { threadId, limit: 100, itemsView: 'notLoaded', sortDirection: 'desc', ...(cached.cursor ? { cursor: cached.cursor } : {}) });
       if (!Array.isArray(result.data)) throw new Error('Invalid native turn metadata');
       for (const turn of result.data) if (typeof turn.id === 'string') {
@@ -1635,9 +1643,10 @@ export class CodexService extends EventEmitter {
     if (owned && (!owned.threadId || !owned.activity)) return { key: owned.id, messages: [], hasActiveRun: false };
     const threadId = owned?.threadId ?? native.id;
     if (owned && !this.loaded.has(owned.id)) { this.desktop?.follow(threadId); const snapshot = this.desktop?.snapshots.get(threadId); if (snapshot?.fresh) this.desktopSnapshot(threadId, snapshot); }
-    const read = (epoch: number) => this.historyPage(String(key), cursor, threadId, owned, owned?.cwd ?? native?.cwd ?? this.project, epoch);
+    const read = (epoch: number, turns?: TurnMetadata) => this.historyPage(String(key), cursor, threadId, owned, owned?.cwd ?? native?.cwd ?? this.project,
+      { epoch, turns });
     if (!owned) return read(artifactEpoch);
-    if (cursor === undefined) return this.historyHead(owned, threadId, () => read(artifactEpoch), () => read(this.artifacts.epoch));
+    if (cursor === undefined) return this.historyHead(owned, threadId, () => read(artifactEpoch), turns => read(this.artifacts.epoch, turns));
     // A conversation seen held is checked before answering, so a recheck reads fresh ownership.
     const held = this.askWhoHolds(owned);
     if (this.heldElsewhere.has(owned.id)) await held;
@@ -1652,42 +1661,51 @@ export class CodexService extends EventEmitter {
   /** Whether native can show a conversation this process has not loaded completely, as it now lies on the disk. */
   private async indexed(threadId: string): Promise<IndexedHistory> {
     const path = await this.rpc.request('thread/read', { threadId, includeTurns: false }).then(result => result.thread?.path, () => undefined);
-    return typeof path === 'string' ? indexedHistory({ id: threadId, path }, this.options.env) : 'unknown';
+    return typeof path === 'string' ? indexedHistory({ id: threadId, path }, this.options.env) : {};
   }
   /**
    * The newest page of a conversation somebody opened. Asking who holds it loads it, and the page goes first when native
-   * provably has all of it already. Otherwise loading is also what completes it.
+   * provably has all of it already. Otherwise loading is also what completes it, except for what an earlier file lacks.
    */
-  private async historyHead(r: Entry, threadId: string, read: () => Promise<SessionHistory>, again: () => Promise<SessionHistory>): Promise<SessionHistory> {
+  private async historyHead(r: Entry, threadId: string, read: () => Promise<SessionHistory>, again: (turns: TurnMetadata) => Promise<SessionHistory>): Promise<SessionHistory> {
     if (this.options.heldProbe === 'beforeSend') return this.provenHistory(r, threadId, read);
     const due = this.heldCheckDue(r) || !!this.heldProbes.get(r.id)?.pending;
-    const proof = due && !this.heldElsewhere.has(r.id) ? await this.indexed(threadId) : undefined;
+    const proof = due && !this.heldElsewhere.has(r.id) ? await this.indexed(threadId) : {};
     let page: SessionHistory, asked: Promise<boolean | undefined> | undefined;
-    if (proof === 'complete') {
+    if (provenComplete(proof)) {
       // Asked before the page is handed out, so that a send which follows it finds the question already there.
       try { page = await read(); } finally { asked = this.askWhoHolds(r); }
     } else {
       asked = this.askWhoHolds(r);
-      // Native answers from a short index even while it is loading the conversation. One seen held is asked about first,
-      // so that a recheck reads fresh ownership.
-      if (asked && (proof === 'short' || this.heldElsewhere.has(r.id))) { await asked; return read(); }
+      // One seen held is asked about first, so that a recheck reads fresh ownership.
+      if (asked && this.heldElsewhere.has(r.id)) { await asked; return read(); }
+      // Native answers from a short index even while it is loading the conversation. An answer means that it has loaded it, or cannot.
+      if (asked && proof.newest === false && await this.within(asked, HISTORY_LOAD_WAIT_MS) !== undefined) return read();
       page = await read();
     }
     if (asked) void asked.then(() => this.correctHistory(r, threadId, page, again)).catch(() => {});
     return page;
   }
+  private async within<T>(answer: Promise<T>, ms: number): Promise<T | undefined> {
+    let timer: NodeJS.Timeout | undefined;
+    try { return await Promise.race([answer, new Promise<undefined>(resolve => { timer = setTimeout(resolve, ms, undefined); timer.unref?.(); })]); }
+    finally { clearTimeout(timer); }
+  }
   /** Loading a conversation may complete it. Whoever has it open is told when that changed the page they were given. */
-  private async correctHistory(r: Entry, threadId: string, shown: SessionHistory, read: () => Promise<SessionHistory>): Promise<void> {
+  private async correctHistory(r: Entry, threadId: string, shown: SessionHistory, read: (turns: TurnMetadata) => Promise<SessionHistory>): Promise<void> {
     // A run brings its own updates, and its end a new reading.
     const superseded = () => this.stopped || this.disconnected || !this.records.includes(r) || r.threadId !== threadId || this.runs.has(r.id);
-    let history: SessionHistory;
+    let history: SessionHistory, turns: TurnMetadata;
     do {
       await this.queues.get(r.id)?.catch(() => {});
       if (superseded()) return;
-      history = await read();
+      // Kept apart until it counts: whoever scrolls back meanwhile goes on from the metadata of the page shown.
+      turns = noTurnMetadata();
+      history = await read(turns);
       // Never between a send and the start of its run, where it would read as the end of the send.
     } while (this.queues.has(r.id));
     if (superseded() || isDeepStrictEqual([history.messages, history.nextCursor], [shown.messages, shown.nextCursor])) return;
+    this.keepTurnMetadata(threadId, turns);
     this.update({ type: 'history_reconciled', sessionKey: r.id, history });
   }
   /**
@@ -1695,20 +1713,21 @@ export class CodexService extends EventEmitter {
    * conversation and leaving it again is the mildest request that completes its index; reading it whole does not.
    */
   private async provenHistory(r: Entry, threadId: string, read: () => Promise<SessionHistory>): Promise<SessionHistory> {
-    if (this.loaded.has(r.id)) return read();
     let completed: boolean | undefined;
     if (this.heldElsewhere.has(r.id)) completed = await this.askWhoHolds(r) === false;
     else {
-      if (await this.indexed(threadId) !== 'complete') completed = await this.completeIndex(r);
+      if (!this.loaded.has(r.id) && (await this.indexed(threadId)).newest !== true) completed = await this.completeIndex(r);
       this.watchExternalRun(r);
     }
-    // Looked at again, because another process may have written, or started a new file, while the page was read.
-    let page = await read(), proof = await this.indexed(threadId);
-    if (proof !== 'complete' && completed === undefined) {
-      completed = await this.completeIndex(r);
-      page = await read(); proof = await this.indexed(threadId);
-    }
-    return proof === 'complete' || (proof === 'unknown' && completed) || this.loaded.has(r.id) ? page : { ...page, incomplete: true };
+    // Looked at after the page, because another process may have written, or started a new file, while it was read. What
+    // this process has loaded, it indexes itself.
+    const look = async () => {
+      const own = this.loaded.has(r.id), page = await read(), { newest, earlier } = await this.indexed(threadId);
+      return { page, newest: own || newest, earlier };
+    };
+    let seen = await look();
+    if (seen.newest !== true && completed === undefined) { completed = await this.completeIndex(r); seen = await look(); }
+    return (seen.newest ?? completed) && seen.earlier ? seen.page : { ...seen.page, incomplete: true };
   }
   /** Whether native has just indexed the whole newest file. It has not when another process holds the conversation. */
   private async completeIndex(r: Entry): Promise<boolean> {
@@ -1720,24 +1739,24 @@ export class CodexService extends EventEmitter {
   }
   /**
    * The newest page before anybody opens the conversation. It is answered only when native provably has all of it, by the
-   * process that is already running: nothing is imported, loaded, followed, asked or published, and its attachments stay
-   * out of the cache an open conversation uses.
+   * process that is already running: nothing is imported, loaded, followed, asked or published, and its attachments and
+   * turn metadata stay out of the caches open conversations use.
    */
   private async historyAhead(key: unknown, cursor: unknown): Promise<SessionHistory> {
     const owned = this.records.find(r => r.id === key), native = this.native.get(String(key));
     if (!owned && !native) throw new Error('Session unavailable; refresh the conversation list');
     if (owned && (!owned.threadId || !owned.activity)) return { key: owned.id, messages: [], hasActiveRun: false };
     const threadId = owned?.threadId ?? native.id;
-    const available = async () => !this.stopped && !this.disconnected && !(owned && (this.loaded.has(owned.id) || this.runs.has(owned.id)))
-      && await this.indexed(threadId) === 'complete';
+    // While a turn runs, its page is a matter of updates, which nobody follows here.
+    const available = async () => !this.stopped && !this.disconnected && !(owned && this.runs.has(owned.id)) && provenComplete(await this.indexed(threadId));
     if (cursor === undefined && await available()) {
       const page = await this.historyPage(String(key), undefined, threadId, owned, owned?.cwd ?? native?.cwd ?? this.project);
       if (await available()) return page;
     }
     throw new Error('This conversation cannot be read ahead now');
   }
-  /** Without an artifact epoch nothing about the page is kept for an open conversation. */
-  private async historyPage(key: string, cursor: unknown, threadId: string, owned: Entry | undefined, cwd: string, artifactEpoch?: number): Promise<SessionHistory> {
+  /** Without `kept` nothing about the page is kept for an open conversation, and with `turns` its metadata only there. */
+  private async historyPage(key: string, cursor: unknown, threadId: string, owned: Entry | undefined, cwd: string, kept?: { epoch: number; turns?: TurnMetadata }): Promise<SessionHistory> {
     let page: { kind?: 'items'; native?: string; end?: number } = {};
     if (cursor !== undefined) {
       if (typeof cursor !== 'string' || cursor.length > 4096) throw new Error('Invalid history cursor');
@@ -1759,7 +1778,8 @@ export class CodexService extends EventEmitter {
         catch (error) { if ((error as { code?: string }).code !== 'frame_too_large' || limit === 1) throw error; limit = Math.max(1, Math.floor(limit / 2)); }
       }
       if (!Array.isArray(result.data)) throw new Error('Invalid native item history');
-      const metadataByTurn = await this.historyTurnMetadata(threadId, [...new Set<string>(result.data.map((row: any) => row.turnId))], cursor === undefined);
+      const known = kept ? kept.turns ?? (cursor === undefined ? undefined : this.historyMetadata.get(threadId)) ?? this.keepTurnMetadata(threadId) : noTurnMetadata();
+      const metadataByTurn = await this.historyTurnMetadata(threadId, [...new Set<string>(result.data.map((row: any) => row.turnId))], known);
       const grouped = new Map<string, any>();
       for (const row of [...result.data].reverse()) {
         if (typeof row.turnId !== 'string' || !row.item || typeof row.item.id !== 'string') throw new Error('Invalid native history item');
@@ -1782,9 +1802,9 @@ export class CodexService extends EventEmitter {
     // An older item page may begin midway through the first turn. Its last
     // phase-less paragraph is not evidence of that turn's final reply.
     const unconfirmedLegacyTurnId = !legacyCursor && page.native ? result.data[0]?.turnId : undefined;
-    const artifacts = artifactEpoch === undefined ? new DeliveredArtifacts() : this.artifacts;
+    const artifacts = kept ? this.artifacts : new DeliveredArtifacts();
     let messages: SessionHistory['messages'];
-    try { messages = artifacts.project(key, codexMessages(turns, { unconfirmedLegacyTurnId }), [cwd], artifactEpoch, cursor); }
+    try { messages = artifacts.project(key, codexMessages(turns, { unconfirmedLegacyTurnId }), [cwd], kept?.epoch, cursor); }
     finally { if (artifacts !== this.artifacts) artifacts.clear(); }
     const end = page.end ?? messages.length;
     if (end > messages.length) throw new Error('History changed; refresh this conversation');

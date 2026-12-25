@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
+import Module from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import * as zlib from 'node:zlib';
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { DesktopIpc } from './desktop-ipc.js';
-import { indexedHistory } from './history-index.js';
+import { indexedHistory, provenComplete } from './history-index.js';
 import { CodexRpc } from './rpc.js';
 import { CodexService } from './service.js';
 
@@ -61,9 +62,14 @@ async function turn(rpc: CodexRpc, threadId: string, text: string): Promise<{ id
 const pathOf = async (rpc: CodexRpc, threadId: string) => (await rpc.request('thread/read', { threadId, includeTurns: false })).thread.path as string;
 /** What the user wrote, as native answers it without loading the conversation. */
 const asked = async (rpc: CodexRpc, threadId: string) => (await rpc.request('thread/items/list', { threadId, limit: 100, sortDirection: 'desc' })).data.map((row: any) => row.item).filter((item: any) => item.type === 'userMessage').map((item: any) => item.content[0].text).reverse();
-/** `complete` has to mean that native answers everything that was written, and `short` that it does not. */
-async function compare(label: string, rpc: CodexRpc, threadId: string, wanted: string[], expected: 'complete' | 'short'): Promise<void> {
-  const proof = await indexedHistory({ id: threadId, path: await pathOf(rpc, threadId) }, env as NodeJS.ProcessEnv), answer = await asked(rpc, threadId);
+/** `short`: the newest file lacks something, `gap`: only an earlier one does. */
+async function said(threadId: string, path: string): Promise<'complete' | 'short' | 'gap' | 'unknown'> {
+  const proof = await indexedHistory({ id: threadId, path }, env as NodeJS.ProcessEnv);
+  return provenComplete(proof) ? 'complete' : proof.newest === false ? 'short' : proof.newest && proof.earlier === false ? 'gap' : 'unknown';
+}
+/** `complete` has to mean that native answers everything that was written, and the others that it does not. */
+async function compare(label: string, rpc: CodexRpc, threadId: string, wanted: string[], expected: 'complete' | 'short' | 'gap'): Promise<void> {
+  const proof = await said(threadId, await pathOf(rpc, threadId)), answer = await asked(rpc, threadId);
   expect(proof, label).toBe(expected); if (expected === 'complete') expect(answer, label).toEqual(wanted); else expect(answer, label).not.toEqual(wanted);
   proofs++;
 }
@@ -72,7 +78,7 @@ async function open(threadId: string, heldProbe?: 'beforeSend') {
   const updates: any[] = []; service.on('update', update => updates.push(update));
   const request = (method: string, params: Record<string, unknown> = {}) => service.request({ type: 'req', id: randomUUID(), method, params }) as Promise<any>;
   await request('sessions.list');
-  return { updates, texts: (page: any) => page.messages.filter((message: any) => message.role === 'user').map((message: any) => message.text),
+  return { updates, request, texts: (page: any) => page.messages.filter((message: any) => message.role === 'user').map((message: any) => message.text),
     loaded: async () => (await (service as any).rpc.request('thread/loaded/list', {})).data as string[], stop: async () => { services.delete(service); await service.stop(); },
     history: (more: object = {}) => request('chat.history', { sessionKey: `native:${threadId}`, ...more }) };
 }
@@ -81,6 +87,11 @@ const indexFile = (suffix = '') => join(home, `thread_history_1.sqlite${suffix}`
 const unindex = (id?: string) => { if (id) { const db = new DatabaseSync(indexFile()); for (const table of ['thread_items', 'thread_turns', 'thread_history_projection_state']) db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(id); db.close(); }
   else for (const suffix of ['', '-wal', '-shm']) rmSync(indexFile(suffix), { force: true }); };
 const pack = (path: string) => { writeFileSync(`${path}.zst`, (zlib as unknown as { zstdCompressSync(data: Buffer): Buffer }).zstdCompressSync(readFileSync(path))); rmSync(path); };
+/** As on a Node.js that has none, or with an index in a layout nobody has compared. */
+async function withoutSqlite<T>(work: () => Promise<T>): Promise<T> {
+  const load = (Module as any)._load, spy = vi.spyOn(Module as any, '_load').mockImplementation((...args: any[]) => { if (args[0] === 'node:sqlite') throw new Error('No such built-in module'); return load(...args); });
+  try { return await work(); } finally { spy.mockRestore(); }
+}
 const folder = () => readdirSync(home).filter(name => name.startsWith('thread_history')).sort();
 
 it('says of a conversation another process is writing what native then answers', async () => {
@@ -106,9 +117,12 @@ it('says of a conversation another process is writing what native then answers',
   for (const name of readdirSync(join(home, 'sessions'), { recursive: true }) as string[]) if (name.endsWith('.jsonl')) pack(join(home, 'sessions', name));
   let rpc = app(); await compare('packed and split', rpc, id, ['One 你好', 'Two', 'Again'], 'complete'); await compare('packed branch', rpc, branch, [...texts, 'HANG', 'Branched'], 'complete');
   await stopAll(); unindex(id); rpc = app();
-  await compare('an earlier file without an index', rpc, id, ['One 你好', 'Two', 'Again'], 'short'); await compare('a branch of it', rpc, branch, [...texts, 'HANG', 'Branched'], 'short');
-  await stopAll(); const engine = await open(branch, 'beforeSend'), page = await engine.history();
-  expect(engine.texts(page)).toEqual(['Branched']); expect(page.incomplete).toBe(true);
+  await compare('an earlier file without an index', rpc, id, ['One 你好', 'Two', 'Again'], 'gap'); await compare('a branch of it', rpc, branch, [...texts, 'HANG', 'Branched'], 'gap');
+  await stopAll(); let engine = await open(branch, 'beforeSend'), page = await engine.history();
+  expect(engine.texts(page)).toEqual(['Branched']); expect(page.incomplete).toBe(true); expect(await engine.loaded()).toEqual([]);
+  // The same without a proof: it is loaded, which does not bring the earlier turns back either.
+  await engine.stop(); engine = await open(branch, 'beforeSend'); page = await withoutSqlite(() => engine.history());
+  expect(engine.texts(page)).toEqual(['Branched']); expect(page.incomplete).toBe(true); expect(await engine.loaded()).toEqual([branch]);
 }, 120_000);
 
 it('completes what a process without an index wrote, whoever opens it', async () => {
@@ -132,7 +146,7 @@ it('completes what a process without an index wrote, whoever opens it', async ()
   }
   await stopAll(); rmSync(`${path}.zst`, { force: true }); writeFileSync(path, text); unindex(); copyFileSync(join(home, 'earlier'), indexFile());
   rpc = app(); await rpc.request('thread/resume', { threadId: id, excludeTurns: true }); await compare('completed', rpc, id, texts, 'complete'); await stopAll();
-  appendFileSync(path, text.subarray(last, last + 40)); rpc = app(); expect(await indexedHistory({ id, path }, env as NodeJS.ProcessEnv)).toBe('short');
+  appendFileSync(path, text.subarray(last, last + 40)); rpc = app(); expect(await said(id, path)).toBe('short');
 }, 240_000);
 
 it('reads ahead without loading anything, and sees what another process writes while it is open', async () => {
@@ -148,3 +162,22 @@ it('reads ahead without loading anything, and sees what another process writes w
   await expect.poll(() => phone.updates.filter(update => update.type === 'session_info_update').at(-1)?.session.continuationBlockedReason, { timeout: 10_000 }).toBe('in_use');
   expect(basename(await pathOf(other, id))).toContain(id);
 }, 120_000);
+
+it('says of a conversation this process writes itself what it then answers', async () => {
+  const engine = await open('', 'beforeSend'), ended = () => engine.updates.filter(update => update.type === 'run_finished').length;
+  const { key } = await engine.request('sessions.create', { title: 'New' }), history = (more: object = {}) => engine.request('chat.history', { sessionKey: key, ...more });
+  const send = (text: string) => engine.request('chat.send', { sessionKey: key, text, idempotencyKey: randomUUID() });
+  await send('HANG'); await expect.poll(() => hanging.length, { timeout: 10_000 }).toBeGreaterThan(0);
+  let page = await history(); expect(engine.texts(page)).toEqual(['HANG']); expect(page).not.toHaveProperty('incomplete');
+  await expect(history({ quiet: true })).rejects.toThrow('cannot be read ahead now');
+  hanging.splice(0).forEach(answer => answer()); await expect.poll(ended, { timeout: 10_000 }).toBe(1);
+  await send('One'); await expect.poll(ended, { timeout: 10_000 }).toBe(2);
+  // Still loaded, and nothing runs: it can be read ahead.
+  page = await history(); expect(engine.texts(page)).toEqual(['HANG', 'One']); expect(page).not.toHaveProperty('incomplete');
+  expect(await engine.loaded()).toHaveLength(1); expect(await history({ quiet: true })).toEqual(page);
+  // Its only file is the whole conversation, whatever the index says.
+  await withoutSqlite(async () => { page = await history(); expect(engine.texts(page)).toEqual(['HANG', 'One']); expect(page).not.toHaveProperty('incomplete'); });
+  // A branch starts with its source, in a file of its own.
+  const branch = await engine.request('sessions.create', { fromSession: key }), branched = await engine.request('chat.history', { sessionKey: branch.key });
+  expect(engine.texts(branched)).toEqual(['HANG', 'One']); expect(branched).not.toHaveProperty('incomplete');
+}, 60_000);

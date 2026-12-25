@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 const mock = vi.hoisted(() => ({ instances: [] as any[], request: vi.fn(), respond: vi.fn(), refuse: vi.fn() }));
 // Whether a history is complete is the subject of `history-index.test.ts` and `history-head.test.ts`; here it always is.
-vi.mock('./history-index.js', () => ({ indexedHistory: async () => 'complete' }));
+vi.mock('./history-index.js', async importOriginal => ({ ...await importOriginal<typeof import('./history-index.js')>(), indexedHistory: async () => ({ newest: true, earlier: true }) }));
 vi.mock('./resume-settings.js', async importOriginal => ({ ...await importOriginal<typeof import('./resume-settings.js')>(), nativeResumeSpeed: async () => ({ kind: 'absent' }) }));
 vi.mock('./rpc.js', async importOriginal => {
   const actual = await importOriginal<typeof import('./rpc.js')>();
