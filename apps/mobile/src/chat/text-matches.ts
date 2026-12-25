@@ -1,3 +1,5 @@
+import { formatSearchSnippet } from '@clawket/inbox';
+
 import { splitGraphemes } from '../utils/text-width';
 
 export const MAX_CHAT_MATCHES = 500;
@@ -50,4 +52,23 @@ export function matchExcerpt(text: string, offset: number, length: number, lead 
     hit: text.slice(offset, end),
     after: after.trimEnd().replace(/\s+/g, ' ') + (end + after.length < text.length ? '…' : ''),
   };
+}
+
+/**
+ * The line of a message that was found. The cache can match a tool's summary even when the row also has body text.
+ * Navigation uses the message id, so the result only needs the matching line.
+ */
+export function matchedLine(
+  find: ReturnType<typeof literalMatches>,
+  message: Readonly<{ role: string; text: string; toolName?: string; toolSummary?: string }>,
+): { text: string; match?: MatchExcerpt } {
+  let text = '';
+  for (const [index, field] of [message.text, message.toolSummary, message.toolName].entries()) {
+    const line = field && formatSearchSnippet(field, index === 0 && message.role === 'user');
+    if (!line) continue;
+    text ||= line;
+    const match = find.preview(line);
+    if (match) return { text: match.before + match.hit + match.after, match };
+  }
+  return { text };
 }

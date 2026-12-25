@@ -20,6 +20,7 @@ import { SavedConnection, type SourceCoordinator } from './connection';
 import { contain } from './contain';
 import { Conversations } from './conversations';
 import { whyDown } from './down';
+import { find } from './find';
 import { actionsOf, hostOf } from './host';
 import { sourceIdOf } from './ids';
 import { Listing } from './listing';
@@ -162,6 +163,7 @@ export class PhoneSource implements Source {
         return this.publisher.older(cursor);
       },
       conv: (params) => this.conversations.conv(params),
+      find: (params) => find({ backend: this.agent, connectionId: saved.id, connection: saved, rows }, params),
       ...this.writing.handlers,
     };
   }

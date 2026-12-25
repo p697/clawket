@@ -351,6 +351,11 @@ export class ItemTable {
     return items;
   }
 
+  /** By conversation, as they were read last. */
+  all(): [string, Item][] {
+    return [...this.rows].map(([session, { item }]) => [session, item]);
+  }
+
   /** As it was read last. */
   get(session: string): { item: Item; running: boolean } | undefined {
     const row = this.rows.get(session);

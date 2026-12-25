@@ -85,6 +85,12 @@ export class Rows {
     return (item.may ?? this.deps.may()).includes(action);
   }
 
+  /** Every row, and what the account may do with it. */
+  all(): Pick<Row, 'item' | 'level' | 'session'>[] {
+    const { access, rows, source } = this.deps;
+    return rows().all().map(([session, item]) => ({ session, item, level: levelIn(access(), source, item) }));
+  }
+
   of(session: string): Row | undefined {
     const key = this.deps.rows().get(session)?.item.key;
     return key === undefined ? undefined : this.find(key);
