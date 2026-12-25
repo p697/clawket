@@ -250,6 +250,7 @@ OpenClaw 通过 `cron.list` 返回的系统监控任务（`heartbeat`、`skillCo
 
 - 不做回复通知（2026-09-19 负责人决定删除本地回复通知；远程推送本就不在范围内）。
 - 深链 `registry.clawket.ai/pair/...` 沿用现有解析进入引导模态。
+- 深链 `clawket://agent?message=…` 打开对应对话并把文字放进输入框，不发送（见 [只发出用户看过的内容](../4.0/desktop-web.md#只发出用户看过的内容)）。
 
 
 ### 2026-09-19 · 持续连接失败

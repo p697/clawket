@@ -61,7 +61,7 @@ function chat(messages: HistoryMessage[] = []) {
   const render = (mode: Thread['mode'], images = true, local = true, write = local) => act(async () => {
     root.render(<Conversation
       api={request} agent={{ ...codex, images }} thread={{ ...fair, mode }} pinned={false}
-      local={local} write={write} machine="电脑" offline={false} tick={1} refresh={vi.fn()} back={vi.fn()}
+      local={local} write={write} machine="电脑" offline={false} tick={1} refresh={vi.fn(async () => {})} back={vi.fn()}
       forward={vi.fn()} drafts={drafts} scrolls={new Map()} previewReply={vi.fn()}
       reveal={false} revealed={vi.fn()} fileSource="Codex" indexFiles={indexFiles} read={vi.fn()}
     />);
@@ -93,6 +93,29 @@ it('restores an image caption offset and scroll only on the original draft witho
     await render('send');
     expect(field().selectionStart).toBe(field().selectionEnd);
     expect(field().scrollTop).toBe(0);
+  } finally {
+    unmount();
+  }
+});
+
+it('keeps a command the Agent would read as a message in the composer and says why', async () => {
+  const { drafts, key, render, request, unmount } = chat();
+  const send = () => act(async () => { document.querySelector<HTMLButtonElement>('.composer .send')!.click(); });
+  drafts.set(key, { text: '/think high' });
+  try {
+    await render('send');
+    await send();
+    expect(document.querySelector('.composer [role=alert]')?.textContent).toContain('这个 Agent 不支持 /think。');
+    expect(document.querySelector('textarea')?.value).toBe('/think high');
+    expect(drafts.get(key)?.pending).toBeUndefined();
+    await render('queue');
+    await send();
+    expect(request.mock.calls.every(([op]) => op === 'history')).toBe(true);
+    act(() => { drafts.set(key, { text: '/usr/bin 里有什么？' }); });
+    await render('send');
+    await send();
+    expect(request.mock.calls.filter(([op]) => op === 'send').map(([, body]) => body.text)).toEqual(['/usr/bin 里有什么？']);
+    expect(document.querySelector('.composer [role=alert]')).toBeNull();
   } finally {
     unmount();
   }

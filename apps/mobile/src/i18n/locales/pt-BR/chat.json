@@ -608,5 +608,6 @@
   "System message": "Mensagem do sistema",
   "Worked {{time}}": "Trabalhou {{time}}",
   "System event": "Evento do sistema",
-  "Earlier steps are in older messages": "As etapas anteriores estão em mensagens mais antigas"
+  "Earlier steps are in older messages": "As etapas anteriores estão em mensagens mais antigas",
+  "This Agent does not support {{command}}.": "Este Agent não oferece suporte a {{command}}."
 }

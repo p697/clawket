@@ -55,14 +55,14 @@ describe('DeepLinkConfirmationModal', () => {
     const view = render(
       <DeepLinkConfirmationModal
         request={{
-          action: { type: 'agent', message: 'Review this' },
+          action: { type: 'session', key: 'agent:main:notes' },
           onConfirm,
         }}
         onClose={onClose}
       />,
     );
 
-    expect(view.getByText('Send "Review this" to this agent?')).toBeTruthy();
+    expect(view.getByText('Open session "agent:main:notes"?')).toBeTruthy();
     expect(onConfirm).not.toHaveBeenCalled();
     fireEvent.press(view.getByTestId('deep-link-confirmation-confirm'));
     expect(onClose).toHaveBeenCalledTimes(1);
