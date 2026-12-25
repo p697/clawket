@@ -3,7 +3,7 @@ import type { AgentAdapter } from '@clawket/agent-protocol';
 import type { UiMessage } from '../types/chat';
 import { buildUserUiMessage } from './chatControllerUtils';
 import { EMPTY_MESSAGE_QUEUE, getMessageQueueStore, messageQueueScopeKey } from './messageQueue';
-import { clearSends, settleSend, unsureSends } from './send-ledger';
+import { clearSends, closeSend, settleSend, unsureSends } from './send-ledger';
 
 // Failed acknowledgements are not proof that a backend rejected the message.
 // Keep the original bubble across navigation, but never enqueue an automatic retry.
@@ -35,6 +35,15 @@ export function rememberUncertainSend(scope: string | null, message: UiMessage):
   const previous = read(scope);
   if (message.idempotencyKey) settleSend(scope, message.idempotencyKey, 'unsure');
   scopes.set(scope, [...previous.filter((item) => item.id !== message.id), { ...message, sendUncertain: true }]);
+  listeners.forEach((listener) => listener());
+}
+
+/** The user let go of it. It is neither shown again nor taken for one that was never here. */
+export function forgetUncertainSend(scope: string, nonce: string): void {
+  closeSend(scope, nonce);
+  const known = scopes.get(scope);
+  if (!known?.some((message) => message.idempotencyKey === nonce)) return;
+  scopes.set(scope, known.filter((message) => message.idempotencyKey !== nonce));
   listeners.forEach((listener) => listener());
 }
 

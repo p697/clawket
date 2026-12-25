@@ -208,6 +208,7 @@
   "error.signInOnComputer": "Reconnectez-vous à {{agent}} sur l’ordinateur",
   "error.settingsUnread": "Impossible de lire ses réglages. Répondez dans {{app}} pour l’instant",
   "error.folderAccess": "L’ordinateur demande l’accès à ce dossier. Autorisez-le là-bas",
+  "error.nodeOld": "Cette ancienne conversation nécessite une version plus récente de Node.js. Mettez à jour Node.js sur votre ordinateur vers la version 22.15 ou ultérieure, redémarrez-y Clawket, puis renvoyez votre message",
   "error.notOpen": "{{app}} n’est pas lancé. Ouvrez-le sur l’ordinateur et réessayez",
   "error.notCaught": "{{agent}} ne l’a pas pris. Renvoyez-le, ou répondez dans {{app}}",
   "error.tooFast": "Trop d’essais. Attendez une minute",

@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { clearUncertainSends, forgetConversationSends, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
+import { clearUncertainSends, forgetConversationSends, forgetUncertainSend, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
 import type { AgentAdapter } from '@clawket/agent-protocol';
 import { resolveUserMessageStatus } from './messageDelivery';
 import type { UiMessage } from '../types/chat';
@@ -116,6 +116,18 @@ it('shows one uncertain bubble even after history refresh, never a sent check', 
     expect(recovered).toHaveLength(1);
     expect(resolveUserMessageStatus({ messages: recovered, index: 0, runAcknowledged: true })).toBe('uncertain');
   }
+});
+it('shows one the user let go of no more, and keeps the others', () => {
+  const view = renderHook(() => useUncertainSends('let-go'));
+  act(() => {
+    rememberUncertainSend('let-go', message);
+    rememberUncertainSend('let-go', { ...message, id: 'usr_other', idempotencyKey: 'other' });
+  });
+  act(() => forgetUncertainSend('let-go', 'request'));
+  expect(view.result.current.map(row => row.id)).toEqual(['usr_other']);
+  act(() => forgetUncertainSend('let-go', 'nobody-knows'));
+  expect(view.result.current).toHaveLength(1);
+  view.unmount();
 });
 it('uses only a matching backend identity to replace uncertainty', () => {
   const echo = { ...message, id: 'server-confirmed' };

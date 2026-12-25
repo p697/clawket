@@ -16,6 +16,12 @@ interface Run {
   whole: boolean;
 }
 
+/** A run the connection has heard of, under the conversation that shows it. */
+export interface Activity {
+  session: string;
+  runId: string;
+}
+
 const EMPTY: LiveRun = { segments: [], tools: [], tail: null, tailAt: null, commentaryItemId: null };
 
 const clean = (text: string): string => stripAppDirectives(text).trim();
@@ -25,15 +31,24 @@ function doingOf({ rawInput, title }: Extract<SessionUpdate, { type: 'tool_call'
   return own ?? { say: `doing.${kind}` };
 }
 
-/** The runs of one connection as far as this phone heard them, by the conversation that shows them. */
+/**
+ * The runs of one connection as far as this phone heard them, by the conversation that shows them. The
+ * connection keeps a list of its own (`activities`), and a run whose last event got lost stays in there.
+ */
 export class LiveRuns {
   private readonly states = new Map<string, SessionRunState>();
   private readonly runs = new Map<string, Run>();
   /** A run that is over does not come back, whatever arrives late. By session. */
   private readonly over = new Map<string, Set<string>>();
+  /** Runs the backend no longer knew of, although nobody heard their end. A new sign of one counts again. */
+  private readonly gone = new Set<string>();
   private readonly heard = new Map<string, number>();
 
-  constructor(private readonly backend: BackendKind, private readonly now: () => number) {}
+  constructor(
+    private readonly backend: BackendKind,
+    private readonly now: () => number,
+    private readonly activities: () => readonly Activity[],
+  ) {}
 
   /** `session`: the conversation that shows it. True when there is something new to show. */
   observe(session: string, update: SessionUpdate): boolean {
@@ -42,7 +57,7 @@ export class LiveRuns {
     const change = mapAdapterSessionUpdate({ ...update, sessionKey: session }, { now: () => now });
     switch (change.type) {
       case 'run_finished':
-        this.end(session, update.runId);
+        this.drop(session, update.runId);
         this.over.set(session, (this.over.get(session) ?? new Set()).add(update.runId));
         return true;
       case 'run_started':
@@ -56,6 +71,7 @@ export class LiveRuns {
         return false;
     }
     this.heard.set(session, now);
+    this.gone.delete(update.runId);
     const datesParagraphs = this.backend === 'codex';
     const known = this.states.get(session)?.runId === change.runId ? this.runs.get(session) : undefined;
     trackRun(this.states, change, { datesParagraphs, now });
@@ -80,6 +96,7 @@ export class LiveRuns {
   adopt(session: string, { activeRun, messages }: Pick<SessionHistory, 'activeRun' | 'messages'>): void {
     if (!activeRun || this.isOver(session, activeRun.runId)) return;
     const { inputMessageId, inputMessageKey, runId, startedAtMs, turnId } = activeRun;
+    this.gone.delete(runId);
     const state = this.states.get(session);
     const same = state?.runId === runId ? state : undefined;
     if (same && startedAtMs) same.startedAt = Math.min(same.startedAt, startedAtMs);
@@ -105,16 +122,26 @@ export class LiveRuns {
   }
 
   /** The backend says that nothing runs there. */
-  end(session: string, runId?: string): void {
-    const state = this.states.get(session);
-    if (!state || (runId && state.runId !== runId)) return;
+  idle(session: string): void {
+    for (const activity of this.activities()) if (activity.session === session) this.gone.add(activity.runId);
+    this.drop(session);
+  }
+
+  /** The backend does not know this run any more. */
+  end(session: string, runId: string): void {
+    this.gone.add(runId);
+    this.drop(session, runId);
+  }
+
+  private drop(session: string, runId?: string): void {
+    if (runId !== undefined && this.states.get(session)?.runId !== runId) return;
     this.states.delete(session);
     this.runs.delete(session);
   }
 
   /** After a gap nobody knows what still runs. */
   clear(): void {
-    for (const known of [this.states, this.runs, this.over, this.heard]) known.clear();
+    for (const known of [this.states, this.runs, this.over, this.gone, this.heard]) known.clear();
   }
 
   /** When it last gave a sign, or was confirmed. */
@@ -141,8 +168,10 @@ export class LiveRuns {
     return run && [...run.tools.values()].at(-1);
   }
 
-  sessions(): Iterable<string> {
-    return this.states.keys();
+  /** The conversations with a run, heard here or by the connection. */
+  sessions(): Set<string> {
+    const others = this.activities().filter(({ runId }) => !this.gone.has(runId));
+    return new Set([...this.states.keys(), ...others.map(({ session }) => session)]);
   }
 
   read(session: string): Live | undefined {
