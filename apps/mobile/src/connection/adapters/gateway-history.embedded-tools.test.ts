@@ -1,4 +1,5 @@
-import { mergeGatewayHistory, mapGatewayHistoryMessages, preserveOpenClawCliHistorySegments } from './gateway-history';
+import { mapGatewayHistoryMessages, preserveOpenClawCliHistorySegments } from '@clawket/inbox';
+import { mergeGatewayHistory } from './gateway-history';
 import resumeHistory from './__fixtures__/openclaw-cli-resume-user.json';
 
 describe('recorded OpenClaw CLI resumed input', () => {

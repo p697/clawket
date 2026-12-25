@@ -12,15 +12,7 @@ import type { CronRunDeliveredMessage } from '@clawket/agent-protocol';
  * `custom` row — the extractor reads all three shapes and de-duplicates.
  */
 
-const CRON_RUN_KEY = /^(agent:[^:]+:cron:[^:]+):run:[^:]+$/u;
 const SEND_ACTIONS = new Set(['send', 'broadcast']);
-
-/** The stable session key that carries a run's transcript, without the hidden `:run:<id>` suffix. */
-export function resolveCronRunSessionKey(sessionKey: string | undefined): string | undefined {
-  const key = sessionKey?.trim();
-  if (!key) return undefined;
-  return CRON_RUN_KEY.exec(key)?.[1] ?? key;
-}
 
 /** Messages sent through the channel message tool inside raw Gateway history rows, in order. */
 export function extractCronDeliveries(messages: ReadonlyArray<unknown>): CronRunDeliveredMessage[] {

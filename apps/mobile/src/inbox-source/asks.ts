@@ -1,13 +1,11 @@
 import type { SessionUpdate } from '@clawket/agent-protocol';
-import type { Ask } from '@clawket/inbox';
+import { askOfApproval, askOfQuestion, resolveCronRunSessionKey, type Ask } from '@clawket/inbox';
 
 import { agentIdFromSessionKey } from '../chat/agentActivity';
 import { inferChildSessionOwnership } from '../chat/childSessionActivity';
 import { requestKind } from '../chat/inbox-status';
 import { requestExpired } from '../chat/request-deadline';
 import type { ConnectionReader, RosterConnectionGroup, Waiting } from '../connection';
-import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
-import { askOfApproval, askOfQuestion } from './ask-shapes';
 import { isSubAgent } from './items';
 
 /** Conversations whose lists are read one by one, where a backend has no list of all. */

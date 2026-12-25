@@ -1,4 +1,4 @@
-import { extractHistoryAttachments } from './gateway-attachments';
+import { extractHistoryAttachments } from '@clawket/inbox';
 import type { AdapterErrorCode, FinalMessage, SessionUpdate, Usage } from '@clawket/agent-protocol';
 
 type GatewayFinalMessage = {

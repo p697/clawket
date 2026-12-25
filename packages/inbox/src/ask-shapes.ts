@@ -1,11 +1,13 @@
-import type { AgentQuestion, ApprovalRequest } from '@clawket/agent-protocol';
-import type { Ask, Field, Pick, Text } from '@clawket/inbox';
+import type { AgentAdapter, AgentQuestion, ApprovalRequest } from '@clawket/agent-protocol';
+import type { Ask, Field, Pick } from './types';
+import type { Text } from './say';
 
 type Approval = Extract<ApprovalRequest, { kind: 'exec' | 'plugin' }>;
 type Decision = NonNullable<Approval['decisions']>[number];
 
 /** The one field of a question that is no form. */
 const ONLY_FIELD = 'value';
+type Response = Parameters<NonNullable<AgentAdapter['questions']>['respond']>[2];
 const DECISIONS: readonly [Decision, Pick][] = [['allow-once', 'once'], ['allow-always', 'always'], ['deny', 'deny']];
 
 const lasts = (until: number | null): { until?: number } => (until === null ? {} : { until });
@@ -81,4 +83,23 @@ export function askOfApproval(approval: Approval): Ask {
     ...(command ? { detail: command } : {}),
     ...(where ? { where } : {}),
   };
+}
+
+export const decisionOf = (pick: Pick): Decision | undefined => DECISIONS.find(([, known]) => known === pick)?.[0];
+
+function fits({ custom, kind, multi, options }: Field, values: readonly string[], form: boolean): boolean {
+  if (kind === 'text' || kind === 'long') return values.length === 1 && (!form || values[0]!.trim() !== '');
+  if (!values.length || new Set(values).size < values.length || (values.length > 1 && !multi)) return false;
+  // A text of the user's own is one answer. Next to others it would look like a choice nobody offered.
+  return values.every((value) => options.some(({ id }) => id === value))
+    || (custom && values.length === 1 && values[0]!.trim() !== '');
+}
+
+/** The answers as the backend takes them. Undefined when one is missing or was not offered. */
+export function responseOf({ fields }: Extract<Ask, { type: 'question' }>, form: boolean, answers: Record<string, string[]>): Response | undefined {
+  const given = fields.map((field) => ({ field, values: answers[field.id] ?? [] }));
+  if (!given.length || !given.every(({ field, values }) => fits(field, values, form))) return undefined;
+  if (form) return { answers: Object.fromEntries(given.map(({ field, values }) => [field.id, values])) };
+  const { field, values: [value] } = given[0]!;
+  return field.kind === 'yesno' ? { confirmed: value === 'yes' } : { value };
 }

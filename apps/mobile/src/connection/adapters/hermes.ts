@@ -1,3 +1,4 @@
+import { normalizeSessionUpdatedAt } from '@clawket/inbox';
 import type { SessionFilesOperations } from '@clawket/agent-protocol';
 import { withSkillInvocations } from './skill-invocation';
 import { explicitModelReference } from '../../utils/model-catalog';
@@ -34,7 +35,6 @@ import type {
   HermesCronJobUpsert,
   HermesCronOutputEntry,
 } from '../../types/hermes-cron';
-import { normalizeSessionUpdatedAt } from './gateway-activity';
 import {
   GatewayAdapterBase,
   sessionTitle,

@@ -14,7 +14,7 @@ The contract is [`unified-architecture.md` §8](../../../../docs/4.0/unified-arc
 | `conversation.ts` | When the conversation on screen is read |
 | `transcript.ts` | Its messages: pages of the backend, then what only this phone still has, behind one opaque cursor |
 | `live.ts` | The runs as this phone hears them, over the shared `run-reducer.ts` |
-| `asks.ts`, `ask-shapes.ts` | Open questions and approvals, whose row shows them, and when they end |
+| `asks.ts` | Open questions and approvals, whose row shows them, and when they end |
 | `route.ts` | From a 3.x session to the shared `routeOf` |
 
 Rules shared with the 3.x screens live in one module that both import: `chat/inbox-rows.ts` (which sessions are rows, titles, whether one takes a message), `chat/adapterUpdates.ts` (from an adapter's update to what the Thread shows), the recovery times in `chat/constants.ts`, and `packages/inbox` for the rest. Never write one of them a second time here.

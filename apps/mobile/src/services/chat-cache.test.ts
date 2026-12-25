@@ -1,10 +1,10 @@
+import { stableMessageId } from '@clawket/inbox';
 import { resetSessionHistory } from '../connection/session-reset';
 import { ConversationArchives } from './conversation-archives';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ChatCacheService, CachedSessionMeta } from "./chat-cache";
 import { UiMessage } from "../types/chat";
 import { DEFAULT_GATEWAY_HISTORY_CACHE, mergeGatewayHistory } from "../connection/adapters/gateway-history";
-import { stableMessageId } from "../utils/chat-message";
 import { act, renderHook } from "@testing-library/react-native";
 import { useRef } from "react";
 import { useChatHistoryState } from "../chat/useChatHistoryState";

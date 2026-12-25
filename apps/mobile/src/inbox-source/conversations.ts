@@ -1,6 +1,7 @@
 import { sessionActivityAt, type BackendKind, type Capabilities, type SessionDescriptor, type SessionUpdate } from '@clawket/agent-protocol';
 import {
   Refused,
+  resolveCronRunSessionKey,
   splitInner,
   toTurns,
   type Access,
@@ -16,7 +17,6 @@ import {
 
 import { takesMessage } from '../chat/inbox-rows';
 import type { RosterConnectionGroup } from '../connection';
-import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
 import { runtimeSettingsStatus } from '../connection/runtime-settings-status';
 import type { Asks } from './asks';
 import { lastTwo, waitingIn } from './conv-parts';

@@ -1,6 +1,6 @@
+import { stableMessageId } from '@clawket/inbox';
 import {
   cronSessionName,
-  stableMessageId,
   extractAssistantDisplayText,
   extractAssistantTextForSilentCheck,
   extractText,

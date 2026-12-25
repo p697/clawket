@@ -1,5 +1,5 @@
 import type { ChatMessage } from '@clawket/agent-protocol';
-import { stripOpenClawMediaDirectives } from '@clawket/inbox';
+import { stripOpenClawMediaDirectives } from './files';
 const record = (v: unknown): Record<string, unknown> | null => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
 const str = (v: unknown): string | undefined => typeof v === 'string' && v.trim() ? v.trim() : undefined;
 

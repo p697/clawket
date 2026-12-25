@@ -1,6 +1,5 @@
-import type { SessionInfo } from '../../types';
-
-type ClockRow = Pick<SessionInfo, 'updatedAt' | 'lastInteractionAt' | 'lastActivityAt'>;
+/** What a Gateway says about the times of a conversation. */
+type ClockRow = { readonly updatedAt?: unknown; readonly lastInteractionAt?: unknown; readonly lastActivityAt?: unknown };
 
 export function normalizeSessionUpdatedAt(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
