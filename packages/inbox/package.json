@@ -13,6 +13,11 @@
       "import": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./judge": {
+      "types": "./src/judge/index.ts",
+      "import": "./src/judge/index.ts",
+      "default": "./src/judge/index.ts"
+    },
     "./markdown": {
       "types": "./src/markdown/index.ts",
       "import": "./src/markdown/index.ts",

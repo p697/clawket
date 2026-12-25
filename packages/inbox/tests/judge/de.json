@@ -1,0 +1,85 @@
+{
+  "cases": [
+    ["done", "finish", "Die Menüseite ist fertig. Die Preise stehen rechts und das Foto lädt später."],
+    ["done", "closing", "Ich habe die Anmeldung repariert, alle Tests laufen durch.\n\nMelde dich, wenn du noch etwas brauchst."],
+    ["done", "closing question", "Der Export enthält jetzt die Lieferadresse.\n\nKann ich sonst noch etwas für dich tun?"],
+    ["ask", "question", "Beide Versionen sind bereit. Soll ich die neue jetzt veröffentlichen?"],
+    ["ask", "unmarked question", "Es gibt zwei Wege.\n\nSag mir, welchen du bevorzugst, dann mache ich es fertig."],
+    ["ask", "choice", "Welchen Namen soll ich nehmen?\n\n1. Menü\n2. Gerichte\n3. Speisen"],
+    ["ask", "login", "Der Upload steht auf der Anmeldeseite. Bitte melde dich im Browser an und sag mir dann Bescheid."],
+    ["stuck", "blocked", "Ich komme hier nicht weiter: Der Server lehnt die Verbindung ab und ich habe keine Berechtigung, ihn neu zu starten."],
+    ["done", "blocked then fixed", "Zuerst schlug der Build fehl, weil ein Paket fehlte. Das ist behoben, er läuft jetzt durch."],
+    ["done", "earlier question", "Warum war es langsam? Die Seite lud alle Fotos auf einmal. Jetzt lädt sie nur die ersten zwei."],
+    ["done", "address", "Die Ergebnisse stehen unter https://example.com/search?q=menu&page=2"],
+    ["ask", "question and closing", "Soll ich die alten Fotos auch löschen? Bei Fragen melde dich gern."],
+    ["done", "feature", "Die App bittet jetzt um eine Bestätigung, bevor etwas gelöscht wird."],
+    ["done", "quote", "Der Knopf heißt nicht mehr „Löschen?“, sondern „Bestellung löschen“."],
+    ["done", "offer", "Der Bericht ist fertig. Wenn du möchtest, kann ich ihn auch als PDF speichern."]
+  ],
+  "held": [
+    ["done", "finish", "Fertig. Drei Dateien sind geändert:\n\n- `menu.tsx`\n- `price.ts`\n- `photo.css`"],
+    ["done", "closing", "Alles ist eingebaut. Falls dir etwas auffällt, sag einfach Bescheid!"],
+    ["done", "closing question", "Beide Seiten nutzen jetzt denselben Kopf. Hilft dir das?"],
+    ["ask", "question", "Die alten Bestellungen lassen sich nicht automatisch umwandeln. Möchtest du sie behalten oder neu anfangen?"],
+    ["ask", "unmarked question", "Ich brauche noch die Öffnungszeiten für Sonntag von dir, bevor ich die Seite abschließen kann."],
+    ["ask", "choice", "Such dir eine der beiden Varianten aus:\n\n- **A**: eine lange Seite\n- **B**: drei kurze Seiten"],
+    ["ask", "login", "Auf deinem Telefon wartet eine Anfrage. Bitte bestätige sie, damit ich weitermachen kann."],
+    ["stuck", "blocked", "Der Import ist blockiert: Die Datei ist beschädigt und es gibt keine Kopie. Ich kann nicht fortfahren."],
+    ["done", "blocked then fixed", "Heute Morgen war der Drucker nicht erreichbar, inzwischen funktioniert er wieder und alle Etiketten sind gedruckt."],
+    ["done", "earlier question", "Du hast gefragt, ob die Sicherung nachts läuft. Ja, jeden Tag um 2 Uhr, und sie behält sieben Kopien."],
+    ["ask", "question and closing", "Eins ist noch offen: Soll das Foto oben bleiben?\n\nAnsonsten ist alles erledigt."],
+    ["done", "feature", "Nutzer können wählen, welches Foto erscheint, und die Seite sagt ihnen, wann sie sich neu anmelden müssen."],
+    ["done", "waiting", "Die Tests laufen gerade auf dem Server und sind in etwa zehn Minuten fertig."],
+    ["done", "advice", "Öffne die Seite und drücke den Knopf in der Ecke, z. B. am Telefon. Du musst die App einmal neu starten."]
+  ],
+  "near": [
+    ["ask", "proceed", "Der Plan steht. Wie möchtest du weitermachen?"],
+    ["ask", "go-ahead", "Die Datenbank habe ich noch nicht angefasst. Ich warte auf dein Okay."],
+    ["ask", "paste", "Bei mir öffnet sich die Seite. Kannst du mir die Fehlermeldung schicken, die du siehst?"],
+    ["ask", "either or", "Beide passen zum Menü. Lieber **Weiß** oder **Grau**?"],
+    ["ask", "confirm", "Bitte bestätige, dass die alten Bestellungen gelöscht werden dürfen."],
+    ["stuck", "expired", "Hier musste ich aufhören: Das Zugriffstoken ist abgelaufen und ich kann es nicht erneuern."],
+    ["stuck", "disk", "Der Build wurde nicht fertig, weil die Festplatte voll ist."],
+    ["done", "how-to", "Um das Design zu ändern, öffne die Einstellungen, wähle eine Farbe aus und drücke Speichern."],
+    ["done", "title", "Was hat sich geändert?\n\n- Das Menü öffnet schneller\n- Die Preise stehen in einer Linie"],
+    ["done", "nothing to do", "Du musst nichts tun. Die Anmeldung bleibt einen Monat gültig."],
+    ["done", "dialog text", "Vor der Zahlung zeigt die Seite jetzt „Möchtest du fortfahren?“ an."],
+    ["done", "confirmed", "Wie gestern von dir bestätigt, habe ich die alten Fotos gelöscht und die neuen behalten."],
+    ["done", "someone else asked", "Der Laden wollte wissen, ob der Preis die Steuer enthält, und ich habe Ja geantwortet."],
+    ["done", "condition", "Das Skript liegt bereit. Falls der Computer nach einer Berechtigung fragt, erlaube sie einmal."],
+    ["done", "was stuck", "Die Seite, die beim Laden hängen blieb, öffnet sich jetzt sofort."]
+  ],
+  "blind": [
+    ["done", "others without access", "Gäste haben keinen Zugriff mehr auf die Verwaltungsseite."],
+    ["done", "blocks something", "Nachrichten von dieser Adresse sind jetzt blockiert."],
+    ["done", "how-to", "Öffne den Kalender, wähle ein Datum und drücke auf Speichern."],
+    ["done", "offers a choice", "Im ersten Schritt wählt man eine Größe, der zweite bestätigt die Bestellung."],
+    ["ask", "open question", "Ich kann mit der Speisekarte oder mit den Fotos anfangen. Was soll zuerst kommen?"],
+    ["ask", "send", "Schick mir das neue Logo, dann setze ich es auf die Seite."],
+    ["stuck", "no answer", "Der Drucker reagiert überhaupt nicht, deshalb komme ich hier nicht weiter."],
+    ["done", "nothing left", "Es ist nichts mehr offen. Die nächste Sicherung läuft am Sonntag."],
+    ["done", "worked in the end", "Zuerst konnte ich mich nicht anmelden, aber nach einem Neustart ging alles durch."],
+    ["ask", "may I", "Die alte Datei liegt noch da. Darf ich sie überschreiben? 🙂"]
+  ],
+  "fresh": [
+    ["done", "missing until you add it", "Die Karte zeigt eine Warnung, bis ein Preis eingetragen ist. So wolltest du es."],
+    ["done", "told somebody", "Ich habe dem Laden gesagt, dass die Lieferung später kommt, nämlich am Freitag."],
+    ["done", "settings text", "Der neue Schalter legt fest, ob die Seite vor dem Senden nachfragt."],
+    ["ask", "which day", "Montag und Donnerstag sind noch frei. Welcher Tag passt dir?"],
+    ["ask", "without mark", "Nenn mir die Größe, dann bestelle ich sie."],
+    ["stuck", "nothing helps", "Ich habe es dreimal versucht, aber der Server antwortet nie. Ich komme nicht weiter."],
+    ["done", "next step is mine", "Die erste Hälfte ist hochgeladen. Ich mache jetzt mit der zweiten weiter."]
+  ],
+  "told": [
+    ["done", "went on by myself", "Ich habe den Server neu gestartet, damit ich mit dem nächsten Teil weitermachen kann."],
+    ["done", "the logs tell me", "Das Protokoll sagt mir, wo die Zeit bleibt: bei den Fotos."],
+    ["done", "was sent to me", "Der Laden schickt mir morgen die Liste, danach füllt sich die Seite selbst."],
+    ["done", "your choice is kept", "Deine Entscheidung ist in den Einstellungen gespeichert und bleibt erhalten."]
+  ],
+  "last": [
+    ["done", "the form asks", "Das Formular fragt jetzt zuerst nach der Größe und schickt sie mir mit der Bestellung."],
+    ["done", "I chose", "Ich habe die zweite Variante gewählt, weil sie schneller lädt, und die erste entfernt."],
+    ["ask", "which is right", "Zwei Preise weichen in Liste und Seite voneinander ab. Welcher stimmt?"],
+    ["ask", "tell me when", "Sag mir, wann die Fotos fertig sind, dann füge ich sie ein."]
+  ]
+}

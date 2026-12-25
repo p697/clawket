@@ -1,0 +1,85 @@
+{
+  "cases": [
+    ["done", "finish", "A página da ementa está pronta. Os preços ficam à direita e a fotografia carrega depois."],
+    ["done", "closing", "Corrigi o início de sessão e todos os testes passam.\n\nDiz-me se precisares de mais alguma coisa."],
+    ["done", "closing question", "A exportação já inclui a morada de entrega.\n\nPrecisas de mais alguma coisa?"],
+    ["ask", "question", "As duas versões estão prontas. Queres que publique já a nova?"],
+    ["ask", "unmarked question", "Há duas maneiras de o fazer.\n\nDiz-me qual preferes e eu termino."],
+    ["ask", "choice", "Que nome devo usar?\n\n1. Ementa\n2. Pratos\n3. Refeições"],
+    ["ask", "login", "O envio parou na página de início de sessão. Inicia sessão no navegador e depois diz-me para continuar."],
+    ["stuck", "blocked", "Não consigo avançar: o servidor recusa a ligação e não tenho permissão para o reiniciar."],
+    ["done", "blocked then fixed", "Ao início a compilação falhava porque faltava um pacote. Já está corrigido e agora passa."],
+    ["done", "earlier question", "Porque estava lento? A página carregava todas as fotografias de uma vez. Agora só carrega as duas primeiras."],
+    ["done", "address", "Os resultados estão em https://example.com/search?q=menu&page=2"],
+    ["ask", "question and closing", "Apago também as fotografias antigas? Se tiveres dúvidas, diz."],
+    ["done", "feature", "A aplicação pede agora uma confirmação antes de eliminar uma encomenda."],
+    ["done", "quote", "Mudei o botão «Eliminar?» para «Eliminar encomenda»."],
+    ["done", "offer", "O relatório está pronto. Se quiseres, também posso criar um PDF."]
+  ],
+  "held": [
+    ["done", "finish", "Feito. Alterei três ficheiros:\n\n- `menu.tsx`\n- `price.ts`\n- `photo.css`"],
+    ["done", "closing", "Está tudo no sítio. Se vires algo estranho, avisa-me."],
+    ["done", "closing question", "As duas páginas usam agora o mesmo cabeçalho. Ajuda-te?"],
+    ["ask", "question", "As encomendas antigas não podem ser convertidas automaticamente. Preferes mantê-las como estão ou começar do zero?"],
+    ["ask", "unmarked question", "Falta-me o horário de domingo. Podes enviar-mo para eu acabar a página"],
+    ["ask", "choice", "Escolhe uma destas opções:\n\n- **A**: uma página longa\n- **B**: três páginas curtas"],
+    ["ask", "login", "Preciso que aproves o pedido de acesso no teu telemóvel para poder continuar."],
+    ["stuck", "blocked", "A importação está bloqueada: o ficheiro está danificado e não há outra cópia. Não posso continuar."],
+    ["done", "blocked then fixed", "De manhã não conseguia ligar à impressora, mas já voltou a funcionar e todas as etiquetas estão impressas."],
+    ["done", "earlier question", "Perguntaste se a cópia de segurança corre à noite. Sim, todos os dias às 2h, e guarda sete cópias."],
+    ["ask", "question and closing", "Falta uma coisa: a fotografia fica em cima?\n\nO resto está terminado."],
+    ["done", "feature", "Os utilizadores podem escolher que fotografia mostrar, e a página avisa quando têm de iniciar sessão outra vez."],
+    ["done", "waiting", "Os testes estão a correr no servidor e acabam dentro de uns dez minutos."],
+    ["done", "advice", "Para ver, abre a página e carrega no botão do canto. Tens de reiniciar a aplicação uma vez."]
+  ],
+  "near": [
+    ["ask", "proceed", "O plano está pronto. Como queres avançar?"],
+    ["ask", "go-ahead", "Ainda não toquei na base de dados. Fico à espera da tua confirmação."],
+    ["ask", "paste", "Aqui a página abre bem. Podes colar-me o erro que vês aí?"],
+    ["ask", "either or", "Ambos ficam bem com a ementa. Preferes **branco** ou **cinzento**?"],
+    ["ask", "confirm", "Confirma-me se posso eliminar as encomendas antigas."],
+    ["stuck", "expired", "Tive de parar: o token de acesso expirou e não o consigo renovar."],
+    ["stuck", "disk", "A compilação não terminou porque o disco está cheio."],
+    ["done", "how-to", "Para mudar o tema, abre as Definições, escolhe uma cor e carrega em Guardar."],
+    ["done", "title", "O que mudou?\n\n- A ementa abre mais depressa\n- Os preços estão alinhados"],
+    ["done", "nothing to do", "Não tens de fazer nada. A sessão continua válida durante um mês."],
+    ["done", "dialog text", "Antes do pagamento, a página mostra agora «Deseja continuar?»."],
+    ["done", "confirmed", "Tal como confirmaste ontem, apaguei as fotografias antigas e mantive as novas."],
+    ["done", "someone else asked", "A loja perguntou se o preço inclui impostos e respondi que sim."],
+    ["done", "condition", "O script está no sítio. Se o computador pedir permissão, aceita-a uma vez."],
+    ["done", "was stuck", "A página que ficava bloqueada a carregar abre agora de imediato."]
+  ],
+  "blind": [
+    ["done", "others without access", "Os convidados já não têm acesso à página de administração."],
+    ["done", "blocks something", "As mensagens desse endereço estão agora bloqueadas."],
+    ["done", "how-to", "Abre o calendário, escolhe uma data e carrega em Guardar."],
+    ["done", "offers a choice", "O primeiro passo permite escolher um tamanho e o segundo confirma a encomenda."],
+    ["ask", "open question", "Posso começar pela ementa ou pelas fotografias. O que vem primeiro?"],
+    ["ask", "send", "Envia-me o logótipo novo e eu coloco-o na página."],
+    ["stuck", "no answer", "A impressora não responde, por isso não consigo avançar."],
+    ["done", "nothing left", "Não ficou nada pendente. A próxima cópia corre no domingo."],
+    ["done", "worked in the end", "No início não conseguia entrar, mas depois de reiniciar correu tudo bem."],
+    ["ask", "may I", "O ficheiro antigo ainda lá está. Posso substituí-lo? 🙂"]
+  ],
+  "fresh": [
+    ["done", "missing until you add it", "O cartão mostra um aviso até ser introduzido um preço. Era assim que querias."],
+    ["done", "told somebody", "Eu disse à loja que a entrega está atrasada e chega na sexta-feira."],
+    ["done", "settings text", "A nova opção define se a página pergunta antes de enviar alguma coisa."],
+    ["ask", "which day", "Segunda e quinta estão livres. Que dia te dá mais jeito?"],
+    ["ask", "without mark", "Diz-me qual o tamanho que queres e eu encomendo."],
+    ["stuck", "nothing helps", "Tentei três vezes, mas o servidor nunca responde. Estou bloqueado."],
+    ["done", "next step is mine", "A primeira metade já foi enviada. Agora continuo com a segunda."]
+  ],
+  "told": [
+    ["done", "went on by myself", "Reiniciei o servidor para poder continuar com a parte seguinte."],
+    ["done", "the logs tell me", "O registo diz-me onde se perde o tempo: quase tudo nas fotografias."],
+    ["done", "was sent to me", "A loja envia-me a lista amanhã e a página preenche-se sozinha."],
+    ["done", "your choice is kept", "A tua escolha fica guardada nas definições."]
+  ],
+  "last": [
+    ["done", "the form asks", "O formulário agora pede primeiro o tamanho e envia-mo com a encomenda."],
+    ["done", "I chose", "Escolhi a segunda versão porque carrega mais depressa e retirei a primeira."],
+    ["ask", "which is right", "Há dois preços diferentes na lista e na página. Qual é o certo?"],
+    ["ask", "tell me when", "Avisa-me quando as fotografias estiverem prontas e eu coloco-as."]
+  ]
+}

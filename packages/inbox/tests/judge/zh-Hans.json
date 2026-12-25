@@ -1,0 +1,87 @@
+{
+  "cases": [
+    ["done", "finish", "菜单页做好了。价格靠右对齐，照片晚一点再加载。"],
+    ["done", "closing", "登录页修好了，测试全部通过。\n\n如果还有别的需要，随时告诉我。"],
+    ["done", "closing question", "导出里已经带上收货地址了。\n\n还有什么需要我做的吗？"],
+    ["ask", "question", "两个版本都准备好了。现在就发布新的那个吗？"],
+    ["ask", "unmarked question", "有两种做法，效果差不多。你想用哪一种，告诉我就行"],
+    ["ask", "choice", "名字用哪个？\n\n1. 菜单\n2. 菜品\n3. 餐点"],
+    ["ask", "login", "上传停在登录页了。需要你先在浏览器里登录，然后告诉我继续。"],
+    ["stuck", "blocked", "这一步做不下去了：服务器拒绝连接，我也没有权限重启它。"],
+    ["done", "blocked then fixed", "一开始构建失败，是少装了一个包。装上以后已经能正常构建了。"],
+    ["done", "earlier question", "为什么会慢？因为一打开就加载所有照片。现在只先加载前两张。"],
+    ["done", "address", "结果在这里：https://example.com/search?q=menu&page=2"],
+    ["ask", "question and closing", "旧照片要不要一起删掉？有问题随时说。"],
+    ["done", "feature", "现在删除订单前，会先弹窗让用户确认。"],
+    ["done", "quote", "按钮的字从“确定删除吗？”改成了“删除订单”。"],
+    ["ask", "mixed", "`Menu.tsx` 和 `Price.ts` 都改好了，Storybook 也更新了。\n\n**要不要**顺便把 Header 换成 `x_1`？"],
+    ["done", "offer", "报告写好了。需要的话，我可以再导出一份 PDF。"],
+    ["done", "statement", "这次一共改了三处，都是你昨天说的那几个地方，其他的都没动呢。"]
+  ],
+  "held": [
+    ["done", "finish", "好了，改了三个文件：\n\n- `menu.tsx`\n- `price.ts`\n- `photo.css`"],
+    ["done", "closing", "都弄好了，你可以打开看看，有不对的地方再跟我说。"],
+    ["done", "closing question", "两个页面现在共用一个页头。这样可以理解吗？"],
+    ["ask", "question", "旧订单没法自动转换。是原样留着，还是从头开始？"],
+    ["ask", "unmarked question", "还差周日的营业时间，等你给我这个时间，我就能把页面做完。"],
+    ["ask", "choice", "下面两个方案你选一个：\n\n- **A**：一整页\n- **B**：分成三页"],
+    ["ask", "login", "手机上有一条授权请求，请你点一下同意，我才能继续。"],
+    ["stuck", "blocked", "导入卡住了：文件是坏的，又没有别的备份，没法继续。"],
+    ["done", "blocked then fixed", "早上连不上打印机，刚才已经恢复，标签全部打印完了。"],
+    ["done", "earlier question", "你问备份是不是晚上跑。是的，每天凌晨两点，一共留七份。"],
+    ["ask", "question and closing", "还剩一件事：顶上那张照片要留着吗？\n\n其他的都没问题，有需要再叫我。"],
+    ["done", "feature", "用户可以自己选择显示哪张照片，登录过期时页面会提示重新登录。"],
+    ["done", "waiting", "测试正在服务器上跑，大概十分钟后出结果。"],
+    ["done", "advice", "想看效果的话，打开页面点右上角的按钮，需要重启一次应用。"]
+  ],
+  "near": [
+    ["ask", "proceed", "方案写好了。接下来怎么做，你决定。"],
+    ["ask", "go-ahead", "数据库我还没动，等你点头再继续。"],
+    ["ask", "paste", "我这边打开是正常的，能把你看到的报错贴给我吗？"],
+    ["ask", "either or", "两种颜色都合适，你想要**白色**还是**灰色**？"],
+    ["ask", "confirm", "旧订单可以删掉吗？请确认一下。"],
+    ["stuck", "expired", "只能先停在这里：访问令牌过期了，我没有办法续期。"],
+    ["stuck", "disk", "磁盘满了，构建没有跑完。"],
+    ["done", "how-to", "想换主题的话，打开设置，选择一个颜色，再点保存。"],
+    ["done", "title", "改了什么？\n\n- 菜单打开更快\n- 价格对齐了"],
+    ["done", "nothing to do", "你什么都不用做，登录状态会保留一个月。"],
+    ["done", "dialog text", "付款前，页面会显示“是否继续？”。"],
+    ["done", "confirmed", "按你昨天确认的，旧照片已经删掉，新照片都留着。"],
+    ["done", "someone else asked", "店家问价格含不含税，我回复说含税。"],
+    ["done", "condition", "脚本放好了。如果电脑询问权限，点一次允许就行。"],
+    ["done", "was stuck", "之前一直卡在加载中的页面，现在一打开就能看到内容。"]
+  ],
+  "blind": [
+    ["done", "others without access", "访客现在没有权限看后台页面了。"],
+    ["done", "blocks something", "来自这个地址的消息现在都会被拦住。"],
+    ["done", "how-to", "打开日历，选一个日期，再点保存。"],
+    ["done", "offers a choice", "第一步让人选尺寸，第二步确认订单。"],
+    ["ask", "open question", "可以先做菜单，也可以先做照片。先做哪个？"],
+    ["ask", "send", "把新的标志发给我，我来放到页面上。"],
+    ["stuck", "no answer", "打印机完全没有反应，我没法再往下做了。"],
+    ["done", "nothing left", "没有遗留的事了，下一次备份在周日。"],
+    ["done", "worked in the end", "一开始登录不上，重启之后就全部通过了。"],
+    ["ask", "may I", "旧文件还在，我可以直接覆盖吗？🙂"]
+  ],
+  "fresh": [
+    ["done", "missing until you add it", "没填价格之前，卡片会一直显示提醒，就是你想要的那样。"],
+    ["done", "told somebody", "我告诉店家，货会晚到，周五才能送达。"],
+    ["done", "settings text", "新开关决定页面在发送前要不要先问一句。"],
+    ["ask", "which day", "周一和周四都有空位，哪天方便？"],
+    ["ask", "without mark", "把尺码告诉我，我去下单。"],
+    ["stuck", "nothing helps", "试了三次，服务器一直没有回应，没办法继续。"],
+    ["done", "next step is mine", "前一半已经传完了，现在接着传后一半。"]
+  ],
+  "told": [
+    ["done", "went on by myself", "服务器重启好了，我接着做下一部分。"],
+    ["done", "the logs tell me", "店家告诉我要等到周五才有货，页面上已经写明了。"],
+    ["done", "was sent to me", "店家明天把清单发给我，页面会自动填好。"],
+    ["done", "your choice is kept", "你选的颜色已经保存在设置里，重启后也还在。"]
+  ],
+  "last": [
+    ["done", "the form asks", "表单现在会先问尺码，再连同订单一起发给我。"],
+    ["done", "I chose", "我选了第二种做法，因为打开更快，第一种已经删掉了。"],
+    ["ask", "which is right", "清单和页面上有两个价格对不上，哪个是对的？"],
+    ["ask", "tell me when", "照片好了告诉我一声，我来加上去。"]
+  ]
+}

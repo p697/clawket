@@ -1,0 +1,85 @@
+{
+  "cases": [
+    ["done", "finish", "Menü sayfası hazır. Fiyatlar sağa hizalı ve fotoğraf daha sonra yükleniyor."],
+    ["done", "closing", "Giriş formunu düzelttim, tüm testler geçiyor.\n\nBaşka bir şeye ihtiyacın olursa haber ver."],
+    ["done", "closing question", "Dışa aktarma artık teslimat adresini içeriyor.\n\nBaşka bir isteğin var mı?"],
+    ["ask", "question", "İki sürüm de hazır. Yenisini şimdi yayınlayayım mı?"],
+    ["ask", "unmarked question", "Bunu yapmanın iki yolu var. Hangisini istersiniz"],
+    ["ask", "choice", "Hangi adı kullanayım?\n\n1. Menü\n2. Yemekler\n3. Tabaklar"],
+    ["ask", "login", "Yükleme giriş sayfasında durdu. Lütfen tarayıcıda oturum aç, sonra devam etmemi söyle."],
+    ["stuck", "blocked", "Devam edemiyorum: sunucu bağlantıyı reddediyor ve yeniden başlatma iznim yok."],
+    ["done", "blocked then fixed", "Başta bir paket eksik olduğu için derleme başarısız oldu. Şimdi düzeltildi ve çalışıyor."],
+    ["done", "earlier question", "Neden yavaştı? Sayfa tüm fotoğrafları birden yüklüyordu. Artık yalnızca ilk ikisini yüklüyor."],
+    ["done", "address", "Sonuçlar burada: https://example.com/search?q=menu&page=2"],
+    ["ask", "question and closing", "Eski fotoğrafları da sileyim mi? Soruların olursa yaz."],
+    ["done", "feature", "Uygulama artık bir siparişi silmeden önce onay istiyor."],
+    ["done", "quote", "\"Silinsin mi?\" düğmesinin adı artık \"Siparişi sil\"."],
+    ["done", "offer", "Rapor bitti. İstersen PDF olarak da hazırlayabilirim."]
+  ],
+  "held": [
+    ["done", "finish", "Tamam. Üç dosya değişti:\n\n- `menu.tsx`\n- `price.ts`\n- `photo.css`"],
+    ["done", "closing", "Her şey yerinde. Garip bir şey görürsen bana yazabilirsin!"],
+    ["done", "closing question", "İki sayfa artık aynı başlığı kullanıyor. Yardımcı oldu mu?"],
+    ["ask", "question", "Eski siparişler otomatik olarak dönüştürülemiyor. Oldukları gibi kalsın mı, yoksa sıfırdan mı başlayalım?"],
+    ["ask", "unmarked question", "Sayfayı bitirmem için pazar günü çalışma saatlerini bana göndermen gerekiyor."],
+    ["ask", "choice", "Şu iki seçenekten birini seç:\n\n- **A**: tek uzun sayfa\n- **B**: üç kısa sayfa"],
+    ["ask", "login", "Devam edebilmem için telefonundaki erişim isteğini onaylaman gerekiyor."],
+    ["stuck", "blocked", "İçe aktarma takıldı: dosya bozuk ve başka kopyası yok. Bu noktadan ilerleyemiyorum."],
+    ["done", "blocked then fixed", "Sabah yazıcıya bağlanamıyordum ama şimdi yeniden çalışıyor ve tüm etiketler basıldı."],
+    ["done", "earlier question", "Yedeklemenin gece çalışıp çalışmadığını sormuştun. Evet, her gün saat 02.00'de çalışıyor ve yedi kopya saklıyor."],
+    ["ask", "question and closing", "Bir konu kaldı: fotoğraf üstte kalsın mı?\n\nGeri kalan her şey tamam."],
+    ["done", "feature", "Kullanıcılar hangi fotoğrafın görüneceğini seçebiliyor, sayfa da yeniden giriş yapmaları gerektiğinde uyarıyor."],
+    ["done", "waiting", "Testler sunucuda çalışıyor ve on dakika kadar sonra bitecek."],
+    ["done", "advice", "Görmek için sayfayı aç ve köşedeki düğmeye bas. Uygulamayı bir kez yeniden başlatman gerekiyor."]
+  ],
+  "near": [
+    ["ask", "proceed", "Plan hazır. Nasıl devam etmek istersin?"],
+    ["ask", "go-ahead", "Veritabanına henüz dokunmadım. Onayını bekliyorum."],
+    ["ask", "paste", "Bende sayfa açılıyor. Gördüğün hatayı bana yapıştırır mısın?"],
+    ["ask", "either or", "İkisi de menüye uyuyor. **Beyaz** mı **gri** mi olsun?"],
+    ["ask", "confirm", "Lütfen eski siparişlerin silinebileceğini onayla."],
+    ["stuck", "expired", "Burada durmak zorunda kaldım: erişim anahtarının süresi doldu ve yenileyemiyorum."],
+    ["stuck", "disk", "Disk dolu olduğu için derleme tamamlanamadı."],
+    ["done", "how-to", "Temayı değiştirmek için Ayarlar'ı aç, bir renk seç ve Kaydet'e bas."],
+    ["done", "title", "Ne değişti?\n\n- Menü daha hızlı açılıyor\n- Fiyatlar hizalandı"],
+    ["done", "nothing to do", "Bir şey yapmana gerek yok. Oturum bir ay geçerli kalıyor."],
+    ["done", "dialog text", "Ödemeden önce sayfa artık \"Devam edilsin mi?\" yazısını gösteriyor."],
+    ["done", "confirmed", "Dün onayladığın gibi eski fotoğrafları sildim, yenileri bıraktım."],
+    ["done", "someone else asked", "Mağaza fiyata verginin dahil olup olmadığını sordu, ben de dahil dedim."],
+    ["done", "condition", "Betik yerinde. Bilgisayar izin isterse bir kez izin ver."],
+    ["done", "was stuck", "Yüklenirken takılıp kalan sayfa artık hemen açılıyor."]
+  ],
+  "blind": [
+    ["done", "others without access", "Misafirlerin artık yönetim sayfasına erişimi yok."],
+    ["done", "blocks something", "O adresten gelen mesajlar artık engellendi."],
+    ["done", "how-to", "Takvimi aç, bir tarih seç ve Kaydet'e bas."],
+    ["done", "offers a choice", "İlk adımda beden seçiliyor, ikinci adımda sipariş onaylanıyor."],
+    ["ask", "open question", "Menüden ya da fotoğraflardan başlayabilirim. Önce hangisi gelsin?"],
+    ["ask", "send", "Bana yeni logoyu gönder, sayfaya ekleyeyim."],
+    ["stuck", "no answer", "Yazıcı hiç yanıt vermiyor, bu yüzden devam edemiyorum."],
+    ["done", "nothing left", "Açık kalan bir şey yok. Sonraki yedekleme pazar günü."],
+    ["done", "worked in the end", "Başta giriş yapamadım ama yeniden başlatınca her şey yoluna girdi."],
+    ["ask", "may I", "Eski dosya hâlâ duruyor. Üzerine yazayım mı? 🙂"]
+  ],
+  "fresh": [
+    ["done", "missing until you add it", "Fiyat girilene kadar kart bir uyarı gösteriyor. Böyle istemiştin."],
+    ["done", "told somebody", "Mağazaya teslimatın gecikeceğini ve cuma günü geleceğini söyledim."],
+    ["done", "settings text", "Yeni ayar, sayfanın göndermeden önce sorup sormayacağını belirliyor."],
+    ["ask", "which day", "Pazartesi ve perşembe boş. Hangi gün sana uyar?"],
+    ["ask", "without mark", "Hangi bedeni istediğini yaz, siparişi vereyim."],
+    ["stuck", "nothing helps", "Üç kez denedim ama sunucu hiç yanıt vermiyor. İlerleyemiyorum."],
+    ["done", "next step is mine", "İlk yarısı yüklendi. Şimdi ikinci yarıya geçiyorum."]
+  ],
+  "told": [
+    ["done", "went on by myself", "Sonraki bölüme devam edebilmek için sunucuyu yeniden başlattım."],
+    ["done", "the logs tell me", "Günlük bana zamanın nereye gittiğini gösteriyor: çoğu fotoğraflara."],
+    ["done", "was sent to me", "Mağaza listeyi bana yarın gönderecek, sayfa kendiliğinden dolacak."],
+    ["done", "your choice is kept", "Seçimin ayarlarda saklanıyor ve yeniden başlatınca da kalıyor."]
+  ],
+  "last": [
+    ["done", "the form asks", "Form artık önce bedeni soruyor ve siparişle birlikte bana iletiyor."],
+    ["done", "I chose", "Daha hızlı yüklendiği için ikinci sürümü seçtim, ilkini kaldırdım."],
+    ["ask", "which is right", "Listede ve sayfada iki fiyat farklı. Hangisi doğru?"],
+    ["ask", "tell me when", "Fotoğraflar hazır olunca bana söyle, ekleyeyim."]
+  ]
+}
