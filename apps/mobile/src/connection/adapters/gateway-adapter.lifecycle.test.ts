@@ -1,11 +1,11 @@
+import { mapGatewayHistoryMessage, stableMessageId } from '@clawket/inbox';
 import type { ConnectionRecord, SessionUpdate } from '@clawket/agent-protocol';
 import type { GatewayClient } from '../protocol';
 import type { ConnectionState, GatewayConfig } from '../../types';
-import { mapGatewayHistoryMessage, mergeGatewayHistory, SESSION_INVALIDATION_READ_INTERVAL_MS } from './gateway-adapter';
+import { mergeGatewayHistory, SESSION_INVALIDATION_READ_INTERVAL_MS } from './gateway-adapter';
 import { HermesAdapter } from './hermes';
 import { OPENCLAW_BRIDGE_CAPABILITY, OpenClawAdapter } from './openclaw';
 import { readConnectionRuntimeMetadata } from '../runtime-details';
-import { stableMessageId } from '../../utils/chat-message';
 
 type GatewayEventName =
   | 'connection'

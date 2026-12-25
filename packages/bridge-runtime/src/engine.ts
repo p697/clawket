@@ -20,7 +20,7 @@ export { ensureHermesGateway, type HermesGatewayOutcome } from './hermes/gateway
 export { resolveHermesCommand, resolveHermesSourcePath } from './hermes/installation.js';
 export { hermesToolResultFailed } from './hermes/tool-result.js';
 
-export { getOpenClawMediaDir, readOpenClawInfo, resolveGatewayUrl } from './openclaw.js';
+export { getOpenClawMediaDir, getOpenClawStateDir, readOpenClawInfo, resolveGatewayAuth, resolveGatewayUrl } from './openclaw.js';
 export { artifactDownloadUrl } from './openclaw/artifacts.js';
 
 export { PiCatalog, type PiNativeSession } from './pi/catalog.js';

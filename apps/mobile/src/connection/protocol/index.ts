@@ -1,4 +1,3 @@
-export * from './events';
 export * from './gateway-client';
 export * from './relay-control';
 export * from './types';

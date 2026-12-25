@@ -1,7 +1,6 @@
 import type { AgentAdapter, BackendKind } from '@clawket/agent-protocol';
-import { Refused, type Params } from '@clawket/inbox';
+import { decisionOf, Refused, responseOf, type Params } from '@clawket/inbox';
 
-import { decisionOf, responseOf } from './ask-shapes';
 import type { Asks, PendingAsk } from './asks';
 import type { SourceBroker } from './broker';
 import type { Post } from './post';

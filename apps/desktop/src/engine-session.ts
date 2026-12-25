@@ -22,7 +22,7 @@ export interface EngineSessionOptions {
 export class EngineSession {
   private client?: Promise<Client>;
   private leave?: () => void;
-  private again?: NodeJS.Timeout;
+  private again?: ReturnType<typeof setTimeout>;
   private isWanted = false;
   private isClosed = false;
   private isFront = false;
@@ -108,7 +108,6 @@ export class EngineSession {
       if (!this.isWanted || this.isClosed) return;
       this.tell({ t: 'down', why: 'away' });
       this.again = setTimeout(() => this.start(), AGAIN);
-      this.again.unref();
     });
   }
 

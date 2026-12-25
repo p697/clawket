@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { describeReplyFailure, sanitizeReplyFailure } from './reply-failure';
 
 describe('reply failure diagnostics', () => {

@@ -1,6 +1,6 @@
 # Devices and the ways to this computer
 
-Read this before changing `identity`, `devices`, `permissions`, `pairing`, `gate`, `tunnel`, `lan` or `room` in `packages/engine/src`. The contract is in [`docs/4.0/unified-architecture.md`](../../../../docs/4.0/unified-architecture.md#14-loopback-local-network-and-room), sections 14, 15 and 17. The channel itself is [`packages/link`](../../../link/AGENTS.md), the relay has [rules of its own](../../../../docs/rules/link.md).
+Read this before changing `identity`, `devices`, `permissions`, `pairing`, `gate`, `tunnel`, `lan`, `room`, `http` or `serve` in `packages/engine/src`. The contract is in [`docs/4.0/unified-architecture.md`](../../../../docs/4.0/unified-architecture.md#14-loopback-local-network-and-room), sections 14, 15 and 17. The channel itself is [`packages/link`](../../../link/AGENTS.md), the relay has [rules of its own](../../../../docs/rules/link.md).
 
 ## What a device may do
 
@@ -27,6 +27,15 @@ Read this before changing `identity`, `devices`, `permissions`, `pairing`, `gate
 4. A frozen phone answers no ping. On the local network TCP keep-alive finds a dead one, in the room the relay does. Whoever finds it calls `Line.close`.
 5. Every `Desk.request` settles, after two minutes at the latest. Until then it takes one of the 128 places of its device.
 
+## Programs of this computer
+
+1. `turnedAway` decides from the head of a request alone, in one order: `Host`, `Origin`, method, token, kind of body. What a web page can do is refused before the token is looked at, and without the token nobody learns which paths exist. A new route adds nothing to it.
+2. Paths are compared as they were sent. Nothing is decoded, no `..` is followed, and a parameter that is not known is refused.
+3. Neither the token nor a path of this computer is ever in an address, an answer, an error or the log. A failure of the server itself is a bare 500, which the client reads as an unknown outcome.
+4. The owner passes a `Gate` like everybody else: one for all commands and files, and one for each window that listens.
+5. The end has one order. Everything new is refused with `offline`, `retire` excepted; answers and messages on their way come out; then the ways close; then the Agents stop; only then does `start.ts` free the folder. A step that fails or hangs holds the next one up for seconds, never for good.
+6. Bytes go through `answerBytes`, for the desktop app too. Only pictures, sound and films may be drawn; anything else is a file to keep.
+
 ## Testing it
 
-`src/tunnel.test.ts` pairs real devices over a local socket, `tests/compat/engine-link.test.ts` over the real relay code on this computer. No test contacts a relay on the internet. `test/hub.ts` hides nothing from anybody, so what a test does not see was stopped by the gate.
+`src/serve.test.ts` runs a whole engine with real files, a real client and a paired device. `src/tunnel.test.ts` pairs real devices over a local socket, `tests/compat/engine-link.test.ts` over the real relay code on this computer. No test contacts a relay on the internet. `test/hub.ts` hides nothing from anybody, so what a test does not see was stopped by the gate.

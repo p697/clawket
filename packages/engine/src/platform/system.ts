@@ -3,6 +3,7 @@ import { readFileSync, readlinkSync } from 'node:fs';
 import { homedir, hostname, networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 import { win32 } from 'node:path';
 import type { Readable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 export interface RunOptions {
   /** Milliseconds until the program is ended and counts as failed. */
@@ -92,10 +93,10 @@ function run(program: string, args: readonly string[], options: RunOptions = {})
     });
     child.once('close', (code) => finish(code === 0));
     // Something it left behind, such as an agent that a shell starts, can hold the pipe open for good.
-    child.once('exit', (code) => setTimeout(() => {
+    child.once('exit', (code) => void sleep(LAST_WORDS, undefined, { ref: false }).then(() => {
       child.stdout.destroy();
       finish(code === 0);
-    }, LAST_WORDS).unref());
+    }));
   });
 }
 

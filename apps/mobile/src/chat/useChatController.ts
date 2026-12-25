@@ -11,7 +11,7 @@ import { beginSend, settleSend, withdrawSend } from './send-ledger';
 import { useConversationClaim } from './useConversationClaim';
 import { hasBackendEcho, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
 import { deepSeekReplyFailureNotice } from "./agentSystemNotice";
-import { describeReplyFailure, sanitizeReplyFailure } from './reply-failure';
+import { describeReplyFailure, sanitizeReplyFailure } from '@clawket/inbox';
 import { localizeSendFailure, sendRefusalCopy } from './sendFailureNotice';
 import { unconfirmedSendCopy } from './send-confirmation';
 import { triggerRigidImpact, triggerSendHaptic, triggerSuccessHaptic, triggerWarningHaptic } from '../services/haptics';

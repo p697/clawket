@@ -1,5 +1,8 @@
-import { stripOpenClawMediaDirectives } from '@clawket/inbox';
-import { extractHistoryAttachments, reconcileOpenClawArtifactHistory } from './gateway-attachments';
+import {
+  extractHistoryAttachments,
+  reconcileOpenClawArtifactHistory,
+  stripOpenClawMediaDirectives,
+} from '@clawket/inbox';
 import { mapGatewayAdapterEvent } from './gateway-session-update';
 import { mapAdapterChatMessage, mapAdapterSessionUpdate } from '../../chat/useAdapterChatEvents';
 jest.mock('../../i18n', () => ({ __esModule: true, default: { t: (key: string) => key } }));
