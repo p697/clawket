@@ -1,0 +1,307 @@
+import {
+  COMMANDS, isCommand, Refused, splitInner, unknownOutcome,
+  type AgentId, type Command, type Delivered, type Params, type Result, type SourceEvent,
+} from '@clawket/inbox';
+import { Accepted } from './accepted';
+import { answerAsk, Asks } from './asks';
+import { Audience, type AudienceParts } from './audience';
+import type { Backend } from './backend';
+import { Client, itemFor } from './clients';
+import { Convs } from './conv';
+import { Deliver } from './deliver';
+import { Ear } from './ear';
+import { List, type Places } from './list';
+import { Pages } from './pages';
+import { inTime, NoAnswer } from './patience';
+import { Post } from './post';
+import { Rounds } from './rounds';
+import { Routes } from './route';
+import { Runs } from './runs';
+import { allow, type Viewer } from './scope';
+import { Send } from './send';
+import { Settings } from './settings';
+import type { Shelf } from './shelf';
+import type { Queue } from './store/queue';
+import type { Receipts } from './store/receipts';
+import type { State } from './store/state';
+
+export interface HubOptions {
+  state: State;
+  receipts: Receipts;
+  queue: Queue;
+  /** In the order in which they are shown. */
+  backends: readonly Backend[];
+  shelf: Shelf;
+  places: Places;
+  /** A sender as it is now, the owner included. Undefined for a device that was removed. */
+  device(id: string): Viewer | undefined;
+  host: AudienceParts['host'];
+  /** A device waits for notifications. */
+  isKeen(): boolean;
+  /** Never gets what anybody wrote. */
+  log(event: { agent?: AgentId; command?: string; error: string }): void;
+}
+
+/** One window or device that listens. */
+export interface Attached {
+  view(key?: string): void;
+  front(on: boolean): void;
+  /** Its rights or its scope are others now. */
+  change(viewer: Viewer): void;
+  close(): void;
+}
+
+/** Before the first list nobody knows whether a conversation exists. */
+const FIRST_LIST = 6_000;
+const LOOK_AGAIN = 50;
+
+const nameOf = (error: unknown): string => (error instanceof Refused ? error.why.say : error instanceof Error ? error.name : 'unknown');
+
+type Handler<C extends Command> = (viewer: Viewer, params: Params<C>) => Result<C> | Promise<Result<C>>;
+type Handlers = { [C in Command]?: Handler<C> };
+
+/** Every Agent of this computer as one inbox. It knows what a `Backend` can do and never which product it is. */
+export class Hub {
+  private readonly clients = new Set<Client>();
+  private readonly accepted = new Accepted();
+  private readonly runs: Runs;
+  private readonly asks: Asks;
+  private readonly routes: Routes;
+  private readonly list: List;
+  private readonly post: Post;
+  private readonly sending: Send;
+  private readonly deliver: Deliver;
+  private readonly convs: Convs;
+  private readonly pages: Pages;
+  private readonly audience: Audience;
+  private readonly rounds: Rounds;
+  private readonly ear: Ear;
+  private readonly settings: Settings;
+  private readonly handlers: Handlers;
+  /** Commands that are not answered yet. */
+  private readonly open = new Set<Promise<unknown>>();
+  private creating = 0;
+  private clock = 0;
+  private isStopped = false;
+
+  constructor(private readonly options: HubOptions) {
+    const { backends, device, host, isKeen, log, places, queue, receipts, shelf, state } = options;
+    const { accepted, clients } = this;
+    const tick = () => this.tick();
+    const changed = (key: string) => this.changed(key);
+    const sent = (key: string, nonce: string, to: Delivered) => this.audience.tell(key, { t: 'sent', key, nonce, to });
+
+    const runs = this.runs = new Runs((key, live) => {
+      list.publish(key);
+      this.convs.live(key, live);
+    });
+    const asks = this.asks = new Asks((key) => {
+      list.publish(key);
+      this.convs.way(key, true);
+    });
+    const routes = this.routes = new Routes(runs, asks);
+    const list = this.list = new List(
+      backends, state, places,
+      { live: (key) => runs.get(key), asks: (key) => asks.of(key), queued: (key) => queue.of(key).length },
+      (changes) => {
+        this.audience.rows(changes);
+        // What stood in the way of a waiting message may be gone.
+        this.deliver.look();
+      },
+      (agent, error) => log({ agent, command: 'list', error: nameOf(error) }),
+    );
+    const audience = this.audience = new Audience({ list, state, backends, clients, host, tick });
+    const post = this.post = new Post({ list, runs, routes, accepted, queue, state, shelf, changed, free: (key) => this.deliver.free(key) });
+    this.sending = new Send({ list, runs, routes, receipts, queue, post, changed });
+    const deliver = this.deliver = new Deliver({ list, routes, accepted, receipts, queue, state, post, device, changed, sent });
+    const pages = this.pages = new Pages(() => this.convs.isBusy);
+    const convs = this.convs = new Convs({ list, runs, asks, routes, accepted, queue, deliver, pages, shelf, clients, tick, sent });
+    const rounds = this.rounds = new Rounds({ backends, clients, state, list, runs, asks, convs, deliver, pages, isKeen, turns: () => this.turns() });
+    this.ear = new Ear({ list, runs, asks, convs, deliver, audience, rounds, queue, state });
+    this.settings = new Settings({
+      list, runs, routes, state, audience, refresh: (agent) => rounds.refreshSoon(agent),
+      keepQuota: (agent, quota) => this.ear.keepQuota(agent, quota),
+      failed: (agent, error) => log({ agent, command: 'quota', error: nameOf(error) }),
+    });
+    this.handlers = this.commands();
+  }
+
+  async start(): Promise<void> {
+    const { backends, log, state } = this.options;
+    // What was there before Clawket is nobody's turn.
+    if (state.now.since === 0) state.set({ since: Date.now() });
+    this.rounds.start();
+    void this.deliver.recover();
+    // One that does not start holds nobody back. Its seat says what is wrong.
+    await Promise.all(backends.map(async (backend) => {
+      try {
+        await inTime(FIRST_LIST, backend.start((event) => {
+          if (!this.isStopped) this.ear.hear(backend, event);
+        }));
+      } catch (error) {
+        log({ agent: backend.agent, command: 'start', error: nameOf(error) });
+      }
+      if (!this.isStopped) await this.rounds.refresh([backend.agent]);
+    }));
+    this.audience.isReady = true;
+    this.hostChanged();
+  }
+
+  private tick(): number {
+    this.clock = Math.max(this.clock + 1, Date.now());
+    return this.clock;
+  }
+
+  private changed(key: string): void {
+    this.list.publish(key);
+    this.convs.changed(key);
+  }
+
+  /** Something that `HubOptions.host` tells is another now. */
+  hostChanged(): void {
+    this.audience.hostChanged();
+  }
+
+  attach(viewer: Viewer, send: (event: SourceEvent) => void): Attached {
+    const client = new Client(viewer, send);
+    this.clients.add(client);
+    this.rounds.wake();
+    this.audience.hello(client);
+    return {
+      view: (key) => {
+        this.rounds.wake();
+        this.convs.view(client, key);
+      },
+      front: (on) => {
+        client.isFront = on;
+        if (on) this.rounds.wake();
+      },
+      change: (now) => {
+        client.viewer = now;
+        this.audience.hello(client);
+      },
+      close: () => {
+        this.clients.delete(client);
+      },
+    };
+  }
+
+  /** The one entry for whatever a page or a device asks. Rejects with `Refused`. */
+  async ask<C extends Command>(viewer: Viewer, name: C, params: Params<C>): Promise<Result<C>> {
+    const handler: Handler<C> | undefined = isCommand(name) ? this.handlers[name] : undefined;
+    if (!handler) throw new Refused({ say: 'error.unsupported' });
+    allow(viewer, name, params);
+    if (this.routes.isClosing) throw new Refused({ say: 'error.offline' });
+    this.rounds.wake();
+    const answer = (async () => {
+      const { key } = params as { key?: unknown };
+      if (typeof key === 'string') await this.known(key);
+      return handler(viewer, params);
+    })();
+    this.open.add(answer);
+    try {
+      return await answer;
+    } catch (error) {
+      if (error instanceof Refused) throw error;
+      this.options.log({ command: name, error: nameOf(error) });
+      if (COMMANDS[name].who === 'read') throw new Refused({ say: error instanceof NoAnswer ? 'error.noAnswer' : 'error.other' });
+      return unknownOutcome(name);
+    } finally {
+      this.open.delete(answer);
+    }
+  }
+
+  /** Waits for the first list of its Agent, which is not there right after a start. */
+  private async known(key: string): Promise<void> {
+    const lane = this.list.lanes.get(splitInner(key)?.agent ?? '');
+    const until = Date.now() + FIRST_LIST;
+    while (lane && !lane.isListed && !this.list.find(key) && Date.now() < until && !this.isStopped) {
+      await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN));
+    }
+  }
+
+  private commands(): Handlers {
+    const { asks, audience, convs, deliver, list, sending, settings } = this;
+    const { queue, receipts, shelf } = this.options;
+    return {
+      conv: (viewer, params) => convs.open(viewer, params),
+      list: (viewer, { of, ...from }) => {
+        const { cursor, items } = list.page(viewer, of, from);
+        return { items: items.map((item) => itemFor(viewer, item)), asOf: this.tick(), ...(cursor ? { cursor } : {}) };
+      },
+      projects: (viewer, { agent }) => settings.projects(viewer, agent),
+      models: (viewer, params) => settings.models(viewer, params),
+      skills: (viewer, params) => settings.skills(viewer, params),
+      model: (viewer, params) => settings.model(viewer, params),
+      permissions: (viewer, params) => settings.permissions(viewer, params),
+      rename: (viewer, params) => settings.rename(viewer, params),
+      official: (viewer, params) => settings.official(viewer, params),
+      mark: (viewer, params) => settings.mark(viewer, params),
+      check: (viewer, params) => settings.check(viewer, params),
+      quota: (viewer) => settings.quota(viewer),
+      fate: (viewer, { nonces }) => deliver.fate(viewer, nonces),
+      send: (viewer, params) => sending.send(viewer, params),
+      create: async (viewer, params) => {
+        this.creating += 1;
+        try {
+          return await sending.create(viewer, params);
+        } finally {
+          this.creating -= 1;
+        }
+      },
+      stop: async (viewer, { key }) => {
+        await sending.stop(viewer, key);
+        return {};
+      },
+      release: (viewer, { key, nonce }) => {
+        deliver.release(viewer, key, nonce);
+        return {};
+      },
+      unqueue: (viewer, { key, nonce }) => {
+        deliver.entry(viewer, key, nonce);
+        const { files, text } = queue.unqueue(key, nonce);
+        this.changed(key);
+        return { text, ...(files?.length ? { files: files.map((file) => shelf.shown(key, file)) } : {}) };
+      },
+      forget: (viewer, { key, nonce }) => {
+        queue.forget({ device: viewer.id, nonce }, key);
+        if (key !== undefined) this.changed(key);
+        return {};
+      },
+      answer: (viewer, params) => answerAsk({ asks, list, receipts }, viewer, params),
+      setup: (viewer, params) => {
+        settings.setup(params);
+        this.hostChanged();
+        return audience.hostFor(viewer);
+      },
+    };
+  }
+
+  /** Conversations with a turn that runs, or a message that is about to start one. */
+  turns(): number {
+    return new Set([...this.runs.own().map(({ key }) => key), ...this.routes.busy, ...this.post.keys()]).size + this.creating;
+  }
+
+  /** Ends running turns, as a stop of the user does. */
+  interrupt(): Promise<void> {
+    return this.sending.interrupt();
+  }
+
+  /**
+   * From here on every command is refused and no waiting message goes out. Resolves when the open answers are out
+   * and the messages on their way have arrived, so that their receipts can still be written.
+   */
+  async close(): Promise<void> {
+    this.routes.isClosing = true;
+    this.deliver.stop();
+    await Promise.allSettled([...this.open, ...this.post.keys().map((key) => this.post.settled(key))]);
+  }
+
+  /** Lets go of the Agents. */
+  async stop(): Promise<void> {
+    this.routes.isClosing = true;
+    this.isStopped = true;
+    for (const part of [this.rounds, this.deliver, this.convs, this.pages, this.runs, this.list, this.audience]) part.stop();
+    await Promise.allSettled(this.options.backends.map((backend) => backend.stop()));
+  }
+}
