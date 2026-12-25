@@ -52,7 +52,7 @@ Read the matching file before changing an area. Workspaces keep their own under 
 | Before changing | Read |
 |---|---|
 | Relay, Registry, liveness, frame limits, socket diagnostics, admission, Durable Object recovery | [`docs/rules/relay.md`](docs/rules/relay.md) |
-| `apps/link-worker`: rooms, admission, budgets, close codes, its log and deployment | [`docs/rules/link.md`](docs/rules/link.md) |
+| `apps/link-worker`: rooms, admission, budgets, close codes, notifications, its log and deployment | [`docs/rules/link.md`](docs/rules/link.md) |
 | Pairing links, codes and QR, `clawket pair`, Preview, official domains | [`docs/rules/pairing.md`](docs/rules/pairing.md) |
 | Hermes, Pi, Codex, Claude Code or DeepSeek Harness support | [`docs/rules/backends.md`](docs/rules/backends.md) |
 | `status`, `doctor`, `logs`, `reset`, `start`, `stop`, `install`, `uninstall` | [`docs/rules/cli.md`](docs/rules/cli.md) |
@@ -79,7 +79,7 @@ Read the matching file before changing an area. Workspaces keep their own under 
 | `packages/link` | 4.0: encrypted channel, invitation, sealing, 3.x fingerprint and limits; `@noble/*` only |
 | `packages/engine` | 4.0, planned: one inbox over every Agent on a computer |
 | `packages/ui` | 4.0, planned: the client page for phone, desktop and web |
-| `apps/link-worker` | 4.0: Cloudflare worker for rooms that cannot read what they pass on; push delivery follows |
+| `apps/link-worker` | 4.0: Cloudflare worker for rooms and notifications it cannot read |
 
 ## External Source Boundary
 
