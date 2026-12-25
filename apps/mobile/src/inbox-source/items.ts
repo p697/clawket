@@ -5,13 +5,13 @@ import {
   itemKey,
   levelOf,
   scopedId,
+  standOf,
   type Access,
   type Ask,
   type Item,
   type ItemAction,
   type Level,
   type Place,
-  type State,
   type Text,
   type Via,
 } from '@clawket/inbox';
@@ -112,30 +112,34 @@ function viaOf(channel: string | undefined): Via | undefined {
   return { id, name: Object.hasOwn(CHANNEL_PHRASES, id) ? CHANNEL_PHRASES[id]! : formatChannelName(id) };
 }
 
-function lineOf(ask: Ask): Text {
-  if (ask.type === 'approval') return ask.title;
-  const title = ask.fields[0]?.title || ask.message;
-  return (typeof title === 'string' ? title.split('\n')[0] : title) || { say: 'ask.choose' };
+/** A verdict speaks for the row until something newer happens. */
+const newest = (known: Verdict | undefined, at: number): Verdict | undefined => (known && at <= known.until ? known : undefined);
+
+function doingOf({ askedThere, doing, heldBy, running }: RowFacts): Text | undefined {
+  if (askedThere) return { say: 'doing.askingInApp', with: { app: heldBy! } };
+  if (!running) return undefined;
+  return doing ?? (heldBy ? { say: 'doing.inApp', with: { app: heldBy } } : { say: 'doing.thinking' });
 }
 
-type Standing = { state: State; line?: Text; asked?: true };
-
-/** The one order of the contract ("How a row is derived"): the first that fits decides. */
-function standingOf(row: RowFacts): Standing {
-  const { ask, asking, at, failed, verdict } = row;
-  if (!row.current) return { state: 'idle' };
-  if (ask) return { state: ask.type === 'question' ? 'ask' : 'allow', line: lineOf(ask), asked: true };
-  if (asking === 'input') return { state: 'ask', line: { say: 'state.ask' }, asked: true };
-  if (asking === 'approval') return { state: 'allow', line: { say: 'state.allow' }, asked: true };
-  const newest = (known: Verdict | undefined): known is Verdict => !!known && at <= known.until;
-  if (!row.running && newest(failed)) return failed;
-  if (row.askedThere) return { state: 'run', line: { say: 'doing.askingInApp', with: { app: row.heldBy! } } };
-  if (row.running) {
-    const elsewhere: Text | undefined = row.heldBy ? { say: 'doing.inApp', with: { app: row.heldBy } } : undefined;
-    return { state: 'run', line: row.doing ?? elsewhere ?? { say: 'doing.thinking' } };
-  }
-  if (newest(verdict)) return verdict;
-  return { state: row.unread ? 'done' : 'idle' };
+/** What a saved row says of its Agent is long over, so it only names a conversation. */
+function standing(row: RowFacts): ReturnType<typeof standOf> {
+  const { ask, asking, at, current, job, put = Number.NEGATIVE_INFINITY, running, shared, since, unread } = row;
+  const doing = doingOf(row);
+  return standOf({
+    at,
+    preview: formatPreviewLine(row.preview),
+    since,
+    put,
+    read: !unread,
+    ...(job || shared ? { quiet: true as const } : {}),
+    ...(current ? {
+      ask,
+      asking: asking && (asking === 'input' ? { state: 'ask', line: { say: 'state.ask' } } : { state: 'allow', line: { say: 'state.allow' } }),
+      failed: running ? undefined : newest(row.failed, at),
+      running: doing && { line: doing },
+      verdict: newest(row.verdict, at),
+    } : {}),
+  });
 }
 
 function placeOf({ placeKind, placeId, placeName }: RowFacts): Place {
@@ -172,19 +176,10 @@ function deriveItem(row: RowFacts): Item {
   // Only title and time leave the shell. The page needs the assistant to come to the same level.
   if (levelIn(row.access, source, item) === 'locked') return place.kind === 'project' ? { ...item, place: { kind: 'none' } } : item;
 
-  const { state, line, asked } = standingOf(row);
   const via = viaOf(row.channel);
-  // A request keeps the Agent waiting whatever the user said about the conversation before.
-  const put = row.put !== undefined && row.put >= at && !asked;
-  const waits = state === 'ask' || state === 'allow' || state === 'stuck';
   return {
     ...item,
-    state,
-    line: line ?? formatPreviewLine(row.preview) ?? '',
-    unread: row.unread,
-    mine: waits && !put && (asked === true || (at > row.since && !job && !row.shared)),
-    ...(row.ask ? { ask: row.ask.id } : {}),
-    ...(put ? { put } : {}),
+    ...standing(row),
     ...(via ? { via } : {}),
     ...(row.queued ? { queued: row.queued } : {}),
     ...(row.may === undefined ? {} : { may: row.may ? row.may.split(' ') as ItemAction[] : [] }),

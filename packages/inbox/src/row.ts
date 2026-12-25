@@ -21,8 +21,8 @@ export interface RowFacts {
   quiet?: true;
   /** `Host.since`. */
   since: number;
-  /** Seen up to this time. */
-  read: number;
+  /** Seen up to this time, or whether it was seen: 3.x keeps receipts, and `since` says nothing about those. */
+  read: number | boolean;
   /** The user said that what happened up to this time needs no reply. */
   put: number;
 }
@@ -48,7 +48,7 @@ function first(row: RowFacts, isNew: boolean): { state: State; line: Text; need?
 /** The one order of the contract ("How a row is derived"): the first that fits decides, on every source. */
 export function standOf(row: RowFacts): Standing {
   const { ask, asking, at, put, quiet, read, since } = row;
-  const isNew = at > since && at > read;
+  const isNew = typeof read === 'boolean' ? !read : at > since && at > read;
   const { state, line, need } = first(row, isNew);
   const isAsked = ask !== undefined || asking !== undefined;
   // A request keeps the Agent waiting, whatever the user said about the conversation before.

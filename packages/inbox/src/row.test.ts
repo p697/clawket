@@ -52,6 +52,13 @@ describe('how a row stands', () => {
     expect(standOf(facts({ verdict: { state: 'ask', line: 'Shall I?' } })).unread).toBe(true);
   });
 
+  it('goes by a receipt where a source has one, however old the message is', () => {
+    const old = { since: 200, verdict: { state: 'ask' as const, line: 'Shall I?' } };
+    expect(standOf(facts({ ...old, read: false }))).toMatchObject({ unread: true, mine: false });
+    expect(standOf(facts({ ...old, read: true }))).toMatchObject({ unread: false, mine: false });
+    expect(standOf(facts({ since: 200, read: false })).state).toBe('done');
+  });
+
   it('says what the user has to do only where the line does not', () => {
     const verdict = { state: 'ask' as const, line: 'Two ways', need: 'Choose one' };
     expect(standOf(facts({ verdict })).need).toBe('Choose one');
