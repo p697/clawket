@@ -84,6 +84,13 @@ export class State {
     this.timer ??= setTimeout(() => this.flush(), SOON);
   }
 
+  /** The conversation has gone on, so the failure is over. */
+  forgive(key: string): void {
+    if (!this.saved.failed[key]) return;
+    const { [key]: _, ...failed } = this.saved.failed;
+    this.set({ failed });
+  }
+
   /** Writes what was gathered. Nothing is written afterwards. */
   end(): void {
     this.flush();

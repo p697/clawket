@@ -60,7 +60,20 @@ import { isAssistantSilentReplyMessage, sessionLabel } from "../utils/chat-messa
 import { isAssistantDeliveryMirrorMessage, shouldHideMessage } from "@clawket/inbox";
 import { sessionKeysMatch } from "../utils/session-key";
 import { useChatAutoCache } from "../hooks/useChatAutoCache";
-import { APPROVE_COMMAND, HISTORY_PAGE_SIZE, MAX_IMAGES } from "./constants";
+import {
+  APPROVE_COMMAND,
+  HISTORY_COMPLETION_IDLE_MS,
+  HISTORY_PAGE_SIZE,
+  MAX_IMAGES,
+  PENDING_RUN_INACTIVITY_MS,
+  POST_STREAM_HISTORY_REFRESH_DELAY_MS,
+  RUN_PROBE_LIMIT,
+  RUN_RECOVERY_MIN_INTERVAL_MS,
+  RUN_WATCHDOG_IDLE_MS,
+  RUN_WATCHDOG_INTERVAL_MS,
+  RUN_WATCHDOG_PROBE_INTERVAL_MS,
+  RUN_WATCHDOG_RECONNECT_MS,
+} from "./constants";
 import type { ChatControllerOptions } from "./types";
 import { useAppContext } from "../contexts/AppContext";
 import { onAdapterPathRecovered, recoverAdapterConnection } from '../connection/adapter-recovery';
@@ -414,10 +427,6 @@ export function useChatController({
 
   // Quiet runs need verification, never a synthetic completion. A missing
   // response can mean a disconnected transport or a tool still running.
-  const PENDING_RUN_INACTIVITY_MS = 22_000;
-  const HISTORY_COMPLETION_IDLE_MS = 8_000;
-  const POST_STREAM_HISTORY_REFRESH_DELAY_MS = 300;
-  const RUN_RECOVERY_MIN_INTERVAL_MS = 1_500;
   const HISTORY_RELOAD_MIN_INTERVAL_MS = 1_500;
   const ORPHAN_RUNNING_TOOL_GRACE_MS = 20_000;
   const requestPendingRunRecoveryRef = useRef<((key: string, reason: string) => Promise<void>) | null>(null);
@@ -1057,7 +1066,7 @@ export function useChatController({
         }
         if (!adapter) return;
         const requestedAt = Date.now();
-        const historyResult = await adapter.loadSession(sessionKey, { limit: 12 });
+        const historyResult = await adapter.loadSession(sessionKey, { limit: RUN_PROBE_LIMIT });
         if (!scope.active || sendScopeRef.current !== scope
           || lastAdapterRef.current !== adapter || sessionKeyRef.current !== sessionKey
           || sessionRunStateRef.current.get(sessionKey)?.runId !== remembered.runId) return;
@@ -1691,8 +1700,8 @@ export function useChatController({
 
       const now = Date.now();
       const idleMs = now - lastRunSignalAtRef.current;
-      if (idleMs < 15_000) return;
-      if (now - lastRunRecoveryProbeAtRef.current < 8_000) return;
+      if (idleMs < RUN_WATCHDOG_IDLE_MS) return;
+      if (now - lastRunRecoveryProbeAtRef.current < RUN_WATCHDOG_PROBE_INTERVAL_MS) return;
 
       lastRunRecoveryProbeAtRef.current = now;
 
@@ -1703,7 +1712,7 @@ export function useChatController({
       void requestRunRecovery(sessionKey, "watchdog");
 
       if (
-        idleMs >= 45_000 &&
+        idleMs >= RUN_WATCHDOG_RECONNECT_MS &&
         connectionState !== "connecting" &&
         connectionState !== "challenging" &&
         connectionState !== "reconnecting"
@@ -1714,7 +1723,7 @@ export function useChatController({
           );
         void recoverAdapterConnection(adapter).catch(() => {});
       }
-    }, 4_000);
+    }, RUN_WATCHDOG_INTERVAL_MS);
 
     return () => clearInterval(interval);
   }, [
