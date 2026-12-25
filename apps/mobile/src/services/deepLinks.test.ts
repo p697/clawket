@@ -17,11 +17,21 @@ describe('parseDeepLink', () => {
     });
 
     const agent = (text: string) => parseDeepLink(`clawket://agent?message=${encodeURIComponent(text)}`);
+    // One of 16 variation selectors per half byte.
+    const secretIn = (first: number) => [...'secret'].flatMap((letter) => {
+      const byte = letter.charCodeAt(0);
+      return [String.fromCodePoint(first + (byte >> 4)), String.fromCodePoint(first + (byte & 15))];
+    }).join('');
     const hidden = [...'secret'].map((letter) => String.fromCodePoint(0xE0000 + letter.charCodeAt(0))).join('');
 
     it.each([
       ['tag characters', `Hello${hidden}`, 'Hello'],
       ['variation selectors that carry data', 'Hello\u{E0100}\u{E01EF}', 'Hello'],
+      ['a run of emoji variation selectors that carries data', `Hello${secretIn(0xFE00)}`, 'Hello'],
+      ['the same run after an emoji, except its style', `Hello ❤\uFE0F${secretIn(0xFE00)}`, 'Hello ❤\uFE0F'],
+      ['runs of joiners and direction marks', 'He\u200C\u200D\u200Cl\u200E\u200F\u061Cl\u034Fo', 'Hello'],
+      ['a second joiner in a script that uses one', 'می\u200C\u200D\u200C\u200Cخواهم', 'می\u200Cخواهم'],
+      ['joiners where nothing joins', 'H\u200De\u200Cl\u200Dl\u200Co 👍\u200D', 'Hello 👍'],
       ['zero-width and control characters', 'He\u200Bl\u2060l\u0000o\uFEFF', 'Hello'],
       ['text that reads in another order', 'rm \u202Efr- tset', 'rm fr- tset'],
       ['text pushed below the composer', 'Hello\n \n\n\r\n\u2028\t\nsecond', 'Hello\n\nsecond'],
@@ -30,8 +40,13 @@ describe('parseDeepLink', () => {
       expect(agent(text)).toEqual({ type: 'agent', message, sessionKey: undefined });
     });
 
-    it('keeps text the composer shows', () => {
-      const text = 'Line one\n\tindented\n\n👨‍👩‍👧 ❤️ می‌خواهم “你好” ✅';
+    it.each([
+      ['lines, quotes and Chinese', 'Line one\n\tindented\n\n“你好” ✅'],
+      ['joined emoji', '👨\u200D👩\u200D👧 👩🏽\u200D💻 ❤\uFE0F\u200D🔥 👁\uFE0F\u200D🗨\uFE0F 🏳\uFE0F\u200D🌈'],
+      ['emoji styles, keycaps and flags', '❤\uFE0F ☎\uFE0E 1\uFE0F\u20E3 #\uFE0F\u20E3 👍🏿 🇯🇵'],
+      ['Persian and Urdu joiners', 'می\u200Cخواهم مُ\u200Cخ'],
+      ['Indic joiners, also at the end of a word', 'क्\u200Dष ക്\u200D র\u200D্য ශ්\u200Dර'],
+    ])('keeps %s', (_name, text) => {
       expect(agent(text)).toEqual({ type: 'agent', message: text, sessionKey: undefined });
     });
 
