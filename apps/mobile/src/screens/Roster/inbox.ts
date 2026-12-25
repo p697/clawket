@@ -1,12 +1,13 @@
-import { getGatewayBackendDescriptor, HUMAN_SESSION_KINDS, sessionActivityAt, type SessionDescriptor } from '@clawket/agent-protocol';
+import { getGatewayBackendDescriptor, sessionActivityAt, type SessionDescriptor } from '@clawket/agent-protocol';
 import type { ConnectionRuntimeSnapshot, RosterConnectionGroup, WatchedConnection } from '../../connection';
 import { conversationSourceNames, isFreeConversation } from '../../utils/session-preview';
 import { recipientLabels } from '../../chat/recipientLabels';
 import { sessionProjectLabels } from '../../chat/projectLabels';
 import { quoteSource } from '../../chat/messageQuote';
+import { isInboxChat, isPrimaryChat, isSavedCopy, readyConnectionOf, sessionTitle, takesMessage } from '../../chat/inbox-rows';
 import { inboxWorking } from '../../chat/inbox-status';
 import { numberedAgent, rosterAgentKey, rosterAgentNumbers } from '../../chat/rosterLabels';
-import { sessionTitle, type RosterDisplayRow, type RosterModelOptions } from './model';
+import { type RosterDisplayRow, type RosterModelOptions } from './model';
 
 export type InboxTab = 'chats' | 'needs' | 'working' | 'updates' | 'agents' | 'drafts';
 export type Inbox = Readonly<Record<Exclude<InboxTab, 'agents' | 'drafts'>, readonly RosterDisplayRow[]>>;
@@ -26,19 +27,13 @@ type InboxOptions = Pick<RosterModelOptions, 'runActivities' | 'canAccessAgent' 
 
 type RequestSupport = Pick<InboxOptions, 'questions' | 'approvals' | 'nativeBranch'>;
 
-function canContinue(session: SessionDescriptor, options: RequestSupport): boolean {
-  return session.canContinue !== false
-    && (!options.nativeBranch || session.source !== 'native' || session.canContinue === true);
-}
-
 function actionable(session: SessionDescriptor, options: RequestSupport): boolean {
   return (session.attention === 'input' && options.questions)
     || (session.attention === 'approval' && options.approvals);
 }
 
 export function inboxSources(runtime: ConnectionRuntimeSnapshot) {
-  const readyConnectionId = runtime.activeState === 'ready' && !runtime.recovering
-    && !runtime.recoveryFailed && !runtime.switching ? runtime.activeConnectionId : null;
+  const readyConnectionId = readyConnectionOf(runtime);
   const adapter = runtime.activeAdapter;
   const capabilities = adapter?.capabilities;
   return {
@@ -59,9 +54,8 @@ const inboxChatKey = (connectionId: string, agentId: string, key: string) =>
 type InboxOwner = RosterConnectionGroup['agents'][number];
 
 function inboxChat(connectionId: string, agent: InboxOwner['agent'], session: SessionDescriptor) {
-  if (!session.key || session.archived || !HUMAN_SESSION_KINDS.has(session.kind)
-    || session.connectionId !== connectionId || session.agentId !== agent.agentId) return;
-  const primary = session.key === agent.mainSessionKey && agent.entryMode !== 'sessions';
+  if (!isInboxChat(connectionId, agent, session)) return;
+  const primary = isPrimaryChat(agent, session.key);
   const title = primary ? agent.name : sessionTitle(session);
   return { key: inboxChatKey(connectionId, agent.agentId, session.key), primary, name: title || session.key };
 }
@@ -102,7 +96,7 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
   for (const { connection, agents, source, syncedAt } of groups) {
     // A watched connection is as current as the active one; it only has no adapter to act through.
     const support = source === 'watch' ? watched.get(connection.id) : undefined;
-    const cached = support ? false : source !== 'live' || options.readyConnectionId !== connection.id;
+    const cached = isSavedCopy(source, { ready: options.readyConnectionId === connection.id, watched: !!support });
     for (const { agent, sessions, unreadSessionKeys } of agents) {
       const unread = new Set(cached ? [] : unreadSessionKeys);
       const pins = new Set(options.pinnedSessionKeys?.[`${connection.id}:${agent.agentId}`]);
@@ -116,7 +110,7 @@ export function buildInbox(groups: readonly RosterConnectionGroup[], options: In
         const { key, primary, name } = chat;
         seen.add(key);
         const activity = cached ? undefined : activities.get(activityKey(connection.id, session.key));
-        const live = !cached && !locked && canContinue(session, support ?? options)
+        const live = !cached && !locked && takesMessage(session, (support ?? options).nativeBranch)
           && (options.fullHistory || manual?.has(key) === true
             || isFreeConversation({ entryMode: agent.entryMode, mainSessionKey: agent.mainSessionKey,
               sessionKey: session.key, kind: session.kind }));
