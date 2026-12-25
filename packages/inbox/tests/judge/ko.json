@@ -81,5 +81,18 @@
     ["done", "I chose", "더 빨리 열리는 두 번째 안을 선택했고 첫 번째 안은 지웠습니다."],
     ["ask", "which is right", "목록과 페이지의 가격 두 개가 다릅니다. 어느 쪽이 맞나요?"],
     ["ask", "tell me when", "사진이 준비되면 알려 주세요. 바로 추가하겠습니다."]
+  ],
+  "review": [
+    ["done", "not blocked", "막힌 곳은 없고 모두 끝났습니다."],
+    ["done", "others cannot go on", "로그인이 만료된 사용자는 계속할 수 없습니다. 이 제한을 추가했습니다."],
+    ["done", "nothing to decide", "결정하실 일은 없습니다."],
+    ["done", "a note if you like", "완료했습니다. 이상한 점이 있으면 메시지를 보내 주세요."],
+    ["done", "answered by acting", "오래된 파일은 어떻게 할까요? 그대로 두기로 했습니다."],
+    ["stuck", "my work on users", "사용자 목록이 잠겨 있어서 계속할 수 없습니다."],
+    ["ask", "kept for now", "오래된 파일을 삭제할까요? 지금은 그대로 두었습니다."],
+    ["done", "needs nothing from you", "모두 끝났습니다. 따로 해 주실 일은 없습니다."],
+    ["done", "what to do if it stops", "스크립트를 준비했습니다. 도중에 계속할 수 없으면 다시 실행하면 됩니다."],
+    ["ask", "question before my own step", "지금 페이지를 게시할까요? 오래된 사진은 뺐습니다."],
+    ["stuck", "blocked with a reason", "여기서 막혔습니다. 키가 유효하지 않고 다른 키도 없습니다."]
   ]
 }

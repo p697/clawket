@@ -81,5 +81,18 @@
     ["done", "I chose", "読み込みが速い二つ目の案を選び、一つ目は削除しました。"],
     ["ask", "which is right", "一覧とページで値段が二つ違います。どちらが正しいですか？"],
     ["ask", "tell me when", "写真の準備ができたら教えてください。追加します。"]
+  ],
+  "review": [
+    ["done", "not blocked", "行き詰まってはいません。すべて終わりました。"],
+    ["done", "others cannot go on", "ログインが切れた利用者は先に進めません。この制限を追加しました。"],
+    ["done", "nothing to decide", "決めていただくことはありません。"],
+    ["done", "a note if you like", "完了しました。おかしな点があれば、コメントを送ってください。"],
+    ["done", "answered by acting", "古いファイルはどうしましょうか？残しておくことにしました。"],
+    ["stuck", "my work on users", "利用者の一覧がロックされているため、作業を続けられません。"],
+    ["ask", "kept for now", "古いファイルを削除しましょうか？今はそのまま残しています。"],
+    ["done", "needs nothing from you", "すべて終わりました。そちらでの作業は必要ありません。"],
+    ["done", "what to do if it stops", "スクリプトを用意しました。途中で続けられない場合は、もう一度実行してください。"],
+    ["ask", "question before my own step", "このままページを公開しましょうか？古い写真は外しました。"],
+    ["stuck", "blocked with a reason", "ここで行き詰まっています。鍵が無効で、ほかの鍵もありません。"]
   ]
 }

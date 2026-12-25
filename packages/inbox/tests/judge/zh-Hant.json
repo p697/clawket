@@ -81,5 +81,19 @@
     ["done", "I chose", "我選了第二種做法，因為打開更快，第一種已經刪掉了。"],
     ["ask", "which is right", "清單和頁面上有兩個價格對不上，哪個是對的？"],
     ["ask", "tell me when", "照片好了告訴我一聲，我來加上去。"]
+  ],
+  "review": [
+    ["done", "not blocked", "我沒有卡住，已經完成。"],
+    ["done", "others cannot go on", "過期的使用者無法繼續操作，這個限制已經加上。"],
+    ["done", "nothing to decide", "沒有什麼需要你確認的。"],
+    ["done", "a note if you like", "做完了。有不對的地方請傳訊息給我。"],
+    ["done", "answered by acting", "要不要保留舊檔案？我決定保留，已經提交。"],
+    ["stuck", "my work on users", "使用者資料表被鎖住了，無法繼續。"],
+    ["ask", "kept for now", "舊檔案要不要刪掉？我暫時保留了。"],
+    ["done", "nothing to decide", "沒有需要你決定的事情。"],
+    ["done", "needs nothing from you", "都做完了。我不需要你再做什麼。"],
+    ["done", "what to do if it stops", "腳本放好了。如果匯入無法完成，重新執行一次就行。"],
+    ["ask", "question before my own step", "現在要不要發布這個頁面？舊照片我已經拿掉了。"],
+    ["stuck", "blocked with a reason", "我卡住了：金鑰無效，也沒有別的可以用。"]
   ]
 }

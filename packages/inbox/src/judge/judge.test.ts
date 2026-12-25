@@ -13,9 +13,11 @@ const languages = readdirSync(FOLDER).map((file) => file.replace('.json', '')).s
  * here says that nothing got worse, not how new replies fare. Expect of those what the last rounds
  * said the first time they ran. `fresh` and `last` were not aimed at the rules: none of
  * 114 finished replies was called, and 80 of 95 waiting ones were seen, fewest in Chinese, Japanese,
- * Korean and Thai. `told` went for the weak side of the rules and got 29 of 76 called at first.
+ * Korean and Thai. `told` went for the weak side of the rules and got 29 of 76 called at first, and so
+ * did `review`: written around what a reviewer had found, its first part got 73 of 105 called. Its
+ * second part, written after the repair, got 2 of 40.
  */
-const ROUNDS = ['cases', 'held', 'near', 'blind', 'fresh', 'told', 'last'];
+const ROUNDS = ['cases', 'held', 'near', 'blind', 'fresh', 'told', 'last', 'review'];
 const examples = (language: string): Example[] => {
   const rounds = JSON.parse(readFileSync(join(FOLDER, `${language}.json`), 'utf8')) as Record<string, Example[]>;
   expect(Object.keys(rounds), language).toEqual(ROUNDS);
@@ -33,7 +35,7 @@ describe('judge', () => {
   it.each(languages)('calls nobody without a reason in %s', (language) => {
     const all = examples(language);
     const kinds = new Set(all.map(([, kind]) => kind));
-    for (const kind of ['finish', 'closing', 'closing question', 'question', 'unmarked question', 'choice', 'login', 'blocked', 'blocked then fixed', 'earlier question', 'address']) {
+    for (const kind of ['finish', 'closing', 'closing question', 'question', 'unmarked question', 'choice', 'login', 'blocked', 'blocked then fixed', 'earlier question', 'address', 'not blocked', 'others cannot go on', 'nothing to decide', 'a note if you like', 'answered by acting', 'what to do if it stops']) {
       expect(kinds, language).toContain(kind);
     }
     const called = all.filter(([, , reply]) => judge(reply).state !== 'done');

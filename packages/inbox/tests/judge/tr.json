@@ -81,5 +81,18 @@
     ["done", "I chose", "Daha hızlı yüklendiği için ikinci sürümü seçtim, ilkini kaldırdım."],
     ["ask", "which is right", "Listede ve sayfada iki fiyat farklı. Hangisi doğru?"],
     ["ask", "tell me when", "Fotoğraflar hazır olunca bana söyle, ekleyeyim."]
+  ],
+  "review": [
+    ["done", "not blocked", "Takılmadım, her şey hazır."],
+    ["done", "others cannot go on", "Oturumu kapanan kullanıcı artık devam edemiyor. Bu sınır eklendi."],
+    ["done", "nothing to decide", "Karar vermen gereken bir şey yok."],
+    ["done", "a note if you like", "Tamam. Yanlış bir şey varsa lütfen bana bir mesaj gönder."],
+    ["done", "answered by acting", "Hangi dosyayı kullanayım? Yenisini seçtim."],
+    ["stuck", "my work on users", "Devam edemiyorum, çünkü kullanıcı listesi kilitli."],
+    ["ask", "kept for now", "Eski dosyayı sileyim mi? Şimdilik sakladım."],
+    ["done", "needs nothing from you", "Her şey bitti. Senden başka bir şey istemiyorum."],
+    ["done", "what to do if it stops", "Betik hazır. İçe aktarma tamamlanamadıysa yeniden başlat."],
+    ["ask", "question before my own step", "Sayfayı şimdi yayımlayayım mı? Eski fotoğrafları kaldırdım."],
+    ["stuck", "blocked with a reason", "Burada takıldım: anahtar geçerli değil ve başka anahtar yok."]
   ]
 }

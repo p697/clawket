@@ -67,7 +67,7 @@ export function unfinishedTag(end: string): number {
 
 /** Keeps the tags around lines that have opened and not closed, so that a reply is never cut inside one. */
 export function trackOpen(open: string[], html: string): void {
-  for (const [, closes, raw] of html.matchAll(TAG)) {
+  for (const [, closes, raw] of withoutCode(html, false).matchAll(TAG)) {
     const name = raw!.toLowerCase();
     if (!FLOW.has(name) || VOID.has(name) || name === 'pre') continue;
     if (!closes) open.length < DEEPEST && open.push(name);
@@ -163,7 +163,7 @@ export function flowTags(children: RootContent[], left: Budget, end: boolean, re
     }
     parts.forEach((part, at) => {
       if ('md' in part) {
-        const md = part.md.replace(/^[ \t]+/gm, '');
+        const md = outdent(part.md);
         if (md.trim()) top().children.push(...read(md, last && at === parts.length - 1));
         return;
       }
@@ -199,17 +199,57 @@ export function flowTags(children: RootContent[], left: Budget, end: boolean, re
 
 type Part = { md: string } | { code: string } | { tag: string; closes: boolean; source: string };
 
+/** The same text with its code blocks blanked, because a tag in there is an example. */
+function withoutCode(html: string, end: boolean): string {
+  if (!/```|~~~/.test(html)) return html;
+  const lines = html.split('\n');
+  const blank = (from: number, to: number) => {
+    for (let i = from; i < to; i++) lines[i] = ' '.repeat(lines[i]!.length);
+  };
+  let fence = '';
+  let first = 0;
+  lines.forEach((line, index) => {
+    const mark = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1];
+    if (!fence) {
+      if (mark) [fence, first] = [mark, index + 1];
+    } else if (mark?.startsWith(fence) && line.trim() === mark) {
+      blank(first, index);
+      fence = '';
+    }
+  });
+  // Without its end it is code only while the end is still being written.
+  if (fence && end) blank(first, lines.length);
+  return lines.join('\n');
+}
+
+/**
+ * The text between two tags without the indentation all of its lines share, which only shows how
+ * deep the tags sit. The rest of it means something in code and lists. The first line goes on behind a tag.
+ */
+function outdent(md: string): string {
+  const [first, ...rest] = md.split('\n');
+  let shared: string | undefined;
+  for (const line of rest) {
+    if (!line.trim()) continue;
+    const indent = /^[ \t]*/.exec(line)![0];
+    shared ??= indent;
+    while (!indent.startsWith(shared)) shared = shared.slice(0, -1);
+  }
+  return [first!.trimStart(), ...rest.map((line) => line.slice(shared?.length ?? 0))].join('\n');
+}
+
 /** One HTML block as tags and the text between them. Undefined for a page or a snippet that is not formatting. */
 function cut(html: string, end: boolean): Part[] | undefined {
   const parts: Part[] = [];
   const lower = html.toLowerCase();
+  const seen = withoutCode(html, end);
   let from = 0;
   let at = 0;
   let strange = 0;
-  for (const match of html.matchAll(TAG)) {
+  for (const match of seen.matchAll(TAG)) {
     const name = match[2]!.toLowerCase();
     if (match.index < at || !(isKnown(name) ? ATTRIBUTES.test(match[3]!) : AS_WRITTEN.has(name))) continue;
-    if (/<[/!?a-z]/i.test(html.slice(at, match.index))) strange++;
+    if (/<[/!?a-z]/i.test(seen.slice(at, match.index))) strange++;
     at = match.index + match[0].length;
     if (!FLOW.has(name)) continue;
     if (match.index > from) parts.push({ md: html.slice(from, match.index) });
@@ -222,7 +262,7 @@ function cut(html: string, end: boolean): Part[] | undefined {
     } else parts.push({ tag: name, closes: !!match[1], source: match[0] });
     from = at;
   }
-  if (strange || /<[/!?a-z]/i.test(html.slice(at))) return undefined;
+  if (strange || /<[/!?a-z]/i.test(seen.slice(at))) return undefined;
   if (from < html.length) parts.push({ md: html.slice(from) });
   return parts;
 }

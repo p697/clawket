@@ -89,7 +89,7 @@ function verdict(read: Sentence[], rules: Rules): Judgement | undefined {
   let solved = false;
   for (const sentence of said.slice(-2).reverse()) {
     solved ||= rules.solved.test(sentence.words);
-    if (!solved && rules.stuck.test(sentence.words)) return { state: 'stuck', line: short(sentence.text) };
+    if (!solved && isStuck(sentence, rules)) return { state: 'stuck', line: short(sentence.text) };
   }
   return undefined;
 }
@@ -100,10 +100,13 @@ const EMOJI_BEHIND = /[\s\p{Extended_Pictographic}\u{fe0f}\u{200d}]+$/u;
 /** `last`: nothing follows. A question before the last sentence is often one the writer answers. */
 function isQuestion({ words }: Sentence, rules: Rules, last: boolean): boolean {
   if (MARKED.test(words)) return last || rules.directed.test(words) && !rules.why.test(words);
-  return last && rules.unmarked.test(words) && !rules.about.test(words) && !rules.why.test(words);
+  return last && rules.unmarked.test(words) && !isAbout(words, rules) && !rules.why.test(words);
 }
 
-const isRequest = ({ words }: Sentence, rules: Rules) => rules.request.test(words) && !rules.about.test(words);
+const isAbout = (words: string, rules: Rules) => rules.about.test(words) || rules.people.test(words);
+const isRequest = ({ words }: Sentence, rules: Rules) => rules.request.test(words) && !isAbout(words, rules);
+const isStuck = ({ words }: Sentence, rules: Rules) => !rules.condition.test(words)
+  && (rules.stuck.test(words) || rules.halted.test(words) && !rules.people.test(words));
 
 function lastSentences(all: readonly Passage[]): Sentence[] {
   const out: Sentence[] = [];

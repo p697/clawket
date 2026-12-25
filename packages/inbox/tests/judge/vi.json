@@ -81,5 +81,19 @@
     ["done", "I chose", "Tôi đã chọn bản thứ hai vì tải nhanh hơn và bỏ bản đầu."],
     ["ask", "which is right", "Hai giá trong danh sách và trên trang khác nhau. Giá nào đúng?"],
     ["ask", "tell me when", "Hãy cho tôi biết khi ảnh đã sẵn sàng, tôi sẽ thêm vào."]
+  ],
+  "review": [
+    ["done", "not blocked", "Tôi không bị kẹt, mọi thứ đã xong."],
+    ["done", "others cannot go on", "Người dùng hết phiên đăng nhập không thể tiếp tục. Giới hạn này đã được bật."],
+    ["done", "nothing to decide", "Không có gì bạn cần quyết định."],
+    ["done", "a note if you like", "Xong rồi. Vui lòng gửi cho tôi một lời nhắn nếu có gì không ổn."],
+    ["done", "answered by acting", "Tôi nên dùng tệp nào? Tôi đã chọn tệp mới."],
+    ["stuck", "my work on users", "Tôi không thể tiếp tục vì danh sách người dùng bị khóa."],
+    ["ask", "kept for now", "Tôi có nên xóa tệp cũ không? Tạm thời tôi vẫn giữ lại."],
+    ["done", "answered by the reason", "Bạn muốn biết lý do? Vì token đã hết hạn."],
+    ["done", "needs nothing from you", "Mọi thứ đã xong. Tôi không cần bạn làm gì thêm."],
+    ["done", "what to do if it stops", "Kịch bản đã sẵn sàng. Nếu không thể tiếp tục, hãy mở lại ứng dụng."],
+    ["ask", "question before my own step", "Bạn có muốn tôi đăng trang ngay không? Tôi đã bỏ các ảnh cũ."],
+    ["stuck", "blocked with a reason", "Tôi bị kẹt ở đây: khóa không hợp lệ và không có khóa khác."]
   ]
 }

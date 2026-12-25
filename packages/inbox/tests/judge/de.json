@@ -81,5 +81,18 @@
     ["done", "I chose", "Ich habe die zweite Variante gewählt, weil sie schneller lädt, und die erste entfernt."],
     ["ask", "which is right", "Zwei Preise weichen in Liste und Seite voneinander ab. Welcher stimmt?"],
     ["ask", "tell me when", "Sag mir, wann die Fotos fertig sind, dann füge ich sie ein."]
+  ],
+  "review": [
+    ["done", "not blocked", "Ich bin nicht blockiert, alles ist fertig."],
+    ["done", "others cannot go on", "Ohne Anmeldung kann ein Nutzer nicht fortfahren. So ist es jetzt eingestellt."],
+    ["done", "nothing to decide", "Es gibt nichts, was du entscheiden musst."],
+    ["done", "a note if you like", "Fertig. Bitte schick mir eine Nachricht, wenn etwas nicht stimmt."],
+    ["done", "answered by acting", "Was soll ich mit der alten Datei machen? Ich habe sie behalten."],
+    ["stuck", "my work on users", "Ich kann nicht fortfahren, weil die Liste der Nutzer gesperrt ist."],
+    ["ask", "kept for now", "Soll ich die alte Datei löschen? Ich habe sie vorerst behalten."],
+    ["done", "needs nothing from you", "Alles ist fertig. Ich brauche nichts mehr von dir."],
+    ["done", "what to do if it stops", "Das Skript liegt bereit. Wenn der Import wieder blockiert ist (rote Lampe), starte ihn neu."],
+    ["ask", "question before my own step", "Soll ich die Seite jetzt veröffentlichen? Ich habe die alten Fotos entfernt."],
+    ["stuck", "blocked with a reason", "Ich bin blockiert: Der Schlüssel ist ungültig, und es gibt keinen zweiten."]
   ]
 }

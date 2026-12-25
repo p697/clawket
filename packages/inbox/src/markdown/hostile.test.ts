@@ -74,7 +74,7 @@ describe('hostile text', () => {
     const texts = [
       many('<b>'), many('</b>'), many('<b>x</b>'), many('<b>', 4_000) + 'x' + many('</b>', 4_000), many('<details>\n\n'), many('<details>\n\nx\n\n</details>\n\n'),
       `<table>${many('<tr><td>x</td></tr>')}</table>`, many('<table><tr><td>'), many('<pre>'), many('<ul><li>'), many('<'), many('<b '), '<b ' + many('a="'), many('<b ' + 'a= '.repeat(60) + 'x "'), '<b ' + 'a= '.repeat(60) + 'x "', '<b ' + 'a=b '.repeat(45) + '"', many('<code>'),
-      many('<!--'), many('<![CDATA['), many('**'), many('*a '), many('a*'), many('**a ', 4_000) + many('b** ', 4_000), many('*_~~'), many('~~a '), many('`a '),
+      many('<details>\n```\n'), '<div>\n' + many(' a\n'), '<div>' + Array.from({ length: 140 }, (_, i) => '\n' + ' '.repeat(140 - i) + 'a').join(''), many('<!--'), many('<![CDATA['), many('**'), many('*a '), many('a*'), many('**a ', 4_000) + many('b** ', 4_000), many('*_~~'), many('~~a '), many('`a '),
       many('['), many('[a]('), many('![a](/a '), '[a](' + '(bbbb'.repeat(500) + ' x', '[a](/' + ' b'.repeat(4_000) + '\n', many('[^a]'), many('[a]: b\n'), many('> ') + 'x', many('>') + 'x', many('1. ') + 'x', many('- '), many('|'),
       '|' + many('a|', 4_000) + '\n|' + many('-|', 4_000) + '\n' + many('|a\n', 4_000), many('```\n'), '```md\n' + many('```js\n'), many('$$\n'), many('$a_'), many('\\('),
       many('\\'), many('&'), many('](/a '), many('https://a'), many('www.'), many('a@'), many('/**'), many('*.'), many(' ') + 'x', many('\n') + 'x',
@@ -111,6 +111,25 @@ describe('HTML in a reply', () => {
     draws('<table><tr><th>a</th><th>b</th></tr><tr><td>1<br>2</td><td>**x**</td></tr></table>',
       '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1<br/>\n2</td><td><strong>x</strong></td></tr></tbody></table>');
     draws('<ul>\n<li>a</li>\n<li>b</li>\n</ul>', '<ul>\n<li>a</li>\n<li>b</li>\n</ul>');
+  });
+
+  it('keeps the indentation that means something between two tags', () => {
+    const yaml = 'a:\n  b:\n    c: 1';
+    expect(plain(`<details>\n<summary>More</summary>\n\`\`\`yaml\n${yaml}\n\`\`\`\n</details>`)).toBe(`More\n\n${yaml}`);
+    expect(plain('<details>\n  <summary>More</summary>\n  ```py\n  if a:\n      b()\n  ```\n</details>')).toBe('More\n\nif a:\n    b()');
+    expect(plain('<div>\n- one\n  - two\n</div>')).toBe('- one\n  - two');
+    // The indentation of the tags themselves is no code and hides no list.
+    expect(plain('<ul>\n    <li>Do this:\n        - one\n          - two\n    </li>\n</ul>')).toBe('- Do this:\n  - one\n    - two');
+    draws('<table>\n    <tr>\n        <td>\n            a\n        </td>\n    </tr>\n</table>', drawFinished('<table><tr><td>a</td></tr></table>'));
+  });
+
+  it('reads no tag inside a code block between two tags', () => {
+    const code = '<div>\n  <b>x</b>\n</div>\n<button>';
+    expect(plain(`<details>\n<summary>More</summary>\n\`\`\`html\n${code}\n\`\`\`\n**after**\n</details>`)).toBe(`More\n\n${code}\n\nafter`);
+    expect(plain('<details>\n~~~js\nconst a = "```<p>";\n~~~\n</details>')).toBe('const a = "```<p>";');
+    // A fence without its end hides no tag, except while the end may still come.
+    expect(plain('<details>\n```\nx\n</details>')).toBe('x');
+    expect(visible(drawLive('<details>\n```html\n<div>\n  <b>x</b>'))).toBe('<div><b>x</b>');
   });
 
   it('shows everything else as it is written', () => {

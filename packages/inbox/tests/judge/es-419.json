@@ -81,5 +81,18 @@
     ["done", "I chose", "Escogí la segunda versión porque carga más rápido y quité la primera."],
     ["ask", "which is right", "Hay dos precios distintos en la lista y en la página. ¿Cuál es el bueno?"],
     ["ask", "tell me when", "Avísame cuando estén listas las fotos y las agrego."]
+  ],
+  "review": [
+    ["done", "not blocked", "Ya no estoy bloqueado, todo está listo."],
+    ["done", "others cannot go on", "El pedido de algunos clientes no se completó porque el botón estaba oculto. El botón está de vuelta."],
+    ["done", "nothing to decide", "No tienes que decidir nada."],
+    ["done", "a note if you like", "Listo. Mándame tus comentarios si tienes alguno."],
+    ["done", "answered by acting", "¿Qué debo hacer con el archivo viejo? Lo conservé."],
+    ["stuck", "my work on users", "No puedo terminar porque la tabla de usuarios está bloqueada."],
+    ["ask", "kept for now", "¿Quieres que borre el archivo viejo? Por ahora lo conservé."],
+    ["done", "needs nothing from you", "Ya quedó todo. No necesito nada más de tu parte."],
+    ["done", "what to do if it stops", "El script está listo. Si no es posible continuar, reinicia la aplicación."],
+    ["ask", "question before my own step", "¿Quieres que publique la página ahora? Quité las fotos viejas."],
+    ["stuck", "blocked with a reason", "Me quedé trabado: la clave no es válida y no hay otra."]
   ]
 }

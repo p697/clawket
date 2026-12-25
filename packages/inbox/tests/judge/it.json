@@ -81,5 +81,18 @@
     ["done", "I chose", "Ho scelto la seconda versione perché si carica più in fretta e ho tolto la prima."],
     ["ask", "which is right", "Due prezzi sono diversi tra la lista e la pagina. Qual è quello giusto?"],
     ["ask", "tell me when", "Fammi sapere quando le foto sono pronte e le aggiungo."]
+  ],
+  "review": [
+    ["done", "not blocked", "Non sono bloccato, è tutto pronto."],
+    ["done", "others cannot go on", "Con la sessione scaduta è impossibile continuare per un utente. Il limite è attivo."],
+    ["done", "nothing to decide", "Non c'è nulla che tu debba decidere."],
+    ["done", "a note if you like", "Fatto. Mandami un messaggio se qualcosa non va."],
+    ["done", "answered by acting", "Cosa devo fare del vecchio file? L'ho tenuto."],
+    ["stuck", "my work on users", "Non posso continuare, perché l'elenco degli utenti è bloccato."],
+    ["ask", "kept for now", "Vuoi che elimini il vecchio file? Per ora l'ho tenuto."],
+    ["done", "needs nothing from you", "È tutto finito. Non ho bisogno che tu faccia altro."],
+    ["done", "what to do if it stops", "Lo script è pronto. Se è impossibile continuare, riavvia l'app."],
+    ["ask", "question before my own step", "Vuoi che pubblichi la pagina adesso? Ho tolto le vecchie foto."],
+    ["stuck", "blocked with a reason", "Sono bloccato: la chiave non è valida e non ce n'è un'altra."]
   ]
 }

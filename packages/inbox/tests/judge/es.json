@@ -81,5 +81,18 @@
     ["done", "I chose", "Elegí la segunda versión porque carga más rápido y quité la primera."],
     ["ask", "which is right", "Dos precios no coinciden entre la lista y la página. ¿Cuál es el correcto?"],
     ["ask", "tell me when", "Dime cuándo están listas las fotos y las añado."]
+  ],
+  "review": [
+    ["done", "not blocked", "No estoy bloqueado, todo listo."],
+    ["done", "others cannot go on", "Para un usuario sin sesión no es posible continuar. El límite está activo."],
+    ["done", "nothing to decide", "No hay nada que tengas que decidir."],
+    ["done", "a note if you like", "Listo. Por favor, envíame un mensaje si algo no se ve bien."],
+    ["done", "answered by acting", "¿Qué debo hacer con el archivo antiguo? Lo he conservado."],
+    ["stuck", "my work on users", "No puedo continuar porque la lista de usuarios está bloqueada."],
+    ["ask", "kept for now", "¿Quieres que borre el archivo antiguo? Por ahora lo he conservado."],
+    ["done", "needs nothing from you", "Todo está terminado. No necesito que hagas nada más."],
+    ["done", "what to do if it stops", "El script está listo. Si la importación no terminó porque falló la red, vuelve a lanzarla."],
+    ["ask", "question before my own step", "¿Quieres que publique la página ahora? He quitado las fotos antiguas."],
+    ["stuck", "blocked with a reason", "Estoy bloqueado: la clave no es válida y no hay otra."]
   ]
 }
