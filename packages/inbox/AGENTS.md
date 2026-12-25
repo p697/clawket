@@ -26,7 +26,19 @@ The rules for reading Agent data, which the released phone, desktop and web clie
 | `time-rhythm.ts` | When the timeline shows a time, and which |
 | `message-display.ts` | Agent text without leaked reasoning, envelopes and silent replies; previews and search excerpts |
 | `spoken.ts` | What a person wrote in a user row, without the context an Agent or its client put around it |
-| `notices.ts` | The sentences our own sources write into a history as `system` rows |
+| `notices.ts` | The sentences our own sources write into a history as `system` rows, and which of them end a reply badly |
+| `models.ts` | Who made a model; for 4.0 also what a choice comes to (`settle`), what to send of it (`asked`), and the phrases for the makers' own descriptions |
+
+On top of them, for 4.0 only:
+
+| File in `src` | Holds |
+|---|---|
+| `turns.ts` | `toTurns`: one page of any Agent's history as turns. `history-rows.ts` decides which rows count, `turn-files.ts` finds the files and links of a reply. Whatever only a program on that computer can do comes in as an option: opening files, reading Markdown, naming browser tools |
+| `agents.ts`, `files.ts` | Name, picture and window of each Agent; what kind of file a name means, and how a text hands one over |
+| `news.ts` | What is worth a notification, and that it is told once |
+| `receipt.ts`, `time.ts`, `quota.ts` | A receipt and a time in the user's language; the limit that runs out first |
+
+`tests/histories` holds one written history per Agent. `turns.test.ts` checks each line by line, and that every message of 2000 random histories stands in exactly one place: a prompt, a reply, the work record or `skipped`. Never add a real conversation: the repository is public.
 
 1. A change to a file of the first table is its own small pull request that updates every consumer.
 2. Import only `packages/agent-protocol`. Use nothing of the DOM, Node, Electron, React Native or Expo: the source also runs in a WebView and in Hermes. The type check has no library for them, and `npm run check:boundaries` checks the imports.

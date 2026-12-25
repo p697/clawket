@@ -188,7 +188,7 @@ export function toTurns(messages: readonly ChatMessage[], options: ReadOptions):
       skipped.push(...hidden.map((row) => row.id));
       return turn ? [turn] : [];
     }
-    const note = [...notes].findLast(([row]) => row >= first && row <= last)?.[1];
+    const note = [...notes].filter(([row]) => row >= first && row <= last).at(-1)?.[1];
     return [reader.turn(first, last, !!options.live && last === rows.length - 1, note)];
   });
   return { turns, skipped };

@@ -187,7 +187,7 @@ export interface Host {
 - `mine`: `put` is absent, `state` is `ask`, `allow` or `stuck`, and `at > Host.since`. A live ask counts whatever its time. A job, group or channel row counts only with a live ask. `put` ends when `at` moves or the user sends.
 - Grouping uses `place`, `main`, `job` and `via`, never a displayed name. Actions come from `may`, never from the Agent's name. A source always lists its `main` rows, even before the first message.
 - The home page shows `main` rows first and opens on All when every ready seat of every source is `openclaw`, `hermes` or `local-model`.
-- Turns come from the shared `turn-model`. Rows copy `startsTurn`; the text rule for woken turns applies only to a history in which no message carries `startsTurn`. The page words a `Receipt`; a source never does.
+- Turns come from the shared `turn-model`. Rows copy `startsTurn`; the text rule for woken turns applies only to a history in which no message carries `startsTurn`. The page words a `Receipt`; a source never does. A heartbeat is no turn of work: the row that begins one is a hidden prompt or carries `heartbeat`, and only what it had to say is shown, as a message of its own.
 - While a source is not up its rows are drawn plain and show `asOf`. They keep their state and group for 20 s, at a start until the first `hello` within that time; after that `mine` is false. The badge is never lowered from kept data.
 - A pairing request is never an `Ask`. It is a `tip` with a count on that Agent's seat, opens the connection's native page (`openclaw-direct` for a direct connection), and counts as needing the user for notifications.
 
