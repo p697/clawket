@@ -39,6 +39,7 @@ const RELAY_NEEDS = [
   ['observability.traces.enabled = false', 'a trace holds the URL and the room'],
   ['analytics_engine_datasets.binding = "COUNTS"', 'the counters would have no place'],
   ['ratelimits.name = "UPGRADES"', 'nothing would limit new sockets'],
+  ['durable_objects.bindings.name = "SIGNER"', 'no notification would be delivered'],
 ];
 const RELAY_NEVER = [
   [/^(?:logpush = true|(?:streaming_)?tail_consumers\b|observability\.\w+\.destinations\b)/, 'sends requests to another place'],

@@ -10,8 +10,8 @@ import { CompatWranglerDevProcess } from '../../../tests/compat/live-harness';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../..');
 
-/** The committed production template on loopback. Only its route is left out: Wrangler would report that host. */
-export async function startRelay(): Promise<{ url: string; host: string; output(): string; stop(): Promise<void> }> {
+/** The committed production template on loopback, with `secrets`. Only its route is left out: Wrangler would report that host. */
+export async function startRelay(secrets: Record<string, string> = {}): Promise<{ url: string; host: string; output(): string; stop(): Promise<void> }> {
   const template = readFileSync(path.join(here, '../wrangler.example.toml'), 'utf8');
   const config = template
     .replace(/^main = .*$/m, `main = ${JSON.stringify(path.join(here, 'fixture.ts'))}`)
@@ -20,7 +20,7 @@ export async function startRelay(): Promise<{ url: string; host: string; output(
   if (/^(routes|\[dev\])/m.test(config) || !config.includes('fixture.ts')) throw new Error('The template changed its form');
   const folder = mkdtempSync(path.join(tmpdir(), 'clawket-link-relay-'));
   writeFileSync(path.join(folder, 'wrangler.toml'), config);
-  const running = await CompatWranglerDevProcess.start({ cwd: root, configPath: path.join(folder, 'wrangler.toml') });
+  const running = await CompatWranglerDevProcess.start({ cwd: root, configPath: path.join(folder, 'wrangler.toml'), envVars: secrets });
   return {
     url: running.baseUrl,
     host: new URL(running.baseUrl).host,

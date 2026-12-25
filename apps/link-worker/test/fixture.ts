@@ -3,7 +3,7 @@ import type { Env } from '../src/env';
 import { roomObject } from '../src/names';
 import { setTag } from '../src/sockets';
 
-export { Limiter } from '../src/index';
+export { Limiter, Signer } from '../src/index';
 
 /** Prints what is counted. On a computer of one's own a data point goes nowhere. */
 const printing = (env: Env): Env => ({ ...env, COUNTS: { writeDataPoint: (point) => console.log(`counted ${JSON.stringify(point)}`) } });
