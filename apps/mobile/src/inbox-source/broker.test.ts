@@ -195,7 +195,7 @@ describe('writing through the broker', () => {
   });
 
   it.each([
-    ['a prompt', (adapter: AgentAdapter) => adapter.prompt(KEY, input('late'))],
+    ['a prompt', async (adapter: AgentAdapter) => { await adapter.prompt(KEY, input('late')); }],
     ['an answer', (adapter: AgentAdapter) => adapter.questions!.respond(KEY, 'ask-1', { value: 'yes' })],
     ['an approval', (adapter: AgentAdapter) => adapter.management!.approvals!.resolveExec!('ask-1', 'allow-once')],
   ])('lets an operation not send %s once its connection is not in use or it said it was done', async (_name, late) => {
