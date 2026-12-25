@@ -1566,6 +1566,21 @@ describe('useChatController contract', () => {
     expect(adapter.management.approvals.resolveExec).toHaveBeenCalledWith('approval-1', 'allow-once');
   });
 
+  it('decides a plugin approval through its own operation', async () => {
+    const adapter = createAdapter('ready');
+    const resolvePlugin = jest.fn().mockResolvedValue(undefined);
+    Object.assign(adapter.management.approvals, { resolvePlugin });
+    historyMock.messages = [{ id: 'approval_plugin:1', role: 'system', text: '', approval: {
+      kind: 'plugin', id: 'plugin:1', command: 'Send an email', expiresAtMs: Date.now() + 60000, status: 'pending',
+    } }];
+    const { result } = renderHook(() => useChatController({ adapter: adapter as any, debugMode: false, showAgentAvatar: true } as any));
+    await act(async () => { await result.current.resolveApproval('plugin:1', 'deny'); });
+    expect(resolvePlugin).toHaveBeenCalledWith('plugin:1', 'deny');
+    expect(adapter.management.approvals.resolveExec).not.toHaveBeenCalled();
+    expect(historyMock.messages[0].approval).toMatchObject({ status: 'denied' });
+    expect(mockedAnalytics.approvalResolved).toHaveBeenCalledWith({ kind: 'plugin', decision: 'deny' });
+  });
+
   it('does not decide an expired approval even if its card is still mounted', async () => {
     const adapter = createAdapter('ready');
     historyMock.messages = [{ id: 'approval_a', role: 'system', text: '', approval: {
@@ -3355,6 +3370,44 @@ it('does not restore an old history snapshot after a live terminal event', async
     });
     expect(historyMock.messages.some(message => message.approval?.id === 'done')).toBe(false);
     expect(historyMock.messages.some(message => message.approval?.id === 'pending')).toBe(true);
+  });
+
+  it('recovers command and plugin approvals of this conversation from a Gateway that lists all of them', async () => {
+    const adapter = createAdapter('ready');
+    const expiresAtMs = Date.now() + 60000;
+    const plugin = { kind: 'plugin', id: 'plugin:1', pluginId: 'mailer', title: 'Send an email', expiresAtMs };
+    Object.assign(adapter.management.approvals, { listPending: jest.fn(async () => [
+      { sessionKey: 'agent:main:main', approval: { kind: 'exec', id: 'command', command: 'pwd', expiresAtMs } },
+      { sessionKey: 'agent:main:main', approval: plugin },
+      { sessionKey: 'agent:work:main', approval: { ...plugin, id: 'plugin:2' } },
+    ]) });
+    mockAppContext.execApprovalEnabled = true;
+    renderHook(() => useChatController({ adapter: adapter as any, debugMode: false, showAgentAvatar: true } as any));
+    const events = jest.mocked(useAdapterChatEvents).mock.calls.at(-1)![0];
+    await act(async () => { events.onState?.('ready'); });
+    expect(historyMock.messages.flatMap(message => message.approval ?? [])).toEqual([
+      expect.objectContaining({ kind: 'exec', id: 'command', command: 'pwd', status: 'pending' }),
+      expect.objectContaining({ kind: 'plugin', id: 'plugin:1', command: 'Send an email', status: 'pending' }),
+    ]);
+  });
+
+  it('shows a live plugin approval in its own conversation only', async () => {
+    const adapter = createAdapter('ready');
+    mockAppContext.execApprovalEnabled = true;
+    renderHook(() => useChatController({ adapter: adapter as any, debugMode: false, showAgentAvatar: true } as any));
+    const events = jest.mocked(useAdapterChatEvents).mock.calls.at(-1)![0];
+    const request = (id: string, sessionKey: string) => ({
+      type: 'approval_requested', sessionKey,
+      approval: { kind: 'plugin', id, pluginId: null, title: 'Send an email', expiresAtMs: Date.now() + 60000 },
+      message: { id: `approval_${id}`, role: 'system', text: '', approval: { kind: 'plugin', id, command: 'Send an email', expiresAtMs: null, status: 'pending' } },
+    });
+    await act(async () => {
+      events.onUpdate?.(request('plugin:1', 'agent:main:main') as any);
+      events.onUpdate?.(request('plugin:2', 'agent:work:main') as any);
+    });
+    expect(historyMock.messages.map(message => message.id)).toEqual(['approval_plugin:1']);
+    await act(async () => { events.onUpdate?.({ type: 'approval_resolved', kind: 'plugin', messageId: 'approval_plugin:1', status: 'expired' } as any); });
+    expect(historyMock.messages[0].approval).toMatchObject({ status: 'expired' });
   });
 
   it.each([false, true])('refreshes terminal history after an in-flight tool read unless a new run owns the session (%s)', async newRun => {

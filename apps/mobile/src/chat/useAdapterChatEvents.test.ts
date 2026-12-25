@@ -499,6 +499,27 @@ describe('mapAdapterSessionUpdate', () => {
       },
     });
 
+    const plugin = { kind: 'plugin' as const, id: 'plugin:1', pluginId: null, title: 'Send an email', expiresAtMs: 2_000 };
+    expect(mapAdapterSessionUpdate({ type: 'approval_requested', sessionKey: 'main', approval: {
+      ...plugin, description: 'To two people', detail: 'Subject: Hello', decisions: ['allow-once', 'deny'],
+    } }, options)).toMatchObject({ message: {
+      id: 'approval_plugin:1',
+      role: 'system',
+      timestampMs: 1_000,
+      approval: {
+        kind: 'plugin',
+        id: 'plugin:1',
+        command: 'Send an email\n\nSubject: Hello',
+        category: 'permissions',
+        reason: 'To two people',
+        decisions: ['allow-once', 'deny'],
+        expiresAtMs: 2_000,
+        status: 'pending',
+      },
+    } });
+    expect(mapAdapterSessionUpdate({ type: 'approval_requested', approval: plugin }, options))
+      .toMatchObject({ message: { approval: { command: 'Send an email', reason: undefined, decisions: undefined } } });
+
     const pairUpdate: SessionUpdate = {
       type: 'approval_requested',
       approval: {

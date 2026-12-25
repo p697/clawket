@@ -1,6 +1,7 @@
 import { validTurnIdentity } from './turnIdentity';
 import { normalizeMessageAttribution } from './messageAttribution';
 import { localizeAgentSystemNotice } from './agentSystemNotice';
+import { approvalMessage } from './approval-message';
 import {
   useEffect,
   useRef,
@@ -305,40 +306,6 @@ function mapApprovalStatus(decision: string): ApprovalStatus {
   return 'allowed';
 }
 
-function mapApprovalMessage(approval: ApprovalRequest, now: () => number): UiMessage | undefined {
-  if (approval.kind === 'pair') {
-    return {
-      id: `approval_${approval.id}`,
-      role: 'system',
-      text: '',
-      timestampMs: approval.receivedAtMs,
-      approval: {
-        ...approval,
-        status: 'pending',
-      },
-    };
-  }
-  if (approval.kind !== 'exec') return undefined;
-  return {
-    id: `approval_${approval.id}`,
-    role: 'system',
-    text: '',
-    timestampMs: now(),
-    approval: {
-      kind: 'exec',
-      id: approval.id,
-      command: approval.command,
-      category: approval.category,
-      reason: approval.reason,
-      decisions: approval.decisions,
-      cwd: approval.cwd,
-      host: approval.host,
-      expiresAtMs: approval.expiresAtMs,
-      status: 'pending',
-    },
-  };
-}
-
 /**
  * Map every backend-neutral protocol update into the current chat UI boundary.
  * Session filtering, history merge policy, and run-id arbitration stay with the
@@ -505,7 +472,7 @@ export function mapAdapterSessionUpdate(
     case 'approval_requested':
       return {
         ...update,
-        message: mapApprovalMessage(update.approval, now),
+        message: approvalMessage(update.approval, now),
       };
     case 'approval_resolved':
       return {

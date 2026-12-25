@@ -1,4 +1,5 @@
 import { originalRunUserIndex } from './turnIdentity';
+import { approvalMessage } from './approval-message';
 import { canFillStarter } from './conversation-starters';
 import { requestExpired } from './request-deadline';
 import { sameLiveToolCall, withToolMessage } from './liveToolMessages';
@@ -28,6 +29,7 @@ import {
   type AgentAdapter,
   type AgentDescriptor,
   type ConnectionState as AdapterConnectionState,
+  type PendingApproval,
   type SessionDescriptor,
   type SessionHistory,
 } from "@clawket/agent-protocol";
@@ -2510,8 +2512,7 @@ export function useChatController({
       case "approval_requested":
         if (update.approval.kind === "pair") return;
         if (
-          update.approval.kind === "exec"
-          && showExecApprovalRequests
+          showExecApprovalRequests
           && (!update.sessionKey || matchesCurrentSession(update.sessionKey))
           && update.message
           && !resolvedExecApprovalsRef.current.ids.has(update.message.id)
@@ -3857,7 +3858,8 @@ export function useChatController({
   }, [adapter, chatStream, chatStreamTimestampMs, chatStreamSegments, chatToolMessages, nativeRunIdentityEpoch, getUserMessageText, history.messages, messageQueue.state, pairApprovalProjection, presentationRunId, presentationStartedAt, recoverableMessages]);
 
   useEffect(() => {
-    const list = adapter?.management?.approvals?.listExec;
+    const approvals = adapter?.management?.approvals;
+    const list: ((key: string) => Promise<PendingApproval[]>) | undefined = approvals?.listPending ?? approvals?.listExec;
     const key = history.sessionKey;
     if (!showExecApprovalRequests || connectionState !== 'ready' || !history.historyLoaded || !key || !list) return;
     let active = true;
@@ -3865,9 +3867,7 @@ export function useChatController({
       if (!active) return;
       history.setMessages((messages) => requests.filter((request) => request.sessionKey === key
         && !resolvedExecApprovalsRef.current.ids.has(`approval_${request.approval.id}`))
-        .reduce((current, { approval }) => appendUniqueMessage(current, {
-          id: `approval_${approval.id}`, role: 'system', text: '', timestampMs: Date.now(), approval: { ...approval, status: 'pending' },
-        }), messages));
+        .reduce((current, { approval }) => appendUniqueMessage(current, approvalMessage(approval, Date.now)), messages));
     }).catch(() => undefined);
     return () => { active = false; };
   }, [adapter, connectionState, showExecApprovalRequests, history.historyLoaded, history.sessionKey, history.setMessages]);
@@ -3902,8 +3902,9 @@ export function useChatController({
           store.failResolution(id, target);
         });
       }
-      const operation = adapter?.management?.approvals?.resolveExec;
       const request = history.messages.find((message) => message.approval?.id === id)?.approval;
+      const approvals = adapter?.management?.approvals;
+      const operation = request?.kind === 'plugin' ? approvals?.resolvePlugin : approvals?.resolveExec;
       if (!operation || !request || request.kind === 'pair' || request.status !== 'pending' || requestExpired(request.expiresAtMs, Date.now())) return;
       const execDecision = decision === 'approve' ? 'allow-once' : decision === 'reject' ? 'deny' : decision;
       if (request.decisions && !request.decisions.includes(execDecision)) return;
@@ -3919,7 +3920,7 @@ export function useChatController({
       patch({ resolving: true, resolutionError: false });
       return operation(id, execDecision).then(() => {
         patch({ resolving: false, resolutionError: false, status: execDecision === 'deny' ? 'denied' : 'allowed' });
-        analyticsEvents.approvalResolved({ kind: 'exec', decision: execDecision });
+        analyticsEvents.approvalResolved({ kind: request.kind ?? 'exec', decision: execDecision });
       }).catch(() => {
         patch({ resolving: false, resolutionError: true });
       }).finally(() => { approvalResolutionRef.current.delete(lock); });
