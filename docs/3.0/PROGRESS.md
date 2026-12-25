@@ -1,6 +1,6 @@
 # PROGRESS · Clawket 3.0 进度日志
 
-- 2026-12-25 [4.0 引擎用的 Hermes、Pi、DeepSeek 接口](../../packages/bridge-runtime/docs/rules/hermes.md#starting-the-gateway-without-a-bridge)。几个 Clawket 进程同时要用 Hermes 时只启动一个网关，拿不出是 Clawket 启动的证据就不替换它；已经配好 Hermes 电脑端的，由那个电脑端负责启动。Pi 能列出这台电脑上所有项目的对话，DeepSeek 能在发送前选好模型和思考强度。这些接口只给 4.0 用。会随下一版桌面端生效的只有一处：桌面 App 和命令行共用同一份 Hermes 网关记录，桌面原来自己的那份读一次后移过去；命令行配好 Hermes 之后，桌面不再启动或替换网关，密钥对不上时改连命令行的电脑端。现有 Hermes 电脑端的密钥、启动方式和提示都没有变。未发布，只用假的 Hermes、Pi 和 DeepSeek 测过，没有连真实的程序。
+- 2026-12-25 [4.0 引擎用的 Hermes、Pi、DeepSeek 接口](../../packages/bridge-runtime/docs/rules/hermes.md#starting-the-gateway-without-a-bridge)。几个 Clawket 进程同时要用 Hermes 时只启动一个网关，拿不出是 Clawket 启动的证据就不替换它；已经配好 Hermes 电脑端的，由那个电脑端负责启动。Pi 能列出这台电脑上所有项目的对话，DeepSeek 能在发送前选好模型和思考强度。这些接口只给 4.0 用。会随下一版桌面端生效的只有一处：桌面 App 和命令行共用同一份 Hermes 网关记录，桌面原来自己的那份读一次后移过去；命令行配好 Hermes 之后，或正在配对时，桌面不再启动或替换网关，密钥对不上时改连命令行的电脑端。现有 Hermes 电脑端的密钥、启动方式和提示都没有变。未发布，只用假的 Hermes、Pi 和 DeepSeek 测过，没有连真实的程序。
 
 - 2026-12-25 [4.0 手机、网页和电脑之间的加密通道](../../packages/link/AGENTS.md)。新建 `packages/link`：握手、分片和收发上限、配对邀请、通知内容加密、3.x 配对的指纹，中转服务器只看得到密文。样本由另一套实现算出，手机端用同一份样本核对。大图片不会挡住回复；较长的回复可能比更新的事件晚到，[约定](../4.0/unified-architecture.md#wire)写明了由谁处理。收到不完整的内容时，占用的内存不再是上限的两倍。手机只登记了依赖，还没有代码用到它，已发布的 App 和电脑端没有变化。连接、重连和中转服务器在后面的任务里。未发布。
 

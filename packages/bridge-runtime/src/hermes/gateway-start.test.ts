@@ -62,19 +62,23 @@ async function fixture() {
   chmodSync(command, 0o755);
   const scope = { apiBaseUrl: `http://127.0.0.1:${await freePort()}`, hermesHomePath, ownerPath: join(root, 'clawket', 'hermes-gateway-owner.json') };
   const start = (apiKey: string, more: { command?: string } = {}) => ensureHermesGateway({ ...scope, apiKey, command, ...more });
-  /** A gateway somebody else started. */
-  const run = async (apiKey: string) => {
-    const child = spawn(command, ['gateway', 'run'], { stdio: 'ignore',
+  const spawnFor = async (apiKey: string, file: string, args: string[]) => {
+    const child = spawn(file, args, { stdio: 'ignore',
       env: { ...process.env, HERMES_HOME: hermesHomePath, API_SERVER_KEY: apiKey, API_SERVER_PORT: new URL(scope.apiBaseUrl).port } });
     others.push(child);
     await vi.waitFor(() => expect(existsSync(join(hermesHomePath, 'gateway.pid'))).toBe(true), 10_000);
     return child as ChildProcess & { pid: number };
   };
+  /** A gateway somebody else started. */
+  const run = (apiKey: string) => spawnFor(apiKey, command, ['gateway', 'run']);
+  /** A live process that has a gateway as its child, as a Bridge does. */
+  const runAsChild = (apiKey: string) => spawnFor(apiKey, process.execPath, ['-e',
+    `require('node:child_process').spawn(${JSON.stringify(command)}, ['gateway', 'run'], { stdio: 'ignore' }); setInterval(() => {}, 1000)`]);
   const answers = (apiKey: string) => vi.waitFor(async () => {
     const response = await fetch(`${scope.apiBaseUrl}/v1/models`, { headers: { authorization: `Bearer ${apiKey}` } });
     expect(response.status).toBe(200);
   }, 10_000);
-  return { root, scope, start, run, answers, home: hermesHomePath, bridgeConfig: join(root, 'clawket', 'hermes-bridge.json') };
+  return { root, scope, start, run, runAsChild, answers, home: hermesHomePath, bridgeConfig: join(root, 'clawket', 'hermes-bridge.json') };
 }
 
 /** A live process that is no gateway, in place of another Clawket process. */
@@ -153,6 +157,22 @@ describe.skipIf(process.platform === 'win32')('ensureHermesGateway', { timeout: 
     expect(starts(home).map(row => row.args)).toEqual([['gateway', 'run'], ['gateway', 'run', '--replace']]);
     await vi.waitFor(() => expect(alive(gateway.pid)).toBe(false), 10_000);
     await expect(proveClawketHermesGateway(scope)).resolves.toMatchObject({ owned: true, pid: starts(home)[1].pid });
+  });
+
+  it('takes the parent of a gateway for its starter when the record names none, as Bridges up to 3.1.24 left it', async () => {
+    const { scope, start, runAsChild, answers, home } = await fixture();
+    const bridge = await runAsChild('old key'), [gateway] = starts(home);
+    await answers('old key');
+    await expect(recordClawketHermesGateway(scope, gateway.pid)).resolves.toBe(true);
+    await expect(proveClawketHermesGateway(scope)).resolves.toEqual({ owned: true, pid: gateway.pid });
+    await expect(start('key')).resolves.toEqual({ ready: false, reason: 'unauthorized' });
+    expect(starts(home)).toHaveLength(1);
+    expect(alive(gateway.pid)).toBe(true);
+
+    bridge.kill('SIGKILL');
+    await once(bridge, 'exit');
+    await expect(start('key')).resolves.toEqual({ ready: true });
+    expect(starts(home).map(row => row.args)).toEqual([['gateway', 'run'], ['gateway', 'run', '--replace']]);
   });
 
   it('never replaces on Windows, where a process cannot be proven', async () => {

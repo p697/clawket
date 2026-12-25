@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { BridgeRuntime, HermesLocalBridge, HermesRelayRuntime, adoptHermesGatewayRecord, type CodexRelayConfig } from '@clawket/bridge-runtime';
+import { BridgeRuntime, HermesLocalBridge, HermesRelayRuntime, adoptHermesGatewayRecord, isHermesGatewayInUse, type CodexRelayConfig } from '@clawket/bridge-runtime';
 import { officialRelayEndpoints } from '@clawket/bridge-core';
 import { gatewayEndpoint } from './gateways.js';
 import { readLocalFile, validateOfficialRelay } from './invite.js';
@@ -41,6 +41,8 @@ export class GatewayOwners {
 
   async endpoint(backend: Gateway, start: boolean) {
     if (backend === 'openclaw') return gatewayEndpoint(backend, start);
+    // Earlier versions kept a record of their own. The CLI's Bridge needs that proof as much as ours does.
+    await adoptHermesGatewayRecord(join(folder(), 'hermes-gateway.json'));
     if (hermesPaired() && !this.local?.getSnapshot().hermesApiReachable) {
       // Paired after our Bridge started: the gateway has the key of the CLI's Bridge by now.
       const local = this.local;
@@ -54,12 +56,11 @@ export class GatewayOwners {
       if (!present(join('desktop', name))) publish(name, { token: randomBytes(32).toString('hex') });
       const { token } = saved(name);
       if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw new DesktopError('unverified');
-      // Earlier versions kept a record of their own, which no other Clawket process reads.
-      await adoptHermesGatewayRecord(join(folder(), 'hermes-gateway.json'));
       const bridge = new HermesLocalBridge({
         host: '127.0.0.1', port: await freePort(), bridgeToken: token,
         // The shared record proves the gateway of either Bridge, so both would replace it in turn forever.
-        get startHermesIfNeeded() { return !hermesPaired(); },
+        // The CLI saves its Bridge only after that has started, so until then the record itself decides.
+        startHermesIfNeeded: async scope => !hermesPaired() && !await isHermesGatewayInUse(scope),
         sessionStorePath: join(folder(), 'hermes-sessions.json'),
         usageLedgerPath: join(folder(), 'hermes-usage.json'),
       });

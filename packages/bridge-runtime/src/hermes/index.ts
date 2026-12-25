@@ -99,7 +99,8 @@ export type HermesLocalBridgeOptions = {
   usageLedgerPath?: string;
   gatewayOwnerPath?: string;
   hermesStateDbPath?: string;
-  startHermesIfNeeded?: boolean;
+  /** Default true. A function is asked each time a gateway would be started or replaced. */
+  startHermesIfNeeded?: boolean | ((scope: HermesGatewayScope) => Promise<boolean>);
   hermesCommand?: string;
   hermesSourcePath?: string;
   hermesHomePath?: string;
@@ -369,12 +370,13 @@ export class HermesLocalBridge {
       return true;
     }
 
+    const allowed = this.options.startHermesIfNeeded;
+    const mayStart = typeof allowed === 'function' ? await allowed(this.gatewayOwnerScope()) : allowed !== false;
+    if (generation !== this.operationGeneration) return false;
     if (apiStatus === 'unauthorized') {
       // Only Clawket's own spawn record may authorize replacing a gateway that
       // rejects the current key, for example after re-pairing rotated it.
-      const ownership = this.options.startHermesIfNeeded === false
-        ? null
-        : await proveClawketHermesGateway(this.gatewayOwnerScope());
+      const ownership = mayStart ? await proveClawketHermesGateway(this.gatewayOwnerScope()) : null;
       if (generation !== this.operationGeneration) return false;
       this.logPerf('hermes_api_probe', {
         result: 'unauthorized',
@@ -389,7 +391,7 @@ export class HermesLocalBridge {
       return false;
     }
 
-    if (this.options.startHermesIfNeeded === false) {
+    if (!mayStart) {
       const error = `Hermes API is not reachable at ${this.apiBaseUrl}. Start Hermes gateway with API server enabled and retry.`;
       this.updateSnapshot({ hermesApiReachable: false, lastError: error });
       this.logPerf('hermes_api_probe', {

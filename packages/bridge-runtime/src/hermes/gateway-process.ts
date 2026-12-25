@@ -90,18 +90,22 @@ export function spawnHermesGateway(input: {
 }
 
 /** Reads a live process's OS start time and command line; null when it is gone or cannot be inspected. */
-export function inspectHermesProcess(pid: number): Promise<HermesProcessIdentity | null> {
-  if (process.platform === 'win32' || !Number.isSafeInteger(pid) || pid <= 0) return Promise.resolve(null);
+export async function inspectHermesProcess(pid: number): Promise<HermesProcessIdentity | null> {
+  const match = PS_IDENTITY_LINE.exec(await readProcess(pid, ['lstart=', 'args=']));
+  return match ? { startedAt: match[1].replace(/\s+/g, ' '), command: match[2] } : null;
+}
+
+/** One line of `ps` about a process; empty when it is gone or cannot be inspected. */
+function readProcess(pid: number, columns: string[]): Promise<string> {
+  if (process.platform === 'win32' || !Number.isSafeInteger(pid) || pid <= 0) return Promise.resolve('');
   return new Promise((resolve) => {
-    execFile('ps', ['-ww', '-o', 'lstart=', '-o', 'args=', '-p', String(pid)], {
+    execFile('ps', ['-ww', ...columns.flatMap((column) => ['-o', column]), '-p', String(pid)], {
       encoding: 'utf8',
       env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
       timeout: 3_000,
       windowsHide: true,
     }, (error, stdout) => {
-      const line = error ? '' : stdout.split('\n').find((candidate) => candidate.trim()) ?? '';
-      const match = PS_IDENTITY_LINE.exec(line);
-      resolve(match ? { startedAt: match[1].replace(/\s+/g, ' '), command: match[2] } : null);
+      resolve(error ? '' : stdout.split('\n').find((candidate) => candidate.trim()) ?? '');
     });
   });
 }
@@ -157,11 +161,28 @@ export async function proveClawketHermesGateway(
   return { owned: true, pid: record.pid, ...(record.startedBy ? { startedBy: record.startedBy } : {}) };
 }
 
-/** Whether another Clawket process that started this gateway still runs, and so expects its own key to work. */
-export async function isGatewayStarterAlive(ownership: { startedBy?: GatewayStarter }): Promise<boolean> {
-  const { startedBy } = ownership;
-  if (!startedBy || startedBy.pid === process.pid) return false;
+/** Whether another process that started this gateway still runs, and so expects its own key to work. */
+export async function isGatewayStarterAlive({ pid, startedBy }: { pid: number; startedBy?: GatewayStarter }): Promise<boolean> {
+  if (!startedBy) return hasLiveParent(pid);
+  if (startedBy.pid === process.pid) return false;
   return (await inspectHermesProcess(startedBy.pid))?.startedAt === startedBy.startedAt;
+}
+
+/**
+ * For a record that names no starter. A process keeps the parent that started it
+ * until that parent ends, then moves to init or to the user's systemd. Any other
+ * parent, and one that cannot be read, may be a Bridge that still uses the gateway.
+ */
+async function hasLiveParent(pid: number): Promise<boolean> {
+  const parent = Number(await readProcess(pid, ['ppid=']));
+  if (parent === process.pid || parent === 1) return false;
+  return !/(^|\/)systemd( |$)/.test(await readProcess(parent, ['args=']));
+}
+
+/** Whether another live process started the gateway that now runs for this API and Hermes home. */
+export async function isHermesGatewayInUse(scope: HermesGatewayScope): Promise<boolean> {
+  const ownership = await proveClawketHermesGateway(scope);
+  return ownership.owned && isGatewayStarterAlive(ownership);
 }
 
 /**

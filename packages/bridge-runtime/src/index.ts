@@ -7,7 +7,7 @@ export type {
 } from '@clawket/agent-protocol';
 export { sendRefusal, type SendRefusal } from '@clawket/agent-protocol';
 export * from './hermes/index.js';
-export { adoptHermesGatewayRecord } from './hermes/gateway-process.js';
+export { adoptHermesGatewayRecord, isHermesGatewayInUse } from './hermes/gateway-process.js';
 export { resolveHermesSourcePath } from './hermes/installation.js';
 export * from './hermes/relay.js';
 export * from './openclaw.js';
