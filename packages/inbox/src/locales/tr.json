@@ -224,6 +224,8 @@
   "error.pushToken": "Telefonunuzun bildirim adresi değişti. Bildirimleri kapatıp yeniden açın",
   "error.pushFailed": "Gönderilmedi. Biraz sonra yeniden deneyin",
   "error.relayOffline": "Bilgisayar buluta bağlı değil. Bağlanınca yeniden deneyin",
+  "error.otherCopy": "Başka bir bilgisayarda bunun bir kopyası çalışıyor. İkisinden birinde “Her yerden bağlan” seçeneğini kapatın",
+  "error.identityLost": "Bu bilgisayarın eşleştirme anahtarı bozuk, bu yüzden hiçbir cihaz bağlanamıyor. Bilgisayarda Clawket’i sıfırlayın, sonra cihazlarınızı yeniden eşleştirin",
   "error.balance": "Hesap bakiyesi yetersiz",
   "error.noVision": "Bu model resimleri göremez. Başka birini seçip gönderin",
   "error.noNetwork": "Bu bilgisayarın ağı yok",

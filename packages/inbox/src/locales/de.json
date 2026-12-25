@@ -224,6 +224,8 @@
   "error.pushToken": "Die Benachrichtigungsadresse deines Telefons hat sich geändert. Schalte Benachrichtigungen aus und wieder ein",
   "error.pushFailed": "Es wurde nicht gesendet. Versuche es in einer Weile erneut",
   "error.relayOffline": "Der Computer ist nicht mit der Cloud verbunden. Versuche es, wenn er es ist",
+  "error.otherCopy": "Auf einem anderen Computer läuft eine Kopie von diesem. Schalte „Von überall verbinden“ auf einem der beiden aus",
+  "error.identityLost": "Der Kopplungsschlüssel dieses Computers ist beschädigt, deshalb kann sich kein Gerät verbinden. Setze Clawket auf dem Computer zurück und kopple deine Geräte neu",
   "error.balance": "Das Guthaben des Kontos reicht nicht",
   "error.noVision": "Dieses Modell kann keine Bilder sehen. Wähle ein anderes und sende dann",
   "error.noNetwork": "Dieser Computer hat kein Netzwerk",
