@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ starts: vi.fn(), send: vi.fn(), close: vi.fn(), roster: vi.fn(), list: vi.fn(), history: vi.fn(), info: vi.fn(), fork: vi.fn(), questions: vi.fn(), interrupt: vi.fn() }));
+const mocks = vi.hoisted(() => ({ starts: vi.fn(), send: vi.fn(), close: vi.fn(), roster: vi.fn(), snapshot: vi.fn(), shared: vi.fn(), shownFor: vi.fn(), forget: vi.fn(), list: vi.fn(), history: vi.fn(), info: vi.fn(), fork: vi.fn(), questions: vi.fn(), interrupt: vi.fn() }));
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ listSessions: mocks.list, getSessionMessages: mocks.history, getSessionInfo: mocks.info, forkSession: mocks.fork }));
 vi.mock('./saved-projects.js', () => ({ savedClaudeProjects: async () => [] }));
-vi.mock('./owners.js', () => ({ ClaudeOwners: class { snapshot = mocks.roster; } }));
+// `roster` is what the computer would answer now. Each read is its own mock, so a test can give lists an older answer than decisions.
+vi.mock('./owners.js', () => ({ ClaudeOwners: class { snapshot = mocks.snapshot; shared = mocks.shared; shownFor = mocks.shownFor; forget = mocks.forget; } }));
 vi.mock('./session.js', () => ({ claudePromptContent: (input: { text: string }) => { if (!input.text.trim()) throw new Error('empty'); },
   ClaudeSession: class extends EventEmitter {
     constructor(options: unknown) { super(); mocks.starts(options, this); }
@@ -35,6 +36,7 @@ function fixture(device = false) {
 beforeEach(() => {
   vi.clearAllMocks(); mocks.questions.mockReturnValue([]); mocks.interrupt.mockResolvedValue(undefined); mocks.list.mockResolvedValue([]); mocks.history.mockResolvedValue([]);
   mocks.roster.mockResolvedValue({ known: true, owners: [] }); mocks.info.mockResolvedValue({}); mocks.send.mockReset();
+  for (const read of [mocks.snapshot, mocks.shared, mocks.shownFor]) read.mockReset().mockImplementation(() => mocks.roster());
 });
 afterEach(async () => { for (const service of services.splice(0)) await service.stop(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 describe('Claude service durable send and ownership boundary', () => {
@@ -56,16 +58,20 @@ describe('Claude service durable send and ownership boundary', () => {
   it('persists observed model metadata without turning it into a launch override on restart', async () => {
     const { service, open } = fixture();
     const row = await request(service, 'sessions.create') as { key: string };
-    await request(service, 'models.list', { sessionKey: row.key });
+    await request(service, 'chat.send', { sessionKey: row.key, text: 'Hello', idempotencyKey: 'one' });
     const session = mocks.starts.mock.calls.at(-1)![1];
     session.currentModel = 'claude-effective'; session.emit('model', 'claude-effective');
     expect(await request(service, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'claude-effective' });
+    expect(mocks.starts).toHaveBeenCalledTimes(1);
     expect((await request(service, 'sessions.list') as any[])[0].model).toBe('claude-effective');
     expect((service as any).store.records[0]).toMatchObject({ observedModel: 'claude-effective' });
     expect((service as any).store.records[0].model).toBeUndefined();
     await service.stop(); const restarted = open();
     expect((await request(restarted, 'sessions.list') as any[])[0].model).toBe('claude-effective');
-    await request(restarted, 'models.list', { sessionKey: row.key });
+    expect(await request(restarted, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'claude-effective' });
+    expect(mocks.starts.mock.calls.at(-1)![0].key).toBe('model-catalog');
+    await request(restarted, 'chat.send', { sessionKey: row.key, text: 'Again', idempotencyKey: 'two' });
+    expect(mocks.starts.mock.calls.at(-1)![0]).toMatchObject({ key: row.key });
     expect(mocks.starts.mock.calls.at(-1)![0].model).toBeUndefined();
   });
 
@@ -73,8 +79,18 @@ describe('Claude service durable send and ownership boundary', () => {
     const { service } = fixture();
     const row = await request(service, 'sessions.create') as { key: string };
     (service as any).store.records[0].model = 'legacy-pin';
-    expect(await request(service, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'sonnet' });
+    expect(await request(service, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'legacy-pin' });
+    await request(service, 'chat.send', { sessionKey: row.key, text: 'Hello', idempotencyKey: 'one' });
     expect(mocks.starts.mock.calls.at(-1)![0].model).toBe('legacy-pin');
+    expect(await request(service, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'sonnet' });
+  });
+
+  it('shows the model of an unused conversation from its folder without starting a process for the conversation', async () => {
+    const { service } = fixture();
+    const row = await request(service, 'sessions.create') as { key: string };
+    expect(await request(service, 'models.list', { sessionKey: row.key })).toMatchObject({ currentModel: 'sonnet', models: [{ id: 'sonnet' }] });
+    expect(mocks.starts.mock.calls.map(([options]) => options.key)).toEqual(['model-catalog']);
+    expect((service as any).locks.size).toBe(0);
   });
 
   it('rejects an unknown scoped model read before starting a catalog probe', async () => {
@@ -421,7 +437,10 @@ describe('Claude service durable send and ownership boundary', () => {
       const running = mocks.starts.mock.calls.at(-1)![1]; running.activeRun = undefined; running.emit('settled');
       await new Promise(resolve => setImmediate(resolve)); // the transcript is stamped as the turn settles
       // The kept process is what the native roster now lists for this conversation.
-      mocks.roster.mockResolvedValue({ known: true, owners: [{ sessionId: nativeId, status: 'idle', pid: 1 }] });
+      const kept = { known: true, owners: [{ sessionId: nativeId, status: 'idle', pid: 1 }] };
+      mocks.roster.mockResolvedValue(kept);
+      // Lists keep showing this answer whatever happens next: reusing the process must never rest on it.
+      mocks.shared.mockResolvedValue(kept);
       return { service, project, row, nativeId, running, next: () => request(service, 'chat.send', { sessionKey: row.key, text: 'two', idempotencyKey: 'two' }) };
     }
     it('reuses the process while nobody else holds the conversation and its transcript is unchanged', async () => {
@@ -456,6 +475,7 @@ describe('Claude service durable send and ownership boundary', () => {
       expect(mocks.close).toHaveBeenCalledTimes(1);
       expect(mocks.starts).toHaveBeenCalledTimes(1);
       expect(mocks.send).toHaveBeenCalledTimes(1);
+      mocks.shared.mockImplementation(() => mocks.roster());
       expect((await request(service, 'sessions.list') as any[]).find(item => item.key === row.key)).toMatchObject({ canContinue: false, continuationBlockedReason: 'in_use' });
     });
     it('fails closed when ownership cannot be read', async () => {
@@ -691,4 +711,28 @@ it('reports Claude Code sign-in in health, reusing the answer and rechecking a s
     await vi.advanceTimersByTimeAsync(30_000); await subject.health();
     expect(inspect).toHaveBeenCalledTimes(2);
   } finally { vi.useRealTimers(); }
+});
+
+it('asks about the sign-in again after a turn Claude refused for it', async () => {
+  const { service: subject } = fixture();
+  const inspect = vi.fn(async () => 'signed-in' as const);
+  (subject as any).options.inspectSignIn = inspect;
+  const row = await request(subject, 'sessions.create') as { key: string };
+  await request(subject, 'chat.send', { sessionKey: row.key, text: 'Hello', idempotencyKey: 'one' });
+  await subject.health(); await subject.health(); expect(inspect).toHaveBeenCalledTimes(1);
+  const session = mocks.starts.mock.calls.at(-1)![1];
+  session.emit('update', { type: 'run_finished', sessionKey: row.key, runId: 'one', stopReason: 'end_turn', message: { role: 'assistant', content: 'Reply' } });
+  await subject.health(); expect(inspect).toHaveBeenCalledTimes(1);
+  session.emit('update', { type: 'run_finished', sessionKey: row.key, runId: 'two', stopReason: 'error', terminalMessage: { id: 'claude-signed-out:reply', role: 'system', text: 'Signed out' } });
+  await subject.health(); expect(inspect).toHaveBeenCalledTimes(2);
+});
+
+it('never shows a roster from before its own turn ended or its own process closed', async () => {
+  const { service: subject } = fixture();
+  const row = await request(subject, 'sessions.create') as { key: string };
+  await request(subject, 'chat.send', { sessionKey: row.key, text: 'Hello', idempotencyKey: 'one' });
+  const session = mocks.starts.mock.calls.at(-1)![1]; mocks.forget.mockClear();
+  session.activeRun = undefined; session.emit('replied', { text: 'Reply', timestampMs: 1 }); expect(mocks.forget).toHaveBeenCalledTimes(1);
+  session.emit('settled', { text: 'Reply', timestampMs: 1 }); expect(mocks.forget).toHaveBeenCalledTimes(2);
+  session.emit('closed'); await vi.waitFor(() => expect(mocks.close).toHaveBeenCalled()); await vi.waitFor(() => expect(mocks.forget).toHaveBeenCalledTimes(3));
 });
