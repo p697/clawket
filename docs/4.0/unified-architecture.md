@@ -169,7 +169,7 @@ export interface Host {
   version: string; update?: { to?: string };                                      // shown to people, never compared
   since: number; onboarded: boolean; ready: boolean;                              // nothing before `since` is the user's turn or, from an engine, unread; ready: first full read done
   agents: Seat[]; can: Partial<Record<Feature, true>>; devices: Device[];         // the owner gets all devices, a device only itself
-  away?: { on: boolean; ok: boolean }; lan?: { on: boolean; ok: boolean };        // owner only
+  away?: { on: boolean; ok: boolean; why?: Text }; lan?: { on: boolean; ok: boolean; why?: Text }; // owner only. why: what the user has to do
   counts?: { day: number; three: number; week: number; all: number; mine: [number, number, number] }; // owner, for `setup.days`
   reach?: { relay: string; near: Near[] };                                        // read by packages/link
   replaces?: { agent: AgentId; fp: string }[]; fp?: string;                       // within the receiver's scope; a 3.x source's own

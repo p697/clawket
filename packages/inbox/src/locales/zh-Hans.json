@@ -223,6 +223,8 @@
   "error.pushToken": "手机的通知地址变了，关掉通知再打开一次",
   "error.pushFailed": "没发出去，过一会儿再试",
   "error.relayOffline": "电脑没连上云端，等它连上再试",
+  "error.otherCopy": "另一台电脑正在运行这台电脑的副本。在其中一台上关掉「出门也能连」",
+  "error.identityLost": "这台电脑的配对密钥坏了，任何设备都连不上。在电脑上重置 Clawket，再重新配对",
   "error.balance": "账号的余额不够了",
   "error.noVision": "现在这个模型看不了图，换一个再发",
   "error.noNetwork": "这台电脑没连网络",
