@@ -40,13 +40,17 @@ export class Limiter extends DurableObject {
 
 let today: Salt | undefined;
 
-/** The name under which an address is counted. The address itself is neither stored nor logged. */
-export async function addressKey(limits: DurableObjectNamespace<Limiter>, address: string): Promise<string> {
+/** The name under which an address is counted. */
+export const addressKey = (limits: DurableObjectNamespace<Limiter>, address: string): Promise<string> =>
+  saltedKey(limits, networkOf(address));
+
+/** The name under which an address or a phone's token is counted. The text itself is neither stored nor logged. */
+export async function saltedKey(limits: DurableObjectNamespace<Limiter>, text: string): Promise<string> {
   if (!today || Date.now() >= today.until) {
     const { salt, until } = await limits.getByName('salt').salt();
     today = { salt, until };
   }
-  return toBase64Url(await sha256(utf8(`${today.salt}|${networkOf(address)}`)));
+  return toBase64Url(await sha256(utf8(`${today.salt}|${text}`)));
 }
 
 /** An IPv4 address, or the /64 of an IPv6 one: a single connection has all the addresses inside it. */

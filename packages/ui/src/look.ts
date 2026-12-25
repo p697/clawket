@@ -1,0 +1,23 @@
+import type { UiHost } from '@clawket/inbox';
+
+const SIDES = { '--sat': 'top', '--sar': 'right', '--sab': 'bottom', '--sal': 'left', '--keyboard': 'keyboard' } as const;
+
+/**
+ * Keeps the root element true to what the shell says about colors, text size, motion and covered edges.
+ * Styles read these attributes and variables. They never ask the browser, which does not know what the
+ * user chose in the app, and use no `env()`, which an Android shell that takes the insets leaves at 0.
+ */
+export function wear(host: UiHost): () => void {
+  const root = document.documentElement;
+  const dress = () => {
+    root.dataset.theme = host.look.scheme;
+    root.toggleAttribute('data-calm', host.look.reduceMotion);
+    root.style.setProperty('--text-scale', String(host.look.textScale));
+    root.style.setProperty('--chat-scale', String(host.look.chatFont));
+    for (const [name, side] of Object.entries(SIDES)) root.style.setProperty(name, `${host.insets[side]}px`);
+  };
+  dress();
+  return host.on((message) => {
+    if (message.t === 'look' || message.t === 'insets') dress();
+  });
+}

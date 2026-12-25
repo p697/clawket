@@ -10,7 +10,7 @@ import {
 } from './limits';
 import { count, trafficOf } from './observe';
 import { provesRoom } from './proof';
-import { PUSH } from './push';
+import { deliverable, isLoopback, push } from './push';
 import { membersOf, say, send, setTag, tagOf, type Member, type Tag } from './sockets';
 import { fromBase64Url, randomText, toBase64Url, type Bytes } from './text';
 
@@ -19,7 +19,7 @@ type Device = Member<'device'>;
 
 /** The number of a device in front of its frame, between computer and room. */
 const ID_BYTES = 4;
-/** When this room last had its computer. It is the only thing a room stores. */
+/** When this room last had its computer. Beside it a room stores only what it may still send, see `push.ts`. */
 const USED = 'used';
 
 const sizeOf = (message: string | ArrayBuffer): number => (typeof message === 'string' ? message.length : message.byteLength);
@@ -108,7 +108,7 @@ export class Room extends DurableObject<Env> {
     }
     try {
       if (tag.k === 'device') this.#fromDevice({ socket, tag }, message);
-      else if (tag.k === 'proven') this.#fromComputer({ socket, tag }, message);
+      else if (tag.k === 'proven') await this.#fromComputer({ socket, tag }, message);
       else if (tag.k === 'asked') await this.#prove({ socket, tag }, message);
       else if (tag.k === 'checking') this.#close(socket, 'stranger');
     } catch {
@@ -175,9 +175,9 @@ export class Room extends DurableObject<Env> {
     for (const old of membersOf(this.#computers, 'proven')) this.#close(old.socket, 'replaced');
     const now = Date.now();
     this.ctx.storage.kv.put(USED, now);
-    setTag(socket, { k: 'proven', at: now, acts: new Map(), said: fullBudget(now) });
+    setTag(socket, { k: 'proven', at: now, acts: new Map(), said: fullBudget(now), ...(isLoopback(tag.host) ? { local: true } : {}) });
     this.#count('computer.proven');
-    say(socket, { t: 'ok', push: PUSH });
+    say(socket, { t: 'ok', push: deliverable(this.env) });
     this.#tellDevices('here');
     await this.#plan();
   }
@@ -267,7 +267,7 @@ export class Room extends DurableObject<Env> {
     send(computer.socket, frame);
   }
 
-  #fromComputer({ socket, tag }: Computer, message: string | ArrayBuffer): void {
+  async #fromComputer({ socket, tag }: Computer, message: string | ArrayBuffer): Promise<void> {
     const now = Date.now();
     this.#heard.set(socket, now);
     const size = sizeOf(message) - (typeof message === 'string' ? 0 : ID_BYTES);
@@ -283,7 +283,7 @@ export class Room extends DurableObject<Env> {
     if (!said) return this.#close(socket, 'limited');
     setTag(socket, { ...tag, said });
     const control = typeof message === 'string' ? readControl(message) : undefined;
-    if (control) this.#obey({ socket, tag: { ...tag, said } }, control, now);
+    if (control) await this.#obey({ socket, tag: { ...tag, said } }, control, now);
   }
 
   #toDevice({ socket, tag }: Device, frame: Uint8Array, now: number): void {
@@ -293,10 +293,14 @@ export class Room extends DurableObject<Env> {
     send(socket, frame);
   }
 
-  #obey({ socket, tag }: Computer, control: Control, now: number): void {
+  async #obey({ socket, tag }: Computer, control: Control, now: number): Promise<void> {
     if (control.t === 'keys') return setTag(socket, { ...tag, kids: control.kids });
     if (control.t === 'acted') return this.#acts.get(control.n)?.(fromBase64Url(control.b));
-    if (control.t === 'push') return say(socket, { t: 'pushed', n: control.n, to: 'refused' });
+    if (control.t === 'push') {
+      const { what, ...result } = await push(this.env, this.ctx.storage.kv, tag, control.p);
+      this.#count(what);
+      return say(socket, { t: 'pushed', n: control.n, ...result });
+    }
     const device = this.#device(control.id);
     if (!device) return;
     if (control.t === 'version') say(device.socket, { t: 'version', min: control.min, max: control.max });
