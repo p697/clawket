@@ -1,5 +1,5 @@
 import { constants, statSync } from 'node:fs';
-import { open, realpath, type FileHandle } from 'node:fs/promises';
+import { lstat, open, realpath, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pipeline, Readable, type Transform } from 'node:stream';
@@ -181,6 +181,12 @@ async function scanRollout(handle: FileHandle, size: number, thread: Thread, unp
 
 export function codexHome(env?: NodeJS.ProcessEnv): string { return env?.CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex'); }
 
+/** Opens a file and never what a link leads to. Windows has no flag for that, so there the link itself is looked at. */
+async function openUnlinked(path: string): Promise<FileHandle> {
+  if (constants.O_NOFOLLOW === undefined && (await lstat(path)).isSymbolicLink()) throw new Error('A link, not a file');
+  return await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+}
+
 /** Opens the file native reports for a conversation, only inside its own folders. Throws when it cannot or may not be read. */
 async function openRollout(thread: Pick<Thread, 'id' | 'path'>, env?: NodeJS.ProcessEnv): Promise<{ handle: FileHandle; packed: boolean }> {
   const path = thread.path;
@@ -188,11 +194,10 @@ async function openRollout(thread: Pick<Thread, 'id' | 'path'>, env?: NodeJS.Pro
   const local = relative(await realpath(codexHome(env)), await realpath(dirname(path)));
   if (isAbsolute(local) || local === '..' || local.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)
     || !['sessions', 'archived_sessions'].includes(local.split(/[/\\]/)[0])) throw new Error('Outside the conversation folders');
-  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
   // Native compresses a conversation in place after about an idle week and still reports the plain name.
-  try { return { handle: await open(path, flags), packed: false }; } catch (error) {
+  try { return { handle: await openUnlinked(path), packed: false }; } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    return { handle: await open(`${path}.zst`, flags), packed: true };
+    return { handle: await openUnlinked(`${path}.zst`), packed: true };
   }
 }
 
