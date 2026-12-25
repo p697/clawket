@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { BridgeRuntime, HermesLocalBridge, HermesRelayRuntime, type CodexRelayConfig } from '@clawket/bridge-runtime';
+import { BridgeRuntime, HermesLocalBridge, HermesRelayRuntime, adoptHermesGatewayRecord, isHermesGatewayInUse, type CodexRelayConfig } from '@clawket/bridge-runtime';
 import { officialRelayEndpoints } from '@clawket/bridge-core';
 import { gatewayEndpoint } from './gateways.js';
 import { readLocalFile, validateOfficialRelay } from './invite.js';
@@ -14,6 +14,8 @@ type Gateway = 'hermes' | 'openclaw';
 const folder = () => join(homedir(), '.clawket', 'desktop');
 const file = (backend: Gateway) => backend + '-relay.json';
 const present = (name: string) => !!lstatSync(join(homedir(), '.clawket', name), { throwIfNoEntry: false });
+/** The CLI's own Hermes Bridge. It runs the gateway wherever it is configured. */
+const hermesPaired = () => present('hermes-bridge.json');
 const saved = (name: string) => readLocalFile(join('desktop', name));
 function publish(name: string, value: object) {
   mkdirSync(folder(), { recursive: true, mode: 0o700 });
@@ -38,7 +40,16 @@ export class GatewayOwners {
   private relays = new Map<Gateway, BridgeRuntime | HermesRelayRuntime>();
 
   async endpoint(backend: Gateway, start: boolean) {
-    if (backend === 'openclaw' || !this.local && present('hermes-bridge.json')) return gatewayEndpoint(backend, start);
+    if (backend === 'openclaw') return gatewayEndpoint(backend, start);
+    // Earlier versions kept a record of their own. The CLI's Bridge needs that proof as much as ours does.
+    await adoptHermesGatewayRecord(join(folder(), 'hermes-gateway.json'));
+    if (hermesPaired() && !this.local?.getSnapshot().hermesApiReachable) {
+      // Paired after our Bridge started: the gateway has the key of the CLI's Bridge by now.
+      const local = this.local;
+      this.local = undefined;
+      await local?.stop();
+      return gatewayEndpoint(backend, start);
+    }
     if (!this.local) {
       if (!start) throw new DesktopError('stopped');
       const name = 'hermes-local.json';
@@ -46,10 +57,12 @@ export class GatewayOwners {
       const { token } = saved(name);
       if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw new DesktopError('unverified');
       const bridge = new HermesLocalBridge({
-        host: '127.0.0.1', port: await freePort(), bridgeToken: token, startHermesIfNeeded: true,
+        host: '127.0.0.1', port: await freePort(), bridgeToken: token,
+        // The shared record proves the gateway of either Bridge, so both would replace it in turn forever.
+        // The CLI saves its Bridge only after that has started, so until then the record itself decides.
+        startHermesIfNeeded: async scope => !hermesPaired() && !await isHermesGatewayInUse(scope),
         sessionStorePath: join(folder(), 'hermes-sessions.json'),
         usageLedgerPath: join(folder(), 'hermes-usage.json'),
-        gatewayOwnerPath: join(folder(), 'hermes-gateway.json'),
       });
       try {
         await bridge.start();

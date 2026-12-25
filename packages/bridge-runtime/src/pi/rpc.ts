@@ -8,6 +8,8 @@ export class PiRpc extends EventEmitter {
   private sequence = 0;
   private pending = new Map<string, { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; onSuccess?: () => void }>();
   constructor(private readonly command: string, private readonly args: string[], private readonly cwd: string, private readonly env = process.env) { super(); }
+  /** The running Pi process, so a search for other Pi processes can leave it out. */
+  get pid(): number | undefined { return this.child?.pid; }
   start(): void {
     if (this.child) return;
     const child = spawn(this.command, this.args, { cwd: this.cwd, env: this.env, stdio: 'pipe', windowsHide: true });
