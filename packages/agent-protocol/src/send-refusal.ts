@@ -40,3 +40,42 @@ export function sendRefusal(message: unknown): SendRefusal | undefined {
 export function isSendRefusal(code: unknown): code is SendRefusal {
   return (SEND_REFUSALS as readonly unknown[]).includes(code);
 }
+
+/**
+ * A guidance or a stop the Bridge refused before it reached the Agent. Checked where it is thrown, like the
+ * sentences above, and kept apart from them: they answer `chat.steer` and `chat.abort`, not `chat.send`.
+ */
+export const RUN_REFUSALS = [
+  /** The run is over, so there is nothing left to guide or stop. */
+  'run_over',
+  /** Another run is going, or this one has not started yet. */
+  'run_changed',
+  /** The run belongs to the official app on the computer. */
+  'run_in_app',
+  'run_unsupported',
+] as const;
+export type RunRefusal = (typeof RUN_REFUSALS)[number];
+
+const RUN_SENTENCES: ReadonlyMap<string, RunRefusal> = new Map([
+  // Codex and Pi: chat.steer
+  ['Task is no longer running', 'run_over'],
+  // Codex: chat.abort
+  ['Task changed or is still starting', 'run_changed'],
+  // Pi: chat.abort
+  ['Task changed', 'run_changed'],
+  ['This task is running in Codex on your computer. Guide it there.', 'run_in_app'],
+  ['This task is running in Codex on your computer. Stop it there.', 'run_in_app'],
+  // Hermes: chat.steer
+  ['This run is no longer accepting input.', 'run_over'],
+  ['Current-run steering is unavailable.', 'run_unsupported'],
+  ['Invalid steering request.', 'run_unsupported'],
+  // Claude Code and DeepSeek Harness: chat.abort
+  ['Claude run is no longer active', 'run_over'],
+  ['DeepSeek Harness is no longer working on this conversation', 'run_over'],
+  ['DeepSeek Harness run is no longer active', 'run_over'],
+]);
+
+/** Exact sentences only, as for `sendRefusal`: after any other text the guidance or the stop may have worked. */
+export function runRefusal(message: unknown): RunRefusal | undefined {
+  return typeof message === 'string' ? RUN_SENTENCES.get(message) : undefined;
+}

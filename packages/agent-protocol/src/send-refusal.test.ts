@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSendRefusal, SEND_REFUSALS, sendRefusal } from './send-refusal';
+import { isSendRefusal, RUN_REFUSALS, runRefusal, SEND_REFUSALS, sendRefusal } from './send-refusal';
 
 const held = 'This conversation is in use by Codex on your computer. Send again when it is idle there.';
 
@@ -31,5 +31,27 @@ describe('send refusals', () => {
     for (const code of [undefined, null, '', 'in_use', 'unavailable', held, ['send_in_use'], 'toString']) {
       expect(isSendRefusal(code)).toBe(false);
     }
+  });
+});
+
+describe('refusals of a guidance or a stop', () => {
+  // `run-refusals.test.ts` of the Bridge runtime holds these to the sentences the Bridge throws.
+  it.each([
+    ['Task is no longer running', 'run_over'],
+    ['Task changed or is still starting', 'run_changed'],
+    ['This task is running in Codex on your computer. Guide it there.', 'run_in_app'],
+    ['Current-run steering is unavailable.', 'run_unsupported'],
+  ])('reads %s', (sentence, code) => {
+    expect(runRefusal(sentence)).toBe(code);
+    expect(RUN_REFUSALS).toContain(code);
+    // A released client shows only the refusals of a send in words of its own.
+    expect(sendRefusal(sentence)).toBeUndefined();
+  });
+
+  it.each([
+    undefined, null, 7, '', held, 'task is no longer running', 'Task is no longer running.', 'Error: Task changed',
+    'Hermes did not confirm steering.', 'Hermes did not confirm steering (502). Check the current task before retrying.', 'Codex request timed out',
+  ])('leaves any other text unknown (%s)', (message) => {
+    expect(runRefusal(message)).toBeUndefined();
   });
 });

@@ -1,0 +1,43 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { runRefusal, type RunRefusal } from '@clawket/agent-protocol';
+
+/**
+ * Everything the Bridge throws for `chat.steer` and `chat.abort` before it asks the Agent, read from its own
+ * source. A sentence that changes or a new one fails here until `send-refusal.ts` knows it.
+ */
+const PLACES: readonly [file: string, from: string, to: string, Readonly<Record<string, RunRefusal>>][] = [
+  ['codex/service.ts', "case 'chat.abort': {", 'await (run.desktop', {
+    'Task changed or is still starting': 'run_changed',
+    'This task is running in Codex on your computer. Stop it there.': 'run_in_app',
+  }],
+  ['codex/service.ts', "case 'chat.steer': {", 'await (run.desktop', {
+    'Task is no longer running': 'run_over',
+    'This task is running in Codex on your computer. Guide it there.': 'run_in_app',
+  }],
+  ['pi/service.ts', "case 'chat.abort': {", "live.rpc.request('abort')", { 'Task changed': 'run_changed' }],
+  ['pi/service.ts', "case 'chat.steer': {", "live.rpc.request('steer'", { 'Task is no longer running': 'run_over' }],
+  ['hermes/run-control.ts', 'async handleChatSteer(', 'await fetch(', {
+    'Current-run steering is unavailable.': 'run_unsupported',
+    'Invalid steering request.': 'run_unsupported',
+    'This run is no longer accepting input.': 'run_over',
+  }],
+  ['claude-code/service.ts', "case 'chat.abort': {", 'await session.interrupt(', { 'Claude run is no longer active': 'run_over' }],
+  ['claude-code/session.ts', 'async interrupt(', 'await ', { 'Claude run is no longer active': 'run_over' }],
+  ['deepseek-harness/service.ts', "case 'chat.abort': {", "notify('session/cancel'", {
+    'DeepSeek Harness is no longer working on this conversation': 'run_over',
+    'DeepSeek Harness run is no longer active': 'run_over',
+  }],
+];
+
+describe('sentences that refuse a guidance or a stop', () => {
+  it.each(PLACES)('%s: %s', (file, from, to, expected) => {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+    const start = source.indexOf(from);
+    const end = source.indexOf(to, start);
+    expect(start, `${file} no longer has "${from}"`).toBeGreaterThan(-1);
+    expect(end, `${file} no longer has "${to}"`).toBeGreaterThan(start);
+    const thrown = [...source.slice(start, end).matchAll(/throw new \w+\((['"`])(.*?)\1\)/g)].map((match) => match[2]!);
+    expect(Object.fromEntries(thrown.map((sentence) => [sentence, runRefusal(sentence)]))).toEqual(expected);
+  });
+});
