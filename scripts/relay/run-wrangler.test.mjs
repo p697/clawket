@@ -12,6 +12,7 @@ const HERMES_CONFIG_PATH = path.join(WORKSPACE_ROOT, 'apps/relay-worker/wrangler
 const DEPLOY_WORKSPACE_MANIFESTS = new Map([
   ['apps/relay-worker/package.json', 'relay-worker'],
   ['apps/relay-registry/package.json', 'relay-registry'],
+  ['apps/link-worker/package.json', 'link-worker'],
 ]);
 const HERMES_DEPLOY_WORKSPACE_MANIFESTS = new Map([
   ['apps/relay-worker/package.json', 'relay-worker'],
@@ -273,6 +274,72 @@ test('routes every root Relay dev, deploy, and tail command through the merged w
   for (const [scriptName, expected] of Object.entries(ROOT_WRANGLER_SCRIPTS)) {
     assert.equal(manifest.scripts[scriptName], expected, `${scriptName} Wrangler route changed`);
     assert.doesNotMatch(manifest.scripts[scriptName], /\.example\.toml\b/, scriptName);
+  }
+});
+
+test('routes the 4.0 relay through the wrapper, and only its local development through a template', () => {
+  const { scripts } = JSON.parse(readFileSync('package.json', 'utf8'));
+  const routes = Object.fromEntries(Object.entries(scripts).filter(([name]) => /^link-worker:(?!typecheck$|test$)/.test(name)));
+  assert.deepEqual(routes, {
+    'link-worker:dev': 'node scripts/relay/run-wrangler.mjs dev link-worker --config-file wrangler.example.toml',
+    'link-worker:dry-run': ['wrangler.example.toml', 'wrangler.preview.example.toml']
+      .map((config) => `wrangler deploy --dry-run --config apps/link-worker/${config}`).join(' && '),
+    'link-worker:deploy:preview': 'node scripts/relay/run-wrangler.mjs deploy link-worker --config-file wrangler.preview.local.toml',
+    'link-worker:deploy': 'node scripts/relay/run-wrangler.mjs deploy link-worker',
+  });
+});
+
+test('gives the Preview and the production relay separate names and the same objects', () => {
+  const [production, preview] = ['wrangler.example.toml', 'wrangler.preview.example.toml']
+    .map((config) => readFileSync(`apps/link-worker/${config}`, 'utf8'));
+  assert.equal(readTomlString(production, 'name'), 'clawket-link');
+  assert.equal(readTomlString(preview, 'name'), 'clawket-link-preview');
+  for (const source of [production, preview]) {
+    assert.deepEqual(readArrayTables(source, 'durable_objects.bindings'), [
+      { name: 'ROOMS', class_name: 'Room' },
+      { name: 'LIMITS', class_name: 'Limiter' },
+    ]);
+    assert.match(source, /^new_sqlite_classes = \["Room", "Limiter"\]$/m);
+    assert.match(source, /^compatibility_date = "2026-10-01"$/m);
+    assert.match(source, /^simple = \{ limit = 60, period = 60 \}$/m);
+  }
+  // Two Workers of one account that share a dataset or a limit would count together.
+  for (const [table, key] of [['analytics_engine_datasets', 'dataset'], ['ratelimits', 'namespace_id']]) {
+    const [one, two] = [production, preview].map((source) => readArrayTables(source, table)[0]?.[key]);
+    assert.ok(one && two && one !== two, `${table}: ${one}, ${two}`);
+  }
+});
+
+test('stops a deploy of the 4.0 relay before anything runs when its ignored configuration would store requests', () => {
+  const committed = readFileSync('apps/link-worker/wrangler.preview.example.toml', 'utf8');
+  const deploy = (config, args = ['deploy', 'link-worker', '--config-file', 'wrangler.preview.local.toml']) => {
+    const calls = [];
+    const messages = [];
+    const status = runWrangler(args, {
+      ...createDependencies((command, given) => {
+        calls.push(given[0]);
+        return given[0] === 'whoami' ? { status: 0, stdout: JSON.stringify({ accounts: [{ id: '0'.repeat(32), name: 'Mine' }] }) } : { status: 0 };
+      }),
+      readFile: (file) => (assert.match(file, /wrangler\.(preview\.)?local\.toml$/), config),
+      logError: (message) => messages.push(message),
+    });
+    return { status, calls, text: messages.join('\n') };
+  };
+  const own = committed.replace('example.com', 'a-real-host.dev');
+  assert.deepEqual(deploy(own).calls, ['run', 'whoami', 'deploy']);
+  for (const [from, to, expected] of [
+    ['invocation_logs = false\n', '', /invocation_logs = false" is missing/],
+    [/\[observability\.logs\][^[]*/, '', /logs\.enabled = false" is missing/],
+    ['[observability]\nenabled = false', '[observability]\nenabled = true', /"observability\.enabled = false" is missing/],
+  ]) {
+    const changed = own.replace(from, to);
+    assert.notEqual(changed, own);
+    for (const args of [undefined, ['deploy', 'link-worker']]) {
+      const { status, calls, text } = deploy(changed, args);
+      assert.deepEqual([status, calls], [1, []]);
+      assert.match(text, expected);
+      assert.match(text, /deployment blocked/);
+    }
   }
 });
 

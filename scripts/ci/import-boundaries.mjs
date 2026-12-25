@@ -47,7 +47,7 @@ export const BOUNDARIES = {
       'packages/ui': BUILD_OUTPUT,
     },
   },
-  'apps/link-worker': { planned: true, may: { 'packages/link': ['limits'] } },
+  'apps/link-worker': { may: { 'packages/link': ['limits'] } },
   'apps/mobile': {
     may: {
       'packages/agent-protocol': ANY,
