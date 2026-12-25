@@ -122,3 +122,46 @@ it('marks a complete history page as cursor based, so a new chat offers no earli
   sockets[0].onmessage?.({ data: JSON.stringify({ type: 'res', id: request.id, ok: true, payload: history }) });
   expect(await loaded).toEqual({ ...history, pagination: 'cursor' });
 });
+
+describe('thinking level', () => {
+  const catalog = { currentModel: 'one', currentProvider: 'fixture', currentBaseUrl: '',
+    models: [{ id: 'one', name: 'One', provider: 'fixture', reasoning: true }, { id: 'plain', name: 'Plain', provider: 'fixture', reasoning: false }] };
+  const last = () => JSON.parse(sockets[0].sent.at(-1)!);
+  const respond = (payload: unknown) => sockets[0].onmessage?.({ data: JSON.stringify({ type: 'res', id: last().id, ok: true, payload }) });
+  beforeEach(async () => { const connected = adapter.connect(); sockets[0].open(); sockets[0].reply(); await connected; });
+
+  it('keeps a chosen level per conversation and sends it with the next message', async () => {
+    const models = adapter.management.models!;
+    const chosen = models.setThinkingLevel!('s', 'high');
+    expect(last()).toMatchObject({ method: 'models.list', params: { sessionKey: 's' } });
+    respond(catalog);
+    expect(await chosen).toEqual({ ...catalog, thinkingLevel: 'high' });
+    const read = models.getSelection!('s'); respond(catalog);
+    expect((await read).thinkingLevel).toBe('high');
+
+    const sent = adapter.prompt('s', { text: 'think hard', idempotencyKey: 'k1' });
+    expect(last()).toMatchObject({ method: 'chat.send', params: { sessionKey: 's', text: 'think hard', idempotencyKey: 'k1', thinkingLevel: 'high' } });
+    respond({ runId: 'run-1' }); await sent;
+    void adapter.prompt('other', { text: 'plain', idempotencyKey: 'k2' }).catch(() => undefined);
+    expect(last().params).toEqual({ sessionKey: 'other', text: 'plain', idempotencyKey: 'k2' });
+  });
+
+  it('sends off as a level, and forgets the choice with its conversation', async () => {
+    const chosen = adapter.management.models!.setThinkingLevel!('s', 'off'); respond(catalog); await chosen;
+    void adapter.prompt('s', { text: 'quick', idempotencyKey: 'k1' }).catch(() => undefined);
+    expect(last().params).toMatchObject({ thinkingLevel: 'off' });
+    const deleted = adapter.deleteSession('s'); respond({ ok: true }); await deleted;
+    void adapter.prompt('s', { text: 'again', idempotencyKey: 'k2' }).catch(() => undefined);
+    expect(last().params).not.toHaveProperty('thinkingLevel');
+  });
+
+  it('offers only off for a model that cannot reason, and refuses another level', async () => {
+    const plain = { ...catalog, currentModel: 'plain' };
+    const read = adapter.management.models!.getSelection!('s'); respond(plain);
+    expect((await read).thinkingLevels).toEqual(['off']);
+    const refused = adapter.management.models!.setThinkingLevel!('s', 'high').catch(error => error); respond(plain);
+    expect((await refused).code).toBe('unsupported');
+    void adapter.prompt('s', { text: 'plain', idempotencyKey: 'k1' }).catch(() => undefined);
+    expect(last().params).not.toHaveProperty('thinkingLevel');
+  });
+});

@@ -14,6 +14,7 @@ import { RELAY_CLIENT_CAPABILITIES } from '../protocol/relay-control';
 import { createTransportDiagnosticReporter } from '../../services/transport-diagnostics';
 import { bridgeUnavailableDelay } from './bridge-availability';
 import { SessionCatalogConsumer } from './session-catalog';
+import { ChosenThinking } from './chosen-thinking';
 import { requiresConnectionAction } from '../recovery-window';
 import type { WebSocketFactory } from '../transports/types';
 import { bridgeUpdateOperations } from './bridge-update';
@@ -24,6 +25,12 @@ type Listeners = {
   state: (state: ConnectionState, reason?: string) => void;
   sessions: (sessions: SessionDescriptor[]) => void;
 };
+
+/** Pi turns any level into `off` for a model that cannot reason, so offer nothing else there. */
+function withPiThinkingLevels<T extends ModelSelectionState>(state: T): T {
+  const model = state.models?.find(item => item.id === state.currentModel && item.provider === state.currentProvider);
+  return model?.reasoning === false ? { ...state, thinkingLevels: ['off'] } : state;
+}
 
 /** Project-scoped Pi sessions, native history and extension questions over the authenticated Bridge. */
 export class PiAdapter implements AgentAdapter {
@@ -48,6 +55,7 @@ export class PiAdapter implements AgentAdapter {
   getConnectionRuntimeMetadata(): ConnectionAdapterRuntimeMetadata { return { bridgeVersion: this.bridgeVersion }; }
   private epoch = 0;
   private readonly sessionCatalog = new SessionCatalogConsumer((method, params) => this.rpc(method, params));
+  private readonly chosenThinking = new ChosenThinking();
   private handshakeError: AdapterError | null = null;
   private unavailableAttempts = 0;
   private previouslyReady = false;
@@ -81,9 +89,10 @@ export class PiAdapter implements AgentAdapter {
     this.transport.onSocketRetired(() => { this.epoch++; this.sessionCatalog.retire(); this.rejectPending(); });
     this.management = { skills: { status: () => this.rpc('skills.list') }, models: {
       list: async () => (await this.rpc<ModelSelectionState>('models.list')).models,
-      getSelection: key => this.rpc<ModelSelectionState>('models.list', { sessionKey: key ?? undefined }),
-      setSelection: params => this.rpc<ModelSelectionWriteResult>('models.select', { ...params }),
+      getSelection: async key => this.chosenThinking.shown(key, withPiThinkingLevels(await this.rpc<ModelSelectionState>('models.list', { sessionKey: key ?? undefined }))),
+      setSelection: async params => this.chosenThinking.shown(params.sessionKey, withPiThinkingLevels(await this.rpc<ModelSelectionWriteResult>('models.select', { ...params }))),
       listThinkingLevels: () => ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'],
+      setThinkingLevel: async (sessionKey, level) => this.chosenThinking.choose(sessionKey, level, withPiThinkingLevels(await this.rpc<ModelSelectionState>('models.list', { sessionKey }))),
     } };
   }
 
@@ -186,7 +195,7 @@ export class PiAdapter implements AgentAdapter {
   }
   prompt(key: string, input: PromptInput): Promise<{ runId: string }> {
     if (this.state !== 'ready') throw new AdapterError('bridge_offline', 'Pi Bridge is offline');
-    return this.rpc('chat.send', { sessionKey: key, ...input });
+    return this.rpc('chat.send', { sessionKey: key, ...input, ...this.chosenThinking.forPrompt(key, input.thinkingLevel) });
   }
   async getPromptStatus(key: string, idempotencyKey: string): Promise<PromptStatus> {
     if (!this.capabilities.promptStatus) return { status: 'unknown' };
@@ -203,7 +212,7 @@ export class PiAdapter implements AgentAdapter {
   }
   async patchSession(key: string, patch: { title?: string }): Promise<void> { await this.rpc('sessions.rename', { sessionKey: key, ...patch }); this.sessionCatalog.invalidate(); }
   async resetSession(key: string): Promise<void> { await this.rpc('sessions.reset', { sessionKey: key }); this.sessionCatalog.invalidate(); }
-  async deleteSession(key: string): Promise<void> { await this.rpc('sessions.delete', { sessionKey: key }); this.sessionCatalog.invalidate(); }
+  async deleteSession(key: string): Promise<void> { await this.rpc('sessions.delete', { sessionKey: key }); this.chosenThinking.forget(key); this.sessionCatalog.invalidate(); }
 
   on<K extends keyof Listeners>(event: K, listener: Listeners[K]): () => void {
     this.listeners[event].add(listener); return () => { this.listeners[event].delete(listener); };

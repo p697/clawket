@@ -608,5 +608,6 @@
   "System message": "सिस्टम संदेश",
   "Worked {{time}}": "{{time}} काम किया",
   "System event": "सिस्टम इवेंट",
-  "Earlier steps are in older messages": "पहले के चरण पुराने संदेशों में हैं"
+  "Earlier steps are in older messages": "पहले के चरण पुराने संदेशों में हैं",
+  "This Agent does not support {{command}}.": "यह Agent {{command}} का समर्थन नहीं करता।"
 }

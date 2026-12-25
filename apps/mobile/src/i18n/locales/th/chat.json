@@ -608,5 +608,6 @@
   "System message": "ข้อความระบบ",
   "Worked {{time}}": "ทำงาน {{time}}",
   "System event": "เหตุการณ์ระบบ",
-  "Earlier steps are in older messages": "ขั้นตอนก่อนหน้าอยู่ในข้อความที่เก่ากว่า"
+  "Earlier steps are in older messages": "ขั้นตอนก่อนหน้าอยู่ในข้อความที่เก่ากว่า",
+  "This Agent does not support {{command}}.": "Agent นี้ไม่รองรับ {{command}}"
 }

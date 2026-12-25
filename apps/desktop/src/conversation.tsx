@@ -57,6 +57,7 @@ import {
   identity,
   names,
   isGateway,
+  unsentCommand,
 } from './model';
 import { type api as call, Failure } from './client';
 import {
@@ -909,6 +910,8 @@ export function Conversation({
       imageIssue
     )
       return;
+    const command = unsentCommand(outgoingText(draft), agent.backend);
+    if (command) return warn(chatText('This Agent does not support {{command}}.', { command }));
     const sent = drafts.begin(key, queue, h?.messages.at(-1)?.id, transcript, epoch);
     if (!sent) return;
     confirmSend('');
