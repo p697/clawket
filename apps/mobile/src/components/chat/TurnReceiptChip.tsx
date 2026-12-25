@@ -5,7 +5,7 @@ import { Layers } from 'lucide-react-native';
 import { ChevronRight } from '../ui/DirectionalIcon';
 import { FontSize, LineHeight, Motion, Space } from '../../theme/tokens';
 import { useChatSurfaces } from './ChatPresentation';
-import { formatReceipt } from '../../chat/turn-model';
+import { formatReceipt } from '@clawket/inbox';
 import type { TurnReceipt } from './turn-work';
 
 const CHIP_HEIGHT = 24;

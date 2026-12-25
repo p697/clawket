@@ -1,5 +1,5 @@
 import { Brain, CalendarClock, FilePenLine, FileSearch, Globe, MessageCircleQuestion, MessageSquare, Search, Terminal, Wrench, type LucideIcon } from 'lucide-react-native';
-import { isQuestionTool, toolCategory } from '../../utils/tool-display';
+import { isQuestionTool, toolCategory } from '@clawket/inbox';
 
 /** One glyph per kind of tool, shared by the work dock and the work record rows. */
 export function toolIcon(name: string): LucideIcon {

@@ -1,4 +1,4 @@
-import type { Translate } from './turn-model';
+import type { Translate } from '@clawket/inbox';
 
 /** A computer can record the request without confirming that the Agent ran it. */
 export function unconfirmedSendCopy(t: Translate, recorded = false) {

@@ -1,8 +1,11 @@
+import { describe, expect, it } from 'vitest';
 import {
   describeStep,
+  formatElapsedClock,
   formatElapsedLabel,
   formatReceipt,
   formatSpan,
+  receiptOf,
   shapeTurn,
   shapeTurns,
   stepCountLabel,
@@ -177,6 +180,59 @@ describe('receipt', () => {
   });
 });
 
+describe('receiptOf', () => {
+  const only = (rows: TurnRow[]) => {
+    const turns = shapeTurns(rows, false);
+    expect(turns).toHaveLength(1);
+    return turns[0]!;
+  };
+
+  it('counts the time from the prompt, two kinds and the failures', () => {
+    clock = 1_700_000_000_000;
+    const turn = only([user('u'), step('s1', 'exec', {}, { status: 'error' }), step('s2', 'exec'), step('s3', 'read', { path: '/a' }), said('r', 'Done')]);
+    expect(receiptOf(turn)).toEqual({ ms: 4000, did: [{ kind: 'command', n: 2 }, { kind: 'read', n: 1 }], steps: 3, failed: 1 });
+  });
+
+  it('gives no time without a prompt, and says so only on the page where the turn began earlier', () => {
+    const turn = only([step('s', 'exec'), said('r', 'Done')]);
+    const seen = { did: [{ kind: 'command', n: 1 }], steps: 1, failed: 0 };
+    expect(receiptOf(turn)).toEqual(seen);
+    expect(receiptOf(turn, true)).toEqual({ ...seen, earlier: true });
+    expect(receiptOf(only([user('u'), step('s', 'exec'), said('r', 'Done')]), true)).not.toHaveProperty('earlier');
+  });
+
+  it('knows that a woken turn is whole', () => {
+    clock = 1_700_000_000_000;
+    const turn = only([{ ...step('s', 'exec'), startsTurn: true }, said('r', 'Also updated.')]);
+    expect(receiptOf(turn, true)).toEqual({ ms: 1000, did: [{ kind: 'command', n: 1 }], steps: 1, failed: 0 });
+  });
+
+  it('names the system event of a turn, with or without steps', () => {
+    const event = user('sys', { text: '[System] Your previous turn was interrupted by a gateway restart.' });
+    expect(receiptOf(only([user('u', { timestampMs: undefined }), { ...event, timestampMs: undefined }])))
+      .toEqual({ did: [], steps: 0, failed: 0, event: 'gateway-restart' });
+    expect(receiptOf(only([user('u'), step('s', 'exec'), event]))).toMatchObject({ steps: 1, event: 'gateway-restart' });
+  });
+
+  it('names one kind beside the total when there were more than two, unless edits lead', () => {
+    const run = (...names: string[]) => receiptOf(only(names.map((name, index) => step(`s${index}`, name))));
+    expect(run('exec', 'exec', 'read', 'web_search')).toEqual({ did: [{ kind: 'command', n: 2 }], more: true, steps: 4, failed: 0 });
+    expect(run('exec', 'exec', 'read', 'edit')).toEqual({ did: [{ kind: 'edit', n: 1 }, { kind: 'command', n: 2 }], steps: 4, failed: 0 });
+    // Three reads of one file are one file: only `more` tells this from a turn of several kinds.
+    const reads = [1, 2, 3].map((id) => step(`r${id}`, 'read', { path: '/a' }));
+    expect(receiptOf(only(reads))).toEqual({ did: [{ kind: 'read', n: 1 }], steps: 3, failed: 0 });
+  });
+
+  it('keeps browser steps apart from extension tools', () => {
+    const turn = only(['mcp__chrome__click', 'mcp__chrome__type', 'mcp__linear__save_issue'].map((name, index) => step(`s${index}`, name)));
+    expect(receiptOf(turn).did).toEqual([{ kind: 'mcp', n: 3 }]);
+    // Whoever knows the browser's tools marks their steps.
+    const steps = turn.steps.map((each) => (each.name.startsWith('mcp__chrome__') ? { ...each, kind: 'browser' as const } : each));
+    expect(receiptOf({ ...turn, steps })).toMatchObject({ did: [{ kind: 'browser', n: 2 }, { kind: 'mcp', n: 1 }], steps: 3 });
+    expect(formatReceipt({ ...turn, steps }, t).text).toBe('Took 2 steps in the browser, used an extension tool');
+  });
+});
+
 describe('a turn nobody prompted', () => {
   const rows = () => [
     user('ask'), step('c1', 'Bash'), said('first', 'Added.'),
@@ -198,5 +254,15 @@ describe('a turn nobody prompted', () => {
 
   it('ignores the mark on a prompt', () => {
     expect(turnStarts([user('a'), user('b', { pending: true, startsTurn: true })])).toEqual([true, false]);
+  });
+});
+
+describe('formatElapsedClock', () => {
+  it('reads minutes and seconds, adding hours only when needed', () => {
+    expect(formatElapsedClock(0)).toBe('0:00');
+    expect(formatElapsedClock(42_400)).toBe('0:42');
+    expect(formatElapsedClock(160_000)).toBe('2:40');
+    expect(formatElapsedClock(3_903_000)).toBe('1:05:03');
+    expect(formatElapsedClock(-5)).toBe('0:00');
   });
 });
