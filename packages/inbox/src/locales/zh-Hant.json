@@ -207,6 +207,7 @@
   "error.signInOnComputer": "{{agent}} 需要在電腦上重新登入",
   "error.settingsUnread": "沒讀出這條對話原來的設定，先去 {{app}} 裡回",
   "error.folderAccess": "電腦在問能不能存取這個資料夾，去電腦上點允許",
+  "error.nodeOld": "這個較早的對話需要更新的 Node.js。請在電腦上把 Node.js 更新到 22.15 或更高版本，重新啟動 Clawket 後再傳送",
   "error.notOpen": "{{app}} 沒開著，在電腦上開啟它再試",
   "error.notCaught": "{{agent}} 沒接住，再送一次。還不行就去 {{app}} 裡回",
   "error.tooFast": "試得太快了，等一分鐘",
