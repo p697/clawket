@@ -30,6 +30,8 @@ const storeUnsafeKeys = new Set([
   'EXPO_PUBLIC_UNLOCK_PRO',
   // The local speech endpoint is Preview infrastructure, never a store-build default.
   'EXPO_PUBLIC_SPEECH_URL',
+  // A local 4.0 test must not reach store builds; eas.json sets their value.
+  'EXPO_PUBLIC_CLIENT',
 ]);
 
 function syncVar({ name, value, environments, visibility = 'sensitive' }) {
