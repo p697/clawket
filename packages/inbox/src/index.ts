@@ -29,6 +29,7 @@ export * from './outcome';
 export * from './quota';
 export * from './receipt';
 export * from './replace';
+export * from './reply-failure';
 export * from './route';
 export * from './row';
 export * from './say';

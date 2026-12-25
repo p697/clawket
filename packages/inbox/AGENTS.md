@@ -42,6 +42,7 @@ The rules for reading Agent data, which the released phone, desktop and web clie
 | `gateway-history.ts`, `gateway-attachments.ts`, `message-attribution.ts`, `openclaw-cli-history.ts` | Rows of an OpenClaw or Hermes history as messages: tools, files, who wrote them, reset and compaction, heartbeats, and what a CLI import tells twice |
 | `spoken.ts` | What a person wrote in a user row, without the context an Agent or its client put around it |
 | `notices.ts` | The sentences our own sources write into a history as `system` rows, and which of them end a reply badly |
+| `reply-failure.ts` | Which of those sentences an error of a model or a provider comes to, and its text without credentials |
 | `models.ts` | Who made a model; for 4.0 also what a choice comes to (`settle`), what to send of it (`asked`), and the phrases for the makers' own descriptions |
 
 On top of them, for 4.0 only:

@@ -7,6 +7,7 @@ declare class URL {
   readonly hostname: string;
   readonly href: string;
   readonly password: string;
+  readonly pathname: string;
   readonly protocol: string;
   readonly searchParams: { keys(): Iterable<string> };
   readonly username: string;
