@@ -1,7 +1,7 @@
 # PROGRESS · Clawket 3.0 进度日志
 
 - 2026-12-25 [没做完的 4.0 不会随正式版发出去](../4.0/unified-architecture.md#21-switches-and-what-3x-keeps)。手机和电脑端各加一个构建开关，默认关闭，都不是用户设置。手机的正式包必须写明 `EXPO_PUBLIC_CLIENT=0`，漏写、写成 1 或别的值，打包检查直接失败；社区自建包不写也能照常构建。检查现在按 Expo 打包时的顺序和写法读取全部 `.env` 文件，测试直接和已安装的 Expo 读取结果对照，不会漏看某个文件或某种写法。电脑端的 `CLAWKET_ENGINE` 写死在构建产物里，不是 0 就不能打包，用户电脑上的环境变量改不了它；`clawket link`、`engine`、`open` 只回答这个版本不可用。新增对照测试：把当前代码构建出来，和已发布的 3.1.24 逐条比较 `help`、`pair`、`status`、`doctor`、`update` 的输出，覆盖没有 Agent、只有 OpenClaw、只有 Hermes、两者都有四种电脑，以及从没配对过的电脑第一次 `pair`，共 35 条，全部一致。手机上还没有代码读取这个开关。本机打 iOS Release 包或 Android 安装包之前，要先在 `.env.local` 里加一行，见 HUMAN TODO `HT-SWITCH-1225`。未发布。
-
+- 2026-12-25 [4.0 新界面在安卓上可用](../4.0/unified-architecture.md#23-order-of-merging)。用独立测试包在安卓测试机上量过：打开、滚动、输入、返回和崩溃恢复都达标。键盘弹出改由页面自己滑动，长对话最多同时画 500 轮。完整 App 的启动时间、iOS 和较慢的手机还没测。
 - 2026-12-25 [只看不发时，电脑端少启动 Claude Code](../3.1/claude-code.md#how-clawket-starts-claude-code)。以前手机每刷新一次列表、每打开一条对话，电脑都会重新启动一次 `claude`。现在列表和运行状态 20 秒内共用一次查询，模型列表按文件夹保存 12 小时，已登录的检查保存 10 分钟；发送、换模型、接着聊之前仍然每次现查。用假程序计数：三台手机看一小时从 1132 次降到 167 次，十条对话打开又离开从 35 次降到 22 次，重连十次从 42 次降到 7 次，盯着电脑上正在跑的对话一分钟从 43 次降到 6 次。启动时去掉外层 Claude 会话留下的标记，并写明自己是 Clawket。代价：打开对话不再提前启动，第一条消息要等 Claude Code 启动；手机 3.2.0 起会等 45 秒，3.1.2 及更早只等 20 秒，启动更慢时会提示超时，但电脑照常处理，重试不会重复发送。改的是电脑端，未发布，未用真实 Claude Code 和真机验证（HUMAN TODO `HT-CLAUDE-START-1225`）。
 
 - 2026-12-25 [4.0 手机、网页和电脑之间的加密通道](../../packages/link/AGENTS.md)。新建 `packages/link`：握手、分片和收发上限、配对邀请、通知内容加密、3.x 配对的指纹，中转服务器只看得到密文。样本由另一套实现算出，手机端用同一份样本核对。大图片不会挡住回复；较长的回复可能比更新的事件晚到，[约定](../4.0/unified-architecture.md#wire)写明了由谁处理。收到不完整的内容时，占用的内存不再是上限的两倍。手机只登记了依赖，还没有代码用到它，已发布的 App 和电脑端没有变化。连接、重连和中转服务器在后面的任务里。未发布。
@@ -711,7 +711,6 @@
   - PR #268/ca4b23ff完整CI已编译并实际执行302方法：旧299与Add真实root交接/context新两方法通过；认证提示/dismiss/reopen方法超时（2条失败含抛出的timeout），尚未通过。不放宽条件，补每次等待的阶段/展示controller诊断及去重遍历后继续CI定位；不把红归因到现场gear，也不猜认证或改服务。
   - 3e092d2f同302方法再执行，诊断确认Connect→实际root认证UIAlert通过，但notice消费后真实alert仍稳定显示，未走到Settings。临时fixture手动UIKit.dismiss会掩盖生产deviceApproval真实notice=nil消费者，独立review指出后移除；保留强external-nil→实际消失断言，生产改用原现代Bool alert API加冻结presenting Notice（不使用legacy item API），automatic false仍不消费、OK仍精确代次/owner。旧OK/new同文案模型隔离有回归，真实系统按钮激活及重新呈现另由后续WDA验收，不冒称已验。重基preview主线e97a171d保留ReadingLayout11，当前并集303/32files、minimum303/302缩减拒绝，继续精确head全CI。
 
-
 - 2026-10-16 Native 草稿预览阅读连续性（独立探索，组合验收继续）。
   - 上一caret #265 exact0f648ece全13CI绿/current-main后合bdf98e7b并finish：App296/296零失败/跳过（38.404秒test/91.887秒wall）、package459=59+400、19语9063精确编译值；RN默认/源码与共享服务未改。
   - WebDriver旧0f648ece实际系统Photos按顺序选三张本机fixture。初轮source19未冻结测量到点击间的输入，不独自证明预览时移动；随后冻结自有合成peer、稳定呈现后恢复流式的旧版source23对照，关闭后同一行y173→-300（-473pt）、Latest不出现。修复43552eb2受控source21关闭后y173→173（0pt）、Latest保留；两者同三draft引用/原UTF8、只新增一次受控输入，非真实模型/Relay证据。现在每会话弱handle同步暂停当前可见UIKit表格，再向host原样转发open intent；不以following绑定假暂停。更新先解绑旧owner，旧dismantle不能清新owner，展开编辑器零高度不捕获空锚点；原初始化/apply/restoration保护不动。
@@ -724,7 +723,6 @@
   - 普通流式更新只换下一次Copy载荷，不重启提示；重复点击取消旧reset且以独立generation隔离，控件移出window/退休即取消。timer只恢复标题，不再次复制/播报/震动。Copied复用Mobile chat既有19语真实译文，加入native catalog与inventory。
   - 独立actual UIKit回归3方法已写：assistant真实fence与最大字号前后同bounds/同按钮及NFC→NFD新正文、tool CRLF字节与pause顺序、可控等待下重复点击/换identity/移出window/禁用空内容。App实际方法并集299、报告minimum与298缩减反例同步；单文件静态核对19语474UI+4权限、16指令对及diff通过，独立只读review无具体blocker。本机heavy/simulator由主线程WebDriver独占，本机未编译或执行候选测试，不把源码断言当已验反馈；负责人授权先由精确head CI执行完整门禁，不抢本机资源。未发行或改生产。
   - PR #266首轮f5f056a6 CI实际编译/执行299方法：assistant最大字号/不挤动/最新字节和tool原文两方法通过；生命周期方法在最后空控件分支有5条断言失败，其余298方法通过。空控件的实际UIKit按钮仍可触发空写；保留全部断言，以专用Copy外层.disabled(empty)明确环境，并在点击处理独立复核enabled/非空载荷，不依赖UIControl属性单独授复制。完整新head门禁继续CI，无本机执行。
-
 
 - 2026-10-16 Native 输入光标与真实 Direct 验收（独立探索继续，React Native 保持默认）。
   - 实际 UIKit 最大字号/三附件/长草稿暴露嵌套滚动裁切：光标几何超过 TextKit 惰性 contentSize，单次异步滚动也早于 viewport 新尺寸落地。现在按 input view 坐标、实际 viewport、输入/选区变化做每请求最多三轮补正；内层可达范围至少含实际光标，外层仍按真实内容限位，不写 contentSize、不退 TextKit1、不改正文/选区/marked text。普通重复 layout 和内外手势不抢回附件阅读。
@@ -756,7 +754,6 @@
   - WebDriver仅操作新建独立 iPhone17/iOS27.0合成模拟器；真实App/Runtime/socket接本机受控Hermes兼容peer。实测系统Photos三图顺序/移除/原图、显式粘贴、Files TXT/PDF与冷恢复，修复UIKit先关闭绑定而丢失文件结果；超大/损坏文件明确失败、移除恢复发送且独立草稿保留。真实中文拼音候选跨展开/收起保留，三图发送后清空已接收草稿；最大辅助字号+深色+增强对比+键盘仍有44pt操作，手势到达模型/第三图、模型/工作sheet可打开。Arabic RTL及日/英/中冷启动实际draft值保持。
   - A运行/B排队/C独立草稿、未知receipt重连/冷启不重发、断线hold B、Stop只停止A均实测；peer累计11个接收、10个完成、1个中止、0个去重重放、15图/2文档载荷校验。后台返回仅证明恢复就绪，不宣称同一socket存活。开原图暂停跟随，关闭后阅读位置偏移0；手动翻旧消息后显式回最新能到底并隐藏。修复真实UITableView估高校正后尾部残留偏移，保留2pt回归断言。
   - 独占heavy/simulator、jobs2串行：ReadingLayout9、ReadingRestoration4、MediaHost22方法通过；actual 273 App方法（原261+12）严格Swift6、iOS16.4双架构开发模拟器全部编译，非273本地全跑。22真实UI源码typecheck、19语473 UI+4权限/9063编译值精确核对、report3（273门槛/272缩减拒绝）、docs16指令对/7回归与diff通过；完整精确head门禁交CI。实测限合成peer，不冒充六后端/Relay/模型推理、真机VoiceOver或相机云文件验收；live/head重复另切片处理，不猜来源身份、不宣布N5完成，无发行/上传/生产改动。
-
 
 - 2026-10-16 负责人决定：React Native 与 native iOS 并行，React Native 保持默认。
   - 负责人认为当前原生 UI 美观度不及既有 React Native，尚未验收；native iOS 改为独立产品/设计探索，Android native 继续暂缓。原生 parity、测试或代理自评通过均不自动触发替换；切默认、删除 React Native、同 bundle 交付分别需要负责人后续明确决定，发布规则继续适用。
@@ -853,7 +850,6 @@
 
   - 首轮current-head远端package392（59 XCTest+333 SwiftTesting）和全部旧TS/双桌面绿，但实际127 App回归揭示真实self-sizing初始锚点偏移130≠8与旧pure权限准备退休使新review read永久loading。现保留准确row anchor并在后续geometry稳定重定位，新scope即使消息未变也应用恢复；pure prepare完成只对精确仍loading新review发fresh read，绝不放宽原write/read fence，并确定性覆盖held-read/ready/new-write三排序。SwiftUI虚拟AX树无法在unit宿主枚举，因此五个voice文字动作改真正UIKit UIButton，新增第20个真实UI源码；验证直接核实际control命中区/AX metadata/target-action，而非伪称外层SwiftUI frame为可点证明。首轮v1另因旧wrangler端口bind os98失败，最终代码新head须重走完整门禁，不绕红或放宽断言。修复后heavy/jobs2下20真实UI源码typecheck、该model单方法三种确定排序（0.053秒）通过，actual App/127方法双架构generic增量再次成功，立即释放ios/heavy给负责人；原生表格阅读/UIButton真实执行及完整current-main门禁交新head CI，无本机sim启动。
 
-
 - 2026-10-16 Native 参与者与消息来源契约（协议验证通过，host整合继续）。
   - RuntimeMessage区分真实providedID与provided/synthetic/ambiguousProvided来源，重复真实ID保留全部消息并使用独立显示fallback；旧cache缺字段保持nil，不靠前缀、正文hash、page index、时钟或角色猜真实身份。RuntimeHistory仅保留真实top-level sessionId及既有thinkingLevel；OpenClaw exact transcriptPosition(source/rawSeq)与system reset/compaction kind独立typed保存，不改wire顺序/时钟，不凭“Reset”正文断定变更。
   - 作者读取沿现Mobile/25-message-participants：六后端explicit attribution，Gateway native sender/transport与识别的渠道route fallback；web/client覆盖Slack fallback，owner/sentLocally wire标记不授本机身份。渠道/account/sender与backend/transport分开；有界文字净化、公共无凭据HTTPS头像且拒绝本地/相对/歧义numeric host，不发目录/头像网络请求。媒体投影保留新增字段，重复真实ID不走managed镜像丢行。
@@ -924,7 +920,6 @@
 
   - 再重基设备批准主线4d8adf0a，完整保留DeviceApprovalView/当前review handler与三个新增App回归；最终实际发现60个方法（47+媒体13），validator及反例同步60。272 UI/3权限语义并集合并，保留全部原译文，当前源码5,225语言单元，最终实际编译/执行仍按该head CI。
 
-
 - 2026-10-16 Native 会话生命周期运行时（host 菜单与设备验收待接入）。
   - 增加当前目录/认证代际的不可持久化 action reference、逐行操作元数据和 rename/reset/delete、Codex archive/archived/restore、Codex/Claude/Pi 只读原生会话复制。保留 OpenClaw key/label/reason、Hermes key/title 与 SDK sessionKey/title 差异、真实 active-run/ownership 限制、继承项目及主/渠道禁止删除；archive 不冒充 delete，可复制/可续聊不授予重置或删除原会话。已知 native 输入必须有当前目录和精确 canContinue:true，未知/新 owned 键保留后端最终检查。
   - OpenClaw 缺失 method 广告与明确空/缺项列表分开：仅实际当前认证 sessions.list 成功可保留既有 legacy CRUD ceiling；明确/损坏广告不降级，不因 UNKNOWN_METHOD 换 RPC 或重放。操作严格本地验证后才消费 reference，旧目录/历史先退休；回执只标识原目标，迟到 ACK/同 ID 重连/同 Socket 新 challenge 不作用于替换会话。未知与异常写回执跨刷新保持 inert，当前认证内最多256引用/256写目标/32派发。
@@ -940,7 +935,6 @@
 
   - 最终重基已合并的媒体与真实host问答主线，完整保留已绑定Runtime handler，仅为两个work读取意图维持不支持分支。语义合并全部旧目录值及host四条文案，当前239 UI/2权限、4,579语言单元；没有覆盖旧译文或另加secret例外。最终当前主线真实App/编译资源与完整仓库门禁继续交PR CI。
 
-
 - 2026-10-16 Native host 问答/授权绑定进行中（完整任务历史和手机授权尚未验收）。
   - Host 按真实 opaque reference 接执行/device/node 审批和 select/confirm/input/editor/form；Always 先取运行时令牌并发布冻结唯一确认，同步消费后才启动 Task。重复/迟到确认、同连接重连和选项重排不迁移权限；unknown/取消ACK保持暂停且无伪提交动画。安全列表只读刷新不替代后端健康，connection-wide inbox 与会话请求分开。
   - 断线保留32项/8MiB惰性 review 副本但不保留 action reference/token；Runtime 新增 scoped SHA256 reviewKey 仅关联本地显示，实际新请求才能重新操作。问题草稿按7天/32项/256,000编码字节持久化，串行读回校验、旧编辑修订和 resolved tombstone 阻止迟写复活；保持明确false/空白/原值选项身份，后台立即flush。收据目前只在内存，持久任务journal另行推进，parity保持未完成。
@@ -948,7 +942,6 @@
   - 新增18项实际Host/storage回归源码，App非空门槛提升28；严格Swift6/jobs2下ConsentContractTests单文件8项通过。实际iOS16.4 generic Simulator App/全部28项测试源码在Swift6/jobs2编译通过，19语两表4,066条编译值逐一读回一致；实际App测试执行与完整CI继续验证，不启动另一个本机模拟器。本轮新增四条错误/结果文案各19语；212 UI/2系统权限共4,066语言单元源码覆盖通过，后续合并work UI资源另记最终数。首轮远程Xcode16.4在原长构造表达式新增请求拼接后推导超时（本机27.1已过），拆为显式类型的三个局部值，行为不变，继续实际CI复验。
   - 首轮CI在Swift6.1长表达式推导超时后拆局部值，第二轮真实App28/28、原生package165/165（56XCTest+109SwiftTesting）及4,066编译译文全过；扫描已由媒体主线的精确源码表达式例外修正，其他门禁按最终current-main复验。重基媒体后误将finalAttachments accessor当成新枚举case，远程编译发现并移除该无效分支；该只读accessor由独立媒体host任务在既有runFinished事件中接入，未扩展事件枚举。
   - 正确USB main9b03cb88复验：Hermes保存凭据冷启动自动真实目录通过；既有QA会话读到原prompt/native-ok，确认旧stream-only查询遗漏history remote ID。二十秒后台返回QA进程仍foreground，却选中状态丢失成Welcome/空导航标题；Back回roster再重入原会话回复与composer都在，无新发送/错误。已交表示层修选择绑定与refresh树身份，后台恢复门槛仍未通过，未把导航缺陷记成数据或backend丢失。WDA会话/自启runner停止、无残留xcodebuild，heavy/ios已释放。
-
 
 - 2026-10-16 Native 媒体与附件协议模块（host 与真机媒体流程另行接入）。
   - 新增独立 `ClawketMedia`：NSItemProvider 回调内同步复制临时文件、受保护 UUID/原文件名资源与 SHA 校验、ImageIO 顺序缩图/GIF 原字节/透明 PNG/EXIF 比例、16M 像素安全预览。原始输入32 MiB、准备后5 MiB；草稿显式删除，metadata 双代读回、未知提交保留文件并封闭至重开；冷启恢复持久化草稿 ID，孤立暂存可显式回收。实际文件/回滚/预留均计入128项/100 MiB，生成缓存另限单会话16项/30 MiB、24小时，分享 retain/release。
@@ -1070,7 +1063,6 @@
   - 负责人完成 npm 登录与独立发布认证，固定287,357B包受理后经历分发404；23:14:58 JST公共 version/latest=3.1.17且完整下载逐字节/三哈希一致，23:16:48空认证全新公共 latest 安装通过。六生产 Worker 源码/config/部署锚点与观测设置前后不变，无 Worker/App 发布。
   - 公共 npx 实际 `pair choose → Codex` 29.8秒正常退出并生成六位码；Mobile同源解析器的真实加密握手/领取、Relay原生健康、1,138条/11页目录、保存令牌重连及已用码拒绝全部通过，本地 modelReady/目录也通过。保留连接身份、owner凭据、本地token与设备范围；最后27.6秒刷新新邀请，本机运行公共3.1.17精确字节，17项其他后端状态不变。未操作手机UI/发送推理消息/删除历史。初次外部验证脚本模块格式问题已修正后复验。详情见[发布记录](../3.1/bridge-3.1.17-release.md)。
 
-
 - 2026-10-12 Codex 本机配对恢复与启动链路修复（负责人授权定位、恢复本机并修复代码）。
   - 原常驻 Bridge 3.1.16 的本地鉴权与 1,138 条目录读取成功，但原生健康请求反复返回 workspace-requirements 加载拒绝。该原生进程自 10 月 6 日运行，引用桌面更新前已删除的二进制；新的当前 Codex 账户/模型/在线额度读取成功。旧原生失败的更深层原因未证实，不把独立插件 OAuth 告警或历史 Relay 超时当成此次根因。
   - 恢复又确认 active manifest 固定的旧 Homebrew Node 因移除的 simdjson 动态库无法启动，以及已退出进程留下的锁阻挡恢复。本机仅备份/修正托管解释器路径、归档确认无 PID/监听者的旧锁并恢复 Codex；恢复时配对文件 hash 完全一致。随后实际终端 `pair choose → Codex` 22.9 秒生成六位码并正常退出，连接身份、owner 凭据、本地 token 和设备范围保持；本地健康/全目录与 Relay ready 通过。配对验证刷新了访问码和邀请；未删除历史、触碰其他后端或进行手机/推理验收。
@@ -1124,7 +1116,6 @@
   - 固定源码 `ee2e3508` 的 CI37441584545 十一项全绿，包含 Windows/macOS；六 guard、八指令对/五 checker、v1 五文件42项、最新生产快照矩阵4用例/24阶段、双锁文件审计零阻挡（沿用两例外）、92模块/144输入 provenance、固定包 dry-run、空认证候选安装通过。首次本地回放缺少新 worktree 的 Core 构建，补齐后两次完整回放全绿。
   - 负责人完成 npm 安全密钥认证后，npm 接受固定286,625B包；初始公开404已保留。2026-10-06 18:22:43 JST，公开 version/latest=3.1.16，完整无认证下载逐字节/SHA-256/SHA-1/SHA-512匹配候选，18:23:03公共独立安装通过identity、exact bundle、updateProtocol与CLI help。六生产 Worker 源码/config哈希、部署锚点和观测设置前后未变；交付记录不替换包。源码与交付记录见[PR #210](https://github.com/p697/clawket/pull/210)，详细记录见[发布记录](../3.1/bridge-3.1.16-release.md)。本次未更新或重启现有 Bridge、未分发 App、未部署 Worker，手机/Desktop 验收保持独立。
 
-
 - 2026-10-06 官方连接域名统一（负责人授权分阶段方案与 Cloudflare 操作）。
   - 统一 OpenClaw/Hermes/Codex/Claude Code/Pi Production 与 Preview、本地模型独立服务的 22 个入口为 clawket.ai；18 个新增域名绑定至原 Worker，最终新/旧 TLS/JSON health 各 22/22 通过。WAF 精确域名集覆盖 v1/v2 API、WS/health/关联文件/邀请页，原有 120/min WS、20/min 配对限流动作/阈值与 Speech 例外保留。
   - Core 唯一纯域名映射供 CLI/Mobile/Registry 使用；旧官方地址运行时迁移、手机地址事务迁移、Registry 旧记录返回新 Relay，保留连接 ID/凭据/邀请与自建地址。去掉 OpenClaw Workers challenge fallback；Pi/本地模型同 Registry 重配复用身份。11 Registry 固定候选与 9 Relay 配置更新已上线，2 个 Production Relay 无需更新；22 项绑定/源码 hash/部署/迁移锚点读回通过。11 组旧注册配对完成新旧域名双向 WS 与保存 token 重连，9 组加密六位码/邀请通过；33 个专属测试 KV 键清理且读回不存在，测试凭据文件删除。v1 42 项、生产快照矩阵 4 用例/24 阶段与定向测试/类型检查通过，完整门禁由 PR208 CI 执行，详见[迁移记录](../3.1/connection-domains.md)。
@@ -1148,12 +1139,10 @@
   - 聊天：回执落在已显示的回复下时淡入 200 ms。
   - 单文件串行通过（重基到 PR204/207 之后复跑受影响文件）：ThreadView 225、Thread model 32、toolGrouping 7、WorkPanel 1（新增）、turn-work 24、tool-activity-model 11、ToolDetailModal 6；i18n 严格检查、UI 样式检查通过。Android QA 包真机录屏确认新行滑入与让位、「思考中」交叉淡化、收起保留「正在回复… 5 步」、回执普通样式；iPhone 观感待负责人验收；未打包、未发布。
 
-
 - 2026-10-06 聊天页顶部标题：连接名过长不再吞掉会话名（负责人看过对比图后要求落地）。
   - 现场：Codex / Claude Code 的 Agent 名就是 Bridge 生成的连接名「Codex · 电脑名」，标题再接「 · 会话名」，402pt iPhone 上一行只有约 210pt，尾部省略把会话名整段吃掉。
   - 头像已是官方图标时（Codex、Claude Code、Pi、Hermes），标题去掉「产品名 · 」前缀，自己改过的连接名不动；会话入口页同一个胶囊同样处理。一行放不下时先缩短 Agent 名，最多占这一行 40%（会话名短时可多用），会话名保留其余空间和原生行尾省略。宽度按 SF Pro / 苹方实测校准的字符宽度估算，按 Thread 自身宽度和上限 1.2 的字号缩放计算。第二行状态、胶囊尺寸、主会话只显示 Agent 名都不变。
   - 逐文件 in-band：text-width 8、Thread model 32、ConversationEntry 37、ThreadView 222、PlatformMark 8、RosterPrimitives 39 项通过；类型检查与完整门禁交 PR CI（heavy 由另一会话持有）。未做真机验收，未构建或发布。
-
 
 - 2026-10-06 Claude Code 新建/已有会话开始时模型未读到（负责人要求修复）。
   - 原生 control 初始化只有目录，`system/init` 首次发送前不出现；owned SDK 现用有十秒上限的 summary 元数据读取实际模型，旧读回不覆盖较新的 init/选模。观测值单独持久化为 `observedModel`，不把默认值变成重启 launch pin，旧 `model` pin 保持兼容。
@@ -1208,14 +1197,12 @@
   - App 端：中心能力 `bridgeRemoteUpdate` 默认关闭，六种适配器只在握手声明后打开；App 级 hook 跨导航和 Bridge 重启跟进进度，重启期间轮询失败按「正在重启」处理，回复丢失时只认领进行中的更新，15 分钟仍未完成按中途停止处理。新增 16 个 key × 19 语言。
   - 验证（逐文件串行，heavy 下构建和类型检查）：agent-protocol 能力 6 项 + 状态 3 项；bridge-runtime 新增 helper 2 项，Codex、Claude Code、Pi、本地模型、Hermes 各新增 1 项，OpenClaw runtime 68 项（新增 2 项）；bridge-cli remote-update 9 项；mobile adapter helper 2 项、Codex adapter 43 项（新增 2 项）、recorded gateway adapters 41 项（新增 2 项）、hook 4 项、Bridge 页 12 项（新增 4 项）。protocol、runtime、CLI 和 Mobile 类型检查通过，strict i18n 通过。完整门禁、v1 回放和桌面任务交给 PR CI。需要发布 Bridge 和 App 新版本才生效，未获授权不发布。
 
-
 - 2026-10-06 Codex 步骤时间与消息时钟（负责人批准调查结论的两步方案，要求完整落地）。
   - 根因：Bridge 历史只给工具行整轮开始时间，丢弃原生 `ThreadItemEntry` 开始/结束与 `durationMs`；原生 item 按完成顺序记录，长命令落在其运行期间写下的回复之后；桌面端跟随路径的实时文字与工具不带任何时钟；手机后台会话不记工具边界，切回时把全部段落合成一个尾段并退回整轮开始时间（10:16 排在 10:26 之下的来源，控制器复现确认）。
   - Bridge：历史工具行带原生开始、已结束调用的结束与耗时（命令/MCP/动态工具用原生耗时），整轮渲染项都有开始时钟时按开始时间稳定排序；自有 App Server 实时工具事件带生命周期时钟；桌面端快照读取 Desktop 原生 turn 时钟（回复开始/完成、命令开始+耗时、整轮开始），首个快照之后新出现的项用 Bridge 首次看到的时间，追平快照里 Desktop 未记时间的项不编造。协议仅新增可选字段，旧端忽略。
   - 手机：工具事件优先用上报时钟与原生耗时；后台 Codex 运行按工具边界提交段落并结算工具，切回会话恢复各段自己的时间，不再出现带整轮开始时间的合并尾段（新回归在旧实现下红）。
   - 单文件串行通过 Bridge history 108、service 347（重基到 #192 之后）、desktop-history 4、desktop-state 12、delivered-artifacts 8，Mobile sessionRunState 11、useAdapterChatEvents 40、controller adapter-events 51 / contract 115 / queue 112、liveRunThread 24、historyMergePolicy 97；heavy 租约下协议、Bridge runtime、Mobile 类型检查通过；完整门禁交 CI。
   - 生效需要 Bridge 新版本（发布需负责人授权）和手机新包；本任务未打包、发布、部署或重启运行中的 Bridge。
-
 
 - 2026-10-06 「Bridge 更新」的最新版本改为实时查询（负责人：必须实时，每次打开设置都查）。
   - 原来 App 启动时只在缓存超过 24 小时才查 npm，页面本身不查，所以负责人手机显示 3.1.12 时 npm 实际已是 3.1.13。现在启动时、每次进入设置页或 Bridge 更新页、以及手动「检查更新」都实时查 npm `latest`；同时发起的检查共用一个请求，保存的结果只在等待和失败时显示，晚到的缓存不会覆盖已拿到的实时结果。
@@ -1500,7 +1487,6 @@
   - 在既有默认关闭的 QA 几何 collector/cache 上记录现有布局、内容尺寸、滚动请求与 ACK 分类，固定数字/布尔/枚举，不含消息、ID、key、路径或凭据。四门和 accepted Start 后才收集；最新 32 事件、普通 scroll 100ms 门、单调 sequence 与淘汰/节流/拒绝计数明确显示有限覆盖。
   - React Fragment 只记录 Start 后不完整 cell 生命周期索引，不增加 Native wrapper、查询、强制 render 或滚动。命令关联只在当前 capture 的 JS correction ledger 内有效；旧 capture 的迟到 ACK 不借新序号。V2 严格标量编码并保留 exact V1 只读兼容；旧冻结提取 helper 不改，新提取需同时 pin/link 两个 pure 模块。
   - 独立安装并持 heavy 逐单文件 in-band 验证：viewport ring/严格编码 4、真实 hook/迟到 ACK 与 cell 生命周期 15、Thread 200 共 219 项通过；新 Thread 夹具明确使用开发模式的实际 hook，原普通 mock 控制保持。Mobile 类型、UI 253 文件、文档 7 指令对/5 检查器用例通过，完整门禁由独立 PR CI 执行；未操作实机、Native、Metro，不宣称采集或空白修复通过。050 编码帧短暂 QA09–11→QA24–27、586 空白后手指恢复与注入 SDK 阶段合同均保留各自证据边界；native text-input 崩溃补丁另案，不视为本问题修复。
-
 
 - 2026-10-04 Codex 安卓 QA 菜单 Start 状态反馈（独立源码任务）。
   - 真机首次 Start 点击后固定缓存未出现，现有菜单忽略采集器返回值；目前不能区分绑定拒绝和异步文件失败，原次操作保持 unreported，不重试、不补造 accepted ACK。
@@ -1791,7 +1777,6 @@
   - 验证（逐个文件）：bridge-runtime 网关记录 3（另 1 项仅 Windows）、api-recovery 11、http-server 5、hermes/index 22；bridge-cli hermes-readiness 3、index 32；关掉替换逻辑的变异检查会让对应测试失败；持 heavy 租约 `npm run bridge:typecheck` 通过；用编译后的 bridge-runtime 加一个假的 `hermes gateway run` 脚本做真实进程演练（临时目录、回环端口，不碰本机真实 bridge / gateway）：换 token 后 Clawket 启动的网关被接管、`/health` 恢复 ok，用户自己启动的网关保持运行且报 `credential_mismatch`，记录文件不含 key；check:docs 通过。
   - 影响：3.1.10 从 `accfe2f4` 起，不含本修复；已安装用户要等后续 Bridge 版本（HT-HERMES-GATEWAY-KEY-1002）。未打包、发布或部署。
 
-
 - 2026-10-02 安卓 Companion 等待动画偶发闪退（负责人：SM-A566B QA 包 10-01 22:47 与 10-02 12:59 两次 `Underflow in restore - more restores than saves`，第二次在「重新连接…」时从会话面板新开 OpenClaw 会话）。
   - 原因：react-native-svg 15.15.4 安卓 `GroupView.drawGroup`（上游 #2450 引入，15.15.5 与上游 main 未变，也无人报过）。opacity 不为 1 的 `<G>` 把子元素画进自己的离屏画布；opacity 为 1 时却把「画它的那块画布」存进同一个字段，之后 opacity 一离开 1 就对它 `setBitmap`。那块画布若是外层半透明 `<G>` 正在用的离屏画布，外层的保存栈被清空，它的 `restore()` 抛异常，App 退出。
   - 哪个 SVG：只有 Fetch（挖洞）场景有两层都带 opacity 动画的 `<G>`：土堆约 59% 的时间 opacity 为 0，土粒在它里面淡入淡出。两份崩溃栈都是三层 `drawGroup`（Svg 根组 → shake 组 → 土堆组，第 172 行）。土粒 opacity 在缓动顶点转成原生 float 时约 0.01% 的时间恰为 1.0f；按真实关键帧取样，120 Hz 下每个 9.6 秒循环约 13% 触发，所以等得越久越容易中。聊天壁纸、其他场景和头像没有这种嵌套。
@@ -2030,7 +2015,6 @@
 - 2026-09-27 等待动效收尾改为立即淡出（负责人真机反馈：加载完成、消息已出来时，猫和「正在加载历史记录」还叠在内容上约 0.7 秒）：删除五个场景各自的成功彩蛋（递气泡、毛线拉紧、抓住光标、回声圈）。成功时文字立即隐藏并从读屏树移除、busy 结束，猫眯成 ^ ^，加载器在 200 ms 内淡出并缩到 96%，260 ms 后卸载（`Motion.loadingPayoff` 700 → `Motion.loadingExit` 260）；内容照旧立即渲染，不延迟。退出期间场景继续动而不定格，点击反应、生气标记和爪痕立即收起；退出途中又开始加载时换新场景并重新走 0.4 s 宽限、慢等待提示重新计时（顺带修复：原先第二次等待会一直透明）。设计系统页「Ready」预览缩短为 0.9 秒后重播。验证（逐个 `--runInBand`）：CompanionScene 17、companion-temper 9、companion-scenes 46、theme 7、ConversationEntry 7、ThreadView 111、RosterScreen 25、Companion 7；mobile tsc 通过。待负责人真机验收。
 
 - 2026-09-27 iOS 聊天导航打断音乐：负责人报告未触发语音时，每次进入聊天/点 Agent 都暂停外部音乐。源码定位为聚焦权限预检 → `voiceCapture.hold` → 原生 `prepare` 提前设置非混播 `.playAndRecord` 并实例化输入节点；未显式 `start` 不代表未触及系统音频。修复 iOS JS 不再调用预热、原生 `prepare` 对旧调用保持无音频副作用；明确录音才配置混播和 A2DP 输出（不降音量、不启用 HFP 输入），停止/取消/失败立即释放，移除 30 秒空闲激活策略，路由恢复失败也释放。Android 预分配与共享转录/双后端发送路径保留。逐文件 in-band 验证 `voiceCapture.test.ts` 3 项、`useChatVoiceInput.test.ts` 19 项（含 OpenClaw/Hermes、取消、后台、恢复）通过；Mobile 类型与 Swift 单文件语法解析通过。未做原生编译或物理 iPhone 复现，不能把 mock/语法通过当作音乐、蓝牙或首字延迟验收；见 HUMAN TODO `HT-VOICE-MUSIC-0927`。完整原生修复需新开发构建，仅刷新 JS 不会更新已安装的 Swift。未升版本、分发、OTA 或云部署；两组客户端改动本轮一同提交。
-
 
 - 2026-09-27 负责人对 QA 报告「待拍板」各项的决定与落实：① iOS 长按消息出现两套菜单：参照 Telegram，时间线气泡不再能直接选中文字，长按只出 App 操作条；文字改在抬起的消息上选择，系统菜单文案已本地化。② 圆点列表缩进过大：新增安装期补丁 `patch-enriched-markdown-list-indent.mjs`（两端圆点列宽 0.95em，正文缩进约 28dp），有序列表最小列宽由 2.5em 改为 2.1em，仍放得下「100.」。③ 新建定时任务后回到列表：切到「任务定义」，新任务置顶并浅灰标记约 2 秒，读屏播报，去掉「已创建」提示框。④ 首页预览不是最新消息：问题在 Bridge 侧，已写交接提示词交负责人转发，本会话未改 Bridge、未发版。⑤ 由 App 新建的会话（新会话 / 从消息新开 / 原生会话续聊）：离开时若没有消息、输入框为空或仍是 App 预填的内容，就在后端删除该会话（`FreshSessions`，只存内存）。⑥ 首页锁定行只保留行尾一把锁，头像角不再重复显示。Codex / Claude Code 默认连接名由负责人另与研发智能体讨论，本轮未改。
   另按负责人追加要求统一顶部按钮：页面头部、Thread 头部、弹层关闭与右侧按钮、确认弹窗关闭、资料页「聊天」、定时任务「新建」、用量「分享」一律改为纯图标（`FloatingButton plain`），与首页左上用户、右上搜索按钮同一大小和风格。例外：壁纸上仍用 glass，悬浮在内容上的「回到底部」保留白底，图片查看器保留深色圆底。顺带修复：首页和会话列表的预览去掉 Markdown 符号（`formatPreviewLine`，也处理 Hermes 已压成一行的列表）。
