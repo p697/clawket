@@ -16,7 +16,7 @@ it('speaks of time in the same language, with a capital where a line begins', ()
   const now = Date.now();
   expect([dayHeading(now), times.dayName(now)]).toEqual(['Today', 'today']);
   speak(catalog('zh-Hans'));
-  expect([dayHeading(now), times.when(now - 4 * 60_000)]).toEqual(['今天', '4分钟前']);
+  expect([dayHeading(now), times.when(now - 4 * 60_000)]).toEqual(['今天', '4\u00a0分钟']);
   speak(catalog('de'));
   expect(dayHeading(now)).toBe('Heute');
 });
