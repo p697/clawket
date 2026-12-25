@@ -154,7 +154,7 @@ export class CodexService extends EventEmitter {
   private readonly queueProbes = new Map<Entry, { ready: boolean }>();
   /** Imported conversations another process was last seen holding (a refused resume). Memory only. */
   private readonly heldElsewhere = new Set<string>();
-  private readonly heldProbes = new Map<string, { at: number; pending: boolean; result: Promise<boolean | undefined> }>();
+  private readonly heldProbes = new Map<string, { at: number; pending: boolean; rpc: CodexRpc; result: Promise<boolean | undefined> }>();
   /** The desktop app found holding a conversation in `heldElsewhere`, by record ID. Memory only. */
   private readonly heldApps = new Map<string, { app: HolderApp; at: number }>();
   private readonly holderLookups = new Map<string, Promise<void>>();
@@ -1655,8 +1655,8 @@ export class CodexService extends EventEmitter {
     return typeof path === 'string' ? indexedHistory({ id: threadId, path }, this.options.env) : 'unknown';
   }
   /**
-   * The newest page of a conversation somebody opened. Asking who holds it loads it, which takes native seconds with a
-   * long one, so the page goes first when native provably has all of it. Otherwise loading is also what completes it.
+   * The newest page of a conversation somebody opened. Asking who holds it loads it, and the page goes first when native
+   * provably has all of it already. Otherwise loading is also what completes it.
    */
   private async historyHead(r: Entry, threadId: string, read: () => Promise<SessionHistory>, again: () => Promise<SessionHistory>): Promise<SessionHistory> {
     if (this.options.heldProbe === 'beforeSend') return this.provenHistory(r, threadId, read);
@@ -1715,7 +1715,7 @@ export class CodexService extends EventEmitter {
     if (!this.canAskWhoHolds(r)) return false;
     const last = this.heldProbes.get(r.id);
     // Native keeps what it loaded for longer than this, and nobody else can write meanwhile.
-    if (last && !last.pending && Date.now() - last.at < HELD_RECHECK_MS && await last.result.catch(() => undefined) === false) return true;
+    if (last?.rpc === this.rpc && !last.pending && Date.now() - last.at < HELD_RECHECK_MS && await last.result.catch(() => undefined) === false) return true;
     return await this.probeHeld(r).catch(() => undefined) === false;
   }
   /**
@@ -2178,7 +2178,7 @@ export class CodexService extends EventEmitter {
       await rpc.request('thread/unsubscribe', { threadId }).catch(() => {});
       return false;
     });
-    const probe = { at: Date.now(), pending: true, result };
+    const probe = { at: Date.now(), pending: true, rpc, result };
     this.heldProbes.set(r.id, probe);
     void result.catch(() => undefined).finally(() => { probe.pending = false; probe.at = Date.now(); });
     return result;
