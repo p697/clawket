@@ -275,6 +275,103 @@ describe('GatewayProtocolClient recorded protocol', () => {
     client.disconnect();
   });
 
+  describe('a reply that arrives in additions', () => {
+    const run = { runId: 'run-1', sessionKey: 'agent:main:main' };
+    const message = (text: string) => ({ role: 'assistant', content: [{ type: 'text', text }] });
+
+    async function connected() {
+      const { client, sockets } = harness();
+      const shown: string[] = [];
+      client.on('chatDelta', ({ text }) => shown.push(text));
+      client.configure({ url: 'ws://127.0.0.1:18789/ws', token: 'fixture-openclaw-token', backendKind: 'openclaw', transportKind: 'local' });
+      const open = async () => {
+        const count = sockets.length;
+        await waitFor(() => sockets.length > 0 && sockets.at(-1)!.socket.readyState !== 3);
+        const { socket } = sockets.at(-1)!;
+        socket.open();
+        socket.receive(frame(openClawFixture, 'connect-start.challenge'));
+        await waitFor(() => sentJson(socket).some((entry) => entry.method === 'connect'));
+        const request = sentJson(socket).find((entry) => entry.method === 'connect')!;
+        socket.receive({ ...frame(openClawFixture, 'connect-start.response'), id: request.id });
+        await waitFor(() => client.getConnectionState() === 'ready');
+        return { socket, count };
+      };
+      client.connect();
+      const { socket } = await open();
+      const delta = (on: FakeSocket, seq: number, deltaText: string, whole?: string) => on.receive({
+        type: 'event', event: 'chat', seq, payload: { ...run, seq, state: 'delta', deltaText, ...(whole ? { message: message(whole) } : {}) },
+      });
+      const reads = (on: FakeSocket) => sentJson(on).filter((entry) => entry.method === 'chat.history');
+      const answer = async (on: FakeSocket, text: string, runId = run.runId) => {
+        on.receive({ type: 'res', id: reads(on).at(-1)!.id, ok: true, payload: { messages: [], inFlightRun: { runId, text } } });
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      };
+      return { client, sockets, socket, shown, open, delta, reads, answer };
+    }
+
+    it('grows with every frame, and starts over with the whole text after a reconnect', async () => {
+      const { client, socket, shown, open, delta, reads } = await connected();
+      delta(socket, 5, 'The', 'The');
+      socket.receive({ type: 'event', event: 'tick', seq: 6, payload: {} });
+      delta(socket, 7, ' roof');
+      client.reconnect();
+      const { socket: next } = await open();
+      expect(next).not.toBe(socket);
+      delta(next, 1, ' is', 'The roof is');
+      delta(next, 2, ' dry.');
+      expect(shown).toEqual(['The', 'The roof', 'The roof is', 'The roof is dry.']);
+      expect([...reads(socket), ...reads(next)]).toEqual([]);
+      client.disconnect();
+    });
+
+    it('shows what the history says while the beginning is missing', async () => {
+      let time = 100_000;
+      const now = jest.spyOn(Date, 'now').mockImplementation(() => time);
+      try {
+        const { client, socket, shown, delta, reads, answer } = await connected();
+        delta(socket, 40, ' is');
+        delta(socket, 41, ' dry');
+        expect(reads(socket).map((entry) => entry.params)).toEqual([{ sessionKey: run.sessionKey, limit: 1 }]);
+        await answer(socket, 'The roof is dry');
+        expect(shown).toEqual(['The roof is dry']);
+        delta(socket, 42, ' and');
+        expect(reads(socket)).toHaveLength(1);
+        time += 3_000;
+        delta(socket, 43, ' warm');
+        expect(reads(socket)).toHaveLength(2);
+        // A whole text that overtakes the answer is newer than it.
+        delta(socket, 44, '.', 'The roof is dry and warm.');
+        await answer(socket, 'The roof is dry and warm');
+        delta(socket, 45, ' Bye.');
+        expect(shown).toEqual(['The roof is dry', 'The roof is dry and warm.', 'The roof is dry and warm. Bye.']);
+        client.disconnect();
+      } finally {
+        now.mockRestore();
+      }
+    });
+
+    it('does not close the gap a lost frame leaves, and leaves an ended or another run alone', async () => {
+      let time = 100_000;
+      const now = jest.spyOn(Date, 'now').mockImplementation(() => time);
+      try {
+        const { client, socket, shown, delta, reads, answer } = await connected();
+        delta(socket, 1, 'The', 'The');
+        delta(socket, 3, ' dry');
+        expect(shown).toEqual(['The']);
+        await answer(socket, 'Something else', 'run-2');
+        time += 3_000;
+        delta(socket, 4, '.');
+        expect(reads(socket)).toHaveLength(2);
+        socket.receive({ type: 'event', event: 'chat', seq: 5, payload: { ...run, seq: 9, state: 'final', message: message('The roof is dry.') } });
+        await answer(socket, 'The roof is dry.');
+        expect(shown).toEqual(['The']);
+        client.disconnect();
+      } finally {
+        now.mockRestore();
+      }
+    });
+  });
+
   it('keeps relay.ready additive, negotiates Bridge capabilities within the legacy Gateway schema, and acknowledges only capable ticks', async () => {
     const { client, identity, sockets } = harness();
     client.setConnectRequestMeta({ capabilities: ['bridge.capabilities.v2'] });

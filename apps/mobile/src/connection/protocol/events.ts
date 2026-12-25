@@ -1,5 +1,5 @@
 import type { AgentEventPayload, ChatEventPayload } from '../../types';
-import { isSilentReplyPrefixText } from '@clawket/inbox';
+import { gatewayMessageText, isSilentReplyPrefixText, OpenClawReplies } from '@clawket/inbox';
 import type { GatewayProtocolEvents } from './types';
 
 type Emit = <K extends keyof GatewayProtocolEvents>(
@@ -10,15 +10,17 @@ type Emit = <K extends keyof GatewayProtocolEvents>(
 export type RoutedEventResult = {
   pairingResolution?: GatewayProtocolEvents['pairingResolved'];
   terminalSessionChange?: boolean;
+  /** Text was added to a reply whose beginning never reached this connection. */
+  headlessReply?: { runId: string; sessionKey: string };
 };
 
 /** A heartbeat whose chat event never comes must not be remembered for ever. */
 const MAX_HEARTBEAT_RUNS = 64;
 
 /**
- * `heartbeatRuns` belongs to the connection. A heartbeat's own chat event says
- * nothing about being one, so its run ID is remembered from the agent events
- * that come before it.
+ * `heartbeatRuns` and `replies` belong to the connection. A heartbeat's own chat
+ * event says nothing about being one, so its run ID is remembered from the agent
+ * events that come before it.
  */
 export function routeGatewayEvent(
   event: string,
@@ -26,12 +28,13 @@ export function routeGatewayEvent(
   emit: Emit,
   now: () => number,
   heartbeatRuns: Set<string> = new Set(),
+  replies: OpenClawReplies = new OpenClawReplies(),
 ): RoutedEventResult {
   switch (event) {
     case 'chat':
-      return routeChatEvent(payload as ChatEventPayload, emit, now, heartbeatRuns);
+      return routeChatEvent(payload as ChatEventPayload, emit, now, heartbeatRuns, replies);
     case 'agent':
-      return routeAgentEvent(payload as AgentEventPayload, emit, now, heartbeatRuns);
+      return routeAgentEvent(payload as AgentEventPayload, emit, now, heartbeatRuns, replies);
     case 'exec.approval.requested':
       if (isRecord(payload)) {
         emit('execApprovalRequested', payload as GatewayProtocolEvents['execApprovalRequested']);
@@ -134,6 +137,7 @@ function routeChatEvent(
   emit: Emit,
   now: () => number,
   heartbeatRuns: Set<string>,
+  replies: OpenClawReplies,
 ): RoutedEventResult {
   if (!payload || typeof payload.runId !== 'string' || typeof payload.sessionKey !== 'string') {
     return {};
@@ -149,10 +153,8 @@ function routeChatEvent(
     return { terminalSessionChange: true };
   }
   if (payload.state === 'delta') {
-    const text = extractText(message);
-    if (text && !isSilentReplyPrefixText(text)) {
-      emit('chatDelta', { runId, sessionKey, text });
-    }
+    const reply = replies.chat(payload);
+    if (reply !== 'headless') showReply(reply, payload.replace === true, { runId, sessionKey }, emit);
     for (const tool of extractToolBlocks(message?.content)) {
       emit('chatTool', {
         runId,
@@ -164,8 +166,9 @@ function routeChatEvent(
         status: tool.status,
       });
     }
-    return {};
+    return reply === 'headless' ? { headlessReply: { runId, sessionKey } } : {};
   }
+  if (payload.state === 'final' || payload.state === 'aborted' || payload.state === 'error') replies.end(runId);
   if (payload.state === 'final') {
     const usage = isRecord(payload.usage)
       ? payload.usage as GatewayProtocolEvents['chatFinal']['usage']
@@ -196,6 +199,7 @@ function routeAgentEvent(
   emit: Emit,
   now: () => number,
   heartbeatRuns: Set<string>,
+  replies: OpenClawReplies,
 ): RoutedEventResult {
   if (!payload) return {};
   const runId = readString(payload.runId);
@@ -219,14 +223,15 @@ function routeAgentEvent(
   // Main conversations still settle exclusively through authoritative chat finals.
   const isChild = sessionKey?.includes(':subagent:') === true;
   if (payload.stream === 'assistant' && isChild && sessionKey) {
-    const text = readString(payload.data?.text);
-    if (text && !isSilentReplyPrefixText(text)) emit('chatDelta', { runId, sessionKey, text });
+    const reply = replies.agent({ runId, sessionKey, data: payload.data });
+    if (reply !== 'headless') showReply(reply, payload.data?.replace === true, { runId, sessionKey }, emit);
     return {};
   }
   if (payload.stream === 'lifecycle') {
     const phase = payload.data?.phase;
     if (phase === 'start') emit('chatRunStart', { runId, sessionKey });
     if (!isChild || (phase !== 'end' && phase !== 'error')) return {};
+    replies.end(runId);
     if (phase === 'error') {
       emit('chatError', { runId, sessionKey, message: readString(payload.data?.error) ?? 'Stream error' });
     } else if (payload.data?.aborted === true) {
@@ -271,18 +276,19 @@ function routeAgentEvent(
   return {};
 }
 
-export function extractText(message?: ChatEventPayload['message']): string {
-  if (!message?.content) return '';
-  if (typeof message.content === 'string') return message.content;
-  return message.content
-    .filter((block) => block.type === 'text')
-    .map((block) => block.text ?? '')
-    .join('');
+/** `cleared`: the Gateway took back what it had sent before. */
+function showReply(
+  reply: { text: string } | undefined,
+  cleared: boolean,
+  run: { runId: string; sessionKey: string },
+  emit: Emit,
+): void {
+  if (reply && (reply.text || cleared) && !isSilentReplyPrefixText(reply.text)) emit('chatDelta', { ...run, text: reply.text });
 }
 
 /** Text the reader would see, or anything else than text, such as a picture. */
 function hasVisibleReply(message: ChatEventPayload['message']): boolean {
-  const text = extractText(message);
+  const text = gatewayMessageText(message);
   if (text) return !isSilentReplyPrefixText(text);
   return Array.isArray(message?.content) && message.content.some((block) => block.type !== 'text' && block.type !== 'thinking');
 }

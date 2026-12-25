@@ -45,7 +45,7 @@ import {
   normalizeWsUrl,
 } from '../../services/gateway-auth';
 import { StorageService } from '../../services/storage';
-import { sanitizeSilentPreviewText } from '@clawket/inbox';
+import { isSilentReplyPrefixText, OpenClawReplies, sanitizeSilentPreviewText } from '@clawket/inbox';
 import {
   getRuntimeClientId,
   getRuntimeDeviceFamily,
@@ -94,6 +94,7 @@ const CONNECT_REQUEST_TIMEOUT_MS = 8_000;
 const HANDSHAKE_TIMEOUT_MS = 20_000;
 const RELAY_BOOTSTRAP_TIMEOUT_MS = 12_000;
 const RELAY_CONTROL_TIMEOUT_MS = 30_000;
+const HEADLESS_REPLY_READ_INTERVAL_MS = 3_000;
 
 const DEFAULT_CONNECT_SCOPES = Object.freeze([
   'operator.admin',
@@ -249,6 +250,9 @@ export class GatewayProtocolClient {
   private connectResponseBridgeVersion: string | undefined;
   private supportedMethods = new Set<string>();
   private readonly heartbeatRuns = new Set<string>();
+  private readonly replies = new OpenClawReplies();
+  /** Infinity while a read is on its way. */
+  private readHeadlessReplyFrom = 0;
   private gatewayInfo: GatewayInfo | null = null;
 
   constructor(options: GatewayProtocolClientOptions) {
@@ -565,6 +569,7 @@ export class GatewayProtocolClient {
     this.connectResponseCapabilities = undefined;
     this.connectResponseBridgeVersion = undefined;
     this.supportedMethods.clear();
+    this.replies.reset();
     const serial = this.handshakeSerial;
     const timeoutMs = this.#options[this.profile.readinessTimeoutOption]
       ?? this.profile.readinessTimeoutMs;
@@ -609,6 +614,7 @@ export class GatewayProtocolClient {
       return;
     }
     if (frame.type !== 'event' || typeof frame.event !== 'string') return;
+    this.replies.follow(frame.seq);
 
     if (frame.event === this.profile.challengeEvent) {
       const nonce = isRecord(frame.payload) ? readString(frame.payload.nonce) : undefined;
@@ -667,7 +673,8 @@ export class GatewayProtocolClient {
       return;
     }
 
-    const routed = routeGatewayEvent(frame.event, frame.payload, this.emit.bind(this), this.now, this.heartbeatRuns);
+    const routed = routeGatewayEvent(frame.event, frame.payload, this.emit.bind(this), this.now, this.heartbeatRuns, this.replies);
+    if (routed.headlessReply) void this.readHeadlessReply(routed.headlessReply);
     const pairingResolution = routed.pairingResolution;
     if (
       pairingResolution?.requestId
@@ -678,6 +685,25 @@ export class GatewayProtocolClient {
       this.pairingPending = false;
       this.pendingSelfPairRequestId = null;
       if (pairingResolution.decision === 'approved') this.reconnect();
+    }
+  }
+
+  /**
+   * Clients behind a v1 Relay share one Gateway connection, which gets the whole
+   * text of a reply only once. Whoever joins later shows what the history says,
+   * read again while more is added, until a whole text or the end arrives.
+   */
+  private async readHeadlessReply({ runId, sessionKey }: { runId: string; sessionKey: string }): Promise<void> {
+    if (this.now() < this.readHeadlessReplyFrom) return;
+    this.readHeadlessReplyFrom = Infinity;
+    const history = await this.request<{ inFlightRun?: { runId?: unknown; text?: unknown } }>(
+      'chat.history', { sessionKey, limit: 1 },
+    ).catch(() => undefined);
+    this.readHeadlessReplyFrom = this.now() + HEADLESS_REPLY_READ_INTERVAL_MS;
+    const run = history?.inFlightRun;
+    if (run?.runId !== runId || !this.replies.isHeadless(runId, sessionKey)) return;
+    if (typeof run.text === 'string' && run.text && !isSilentReplyPrefixText(run.text)) {
+      this.emit('chatDelta', { runId, sessionKey, text: run.text });
     }
   }
 
