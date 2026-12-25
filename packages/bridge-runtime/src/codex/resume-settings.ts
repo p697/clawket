@@ -1,5 +1,5 @@
 import { constants, statSync } from 'node:fs';
-import { open, realpath, type FileHandle } from 'node:fs/promises';
+import { lstat, open, realpath, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pipeline, Readable, type Transform } from 'node:stream';
@@ -129,10 +129,8 @@ async function packedContentSize(handle: FileHandle, size: number): Promise<numb
   }
 }
 
-/** Reads a whole rollout front to back in bounded memory; the last setting wins. */
-async function scanRollout(handle: FileHandle, size: number, thread: Thread, unpack?: () => Transform): Promise<ResumeSpeed> {
-  const content = unpack ? await packedContentSize(handle, size) : size;
-  if (!content || content > SCAN_BYTES) return { kind: 'unknown' };
+/** What a file holds, unpacked when `unpack` is given. The handle stays open; whoever reads destroys both streams. */
+function contents(handle: FileHandle, size: number, unpack?: () => Transform): { raw: Readable; source: Readable } {
   // A stream made from the handle would close it; the caller still compares the file afterwards.
   const raw = Readable.from((async function* () {
     for (let at = 0; at < size;) {
@@ -141,7 +139,16 @@ async function scanRollout(handle: FileHandle, size: number, thread: Thread, unp
       at += part.bytesRead; yield part.buffer.subarray(0, part.bytesRead);
     }
   })(), { objectMode: false });
-  const source: Readable = unpack ? pipeline(raw, unpack(), () => {}) : raw;
+  return { raw, source: unpack ? pipeline(raw, unpack(), () => {}) : raw };
+}
+/** Since Node 22.15. */
+const unpacker = (): (() => Transform) | undefined => (zlib as unknown as { createZstdDecompress?: () => Transform }).createZstdDecompress;
+
+/** Reads a whole rollout front to back in bounded memory; the last setting wins. */
+async function scanRollout(handle: FileHandle, size: number, thread: Thread, unpack?: () => Transform): Promise<ResumeSpeed> {
+  const content = unpack ? await packedContentSize(handle, size) : size;
+  if (!content || content > SCAN_BYTES) return { kind: 'unknown' };
+  const { raw, source } = contents(handle, size, unpack);
   let latest: { settings: any } | undefined, started = false, continued = false;
   let parts: Buffer[] = [], length = 0, total = 0, dropped = false;
   const take = (piece: Buffer) => {
@@ -172,24 +179,62 @@ async function scanRollout(handle: FileHandle, size: number, thread: Thread, unp
   return { kind: started && !continued ? 'absent' : 'unknown' };
 }
 
+export function codexHome(env?: NodeJS.ProcessEnv): string { return env?.CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex'); }
+
+/** Opens a file and never what a link leads to. Windows has no flag for that, so there the link itself is looked at. */
+async function openUnlinked(path: string): Promise<FileHandle> {
+  if (constants.O_NOFOLLOW === undefined && (await lstat(path)).isSymbolicLink()) throw new Error('A link, not a file');
+  return await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+}
+
+/** Opens the file native reports for a conversation, only inside its own folders. Throws when it cannot or may not be read. */
+async function openRollout(thread: Pick<Thread, 'id' | 'path'>, env?: NodeJS.ProcessEnv): Promise<{ handle: FileHandle; packed: boolean }> {
+  const path = thread.path;
+  if (!path || !isAbsolute(path) || !ownsRollout(path, thread.id)) throw new Error('Not a file of this conversation');
+  const local = relative(await realpath(codexHome(env)), await realpath(dirname(path)));
+  if (isAbsolute(local) || local === '..' || local.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)
+    || !['sessions', 'archived_sessions'].includes(local.split(/[/\\]/)[0])) throw new Error('Outside the conversation folders');
+  // Native compresses a conversation in place after about an idle week and still reports the plain name.
+  try { return { handle: await openUnlinked(path), packed: false }; } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return { handle: await openUnlinked(`${path}.zst`), packed: true };
+  }
+}
+
+/** How many bytes native has written to one file of a conversation, unpacked. Undefined when unsure. */
+export async function rolloutBytes(thread: Pick<Thread, 'id' | 'path'>, env?: NodeJS.ProcessEnv): Promise<number | undefined> {
+  const { handle, packed } = await openRollout(thread, env);
+  try {
+    const file = await handle.stat();
+    if (!file.isFile() || file.nlink !== 1) return undefined;
+    return packed ? await packedContentSize(handle, file.size) : file.size;
+  } finally { await handle.close(); }
+}
+
+/** What a conversation file says about itself in its first record, such as the file it continues. Undefined when unsure. */
+export async function rolloutHead(thread: Pick<Thread, 'id' | 'path'>, env?: NodeJS.ProcessEnv): Promise<any> {
+  const { handle, packed } = await openRollout(thread, env), unpack = packed ? unpacker() : undefined;
+  let streams: ReturnType<typeof contents> | undefined;
+  try {
+    if (packed && !unpack) return undefined;
+    streams = contents(handle, (await handle.stat()).size, unpack);
+    const parts: Buffer[] = []; let length = 0;
+    for await (const chunk of streams.source as AsyncIterable<Buffer>) {
+      const end = chunk.indexOf(10);
+      parts.push(end < 0 ? chunk : chunk.subarray(0, end)); length += chunk.length;
+      if (end >= 0) { const row = JSON.parse(Buffer.concat(parts).toString('utf8')); return row?.type === 'session_meta' ? row.payload : undefined; }
+      if (length > TAIL_BYTES) return undefined;
+    }
+    return undefined;
+  } finally { streams?.source.destroy(); streams?.raw.destroy(); await handle.close(); }
+}
+
 /** Native resume omits persisted speed and anonymous permissions; never use an old Bridge cache. */
 export async function nativeResumeSpeed(thread: Thread, env?: NodeJS.ProcessEnv): Promise<ResumeSpeed> {
-  const path = thread.path;
-  if (!path || !isAbsolute(path) || !ownsRollout(path, thread.id)) return { kind: 'unknown' };
   let handle: FileHandle | undefined;
   try {
-    const home = await realpath(env?.CODEX_HOME || process.env.CODEX_HOME || join(homedir(), '.codex'));
-    const parent = await realpath(dirname(path));
-    const local = relative(home, parent);
-    if (isAbsolute(local) || local === '..' || local.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`)
-      || !['sessions', 'archived_sessions'].includes(local.split(/[/\\]/)[0])) return { kind: 'unknown' };
-    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
-    let packed = false;
-    // Native compresses a conversation in place after about an idle week and still reports the plain name.
-    try { handle = await open(path, flags); } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      handle = await open(`${path}.zst`, flags); packed = true;
-    }
+    const rollout = await openRollout(thread, env), { packed } = rollout;
+    handle = rollout.handle;
     const before = await handle.stat();
     if (!before.isFile() || before.nlink !== 1 || before.size === 0) return { kind: 'unknown' };
     const unchanged = async () => {
@@ -197,7 +242,7 @@ export async function nativeResumeSpeed(thread: Thread, env?: NodeJS.ProcessEnv)
       return after.size === before.size && after.mtimeMs === before.mtimeMs && after.nlink === 1;
     };
     // Node 22.15+/23.8+ only.
-    const unpack = (zlib as unknown as { createZstdDecompress?: () => Transform }).createZstdDecompress;
+    const unpack = unpacker();
     if (packed && !unpack) return { kind: 'unknown', needsNewerNode: true };
     const length = Math.min(before.size, TAIL_BYTES), offset = before.size - length;
     if (!packed) {
