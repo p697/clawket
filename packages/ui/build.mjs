@@ -10,6 +10,7 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 // Owned by the phone app until they move to packages/inbox. Read here, so that no source imports the phone.
 const PHONE = path.join(HERE, '../../apps/mobile');
 const PALETTE = path.join(PHONE, 'src/theme/monochrome.json');
+const CAT = path.join(PHONE, 'src/brand/companion.json');
 const LOCALES = path.join(PHONE, 'src/i18n/supported-locales.js');
 const CATALOGS = [path.join(HERE, '../inbox/src/locales'), path.join(HERE, 'src/locales')];
 /** Name in `img/`, as `asset()` takes it, and where the picture is in the phone's assets. */
@@ -84,7 +85,12 @@ export async function buildPage({ target = 'phone', out = path.join(HERE, 'dist'
     metafile: true,
     legalComments: 'none',
     target: ['safari16.4', 'chrome111'],
-    define: { 'process.env.NODE_ENV': '"production"', CLAWKET_LANGUAGES: JSON.stringify(languages), CLAWKET_PICTURES: JSON.stringify(Object.keys(PICTURES)) },
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      CLAWKET_LANGUAGES: JSON.stringify(languages),
+      CLAWKET_PICTURES: JSON.stringify(Object.keys(PICTURES)),
+      CLAWKET_CAT: JSON.stringify(await readJson(CAT)),
+    },
     banner: { css: paletteCss(await readJson(PALETTE)) },
     logLevel: 'warning',
   });

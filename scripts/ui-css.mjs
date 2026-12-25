@@ -21,6 +21,7 @@ export const EXCEPTIONS = {
   'styles/parts.css @keyframes gaze transform': 'the eyes look to both sides',
   'styles/parts.css @keyframes scan transform': 'the eyes look to both sides',
   'parts/thumb.tsx transform': 'placed by offsetLeft, which counts from the left in every language',
+  'parts/menu.tsx left': 'opens where the pointer was, which counts from the left in every language',
   'parts/tile.tsx font-size': 'the letter that stands in for a picture is as large as its box, which is in pixels',
 };
 
