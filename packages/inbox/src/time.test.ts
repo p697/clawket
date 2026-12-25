@@ -21,10 +21,10 @@ const timesIn = (language: string) => {
 };
 
 describe.each([
-  ['en', { minute: '1 min ago', yesterday: 'yesterday', six: 'Tue', date: 'Jun 5', year: 'Dec 2025', clock: '3:05 PM', next: 'tomorrow 3:05 PM' }],
-  ['zh-Hans', { minute: '1分钟前', yesterday: '昨天', six: '周二', date: '6月5日', year: '2025年12月', clock: '15:05', next: '明天 15:05' }],
-  ['ar', { minute: 'قبل دقيقة واحدة', yesterday: 'أمس', six: 'الثلاثاء', date: '5 يونيو', year: 'ديسمبر 2025', clock: '3:05 م', next: 'غدًا 3:05 م' }],
-  ['hi', { minute: '1 मि पहले', yesterday: 'कल', six: 'मंगल', date: '5 जून', year: 'दिस 2025', clock: '3:05 pm', next: 'कल 3:05 pm' }],
+  ['en', { minute: '1 min', yesterday: 'yesterday', six: 'Tue', date: 'Jun 5', year: 'Dec 2025', clock: '3:05 PM', next: 'tomorrow 3:05 PM' }],
+  ['zh-Hans', { minute: '1 分钟', yesterday: '昨天', six: '周二', date: '6月5日', year: '2025年12月', clock: '15:05', next: '明天 15:05' }],
+  ['ar', { minute: '1 د', yesterday: 'أمس', six: 'الثلاثاء', date: '5 يونيو', year: 'ديسمبر 2025', clock: '3:05 م', next: 'غدًا 3:05 م' }],
+  ['hi', { minute: '1 मि', yesterday: 'कल', six: 'मंगल', date: '5 जून', year: 'दिस 2025', clock: '3:05 pm', next: 'कल 3:05 pm' }],
 ])('times in %s', (language, expected) => {
   const times = timesIn(language);
 
@@ -50,7 +50,7 @@ it('counts days by the calendar, not by hours', () => {
   expect(dayName(at(-7))).toBe('Oct 26');
   // An hour after midnight, 59 minutes ago was yesterday.
   const late = createTimes('en', () => at(0, 0, 30));
-  expect(plain(late.when(at(-1, 23, 45)))).toBe('45 min ago');
+  expect(plain(late.when(at(-1, 23, 45)))).toBe('45 min');
   expect(late.dayName(at(-1, 23, 45))).toBe('yesterday');
 });
 

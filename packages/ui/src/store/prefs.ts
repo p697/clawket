@@ -9,6 +9,8 @@ export type PrefName =
   | `new.place/${string}`
   /** By source and Agent. */
   | `new.model/${string}/${string}`
+  /** What the user has searched for, as a list in JSON. */
+  | 'searches'
   /** By source: the link that stands in for it, empty while none does. Set: its marks have gone over once. */
   | `covered/${string}`;
 

@@ -223,7 +223,8 @@ export type ToHost =
   | { t: 'share/done'; id: string }
   | { t: 'start'; source: string; on: boolean }
   | { t: 'front'; source: string; on: boolean }
-  | { t: 'view'; source: string; key?: string }
+  /** As in `Source.view`. */
+  | { t: 'view'; source: string; key?: string; opened?: true }
   | { t: 'voice/start'; key: string; at: number }
   | { t: 'voice/stop'; send: boolean }
   | { t: 'voice/cancel' }
@@ -495,7 +496,7 @@ const TO_HOST: { readonly [T in ToHost['t']]: Checks<Rest<ToHost, 't', T>> } = {
   'share/done': { id: text },
   start: { source: text, on: flag },
   front: { source: text, on: flag },
-  view: { source: text, key: optional(text) },
+  view: { source: text, key: optional(text), opened: optional(oneOf(true)) },
   'voice/start': { key: text, at: number },
   'voice/stop': { send: flag },
   'voice/cancel': {},

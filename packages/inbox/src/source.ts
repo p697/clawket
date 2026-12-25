@@ -62,8 +62,11 @@ export interface Source {
   stop(): void;
   /** On screen and unlocked. */
   front(on: boolean): void;
-  /** The conversation on screen. Repeated every 8 s, with a lease of 20 s. */
-  view(key?: string): void;
+  /**
+   * The conversation on screen. Repeated every 8 s, with a lease of 20 s. `opened`: the user has just opened it,
+   * said once for each opening. A 3.x connection may connect for it, and for nothing else the page does.
+   */
+  view(key?: string, opened?: boolean): void;
   /** Rejects with `Refused`: the command never reached the Agent, unless the code is `error.uncertain`. */
   ask<C extends Command>(name: C, params: Params<C>): Promise<Result<C>>;
   /** Rejects with a `file.*` code. */

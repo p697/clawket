@@ -213,9 +213,11 @@ export class Store {
     }
   }
 
-  /** Shown at once, and taken back when its source refuses. */
-  async mark(key: string, what: Params<'mark'>['what']): Promise<void> {
-    const at = this.heldOf(key)?.item(key)?.at;
+  /**
+   * Shown at once, and taken back when its source refuses. `at`: the time of the row the user saw, so that a newer
+   * reply is not put away with it. A row that only a search has found has to bring it.
+   */
+  async mark(key: string, what: Params<'mark'>['what'], at = this.heldOf(key)?.item(key)?.at): Promise<void> {
     if (at === undefined) return;
     try {
       await this.settle(key, what, at);
@@ -380,6 +382,8 @@ export class Store {
   private permit(access: Access): void {
     this.shared.batch(() => {
       this.shared.change({ access }, true);
+      // What has just been bought is on screen already, and its source may connect only once it hears of that.
+      if (this.viewing.isActive) this.viewing.look();
       this.viewing.read();
       for (const held of this.held) if (held.isLive) this.conversations.readAhead(held);
     });

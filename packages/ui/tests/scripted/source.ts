@@ -10,6 +10,9 @@ const MARKS = {
   pin: { pinned: true }, unpin: { pinned: false },
 } satisfies Record<Params<'mark'>['what'], Partial<Item>>;
 
+/** Rows that one answer to `list` holds. */
+const PAGE = 25;
+
 /** A promise and the way to settle it. */
 function gate(): { opened: Promise<void>; open: () => void } {
   let open = () => {};
@@ -24,6 +27,8 @@ export interface ScriptedSource extends Source {
   readonly asked: string[];
   /** The conversation it was last told to be on screen. */
   readonly viewed?: string;
+  /** Every time it was told that the user has opened one. */
+  readonly opened: string[];
   /** What it has of one conversation. */
   read(key: string): Conv;
   /** The connection ends. What was asked before is cut off, though it was carried out. */
@@ -48,6 +53,9 @@ export function scriptedSource(
   { id = 'desk', kind = 'link', pace = 300 }: { id?: string; kind?: Source['kind']; pace?: number } = {},
 ): ScriptedSource {
   const { host, me, answer } = scene;
+  const before = [...(scene.before ?? [])];
+  /** So many of them the page has. */
+  let listed = 0;
   const items = new Map(scene.items.map((item) => [item.key, item]));
   const convs = new Map(Object.entries(scene.convs));
   const listeners = new Set<(event: SourceEvent) => void>();
@@ -58,6 +66,7 @@ export function scriptedSource(
   let isUp = true;
   let losing: 'answers' | 'commands' | undefined;
   let viewed: string | undefined;
+  const opened: string[] = [];
   let held: Promise<void> | undefined;
   let cut = gate();
   const tell = (event: SourceEvent) => listeners.forEach((listener) => listener(event));
@@ -67,11 +76,14 @@ export function scriptedSource(
   const say = (event: SourceEvent) => isUp && !losing && tell(event);
 
   const amend = (key: string, part: Partial<Item>) => {
-    const item = { ...items.get(key)!, ...part };
-    items.set(key, item);
+    const early = before.findIndex((old) => old.key === key);
+    const item = { ...(before[early] ?? items.get(key)!), ...part };
+    if (early < 0) items.set(key, item);
+    else before[early] = item;
     const conv = convs.get(key);
     if (conv) convs.set(key, { ...conv, item });
-    say({ t: 'item', item });
+    // A connection says nothing of a row that it has not listed.
+    if (early < listed) say({ t: 'item', item });
   };
   const show = (key: string, part: Partial<Conv>) => {
     const conv = { ...convs.get(key)!, ...part, asOf: Date.now() };
@@ -151,6 +163,31 @@ export function scriptedSource(
       });
     },
     fate: ({ nonces }) => Object.fromEntries(nonces.map((nonce) => [nonce, fates.get(nonce) ?? { state: 'unknown' }])),
+    // Every word stands in the title or in what somebody said, which a list does not show.
+    find({ text }) {
+      const hits = [...before, ...items.values()].flatMap((item) => {
+        const said = convs.get(item.key)?.turns.flatMap(({ me: mine, reply }) => [mine?.text ?? '', ...reply.map((one) => one.text)]) ?? [];
+        const line = [String(item.title), ...said].find((one) => one.toLowerCase().includes(text.toLowerCase()));
+        return line === undefined ? [] : [{ item, text: line }];
+      });
+      return { hits };
+    },
+    list({ cursor = '0' }) {
+      const from = Number(cursor);
+      const page = before.slice(from, from + PAGE);
+      listed = Math.max(listed, from + page.length);
+      return { items: page, asOf: Date.now(), ...(from + PAGE < before.length && { cursor: String(from + PAGE) }) };
+    },
+    quota: () => ({}),
+    rename({ key, title }) {
+      amend(key, { title });
+      return {};
+    },
+    archive({ key, on }) {
+      amend(key, { archived: on || undefined });
+      return {};
+    },
+    official: () => ({ app: 'Claude' }),
     forget({ nonce }) {
       fates.set(nonce, { state: 'closed' });
       return {};
@@ -169,8 +206,9 @@ export function scriptedSource(
   const rise = () => {
     isUp = true;
     losing = undefined;
+    listed = 0;
     tell({ t: 'up', way: 'here' });
-    tell({ t: 'hello', host, me, items: [...items.values()], asOf: Date.now() });
+    tell({ t: 'hello', host, me, items: [...items.values()], asOf: Date.now(), ...(before.length && { more: true }) });
   };
 
   return {
@@ -179,7 +217,10 @@ export function scriptedSource(
     start: () => queueMicrotask(rise),
     stop: () => running.clear(),
     front() {},
-    view: (key) => void (viewed = key),
+    view(key, isNews) {
+      viewed = key;
+      if (key !== undefined && isNews) opened.push(key);
+    },
     async ask<C extends Command>(name: C, params: Params<C>): Promise<Result<C>> {
       asked.push('key' in params ? `${'ahead' in params ? 'ahead' : name} ${params.key}` : name);
       const run = commands[name] as ((params: Params<C>) => Result<C>) | undefined;
@@ -201,6 +242,7 @@ export function scriptedSource(
     },
     tell,
     asked,
+    opened,
     get viewed() {
       return viewed;
     },

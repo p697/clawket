@@ -17,6 +17,21 @@
   }
 }
 
+.pill {
+  flex: none;
+  min-height: 34px;
+  padding: 4px 15px;
+  border-radius: var(--r-full);
+  background: var(--fill);
+  font-size: var(--sub);
+  font-weight: 600;
+  text-align: center;
+  color: var(--ink);
+}
+.pill:active { background: var(--fillOn); }
+@media (hover: hover) { .pill:hover { background: var(--fillOn); } }
+.ib:disabled { opacity: .36; }
+
 /* Pictures that point along the line. A magnifier or a sheet of paper looks the same in every language. */
 .mirrored { transform: scaleX(var(--dir)); }
 
@@ -113,3 +128,76 @@
   animation: arc 1.6s linear infinite, fade var(--norm);
 }
 @keyframes arc { to { stroke-dashoffset: -100; } }
+
+/* Agents side by side, or three of them in a triangle. */
+.faces {
+  position: relative;
+  flex: none;
+  display: flex;
+}
+.faces.of2 > * + * {
+  margin-inline-start: -10px;
+  box-shadow: 0 0 0 2px var(--canvasGrouped);
+}
+.faces.of3 {
+  width: 28px;
+  height: 28px;
+}
+.faces.of3 > * {
+  position: absolute;
+  inset-inline-start: 6.5px;
+  top: 0;
+}
+.faces.of3 > :nth-child(2) { inset-inline-start: -1px; top: 13px; }
+.faces.of3 > :nth-child(3) { inset-inline-start: 14px; top: 13px; }
+.faces.small {
+  width: 24px;
+  height: 24px;
+}
+.faces.small.of2 > * {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  margin: 0;
+  box-shadow: none;
+}
+.faces.small.of2 > :nth-child(2) { inset-inline-start: 8px; top: 8px; }
+.faces.small.of3 > * { inset-inline-start: 5.5px; }
+.faces.small.of3 > :nth-child(2) { inset-inline-start: -1px; top: 11px; }
+.faces.small.of3 > :nth-child(3) { inset-inline-start: 12px; top: 11px; }
+
+/* A number that changes: up from below, down from above. */
+.count {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+.count.up { animation: up var(--norm) var(--out); }
+.count.down { animation: down var(--norm) var(--out); }
+@keyframes up { from { transform: translateY(.5em); opacity: 0; } }
+@keyframes down { from { transform: translateY(-.5em); opacity: 0; } }
+
+/* The cat of Clawket. It looks at what runs, sleeps without a computer and smiles when all is done. */
+.cat {
+  flex: none;
+  display: block;
+  overflow: visible;
+  fill: var(--ink);
+}
+.cat .eye {
+  fill: var(--canvasGrouped);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--fast), opacity var(--fast);
+}
+.cat .smile {
+  fill: none;
+  stroke: var(--canvasGrouped);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  opacity: 0;
+  transition: opacity var(--fast);
+}
+.cat.looks .eye { transform: translateX(calc(var(--dir) * 3px)); }
+.cat.shut .eye { transform: scaleY(.1); }
+.cat.glad .eye { opacity: 0; }
+.cat.glad .smile { opacity: 1; }

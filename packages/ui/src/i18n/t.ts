@@ -22,6 +22,13 @@ export const say = (text: Text | undefined): string => word(text);
 
 export const t = (name: Phrase, fill?: Say['with']): string => word({ say: name, with: fill });
 
+/** A moment that has passed, with its day. */
+export const moment = (at: number): string => `${times.dayName(at)} ${times.clock(at)}`;
+/** 52 as "52%", "%52" or "52 %". */
+export const percent = (value: number): string => new Intl.NumberFormat(spoken, { style: 'percent' }).format(value / 100);
+/** "a, b and c" */
+export const listed = (names: readonly string[]): string => new Intl.ListFormat(spoken, { type: 'conjunction' }).format(names);
+
 /** A day that starts a line. Many languages write "today" small. */
 export function dayHeading(at: number): string {
   const day = times.dayName(at);

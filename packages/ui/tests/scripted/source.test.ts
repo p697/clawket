@@ -83,7 +83,7 @@ describe('the scripted source', () => {
 
   it('refuses with a phrase what it cannot do', async () => {
     const { source } = open();
-    await expect(source.ask('quota', {})).rejects.toMatchObject({ why: { say: 'error.unsupported' } });
+    await expect(source.ask('update', {})).rejects.toMatchObject({ why: { say: 'error.unsupported' } });
     await expect(source.ask('conv', { key: 'codex:none' })).rejects.toMatchObject({ why: { say: 'error.other' } });
     await expect(source.bytes('pic/none')).rejects.toMatchObject({ why: { say: 'file.gone' } });
     expect((await source.bytes('pic/cafe')).mime).toBe('image/svg+xml');
