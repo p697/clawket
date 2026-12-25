@@ -79,3 +79,20 @@ const RUN_SENTENCES: ReadonlyMap<string, RunRefusal> = new Map([
 export function runRefusal(message: unknown): RunRefusal | undefined {
   return typeof message === 'string' ? RUN_SENTENCES.get(message) : undefined;
 }
+
+const SETTLED_SENTENCES: ReadonlySet<string> = new Set([
+  'Approval is no longer pending',
+  'Approval is no longer pending.',
+  'This approval is no longer pending',
+  'Question is no longer pending',
+  'This question is no longer pending',
+  'Claude approval is no longer available',
+  'Claude approval is no longer pending',
+  'Claude question is no longer available',
+  'Claude question is no longer pending',
+]);
+
+/** The Bridge refused an answer because its question or approval had been settled or had expired. Exact sentences only. */
+export function isRequestSettled(message: unknown): boolean {
+  return typeof message === 'string' && SETTLED_SENTENCES.has(message);
+}

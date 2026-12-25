@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { runRefusal, type RunRefusal } from '@clawket/agent-protocol';
+import { isRequestSettled, runRefusal, type RunRefusal } from '@clawket/agent-protocol';
 
 /**
  * Everything the Bridge throws for `chat.steer` and `chat.abort` before it asks the Agent, read from its own
@@ -30,6 +30,11 @@ const PLACES: readonly [file: string, from: string, to: string, Readonly<Record<
   }],
 ];
 
+const ANSWERED = [
+  'claude-code/interactions.ts', 'claude-code/service.ts', 'codex/service.ts', 'deepseek-harness/service.ts',
+  'hermes/run-control.ts', 'pi/service.ts',
+];
+
 describe('sentences that refuse a guidance or a stop', () => {
   it.each(PLACES)('%s: %s', (file, from, to, expected) => {
     const source = readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -39,5 +44,14 @@ describe('sentences that refuse a guidance or a stop', () => {
     expect(end, `${file} no longer has "${to}"`).toBeGreaterThan(start);
     const thrown = [...source.slice(start, end).matchAll(/throw new \w+\((['"`])(.*?)\1\)/g)].map((match) => match[2]!);
     expect(Object.fromEntries(thrown.map((sentence) => [sentence, runRefusal(sentence)]))).toEqual(expected);
+  });
+});
+
+describe('sentences that refuse an answer that came too late', () => {
+  it.each(ANSWERED)('%s', (file) => {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+    const thrown = [...source.matchAll(/throw new \w+\('([^']*(?:approval|question) is no longer [^']*)'\)/gi)].map((match) => match[1]!);
+    expect(thrown.length, `${file} no longer refuses a late answer`).toBeGreaterThan(0);
+    expect(thrown.filter((sentence) => !isRequestSettled(sentence))).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSendRefusal, RUN_REFUSALS, runRefusal, SEND_REFUSALS, sendRefusal } from './send-refusal';
+import { isRequestSettled, isSendRefusal, RUN_REFUSALS, runRefusal, SEND_REFUSALS, sendRefusal } from './send-refusal';
 
 const held = 'This conversation is in use by Codex on your computer. Send again when it is idle there.';
 
@@ -53,5 +53,15 @@ describe('refusals of a guidance or a stop', () => {
     'Hermes did not confirm steering.', 'Hermes did not confirm steering (502). Check the current task before retrying.', 'Codex request timed out',
   ])('leaves any other text unknown (%s)', (message) => {
     expect(runRefusal(message)).toBeUndefined();
+  });
+});
+
+describe('answers that came too late', () => {
+  it('knows the exact sentences and nothing like them', () => {
+    expect(isRequestSettled('Approval is no longer pending.')).toBe(true);
+    expect(isRequestSettled('Claude question is no longer available')).toBe(true);
+    for (const message of [undefined, 7, '', 'approval is no longer pending', 'Hermes did not confirm this approval.', 'Approval is still pending']) {
+      expect(isRequestSettled(message)).toBe(false);
+    }
   });
 });
