@@ -1,5 +1,6 @@
 import { isDeepSeekReplyFailureNotice } from './agentSystemNotice';
 import { canMatchMessageAuthors } from './messageAttribution';
+import { sameWords } from '@clawket/inbox';
 import { UiMessage } from '../types/chat';
 import { finalReplyTail } from './streamText';
 import { isNewUserTurn } from './turnIdentity';
@@ -495,6 +496,8 @@ export function preserveOptimisticAssistantMessage(
   const lastUserIndex = findLastUserIndex(mergedMessages);
   const nextCurrentTurnAssistant = findLastAssistantAfterIndex(mergedMessages, lastUserIndex);
   const turnAssistants = mergedMessages.slice(lastUserIndex + 1).filter(message => message.role === 'assistant');
+  const completed = withUnseenReply(mergedMessages, mergedMessages.slice(lastUserIndex + 1), previousLastAssistant);
+  if (completed) return completed;
   if (turnAssistants.length > 1) {
     if (turnAssistants.some(message => normalizeAssistantText(message.text) === normalizeAssistantText(previousLastAssistant.text))) return mergedMessages;
     const tail = finalReplyTail(previousLastAssistant.text, turnAssistants.map(message => ({
@@ -631,6 +634,52 @@ function splitConfirmedInterruptedGuideTail(message: UiMessage, remote: UiMessag
   }));
 }
 
+/**
+ * Adds the reply to a transcript that ends its turn in a step: it has not got as far, and nothing it says is an
+ * earlier state of that reply. Undefined when it knows the reply, or the turn is a later one.
+ */
+function withUnseenReply(messages: UiMessage[], turn: UiMessage[], reply: UiMessage): UiMessage[] | undefined {
+  const said = turn.filter(row => row.role === 'assistant');
+  const last = said.at(-1);
+  if (!last || turn.findLastIndex(row => row.role === 'tool') < turn.lastIndexOf(last)) return undefined;
+  if (!reply.timestampMs || !last.timestampMs || reply.timestampMs < last.timestampMs) return undefined;
+  const letters = (text: string) => text.replace(/[\s\u200b]+/g, '');
+  const known = [...said.map(row => row.text), said.map(row => row.text).join('')];
+  if (known.some(text => letters(text).startsWith(letters(reply.text)))) return undefined;
+  const text = finalReplyTail(reply.text, said);
+  return [...messages, text === reply.text ? reply : { ...reply, text }];
+}
+
+/**
+ * The newest words of the history that are the run's last ones, although one of the two holds only their
+ * beginning: a stream lags behind, a stop cuts a reply off, a transcript is not finished yet. What a run that
+ * is over said is only taken for the same while no step follows it.
+ */
+function findUnfinishedWords(words: UiMessage, remote: UiMessage[], consumed: ReadonlySet<number>): number {
+  if (words.role !== 'assistant') return -1;
+  const newest = remote.findLastIndex(row => row.role === 'assistant' || (row.role === 'tool' && !words.streaming));
+  const row = remote[newest];
+  return row?.role === 'assistant' && !consumed.has(newest) && sameWords(row.text, words.text, !words.streaming) ? newest : -1;
+}
+
+/**
+ * What the history holds happened before the words it does not have yet, so a step that only the history
+ * knows must not stand behind them: words before a later step fold into the work record. Returns the last
+ * such row, or -1 when the history has reached the words and knows what followed them.
+ */
+function lastRowBeforeWords(words: UiMessage | undefined, found: number | undefined, remote: UiMessage[], consumed: ReadonlySet<number>): number {
+  if (words?.role !== 'assistant') return -1;
+  const unseen = (matches: (row: UiMessage) => boolean) => remote.findLastIndex((row, index) => !consumed.has(index) && matches(row));
+  if (words.streaming) {
+    const partly = found !== undefined && normalizeAssistantText(remote[found]!.text).length < normalizeAssistantText(words.text).length;
+    // Nobody knows whether the words began before a guide that is the newest row. It stays where it was sent.
+    return found === undefined || partly ? unseen(row => row.role !== 'user') : -1;
+  }
+  const work = unseen(row => row.role === 'tool' || Boolean(row.approval));
+  // Other words after the last step are how the history tells the end of this turn.
+  return found === undefined && unseen(row => row.role === 'assistant') <= work ? work : -1;
+}
+
 /** Preserve a completed live turn's text/tool boundaries, updating matching server rows in place. */
 export function preserveCompletedRunPresentation(previous: UiMessage[], incoming: UiMessage[], options: { live?: boolean } = {}): UiMessage[] {
   if (!previous.some(message => message.presentationRunId)) return incoming;
@@ -684,12 +733,13 @@ export function preserveCompletedRunPresentation(previous: UiMessage[], incoming
       // Repeated prose must not steal a later row's known native identity.
       const exact = remote.findIndex((candidate, i) => !consumed.has(i) && candidate.role === message.role
         && [candidate.id, candidate.historyMessageId].filter(Boolean).some(id => [message.id, message.historyMessageId].includes(id)));
-      const index = exact >= 0 ? exact : remote.findIndex((candidate, i) => !consumed.has(i) && candidate.role === message.role && (
+      const known = exact >= 0 ? exact : remote.findIndex((candidate, i) => !consumed.has(i) && candidate.role === message.role && (
         (message.role === 'assistant' && (normalizeAssistantText(candidate.text) === normalizeAssistantText(message.text)
           || ((options.live || message.streaming) && candidate.text.trim().length > 0 && message.text.startsWith(candidate.text))))
         || (message.role === 'tool' && candidate.toolName === message.toolName
           && candidate.id.replace(/^tool(?:call|result)_/, '') === message.id.replace(/^tool(?:call|result)_/, ''))
       ));
+      const index = known >= 0 || localIndex < local.length - 1 ? known : findUnfinishedWords(message, remote, consumed);
       if (index < 0) {
         const aggregate = message === texts.at(-1) && aggregateIndex >= 0 ? remote[aggregateIndex] : undefined;
         if (aggregate) canonicalPositions[localIndex] = aggregateIndex;
@@ -698,9 +748,12 @@ export function preserveCompletedRunPresentation(previous: UiMessage[], incoming
       }
       consumed.add(index);
       canonicalPositions[localIndex] = index;
+      // The transcript has only the beginning. Taking its row over would cut the reply off at the next read.
+      const isAhead = known < 0 && message.text.length > remote[index].text.length;
       return { ...message, ...remote[index], renderKey: message.renderKey ?? message.id,
         ...(options.live ? { id: message.id, historyMessageId: remote[index].historyMessageId ?? remote[index].id } : {}),
-        ...((options.live || message.streaming) && message.role === 'assistant' ? { text: message.text } : {}),
+        ...(isAhead ? { id: message.id, historyMessageId: message.historyMessageId } : {}),
+        ...((options.live || message.streaming || isAhead) && message.role === 'assistant' ? { text: message.text } : {}),
         presentationRunId: message.presentationRunId, timestampMs: message.timestampMs, streaming: message.streaming };
     });
     // Keep newly discovered server content; absence from an early history page
@@ -708,10 +761,11 @@ export function preserveCompletedRunPresentation(previous: UiMessage[], incoming
     // A newly discovered pre-tool paragraph belongs before its confirmed next
     // row, not after the final answer. Preserve existing live row identities
     // and order while using the transcript's anchors for previously unseen rows.
+    const behindWords = lastRowBeforeWords(rows.at(-1), canonicalPositions.at(-1), remote, consumed);
     remote.forEach((message, index) => {
       if (consumed.has(index)) return;
       const before = canonicalPositions.findIndex(position => position !== undefined && position > index);
-      const position = before < 0 ? rows.length : before;
+      const position = before >= 0 ? before : index <= behindWords ? rows.length - 1 : rows.length;
       rows.splice(position, 0, message);
       canonicalPositions.splice(position, 0, index);
     });
