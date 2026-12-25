@@ -4,6 +4,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  adoptHermesGatewayRecord,
   inspectHermesProcess,
   proveClawketHermesGateway,
   recordClawketHermesGateway,
@@ -107,5 +108,29 @@ describe('Clawket-started Hermes gateway evidence', () => {
     await expect(recordClawketHermesGateway(scope, 4242, async () => ({ startedAt: 'Wed Oct 1 01:39:23 2026', command: 'node server.js' })))
       .resolves.toBe(false);
     await expect(readFile(scope.ownerPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it.skipIf(!posix)('moves a record kept elsewhere only while it names a live gateway and the shared one does not', async () => {
+    const [mine, theirs] = [await startGatewayStandIn(), await startGatewayStandIn()];
+    const shared = await createScope(), previous = { ...shared, ownerPath: `${shared.ownerPath}.previous` };
+    const kept = () => stat(previous.ownerPath).then(() => true, () => false);
+    await adoptHermesGatewayRecord(previous.ownerPath, shared.ownerPath);
+    await expect(proveClawketHermesGateway(shared)).resolves.toEqual({ owned: false, reason: 'no_record' });
+
+    await recordClawketHermesGateway(previous, mine.pid!);
+    await adoptHermesGatewayRecord(previous.ownerPath, shared.ownerPath);
+    await expect(proveClawketHermesGateway(shared)).resolves.toEqual({ owned: true, pid: mine.pid });
+    await expect(kept()).resolves.toBe(false);
+
+    await recordClawketHermesGateway(previous, theirs.pid!);
+    await adoptHermesGatewayRecord(previous.ownerPath, shared.ownerPath);
+    await expect(proveClawketHermesGateway(shared)).resolves.toEqual({ owned: true, pid: mine.pid });
+    await expect(kept()).resolves.toBe(false);
+
+    await recordClawketHermesGateway(previous, theirs.pid!);
+    for (const child of [mine, theirs]) { child.kill('SIGKILL'); await once(child, 'exit'); }
+    await adoptHermesGatewayRecord(previous.ownerPath, shared.ownerPath);
+    await expect(proveClawketHermesGateway(shared)).resolves.toEqual({ owned: false, reason: 'process_changed' });
+    await expect(kept()).resolves.toBe(false);
   });
 });
