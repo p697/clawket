@@ -63,7 +63,9 @@ export class OpenClawReplies {
    */
   follow(seq: unknown): void {
     if (typeof seq !== 'number') return;
-    if (this.lastSeq !== undefined && seq !== this.lastSeq + 1) this.runs.clear();
+    if (this.lastSeq !== undefined && seq !== this.lastSeq + 1) {
+      for (const streams of this.runs.values()) for (const stream of streams.keys()) streams.set(stream, null);
+    }
     this.lastSeq = seq;
   }
 
@@ -73,8 +75,12 @@ export class OpenClawReplies {
     return this.take(runId, `chat ${sessionKey}`, whole, deltaText, replace === true);
   }
 
-  /** An `agent` frame with `stream: 'assistant'`. Never show it beside `chat`: both tell the same text. */
+  /**
+   * An `agent` frame with `stream: 'assistant'`. It tells the current item only, `chat` the whole run.
+   * So it says nothing once the run has had a `chat` frame, and is there for runs that get none.
+   */
   agent({ runId, sessionKey, data }: AgentFrame): ReplySoFar {
+    if (this.runs.get(runId)?.has(`chat ${sessionKey}`)) return undefined;
     const { text, delta, replace, itemId } = record(data) ?? {};
     const whole = typeof text === 'string' ? text : undefined;
     return this.take(runId, `agent ${sessionKey}`, whole, delta, replace === true, itemId);

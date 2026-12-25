@@ -4,22 +4,15 @@ import type { ConnectionRuntimeSnapshot, RosterConnectionGroup } from '../connec
 export type SessionOwner = Readonly<{ connectionId: string; agentId: string; sessionKey: string }>;
 
 /**
- * The connections that have the conversation a link names, at most one entry for each.
+ * The connections that list the conversation a link names, at most one entry for each.
  *
  * A link carries only the key, and two computers can use the same one, so the
- * caller opens it for exactly one owner and never picks among several.
+ * caller opens it for exactly one owner and never picks among several. A key that
+ * no connection lists has no owner, even if it names an Agent this phone knows:
+ * the conversation may be deleted, or belong to a computer that was removed.
  */
 export function findSessionOwners(roster: ReadonlyArray<RosterConnectionGroup>, key: string): SessionOwner[] {
-  const listed = roster.flatMap((group) => listedOwner(group, key));
-  const agentId = agentIdFromSessionKey(key);
-  if (listed.length || !agentId) return listed;
-  // OpenClaw lists its latest conversations only, but the key of an older one still names its Agent.
-  // A Gateway whose Agents are not known yet might have it as well.
-  const gateways = roster.filter(({ connection }) => connection.backendKind === 'openclaw');
-  if (gateways.some(({ agents }) => agents.length === 0)) return [];
-  return gateways
-    .filter(({ agents }) => agents.some(({ agent }) => agent.agentId === agentId))
-    .map(({ connection }) => ({ connectionId: connection.id, agentId, sessionKey: key }));
+  return roster.flatMap((group) => listedOwner(group, key));
 }
 
 function listedOwner({ connection, agents }: RosterConnectionGroup, key: string): SessionOwner[] {

@@ -58,6 +58,7 @@ import {
   type TransportStateChange,
 } from '../transports';
 import { routeGatewayEvent } from './events';
+import { HeadlessReplies, type HeadlessReply } from './headless-replies';
 import { scheduleRequestTimeout } from '../transports/request-timeout';
 import {
   buildRelayClientWsUrl,
@@ -94,7 +95,7 @@ const CONNECT_REQUEST_TIMEOUT_MS = 8_000;
 const HANDSHAKE_TIMEOUT_MS = 20_000;
 const RELAY_BOOTSTRAP_TIMEOUT_MS = 12_000;
 const RELAY_CONTROL_TIMEOUT_MS = 30_000;
-const HEADLESS_REPLY_READ_INTERVAL_MS = 3_000;
+const HEADLESS_REPLY_READ_TIMEOUT_MS = 5_000;
 
 const DEFAULT_CONNECT_SCOPES = Object.freeze([
   'operator.admin',
@@ -251,8 +252,11 @@ export class GatewayProtocolClient {
   private supportedMethods = new Set<string>();
   private readonly heartbeatRuns = new Set<string>();
   private readonly replies = new OpenClawReplies();
-  /** Infinity while a read is on its way. */
-  private readHeadlessReplyFrom = 0;
+  private readonly headlessReplies = new HeadlessReplies({
+    route: ({ event, payload }) => this.routeEvent(event, payload),
+    read: (reply) => this.readReplyFromHistory(reply),
+    show: (reply, text) => this.emit('chatDelta', { ...reply, text }),
+  });
   private gatewayInfo: GatewayInfo | null = null;
 
   constructor(options: GatewayProtocolClientOptions) {
@@ -380,6 +384,7 @@ export class GatewayProtocolClient {
     this.epoch += 1;
     this.handshakeSerial += 1;
     this.clearReadinessTimer();
+    this.headlessReplies.reset();
     this.rejectPendingRequests('Connection closed', 'connection_closed');
     this.rejectPendingControls('Connection closed');
     this.stopTransport('Connection closed');
@@ -570,6 +575,7 @@ export class GatewayProtocolClient {
     this.connectResponseBridgeVersion = undefined;
     this.supportedMethods.clear();
     this.replies.reset();
+    this.headlessReplies.reset();
     const serial = this.handshakeSerial;
     const timeoutMs = this.#options[this.profile.readinessTimeoutOption]
       ?? this.profile.readinessTimeoutMs;
@@ -673,9 +679,13 @@ export class GatewayProtocolClient {
       return;
     }
 
-    const routed = routeGatewayEvent(frame.event, frame.payload, this.emit.bind(this), this.now, this.heartbeatRuns, this.replies);
-    if (routed.headlessReply) void this.readHeadlessReply(routed.headlessReply);
-    const pairingResolution = routed.pairingResolution;
+    this.headlessReplies.receive({ event: frame.event, payload: frame.payload });
+  }
+
+  private routeEvent(event: string, payload: unknown): HeadlessReply | undefined {
+    const { headlessReply, pairingResolution } = routeGatewayEvent(
+      event, payload, this.emit.bind(this), this.now, this.heartbeatRuns, this.replies,
+    );
     if (
       pairingResolution?.requestId
       && this.pairingPending
@@ -686,25 +696,16 @@ export class GatewayProtocolClient {
       this.pendingSelfPairRequestId = null;
       if (pairingResolution.decision === 'approved') this.reconnect();
     }
+    return headlessReply;
   }
 
-  /**
-   * Clients behind a v1 Relay share one Gateway connection, which gets the whole
-   * text of a reply only once. Whoever joins later shows what the history says,
-   * read again while more is added, until a whole text or the end arrives.
-   */
-  private async readHeadlessReply({ runId, sessionKey }: { runId: string; sessionKey: string }): Promise<void> {
-    if (this.now() < this.readHeadlessReplyFrom) return;
-    this.readHeadlessReplyFrom = Infinity;
-    const history = await this.request<{ inFlightRun?: { runId?: unknown; text?: unknown } }>(
-      'chat.history', { sessionKey, limit: 1 },
-    ).catch(() => undefined);
-    this.readHeadlessReplyFrom = this.now() + HEADLESS_REPLY_READ_INTERVAL_MS;
-    const run = history?.inFlightRun;
-    if (run?.runId !== runId || !this.replies.isHeadless(runId, sessionKey)) return;
-    if (typeof run.text === 'string' && run.text && !isSilentReplyPrefixText(run.text)) {
-      this.emit('chatDelta', { runId, sessionKey, text: run.text });
-    }
+  private async readReplyFromHistory({ runId, sessionKey }: HeadlessReply): Promise<string | undefined> {
+    const { inFlightRun: run } = await this.request<{ inFlightRun?: { runId?: unknown; text?: unknown } }>(
+      'chat.history', { sessionKey, limit: 1 }, HEADLESS_REPLY_READ_TIMEOUT_MS,
+    );
+    // A whole text or the end may have overtaken the answer.
+    if (run?.runId !== runId || typeof run.text !== 'string' || !this.replies.isHeadless(runId, sessionKey)) return undefined;
+    return isSilentReplyPrefixText(run.text) ? undefined : run.text;
   }
 
   private handleResponseFrame(frame: Record<string, unknown>): void {

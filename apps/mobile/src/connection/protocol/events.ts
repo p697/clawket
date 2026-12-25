@@ -1,5 +1,6 @@
 import type { AgentEventPayload, ChatEventPayload } from '../../types';
 import { gatewayMessageText, isSilentReplyPrefixText, OpenClawReplies } from '@clawket/inbox';
+import type { HeadlessReply } from './headless-replies';
 import type { GatewayProtocolEvents } from './types';
 
 type Emit = <K extends keyof GatewayProtocolEvents>(
@@ -11,7 +12,7 @@ export type RoutedEventResult = {
   pairingResolution?: GatewayProtocolEvents['pairingResolved'];
   terminalSessionChange?: boolean;
   /** Text was added to a reply whose beginning never reached this connection. */
-  headlessReply?: { runId: string; sessionKey: string };
+  headlessReply?: HeadlessReply;
 };
 
 /** A heartbeat whose chat event never comes must not be remembered for ever. */

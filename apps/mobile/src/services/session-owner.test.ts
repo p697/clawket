@@ -28,7 +28,6 @@ describe('findSessionOwners', () => {
     ['agent:main:chat-1', owner('home', 'main', 'agent:main:chat-1')],
     ['agent:main:chat-2', owner('office', 'main', 'agent:main:chat-2')],
     ['agent:writer:main', owner('home', 'writer', 'agent:writer:main')],
-    ['agent:writer:not-listed', owner('home', 'writer', 'agent:writer:not-listed')],
     ['20261225_abc', owner('hermes', 'hermes', '20261225_abc')],
     ['codex:thread', owner('codex', 'project', 'codex:thread')],
   ])('finds the one connection of %s', (key, expected) => {
@@ -38,12 +37,14 @@ describe('findSessionOwners', () => {
   it('finds several, and never picks one', () => {
     const connections = (key: string) => findSessionOwners(roster, key).map(({ connectionId }) => connectionId);
     expect(connections('agent:main:main')).toEqual(['home', 'office']);
-    expect(connections('agent:main:not-listed')).toEqual(['home', 'office']);
     expect(connections('main')).toEqual(['home', 'office', 'hermes']);
   });
 
   it('finds none', () => {
     for (const key of ['codex:other', 'agent:stranger:main', 'agent:', '']) expect(findSessionOwners(roster, key)).toEqual([]);
+    // The Agent alone does not make a connection the owner, not even the only one.
+    for (const key of ['agent:writer:not-listed', 'agent:main:deleted']) expect(findSessionOwners(roster, key)).toEqual([]);
+    expect(findSessionOwners([home], 'agent:main:deleted')).toEqual([]);
     expect(findSessionOwners([], 'agent:main:main')).toEqual([]);
   });
 
@@ -52,12 +53,6 @@ describe('findSessionOwners', () => {
     expect(findSessionOwners([codex], 'main')).toEqual([]);
     // Hermes has a conversation of that name, but no Agent `main`.
     expect(findSessionOwners([hermes], 'agent:main:main')).toEqual([]);
-  });
-
-  it('does not take an unlisted conversation for its own while another Gateway is unknown', () => {
-    const unknown = group('new', 'openclaw', {}, 'cache');
-    expect(findSessionOwners([home, unknown], 'agent:writer:not-listed')).toEqual([]);
-    expect(findSessionOwners([home, unknown], 'agent:main:chat-1')).toEqual([owner('home', 'main', 'agent:main:chat-1')]);
   });
 
   it('prefers the Agent the key names within a connection', () => {

@@ -229,7 +229,7 @@ describe('a reply that arrives in additions', () => {
     }
   });
 
-  it('follows a child run, which has no chat frames of its own', () => {
+  it('follows a child run that gets no chat frames', () => {
     const child = { sessionKey: 'agent:main:subagent:weather', runId: 'child', stream: 'assistant' };
     const { emitted, receive } = connection();
     receive('agent', { ...child, data: { text: 'Look', delta: 'Look', itemId: 'one' } });
@@ -239,6 +239,22 @@ describe('a reply that arrives in additions', () => {
     expect(emitted.slice(0, 2)).toEqual(['Look', 'Looking'].map(text => (
       { event: 'chatDelta', payload: { sessionKey: child.sessionKey, runId: child.runId, text } })));
     expect(emitted.slice(2).map(({ event }) => event)).toEqual(['chatFinal', 'sessionsChanged']);
+  });
+
+  it('only ever grows a child run that tells its text both ways, over two items', () => {
+    const child = { sessionKey: 'agent:main:subagent:weather', runId: 'child' };
+    const { emitted, receive } = connection();
+    // As Gateway 2026.10.2 sends them: the item first, then the whole run.
+    const say = (added: string, itemId: string, whole?: { item: string; run?: string }) => {
+      receive('agent', { ...child, stream: 'assistant', data: { delta: added.trimStart(), itemId, ...(whole ? { text: whole.item } : {}) } });
+      receive('chat', { ...child, state: 'delta', deltaText: added, ...(whole?.run ? { message: message(whole.run) } : {}) });
+    };
+    say('Look', 'one', { item: 'Look', run: 'Look' });
+    say('\n\nFound', 'two', { item: 'Found' });
+    say(' it', 'two');
+    say(' here', 'two');
+    const texts = emitted.map(({ payload }) => (payload as { text: string }).text);
+    expect(texts).toEqual(['Look', 'Look', 'Look\n\nFound', 'Look\n\nFound it', 'Look\n\nFound it here']);
   });
 });
 

@@ -98,8 +98,10 @@ describe('chat frames', () => {
     replies.follow(8);
     replies.follow(undefined);
     expect(shown(replies, [chat('a', { deltaText: ' two' })])).toEqual(['One two']);
+    replies.end('b');
     replies.follow(10);
-    expect(shown(replies, [chat('a', { deltaText: ' four' })])).toEqual(['headless']);
+    expect(replies.isHeadless('a', KEY)).toBe(true);
+    expect(shown(replies, [chat('a', { deltaText: ' four' }), chat('b', { deltaText: ' late' })])).toEqual(['headless', undefined]);
     replies.chat(first);
     replies.reset();
     // A number to count from is there again only with the first frame.
@@ -121,7 +123,7 @@ describe('chat frames', () => {
   });
 });
 
-it('follows the items of a child run, which each start over', () => {
+it('follows the items of a child run without `chat` frames, which each start over', () => {
   const replies = new OpenClawReplies();
   const texts = [
     child({ text: 'Look', delta: 'Look', itemId: 'one' }),
@@ -139,8 +141,30 @@ it('follows the items of a child run, which each start over', () => {
   expect(texts).toEqual([
     'Look', 'Looking', 'Found', 'Found it', 'Lost', 'headless', undefined, 'Older Gateways send every text whole',
   ]);
-  // The same run also tells its text in `chat` frames. Neither is the beginning of the other.
+  // An item is not the beginning of the whole run.
   expect(replies.chat({ ...chat('child', { deltaText: '!' }), sessionKey: 'agent:main:subagent:one' })).toBe('headless');
+});
+
+it('takes only the text of the whole run when a child run tells both', () => {
+  const replies = new OpenClawReplies();
+  const whole = (frame: object) => replies.chat({ ...chat('child', frame), sessionKey: 'agent:main:subagent:one' });
+  const item = (data: object) => replies.agent(child(data));
+  expect([
+    item({ text: 'Look', delta: 'Look', itemId: 'one' }),
+    whole({ deltaText: 'Look', message: message('Look') }),
+    item({ delta: 'ing', itemId: 'one' }),
+    whole({ deltaText: 'ing' }),
+    item({ text: 'Found', delta: 'Found', itemId: 'two' }),
+    whole({ deltaText: '\n\nFound' }),
+    item({ delta: ' it', itemId: 'two' }),
+    whole({ deltaText: ' it' }),
+  ].map((reply) => typeof reply === 'object' ? reply.text : reply)).toEqual([
+    'Look', 'Look', undefined, 'Looking', undefined, 'Looking\n\nFound', undefined, 'Looking\n\nFound it',
+  ]);
+  replies.follow(1);
+  replies.follow(3);
+  expect(whole({ deltaText: ' here' })).toBe('headless');
+  expect(item({ text: 'Found it here', itemId: 'two' })).toBeUndefined();
 });
 
 it('shows a text whole or not at all, whatever a connection misses', () => {
