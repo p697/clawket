@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { World, fakeTime, follow, pass, turns } from './world';
+import { World, fakeTime, follow, pass, turns, until } from './world';
 
 // Losing a connection, noticing it, and coming back. Time that passes while the app is frozen,
 // and a clock that is set, must never look like a lost one.
@@ -179,6 +179,7 @@ test('an upload the system has taken and sends slowly is waited for', async () =
   wire.toComputer = (frame) => [frame];
   for (const frame of slow) wire.line!.frame(frame);
   await pass(1000);
+  await until(() => upload.reply);
   expect([upload.reply?.ok, wire.readyState, world.take()]).toEqual([true, 1, []]);
 });
 

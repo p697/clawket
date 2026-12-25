@@ -216,6 +216,11 @@ export const door = (wire: Wire, log?: string[]): Door => ({
 });
 
 /** Follows a promise without waiting for it. */
+/** Lets real work outside the fake clock finish, such as compression, which a busy computer does slowly. */
+export async function until(done: () => unknown): Promise<void> {
+  for (let left = 2000; left > 0 && !done(); left -= 1) await turns();
+}
+
 export function follow(promise: Promise<Reply>): { reply?: Reply } {
   const seen: { reply?: Reply } = {};
   void promise.then((reply) => { seen.reply = reply; });
