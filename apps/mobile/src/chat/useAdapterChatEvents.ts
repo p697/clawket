@@ -21,11 +21,8 @@ import {
 } from '@clawket/agent-protocol';
 import i18n from '../i18n';
 import type { MessageUsage, UiMessage } from '../types/chat';
-import {
-  isAssistantDeliveryMirrorMessage,
-  isAssistantSilentReplyMessage,
-  isSilentReplyPrefixText,
-} from '../utils/chat-message';
+import { isAssistantSilentReplyMessage } from '../utils/chat-message';
+import { isAssistantDeliveryMirrorMessage, isSilentReplyPrefixText } from '@clawket/inbox';
 
 type ApprovalStatus = NonNullable<UiMessage['approval']>['status'];
 

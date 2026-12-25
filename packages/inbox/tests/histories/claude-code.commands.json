@@ -1,0 +1,97 @@
+{
+  "about": "What today's `claudeHistory` of the Bridge makes of a conversation with commands: a skill, commands the client runs, one of them with an answer, background work.",
+  "messages": [
+    {
+      "id": "cd-1",
+      "role": "user",
+      "text": "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>",
+      "timestampMs": 1793595603000
+    },
+    {
+      "id": "cd-2",
+      "role": "user",
+      "text": "<local-command-stdout></local-command-stdout>",
+      "timestampMs": 1793595606000
+    },
+    {
+      "id": "cd-3",
+      "role": "user",
+      "text": "What does the menu look like?",
+      "timestampMs": 1793595609000
+    },
+    {
+      "id": "cd-4:text:0",
+      "role": "assistant",
+      "text": "It has six dishes and two desserts.",
+      "timestampMs": 1793595612000,
+      "model": "claude-example"
+    },
+    {
+      "id": "cd-5",
+      "role": "user",
+      "text": "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the login page</command-args>",
+      "timestampMs": 1793595615000
+    },
+    {
+      "id": "toolcall_r1",
+      "role": "tool",
+      "text": "",
+      "timestampMs": 1793595621000,
+      "tool": {
+        "name": "Bash",
+        "callId": "r1",
+        "status": "success",
+        "input": {
+          "command": "cat login.ts"
+        },
+        "output": "ok"
+      }
+    },
+    {
+      "id": "cd-9:text:0",
+      "role": "assistant",
+      "text": "The login page is fine.",
+      "timestampMs": 1793595627000,
+      "model": "claude-example"
+    },
+    {
+      "id": "cd-10",
+      "role": "user",
+      "text": "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>",
+      "timestampMs": 1793595630000
+    },
+    {
+      "id": "cd-11",
+      "role": "user",
+      "text": "<local-command-stdout>Compacted</local-command-stdout>",
+      "timestampMs": 1793595633000
+    },
+    {
+      "id": "cd-12",
+      "role": "user",
+      "text": "<command-name>/plan</command-name>\n            <command-message>plan</command-message>\n            <command-args>a page for the desserts</command-args>",
+      "timestampMs": 1793595636000
+    },
+    {
+      "id": "cd-13",
+      "role": "user",
+      "text": "<local-command-stdout>Enabled plan mode</local-command-stdout>",
+      "timestampMs": 1793595639000
+    },
+    {
+      "id": "cd-14:text:0",
+      "role": "assistant",
+      "text": "First the pictures, then the prices.",
+      "timestampMs": 1793595642000,
+      "model": "claude-example"
+    },
+    {
+      "id": "cd-16:text:0",
+      "role": "assistant",
+      "text": "The pictures are ready.",
+      "timestampMs": 1793595648000,
+      "startsTurn": true,
+      "model": "claude-example"
+    }
+  ]
+}

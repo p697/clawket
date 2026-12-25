@@ -100,7 +100,7 @@ export interface Img {
 }
 export interface Pr { id: string; title: string; url: string; state: 'open' | 'draft' | 'failed' | 'merged' | 'closed' }
 export interface Step { title: Text; detail?: string; kind: TurnKind; failed?: true; running?: true; ms?: number; child?: string }
-export type WorkEntry = { say: string } | { steps: Step[] };                      // say: the Agent's own words
+export type WorkEntry = { say: string } /* the Agent's own words */ | { event: SystemEvent } /* the page words it */ | { steps: Step[] };
 export interface Receipt {
   ms?: number; did: { kind: TurnKind; n: number }[] /* two at most */; more?: true /* of more than two kinds only the first is named, beside the total; never when edits lead: then two are named and the rest is left out */;
   steps: number; failed: number;
@@ -145,7 +145,7 @@ export interface Conv {
 export interface Quota { id: string; label: Text; left: number; resets?: number; only?: true /* one model */; asOf?: number /* seen in a reply at that time, not read now */ }
 export interface Member { id: string; name: string; icon?: string }
 export interface Seat {
-  id: AgentId; name: string /* product name, never translated */; note: Text; tip?: Text;
+  id: AgentId; name: Text /* product name, never translated; a phrase for `local-model`, which is no product */; note: Text; tip?: Text;
   state: 'connecting' | 'ready' | 'signed-out' | 'offline' | 'absent' | 'outdated' | 'denied' | 'failed';
   members?: Member[];                                                             // its assistants
   place: 'project' | 'person' | 'none'; folders?: Text;                           // where a new conversation goes; why not any folder
@@ -187,7 +187,7 @@ export interface Host {
 - `mine`: `put` is absent, `state` is `ask`, `allow` or `stuck`, and `at > Host.since`. A live ask counts whatever its time. A job, group or channel row counts only with a live ask. `put` ends when `at` moves or the user sends.
 - Grouping uses `place`, `main`, `job` and `via`, never a displayed name. Actions come from `may`, never from the Agent's name. A source always lists its `main` rows, even before the first message.
 - The home page shows `main` rows first and opens on All when every ready seat of every source is `openclaw`, `hermes` or `local-model`.
-- Turns come from the shared `turn-model`. Rows copy `startsTurn`; the text rule for woken turns applies only to a history in which no message carries `startsTurn`. The page words a `Receipt`; a source never does.
+- Turns come from the shared `turn-model`. Rows copy `startsTurn`; the text rule for woken turns applies only to a history in which no message carries `startsTurn`. The page words a `Receipt`; a source never does. A heartbeat is no turn of work: the row that begins one is a hidden prompt or carries `heartbeat`, and only what it had to say is shown, as a message of its own. It ends at a prompt, at one of OpenClaw's own `[System]` prompts, and at a row with `heartbeat: false`, which begins work whose prompt the Gateway left out.
 - While a source is not up its rows are drawn plain and show `asOf`. They keep their state and group for 20 s, at a start until the first `hello` within that time; after that `mine` is false. The badge is never lowered from kept data.
 - A pairing request is never an `Ask`. It is a `tip` with a count on that Agent's seat, opens the connection's native page (`openclaw-direct` for a direct connection), and counts as needing the user for notifications.
 
@@ -666,7 +666,7 @@ One engine per user account, a process of its own. The CLI service and the deskt
 - After a turn the process may stay idle, sending nothing: 2 minutes for a conversation started elsewhere, 30 minutes for one started in Clawket.
 - Not a contact: reading conversation files, the CLI's `sessions/*.json` holder records and the Claude desktop app's session index, all read-only. The list, reading ahead, opening a conversation, `find` and "who holds it" use only these files. Opening the official app by its own link (`official`), on the user's tap, is not one either.
 - Never: starting anything from a timer, start-up, reconnect, list refresh, reading ahead, notification or update; asking for usage; probing models or speeds; warming up a process; writing a prompt, title or summary of our own; retrying an unknown send; naming ourselves as an official client; opening `.credentials.json`, a Keychain item or a token, or passing a login on.
-- The official Agent SDK runs the installed, unmodified CLI. Tools Clawket adds (handing over files, the official browser switch when the user has already connected it) carry Clawket's own names, never the name of an official tool, and exist only inside a conversation the user sent from Clawket.
+- The official Agent SDK runs the installed, unmodified CLI. Tools Clawket adds (handing over files, the official browser switch when the user has already connected it) carry Clawket's own names (`GIFT` in `packages/inbox` for the files), never the name of an official tool, and exist only inside a conversation the user sent from Clawket.
 - **Honest identity.** Every process that may start Claude first removes the markers of a surrounding Claude session (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and the other variables such a session sets for its children; the user's own configuration, such as `CLAUDE_CONFIG_DIR` or a provider choice, stays). It then sets `CLAUDE_AGENT_SDK_CLIENT_APP=clawket/<version>`. It never sets `CLAUDE_CODE_ENTRYPOINT` and never turns off the CLI's telemetry.
 - **Sign-in** is the CLI's own, with a Claude plan or an Anthropic API key. Clawket has no Claude sign-in page and never handles either. The sign-in help says in plain words that Anthropic gives no guarantee for third-party apps on a plan, that an API key is the documented way, and in which regions Claude may be used. No text of ours says that this is approved or that an account cannot be suspended.
 - **One person.** An invitation with `write` is for the owner's own devices, and the page that makes it says so. For anyone else the page offers a view-only one.

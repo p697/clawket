@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard';
 import { MessageSelectionFrames } from '../components/MessageBubble';
 import type { UiMessage } from '../types/chat';
 import { Motion, Space } from '../theme/tokens';
-import { sanitizeDisplayText, sanitizeUserMessageText } from '../utils/chat-message';
+import { sanitizeDisplayText, sanitizeUserMessageText } from '@clawket/inbox';
 
 type Props = {
   isFavoritedMessage: (message: UiMessage) => boolean;

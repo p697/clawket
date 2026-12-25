@@ -1,0 +1,174 @@
+{
+  "about": "An older Bridge: notices stand in the history as user rows. Files handed over, browser steps, background work, another conversation, a stop.",
+  "messages": [
+    {
+      "id": "cc-ask",
+      "role": "user",
+      "text": "<system-reminder>\nThe user works in Berlin.\n</system-reminder>\nMake the front page calmer",
+      "timestampMs": 1793581200000
+    },
+    {
+      "id": "cc-1",
+      "role": "assistant",
+      "text": "I start with a picture of how it is now.",
+      "timestampMs": 1793581203000
+    },
+    {
+      "id": "toolcall_b1",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "mcp__browser__shoot",
+        "status": "success",
+        "callId": "b1",
+        "input": {}
+      },
+      "timestampMs": 1793581205000
+    },
+    {
+      "id": "toolcall_g1",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "SendUserFile",
+        "status": "success",
+        "callId": "g1",
+        "input": {
+          "files": [
+            "shots/before.png"
+          ],
+          "caption": "**Before**"
+        }
+      },
+      "timestampMs": 1793581208000
+    },
+    {
+      "id": "toolcall_e1",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "Edit",
+        "status": "success",
+        "callId": "e1",
+        "input": {
+          "file_path": "/work/cafe/index.html"
+        },
+        "output": "ok"
+      },
+      "timestampMs": 1793581220000
+    },
+    {
+      "id": "toolcall_g2",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "mcp__clawket__send_files",
+        "status": "error",
+        "callId": "g2",
+        "input": {
+          "files": [
+            "shots/missing.png"
+          ]
+        }
+      },
+      "timestampMs": 1793581228000
+    },
+    {
+      "id": "toolcall_g3",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "mcp__clawket__send_files",
+        "status": "success",
+        "callId": "g3",
+        "input": {
+          "files": [
+            "shots/after.png",
+            "shots/lost.png"
+          ],
+          "caption": ""
+        }
+      },
+      "timestampMs": 1793581230000
+    },
+    {
+      "id": "cc-2",
+      "role": "assistant",
+      "text": "Calmer now: `after.png` shows it. The build still runs in the background.",
+      "timestampMs": 1793581233000
+    },
+    {
+      "id": "cc-notice",
+      "role": "user",
+      "text": "<task-notification>\n<task-id>t1</task-id>\n<status>completed</status>\n</task-notification>",
+      "timestampMs": 1793581290000
+    },
+    {
+      "id": "cc-3",
+      "role": "assistant",
+      "text": "The build has finished, checking it.",
+      "timestampMs": 1793581292000
+    },
+    {
+      "id": "toolcall_c1",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "Bash",
+        "status": "success",
+        "callId": "c1",
+        "input": {
+          "command": "ls dist",
+          "description": "List the built files"
+        },
+        "output": "index.html"
+      },
+      "timestampMs": 1793581294000
+    },
+    {
+      "id": "cc-4",
+      "role": "assistant",
+      "text": "All good.",
+      "timestampMs": 1793581296000
+    },
+    {
+      "id": "cc-other",
+      "role": "user",
+      "text": "Another Claude session sent a message:\n<cross-session-message from=\"x\">The logo is ready</cross-session-message>",
+      "timestampMs": 1793581400000
+    },
+    {
+      "id": "cc-5",
+      "role": "assistant",
+      "text": "The other conversation has the logo ready.",
+      "timestampMs": 1793581403000
+    },
+    {
+      "id": "cc-ask-2",
+      "role": "user",
+      "text": "Put it in",
+      "timestampMs": 1793581500000
+    },
+    {
+      "id": "toolcall_c2",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "Bash",
+        "status": "error",
+        "callId": "c2",
+        "input": {
+          "command": "cp logo.svg public/"
+        },
+        "output": "interrupted"
+      },
+      "timestampMs": 1793581502000
+    },
+    {
+      "id": "cc-stop",
+      "role": "user",
+      "text": "[Request interrupted by user for tool use]",
+      "timestampMs": 1793581503000
+    }
+  ]
+}
