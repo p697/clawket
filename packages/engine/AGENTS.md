@@ -2,7 +2,7 @@
 
 One process for each user of a computer that turns every Agent there into one inbox. The contract is [`docs/4.0/unified-architecture.md`](../../docs/4.0/unified-architecture.md); when code and contract disagree, fix one of them in the same change. Nothing starts or ships it yet.
 
-`startEngine` gives the opened folder to `serve`. The hub with its Agents and the loopback server plug in there; until they exist, `test/serve.ts` plays both. `version` in `package.json` rises with every change of what the engine does: it alone decides whether a running engine is replaced.
+`startEngine` gives the opened folder to `serve`. The hub with its Agents, the loopback server and `Tunnel` plug in there; until they exist, `test/serve.ts` plays all of it. `version` in `package.json` rises with every change of what the engine does: it alone decides whether a running engine is replaced.
 
 | In `src` | Holds |
 |---|---|
@@ -12,6 +12,8 @@ One process for each user of a computer that turns every Agent there into one in
 | `store/queue.ts` | Messages that wait, and those that may not have arrived |
 | `start.ts`, `owner` | One engine for a folder: lock, port, token, handover. Read [`docs/rules/engine.md`](../../docs/rules/engine.md) first |
 | `client.ts`, `loopback.ts` | `@clawket/engine/client`, the only way to a running engine |
+| `identity.ts`, `devices.ts`, `permissions.ts`, `pairing.ts`, `gate.ts` | Keys, paired devices, what each may see and do. Read [`docs/rules/link.md`](docs/rules/link.md) first |
+| `tunnel.ts`, `lan.ts`, `room.ts` | The ways to this computer: local network and relay. The same rules |
 | `platform` | Everything that differs between macOS, Linux and Windows, and every program of the system |
 
 ## Messages
