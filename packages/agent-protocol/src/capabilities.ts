@@ -204,6 +204,8 @@ const OPENCLAW_CAPABILITIES: Capabilities = {
   execApproval: true,
   pairRequests: true,
   bridgeRemoteUpdate: true,
+  /** Off at runtime until the Gateway advertises the question methods. */
+  agentQuestions: true,
 };
 
 const HERMES_CAPABILITIES: Capabilities = {

@@ -167,3 +167,109 @@ describe('commentary progress', () => {
     expect(route('agent', { ...run, stream: 'item' })).toEqual([]);
   });
 });
+
+describe('heartbeats', () => {
+  const run = { sessionKey: 'agent:main:main', runId: 'heartbeat-1' };
+
+  /** Everything one connection emits for these frames, in order. */
+  function replay(...frames: Array<[event: string, payload: unknown]>): EmittedEvent[] {
+    const emitted: EmittedEvent[] = [];
+    const heartbeatRuns = new Set<string>();
+    for (const [event, payload] of frames) {
+      routeGatewayEvent(event, payload, ((name: keyof GatewayProtocolEvents, value: never) => {
+        emitted.push({ event: name, payload: value });
+      }) as never, () => 999, heartbeatRuns);
+    }
+    return emitted;
+  }
+  const agent = (stream: string, data: object): [string, unknown] => ['agent', { ...run, isHeartbeat: true, stream, data }];
+  const chat = (payload: object): [string, unknown] => ['chat', { ...run, ...payload }];
+  const start = agent('lifecycle', { phase: 'start', startedAt: 900 });
+  const end = agent('lifecycle', { phase: 'end' });
+  const activity = { event: 'heartbeatActivity', payload: run };
+  const finished = [{ event: 'heartbeatFinished', payload: run }, { event: 'sessionsChanged', payload: {} }];
+
+  it.each([
+    ['a silent final', { state: 'final' }],
+    ['a final that only says it is silent', { state: 'final', message: { role: 'assistant', content: [{ type: 'text', text: 'NO_REPLY' }] } }],
+    ['a final with thoughts only', { state: 'final', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'Nothing new.' }] } }],
+    ['an abort', { state: 'aborted' }],
+    ['an error', { state: 'error', errorMessage: 'The model is unavailable.' }],
+  ])('starts and ends without a run, ending in %s', (_name, terminal) => {
+    expect(replay(
+      start,
+      agent('tool', { phase: 'start', toolCallId: 'call-1', name: 'exec' }),
+      agent('item', { itemId: 'msg-1', kind: 'preamble', phase: 'update', progressText: 'Looking around.' }),
+      agent('compaction', { phase: 'start' }),
+      chat({ state: 'delta', message: { role: 'assistant', content: [{ type: 'text', text: 'All quiet' }] } }),
+      end,
+      chat(terminal),
+    )).toEqual([activity, activity, activity, activity, activity, ...finished]);
+  });
+
+  it('delivers what a heartbeat has to say', () => {
+    for (const message of [
+      { role: 'assistant', content: [{ type: 'text', text: 'The disk is almost full.' }] },
+      { role: 'assistant', content: [{ type: 'image' }] },
+    ]) {
+      expect(replay(start, end, chat({ state: 'final', message }))).toEqual([
+        activity, activity, { event: 'heartbeatFinished', payload: { ...run, message } }, finished[1],
+      ]);
+      expect(replay(start, end, chat({ state: 'aborted', message }))).toEqual([activity, activity, ...finished]);
+    }
+  });
+
+  it('still asks for an approval or an answer raised during one', () => {
+    const exec = { id: 'approval-1', request: { command: 'df -h', runId: run.runId, sessionKey: run.sessionKey }, createdAtMs: 1, expiresAtMs: 2 };
+    const question = { id: 'question-1', questions: [], runId: run.runId, status: 'pending' };
+    expect(replay(start, ['exec.approval.requested', exec], ['question.requested', question], end, chat({ state: 'final' }))).toEqual([
+      activity,
+      { event: 'execApprovalRequested', payload: exec },
+      { event: 'questionRequested', payload: { record: question } },
+      activity,
+      ...finished,
+    ]);
+  });
+
+  it('leaves other runs alone, and a later run that takes the same ID', () => {
+    const other = { sessionKey: run.sessionKey, runId: 'run-1', stream: 'lifecycle', data: { phase: 'start', startedAt: 900 } };
+    expect(replay(start, ['agent', other])).toEqual([activity, expect.objectContaining({ event: 'chatRunStart' })]);
+    expect(replay(start, ['agent', { ...other, isHeartbeat: false }])).toEqual([activity, expect.objectContaining({ event: 'chatRunStart' })]);
+    expect(replay(start, chat({ state: 'final' }), chat({ state: 'aborted' }))).toEqual([
+      activity,
+      ...finished,
+      expect.objectContaining({ event: 'chatAborted' }),
+      { event: 'sessionsChanged', payload: {} },
+    ]);
+  });
+
+  it('remembers a bounded number of heartbeats that never finished', () => {
+    const heartbeatRuns = new Set<string>();
+    for (let index = 0; index < 100; index += 1) {
+      routeGatewayEvent('agent', { ...run, runId: `heartbeat-${index}`, isHeartbeat: true }, (() => undefined) as never, () => 999, heartbeatRuns);
+    }
+    expect(heartbeatRuns.size).toBe(64);
+    expect(heartbeatRuns.has('heartbeat-99')).toBe(true);
+  });
+});
+
+describe('plugin approvals and questions', () => {
+  it('hands requests over as they came and settles them by ID', () => {
+    const record = { id: 'plugin:1', request: { title: 'Send mail' }, createdAtMs: 1, expiresAtMs: 2 };
+    expect(route('plugin.approval.requested', record)).toEqual([{ event: 'pluginApprovalRequested', payload: { record } }]);
+    expect(route('question.requested', { id: 'question-1' })).toEqual([{ event: 'questionRequested', payload: { record: { id: 'question-1' } } }]);
+    expect(route('plugin.approval.resolved', { id: 'plugin:1', decision: 'deny', resolvedBy: 'somebody', ts: 3 }))
+      .toEqual([{ event: 'pluginApprovalResolved', payload: { id: 'plugin:1', decision: 'deny' } }]);
+    expect(route('plugin.approval.resolved', { id: 'plugin:1', decision: null }))
+      .toEqual([{ event: 'pluginApprovalResolved', payload: { id: 'plugin:1', decision: 'expired' } }]);
+    expect(route('question.resolved', { id: 'question-1', status: 'answered', answers: {} }))
+      .toEqual([{ event: 'questionResolved', payload: { id: 'question-1' } }]);
+  });
+
+  it('ignores a resolution without an ID', () => {
+    for (const payload of [undefined, null, {}, { id: '' }, { id: 7 }]) {
+      expect(route('plugin.approval.resolved', payload)).toEqual([]);
+      expect(route('question.resolved', payload)).toEqual([]);
+    }
+  });
+});

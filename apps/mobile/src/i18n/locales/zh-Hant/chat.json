@@ -392,6 +392,7 @@
   "Unable to restore draft.": "無法還原草稿。",
   "Always allow?": "一律允許？",
   "Future matching commands will not ask again.": "之後符合條件的指令將不再要求確認。",
+  "This plugin action will not ask again.": "之後這個外掛操作將不再要求確認。",
   "Archive actions": "封存操作",
   "Pinned archives": "置頂",
   "With files": "含檔案",

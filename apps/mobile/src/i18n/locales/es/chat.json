@@ -392,6 +392,7 @@
   "Unable to restore draft.": "No se pudo recuperar el borrador.",
   "Always allow?": "¿Permitir siempre?",
   "Future matching commands will not ask again.": "Los comandos que coincidan no volverán a pedir confirmación.",
+  "This plugin action will not ask again.": "Esta acción del complemento no volverá a pedir confirmación.",
   "Archive actions": "Acciones del archivo",
   "Pinned archives": "Fijados",
   "With files": "Con archivos",

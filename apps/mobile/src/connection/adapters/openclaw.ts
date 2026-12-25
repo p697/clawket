@@ -1,6 +1,8 @@
 import { reconcileOpenClawArtifactHistory, stripOpenClawMediaDirectives } from './gateway-attachments';
 import type { GatewayAdapterEvent } from './gateway-session-update';
-import type { SessionUpdate, SessionHistory } from '@clawket/agent-protocol';
+import type { AgentAdapter, SessionUpdate, SessionHistory } from '@clawket/agent-protocol';
+import { OpenClawAsks } from './openclaw-asks';
+import { OpenClawHeartbeats } from './openclaw-heartbeats';
 import { readRebuildingOpenClawHistory } from './openclaw-history-retry';
 import { OpenClawArtifactReader } from './openclaw-artifacts';
 import { requestLocalUsage } from '../../services/usage-time-zone';
@@ -151,25 +153,67 @@ export class OpenClawAdapter extends GatewayAdapterBase {
       || !options.loadBridgeCapabilityMode;
     this.loadBridgeCapabilityMode = options.loadBridgeCapabilityMode;
     this.onBridgeCapabilityMode = options.onBridgeCapabilityMode;
-    this.currentCapabilities = resolveCapabilities('openclaw', { sessionFiles: false, bridgeRemoteUpdate: false });
+    this.currentCapabilities = resolveCapabilities('openclaw', { sessionFiles: false, bridgeRemoteUpdate: false, agentQuestions: false });
     this.management = this.createManagementOperations();
   }
 
-  protected override transformGatewayUpdates(_event: GatewayAdapterEvent, updates: SessionUpdate[]): SessionUpdate[] {
+  private readonly asks = new OpenClawAsks({
+    gateway: this.gateway,
+    readAgents: async () => { if (!this.latestRoster) await this.listRosterAgents().catch(() => undefined); },
+    mainSessionKey: agentId => this.mainSessionKey(agentId),
+    emit: update => this.emitUpdate(update),
+  });
+  private readonly heartbeats = new OpenClawHeartbeats();
+
+  /** Absent until a Gateway offers questions; a short reconnect keeps an open answer on screen. */
+  public get questions(): AgentAdapter['questions'] {
+    return this.capabilities.agentQuestions ? this.asks.questions : undefined;
+  }
+
+  private mainSessionKey(agentId: string | undefined): string {
+    const agents = this.latestRoster?.describe() ?? [];
+    const agent = agents.find(candidate => (agentId ? candidate.agentId === agentId : candidate.isMain));
+    return agent?.mainSessionKey ?? `agent:${agentId ?? 'main'}:main`;
+  }
+
+  protected override transformGatewayUpdates(event: GatewayAdapterEvent, mapped: SessionUpdate[]): SessionUpdate[] {
+    const updates = event.type === 'heartbeatActivity' || event.type === 'heartbeatFinished'
+      ? this.heartbeatUpdates(event, mapped)
+      : this.asks.updates(event, mapped);
     if (!this.artifacts) return updates;
     return updates.map(update => {
       if (update.type === 'agent_message_chunk' || update.type === 'agent_commentary_chunk') return { ...update, text: stripOpenClawMediaDirectives(update.text) };
-      if (update.type === 'run_finished' && update.message) return { ...update, message: { ...update.message, content: stripOpenClawMediaDirectives(update.message.content) } };
+      if ((update.type === 'run_finished' || update.type === 'agent_message') && update.message) return { ...update, message: { ...update.message, content: stripOpenClawMediaDirectives(update.message.content) } };
       return update;
     });
   }
 
+  /**
+   * A heartbeat is no run, but the phone may have taken it for one: when it connects in the middle,
+   * the list and the history count it as active before any event tells what it is.
+   */
+  private heartbeatUpdates(
+    event: Extract<GatewayAdapterEvent, { type: 'heartbeatActivity' | 'heartbeatFinished' }>,
+    mapped: SessionUpdate[],
+  ): SessionUpdate[] {
+    const { runId, sessionKey } = event.payload;
+    const shown = this.heartbeats.observe(runId, sessionKey, event.type === 'heartbeatFinished') || this.isActiveRun(runId);
+    if (!sessionKey) return mapped;
+    if (!shown) {
+      this.refreshActiveRunSnapshots(sessionKey);
+      return mapped;
+    }
+    const message = mapped.flatMap(update => update.type === 'agent_message' ? update.message : [])[0];
+    return [{ type: 'run_finished', sessionKey, runId, stopReason: 'end_turn', message }];
+  }
+
   public override async loadSession(key: string, options?: { limit?: number; cursor?: string }): Promise<SessionHistory> {
     const epoch = this.historyEpoch;
-    const history = await readRebuildingOpenClawHistory(
+    const askedAt = Date.now();
+    const history = this.heartbeats.correct(await readRebuildingOpenClawHistory(
       () => super.loadSession(key, options),
       () => this.state === 'ready' && this.historyEpoch === epoch,
-    );
+    ), askedAt);
     return this.artifacts ? { ...history, messages: reconcileOpenClawArtifactHistory(history.messages),
       ...(history.activeRun ? { activeRun: { ...history.activeRun, text: stripOpenClawMediaDirectives(history.activeRun.text) } } : {}),
     } : history;
@@ -328,7 +372,11 @@ export class OpenClawAdapter extends GatewayAdapterBase {
 
   public async listSessions(agentId?: string): Promise<SessionDescriptor[]> {
     const snapshot = await this.readSessionSnapshot(async () => {
-      const sessions = await this.invoke(() => this.gateway.listSessions({ limit: 200 }));
+      const askedAt = Date.now();
+      const sessions = (await this.invoke(() => this.gateway.listSessions({ limit: 200 }))).map((session) => (
+        this.heartbeats.explains(session.key, askedAt) && !this.hasActiveRunForSession(session.key)
+          ? { ...session, hasActiveRun: false } : session
+      ));
       const options = this.activityClock.observe(sessions);
       this.reportsSessionThinking ||= sessions.some((session) => readOpenClawSessionThinking(session).thinkingLevels);
       return sessions.map((session) => mapOpenClawSession(this.connection.id, session, undefined, options));
@@ -399,12 +447,14 @@ export class OpenClawAdapter extends GatewayAdapterBase {
   }
 
   protected override handleGatewayConnectionTransition(state: LegacyConnectionState): void {
-    if (state !== 'ready') { this.historyEpoch++; this.artifactReader?.clear(); this.invalidateIdentities(); }
+    if (state === 'ready') this.asks.negotiated();
+    else { this.historyEpoch++; this.artifactReader?.clear(); this.invalidateIdentities(); this.heartbeats.clear(); }
     this.updateCapabilities(resolveCapabilities('openclaw', { sessionFiles: state === 'ready'
       && this.gateway.supportsMethod?.('clawket.files.list') === true && this.gateway.supportsMethod?.('clawket.files.read') === true,
       // Only the Relay Bridge's own negotiated handshake metadata can enable a phone-started update.
       bridgeRemoteUpdate: state === 'ready' && this.connection.transportKind === 'relay'
-        && (this.gateway.getConnectResponseCapabilities?.() ?? []).includes(BRIDGE_REMOTE_UPDATE_CAPABILITY) }));
+        && (this.gateway.getConnectResponseCapabilities?.() ?? []).includes(BRIDGE_REMOTE_UPDATE_CAPABILITY),
+      agentQuestions: this.asks.offersQuestions }));
     if (state === 'connecting') this.v2HandshakeStarted = false;
     if (state === 'challenging') this.v2HandshakeStarted = true;
   }
@@ -719,11 +769,7 @@ export class OpenClawAdapter extends GatewayAdapterBase {
       logs: {
         fetch: (params) => this.invoke(() => this.gateway.fetchLogs(params)),
       },
-      approvals: {
-        resolveExec: (id, decision) => this.invoke(() => (
-          this.gateway.resolveExecApproval(id, decision)
-        )),
-      },
+      get approvals() { return adapter.asks.approvals; },
     };
   }
 
