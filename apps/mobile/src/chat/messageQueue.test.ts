@@ -135,6 +135,14 @@ describe('MessageQueueStore', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('passes over a message held by itself, until the user sends or resumes', () => {
+    const state = { ...EMPTY_MESSAGE_QUEUE, items: [{ ...item('a'), held: true as const }, item('b')] };
+    expect(nextDeliverableMessage(state)?.id).toBe('b');
+    expect([queuedMessageDelivery(state, 'a'), queuedMessageDelivery(state, 'b')]).toEqual(['held', 'queued']);
+    expect(nextDeliverableMessage(promoteQueuedMessage(state, 'a'))).toEqual(item('a'));
+    expect(nextDeliverableMessage(enqueueMessage(state, item('c')))).toEqual(item('a'));
+  });
+
   it('shares one default store until reset', () => {
     const first = getMessageQueueStore();
     expect(getMessageQueueStore()).toBe(first);

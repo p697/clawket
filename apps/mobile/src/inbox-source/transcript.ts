@@ -7,6 +7,7 @@ import { cachedMessageToUiMessage } from '../chat/historyLineage';
 import { preserveOptimisticAssistantMessage, preserveToolTiming, prependOlderCachedMessages } from '../chat/historyMergePolicy';
 import { ChatCacheService } from '../services/chat-cache';
 import type { UiMessage } from '../types/chat';
+import { noncesIn } from './accepted';
 
 /** A page can hold nothing to see. Reading on for something visible ends somewhere. */
 const MOST_PAGES = 8;
@@ -110,7 +111,7 @@ export class Transcript {
   /** What was sent from here and may never have arrived, oldest first. */
   get unsure(): UiMessage[] {
     if (!this.uncertain?.length) return [];
-    const arrived = new Set(this.messages.map(({ idempotencyKey }) => idempotencyKey));
+    const arrived = noncesIn(this.messages);
     return this.uncertain.filter(({ idempotencyKey }) => !idempotencyKey || !arrived.has(idempotencyKey));
   }
 
@@ -205,6 +206,12 @@ export class Transcript {
     this.last = last;
     this.asked = toUi(this.fromBackend().filter(({ role }) => role === 'user').slice(-1))[0];
     this.measured = [...this.measured, ...steps].slice(-HISTORY_PAGE_SIZE);
+  }
+
+  /** The user let go of a message that may never have arrived. */
+  async drop(nonce: string): Promise<void> {
+    await this.restore();
+    this.uncertain = this.uncertain?.filter(({ id, idempotencyKey }) => (idempotencyKey ?? id) !== nonce);
   }
 
   /** Everything told so far is no longer what the conversation is. */

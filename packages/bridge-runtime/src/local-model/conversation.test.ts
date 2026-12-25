@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { sendRefusal } from '@clawket/agent-protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LocalModelConversation } from './conversation.js';
 
@@ -49,6 +50,11 @@ describe('durable local conversation', () => {
     const result = await conversation.prompt(input);
     await startedPromise;
     await expect(conversation.select('test')).rejects.toThrow('current operation');
+    // Clients take this sentence as proof that nothing was sent, and the empty page as the word on what runs.
+    const refused = await conversation.prompt({ text: 'Next', idempotencyKey: 'request-2' }).catch((error: Error) => error.message);
+    expect(sendRefusal(refused)).toBe('send_task_running');
+    expect(conversation.history().messages.map(({ text }) => text)).toEqual(['Hi']);
+    expect(conversation.history('0')).toEqual({ key: 'main', messages: [], hasActiveRun: true });
     await conversation.cancel(result.runId);
     expect(aborted).toBe(true);
     expect(conversation.running).toBe(false);

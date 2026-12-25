@@ -82,7 +82,7 @@ In a swap the coordinator connects, lists and checks nothing, and the funnel cou
 
 Before the first source creates the broker, the phone's OpenClaw node connection must follow the connection the user chose. Today `useNodeSidecar` follows the one in use, so every swap would close the node socket, cut off a running node request and register the phone as a node of the other computer for that moment.
 
-- Phone — the coordinator, the broker and the reading half of the sources (host, list, conversations, live runs, requests) are done and tested without a device. Nothing in the released interface creates a source, so nothing changes for 3.x. Sending, managing and files follow.
+- Phone — the coordinator, the broker and the sources (host, list, conversations, live runs, requests, sending, the queue, stopping and answering) are done and tested without a device. Nothing in the released interface creates a source, so nothing changes for 3.x. Managing and files follow.
 - Desktop and web — not applicable. They reach a computer through its engine, not through this phone's connections.
 
 ## The butler, tier 1

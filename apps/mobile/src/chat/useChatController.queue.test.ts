@@ -2171,7 +2171,7 @@ describe('useChatController message queue', () => {
     const disk = new MemorySendDisk();
     startOn(disk);
     const adapter = createAdapter('codex');
-    const { result, handlers } = renderController('codex', adapter);
+    const { result } = renderController('codex', adapter);
     // The coding Agents' adapters throw instead of returning a rejected promise.
     adapter.prompt.mockImplementationOnce(() => { throw new AdapterError('bridge_offline', 'Codex Bridge is offline'); });
     await typeAndSend(result, 'keep me');
@@ -2183,10 +2183,8 @@ describe('useChatController message queue', () => {
     const { queues, sends } = new SendFiles(disk.snapshot()).of(adapter.connection.id);
     expect([queues.get(SESSION_KEY)?.map(({ nonce }) => nonce), sends.size]).toEqual([[item.nonce], 0]);
 
-    act(() => handlers().onState?.('reconnecting'));
-    act(() => handlers().onState?.('ready'));
-    // The Thread first has to let go of the run it had claimed for this message.
-    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    // Nothing went out, so no run holds the conversation and Send now works at once.
+    expect(result.current.isSending).toBe(false);
     act(() => result.current.sendQueuedMessageNow(item.id));
     await flush();
     expect(adapter.prompt).toHaveBeenCalledTimes(2);
