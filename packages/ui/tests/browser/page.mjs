@@ -34,7 +34,9 @@ const complaints = [];
 /** `fingers`: `finger` will be used. */
 export async function openPage({ width, height = 860, touch = false, fingers = false }) {
   const window = new BrowserWindow({
-    show: false, width, height, useContentSize: true,
+    // Linux draws a hidden window about once a second. On its virtual screen nobody minds a window that shows.
+    show: fingers && Boolean(process.env.CI) && process.platform === 'linux',
+    width, height, useContentSize: true,
     // Drawn off screen: a window that is only hidden stands still for two seconds after every picture taken of it.
     // But Electron crashes when a finger comes to the second page that is drawn off screen.
     webPreferences: { offscreen: !fingers, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
