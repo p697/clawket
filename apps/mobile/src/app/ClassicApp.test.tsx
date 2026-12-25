@@ -5,6 +5,7 @@ import { AppServicesProvider, type AppServices } from './services-context';
 
 type PageProps = Record<string, (...args: never[]) => unknown>;
 
+let mockPlatform: 'android' | 'ios';
 const mockPages = new Map<string, PageProps>();
 const mockRemoveConnection = jest.fn(async (_id: string) => true);
 const mockResetDevice = jest.fn(async (_input: unknown) => undefined);
@@ -46,7 +47,7 @@ jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 jest.mock('../i18n', () => ({ __esModule: true, default: { t: (key: string) => key } }));
 jest.mock('./paywall', () => mockPage('PaywallRouteBridge'));
 jest.mock('../theme', () => ({ useAppTheme: () => ({ theme: { scheme: 'light', colors: {} } }) }));
-jest.mock('../utils/platform', () => ({ getRuntimePlatform: () => 'android' }));
+jest.mock('../utils/platform', () => ({ getRuntimePlatform: () => mockPlatform }));
 jest.mock('../connection', () => ({
   getConnectionRuntime: () => ({
     getSnapshot: () => ({ connections: [{ id: 'hermes' }] }),
@@ -83,7 +84,16 @@ jest.mock('../screens/Connection/ConnectionsScreen', () => mockPage('Connections
 jest.mock('../screens/Connection/WebAccessScreen', () => mockPage('WebAccessScreen'));
 jest.mock('../screens/Onboarding/OnboardingRoute', () => mockPage('OnboardingRoute'));
 jest.mock('../screens/Onboarding/OpenClawDirectRoute', () => mockPage('OpenClawDirectRoute'));
-jest.mock('../screens/Roster', () => ({ ...mockPage('RosterController'), RosterView: () => null }));
+// As the real controller does, it leaves the drawing to its children: on iOS that is the whole navigator.
+jest.mock('../screens/Roster', () => {
+  const react = require('react');
+  return {
+    ...mockPage('RosterView'),
+    RosterController: ({ children }: { children: (props: object) => unknown }) => (
+      react.createElement(react.Fragment, null, 'RosterController', children({}))
+    ),
+  };
+});
 jest.mock('../screens/Search', () => ({ ...mockPage('MessageDetailScreen'), ...mockPage('SearchScreen') }));
 jest.mock('../screens/SessionPanel', () => ({ SessionPanelHost: () => null }));
 jest.mock('../screens/SessionPanel/create-session', () => ({}));
@@ -92,7 +102,7 @@ jest.mock('../screens/Thread', () => mockPage('ThreadScreen'));
 const PAGE_BY_ROUTE: Readonly<Record<typeof ROOT_ROUTE_NAMES[number], string>> = {
   Onboarding: 'OnboardingRoute',
   OpenClawDirect: 'OpenClawDirectRoute',
-  Roster: 'RosterController',
+  Roster: 'RosterView',
   Thread: 'ThreadScreen',
   AgentSettings: 'AgentSettingsScreen',
   AgentSettingsSection: 'AgentSettingsSectionScreen',
@@ -140,30 +150,36 @@ function renderClassicApp() {
   return render(<AppServicesProvider value={services}><ClassicApp /></AppServicesProvider>);
 }
 
-beforeEach(() => { mockPages.clear(); jest.clearAllMocks(); });
+describe.each(['android', 'ios'] as const)('on %s', (platform) => {
+  beforeEach(() => { mockPlatform = platform; mockPages.clear(); jest.clearAllMocks(); });
 
-test('mounts every root route once, in the order the navigator has always had', () => {
-  const view = renderClassicApp();
-  const routes = view.UNSAFE_getAllByType('Route' as never).map((node) => [
-    node.props.name as string,
-    node.findAll(({ type }) => typeof type === 'function').flatMap(({ children }) => children.filter((child) => typeof child === 'string')),
-  ] as const);
+  test('mounts every root route once, in the order the navigator has always had', () => {
+    const view = renderClassicApp();
+    const routes = view.UNSAFE_getAllByType('Route' as never).map((node) => [
+      node.props.name as string,
+      node.findAll(({ type }) => typeof type === 'function').flatMap(({ children }) => children.filter((child) => typeof child === 'string')),
+    ] as const);
+    // iOS keeps one Roster controller around the navigator, so its Roster page only draws; Android's page has its own.
+    const pages = Object.entries(PAGE_BY_ROUTE).map(([name, page]) => [
+      name, name === 'Roster' && platform === 'android' ? ['RosterController', page] : [page],
+    ]);
 
-  expect(ROOT_ROUTE_NAMES.length).toBeGreaterThan(0);
-  expect(routes.map(([name]) => name).sort()).toEqual([...ROOT_ROUTE_NAMES].sort());
-  expect(routes).toEqual(Object.entries(PAGE_BY_ROUTE).map(([name, page]) => [name, [page]]));
-  console.info(`ClassicApp mounts ${routes.length} of ${ROOT_ROUTE_NAMES.length} root routes`);
-});
+    expect(ROOT_ROUTE_NAMES.length).toBeGreaterThan(0);
+    expect(routes.map(([name]) => name).sort()).toEqual([...ROOT_ROUTE_NAMES].sort());
+    expect(routes).toEqual(pages);
+    console.info(`ClassicApp mounts ${routes.length} of ${ROOT_ROUTE_NAMES.length} root routes on ${platform}`);
+  });
 
-test('shared pages lead back through the classic Roster and first run', async () => {
-  renderClassicApp();
+  test('shared pages lead back through the classic Roster and first run', async () => {
+    renderClassicApp();
 
-  await mockPages.get('ConnectionsScreen')?.onRemove('openclaw' as never);
-  expect(mockRemoveConnection).toHaveBeenCalledWith('openclaw');
-  expect(reset).toHaveBeenLastCalledWith({ index: 0, routes: [{ name: 'Roster' }] });
+    await mockPages.get('ConnectionsScreen')?.onRemove('openclaw' as never);
+    expect(mockRemoveConnection).toHaveBeenCalledWith('openclaw');
+    expect(reset).toHaveBeenLastCalledWith({ index: 0, routes: [{ name: 'Roster' }] });
 
-  mockPages.get('AccountSettingsSectionScreen')?.onAction({ action: 'reset-device' } as never);
-  await Promise.resolve();
-  expect(mockResetDevice).toHaveBeenCalledWith(expect.objectContaining({ connectionIds: ['openclaw'] }));
-  expect(reset).toHaveBeenLastCalledWith({ index: 0, routes: [{ name: 'Onboarding', params: { presentation: 'root' } }] });
+    mockPages.get('AccountSettingsSectionScreen')?.onAction({ action: 'reset-device' } as never);
+    await Promise.resolve();
+    expect(mockResetDevice).toHaveBeenCalledWith(expect.objectContaining({ connectionIds: ['openclaw'] }));
+    expect(reset).toHaveBeenLastCalledWith({ index: 0, routes: [{ name: 'Onboarding', params: { presentation: 'root' } }] });
+  });
 });
