@@ -881,6 +881,39 @@ export const ChatCacheService = {
   },
 
   /**
+   * The user let go of a message that may never have arrived. Only rows still
+   * marked as such go, in every generation: a sent message stays.
+   */
+  async dropUncertainMessage(
+    gatewayConfigId: string,
+    agentId: string,
+    sessionKey: string,
+    nonce: string,
+  ): Promise<void> {
+    await runWithIndexLock(async () => {
+      const { index } = await getSanitizedIndexUnsafe();
+      const next: CachedSessionMeta[] = [];
+      for (const item of index) {
+        const isAsked = item.gatewayConfigId === gatewayConfigId
+          && item.agentId === agentId && item.sessionKey === sessionKey;
+        const { layout, messages } = isAsked
+          ? await readGenerationMessages(item.storageKey) : { layout: undefined, messages: [] };
+        const kept = messages.filter((message) => !message.sendUncertain
+          || (message.idempotencyKey ?? message.id) !== nonce);
+        if (kept.length === messages.length) {
+          next.push(item);
+        } else if (kept.length === 0) {
+          await removeGenerationStorage(item.storageKey);
+        } else {
+          await writeGenerationMessages(item.storageKey, kept, layout);
+          next.push(buildMetaFromMessages(item, kept));
+        }
+      }
+      await writeIndex(next);
+    });
+  },
+
+  /**
    * Delete every cached generation owned by one connection while preserving
    * other connections. Scanning storage also removes orphaned revision chunks
    * that are no longer reachable from the cache index.

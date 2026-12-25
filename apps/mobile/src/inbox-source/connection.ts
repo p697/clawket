@@ -7,10 +7,11 @@ import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-conten
 import { sessionKeysMatch } from '../utils/session-key';
 import type { InUse } from './conversation';
 import { hasAssistants } from './ids';
+import type { Activity } from './live';
 
 export type SourceCoordinator = Pick<
   ConnectionCoordinator,
-  'fingerprintOf' | 'generationOf' | 'getAdapter' | 'getSnapshot' | 'observe' | 'readerOf' | 'standingOf'
+  'fingerprintOf' | 'generationOf' | 'getAdapter' | 'getSnapshot' | 'markPromptSucceeded' | 'observe' | 'readerOf' | 'standingOf'
 >;
 
 /** As many conversations as OpenClaw and Hermes are asked for. No other backend stops earlier. */
@@ -87,11 +88,11 @@ export class SavedConnection {
     return adapter?.state === 'ready' && generation !== null ? { adapter, generation } : null;
   }
 
-  /** The conversations with a run, as events told it. */
-  get running(): string[] {
+  /** The runs, as events told them. */
+  get running(): Activity[] {
     return (this.snapshot().runActivities ?? [])
       .filter(({ connectionId }) => connectionId === this.id)
-      .map(({ sessionKey }) => this.rowKey(sessionKey));
+      .map(({ runId, sessionKey }) => ({ runId, session: this.rowKey(sessionKey) }));
   }
 
   /** The conversation that shows what a backend tells under `key`. */

@@ -118,6 +118,6 @@ The contract is `docs/4.0/unified-architecture.md`, sections 7, 8 and 21. These 
 - After a restart what waited is held, and what was under way is unsure. Neither is sent without the user.
 - A message the disk shows as waiting does not leave while its dispatch cannot be recorded: the next start would offer it again. One the disk never saw may leave.
 - A file of a newer version or one that cannot be read is left as it is; that run stays in memory.
-- An adapter may throw from `prompt` instead of rejecting, and does so only before it writes anything. Withdraw the record then: one left as `started` would refuse every later Send now.
+- An adapter may throw from `prompt` instead of rejecting, and does so only before it writes anything. Withdraw the record then, and release the run claimed for the message: a record left as `started` refuses every later Send now, and a claimed run blocks it until the pending-run timeout.
 - The Thread still shows a refused message beside its bubble and the ledger keeps it as unsure, because this interface has no way to send it again under the same nonce. Section 7 names this exception; a 4.0 source holds such a message with its reason.
 - Removing a connection or deleting a conversation removes all of it, attachment copies included. A refusal that arrives after its connection was removed writes nothing.

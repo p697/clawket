@@ -1,8 +1,10 @@
-import type { Queued, Turn, Unsure } from '@clawket/inbox';
+import { isImageAttachmentMimeType } from '@clawket/agent-protocol';
+import type { Img, Queued, Turn, Unsure } from '@clawket/inbox';
 
 import { getMessageQueueStore, messageQueueScopeKey } from '../chat/messageQueue';
 import { knowsSend, unsureSends } from '../chat/send-ledger';
-import type { UiMessage } from '../types/chat';
+import type { PendingImage, UiMessage } from '../types/chat';
+import { isWaiting } from './queue';
 
 const MOST_UNSURE = 20;
 
@@ -21,20 +23,44 @@ export function lastTwo(turns: readonly Turn[]): Turn[] {
   return shown;
 }
 
+const filesOf = (images: readonly PendingImage[]): { files?: Img[] } => (!images.length ? {} : {
+  files: images.map(({ fileName, height, mimeType, width }) => ({
+    ...(fileName ? { name: fileName } : {}),
+    image: isImageAttachmentMimeType(mimeType),
+    ...(width && height ? { w: width, h: height } : {}),
+  })),
+});
+
 /**
  * What the user sent that is not in the history: the native Thread keeps both lists, and they are the same here.
  * `saved`: what may never have arrived as the saved copy has it. The ledger knows better, but not of old sends.
  */
-export function waitingIn(connectionId: string, session: string, saved: readonly UiMessage[]): { queued: Queued[]; unsure: Unsure[] } {
+export function waitingIn(
+  connectionId: string,
+  session: string,
+  saved: readonly UiMessage[],
+  isReceived: (nonce: string) => boolean,
+): { queued: Queued[]; unsure: Unsure[] } {
   const scope = messageQueueScopeKey(connectionId, session);
-  const { held, items, sendingId } = getMessageQueueStore().read(scope);
+  const queue = getMessageQueueStore().read(scope);
   const old = saved
     .map(({ id, idempotencyKey, text, timestampMs }): Unsure => ({ nonce: idempotencyKey ?? id, text, at: timestampMs ?? 0 }))
-    .filter(({ nonce }) => !knowsSend(scope, nonce) && !items.some((item) => item.nonce === nonce));
-  const known = unsureSends(scope).map(({ createdAt, id, nonce, text }): Unsure => ({ nonce: nonce ?? id, text, at: createdAt }));
+    .filter(({ nonce }) => !knowsSend(scope, nonce) && !queue.items.some((item) => item.nonce === nonce));
+  const known = unsureSends(scope).map(({ createdAt, id, images, nonce = id, text }): Unsure => (
+    { nonce, text, at: createdAt, ...filesOf(images), ...(isReceived(nonce) ? { received: true } : {}) }));
   return {
-    queued: items.map(({ createdAt, id, nonce, text }) => (
-      { nonce: nonce ?? id, text, at: createdAt, state: id === sendingId ? 'sending' : held ? 'held' : 'waiting' })),
+    queued: queue.items.map((item): Queued => {
+      const { createdAt, held, id, images, nonce, replaces, text } = item;
+      return {
+        nonce: nonce ?? id,
+        text,
+        at: createdAt,
+        ...filesOf(images),
+        state: id === queue.sendingId ? 'sending' : isWaiting(queue, item) ? 'waiting' : 'held',
+        ...(held && held !== true ? { held } : {}),
+        ...(replaces ? { replaces: [...replaces] } : {}),
+      };
+    }),
     unsure: [...old, ...known].sort((a, b) => a.at - b.at).slice(-MOST_UNSURE),
   };
 }

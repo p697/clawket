@@ -207,6 +207,7 @@
   "error.signInOnComputer": "컴퓨터에서 {{agent}}에 다시 로그인하세요",
   "error.settingsUnread": "이 대화의 설정을 읽지 못했어요. 지금은 {{app}}에서 답장하세요",
   "error.folderAccess": "컴퓨터가 이 폴더의 접근 허용을 묻고 있어요. 컴퓨터에서 허용하세요",
+  "error.nodeOld": "이 오래된 대화에는 최신 Node.js가 필요합니다. 컴퓨터에서 Node.js를 22.15 이상으로 업데이트하고 Clawket을 다시 시작한 다음 다시 보내 주세요",
   "error.notOpen": "{{app}}가 실행 중이 아니에요. 컴퓨터에서 연 뒤 다시 시도하세요",
   "error.notCaught": "{{agent}}가 받지 못했어요. 다시 보내거나 {{app}}에서 답장하세요",
   "error.tooFast": "시도가 너무 잦아요. 1분만 기다리세요",

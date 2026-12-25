@@ -1,3 +1,4 @@
+import type { Say } from '@clawket/inbox';
 import type { PendingImage, UiMessage } from '../types/chat';
 import type { ConversationClaim } from './conversation-owner';
 import { getSendFiles, resetSendFiles, SendFiles } from './send-files';
@@ -23,6 +24,14 @@ export type QueuedMessage = Readonly<{
   text: string;
   images: ReadonlyArray<PendingImage>;
   createdAt: number;
+  skill?: string;
+  /**
+   * Held by itself, and why, whatever `MessageQueueState.held` says. Only a 4.0
+   * source does this; the Thread pauses and resumes its whole queue.
+   */
+  held?: Say | true;
+  /** Nonces of the guidance the Agent gave back unread as this text. */
+  replaces?: ReadonlyArray<string>;
 }>;
 
 export type MessageQueueState = Readonly<{
@@ -67,7 +76,7 @@ export function enqueueMessage(state: MessageQueueState, item: QueuedMessage): M
     return state;
   }
   // Composing again is the user's answer to a paused queue: resume delivery.
-  return { items: [...state.items, item], held: false, sendingId: state.sendingId };
+  return { items: [...state.items.map(freed), item], held: false, sendingId: state.sendingId };
 }
 
 export function removeQueuedMessage(state: MessageQueueState, id: string): MessageQueueState {
@@ -94,7 +103,13 @@ export function promoteQueuedMessage(state: MessageQueueState, id: string): Mess
   const target = state.items.find((item) => item.id === id);
   if (!target) return state;
   const rest = state.items.filter((item) => item.id !== id);
-  return { items: [target, ...rest], held: false, sendingId: state.sendingId };
+  return { items: [target, ...rest].map(freed), held: false, sendingId: state.sendingId };
+}
+
+function freed(item: QueuedMessage): QueuedMessage {
+  if (!item.held) return item;
+  const { held: _, ...free } = item;
+  return free;
 }
 
 export function holdMessageQueue(state: MessageQueueState): MessageQueueState {
@@ -113,14 +128,14 @@ export function markQueuedMessageSending(
 
 export function nextDeliverableMessage(state: MessageQueueState): QueuedMessage | null {
   if (state.held || state.sendingId !== null) return null;
-  return state.items[0] ?? null;
+  return state.items.find((item) => !item.held) ?? null;
 }
 
 export type QueuedDelivery = NonNullable<UiMessage['delivery']>;
 
 export function queuedMessageDelivery(state: MessageQueueState, id: string): QueuedDelivery {
   if (state.sendingId === id) return 'sending';
-  return state.held ? 'held' : 'queued';
+  return state.held || state.items.some((item) => item.id === id && item.held) ? 'held' : 'queued';
 }
 
 type Listener = () => void;
