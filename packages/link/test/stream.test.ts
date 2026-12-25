@@ -146,6 +146,41 @@ test('a computer says nothing and trusts nothing before the first frame opens', 
   expect(other.computer.ends).toEqual(['bad_frame']);
 });
 
+test('a device drops what was sent on the channel before, and speaks first', async () => {
+  const before = await streams();
+  before.computer.stream.send({ t: 'old' });
+  const { device, computer } = await streams({ confirmed: false });
+  device.stream.send({ t: 'open' });
+  expect(computer.stream.confirm(device.frames[0]!)).toBe('yes');
+  computer.stream.send({ t: 'hello' });
+  expect(device.stream.confirm(before.computer.frames[0]!)).toBe('no');
+  expect(device.stream.confirm(computer.frames[0]!)).toBe('yes');
+  await device.stream.delivered();
+  expect([names(device), device.ends]).toEqual([['hello'], []]);
+});
+
+test('a last message goes out at once, in place of everything that waits', async () => {
+  const { device, computer } = await streams();
+  vi.useFakeTimers();
+  computer.pipe.waiting = () => (computer.frames.length < 1 ? 0 : 1e9);
+  computer.stream.send({ t: 'long' }, zeros(200_000));
+  computer.stream.send({ t: 'next' });
+  expect(computer.frames).toHaveLength(1);
+  computer.stream.last({ t: 'removed' });
+  computer.pipe.waiting = () => 0;
+  vi.advanceTimersByTime(1000);
+  vi.useRealTimers();
+  expect([computer.frames.length, computer.stream.ended, computer.ends]).toEqual([2, true, []]);
+  for (const one of computer.frames) device.stream.take(one);
+  await settle();
+  expect(names(device)).toEqual(['removed']);
+
+  // Before the device has proved that it is there it hears nothing at all.
+  const early = await streams({ confirmed: false });
+  early.computer.stream.last({ t: 'removed' });
+  expect([early.computer.frames.length, early.computer.stream.ended]).toEqual([0, true]);
+});
+
 test('a first frame that opens and breaks a rule does not pass for a channel to change to', async () => {
   const first: Record<string, [last: number, piece: Uint8Array, why: string]> = {
     'over the limit of an unrecognised device': [1, packMessage({ t: 'open' }, zeros(STRANGER.bytes)), 'limited'],

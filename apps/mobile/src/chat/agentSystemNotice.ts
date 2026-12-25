@@ -1,14 +1,3 @@
-// OpenClaw transcript boundaries, normalized by `mapGatewayHistoryMessage`.
-const TRANSCRIPT_BOUNDARY_NOTICES: ReadonlySet<string> = new Set(['Session reset', 'Context compacted']);
-
-/**
- * A transcript boundary is part of the conversation: unlike other system
- * notices it is cached with the messages, so it paints with them on entry.
- */
-export function isTranscriptBoundaryNotice(message: Readonly<{ role: string; text: string }>): boolean {
-  return message.role === 'system' && TRANSCRIPT_BOUNDARY_NOTICES.has(message.text);
-}
-
 // Bridge 3.1.24 sends a session-scoped server error before the failed terminal.
 const DEEPSEEK_REPLY_FAILURES = new Map([
   ['DeepSeek Harness has no usable sign-in on the computer. Sign in or add an API key in the DeepSeek Harness app, then send again.',

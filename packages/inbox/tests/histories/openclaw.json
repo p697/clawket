@@ -1,0 +1,184 @@
+{
+  "about": "A Gateway page: a reset, a call and its result as two messages, a sub-agent, a delivered file, a heartbeat, a restart and a group.",
+  "messages": [
+    {
+      "id": "oc-reset",
+      "role": "system",
+      "text": "Session reset",
+      "timestampMs": 1793581200000
+    },
+    {
+      "id": "oc-ask",
+      "role": "user",
+      "text": "System: [2026-11-02 09:00:04 GMT+8] Model switched to example/large.\n\n[Mon 2026-11-02 09:00 GMT+8] Plan the opening day of the café",
+      "idempotencyKey": "1793581204000_aaaaaa",
+      "timestampMs": 1793581204000
+    },
+    {
+      "id": "oc-look",
+      "role": "assistant",
+      "text": "Let me look at the weather and the street fair first.",
+      "timestampMs": 1793581207000
+    },
+    {
+      "id": "oc-look:call:1",
+      "role": "assistant",
+      "text": "",
+      "tool": {
+        "name": "web_fetch",
+        "status": "running",
+        "callId": "call-weather",
+        "input": {
+          "url": "https://weather.example.com/today"
+        }
+      },
+      "timestampMs": 1793581207000
+    },
+    {
+      "id": "oc-weather",
+      "role": "tool",
+      "text": "Sunny, 18 degrees",
+      "tool": {
+        "name": "web_fetch",
+        "status": "success",
+        "callId": "call-weather"
+      },
+      "timestampMs": 1793581210000
+    },
+    {
+      "id": "oc-spawn:call:0",
+      "role": "assistant",
+      "text": "",
+      "tool": {
+        "name": "sessions_spawn",
+        "status": "running",
+        "callId": "call-spawn",
+        "input": {
+          "task": "Find three bakeries nearby",
+          "label": "bakeries"
+        }
+      },
+      "timestampMs": 1793581211000
+    },
+    {
+      "id": "oc-spawned",
+      "role": "tool",
+      "text": "{\"status\":\"accepted\",\"childSessionKey\":\"agent:main:subagent:7f3a\",\"runId\":\"run-7f3a\"}",
+      "tool": {
+        "name": "sessions_spawn",
+        "status": "success",
+        "callId": "call-spawn"
+      },
+      "timestampMs": 1793581212000
+    },
+    {
+      "id": "oc-plan",
+      "role": "assistant",
+      "text": "Open at eight, with tables outside.\n\nMEDIA:./opening-plan.pdf",
+      "timestampMs": 1793581240000
+    },
+    {
+      "id": "oc-mirror",
+      "role": "assistant",
+      "text": "Open at eight, with tables outside.",
+      "provider": "openclaw",
+      "model": "delivery-mirror",
+      "timestampMs": 1793581241000
+    },
+    {
+      "id": "oc-beat",
+      "role": "assistant",
+      "text": "Checking the bookings.",
+      "heartbeat": true,
+      "timestampMs": 1793583000000
+    },
+    {
+      "id": "oc-beat:call:1",
+      "role": "assistant",
+      "text": "",
+      "tool": {
+        "name": "read",
+        "status": "running",
+        "callId": "call-book",
+        "input": {
+          "path": "bookings.md"
+        }
+      },
+      "timestampMs": 1793583001000
+    },
+    {
+      "id": "oc-beat-book",
+      "role": "tool",
+      "text": "Two tables",
+      "tool": {
+        "name": "read",
+        "status": "success",
+        "callId": "call-book"
+      },
+      "timestampMs": 1793583002000
+    },
+    {
+      "id": "oc-beat-say",
+      "role": "assistant",
+      "text": "A table for six was booked for noon.",
+      "timestampMs": 1793583005000
+    },
+    {
+      "id": "oc-group",
+      "role": "user",
+      "text": "Can we bring a dog?",
+      "attribution": {
+        "channel": "slack",
+        "sender": {
+          "id": "U1",
+          "name": "Mina"
+        }
+      },
+      "timestampMs": 1793583200000
+    },
+    {
+      "id": "oc-group-call:call:0",
+      "role": "assistant",
+      "text": "",
+      "tool": {
+        "name": "exec",
+        "status": "running",
+        "callId": "call-rules",
+        "input": {
+          "command": "cat rules.md"
+        }
+      },
+      "timestampMs": 1793583202000
+    },
+    {
+      "id": "oc-restart",
+      "role": "user",
+      "text": "[System] Your previous turn was interrupted by a gateway restart. Continue from where you left off.",
+      "timestampMs": 1793583230000
+    },
+    {
+      "id": "oc-dog",
+      "role": "assistant",
+      "text": "Yes, dogs are welcome outside.",
+      "timestampMs": 1793583236000
+    },
+    {
+      "id": "oc-quiet-ask",
+      "role": "user",
+      "text": "Thanks!",
+      "attribution": {
+        "channel": "slack",
+        "sender": {
+          "id": "U1"
+        }
+      },
+      "timestampMs": 1793583300000
+    },
+    {
+      "id": "oc-quiet",
+      "role": "assistant",
+      "text": "NO_REPLY",
+      "timestampMs": 1793583301000
+    }
+  ]
+}

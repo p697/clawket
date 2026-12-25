@@ -1,18 +1,39 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { AgentAdapter } from '@clawket/agent-protocol';
 import type { UiMessage } from '../types/chat';
+import { buildUserUiMessage } from './chatControllerUtils';
+import { EMPTY_MESSAGE_QUEUE, getMessageQueueStore, messageQueueScopeKey } from './messageQueue';
+import { clearSends, settleSend, unsureSends } from './send-ledger';
 
 // Failed acknowledgements are not proof that a backend rejected the message.
 // Keep the original bubble across navigation, but never enqueue an automatic retry.
 const empty: readonly UiMessage[] = Object.freeze([]);
 const noReceipts: ReadonlyMap<string, string> = new Map();
 const scopes = new Map<string, readonly UiMessage[]>();
+const restored = new Set<string>();
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
+/** What the ledger kept across a restart joins this run's failures at the first read. */
+function read(scope: string): readonly UiMessage[] {
+  if (!restored.has(scope)) {
+    restored.add(scope);
+    const known = new Set((scopes.get(scope) ?? empty).map(message => message.idempotencyKey));
+    const kept = unsureSends(scope).filter(message => !known.has(message.nonce));
+    if (kept.length) {
+      scopes.set(scope, [...kept.map(({ id, nonce, text, images, createdAt }): UiMessage => ({
+        ...buildUserUiMessage({ id, text, images, idempotencyKey: nonce, timestampMs: createdAt }),
+        renderKey: id, sendUncertain: true,
+      })), ...scopes.get(scope) ?? empty]);
+    }
+  }
+  return scopes.get(scope) ?? empty;
+}
+
 export function rememberUncertainSend(scope: string | null, message: UiMessage): void {
   if (!scope) return;
-  const previous = scopes.get(scope) ?? empty;
+  const previous = read(scope);
+  if (message.idempotencyKey) settleSend(scope, message.idempotencyKey, 'unsure');
   scopes.set(scope, [...previous.filter((item) => item.id !== message.id), { ...message, sendUncertain: true }]);
   listeners.forEach((listener) => listener());
 }
@@ -48,10 +69,21 @@ export async function reconcilePromptReceipts(
 }
 
 export function clearUncertainSends(connectionId: string): void {
-  for (const scope of scopes.keys()) {
-    if (scope.startsWith(`${connectionId}\u0000`)) scopes.delete(scope);
+  clearSends(connectionId);
+  for (const known of [scopes, restored]) {
+    for (const scope of [...known.keys()]) {
+      if (scope.startsWith(`${connectionId}\u0000`)) known.delete(scope);
+    }
   }
   listeners.forEach((listener) => listener());
+}
+
+/** The conversation was deleted: nothing of it is left to send, and its text must not stay on the phone. */
+export function forgetConversationSends(connectionId: string, sessionKey: string): void {
+  const scope = messageQueueScopeKey(connectionId, sessionKey);
+  getMessageQueueStore().update(scope, () => EMPTY_MESSAGE_QUEUE);
+  clearSends(connectionId, sessionKey);
+  if (scopes.delete(scope)) listeners.forEach((listener) => listener());
 }
 
 export function hasBackendEcho(history: readonly UiMessage[], message: UiMessage): boolean {
@@ -62,7 +94,7 @@ export function hasBackendEcho(history: readonly UiMessage[], message: UiMessage
 }
 
 export function useUncertainSends(scope: string | null, history: readonly UiMessage[] = empty): readonly UiMessage[] {
-  const messages = useSyncExternalStore(subscribe, () => scope ? scopes.get(scope) ?? empty : empty);
+  const messages = useSyncExternalStore(subscribe, () => scope ? read(scope) : empty);
   const cached = useMemo(() => {
     if (!scope) return empty;
     const remembered = new Set(messages.flatMap(message => message.idempotencyKey ? [message.idempotencyKey] : []));
@@ -92,6 +124,9 @@ export function useUncertainSends(scope: string | null, history: readonly UiMess
     if (!scope || !messages.length) return;
     const remaining = messages.filter((message) => !hasBackendEcho(history, message));
     if (remaining.length === messages.length) return;
+    for (const message of messages) {
+      if (message.idempotencyKey && !remaining.includes(message)) settleSend(scope, message.idempotencyKey, 'sent');
+    }
     if (remaining.length) scopes.set(scope, remaining);
     else scopes.delete(scope);
     listeners.forEach((listener) => listener());

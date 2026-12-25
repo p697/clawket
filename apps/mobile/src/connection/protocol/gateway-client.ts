@@ -45,7 +45,7 @@ import {
   normalizeWsUrl,
 } from '../../services/gateway-auth';
 import { StorageService } from '../../services/storage';
-import { sanitizeSilentPreviewText } from '../../utils/chat-message';
+import { sanitizeSilentPreviewText } from '@clawket/inbox';
 import {
   getRuntimeClientId,
   getRuntimeDeviceFamily,

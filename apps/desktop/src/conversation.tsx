@@ -70,7 +70,7 @@ import {
   pendingTimeline,
   withoutDirectiveRows,
 } from './transcript';
-import { sanitizeDisplayText } from '../../mobile/src/utils/message-display';
+import { sanitizeDisplayText } from '@clawket/inbox';
 import {
   Drafts, blank, changedSource, editDraft, outgoingText, scopedDraft, unresolved, type Draft, type DraftEdit,
 } from './outbox';

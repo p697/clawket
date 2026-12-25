@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Search } from 'lucide-react';
 import { Prose, Highlight } from './elements';
 import { shortDay, shortTime } from './inbox';
-import { formatSearchSnippet, sanitizeDisplayText } from '../../mobile/src/utils/message-display';
+import { formatSearchSnippet, sanitizeDisplayText } from '@clawket/inbox';
 import { api, Failure } from './client';
 import type { HistoryMatches, HistoryMessage } from './model';
 

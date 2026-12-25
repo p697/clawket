@@ -1,0 +1,37 @@
+{
+  "about": "A conversation without tools: a document, then a picture.",
+  "messages": [
+    {
+      "id": "lm-ask",
+      "role": "user",
+      "text": "Sum this up\n\n<clawket-document-context>\n[{\"name\":\"lease.txt\",\"text\":\"The lease runs for five years.\"}]\n</clawket-document-context>",
+      "timestampMs": 1793581200000
+    },
+    {
+      "id": "lm-answer",
+      "role": "assistant",
+      "text": "A lease of five years.",
+      "model": "example-8b",
+      "timestampMs": 1793581203000
+    },
+    {
+      "id": "lm-photo",
+      "role": "user",
+      "text": "",
+      "attachments": [
+        {
+          "type": "image",
+          "mimeType": "image/jpeg",
+          "name": "door.jpg"
+        }
+      ],
+      "timestampMs": 1793581220000
+    },
+    {
+      "id": "lm-photo-answer",
+      "role": "assistant",
+      "text": "A green door.",
+      "timestampMs": 1793581226000
+    }
+  ]
+}

@@ -1,12 +1,13 @@
 import React from 'react';
 import { Image, StyleSheet } from 'react-native';
 import { Orbit } from 'lucide-react-native';
+import type { ModelName } from '@clawket/inbox';
 import { useAppTheme } from '../../theme';
 import { IconSize } from '../../theme/tokens';
-import { resolveModelIconSource, type ModelIconInput } from './model-icons';
+import { resolveModelIconSource } from './model-icons';
 
 /** Bundled artwork retains its original backing and colors in either theme. */
-export function ModelIcon({ testID, compact = false, ...model }: ModelIconInput & { testID?: string; compact?: boolean }) {
+export function ModelIcon({ testID, compact = false, ...model }: ModelName & { testID?: string; compact?: boolean }) {
   const { theme } = useAppTheme();
   const source = resolveModelIconSource(model);
   return source ? <Image testID={testID} accessible={false} source={source} resizeMode="contain" style={compact ? styles.compact : styles.icon} />

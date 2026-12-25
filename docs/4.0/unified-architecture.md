@@ -100,7 +100,7 @@ export interface Img {
 }
 export interface Pr { id: string; title: string; url: string; state: 'open' | 'draft' | 'failed' | 'merged' | 'closed' }
 export interface Step { title: Text; detail?: string; kind: TurnKind; failed?: true; running?: true; ms?: number; child?: string }
-export type WorkEntry = { say: string } | { steps: Step[] };                      // say: the Agent's own words
+export type WorkEntry = { say: string } /* the Agent's own words */ | { event: SystemEvent } /* the page words it */ | { steps: Step[] };
 export interface Receipt {
   ms?: number; did: { kind: TurnKind; n: number }[] /* two at most */; more?: true /* of more than two kinds only the first is named, beside the total; never when edits lead: then two are named and the rest is left out */;
   steps: number; failed: number;
@@ -145,7 +145,7 @@ export interface Conv {
 export interface Quota { id: string; label: Text; left: number; resets?: number; only?: true /* one model */; asOf?: number /* seen in a reply at that time, not read now */ }
 export interface Member { id: string; name: string; icon?: string }
 export interface Seat {
-  id: AgentId; name: string /* product name, never translated */; note: Text; tip?: Text;
+  id: AgentId; name: Text /* product name, never translated; a phrase for `local-model`, which is no product */; note: Text; tip?: Text;
   state: 'connecting' | 'ready' | 'signed-out' | 'offline' | 'absent' | 'outdated' | 'denied' | 'failed';
   members?: Member[];                                                             // its assistants
   place: 'project' | 'person' | 'none'; folders?: Text;                           // where a new conversation goes; why not any folder
@@ -187,7 +187,7 @@ export interface Host {
 - `mine`: `put` is absent, `state` is `ask`, `allow` or `stuck`, and `at > Host.since`. A live ask counts whatever its time. A job, group or channel row counts only with a live ask. `put` ends when `at` moves or the user sends.
 - Grouping uses `place`, `main`, `job` and `via`, never a displayed name. Actions come from `may`, never from the Agent's name. A source always lists its `main` rows, even before the first message.
 - The home page shows `main` rows first and opens on All when every ready seat of every source is `openclaw`, `hermes` or `local-model`.
-- Turns come from the shared `turn-model`. Rows copy `startsTurn`; the text rule for woken turns applies only to a history in which no message carries `startsTurn`. The page words a `Receipt`; a source never does.
+- Turns come from the shared `turn-model`. Rows copy `startsTurn`; the text rule for woken turns applies only to a history in which no message carries `startsTurn`. The page words a `Receipt`; a source never does. A heartbeat is no turn of work: the row that begins one is a hidden prompt or carries `heartbeat`, and only what it had to say is shown, as a message of its own. It ends at a prompt, at one of OpenClaw's own `[System]` prompts, and at a row with `heartbeat: false`, which begins work whose prompt the Gateway left out.
 - While a source is not up its rows are drawn plain and show `asOf`. They keep their state and group for 20 s, at a start until the first `hello` within that time; after that `mine` is false. The badge is never lowered from kept data.
 - A pairing request is never an `Ask`. It is a `tip` with a count on that Agent's seat, opens the connection's native page (`openclaw-direct` for a direct connection), and counts as needing the user for notifications.
 
@@ -379,7 +379,7 @@ export interface Fate { state: 'unknown' | 'queued' | 'started' | 'done' | 'clos
 | `closed` | By `unqueue` and `forget` | `error.handled` |
 
 - The engine keeps them in one store, `receipts.json`, by device id and nonce, 24 hours, at most 2000 per device. A direct command refused before dispatch leaves none. A queued message leaves the queue only when its receipt is `done` or `closed`. `release` of a `started` one is refused with `error.uncertain`.
-- On the phone, `src/chat/send-ledger.ts` keeps the same states per connection. Proven not sent there means: a failure before dispatch, `LocalSendRejectedError`, `recoveryAction: 'confirm_permissions'`, a queue receipt of `rejected`, or an exact sentence of `agent-protocol/src/send-refusal.ts`. That list gains the ones `chat.steer` and `chat.abort` throw before they reach the Agent ("Task is no longer running" is `error.justFinished`; "Guide it there", "Stop it there"; the two Hermes steering checks).
+- On the phone, `src/chat/send-ledger.ts` keeps the same states per connection. Proven not sent there means: a failure before dispatch, `LocalSendRejectedError`, `recoveryAction: 'confirm_permissions'`, a queue receipt of `rejected`, or an exact sentence of `agent-protocol/src/send-refusal.ts`. That list gains the ones `chat.steer` and `chat.abort` throw before they reach the Agent ("Task is no longer running" is `error.justFinished`; "Guide it there", "Stop it there"; the two Hermes steering checks). One exception: when the native Thread receives such a sentence it shows it beside the bubble and settles the record as `unsure`, because that page cannot send the message again under its nonce. After a restart it therefore reads "may not have arrived", which claims less than is known but never more. A 4.0 source does not do this: it puts the message back as `held` with the reason.
 - After a lost connection the page repeats a pending command once with the same nonce, only within the same page run and 10 minutes of its `at`. After each `hello` it asks `fate` about every other pending echo, those restored by `boot` included, and never repeats them: `unknown` becomes `unsure`.
 - The page words `unsure` as "may not have arrived", with Send again and Edit. Both first `forget` the old nonce, then use a new one. Nothing is resent by itself or through another source.
 
@@ -420,8 +420,8 @@ export type Up = { v: 1; run: string; ask?: string } & (ToHost | AskHost);      
 export type Down = { v: 1; run: string } & FromHost;                              // run: random per page load
 export type AskCode = 'cancelled' | 'denied' | 'unsupported' | 'busy' | 'refused' /* a source's Refused, in why */ | 'failed' /* outcome unknown */;
 export interface Pic { id: string; name: string; mime: string; size: number; w?: number; h?: number; thumb?: string /* data: URL, 40 KB */ }
-/** pub: the computer's public key. key: this device's public key. No private key is ever here. */
-export interface LinkRef { id: string /* source id */; name: string; pub: string; key: string; room: string; relay: string; near: Near[] }
+/** pub: the computer's public key. key: this device's public key. No private key is ever here. invited: the relay of the invitation, never changed. */
+export interface LinkRef { id: string /* source id */; name: string; pub: string; key: string; room: string; invited: string; relay: string; near: Near[] }
 /** CSS px. keyboard: how much of the page the keyboard covers, 0 when none or when the shell shortened the page. bottom is 0 while a keyboard is up. */
 export interface Insets { top: number; right: number; bottom: number; left: number; keyboard: number }
 export interface HostState {
@@ -532,7 +532,7 @@ export function parseUp(message: string, run: string): Up | { unsupported: strin
 | Links | SecureStore: `clawket.links.v1`, and `clawket.link.v1.<id>` each, unlocked and this device only |
 | Kept data | `Documents/client/`, written then renamed, excluded from backups: 60 rows per source; 80 conversations, 120 KB each, 1.5 MB in all; outbox; ui; pictures. `boot` carries at most 400 KB |
 | Drafts | `composerDraftStorage` for 3.x and links, within 300 ms, so both interfaces show the same draft |
-| Queue, ledger and unsure messages of 3.x sources | `Documents/client/sends/<source>.json`, written before `waiting` is answered; removed with the connection. After a restart what was waiting is `held` and what was `sending` is `unsure` |
+| Queue, ledger and unsure messages of 3.x sources | `Documents/client/sends/<source>.json` with copies of their attachments in `sends/<source>/`, written before `waiting` is answered; removed with the connection. After a restart what was waiting is `held` and what was `sending` is `unsure` |
 | Resets | The fresh-install and device resets clear links, push keys, kept data and `sends`. Clearing the cache keeps links, drafts, outbox and `sends` |
 
 | Page or function today | In 4.0 on the phone |
@@ -666,7 +666,7 @@ One engine per user account, a process of its own. The CLI service and the deskt
 - After a turn the process may stay idle, sending nothing: 2 minutes for a conversation started elsewhere, 30 minutes for one started in Clawket.
 - Not a contact: reading conversation files, the CLI's `sessions/*.json` holder records and the Claude desktop app's session index, all read-only. The list, reading ahead, opening a conversation, `find` and "who holds it" use only these files. Opening the official app by its own link (`official`), on the user's tap, is not one either.
 - Never: starting anything from a timer, start-up, reconnect, list refresh, reading ahead, notification or update; asking for usage; probing models or speeds; warming up a process; writing a prompt, title or summary of our own; retrying an unknown send; naming ourselves as an official client; opening `.credentials.json`, a Keychain item or a token, or passing a login on.
-- The official Agent SDK runs the installed, unmodified CLI. Tools Clawket adds (handing over files, the official browser switch when the user has already connected it) carry Clawket's own names, never the name of an official tool, and exist only inside a conversation the user sent from Clawket.
+- The official Agent SDK runs the installed, unmodified CLI. Tools Clawket adds (handing over files, the official browser switch when the user has already connected it) carry Clawket's own names (`GIFT` in `packages/inbox` for the files), never the name of an official tool, and exist only inside a conversation the user sent from Clawket.
 - **Honest identity.** Every process that may start Claude first removes the markers of a surrounding Claude session (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and the other variables such a session sets for its children; the user's own configuration, such as `CLAUDE_CONFIG_DIR` or a provider choice, stays). It then sets `CLAUDE_AGENT_SDK_CLIENT_APP=clawket/<version>`. It never sets `CLAUDE_CODE_ENTRYPOINT` and never turns off the CLI's telemetry.
 - **Sign-in** is the CLI's own, with a Claude plan or an Anthropic API key. Clawket has no Claude sign-in page and never handles either. The sign-in help says in plain words that Anthropic gives no guarantee for third-party apps on a plan, that an API key is the documented way, and in which regions Claude may be used. No text of ours says that this is approved or that an account cannot be suspended.
 - **One person.** An invitation with `write` is for the owner's own devices, and the page that makes it says so. For anyone else the page offers a view-only one.
@@ -716,17 +716,30 @@ export interface Channel {
   request(name: string, params: unknown): Promise<Reply>;                         // never rejects, never repeats
   view(key?: string): void; front(on: boolean): void; on(event: (e: ChannelEvent) => void): () => void;
 }
+// packages/link/src/client.ts, for the page. createChannel(options) returns it
+export interface DeviceChannel extends Channel { learn(reach: unknown): Reach | undefined }   // Host.reach in, what to save out
+// packages/link/src/lines.ts and visit.ts, for the engine. new Lines({self, room, desk, pack?})
+export interface Lines { open(door: Door): Line; remove(key: string): void; close(): void }   // Line: frame(bytes), close()
+export interface Desk {                                                          // called only for a device that is there now
+  standing(key: string): 'device' | 'removed' | 'unknown'; claim(key: string, claim: Claim): Promise<boolean>;
+  join(peer: Peer): void; leave(peer: Peer): void; view(peer: Peer, key?: string): void; front(peer: Peer, on: boolean): void;
+  request(peer: Peer, name: string, params: unknown): Promise<Answer>;
+}
 ```
 
 - `Noise_IK_25519_ChaChaPoly_SHA256`, prologue `utf8('clawket-link/1|' + room)`. The version byte, the `/v1/` path and the prologue change together. A side keeps answering the previous version as long as `tests/compat` lists a released client that speaks it.
 - Frames, at most 65536 bytes: hello `0x01 | u8 version | message 1` with an empty payload; answer `0x02 | message 2`, payload `{v, min, max, caps[]}`; data `0x03 | seal(u8 last | u32be id | up to 60000 bytes)`. The nonce is the counter of that direction. A piece that is not the last carries at least one byte. Any failure closes the channel.
-- Between device and computer, outside encryption only `{"t":"here"}`, `{"t":"away"}`, `{"t":"again"}` and `{"t":"version","min","max"}`. They are hints. If the encrypted `max` shows a newer common version, the device reconnects with it.
-- Message: `u32be headLength | JSON head (16 KB) | body`. Request `{q: n, c: Command, z?: 1}` and JSON parameters. Success `{a: n, ok: 1, z?, m?, n?, s?}` and JSON or bytes. `m`, `n` and `s` are the bytes' MIME type, name and full size. Failure `{a: n, ok: 0}` and `{code: WireCode, error: Say}`. Reading bytes is `{q: n, c: 'bytes'}` with `{ref, at?, n?, small?}`; it is no command, but passes the same scope check. Event `{t}` and JSON. Also `open {v, caps, app, lang}` first, `view {key?}`, `front {on}`, `ping`/`pong {n}`, `claim`, `stranger`, `removed`. `z: 1` is gzip. An unknown `code` reads as `failed`.
+- Between device and computer, outside encryption only `{"t":"here"}`, `{"t":"away"}`, `{"t":"again"}` and `{"t":"version","min","max"}`. They are hints: the worst a false one does is end a channel, which whoever can send it can do anyway. `here` asks for a hello; the Worker says it in a room, `Lines` on the local network. If the encrypted `max` shows a newer common version, the device reconnects with it.
+- Message: `u32be headLength | JSON head (16 KB) | body`. Request `{q: n, c: Command, z?: 1}` and JSON parameters. Success `{a: n, ok: 1, z?, m?, n?, s?}` and JSON or bytes. `m`, `n` and `s` are the bytes' MIME type, name and full size. Failure `{a: n, ok: 0}` and `{code: WireCode, error: Say}`. Reading bytes is `{q: n, c: 'bytes'}` with `{ref, at?, n?, small?}`; it is no command, but passes the same scope check. Event `{t}` and JSON. Also `open {v, caps, app, lang, id, n}` first, `use`, `view {key?}`, `front {on}`, `ping`/`pong {n}`, `claim {code, name, kind}` answered with `claim {ok}`, `stranger`, `removed`. `z: 1` is gzip. An unknown `code` reads as `failed`.
 - Order: messages take turns frame by frame. One that needs more than one frame can be passed by any later message, and so can an event that waits behind such an event. All others arrive in the order they were sent, and events always keep their order among themselves. An answer can therefore arrive after a newer event; [section 5](#5-sources-and-events) says who resolves that.
 - Limits before the device is recognised: 4 KB of data frames in all, 3 hellos, 10 s. The first data frame always counts, also from a stored device. After: 32 MB per message to the engine, 48 MB to the device, 16 partial messages, 64 MB of partials; unpacking stops at four times the wire limit. At most 64 MB wait to be sent, and 64 MB to be handled; more closes the channel. Bytes go in ranges of at most 400000. KB and MB are 1024 and 1024².
-- A new handshake runs beside the live channel and replaces it once its first data frame decrypts and is within the limits. The engine keeps 32 recognised and, separately, 8 unrecognised lines, and computes 4 handshakes at once.
-- The device tries local addresses and room together. The first channel to receive `hello` is used, the other closed. It moves from room to local only with nothing in flight. Reconnects back off 0.5 to 30 s with jitter, and at once on waking or a network change.
-- `removed`, sent encrypted, deletes the link, its push key and its kept content on the device, after the page has offered drafts and unsent text for copying. `stranger` means `down {needs-you}` and keeps everything. A device accepts only private addresses, the official relay of its own build, or the custom relay of its invitation. Private is 10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10 (Tailscale), fc00::/7 and fe80::/10; `isPrivateAddress` in `packages/link` decides.
+- A new handshake runs beside the live channel and replaces it once its first data frame decrypts and is within the limits. The engine keeps 32 recognised and, separately, 8 unrecognised lines, and computes 4 handshakes at once. Over a limit, the device with the most lines, or the way with the most strangers, loses the line that has been quiet longest. Somebody else's handshake never replaces the channel of a recognised device, and a rule broken by a stranger costs only its own line.
+- After `open` a stored device gets `hello`, a removed one `removed`, any other `stranger`; a device with a code sends `claim` right after `open`, on one way only, and waits for its answer. `ok` is true whenever the device is stored by then, so a code whose answer was lost is simply sent again. One device has at most 128 requests under way, over all its lines and until the engine has answered them; one more is `busy`.
+- `id` is random for each channel object of a page, so two tabs differ, and `n` rises with every attempt; ways tried together share it. On the channel it takes, the device sends `use` before any request, and the engine ends the other lines with the same key and `id` whose `n` is not higher. Otherwise a relay could close only the device's socket, keep a request and deliver it a day later. The id is new after the app was ended, so then an old line lasts until its socket ends.
+- Whoever holds a socket ends it when the device is gone: the Worker in a room, the engine on the local network, with TCP keep-alive. The system of a frozen phone still answers that, but its app would not answer a WebSocket ping.
+- The device counts deadlines in seconds in which it was awake. A second that takes over three means that the app was frozen or the clock was set: nothing is counted, what has arrived is read first, and the computer is asked again. In front it pings every 20 s and gives up 8 s after a ping without a sign of life; bytes of a long upload that may still be under way are allowed for. A request ends as `failed` 60 s after its last byte left. The engine reads no clock at all: a device is in front until 45 s after its last ping.
+- The device tries local addresses and room together. The first channel to receive `hello` is used, the other closed. In a room it tries the local addresses again after 10 s and then once a minute, and moves only with nothing in flight. Reconnects back off 0.5 to 30 s with jitter, and at once on waking or a network change, unless the attempt under way began less than a second ago by the clock.
+- `removed`, sent encrypted, deletes the link, its push key and its kept content on the device, after the page has offered drafts and unsent text for copying. `stranger` means `down {needs-you}` and keeps everything. A device accepts only private addresses, the official relay of its own build, or the custom relay of its invitation (`LinkRef.invited`), to which a computer can always return. Private is 10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10 (Tailscale), fc00::/7 and fe80::/10; `isPrivateAddress` in `packages/link` decides.
 
 ### The Worker
 
