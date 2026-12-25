@@ -1,0 +1,126 @@
+{
+  "about": "Several files in one change, a guide inside a running turn, directives, a pull request, a scheduled run and a failure.",
+  "messages": [
+    {
+      "id": "cx-ask",
+      "role": "user",
+      "turnId": "turn-1",
+      "idempotencyKey": "n-1",
+      "text": "# Files mentioned by the user:\n\n## carousel.tsx: /work/cafe/src/carousel.tsx\n\n## My request for Codex:\nReplace the carousel",
+      "timestampMs": 1793581200000
+    },
+    {
+      "id": "cx-plan",
+      "role": "assistant",
+      "turnId": "turn-1",
+      "text": "I will swap it for a grid.",
+      "timestampMs": 1793581204000
+    },
+    {
+      "id": "toolcall_cx-1",
+      "role": "tool",
+      "turnId": "turn-1",
+      "text": "",
+      "tool": {
+        "name": "apply_patch",
+        "status": "success",
+        "callId": "cx-1",
+        "input": {
+          "changes": [
+            {
+              "path": "src/carousel.tsx"
+            },
+            {
+              "path": "src/grid.tsx"
+            }
+          ]
+        },
+        "output": "ok"
+      },
+      "timestampMs": 1793581209000
+    },
+    {
+      "id": "cx-guide",
+      "role": "user",
+      "turnId": "turn-1",
+      "text": "Keep the arrows",
+      "timestampMs": 1793581212000
+    },
+    {
+      "id": "toolcall_cx-2",
+      "role": "tool",
+      "turnId": "turn-1",
+      "text": "",
+      "tool": {
+        "name": "shell",
+        "status": "success",
+        "callId": "cx-2",
+        "input": {
+          "command": "/bin/zsh -lc \"npm test -- grid\""
+        },
+        "output": "ok",
+        "durationMs": 5200
+      },
+      "timestampMs": 1793581220000
+    },
+    {
+      "id": "cx-answer",
+      "role": "assistant",
+      "turnId": "turn-1",
+      "text": "The grid is in and keeps the arrows, see [the change](https://github.com/example/cafe/pull/12) and [the grid](/work/cafe/src/grid.tsx).\n\n::git-commit{cwd=\"/work/cafe\"}",
+      "attachments": [
+        {
+          "type": "file",
+          "mimeType": "text/plain",
+          "name": "carousel.tsx",
+          "artifactId": "file_0a"
+        }
+      ],
+      "timestampMs": 1793581230000
+    },
+    {
+      "id": "cx-job",
+      "role": "user",
+      "turnId": "turn-2",
+      "text": "Check the build every morning",
+      "timestampMs": 1793581300000
+    },
+    {
+      "id": "toolcall_cx-3",
+      "role": "tool",
+      "turnId": "turn-2",
+      "text": "",
+      "tool": {
+        "name": "shell",
+        "status": "success",
+        "callId": "cx-3",
+        "input": {
+          "command": "npm run build"
+        },
+        "output": "ok"
+      },
+      "timestampMs": 1793581303000
+    },
+    {
+      "id": "cx-job-quiet",
+      "role": "assistant",
+      "turnId": "turn-2",
+      "text": "<heartbeat>\n<decision>DONT_NOTIFY</decision>\n</heartbeat>",
+      "timestampMs": 1793581305000
+    },
+    {
+      "id": "cx-ask-3",
+      "role": "user",
+      "turnId": "turn-3",
+      "idempotencyKey": "n-3",
+      "text": "Publish it",
+      "timestampMs": 1793581400000
+    },
+    {
+      "id": "codex-turn-error:turn-3",
+      "role": "system",
+      "text": "Model authentication failed. Sign in again on your computer.",
+      "timestampMs": 1793581402000
+    }
+  ]
+}

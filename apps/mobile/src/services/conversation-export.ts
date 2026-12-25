@@ -1,6 +1,6 @@
 import type { AgentAdapter, ChatMessage } from '@clawket/agent-protocol';
 import { sha256 } from 'js-sha256';
-import { sanitizeUserMessageText } from '../utils/chat-message';
+import { sanitizeUserMessageText } from '@clawket/inbox';
 
 const MAX_MESSAGES = 10_000;
 const MAX_TEXT = 2_000_000;

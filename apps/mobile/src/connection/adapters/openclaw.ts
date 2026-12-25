@@ -1,4 +1,5 @@
-import { reconcileOpenClawArtifactHistory, stripOpenClawMediaDirectives } from './gateway-attachments';
+import { stripOpenClawMediaDirectives } from '@clawket/inbox';
+import { reconcileOpenClawArtifactHistory } from './gateway-attachments';
 import type { GatewayAdapterEvent } from './gateway-session-update';
 import type { AgentAdapter, SessionUpdate, SessionHistory } from '@clawket/agent-protocol';
 import { OpenClawAsks } from './openclaw-asks';
