@@ -127,7 +127,7 @@ function readTranscriptPosition(value: unknown): Readonly<{ source: string; rawS
 export function mapGatewayHistoryMessages(sessionKey: string, values: unknown[]): ChatMessage[] {
   const messages: ChatMessage[] = [];
   const names = new Map<string, string>();
-  placeTranscriptBoundaries(values).forEach(({ value, index }) => {
+  const read = ({ value, index }: PlacedHistoryRow): void => {
     if (!isRecord(value) || !Array.isArray(value.content)
         || (value.role !== 'assistant' && value.role !== 'user')) {
       const mapped = mapGatewayHistoryMessage(sessionKey, value, index);
@@ -169,7 +169,16 @@ export function mapGatewayHistoryMessages(sessionKey: string, values: unknown[])
         if (mapped) messages.push(mapped);
       }
     });
-  });
+  };
+  for (const row of placeTranscriptBoundaries(values)) {
+    const first = messages.length;
+    read(row);
+    // The Gateway leaves the prompt of a heartbeat out and marks the row after it. When the heartbeat left no
+    // row of its own, that is the next prompt.
+    const opening = messages[first];
+    if (opening && opening.role !== 'user' && isRecord(row.value) && isRecord(row.value.__openclaw)
+      && row.value.__openclaw.turnBoundary === true) messages[first] = { ...opening, heartbeat: true };
+  }
   return messages;
 }
 

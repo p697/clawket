@@ -70,6 +70,19 @@ describe('recorded OpenClaw session boundaries', () => {
     expect(mapGatewayHistoryMessages('agent:main:main', [value])[0]?.text).toBe('Reset');
   });
 
+  it('marks the first Agent row of a heartbeat, whose prompt the Gateway leaves out', () => {
+    const boundary = { id: 'beat', turnBoundary: true };
+    const beat = { role: 'assistant', timestamp: 1000, __openclaw: boundary, content: [
+      { type: 'text', text: 'Looking.' }, { type: 'toolCall', id: 'call-1', name: 'read', arguments: {} },
+    ] };
+    const answer = { role: 'assistant', timestamp: 2000, __openclaw: { id: 'said' }, content: [{ type: 'text', text: 'You have mail.' }] };
+    expect(mapGatewayHistoryMessages('agent:main:main', [beat, answer]).map(({ id, heartbeat }) => [id, heartbeat]))
+      .toEqual([['beat', true], ['beat:call:1', undefined], ['said', undefined]]);
+    // After a heartbeat that found nothing, the mark stands on the user's own next message.
+    expect(mapGatewayHistoryMessages('agent:main:main', [{ role: 'user', content: 'Hi', timestamp: 3000, __openclaw: boundary }]))
+      .toEqual([expect.not.objectContaining({ heartbeat: true })]);
+  });
+
   it('replaces a boundary cached with the raw label by the canonical notice', () => {
     const remote = mapGatewayHistoryMessages('agent:main:main', resetHistory);
     const cached = remote.map(message => message.role === 'system' ? { ...message, text: 'Reset' } : message);
