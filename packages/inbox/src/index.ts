@@ -18,6 +18,7 @@ export * from './quota';
 export * from './receipt';
 export * from './replace';
 export * from './route';
+export * from './row';
 export * from './say';
 export * from './source';
 export * from './spoken';

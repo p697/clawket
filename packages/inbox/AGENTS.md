@@ -15,6 +15,7 @@ What every 4.0 client and every source of conversations agrees on. The contract 
 | `look.ts`, `layout.ts` | Appearance, one pane or two |
 | `host.ts` | What page and shell say to each other, and the parser of what the page says |
 | `replace.ts` | When a link stands in for a 3.x connection |
+| `row.ts` | How a row of the inbox stands: its state, whether it is the user's turn, and whether it is unread. Every source uses it |
 | `route.ts`, `route-cases.ts` | Where a message goes: `routeOf` over what a source knows, and the cases every source's own test runs. Tests import the cases from `@clawket/inbox/route-cases`; the index leaves them out |
 
 What an Agent wrote is read here, for 4.0 only except where noted. Both folders are entries of their own (`@clawket/inbox/markdown`, `@clawket/inbox/judge`), because they bring the Markdown parser; never import them from `index.ts`.
