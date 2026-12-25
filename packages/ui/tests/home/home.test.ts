@@ -1,6 +1,6 @@
 import type { Host, Item, Place, Quota, Seat, Text } from '@clawket/inbox';
 import { describe, expect, it } from 'vitest';
-import { awayOf, waitedAt, whyNone } from '../../src/home/away';
+import { awayOf, heardOf, waitedAt, whyNone } from '../../src/home/away';
 import { agentsOf, firstOf, groupsOf, matches, onlyAssistants, sharedNames, type Tab } from '../../src/home/list';
 import { projectsOf } from '../../src/home/projects';
 import { accountsOf, leastOf } from '../../src/home/quotas';
@@ -189,5 +189,18 @@ describe('computers that are away', () => {
     expect(awayOf(store.now().sources)).toEqual([]);
     expect(whyNone(store.now().sources, true)).toEqual({ say: 'down.paused' });
     expect(whyNone([], true)).toBeUndefined();
+  });
+
+  it('says from when it is, whatever the reason, and nothing where nobody has said anything', async () => {
+    const desk = computer('desk', [item('codex:a')]);
+    const attic = computer('attic', []);
+    const { store } = await page([desk, attic]);
+    await pass(5_000);
+    desk.fall('unwatched');
+    attic.fall('paused');
+    expect(awayOf(store.now().sources)).toEqual([]);
+    expect(heardOf(store.now().sources)).toBe(NOON);
+    expect(heardOf(store.now().sources.filter(({ id }) => id === 'attic'))).toBeUndefined();
+    expect(heardOf([])).toBeUndefined();
   });
 });

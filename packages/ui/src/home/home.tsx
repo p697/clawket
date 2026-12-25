@@ -8,7 +8,7 @@ import { Icon } from '../parts/icons';
 import type { Spot } from '../parts/menu';
 import { useCounts, useItems, useSeats, useShared, useSources, useStore } from '../store/hooks';
 import type { Row } from '../store/merge';
-import { awayOf, isLive, waitedAt, whyNone } from './away';
+import { awayOf, heardOf, isLive, isOld, waitedAt, whyNone } from './away';
 import { Empty } from './empty';
 import { Filters } from './filters';
 import { useFind, useSearches } from './find';
@@ -64,7 +64,10 @@ export function Home({ host, current, open, create, devices }: {
   const [menu, setMenu] = useState<{ row: Row; at: Spot }>();
   const [naming, setNaming] = useState<Row>();
   const [showsQuotas, setShowsQuotas] = useState(false);
-  const isCovered = useLayers().some(({ view }) => view === 'conv');
+  const layers = useLayers();
+  const isCovered = layers.some(({ view }) => view === 'conv');
+  /** A menu or a sheet is on top, and keys are its own. */
+  const isHeld = layers.length > 0 && layers.at(-1)!.view === undefined;
 
   const tab = picked ?? first;
   const words = useDeferredValue((typed ?? '').trim());
@@ -76,9 +79,10 @@ export function Home({ host, current, open, create, devices }: {
   const isDown = useLate(sources.length > 0 && !isUp);
   const away = awayOf(sources);
   const isMissing = useLate(isUp && away.length > 0);
+  const lost = away.filter(isOld);
   // The next time one is missing is another question.
   if (onlyAway && !isMissing) setOnlyAway(false);
-  const remembered: ReadonlySet<string> = new Set(away.flatMap(waitedAt));
+  const remembered: ReadonlySet<string> = new Set(lost.flatMap(waitedAt));
   const isReading = sources.length > 0 && sources.every(({ host: computer, phase }) => phase === 'starting' || (phase === 'live' && !computer?.ready));
 
   // What the user looks at.
@@ -98,9 +102,10 @@ export function Home({ host, current, open, create, devices }: {
     setProjectId(undefined);
     setAgentId(undefined);
   };
-  const showsAway = tab === 'mine' && onlyAway && isMissing && remembered.size > 0;
+  const showsAway = tab === 'mine' && !words && onlyAway && isMissing && remembered.size > 0;
   const mine = inScope.filter(({ item }) => item.mine).length;
   const working = inScope.filter(({ item }) => item.state === 'run').length;
+  const waited = { here: inScope.filter(({ key }) => remembered.has(key)).length, all: remembered.size };
   const loaded = words ? inScope.filter((row) => matches(row, words, say)) : [];
   const hits = found.rows.filter((hit) => fits(hit) && !loaded.some(({ key }) => key === hit.key));
   const groups = words
@@ -111,12 +116,14 @@ export function Home({ host, current, open, create, devices }: {
   const isEmpty = groups.every((group) => !group.rows.length);
   const startsSearch = typed !== undefined && !words && (searches.length > 0 || host.can.favorites);
 
-  // Said once for the list, where nothing in it is newer. A row says it by naming its computer.
-  const heardAt = showsAway || (isDown && sources.every(({ phase }) => phase === 'old')) ? Math.min(...away.map(({ asOf }) => asOf)) : undefined;
+  // How old it is, is said once for the list, and a row only names its computer. Where other rows are newer the line
+  // also says who is meant.
+  const heardAt = isDown && sources.every(isOld) ? heardOf(sources) : showsAway ? heardOf(lost) : undefined;
+  const isMixed = tab === 'all' && !words && isMissing && lost.length > 0;
   const names = sharedNames(rows);
-  const old = new Set(sources.filter(({ phase }) => phase === 'old').map(({ id }) => id));
+  const old = new Set(sources.filter(isOld).map(({ id }) => id));
   const accounts = accountsOf(seats, now);
-  const glad = useGlad(counts.mine, isUp);
+  const glad = useGlad(counts.mine, sources.flatMap(waitedAt).length, isUp && !remembered.size);
 
   const search = () => {
     if (isCovered) closeTop();
@@ -126,13 +133,13 @@ export function Home({ host, current, open, create, devices }: {
     remember(words);
     open(row);
   };
-  const latest = useRef({ search, isCovered });
-  latest.current = { search, isCovered };
+  const latest = useRef({ search, isCovered, isHeld });
+  latest.current = { search, isCovered, isHeld };
   useEffect(() => {
     const press = (event: globalThis.KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return;
       event.preventDefault();
-      latest.current.search();
+      if (!latest.current.isHeld) latest.current.search();
     };
     addEventListener('keydown', press);
     const off = host.on((message) => {
@@ -145,12 +152,12 @@ export function Home({ host, current, open, create, devices }: {
   }, [host]);
 
   const actions = {
-    tab, open: enter,
+    tab: words ? undefined : tab, open: enter,
     isTold: ({ item: { place }, source }: Row) =>
       sources.length > 1 && (old.has(source.id) || (place.kind !== 'none' && names.has(place.name))),
     menu: (row: Row, at: Spot) => setMenu({ row, at }),
     held: () => host.send({ t: 'haptic', kind: 'tap' }),
-    mark: (row: Row, what: 'put' | 'read') => void store.mark(row.key, what, row.item.at),
+    mark: (row: Row, what: 'put' | 'read') => void store.mark(row.key, what, row.item.at).then(found.again),
   };
   /** Up and down go from row to row, and along the line to the menu of a row. */
   const step = (event: KeyboardEvent) => {
@@ -207,24 +214,27 @@ export function Home({ host, current, open, create, devices }: {
         older={tab === 'all' && !words ? older.load : undefined}
         before={startsSearch ? (
           <SearchStart searches={searches} choose={setTyped} clear={forget} favorites={host.can.favorites ? () => host.send({ t: 'page', page: { name: 'favorites' } }) : undefined} />
-        ) : heardAt !== undefined && !isEmpty && <p className="offline">{t('parts.asOf', { time: moment(heardAt) })}</p>}
+        ) : isMixed ? <OfflineLine away={lost} heardAt={heardOf(lost)} />
+          : heardAt !== undefined && !isEmpty && <p className="offline">{t('parts.asOf', { time: moment(heardAt) })}</p>}
       >
         {isEmpty && !startsSearch && (
           <Empty
             words={words} tab={tab} isUp={isUp} isReading={isReading} isWaiting={found.waiting > 0} isFiltered={isFiltered}
-            mine={counts.mine} working={{ here: working, all: counts.working }} clear={clear} showWorking={() => pick('working')}
+            mine={counts.mine} waited={waited} working={{ here: working, all: counts.working }} clear={clear} showWorking={() => pick('working')}
           />
         )}
         {words !== '' && <SearchEnd found={found} />}
-        {tab === 'mine' && !words && !startsSearch && isMissing && <OfflineLine away={away} isChosen={showsAway} choose={() => setOnlyAway(!showsAway)} />}
+        {tab !== 'all' && !words && !startsSearch && isMissing && (
+          <OfflineLine away={away} isChosen={showsAway} choose={tab === 'mine' ? () => setOnlyAway(!showsAway) : undefined} />
+        )}
         {tab === 'all' && !words && !startsSearch && older.has && (
           <button className="offline" disabled={older.isBusy} onClick={() => older.load('again')}>{t('parts.more')}</button>
         )}
       </List>
       {menu && (
-        <RowMenu row={fresh(menu.row)} at={menu.at} close={() => setMenu(undefined)} rename={() => setNaming(menu.row)} />
+        <RowMenu row={fresh(menu.row)} at={menu.at} close={() => setMenu(undefined)} rename={() => setNaming(menu.row)} done={found.again} />
       )}
-      {naming && <RenameSheet row={fresh(naming)} close={() => setNaming(undefined)} />}
+      {naming && <RenameSheet row={fresh(naming)} close={() => setNaming(undefined)} done={found.again} />}
       {showsQuotas && <QuotaSheet accounts={accounts} close={() => setShowsQuotas(false)} />}
     </section>
   );

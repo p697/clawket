@@ -52,7 +52,10 @@ export function scriptedSource(
   scene: Scene,
   { id = 'desk', kind = 'link', pace = 300 }: { id?: string; kind?: Source['kind']; pace?: number } = {},
 ): ScriptedSource {
-  const { host, me, answer, before = [] } = scene;
+  const { host, me, answer } = scene;
+  const before = [...(scene.before ?? [])];
+  /** So many of them the page has. */
+  let listed = 0;
   const items = new Map(scene.items.map((item) => [item.key, item]));
   const convs = new Map(Object.entries(scene.convs));
   const listeners = new Set<(event: SourceEvent) => void>();
@@ -73,11 +76,14 @@ export function scriptedSource(
   const say = (event: SourceEvent) => isUp && !losing && tell(event);
 
   const amend = (key: string, part: Partial<Item>) => {
-    const item = { ...items.get(key)!, ...part };
-    items.set(key, item);
+    const early = before.findIndex((old) => old.key === key);
+    const item = { ...(before[early] ?? items.get(key)!), ...part };
+    if (early < 0) items.set(key, item);
+    else before[early] = item;
     const conv = convs.get(key);
     if (conv) convs.set(key, { ...conv, item });
-    say({ t: 'item', item });
+    // A connection says nothing of a row that it has not listed.
+    if (early < listed) say({ t: 'item', item });
   };
   const show = (key: string, part: Partial<Conv>) => {
     const conv = { ...convs.get(key)!, ...part, asOf: Date.now() };
@@ -169,6 +175,7 @@ export function scriptedSource(
     list({ cursor = '0' }) {
       const from = Number(cursor);
       const page = before.slice(from, from + PAGE);
+      listed = Math.max(listed, from + page.length);
       return { items: page, asOf: Date.now(), ...(from + PAGE < before.length && { cursor: String(from + PAGE) }) };
     },
     quota: () => ({}),
@@ -199,6 +206,7 @@ export function scriptedSource(
   const rise = () => {
     isUp = true;
     losing = undefined;
+    listed = 0;
     tell({ t: 'up', way: 'here' });
     tell({ t: 'hello', host, me, items: [...items.values()], asOf: Date.now(), ...(before.length && { more: true }) });
   };

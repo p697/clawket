@@ -13,10 +13,17 @@ function mayDo({ host, item, me }: Row, action: ItemAction): boolean {
 }
 
 /** What can be done with a row, by its own computer and as far as that lets this device. */
-export function RowMenu({ row, at, close, rename }: { row: Row; at: Spot; close: () => void; rename: () => void }) {
+export function RowMenu({ row, at, close, rename, done }: {
+  row: Row;
+  at: Spot;
+  close: () => void;
+  rename: () => void;
+  /** Its computer has answered. */
+  done: () => void;
+}) {
   const store = useStore();
   const { host, item, key, level, me, source } = row;
-  const mark = (what: 'read' | 'put' | 'back' | 'pin' | 'unpin') => () => void store.mark(key, what, item.at);
+  const mark = (what: 'read' | 'put' | 'back' | 'pin' | 'unpin') => () => void store.mark(key, what, item.at).then(done);
   const { opens } = item;
   const isOpen = level === 'open';
   // A device that may only look can say no more than that it has seen something.
@@ -28,12 +35,15 @@ export function RowMenu({ row, at, close, rename }: { row: Row; at: Spot; close:
     mayWrite && { name: t(item.pinned ? 'home.unpin' : 'home.pin'), icon: 'pin', act: mark(item.pinned ? 'unpin' : 'pin') },
     isOpen && opens !== undefined && host.can.official && mayWrite && {
       name: t('home.openIn', { app: say(opens) }), icon: 'open',
-      act: () => void store.act(source.id, 'official', { key }).then((done) => done && store.toast(t('conv.openedOn', { app: say(done.app), name: host.name }))),
+      act: () => void store.act(source.id, 'official', { key }).then((opened) => opened && store.toast(t('conv.openedOn', { app: say(opened.app), name: host.name }))),
     },
     isOpen && mayDo(row, 'rename') && { name: t('conv.rename'), icon: 'edit', act: rename },
     isOpen && host.can.archive && mayDo(row, 'archive') && {
       name: t('conv.archive'), icon: 'archive',
-      act: () => void store.act(source.id, 'archive', { key, on: true }).then((done) => done && store.toast(t('home.archived'))),
+      act: () => void store.act(source.id, 'archive', { key, on: true }).then((archived) => {
+        if (archived) store.toast(t('home.archived'));
+        done();
+      }),
     },
   ];
   const entries = all.filter((entry): entry is MenuEntry => Boolean(entry));
@@ -53,7 +63,7 @@ export function RowMenu({ row, at, close, rename }: { row: Row; at: Spot; close:
   );
 }
 
-export function RenameSheet({ row, close }: { row: Row; close: () => void }) {
+export function RenameSheet({ row, close, done }: { row: Row; close: () => void; done: () => void }) {
   const store = useStore();
   const { key, item, source } = row;
   const [title, setTitle] = useState(() => say(item.title));
@@ -67,7 +77,7 @@ export function RenameSheet({ row, close }: { row: Row; close: () => void }) {
             event.preventDefault();
             if (!name) return;
             leave();
-            if (name !== say(item.title)) void store.act(source.id, 'rename', { key, title: name });
+            if (name !== say(item.title)) void store.act(source.id, 'rename', { key, title: name }).then(done);
           }}
         >
           <input className="field" dir="auto" aria-label={t('conv.name')} value={title} onChange={(event) => setTitle(event.target.value)} onFocus={(event) => event.target.select()} />

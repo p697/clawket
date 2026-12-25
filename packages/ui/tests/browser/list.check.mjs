@@ -1,45 +1,8 @@
-// What the user does with the list: with a finger, a mouse and keys, in both reading directions, with one or more computers.
+// What the user does with the list: with a finger, a mouse and keys, in both reading directions.
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { openPage, runCheck, speak, taken, waitFor } from './page.mjs';
-
-const TABS = ['mine', 'working', 'all'];
-const tab = (name) => `[data-tab=${name}]`;
-const row = (key) => `.row[data-key$="${key}"]`;
-let steps = 0;
-/** One sentence that has to be true. */
-const same = (found, wanted, what) => {
-  steps += 1;
-  assert.deepEqual(found, wanted, what);
-};
-
-const keysOf = (page) => page.run(() => [...document.querySelectorAll('.rowBox[data-id] > .row')].map((one) => one.dataset.key));
-const title = (page) => page.run(() => document.querySelector('h1').textContent);
-const chosen = (page) => page.run(() => document.querySelector('[role=tab][aria-selected=true]').dataset.tab);
-const heard = (page, kind) => page.run((t) => window.scripted.host.heard.filter((one) => one.t === t), kind);
-const has = (page, selector) => page.run((name) => document.querySelector(name) !== null, selector);
-const boxOf = (page, selector) => page.run((name) => {
-  const { bottom, height, left, right, top, width } = document.querySelector(name).getBoundingClientRect();
-  return { bottom, height, left, right, top, width, x: left + width / 2, y: top + height / 2 };
-}, selector);
-/** Taps a menu entry, a button or a project by the words on it. */
-async function choose(page, selector, words) {
-  await page.run((name, text) => [...document.querySelectorAll(name)].find((one) => (one.ariaLabel ?? one.innerText).includes(text)).click(), selector, words);
-  await page.settle();
-}
-const shown = (page) => waitFor(() => has(page, '.right .bubble'), 'the conversation');
-const gone = (page) => waitFor(async () => !(await has(page, '.right')), 'the list');
-
-async function start(options, { width = 390, touch = true } = {}) {
-  const page = await openPage({ width, touch, fingers: touch });
-  await page.load('phone-scripted', { kind: touch ? 'phone' : 'web', language: 'en', calm: true, ...options });
-  return page;
-}
-
-function finish(page) {
-  same(taken(), { foreign: [], complaints: [] }, 'the page complained');
-  page.close();
-}
+import { runCheck, speak, waitFor } from './page.mjs';
+import { boxOf, choose, chosen, finish, gone, has, heard, keysOf, row, same, shown, start, stepsDone, tab, TABS, title } from './steps.mjs';
 
 async function keepsItsPlace() {
   const page = await start({ scene: 'long' });
@@ -66,8 +29,33 @@ async function keepsItsPlace() {
   };
   same(await reached(163), 163, 'rows are missing');
   same(await has(page, '.list > button.offline'), false, 'there is nothing older');
+  // After a gap the computer gives only its window again. The older ones come from the first one on.
+  await page.run(() => (window.scripted.source.fall(), window.scripted.source.rise()));
+  await reached(128);
+  await page.run(() => (window.scripted.source.fall(), window.scripted.source.rise()));
+  // It stands at the end already, so nothing scrolls until the user goes on.
+  await page.tap('.list > button.offline');
+  same([await reached(163), await has(page, '.list > button.offline')], [163, false], 'no page is missing');
   await page.run(() => window.scripted.host.tell({ t: 'top' }));
   same(await top(), 0);
+  finish(page);
+}
+
+/** More than the list draws at once. */
+async function marksAll() {
+  const page = await start({ scene: 'long' });
+  await page.run(() => {
+    const { source } = window.scripted;
+    for (let index = 0; index < 80; index += 1) {
+      const { item } = source.read(`claude-code:more-${index}`);
+      source.tell({ t: 'item', item: { ...item, state: 'done', unread: true, at: Date.now() - index * 1_000 } });
+    }
+  });
+  await page.settle();
+  same((await keysOf(page)).length, 60, 'not all are drawn');
+  await choose(page, '.list h3 button', 'Mark all read');
+  const marked = await page.run(() => window.scripted.source.asked.filter((one) => one.startsWith('mark claude-code:more-')).length);
+  same([marked, await has(page, '.row.fresh[data-key*=more]')], [80, false], 'all of them');
   finish(page);
 }
 
@@ -194,6 +182,52 @@ async function keys() {
   same(await page.run(() => [...document.querySelectorAll('.list .line')].map((one) => one.innerText)), ['open'], 'what was searched for before');
   await page.keys('Escape');
   same([await has(page, '.find'), await has(page, '.tabs')], [false, true], 'the second one leaves');
+
+  // Nothing begins below a menu or a sheet, also when the focus is nowhere.
+  const lost = () => page.run(() => document.activeElement.blur());
+  const { x, y } = await boxOf(page, row('claude-code:home'));
+  await page.menu([x, y]);
+  await lost();
+  await page.keys('Meta+k');
+  same([await has(page, '.menu'), await has(page, '.find')], [true, false], 'a menu');
+  await choose(page, '.menu button', 'Rename');
+  await lost();
+  await page.keys('Meta+k');
+  same([await has(page, '.sheet'), await has(page, '.find')], [true, false], 'a sheet');
+  await page.keys('Escape');
+  await waitFor(async () => !(await has(page, '.sheet')), 'the sheet to go');
+  finish(page);
+}
+
+/** What was found is as it is now, not as it was when the computer answered. */
+async function finds() {
+  let page = await start({}, { width: 1180, touch: false });
+  const where = (key) => page.run((name) => document.querySelector(`${name} .where`).innerText, row(key));
+  const pin = async (key) => {
+    const { x, y } = await boxOf(page, row(key));
+    await page.menu([x, y]);
+    await choose(page, '.menu button', 'Pin');
+    await waitFor(async () => (await where(key)).endsWith('Pinned'), 'the pin');
+  };
+  await page.keys('Meta+k');
+  await page.write('open');
+  await waitFor(() => has(page, row('openclaw:group')), 'what the computer has found');
+  const line = () => page.run((name) => document.querySelector(`${name} .l2`).innerText, row('openclaw:group'));
+  const found = await line();
+  await page.run(() => window.scripted.source.tell({ t: 'item', item: { ...window.scripted.source.read('openclaw:group').item, unread: true, state: 'run' } }));
+  await page.settle();
+  same([await has(page, `${row('openclaw:group')}.fresh`), await has(page, `${row('openclaw:group')} .tRun`), await line()], [true, true, found], 'it has begun to work');
+  await pin('openclaw:group');
+  same(await line(), found, 'the words it was found by stay');
+  page.close();
+
+  // One from before the window. Nothing but another answer says what became of it.
+  page = await start({ scene: 'long' }, { width: 1180, touch: false });
+  await page.run(() => window.scripted.source.ask('rename', { key: 'claude-code:more-120', title: 'Lighthouse' }));
+  await page.keys('Meta+k');
+  await page.write('lighthouse');
+  await waitFor(() => has(page, row('claude-code:more-120')), 'an older one');
+  await pin('claude-code:more-120');
   finish(page);
 }
 
@@ -209,80 +243,6 @@ async function moves() {
     return [...during, moving()];
   });
   same(seen, [1, 1, 0], 'one row leaves, the next moves up, and nothing stays behind');
-  finish(page);
-}
-
-async function severalComputers() {
-  let page = await start({ scene: 'two' });
-  same(await title(page), '4 things need you', 'both computers count');
-  same((await heard(page, 'badge')).at(-1)?.n, 4, 'the badge says the same');
-  const projects = await page.run(() => [...document.querySelectorAll('.projects button')].map((one) => one.ariaLabel.replace(/, .*/, '')));
-  same(projects.filter((name) => name.startsWith('Hillside')), ['Hillside Cafe'], 'one repository is one project');
-  same(projects.filter((name) => name.startsWith('Bird')).sort(), ['Bird Map · Notebook', 'Bird Map · Studio'], 'two of one name');
-  const where = (key) => page.run((name) => document.querySelector(`${name} .where`).innerText, row(key));
-  same([await where('claude-code:deploy'), await where('codex:route')], ['Hillside Cafe · Notebook', 'Island Trip']);
-
-  // One goes away. The title stays, and the line comes after a moment.
-  const fall = (index) => page.run((at) => window.scripted.sources[at].fall(), index);
-  await fall(1);
-  same([await title(page), await has(page, '.offline')], ['4 things need you', false], 'at once nothing happens');
-  await waitFor(() => has(page, '.offline'), 'the quiet line');
-  same(await title(page), '4 things need you');
-  same((await keysOf(page)).includes('notebook/claude-code:deploy'), true, 'its rows stay');
-  await fall(0);
-  same(await title(page), '4 things need you', 'at once nothing happens');
-  await waitFor(() => has(page, 'h1.quiet'), 'the reason in place of the title');
-  same((await keysOf(page)).length > 4, true, 'the list stays');
-  page.close();
-
-  // Long away: what waited there is one tap from here. Half a minute passes at once.
-  page = await openPage({ width: 390, touch: true });
-  await page.before(() => {
-    const { setTimeout: wait } = window;
-    const { now } = Date;
-    Date.now = () => now() + (window.later ?? 0);
-    window.setTimeout = (work, ms, ...rest) => wait(work, ms > 2_000 ? ms / 100 : ms, ...rest);
-  });
-  await page.load('phone-scripted', { kind: 'phone', language: 'en', calm: true, scene: 'two', away: ['notebook'] });
-  await page.run(() => void (window.later = 30_000));
-  await waitFor(() => page.run(() => document.querySelector('.offline')?.innerText === 'Notebook is not connected · 1'), 'the number of what waited');
-  same(await title(page), '3 things need you');
-  same((await heard(page, 'badge')).at(-1)?.n, 3);
-  await page.tap('.offline');
-  same(await keysOf(page), ['notebook/claude-code:deploy']);
-  await page.tap('button.offline');
-  same((await keysOf(page)).length > 3, true, 'and back');
-  await page.tap('.tabs > .ib');
-  await page.write('menu');
-  await waitFor(() => page.run(() => document.querySelector('.offline')?.innerText === 'Not searched: Notebook'), 'what was not searched');
-  finish(page);
-}
-
-async function plans() {
-  const page = await start({ access: { rules: [{ source: 'desk', agent: 'claude-code', level: 'open' }] } });
-  same(await title(page), '2 things need you', 'only what can be opened counts');
-  await page.tap(tab('all'));
-  same(await page.run(() => document.querySelectorAll('.locked').length), 7, 'the others are there');
-  same((await page.inspect()).problems, []);
-  await page.tap(row('codex:route'));
-  same([await heard(page, 'pro'), await has(page, '.right')], [[{ t: 'pro', feature: 'conversation', key: 'desk/codex:route' }], false]);
-  await page.set({ access: { full: true }, buys: true });
-  await page.tap(row('codex:route'));
-  await shown(page);
-  finish(page);
-}
-
-async function others() {
-  let page = await start({ scene: 'phone' });
-  await page.tap(tab('all'));
-  await page.tap(row('openclaw:main'));
-  same([await heard(page, 'page'), await has(page, '.right')], [[{ t: 'page', page: { name: 'thread', key: 'gateway/openclaw:main' } }], false], 'the native page reads it');
-  same(await page.run(() => window.scripted.sources[1].asked.filter((one) => one.startsWith('conv'))), [], 'nothing has started the Agent');
-  page.close();
-
-  page = await start({ scene: 'assistants' });
-  same([await chosen(page), await page.run(() => document.querySelector('.list h3').innerText)], ['all', 'Pinned']);
-  same((await keysOf(page))[0], 'desk/openclaw:main', 'the assistant is on top');
   finish(page);
 }
 
@@ -327,15 +287,14 @@ async function fitsOpen() {
 
 runCheck('list', async () => {
   await keepsItsPlace();
+  await marksAll();
   await filters();
   await swipes('en', 1);
   await swipes('ar', -1);
   await menus();
   await keys();
+  await finds();
   await moves();
-  await severalComputers();
-  await plans();
-  await others();
   const languages = await fitsOpen();
-  return `${steps} steps with fingers, mouse and keys; sheets, menus and search fit in ${languages} languages`;
+  return `${stepsDone()} steps with fingers, mouse and keys; sheets, menus and search fit in ${languages} languages`;
 });

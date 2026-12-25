@@ -11,7 +11,8 @@ import { useTouch } from './touch';
 
 /** What a row needs that all rows share. */
 export interface RowActions {
-  tab: Tab;
+  /** Absent among what was found: nothing around a row says there what it is. */
+  tab?: Tab;
   /** Rows that have to say which computer they are on. */
   isTold: (row: Row) => boolean;
   open: (row: Row) => void;
@@ -21,7 +22,7 @@ export interface RowActions {
 }
 
 /** Where it belongs and what else is worth knowing. Names keep their own reading direction. */
-function Where({ item, computer, tab }: { item: Item; computer?: string; tab: Tab }) {
+function Where({ item, computer, tab }: { item: Item; computer?: string; tab?: Tab }) {
   const parts: (Text | undefined | false)[] = [
     item.place.kind === 'none' ? { say: 'name.loose' } : item.place.name,
     computer,
@@ -42,7 +43,7 @@ function Where({ item, computer, tab }: { item: Item; computer?: string; tab: Ta
   );
 }
 
-function Standing({ row: { item, level }, tab }: { row: Row; tab: Tab }) {
+function Standing({ row: { item, level }, tab }: { row: Row; tab?: Tab }) {
   if (level === 'locked') return <i className="locked" role="img" aria-label={t('home.locked')}><Icon name="lock" size={16} /></i>;
   if (item.mine) return <em className={item.state === 'stuck' ? 'tStuck' : 'tAsk'}>{say({ say: `state.${item.state}` })}</em>;
   if (item.state === 'run' && tab !== 'working') {

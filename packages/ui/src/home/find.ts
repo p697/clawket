@@ -15,6 +15,8 @@ export interface Found {
   waiting: number;
   /** Computers that could not be searched, or only as far as their list goes. */
   missed: readonly string[];
+  /** Asks again, after something was done with what was found. */
+  again: () => void;
 }
 
 const canFind = ({ host, phase }: SourceView): boolean => phase === 'live' && host?.can.find === true;
@@ -25,6 +27,8 @@ export function useFind(words: string): Found {
   const store = useStore();
   const sources = useSources();
   const [answers, setAnswers] = useState<{ words: string; of: Readonly<Record<string, readonly Item[] | 'failed'>> }>({ words: '', of: {} });
+  const [round, setRound] = useState(0);
+  const again = () => setRound((count) => count + 1);
   // One that comes back while the words stand there is asked then.
   const asked = sources.filter(canFind).map(({ id }) => id).join(' ');
   useEffect(() => {
@@ -43,20 +47,24 @@ export function useFind(words: string): Found {
       left = true;
       clearTimeout(timer);
     };
-  }, [store, words, asked]);
-  if (!words) return { rows: [], waiting: 0, missed: [] };
+  }, [store, words, asked, round]);
+  if (!words) return { rows: [], waiting: 0, missed: [], again };
   const of = answers.words === words ? answers.of : {};
   const able = sources.filter(canFind);
   const { access } = store.now();
   const rows = able.flatMap((view) => {
-    const items = of[view.id];
-    return Array.isArray(items) ? items.flatMap((item: Item) => rowOf(view, access, item) ?? []) : [];
+    const hits = of[view.id];
+    if (!Array.isArray(hits)) return [];
+    // An answer says how it was then. What the list has of a conversation is how it is now.
+    const known = new Map(view.items.map((item) => [item.key, item]));
+    return hits.flatMap((hit: Item) => rowOf(view, access, { ...(known.get(hit.key) ?? hit), line: hit.line }) ?? []);
   });
   const missed = [...awayOf(sources), ...sources.filter(isPart), ...able.filter(({ id }) => of[id] === 'failed')];
   return {
     rows: rows.filter(({ level }) => level !== 'locked'),
     waiting: able.filter(({ id }) => of[id] === undefined).length,
     missed: missed.flatMap(({ host }) => host?.name ?? []),
+    again,
   };
 }
 

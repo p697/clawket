@@ -382,6 +382,8 @@ export class Store {
   private permit(access: Access): void {
     this.shared.batch(() => {
       this.shared.change({ access }, true);
+      // What has just been bought is on screen already, and its source may connect only once it hears of that.
+      if (this.viewing.isActive) this.viewing.look();
       this.viewing.read();
       for (const held of this.held) if (held.isLive) this.conversations.readAhead(held);
     });

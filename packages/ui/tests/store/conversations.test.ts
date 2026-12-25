@@ -1,6 +1,6 @@
 import { type Conv, type Item, Refused, type SourceEvent } from '@clawket/inbox';
 import { describe, expect, it, vi } from 'vitest';
-import { computer, convOf, hostOf, item, keptBy, NOON, page, pass, shell, turn, useClock } from './bench';
+import { computer, convOf, FULL, hostOf, item, keptBy, NOON, page, pass, shell, turn, useClock } from './bench';
 
 useClock();
 const [KEY, OTHER] = ['desk/codex:a', 'desk/codex:b'];
@@ -459,6 +459,19 @@ describe('what the shell says', () => {
     expect(view.mock.calls.length).toBe(3);
     host.tell({ t: 'active', on: true });
     expect([view.mock.calls.length, front.mock.calls]).toEqual([4, [[true], [false], [true]]]);
+  });
+
+  it('tells a source at once that what the user has opened was bought, and only once', async () => {
+    const paired = computer('paired', two(), { kind: 'connection' });
+    const { host, store } = await page([paired], shell({ access: { full: false, canAdd: false, rules: [] } }));
+    const view = vi.spyOn(paired, 'view');
+    store.open('paired/codex:a');
+    await pass();
+    expect(view).not.toHaveBeenCalled();
+    host.tell({ t: 'access', access: FULL });
+    expect(view.mock.calls).toEqual([['codex:a', true]]);
+    host.tell({ t: 'access', access: FULL });
+    expect(paired.opened).toEqual(['codex:a']);
   });
 
   it('counts no time in the background as a lost connection', async () => {

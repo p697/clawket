@@ -6,9 +6,15 @@ import type { SourceView } from '../store/sources';
 const MEANT: readonly SourceView['why'][] = ['paused', 'unwatched'];
 
 export const isLive = ({ phase }: SourceView): boolean => phase === 'live';
+export const isOld = ({ phase }: SourceView): boolean => phase === 'old';
 export const awayOf = (sources: readonly SourceView[]): SourceView[] => sources.filter((view) => !isLive(view) && !MEANT.includes(view.why));
 /** What it said last needed the user. Its rows no longer say so once that is only a memory. */
-export const waitedAt = ({ items, phase }: SourceView): string[] => (phase === 'old' ? items.filter(({ mine }) => mine).map(({ key }) => key) : []);
+export const waitedAt = (view: SourceView): string[] => (isOld(view) ? view.items.filter(({ mine }) => mine).map(({ key }) => key) : []);
+/** When the oldest of what these have said was said. Absent where none of them has said anything. */
+export function heardOf(sources: readonly SourceView[]): number | undefined {
+  const times = sources.flatMap(({ asOf, items }) => (items.length ? asOf : []));
+  return times.length ? Math.min(...times) : undefined;
+}
 
 /** Why one computer is not there. `online`: this device has a network. */
 export function whyAway({ host, why }: SourceView, online: boolean): Text {

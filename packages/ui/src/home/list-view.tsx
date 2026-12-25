@@ -37,7 +37,8 @@ export function List({ box, scope, groups, current, actions, older, before, chil
   const [window, setWindow] = useState({ scope, most: WINDOW });
   const most = window.scope === scope ? window.most : WINDOW;
   const count = groups.reduce((sum, { rows }) => sum + rows.length, 0);
-  const shown = firstOf(groups, most);
+  const filled = groups.filter(({ rows }) => rows.length > 0);
+  const shown = firstOf(filled, most);
   useShuffle(box, `${scope} ${most}`, shown.flatMap(({ rows }) => rows.map(({ key }) => key)).join(' '));
   const last = useRef(scope);
   useLayoutEffect(() => {
@@ -56,8 +57,9 @@ export function List({ box, scope, groups, current, actions, older, before, chil
     >
       {before}
       {/* No box around a group, or a row that moves to another one would lose the focus. */}
-      {shown.flatMap((group) => [
-        <Head key={`${group.kind} ${group.day ?? ''}`} group={group} seen={(rows) => rows.forEach((row) => actions.mark(row, 'read'))} />,
+      {shown.flatMap((group, index) => [
+        // It speaks for the whole group, however much of it is drawn.
+        <Head key={`${group.kind} ${group.day ?? ''}`} group={filled[index]!} seen={(rows) => rows.forEach((row) => actions.mark(row, 'read'))} />,
         ...group.rows.map((row) => <RowView key={row.key} row={row} current={row.key === current} actions={actions} />),
       ])}
       {children}

@@ -6,13 +6,16 @@ import { Count } from '../parts/count';
 /** How long the cat is glad about an empty list. */
 const GLAD_MS = 3_200;
 
-/** True for a moment after the last thing that waited was done. */
-export function useGlad(mine: number, isLive: boolean): boolean {
-  const [had, setHad] = useState(mine);
+/**
+ * True for a moment after the last thing that waited was done. `isSure`: no computer is missing on which more waits.
+ * `waited`: how much waits on all that cannot be asked. What goes there is no longer counted, but it is not done.
+ */
+export function useGlad(mine: number, waited: number, isSure: boolean): boolean {
+  const [had, setHad] = useState({ mine, waited });
   const [glad, setGlad] = useState(false);
-  if (had !== mine) {
-    setHad(mine);
-    setGlad(mine === 0 && isLive);
+  if (had.mine !== mine || had.waited !== waited) {
+    setHad({ mine, waited });
+    if (had.mine !== mine) setGlad(mine === 0 && isSure && waited <= had.waited);
   }
   useEffect(() => {
     if (!glad) return;

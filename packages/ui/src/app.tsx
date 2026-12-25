@@ -42,6 +42,8 @@ export function App({ host }: { host: UiHost }) {
   const open = (row: Row) => {
     const { host: computer, key, level, source } = row;
     const show = () => {
+      // Without `can.conv` the page of the phone reads it, also right after it was bought.
+      if (source.kind === 'connection' && !computer.can.conv) return host.send({ t: 'page', page: { name: 'thread', key } });
       clearTimeout(timer.current);
       setLeaving(undefined);
       setTapped(row);
@@ -50,8 +52,7 @@ export function App({ host }: { host: UiHost }) {
     if (level === 'locked') {
       // The shell says it is open before the store has heard the new access.
       void host.ask({ t: 'pro', feature: 'conversation', key }).then(({ open: isOpen }) => isOpen && show(), () => undefined);
-    } else if (source.kind === 'connection' && !computer.can.conv) host.send({ t: 'page', page: { name: 'thread', key } });
-    else show();
+    } else show();
   };
   const back = () => {
     // Nothing lies above a list that has the conversation beside it.
