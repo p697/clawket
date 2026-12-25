@@ -738,19 +738,20 @@ export function scanSource(rel, source) {
   return { failures, violations };
 }
 
-export function validateBottomTabSafety(appSource, packageJson) {
-  const failures = [];
-  if (/['"]@bottom-tabs\/react-navigation['"]/.test(appSource)) {
-    failures.push('App.tsx imports @bottom-tabs/react-navigation');
-  }
-  if (/['"]react-native-bottom-tabs['"]/.test(appSource)) {
-    failures.push('App.tsx imports react-native-bottom-tabs');
-  }
+const BOTTOM_TAB_PACKAGES = ['@bottom-tabs/react-navigation', 'react-native-bottom-tabs'];
+
+/** The navigator lives in src/app, so every source file is checked, not only App.tsx. */
+export function validateBottomTabImports(rel, source) {
+  return BOTTOM_TAB_PACKAGES
+    .filter((name) => source.includes(`'${name}'`) || source.includes(`"${name}"`))
+    .map((name) => `${rel} imports ${name}`);
+}
+
+export function validateBottomTabDependencies(packageJson) {
   const dependencies = { ...packageJson.dependencies, ...packageJson.devDependencies };
-  for (const name of ['@bottom-tabs/react-navigation', 'react-native-bottom-tabs']) {
-    if (dependencies[name]) failures.push(`package.json depends on ${name}`);
-  }
-  return failures;
+  return BOTTOM_TAB_PACKAGES
+    .filter((name) => dependencies[name])
+    .map((name) => `package.json depends on ${name}`);
 }
 
 export function validateTabBarHeightUsage(rel, source) {
@@ -1092,6 +1093,7 @@ try {
     const source = readFileSync(file, 'utf8');
     if (!source.trim()) hardFailures.push(`${rel}: token-audited source file is empty`);
     hardFailures.push(...validateCanonicalTokenUsage(rel, source));
+    hardFailures.push(...validateBottomTabImports(rel, source));
   }
 } catch (error) {
   hardFailures.push(`cannot validate canonical token usage: ${error instanceof Error ? error.message : String(error)}`);
@@ -1107,7 +1109,8 @@ try {
     throw new Error('package.json root must be an object');
   }
   hardFailures.push(...validateCanonicalTokenUsage('App.tsx', appSource));
-  hardFailures.push(...validateBottomTabSafety(appSource, packageJson));
+  hardFailures.push(...validateBottomTabImports('App.tsx', appSource));
+  hardFailures.push(...validateBottomTabDependencies(packageJson));
 } catch (error) {
   hardFailures.push(`cannot validate bottom-tab safety: ${error instanceof Error ? error.message : String(error)}`);
 }

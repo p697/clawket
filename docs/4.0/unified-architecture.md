@@ -141,7 +141,7 @@ export interface Conv {
   queued: Queued[] /* at most 10 */; unsure: Unsure[] /* newest 20 */;
   asOf: number;                            // the source's clock at reading
 }
-export interface Quota { id: string; label: Text; left: number; resets?: number; only?: true /* one model */ }
+export interface Quota { id: string; label: Text; left: number; resets?: number; only?: true /* one model */; asOf?: number /* seen in a reply at that time, not read now */ }
 export interface Member { id: string; name: string; icon?: string }
 export interface Seat {
   id: AgentId; name: string /* product name, never translated */; note: Text; tip?: Text;
@@ -150,7 +150,7 @@ export interface Seat {
   place: 'project' | 'person' | 'none'; folders?: Text;                           // where a new conversation goes; why not any folder
   takes: { images: boolean; files: boolean }; may: ItemAction[];
   models: 'each' | 'shared' | 'none'; modelHint?: Text; modes?: true;             // modes: `permissions` works
-  quota?: Quota[]; account?: string; // hash of the provider's opaque account id, never of an address, so one account on two computers shows one quota; none for Claude Code
+  quota?: Quota[]; account?: string; // hash of the provider's opaque account id, never of an address, so one account on two computers shows one quota; none for Claude Code, whose newest `asOf` wins
 }
 export interface Grant { agent: AgentId; roots?: string[] /* absolute folders; absent: the whole Agent */ }
 export type Scope = 'all' | Grant[];
@@ -216,7 +216,7 @@ One order for every source, first match wins. The engine and the 3.x source pass
 
 ### Queue and identity
 
-- A conversation holds at most 10 messages, waiting, sending and held together. A further one that would have to wait is refused with `error.queueFull` and stays in the composer. Waiting messages go in order, one per turn, once the route is `send` again; [Claude Code](#13-claude-code) is the exception.
+- A conversation holds at most 10 messages, waiting, sending and held together. A further one that would have to wait is refused with `error.queueFull` and stays in the composer. Waiting messages go in order, one per turn, once the route is `send` again. For Claude Code that holds only after Clawket's own turn; see [its section](#13-claude-code).
 - A message whose dispatch has begun never becomes `held`: evidence settles it, or it moves to `Conv.unsure`. The *other* waiting messages become `held` after a stop, a failed or cancelled reply, a refused preflight, an unsure send, a route that became a handover, and a restart of the source.
 - Input an Agent gives back unread becomes a new `held` message at the front, never a draft. The source makes its nonce and lists in `replaces` the accepted steers of that run that never appeared in the history. Files do not come back this way.
 - A new send goes by its own route and releases nothing. The page then asks once whether to send the held ones too. `release` concerns one message and puts it before the other waiting ones.
@@ -636,7 +636,7 @@ One engine per user account, a process of its own. The CLI service and the deskt
 | --- | --- | --- |
 | Opens the new-conversation page for Claude Code, or picks it there (`check`) | Run `claude --version` and `claude auth status --json`, keeping only version and signed in or not | At most once in 5 minutes. Before the first check the seat is `ready` when the executable exists |
 | Opens the model list of Claude Code (`models {open: true}`) | Start one process without a prompt, read the list, close it | Cached until the executable or the settings change. Models are never tried out one by one |
-| Sends, creates, or releases a held message | Run `claude agents --json --all` once, then start or continue that conversation's process with the user's text | Six at once |
+| Sends, creates, or releases a held message | Run `claude agents --json --all` once, then start or continue that conversation's process with the user's text | Six at once. Each text goes out once, right away or when the turn it waited for has ended well |
 | Answers an approval or question, or stops | Use that conversation's running process | Starts none |
 
 - Only those taps send `check` and `models {open: true}`, and both need `write`. A restored page, another project, `hello` and a reconnect are not taps, and no other command starts them. Without `open`, `models` answers from the cache or with an empty list and no `now.model`; the chip then says it uses Claude's own default.
@@ -644,16 +644,21 @@ One engine per user account, a process of its own. The CLI service and the deskt
 - After a turn the process may stay idle, sending nothing: 2 minutes for a conversation started elsewhere, 30 minutes for one started in Clawket.
 - Not a contact: reading conversation files, the CLI's `sessions/*.json` holder records and the Claude desktop app's session index, all read-only. The list, reading ahead, opening a conversation, `find` and "who holds it" use only these files. Opening the official app by its own link (`official`), on the user's tap, is not one either.
 - Never: starting anything from a timer, start-up, reconnect, list refresh, reading ahead, notification or update; asking for usage; probing models or speeds; warming up a process; writing a prompt, title or summary of our own; retrying an unknown send; naming ourselves as an official client; opening `.credentials.json`, a Keychain item or a token, or passing a login on.
-- The official Agent SDK runs the installed, unmodified CLI. Tools Clawket adds (handing over files, the official browser switch when the user has already connected it) exist only inside a conversation the user sent from Clawket.
+- The official Agent SDK runs the installed, unmodified CLI. Tools Clawket adds (handing over files, the official browser switch when the user has already connected it) carry Clawket's own names, never the name of an official tool, and exist only inside a conversation the user sent from Clawket.
+- **Honest identity.** Every process that may start Claude first removes the markers of a surrounding Claude session (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT` and the other variables such a session sets for its children; the user's own configuration, such as `CLAUDE_CONFIG_DIR` or a provider choice, stays). It then sets `CLAUDE_AGENT_SDK_CLIENT_APP=clawket/<version>`. It never sets `CLAUDE_CODE_ENTRYPOINT` and never turns off the CLI's telemetry.
+- **Sign-in** is the CLI's own, with a Claude plan or an Anthropic API key. Clawket has no Claude sign-in page and never handles either. The sign-in help says in plain words that Anthropic gives no guarantee for third-party apps on a plan, that an API key is the documented way, and in which regions Claude may be used. No text of ours says that this is approved or that an account cannot be suspended.
+- **One person.** An invitation with `write` is for the owner's own devices, and the page that makes it says so. For anyone else the page offers a view-only one.
 - **The released 3.x Bridge** starts the executable for `health`, `sessions.list`, `sessions.sync`, `sessions.activity`, `sessions.create`, `chat.history`, `chat.send`, `clawket.artifacts.open`, `models.list` and `models.select`. The phone's 3.x source must not add to that. For `claude-code` it never asks for activity and never reads ahead. It reads history when the user opens the conversation, after a gap while it is open, and once when a run ends, with no trailing reads. Lists and health keep exactly today's cadence, and `models.list` needs `open`. Changing that Bridge is the owner's decision.
 - Tests: with a fake executable and SDK, starting the engine, an hour of list loops, opening conversations, reconnecting and an update make zero contacts, and each table row makes exactly its own. With a fake adapter, an hour on the home page and in an open conversation calls those Bridge methods no more often than 3.x does. In the page, opening the new-conversation page, changing the project and restoring a page send no `models {open: true}`.
 
-| Not built in 4.0 | Instead |
+| Decided after the account-safety review of 2026-12-25 | |
 | --- | --- |
-| Sending a waiting message to Claude Code by itself once the wait ends, whether for our own turn or another Clawket process | It becomes `held` and the user releases it, on both kinds of source. Sending it without a new tap needs the owner's yes |
-| Taking over a conversation held by an idle Claude desktop window (`cost: 'release'`, remembered per app) | It is `no` with `copy`. The rule in `claude-pi-deepseek.md` keeps its full force |
-| Choosing the thinking level and speed | `Model.levels` and `speeds` are empty for Claude Code |
-| Showing the quota | `Seat.quota` is absent and `quota` skips Claude Code |
+| A message typed while Clawket's own turn runs | Waits and goes out once when that turn has ended well. After a stop, a failure or a restart it is `held` until the user releases it |
+| A message for a conversation another Clawket process holds | `held` when that wait ends; the user releases it |
+| Taking over a conversation held by a Claude desktop window (`cost: 'release'`) | Not built. It is `no` with `copy`, and the rule in `claude-pi-deepseek.md` keeps its full force |
+| Thinking level | `Model.levels` comes with the model list. The choice goes with the next message, inside that conversation's process |
+| Speed | `speeds` is empty: whether an account has it can only be found by trying |
+| Quota | Only what a reply the user asked for brings along (`rate_limit_event`), kept with `asOf` and worded as "as of the last reply". Without it `Seat.quota` is absent. `quota` skips Claude Code; nothing is ever sent to learn it |
 
 ## 14. Loopback, local network and room
 

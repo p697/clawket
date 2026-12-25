@@ -18,7 +18,7 @@ Pi Relay owner-lease conflicts (HTTP 409) retry every two seconds within the sta
 
 ## Claude Code Agent SDK
 
-The 4.0 engine follows the stricter [Claude Code contract](../../../../docs/4.0/unified-architecture.md#13-claude-code). Taking over an idle Claude desktop conversation is not built in 4.0, so every rule here keeps its full force.
+The 4.0 engine follows the stricter [Claude Code contract](../../../../docs/4.0/unified-architecture.md#13-claude-code). 4.0 does not take over a conversation a Claude desktop window holds, so every rule here keeps its full force.
 
 Claude SDK rows with absent optional `cwd` are excluded from the eligible native catalog, without failing sync or borrowing a default/cached project. A complete scan withdraws their native lookup; imported/owned records keep their independently validated scope. Count fresh SDK identities before scope filtering so a full page of unscoped/foreign-project rows cannot hide later eligible sessions. Malformed present cwd, invalid required metadata, repeated identities and scan limits retain incomplete-scan protection.
 
