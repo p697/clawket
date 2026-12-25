@@ -163,9 +163,9 @@ describe('the queue', () => {
   it('keeps what an Agent gave back in front, held, with the steers it replaces', () => {
     const { queue, start } = engine();
     queue.add(KEY, message('waiting'));
-    queue.giveBack(KEY, 'steered text', ['s1', 's2'], { say: 'note.givenBack' });
+    queue.giveBack(KEY, 'steered text', ['s1', 's2'], { say: 'note.givenBack', with: { agent: 'Codex' } });
     const [first] = start().queue.of(KEY);
-    expect(first).toMatchObject({ text: 'steered text', state: 'held', replaces: ['s1', 's2'], held: { say: 'note.givenBack' } });
+    expect(first).toMatchObject({ text: 'steered text', state: 'held', replaces: ['s1', 's2'], held: { say: 'note.givenBack', with: { agent: 'Codex' } } });
     expect(first!.nonce).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
   });
 

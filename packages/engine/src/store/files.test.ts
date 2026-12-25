@@ -2,11 +2,11 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { names, temporaryHome } from '../../test/home';
-import { VersionedFile, replaceFile, type Format } from './files';
+import { VersionedFile, readWhole, replaceFile, type Format } from './files';
 
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
-  return { ...fs, renameSync: vi.fn(fs.renameSync) };
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync), renameSync: vi.fn(fs.renameSync) };
 });
 afterEach(() => vi.mocked(renameSync).mockClear());
 
@@ -139,6 +139,18 @@ describe('replacing a file', () => {
     expect(swap('win32', ['EPERM', 'EBUSY', 'EACCES'])).toEqual(['new', 4]);
     expect(swap('win32', ['ENOSPC'])).toBe('ENOSPC');
     expect(swap('linux', ['EPERM'])).toBe('EPERM');
+  });
+
+  it('is as patient with a file it reads, which would count as damaged otherwise', () => {
+    const home = temporaryHome();
+    put(home, 'held', 'whole');
+    const holding = (code: string) => vi.mocked(readFileSync).mockImplementationOnce(() => { throw failure(code); });
+    holding('EBUSY');
+    holding('EPERM');
+    expect(readWhole(join(home, 'held'), 'win32')).toBe('whole');
+    holding('EACCES');
+    expect(() => readWhole(join(home, 'held'), 'linux')).toThrow('EACCES');
+    expect(() => readWhole(join(home, 'missing'), 'win32')).toThrow('ENOENT');
   });
 
   it('gives up after half a second', () => {

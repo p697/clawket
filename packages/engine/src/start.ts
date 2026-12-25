@@ -159,7 +159,13 @@ async function open(home: string, me: Owner, serve: EngineOptions['serve']): Pro
     return { turns };
   };
 
-  const started = await serve({ home, info, token: ownerToken(home), state, receipts, queue, troubles, retire });
+  let started: Served;
+  try {
+    started = await serve({ home, info, token: ownerToken(home), state, receipts, queue, troubles, retire });
+  } catch (error) {
+    await letGo();
+    throw error;
+  }
   served = started;
   const stop = () => leave(started, { interrupt: true, handover: false });
   try {

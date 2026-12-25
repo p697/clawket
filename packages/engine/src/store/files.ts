@@ -28,18 +28,21 @@ const wait = (ms: number): void => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
-/** Windows refuses to replace a file while a virus scanner or another reader holds it, for some milliseconds. */
-export function replaceFile(from: string, to: string, platform: NodeJS.Platform = process.platform): void {
+/** Windows refuses for some milliseconds while a virus scanner or another program holds a file. */
+function patiently<T>(work: () => T, platform: NodeJS.Platform = process.platform): T {
   for (let left = platform === 'win32' ? 20 : 0; ; left -= 1) {
     try {
-      renameSync(from, to);
-      return;
+      return work();
     } catch (error) {
       if (left === 0 || !['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error))) throw error;
       wait(25);
     }
   }
 }
+
+export const replaceFile = (from: string, to: string, platform?: NodeJS.Platform): void => patiently(() => renameSync(from, to), platform);
+/** A file that is only held for a moment must not count as damaged. */
+export const readWhole = (path: string, platform?: NodeJS.Platform): string => patiently(() => readFileSync(path, 'utf8'), platform);
 
 export const codeOf = (error: unknown): string => String((error as NodeJS.ErrnoException | undefined)?.code ?? '');
 
@@ -150,7 +153,7 @@ export class VersionedFile {
   private open(path: string): Read {
     let text: string;
     try {
-      text = readFileSync(path, 'utf8');
+      text = readWhole(path);
     } catch (error) {
       return codeOf(error) === 'ENOENT' ? { state: 'missing' } : this.setAside(path);
     }

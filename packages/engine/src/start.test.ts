@@ -137,10 +137,16 @@ describe('one engine for a folder', () => {
     await next.stop();
   });
 
-  it('is nobody again when it cannot listen', async () => {
+  it('is nobody again when it cannot listen, and writes nothing any more', async () => {
     const home = temporaryHome();
-    await expect(startEngine({ home, by: 'service', serve: () => Promise.reject(new Error('no port')) })).rejects.toThrow('no port');
+    let opened: Opened | undefined;
+    const serve = (all: Opened) => { opened = all; return Promise.reject(new Error('no port')); };
+    await expect(startEngine({ home, by: 'service', serve })).rejects.toThrow('no port');
     expect([await readOwner(home), await attach(home)]).toEqual([undefined, undefined]);
+    // By now the folder may be another engine's.
+    const files = names(home);
+    expect(() => opened!.queue.add('codex:a', { device: 'here', nonce: 'nonce-of-a-message', text: 'hi' })).toThrow('error.other');
+    expect(names(home)).toEqual(files);
   });
 });
 
