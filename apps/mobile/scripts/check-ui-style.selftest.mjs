@@ -194,6 +194,10 @@ expectFailure('native bottom-tab adapter import is forbidden', {
   appSource: "import { createNativeBottomTabNavigator } from '@bottom-tabs/react-navigation';\n",
 }, '@bottom-tabs/react-navigation');
 
+expectFailure('native bottom-tab adapter import is forbidden below src', {
+  screenSource: "import { createNativeBottomTabNavigator } from '@bottom-tabs/react-navigation';\nexport const Tabs = createNativeBottomTabNavigator();\n",
+}, 'src/screens/SelfTestScreen.tsx imports @bottom-tabs/react-navigation');
+
 expectFailure('screen content cannot reserve JS tab height again', {
   source: "import { useTabBarHeight } from '../hooks/useTabBarHeight'; export const x = useTabBarHeight;\n",
 }, 'useTabBarHeight is not allowed after the single-root-stack migration');
