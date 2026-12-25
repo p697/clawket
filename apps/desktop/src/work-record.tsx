@@ -30,13 +30,12 @@ import {
   stepTime,
   stepsPhrase,
   spokenText,
-  textOf,
   VERB,
   type Kind,
   type Step,
   type Turn,
 } from './work';
-import { failedPhrase, formatElapsedLabel, stepCountLabel } from '../../mobile/src/chat/turn-model';
+import { failedPhrase, formatElapsedLabel, stepCountLabel, textOf } from '@clawket/inbox';
 import { t } from './copy';
 
 const ICON: Record<Kind, typeof Terminal> = {
@@ -45,6 +44,7 @@ const ICON: Record<Kind, typeof Terminal> = {
   edit: Pencil,
   search: Search,
   web: Globe,
+  browser: Globe,
   memory: Database,
   schedule: CalendarClock,
   message: Send,

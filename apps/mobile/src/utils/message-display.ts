@@ -1,6 +1,6 @@
 // Shared by the phone, desktop and web. Keep display and preview text independent
 // of transport adapters, translations, UI frameworks and platform libraries.
-import { stripAppDirectives } from './app-directives';
+import { stripAppDirectives } from '@clawket/inbox';
 
 export const SILENT_REPLY_TOKEN = 'NO_REPLY';
 

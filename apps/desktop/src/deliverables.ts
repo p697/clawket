@@ -1,6 +1,6 @@
 import type { ChatMessage } from '@clawket/agent-protocol';
 import type { RecipientLabel } from '../../mobile/src/chat/recipientLabels';
-import { isSystemPrompt } from '../../mobile/src/chat/turn-model';
+import { isSystemPrompt } from '@clawket/inbox';
 import { identity, names, type Agent, type Thread } from './model';
 
 export type FilePart = NonNullable<ChatMessage['attachments']>[number];

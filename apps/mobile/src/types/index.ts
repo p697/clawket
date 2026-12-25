@@ -212,6 +212,8 @@ export interface ChatEventPayload {
 export interface AgentEventPayload {
   runId: string;
   seq?: number;
+  /** A turn OpenClaw started itself: a scheduled check, or a finished background command or cron event that woke it. */
+  isHeartbeat?: boolean;
   stream?: 'lifecycle' | 'assistant' | 'tool' | 'error' | string;
   ts?: number;
   sessionKey?: string;

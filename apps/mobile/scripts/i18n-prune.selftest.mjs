@@ -28,6 +28,7 @@ const fixtureCatalogs = {
   },
   chat: {
     'Used chat': 'Used chat',
+    'Shared chat': 'Shared chat',
     thinking_high: 'High',
     'Dead chat': 'Dead chat',
   },
@@ -75,8 +76,14 @@ function makeAppConfig(overrides = {}) {
   });
 }
 
-function createFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'clawket-i18n-prune-selftest-'));
+/** A repository with a phone workspace, whose folder is returned, and the shared package it words lines for. */
+function createFixture(context) {
+  const repository = mkdtempSync(join(tmpdir(), 'clawket-i18n-prune-selftest-'));
+  context.after(() => rmSync(repository, { recursive: true, force: true }));
+  const root = join(repository, 'apps', 'mobile');
+  const shared = join(repository, 'packages', 'inbox', 'src');
+  mkdirSync(shared, { recursive: true });
+  writeFileSync(join(shared, 'shared.ts'), "export const line = (t) => t('Shared chat', { ns: 'chat' });\n", 'utf8');
   const localeRoot = join(root, 'src', 'i18n', 'locales');
   for (const locale of SUPPORTED_LOCALES) {
     const directory = join(localeRoot, locale);
@@ -161,7 +168,7 @@ test('validates the supported-locale, four-namespace catalog matrix', () => {
   const result = validateCatalogs(makeCatalogMatrix());
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.namespaces, ['chat', 'common', 'config', 'settings']);
-  assert.equal(result.catalogKeyCount, 11);
+  assert.equal(result.catalogKeyCount, 12);
   assert.equal(SUPPORTED_LOCALES.length, 19);
   assert.equal(SUPPORTED_LOCALES[0], 'en');
 
@@ -235,8 +242,7 @@ test('fails closed for corrupted, empty, duplicate, missing, and inconsistent in
 });
 
 test('fails closed when app.json is missing or registers a different locale set', (context) => {
-  const root = createFixture();
-  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = createFixture(context);
   const output = [];
   writeFileSync(join(root, 'app.json'), makeAppConfig({ locales: SUPPORTED_LOCALES.slice(1) }), 'utf8');
   assert.equal(runI18nPrune({ root, mode: 'catalog', log: () => {}, error: (line) => output.push(line) }).exitCode, 1);
@@ -247,8 +253,7 @@ test('fails closed when app.json is missing or registers a different locale set'
 });
 
 test('reports deterministically without writing and protects dynamic and retained keys', (context) => {
-  const root = createFixture();
-  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = createFixture(context);
   const before = snapshotLocales(root);
   const output = [];
   const result = runI18nPrune({
@@ -276,13 +281,24 @@ test('reports deterministically without writing and protects dynamic and retaine
   ]);
   assert.deepEqual(result.report.analysis.dynamicProtected, ['common:Dead common']);
   assert.deepEqual(result.report.analysis.protectedNamespaces, ['common']);
-  assert.match(output[0], /files=4 locales=19 namespaces=4 catalog_keys=11/u);
+  assert.match(output[0], /files=5 locales=19 namespaces=4 catalog_keys=12/u);
   assert.ok(output.some((line) => line === 'UNUSED remove chat:Dead chat'));
 });
 
+test('fails closed without the shared package whose lines the phone words', (context) => {
+  const root = createFixture(context);
+  const output = [];
+  const run = () => runI18nPrune({ root, dynamicOrigins: [], log: () => {}, error: (line) => output.push(line) }).exitCode;
+  assert.equal(run(), 0);
+  rmSync(join(root, '..', '..', 'packages', 'inbox', 'src', 'shared.ts'));
+  assert.equal(run(), 1, 'an empty folder');
+  rmSync(join(root, '..', '..', 'packages'), { recursive: true });
+  assert.equal(run(), 1, 'a missing folder');
+  assert.equal(output.filter((line) => /no TypeScript source files found under .*inbox/u.test(line)).length, 2);
+});
+
 test('strict fails on actionable debt and explicit write removes only proven-unused keys', (context) => {
-  const root = createFixture();
-  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = createFixture(context);
   const retainRules = { exact: { config: ['Retain config'] }, prefixes: {} };
   const strict = runI18nPrune({
     root,
@@ -330,8 +346,7 @@ test('strict fails on actionable debt and explicit write removes only proven-unu
 });
 
 test('registered dynamic origins unprotect their namespace and stale entries fail closed', (context) => {
-  const root = createFixture();
-  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = createFixture(context);
   rmSync(join(root, 'src', 'Scoped.tsx'));
   const retainRules = { exact: { config: ['Retain config'] }, prefixes: {} };
 
