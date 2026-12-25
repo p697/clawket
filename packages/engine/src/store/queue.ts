@@ -25,6 +25,9 @@ export type QueueState = 'waiting' | 'sending' | 'held';
 /** What a delivery ends with. */
 export type Settled = Exclude<Delivered, 'waiting'>;
 
+/** Something came up between the choice of a message and its last check. It waits on, and nothing is held. */
+export class NotNow extends Error {}
+
 interface Line {
   queue: Entry[];
   unsure: Entry[];
@@ -96,6 +99,11 @@ export class Queue {
     return this.line(key).queue.map((entry) => ({ ...entry, state: this.state(entry) }));
   }
 
+  /** Conversations with a message that waits for its turn. */
+  waiting(): string[] {
+    return [...this.lines.keys()].filter((key) => this.next(key) !== undefined);
+  }
+
   /** Messages that may not have arrived, the newest last. */
   unsure(key: string): readonly Entry[] {
     return this.line(key).unsure;
@@ -139,7 +147,7 @@ export class Queue {
 
   /**
    * Sends the next message; `send` checks, calls `mark` and then the Agent, as in `Call.work`. After a refusal
-   * it and all others are held. When nobody can tell whether it arrived, it moves to `unsure` and the others
+   * it and all others are held, after `NotNow` none. When nobody can tell whether it arrived, it moves to `unsure` and the others
    * are held, because they were written to follow it.
    */
   async deliver(key: string, id: Id, send: (entry: Entry, mark: () => void) => Promise<Settled>): Promise<Settled> {
@@ -165,7 +173,7 @@ export class Queue {
     } catch (error) {
       // Nothing was sent: `run` answers `unsure` for everything it cannot rule out.
       if (this.receipts.get(entry)?.state === 'closed') this.drop(entry);
-      else this.hold(key, error instanceof Refused ? error.why : undefined, entry);
+      else if (!(error instanceof NotNow)) this.hold(key, error instanceof Refused ? error.why : undefined, entry);
       throw error;
     } finally {
       this.sending.delete(entry.nonce);
