@@ -63,7 +63,7 @@ export interface ListInputs {
 }
 
 /** Everything one row comes from, flat, so that an unchanged row is recognized without deriving it again. */
-export interface RowFacts {
+interface RowFacts {
   source: string;
   agent: BackendKind;
   session: string;
@@ -106,7 +106,7 @@ const CHANNEL_PHRASES: Readonly<Record<string, Text>> = {
   weixin: { say: 'name.channel.wechat' },
 };
 
-export function viaOf(channel: string | undefined): Via | undefined {
+function viaOf(channel: string | undefined): Via | undefined {
   const id = channel?.trim().toLowerCase();
   if (!id) return undefined;
   return { id, name: Object.hasOwn(CHANNEL_PHRASES, id) ? CHANNEL_PHRASES[id]! : formatChannelName(id) };
@@ -152,7 +152,7 @@ export function levelIn(access: Access, source: string, item: Item): Level {
   });
 }
 
-export function deriveItem(row: RowFacts): Item {
+function deriveItem(row: RowFacts): Item {
   const { agent, at, job, main, session, source } = row;
   const place = placeOf(row);
   const item: Item = {
