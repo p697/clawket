@@ -36,7 +36,7 @@ const importing = (workspace, specifier) => failuresFor({ [`${workspace}/src/pro
 
 const ALLOWED = {
   'apps/bridge-cli': ['@clawket/bridge-core', '@clawket/bridge-runtime', '@clawket/engine', '@clawket/engine/client', '@clawket/link', '@clawket/link/invite'],
-  'apps/desktop': ['@clawket/agent-protocol', '@clawket/inbox', '@clawket/engine/client', '@clawket/link', '@clawket/ui/dist/ui.js', '../../mobile/src/web-access/channel'],
+  'apps/desktop': ['@clawket/agent-protocol', '@clawket/inbox', '@clawket/engine/client', '@clawket/link', '@clawket/ui/dist/ui.js', '../../mobile/src/web-access/channel', '../../bridge-cli/src/desktop/host'],
   'apps/link-worker': ['@clawket/link/limits'],
   'apps/mobile': [
     '@clawket/agent-protocol', '@clawket/inbox', '@clawket/link/invite', '@clawket/link/seal', '@clawket/link/fingerprint',
@@ -56,7 +56,7 @@ const ALLOWED = {
 };
 const REFUSED = {
   'apps/bridge-cli': ['@clawket/ui', 'clawket', '@clawket/engine/hub', '../../../packages/engine/src/hub'],
-  'apps/desktop': ['@clawket/bridge-runtime', '@clawket/ui', '../../../packages/ui/src/main', '@p697/clawket', '@clawket/engine/hub'],
+  'apps/desktop': ['@clawket/bridge-runtime', '@clawket/ui', '../../../packages/ui/src/main', '@p697/clawket', '../../bridge-cli/src/index', '@clawket/engine/hub'],
   'apps/link-worker': ['@clawket/link', '@clawket/link/invite', '@clawket/shared', '../../relay-worker/src/index'],
   'apps/mobile': [
     '@clawket/link', '@clawket/link/channel', '../../../packages/link/src/noise', '@clawket/ui', '../../../packages/ui/src/host/phone',

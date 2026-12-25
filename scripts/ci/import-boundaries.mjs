@@ -38,6 +38,7 @@ export const BOUNDARIES = {
   },
   'apps/desktop': {
     may: {
+      'apps/bridge-cli': ['desktop'],
       'apps/mobile': ANY,
       'packages/agent-protocol': ANY,
       'packages/engine': ENGINE_ENTRIES,
