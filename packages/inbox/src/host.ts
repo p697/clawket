@@ -48,12 +48,15 @@ export interface LinkRef {
   relay: string;
   near: Near[];
 }
+/** CSS pixels. */
 export interface Insets {
   top: number;
   right: number;
+  /** 0 while a keyboard is up. */
   bottom: number;
   left: number;
-  keyboard: boolean;
+  /** How much of the page the keyboard covers: 0 when none, or when the shell shortened the page. */
+  keyboard: number;
 }
 export interface HostState {
   kind: 'phone' | 'desktop' | 'web';
