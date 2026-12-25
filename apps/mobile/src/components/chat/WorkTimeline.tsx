@@ -7,10 +7,18 @@ import { resolveChatPresenceColors } from '../../features/chat-appearance/resolv
 import { useAppTheme } from '../../theme';
 import { withAlpha } from '../../theme/color';
 import { FontSize, FontWeight, LineHeight, Motion, Radius, Space } from '../../theme/tokens';
-import { formatThreadClockTime } from '../../screens/Thread/timestamps';
+import {
+  formatThreadClockTime,
+  formatToolDisplayName,
+  neutralLabel,
+  resolveQuestionExchange,
+  resolveToolDetail,
+  resolveToolTitle,
+  spokenText,
+  systemEventLabel,
+  unwrapShellCommand,
+} from '@clawket/inbox';
 import type { UiMessage } from '../../types/chat';
-import { formatToolDisplayName, resolveQuestionExchange, resolveToolDetail, resolveToolTitle, unwrapShellCommand } from '../../utils/tool-display';
-import { neutralLabel, spokenText, systemEventLabel } from '../../chat/turn-model';
 import { effectiveTool, formatActivityDuration, stepDurationMs } from './tool-activity-model';
 import { useConversationTheme } from './ChatPresentation';
 import { toolIcon } from './toolIcon';

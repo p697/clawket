@@ -511,6 +511,8 @@
   "Searched {{count}} times": "Пошуків: {{count}}",
   "Opened a page": "Відкрито 1 сторінку",
   "Opened {{count}} pages": "Відкрито сторінок: {{count}}",
+  "Took a step in the browser": "Виконано 1 крок у браузері",
+  "Took {{count}} steps in the browser": "Кроків у браузері: {{count}}",
   "Used a tool": "Використано 1 інструмент",
   "Used {{count}} tools": "Використано інструментів: {{count}}",
   "{{first}}, {{second}}": "{{first}}, {{second}}",

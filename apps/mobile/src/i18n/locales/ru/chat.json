@@ -511,6 +511,8 @@
   "Searched {{count}} times": "Поисков: {{count}}",
   "Opened a page": "Открыта 1 страница",
   "Opened {{count}} pages": "Открыто страниц: {{count}}",
+  "Took a step in the browser": "Выполнен 1 шаг в браузере",
+  "Took {{count}} steps in the browser": "Шагов в браузере: {{count}}",
   "Used a tool": "Использован 1 инструмент",
   "Used {{count}} tools": "Использовано инструментов: {{count}}",
   "{{first}}, {{second}}": "{{first}}, {{second}}",

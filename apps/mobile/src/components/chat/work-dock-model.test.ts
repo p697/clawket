@@ -1,6 +1,6 @@
 import type { UiMessage } from '../../types/chat';
 import { collectLiveTurnWork } from './turn-work';
-import { formatElapsedClock, formatWorkDockCaption, liveTurnHasWords, resolveWorkDockPhase } from './work-dock-model';
+import { formatWorkDockCaption, liveTurnHasWords, resolveWorkDockPhase } from './work-dock-model';
 
 const prompt: UiMessage = { id: 'ask', role: 'user', text: 'go' };
 const step = (id: string, toolStatus: UiMessage['toolStatus']): UiMessage => ({ id, role: 'tool', text: '', toolName: 'exec', toolStatus });
@@ -41,16 +41,6 @@ describe('resolveWorkDockPhase', () => {
   it('treats the newest unrecorded step of the running turn as working', () => {
     // Claude Code and Pi history reloads mark a call without its result `unknown`.
     expect(phaseOf([step('b', 'unknown'), step('a', 'success'), prompt])).toBe('step');
-  });
-});
-
-describe('formatElapsedClock', () => {
-  it('reads minutes and seconds, adding hours only when needed', () => {
-    expect(formatElapsedClock(0)).toBe('0:00');
-    expect(formatElapsedClock(42_400)).toBe('0:42');
-    expect(formatElapsedClock(160_000)).toBe('2:40');
-    expect(formatElapsedClock(3_903_000)).toBe('1:05:03');
-    expect(formatElapsedClock(-5)).toBe('0:00');
   });
 });
 
