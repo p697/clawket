@@ -36,6 +36,16 @@ export function piMessages(entries: any[]): ChatMessage[] {
   }
   return result;
 }
+/**
+ * Every entry of a native session file, its header first. Only the last line may
+ * be unreadable, because Pi may be writing it. Another format version is refused, never guessed.
+ */
+export function piEntries(text: string): any[] {
+  const rows = text.split('\n').filter(Boolean);
+  const entries = rows.flatMap((row, index) => { try { return [JSON.parse(row)]; } catch { if (index === rows.length - 1) return []; throw new Error('Invalid Pi session'); } });
+  if (entries[0]?.type !== 'session' || entries[0]?.version !== 3) throw new Error('Unsupported Pi session');
+  return entries;
+}
 /** JSONL sessions form a tree. Project only the current leaf's ancestors. Never open/migrate native files. */
 export function piBranch(entries: any[]): any[] {
   const indexed = new Map(entries.filter(e => typeof e.id === 'string').map(e => [e.id, e]));
