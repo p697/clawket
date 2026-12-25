@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { Refused, isSay, type Delivered, type Outgoing, type Text } from '@clawket/inbox';
 import { VersionedFile, isJson, type Json, type Trouble } from './files';
-import { deliveredTo, handled, notSaved, uncertain, type Id, type Receipts } from './receipts';
+import { deliveredTo, handled, NotNow, notSent, uncertain, type Id, type Receipts } from './receipts';
 
 /** A message as it was sent, with everything its delivery needs. */
 export interface Entry extends Id {
@@ -96,6 +96,11 @@ export class Queue {
     return this.line(key).queue.map((entry) => ({ ...entry, state: this.state(entry) }));
   }
 
+  /** Conversations with a message that waits for its turn. */
+  waiting(): string[] {
+    return [...this.lines.keys()].filter((key) => this.next(key) !== undefined);
+  }
+
   /** Messages that may not have arrived, the newest last. */
   unsure(key: string): readonly Entry[] {
     return this.line(key).unsure;
@@ -105,6 +110,15 @@ export class Queue {
   next(key: string): Entry | undefined {
     const { queue } = this.line(key);
     return queue.some((entry) => this.state(entry) === 'sending') ? undefined : queue.find((entry) => this.state(entry) === 'waiting');
+  }
+
+  /** Another message that has not gone out yet stands before this one, so this one lines up behind it. */
+  isBehind(key: string, nonce: string): boolean {
+    for (const entry of this.line(key).queue) {
+      if (entry.nonce === nonce) return false;
+      if (entry.held === undefined && this.receipts.get(entry)?.state !== 'started') return true;
+    }
+    return false;
   }
 
   /** Deliveries that a restart cut off. The Agent's own records or `unsure` settle them. */
@@ -139,7 +153,7 @@ export class Queue {
 
   /**
    * Sends the next message; `send` checks, calls `mark` and then the Agent, as in `Call.work`. After a refusal
-   * it and all others are held. When nobody can tell whether it arrived, it moves to `unsure` and the others
+   * it and all others are held, after `NotNow` none. When nobody can tell whether it arrived, it moves to `unsure` and the others
    * are held, because they were written to follow it.
    */
   async deliver(key: string, id: Id, send: (entry: Entry, mark: () => void) => Promise<Settled>): Promise<Settled> {
@@ -165,7 +179,7 @@ export class Queue {
     } catch (error) {
       // Nothing was sent: `run` answers `unsure` for everything it cannot rule out.
       if (this.receipts.get(entry)?.state === 'closed') this.drop(entry);
-      else this.hold(key, error instanceof Refused ? error.why : undefined, entry);
+      else if (!(error instanceof NotNow)) this.hold(key, error instanceof Refused ? error.why : undefined, entry);
       throw error;
     } finally {
       this.sending.delete(entry.nonce);
@@ -268,7 +282,7 @@ export class Queue {
       this.receipts.queued(entry, key);
     } catch (error) {
       this.update(key, before);
-      throw error instanceof Refused ? error : notSaved(error);
+      throw notSent(error);
     }
   }
 
