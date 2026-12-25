@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -133,8 +133,9 @@ describe('The model list', () => {
     expect(opened.models.map(model => [model.id, model.levels])).toEqual([['default', LEVELS], ['opus', LEVELS], ['haiku', []], ['restricted', LEVELS]]);
     await made.prepareModel(key, { model: 'opus', level: 'max' });
     expect((await made.modelChoices({ key })).now).toEqual({ model: 'opus', level: 'max' });
-    // A new conversation in the same folder: no conversation, so nothing it uses.
-    expect((await made.modelChoices({ cwd: join(root, 'project') }, true)).now).toEqual({});
+    // A new conversation in the same folder, chosen through a link to it: no conversation, so nothing it uses.
+    symlinkSync(join(root, 'project'), join(root, 'link'), 'junction');
+    for (const cwd of ['project', 'link']) expect((await made.modelChoices({ cwd: join(root, cwd) }, true)).now).toEqual({});
     expect(claude.running).toHaveLength(1); expect(last().prompts).toEqual([]); expect(claude.byService).toBe(0);
     mkdirSync(join(root, 'project', '.claude')); writeFileSync(join(root, 'project', '.claude', 'settings.json'), '{}');
     expect((await made.modelChoices({ key })).models).toEqual([]); expect(claude.running).toHaveLength(1);

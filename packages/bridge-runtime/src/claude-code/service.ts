@@ -365,11 +365,11 @@ export class ClaudeService extends EventEmitter {
   private async modelPlace(key: unknown, folder = this.project): Promise<{ record?: ClaudeRecord; cwd: string; current(usual?: string): Promise<string | undefined> }> {
     const record = this.store.records.find(row => row.key === key);
     const native = key === undefined || key === null || record ? undefined : this.catalog.native(string(key, 'session'));
-    const nativeId = record?.nativeId ?? native?.sessionId;
-    const { available, path } = await this.catalog.addProject(record?.cwd ?? native?.cwd ?? folder);
+    const nativeId = record?.nativeId ?? native?.sessionId, own = record?.cwd ?? native?.cwd;
+    const { available, path } = await this.catalog.addProject(own ?? folder), cwd = own ?? path;
     if (!available) throw new ClaudeFault('The Claude project no longer exists');
-    const transcript = async () => nativeId && (!record || record.materialized) ? this.catalog.readModel(nativeId, path) : undefined;
-    return { record, cwd: path, current: async usual => record && !record.imported ? record.observedModel ?? record.model ?? await transcript() ?? usual
+    const transcript = async () => nativeId && (!record || record.materialized) ? this.catalog.readModel(nativeId, cwd) : undefined;
+    return { record, cwd, current: async usual => record && !record.imported ? record.observedModel ?? record.model ?? await transcript() ?? usual
       : await transcript() ?? record?.model };
   }
   /** A session process that lives only for this answer and never receives a message. */
@@ -691,7 +691,7 @@ export class ClaudeService extends EventEmitter {
       ...(activeRun ? { activeRun } : {}), ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
   }
 
-  // From here to `modelChoices`: called by the 4.0 engine, by no 3.x Bridge (docs/rules/claude-pi-deepseek.md, Hooks for the 4.0 engine).
+  // From here to `modelChoices`: called by the 4.0 engine, by no 3.x Bridge (docs/rules/claude-pi-deepseek.md, Claude hooks for the 4.0 engine).
 
   /** The Claude Code conversation behind a session key, continued here or not. Undefined before its first message. */
   nativeRef(key: string): { nativeId: string; cwd: string } | undefined {
