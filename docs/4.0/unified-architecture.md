@@ -408,7 +408,9 @@ Each registry connection is one `PhoneSource`, a plain class, never a hidden mou
 | main of `openclaw`, `hermes`, `local-model`; the coding Agents | `main`, `place` = person; `place` = its project, or none |
 | direct, channel, group | `via`; `route.note` = `route.staysHere`; group and channel never `mine` without an ask |
 | cron and its runs | One `job` row under the stable job key, never unread, `stuck` only when the job list says the last run failed and nobody acknowledged it |
-| sub-agent, or `parentSessionKey` set | No row; its work and asks appear in the parent |
+| sub-agent | No row; its work and asks appear in the parent, or in the Agent's main conversation when nobody names one |
+
+What a sub-agent is, `packages/inbox` decides from the backend's own words, for this source and the engine. OpenClaw: a key with `subagent:`, or `spawnedBy` on a conversation that is neither a `dashboard:` one nor in a group (`category`), which is how the Gateway's own list leaves them out. Hermes: a session whose `channel` is `subagent`. `parentSessionKey` alone says nothing: Gateways since 2026.10 set it on every new conversation, and on a copy.
 
 `local-model` stays a 3.x source for good. It has no `create`, `rename`, `archive`, `remove`, `reset`, `projects`, `skills`, `permissions` or `official`; everything else in the 3.x column applies. A direct OpenClaw connection is never upgraded and stays beside a link until the user [hides it](#10-replacing-a-3x-connection).
 

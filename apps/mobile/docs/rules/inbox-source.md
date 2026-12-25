@@ -24,7 +24,7 @@ The contract is [`unified-architecture.md` §8](../../../../docs/4.0/unified-arc
 | `taken.ts`, `accepted.ts` | A conversation a message has just gone to, and which row of the history is which message |
 | `refusals.ts` | From what an adapter throws to a phrase. The sentences themselves are in `packages/agent-protocol/src/send-refusal.ts` |
 
-Rules shared with the 3.x screens live in one module that both import: `chat/inbox-rows.ts` (which sessions are rows, titles, whether one takes a message), `chat/adapterUpdates.ts` (from an adapter's update to what the Thread shows), the recovery times in `chat/constants.ts`, and `packages/inbox` for the rest. Never write one of them a second time here.
+Rules shared with the 3.x screens live in one module that both import: `chat/inbox-rows.ts` (which sessions are rows, titles, whether one takes a message), `chat/adapterUpdates.ts` (from an adapter's update to what the Thread shows), the recovery times in `chat/constants.ts`, and `packages/inbox` for the rest. Never write one of them a second time here. Only the adapter knows what its backend calls a sub-agent (`SessionDescriptor.subAgent`); a `parentSessionKey` is no sign of one.
 
 ## Reading
 

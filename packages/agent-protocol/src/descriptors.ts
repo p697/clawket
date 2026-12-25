@@ -141,7 +141,10 @@ export interface SessionDescriptor {
   sessionId?: string;
   hasActiveRun: boolean;
   attention?: 'input' | 'approval' | 'error' | 'cron_failed' | null;
+  /** Where the backend puts it. A new conversation or a copy can have one too, so this alone does not make a sub-agent. */
   parentSessionKey?: string;
+  /** Work an Agent handed to another run, by the adapter's knowledge of its backend. Its parent may be unknown. */
+  subAgent?: true;
   source?: 'bridge' | 'native';
   /**
    * The computer-side client where a native conversation began. Absent for conversations Clawket started,

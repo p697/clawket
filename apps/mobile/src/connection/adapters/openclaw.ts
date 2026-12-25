@@ -1,4 +1,4 @@
-import { stripOpenClawMediaDirectives } from '@clawket/inbox';
+import { isOpenClawSubAgent, stripOpenClawMediaDirectives } from '@clawket/inbox';
 import { reconcileOpenClawArtifactHistory } from './gateway-attachments';
 import type { GatewayAdapterEvent } from './gateway-session-update';
 import type { AgentAdapter, SessionUpdate, SessionHistory } from '@clawket/agent-protocol';
@@ -945,6 +945,7 @@ export function mapOpenClawSession(
     hasActiveRun: session.hasActiveRun === true,
     attention: session.attention ?? null,
     parentSessionKey: session.parentSessionKey || session.spawnedBy,
+    ...(isOpenClawSubAgent(session) ? { subAgent: true as const } : {}),
     source: session.source,
     allowedActions: {
       rename: actions?.rename ?? true,

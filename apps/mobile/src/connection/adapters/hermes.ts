@@ -1,4 +1,5 @@
 import type { SessionFilesOperations } from '@clawket/agent-protocol';
+import { isHermesSubAgent } from '@clawket/inbox';
 import { withSkillInvocations } from './skill-invocation';
 import { explicitModelReference } from '../../utils/model-catalog';
 import {
@@ -552,6 +553,7 @@ export function mapHermesSession(
     hasActiveRun: session.hasActiveRun === true,
     attention: session.attention ?? null,
     parentSessionKey: session.parentSessionKey || session.spawnedBy,
+    ...(isHermesSubAgent(session) ? { subAgent: true as const } : {}),
     source,
     allowedActions: nativeReadOnly
       ? { rename: false, reset: false, delete: false, pin: true }

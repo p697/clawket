@@ -22,6 +22,7 @@ export * from './row';
 export * from './say';
 export * from './source';
 export * from './spoken';
+export * from './sub-agent';
 export * from './time';
 export * from './time-rhythm';
 export * from './tool-display';

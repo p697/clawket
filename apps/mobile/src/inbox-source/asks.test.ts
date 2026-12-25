@@ -89,12 +89,18 @@ it('belongs to the conversation that shows it', () => {
     session('one', { key: 'child', kind: 'subagent', parentSessionKey: 'talk' }),
     session('one', { key: 'grandchild', kind: 'subagent', parentSessionKey: 'child' }),
     session('one', { key: 'agent:main:telegram:1', kind: 'direct' }),
+    session('one', { key: 'agent:main:dashboard:new', kind: 'direct', parentSessionKey: MAIN }),
+    session('one', { key: 'agent:codex:acp:1', kind: 'direct', subAgent: true, parentSessionKey: 'agent:main:dashboard:new' }),
+    session('one', { key: 'hermes-helper', kind: 'direct', subAgent: true }),
   ]);
   const owners: Array<[Parameters<typeof ownerOf>[0], string]> = [
     [{ session: 'talk' }, 'talk'],
     [{ session: 'child' }, 'talk'],
     [{ session: 'grandchild' }, 'talk'],
     [{ session: 'agent:main:subagent:new' }, MAIN],
+    [{ session: 'agent:main:dashboard:new' }, 'agent:main:dashboard:new'],
+    [{ session: 'agent:codex:acp:1' }, 'agent:main:dashboard:new'],
+    [{ session: 'hermes-helper' }, MAIN],
     [{ session: 'agent:main:telegram:1:subagent:new' }, 'agent:main:telegram:1'],
     [{ session: 'agent:main:cron:job:run:7' }, 'agent:main:cron:job'],
     [{ agentId: 'second' }, 'agent:second:main'],

@@ -192,8 +192,8 @@ function deriveItem(row: RowFacts): Item {
 }
 
 /** Its work and its requests show in the conversation that started it. */
-export const isSubAgent = (session: Pick<SessionDescriptor, 'key' | 'kind' | 'parentSessionKey'>): boolean =>
-  session.kind === 'subagent' || !!session.parentSessionKey || session.key.includes(':subagent:');
+export const isSubAgent = ({ kind, subAgent }: Pick<SessionDescriptor, 'kind' | 'subAgent'>): boolean =>
+  subAgent === true || kind === 'subagent';
 
 function mayOf({ allowedActions }: SessionDescriptor, offered: readonly ItemAction[]): string | undefined {
   const allowed: Partial<Record<ItemAction, boolean>> = {

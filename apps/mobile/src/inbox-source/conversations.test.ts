@@ -389,7 +389,7 @@ describe('several connections', () => {
     await conv('alpha');
     adaptersOf('beta')[0]!.emitSessions([
       session('beta'),
-      session('beta', { key: 'agent:main:subagent:helper', kind: 'direct', parentSessionKey: MAIN }),
+      session('beta', { key: 'agent:main:subagent:helper', kind: 'subagent', parentSessionKey: MAIN }),
     ]);
     await pass(500);
     source('beta').front(false);
