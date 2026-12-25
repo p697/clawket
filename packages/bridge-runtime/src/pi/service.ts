@@ -13,7 +13,7 @@ import type { SessionDescriptor, SessionUpdate, SessionHistory, PromptInput, Age
 import { resolvePiExecutable } from './executable.js';
 import { nativePiDirectory, piPath } from './paths.js';
 import { PiRpc } from './rpc.js';
-import { piBranch, piMessages, piText, piUsage } from './history.js';
+import { piBranch, piEntries, piMessages, piText, piUsage } from './history.js';
 import { persistedPiCursor, piPromptEntryId } from './prompt-identity.js';
 import { handleRemoteUpdateRequest, isRemoteUpdateMethod, remoteUpdateHealth, type RemoteUpdateControl } from '../remote-update.js';
 
@@ -85,9 +85,8 @@ export class PiService extends EventEmitter {
   private readEntries(path: string, maxBytes = 32 * 1024 * 1024): any[] {
     const stat = lstatSync(path);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > maxBytes) throw new Error('Session is unavailable or too large');
-    const rows = readFileSync(path, 'utf8').split('\n').filter(Boolean);
-    const entries = rows.flatMap((row, index) => { try { return [JSON.parse(row)]; } catch { if (index === rows.length - 1) return []; throw new Error('Invalid Pi session'); } });
-    if (entries[0]?.type !== 'session' || entries[0]?.version !== 3 || entries[0]?.cwd !== this.project) throw new Error('Unsupported Pi session');
+    const entries = piEntries(readFileSync(path, 'utf8'));
+    if (entries[0].cwd !== this.project) throw new Error('Unsupported Pi session');
     return entries;
   }
   private record(key: unknown): RecordEntry {

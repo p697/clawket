@@ -16,6 +16,8 @@ While an accepted Pi extension command is waiting before `agent_start`, history 
 
 Pi Relay owner-lease conflicts (HTTP 409) retry every two seconds within the startup readiness deadline; other failures retain exponential backoff. Only `relay.ready` resets recovery state, and retired socket events cannot affect the replacement.
 
+`piEntries` (`src/pi/history.ts`) is the only parser of a native session file, and `src/pi/paths.ts` the only place that knows where they are. `PiCatalog` (`src/pi/catalog.ts`) lists the native sessions of all projects for the 4.0 engine; the Bridge does not use it. It reads headers and the current branch, never writes, and keeps the last good row of a file that is damaged for the moment. A `sessionDir` in one project's settings, or a relative one, names a place per project and is not searched.
+
 ## Claude Code Agent SDK
 
 The 4.0 engine follows the stricter [Claude Code contract](../../../../docs/4.0/unified-architecture.md#13-claude-code). 4.0 does not take over a conversation a Claude desktop window holds, so every rule here keeps its full force.
@@ -59,3 +61,12 @@ Claude device discovery supplements native session directories with bounded, rea
 Claude metadata commits must flush the writable exclusive-create handle before atomic rename; reopening it read-only fails `fsync` on Windows. Preserve the old index on write/flush failure. Cross-platform IPC tests use Windows named pipes and platform-native path comparisons.
 
 Claude service project scope uses `realpathSync.native` to match the catalog’s asynchronous native realpath; Windows 8.3 and full paths must not create different scope/cwd identities on restart.
+
+## Hooks for the 4.0 engine
+
+`@clawket/bridge-runtime/engine` exports these; no 3.x Bridge calls them.
+
+- `PiRpc.pid` is the running child, so a search for another Pi on the same session file can leave it out.
+- `DshService.nativeRef(key)` names the dsh conversation and its folder, and is undefined before the first message.
+- `DshService.addProject(path)` makes a folder the user chose usable as `projectId` in `sessions.create` and refuses one that is gone. It stays in memory; dsh's own list of folders is not written.
+- `DshService.prepareModel(key, choice)` sets the model and thinking level of the next message. Before the first message it only stores them, so no empty conversation appears in dsh. Later it changes the conversation at once like `models.select`, with the same sign-in rules (`src/deepseek-harness/sign-in.ts`). Model and level are both checked before either changes, so a refusal changes nothing. dsh cannot unset a level: `level: null` in an existing conversation sets the default dsh reported for new ones, and is refused while no new conversation has reported it.
