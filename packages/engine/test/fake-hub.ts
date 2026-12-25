@@ -1,21 +1,22 @@
 import { basename } from 'node:path';
-import { Refused, type Command, type Conv, type Item, type Params, type Result, type SourceEvent } from '@clawket/inbox';
+import { Refused, type Command, type Conv, type Item, type Params, type Result, type Say, type SourceEvent } from '@clawket/inbox';
 import { afterEach, vi } from 'vitest';
 import type { Backend } from '../src/backend';
-import { Hub, type Attached, type HubOptions } from '../src/hub';
-import type { Viewer } from '../src/scope';
+import { Gate, type LinkSide } from '../src/gate';
+import { Hub, type HubOptions } from '../src/hub';
+import { OWNER, type Receiver } from '../src/permissions';
 import { Queue } from '../src/store/queue';
 import { Receipts } from '../src/store/receipts';
 import { State } from '../src/store/state';
 import { temporaryHome } from './home';
 
-export const OWNER: Viewer = { id: 'owner', name: 'This computer', owner: true, write: true, scope: 'all' };
-export const PHONE: Viewer = { id: 'phone', name: 'Phone', owner: false, write: true, scope: 'all' };
+export { OWNER };
+export const PHONE: Receiver = { id: 'phone', name: 'Phone', owner: false, write: true, scope: 'all' };
 
 /** What a window has heard. */
 export class Page {
   readonly events: SourceEvent[] = [];
-  attached!: Attached;
+  gate!: Gate;
 
   of<T extends SourceEvent['t']>(t: T): Extract<SourceEvent, { t: T }>[] {
     return this.events.filter((event): event is Extract<SourceEvent, { t: T }> => event.t === t);
@@ -37,19 +38,23 @@ export class Page {
   }
 }
 
+/** A hub with the gate in front of it, as every window and every device has it. */
 export interface FakeHub {
   hub: Hub;
   home: string;
   state: State;
   receipts: Receipts;
   queue: Queue;
-  devices: Map<string, Viewer>;
+  /** Whoever asks or looks is in here from then on. Another entry changes its rights, none removes it. */
+  devices: Map<string, Receiver>;
   logged: unknown[];
-  page(viewer?: Viewer): Page;
-  ask<C extends Command>(name: C, params: Params<C>, viewer?: Viewer): Promise<Result<C>>;
+  page(viewer?: Receiver): Page;
+  /** The way of one window or device, for whatever stands at its other end. */
+  gate(viewer: Receiver, send?: (event: SourceEvent) => void): Gate;
+  ask<C extends Command>(name: C, params: Params<C>, viewer?: Receiver): Promise<Result<C>>;
   /** The code it was refused with. */
-  refusal<C extends Command>(name: C, params: Params<C>, viewer?: Viewer): Promise<string>;
-  send(key: string, text: string, more?: Partial<Params<'send'>>, viewer?: Viewer): Promise<Result<'send'>>;
+  refusal<C extends Command>(name: C, params: Params<C>, viewer?: Receiver): Promise<string>;
+  send(key: string, text: string, more?: Partial<Params<'send'>>, viewer?: Receiver): Promise<Result<'send'>>;
   /** As a crash leaves it: nothing is written and nothing is heard afterwards. */
   crash(): void;
 }
@@ -57,14 +62,20 @@ export interface FakeHub {
 export const SHELF: HubOptions['shelf'] = {
   desk: () => ({ path: () => undefined, put: () => undefined, prs: () => [], mentions: () => ({ files: [], prs: [] }) }),
   carried: () => undefined,
-  shown: (_, { mime, name }) => ({ name, image: mime.startsWith('image/') }),
-  load: async (file) => {
+  shown: (_key, _device, { mime, name }) => ({ name, image: mime.startsWith('image/') }),
+  owner: () => undefined,
+  read: () => Promise.reject(new Refused({ say: 'file.gone' })),
+  show: () => Promise.reject(new Refused({ say: 'file.gone' })),
+  take: () => ({ have: 0 }),
+  load: async (_device, file) => {
     if ('upload' in file && file.upload === 'gone') throw new Refused({ say: 'error.uploadGone' });
     return { name: file.name, mime: file.mime, data: new Uint8Array(1) };
   },
 };
 /** As a disk answers that has a fault. */
 export const broken = () => Promise.reject(Object.assign(new Error('Something private'), { code: 'EIO' }));
+
+const LINK: LinkSide = { host: () => ({ devices: [] }), cameFrom: () => [], ask: () => undefined, waiting: () => [] };
 
 const open: FakeHub[] = [];
 afterEach(() => {
@@ -90,24 +101,39 @@ export async function startHub(backends: Backend[], more: Partial<HubOptions> & 
     log: (event) => logged.push(event),
     ...options,
   });
+  const known = new Set<Receiver>([OWNER, PHONE]);
+  const gateOf = (viewer: Receiver, send: (event: SourceEvent) => void = () => {}): Gate => {
+    if (!known.has(viewer)) devices.set(viewer.id, viewer);
+    known.add(viewer);
+    return new Gate({ hub, link: LINK, who: () => devices.get(viewer.id), send });
+  };
+  /** As the way of a device carries it: an answer, and never an error. */
+  const ask = async <C extends Command>(name: C, params: Params<C>, viewer: Receiver = OWNER): Promise<Result<C>> => {
+    const answer = await gateOf(viewer).request(name, params);
+    if (!answer.ok) throw new Refused(answer.error as Say);
+    return answer.json as Result<C>;
+  };
   const started = hub.start();
   if (waits !== false) await started;
   const fake: FakeHub = {
     hub, home, state, receipts, queue, devices, logged,
+    gate: gateOf,
     page: (viewer = OWNER) => {
       const page = new Page();
-      page.attached = hub.attach(viewer, (event) => page.events.push(structuredClone(event)));
+      page.gate = gateOf(viewer, (event) => page.events.push(structuredClone(event)));
+      page.gate.front(true);
+      page.gate.open();
       return page;
     },
-    ask: (name, params, viewer = OWNER) => hub.ask(viewer, name, params),
+    ask,
     refusal: async (name, params, viewer = OWNER) => {
       try {
-        return `answered ${JSON.stringify(await hub.ask(viewer, name, params))}`;
+        return `answered ${JSON.stringify(await ask(name, params, viewer))}`;
       } catch (error) {
         return error instanceof Refused ? error.why.say : `failed with ${String(error)}`;
       }
     },
-    send: (key, text, params = {}, viewer = OWNER) => hub.ask(viewer, 'send', { key, text, nonce: nonce(text), ...params }),
+    send: (key, text, params = {}, viewer = OWNER) => ask('send', { key, text, nonce: nonce(text), ...params }, viewer),
     crash: () => {
       queue.end();
       receipts.end();

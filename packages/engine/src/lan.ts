@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { STATUS_CODES, createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { Near } from '@clawket/inbox';
@@ -166,9 +166,9 @@ export function end(socket: WebSocket, patience = 2000): void {
 }
 
 /** After an upgrade the server no longer watches the socket, and the other side could keep its half open for ever. */
-function refuse(socket: Duplex): void {
+export function refuse(socket: Duplex, status = 404): void {
   socket.once('finish', () => socket.destroy());
-  socket.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+  socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
 }
 
 /**

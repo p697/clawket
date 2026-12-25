@@ -302,12 +302,59 @@ describe('a right that changes', () => {
     void read;
   });
 
+  it('counts for a conversation that moves while it is looked at', () => {
+    const { gate, hub, clear, got } = world(LIMITED);
+    gate.view('codex:loose');
+    clear();
+    hub.log.length = 0;
+    ITEMS['codex:loose'] = { agent: 'codex', folder: '/work/app' };
+    try {
+      hub.tell({ t: 'item', item: item('codex:loose') });
+      hub.tell({ t: 'item', item: item('codex:loose') });
+      expect(hub.log).toEqual(['view p codex:loose']);
+    } finally {
+      ITEMS['codex:loose'] = { agent: 'codex' };
+    }
+    hub.tell({ t: 'item', item: item('codex:loose') });
+    expect(hub.log).toEqual(['view p codex:loose', 'view p -']);
+    expect(got.map(({ t }) => t)).toEqual(['item', 'item', 'gone']);
+  });
+
+  it('waits for the first list before anything is gone, and says only what the device may know', async () => {
+    const { gate, hub } = world(LIMITED);
+    hub.unread.set('codex', new Refused({ say: 'error.noAnswer' }));
+    hub.unread.set('claude-code', new Refused({ say: 'error.noAnswer' }));
+    expect(await gate.request('conv', { key: 'codex:new' })).toMatchObject({ ok: false, error: { say: 'error.noAnswer' } });
+    expect(await gate.request('create', { agent: 'codex', from: 'codex:new' })).toMatchObject({ ok: false, error: { say: 'error.noAnswer' } });
+    expect(await gate.request('conv', { key: 'claude-code:new' })).toMatchObject({ code: 'gone', error: { say: 'route.gone' } });
+    // The same for a project that nobody knows yet and for one that the device may not see.
+    for (const id of ['/work/app-secret', '/work/new']) {
+      for (const [name, params] of [['create', { place: id }], ['models', { project: id }], ['skills', { project: id }]] as const) {
+        expect(await gate.request(name, { agent: 'codex', ...params }), `${name} ${id}`).toMatchObject({ ok: false, error: { say: 'error.noAnswer' } });
+        expect(await gate.request(name, { agent: 'claude-code', ...params }), `${name} ${id}`).toMatchObject({ code: 'gone', error: { say: 'error.projectGone' } });
+      }
+    }
+    expect(hub.asked).toEqual([]);
+    ITEMS['codex:new'] = { agent: 'codex', folder: '/work/app' };
+    try {
+      expect(await gate.request('conv', { key: 'codex:new' })).toMatchObject({ ok: true });
+    } finally {
+      delete ITEMS['codex:new'];
+    }
+    expect(hub.asked.map(({ name }) => name)).toEqual(['conv']);
+    // Never `unknown`, after which a page would offer to send it again.
+    const nonces = ['codex:app', 'codex:new', 'claude-code:new'];
+    expect(await gate.request('fate', { nonces })).toMatchObject({ json: { 'codex:app': { state: 'done' }, 'codex:new': { state: 'started' }, 'claude-code:new': { state: 'unknown' } } });
+    hub.unread.clear();
+    expect(await gate.request('fate', { nonces })).toMatchObject({ json: { 'codex:app': { state: 'done' }, 'codex:new': { state: 'unknown' }, 'claude-code:new': { state: 'unknown' } } });
+  });
+
   it('takes back what was being read', async () => {
     const { gate, hub, now } = world(WRITER);
     let finish = (_value?: unknown): void => {};
     hub.answer = () => new Promise((done) => { finish = done; });
     const read = gate.request('conv', { key: 'codex:secret' });
-    await Promise.resolve();
+    await vi.waitFor(() => expect(hub.asked).toHaveLength(1));
     now.who = LIMITED;
     finish(conv('codex:secret'));
     expect(await read).toMatchObject({ ok: false, code: 'gone' });
@@ -324,7 +371,7 @@ describe('a right that changes', () => {
     expect(got).toMatchObject([{ t: 'hello', me: { limited: true } }]);
     old({ t: 'touch', key: 'codex:app' });
     expect(got).toHaveLength(1);
-    expect(hub.log).toEqual(['attach w', 'front w true', 'view w codex:secret', 'close w', 'attach p', 'front p true', 'view p -']);
+    expect(hub.log).toEqual(['attach w', 'front w true', 'view w codex:secret', 'close w', 'attach p', 'front p true']);
     gate.close();
     gate.open();
     expect(hub.open.size).toBe(0);

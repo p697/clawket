@@ -5,7 +5,7 @@ import {
 import type { Backend, Row } from './backend';
 import { Lane } from './lane';
 import type { Aside } from './patience';
-import { sees, seesAgent, type Target, type Viewer } from './scope';
+import { covers, type Receiver, type Target } from './permissions';
 import type { State } from './store/state';
 import { oneLine, Verdicts } from './verdicts';
 
@@ -40,13 +40,8 @@ const JUST_FAILED = 60_000;
 const LINE_EVERY = 1_000;
 const MOST_PROJECTS = 60;
 
-/** A row that is another one now. The targets decide who may hear of it. */
-export interface Change {
-  /** Undefined: there is none any more. */
-  item?: Item;
-  now?: Target;
-  was?: Target;
-}
+/** Rows that are others now. Undefined: there is none any more. */
+export type Changes = ReadonlyMap<string, Item | undefined>;
 
 export const gone = (): Refused => new Refused({ say: 'route.gone' });
 
@@ -55,7 +50,6 @@ export class List {
   readonly lanes: ReadonlyMap<AgentId, Lane>;
   readonly verdicts = new Verdicts();
   private readonly items = new Map<string, Item>();
-  private readonly targets = new Map<string, Target>();
   /** When the line of a row went out last. */
   private readonly lines = new Map<string, number>();
   /** Rows whose line waits for its second. */
@@ -67,7 +61,7 @@ export class List {
     private readonly state: State,
     private readonly places: Places,
     private readonly now: Now,
-    private readonly told: (changes: ReadonlyMap<string, Change>) => void,
+    private readonly told: (changes: Changes) => void,
     failed: (agent: AgentId, error: unknown) => void,
     private readonly aside: Aside,
   ) {
@@ -100,8 +94,13 @@ export class List {
     await this.verdicts.read(lane.backend, wanted, (key) => this.publish(key));
   }
 
-  get isReady(): boolean {
-    return [...this.lanes.values()].every(({ isListed }) => isListed);
+  /** False while the first list of an Agent that can answer is still to come. */
+  get isListed(): boolean {
+    return this.shownLanes().every(({ backend, isListed }) => isListed || backend.seat.state !== 'ready');
+  }
+
+  private shownLanes(): Lane[] {
+    return [...this.lanes.values()].filter(({ backend }) => !this.state.now.hidden.includes(backend.agent));
   }
 
   /** Whoever it is for. Only the hub itself may ask like this. */
@@ -113,24 +112,25 @@ export class List {
   }
 
   /** What lies outside the scope of a device does not exist for it. */
-  open(viewer: Viewer, key: string): Found {
+  open(viewer: Receiver, key: string): Found {
     const found = this.find(key);
-    if (found && this.isFor(viewer, found)) return found;
+    if (found && covers(viewer.scope, targetOf(found))) return found;
+    const unread = found ? undefined : this.unread(key);
+    throw unread && covers(viewer.scope, { agent: unread.agent, any: true }) ? unread.why : gone();
+  }
+
+  /** While the list of its Agent has not been read, nobody can say whether a conversation exists. This says why. */
+  unread(key: string): { agent: AgentId; why: Refused } | undefined {
     const agent = typeof key === 'string' ? splitInner(key)?.agent : undefined;
-    const lane = agent && this.lanes.get(agent);
-    if (found || !lane || lane.isRead || !seesAgent(viewer, agent)) throw gone();
-    // Nobody can say yet whether it exists.
-    const { note: why, state } = lane.backend.seat;
-    throw new Refused(state === 'ready' ? { say: 'error.noAnswer' } : { say: 'route.offline', with: { agent: agentFace(agent).name, why } });
+    const lane = agent === undefined ? undefined : this.lanes.get(agent);
+    return !lane || lane.isRead || this.find(key) ? undefined : { agent: lane.backend.agent, why: whyUnread(lane) };
   }
 
-  private isFor(viewer: Viewer, found: Found): boolean {
-    return sees(viewer, targetOf(found));
-  }
-
-  sees(viewer: Viewer, key: string): boolean {
-    const found = this.find(key);
-    return found !== undefined && this.isFor(viewer, found);
+  /** The same for a project. Any Agent can have worked in it, so every list counts. */
+  unreadProjects(agent: AgentId): Refused | undefined {
+    const unread = this.shownLanes().filter(({ isRead }) => !isRead);
+    const lane = unread.find(({ backend }) => backend.agent === agent) ?? unread.find(({ backend }) => backend.seat.state === 'ready');
+    return lane && whyUnread(lane);
   }
 
   /** The user has hidden its Agent, or another Agent lists it. */
@@ -146,12 +146,12 @@ export class List {
   }
 
   /** The window every page gets, newest first. `more`: there are older ones. */
-  window(viewer: Viewer): { items: Item[]; more?: true } {
+  window(viewer: Receiver): { items: Item[]; more?: true } {
     const { items, isWhole } = this.newest(viewer);
     return { items, ...(isWhole ? {} : { more: true as const }) };
   }
 
-  private newest(viewer: Viewer): { items: Item[]; isWhole: boolean } {
+  private newest(viewer: Receiver): { items: Item[]; isWhole: boolean } {
     const all = this.sorted(viewer, (item) => !item.archived && !item.parent || item.mine);
     const count = new Map<AgentId, number>();
     const items = all.filter((item, at) => {
@@ -162,12 +162,22 @@ export class List {
     return { items, isWhole: items.length === all.length };
   }
 
-  private sorted(viewer: Viewer, fits: (item: Item) => boolean): Item[] {
-    return [...this.items.values()].filter((item) => fits(item) && this.sees(viewer, item.key)).sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
+  private sorted(viewer: Receiver, fits: (item: Item) => boolean): Item[] {
+    // Thousands of rows lie in a few folders, and each decision follows the links on the disk.
+    const decided = new Map<string, boolean>();
+    const isIn = (key: string): boolean => {
+      const found = this.find(key);
+      if (!found) return false;
+      const target = targetOf(found);
+      const place = JSON.stringify([target.agent, target.folder]);
+      if (!decided.has(place)) decided.set(place, covers(viewer.scope, target));
+      return decided.get(place)!;
+    };
+    return [...this.items.values()].filter((item) => fits(item) && isIn(item.key)).sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
   }
 
   /** The rows the window leaves out. The cursor is the last row of the page before. */
-  page(viewer: Viewer, of: 'older' | 'archived' | 'children', { agent, cursor, key }: { agent?: AgentId; cursor?: string; key?: string }): { items: Item[]; cursor?: string } {
+  page(viewer: Receiver, of: 'older' | 'archived' | 'children', { agent, cursor, key }: { agent?: AgentId; cursor?: string; key?: string }): { items: Item[]; cursor?: string } {
     if (of === 'children') {
       if (!key) throw gone();
       this.open(viewer, key);
@@ -184,27 +194,46 @@ export class List {
   }
 
   /** Projects are shared: a folder counts for every Agent once someone has talked in it, the last one used first. */
-  projects(viewer: Viewer, agent: AgentId): (Project & { root: string })[] {
-    const { folders, seat } = this.lanes.get(agent)!.backend;
-    if (seat.place !== 'project') return [];
+  projects(viewer: Receiver, agent: AgentId): (Project & { root: string })[] {
+    const backend = this.lanes.get(agent)?.backend;
+    if (backend?.seat.place !== 'project') return [];
     const used = new Map<string, Project & { root: string }>();
     const use = (folder: string, at: number): void => {
       const place = this.places.of(folder);
       // The device's scope for the Agent it wants to start, whoever has worked in that folder.
-      if (!place || !sees(viewer, { agent, folder: place.root })) return;
+      if (!place || !covers(viewer.scope, { agent, folder: place.root })) return;
       used.set(place.id, { ...place, at: Math.max(at, used.get(place.id)?.at ?? 0) });
     };
     for (const lane of this.lanes.values()) for (const row of lane.rows.values()) if (row.folder) use(row.folder, lane.timeOf(row));
-    const only = folders?.call(this.lanes.get(agent)!.backend);
+    const only = backend.folders?.();
     for (const folder of only ?? []) use(folder, 0);
     const allowed = only && new Set(only.flatMap((folder) => this.places.of(folder)?.id ?? []));
     return [...used.values()].filter(({ id }) => !allowed || allowed.has(id)).sort((a, b) => b.at - a.at).slice(0, MOST_PROJECTS);
   }
 
+  /** Where a project is, also one that is too old to be shown. */
+  root(agent: AgentId, id: string): string | undefined {
+    const backend = this.lanes.get(agent)?.backend;
+    if (backend?.seat.place !== 'project') return undefined;
+    const used = [...this.lanes.values()].flatMap(({ rows }) => [...rows.values()].flatMap(({ folder }) => folder ?? []));
+    for (const folder of new Set(backend.folders?.() ?? used)) {
+      const place = this.places.of(folder);
+      if (place?.id === id) return place.root;
+    }
+    return undefined;
+  }
+
+  /** The folder a command names by its project. What lies outside the scope of the device does not exist for it. */
+  folder(viewer: Receiver, agent: AgentId, id: string): string {
+    const root = this.root(agent, id);
+    if (root !== undefined && covers(viewer.scope, { agent, folder: root })) return root;
+    throw this.unreadProjects(agent) ?? new Refused({ say: 'error.projectGone' });
+  }
+
   /** Derives rows again and tells which are others now. A line alone goes out once a second. */
   publish(only?: string): Item | undefined {
     const keys = only === undefined ? this.keys() : [only];
-    const changes = new Map<string, Change>();
+    const changes = new Map<string, Item | undefined>();
     const now = Date.now();
     for (const key of keys) {
       const before = this.items.get(key);
@@ -216,17 +245,14 @@ export class List {
         continue;
       }
       this.lines.set(key, now);
-      const found = this.find(key);
-      changes.set(key, { item, now: found && targetOf(found), was: this.targets.get(key) });
-      if (item && found) {
-        this.items.set(key, item);
-        this.targets.set(key, targetOf(found));
-      } else this.drop(key);
+      changes.set(key, item);
+      if (item) this.items.set(key, item);
+      else this.drop(key);
     }
     if (only === undefined) {
       const there = new Set(keys);
       for (const key of [...this.items.keys()].filter((known) => !there.has(known))) {
-        changes.set(key, { was: this.targets.get(key) });
+        changes.set(key, undefined);
         this.drop(key);
       }
     }
@@ -245,7 +271,7 @@ export class List {
   }
 
   private drop(key: string): void {
-    for (const known of [this.items, this.targets, this.lines]) known.delete(key);
+    for (const known of [this.items, this.lines]) known.delete(key);
   }
 
   private keys(): string[] {
@@ -322,7 +348,12 @@ export class List {
   }
 }
 
-const targetOf = ({ lane, row }: Found): Target => ({ agent: lane.backend.agent, folder: row.folder });
+/** Without a folder it belongs to no project, so only a grant of the whole Agent reaches it. */
+export const targetOf = ({ lane, row }: Found): Target => ({ agent: lane.backend.agent, ...(row.folder ? { folder: row.folder } : {}) });
+
+function whyUnread({ backend: { agent, seat: { note: why, state } } }: Lane): Refused {
+  return new Refused(state === 'ready' ? { say: 'error.noAnswer' } : { say: 'route.offline', with: { agent: agentFace(agent).name, why } });
+}
 
 function titleOf({ title }: Row): Text {
   if (typeof title !== 'string') return title;

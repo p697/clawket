@@ -1,5 +1,5 @@
 import { Refused, type Conv, type Host, type Item, type SourceEvent } from '@clawket/inbox';
-import type { Attached, Hub } from '../src/gate';
+import type { Attached, Hub, Part } from '../src/gate';
 import type { Receiver, Target } from '../src/permissions';
 
 export const ITEMS: Record<string, Target> = {
@@ -45,16 +45,6 @@ export class FakeHub implements Hub {
     this.log.push(`attach ${by.id}`);
     on(hello());
     return {
-      ask: async (name, params): Promise<any> => {
-        this.asked.push({ by: by.id, name, params });
-        return (await this.answer(name, params)) ?? this.usual(name, params);
-      },
-      bytes: async (ref, part) => {
-        this.asked.push({ by: by.id, name: 'bytes', params: { ref, part } });
-        if (ref.startsWith('missing')) throw new Refused({ say: 'file.gone' });
-        const { at, n } = part && part !== 'small' ? part : { at: 0, n: 10 };
-        return { data: new Uint8Array(1_000_000).subarray(at, at + n), mime: 'image/png', name: 'picture.png', size: 1_000_000 };
-      },
       view: (key) => this.log.push(`view ${by.id} ${key ?? '-'}`),
       front: (on) => this.log.push(`front ${by.id} ${on}`),
       close: () => {
@@ -63,6 +53,25 @@ export class FakeHub implements Hub {
       },
     };
   }
+
+  async ask(by: Receiver, name: string, params: unknown): Promise<any> {
+    this.asked.push({ by: by.id, name, params });
+    return (await this.answer(name, params)) ?? this.usual(name, params);
+  }
+
+  async bytes(ref: string, part?: Part) {
+    this.asked.push({ by: '', name: 'bytes', params: { ref, part } });
+    if (ref.startsWith('missing')) throw new Refused({ say: 'file.gone' });
+    const { at, n } = part && part !== 'small' ? part : { at: 0, n: 10 };
+    return { data: new Uint8Array(1_000_000).subarray(at, at + n), mime: 'image/png', name: 'picture.png', size: 1_000_000 };
+  }
+
+  isClosing = false;
+  host = (): Host => host();
+  /** Why nobody can say yet whether a conversation exists, by its Agent. */
+  readonly unread = new Map<string, Refused>();
+  known = async (key: string): Promise<Refused | undefined> => (this.conversation(key) ? undefined : this.unread.get(key.split(':')[0]!));
+  knownProject = async (_by: Receiver, agent: string): Promise<Refused | undefined> => this.unread.get(agent);
 
   tell(event: SourceEvent): void {
     for (const on of [...this.open.values()]) on(event);

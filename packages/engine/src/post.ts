@@ -1,11 +1,11 @@
-import { innerKey, Refused, splitInner, type Outgoing, type Route, type Say, type Text } from '@clawket/inbox';
+import { innerKey, Refused, splitInner, type Route, type Say, type Text } from '@clawket/inbox';
 import type { Accepted } from './accepted';
 import type { Attachment, Evidence, Holding, Outbound } from './backend';
-import { gone, type Found, type List } from './list';
+import { gone, targetOf, type Found, type List } from './list';
 import { inTime } from './patience';
+import { barred, type Receiver } from './permissions';
 import type { Routes } from './route';
 import type { Runs } from './runs';
-import { sees, type Viewer } from './scope';
 import type { Shelf } from './shelf';
 import type { Message, Queue, Settled } from './store/queue';
 import { notSent } from './store/receipts';
@@ -49,6 +49,8 @@ interface PostParts {
   queue: Queue;
   state: State;
   shelf: Shelf;
+  /** The sender as it is now. Undefined for a device that was removed. */
+  device(id: string): Receiver | undefined;
   /** Something about the messages or the route of a conversation is another now. */
   changed(key: string): void;
   /** A message is with the Agent, or nobody can tell. The conversation is free for the next one. */
@@ -95,7 +97,7 @@ export class Post {
   }
 
   /** Hands a message over when its turn has come. Undefined: it has to wait. */
-  hand(key: string, from: Viewer, letter: Letter, { mark, wait, way }: Handing): Promise<Settled | undefined> {
+  hand(key: string, from: Receiver, letter: Letter, { mark, wait, way }: Handing): Promise<Settled | undefined> {
     return this.inTurn(key, async (passed) => {
       const to = await this.check(key, from, letter, way, () => {
         mark();
@@ -107,17 +109,17 @@ export class Post {
   }
 
   /** Checks everything again, marks the receipt and calls the Agent. Between the last check and that nothing else can happen. */
-  private async check(key: string, from: Viewer, letter: Letter, way: Way, mark: () => void): Promise<Settled | undefined> {
+  private async check(key: string, from: Receiver, letter: Letter, way: Way, mark: () => void): Promise<Settled | undefined> {
     const { queue, routes } = this.parts;
-    const files = await this.load(letter.files);
+    const files = await this.load(letter);
     for (let hasQuit = false; ; hasQuit = true) {
       const listed = this.find(key, from);
       const hasToWait = routes.isTaken(key) || queue.isBehind(key, letter.nonce);
       // Nobody has to ask the Agent for this, and some accounts suffer from every question.
-      if (hasToWait && routes.of(from, listed).how === 'wait') return undefined;
+      if (hasToWait && routes.of(listed).how === 'wait') return undefined;
       const holding = await this.stand(listed);
       const found = this.find(key, from);
-      const route = routes.of(from, found, holding);
+      const route = routes.of(found, holding);
       const to = way(route);
       // The order in the conversation is the order of sending: nothing overtakes a message that waits.
       if (to === 'wait' || ((to === 'send' || to === 'official') && queue.isBehind(key, letter.nonce))) return undefined;
@@ -131,16 +133,19 @@ export class Post {
     }
   }
 
-  /** What the sender may not see does not exist for it, also when that has only just changed. */
-  private find(key: string, from: Viewer): Found {
+  /** Asked again after every wait: the rights of the sender may have changed, or it may have been removed. */
+  private find(key: string, { id }: Receiver): Found {
     const found = this.parts.list.find(key);
-    if (!found || !sees(from, { agent: found.lane.backend.agent, folder: found.row.folder })) throw gone();
+    const from = this.parts.device(id);
+    if (!found || !from) throw gone();
+    const bar = barred(from, 'send', targetOf(found));
+    if (bar) throw bar === 'gone' ? gone() : new Refused({ say: 'error.viewOnly' });
     return found;
   }
 
-  private async load(files: readonly Outgoing[] = []): Promise<Attachment[]> {
+  private async load({ device, files = [] }: Letter): Promise<Attachment[]> {
     try {
-      return await inTime(LOAD_LIMIT, Promise.all(files.map((file) => this.parts.shelf.load(file))));
+      return await inTime(LOAD_LIMIT, Promise.all(files.map((file) => this.parts.shelf.load(device, file))));
     } catch (error) {
       throw notSent(error);
     }
@@ -169,7 +174,7 @@ export class Post {
     const { at, by, device, nonce, skill, text } = letter;
     const run = runs.get(key)?.runId;
     const message = { text, files, nonce, ...(skill ? { skill } : {}) };
-    const shown = letter.files?.map((file) => shelf.shown(key, file));
+    const shown = letter.files?.map((file) => shelf.shown(key, device, file));
     mark();
     const settled = this.names[to];
     const note = accepted.expect(key, { device, nonce, text, at, ...(by ? { by } : {}), ...(shown?.length ? { files: shown } : {}) }, settled, to === 'steer' ? run : undefined);

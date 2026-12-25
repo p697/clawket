@@ -5,6 +5,7 @@ import { call, lookout, parse, type Reached } from './loopback';
 import { ownerToken, removeEndpoint, writeEndpoint, type Info } from './owner/endpoint';
 import { announceHandover, endHandover, isPromised } from './owner/handover';
 import { clearClaims, completeLock, newOwner, releaseLock, takeLock, type Owner, type Starter } from './owner/lock';
+import { inTime } from './patience';
 import { makePrivate } from './platform';
 import { Queue } from './store/queue';
 import type { Trouble } from './store/files';
@@ -30,11 +31,12 @@ export interface Served {
   port: number;
   /** Turns that run, and messages that are about to start one. */
   turns(): number;
-  /** Ends running turns, as an interruption by the user does. */
+  /** Ends running turns, as an interruption by the user does. `close` waits for it. */
   interrupt(): Promise<void>;
   /**
    * From the call on every new command is refused with `offline` and no waiting message goes out. Resolves when the answers under way are out,
-   * that to `retire` included, and nothing listens any more.
+   * that to `retire` included, and nothing listens any more. Answers that take longer than a few seconds are cut off: their receipts say
+   * `started`, so nothing is sent twice.
    */
   close(): Promise<void>;
 }
@@ -59,8 +61,9 @@ export interface Engine {
 
 const LOOK_AGAIN = 100;
 const ASK_AGAIN = 2000;
-/** Answers that take longer are cut off. Their receipts say `started`, so nothing is sent twice. */
-const LAST_ANSWERS = 5000;
+const ANSWER = 5000;
+/** `Served.close` limits its own steps and is faster than this. A starter waits for longer. */
+const END = 10_000;
 
 /**
  * Makes this process the engine of its folder. Undefined when there is one already that is as new. An older one
@@ -110,7 +113,7 @@ async function own(home: string, me: Owner, after: string | undefined): Promise<
 
 /** True when the older engine leaves now. False while something runs in it. */
 async function askToLeave(reached: Reached, version: string): Promise<boolean> {
-  const answer = await call(reached, '/v1/ask', { body: { c: 'retire', p: { version, when: 'idle' } }, patience: LAST_ANSWERS }).catch(() => undefined);
+  const answer = await call(reached, '/v1/ask', { body: { c: 'retire', p: { version, when: 'idle' } }, patience: ANSWER }).catch(() => undefined);
   const said = answer?.status === 200 ? (parse(answer.body) as { turns?: unknown } | undefined) : undefined;
   return said?.turns === 0;
 }
@@ -144,8 +147,8 @@ async function open(home: string, me: Owner, serve: EngineOptions['serve']): Pro
     leaving ??= (async () => {
       // At once, so that nothing starts between the question whether something runs and here.
       const closed = from.close();
-      if (how.interrupt) await inTime(from.interrupt());
-      await inTime(closed);
+      if (how.interrupt) from.interrupt().catch(() => {});
+      await inTime(END, closed).catch(() => {});
       if (how.handover) promise(home, nonce);
       await letGo();
     })();
@@ -183,8 +186,4 @@ function promise(home: string, nonce: string): void {
   } catch {
     // Without it an older starter may come first, and the newer one asks that to leave.
   }
-}
-
-async function inTime(work: Promise<void>): Promise<void> {
-  await Promise.race([work.catch(() => {}), delay(LAST_ANSWERS)]);
 }

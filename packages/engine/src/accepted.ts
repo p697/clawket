@@ -62,6 +62,11 @@ export class Accepted {
     };
   }
 
+  /** One of an engine that has ended. Its row may be in the history without anybody having seen it there. */
+  recall(key: string, nonce: string, to: Note['to'], since: number): void {
+    this.notes.set(key, [...(this.notes.get(key) ?? []), { nonce, to, since, over: true as const }].slice(-MOST));
+  }
+
   /** The steers of a run that no history has shown, for the text the Agent gives back. They will never appear. */
   giveBack(key: string, runId: string): string[] {
     const notes = this.notes.get(key) ?? [];
