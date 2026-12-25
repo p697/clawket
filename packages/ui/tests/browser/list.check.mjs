@@ -20,11 +20,22 @@ async function keepsItsPlace() {
 
   // Scrolling draws more rows first and asks the computer for older ones last.
   const reached = async (count) => {
+    const began = Date.now();
+    const seen = new Set();
     await waitFor(async () => {
       await page.run(() => document.querySelector('.list').scrollBy(0, 1e6));
       await page.settle();
-      return (await keysOf(page)).length >= count;
-    }, `${count} rows`);
+      const rows = (await keysOf(page)).length;
+      const [left, more] = await page.run(() => {
+        const { clientHeight, scrollHeight, scrollTop } = document.querySelector('.list');
+        const button = document.querySelector('.list > button.offline');
+        return [Math.round(scrollHeight - scrollTop - clientHeight), button ? (button.disabled ? 'busy' : 'more') : 'end'];
+      });
+      seen.add(`${rows} rows, ${left} px left, ${more}, ${Math.round((Date.now() - began) / 1000)} s`);
+      return rows >= count;
+    }, `${count} rows`).catch((error) => {
+      throw new Error(`${error.message}: ${[...seen].join('; ')}`);
+    });
     return new Set(await keysOf(page)).size;
   };
   same(await reached(163), 163, 'rows are missing');
