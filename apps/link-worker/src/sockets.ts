@@ -9,8 +9,8 @@ export type Tag =
   | { k: 'asked'; at: number; room: string; host: string; nonce: string; address?: string }
   /** Its answer is being checked. The nonce is spent. */
   | { k: 'checking'; at: number }
-  /** The computer of this room since `at`: the push keys it named, their actions, and what it may still say. */
-  | { k: 'proven'; at: number; kids?: string[]; acts: Map<string, Span>; said: Budget }
+  /** The computer of this room since `at`: the push keys it named, their actions, what it may still say, and whether it dialled loopback. */
+  | { k: 'proven'; at: number; kids?: string[]; acts: Map<string, Span>; said: Budget; local?: true }
   /** A device. `kept`: the computer recognised it. `up` is what it may send, `down` what it may be sent. */
   | { k: 'device'; at: number; id: number; kept: boolean; up: Budget; down: Budget; bytes: number }
   /** Closed from here. The runtime still delivers what its other side sends, for as long as that one keeps it open. */

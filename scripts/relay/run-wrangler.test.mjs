@@ -298,8 +298,10 @@ test('gives the Preview and the production relay separate names and the same obj
     assert.deepEqual(readArrayTables(source, 'durable_objects.bindings'), [
       { name: 'ROOMS', class_name: 'Room' },
       { name: 'LIMITS', class_name: 'Limiter' },
+      { name: 'SIGNER', class_name: 'Signer' },
     ]);
     assert.match(source, /^new_sqlite_classes = \["Room", "Limiter"\]$/m);
+    assert.match(source, /^new_sqlite_classes = \["Signer"\]$/m);
     assert.match(source, /^compatibility_date = "2026-10-01"$/m);
     assert.match(source, /^simple = \{ limit = 60, period = 60 \}$/m);
   }

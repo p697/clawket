@@ -60,6 +60,7 @@ test('nothing may store requests of the relay, and it needs its counters and its
     [/workers_dev = false\n([^]*\[observability\]\n)/, '$1workers_dev = false\n', /"workers_dev = false" is missing/],
     ['binding = "COUNTS"', 'binding = "OTHER"', /the counters would have no place/],
     ['name = "UPGRADES"', 'name = "OTHER"', /nothing would limit new sockets/],
+    ['name = "SIGNER"', 'name = "OTHER"', /no notification would be delivered/],
     [top, `${top}logpush = true\n`, /"logpush" sends requests to another place/],
     [top, `${top}tail_consumers = [{ service = "other" }]\n`, /"tail_consumers" sends requests/],
     ['[[migrations]]', '[[streaming_tail_consumers]]\nservice = "other"\n\n[[migrations]]', /"streaming_tail_consumers\.service" sends requests/],
@@ -71,7 +72,7 @@ test('nothing may store requests of the relay, and it needs its counters and its
     assert.equal(failures.length, 1, `${to}: ${failures}`);
     assert.match(failures[0], expected);
   }
-  assert.equal(relayProblems('').length, 8);
+  assert.equal(relayProblems('').length, 9);
   assert.deepEqual(relayProblems(templates[0].text.replaceAll(' = ', '=').replaceAll('\n', ' # why\r\n')), []);
 });
 

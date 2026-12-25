@@ -39,6 +39,14 @@ export const ACT_BYTES = { min: KEY_ID_BYTES + 12 + 16, max: 16 * KB } as const;
 /** How long the computer has to answer an action. */
 export const ACT_MS = 20 * SECOND;
 
+/** Notifications of one room: so many at once, then one each `ms`. */
+export const PUSHES = { burst: 60, ms: 6 * SECOND } as const;
+export const PUSHES_PER_TOKEN = { limit: 30, ms: MINUTE } as const;
+/** Google holds a notification for four weeks at most. */
+export const NOTICE_KEEP_S = (28 * DAY_MS) / SECOND;
+/** How long Apple and Google have for each answer. */
+export const ANSWER_MS = 10 * SECOND;
+
 /** Every reason the room itself ends a socket, and its close code. */
 export const ENDS = { ...ROOM_CLOSE, big: 1009, failed: 1011 } as const;
 export type End = keyof typeof ENDS;
