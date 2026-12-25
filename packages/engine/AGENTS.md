@@ -8,6 +8,7 @@ One process for each user of a computer that turns every Agent there into one in
 | `store/state.ts` | Read marks, pins and settings |
 | `store/receipts.ts` | How far each command came, so that none runs twice |
 | `store/queue.ts` | Messages that wait, and those that may not have arrived |
+| `platform` | Everything that differs between macOS, Linux and Windows, and every program of the system |
 
 ## Messages
 
@@ -23,6 +24,13 @@ Losing or doubling a user's message is the worst thing this package can do.
 
 1. A new kind of data gets its own file and its own `VersionedFile`, so that damage costs one part. Raise `v` when the content changes and `min` only when an older engine would do harm with it. Fields that are not known are kept.
 2. A file of a newer engine is neither opened nor written, and a damaged one is renamed, never deleted.
+
+## Systems
+
+1. macOS, Linux and Windows count the same. What only one of them has goes into `src/platform`, with the answer of the other two and a test on `test/fake-system.ts` for each.
+2. `System.run` takes a list of arguments and a time limit, never a shell line, and gives undefined when the program is missing, fails or hangs. Undefined means unknown: never read it as "no" where that would start, send or replace something. The one shell is the user's login shell in `platform/env.ts`.
+3. Nothing in `src/platform` runs when it is imported.
+4. The engine signals only processes that it started itself.
 
 ## Tests
 
