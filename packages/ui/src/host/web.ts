@@ -35,6 +35,7 @@ export function webHost(): UiHost {
   };
   dark.addEventListener('change', relook);
   calm.addEventListener('change', relook);
+  document.addEventListener('visibilitychange', () => tell({ t: 'active', on: document.visibilityState === 'visible' }));
   addEventListener('online', net);
   addEventListener('offline', net);
   return Object.assign(state, {

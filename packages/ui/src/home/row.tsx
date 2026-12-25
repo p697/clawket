@@ -3,7 +3,7 @@ import { Fragment } from 'react';
 import { say, t, times } from '../i18n/t';
 import { Eyes } from '../parts/eyes';
 import { Face } from '../parts/face';
-import type { Row } from '../store/store';
+import type { Row } from '../store/merge';
 
 export type Tab = 'mine' | 'working' | 'all';
 
