@@ -512,6 +512,8 @@
   "Searched {{count}} times": "عدد عمليات البحث: {{count}}",
   "Opened a page": "تم فتح صفحة واحدة",
   "Opened {{count}} pages": "عدد الصفحات المفتوحة: {{count}}",
+  "Took a step in the browser": "تم تنفيذ خطوة واحدة في المتصفح",
+  "Took {{count}} steps in the browser": "عدد الخطوات في المتصفح: {{count}}",
   "Used a tool": "تم استخدام أداة واحدة",
   "Used {{count}} tools": "عدد الأدوات المستخدمة: {{count}}",
   "{{first}}, {{second}}": "{{first}}، {{second}}",

@@ -512,6 +512,8 @@
   "Searched {{count}} times": "搜尋了 {{count}} 次",
   "Opened a page": "開啟了 1 個網頁",
   "Opened {{count}} pages": "開啟了 {{count}} 個網頁",
+  "Took a step in the browser": "在瀏覽器裡做了 1 步",
+  "Took {{count}} steps in the browser": "在瀏覽器裡做了 {{count}} 步",
   "Used a tool": "用了 1 個工具",
   "Used {{count}} tools": "用了 {{count}} 個工具",
   "{{first}}, {{second}}": "{{first}}，{{second}}",

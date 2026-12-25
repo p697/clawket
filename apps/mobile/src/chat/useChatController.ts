@@ -120,7 +120,7 @@ import {
   formatToolActivity,
   formatToolOneLinerLocalized,
   unwrapToolCall,
-} from "../utils/tool-display";
+} from "@clawket/inbox";
 import { useChatVoiceInput } from "./useChatVoiceInput";
 import { useChatModelPicker } from "./useChatModelPicker";
 import { useChatCommandPicker } from "./useChatCommandPicker";

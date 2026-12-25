@@ -512,6 +512,8 @@
   "Searched {{count}} times": "ค้นหา {{count}} ครั้ง",
   "Opened a page": "เปิดหน้าเว็บ 1 หน้า",
   "Opened {{count}} pages": "เปิดหน้าเว็บ {{count}} หน้า",
+  "Took a step in the browser": "ทำ 1 ขั้นตอนในเบราว์เซอร์",
+  "Took {{count}} steps in the browser": "ทำ {{count}} ขั้นตอนในเบราว์เซอร์",
   "Used a tool": "ใช้เครื่องมือ 1 รายการ",
   "Used {{count}} tools": "ใช้เครื่องมือ {{count}} รายการ",
   "{{first}}, {{second}}": "{{first}} และ{{second}}",

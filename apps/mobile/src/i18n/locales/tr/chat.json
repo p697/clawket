@@ -512,6 +512,8 @@
   "Searched {{count}} times": "{{count}} kez arandı",
   "Opened a page": "1 sayfa açıldı",
   "Opened {{count}} pages": "{{count}} sayfa açıldı",
+  "Took a step in the browser": "Tarayıcıda 1 adım atıldı",
+  "Took {{count}} steps in the browser": "Tarayıcıda {{count}} adım atıldı",
   "Used a tool": "1 araç kullanıldı",
   "Used {{count}} tools": "{{count}} araç kullanıldı",
   "{{first}}, {{second}}": "{{first}}, {{second}}",

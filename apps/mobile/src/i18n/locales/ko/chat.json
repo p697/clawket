@@ -512,6 +512,8 @@
   "Searched {{count}} times": "{{count}}번 검색",
   "Opened a page": "페이지 1개 열람",
   "Opened {{count}} pages": "페이지 {{count}}개 열람",
+  "Took a step in the browser": "브라우저에서 1단계 진행",
+  "Took {{count}} steps in the browser": "브라우저에서 {{count}}단계 진행",
   "Used a tool": "도구 1회 사용",
   "Used {{count}} tools": "도구 {{count}}회 사용",
   "{{first}}, {{second}}": "{{first}}, {{second}}",

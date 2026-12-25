@@ -512,6 +512,8 @@
   "Searched {{count}} times": "{{count}} बार खोजा",
   "Opened a page": "1 पेज खोला",
   "Opened {{count}} pages": "{{count}} पेज खोले",
+  "Took a step in the browser": "ब्राउज़र में 1 चरण पूरा किया",
+  "Took {{count}} steps in the browser": "ब्राउज़र में {{count}} चरण पूरे किए",
   "Used a tool": "1 टूल इस्तेमाल किया",
   "Used {{count}} tools": "{{count}} टूल इस्तेमाल किए",
   "{{first}}, {{second}}": "{{first}}, {{second}}",

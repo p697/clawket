@@ -31,6 +31,9 @@ export const DEFAULT_RETAIN_RULES = Object.freeze({
   prefixes: Object.freeze({}),
 });
 
+// Rules every client shares word some lines through the phone's catalogs.
+const SHARED_SOURCE = '../../packages/inbox/src';
+
 // Runtime-selected translation keys whose finite value set lives in a reviewed
 // literal table. Each entry names the `t(argument)` call site and the source
 // file that declares every possible key as a string literal. Unregistered
@@ -48,8 +51,8 @@ export const DYNAMIC_KEY_ORIGINS = Object.freeze([
     origin: 'src/components/chat/ChatColorPicker.tsx',
   }),
   // Receipts and live pills pick their phrase from literal tables in the same module.
-  Object.freeze({ file: 'src/chat/turn-model.ts', argument: 'one', origin: 'src/chat/turn-model.ts' }),
-  Object.freeze({ file: 'src/chat/turn-model.ts', argument: 'many', origin: 'src/chat/turn-model.ts' }),
+  Object.freeze({ file: `${SHARED_SOURCE}/turn-model.ts`, argument: 'one', origin: `${SHARED_SOURCE}/turn-model.ts` }),
+  Object.freeze({ file: `${SHARED_SOURCE}/turn-model.ts`, argument: 'many', origin: `${SHARED_SOURCE}/turn-model.ts` }),
   Object.freeze({ file: 'src/components/chat/tool-activity-model.ts', argument: 'template', origin: 'src/components/chat/tool-activity-model.ts' }),
   Object.freeze({
     file: 'src/screens/AgentSettings/AgentSettingsScreen.tsx',
@@ -409,7 +412,6 @@ function shouldScanSourceFile(path) {
 }
 
 export function listSourceFiles(root) {
-  const sourceRoot = join(root, 'src');
   const files = [];
   const visit = (directory) => {
     for (const entry of stable(readdirSync(directory, { withFileTypes: true }))) {
@@ -421,10 +423,13 @@ export function listSourceFiles(root) {
       }
     }
   };
-  visit(sourceRoot);
+  for (const sourceRoot of [join(root, 'src'), join(root, SHARED_SOURCE)]) {
+    const before = files.length;
+    if (existsSync(sourceRoot)) visit(sourceRoot);
+    if (files.length === before) throw new Error(`no TypeScript source files found under ${sourceRoot}`);
+  }
   const appEntry = join(root, 'App.tsx');
   if (existsSync(appEntry) && shouldScanSourceFile(appEntry)) files.push(appEntry);
-  if (files.length === 0) throw new Error(`no TypeScript source files found under ${sourceRoot}`);
   return stable(files);
 }
 
