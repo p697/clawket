@@ -29,7 +29,7 @@ interface Sent {
   headers: Headers;
   body: string;
 }
-type Reply = { status: number; body?: unknown; headers?: Record<string, string> } | Error;
+type Reply = { status: number; body?: unknown; headers?: Record<string, string>; cut?: true } | Error;
 
 let sent: Sent[];
 /** What Apple, Google and Google's sign-in answer next. When empty, everything goes well. */
@@ -62,7 +62,9 @@ beforeEach(() => {
     }
     const reply = replies.shift() ?? { status: 200, body: isSignIn(one) ? access : {} };
     if (reply instanceof Error) throw reply;
-    return new RealResponse(JSON.stringify(reply.body ?? {}), reply);
+    // The status arrived, and then the connection broke.
+    const broken = () => new ReadableStream({ pull: (stream) => stream.error(new TypeError('terminated')) });
+    return new RealResponse(reply.cut ? broken() : JSON.stringify(reply.body ?? {}), reply);
   });
   [sent, replies, expired, given, log, objects] = [[], [], new Set(), 0, [], new Map()];
   const namespace = (Class: typeof Limiter | typeof Signer) => ({
@@ -248,13 +250,32 @@ describe('an Android phone', () => {
     expect(notices().at(-1)!.headers.get('authorization')).toBe('Bearer access-2');
   });
 
-  it('waits when Google does not sign the relay in', async () => {
-    const mine = await house();
-    replies = [{ status: 503, headers: { 'retry-after': '9' } }, new Error('no network'), { status: 200, body: {} }, { status: 400, body: { error: 'invalid_grant' } }];
-    const results = [await mine.push(android), await mine.push(android), await mine.push(android), await mine.push(android)];
-    expect(results).toEqual([{ to: 'retry', after: 9 }, { to: 'retry' }, { to: 'retry' }, { to: 'refused' }]);
-    expect(notices()).toEqual([]);
-    expect(log.slice(-4)).toEqual(['android.retry', 'android.retry', 'android.retry', 'android.denied']);
+  it('waits when Google does not sign the relay in, and no room asks again meanwhile', async () => {
+    const [mine, other] = [await house(), await house()];
+    const cases: [Reply, result: { to: string; after?: number }, seconds: number][] = [
+      [{ status: 503, headers: { 'retry-after': '9' } }, { to: 'retry', after: 9 }, 9],
+      [{ status: 429, headers: { 'retry-after': '86400' } }, { to: 'retry', after: 600 }, 600],
+      [{ status: 429, headers: { 'retry-after': '0' } }, { to: 'retry', after: 10 }, 10],
+      [new Error('no network'), { to: 'retry', after: 10 }, 10],
+      [{ status: 200, body: {} }, { to: 'retry', after: 10 }, 10],
+      [{ status: 200, cut: true }, { to: 'retry', after: 10 }, 10],
+      [{ status: 400, body: { error: 'invalid_grant' } }, { to: 'refused' }, 60],
+    ];
+    for (const [reply, result, seconds] of cases) {
+      sent = [];
+      replies = [reply];
+      expect([reply, await Promise.all([mine.push(android), other.push(android)])]).toEqual([reply, [result, result]]);
+      await mine.time((seconds - 1) * SECOND);
+      // Also not after the object slept.
+      const signer = objects.get('android')!;
+      signer.object = new Signer(signer.state as never, env as never);
+      expect(await other.push(android)).toEqual({ ...result, ...(result.after ? { after: 1 } : {}) });
+      expect([reply, signIns().length, notices().length]).toEqual([reply, 1, 0]);
+      expect(log.at(-1)).toBe(result.to === 'retry' ? 'android.retry' : 'android.denied');
+      await mine.time(SECOND);
+    }
+    console.log(`Checked ${cases.length} failed sign-ins`);
+    expect([await mine.push(android), signIns().length]).toEqual([{ to: 'sent' }, 2]);
   });
 });
 
@@ -277,6 +298,11 @@ describe('the answer of Apple and Google', () => {
       [android, { status: 400, body: { error: { details: [null, 7] } } }, { to: 'refused' }, 'android.refused'],
       [android, { status: 429, body: error('QUOTA_EXCEEDED'), headers: { 'retry-after': 'soon' } }, { to: 'retry' }, 'android.retry'],
       [android, { status: 503, body: error('UNAVAILABLE'), headers: { 'retry-after': '7' } }, { to: 'retry', after: 7 }, 'android.retry'],
+      // The status is enough: a second one would come twice, or go to a phone that is gone.
+      [android, { status: 200, cut: true }, { to: 'sent' }, 'android.sent'],
+      [iphone, { status: 200, cut: true }, { to: 'sent' }, 'ios.sent'],
+      [iphone, { status: 410, cut: true }, { to: 'gone' }, 'ios.gone'],
+      [iphone, { status: 503, cut: true, headers: { 'retry-after': '7' } }, { to: 'retry', after: 7 }, 'ios.retry'],
     ];
     const mine = await house();
     await mine.push(android);
@@ -435,6 +461,9 @@ describe('a relay', () => {
     const mine = await house();
     expect([await mine.push(iphone), await mine.push(android)]).toEqual([{ to: 'refused' }, { to: 'refused' }]);
     expect([sent, log.slice(-2)]).toEqual([[], ['ios.denied', 'android.denied']]);
+    // The right ones count at once.
+    Object.assign(env, SECRETS);
+    expect([await mine.push(iphone), await mine.push(android)]).toEqual([{ to: 'sent' }, { to: 'sent' }]);
   });
 
   it('takes a new key at once, and one of its own objects that fails for a bad moment', async () => {

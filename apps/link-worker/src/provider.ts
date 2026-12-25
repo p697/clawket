@@ -25,12 +25,16 @@ export const isBusy = (status: number): boolean => status === 0 || status === 42
 /** The real host, unless this relay runs on loopback, where a test may have its own. */
 export const originOf = (real: string, test: string | undefined, local: boolean): string => (local && test) || real;
 
-/** One request to Apple or Google. Its error stays here, because it can quote the address, which holds a phone's token. */
+/**
+ * One request to Apple or Google. Its error stays here, because it can quote the address, which holds
+ * a phone's token. Once there is a status it counts, even when the rest of the answer is cut off.
+ */
 export async function ask(url: string, init: RequestInit): Promise<Answer> {
   try {
     const response = await fetch(url, { ...init, method: 'POST', signal: AbortSignal.timeout(ANSWER_MS) });
     const after = secondsOf(response.headers.get('retry-after'));
-    return { status: response.status, body: readObject(await response.text()) ?? {}, ...(after === undefined ? {} : { after }) };
+    const body = readObject(await response.text().catch(() => '')) ?? {};
+    return { status: response.status, body, ...(after === undefined ? {} : { after }) };
   } catch {
     return { status: 0, body: {} };
   }

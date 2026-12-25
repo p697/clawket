@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { apnsGrant } from './apns';
 import type { Env } from './env';
 import { fcmGrant } from './fcm';
+import { SIGN_IN_AGAIN_MS } from './limits';
 import type { Grant, Platform } from './provider';
 import { sha256, toBase64Url, utf8 } from './text';
 
@@ -13,6 +14,15 @@ interface Kept {
   firm: number;
   until: number;
 }
+
+/** A sign-in that failed. It is stored as well, because the object may sleep before `until`. */
+interface Failed {
+  why: 'denied' | 'retry';
+  made: string;
+  until: number;
+}
+
+const wait = ({ why, until }: Failed): Grant => ({ why, after: Math.ceil((until - Date.now()) / 1000) });
 
 /**
  * Signs in at Apple and at Google, one object for each and for all rooms together, because both
@@ -29,6 +39,8 @@ export class Signer extends DurableObject<Env> {
       const made = toBase64Url(await sha256(utf8(JSON.stringify(secrets))));
       const kept = this.ctx.storage.kv.get<Kept>('grant');
       if (kept?.made === made && Date.now() < (kept.token === refused ? kept.firm : kept.until)) return { token: kept.token };
+      const failed = this.ctx.storage.kv.get<Failed>('failed');
+      if (failed?.made === made && Date.now() < failed.until) return wait(failed);
       return await (this.#making ??= this.#make(platform, local, made).finally(() => (this.#making = undefined)));
     } catch {
       // The runtime would report an error that crosses to the room, and it could quote a key.
@@ -38,8 +50,14 @@ export class Signer extends DurableObject<Env> {
 
   async #make(platform: Platform, local: boolean, made: string): Promise<Grant> {
     const fresh = await (platform === 'ios' ? apnsGrant(this.env) : fcmGrant(this.env, local));
-    if (fresh.token === undefined) return fresh;
     const now = Date.now();
+    if (fresh.token === undefined) {
+      const { busy, most, denied } = SIGN_IN_AGAIN_MS;
+      const pause = fresh.why === 'denied' ? denied : Math.min((fresh.after ?? 0) * 1000 || busy, most);
+      const failed: Failed = { why: fresh.why, made, until: now + pause };
+      this.ctx.storage.kv.put('failed', failed);
+      return wait(failed);
+    }
     this.ctx.storage.kv.put('grant', { token: fresh.token, made, firm: now + fresh.firmMs, until: now + fresh.ms } satisfies Kept);
     return { token: fresh.token };
   }

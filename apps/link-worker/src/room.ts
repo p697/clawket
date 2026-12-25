@@ -19,7 +19,7 @@ type Device = Member<'device'>;
 
 /** The number of a device in front of its frame, between computer and room. */
 const ID_BYTES = 4;
-/** When this room last had its computer. It is the only thing a room stores. */
+/** When this room last had its computer. Beside it a room stores only what it may still send, see `push.ts`. */
 const USED = 'used';
 
 const sizeOf = (message: string | ArrayBuffer): number => (typeof message === 'string' ? message.length : message.byteLength);

@@ -46,6 +46,11 @@ export const PUSHES_PER_TOKEN = { limit: 30, ms: MINUTE } as const;
 export const NOTICE_KEEP_S = (28 * DAY_MS) / SECOND;
 /** How long Apple and Google have for each answer. */
 export const ANSWER_MS = 10 * SECOND;
+/**
+ * How long nobody signs in again after it failed. When they were busy it is as long as they ask, up
+ * to `most`; without a time it is `busy`.
+ */
+export const SIGN_IN_AGAIN_MS = { busy: 10 * SECOND, most: 10 * MINUTE, denied: MINUTE } as const;
 
 /** Every reason the room itself ends a socket, and its close code. */
 export const ENDS = { ...ROOM_CLOSE, big: 1009, failed: 1011 } as const;

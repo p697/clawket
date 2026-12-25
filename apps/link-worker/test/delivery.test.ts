@@ -19,6 +19,7 @@ const google = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const access = randomBytes(40).toString('base64url');
 const dead = 'dead'.repeat(16);
 const silent = 'cafe'.repeat(16);
+const torn = 'beef'.repeat(16);
 
 const servers: Server[] = [];
 /** Everything that Cloudflare must never store. */
@@ -28,8 +29,8 @@ let atApple: Asked[];
 let atGoogle: Asked[];
 let atSignIn: Asked[];
 
-/** A server that remembers what it was asked. Without an answer it leaves the caller waiting. */
-async function serve(answer: (asked: Asked) => [status: number, body: object] | undefined): Promise<{ url: string; asked: Asked[] }> {
+/** A server that remembers what it was asked. Without an answer it leaves the caller waiting, without a body it hangs up after the status. */
+async function serve(answer: (asked: Asked) => [status: number, body?: object] | undefined): Promise<{ url: string; asked: Asked[] }> {
   const asked: Asked[] = [];
   const server = createServer((request, response) => {
     let body = '';
@@ -37,7 +38,8 @@ async function serve(answer: (asked: Asked) => [status: number, body: object] | 
       const one = { path: request.url!, headers: request.headers, body };
       asked.push(one);
       const [status, said] = answer(one) ?? [];
-      if (status) response.writeHead(status, { 'content-type': 'application/json' }).end(status === 200 && !Object.keys(said!).length ? '' : JSON.stringify(said));
+      if (status && !said) response.writeHead(status, { 'content-length': 9 }).write('{', () => request.socket.destroy());
+      else if (status) response.writeHead(status, { 'content-type': 'application/json' }).end(status === 200 && !Object.keys(said!).length ? '' : JSON.stringify(said));
     });
   });
   servers.push(server);
@@ -55,7 +57,7 @@ const isSigned = (jwt: string, key: KeyObject): boolean => {
 
 beforeAll(async () => {
   const [forApple, forGoogle, forSignIn] = await Promise.all([
-    serve(({ path }) => (path.includes(silent) ? undefined : path.includes(dead) ? [410, { reason: 'Unregistered' }] : [200, {}])),
+    serve(({ path }) => (path.includes(silent) ? undefined : path.includes(torn) ? [200] : path.includes(dead) ? [410, { reason: 'Unregistered' }] : [200, {}])),
     serve(() => [200, { name: 'projects/example-project/messages/1' }]),
     serve(() => [200, { access_token: access, expires_in: 3599, token_type: 'Bearer' }]),
   ]);
@@ -90,7 +92,7 @@ async function connect(kid: string): Promise<Line> {
 const c = randomBytes(284).toString('base64url');
 const token = randomBytes(32).toString('hex');
 const phone = `${randomBytes(12).toString('base64url')}:${randomBytes(100).toString('base64url')}`;
-for (const secret of [c, token, phone, dead, silent]) secrets.add(secret);
+for (const secret of [c, token, phone, dead, silent, torn]) secrets.add(secret);
 
 it('reaches both kinds of phones, signed as Apple and Google want it', async () => {
   expect(await (await fetch(`${relay.url}/v1/health`)).json()).toEqual({ ok: true, v: 1, push: { ios: true, android: true } });
@@ -105,15 +107,16 @@ it('reaches both kinds of phones, signed as Apple and Google want it', async () 
   mine.send({ t: 'push', n: 5, p: { ...iphone, env: 'test' } });
   // The room goes on while Apple does not answer, and gives that one up after 10 s.
   mine.send({ t: 'push', n: 6, p: { ...iphone, token: silent } });
+  mine.send({ t: 'push', n: 7, p: { ...iphone, token: torn } });
   other.send({ t: 'push', n: 1, p: { ...iphone, kid: second } });
 
   const heard = (line: Line, n: number) => line.until(`answer ${n}`, () => line.words.find((word) => word.t === 'pushed' && word.n === n), 15_000);
-  const results = await Promise.all([1, 2, 3, 4, 5].map(async (n) => (await heard(mine, n)).to));
-  expect([...results, (await heard(other, 1)).to]).toEqual(['sent', 'sent', 'gone', 'refused', 'refused', 'sent']);
+  const results = await Promise.all([1, 2, 3, 4, 5, 7].map(async (n) => (await heard(mine, n)).to));
+  expect([...results, (await heard(other, 1)).to]).toEqual(['sent', 'sent', 'gone', 'refused', 'refused', 'sent', 'sent']);
   expect(mine.words.some(({ n }) => n === 6)).toBe(false);
   expect(await heard(mine, 6)).toEqual({ t: 'pushed', n: 6, to: 'retry' });
-  // Two of mine, one of the other room, and one without an answer that nobody repeated.
-  expect(atApple.map(({ path }) => path).sort()).toEqual([token, token, dead, silent].map((one) => `/3/device/${one}`).sort());
+  // Three of mine, one of the other room, and one without an answer that nobody repeated.
+  expect(atApple.map(({ path }) => path).sort()).toEqual([token, token, dead, silent, torn].map((one) => `/3/device/${one}`).sort());
 
   const { headers, body } = atApple.find(({ path, body: sent }) => path.endsWith(token) && sent.includes(kid))!;
   expect(JSON.parse(body)).toMatchObject({ kid, c, aps: { alert: { 'loc-key': 'notify.other' }, badge: 2 } });
@@ -138,7 +141,7 @@ it('writes down what became of them and nothing else', async () => {
   const words = [...written.matchAll(/^counted \{"indexes":\["([a-z.]+)"\],"blobs":\[.*\]\}$/gm)].map(([, word]) => word);
   console.log(`Checked ${words.length} counts against ${secrets.size} values`);
   expect(words.filter((word) => /^(ios|android|push)\./.test(word!)).sort()).toEqual([
-    'android.sent', 'ios.gone', 'ios.retry', 'ios.sent', 'ios.sent', 'push.bad', 'push.bad',
+    'android.sent', 'ios.gone', 'ios.retry', 'ios.sent', 'ios.sent', 'ios.sent', 'push.bad', 'push.bad',
   ]);
   expect(words).not.toContain('failed');
   expect(secrets.size).toBeGreaterThan(30);

@@ -82,8 +82,8 @@ Clients: send `ping` as soon as a socket is open. The runtime delivers a close t
 1. The Worker cannot read a notification and adds no words of its own. In the open stand the token, the key id, the badge, sound or none, two hashes and the lifetime. An iPhone that cannot open the rest shows a phrase the app carries; Android gets data only, because Android itself would draw everything else.
 2. Only a proven computer can send, and only for a key id it named. A device, a caller of `act` and an unproven computer have no way to it. The Worker cannot tell whether a key id and a token belong together, so the limit for each token counts over all rooms.
 3. Nothing is guessed. A notification with a wrong or missing environment is refused: at the other one of Apple's two hosts it would be lost, and the token taken for dead.
-4. The Worker repeats a notification only after a 401 or 403 and a new access, because then it was certainly not delivered. Everything uncertain is `retry` for the computer. `same` is required, because it makes the second one replace the first: at Apple as the collapse id, on Android in the app. Do not use Google's collapse key for it. A phone that is off keeps four of them and loses the rest.
-5. `Signer` signs in once for all rooms, one object for each platform. Apple minds a new signature within 20 minutes, so a refused one is renewed only after that. A new secret counts at once.
+4. The Worker repeats a notification only after a 401 or 403 and a new access, because then it was certainly not delivered. Everything uncertain is `retry` for the computer. An answer that is cut off after its status is not uncertain. `same` is required, because it makes the second one replace the first: at Apple as the collapse id, on Android in the app. Do not use Google's collapse key for it. A phone that is off keeps four of them and loses the rest.
+5. `Signer` signs in once for all rooms, one object for each platform. Apple minds a new signature within 20 minutes, so a refused one is renewed only after that. A failed sign-in is remembered as well, or every notification of every room would ask again: as long as Google says but at most 10 minutes, 10 s without a time, a minute when it does not accept the account. A new secret counts at once.
 6. Without the secrets of a platform the Worker offers nothing for it in `ok` and health, answers `refused` and asks nobody. The rest of the relay does not depend on them, so a build without Apple or Firebase works.
 7. `APNS_HOST`, `FCM_HOST` and `OAUTH_HOST` name a test's own servers. They count only when the computer dialled the relay on loopback. A setting left behind in Production changes nothing.
 
@@ -107,10 +107,11 @@ A wrong `APNS_TOPIC` looks like dead phones: Apple answers that the token is for
 - `wrangler dev` speaks no HTTP/2 to other hosts, which Apple requires. Whether Apple is reached shows only on a deployed relay.
 - `wrangler tail` shows live request URLs, and a URL holds the room. Do not save its output, and read the counted words in the dataset instead.
 - Browser checks and bot rules of the zone must let `/v1/` on this host through; keep rate limiting on.
-- Every deploy and rollback ends all sockets, and clients connect again. A rollback cannot go behind the migration that created the classes. Losing a room's storage costs nothing but its place in the counter of new rooms.
+- Every deploy and rollback ends all sockets, and clients connect again. A rollback cannot go behind the migration that created the classes. Losing a room's storage costs it nothing but its place in the counter of new rooms, and gives it a full allowance of notifications again.
 
 ## Known limits of the room
 
 - Somebody who knows a room's name, such as a removed device, can disturb it but read nothing. Sockets opened again and again can push out a computer that is just proving itself. Closed sockets that pile up or go on sending make the room restart, which costs a connected computer and its devices a reconnect each time: one address needs half an hour for the 2,000 sockets, or 64 MB of traffic. A new name needs a new key of the computer.
 - The runtime does not say how much is still waiting for a slow phone. Up to a whole budget can sit in the room's memory for each device, so the engine paces large bodies in ranges.
 - Somebody who has a phone's token, such as a computer it was once linked with, can show the fallback phrase on it up to 30 times a minute, and use up that phone's limit. Nothing of it can be opened. It ends when the phone gets a new token.
+- When the answer to a notification is lost, the computer sends it again. On an iPhone the second one replaces the first but may alert again.
