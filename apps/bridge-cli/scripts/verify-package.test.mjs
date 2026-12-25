@@ -7,6 +7,7 @@ import {
   assertRuntimeModuleBoundaries,
   computeBuildProvenanceDigest,
   extractRuntimeModuleMarkers,
+  readEngineSwitch,
   stampBundleBuildProvenance,
   validatePackManifest,
 } from "./verify-package.mjs";
@@ -55,6 +56,13 @@ describe("bridge CLI package verification", () => {
     const restamped = stampBundleBuildProvenance(stamped, secondDigest);
     expect(restamped.match(new RegExp(BUILD_PROVENANCE_PREFIX, "g"))).toHaveLength(1);
     expect(() => assertBundleBuildProvenance(restamped, secondDigest)).not.toThrow();
+  });
+
+  it("builds with the 4.0 engine off by default and refuses every value but 0 and 1", () => {
+    expect([{}, { CLAWKET_ENGINE: "" }, { CLAWKET_ENGINE: "0" }, { CLAWKET_ENGINE: "1" }].map(readEngineSwitch)).toEqual(["0", "0", "0", "1"]);
+    for (const value of ["true", "on", "2", "01", " 1", "1 "]) {
+      expect(() => readEngineSwitch({ CLAWKET_ENGINE: value })).toThrow(/must be exactly 0 or 1/);
+    }
   });
 
   it("rejects a missing provenance marker and malformed package manifests", () => {

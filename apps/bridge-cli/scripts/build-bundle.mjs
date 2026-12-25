@@ -5,9 +5,11 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { parseArgs } from "node:util";
 import { loadBridgeCliEnv } from "./load-env.mjs";
 import {
   computeCliBuildProvenance,
+  readEngineSwitch,
   stampBundleBuildProvenance,
 } from "./verify-package.mjs";
 
@@ -16,6 +18,9 @@ loadBridgeCliEnv();
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(scriptDir, "..");
 const rootDir = path.resolve(appDir, "..", "..");
+// Tests build a copy of their own: a running Bridge may be using dist.
+const { values: options } = parseArgs({ options: { "out-dir": { type: "string" } } });
+const outDir = path.resolve(options["out-dir"] ?? path.join(appDir, "dist"));
 
 function readOptionalEnv(name) {
   return process.env[name]?.trim() ?? "";
@@ -33,7 +38,7 @@ const args = [
   "node20",
   "--clean",
   "--out-dir",
-  "apps/bridge-cli/dist",
+  outDir,
   "--no-external",
   "@clawket/bridge-core",
   "--no-external",
@@ -53,6 +58,7 @@ const args = [
   "--external",
   "yaml",
   `--define.process.env.CLAWKET_PACKAGE_DEFAULT_REGISTRY_URL=${JSON.stringify(packagedRegistryUrl)}`,
+  `--define.process.env.CLAWKET_ENGINE=${JSON.stringify(readEngineSwitch())}`,
 ];
 
 const require = createRequire(import.meta.url);
@@ -68,8 +74,8 @@ if (result.status !== 0) {
   process.exit(result.status ?? 1);
 }
 
-const bundledEntrypointMjs = path.join(appDir, "dist", "index.mjs");
-const bundledEntrypointJs = path.join(appDir, "dist", "index.js");
+const bundledEntrypointMjs = path.join(outDir, "index.mjs");
+const bundledEntrypointJs = path.join(outDir, "index.js");
 
 if (existsSync(bundledEntrypointMjs)) {
   renameSync(bundledEntrypointMjs, bundledEntrypointJs);
