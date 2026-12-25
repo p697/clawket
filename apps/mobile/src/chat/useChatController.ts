@@ -1,4 +1,5 @@
 import { originalRunUserIndex } from './turnIdentity';
+import { appendDraftText } from './appendDraftText';
 import { canFillStarter } from './conversation-starters';
 import { requestExpired } from './request-deadline';
 import { sameLiveToolCall, withToolMessage } from './liveToolMessages';
@@ -23,8 +24,10 @@ import {
   AdapterError,
   isImageAttachmentMimeType,
   normalizeAttachmentMimeType,
+  slashCommandRoute,
   supportsFileAttachments,
   LocalSendRejectedError,
+  unsentSlashCommand,
   type AgentAdapter,
   type AgentDescriptor,
   type ConnectionState as AdapterConnectionState,
@@ -2393,7 +2396,7 @@ export function useChatController({
         if (update.unappliedInput?.trim()) {
           holdQueuedMessages("run_error");
           const returned = update.unappliedInput.trim();
-          setInput((draft) => draft.includes(returned) ? draft : [draft, returned].filter(Boolean).join('\n\n'));
+          setInput((draft) => appendDraftText(draft, returned));
           setSendFailure(t('The task finished before using this input. Your draft is restored.'));
         }
         const activeRunStartedAt = streamStartedAtRef.current;
@@ -3020,6 +3023,13 @@ export function useChatController({
     [adapter, dbg, getUserMessageText, history, messageQueue.store, messageQueue.scopeKey, markTransportConfirmed, requirePermissionsConfirmation, setSendFailure, t],
   );
 
+  const commandRoute = useCallback((text: string) => (
+    adapter ? slashCommandRoute(text, adapter.connection.backendKind, adapter.capabilities) : 'text'
+  ), [adapter]);
+  const unsentCommand = useCallback((text: string) => (
+    adapter ? unsentSlashCommand(text, adapter.connection.backendKind, adapter.capabilities) : undefined
+  ), [adapter]);
+
   const submitMessageWithConnectionCheck = useCallback(
     async (
       text: string,
@@ -3034,6 +3044,14 @@ export function useChatController({
       if (readOnlyRef.current) return false;
       const triggerGuardHeld = options?.triggerGuardHeld === true;
       const acquiredGuardLocally = !triggerGuardHeld;
+      // Some settings fall back to writing their command. Every prompt passes
+      // here, so that text cannot reach an Agent that would read it as a message.
+      const command = unsentCommand(text);
+      if (command) {
+        if (triggerGuardHeld) releaseSendTriggerGuard();
+        setSendFailure(t('This Agent does not support {{command}}.', { command }));
+        return false;
+      }
       if (acquiredGuardLocally && !acquireSendTriggerGuard()) return false;
       let shouldReleaseTriggerGuard = true;
       if (sendPreflightInFlightRef.current) {
@@ -3108,6 +3126,7 @@ export function useChatController({
       setSendFailure,
       submitMessage,
       t,
+      unsentCommand,
     ],
   );
 
@@ -3128,6 +3147,10 @@ export function useChatController({
       const sessionKey = history.sessionKey;
       if (!sessionKey) {
         return Promise.reject(new Error("No active session."));
+      }
+      // The user never sees this text, so only an Agent that answers it may get it.
+      if (commandRoute(commandText) !== 'command') {
+        return Promise.reject(new Error("This Agent does not answer this command."));
       }
 
       const runId = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -3172,6 +3195,7 @@ export function useChatController({
       });
     },
     [
+      commandRoute,
       ensureConnectionReadyForSend,
       finishSilentCommandProbe,
       adapter,
@@ -3198,6 +3222,22 @@ export function useChatController({
     submitMessage: submitMessageWithConnectionCheck,
     t,
   });
+
+  /**
+   * Settles a command the Agent would only read as a message, instead of
+   * sending it: opens the setting it names, or says it is not supported and
+   * leaves the draft. Returns false for everything that should be sent.
+   */
+  const settleUnsentCommand = useCallback((text: string): boolean => {
+    const command = unsentCommand(text);
+    if (!command) return false;
+    if (commandRoute(text) === 'unsupported') setSendFailure(t('This Agent does not support {{command}}.', { command }));
+    else if (openModelPicker()) {
+      composerRef.current?.blur();
+      setInput('');
+    } else setSendFailure(t('Message not sent. Check your connection.'));
+    return true;
+  }, [commandRoute, openModelPicker, setInput, setSendFailure, t, unsentCommand]);
 
   const reviewOwner = useMemo(() => ({}), [
     sendScope, routeConnectionId, routeAgentId, routeSessionKey, currentAgentId, currentSessionInfo?.sessionId,
@@ -3233,8 +3273,8 @@ export function useChatController({
         setSendFailureDetails(null);
         return;
       }
+      if (settleUnsentCommand(text)) return;
       if (!acquireSendTriggerGuard()) return;
-
 
       analyticsEvents.chatSendTapped({
         has_text: text.length > 0,
@@ -3360,6 +3400,7 @@ export function useChatController({
     queueReview,
     reviewBeforeResume,
     sendScope,
+    settleUnsentCommand,
     history.sessionKey,
     input,
     isSending,
@@ -3395,6 +3436,7 @@ export function useChatController({
     }
     if (readOnly || steeringBusyRef.current || !key || !runId || !text || pendingImages.length
       || !adapter?.capabilities.steer || !adapter.steer || connectionState !== 'ready') return;
+    if (settleUnsentCommand(text)) return;
     const scope = sendScopeRef.current;
     const dispatchedMessages = [...history.messages];
     const dispatchedAt = Date.now();
@@ -3432,7 +3474,7 @@ export function useChatController({
       steeringBusyRef.current = false;
       if (sendScopeRef.current.active) setSteeringPending(false);
     });
-  }, [adapter, connectionState, history.messages, history.sessionKey, history.setMessages, input, pendingImages.length, readOnly, requestVisibleHistoryReload, t]);
+  }, [adapter, connectionState, history.messages, history.sessionKey, history.setMessages, input, pendingImages.length, readOnly, requestVisibleHistoryReload, settleUnsentCommand, t]);
 
   const queueDeliveryReady = !readOnly && !runtimeSettingsBusy && !runtimeSettingsUnconfirmed
     && history.historyLoaded
@@ -3537,6 +3579,8 @@ export function useChatController({
         session_key_present: Boolean(history.sessionKey),
       });
 
+      if (settleUnsentCommand(command.command)) return;
+
       if (
         (command.key === "think" || command.key === "reasoning" || command.key === "fast") &&
         openCommandPicker(command.key)
@@ -3588,6 +3632,7 @@ export function useChatController({
       input,
       openCommandPicker,
       openModelPicker,
+      settleUnsentCommand,
       submitMessageWithConnectionCheck,
     ],
   );
@@ -3610,10 +3655,13 @@ export function useChatController({
 
     const normalized = slashToken.toLowerCase();
     const prefix = `/${normalized}`;
-    return SLASH_COMMANDS.filter((item) =>
-      item.command.toLowerCase().startsWith(prefix),
-    );
-  }, [input, slashSuggestionsDismissed, slashToken]);
+    return SLASH_COMMANDS.filter((item) => {
+      if (!item.command.toLowerCase().startsWith(prefix)) return false;
+      const route = commandRoute(item.command);
+      return route === 'command' || route === 'setting';
+    });
+    // A connected computer reports its capabilities on the same adapter object.
+  }, [commandRoute, connectionState, input, slashSuggestionsDismissed, slashToken]);
 
   const showSlashSuggestions = slashSuggestions.length > 0;
 
@@ -3630,10 +3678,15 @@ export function useChatController({
       setStaticThinkPickerVisible(false);
 
       if (selectNativeThinkingLevel(level)) return;
+      const commandText = `/think ${level}`;
+      // Nothing was changed, so neither the sheet nor the draft may say otherwise.
+      if (commandRoute(commandText) !== 'command') {
+        setSendFailure(t('This Agent does not support {{command}}.', { command: '/think' }));
+        return;
+      }
       const effectiveLevel = level === "off" ? null : level;
       history.setThinkingLevel(effectiveLevel);
 
-      const commandText = `/think ${level}`;
       if (connectionState !== "ready" || !history.sessionKey) {
         setInput(commandText);
         return;
@@ -3644,7 +3697,7 @@ export function useChatController({
         }
       });
     },
-    [connectionState, history, selectNativeThinkingLevel, submitMessageWithConnectionCheck],
+    [commandRoute, connectionState, history, selectNativeThinkingLevel, setSendFailure, submitMessageWithConnectionCheck, t],
   );
 
   const openSession = useCallback(
@@ -3989,8 +4042,9 @@ export function useChatController({
     await history.onRefresh();
   }, [adapter, connectionState, history]);
 
+  // A command that will not be sent has nowhere to go but `onSend`, which settles it.
   const canChooseRunInput = Boolean(adapter?.capabilities.steer && adapter.steer && isSending
-    && currentRunIdRef.current && !pendingImages.length && input.trim());
+    && currentRunIdRef.current && !pendingImages.length && input.trim() && !unsentCommand(input));
 
   // An empty composer cannot send yet. Reuse the send gates that apply once
   // it has text, after both the transcript and its own draft have settled.

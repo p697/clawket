@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useTranslation } from 'react-i18next';
-import type { AgentAdapter, QueueReceipt } from '@clawket/agent-protocol';
+import { unsentSlashCommand, type AgentAdapter, type QueueReceipt } from '@clawket/agent-protocol';
 import { getConnectionRuntime } from '../../connection';
 import { draftCopy } from '../../chat/draft-copy';
 import { generateId } from '../../services/gateway-auth';
@@ -71,13 +71,17 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, conver
   const uncertain = !!pending && !writingNext && (!saving || receipt?.status === 'unknown');
   const queued = receipt?.status === 'queued';
   const adapter = uncertain ? receiptAdapter : writer;
+  // The computer holds this conversation, so its settings cannot open from here either.
+  const command = adapter && !uncertain && !saving
+    ? unsentSlashCommand(draft, adapter.connection.backendKind, adapter.capabilities) : undefined;
   const currentSheet = () => active.current && !!sheet && openSheet.current === sheet;
   const close = () => { openSheet.current = null; setSheet(null); setWritingNext(false); setRequestUnavailable(false); };
   useEffect(() => { if (!enabled || !adapter) close(); }, [enabled, adapter]);
   const action = uncertain ? t('Check receipt') : t('Queue in original chat');
   const labels = draftCopy(t);
   const openLabel = uncertain ? action : draft ? labels.resume : labels.composeOriginal;
-  const note = requestUnavailable || receipt?.status === 'rejected' ? t('Could not queue this message. Check the original chat.')
+  const note = command ? t('This Agent does not support {{command}}.', { command })
+    : requestUnavailable || receipt?.status === 'rejected' ? t('Could not queue this message. Check the original chat.')
     : pending && receipt?.status === 'unknown' ? t('Delivery unconfirmed. Check the original chat before sending again.')
       : queued ? t('Added to the queue on your computer.')
         : showChange ? t('Connection changed. Drafts and receipts stay with the original connection.')
@@ -89,7 +93,7 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, conver
   };
   const submit = async () => {
     if (!adapter || !currentSheet() || saving || entry.read() !== state
-      || (!uncertain && !draft.trim()) || !owns(uncertain ? 'receipt' : 'write')) return;
+      || (!uncertain && (!draft.trim() || command)) || !owns(uncertain ? 'receipt' : 'write')) return;
     let request;
     try {
       request = uncertain ? pending : { id: generateId(), text: draft };
@@ -175,7 +179,7 @@ function QueueForm({ adapter: writer, receiptAdapter = writer, showDraft, conver
           entry.replace(latest, { ...latest, draft: value, receipt: pending || latest.rejectedText ? latest.receipt : undefined });
         }} />
       <Button testID="native-queue-submit" label={action} loading={saving} multiline
-        disabled={!enabled || saving || (uncertain ? !adapter.getQueueReceipt : !draft.trim())} onPress={() => { void submit(); }} />
+        disabled={!enabled || saving || (uncertain ? !adapter.getQueueReceipt : !draft.trim() || !!command)} onPress={() => { void submit(); }} />
       {uncertain && writer ? <Button testID="native-queue-new" label={draft ? t('Draft message') : t('New message')} variant="text" disabled={saving}
         onPress={() => { if (currentSheet() && entry.read() === state && !saving) setWritingNext(true); }} /> : null}
     </Sheet>

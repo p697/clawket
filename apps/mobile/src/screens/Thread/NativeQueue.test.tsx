@@ -108,6 +108,21 @@ it('separates opening a draft from submitting it to the original conversation', 
   expect(check).not.toHaveBeenCalled();
 });
 
+it('does not queue a command Codex would read as a message', () => {
+  const { view, send } = setup();
+  const refusal = 'This Agent does not support {{command}}.';
+  expect(view.queryAllByText(refusal)).toHaveLength(0);
+  for (const text of ['/think high', '/status']) {
+    fireEvent.changeText(view.getByTestId('native-queue-message'), text);
+    expect(view.getAllByText(refusal).length).toBeGreaterThan(0);
+    expect(view.getByTestId('native-queue-submit').props.onPress).toBeUndefined();
+  }
+  fireEvent.changeText(view.getByTestId('native-queue-message'), '/usr/bin is missing');
+  expect(view.queryAllByText(refusal)).toHaveLength(0);
+  expect(view.getByTestId('native-queue-submit').props.onPress).toEqual(expect.any(Function));
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('requires exact scope, ready negotiation and explicit live ownership even during execution', () => {
   const { adapter, session } = setup();
   expect(nativeQueueAdapter(mockSnapshot, target)).toBe(adapter);

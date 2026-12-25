@@ -608,5 +608,6 @@
   "System message": "システムメッセージ",
   "Worked {{time}}": "{{time}}作業",
   "System event": "システムイベント",
-  "Earlier steps are in older messages": "以前のステップは古いメッセージにあります"
+  "Earlier steps are in older messages": "以前のステップは古いメッセージにあります",
+  "This Agent does not support {{command}}.": "この Agent は {{command}} に対応していません。"
 }

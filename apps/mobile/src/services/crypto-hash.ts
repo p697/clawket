@@ -21,12 +21,3 @@ export function createHash(input: string): string {
   const unsignedHash = hash >>> 0;
   return unsignedHash.toString(16).padStart(8, '0');
 }
-
-/**
- * Generate a stable key from multiple parts.
- * Useful for creating cache keys from composite data.
- */
-export function createCompositeHash(parts: (string | number | undefined)[]): string {
-  const normalized = parts.map((p) => (p === undefined ? '' : String(p))).join(':');
-  return createHash(normalized);
-}
