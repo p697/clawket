@@ -24,12 +24,14 @@ import type {
   SessionDescriptor,
   SessionUpdate,
 } from '@clawket/agent-protocol';
+import { pairingFingerprint } from '@clawket/link/fingerprint';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { analyticsEvents } from '../services/analytics/events';
 import { getMessageQueueStore } from '../chat/messageQueue';
 import { ChatCacheService } from '../services/chat-cache';
 import { CronFailureAckService } from '../services/cron-failure-acks';
 import { ThreadActivityCacheService } from '../services/thread-activity-cache';
+import { InboxMarks } from '../services/inbox-marks';
 import { SessionPreferencesService } from '../services/session-preferences';
 import { StorageService } from '../services/storage';
 
@@ -62,6 +64,7 @@ import {
 import { createConnectionAdapter } from './adapters';
 import { SessionCatalogSupersededError } from './adapters/session-catalog';
 import { ConnectionRecoveryWindow, requiresConnectionAction } from './recovery-window';
+import { connectionReader, type ConnectionReader } from './reader';
 import { pausedConnectionStore, type PausedConnectionStore } from './registry/paused-connections';
 import { ownConnectionRuntime } from './runtime-owner';
 import {
@@ -542,6 +545,20 @@ export class ConnectionCoordinator {
     return adapter ? this.observers.generationOf(adapter) : null;
   }
 
+  /** What a source may ask a connection that is up, in use or watched. Never a history and never a write. */
+  readerOf(connectionId: string): ConnectionReader | null {
+    const adapter = this.getAdapter(connectionId) ?? this.watchers.adapterOf(connectionId);
+    return adapter?.state === 'ready' ? connectionReader(adapter, this.observers.generationOf(adapter)) : null;
+  }
+
+  /** The fingerprint of its pairing, by which a computer names the connections it covers. The secret stays here. */
+  async fingerprintOf(connectionId: string): Promise<string | undefined> {
+    const { backendKind, transportKind, auth, relay } = await this.store.getRuntimeRecord(connectionId);
+    return transportKind === 'relay'
+      ? pairingFingerprint(backendKind, 'relay', relay?.gatewayId ?? '')
+      : pairingFingerprint(backendKind, 'direct', auth?.token ?? '');
+  }
+
   standingOf(connectionId: string): ConnectionStanding {
     if (!this.started || !this.snapshot.initialized) return 'starting';
     if (!this.connectionDescriptor(connectionId)) return 'removed';
@@ -813,6 +830,7 @@ export class ConnectionCoordinator {
       ConversationArchives.clearConnection(connectionId),
       StorageService.clearConnectionComposerDrafts(connectionId),
       this.sessionPreferences.clearConnection(connectionId),
+      InboxMarks.clearConnection(connectionId),
       this.cronFailureAcks.clearConnection(connectionId),
       this.threadActivityCache.clearConnection(connectionId),
       this.watermarks.clearConnection(connectionId),
@@ -2266,6 +2284,7 @@ export function useRoster(): ReadonlyArray<RosterConnectionGroup> {
 }
 
 export type { ConnectionObserver, ObservedUpdate } from './observers';
+export type { ConnectionReader, Waiting } from './reader';
 export type {
   ConnectionAdapterFactory,
   ConnectionAdapterFactoryContext,
