@@ -12,7 +12,7 @@ The contract for the 4.0 client in [`unified-client.md`](unified-client.md) (pro
 | `packages/ui` | The React DOM page, one source for phone, desktop and web | `inbox`, `link` | ui |
 | `apps/link-worker` | Cloudflare Worker: blind rooms, push delivery | `link/limits` | link |
 | `apps/bridge-cli` | Ships and supervises the engine beside the Bridges | what it has today, `engine`, `link` | engine; `clawket link` and the upgrade: link |
-| `apps/desktop` | Electron shell, hosted web Worker, 3.x host child | `ui` build output, `engine`, `link`, `inbox`, the CLI's `src/desktop` | engine; web Worker: link |
+| `apps/desktop` | Electron shell, hosted web Worker, 3.x host child | what it has today (`agent-protocol`, `apps/mobile`, the CLI's `src/desktop`), `ui` build output, `engine`, `link`, `inbox` | engine; web Worker: link |
 | `apps/mobile` | React Native shell, 3.x sources | what it has today, `inbox`, `link` (`invite`, `seal`, `fingerprint`, `dh`), `ui` build output | shell; `src/inbox-source`: 3.x; `src/link`: link |
 
 - `packages/inbox/src/{say,types,key,commands,source,access,layout,look,host,replace}.ts` land first, in one pull request without consumers. A later change to one of them is its own small pull request that updates every consumer.

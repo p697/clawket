@@ -13,7 +13,7 @@ import { mkdirSync, readFileSync, writeFileSync, renameSync, lstatSync, realpath
 import { homedir } from 'node:os';
 import { join, basename } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
-import type { QueueReceipt, SessionDescriptor, SessionUpdate, SessionHistory, PromptInput, AgentQuestion, ApprovalRequest } from '@clawket/agent-protocol';
+import type { ProjectDescriptor, QueueReceipt, SessionDescriptor, SessionUpdate, SessionHistory, PromptInput, AgentQuestion, ApprovalRequest } from '@clawket/agent-protocol';
 import { nativeSettings, nativePermissionSettings, nativeTurnPermissions, matchesNativeSettings, permissionMode, permissionSelectionPatch, type NativeSettings } from './settings.js';
 import { fastServiceTier, isFastServiceTier, supportsUltrafast, hasServiceTier } from './speed.js';
 import { CodexProfile } from './profile.js';
@@ -24,15 +24,21 @@ import { CodexThreadOwners } from './thread-owners.js';
 import { codexMessages, codexGeneratedImage, codexTool, codexTurnFailure, codexReplyTimestamp, codexFinalReplyId, codexItemClock, codexItemTimestamp,
   codexToolTiming, codexDesktopItemClock, mergeCodexLiveItems, type CodexItemClock } from './history.js';
 import { loadDesktopHistory } from './desktop-history.js';
-import { nativeResumeSpeed } from './resume-settings.js';
+import { nativeResumeSpeed, rolloutStamp } from './resume-settings.js';
 import { desktopTurns, desktopState } from './desktop-state.js';
 import { canonicalProject, projectDescriptor, savedCodexProjects } from './projects.js';
+import { DECLINED_ELICITATION, plainElicitation, type CodexElicitation } from './elicitation.js';
+import { codexDefaults, codexModel, codexTurn, type CodexDefaults, type CodexModel, type CodexTurn } from './projections.js';
 import { DesktopIpc, DesktopIpcError, type DesktopSnapshot } from './desktop-ipc.js';
 import { descendsFrom, fileHolders, findHolderApp, nodeHolderSystem, requestAppQuit, waitForLockRelease, type HolderApp, type HolderSystem } from './desktop-holder.js';
 import { handleRemoteUpdateRequest, isRemoteUpdateMethod, remoteUpdateHealth, type RemoteUpdateControl } from '../remote-update.js';
 
 export interface CodexRequest { type: 'req'; id: string; method: string; params?: Record<string, unknown> }
-export interface CodexOptions { bridgeVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; command?: string; env?: NodeJS.ProcessEnv; device?: boolean; desktop?: DesktopIpc; holderSystem?: HolderSystem }
+export interface CodexOptions { bridgeVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; command?: string; env?: NodeJS.ProcessEnv; device?: boolean; desktop?: DesktopIpc; holderSystem?: HolderSystem;
+  /** Conversations kept in the index. Set: a full index forgets the oldest one it only opened. Absent: 1000, and a full index refuses. */
+  maxRecords?: number;
+  /** When to find out whether another process holds an imported conversation. `beforeSend`: opening it does not ask, a send does. */
+  heldProbe?: 'onOpen' | 'beforeSend' }
 /** Answer to a phone asking the desktop app that holds a conversation to quit; expected refusals are results. */
 export type HolderRelease = { released: true } | { released: false; reason: 'busy' | 'not_quittable' | 'did_not_quit' };
 type Entry = QueueIndex & { permissionsUnconfirmed?: true; archived?: boolean; cwd?: string; native?: boolean; id: string; threadId?: string; title: string; created: number; activity?: number; model?: string; provider?: string; effort?: string; serviceTier?: string | null; speedPreference?: { serviceTier: string | null; provider: string }; preview?: string; keys: Record<string, { hash: string; runId: string }> };
@@ -47,8 +53,10 @@ type Run = { desktop?: boolean;
   textClock?: number };
 type Consent = { desktop?: boolean; wireId: string | number; entry: Entry; turnId: string; approval: Extract<ApprovalRequest, { kind: 'exec' }>; permissions?: object };
 type QuestionGroup = { desktop?: boolean; wireId: string | number; entry: Entry; turnId: string; pending: Map<string, { question: AgentQuestion; nativeId: string }>; answers: Record<string, { answers: string[] }> };
+type PendingElicitation = { wireId: string | number; entry: Entry; accept: object };
 type MetadataBaseline = Map<Entry, { threadId: string; revision: number; pending: boolean }>;
 const ID = /^[a-f0-9-]{36}$/;
+const MAX_RECORDS = 1000;
 const PERMISSIONS = { approvalPolicy: 'on-request', approvalsReviewer: 'user', permissions: ':workspace' };
 /**
  * Native versions whose thread/resume takes the cross-process writer lock: the
@@ -122,6 +130,9 @@ export class CodexService extends EventEmitter {
   private missingArchiveProbe?: { signature: string; expiresAt: number; nextCursor?: string };
   private native = new Map<string, any>();
   private archivedNative = new Map<string, any>();
+  private listReads = 0;
+  /** Native IDs of conversations a run changed, with the number of list reads begun by its end: only a later one names the file it ended in. */
+  private readonly changedSinceList = new Map<string, number>();
   private nativePreviews = new Map<string, { version: string; preview?: string; lastActivityAt: number | null; checkedAt: number; failed?: boolean }>();
   private loaded = new Set<string>();
   private readonly threadOwners = new CodexThreadOwners(
@@ -159,6 +170,7 @@ export class CodexService extends EventEmitter {
   private queues = new Map<string, Promise<unknown>>();
   private approvals = new Map<string, Consent>();
   private questions = new Map<string, QuestionGroup>();
+  private elicitations = new Map<string, PendingElicitation>();
   private items = new Map<string, any>();
   private stopped = false;
   private readonly updateAdmission = new UpdateAdmission();
@@ -181,7 +193,7 @@ export class CodexService extends EventEmitter {
       if (existsSync(this.indexPath)) {
         if (lstatSync(this.indexPath).size > 8 * 1024 * 1024) throw new Error('Codex index too large');
         const stored = JSON.parse(readFileSync(this.indexPath, 'utf8'));
-        if (stored.project !== this.project || !Array.isArray(stored.sessions) || stored.sessions.length > 1000) throw new Error('Invalid Codex session index');
+        if (stored.project !== this.project || !Array.isArray(stored.sessions) || stored.sessions.length > (options.maxRecords ?? MAX_RECORDS)) throw new Error('Invalid Codex session index');
         this.records = stored.sessions;
         for (const r of this.records) if (!r || !(ID.test(r.id) || (options.device && r.native && /^native:[a-f0-9-]{36}$/.test(r.id))) || (r.threadId && !ID.test(r.threadId)) || typeof r.title !== 'string' || !Number.isFinite(r.created) || !r.keys || typeof r.keys !== 'object' || Array.isArray(r.keys)) throw new Error('Invalid Codex session index');
       }
@@ -264,6 +276,8 @@ export class CodexService extends EventEmitter {
       this.nextRecoveryAt = Date.now() + 1000;
       for (const waiter of this.settingsWaiters.values()) { clearTimeout(waiter.timer); waiter.reject(new Error('Codex settings could not be confirmed; reconnect before sending.')); }
       this.settingsWaiters.clear();
+      // The process that asked is gone; its request IDs mean nothing to the next one.
+      for (const id of [...this.elicitations.keys()]) this.settleElicitation(id, 'expired');
       for (const record of this.records) if (this.runs.has(record.id)) this.update({ type: 'error', sessionKey: record.id,
         runId: this.runs.get(record.id)!.id, code: 'gateway_offline', message: 'Codex disconnected. The task outcome is unknown; reconnecting without resending your message.' });
     });
@@ -692,7 +706,7 @@ export class CodexService extends EventEmitter {
   private discover(): Promise<{ complete: boolean; entries: Map<string, any> }> {
     if (this.discovery) return this.discovery;
     this.discovery = (async () => {
-      const baseline = this.metadataBaseline();
+      const baseline = this.metadataBaseline(), read = ++this.listReads;
       const found = new Map<string, any>();
       let complete = true;
       const cursors = new Set<string>(); let cursor: string | undefined;
@@ -734,6 +748,7 @@ export class CodexService extends EventEmitter {
           else found.delete(key);
         }
       }
+      for (const [id, before] of this.changedSinceList) if (before < read && found.has(`native:${id}`)) this.changedSinceList.delete(id);
       return { complete, entries: found };
     })().finally(() => { this.discovery = undefined; });
     return this.discovery;
@@ -997,16 +1012,29 @@ export class CodexService extends EventEmitter {
     writeFileSync(this.indexPath + '.pending', data, { mode: 0o600 }); renameSync(this.indexPath + '.pending', this.indexPath);
   }
   private create(title = '', cwd = this.project): Entry {
-    if (this.records.length >= 1000) throw new Error('Project session limit reached');
+    this.makeRoom('Project session limit reached');
     const record: Entry = { cwd, id: randomUUID(), title: title.slice(0, 200), created: Date.now(), keys: {} };
     this.records.push(record); this.save(); return record;
+  }
+  /** Refuses when the index is full, unless `maxRecords` allows forgetting a conversation that was only opened: it stays listed and returns under the same key. */
+  private makeRoom(refusal: string): void {
+    if (this.records.length < (this.options.maxRecords ?? MAX_RECORDS)) return;
+    const spare = this.options.maxRecords === undefined ? [] : this.records.filter(r => r.native && this.native.has(r.id)
+      && !Object.keys(r.keys).length && !r.queueReceipts && !r.speedPreference && !r.permissionsUnconfirmed
+      && !this.loaded.has(r.id) && !this.runs.has(r.id) && !this.queues.has(r.id) && !this.externalWatches.has(r.threadId!)
+      // Without its record, a conversation this process may still have loaded would never be left again.
+      && !this.threadOwners.has(r.threadId));
+    if (!spare.length) throw new Error(refusal);
+    const oldest = spare.reduce((a, b) => (b.activity ?? b.created) < (a.activity ?? a.created) ? b : a);
+    this.records = this.records.filter(r => r !== oldest);
+    this.heldElsewhere.delete(oldest.id); this.heldApps.delete(oldest.id); this.heldProbes.delete(oldest.id); this.queueProbes.delete(oldest);
   }
   private record(key: unknown): Entry {
     let record = this.records.find(r => r.id === key);
     const native = this.native.get(String(key)) ?? this.archivedNative.get(String(key));
     if (!record && native && this.options.device) {
       record = { id: String(key), archived: this.archivedNative.has(String(key)), threadId: native.id, native: true, cwd: native.cwd, title: native.name || native.preview?.slice(0, 80) || '', created: native.createdAt * 1000 || Date.now(), activity: native.updatedAt * 1000 || Date.now(), model: modelName(native.model), provider: native.modelProvider, keys: {} };
-      if (this.records.length >= 1000) throw new Error('Conversation index limit reached');
+      this.makeRoom('Conversation index limit reached');
       this.desktop?.follow(native.id);
       this.records.push(record);
       try { this.save(); } catch (error) { this.records.pop(); throw error; }
@@ -1775,6 +1803,7 @@ export class CodexService extends EventEmitter {
         this.questions.delete(`${r.id}:${typeof p.requestId}:${p.requestId}`);
         for (const id of group.pending.keys()) this.update({ type: 'question_resolved', sessionKey: r.id, questionId: id });
       }
+      for (const [id, asked] of this.elicitations) if (asked.entry === r && asked.wireId === p.requestId) this.settleElicitation(id, 'expired');
       this.scheduleDesktop(r); return;
     }
     const run = this.runs.get(r.id);
@@ -1849,7 +1878,8 @@ export class CodexService extends EventEmitter {
   }
   private interaction(frame: any, desktop = false): void {
     const p = frame.params ?? {}, r = this.records.find(row => row.threadId === p.threadId), run = r && this.runs.get(r.id);
-    if (!r || !run?.turnId || p.turnId !== run.turnId || this.approvals.size + this.questions.size >= 32) { if (!desktop) this.rpc.refuse(frame.id); return; }
+    if (!desktop && frame.method === 'mcpServer/elicitation/request' && r && run && this.elicit(frame, r, run)) return;
+    if (!r || !run?.turnId || p.turnId !== run.turnId || this.approvals.size + this.questions.size + this.elicitations.size >= 32) { if (!desktop) this.rpc.refuse(frame.id); return; }
     const remember = () => { if (!desktop) { if (this.rawRequests.size >= 64) this.rawRequests.delete(this.rawRequests.keys().next().value!); this.rawRequests.set(`${r.id}:${typeof frame.id}:${frame.id}`, frame); this.scheduleDesktop(r); } };
     if (['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'item/permissions/requestApproval'].includes(frame.method)) {
       const id = randomUUID(), item = this.items.get(p.itemId);
@@ -1875,12 +1905,38 @@ export class CodexService extends EventEmitter {
     if (!desktop) this.rpc.refuse(frame.id);
     else throw new Error('Unsupported native request');
   }
+  /** Whether a listener took the request over; without one it is refused as every unknown request is. */
+  private elicit(frame: any, r: Entry, run: Run): boolean {
+    const p = frame.params, request = plainElicitation(p);
+    // Native cannot always name the turn a tool asked in; one it does name must be this one.
+    if (!request || !this.listenerCount('elicitation') || run.desktop || !run.turnId || (p.turnId != null && p.turnId !== run.turnId)
+      || this.approvals.size + this.questions.size + this.elicitations.size >= 32) return false;
+    const { accept, ...shown } = request, id = randomUUID();
+    this.elicitations.set(id, { wireId: frame.id, entry: r, accept });
+    this.emit('elicitation', { id, key: r.id, ...shown } satisfies CodexElicitation);
+    return true;
+  }
+  /** The user's answer to an `elicitation`. Throws once it is settled. However it ends, an `approval_resolved` update names it. */
+  answerElicitation(id: string, allow: boolean): void {
+    const asked = this.elicitations.get(id);
+    if (!asked) throw new Error('Approval is no longer pending');
+    this.rpc.respond(asked.wireId, allow ? asked.accept : DECLINED_ELICITATION);
+    this.settleElicitation(id, allow ? 'allow-once' : 'deny');
+  }
+  private settleElicitation(id: string, decision: 'allow-once' | 'deny' | 'expired'): void {
+    this.elicitations.delete(id); this.update({ type: 'approval_resolved', approvalId: id, decision });
+  }
   private finish(r: Entry, stopReason: 'end_turn' | 'cancelled' | 'error', nativeTurn?: any): void {
     const run = this.runs.get(r.id); if (!run) return;
     this.runs.delete(r.id);
+    if (r.threadId) this.changedSinceList.set(r.threadId, this.listReads);
     this.invalidateDesktopHistory(r);
     for (const [id, c] of this.approvals) if (c.entry === r) { this.approvals.delete(id); this.update({ type: 'approval_resolved', approvalId: id, decision: 'expired' }); }
     for (const [id, group] of this.questions) if (group.entry === r) { this.questions.delete(id); for (const q of group.pending.keys()) this.update({ type: 'question_resolved', sessionKey: r.id, questionId: q }); }
+    for (const [id, asked] of this.elicitations) if (asked.entry === r) {
+      try { this.rpc.respond(asked.wireId, DECLINED_ELICITATION); } catch { /* The process that asked is gone. */ }
+      this.settleElicitation(id, 'expired');
+    }
     const reply = sessionPreview(run.final);
     if (reply) { r.preview = reply; r.activity = Date.now(); }
     this.save(); this.scheduleDesktop(r);
@@ -1978,6 +2034,8 @@ export class CodexService extends EventEmitter {
   private checkHeld(r: Entry): Promise<boolean | undefined> | undefined {
     if (this.stopped || this.disconnected || !r.native || !r.threadId || !r.activity || this.loaded.has(r.id) || this.runs.has(r.id)
       || this.desktop?.ready || !hasNativeWriterLock(this.rpc.nativeVersion)) return;
+    // Asking loads a free conversation, which keeps others out for about a minute. Once known as held it is asked again, so that it can clear.
+    if (this.options.heldProbe === 'beforeSend' && !this.heldElsewhere.has(r.id)) return;
     const last = this.heldProbes.get(r.id);
     if (!this.heldElsewhere.has(r.id) && last && Date.now() - last.at < HELD_RECHECK_MS) return;
     return this.probeHeld(r);
@@ -2226,11 +2284,60 @@ export class CodexService extends EventEmitter {
       await rpc.request('thread/unsubscribe', { threadId: r.threadId });
     }).catch(() => { /* The next send reads native state again. */ });
   }
+  // From here to `historyStamp`: called by the 4.0 engine, by no 3.x Bridge (docs/rules/codex.md, Codex hooks for the 4.0 engine).
+  /** The Codex conversation behind a session key, imported or not. Undefined before its first message. */
+  nativeRef(key: string): { nativeId: string; cwd: string } | undefined {
+    const r = this.records.find(row => row.id === key);
+    if (r) return r.threadId && r.activity ? { nativeId: r.threadId, cwd: r.cwd ?? this.project } : undefined;
+    const thread = this.native.get(key) ?? this.archivedNative.get(key);
+    return thread && { nativeId: thread.id, cwd: thread.cwd };
+  }
+  /** `external`: another process runs it, so it can be neither stopped nor guided from here. Guidance also needs the turn ID. */
+  activeRun(key: string): { runId: string; turnId?: string; external: boolean } | undefined {
+    const run = this.runs.get(key);
+    return run && { runId: run.id, turnId: run.turnId, external: run.external === true };
+  }
+  /** Newest first. Read-only: it neither loads nor imports the conversation. */
+  turns(key: string, page: { limit: number; cursor?: string }): Promise<{ turns: CodexTurn[]; cursor?: string }> {
+    return this.readNative(async () => {
+      const threadId = this.nativeRef(key)?.nativeId;
+      if (!threadId && !this.records.some(r => r.id === key)) throw new Error('Session unavailable; refresh the conversation list');
+      if (!threadId) return { turns: [] };
+      const result = await this.rpc.request('thread/turns/list', { threadId, limit: page.limit, itemsView: 'summary', sortDirection: 'desc', ...(page.cursor ? { cursor: page.cursor } : {}) });
+      if (!Array.isArray(result?.data)) throw new Error('Invalid native turn list');
+      return { turns: result.data.map(codexTurn), ...(typeof result.nextCursor === 'string' && result.nextCursor ? { cursor: result.nextCursor } : {}) };
+    });
+  }
+  readConfig(cwd: string): Promise<CodexDefaults> {
+    return this.readNative(async () => codexDefaults((await this.rpc.request('config/read', { includeLayers: false, cwd }))?.config));
+  }
+  /** `provider` as `readConfig` or a conversation names it; Codex's own default is OpenAI. */
+  modelCatalog(provider = 'openai'): Promise<CodexModel[]> {
+    return this.readNative(async () => (await this.refreshModels()).map(model => codexModel(model, provider)));
+  }
+  /** Makes a folder the user chose usable as `projectId` in `sessions.create`. */
+  addProject(path: string): ProjectDescriptor {
+    if (!this.options.device) throw new Error('Project browsing is unavailable');
+    const project = projectDescriptor(canonicalProject(path));
+    if (!project.available) throw new Error('Project is unavailable; refresh the project list');
+    this.rememberProject(project.path);
+    return this.projects.get(project.id)!;
+  }
+  /** Equal stamps: the stored history has not changed since. As fresh as the last session list, so undefined from the start of a run until the first list after it, and when nothing proves it. */
+  historyStamp(key: string): string | undefined {
+    const nativeId = this.runs.has(key) ? undefined : this.nativeRef(key)?.nativeId;
+    if (!nativeId || this.changedSinceList.has(nativeId)) return undefined;
+    const thread = this.native.get(`native:${nativeId}`) ?? this.archivedNative.get(`native:${nativeId}`);
+    return thread ? rolloutStamp(thread) : undefined;
+  }
+  private readNative<T>(operation: () => Promise<T>): Promise<T> {
+    return this.updateAdmission.request(async () => { await this.recover(); return operation(); });
+  }
   // A turn another process runs is not this Bridge's work and does not hold back an update.
   prepareForUpdate(): boolean { return this.updateAdmission.prepare(() => [...this.runs.values()].some(run => !run.external) || this.pendingStarts.size > 0); }
 
   async stop(): Promise<void> {
-    if (this.stopped) return; this.stopped = true; this.freshThreads.clear(); this.artifacts.clear();
+    if (this.stopped) return; this.stopped = true; this.freshThreads.clear(); this.artifacts.clear(); this.elicitations.clear();
     for (const timer of this.writerReleases.values()) clearTimeout(timer); this.writerReleases.clear();
     if (this.externalTimer) clearInterval(this.externalTimer); this.externalTimer = undefined; this.externalWatches.clear();
     this.invalidateDesktopHistory();
