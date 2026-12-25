@@ -1,0 +1,23 @@
+{
+  "name": "@clawket/ui",
+  "version": "4.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tests/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:browser": "node tests/browser/run.mjs"
+  },
+  "dependencies": {
+    "@clawket/inbox": "4.0.0",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.10",
+    "@types/react-dom": "~19.2.0",
+    "esbuild": "0.28.2"
+  }
+}
