@@ -55,6 +55,12 @@ export class ClaudeModelCatalog {
     throw last.error;
   }
 
+  /** What was read last in this folder, whatever its age, without starting anything. */
+  async cached(cwd: string): Promise<FolderModels | undefined> {
+    const key = await this.key(cwd), entry = this.entries.get(cwd);
+    return entry?.key === key ? entry.last?.value : undefined;
+  }
+
   /** The choices may have changed in a way no file shows: a new sign-in, or a choice Claude Code has just refused. */
   forget(cwd?: string): void { if (cwd === undefined) this.entries.clear(); else this.entries.delete(cwd); }
 

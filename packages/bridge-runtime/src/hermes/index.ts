@@ -9,7 +9,9 @@ import { supportsNativeRunContext } from './native-run-context.js';
 import { createServer, type Server as HttpServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
-import { proveClawketHermesGateway, recordClawketHermesGateway, spawnHermesGateway, type HermesGatewayScope } from './gateway-process.js';
+import { hermesApiKey } from './api-key.js';
+import { proveClawketHermesGateway, spawnHermesGateway, type HermesGatewayScope } from './gateway-process.js';
+import { awaitHermesGateway } from './gateway-start.js';
 import { resolveHermesCommand, resolveHermesSourcePath } from './installation.js';
 import { correlateActiveNativeTools, correlateLateNativeTools } from './tool-history.js';
 import WebSocket, { WebSocketServer } from 'ws';
@@ -59,7 +61,6 @@ import {
   WS_HEARTBEAT_INTERVAL_MS,
   buildHermesBridgeHttpUrl,
   buildHermesBridgeWsUrl,
-  delay,
   formatError,
   installHermesMethods,
   isRecord,
@@ -98,7 +99,8 @@ export type HermesLocalBridgeOptions = {
   usageLedgerPath?: string;
   gatewayOwnerPath?: string;
   hermesStateDbPath?: string;
-  startHermesIfNeeded?: boolean;
+  /** Default true. A function is asked each time a gateway would be started or replaced. */
+  startHermesIfNeeded?: boolean | ((scope: HermesGatewayScope) => Promise<boolean>);
   hermesCommand?: string;
   hermesSourcePath?: string;
   hermesHomePath?: string;
@@ -169,9 +171,7 @@ export class HermesLocalBridge {
     // The CLI persists the bridge token. Derive a separate, scope-bound API key
     // so a Clawket-owned gateway can survive a Bridge restart without losing auth.
     this.apiKey = options.apiKey?.trim() || process.env.CLAWKET_HERMES_API_KEY?.trim()
-      || createHash('sha256').update(JSON.stringify([
-        'clawket-hermes-api-v1', this.bridgeToken, this.apiBaseUrl, this.hermesHomePath,
-      ])).digest('hex');
+      || hermesApiKey({ bridgeToken: this.bridgeToken, apiBaseUrl: this.apiBaseUrl, hermesHomePath: this.hermesHomePath });
     this.pythonRunner = new HermesPythonRunner({
       hermesSourcePath: this.hermesSourcePath,
       hermesHomePath: this.hermesHomePath,
@@ -370,12 +370,13 @@ export class HermesLocalBridge {
       return true;
     }
 
+    const allowed = this.options.startHermesIfNeeded;
+    const mayStart = typeof allowed === 'function' ? await allowed(this.gatewayOwnerScope()) : allowed !== false;
+    if (generation !== this.operationGeneration) return false;
     if (apiStatus === 'unauthorized') {
       // Only Clawket's own spawn record may authorize replacing a gateway that
       // rejects the current key, for example after re-pairing rotated it.
-      const ownership = this.options.startHermesIfNeeded === false
-        ? null
-        : await proveClawketHermesGateway(this.gatewayOwnerScope());
+      const ownership = mayStart ? await proveClawketHermesGateway(this.gatewayOwnerScope()) : null;
       if (generation !== this.operationGeneration) return false;
       this.logPerf('hermes_api_probe', {
         result: 'unauthorized',
@@ -390,7 +391,7 @@ export class HermesLocalBridge {
       return false;
     }
 
-    if (this.options.startHermesIfNeeded === false) {
+    if (!mayStart) {
       const error = `Hermes API is not reachable at ${this.apiBaseUrl}. Start Hermes gateway with API server enabled and retry.`;
       this.updateSnapshot({ hermesApiReachable: false, lastError: error });
       this.logPerf('hermes_api_probe', {
@@ -425,6 +426,7 @@ export class HermesLocalBridge {
       apiBaseUrl: this.apiBaseUrl,
       apiKey: this.apiKey,
       hermesHomePath: this.hermesHomePath,
+      replace: true,
       log: (line) => this.log(line),
     });
     this.managedApi = true;
@@ -447,24 +449,21 @@ export class HermesLocalBridge {
       this.apiRecoveryAfterMs = Math.max(this.apiRecoveryAfterMs, Date.now() + 30_000);
       this.updateSnapshot({ hermesApiReachable: false, lastError: 'The managed Hermes API stopped. Clawket will retry starting it automatically.' });
     });
-    // Ownership evidence outlives this Bridge: the gateway keeps running after stop.
-    if (child.pid !== undefined && !await recordClawketHermesGateway(this.gatewayOwnerScope(), child.pid)) {
-      this.log('could not record this Hermes gateway as Clawket-started; a later API key change will need --restart-hermes');
-    }
-
-    const startMs = Date.now();
-    while (Date.now() - startMs < HERMES_BOOT_TIMEOUT_MS) {
-      if (spawnFailure || generation !== this.operationGeneration || this.hermesChild !== child) return false;
-      const reachable = await probeHermesApi(this.apiBaseUrl, this.apiKey);
-      if (generation !== this.operationGeneration) return false;
-      if (reachable) {
-        this.updateSnapshot({ hermesApiReachable: true, lastError: null });
-        this.logPerf('hermes_api_cold_start_ready', {
-          elapsedMs: Date.now() - startedAt,
-        });
-        return true;
-      }
-      await delay(500);
+    const outcome = await awaitHermesGateway({
+      scope: this.gatewayOwnerScope(),
+      child,
+      apiKey: this.apiKey,
+      ended: () => Boolean(spawnFailure) || this.hermesChild !== child,
+      cancelled: () => generation !== this.operationGeneration,
+      log: (line) => this.log(line),
+    });
+    if (outcome === 'stopped') return false;
+    if (outcome === 'ready') {
+      this.updateSnapshot({ hermesApiReachable: true, lastError: null });
+      this.logPerf('hermes_api_cold_start_ready', {
+        elapsedMs: Date.now() - startedAt,
+      });
+      return true;
     }
 
     const error = `Hermes API did not become ready within ${HERMES_BOOT_TIMEOUT_MS}ms at ${this.apiBaseUrl}.`;
