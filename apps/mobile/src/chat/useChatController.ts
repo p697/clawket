@@ -56,12 +56,8 @@ import { cacheMessageImages } from "../services/image-cache";
 import { StorageService } from "../services/storage";
 import { ConnectionState, SessionInfo } from "../types";
 import { PendingImage, UiMessage } from "../types/chat";
-import {
-  isAssistantDeliveryMirrorMessage,
-  isAssistantSilentReplyMessage,
-  sessionLabel,
-  shouldHideMessage,
-} from "../utils/chat-message";
+import { isAssistantSilentReplyMessage, sessionLabel } from "../utils/chat-message";
+import { isAssistantDeliveryMirrorMessage, shouldHideMessage } from "@clawket/inbox";
 import { sessionKeysMatch } from "../utils/session-key";
 import { useChatAutoCache } from "../hooks/useChatAutoCache";
 import { APPROVE_COMMAND, HISTORY_PAGE_SIZE, MAX_IMAGES } from "./constants";

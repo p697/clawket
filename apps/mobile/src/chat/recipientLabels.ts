@@ -1,4 +1,4 @@
-import { formatPreviewLine } from '../utils/message-display';
+import { formatPreviewLine } from '@clawket/inbox';
 
 export type RecipientLabel = Readonly<{ text: string; ordinal?: number }>;
 

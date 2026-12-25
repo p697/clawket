@@ -1,5 +1,5 @@
 import type { AgentEventPayload, ChatEventPayload } from '../../types';
-import { isSilentReplyPrefixText } from '../../utils/chat-message';
+import { isSilentReplyPrefixText } from '@clawket/inbox';
 import type { GatewayProtocolEvents } from './types';
 
 type Emit = <K extends keyof GatewayProtocolEvents>(
