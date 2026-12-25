@@ -181,9 +181,9 @@ export class PhoneSource implements Source {
     this.sync();
   }
 
-  /** `user`: the user has just opened it. A restored page and the repetitions leave `by` out and connect nothing. */
-  view(key?: string, by: 'user' | 'page' = 'page'): void {
-    contain(() => this.conversations.view(key, by));
+  /** True or `user`: the user has just opened it. A restored page and the repetitions connect nothing. */
+  view(key?: string, opened?: boolean | 'user'): void {
+    contain(() => this.conversations.view(key, opened ? 'user' : 'page'));
   }
 
   async ask<C extends Command>(name: C, params: Params<C>): Promise<Result<C>> {

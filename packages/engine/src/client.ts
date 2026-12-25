@@ -34,6 +34,7 @@ export interface Client {
   ask<C extends Command>(name: C, params: Params<C>): Promise<Result<C>>;
   /** As `Source.bytes`. */
   bytes(ref: string, part?: { at: number; n: number } | 'small'): Promise<Bytes>;
+  /** As `Source.view`. Files are all the engine reads for it, so it need not know who opened the conversation. */
   view(key?: string): void;
   front(on: boolean): void;
   /**

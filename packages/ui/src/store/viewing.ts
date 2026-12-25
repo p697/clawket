@@ -30,6 +30,8 @@ export class Viewing {
   private held?: Held;
   /** The user has opened it, not the page by itself. */
   private isOpened = false;
+  /** The user has opened it, and its source has not been told. */
+  private isNews = false;
   /** It is to be read, and has not been since. */
   private isWanted = false;
   private readonly timer: ReturnType<typeof setInterval>;
@@ -49,6 +51,7 @@ export class Viewing {
     this.key = key;
     this.held = this.parts.held(key);
     this.isOpened = by === 'user' || (this.isOpened && before === key);
+    this.isNews = by === 'user' || (this.isNews && before === key);
     this.isWanted = by === 'user' || this.held?.source.kind !== 'connection';
     if (before !== undefined && before !== key) this.part(before, last);
     changed(key);
@@ -71,7 +74,10 @@ export class Viewing {
   look(): void {
     const { key, parts: { conversations, guard, held: find } } = this;
     const held = key === undefined ? undefined : find(key);
-    if (held && !this.isLocked(held) && !conversations.get(key!)?.gone) guard(held, () => held.source.view(splitKey(key!)!.inner));
+    if (!held || this.isLocked(held) || conversations.get(key!)?.gone) return;
+    const isNews = this.isNews;
+    this.isNews = false;
+    guard(held, () => held.source.view(splitKey(key!)!.inner, isNews));
   }
 
   /**

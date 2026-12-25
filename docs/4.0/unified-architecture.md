@@ -254,7 +254,7 @@ export interface Bytes { data: Uint8Array; mime?: string; name?: string; size?: 
 export interface Source {
   readonly id: string; readonly kind: 'local' | 'link' | 'connection';
   start(): void; stop(): void; front(on: boolean): void;                          // front: on screen and unlocked
-  view(key?: string): void;                                                       // repeated every 8 s, lease 20 s
+  view(key?: string, opened?: boolean): void;                                     // repeated every 8 s, lease 20 s
   ask<C extends Command>(name: C, params: Params<C>): Promise<Result<C>>;         // rejects with Refused, see section 7
   bytes(ref: string, part?: { at: number; n: number } | 'small'): Promise<Bytes>; // rejects with file.*
   url?(ref: string, small?: boolean): string | undefined;                         // desktop only, streams media
@@ -262,6 +262,7 @@ export interface Source {
 }
 ```
 
+- `view` names the conversation on screen. `opened` says that the user has just opened it: true once for each opening, from a tap, a notification or a link, and absent in the repetitions and for a conversation the page opened by itself. Only a 3.x connection acts on it: what is unwatched, and Claude Code, connects for nothing else. An engine reads only files for a view, so neither loopback nor the link carries it.
 - Keys inside events are inner keys. An unknown `t` or field is ignored. After `down`, nothing held from the source is current until the next `hello`. A source sends `hello` after every gap. Returning to the foreground is one: the shell sends `hello` for each source it carries, then `conv` for the viewed conversation, before live events go on.
 - `asOf` is compared only between data received under one `hello`, where an older one never replaces a newer one; the first `items` and `conv` after a new `hello` always replace. A source keeps it rising: `max(last + 1, now)`.
 - An answer can arrive after an event that is newer than it: on a link small messages [pass](#wire) a long answer, and loopback carries answers and events on separate sockets. `item`, `gone`, `live`, `asks`, `done` and `sent` have no `asOf`, so the page's store resolves it, once for every source: it applies each event at once, and after the answer to `conv` or `list` it applies those for the same keys that came since the request again, in their order. Each carries the whole state of what it names, so this ends at the newest. Nothing is announced twice, and a `hello` drops what was kept for this.
@@ -389,7 +390,7 @@ Each registry connection is one `PhoneSource`, a plain class, never a hidden mou
 
 1. `coordinator.observe(connectionId, listener)` delivers every update of the active or watched adapter with its `generation`. An older generation is ignored.
 2. Every write goes through `broker.withActive(connectionId, op)`, one at a time, `stop` and `answer` before deliveries. It refuses at once when the connection is paused, locked, removed or needs the user; otherwise it activates, waits at most 10 s for `ready`, checks route and access again, then runs `op`. Where the connection can stay watched, `op` ends once the request is written and its adapter lives until the request settles; elsewhere `op` ends when it settles, 30 s at most. A command whose time ran out in the line is taken out of it, never run later. A failure before `op` is proven not sent.
-3. Afterwards activation returns to the connection being viewed. `view` activates its connection, except a paused, locked or needs-user one. Only the user un-pauses. Only the user's own opening lists and checks. A command [swaps in an open socket](live-connections.md#writing-for-the-40-client) as it is and connects a closed one; a delivery, a restored page and this return only swap.
+3. Afterwards activation returns to the connection being viewed. `view` with `opened` activates its connection, except a paused, locked or needs-user one. Only the user un-pauses. Only the user's own opening lists and checks. A command [swaps in an open socket](live-connections.md#writing-for-the-40-client) as it is and connects a closed one; a delivery, a restored page and this return only swap.
 4. A mounted native page pins its connection; background deliveries wait. An explicit user command runs all the same, then activation returns to the page.
 5. A watcher never writes and never loads history. Reading pending asks is allowed.
 
@@ -466,7 +467,7 @@ export type ToHost =
   | { t: 'keep/list'; source: string; list?: Kept['lists'][string] } | { t: 'keep/conv'; key: string; conv?: KeptConv }
   | { t: 'keep/draft'; key: string; draft?: Draft } | { t: 'keep/outbox'; outbox: Echo[] } | { t: 'keep/ui'; ui: Kept['ui'] }
   | { t: 'keep/pref'; name: string; value?: string } | { t: 'badge'; n: number } | { t: 'notices/clear'; keys: string[] } | { t: 'opened' } | { t: 'share/done'; id: string }
-  | { t: 'start'; source: string; on: boolean } | { t: 'front'; source: string; on: boolean } | { t: 'view'; source: string; key?: string }
+  | { t: 'start'; source: string; on: boolean } | { t: 'front'; source: string; on: boolean } | { t: 'view'; source: string; key?: string; opened?: true }
   | { t: 'voice/start'; key: string; at: number } | { t: 'voice/stop'; send: boolean } | { t: 'voice/cancel' }
   | { t: 'track'; event: string; props?: Record<string, string | number | boolean> } | { t: 'log'; code: string };
 export type AskHost =

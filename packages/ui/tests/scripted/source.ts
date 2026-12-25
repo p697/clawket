@@ -24,6 +24,8 @@ export interface ScriptedSource extends Source {
   readonly asked: string[];
   /** The conversation it was last told to be on screen. */
   readonly viewed?: string;
+  /** Every time it was told that the user has opened one. */
+  readonly opened: string[];
   /** What it has of one conversation. */
   read(key: string): Conv;
   /** The connection ends. What was asked before is cut off, though it was carried out. */
@@ -58,6 +60,7 @@ export function scriptedSource(
   let isUp = true;
   let losing: 'answers' | 'commands' | undefined;
   let viewed: string | undefined;
+  const opened: string[] = [];
   let held: Promise<void> | undefined;
   let cut = gate();
   const tell = (event: SourceEvent) => listeners.forEach((listener) => listener(event));
@@ -179,7 +182,10 @@ export function scriptedSource(
     start: () => queueMicrotask(rise),
     stop: () => running.clear(),
     front() {},
-    view: (key) => void (viewed = key),
+    view(key, isNews) {
+      viewed = key;
+      if (key !== undefined && isNews) opened.push(key);
+    },
     async ask<C extends Command>(name: C, params: Params<C>): Promise<Result<C>> {
       asked.push('key' in params ? `${'ahead' in params ? 'ahead' : name} ${params.key}` : name);
       const run = commands[name] as ((params: Params<C>) => Result<C>) | undefined;
@@ -201,6 +207,7 @@ export function scriptedSource(
     },
     tell,
     asked,
+    opened,
     get viewed() {
       return viewed;
     },
