@@ -26,7 +26,7 @@ export interface Sending {
 }
 
 export interface StreamOptions {
-  /** Which end this is. A computer waits for proof and for recognition; the limits differ by direction. */
+  /** Which end this is. Only a computer waits for proof and for recognition; the limits differ by direction. */
   side: 'device' | 'computer';
   pipe: Pipe;
   tx: Cipher;
@@ -54,7 +54,8 @@ export class Stream {
   readonly #options: StreamOptions;
   readonly #receiveLimit: number;
   readonly #sendLimit: number;
-  #confirmed: boolean;
+  /** One frame has opened, so the other side is there now. */
+  #confirmed = false;
   #recognised: boolean;
   #ended = false;
 
@@ -76,7 +77,6 @@ export class Stream {
   constructor(options: StreamOptions) {
     const device = options.side === 'device';
     this.#options = options;
-    this.#confirmed = device;
     this.#recognised = device;
     this.#receiveLimit = device ? TO_DEVICE_BYTES : TO_ENGINE_BYTES;
     this.#sendLimit = device ? TO_ENGINE_BYTES : TO_DEVICE_BYTES;
@@ -87,10 +87,11 @@ export class Stream {
   }
 
   /**
-   * Computer only. `yes` when `frame` is this stream's first one, which proves that the device is
-   * there now and its hello was no replay. `no` leaves everything as it was, so a frame can be
-   * offered here first and then to the channel that is still in use. `ended` when the frame is
-   * this stream's and broke a rule: `onEnd` has been called, and the channel in use stays.
+   * `yes` when `frame` is this stream's first one. To a computer that proves that the device is
+   * there now and its hello was no replay. `no` leaves everything as it was: a computer offers the
+   * frame to the channel still in use, a device drops what was sent on the channel before.
+   * `ended` when the frame is this stream's and broke a rule: `onEnd` has been called, and the
+   * channel in use stays.
    */
   confirm(frame: Uint8Array): 'yes' | 'no' | 'ended' {
     if (this.#ended || this.#confirmed) return 'no';
@@ -124,7 +125,7 @@ export class Stream {
 
   /** Throws `too_large` for a message the other side would refuse. After the end nothing is written. */
   send(head: Head, body: Uint8Array = EMPTY): Sending {
-    if (!this.#confirmed) throw new LinkError('unconfirmed');
+    if (!this.#confirmed && this.#options.side === 'computer') throw new LinkError('unconfirmed');
     const data = packMessage(head, body);
     if (data.length > this.#sendLimit) throw new LinkError('too_large');
     const item: Outgoing = { id: this.#nextId, data, at: 0, event: 't' in head, written: false };
@@ -138,6 +139,18 @@ export class Stream {
     this.#turns.push(item);
     this.#pump();
     return item;
+  }
+
+  /** When everything that has arrived so far was handed on. */
+  delivered(): Promise<void> {
+    return this.#delivery;
+  }
+
+  /** Sends this at once in place of everything that still waits, and ends the stream. */
+  last(head: Head): void {
+    if (this.#ended || !this.#confirmed) return this.close();
+    this.#write({ id: this.#nextId, data: packMessage(head, EMPTY), at: 0, event: true, written: false });
+    this.close();
   }
 
   close(): void {

@@ -2,6 +2,16 @@ import { fromJson, isObject, join, toJson, view } from './bytes';
 import { LinkError } from './errors';
 import { HEAD_BYTES } from './limits';
 
+/** The local network, or the room. */
+export type Way = 'near' | 'far';
+
+/** What a device shows to be let in: the code of an invitation, and how the computer lists the device. */
+export interface Claim {
+  code: string;
+  name: string;
+  kind: string;
+}
+
 /** The first byte of every binary frame. */
 export const FRAME = { hello: 1, answer: 2, data: 3 } as const;
 
@@ -35,6 +45,13 @@ export function readMessage(message: Uint8Array): Message {
   const length = view(message).getUint32(0);
   if (length > HEAD_BYTES || length > message.length - 4) throw new LinkError('bad_message');
   return { head: readHead(fromJson(message.subarray(4, 4 + length))), body: message.subarray(4 + length) };
+}
+
+/** The body of an event or of what an event says. An empty one has no fields. */
+export function readFields(body: Uint8Array): Record<string, unknown> {
+  const fields = body.length === 0 ? {} : fromJson(body);
+  if (!isObject(fields)) throw new LinkError('bad_message');
+  return fields;
 }
 
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
