@@ -1,29 +1,31 @@
 import { Fragment, useState } from 'react';
 import { dayHeading, t } from '../i18n/t';
 import { Thumb } from '../parts/thumb';
-import type { Row } from '../store/store';
+import { useCounts, useItems, useShared } from '../store/hooks';
+import type { Row } from '../store/merge';
 import { RowView, type Tab } from './row';
 
 const DAY = 24 * 60 * 60_000;
 const NOTHING = { mine: 'home.allAnswered', working: 'home.noWork', all: 'home.empty' } as const;
 
-const pinnedFirst = (rows: Row[]): Row[] => rows.toSorted((a, b) => Number(b.item.pinned) - Number(a.item.pinned));
+const pinnedFirst = (rows: readonly Row[]): Row[] => rows.toSorted((a, b) => Number(b.item.pinned) - Number(a.item.pinned));
 
-export function Home({ rows, ready, current, open }: {
-  rows: Row[];
-  ready: boolean;
+export function Home({ current, open }: {
   /** Key of the conversation beside the list. */
   current?: string;
   open: (row: Row) => void;
 }) {
+  const rows = useItems();
+  const counts = useCounts();
+  const ready = useShared((state) => state.ready);
   const [tab, setTab] = useState<Tab>('mine');
   const mine = rows.filter(({ item }) => item.mine);
   const working = rows.filter(({ item }) => item.state === 'run');
   const done = rows.filter(({ item, host }) =>
     item.state === 'done' && !item.put && item.at > host.since && (item.unread || item.at > Date.now() - DAY));
   const tabs = [
-    ['mine', t('home.tabMine'), mine.length],
-    ['working', t('home.tabWorking'), working.length],
+    ['mine', t('home.tabMine'), counts.mine],
+    ['working', t('home.tabWorking'), counts.working],
     ['all', t('home.tabAll'), 0],
   ] as const;
 
@@ -35,8 +37,8 @@ export function Home({ rows, ready, current, open }: {
     <section className="home">
       <header className="top">
         <h1>
-          <span key={mine.length ? 'some' : 'none'}>
-            {mine.length ? t('home.yourTurn', { count: mine.length }) : t('home.nothing')}
+          <span key={counts.mine ? 'some' : 'none'}>
+            {counts.mine ? t('home.yourTurn', { count: counts.mine }) : t('home.nothing')}
           </span>
         </h1>
       </header>
