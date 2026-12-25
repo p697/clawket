@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { claudeCommand, claudeSignInCommand, inspectClaudeInstallation, inspectClaudeSignIn, type ClaudeSignIn } from '@clawket/bridge-runtime';
+import { readCliVersion } from './metadata.js';
 import type { Progress } from './progress.js';
 
 export interface ClaudeSignInDeps {
@@ -13,11 +14,11 @@ export interface ClaudeSignInDeps {
 
 // Resolved at call time: modules that import this one may mock the runtime without these exports.
 const defaults: ClaudeSignInDeps = {
-  installation: command => inspectClaudeInstallation(command),
-  signInState: executable => inspectClaudeSignIn(executable),
+  installation: command => inspectClaudeInstallation(command, {}, readCliVersion()),
+  signInState: executable => inspectClaudeSignIn(executable, readCliVersion()),
   signIn: executable => new Promise<void>(resolve => {
-    const invocation = claudeCommand(executable, ['auth', 'login']);
-    const child = spawn(invocation.command, invocation.args, { stdio: 'inherit', windowsHide: false });
+    const invocation = claudeCommand(executable, ['auth', 'login'], readCliVersion());
+    const child = spawn(invocation.command, invocation.args, { env: invocation.env, stdio: 'inherit', windowsHide: false });
     child.once('error', () => resolve()); child.once('exit', () => resolve());
   }),
   signInCommand: executable => claudeSignInCommand(executable),
