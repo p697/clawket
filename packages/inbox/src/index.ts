@@ -6,6 +6,7 @@ export * from './key';
 export * from './layout';
 export * from './look';
 export * from './markdown-fence';
+export * from './outcome';
 export * from './replace';
 export * from './route';
 export * from './say';
