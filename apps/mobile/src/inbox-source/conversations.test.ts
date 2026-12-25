@@ -604,6 +604,45 @@ describe('the conversation on screen', () => {
     await end();
   });
 
+  it('goes on when it fell off the end of a full list, which is all that the backend tells', async () => {
+    const told = new Told(talk(1), false);
+    const { adaptersOf, conv, end, forget, key, say, seen, source } = await talking({ alpha: 'openclaw' }, { alpha: told });
+    const others = (from: number) => Array.from({ length: 199 }, (_, index) => (
+      session('alpha', { key: `talk-${from + index}`, kind: 'direct', updatedAt: 1_000 + from - index })));
+    const old = session('alpha', { key: 'old', kind: 'direct', title: 'Old', updatedAt: 1 });
+    const list = async (sessions: ReturnType<typeof others>) => {
+      adaptersOf('alpha')[0]!.emitSessions(sessions);
+      await pass(1_000);
+    };
+    await list([...others(0), old]);
+    const id = key('alpha', 'old');
+    source('alpha').view(id, 'user');
+    await source('alpha').ask('conv', { key: id });
+    await list([session('alpha', { key: 'new', kind: 'direct', updatedAt: 9_000 }), ...others(0)]);
+    expect(seen('alpha', 'gone')).toEqual([]);
+
+    forget();
+    const at = (update: SessionUpdate) => ({ ...update, sessionKey: 'old' }) as SessionUpdate;
+    told.activeRun = { runId: 'r1', text: 'on it' };
+    await say('alpha', ...run('r1', { chunk: 'on it' }).map(at));
+    await pass(1_000);
+    // The computer was asked meanwhile, so its page brought the same.
+    expect(seen('alpha', 'conv').at(-1)!.conv).toMatchObject({ key: id, live: { runId: 'r1', text: 'on it' } });
+    expect(seen('alpha', 'live').at(-1)).toMatchObject({ key: id, live: { runId: 'r1' } });
+    expect(seen('alpha', 'item').at(-1)!.item).toMatchObject({ key: id, title: 'Old', state: 'run' });
+    told.activeRun = undefined;
+    told.messages = [...told.messages, said('q2', 'user', 'question 2', 0), said('a2', 'assistant', 'on it', 100)];
+    await say('alpha', at(ended('r1', 'on it')));
+    await pass(1_500);
+    expect(words(seen('alpha', 'conv').at(-1)!.conv.turns).slice(-2)).toEqual(['question 2', 'on it']);
+    expect(seen('alpha', 'done')).toMatchObject([{ key: id, state: 'done' }]);
+    // The computer lists a conversation again as soon as something happens there.
+    await list([{ ...old, updatedAt: 9_500 }, ...others(0)]);
+    expect((await source('alpha').ask('conv', { key: id })).item).toMatchObject({ at: 9_500, state: 'done' });
+    expect((await conv('alpha')).key).toBe(key('alpha'));
+    await end();
+  });
+
   it('is not opened any more when the page stopped saying that it shows it', async () => {
     const told = new Told(talk(1));
     const { adaptersOf, end, source } = await talking({ alpha: 'claude-code' }, { alpha: told });

@@ -341,7 +341,6 @@ export class PhoneSource implements Source {
       asOf: () => this.asOf(),
       archived: this.connection.archived,
       complete: current && this.connection.listed,
-      cutAt: this.connection.cutAt,
       now: this.deps.now(),
     });
     events.forEach((event) => this.emit(event));

@@ -8,7 +8,7 @@ The contract is [`unified-architecture.md` §8](../../../../docs/4.0/unified-arc
 |---|---|
 | `index.ts` | One `PhoneSource` per saved connection, the shared broker, and which connection the conversation on screen belongs to |
 | `PhoneSource.ts` | Up, down and `hello`, the front and the background, where each update goes |
-| `connection.ts` | What the coordinator knows of the connection. It asks no computer for anything |
+| `connection.ts`, `cut-off.ts` | What the coordinator knows of the connection, and what fell off the end of its list. They ask no computer for anything |
 | `listing.ts`, `items.ts`, `list.ts`, `outcomes.ts` | The rows, what this phone adds to them, and what the page is told of a change |
 | `conversations.ts` | `conv`, `live`, `asks` and `done` of one connection |
 | `conversation.ts` | When the conversation on screen is read |
@@ -36,7 +36,7 @@ Rules shared with the 3.x screens live in one module that both import: `chat/inb
 - Only `run_finished`, or a history without an active run, ends a run. A Bridge also sends `error` with a run that goes on. Its words are kept as the possible reason, for backends that end the run without one.
 - When that last event is lost, a history without a run or a stop refused with `run_over` ends the run as well. The coordinator still has it in `runActivities`, so `LiveRuns` leaves it out until it gives a sign again. A list that says nothing runs is not enough. After a refused guidance the run may still go on.
 - After a gap a current list decides whether a conversation is free, so an adapter never lists `hasActiveRun: false` without knowing. `local-model` asks for an empty page of its history first.
-- What is missing from a full list of OpenClaw or Hermes is gone only when it is newer than the end of that list. Count every conversation the backend told, not the rows (`SavedConnection.cutAt`).
+- What is missing from a full list of OpenClaw or Hermes is gone only when it is newer than the end of that list. Count every conversation the backend told, not the rows. Anything older only fell off: `CutOff` puts it back into `SavedConnection.group`, so it keeps its row, can be opened, and hears its events. Read the group there and nowhere else.
 - A page that says less than what is known, such as a history pushed without a cursor, is not taken over. It is read again instead.
 - The saved copy is the one 3.x keeps. Rows with `sendUncertain` exist only there, so read it before the first write. They are not shown as messages: they reach the page as `unsure`, unless the send ledger knows what became of them.
 

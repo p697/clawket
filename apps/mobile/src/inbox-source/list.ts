@@ -36,21 +36,20 @@ export class ListFeed {
 
   /**
    * The events for what changed, and in how many milliseconds to look again for a line that has to wait.
-   * `complete`: the list is as the computer has it, so a missing conversation is gone, unless it is not newer
-   * than `cutAt`. `archived`: those still there, but put away.
+   * `complete`: the list is as the computer has it, so a missing conversation is gone. `archived`: those still
+   * there, but put away.
    */
   change(
     rows: ReadonlyMap<string, Item>,
-    { asOf, archived, complete, cutAt, now }: {
+    { asOf, archived, complete, now }: {
       asOf: () => number;
       archived: ReadonlySet<string>;
       complete: boolean;
-      cutAt: number;
       now: number;
     },
   ): { events: SourceEvent[]; again?: number } {
     const events: SourceEvent[] = [];
-    if (complete) events.push(...this.missing(rows, archived, cutAt));
+    if (complete) events.push(...this.missing(rows, archived));
     let again: number | undefined;
     const known = [...this.sent].flatMap(([key, before]) => {
       const item = rows.get(key);
@@ -102,11 +101,10 @@ export class ListFeed {
     return { t: 'item', item };
   }
 
-  private missing(rows: ReadonlyMap<string, Item>, archived: ReadonlySet<string>, cutAt: number): SourceEvent[] {
+  private missing(rows: ReadonlyMap<string, Item>, archived: ReadonlySet<string>): SourceEvent[] {
     return [...this.sent].flatMap(([key, item]): SourceEvent[] => {
       if (rows.has(key) || item.archived) return [];
       if (archived.has(key)) return [this.item({ ...item, archived: true, mine: false, state: 'idle', line: '' })];
-      if (item.at <= cutAt) return [];
       this.sent.delete(key);
       this.paged.delete(key);
       return [{ t: 'gone', key, why: 'removed' }];

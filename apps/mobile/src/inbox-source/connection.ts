@@ -6,6 +6,7 @@ import type { ConnectionCoordinator, ConnectionRuntimeSnapshot, RosterConnection
 import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
 import { sessionKeysMatch } from '../utils/session-key';
 import type { InUse } from './conversation';
+import { CutOff } from './cut-off';
 import { hasAssistants } from './ids';
 import type { Activity } from './live';
 
@@ -14,12 +15,11 @@ export type SourceCoordinator = Pick<
   'fingerprintOf' | 'generationOf' | 'getAdapter' | 'getSnapshot' | 'markPromptSucceeded' | 'observe' | 'readerOf' | 'standingOf'
 >;
 
-/** As many conversations as OpenClaw and Hermes are asked for. No other backend stops earlier. */
-const FULL_LIST = 200;
-
 /** What the coordinator knows of one saved connection at this moment. It asks no computer for anything. */
 export class SavedConnection {
   readonly id: string;
+  /** What fell off the end of its list. */
+  readonly cutOff = new CutOff();
 
   constructor(private readonly saved: ConnectionDescriptor, private readonly coordinator: SourceCoordinator) {
     this.id = saved.id;
@@ -36,15 +36,17 @@ export class SavedConnection {
     return typeof name === 'string' ? name : this.descriptor.label;
   }
 
+  /** With what fell off the end of its list. */
   get group(): RosterConnectionGroup | undefined {
-    return this.snapshot().roster.find(({ connection }) => connection.id === this.id);
+    const { told } = this;
+    return told && this.cutOff.read(told, this.listed, hasAssistants(this.saved.backendKind));
   }
 
   /** Its rows are what the computer has now, not a saved copy. */
   get listed(): boolean {
     const runtime = this.snapshot();
-    const { group } = this;
-    return group !== undefined && !isSavedCopy(group.source, {
+    const { told } = this;
+    return told !== undefined && !isSavedCopy(told.source, {
       ready: readyConnectionOf(runtime) === this.id,
       watched: runtime.watchedConnections?.some(({ connectionId }) => connectionId === this.id) === true,
     });
@@ -55,18 +57,6 @@ export class SavedConnection {
     return new Set(this.group?.agents.flatMap(({ sessions }) => sessions
       .filter(({ archived }) => archived)
       .map(({ key }) => innerKey(this.saved.backendKind, key))));
-  }
-
-  /**
-   * What was written to no later than this may only have fallen off the end of a full list, so it still exists.
-   * Every conversation of the backend counts, also those without a row. OpenClaw lists its pinned ones first
-   * and the others by their last write, so there the last one of each Agent tells.
-   */
-  get cutAt(): number {
-    const lists = this.group?.agents.map(({ sessions }) => sessions) ?? [];
-    if (lists.reduce((sum, { length }) => sum + length, 0) < FULL_LIST) return Number.NEGATIVE_INFINITY;
-    const ends = hasAssistants(this.saved.backendKind) ? lists.flatMap((sessions) => sessions.slice(-1)) : lists.flat();
-    return Math.min(...ends.flatMap(({ updatedAt }) => updatedAt ?? []));
   }
 
   get capabilities(): Capabilities {
@@ -99,6 +89,11 @@ export class SavedConnection {
   rowKey(key: string): string {
     const mains = this.group?.agents.map(({ agent }) => agent.mainSessionKey) ?? [];
     return resolveCronRunSessionKey(key) ?? mains.find((main) => sessionKeysMatch(main, key)) ?? key;
+  }
+
+  /** As the coordinator has it. */
+  private get told(): RosterConnectionGroup | undefined {
+    return this.snapshot().roster.find(({ connection }) => connection.id === this.id);
   }
 
   private snapshot(): ConnectionRuntimeSnapshot {
