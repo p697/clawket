@@ -1,11 +1,14 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
+import { createServer as createPlainServer, type RequestListener, type Server } from 'node:http';
+import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { afterEach } from 'vitest';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { BackendEvent } from '../src/backend';
 import { OpenClaw } from '../src/openclaw/backend';
-import type { Local } from '../src/openclaw/local';
+import type { Gateway, Local } from '../src/openclaw/local';
 import type { Json } from '../src/store/files';
+import { selfSigned } from './certificate';
 import { temporaryHome } from './home';
 
 /** An invented secret. No error, event or file may hold it. */
@@ -44,12 +47,19 @@ export class FakeGateway {
   private readonly sockets = new Set<WebSocket>();
   private seq = 0;
   private server?: WebSocketServer;
+  private http?: Server;
+  /** With one it speaks TLS. */
+  certificate?: ReturnType<typeof selfSigned>;
+  /** Answers whoever asks for a file by its address. */
+  serve: RequestListener = (_, response) => void response.writeHead(404).end();
   port = 0;
 
   async listen(): Promise<void> {
-    const server = this.server = new WebSocketServer({ host: '127.0.0.1', port: this.port });
-    await new Promise<void>((resolve) => server.on('listening', resolve));
-    this.port = (server.address() as { port: number }).port;
+    const listener: RequestListener = (request, response) => this.serve(request, response);
+    const http = this.http = this.certificate ? createServer(this.certificate, listener) : createPlainServer(listener);
+    const server = this.server = new WebSocketServer({ server: http });
+    await new Promise<void>((resolve) => http.listen(this.port, '127.0.0.1', resolve));
+    this.port = (http.address() as { port: number }).port;
     server.on('connection', (socket) => this.greet(socket));
   }
 
@@ -72,6 +82,12 @@ export class FakeGateway {
         if (method === 'connect') socket.close(1008);
       }
     });
+  }
+
+  /** As the settings of OpenClaw lead to it. */
+  get address(): Gateway {
+    const { certificate, port } = this;
+    return { url: `${certificate ? 'wss' : 'ws'}://127.0.0.1:${port}`, auth: { token: TOKEN }, ...(certificate ? { certificate: certificate.fingerprint } : {}) };
   }
 
   private readonly usual: Record<string, Handler> = {
@@ -100,8 +116,12 @@ export class FakeGateway {
       const rows = this.history.get(String(sessionKey)) ?? [];
       const end = rows.length - Number(offset ?? 0);
       const from = Math.max(0, end - Number(limit ?? 200));
-      const sessionId = this.rows.get(String(sessionKey))?.sessionId;
-      return { sessionKey, sessionId, messages: rows.slice(from, end), hasMore: from > 0, ...(from > 0 ? { nextOffset: rows.length - from } : {}) };
+      const row = this.rows.get(String(sessionKey)) ?? {};
+      return {
+        sessionKey, sessionId: row.sessionId, messages: rows.slice(from, end), hasMore: from > 0, ...(from > 0 ? { nextOffset: rows.length - from } : {}),
+        sessionInfo: { ...row, hasActiveRun: row.hasActiveRun === true, ...(row.hasActiveRun === true ? {} : { activeRunIds: [] }) },
+        pendingInputs: { items: [], total: 0 },
+      };
     },
     'chat.send': ({ idempotencyKey }) => ({ runId: idempotencyKey, status: 'started' }),
     'chat.abort': ({ runId }) => ({ ok: true, aborted: true, runIds: [runId] }),
@@ -160,7 +180,9 @@ export class FakeGateway {
 
   async close(): Promise<void> {
     for (const client of this.server?.clients ?? []) client.terminate();
-    await new Promise<void>((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
+    this.server?.close();
+    this.http?.closeAllConnections();
+    await new Promise<void>((resolve) => (this.http ? this.http.close(() => resolve()) : resolve()));
   }
 }
 
@@ -205,7 +227,7 @@ export async function makeClaw(before: (gateway: FakeGateway) => void = () => {}
   const claw = new OpenClaw({
     folder,
     version: '4.0.0',
-    local: { gateway: () => ({ url: `ws://127.0.0.1:${gateway.port}`, auth: { token: TOKEN } }), media: join(folder, 'media'), state: join(folder, 'state'), ...local },
+    local: { gateway: () => gateway.address, media: join(folder, 'media'), state: join(folder, 'state'), ...local },
   });
   open.push({ claw, gateway });
   return { gateway, claw, folder };

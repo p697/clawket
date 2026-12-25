@@ -5,7 +5,7 @@ export * from './ask-shapes';
 export * from './commands';
 export * from './files';
 export * from './gateway-attachments';
-export { isSendIdentity, mapGatewayHistoryMessage, mapGatewayHistoryMessages, sendIdentityOfRow } from './gateway-history';
+export { endsGatewayRun, isSendIdentity, mapGatewayHistoryMessage, mapGatewayHistoryMessages, sendIdentityOfRow } from './gateway-history';
 export * from './host';
 export * from './key';
 export * from './language';

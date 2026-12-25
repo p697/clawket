@@ -142,6 +142,23 @@ describe('what a conversation holds', () => {
     expect(gateway.asked.filter(({ method }) => /patch|messages\.subscribe/.test(method))).toEqual([]);
   });
 
+  it('shows a run that another program began, and no error while the Gateway still tries', async () => {
+    const messages = [{ role: 'user', content: 'Hello', __openclaw: { id: '1' } }, { role: 'assistant', content: '', stopReason: 'error', errorMessage: 'HTTP 529', __openclaw: { id: '2' } }];
+    const { claw, gateway, of } = await startClaw((fake) => {
+      fake.row(KEY);
+      fake.on['chat.history'] = () => ({ sessionId: 'x', messages, sessionInfo: { hasActiveRun: true, activeRunIds: ['theirs'] } });
+    });
+    expect((await claw.page(KEY, { quiet: true })).messages.map(({ role }) => role)).toEqual(['user']);
+    expect(of('run_started')).toEqual([]);
+    await claw.page(KEY, {});
+    await claw.page(KEY, {});
+    expect(of('run_started')).toEqual([{ type: 'run_started', sessionKey: KEY, runId: 'theirs' }]);
+    gateway.ends('theirs');
+    await vi.waitFor(() => expect(of('run_finished')).toHaveLength(1));
+    gateway.on['chat.history'] = () => ({ sessionId: 'x', messages, sessionInfo: { hasActiveRun: false, activeRunIds: [] } });
+    expect((await claw.page(KEY, {})).messages.map(({ role }) => role)).toEqual(['user', 'system']);
+  });
+
   it('is asked for again while the Gateway sorts its files', async () => {
     let left = 2;
     const { claw, gateway } = await startClaw((fake) => {

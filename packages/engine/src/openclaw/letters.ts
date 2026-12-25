@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mapGatewayHistoryMessages, Refused } from '@clawket/inbox';
 import type { Attachment, Evidence, Outbound } from '../backend';
 import type { Json } from '../store/files';
-import { isReset } from './history';
+import { activityOf, isReset } from './history';
 import { json, list, text } from './read';
 import type { GatewayRuns } from './runs';
 import { GatewayError, NotSent, type Wire } from './wire';
@@ -109,13 +109,16 @@ export class Letters {
     if (this.parts.runs.has(session, nonce)) return found;
     let place: Json | undefined = {};
     let hasPrompts = false;
-    let isActive = false;
+    let isFree = true;
     for (let page = 0; place && page < MOST_PAGES; page += 1) {
       const answer: Json = await this.parts.ask({ sessionKey: session, limit: PAGE, ...place });
       const rows = list(answer.messages);
-      const running = json(answer.inFlightRun).runId;
-      if (running === nonce) return found;
-      isActive ||= text(running) !== undefined || answer.hasActiveRun === true;
+      const { isActive, runs } = activityOf(answer);
+      // What waits for the run before it is in no history yet.
+      const waiting = list(json(answer.pendingInputs).items).map((input) => json(input).runId);
+      if (runs.includes(nonce) || waiting.includes(nonce)) return found;
+      // Not all of them fit into the answer.
+      isFree &&= isActive === false && json(answer.pendingInputs).nextBefore === undefined;
       const prompts = mapGatewayHistoryMessages(session, rows).filter(({ role }) => role === 'user');
       if (prompts.some(({ idempotencyKey }) => idempotencyKey === nonce)) return found;
       hasPrompts ||= prompts.length > 0;
@@ -124,8 +127,8 @@ export class Letters {
       if (rows.some((row) => isReset(row) && !(Number(json(row).timestamp) < since))) throw new Error('a reset');
       place = answer.hasMore === true ? { sessionId: answer.sessionId, offset: answer.nextOffset } : undefined;
     }
-    // It may wait behind the run that goes on, and is written down when its turn comes.
-    if (isActive || this.parts.runs.isRunning(session)) throw new Error('a run goes on');
+    // It may wait behind a run that goes on, and is written down when its turn comes. An older Gateway does not say.
+    if (!isFree || this.parts.runs.isRunning(session)) throw new Error('a run goes on');
     if (hasPrompts && !this.tellsNonces) throw new Error('no nonces');
     if (place) throw new Error('too far back');
     return undefined;

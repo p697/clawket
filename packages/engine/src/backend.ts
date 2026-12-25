@@ -108,7 +108,8 @@ export type RunUpdate =
   | (Update<'run_finished'> & { failed?: Text });
 export type BackendEvent =
   | RunUpdate
-  | { type: 'asked'; sessionKey: string; ask: Ask }
+  /** `lasts`: it waits on after the end of its run, until it is settled. */
+  | { type: 'asked'; sessionKey: string; ask: Ask; lasts?: true }
   | { type: 'settled'; askId: string }
   /** The list or a content is another now. */
   | { type: 'changed' }

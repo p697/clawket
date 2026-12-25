@@ -8,7 +8,7 @@ import { GatewayAsks } from './asks';
 import { Choices } from './choices';
 import { deviceIn, type Device } from './device';
 import { fileOf } from './files';
-import { endOf } from './history';
+import { activityOf, endOf, finishOf, isAnswered } from './history';
 import { FailedJobs } from './jobs';
 import { keyFor, Letters, refusal } from './letters';
 import { here, type Local } from './local';
@@ -133,6 +133,9 @@ export class OpenClaw implements Backend {
 
   private async arrive({ version }: Hello): Promise<void> {
     const mine = this.arrival = {};
+    // It is back. Another loss gets a time of its own.
+    clearTimeout(this.grace);
+    this.lostAt = undefined;
     this.runs.reset();
     this.reader.reset();
     this.letters.reset();
@@ -143,8 +146,6 @@ export class OpenClaw implements Backend {
     await quietly(this.wire.request('sessions.subscribe'));
     const [pairing] = await Promise.all([this.pairing(), quietly(this.readRoster())]);
     if (!this.wire.isOpen || this.arrival !== mine) return;
-    clearTimeout(this.grace);
-    this.lostAt = undefined;
     this.trouble = undefined;
     this.ready = { version, pairing };
     this.seated();
@@ -184,7 +185,10 @@ export class OpenClaw implements Backend {
   private leave(trouble: Trouble): void {
     clearTimeout(this.grace);
     this.lostAt = undefined;
-    if (trouble !== 'starting') this.runs.forget();
+    if (trouble !== 'starting') {
+      this.runs.forget();
+      this.asks.forget();
+    }
     const isNew = trouble !== this.trouble || this.ready;
     this.trouble = trouble;
     this.ready = undefined;
@@ -269,17 +273,17 @@ export class OpenClaw implements Backend {
 
   /** Runs whose end was never heard, because the connection was lost. */
   private async close(began: number, rows: readonly Json[]): Promise<void> {
-    const active = new Set(rows.filter(({ hasActiveRun }) => hasActiveRun === true).map(({ key }) => resolveCronRunSessionKey(String(key))));
     for (const { id, session } of this.runs.silent(began - SURE)) {
-      if (active.has(session)) continue;
+      const active = rows.filter(({ key }) => resolveCronRunSessionKey(String(key)) === session).map(({ hasActiveRun }) => hasActiveRun);
+      if (active.includes(true)) continue;
       const answer = await this.history({ sessionKey: session, limit: LAST_ROWS }).catch(() => undefined);
-      if (!answer || !this.runs.has(session, id) || json(answer.inFlightRun).runId === id) continue;
-      const end = endOf(session, list(answer.messages));
-      this.runs.finish(id, session, end?.is === 'reply'
-        ? { stopReason: 'end_turn', message: { role: 'assistant', content: end.text } }
-        : end?.is === 'stopped' ? { stopReason: 'cancelled' }
-          : end?.is === 'failed' ? { stopReason: 'error', failed: end.line }
-            : end?.is === 'prompt' ? { stopReason: 'error', failed: { say: 'stop.noReply' } } : { stopReason: 'end_turn' });
+      if (!answer || !this.runs.has(session, id)) continue;
+      const { isActive, runs } = activityOf(answer);
+      if (runs.includes(id) || (isActive && runs.length === 0)) continue;
+      const messages = list(answer.messages);
+      // An older Gateway says nothing about activity. A model that thinks is as silent as one that is done.
+      const isTold = isActive !== undefined || active.every((one) => one === false);
+      if (isTold || isAnswered(id, messages)) this.runs.finish(id, session, finishOf(session, messages));
     }
   }
 
@@ -298,11 +302,12 @@ export class OpenClaw implements Backend {
   async page(session: string, { cursor, quiet }: { cursor?: string; quiet?: true }): Promise<Page> {
     if (cursor) return this.archive.older(session, cursor);
     const askedAt = Date.now();
-    const runOf = (answer: Json): string | undefined => text(json(answer.inFlightRun).runId);
-    const { answer, page } = await this.archive.newest(session, (newest) => runOf(newest) !== undefined || this.runs.isRunning(session));
-    const running = runOf(answer);
+    const { answer, page } = await this.archive.newest(session, (newest) => activityOf(newest).isActive === true || this.runs.isRunning(session));
+    const { runs } = activityOf(answer);
+    const running = runs.find((id) => this.runs.has(session, id)) ?? runs[0];
+    const { runId, text: words } = json(answer.inFlightRun);
     // Somebody looks at it, so a run that others began is shown while it goes on.
-    if (!quiet && running && !this.runs.isHeartbeat(session, askedAt)) this.runs.join(running, session, text(json(answer.inFlightRun).text));
+    if (!quiet && running && !this.runs.isHeartbeat(session, askedAt)) this.runs.join(running, session, running === runId ? text(words) : undefined);
     return page;
   }
 

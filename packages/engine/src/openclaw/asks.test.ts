@@ -55,9 +55,9 @@ describe('what waits for the user', () => {
     await claw.list();
     expect(of('settled')).toHaveLength(1);
     expect(of('asked').map(({ sessionKey }) => sessionKey)).toEqual([MAIN, KEY]);
-    // The turn that started it may be over by now, and with it what the hub kept.
+    // Nothing is told twice.
     await claw.list();
-    expect(of('asked')).toHaveLength(3);
+    expect(of('asked')).toHaveLength(2);
     expect(of('settled')).toHaveLength(1);
   });
 

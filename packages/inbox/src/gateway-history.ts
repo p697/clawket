@@ -110,7 +110,7 @@ function readTranscriptPosition(value: unknown): Readonly<{ source: string; rawS
 }
 
 /** The Agent's last row of a run. The Gateway counts the same two reasons as completed. */
-function endsRun(value: unknown): boolean {
+export function endsGatewayRun(value: unknown): boolean {
   if (!isRecord(value) || value.role !== 'assistant') return false;
   if (typeof value.stopReason === 'string') return value.stopReason === 'stop' || value.stopReason === 'length';
   return !Array.isArray(value.content)
@@ -181,7 +181,7 @@ export function mapGatewayHistoryMessages(sessionKey: string, values: unknown[])
       messages[first] = { ...opening, heartbeat: false };
       heartbeat = undefined;
     }
-    if (heartbeat && endsRun(row.value)) heartbeat = 'over';
+    if (heartbeat && endsGatewayRun(row.value)) heartbeat = 'over';
   }
   return messages;
 }

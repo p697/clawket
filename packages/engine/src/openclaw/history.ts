@@ -1,6 +1,6 @@
 import type { ChatMessage } from '@clawket/agent-protocol';
-import { gatewayMessageText, mapGatewayHistoryMessages, preserveOpenClawCliHistorySegments, reconcileOpenClawArtifactHistory, toTurns } from '@clawket/inbox';
-import type { Last } from '../backend';
+import { endsGatewayRun, gatewayMessageText, mapGatewayHistoryMessage, mapGatewayHistoryMessages, preserveOpenClawCliHistorySegments, reconcileOpenClawArtifactHistory, toTurns } from '@clawket/inbox';
+import type { Last, RunUpdate } from '../backend';
 import type { Json } from '../store/files';
 import { sentenceFor } from './failure';
 import { json, list, text } from './read';
@@ -58,6 +58,15 @@ export function messagesOf(session: string, rows: readonly unknown[], isActive =
   return reconcileOpenClawArtifactHistory(preserveOpenClawCliHistorySegments(session, known, mapGatewayHistoryMessages(session, known)));
 }
 
+/** What a history says about runs. Undefined `isActive`: this Gateway does not say, so nobody knows. */
+export function activityOf(answer: Json): { isActive?: boolean; runs: string[] } {
+  const { activeRunIds, hasActiveRun = answer.hasActiveRun } = json(answer.sessionInfo);
+  // Only the first has words. It leaves out what other programs began, which the list has where the Gateway knows it.
+  const runs = [...new Set([json(answer.inFlightRun).runId, ...list(activeRunIds)].flatMap((id) => text(id) ?? []))];
+  const isActive = hasActiveRun === true || runs.length > 0 || (hasActiveRun === false ? false : undefined);
+  return { runs, ...(isActive === undefined ? {} : { isActive }) };
+}
+
 /** The Gateway keeps what a stopped reply had said so far, and marks it. */
 const wasStopped = (row: Json): boolean => row.stopReason === 'aborted' || row.openclawAbort !== undefined;
 
@@ -70,4 +79,28 @@ export function endOf(session: string, rows: readonly unknown[]): Last | undefin
   if (said?.failed) return { is: 'failed', line: said.failed === true ? { say: 'stop.error' } : said.failed };
   if (said?.text) return { is: 'reply', text: said.text };
   return turn?.me && !said ? { is: 'prompt', text: turn.me.text } : undefined;
+}
+
+/** Whether a reply that was completed or stopped follows the message that began this run. */
+export function isAnswered(run: string, rows: readonly unknown[]): boolean {
+  const known = rows.map(json);
+  const prompt = known.map((row) => mapGatewayHistoryMessage('', row, 0)).findIndex((message) => message?.role === 'user' && message.idempotencyKey === run);
+  return prompt >= 0 && known.slice(prompt + 1).some((row) => wasStopped(row) || endsGatewayRun(row));
+}
+
+/** The end of a run that was missed, as the history has it. */
+export function finishOf(session: string, rows: readonly unknown[]): Omit<Extract<RunUpdate, { type: 'run_finished' }>, 'type' | 'sessionKey' | 'runId'> {
+  const end = endOf(session, rows);
+  switch (end?.is) {
+    case 'reply':
+      return { stopReason: 'end_turn', message: { role: 'assistant', content: end.text } };
+    case 'stopped':
+      return { stopReason: 'cancelled' };
+    case 'failed':
+      return { stopReason: 'error', failed: end.line };
+    case 'prompt':
+      return { stopReason: 'error', failed: { say: 'stop.noReply' } };
+    default:
+      return { stopReason: 'end_turn' };
+  }
 }

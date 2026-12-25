@@ -60,16 +60,18 @@ export class GatewayAsks {
     }));
   }
 
-  /**
-   * After a new list, which says who started a sub-agent. Its requests are told again: that conversation may have
-   * ended its turn meanwhile, but the sub-agent still waits.
-   */
+  /** After a new list, which says who started a sub-agent. */
   place(): void {
     for (const { place, ...open } of this.open.values()) {
-      const isElsewhere = this.parts.shownIn(open.owner) !== place;
-      if (isElsewhere) this.parts.tell({ type: 'settled', askId: open.ask.id });
-      if (isElsewhere || place !== open.owner.sessionKey) this.add(open);
+      if (this.parts.shownIn(open.owner) === place) continue;
+      this.parts.tell({ type: 'settled', askId: open.ask.id });
+      this.add(open);
     }
+  }
+
+  /** Nobody is there to take an answer. What still waits then is told again after connecting. */
+  forget(): void {
+    for (const id of [...this.open.keys()]) this.settle(id);
   }
 
   async answer(id: string, reply: Parameters<Backend['answer']>[2]): Promise<void> {
@@ -106,6 +108,7 @@ export class GatewayAsks {
   private add(open: Omit<Open, 'place'>): void {
     const place = this.parts.shownIn(open.owner);
     this.open.set(open.ask.id, { ...open, place });
-    this.parts.tell({ type: 'asked', sessionKey: place, ask: open.ask });
+    // The Gateway says when it is settled. A command can wait for half an hour after the Agent has ended its turn.
+    this.parts.tell({ type: 'asked', sessionKey: place, ask: open.ask, lasts: true });
   }
 }

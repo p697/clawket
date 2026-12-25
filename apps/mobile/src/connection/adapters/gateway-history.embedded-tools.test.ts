@@ -26,6 +26,17 @@ describe('recorded OpenClaw CLI resumed input', () => {
   ])('preserves unproven copies: %s', (_, values) => {
     expect(project(values)).toHaveLength(values.length);
   });
+  it('reads a message of another OpenClaw client once, also beside the copy that an older app saved', () => {
+    const sent = '3f0c1c1e-8d54-4c8e-9b1a-2f6d7a90c001';
+    const rows = [{ ...resumeHistory[0], idempotencyKey: `${sent}:user` }, resumeHistory[1]];
+    const shown = project(rows);
+    expect(shown).toEqual([{ ...mapGatewayHistoryMessages('main', resumeHistory)[0], idempotencyKey: sent }]);
+    const saved = (id: string) => [{ ...shown[0]!, id, idempotencyKey: `${sent}:user` }];
+    for (const id of [shown[0]!.id, 'h_user_old']) {
+      const merged = mergeGatewayHistory(shown, saved(id), { openclawUserEchoes: true });
+      expect(merged.map(({ idempotencyKey, text }) => [idempotencyKey, text])).toEqual([[sent, shown[0]!.text]]);
+    }
+  });
   it('keeps the canonical run anchor for assistant rollup reconciliation', () => {
     const reply = { id: 'reply', role: 'assistant', content: '在。滴到了', __openclaw: resumeHistory[1].__openclaw };
     const rollup = { id: 'rollup', role: 'assistant', provider: 'claude-cli', content: reply.content,

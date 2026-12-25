@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as rest } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { selfSigned } from '../../test/certificate';
 import { FakeGateway, KEY, No, startClaw, TOKEN } from '../../test/fake-gateway';
+import { pass } from '../../test/fake-hub';
 import { temporaryHome } from '../../test/home';
 import { deviceIn } from './device';
 import { OpenClaw } from './backend';
@@ -89,6 +92,62 @@ describe('the connection to a Gateway', () => {
     await vi.waitFor(() => expect(claw.seat.state).toBe('ready'), 5_000);
     expect(gateway.of('sessions.subscribe')).toHaveLength(2);
     expect((await claw.list()).map(({ session }) => session)).toContain(KEY);
+  });
+
+  it('is offline when it stays away for long, and one loss after another is not that', async () => {
+    const { claw, gateway, of } = await startClaw((fake) => void fake.row(KEY));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const lose = async (times: number) => {
+        gateway.drop();
+        await vi.waitFor(() => expect(gateway.of('agents.list')).toHaveLength(times), 5_000);
+      };
+      gateway.says('theirs', 'Hello');
+      await vi.waitFor(() => expect(of('agent_message_chunk')).toHaveLength(1));
+      const { agents } = gateway;
+      gateway.on['agents.list'] = () => new Promise(() => {});
+      await lose(2);
+      expect(claw.seat.state).toBe('connecting');
+      gateway.on['agents.list'] = () => agents;
+      await lose(3);
+      await vi.waitFor(() => expect(claw.seat.state).toBe('ready'));
+      await pass(25_000);
+      expect(claw.seat.state).toBe('ready');
+      gateway.event('exec.approval.requested', { id: 'one', request: { command: 'rm notes.txt', sessionKey: KEY } });
+      await vi.waitFor(() => expect(of('asked')).toHaveLength(1));
+      const { port } = gateway;
+      await gateway.close();
+      await vi.waitFor(() => expect(claw.seat.state).toBe('connecting'));
+      await pass(15_000);
+      expect([claw.seat.state, of('settled')]).toEqual(['connecting', []]);
+      await pass(6_000);
+      // Nobody can answer there, and it is told again if it still waits later.
+      expect([claw.seat.state, of('settled').length]).toEqual(['offline', 1]);
+      gateway.on['exec.approval.list'] = () => [{ id: 'one', request: { command: 'rm notes.txt', sessionKey: KEY } }];
+      gateway.port = port;
+      await gateway.listen();
+      for (let step = 0; step < 80 && claw.seat.state !== 'ready'; step += 1) {
+        await pass(500);
+        // The socket is a real one and takes its time.
+        await rest(5);
+      }
+      expect(claw.seat.state).toBe('ready');
+      await vi.waitFor(() => expect(of('asked')).toHaveLength(2));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('that signs its certificate itself is only made to the right one', async () => {
+    const other = selfSigned();
+    const { claw, gateway } = await startClaw((fake) => {
+      fake.certificate = selfSigned();
+    });
+    expect(claw.seat.state).toBe('ready');
+    expect((await alone(() => ({ ...gateway.address, certificate: other.fingerprint }))).seat.state).toBe('failed');
+    // Without one to compare, the usual rules hold.
+    expect((await alone(() => ({ ...gateway.address, certificate: undefined }))).seat.state).toBe('offline');
+    expect(gateway.of('connect')).toHaveLength(1);
   });
 
   it('survives what nobody understands, and stays closed once it is stopped', async () => {

@@ -2,6 +2,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { selfSigned } from '../../test/certificate';
 import { KEY, No, startClaw, TOKEN } from '../../test/fake-gateway';
 import { INBOUND } from './history';
 
@@ -55,5 +56,39 @@ describe('the files of a conversation', () => {
     } finally {
       server.close();
     }
+  });
+
+  it.each([['without TLS', undefined], ['with a certificate of its own', selfSigned()]])('come by an address of the Gateway %s, and only from that one', async (_, certificate) => {
+    const seen: unknown[] = [];
+    const url = '/api/artifacts/download/a?ticket=one';
+    let known: { certificate?: string | null } = {};
+    let address = () => ({ url: '', auth: {} });
+    const { claw, gateway } = await startClaw((fake) => {
+      if (certificate) fake.certificate = certificate;
+      fake.on['artifacts.download'] = () => ({ artifact: { id: 'a', title: 'a.mp3', mimeType: 'audio/mpeg' }, url });
+      fake.serve = (request, response) => {
+        seen.push(request.url, request.headers.authorization);
+        response.end('a sound');
+      };
+      address = () => fake.address;
+    }, { gateway: () => ({ ...address(), ...known }) });
+    const file = await claw.file(KEY, 'a');
+    expect([file?.name, file?.mime, read(file?.data)]).toEqual(['a.mp3', 'audio/mpeg', 'a sound']);
+    expect(seen).toEqual([url, undefined]);
+    if (certificate) {
+      for (const other of [selfSigned().fingerprint, null, undefined]) {
+        known = { certificate: other };
+        await expect(claw.file(KEY, 'a'), String(other)).rejects.toThrow();
+      }
+      expect(seen).toHaveLength(2);
+      known = {};
+    }
+    gateway.serve = (_request, response) => void response.writeHead(302, { location: 'http://127.0.0.1:1/' }).end();
+    expect(await claw.file(KEY, 'a')).toBeUndefined();
+    gateway.serve = (_request, response) => {
+      response.writeHead(200, { 'content-length': '10' }).write('half');
+      setTimeout(() => response.destroy(), 20);
+    };
+    await expect(claw.file(KEY, 'a')).rejects.toThrow();
   });
 });

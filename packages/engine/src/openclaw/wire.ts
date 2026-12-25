@@ -100,6 +100,10 @@ const PLATFORMS: Partial<Record<NodeJS.Platform, [platform: string, family: stri
   darwin: ['macos', 'Mac'], win32: ['windows', 'Windows'], linux: ['linux', 'Linux'],
 };
 
+/** The Gateway signs its certificate itself, so it is compared with the one that is known. */
+export const hasCertificate = (socket: TLSSocket, certificate: string): boolean =>
+  socket.getPeerCertificate().fingerprint256?.replace(/:/g, '').toLowerCase() === certificate.toLowerCase();
+
 /** The connection to the Gateway of this computer. It comes back by itself until `close`. */
 export class Wire {
   private socket?: WebSocket;
@@ -162,7 +166,7 @@ export class Wire {
       maxPayload: LARGEST_FRAME,
       handshakeTimeout: OPEN_LIMIT,
       perMessageDeflate: false,
-      // The Gateway signs its certificate itself. It is compared below, before anything is sent.
+      // It is compared below.
       ...(certificate ? { rejectUnauthorized: false } : {}),
     });
     this.socket = socket;
@@ -172,9 +176,7 @@ export class Wire {
     let pulse: NodeJS.Timeout | undefined;
     const limit = setTimeout(() => socket.terminate(), HANDSHAKE_LIMIT);
     socket.on('upgrade', (response: IncomingMessage) => {
-      if (!certificate) return;
-      const theirs = (response.socket as TLSSocket).getPeerCertificate().fingerprint256?.replace(/:/g, '');
-      if (theirs?.toLowerCase() === certificate.toLowerCase()) return;
+      if (!certificate || hasCertificate(response.socket as TLSSocket, certificate)) return;
       trouble = 'failed';
       socket.terminate();
     });

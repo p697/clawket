@@ -177,4 +177,32 @@ describe('the runs of a Gateway', () => {
       clock.mockRestore();
     }
   });
+
+  it('are not over only because an older Gateway says nothing about them', async () => {
+    const started = await startClaw((fake) => void fake.row(KEY, { hasActiveRun: undefined }));
+    const { claw, gateway } = started;
+    const messages: object[] = [
+      { role: 'user', content: 'Before', idempotencyKey: 'a-nonce-of-a-test-0:user', __openclaw: { id: '1' } }, { role: 'assistant', content: 'Yes.', stopReason: 'stop', __openclaw: { id: '2' } },
+    ];
+    gateway.on['chat.history'] = () => ({ sessionId: 'x', messages });
+    await claw.send(KEY, WORDS);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    const look = async (count: number) => {
+      await claw.list();
+      await vi.waitFor(() => expect(gateway.of('chat.history')).toHaveLength(count));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    };
+    try {
+      await look(1);
+      messages.push({ role: 'user', content: WORDS.text, idempotencyKey: `${NONCE}:user`, __openclaw: { id: '3' } });
+      messages.push({ role: 'assistant', content: [{ type: 'text', text: 'Let me look.' }, { type: 'toolCall', id: 'step', name: 'read_file', arguments: {} }], stopReason: 'toolUse', __openclaw: { id: '4' } });
+      await look(2);
+      expect(told(started)).toEqual([`${NONCE} starts in ${KEY}`]);
+      messages.push({ role: 'assistant', content: 'The roof is dry.', stopReason: 'stop', __openclaw: { id: '5' } });
+      await look(3);
+      expect(told(started).at(-1)).toBe(`${NONCE} ends with end_turn and The roof is dry.`);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });
