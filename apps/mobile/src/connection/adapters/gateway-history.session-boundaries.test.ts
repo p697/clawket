@@ -1,3 +1,4 @@
+import { toTurns } from '@clawket/inbox';
 import { localizeAgentSystemNotice } from '../../chat/agentSystemNotice';
 import zhHansChat from '../../i18n/locales/zh-Hans/chat.json';
 import { mapGatewayHistoryMessages, mergeGatewayHistory } from './gateway-history';
@@ -68,6 +69,59 @@ describe('recorded OpenClaw session boundaries', () => {
     ['a Hermes system row', { id: 'hermes-system', role: 'system', content: 'Reset' }],
   ])('keeps %s verbatim', (_, value) => {
     expect(mapGatewayHistoryMessages('agent:main:main', [value])[0]?.text).toBe('Reset');
+  });
+
+  it('marks the first Agent row of a heartbeat, whose prompt the Gateway leaves out', () => {
+    const boundary = { id: 'beat', turnBoundary: true };
+    const beat = { role: 'assistant', timestamp: 1000, __openclaw: boundary, content: [
+      { type: 'text', text: 'Looking.' }, { type: 'toolCall', id: 'call-1', name: 'read', arguments: {} },
+    ] };
+    const answer = { role: 'assistant', timestamp: 2000, __openclaw: { id: 'said' }, content: [{ type: 'text', text: 'You have mail.' }] };
+    expect(mapGatewayHistoryMessages('agent:main:main', [beat, answer]).map(({ id, heartbeat }) => [id, heartbeat]))
+      .toEqual([['beat', true], ['beat:call:1', undefined], ['said', undefined]]);
+    // After a heartbeat that found nothing, the mark stands on the user's own next message.
+    expect(mapGatewayHistoryMessages('agent:main:main', [{ role: 'user', content: 'Hi', timestamp: 3000, __openclaw: boundary }]))
+      .toEqual([expect.not.objectContaining({ heartbeat: true })]);
+  });
+
+  describe('after a heartbeat', () => {
+    const row = (id: string, content: unknown, more: Record<string, unknown> = {}, meta: Record<string, unknown> = {}) =>
+      ({ role: 'assistant', content, timestamp: 1000, ...more, __openclaw: { id, ...meta } });
+    const call = (id: string) => [{ type: 'toolCall', id: `call-${id}`, name: 'read', arguments: { path: 'notes.md' } }];
+    const ask = row('ask', 'Research bakeries', { role: 'user' });
+    const helper = row('helper', 'A helper is on it.', { stopReason: 'stop' });
+    const words = (values: unknown[]) => toTurns(mapGatewayHistoryMessages('agent:main:main', values), { agent: 'openclaw' })
+      .turns.map(({ me, work, reply }) => [me?.text, work?.receipt.steps, ...reply.map(({ text }) => text)]);
+
+    it.each([
+      ['with a reason to stop', { stopReason: 'stop' }],
+      ['without one', {}],
+    ])('keeps the work of a sub-agent whose prompt the Gateway leaves out, %s', (_, over) => {
+      const values = [ask, helper,
+        row('beat', call('beat'), { stopReason: 'toolUse' }, { turnBoundary: true }),
+        row('down', 'Your server is down.', over),
+        row('read', call('read'), { stopReason: 'toolUse' }), row('done', 'The research is done.', { stopReason: 'stop' })];
+      expect(mapGatewayHistoryMessages('agent:main:main', values).map(({ heartbeat }) => heartbeat))
+        .toEqual([undefined, undefined, true, undefined, false, undefined]);
+      expect(words(values)).toEqual([
+        ['Research bakeries', undefined, 'A helper is on it.'],
+        [undefined, undefined, 'Your server is down.'],
+        [undefined, 1, 'The research is done.'],
+      ]);
+    });
+
+    it('keeps what a Gateway restart broke off, and marks nothing after a prompt', () => {
+      const values = [row('poll', '[OpenClaw heartbeat poll]', { role: 'user' }), row('ok', 'HEARTBEAT_OK', { stopReason: 'stop' }),
+        row('again', '[System] Your previous turn was interrupted by a gateway restart. Continue from where you left off.', { role: 'user' }),
+        row('part', 'First part of the answer.', { stopReason: 'toolUse' }), row('step', call('step'), { stopReason: 'toolUse' }), row('built', 'Built.')];
+      expect(mapGatewayHistoryMessages('agent:main:main', values).filter((message) => 'heartbeat' in message)).toEqual([]);
+      expect(words(values)).toEqual([[undefined, 1, 'Built.']]);
+    });
+
+    it('goes on after an error, which the Gateway may repair', () => {
+      const values = [row('beat', 'Looking.', { stopReason: 'error' }, { turnBoundary: true }), row('mail', 'You have mail.', { stopReason: 'stop' })];
+      expect(mapGatewayHistoryMessages('agent:main:main', values).map(({ heartbeat }) => heartbeat)).toEqual([true, undefined]);
+    });
   });
 
   it('replaces a boundary cached with the raw label by the canonical notice', () => {

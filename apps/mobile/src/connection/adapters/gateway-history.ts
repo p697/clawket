@@ -1,10 +1,16 @@
-import { extractHistoryAttachments, stripOpenClawMediaDirectives } from './gateway-attachments';
+import { extractHistoryAttachments } from './gateway-attachments';
 import { readGatewayMessageAttribution } from './gateway-message-attribution';
 import { canMatchMessageAuthors, restoreCachedAttribution } from '../../chat/messageAttribution';
-import { stripOpenClawInputContext } from '../../utils/openclaw-input-context';
+import {
+  isHeartbeatPrompt,
+  readMalformedToolName,
+  stripCliResumeContext,
+  stripOpenClawInputContext,
+  stripOpenClawMediaDirectives,
+} from '@clawket/inbox';
 import type { ChatMessage } from '@clawket/agent-protocol';
 import { ChatCacheService, type CachedMessage } from '../../services/chat-cache';
-import { readMalformedToolName, stableMessageId, stripCliResumeContext } from '../../utils/chat-message';
+import { stableMessageId } from '../../utils/chat-message';
 
 export type GatewayHistoryCache = {
   load(
@@ -123,11 +129,19 @@ function readTranscriptPosition(value: unknown): Readonly<{ source: string; rawS
   return typeof source === 'string' && typeof rawSeq === 'number' && Number.isFinite(rawSeq) ? { source, rawSeq } : undefined;
 }
 
+/** The Agent's last row of a run. The Gateway counts the same two reasons as completed. */
+function endsRun(value: unknown): boolean {
+  if (!isRecord(value) || value.role !== 'assistant') return false;
+  if (typeof value.stopReason === 'string') return value.stopReason === 'stop' || value.stopReason === 'length';
+  return !Array.isArray(value.content)
+    || !value.content.some(block => isRecord(block) && /^tool_?(?:call|use)$/i.test(String(block.type)));
+}
+
 /** CLI history may coalesce tool calls and results inside assistant/user content. */
 export function mapGatewayHistoryMessages(sessionKey: string, values: unknown[]): ChatMessage[] {
   const messages: ChatMessage[] = [];
   const names = new Map<string, string>();
-  placeTranscriptBoundaries(values).forEach(({ value, index }) => {
+  const read = ({ value, index }: PlacedHistoryRow): void => {
     if (!isRecord(value) || !Array.isArray(value.content)
         || (value.role !== 'assistant' && value.role !== 'user')) {
       const mapped = mapGatewayHistoryMessage(sessionKey, value, index);
@@ -169,7 +183,26 @@ export function mapGatewayHistoryMessages(sessionKey: string, values: unknown[])
         if (mapped) messages.push(mapped);
       }
     });
-  });
+  };
+  let heartbeat: 'runs' | 'over' | undefined;
+  for (const row of placeTranscriptBoundaries(values)) {
+    const first = messages.length;
+    read(row);
+    // The Gateway leaves the prompt of a heartbeat out and marks the row after it. When the heartbeat left no
+    // row of its own, that is the next prompt. Prompts of other work, such as a sub-agent that is done, it leaves
+    // out without a mark, so what follows a finished heartbeat is told apart here.
+    const opening = messages[first];
+    if (opening?.role === 'user') heartbeat = isHeartbeatPrompt(opening.text) ? 'runs' : undefined;
+    else if (opening && isRecord(row.value) && isRecord(row.value.__openclaw)
+      && row.value.__openclaw.turnBoundary === true) {
+      messages[first] = { ...opening, heartbeat: true };
+      heartbeat = 'runs';
+    } else if (opening && heartbeat === 'over') {
+      messages[first] = { ...opening, heartbeat: false };
+      heartbeat = undefined;
+    }
+    if (heartbeat && endsRun(row.value)) heartbeat = 'over';
+  }
   return messages;
 }
 

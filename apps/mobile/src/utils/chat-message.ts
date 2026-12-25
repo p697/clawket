@@ -1,21 +1,8 @@
 import i18next from 'i18next';
 import { normalizeAttachmentMimeType } from '@clawket/agent-protocol';
-import type { UiFileAttachment, UiMessage } from '../types/chat';
+import type { UiFileAttachment } from '../types/chat';
 import { SessionInfo } from '../types';
-import { stripAppDirectives } from '@clawket/inbox';
-import { formatMessageText, isSilentReplyPrefixText, isSilentReplyText } from './message-display';
-
-export {
-  SILENT_REPLY_TOKEN,
-  formatMessageText,
-  formatPreviewLine,
-  isSilentReplyPrefixText,
-  isSilentReplyText,
-  readMalformedToolName,
-  sanitizeDisplayText,
-  sanitizeSilentPreviewText,
-  stripGatewayPrefixes,
-} from './message-display';
+import { isSilentReplyPrefixText, isSilentReplyText, stripAppDirectives } from '@clawket/inbox';
 
 /**
  * Fast non-cryptographic string hash (djb2 variant).
@@ -72,75 +59,6 @@ export function extractAssistantTextForSilentCheck(message: unknown): string | u
 export function isAssistantSilentReplyMessage(message: unknown): boolean {
   const text = extractAssistantTextForSilentCheck(message);
   return isSilentReplyText(text) || isSilentReplyPrefixText(text);
-}
-
-export function isAssistantDeliveryMirrorMessage(message: unknown): boolean {
-  if (!message || typeof message !== 'object') return false;
-  const entry = message as Record<string, unknown>;
-  if (entry.role !== 'assistant') return false;
-  return entry.provider === 'openclaw' && entry.model === 'delivery-mirror';
-}
-
-type MessageVisibilityRule = {
-  id: string;
-  roles?: readonly UiMessage['role'][];
-  matches: (input: { role: UiMessage['role']; text: string }) => boolean;
-};
-
-const HIDDEN_MESSAGE_RULES: readonly MessageVisibilityRule[] = [
-  {
-    id: 'user-openclaw-runtime-context-prefix',
-    roles: ['user'],
-    matches: ({ text }) => text.startsWith('OpenClaw runtime context'),
-  },
-] as const;
-
-/** Exact CLI resume envelope only; preserve its actual user prompt. */
-export function stripCliResumeContext(text: string): string {
-  return text.replace(/^OpenClaw resumed this CLI session after prompt content changed\.\s+Follow the current turn's instructions; changed=[a-z-]+(?:,[a-z-]+)*\.\r?\n\r?\n/, '');
-}
-
-function compactDocumentContext(text: string): string {
-  const prefix = '\n\n<clawket-document-context>\n';
-  const suffix = '\n</clawket-document-context>';
-  const start = text.lastIndexOf(prefix);
-  if (start < 0 || !text.endsWith(suffix) || text.length - start > 400_000) return text;
-  try {
-    const files: unknown = JSON.parse(text.slice(start + prefix.length, -suffix.length));
-    if (!Array.isArray(files) || !files.length || files.length > 6
-      || files.some((file) => !file || typeof file.name !== 'string' || !file.name || file.name.length > 200 || typeof file.text !== 'string')) return text;
-    return [text.slice(0, start), files.map((file) => `📎 ${file.name}`).join('\n')].filter(Boolean).join('\n\n');
-  } catch { return text; }
-}
-
-export function sanitizeUserMessageText(text: string): string {
-  text = compactDocumentContext(text);
-  const concise = text.replace(/^Use the installed skill "([a-zA-Z0-9][a-zA-Z0-9._/-]{0,127})" for this request\. Read its instructions with skill_view before proceeding\.(?=\s|$)/, (_, name: string) => `$${name}`);
-  return formatMessageText(stripCliResumeContext(concise), {
-    stripGatewayPrefixes: true,
-    stripBracketedSystemMessageBlocks: true,
-  });
-}
-
-export function findHiddenMessageRule(
-  input: { role: UiMessage['role']; text: string },
-): string | null {
-  const normalizedText = input.role === 'user'
-    ? sanitizeUserMessageText(input.text)
-    : input.text;
-
-  for (const rule of HIDDEN_MESSAGE_RULES) {
-    if (rule.roles && !rule.roles.includes(input.role)) continue;
-    if (rule.matches({ role: input.role, text: normalizedText })) {
-      return rule.id;
-    }
-  }
-
-  return null;
-}
-
-export function shouldHideMessage(input: { role: UiMessage['role']; text: string }): boolean {
-  return findHiddenMessageRule(input) !== null;
 }
 
 export function extractImageUris(content: unknown): string[] | undefined {

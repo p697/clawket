@@ -1,0 +1,100 @@
+{
+  "about": "Steps with their times, an answer of grep that is no failure, a summary Pi wrote, and a call that never ended.",
+  "messages": [
+    {
+      "id": "pi-ask",
+      "role": "user",
+      "text": "Rename the menu file",
+      "timestampMs": 1793581200000
+    },
+    {
+      "id": "pi-say",
+      "role": "assistant",
+      "text": "Looking for it.",
+      "timestampMs": 1793581202000
+    },
+    {
+      "id": "pi-grep",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "bash",
+        "status": "error",
+        "callId": "p1",
+        "input": {
+          "command": "grep -r speisekarte src"
+        },
+        "output": "(Command exited with code 1)",
+        "startedAtMs": 1793581203000,
+        "finishedAtMs": 1793581203400
+      },
+      "timestampMs": 1793581203000
+    },
+    {
+      "id": "pi-read",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "read",
+        "status": "success",
+        "callId": "p2",
+        "input": {
+          "path": "src/menu.ts"
+        },
+        "output": "export {}",
+        "startedAtMs": 1793581204000,
+        "finishedAtMs": 1793581204200
+      },
+      "timestampMs": 1793581204000
+    },
+    {
+      "id": "pi-edit",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "edit",
+        "status": "success",
+        "callId": "p3",
+        "input": {
+          "path": "src/menu.ts"
+        },
+        "output": "ok",
+        "startedAtMs": 1793581205000,
+        "finishedAtMs": 1793581205100
+      },
+      "timestampMs": 1793581205000
+    },
+    {
+      "id": "pi-answer",
+      "role": "assistant",
+      "text": "Done.",
+      "timestampMs": 1793581208000
+    },
+    {
+      "id": "pi-summary",
+      "role": "system",
+      "text": "The menu file was renamed and its imports were updated.",
+      "timestampMs": 1793581260000
+    },
+    {
+      "id": "pi-ask-2",
+      "role": "user",
+      "text": "Run the tests",
+      "timestampMs": 1793581270000
+    },
+    {
+      "id": "pi-tests",
+      "role": "tool",
+      "text": "",
+      "tool": {
+        "name": "bash",
+        "status": "running",
+        "callId": "p4",
+        "input": {
+          "command": "npm test"
+        }
+      },
+      "timestampMs": 1793581272000
+    }
+  ]
+}

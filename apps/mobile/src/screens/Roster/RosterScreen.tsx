@@ -68,11 +68,10 @@ import {
 } from '../../theme/tokens';
 import {
   cronSessionName,
-  formatPreviewLine,
   relativeTime,
   type RelativeTimeTranslator,
 } from '../../utils/chat-message';
-import { formatThreadClockTime, localDayNumber } from '@clawket/inbox';
+import { formatPreviewLine, formatThreadClockTime, localDayNumber } from '@clawket/inbox';
 import { NewChatSheet, chatTargets } from './NewChatSheet';
 import { buildButler } from './butler';
 import { buildInbox, inboxAgents, inboxSources, scopeInbox, type InboxTab } from './inbox';

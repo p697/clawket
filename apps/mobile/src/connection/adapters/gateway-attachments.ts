@@ -1,4 +1,5 @@
 import type { ChatMessage } from '@clawket/agent-protocol';
+import { stripOpenClawMediaDirectives } from '@clawket/inbox';
 const record = (v: unknown): Record<string, unknown> | null => v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
 const str = (v: unknown): string | undefined => typeof v === 'string' && v.trim() ? v.trim() : undefined;
 
@@ -20,16 +21,6 @@ export function extractHistoryAttachments(content: unknown): NonNullable<ChatMes
     const content = str(block.content) ?? str(block.data) ?? str(source?.data);
     return [{ type, mimeType, ...(uri ? { uri } : {}), ...(content ? { content } : {}), ...(name ? { name } : {}) }];
   });
-}
-
-/** OpenClaw consumes these standalone delivery directives before persisting chat history. */
-export function stripOpenClawMediaDirectives(text: string): string {
-  let fence: string | undefined;
-  return text.split('\n').filter(line => {
-    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-    if (marker) { fence = fence?.[0] === marker[0] ? undefined : fence ?? marker; return true; }
-    return Boolean(fence) || !/^\s*MEDIA:\s*(?:\/|\.\/|~\/|https?:\/\/)\S[^\r\n]*\s*$/.test(line);
-  }).join('\n');
 }
 
 /** Retire legacy cached delivery text only when the same native turn contains real artifacts. */
