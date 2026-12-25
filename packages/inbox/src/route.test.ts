@@ -4,7 +4,7 @@ import { ROUTE_CASES } from './route-cases';
 
 describe('the route cases', () => {
   it('are there, each once', () => {
-    expect(ROUTE_CASES).toHaveLength(23);
+    expect(ROUTE_CASES).toHaveLength(25);
     expect(new Set(ROUTE_CASES.map(({ name }) => name)).size).toBe(ROUTE_CASES.length);
     expect(new Set(ROUTE_CASES.map(({ standing }) => JSON.stringify(standing))).size).toBe(ROUTE_CASES.length);
   });
@@ -49,8 +49,16 @@ describe('the order', () => {
     expect(new Set(rows.map((row) => JSON.stringify(routeOf(row)))).size).toBe(rows.length);
   });
 
-  it('prefers the queue of the app that holds it to quitting it', () => {
-    expect(routeOf({ agent, holder: { app: 'ChatGPT', queue: true, quit: 'idle' } }).how).toBe('official');
+  it('takes the queue first, whoever holds it', () => {
+    const app = 'ChatGPT';
+    const holders: Standing['holder'][] = ['terminal', 'program', { app }, { app, quit: 'idle' }, { app, quit: 'busy' }];
+    expect(holders.map((holder) => routeOf({ agent, holder, queue: true })))
+      .toMatchObject([agent, agent, app, app, app].map((name) => ({ how: 'official', app: name, textOnly: { with: { app: name } } })));
+  });
+
+  it('uses the queue only while another program holds it', () => {
+    const others: Standing[] = [{ agent }, { agent, holder: 'unknown' }, { agent, holder: 'clawket' }, { agent, live: { steer: true } }];
+    for (const now of others) expect(routeOf({ ...now, queue: true })).toEqual(routeOf(now));
   });
 
   it('never calls quitting an app agreed', () => {

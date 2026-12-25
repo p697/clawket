@@ -33,6 +33,12 @@ export const ROUTE_CASES: readonly { name: string; standing: Standing; route: Ro
     route: { how: 'no', why: { say: 'route.folderGone' } },
   },
   {
+    // The 3.x Codex Bridge says so only through `project.available`, beside a holder that could quit.
+    name: 'its folder is gone while an app holds it, so nobody is asked to quit',
+    standing: { agent: 'Codex', folderGone: true, holder: { app: 'ChatGPT', quit: 'idle' }, branches: true },
+    route: { how: 'no', why: { say: 'route.folderGone' } },
+  },
+  {
     name: 'nobody can tell who holds it',
     standing: { agent: 'DeepSeek Harness', holder: 'unknown' },
     route: { how: 'no', why: { say: 'route.readOnly' } },
@@ -64,8 +70,13 @@ export const ROUTE_CASES: readonly { name: string; standing: Standing; route: Ro
   },
   {
     name: 'the app that holds it takes a message, also while it runs',
-    standing: { agent: 'Codex', holder: { app: 'ChatGPT', queue: true, quit: 'busy' }, live: { steer: false } },
+    standing: { agent: 'Codex', holder: { app: 'ChatGPT', quit: 'busy' }, queue: true, live: { steer: false } },
     route: { how: 'official', app: 'ChatGPT', textOnly: { say: 'error.textOnly', with: { app: 'ChatGPT' } } },
+  },
+  {
+    name: 'a program without a name we know holds it, and the queue takes a message',
+    standing: { agent: 'Codex', holder: 'program', queue: true, branches: true },
+    route: { how: 'official', app: 'Codex', textOnly: { say: 'error.textOnly', with: { app: 'Codex' } } },
   },
   {
     name: 'the app that holds it can be asked to quit',

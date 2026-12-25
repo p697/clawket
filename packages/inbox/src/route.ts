@@ -20,6 +20,8 @@ export interface Standing {
    * `clawket`: another process of ours. `program`: one without a name we know.
    */
   holder?: 'unknown' | 'clawket' | 'terminal' | 'program' | Holder;
+  /** The Agent has a queue that the program holding it reads, named or not, and it takes a message now. */
+  queue?: true;
   /** A changed setting or permission was never confirmed. `page`: the native page that does it. */
   unconfirmed?: { page?: NativePage['name'] };
   /** It has an open ask. */
@@ -35,14 +37,19 @@ export interface Standing {
 /** A program with a name. */
 export interface Holder {
   app: string;
-  /** Its own queue takes a message for this conversation now. */
-  queue?: true;
   /** It can be asked to quit, and whether it runs a task. */
   quit?: 'idle' | 'busy';
 }
 
-function throughHolder({ app, queue, quit }: Holder, copy: { copy?: true }): Route {
-  if (queue) return { how: 'official', app, textOnly: { say: 'error.textOnly', with: { app } } };
+function whileHeld(holder: 'terminal' | 'program' | Holder, now: Standing, copy: { copy?: true }): Route {
+  if (now.queue) {
+    // The queue is the Agent's own. Where nobody can name the holder, no app is guessed.
+    const app = typeof holder === 'string' ? now.agent : holder.app;
+    return { how: 'official', app, textOnly: { say: 'error.textOnly', with: { app } } };
+  }
+  if (holder === 'terminal') return { how: 'no', why: { say: 'route.inTerminal' }, ...copy };
+  if (holder === 'program') return { how: 'no', why: { say: 'route.inOtherProgram' }, ...copy };
+  const { app, quit } = holder;
   if (quit === 'busy') return { how: 'wait', why: { say: 'route.busyInApp', with: { app } } };
   // Quitting an app is agreed to every time, so no agreement is ever on record.
   if (quit === 'idle') return { how: 'handover', app, cost: 'quit', agreed: false };
@@ -61,9 +68,7 @@ function firstMatch(now: Standing): Route {
   if (now.unconfirmed) return { how: 'no', why: { say: 'route.confirmSettings' }, ...now.unconfirmed };
   if (now.asked) return { how: 'wait', why: { say: 'route.answerFirst' } };
   if (holder === 'clawket') return { how: 'wait', why: { say: 'route.busyInClawket' } };
-  if (holder === 'terminal') return { how: 'no', why: { say: 'route.inTerminal' }, ...copy };
-  if (holder === 'program') return { how: 'no', why: { say: 'route.inOtherProgram' }, ...copy };
-  if (holder) return throughHolder(holder, copy);
+  if (holder) return whileHeld(holder, now, copy);
   if (now.live) return now.live.steer ? { how: 'steer' } : { how: 'wait', why: { say: 'route.afterTurn', with: { agent } } };
   return { how: 'send' };
 }

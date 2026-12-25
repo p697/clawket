@@ -102,7 +102,7 @@ export interface Pr { id: string; title: string; url: string; state: 'open' | 'd
 export interface Step { title: Text; detail?: string; kind: TurnKind; failed?: true; running?: true; ms?: number; child?: string }
 export type WorkEntry = { say: string } | { steps: Step[] };                      // say: the Agent's own words
 export interface Receipt {
-  ms?: number; did: { kind: TurnKind; n: number }[] /* two at most */; more?: true /* of more than two kinds only the first is named, beside the total */;
+  ms?: number; did: { kind: TurnKind; n: number }[] /* two at most */; more?: true /* of more than two kinds only the first is named, beside the total; never when edits lead: then two are named and the rest is left out */;
   steps: number; failed: number;
   event?: SystemEvent; earlier?: true /* the page starts inside this turn */;
 }
@@ -129,7 +129,7 @@ export type Ask = { id: string; until?: number } & (
 export type Agree = 'release' | 'quit';
 export type Route = { note?: Text; textOnly?: Text /* why files cannot go now */ } & (
   | { how: 'send' } | { how: 'steer' } /* or wait, the user's choice */ | { how: 'wait'; why: Text }
-  | { how: 'official'; app: Text } /* queued into the official app */
+  | { how: 'official'; app: Text } /* queued for the program that holds it: its name, or the Agent's */
   | { how: 'handover'; app: Text; cost: Agree; agreed: boolean }
   | { how: 'no'; why: Text; copy?: true; page?: NativePage['name'] });
 export interface Queued {
@@ -205,7 +205,7 @@ One order for every source, first match wins. `routeOf` of `packages/inbox` is t
 | Its settings or permissions are unconfirmed | `no`, `route.confirmSettings`, with `page` where a native page confirms them |
 | It has an open ask | `wait`, `route.answerFirst` |
 | Another Clawket process holds it | `wait`, `route.busyInClawket` |
-| Another program holds it | `official` where that app's queue takes it, with `textOnly` `error.textOnly{app}`; else `handover` where it can be asked to let go, and `wait`, `route.busyInApp{app}`, while that app is busy; else `no`, with `copy` where it can branch: `route.openIn{app}`, `route.inTerminal`, or `route.inOtherProgram` for one without a name |
+| Another program holds it | `official` where the Agent's queue takes it, with `textOnly` `error.textOnly{app}`; `app` is that program's name, or the Agent's own for one without a name, never a guess; else `handover` where it can be asked to let go, and `wait`, `route.busyInApp{app}`, while that app is busy; else `no`, with `copy` where it can branch: `route.openIn{app}`, `route.inTerminal`, or `route.inOtherProgram` for one without a name |
 | A run is live | `steer` where the Agent takes one and the run id is known, else `wait`, `route.afterTurn{agent}` |
 | Anything else | `send` |
 
@@ -400,7 +400,7 @@ Each registry connection is one `PhoneSource`, a plain class, never a hidden mou
 | Reading | Network reads only for the viewed conversation: on `view`, after a gap, after a run, one trailing read per second. Session activity only for visible rows, 32 per call. `claude-code` is [stricter](#13-claude-code) |
 | One writer | While a native Thread is mounted the source sends nothing and delivers no queue for that conversation. Both use the same queue, ledger, unsure and draft stores |
 | `Host` | `can` from the adapter's resolved capabilities; `me` is `{id: <source id>, owner: false, write: true}`; `devices` is empty; `since` is the first 4.0 launch on that phone and limits only `mine`, because unread comes from the existing read receipts; `can.conv` turns on per backend after its contract test and a device check. Without it a conversation opens in the native Thread |
-| Route | The [one order](#route). Held by another program: `canContinue === false` with `in_use`; `project_unavailable` is a folder that is gone, any other reason or none nobody can tell; its queue: `canQueue`; asked to let go: `continuationHolderApp` with `sessionHolderRelease`, whose `not_quittable` and `did_not_quit` are both `error.appStayed`. Steering needs the capability and a run id. A run of that program sets `Live.there` |
+| Route | The [one order](#route). Its folder is gone when `project.available === false` or the reason is `project_unavailable`, whatever `canContinue` says: the Codex Bridge says it only the first way, beside `canContinue: true` or `in_use`. It takes no message when `canContinue === false`, and where the backend can branch (`sessionBranch`) also when a `native` row lacks `canContinue: true`, as every native Pi row does. Then `in_use` means another program holds it, named by `continuationHolderApp` or without a name; any other reason or none means nobody can tell. Its queue: `canQueue`, named or not. Asked to let go: `continuationHolderApp` with `sessionHolderRelease`, whose `not_quittable` and `did_not_quit` are both `error.appStayed`. Steering needs the capability and a run id. A run of that program sets `Live.there` |
 | Locked rows | Only title and time leave the shell. `preview` returns the last two messages only |
 
 | 3.x session | Row |
