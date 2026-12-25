@@ -1,5 +1,5 @@
 import type { UiMessage } from '../../types/chat';
-import { formatReceipt } from '@clawket/inbox';
+import { formatReceipt, WORK_PHRASES } from '@clawket/inbox';
 import {
   collectLiveTurnWork,
   collectTurnWorkAround,
@@ -183,6 +183,14 @@ describe('receipt wording', () => {
     const [receipt] = [...folded.receipts.values(), ...folded.standalone.values()];
     return formatReceipt(receipt!.shape, t);
   };
+
+  // The i18n check cannot see a phrase of a table that no catalog has.
+  it('has every kind of step in the catalog', () => {
+    const catalog = Object.keys(require('../../i18n/locales/en/chat.json'));
+    const phrases = Object.values(WORK_PHRASES).flat();
+    expect(phrases).toHaveLength(28);
+    expect(phrases.filter((phrase) => !catalog.includes(phrase))).toEqual([]);
+  });
 
   it('says how long the turn worked, leads with edits and names failures apart', () => {
     expect(receiptOf(

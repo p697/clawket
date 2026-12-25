@@ -57,13 +57,6 @@ export type Turn = {
   shape: TurnShape;
 };
 
-const SYSTEM_PREFIX = /^\s*\[System\]\s*/;
-
-/** OpenClaw writes its own continuation prompts as user rows (formatSystemTurnPrompt). */
-export function systemPrompt(m: Pick<HistoryMessage, 'role' | 'text'>) {
-  return m.role === 'user' && SYSTEM_PREFIX.test(m.text);
-}
-
 // What a row says to the reader, without Codex app directives.
 export const spokenText = (m: HistoryMessage | undefined) => spoken_(m);
 

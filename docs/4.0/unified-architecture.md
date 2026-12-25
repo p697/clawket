@@ -102,7 +102,8 @@ export interface Pr { id: string; title: string; url: string; state: 'open' | 'd
 export interface Step { title: Text; detail?: string; kind: TurnKind; failed?: true; running?: true; ms?: number; child?: string }
 export type WorkEntry = { say: string } | { steps: Step[] };                      // say: the Agent's own words
 export interface Receipt {
-  ms?: number; did: { kind: TurnKind; n: number }[] /* two at most */; steps: number; failed: number;
+  ms?: number; did: { kind: TurnKind; n: number }[] /* two at most */; more?: true /* of more than two kinds only the first is named, beside the total */;
+  steps: number; failed: number;
   event?: SystemEvent; earlier?: true /* the page starts inside this turn */;
 }
 export interface Said {

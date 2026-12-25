@@ -128,6 +128,8 @@ export interface Receipt {
   ms?: number;
   /** Most telling first, two at most. */
   did: { kind: TurnKind; n: number }[];
+  /** `did` names the leading kind alone, because there were more than two. The total is said beside it. */
+  more?: true;
   steps: number;
   failed: number;
   event?: SystemEvent;
