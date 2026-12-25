@@ -123,6 +123,9 @@ test('sources: Chinese text in a component fails, a rule that reads Chinese does
   assert.match(failuresIn(path, 'const a = <b>\n  打开\n</b>;').join(), /Chinese text belongs in a catalog: 打开/);
   assert.match(failuresIn(path, 'const a = `${count} 条`;').join(), /Chinese text belongs in a catalog/);
   assert.deepEqual(failuresIn(path, '/* 打开 */ const asks = /吗？$/.test(line); // 打开'), []);
+  const text = "const a = '打开';";
+  assert.deepEqual(failuresIn('packages/inbox/src/judge/rules.ts', text), []);
+  assert.match(failuresIn('packages/inbox/src/judge/index.ts', text).join(), /Chinese text belongs in a catalog/);
 });
 
 test('sources: a code handed to a call must be one, whatever its group', () => {
