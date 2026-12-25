@@ -22,7 +22,6 @@ For every package:
 
 | Workspace | Also in the pull request that creates it |
 |---|---|
-| `packages/inbox` | The phone wiring below. |
 | `packages/link` | The phone wiring below, with `@noble/*` in Jest. Exact-value, path-bound entries in `.gitleaks.toml` for its published test keys and vectors. The scan reads all history, so deleting a value committed by mistake does not clear it. |
 | `packages/engine` | Its typecheck goes after `bridge:typecheck`, which builds Bridge Core and Runtime. The `desktop` matrix job gains steps for the engine and link tests. Once the CLI ships the engine, the same job packs the CLI and starts it on Windows and macOS; a separate job would not be required for merging. |
 | `packages/ui` | The `client` job below. Its wording, safety and CSS direction checks join `check:static`. |

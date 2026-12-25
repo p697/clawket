@@ -7,6 +7,7 @@ import {
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -45,6 +46,38 @@ test('links Expo Modules Core for a clean hoisted install when it is only transi
 
     assert.equal(await realpath(targetPackage), await realpath(sourcePackage));
     assert.equal(await readFile(path.join(targetPackage, 'fixture.txt'), 'utf8'), 'linked');
+  } finally {
+    await rm(fixtureRoot, { recursive: true, force: true });
+  }
+});
+
+test('links a workspace package to its source', async () => {
+  const fixtureRoot = await mkdtemp(path.join(tmpdir(), 'clawket-mobile-node-modules-'));
+  const fixtureScript = path.join(fixtureRoot, 'scripts', 'setup-mobile-node-modules.mjs');
+  const mobileRoot = path.join(fixtureRoot, 'apps', 'mobile');
+  const workspacePackage = path.join(fixtureRoot, 'packages', 'inbox');
+  const hoistedLink = path.join(fixtureRoot, 'node_modules', '@clawket', 'inbox');
+  const targetPackage = path.join(mobileRoot, 'node_modules', '@clawket', 'inbox');
+
+  try {
+    await Promise.all(
+      [fixtureScript, hoistedLink].map((file) => mkdir(path.dirname(file), { recursive: true })),
+    );
+    await Promise.all([mobileRoot, workspacePackage].map((folder) => mkdir(folder, { recursive: true })));
+    await Promise.all([
+      copyFile(sourceScript, fixtureScript),
+      writeFile(
+        path.join(mobileRoot, 'package.json'),
+        JSON.stringify({ dependencies: { '@clawket/inbox': 'file:../../packages/inbox' } }),
+        'utf8',
+      ),
+      symlink(workspacePackage, hoistedLink, 'junction'),
+    ]);
+
+    await execFileAsync(process.execPath, [fixtureScript]);
+    await execFileAsync(process.execPath, [fixtureScript]);
+
+    assert.equal(await realpath(targetPackage), await realpath(workspacePackage));
   } finally {
     await rm(fixtureRoot, { recursive: true, force: true });
   }
