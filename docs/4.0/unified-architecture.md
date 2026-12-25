@@ -532,7 +532,7 @@ export function parseUp(message: string, run: string): Up | { unsupported: strin
 | Links | SecureStore: `clawket.links.v1`, and `clawket.link.v1.<id>` each, unlocked and this device only |
 | Kept data | `Documents/client/`, written then renamed, excluded from backups: 60 rows per source; 80 conversations, 120 KB each, 1.5 MB in all; outbox; ui; pictures. `boot` carries at most 400 KB |
 | Drafts | `composerDraftStorage` for 3.x and links, within 300 ms, so both interfaces show the same draft |
-| Queue, ledger and unsure messages of 3.x sources | `Documents/client/sends/<source>.json`, written before `waiting` is answered; removed with the connection. After a restart what was waiting is `held` and what was `sending` is `unsure` |
+| Queue, ledger and unsure messages of 3.x sources | `Documents/client/sends/<source>.json` with copies of their attachments in `sends/<source>/`, written before `waiting` is answered; removed with the connection. After a restart what was waiting is `held` and what was `sending` is `unsure` |
 | Resets | The fresh-install and device resets clear links, push keys, kept data and `sends`. Clearing the cache keeps links, drafts, outbox and `sends` |
 
 | Page or function today | In 4.0 on the phone |

@@ -99,3 +99,23 @@ Codex Agent profile management is available only with `health.profileVersion ===
 Codex live/history reconciliation uses validated native turn plus original input identity to span same-run guides. Only an exact receipt-proven original client key may match a still optimistic main. Preserve each guide's independent canonical ID and position; capture accepted guide lineage at dispatch, retain same-run metadata through recovery/cache and clear it on new runs. Partial pages without the original anchor and older peers keep conservative boundaries; text/time/unkeyed input never proves steering. Same-run start enrichment must retain existing text/tools/clocks. See `../../docs/3.1/codex.md`.
 
 Current native-run guidance keeps the work dock, step numbering, whole-turn clock and first-step grace on the controller's scoped execution identity. Reuse `turnIdentity` for work/receipt/replying boundaries; a different native turn or explicit send key remains a new turn. Partial history may retain a proven run clock and positively matching work, but never nominate its first guide as the original input. Current conversation execution approvals retain independent attention and Review through the header's capability/status/expiry rules, without assigning an unreported request to a native turn or receipt. Legacy backends retain accepted-user boundaries. Retire display timing across scope, execution and terminal changes; keep individual tool timing independent.
+
+## Who sends, and what is kept
+
+The contract is `docs/4.0/unified-architecture.md`, sections 7, 8 and 21. These plain modules hold the rules for both the Thread and the 4.0 sources; the controller only shows what they say.
+
+| Module in `src/chat/` | Owns |
+|---|---|
+| `messageQueue.ts` | Messages that have not left. One keeps its nonce, which is also the wire `idempotencyKey`, however often it is held and released |
+| `send-ledger.ts` | What became of a message once its dispatch began, by nonce. `beginSend` comes right before the Agent is called; when it answers false, do not call |
+| `send-outcome.ts` | What a failed `prompt` proves. Everything it does not list is `unsure` |
+| `conversation-owner.ts` | Who delivers the queue: the Thread opened last, read-only ones included, or the source while no Thread is mounted |
+| `run-reducer.ts` | From session updates to the live run: paragraphs, steps, and which run each conversation has |
+| `send-files.ts`, `send-disk.ts` | Queue and ledger of a connection in one file, so that a message is never in both or in neither |
+
+- Only `EXPO_PUBLIC_CLIENT=1` writes to disk. Otherwise queue and ledger live in memory and `send-disk.ts` is not loaded.
+- After a restart what waited is held, and what was under way is unsure. Neither is sent without the user.
+- A message the disk shows as waiting does not leave while its dispatch cannot be recorded: the next start would offer it again. One the disk never saw may leave.
+- A file of a newer version or one that cannot be read is left as it is; that run stays in memory.
+- The Thread still shows a refused message beside its bubble and the ledger keeps it as unsure, because this interface has no way to send it again under the same nonce.
+- Removing a connection or deleting a conversation removes all of it, attachment copies included.
