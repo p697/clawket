@@ -589,7 +589,7 @@ export function panes(o: { kind: HostState['kind']; width: number; textScale: nu
 ```
 
 - A new user gets `plain`, `solid`, `mono`. A saved appearance keeps what `normalizeChatAppearanceSettings` gives today.
-- Two panes: from 760 px on desktop and web; on the phone app from 840 px when `width / max(1, textScale)` is at least 720. The result is `data-layout` on the root; styles use it, not media queries. Reading width is 760.
+- Two panes: from 760 px on desktop and web; on the phone app from 840 px when `width / max(1, textScale)` is at least 720. The result is `data-layout` on the root; styles use it, not media queries. Reading width is 760. Beside the list the page opens a conversation by itself, but never one of a 3.x connection: there reading may start Claude ([section 13](#13-claude-code)), so the pane stays empty until a tap.
 - Pro is computed only in the shell, from today's functions. The free unit is one Agent on one computer; `local-model` is its own. Outside it everything is locked. Inside it a non-main assistant of an Agent with several is locked; main conversations, conversations made in the app and all conversations of a coding Agent are open; any other shows its last two messages.
 - `levelOf` compares ids in the page's form ([section 2](#2-ids-and-keys)). The shell writes `person` with `scopedId(source, assistant)` and `keys` with `itemKey`, and gives a row of its own that form before it asks.
 - A link inherits the free unit of the 3.x connection it covers. On a first pairing without one the shell takes the Agent of the most recent conversation in the first full list (`keep/list`), which does not start the 24 hours. `free` changes it under today's 24-hour rule. Desktop and web pass `full: true`.

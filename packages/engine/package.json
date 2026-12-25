@@ -1,6 +1,6 @@
 {
   "name": "@clawket/engine",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "commonjs",
   "license": "AGPL-3.0-only",
@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@clawket/agent-protocol": "file:../agent-protocol",
     "@clawket/inbox": "file:../inbox",
     "@clawket/link": "file:../link",
     "https-proxy-agent": "^7.0.6",

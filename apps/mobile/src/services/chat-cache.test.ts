@@ -103,6 +103,22 @@ describe("ChatCacheService", () => {
     expect(rows?.map(row => row.turnId)).toEqual(["native-turn", "native-turn", undefined]);
   });
 
+  it("tells how each saved conversation of one connection ends", async () => {
+    const scope = (gatewayConfigId: string, sessionKey: string) => ({ gatewayConfigId, agentId: "a", sessionKey });
+    const said = (role: UiMessage["role"], text: string, timestampMs: number, more: Partial<UiMessage> = {}) =>
+      makeMsg({ id: `${role}-${timestampMs}`, role, text, timestampMs, ...more });
+    await ChatCacheService.saveMessages(scope("gw", "replied"), [
+      said("user", "Hi", 1), said("assistant", "Shall I go on?", 2), said("tool", "", 3, { toolName: "ls" }),
+      said("user", "Never arrived", 4, { sendUncertain: true }),
+    ]);
+    await ChatCacheService.saveMessages(scope("gw", "asked"), [said("assistant", "Done.", 5), said("user", "And now?", 6)]);
+    await ChatCacheService.saveMessages(scope("other", "replied"), [said("assistant", "Elsewhere", 7)]);
+    expect((await ChatCacheService.latestReplies("gw")).sort((a, b) => a.at - b.at)).toEqual([
+      { sessionKey: "replied", at: 2, reply: "Shall I go on?" },
+      { sessionKey: "asked", at: 6 },
+    ]);
+  });
+
   it("retains where a turn nobody prompted starts across cache reload", async () => {
     const scope = { gatewayConfigId: "gw1", agentId: "main", sessionKey: "chat" };
     await ChatCacheService.saveMessages(scope, [makeMsg({ id: "first", role: "assistant" }),
