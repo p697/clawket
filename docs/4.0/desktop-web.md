@@ -234,7 +234,7 @@ OpenClaw 历史可能把用户消息标为 `<请求 UUID>:user`。桌面和网�
 
 手机上的网址可以点开，桌面和网页的网址只是文字。网址后面直接跟汉字时，手机不把它当链接，因为汉字可能属于网址（`…/wiki/中文`），截断会打开错的页面。带链接的文字里再出现网址，也只有外层链接可点。
 
-规则由 `tests/markdown/emphasis-cases.json` 和 `address-cases.json` 约束。桌面和网页在 `apps/desktop/src/markdown-plugins.ts` 接入，手机给原生解析器打安装期补丁（`apps/mobile/scripts/patch-enriched-markdown-cjk-emphasis.mjs`），流式补齐共用 `apps/mobile/src/chat/streamEmphasis.ts`。手机、桌面和网页均已完成。手机的原生部分要随新安装包生效，真机待验收。
+规则由 `tests/markdown/emphasis-cases.json` 和 `address-cases.json` 约束。桌面和网页用 `packages/inbox/src/markdown/syntax.ts`，4.0 的页面也用它，手机给原生解析器打安装期补丁（`apps/mobile/scripts/patch-enriched-markdown-cjk-emphasis.mjs`），流式补齐共用 `apps/mobile/src/chat/streamEmphasis.ts`。手机、桌面和网页均已完成。手机的原生部分要随新安装包生效，真机待验收。
 
 ### 阅读宽表格
 

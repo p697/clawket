@@ -243,6 +243,9 @@ export function stringsOf(file, text) {
   return strings;
 }
 
+/** Patterns that read what an Agent wrote, kept as text because they are joined. Nothing in here is shown. */
+const READS_AGENTS = ['packages/inbox/src/judge/rules.ts'];
+
 /**
  * Checks `files` (`{ path, text }`) against the codes. In the WORDED folders a string shaped like a code
  * of a known group must exist wherever it stands, and Chinese text belongs in a catalog. Comments and
@@ -268,7 +271,7 @@ export function checkSources(files, codes) {
       const fail = (reason) => failures.push(`${file.path}:${line}: ${reason}`);
       const parts = [value].flat();
       const text = parts.join('…');
-      if (worded && HAN.test(text)) fail(`Chinese text belongs in a catalog: ${text.trim().slice(0, 40)}`);
+      if (worded && HAN.test(text) && !READS_AGENTS.includes(file.path)) fail(`Chinese text belongs in a catalog: ${text.trim().slice(0, 40)}`);
       const group = parts[0].split('.', 1)[0];
       const named = parts[0].includes('.') && (GROUPS.includes(group) || (page && pages.has(group)));
       const shaped = parts.length > 1 ? !/[^\w.]/.test(parts.join('')) : KEY.test(value) && !FILE_NAME.test(value);

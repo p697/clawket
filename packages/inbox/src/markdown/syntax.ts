@@ -1,10 +1,8 @@
 import type { Code, Construct, Extension, State, TokenType } from 'micromark-util-types';
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import remarkCjkStrikethrough from 'remark-cjk-friendly-gfm-strikethrough/parseOnly';
-import type { Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-
-type Plugins = NonNullable<Options['remarkPlugins']>;
+import type { Pluggable, PluggableList } from 'unified';
 
 // GFM runs a bare address on to the next space. Chinese puts none there, so
 // `**https://a.com**，后面` lost its closing asterisks to the address. These
@@ -75,7 +73,7 @@ function bareAddress(kind: 'Http' | 'Www', opening: RegExp): Construct {
 const http = bareAddress('Http', /^https?:\/\/$/i);
 const www = bareAddress('Www', /^www\.$/i);
 const addresses: Extension = { text: { 72: http, 104: http, 87: www, 119: www } };
-const remarkCjkAddresses: Plugins[number] = function () {
+const remarkCjkAddresses: Pluggable = function () {
   const data = this.data() as { micromarkExtensions?: Extension[] };
   (data.micromarkExtensions ??= []).push(addresses);
 };
@@ -85,7 +83,7 @@ const remarkCjkAddresses: Plugins[number] = function () {
 // (3~5天，7~9天), never a deletion. The phone's native parser follows the same
 // rule; tests/markdown/emphasis-cases.json holds both to it.
 const gfm = { singleTilde: false };
-export const markdownPlugins: Plugins = [
+export const markdownPlugins: PluggableList = [
   [remarkGfm, gfm],
   remarkCjkFriendly,
   [remarkCjkStrikethrough, gfm],
