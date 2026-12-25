@@ -69,4 +69,13 @@ describe('How long a shown roster is reused', () => {
     // A read begun for this very question is not repeated.
     expect((await single).owners).toHaveLength(1); expect(asked.answers).toHaveLength(3);
   });
+  it.each([['a live process', process.pid], ['no process named', undefined]])(
+    'asks again after ten seconds about a holder at work with %s, which may have moved on without exiting', async (_case, pid) => {
+      const owners = new ClaudeOwners('/fake/claude');
+      const listed = owners.shared(); answer([{ ...owner, pid }]); await listed;
+      later(9_999); expect((await owners.shownFor('one')).owners).toHaveLength(1); expect(asked.answers).toHaveLength(1);
+      later(1); const confirmed = owners.shownFor('one'); await vi.waitFor(() => expect(asked.answers).toHaveLength(2)); answer([{ ...owner, pid, sessionId: 'other' }]);
+      expect((await confirmed).owners).toMatchObject([{ sessionId: 'other' }]);
+      await owners.shownFor('one'); expect(asked.answers).toHaveLength(2);
+    });
 });

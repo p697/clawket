@@ -8,7 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const claude = vi.hoisted(() => ({
   executable: '/fake/claude', starts: [] as string[], prompts: [] as string[],
   roster: (): unknown => [], signedIn: true, models: (): unknown => [{ value: 'sonnet', displayName: 'Sonnet', resolvedModel: 'claude-sonnet' }],
+  initialize: (): unknown => ({}), usage: (): unknown => ({ model: 'claude-sonnet' }),
+  /** Ends the running turn of the process started last. */
+  finish: () => {},
 }));
+const answered = async (value: unknown) => { if (value instanceof Error) throw value; return value; };
 const native = vi.hoisted(() => ({ rows: [] as Array<{ sessionId: string; cwd: string; summary: string; lastModified: number }> }));
 vi.mock('node:child_process', async original => {
   const actual = await original<typeof import('node:child_process')>();
@@ -28,13 +32,13 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   forkSession: async () => ({ sessionId: randomUUID() }),
   query: ({ prompt }: { prompt: AsyncIterable<{ message: { content: unknown } }> }) => {
     claude.starts.push('session');
-    let stop!: () => void;
-    const stopped = new Promise<void>(resolve => { stop = resolve; });
+    const messages: unknown[] = []; let stopped = false, wake = () => {};
+    claude.finish = () => { messages.push({ type: 'result', subtype: 'success', is_error: false, result: 'Reply' }); wake(); };
     void (async () => { for await (const message of prompt) claude.prompts.push(JSON.stringify(message.message.content)); })();
-    return { async *[Symbol.asyncIterator]() { await stopped; }, initializationResult: async () => ({}), interrupt: async () => {}, setModel: async () => {},
-      getContextUsage: async () => ({ model: 'claude-sonnet' }), supportedModels: async () => {
-        const models = claude.models(); if (models instanceof Error) throw models; return models;
-      }, close: stop };
+    return { async *[Symbol.asyncIterator]() {
+      while (!stopped) { if (messages.length) yield messages.shift(); else await new Promise<void>(resolve => { wake = resolve; }); }
+    }, initializationResult: () => answered(claude.initialize()), interrupt: async () => {}, setModel: async () => {},
+    getContextUsage: () => answered(claude.usage()), supportedModels: () => answered(claude.models()), close: () => { stopped = true; wake(); } };
   },
 }));
 import { ClaudeService } from './service.js';
@@ -60,6 +64,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(START);
   claude.starts.length = 0; claude.prompts.length = 0; claude.roster = () => []; claude.signedIn = true;
   claude.models = () => [{ value: 'sonnet', displayName: 'Sonnet', resolvedModel: 'claude-sonnet' }];
+  claude.initialize = () => ({}); claude.usage = () => ({ model: 'claude-sonnet' });
 });
 afterEach(async () => {
   for (const service of services.splice(0)) await service.stop();
@@ -136,7 +141,7 @@ describe('Claude Code starts caused by a phone that only looks', () => {
     for (; reads < 43; reads++) { await call(service, 'chat.history', { sessionKey: key }); seconds(1.4); }
     console.log(`[process starts] one minute beside a running conversation, ${reads} reads:`, tally());
     expect(tally()).toMatchObject({ session: 0, auth: 0 });
-    expect(count('agents')).toBeLessThanOrEqual(4);
+    expect(count('agents')).toBeLessThanOrEqual(7);
   });
 });
 
@@ -166,6 +171,26 @@ describe('Decisions never rest on what lists were shown', () => {
     await vi.waitFor(() => expect(claude.prompts).toHaveLength(1));
   });
 
+  it('asks again before reusing a kept process, and gives it up when the conversation was opened on the computer meanwhile', async () => {
+    const { service } = computer();
+    const [{ key }] = await call(service, 'sessions.list') as Array<{ key: string }>;
+    const send = (text: string) => call(service, 'chat.send', { sessionKey: key, text, idempotencyKey: text });
+    const finish = async () => { claude.finish(); await vi.waitFor(() => expect((service as any).sessions.get(key).activeRun).toBeUndefined()); };
+    await send('one'); const own = held('idle')(); claude.roster = () => own; await finish();
+    await vi.waitFor(() => expect((service as any).keptStamps.has(key)).toBe(true));
+    seconds(30); await call(service, 'sessions.list'); claude.starts.length = 0;
+    await call(service, 'sessions.list'); expect(claude.starts).toEqual([]);
+    await send('two'); expect(tally()).toEqual({ total: 1, agents: 1, session: 0, auth: 0 }); await finish();
+    seconds(30); await call(service, 'sessions.list');
+    // Lists still show only this Bridge's process; the transcript is unchanged because nothing has been typed yet.
+    claude.roster = () => [...own, ...held('idle', 4242)()]; seconds(5); claude.starts.length = 0;
+    await call(service, 'sessions.list'); expect(claude.starts).toEqual([]);
+    await expect(send('three')).rejects.toThrow('still open in Claude');
+    // Once before the reuse it refused, once more before the start it refused.
+    expect(tally()).toEqual({ total: 2, agents: 2, session: 0, auth: 0 });
+    expect((service as any).sessions.size).toBe(0); expect(claude.prompts).toHaveLength(2);
+  });
+
   it('publishes a conversation closed on the computer as free on the very next read', async () => {
     const { service } = computer(); const shown = updates(service);
     claude.roster = held('idle');
@@ -175,6 +200,15 @@ describe('Decisions never rest on what lists were shown', () => {
     claude.roster = () => []; seconds(1);
     await call(service, 'chat.history', { sessionKey: key });
     expect(shown()).toMatchObject({ key, canContinue: true });
+  });
+
+  it('shows a conversation as free ten seconds after a program that keeps running moved on from it', async () => {
+    const { service } = computer(); const shown = updates(service);
+    claude.roster = held('busy');
+    const [{ key }] = await call(service, 'sessions.list') as Array<{ key: string }>;
+    claude.roster = () => [{ ...held('busy')()[0], sessionId: native.rows[1].sessionId }];
+    seconds(9); await call(service, 'chat.history', { sessionKey: key }); expect(shown()).toMatchObject({ key, canContinue: false });
+    seconds(1); await call(service, 'chat.history', { sessionKey: key }); expect(shown()).toMatchObject({ key, canContinue: true });
   });
 
   it('reads a running holder again as soon as its process is gone', async () => {
@@ -216,9 +250,42 @@ describe('Model choices without a process for the conversation', () => {
     }
     console.log(`[process starts] an hour of failing model reads, ${refused} asked:`, tally());
     expect(refused).toBe(720);
-    expect(count('session')).toBeLessThanOrEqual(11);
-    claude.models = () => [{ value: 'opus', displayName: 'Opus' }]; seconds(600);
+    expect(count('session')).toBeLessThanOrEqual(33);
+    claude.models = () => [{ value: 'opus', displayName: 'Opus' }]; seconds(120);
     expect(await call(service, 'models.list', { sessionKey: key })).toMatchObject({ models: [{ id: 'opus' }] });
+  });
+
+  it('answers at once after a message showed that Claude Code starts in the folder again', async () => {
+    const { service } = computer();
+    const [first, second] = [await call(service, 'sessions.create'), await call(service, 'sessions.create')];
+    claude.initialize = () => new Error('folder access pending');
+    for (let attempt = 0; attempt < 5; attempt++) { await expect(call(service, 'models.list', { sessionKey: second.key })).rejects.toThrow(/did not start|could not initialize/); seconds(120); }
+    await expect(call(service, 'models.list', { sessionKey: second.key })).rejects.toThrow();
+    claude.initialize = () => ({}); claude.starts.length = 0;
+    await expect(call(service, 'models.list', { sessionKey: second.key })).rejects.toThrow(); expect(claude.starts).toEqual([]);
+    await call(service, 'chat.send', { sessionKey: first.key, text: 'Hello', idempotencyKey: 'one' });
+    expect(await call(service, 'models.list', { sessionKey: second.key })).toMatchObject({ currentModel: 'sonnet', models: [{ id: 'sonnet' }] });
+    expect(count('session')).toBe(2);
+  });
+
+  it('asks again soon when the folder’s default model could not be read', async () => {
+    const { service } = computer();
+    const { key } = await call(service, 'sessions.create');
+    const read = async () => (await call(service, 'models.list', { sessionKey: key })).currentModel;
+    claude.usage = () => new Error('native detail'); claude.starts.length = 0;
+    expect(await read()).toBe(''); claude.usage = () => ({ model: 'claude-sonnet' });
+    seconds(14); expect(await read()).toBe(''); expect(count('session')).toBe(1);
+    seconds(1); expect(await read()).toBe('sonnet'); seconds(11 * 3_600); expect(await read()).toBe('sonnet'); expect(count('session')).toBe(2);
+  });
+
+  it('reads the lists again after a signed-out computer signs in', async () => {
+    const { service } = computer();
+    const { key } = await call(service, 'sessions.create');
+    const read = () => call(service, 'models.list', { sessionKey: key });
+    claude.signedIn = false; claude.starts.length = 0;
+    await call(service, 'health'); await read(); seconds(60); await call(service, 'health'); await read(); expect(count('session')).toBe(1);
+    claude.signedIn = true; seconds(60); await call(service, 'health'); await read(); expect(count('session')).toBe(2);
+    seconds(601); await call(service, 'health'); await read(); expect(tally()).toMatchObject({ session: 2, auth: 4 });
   });
 
   it('validates an explicit change against the conversation’s own process and drops a list that offered a refused model', async () => {
@@ -243,4 +310,13 @@ it('joins and reuses one sign-in check, sooner again when signed out or unreadab
   seconds(9); await call(service, 'health'); expect(count('auth')).toBe(2);
   claude.signedIn = true; seconds(2);
   expect(await call(service, 'health')).toMatchObject({ signIn: 'signed-in' }); expect(count('auth')).toBe(3);
+});
+
+it('asks about the sign-in again after Claude Code did not start for a message', async () => {
+  const { service } = computer();
+  const { key } = await call(service, 'sessions.create');
+  await call(service, 'health'); await call(service, 'health'); expect(count('auth')).toBe(1);
+  claude.initialize = () => new Error('not signed in'); claude.signedIn = false;
+  await expect(call(service, 'chat.send', { sessionKey: key, text: 'Hello', idempotencyKey: 'one' })).rejects.toThrow();
+  expect(await call(service, 'health')).toMatchObject({ signIn: 'signed-out' }); expect(count('auth')).toBe(2);
 });

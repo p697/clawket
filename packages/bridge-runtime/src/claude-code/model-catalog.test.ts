@@ -30,17 +30,36 @@ it.each([
   await catalog.folder(root); await catalog.folder(root); expect(read).toHaveBeenCalledTimes(1);
   change(); await catalog.folder(root); await catalog.folder(root); expect(read).toHaveBeenCalledTimes(2);
 });
-it('waits longer after each failure, never caches one as an answer, and starts over when a file changes', async () => {
+it('waits longer after each failure, up to two minutes, and starts over when a file changes', async () => {
   const read = vi.fn(async (): Promise<FolderModels> => { throw new Error('not now'); }), catalog = new ClaudeModelCatalog(executable, read);
   const ask = () => expect(catalog.folder(root)).rejects.toThrow('not now');
   await ask();
-  for (const wait of [15, 30, 60, 120, 240, 480, 600, 600]) {
+  for (const wait of [15, 30, 60, 120, 120, 120]) {
     const calls = read.mock.calls.length;
     vi.setSystemTime(Date.now() + wait * 1_000 - 1); await ask(); expect(read).toHaveBeenCalledTimes(calls);
     vi.setSystemTime(Date.now() + 1); await ask(); expect(read).toHaveBeenCalledTimes(calls + 1);
   }
   const calls = read.mock.calls.length; utimesSync(executable, 1, 1);
   read.mockResolvedValue(FOUND); expect(await catalog.folder(root)).toBe(FOUND); expect(read).toHaveBeenCalledTimes(calls + 1);
+});
+it('returns a list without a default model but repeats the read after the same pauses', async () => {
+  const partial: FolderModels = { models: FOUND.models };
+  const read = vi.fn(async () => partial), catalog = new ClaudeModelCatalog(executable, read);
+  expect(await catalog.folder(root)).toBe(partial);
+  for (const [index, wait] of [15, 30, 60, 120, 120].entries()) {
+    vi.setSystemTime(Date.now() + wait * 1_000 - 1); expect(await catalog.folder(root)).toBe(partial); expect(read).toHaveBeenCalledTimes(index + 1);
+    vi.setSystemTime(Date.now() + 1); await catalog.folder(root); expect(read).toHaveBeenCalledTimes(index + 2);
+  }
+  read.mockResolvedValue(FOUND); vi.setSystemTime(Date.now() + 120_000); expect(await catalog.folder(root)).toBe(FOUND);
+  const calls = read.mock.calls.length;
+  vi.setSystemTime(Date.now() + 12 * 3_600_000 - 1); expect(await catalog.folder(root)).toBe(FOUND); expect(read).toHaveBeenCalledTimes(calls);
+});
+it('drops a failure, and nothing else, once Claude Code has started in the folder', async () => {
+  const read = vi.fn(async (): Promise<FolderModels> => { throw new Error('not now'); }), catalog = new ClaudeModelCatalog(executable, read);
+  await expect(catalog.folder(root)).rejects.toThrow('not now');
+  catalog.started(join(root, 'elsewhere')); await expect(catalog.folder(root)).rejects.toThrow('not now'); expect(read).toHaveBeenCalledTimes(1);
+  read.mockResolvedValue(FOUND); catalog.started(root); expect(await catalog.folder(root)).toBe(FOUND); expect(read).toHaveBeenCalledTimes(2);
+  catalog.started(root); expect(await catalog.folder(root)).toBe(FOUND); expect(read).toHaveBeenCalledTimes(2);
 });
 it('forgets on request, also while a read is under way', async () => {
   const answers: Array<(value: FolderModels) => void> = [];

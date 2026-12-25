@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ starts: vi.fn(), send: vi.fn(), close: vi.fn(), roster: vi.fn(), forget: vi.fn(), list: vi.fn(), history: vi.fn(), info: vi.fn(), fork: vi.fn(), questions: vi.fn(), interrupt: vi.fn() }));
+const mocks = vi.hoisted(() => ({ starts: vi.fn(), send: vi.fn(), close: vi.fn(), roster: vi.fn(), snapshot: vi.fn(), shared: vi.fn(), shownFor: vi.fn(), forget: vi.fn(), list: vi.fn(), history: vi.fn(), info: vi.fn(), fork: vi.fn(), questions: vi.fn(), interrupt: vi.fn() }));
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ listSessions: mocks.list, getSessionMessages: mocks.history, getSessionInfo: mocks.info, forkSession: mocks.fork }));
 vi.mock('./saved-projects.js', () => ({ savedClaudeProjects: async () => [] }));
-// owners.test.ts covers how long the shown roster is reused; here every read is answered at once.
-vi.mock('./owners.js', () => ({ ClaudeOwners: class { snapshot = mocks.roster; shared = () => mocks.roster(); shownFor = () => mocks.roster(); forget = mocks.forget; } }));
+// `roster` is what the computer would answer now. Each read is its own mock, so a test can give lists an older answer than decisions.
+vi.mock('./owners.js', () => ({ ClaudeOwners: class { snapshot = mocks.snapshot; shared = mocks.shared; shownFor = mocks.shownFor; forget = mocks.forget; } }));
 vi.mock('./session.js', () => ({ claudePromptContent: (input: { text: string }) => { if (!input.text.trim()) throw new Error('empty'); },
   ClaudeSession: class extends EventEmitter {
     constructor(options: unknown) { super(); mocks.starts(options, this); }
@@ -35,6 +35,7 @@ function fixture(device = false) {
 beforeEach(() => {
   vi.clearAllMocks(); mocks.questions.mockReturnValue([]); mocks.interrupt.mockResolvedValue(undefined); mocks.list.mockResolvedValue([]); mocks.history.mockResolvedValue([]);
   mocks.roster.mockResolvedValue({ known: true, owners: [] }); mocks.info.mockResolvedValue({}); mocks.send.mockReset();
+  for (const read of [mocks.snapshot, mocks.shared, mocks.shownFor]) read.mockReset().mockImplementation(() => mocks.roster());
 });
 afterEach(async () => { for (const service of services.splice(0)) await service.stop(); for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 describe('Claude service durable send and ownership boundary', () => {
@@ -435,7 +436,10 @@ describe('Claude service durable send and ownership boundary', () => {
       const running = mocks.starts.mock.calls.at(-1)![1]; running.activeRun = undefined; running.emit('settled');
       await new Promise(resolve => setImmediate(resolve)); // the transcript is stamped as the turn settles
       // The kept process is what the native roster now lists for this conversation.
-      mocks.roster.mockResolvedValue({ known: true, owners: [{ sessionId: nativeId, status: 'idle', pid: 1 }] });
+      const kept = { known: true, owners: [{ sessionId: nativeId, status: 'idle', pid: 1 }] };
+      mocks.roster.mockResolvedValue(kept);
+      // Lists keep showing this answer whatever happens next: reusing the process must never rest on it.
+      mocks.shared.mockResolvedValue(kept);
       return { service, row, nativeId, running, next: () => request(service, 'chat.send', { sessionKey: row.key, text: 'two', idempotencyKey: 'two' }) };
     }
     it('reuses the process while nobody else holds the conversation and its transcript is unchanged', async () => {
@@ -470,6 +474,7 @@ describe('Claude service durable send and ownership boundary', () => {
       expect(mocks.close).toHaveBeenCalledTimes(1);
       expect(mocks.starts).toHaveBeenCalledTimes(1);
       expect(mocks.send).toHaveBeenCalledTimes(1);
+      mocks.shared.mockImplementation(() => mocks.roster());
       expect((await request(service, 'sessions.list') as any[]).find(item => item.key === row.key)).toMatchObject({ canContinue: false, continuationBlockedReason: 'in_use' });
     });
     it('fails closed when ownership cannot be read', async () => {

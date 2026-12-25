@@ -561,6 +561,7 @@ export class ClaudeService extends EventEmitter {
         this.signIn = undefined; this.owners.forget();
         throw error;
       }
+      this.folderModels.started(record.cwd);
       this.armIdleRelease(record.key, session);
       return session;
     } catch (error) { lock.close(); this.locks.delete(record.key); throw error; }

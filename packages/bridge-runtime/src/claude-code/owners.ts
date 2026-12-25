@@ -32,6 +32,11 @@ export function parseClaudeOwners(value: unknown): ClaudeOwnerSnapshot {
 const SHARED_MS = 20_000;
 /** A failed read says nothing, so it is asked again sooner, but not by every caller in turn. */
 const FAILED_MS = 5_000;
+/**
+ * How long an opened conversation may be shown as held by a program that was at work. That program can move on to
+ * another conversation without exiting, which no process check shows; a client beside a running one reads every 1.4 s.
+ */
+const AT_WORK_MS = 10_000;
 
 /** Whether the process still exists. Only a definite "no such process" counts as gone. */
 function gone(pid: number | undefined): boolean {
@@ -75,14 +80,16 @@ export class ClaudeOwners {
 
   /**
    * What an opened conversation shows. The phone's "I've closed it on my computer" reads the conversation again,
-   * so an answer that keeps the reader out is confirmed now, unless its holder is visibly still at work.
+   * so an answer that keeps the reader out is confirmed now, unless its holder was at work moments ago and still runs.
    */
   async shownFor(sessionId: string): Promise<ClaudeOwnerSnapshot> {
-    const askedAt = Date.now(), shared = await this.shared();
-    if ((this.last?.startedAt ?? 0) >= askedAt) return shared;
+    const askedAt = Date.now(), shared = await this.shared(), last = this.last;
+    if (last && last.startedAt >= askedAt) return shared;
     const holders = shared.owners.filter(owner => owner.sessionId === sessionId);
-    if (shared.known && holders.every(owner => ['busy', 'waiting'].includes(owner.status) && !gone(owner.pid))) return shared;
-    return this.snapshot();
+    if (shared.known && !holders.length) return shared;
+    const atWork = shared.known && last && isFresh(last.endedAt, AT_WORK_MS)
+      && holders.every(owner => ['busy', 'waiting'].includes(owner.status) && !gone(owner.pid));
+    return atWork ? shared : this.snapshot();
   }
 
   /** This Bridge's own process changed state; an earlier or unfinished answer would describe it wrongly. */

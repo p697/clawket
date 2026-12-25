@@ -9,12 +9,16 @@ export type FolderModels = { models: NativeModel[]; defaultModel?: string };
 
 /** A new version or a settings change ends an entry earlier; this bounds what no file shows, such as a server-side change. */
 const KEEP_MS = 12 * 60 * 60_000;
+/**
+ * A read that failed, or named no default model, is repeated after a pause that doubles. The pause stays short
+ * because only a person opening or retrying something asks, for example after allowing access to the folder.
+ */
 const FIRST_RETRY_MS = 15_000;
-const LAST_RETRY_MS = 10 * 60_000;
+const LAST_RETRY_MS = 2 * 60_000;
 const MAX_FOLDERS = 100;
 
-type Entry = { key: string; found?: { value: FolderModels; at: number }; reading?: Promise<FolderModels>;
-  failure?: { error: unknown; at: number; retryMs: number } };
+/** `last` holds a list or the error of the read that ended at `at`; it answers for `keepMs`. */
+type Entry = { key: string; reading?: Promise<FolderModels>; last?: { at: number; keepMs: number; value?: FolderModels; error?: unknown } };
 
 function managedSettings(platform = process.platform): string {
   return platform === 'darwin' ? '/Library/Application Support/ClaudeCode'
@@ -45,25 +49,26 @@ export class ClaudeModelCatalog {
     this.entries.delete(cwd); this.entries.set(cwd, entry);
     while (this.entries.size > MAX_FOLDERS) this.entries.delete(this.entries.keys().next().value!);
     if (entry.reading) return entry.reading;
-    if (entry.found && isFresh(entry.found.at, KEEP_MS)) return entry.found.value;
-    if (entry.failure && isFresh(entry.failure.at, entry.failure.retryMs)) throw entry.failure.error;
-    return this.refresh(cwd, entry);
+    const last = entry.last;
+    if (!last || !isFresh(last.at, last.keepMs)) return this.refresh(cwd, entry);
+    if (last.value) return last.value;
+    throw last.error;
   }
 
   /** The choices may have changed in a way no file shows: a new sign-in, or a choice Claude Code has just refused. */
   forget(cwd?: string): void { if (cwd === undefined) this.entries.clear(); else this.entries.delete(cwd); }
 
+  /** Claude Code has just started in this folder, so an earlier failure there no longer holds. */
+  started(cwd: string): void { const entry = this.entries.get(cwd); if (entry?.last && !entry.last.value) entry.last = undefined; }
+
   private refresh(cwd: string, entry: Entry): Promise<FolderModels> {
     const turn = this.queue.then(() => this.read(cwd));
     this.queue = turn.catch(() => {});
-    entry.reading = turn.then(value => {
-      entry.found = { value, at: Date.now() }; entry.failure = undefined; entry.reading = undefined;
-      return value;
-    }, error => {
-      const retryMs = entry.failure ? Math.min(entry.failure.retryMs * 2, LAST_RETRY_MS) : FIRST_RETRY_MS;
-      entry.found = undefined; entry.failure = { error, at: Date.now(), retryMs }; entry.reading = undefined;
-      throw error;
-    });
+    const ended = (result: { value?: FolderModels; error?: unknown }) => {
+      const pause = entry.last && entry.last.keepMs < KEEP_MS ? Math.min(entry.last.keepMs * 2, LAST_RETRY_MS) : FIRST_RETRY_MS;
+      entry.last = { ...result, at: Date.now(), keepMs: result.value?.defaultModel ? KEEP_MS : pause }; entry.reading = undefined;
+    };
+    entry.reading = turn.then(value => { ended({ value }); return value; }, error => { ended({ error }); throw error; });
     return entry.reading;
   }
 
