@@ -57,6 +57,8 @@ export type TurnRow = Readonly<{
   approval?: boolean;
   /** Live narration the client keeps outside the reply (desktop `comment-` rows). */
   narration?: boolean;
+  /** A `system` row that tells what happened, where the source knows what it is. */
+  event?: SystemEvent;
   tool?: TurnTool;
 }>;
 
@@ -320,9 +322,10 @@ export function shapeTurn(rows: ReadonlyArray<TurnRow>, first: number, last: num
       entries.push({ type: 'approval', row: i });
       continue;
     }
-    if (isSystemPrompt(row)) {
+    const event = row.event ?? (isSystemPrompt(row) ? systemEventOf(row.text) : undefined);
+    if (event) {
       group = undefined;
-      entries.push({ type: 'event', row: i, event: systemEventOf(row.text) });
+      entries.push({ type: 'event', row: i, event });
       continue;
     }
     if (row.narration) {

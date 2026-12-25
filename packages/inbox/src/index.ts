@@ -1,6 +1,8 @@
 export * from './access';
+export * from './agents';
 export * from './app-directives';
 export * from './commands';
+export * from './files';
 export * from './host';
 export * from './key';
 export * from './layout';
@@ -15,5 +17,8 @@ export * from './source';
 export * from './spoken';
 export * from './time-rhythm';
 export * from './tool-display';
+export type { Desk, Mentions } from './turn-files';
+export { isGift } from './turn-files';
 export * from './turn-model';
+export { stepOf, toTurns, type HistoryPage, type ReadOptions } from './turns';
 export * from './types';

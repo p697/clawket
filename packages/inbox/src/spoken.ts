@@ -2,7 +2,9 @@
  * What a person wrote in a user row. Agents and their clients put context of their own around it, and
  * some rows hold nothing else. Every client words these rules once, here.
  */
-import { formatMessageText } from './message-display';
+import { formatMessageText, sanitizeDisplayText, stripCronEnvelope, stripGatewayPrefixes } from './message-display';
+import type { Say } from './say';
+import { isSystemPrompt } from './turn-model';
 
 /** Exact CLI resume envelope only; preserve its actual user prompt. */
 export function stripCliResumeContext(text: string): string {
@@ -53,4 +55,74 @@ export function stripOpenClawInputContext(text: string): string {
   const file = /^<file name="([^"\r\n]+)" mime="([^"\r\n]+)">\s*<<<EXTERNAL_UNTRUSTED_CONTENT id="([a-f0-9]+)">>>[\s\S]*<<<END_EXTERNAL_UNTRUSTED_CONTENT id="\3">>>\s*<\/file>$/.exec(suffix);
   if (!file || file[1] !== first[1].split('/').at(-1) || file[2] !== first[2]) return text;
   return body.slice(0, end);
+}
+
+/** Clients may put hints of their own first. Only without them is it plain who wrote the rest. */
+const peel = (raw: string): string =>
+  raw
+    .replace(/<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>/g, '')
+    .replace(/<artifact-content-authored-by-others\/>/g, '');
+
+const OTHER_CONVERSATION = /^\s*(?:<cross-session-message|Another Claude session sent)/;
+const WAKE = /^\s*(?:<(?:task-notification|side-sessions-event|ci-monitor-event)|\[SYSTEM NOTIFICATION)/;
+const STOPPED = /^\s*\[Request interrupted/;
+
+/**
+ * A user row nobody wrote: background work or another conversation woke the Agent. It only decides where a turn
+ * begins, and only in a history whose source marks no `startsTurn`. OpenClaw's `[System]` prompts are not
+ * among them, `turn-model.ts` makes them events.
+ */
+export function cue(raw: string): boolean {
+  const text = peel(raw);
+  return WAKE.test(text) || OTHER_CONVERSATION.test(text);
+}
+
+/** OpenClaw's own prompts to its Agent. Newer Gateways leave them out of the history. */
+const HEARTBEAT_PROMPT =
+  /^\s*(?:\[OpenClaw (?:heartbeat poll|exec completion|cron wake|session event)\]|Read HEARTBEAT\.md if it exists|Follow the heartbeat monitor scratch context|Run the following periodic tasks \(only those due)/;
+export const isHeartbeatPrompt = (raw: string): boolean => HEARTBEAT_PROMPT.test(stripGatewayPrefixes(raw));
+
+/** The Agent looked and found nothing to report. OpenClaw drops up to 300 characters beside the token too. */
+export const isHeartbeatAcknowledgement = (text: string): boolean =>
+  /^[\s*`]*HEARTBEAT_OK\b|\bHEARTBEAT_OK[\s*`.!]*$/.test(text) && text.trim().length <= 312;
+
+/** Rows that a client or the Agent wrote as a whole, by how they begin. */
+const CLIENT_ROW =
+  /^\s*(?:<(?:local-command|command-name|command-message|user-prompt-submit-hook|environment_context|user_instructions|turn_aborted|bash-stdout|bash-stderr)|Caveat: The messages below|This session is being continued from a previous|The summarized conversation included |Stop hook feedback|OpenClaw runtime context)/;
+
+/** What the person said, without what the clients of every Agent put around it. Empty when nobody spoke. */
+export function spoken(raw: string): string {
+  const text = stripCronEnvelope(sanitizeUserMessageText(peel(raw)));
+  if (cue(text) || STOPPED.test(text) || CLIENT_ROW.test(text)) return '';
+  if (isHeartbeatPrompt(text) || isSystemPrompt({ role: 'user', text })) return '';
+  return text
+    .replace(
+      /<(artifact-view-context|environment_context|user_instructions|ide_[a-z_]+|codex_internal_context)\b[^>]*>[\s\S]*?<\/\1>/g,
+      '',
+    )
+    .replace(/<bash-input>([\s\S]*?)<\/bash-input>/g, '! $1')
+    .replace(/<pasted_content[^>]*>\n?/g, '')
+    .replace(/\n?<\/pasted_content>/g, '')
+    .replace(/^\(The JSON line above is this viewer's[\s\S]*?\)$/gm, '')
+    .replace(/\[Image #\d+\]/g, '')
+    .replace(/^\s*# (?:Files|Context) (?:mentioned|from)[\s\S]*?## My request for Codex:\s*/i, '')
+    .trim();
+}
+
+/** A scheduled Codex task wraps its result. Only the message inside is meant for people. */
+const HEARTBEAT_RESULT = /<heartbeat>[\s\S]*?<\/heartbeat>/g;
+const messageOf = (result: string): string => /<message>([\s\S]*?)<\/message>/.exec(result)?.[1]!.trim() ?? '';
+
+/** What an Agent says to the reader. Empty when it is only for clients. */
+export const reply = (raw: string): string => sanitizeDisplayText(raw.replace(HEARTBEAT_RESULT, messageOf));
+
+/** What a row without words of its own says about its turn. */
+export function note(role: string, raw: string): Say | undefined {
+  if (role === 'assistant') {
+    const results = raw.match(HEARTBEAT_RESULT);
+    return results?.every((result) => !messageOf(result)) ? { say: 'note.nothingToSay' } : undefined;
+  }
+  const text = peel(raw);
+  if (STOPPED.test(text)) return { say: 'note.stopped' };
+  return OTHER_CONVERSATION.test(text) ? { say: 'note.otherConversation' } : undefined;
 }

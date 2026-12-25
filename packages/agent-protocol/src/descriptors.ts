@@ -228,6 +228,11 @@ export interface ChatMessage {
    * conversation, woke the Agent after its previous reply had ended.
    */
   startsTurn?: true;
+  /**
+   * OpenClaw only: this Agent row begins what the Gateway ran on its own, such as a heartbeat. What it has to
+   * say is a message of its own, never the end of the reply before it and never a turn of work.
+   */
+  heartbeat?: true;
   text: string;
   timestampMs?: number;
   idempotencyKey?: string;

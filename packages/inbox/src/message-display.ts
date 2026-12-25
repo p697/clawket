@@ -167,10 +167,13 @@ export function sanitizeSilentPreviewText(text: string | null | undefined): stri
  */
 const CRON_PROMPT_ENVELOPE = /^\[cron:[0-9a-f-]{8,64}(?:\s[^\]\n]*)?(?:\]\s*|$)/i;
 
+export const stripCronEnvelope = (text: string): string => text.replace(CRON_PROMPT_ENVELOPE, '');
+
 // A single plain line. Keep isolated * and _ in identifiers. Preserve examples
 // inside fences when stripping app directives, then drop the fence lines.
 export function formatPreviewLine(text: string | null | undefined): string | undefined {
-  const clean = sanitizeSilentPreviewText(text)?.replace(CRON_PROMPT_ENVELOPE, '');
+  const visible = sanitizeSilentPreviewText(text);
+  const clean = visible && stripCronEnvelope(visible);
   if (!clean) return undefined;
   // Some bridges flatten the text before sending it: a one-line preview that opens with a list
   // marker is a flattened list, so its inline " - " and " 2. " markers are list markers too.
