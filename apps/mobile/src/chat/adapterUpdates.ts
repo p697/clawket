@@ -9,13 +9,12 @@ import {
   type SessionUpdate,
   type Usage,
 } from '@clawket/agent-protocol';
-import { isAssistantDeliveryMirrorMessage, isSilentReplyPrefixText } from '@clawket/inbox';
+import { isAssistantDeliveryMirrorMessage, isSilentReplyPrefixText, normalizeMessageAttribution } from '@clawket/inbox';
 import i18n from '../i18n';
 import type { MessageUsage, UiMessage } from '../types/chat';
 import { isAssistantSilentReplyMessage } from '../utils/chat-message';
 import { localizeAgentSystemNotice } from './agentSystemNotice';
 import { approvalMessage } from './approval-message';
-import { normalizeMessageAttribution } from './messageAttribution';
 import { validTurnIdentity } from './turnIdentity';
 
 type ApprovalStatus = NonNullable<UiMessage['approval']>['status'];

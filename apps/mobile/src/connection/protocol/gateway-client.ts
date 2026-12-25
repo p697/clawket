@@ -45,7 +45,14 @@ import {
   normalizeWsUrl,
 } from '../../services/gateway-auth';
 import { StorageService } from '../../services/storage';
-import { isSilentReplyPrefixText, OpenClawReplies, sanitizeSilentPreviewText } from '@clawket/inbox';
+import {
+  HeadlessReplies,
+  isSilentReplyPrefixText,
+  OpenClawReplies,
+  routeGatewayEvent,
+  sanitizeSilentPreviewText,
+  type HeadlessReply,
+} from '@clawket/inbox';
 import {
   getRuntimeClientId,
   getRuntimeDeviceFamily,
@@ -57,8 +64,6 @@ import {
   RelayWsTransport,
   type TransportStateChange,
 } from '../transports';
-import { routeGatewayEvent } from './events';
-import { HeadlessReplies, type HeadlessReply } from './headless-replies';
 import { scheduleRequestTimeout } from '../transports/request-timeout';
 import {
   buildRelayClientWsUrl,
@@ -684,7 +689,7 @@ export class GatewayProtocolClient {
 
   private routeEvent(event: string, payload: unknown): HeadlessReply | undefined {
     const { headlessReply, pairingResolution } = routeGatewayEvent(
-      event, payload, this.emit.bind(this), this.now, this.heartbeatRuns, this.replies,
+      event, payload, (name, value) => this.emit(name, value as never), this.now, this.heartbeatRuns, this.replies,
     );
     if (
       pairingResolution?.requestId

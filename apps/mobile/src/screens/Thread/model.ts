@@ -15,12 +15,12 @@ import {
   formatThreadTimestamp,
   isTranscriptBoundaryNotice,
   localDayNumber,
+  resolveCronRunSessionKey,
   THREAD_TIME_GAP_MS,
   toolCategory,
   unwrapToolCall,
 } from '@clawket/inbox';
 import { estimateTextWidth, truncateToEstimatedWidth } from '../../utils/text-width';
-import { resolveCronRunSessionKey } from '../../connection/adapters/cron-run-content';
 import { isSystemOwnedCronJob } from '../AgentSettings/cron-model';
 
 export type ThreadContentState =

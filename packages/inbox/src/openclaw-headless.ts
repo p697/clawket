@@ -1,5 +1,3 @@
-import { isRecord } from './relay-control';
-
 type EventFrame = { readonly event: string; readonly payload?: unknown };
 export type HeadlessReply = { readonly runId: string; readonly sessionKey: string };
 
@@ -92,3 +90,6 @@ function closesParagraph(event: string, { stream, data }: Record<string, unknown
   if (event !== 'agent' || !isRecord(data)) return false;
   return (stream === 'tool' && data.phase === 'start') || (stream === 'item' && data.kind === 'preamble');
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);

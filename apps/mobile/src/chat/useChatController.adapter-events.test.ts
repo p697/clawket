@@ -6,7 +6,7 @@ import {
 } from './useAdapterChatEvents';
 import { useChatController } from './useChatController';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { routeGatewayEvent } from '../connection/protocol/events';
+import { routeGatewayEvent } from '@clawket/inbox';
 import { mapGatewayAdapterEvent, type GatewayAdapterEvent } from '../connection/adapters/gateway-session-update';
 import { connectOpenClaw, disconnectOpenClaw } from '../connection/adapters/__fixtures__/openclaw-gateway.fixture';
 import { buildChildSessionActivityCards } from './childSessionActivity';
