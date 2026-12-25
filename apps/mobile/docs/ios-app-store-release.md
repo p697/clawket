@@ -77,6 +77,7 @@ This document tracks the local Xcode release process and App Store Connect items
 - [ ] `EXPO_PUBLIC_REVENUECAT_PRO_PACKAGE_ID` is unset for the standard 3.0 Offering; it is only a legacy fallback for an Offering without standard package types
 - [ ] `EXPO_PUBLIC_REVENUECAT_TEST_API_KEY` is not set for TestFlight / production
 - [ ] `EXPO_PUBLIC_UNLOCK_PRO` is not set for TestFlight / production
+- [ ] `EXPO_PUBLIC_CLIENT=0` is set until 4.0 is released
 - [ ] `ios/.xcode.env` still contains the generated env-source block for `.env` and `.env.local`
 - [ ] Xcode is signed into the Apple Developer account that owns the app
 - [ ] The correct team is selected for the `Clawket` target
