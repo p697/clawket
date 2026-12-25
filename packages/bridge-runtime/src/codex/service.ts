@@ -1658,7 +1658,7 @@ export class CodexService extends EventEmitter {
     const last = this.heldProbes.get(r.id);
     return (this.checkHeld(r) ?? (last?.pending ? last.result : undefined))?.catch(() => undefined);
   }
-  /** Whether native can show a conversation this process has not loaded completely, as it now lies on the disk. */
+  /** Whether native can show a conversation completely as it now lies on the disk. */
   private async indexed(threadId: string): Promise<IndexedHistory> {
     const path = await this.rpc.request('thread/read', { threadId, includeTurns: false }).then(result => result.thread?.path, () => undefined);
     return typeof path === 'string' ? indexedHistory({ id: threadId, path }, this.options.env) : {};
