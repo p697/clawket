@@ -27,3 +27,12 @@ it('rejects all in-flight requests when the child exits', async () => {
   const results = await Promise.allSettled([rpc.request('get_state'), rpc.request('get_messages')]);
   expect(results.every(result => result.status === 'rejected')).toBe(true); await rpc.stop();
 });
+it('names its process while it runs', async () => {
+  const rpc = new PiRpc(process.execPath, ['-e', 'process.stdin.resume()'], process.cwd());
+  expect(rpc.pid).toBeUndefined();
+  rpc.start();
+  const { pid } = rpc;
+  expect(process.kill(pid!, 0)).toBe(true);
+  await rpc.stop();
+  expect(rpc.pid).toBeUndefined();
+});

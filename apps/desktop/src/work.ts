@@ -8,21 +8,19 @@ import {
   spokenText as spoken_,
   stepsPhrase as phrase_,
   systemEventLabel,
-  textOf,
   type TurnKind,
   type TurnRow,
   type TurnShape,
   type TurnStep,
-} from '../../mobile/src/chat/turn-model';
+} from '@clawket/inbox';
 import { t } from './copy';
 
 /*
- * One turn of Agent work (owner decision 2026-12-14). The rules live in the
- * phone's shared `chat/turn-model.ts`; this file maps desktop history rows to
+ * One turn of Agent work (owner decision 2026-12-14). The rules live in
+ * `turn-model.ts` of `packages/inbox`; this file maps desktop history rows to
  * it and keeps the record panel's identities. Pure and testable.
  */
 
-export { textOf };
 export type Kind = TurnKind;
 
 export type Step = Omit<TurnStep, 'neutral'> & {
@@ -56,13 +54,6 @@ export type Turn = {
   endedAt?: number;
   shape: TurnShape;
 };
-
-const SYSTEM_PREFIX = /^\s*\[System\]\s*/;
-
-/** OpenClaw writes its own continuation prompts as user rows (formatSystemTurnPrompt). */
-export function systemPrompt(m: Pick<HistoryMessage, 'role' | 'text'>) {
-  return m.role === 'user' && SYSTEM_PREFIX.test(m.text);
-}
 
 // What a row says to the reader, without Codex app directives.
 export const spokenText = (m: HistoryMessage | undefined) => spoken_(m);
@@ -161,6 +152,7 @@ export const VERB: Record<Kind, string> = {
   edit: '修改',
   search: '搜索',
   web: '联网',
+  browser: '浏览器',
   memory: '记忆',
   schedule: '定时',
   message: '发送',

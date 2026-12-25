@@ -1,5 +1,5 @@
 import type { SessionDescriptor } from '@clawket/agent-protocol';
-import type { Translate } from './turn-model';
+import type { Translate } from '@clawket/inbox';
 
 type Attention = SessionDescriptor['attention'];
 

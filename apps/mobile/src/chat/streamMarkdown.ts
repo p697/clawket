@@ -1,5 +1,5 @@
 import remend from 'remend';
-import { nextFence } from '../utils/markdown-fence';
+import { nextFence } from '@clawket/inbox';
 import { closeStreamEmphasis } from './streamEmphasis';
 
 // Choose the reading layout as soon as a reply opens with a heading.

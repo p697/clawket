@@ -151,7 +151,7 @@ import { SlashSuggestions } from '../../components/chat/SlashSuggestions';
 import { shortModelLabel } from '../../components/chat/model-label';
 import { ToolDetailModal } from '../../components/chat/ToolDetailModal';
 import { cronSessionName } from '../../utils/chat-message';
-import { resolveToolTitle, unwrapToolCall } from '../../utils/tool-display';
+import { formatThreadClockTime, localDayNumber, resolveToolTitle, unwrapToolCall } from '@clawket/inbox';
 import {
   CHAT_MARKDOWN_BREAK_STRATEGY,
   createChatMarkdownStyle,
@@ -183,7 +183,6 @@ import {
 } from './components/ThreadMessageActionsOverlay';
 import { isUsableAnchor, type MessageAnchorFrame } from './components/messageActionsLayout';
 
-import { formatThreadClockTime, localDayNumber } from './timestamps';
 import { resolveUserMessageStatuses, type UserMessageStatus } from '../../chat/messageDelivery';
 import type { stopNotice } from '../../chat/stop-request';
 import { useThreadMessageEntrance } from '../../chat/useThreadMessageEntrance';
@@ -2984,7 +2983,9 @@ function ThreadExecApprovalTimelineItem({
         testID="approval-always"
         visible={confirmAlwaysId === approval.id && canAllowAlways}
         title={t('Always allow?')}
-        message={t('Future matching commands will not ask again.')}
+        message={approval.kind === 'plugin'
+          ? t('This plugin action will not ask again.')
+          : t('Future matching commands will not ask again.')}
         cancelLabel={t('Cancel', { ns: 'common' })}
         confirmLabel={copy.allow}
         onClose={() => setConfirmAlwaysId(null)}

@@ -18,10 +18,10 @@ The contract for the 4.0 client in [`unified-client.md`](unified-client.md) (pro
 - `packages/inbox/src/{say,types,key,commands,source,access,layout,look,host,replace}.ts` land first, in one pull request without consumers. A later change to one of them is its own small pull request that updates every consumer.
 - `packages/link` knows no command, event or phrase. `packages/ui/src/source/link.ts` turns its channel into a `Source`; `packages/ui/src/source/shell.ts` does the same for what the shell carries (`{t: 'source'}`). The ui area owns both, and there is no third.
 - `inbox` and `link` have no DOM library, Node, Electron, React Native or Expo import. Both are CommonJS packages consumed as TypeScript source, like `agent-protocol`; `apps/mobile` takes them as `file:` dependencies in both lockfiles, `scripts/setup-mobile-node-modules.mjs` links them, and `@noble` joins `transform` and `transformIgnorePatterns`. The phone lists `@noble/*` itself, because npm does not install the dependencies of a package outside its folder.
-- `packages/engine` exports `.` (`startEngine`) and `./client` (attach, start if needed, commands; no Agent code). `packages/link` exports `.`, `./invite`, `./seal`, `./fingerprint`, `./dh`, `./limits`.
+- `packages/inbox` exports `.` and, for tests, `./route-cases`. `packages/engine` exports `.` (`startEngine`) and `./client` (attach, start if needed, commands; no Agent code). `packages/link` exports `.`, `./invite`, `./seal`, `./fingerprint`, `./dh`, `./limits`.
 - In `packages/engine` the engine area owns state, receipts, queue, lock, hub, backends, platform, import and `moved` (`Host.replaces`, `Item.was`, hidden conversations), with `bridge-core/src/saved-pairings.ts` that reads the 3.x pairings; the link area owns `identity`, `devices`, `permissions`, `pairing`, `tunnel`, `lan`, `http`, `shelf`, `bell`, `letter`, `push`, `actions`.
 - Phone folders: `src/client` is the shell and the only WebView host with the bridge, `src/inbox-source` the 3.x source, `src/link` keys, upgrade and push. All desktop files stay under `apps/desktop/src`.
-- `turn-model`, `tool-display`, `app-directives`, `markdown-fence` and the time rhythm of `screens/Thread/timestamps` move to `packages/inbox/src` with their tests; `turn-model` then takes `TurnKind` and `SystemEvent` from `types.ts`. The extensions in `apps/desktop/src/markdown-plugins.ts` move to `packages/inbox/src/markdown/syntax.ts` with both case files. No copy and no re-export stays behind.
+- `turn-model`, `tool-display`, `app-directives`, `markdown-fence` and `time-rhythm` live in `packages/inbox/src` with their tests, and the 3.x clients use them from there; `turn-model` takes `TurnKind`, `SystemEvent` and `Receipt` from `types.ts`. The extensions in `apps/desktop/src/markdown-plugins.ts` move to `packages/inbox/src/markdown/syntax.ts` with both case files. No copy and no re-export stays behind.
 - Every new package declares `AGPL-3.0-only` and lists the third-party notices of what it bundles. A string-loaded entry point is documented in the nearest rule file: the phone page in `native-build.md`, `engine.js` in the CLI distribution rules. `scripts/ci/import-boundaries.mjs` enforces the table; no Knip or license check is added.
 
 ## 2. Ids and keys
@@ -67,7 +67,7 @@ export function createWord(catalogs: readonly Catalog[]): (text: Text | undefine
 - An unknown code shows `group.other`; an unknown group shows `error.other`. Codes are looked up as own properties only. Nested phrases stop at depth 4. `{{name}}` is the placeholder, `count` picks the plural form (`_one`, `_other` and so on).
 - Catalogs are `packages/inbox/src/locales/<language>.json` (codes) and `packages/ui/src/locales/<language>.json` (`page.name`), in the languages of `apps/mobile/src/i18n/supported-locales.js`. The inbox catalog is the list of codes: `check:ui-i18n` fails on a code used in source but missing there, on key, plural or placeholder differences, and on Chinese literals in `ui`, `inbox` and `engine` outside catalogs and test data.
 - A sentence is never built from pieces. Text for a model is one fixed English sentence, never a code. `createWord` runs in the page, Electron and Node. The React Native shell passes a `Say` on unworded.
-- Codes shared by areas: `error.uncertain` ([outcome unknown](#7-nonces-and-unknown-outcomes)), `error.handled` (already settled), `error.offline`, `error.locked`, `error.notCached`, `error.justFinished`, `error.queueFull`, `error.uploadGone`, `error.appBusy{app}`, `error.appStayed{app}`, `error.unsupported`, `error.viewOnly`, `error.ownerOnly`, `route.askFirst{app}`, `route.staysHere{channel}`, `route.busyInClawket`, `tip.openclaw.allowDevice`, `file.{gone,secret,blocked,large,failed}`.
+- Codes shared by areas: `error.uncertain` ([outcome unknown](#7-nonces-and-unknown-outcomes)), `error.handled` (already settled), `error.offline`, `error.locked`, `error.notCached`, `error.justFinished`, `error.queueFull`, `error.uploadGone`, `error.appBusy{app}`, `error.appStayed{app}`, `error.unsupported`, `error.viewOnly`, `error.ownerOnly`, `error.textOnly{app}`, the `route` codes under [Route](#route), `tip.openclaw.allowDevice`, `file.{gone,secret,blocked,large,failed}`.
 
 ## 4. Shapes
 
@@ -102,7 +102,8 @@ export interface Pr { id: string; title: string; url: string; state: 'open' | 'd
 export interface Step { title: Text; detail?: string; kind: TurnKind; failed?: true; running?: true; ms?: number; child?: string }
 export type WorkEntry = { say: string } | { steps: Step[] };                      // say: the Agent's own words
 export interface Receipt {
-  ms?: number; did: { kind: TurnKind; n: number }[] /* two at most */; steps: number; failed: number;
+  ms?: number; did: { kind: TurnKind; n: number }[] /* two at most */; more?: true /* of more than two kinds only the first is named, beside the total; never when edits lead: then two are named and the rest is left out */;
+  steps: number; failed: number;
   event?: SystemEvent; earlier?: true /* the page starts inside this turn */;
 }
 export interface Said {
@@ -128,7 +129,7 @@ export type Ask = { id: string; until?: number } & (
 export type Agree = 'release' | 'quit';
 export type Route = { note?: Text; textOnly?: Text /* why files cannot go now */ } & (
   | { how: 'send' } | { how: 'steer' } /* or wait, the user's choice */ | { how: 'wait'; why: Text }
-  | { how: 'official'; app: Text } /* queued into the official app */
+  | { how: 'official'; app: Text } /* queued for the program that holds it: its name, or the Agent's */
   | { how: 'handover'; app: Text; cost: Agree; agreed: boolean }
   | { how: 'no'; why: Text; copy?: true; page?: NativePage['name'] });
 export interface Queued {
@@ -192,17 +193,23 @@ export interface Host {
 
 ### Route
 
-One order for every source, first match wins. The engine and the 3.x source pass the same table of cases, kept in `packages/inbox`.
+One order for every source, first match wins. `routeOf` of `packages/inbox` is that order: a source gathers a `Standing` and never decides itself. The tests of the engine and of the 3.x source both run `ROUTE_CASES` (`@clawket/inbox/route-cases`, never bundled) against their fake Agents.
 
 | The conversation | Route |
 | --- | --- |
-| Its source is paused, down or needs the user; it is locked or view-only; its folder is gone; nobody can tell who holds it | `no` |
-| Its settings or permissions are unconfirmed | `no` with `page` |
-| It has an open ask | `wait` |
+| Its source is paused, down or needs the user | `no`, `error.offline` |
+| Its Agent's seat is not `ready` | `no`, `route.offline{agent, why}` with the seat's `note` |
+| It is locked, or the device is view-only | `no`, `error.locked` or `error.viewOnly` |
+| Its folder is gone | `no`, `route.folderGone`, never with `copy` |
+| Nobody can tell who holds it | `no`, `route.readOnly`, with `copy` where it can branch |
+| Its settings or permissions are unconfirmed | `no`, `route.confirmSettings`, with `page` where a native page confirms them |
+| It has an open ask | `wait`, `route.answerFirst` |
 | Another Clawket process holds it | `wait`, `route.busyInClawket` |
-| Another program holds it | `official` where that app's queue takes it; else `handover` where it can be asked to let go, `wait` while that app is busy; else `no`, with `copy` where it can branch |
-| A run is live | `steer` where the Agent takes one and the run id is known, else `wait` |
+| Another program holds it | `official` where the Agent's queue takes it, with `textOnly` `error.textOnly{app}`; `app` is that program's name, or the Agent's own for one without a name, never a guess; else `handover` where it can be asked to let go, and `wait`, `route.busyInApp{app}`, while that app is busy; else `no`, with `copy` where it can branch: `route.openIn{app}`, `route.inTerminal`, or `route.inOtherProgram` for one without a name |
+| A run is live | `steer` where the Agent takes one and the run id is known, else `wait`, `route.afterTurn{agent}` |
 | Anything else | `send` |
+
+In a conversation from a channel every route but `no` also carries the `note` `route.staysHere{channel}`.
 
 | In the engine | Message during its own run | When another program holds it |
 | --- | --- | --- |
@@ -382,8 +389,8 @@ Each registry connection is one `PhoneSource`, a plain class, never a hidden mou
 
 1. `coordinator.observe(connectionId, listener)` delivers every update of the active or watched adapter with its `generation`. An older generation is ignored.
 2. Every write goes through `broker.withActive(connectionId, op)`, one at a time, `stop` and `answer` before deliveries. It refuses at once when the connection is paused, locked, removed or needs the user; otherwise it activates, waits at most 10 s for `ready`, checks route and access again, then runs `op`. Where the connection can stay watched, `op` ends once the request is written and its adapter lives until the request settles; elsewhere `op` ends when it settles, 30 s at most. A command whose time ran out in the line is taken out of it, never run later. A failure before `op` is proven not sent.
-3. Afterwards activation returns to the connection being viewed. `view` activates its connection, except a paused, locked or needs-user one. Only the user un-pauses.
-4. A mounted native page pins its connection; background deliveries wait, an explicit user command moves the pin.
+3. Afterwards activation returns to the connection being viewed. `view` activates its connection, except a paused, locked or needs-user one. Only the user un-pauses. Only the user's own opening lists and checks. A command [swaps in an open socket](live-connections.md#writing-for-the-40-client) as it is and connects a closed one; a delivery, a restored page and this return only swap.
+4. A mounted native page pins its connection; background deliveries wait. An explicit user command runs all the same, then activation returns to the page.
 5. A watcher never writes and never loads history. Reading pending asks is allowed.
 
 | Topic | Rule |
@@ -393,7 +400,7 @@ Each registry connection is one `PhoneSource`, a plain class, never a hidden mou
 | Reading | Network reads only for the viewed conversation: on `view`, after a gap, after a run, one trailing read per second. Session activity only for visible rows, 32 per call. `claude-code` is [stricter](#13-claude-code) |
 | One writer | While a native Thread is mounted the source sends nothing and delivers no queue for that conversation. Both use the same queue, ledger, unsure and draft stores |
 | `Host` | `can` from the adapter's resolved capabilities; `me` is `{id: <source id>, owner: false, write: true}`; `devices` is empty; `since` is the first 4.0 launch on that phone and limits only `mine`, because unread comes from the existing read receipts; `can.conv` turns on per backend after its contract test and a device check. Without it a conversation opens in the native Thread |
-| Route | The [one order](#route). Held by another program: `canContinue === false`; its queue: `canQueue`; asked to let go: `continuationHolderApp` with `sessionHolderRelease`, whose `not_quittable` and `did_not_quit` are both `error.appStayed`. Steering needs the capability and a run id. A run of that program sets `Live.there` |
+| Route | The [one order](#route). Its folder is gone when `project.available === false` or the reason is `project_unavailable`, whatever `canContinue` says: the Codex Bridge says it only the first way, beside `canContinue: true` or `in_use`. It takes no message when `canContinue === false`, and where the backend can branch (`sessionBranch`) also when a `native` row lacks `canContinue: true`, as every native Pi row does. Then `in_use` means another program holds it, named by `continuationHolderApp` or without a name; any other reason or none means nobody can tell. Its queue: `canQueue`, named or not. Asked to let go: `continuationHolderApp` with `sessionHolderRelease`, whose `not_quittable` and `did_not_quit` are both `error.appStayed`. Steering needs the capability and a run id. A run of that program sets `Live.there` |
 | Locked rows | Only title and time leave the shell. `preview` returns the last two messages only |
 
 | 3.x session | Row |

@@ -2,7 +2,7 @@ import i18next from 'i18next';
 import { normalizeAttachmentMimeType } from '@clawket/agent-protocol';
 import type { UiFileAttachment, UiMessage } from '../types/chat';
 import { SessionInfo } from '../types';
-import { stripAppDirectives } from './app-directives';
+import { stripAppDirectives } from '@clawket/inbox';
 import { formatMessageText, isSilentReplyPrefixText, isSilentReplyText } from './message-display';
 
 export {
@@ -33,8 +33,6 @@ export function stableMessageId(role: string, timestampMs: number, text: string)
   const textHash = djb2Hash(text);
   return `h_${role}_${timestampMs}_${textHash}`;
 }
-
-export { stripAppDirectives };
 
 export function extractText(content: unknown): string {
   if (typeof content === 'string') return content;

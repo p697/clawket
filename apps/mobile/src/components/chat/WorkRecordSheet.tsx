@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Sheet } from '../ui/Sheet';
 import type { UiMessage } from '../../types/chat';
 import { Space } from '../../theme/tokens';
-import { formatReceipt } from '../../chat/turn-model';
+import { formatReceipt } from '@clawket/inbox';
 import type { TurnWork } from './turn-work';
 import { WorkSheetHeading } from './WorkPanel';
 import { WorkTimeline } from './WorkTimeline';

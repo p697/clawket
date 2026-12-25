@@ -10,10 +10,10 @@ import {
   type ReactNode,
 } from 'react';
 import { X, Copy, Check } from 'lucide-react';
+import { stripAppDirectives } from '@clawket/inbox';
 import { markdownPlugins } from '@clawket/inbox/markdown';
 import Markdown from 'react-markdown';
 import { literalMatches } from '../../mobile/src/chat/text-matches';
-import { withoutAppDirectives } from './directives';
 import { MessageTable } from './message-table';
 
 export function Popup({
@@ -199,7 +199,7 @@ export const Prose = memo(function Prose({ text, match }: { text: string; match?
         }),
       }}
     >
-      {withoutAppDirectives(text)}
+      {stripAppDirectives(text)}
     </Markdown>
   );
 });

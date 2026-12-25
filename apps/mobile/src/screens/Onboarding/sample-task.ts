@@ -1,4 +1,4 @@
-import type { Translate } from '../../chat/turn-model';
+import type { Translate } from '@clawket/inbox';
 
 /** The welcome demo uses only these sample messages, never a live conversation. */
 export function sampleTask(t: Translate) {

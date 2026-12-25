@@ -1,4 +1,4 @@
-import { stripAppDirectives } from '../utils/app-directives';
+import { stripAppDirectives } from './app-directives';
 import {
   isQuestionTool,
   resolveToolDetail,
@@ -6,7 +6,8 @@ import {
   toolCategory,
   unwrapShellCommand,
   unwrapToolCall,
-} from '../utils/tool-display';
+} from './tool-display';
+import type { Receipt, SystemEvent, TurnKind } from './types';
 
 /*
  * One turn of Agent work, as every client reads it (root AGENTS.md,
@@ -20,21 +21,6 @@ import {
  * Rows are oldest-first. Each client maps its own messages to `TurnRow` and
  * maps the returned row indices back.
  */
-
-export type TurnKind =
-  | 'command'
-  | 'read'
-  | 'edit'
-  | 'search'
-  | 'web'
-  | 'memory'
-  | 'schedule'
-  | 'message'
-  | 'plan'
-  | 'agent'
-  | 'mcp'
-  | 'question'
-  | 'other';
 
 export type TurnToolStatus = 'running' | 'success' | 'error' | 'unknown';
 
@@ -92,9 +78,6 @@ export type TurnStep = Readonly<{
   /** Files a read or edit touched; repeated calls on one file count once. */
   files: ReadonlyArray<string>;
 }>;
-
-/** What a system-written prompt was about. */
-export type SystemEvent = 'gateway-restart' | 'system';
 
 export type TurnEntry =
   | Readonly<{ type: 'prompt'; row: number }>
@@ -401,12 +384,14 @@ export function shapeTurns(rows: ReadonlyArray<TurnRow>, live: boolean): TurnSha
 
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
 
-const KIND_COPY: Record<TurnKind, readonly [one: string, many: string]> = {
+/** What the clients say for one step of a kind and for several. Every key is in the phone's catalogs. */
+export const WORK_PHRASES: Readonly<Record<TurnKind, readonly [one: string, many: string]>> = {
   command: ['Ran a command', 'Ran {{count}} commands'],
   read: ['Read a file', 'Read {{count}} files'],
   edit: ['Edited a file', 'Edited {{count}} files'],
   search: ['Searched once', 'Searched {{count}} times'],
   web: ['Opened a page', 'Opened {{count}} pages'],
+  browser: ['Took a step in the browser', 'Took {{count}} steps in the browser'],
   memory: ['Checked memory once', 'Checked memory {{count}} times'],
   schedule: ['Changed a scheduled task', 'Changed scheduled tasks {{count}} times'],
   message: ['Sent a message', 'Sent {{count}} messages'],
@@ -418,7 +403,7 @@ const KIND_COPY: Record<TurnKind, readonly [one: string, many: string]> = {
 };
 
 export function kindPhrase(kind: TurnKind, count: number, t: Translate): string {
-  const [one, many] = KIND_COPY[kind];
+  const [one, many] = WORK_PHRASES[kind];
   return count === 1 ? t(one, { ns: 'chat' }) : t(many, { ns: 'chat', count });
 }
 
@@ -443,20 +428,28 @@ export function stepCounts(steps: ReadonlyArray<Pick<TurnStep, 'kind' | 'files'>
     .map(({ kind, count }) => ({ kind, count }));
 }
 
-/** "Ran 41 commands, edited 3 files": verb first, edits lead, two kinds at most. */
-export function stepsPhrase(steps: ReadonlyArray<Pick<TurnStep, 'kind' | 'files'>>, t: Translate): string {
+/** The two leading kinds. With more kinds the first stands alone beside the total, unless edits lead. */
+function leadingKinds(steps: ReadonlyArray<Pick<TurnStep, 'kind' | 'files'>>): Pick<Receipt, 'did' | 'more' | 'steps'> {
   const kinds = stepCounts(steps);
-  if (!kinds.length) return '';
-  if (kinds.length > 2 && kinds[0]!.kind !== 'edit') {
-    return t('{{phrase}}, {{count}} steps in all', { ns: 'chat', phrase: kindPhrase(kinds[0]!.kind, kinds[0]!.count, t), count: steps.length });
-  }
-  const [lead, next] = kinds;
-  if (!next) return kindPhrase(lead!.kind, lead!.count, t);
-  return t('{{first}}, {{second}}', {
-    ns: 'chat',
-    first: kindPhrase(lead!.kind, lead!.count, t),
-    second: lowerFirst(kindPhrase(next.kind, next.count, t)),
-  });
+  const more = kinds.length > 2 && kinds[0]!.kind !== 'edit';
+  return {
+    did: kinds.slice(0, more ? 1 : 2).map(({ kind, count }) => ({ kind, n: count })),
+    ...(more ? { more: true as const } : {}),
+    steps: steps.length,
+  };
+}
+
+/** "Ran 41 commands, edited 3 files": verb first, edits lead, two kinds at most. */
+function workPhrase({ did: [lead, next], more, steps }: Pick<Receipt, 'did' | 'more' | 'steps'>, t: Translate): string {
+  if (!lead) return '';
+  const first = kindPhrase(lead.kind, lead.n, t);
+  if (more) return t('{{phrase}}, {{count}} steps in all', { ns: 'chat', phrase: first, count: steps });
+  if (!next) return first;
+  return t('{{first}}, {{second}}', { ns: 'chat', first, second: lowerFirst(kindPhrase(next.kind, next.n, t)) });
+}
+
+export function stepsPhrase(steps: ReadonlyArray<Pick<TurnStep, 'kind' | 'files'>>, t: Translate): string {
+  return workPhrase(leadingKinds(steps), t);
 }
 
 /** "38 s", "2 min 40 s", "1 h 5 min". */
@@ -514,16 +507,30 @@ export function systemEventLabel(event: SystemEvent, t: Translate): string {
 
 /**
  * A finished turn's receipt (owner decision 2026-12-14): how long it worked,
- * what it did, failures last. `earlier` marks a page that starts mid-turn.
+ * what it did, what failed. `pageStart` marks a page's oldest turn, which may
+ * have begun on an older page.
  */
-export function formatReceipt(turn: TurnShape, t: Translate, earlier = false): Readonly<{ text: string; failed: string }> {
-  const parts: string[] = [];
-  const span = turn.startedAt !== undefined && turn.endedAt !== undefined ? turn.endedAt - turn.startedAt : 0;
+export function receiptOf(turn: TurnShape, pageStart = false): Receipt {
+  const ms = turn.startedAt !== undefined && turn.endedAt !== undefined ? turn.endedAt - turn.startedAt : 0;
   const complete = turn.prompt !== undefined || !!turn.woken;
-  if (span >= 1000 && complete) parts.push(t('Worked {{time}}', { ns: 'chat', time: formatSpan(span, t) }));
-  const phrase = stepsPhrase(turn.steps, t);
+  const event = turn.entries.find((entry) => entry.type === 'event')?.event;
+  return {
+    ...(ms >= 1000 && complete ? { ms } : {}),
+    ...leadingKinds(turn.steps),
+    failed: turn.failed,
+    ...(event ? { event } : {}),
+    ...(pageStart && !complete ? { earlier: true as const } : {}),
+  };
+}
+
+/** The receipt in the words of the phone's catalogs, failures apart. */
+export function formatReceipt(turn: TurnShape, t: Translate, pageStart = false): Readonly<{ text: string; failed: string }> {
+  const receipt = receiptOf(turn, pageStart);
+  const parts: string[] = [];
+  if (receipt.ms !== undefined) parts.push(t('Worked {{time}}', { ns: 'chat', time: formatSpan(receipt.ms, t) }));
+  const phrase = workPhrase(receipt, t);
   if (phrase) parts.push(phrase);
-  else if (turn.entries.some((entry) => entry.type === 'event')) parts.push(t('System event', { ns: 'chat' }));
-  if (earlier && !complete) parts.push(t('Earlier steps are in older messages', { ns: 'chat' }));
-  return { text: parts.join(' · '), failed: turn.failed > 0 ? failedPhrase(turn.failed, t) : '' };
+  else if (receipt.event) parts.push(t('System event', { ns: 'chat' }));
+  if (receipt.earlier) parts.push(t('Earlier steps are in older messages', { ns: 'chat' }));
+  return { text: parts.join(' · '), failed: receipt.failed > 0 ? failedPhrase(receipt.failed, t) : '' };
 }

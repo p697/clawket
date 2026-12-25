@@ -1,7 +1,7 @@
 import catalog from '../../mobile/src/i18n/locales/zh-Hans/chat.json';
 import { unconfirmedSendCopy } from '../../mobile/src/chat/send-confirmation';
 import { sendRefusalCopy } from '../../mobile/src/chat/sendFailureNotice';
-import type { Translate } from '../../mobile/src/chat/turn-model';
+import type { Translate } from '@clawket/inbox';
 import type { SendRefusal } from '@clawket/agent-protocol';
 
 // Shared wording reads from the phone's Chinese catalog, so both clients say

@@ -214,6 +214,22 @@ describe('mapAdapterSessionUpdate', () => {
     translate: (key: string) => `translated:${key}`,
   };
 
+  it('maps a message outside any run, and leaves a silent or empty one without a row', () => {
+    const map = (content: string) => mapAdapterSessionUpdate({
+      type: 'agent_message', sessionKey: session.key, messageId: 'heartbeat-1', message: { role: 'assistant', content, provider: 'p', model: 'm' },
+    }, options);
+    expect(map('The disk is almost full.')).toEqual({
+      type: 'agent_message',
+      sessionKey: session.key,
+      message: expect.objectContaining({
+        id: 'final_heartbeat-1', role: 'assistant', text: 'The disk is almost full.', timestampMs: 1_000, modelLabel: 'p/m',
+      }),
+    });
+    for (const nothing of ['NO_REPLY', '  ']) {
+      expect(map(nothing)).toEqual({ type: 'agent_message', sessionKey: session.key, message: undefined });
+    }
+  });
+
   it('maps history and every run-stream lifecycle update without backend knowledge', () => {
     expect(mapAdapterSessionUpdate({
       type: 'history_reconciled',
@@ -498,6 +514,27 @@ describe('mapAdapterSessionUpdate', () => {
         },
       },
     });
+
+    const plugin = { kind: 'plugin' as const, id: 'plugin:1', pluginId: null, title: 'Send an email', expiresAtMs: 2_000 };
+    expect(mapAdapterSessionUpdate({ type: 'approval_requested', sessionKey: 'main', approval: {
+      ...plugin, description: 'To two people', detail: 'Subject: Hello', decisions: ['allow-once', 'deny'],
+    } }, options)).toMatchObject({ message: {
+      id: 'approval_plugin:1',
+      role: 'system',
+      timestampMs: 1_000,
+      approval: {
+        kind: 'plugin',
+        id: 'plugin:1',
+        command: 'Send an email\n\nSubject: Hello',
+        category: 'permissions',
+        reason: 'To two people',
+        decisions: ['allow-once', 'deny'],
+        expiresAtMs: 2_000,
+        status: 'pending',
+      },
+    } });
+    expect(mapAdapterSessionUpdate({ type: 'approval_requested', approval: plugin }, options))
+      .toMatchObject({ message: { approval: { command: 'Send an email', reason: undefined, decisions: undefined } } });
 
     const pairUpdate: SessionUpdate = {
       type: 'approval_requested',

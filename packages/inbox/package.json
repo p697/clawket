@@ -17,6 +17,11 @@
       "types": "./src/markdown/index.ts",
       "import": "./src/markdown/index.ts",
       "default": "./src/markdown/index.ts"
+    },
+    "./route-cases": {
+      "types": "./src/route-cases.ts",
+      "import": "./src/route-cases.ts",
+      "default": "./src/route-cases.ts"
     }
   },
   "scripts": {
