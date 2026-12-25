@@ -3,8 +3,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Conversation } from './conversation/conversation';
 import { Home } from './home/home';
 import { t } from './i18n/t';
+import { useEdgeBack } from './edge-back';
+import { closeTop, useLayer, useLayers } from './layers';
 import { useWide } from './layout';
 import { afterPaint, Pictures } from './parts/pictures';
+import { Toast } from './parts/toast';
 import { useItems, useShared, useStore } from './store/hooks';
 import type { Row } from './store/merge';
 
@@ -29,21 +32,32 @@ export function App({ host }: { host: UiHost }) {
   const opened = useShared((state) => state.opened);
   const wide = useWide();
   const [leaving, setLeaving] = useState<Row>();
+  const [tapped, setTapped] = useState<Row>();
   const [pictures, setPictures] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const shown = openKey === undefined ? leaving : opened;
+  // A conversation that only a search has found is not in the list, and its row is all there is until it was read.
+  const shown = openKey === undefined ? leaving : opened ?? (tapped?.key === openKey ? tapped : undefined);
 
   const open = (row: Row) => {
-    clearTimeout(timer.current);
-    setLeaving(undefined);
-    store.open(row.key);
+    const { host: computer, key, level, source } = row;
+    const show = () => {
+      clearTimeout(timer.current);
+      setLeaving(undefined);
+      setTapped(row);
+      store.open(key);
+    };
+    if (level === 'locked') {
+      // The shell says it is open before the store has heard the new access.
+      void host.ask({ t: 'pro', feature: 'conversation', key }).then(({ open: isOpen }) => isOpen && show(), () => undefined);
+    } else if (source.kind === 'connection' && !computer.can.conv) host.send({ t: 'page', page: { name: 'thread', key } });
+    else show();
   };
   const back = () => {
     // Nothing lies above a list that has the conversation beside it.
     if (wide || openKey === undefined) return;
     clearTimeout(timer.current);
-    setLeaving(opened);
+    setLeaving(shown);
     store.close();
     timer.current = setTimeout(() => setLeaving(undefined), host.look.reduceMotion ? 0 : LEAVING_MS);
   };
@@ -51,22 +65,48 @@ export function App({ host }: { host: UiHost }) {
     const first = wide && openKey === undefined ? firstOf(rows) : undefined;
     if (first) store.open(first.key, 'page');
   }, [store, wide, openKey, rows]);
-  const latest = useRef(back);
-  latest.current = back;
-  useEffect(() => host.on((message) => {
-    if (message.t === 'back') latest.current();
-  }), [host]);
+  const isOver = !wide && openKey !== undefined && shown !== undefined;
+  useLayer(back, { view: 'conv', on: isOver });
+  useEdgeBack(isOver, back);
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      // Escape of an input method, or of a field that had something to clear.
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented && closeTop()) event.preventDefault();
+    };
+    addEventListener('keydown', press);
+    const off = host.on((message) => {
+      if (message.t === 'back') closeTop();
+    });
+    return () => {
+      removeEventListener('keydown', press);
+      off();
+    };
+  }, [host]);
+
+  const layers = useLayers();
+  const pages = layers.flatMap(({ view }) => view ?? []);
+  const view = pages.at(-1) ?? 'home';
+  const depth = pages.length;
+  const modal = depth < layers.length;
+  useEffect(() => host.send({ t: 'nav', view, depth, modal, ...(view === 'conv' && { key: openKey }) }), [host, view, depth, modal, openKey]);
+
+  const showsDevices = host.can.pages?.includes('connections') === true;
   const written = ready || rows.length > 0;
   useEffect(() => (written ? afterPaint(() => setPictures(true)) : undefined), [written]);
 
   return (
     <Pictures value={pictures}>
       <div className="app">
-        <div className={!wide && opened ? 'pane left behind' : 'pane left'}>
-          <Home current={wide ? openKey : undefined} open={open} />
+        <div className={isOver ? 'pane left behind' : 'pane left'}>
+          <Home
+            host={host}
+            current={wide ? openKey : undefined}
+            open={open}
+            devices={showsDevices ? () => host.send({ t: 'page', page: { name: 'connections' } }) : undefined}
+          />
         </div>
         {(wide || shown) && (
-          <div className={!wide && !opened ? 'pane right leaving' : 'pane right'} key={wide ? 'beside' : 'over'}>
+          <div className={!wide && !isOver ? 'pane right leaving' : 'pane right'} key={wide ? 'beside' : 'over'}>
             {shown ? (
               <Conversation key={shown.key} row={shown} back={wide ? undefined : back} />
             ) : (
@@ -76,6 +116,7 @@ export function App({ host }: { host: UiHost }) {
             )}
           </div>
         )}
+        <Toast />
       </div>
     </Pictures>
   );
