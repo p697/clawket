@@ -31,7 +31,8 @@ export function inspect() {
       if (style.display.startsWith('inline') && box !== own) continue;
       const edge = box.getBoundingClientRect();
       const [scrollsX, scrollsY] = [style.overflowX, style.overflowY].map((value) => value === 'auto' || value === 'scroll');
-      if (scrollsX) sideways = false;
+      // A row that was swiped lies halfway outside of its box.
+      if (scrollsX || box.matches('.rowBox')) sideways = false;
       if (sideways && (text.left < edge.left - hangs || text.right > edge.right + hangs)) {
         say(`runs out of ${box.className || box.localName} by ${Math.round(Math.max(edge.left - text.left, text.right - edge.right))} px`);
         sideways = false;

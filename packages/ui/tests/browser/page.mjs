@@ -7,6 +7,8 @@ import { pathToFileURL } from 'node:url';
 import { inspect } from './inspect.mjs';
 
 const { CLAWKET_PAGES: PAGES, CLAWKET_SHOTS: SHOTS } = process.env;
+/** Of the keys a check presses. */
+const CODES = { Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, k: 75 };
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 
 /** Serves the web build as the Worker will: files of the folder, with the headers the build wrote. */
@@ -29,11 +31,13 @@ async function serve(folder) {
 const foreign = [];
 const complaints = [];
 
-export async function openPage({ width, height = 860, touch = false }) {
+/** `fingers`: `finger` will be used. */
+export async function openPage({ width, height = 860, touch = false, fingers = false }) {
   const window = new BrowserWindow({
     show: false, width, height, useContentSize: true,
     // Drawn off screen: a window that is only hidden stands still for two seconds after every picture taken of it.
-    webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+    // But Electron crashes when a finger comes to the second page that is drawn off screen.
+    webPreferences: { offscreen: !fingers, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   const { webContents } = window;
   // Emulation needs a page to act on, and never answers without one.
@@ -42,6 +46,8 @@ export async function openPage({ width, height = 860, touch = false }) {
   const send = (method, params) => webContents.debugger.sendCommand(method, params);
   const resize = (size) => send('Emulation.setDeviceMetricsOverride', { width: size, height, deviceScaleFactor: 1, mobile: touch });
   await resize(width);
+  // The window is never in front, and the page still has to show where the focus is.
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
   webContents.on('console-message', ({ level, message }) => {
     if (level === 'error') complaints.push(message);
@@ -89,6 +95,40 @@ export async function openPage({ width, height = 860, touch = false }) {
     /** Taps an element and waits until its effect is drawn. */
     tap: async (selector) => {
       await run((name) => document.querySelector(name).click(), selector);
+      await settle();
+    },
+    /**
+     * A finger goes from one point to the next and lifts, as `[x, y]`. `hold`: how long it rests at the end.
+     * `steps`: moves between two points.
+     */
+    finger: async (points, { hold = 0, steps = 6 } = {}) => {
+      const touch = (type, at) => send('Input.dispatchTouchEvent', { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [] });
+      await touch('touchStart', points[0]);
+      for (let index = 1; index < points.length; index += 1) {
+        const [from, to] = [points[index - 1], points[index]];
+        for (let step = 1; step <= steps; step += 1) await touch('touchMove', [0, 1].map((axis) => from[axis] + ((to[axis] - from[axis]) * step) / steps));
+      }
+      if (hold) await new Promise((done) => setTimeout(done, hold));
+      await touch('touchEnd');
+      await settle();
+    },
+    /** Presses one key after the other, as `Escape` or `Meta+k`. */
+    keys: async (...names) => {
+      for (const name of names) {
+        const [key, ...held] = name.split('+').reverse();
+        const event = { key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, windowsVirtualKeyCode: CODES[key], modifiers: held.includes('Meta') ? 4 : 0 };
+        await send('Input.dispatchKeyEvent', { type: key === 'Enter' ? 'keyDown' : 'rawKeyDown', ...event, ...(key === 'Enter' && { text: '\r' }) });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
+        await settle();
+      }
+    },
+    write: async (text) => {
+      await send('Input.insertText', { text });
+      await settle();
+    },
+    /** A click with the other button of a mouse. */
+    menu: async ([x, y]) => {
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'right', clickCount: 1 });
       await settle();
     },
     set: async (change) => {

@@ -13,6 +13,8 @@ export interface Scene {
   /** Older turns, by key, that a cursor leads to. */
   older: Record<string, Turn[]>;
   answer: string;
+  /** Rows from before the window of the list, which `list` pages. */
+  before?: Item[];
 }
 /** `day` is an ordinary one. `strange` holds what a newer or a hostile source may send. `empty` has nothing yet. */
 export const SCENES = ['day', 'strange', 'empty'] as const;
@@ -29,14 +31,16 @@ const conv = (item: Item, turns: Turn[], now: number, more: Partial<Conv> = {}):
 function day(words: Words, now: number): Scene {
   const { places, items: texts } = words;
   const project = (id: 'cafe' | 'trip' | 'read' | 'bird'): Place =>
-    ({ kind: 'project', id, name: places[id], ...(id !== 'read' && { icon: `pic/${id}` }) });
+    ({
+      kind: 'project', id, name: places[id], ...(id !== 'read' && { icon: `pic/${id}` }), ...((id === 'cafe' || id === 'trip') && { repo: `repo/${id}` }),
+    });
   const person = (id: 'aide' | 'keeper'): Place => ({ kind: 'person', id, name: places[id], ...(id === 'aide' && { icon: 'pic/aide' }) });
   const row = (name: ItemName, agent: AgentId, place: Place, state: Item['state'], ago: number, more: Partial<Item> = {}): Item => ({
     key: `${agent}:${name}`, agent, place, state, title: texts[name][0], line: texts[name][1], at: now - ago,
     pinned: false, unread: false, mine: state === 'ask' || state === 'allow' || state === 'stuck', ...more,
   });
   const items = [
-    row('home', 'claude-code', project('cafe'), 'ask', 4 * MINUTE, { unread: true }),
+    row('home', 'claude-code', project('cafe'), 'ask', 4 * MINUTE, { unread: true, opens: 'Claude' }),
     row('route', 'codex', project('trip'), 'ask', 18 * MINUTE),
     row('deploy', 'claude-code', project('cafe'), 'allow', 31 * MINUTE),
     row('map', 'codex', project('bird'), 'stuck', 2 * HOUR),
@@ -78,8 +82,20 @@ function day(words: Words, now: number): Scene {
   return {
     host: {
       name: 'Studio', os: 'mac', version: '4.0.0', since: now - 3 * DAY, onboarded: true, ready: true,
-      agents: [seat('claude-code', 'Claude Code', 'project'), seat('codex', 'Codex', 'project'), seat('openclaw', 'OpenClaw', 'person', { models: 'shared' })],
-      can: { conv: true }, devices: [],
+      agents: [
+        seat('claude-code', 'Claude Code', 'project', {
+          may: ['rename'],
+          quota: [
+            { id: 'hours', label: { say: 'quota.hours', with: { count: 5 } }, left: 64, resets: now + 2 * HOUR, asOf: now - 4 * MINUTE },
+            { id: 'week', label: { say: 'quota.week' }, left: 81, resets: now + 3 * DAY, asOf: now - 4 * MINUTE },
+          ],
+        }),
+        seat('codex', 'Codex', 'project', {
+          may: ['rename', 'archive'], account: 'one', quota: [{ id: 'week', label: { say: 'quota.week' }, left: 14, resets: now + 2 * DAY }],
+        }),
+        seat('openclaw', 'OpenClaw', 'person', { models: 'shared' }),
+      ],
+      can: { conv: true, create: true, find: true, list: true, quota: true, official: true, archive: true }, devices: [],
     },
     me: { id: 'here', owner: true, write: true },
     items, convs, older: { 'claude-code:home': older }, answer: words.answer,

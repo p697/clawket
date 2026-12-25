@@ -10,6 +10,9 @@ const MARKS = {
   pin: { pinned: true }, unpin: { pinned: false },
 } satisfies Record<Params<'mark'>['what'], Partial<Item>>;
 
+/** Rows that one answer to `list` holds. */
+const PAGE = 25;
+
 /** A promise and the way to settle it. */
 function gate(): { opened: Promise<void>; open: () => void } {
   let open = () => {};
@@ -49,7 +52,7 @@ export function scriptedSource(
   scene: Scene,
   { id = 'desk', kind = 'link', pace = 300 }: { id?: string; kind?: Source['kind']; pace?: number } = {},
 ): ScriptedSource {
-  const { host, me, answer } = scene;
+  const { host, me, answer, before = [] } = scene;
   const items = new Map(scene.items.map((item) => [item.key, item]));
   const convs = new Map(Object.entries(scene.convs));
   const listeners = new Set<(event: SourceEvent) => void>();
@@ -154,6 +157,30 @@ export function scriptedSource(
       });
     },
     fate: ({ nonces }) => Object.fromEntries(nonces.map((nonce) => [nonce, fates.get(nonce) ?? { state: 'unknown' }])),
+    // Every word stands in the title or in what somebody said, which a list does not show.
+    find({ text }) {
+      const hits = [...before, ...items.values()].flatMap((item) => {
+        const said = convs.get(item.key)?.turns.flatMap(({ me: mine, reply }) => [mine?.text ?? '', ...reply.map((one) => one.text)]) ?? [];
+        const line = [String(item.title), ...said].find((one) => one.toLowerCase().includes(text.toLowerCase()));
+        return line === undefined ? [] : [{ item, text: line }];
+      });
+      return { hits };
+    },
+    list({ cursor = '0' }) {
+      const from = Number(cursor);
+      const page = before.slice(from, from + PAGE);
+      return { items: page, asOf: Date.now(), ...(from + PAGE < before.length && { cursor: String(from + PAGE) }) };
+    },
+    quota: () => ({}),
+    rename({ key, title }) {
+      amend(key, { title });
+      return {};
+    },
+    archive({ key, on }) {
+      amend(key, { archived: on || undefined });
+      return {};
+    },
+    official: () => ({ app: 'Claude' }),
     forget({ nonce }) {
       fates.set(nonce, { state: 'closed' });
       return {};
@@ -173,7 +200,7 @@ export function scriptedSource(
     isUp = true;
     losing = undefined;
     tell({ t: 'up', way: 'here' });
-    tell({ t: 'hello', host, me, items: [...items.values()], asOf: Date.now() });
+    tell({ t: 'hello', host, me, items: [...items.values()], asOf: Date.now(), ...(before.length && { more: true }) });
   };
 
   return {
