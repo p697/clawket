@@ -19,6 +19,7 @@ vi.mock('@clawket/bridge-runtime', async () => {
   };
 });
 import { handleClaudeCommand } from './claude-code.js';
+import { readCliVersion } from './metadata.js';
 let root: string, project: string, path: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'claude-code-cli-')); mock.home = root; project = join(root, 'project'); mkdirSync(project); path = join(root, 'runtime.json');
@@ -203,8 +204,9 @@ it('preserves default device discovery through the first background pairing laun
 it.each([undefined, '/explicit/claude'])('starts the SDK service with the inspected executable for command %s', async command => {
   await handleClaudeCommand(['pair', '--foreground', '--local', '--address', '127.0.0.1', '--project', project, '--config', path,
     ...(command ? ['--claude-command', command] : [])]);
-  expect(mock.inspect).toHaveBeenCalledWith(command ?? 'claude');
-  expect(mock.serviceOptions).toHaveBeenCalledWith(expect.objectContaining({ executable: '/desktop/claude', project: realpathSync(project) }));
+  // Every start names this Clawket version to Claude Code.
+  expect(mock.inspect).toHaveBeenCalledWith(command ?? 'claude', {}, readCliVersion());
+  expect(mock.serviceOptions).toHaveBeenCalledWith(expect.objectContaining({ executable: '/desktop/claude', project: realpathSync(project), bridgeVersion: readCliVersion() }));
   // Keep automatic selection symbolic so Desktop upgrades can be discovered on restart.
   expect(JSON.parse(readFileSync(path, 'utf8')).command).toBe(command ?? 'claude');
 });
@@ -227,6 +229,6 @@ it('refuses to pair a signed-out Claude Code without a terminal to sign in, befo
   mock.signIn.mockResolvedValue('signed-out');
   await expect(handleClaudeCommand(['pair', '--json', '--project', project, '--config', path, '--registry', 'https://claude-code.example']))
     .rejects.toThrow('Run claude auth login in a terminal, then pair again.');
-  expect(mock.signIn).toHaveBeenCalledWith('/desktop/claude');
+  expect(mock.signIn).toHaveBeenCalledWith('/desktop/claude', readCliVersion());
   expect(mock.fetch).not.toHaveBeenCalled(); expect(mock.background).not.toHaveBeenCalled(); expect(existsSync(path)).toBe(false);
 });

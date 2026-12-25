@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { accessSync, closeSync, constants, existsSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { claudeEnvironment } from './environment.js';
 import { ClaudeFault } from './errors.js';
 
 type ExecutableSearch = Readonly<{
@@ -113,14 +114,16 @@ function isWindowsProgram(path: string): boolean {
   } catch { return false; }
   finally { if (fd !== undefined) closeSync(fd); }
 }
-export function claudeCommand(executable: string, args: string[]): { command: string; args: string[] } {
-  return /\.[cm]?js$/i.test(executable) ? { command: process.execPath, args: [executable, ...args] } : { command: executable, args };
+/** How to start Claude Code directly. Every caller also passes `env`; see `claudeEnvironment`. */
+export function claudeCommand(executable: string, args: string[], clientVersion?: string): { command: string; args: string[]; env: NodeJS.ProcessEnv } {
+  const env = claudeEnvironment(clientVersion);
+  return /\.[cm]?js$/i.test(executable) ? { command: process.execPath, args: [executable, ...args], env } : { command: executable, args, env };
 }
-export async function inspectClaudeInstallation(command = 'claude', search: ExecutableSearch = {}): Promise<{ version: string; executable: string }> {
+export async function inspectClaudeInstallation(command = 'claude', search: ExecutableSearch = {}, clientVersion?: string): Promise<{ version: string; executable: string }> {
   const executable = resolveClaudeExecutable(command, search);
-  const invocation = claudeCommand(executable, ['--version']);
+  const invocation = claudeCommand(executable, ['--version'], clientVersion);
   const version = await new Promise<string>((resolve, reject) => execFile(invocation.command, invocation.args,
-    { timeout: 10000, maxBuffer: 4096, encoding: 'utf8', windowsHide: true }, (error, stdout) => error
+    { env: invocation.env, timeout: 10000, maxBuffer: 4096, encoding: 'utf8', windowsHide: true }, (error, stdout) => error
       ? reject(new ClaudeFault('Claude Code could not start. Check Claude Desktop or the selected CLI.')) : resolve(stdout.trim())));
   const match = /^(\d+)\.(\d+)\.(\d+)(?:\s|$)/.exec(version);
   if (!match || Number(match[1]) < 2 || Number(match[1]) === 2 && (Number(match[2]) < 1 || Number(match[2]) === 1 && Number(match[3]) < 280)) {
@@ -136,10 +139,10 @@ export type ClaudeSignIn = 'signed-in' | 'signed-out' | 'unknown';
  * The login an executable uses when Clawket starts it. Claude Desktop hands its own sign-in only to the
  * processes it starts, so a signed-in Desktop says nothing about this. Unreadable output stays `unknown`.
  */
-export async function inspectClaudeSignIn(executable: string): Promise<ClaudeSignIn> {
-  const invocation = claudeCommand(executable, ['auth', 'status', '--json']);
+export async function inspectClaudeSignIn(executable: string, clientVersion?: string): Promise<ClaudeSignIn> {
+  const invocation = claudeCommand(executable, ['auth', 'status', '--json'], clientVersion);
   return new Promise(resolve => execFile(invocation.command, invocation.args,
-    { timeout: 10000, maxBuffer: 16384, encoding: 'utf8', windowsHide: true }, (_error, stdout) => {
+    { env: invocation.env, timeout: 10000, maxBuffer: 16384, encoding: 'utf8', windowsHide: true }, (_error, stdout) => {
       // Signed-out status exits non-zero; its JSON is still the answer.
       try {
         const loggedIn = (JSON.parse(String(stdout)) as { loggedIn?: unknown } | null)?.loggedIn;
