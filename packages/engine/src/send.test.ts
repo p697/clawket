@@ -350,6 +350,25 @@ describe('a new conversation', () => {
   });
 });
 
+describe('a message that nobody has seen in the history yet', () => {
+  it.each([['the Agent had answered', false], ['nobody had heard of its answer', true]])('has its row after a crash when %s', async (_, isLost) => {
+    const { codex, crash, home, ask } = await start();
+    if (isLost) codex.after.send = () => new Promise(() => {});
+    void ask('send', { key: KEY, text: 'one', nonce: nonce('one') }).catch(() => {});
+    await vi.waitFor(() => expect(codex.got).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    crash();
+    const second = await startHub([new FakeBackend({}, codex.records)], { home });
+    await vi.waitFor(async () => {
+      const { turns } = await second.ask('conv', { key: KEY });
+      expect(turns.at(-1)!.me).toMatchObject({ text: 'one', nonce: nonce('one') });
+    });
+    // The next one gets its own.
+    await second.send(KEY, 'two');
+    expect((await second.ask('conv', { key: KEY })).turns.slice(-2).map(({ me }) => me!.nonce)).toEqual([nonce('one'), nonce('two')]);
+  });
+});
+
 describe('an answer', () => {
   const question = { id: 'q', type: 'question' as const, fields: [] };
   const approval = { id: 'p', type: 'approval' as const, kind: 'command' as const, title: 'Run it?', picks: ['once' as const, 'deny' as const] };

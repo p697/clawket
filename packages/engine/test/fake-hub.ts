@@ -49,6 +49,8 @@ export interface FakeHub {
   devices: Map<string, Receiver>;
   logged: unknown[];
   page(viewer?: Receiver): Page;
+  /** The way of one window or device, for whatever stands at its other end. */
+  gate(viewer: Receiver, send?: (event: SourceEvent) => void): Gate;
   ask<C extends Command>(name: C, params: Params<C>, viewer?: Receiver): Promise<Result<C>>;
   /** The code it was refused with. */
   refusal<C extends Command>(name: C, params: Params<C>, viewer?: Receiver): Promise<string>;
@@ -115,6 +117,7 @@ export async function startHub(backends: FakeBackend[], more: Partial<HubOptions
   if (waits !== false) await started;
   const fake: FakeHub = {
     hub, home, state, receipts, queue, devices, logged,
+    gate: gateOf,
     page: (viewer = OWNER) => {
       const page = new Page();
       page.gate = gateOf(viewer, (event) => page.events.push(structuredClone(event)));

@@ -232,7 +232,8 @@ export class Hub implements Inbox {
     this.rounds.wake();
     const answer = (async () => {
       const { key } = params as { key?: unknown };
-      if (typeof key === 'string') await this.known(key);
+      // Whoever asks about a message next finds that it has begun.
+      if (typeof key === 'string' && !this.list.find(key)) await this.known(key);
       return handler(viewer, params);
     })();
     this.open.add(answer);

@@ -7,7 +7,7 @@ import { may, OWNER, type Receiver } from './permissions';
 import { refusal, type Post, type Way } from './post';
 import type { Routes } from './route';
 import type { Entry, Queue } from './store/queue';
-import { handled, NotNow, type Id, type Receipts } from './store/receipts';
+import { deliveredTo, handled, NotNow, type Id, type Receipts } from './store/receipts';
 import type { State } from './store/state';
 
 /**
@@ -215,6 +215,7 @@ export class Deliver {
    */
   async recover(): Promise<void> {
     const { queue, receipts } = this.parts;
+    for (const id of receipts.recent()) this.recall(id);
     const until = Date.now() + EVIDENCE_WITHIN;
     let entries = queue.open();
     let direct = receipts.open().filter(({ id }) => !entries.some(({ entry }) => entry.nonce === id.nonce));
@@ -224,6 +225,7 @@ export class Deliver {
         const proven = await this.prove(entry.nonce, key).then((found) => found?.to ?? 'unsure', () => (isLast ? 'unsure' : undefined));
         if (!proven || this.isStopped) return [{ entry, key }];
         queue.settle(key, entry, proven);
+        this.recall(entry);
         this.parts.sent(key, entry.nonce, proven);
         this.parts.changed(key);
         return [];
@@ -231,11 +233,23 @@ export class Deliver {
       entries = left.flat();
       const open = await Promise.all(direct.map(async ({ id, key }) => {
         const proven = await this.prove(id.nonce, key).then((found) => ({ found }), () => undefined);
-        if (proven?.found && !this.isStopped) receipts.settle(id, proven.found);
+        if (proven?.found && !this.isStopped) {
+          receipts.settle(id, proven.found);
+          this.recall(id);
+        }
         return proven ? [] : [{ id, key }];
       }));
       direct = isLast ? [] : open.flat();
       if (entries.length + direct.length > 0) await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN));
+    }
+  }
+
+  /** Which row a message is was known only to the engine that sent it. */
+  private recall(id: Id): void {
+    const receipt = this.parts.receipts.get(id);
+    const to = deliveredTo(receipt);
+    if (receipt?.key && receipt.since && (to === 'sent' || to === 'steered' || to === 'official')) {
+      this.parts.accepted.recall(receipt.key, id.nonce, to, receipt.since);
     }
   }
 
