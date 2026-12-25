@@ -34,6 +34,8 @@ try {
       // A CI container has no user namespace for the sandbox. The page is our own.
       ...(process.env.CI && process.platform === 'linux' ? ['--no-sandbox'] : []),
       path.join(HERE, check),
+      // After a crash macOS would ask whether to open the windows again, and wait for an answer.
+      '-ApplePersistenceIgnoreState', 'YES',
     ], {
       stdio: 'inherit', timeout: LONGEST_MS,
       env: { ...process.env, CLAWKET_PAGES: folder, CLAWKET_SHOTS: shots ? path.resolve(shots) : '' },

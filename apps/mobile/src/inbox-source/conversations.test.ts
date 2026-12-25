@@ -62,7 +62,7 @@ describe('a conversation', () => {
   it.each(BACKENDS)('of %s is read once when it is opened, and once more when a run ends', async (backend) => {
     const told = new Told(talk(2), backend !== 'openclaw');
     const { conv, end, forget, key, say, seen, source } = await talking({ alpha: backend }, { alpha: told });
-    source('alpha').view(key('alpha'), 'user');
+    source('alpha').view(key('alpha'), true);
     const first = await conv('alpha');
     expect(words(first.turns)).toEqual(['question 1', 'answer 1', 'question 2', 'answer 2']);
     expect(first).toMatchObject({ key: key('alpha'), asks: [], queued: [], unsure: [], route: { how: 'send' } });
@@ -146,7 +146,7 @@ describe('a conversation', () => {
     const told = new Told(talk(1));
     const { adaptersOf, conv, end, key, source } = await talking({ alpha: 'claude-code' }, { alpha: told });
     expect(await why(conv('alpha', { ahead: true }))).toEqual({ say: 'error.notCached' });
-    source('alpha').view(key('alpha'), 'user');
+    source('alpha').view(key('alpha'), true);
     await conv('alpha');
     await flush();
     const contacts = adaptersOf('alpha')[0]!.contacts.length;
@@ -413,7 +413,7 @@ describe('several connections', () => {
     await pass(5_000);
     expect(told.alpha.reads).toEqual([]);
     expect(told.beta.reads).toEqual([]);
-    source('beta').view(key('beta'), 'user');
+    source('beta').view(key('beta'), true);
     expect(words((await conv('beta')).turns).at(-1)).toBe('answer 2');
     expect(coordinator.getSnapshot().activeConnectionId).toBe('beta');
     expect(told.beta.reads.map(({ inUse }) => inUse)).toEqual([true]);
@@ -429,7 +429,7 @@ describe('several connections', () => {
       key: of, sessionId: 'first', messages: [], hasActiveRun: false, pagination: 'cursor', nextCursor: '2',
     }));
     told.alpha.gate = [];
-    source('alpha').view(key('alpha'), 'user');
+    source('alpha').view(key('alpha'), true);
     const page = conv('alpha');
     await flush();
     await sources.broker.withActive('beta', async () => {
@@ -452,7 +452,7 @@ describe('several connections', () => {
     const stuck = why(conv('alpha'));
     await flush();
     source('alpha').view(undefined);
-    source('beta').view(key('beta'), 'user');
+    source('beta').view(key('beta'), true);
     expect(words((await conv('beta')).turns).at(-1)).toBe('answer 2');
     expect(await stuck).toEqual({ say: 'error.notCached' });
     await say('beta', ...run('r1', { chunk: 'here' }));
@@ -495,7 +495,7 @@ describe('the end of a run', () => {
   it.each(BACKENDS)('of %s is not an error said while it goes on', async (backend) => {
     const told = new Told(talk(1));
     const { conv, end, forget, say, seen, source } = await talking({ alpha: backend }, { alpha: told });
-    source('alpha').view(innerKey(backend, MAIN), 'user');
+    source('alpha').view(innerKey(backend, MAIN), true);
     await conv('alpha');
     told.activeRun = { runId: 'r1', text: 'before ', startedAtMs: T0 };
     await say('alpha', ...run('r1', { chunk: 'before ' }));
@@ -594,7 +594,7 @@ describe('the conversation on screen', () => {
     const told = new Told(talk(1));
     const { conv, end, forget, key, say, seen, source, sources } = await talking({ alpha: 'codex' }, { alpha: told });
     const look = jest.spyOn(sources.broker, 'view');
-    source('alpha').view(key('alpha'), 'user');
+    source('alpha').view(key('alpha'), true);
     await conv('alpha');
     expect(look.mock.calls).toEqual([['alpha', 'user']]);
     await pass(15_000);
@@ -646,7 +646,7 @@ describe('the conversation on screen', () => {
       const told = new Told(talk(1));
       if (first === 'this phone') told.gate = [];
       const { conv, end, key, seen, source } = await talking({ alpha: 'openclaw' }, { alpha: told });
-      source('alpha').view(key('alpha'), 'user');
+      source('alpha').view(key('alpha'), true);
       if (first === 'the computer') await pass(100);
       const expected = [{ nonce: 'n1', text: 'never arrived', at: T0 - 5_000 }];
       const page = await conv('alpha');
@@ -692,7 +692,7 @@ describe('the conversation on screen', () => {
     source('zeta').view('claude-code:late');
     await pass(1_000);
     expect(coordinator.getSnapshot().activeConnectionId).toBe('alpha');
-    source('zeta').view('claude-code:late', 'user');
+    source('zeta').view('claude-code:late', true);
     await pass(1_000);
     expect(coordinator.getSnapshot().activeConnectionId).toBe('zeta');
     expect(told.reads).toHaveLength(1);
@@ -712,7 +712,7 @@ describe('the conversation on screen', () => {
     };
     await list([...others(0), old]);
     const id = key('alpha', 'old');
-    source('alpha').view(id, 'user');
+    source('alpha').view(id, true);
     await source('alpha').ask('conv', { key: id });
     await list([session('alpha', { key: 'new', kind: 'direct', updatedAt: 9_000 }), ...others(0)]);
     expect(seen('alpha', 'gone')).toEqual([]);
@@ -742,7 +742,7 @@ describe('the conversation on screen', () => {
   it('is not opened any more when the page stopped saying that it shows it', async () => {
     const told = new Told(talk(1));
     const { adaptersOf, end, source } = await talking({ alpha: 'claude-code' }, { alpha: told });
-    source('alpha').view('claude-code:late', 'user');
+    source('alpha').view('claude-code:late', true);
     await pass(21_000);
     adaptersOf('alpha')[0]!.emitSessions([session('alpha'), session('alpha', { key: 'late', kind: 'direct', updatedAt: T0 })]);
     await pass(1_000);
@@ -807,7 +807,7 @@ describe('Claude Code', () => {
     const { adaptersOf, conv, end, key, say, source } = await talking({ alpha: 'claude-code' }, { alpha: told });
     const [adapter] = adaptersOf('alpha');
     const before = adapter!.contacts.length;
-    source('alpha').view(key('alpha'), 'user');
+    source('alpha').view(key('alpha'), true);
     await conv('alpha');
     await say('alpha', ...run('r1', { chunk: 'working' }));
     for (let left = 60 * 60_000; left > 0; left -= 8_000) {
@@ -853,8 +853,8 @@ describe('Claude Code', () => {
     expect(await why(conv('alpha'))).toEqual({ say: 'error.notCached' });
     await pass(10_000);
     expect(told.reads).toEqual([]);
-    source('alpha').view(key('alpha'), 'user');
-    source('alpha').view(key('alpha'), 'user');
+    source('alpha').view(key('alpha'), true);
+    source('alpha').view(key('alpha'), true);
     await pass(100);
     expect(told.reads).toHaveLength(1);
     expect(words(seen('alpha', 'conv').at(-1)!.conv.turns)).toEqual(['question 1', 'answer 1']);
@@ -865,7 +865,7 @@ describe('Claude Code', () => {
     const told = new Told(talk(1));
     const { adaptersOf, end, key, source } = await talking({ alpha: 'claude-code' }, { alpha: told });
     const late = `claude-code:late`;
-    source('alpha').view(late, 'user');
+    source('alpha').view(late, true);
     await pass(8_000);
     source('alpha').view(late);
     adaptersOf('alpha')[0]!.emitSessions([session('alpha'), session('alpha', { key: 'late', kind: 'direct', updatedAt: T0 })]);
@@ -884,7 +884,7 @@ describe('Claude Code', () => {
   it('is read once more after a gap while the conversation is open, also one in the background', async () => {
     const told = new Told(talk(1));
     const { adaptersOf, conv, coordinator, end, key, source } = await talking({ alpha: 'claude-code' }, { alpha: told });
-    source('alpha').view(key('alpha'), 'user');
+    source('alpha').view(key('alpha'), true);
     await conv('alpha');
     source('alpha').front(false);
     await pass(30_000);

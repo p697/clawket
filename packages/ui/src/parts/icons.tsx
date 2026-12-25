@@ -4,14 +4,31 @@ import { Pictures } from './pictures';
 /** Drawn on a grid of 24 with round, thin lines. `along` points along the line and turns with the language. */
 const SHAPES = {
   back: { d: 'M15 5l-7 7 7 7', along: true },
-} as const;
+  open: { d: 'M13.5 4.5h6v6M19.5 4.5l-8 8M18 14v3.5a2 2 0 01-2 2H6.5a2 2 0 01-2-2V8a2 2 0 012-2H10', along: true },
+  plus: { d: 'M12 5v14M5 12h14' },
+  x: { d: 'M6.5 6.5l11 11M17.5 6.5l-11 11' },
+  check: { d: 'M5 12.5l4.5 4.5L19 7.5' },
+  search: { d: 'M10.8 4.3a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM19.7 19.7l-4.2-4.2' },
+  devices: {
+    d: 'M4.5 5.5h11a1.5 1.5 0 011.5 1.5v2M3 7a1.5 1.5 0 011.5-1.5M3 7v7.5h9M6.5 18.5H12M16 11.5h4a1.2 1.2 0 011.2 1.2v5.6'
+      + 'a1.2 1.2 0 01-1.2 1.2h-4a1.2 1.2 0 01-1.2-1.2v-5.6a1.2 1.2 0 011.2-1.2z',
+  },
+  pin: { d: 'M9 4.5h6l-.8 5.8 2.8 3.2H7l2.8-3.2zM12 13.5v6' },
+  edit: { d: 'M5 19l.8-3.8L16 5a1.7 1.7 0 012.4 0l.6.6a1.7 1.7 0 010 2.4L8.8 18.2zM14 7l3 3' },
+  again: { d: 'M19.5 11.5a7.5 7.5 0 10-2.2 5.8M19.5 6v5.5H14' },
+  done: { d: 'M12 3.5a8.5 8.5 0 100 17 8.5 8.5 0 000-17zM8.3 12.3l2.6 2.6 4.8-5.3' },
+  archive: { d: 'M4.5 5h15v3.5h-15zM6 8.5V18a1.5 1.5 0 001.5 1.5h9A1.5 1.5 0 0018 18V8.5M10 12.5h4' },
+  lock: { d: 'M7.5 10.5h9A1.5 1.5 0 0118 12v6a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 016 18v-6a1.5 1.5 0 011.5-1.5zM8.7 10.5V7.8a3.3 3.3 0 016.6 0v2.7' },
+  star: { d: 'M12 4.5l2.3 4.7 5.2.7-3.8 3.6.9 5.1-4.6-2.4-4.6 2.4.9-5.1-3.8-3.6 5.2-.7z' },
+} as const satisfies Record<string, { d: string; along?: true }>;
+export type IconName = keyof typeof SHAPES;
 
-export function Icon({ name, size = 20 }: { name: keyof typeof SHAPES; size?: number }) {
-  const { d, along } = SHAPES[name];
+export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+  const shape: { d: string; along?: true } = SHAPES[name];
   const drawn = useContext(Pictures);
   return (
     <svg
-      className={along ? 'mirrored' : undefined}
+      className={shape.along ? 'mirrored' : undefined}
       aria-hidden="true"
       width={size}
       height={size}
@@ -22,7 +39,7 @@ export function Icon({ name, size = 20 }: { name: keyof typeof SHAPES; size?: nu
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      {drawn && <path d={d} />}
+      {drawn && <path d={shape.d} />}
     </svg>
   );
 }

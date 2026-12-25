@@ -126,7 +126,7 @@ export async function writing(backend: BackendKind, { isOpen = true, rows, setti
   const key = innerKey(backend, MAIN);
   const source = world.source('alpha');
   if (isOpen) {
-    source.view(key, 'user');
+    source.view(key, true);
     await source.ask('conv', { key });
   }
   const send = (n: number, text = `message ${n}`, more: Partial<Params<'send'>> = {}) => source.ask('send', { key, text, nonce: nonce(n), ...more });

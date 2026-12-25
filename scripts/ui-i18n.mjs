@@ -46,7 +46,7 @@ export const BUTTONS = {
   notify: 'allowOnce allowAlways allowSite deny doPlan dontPlan reply writeOther',
   parts: 'back close cancel ok next start retry more less',
   down: 'updateApp updateComputer pairAgain scanNew resume',
-  home: 'newChat clearFilter clearToSearch noReply backToMe markRead pin unpin',
+  home: 'newChat clearFilter clearToSearch noReply backToMe seen markRead pin unpin clearRecent',
   conv: 'sendNow sendAfter sendAgain edit takeBack forget sendHeld keepHeld copyOn quitGo allow showAll writeOwn answerThis answer '
     + 'seePro changeModel rename archive unarchive remove reset copyReply quote find favorite unfavorite share skills makeJob',
   composer: 'send stop addImage addFile camera library',

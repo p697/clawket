@@ -5,9 +5,9 @@ import type { Audience } from './audience';
 import type { Backend } from './backend';
 import type { Found, List } from './list';
 import { inTime } from './patience';
+import { covers, type Receiver } from './permissions';
 import type { Routes } from './route';
 import type { Runs } from './runs';
-import type { Viewer } from './scope';
 import type { State } from './store/state';
 import { uncertain } from './store/receipts';
 
@@ -46,43 +46,40 @@ export class Settings {
 
   constructor(private readonly parts: SettingsParts) {}
 
-  private backend(viewer: Viewer, agent: AgentId): Backend {
-    const backend = this.parts.audience.backendsOf(viewer).find((known) => known.agent === agent);
+  private backend(agent: AgentId): Backend {
+    const backend = this.parts.audience.shown().find((known) => known.agent === agent);
     if (!backend) throw unsupported();
     return backend;
   }
 
-  projects(viewer: Viewer, agent: AgentId): Project[] {
-    this.backend(viewer, agent);
+  projects(viewer: Receiver, agent: AgentId): Project[] {
+    this.backend(agent);
     return this.parts.list.projects(viewer, agent).map(({ root: _, ...project }) => project);
   }
 
   /** The conversation or the project that a question about an Agent is asked for. */
-  private at(viewer: Viewer, { agent, key, project }: { agent: AgentId; key?: string; project?: string }): { session?: string; folder?: string } {
+  private at(viewer: Receiver, { agent, key, project }: { agent: AgentId; key?: string; project?: string }): { session?: string; folder?: string } {
     if (key !== undefined) {
       const { lane, row, session } = this.parts.list.open(viewer, key);
       if (lane.backend.agent !== agent) throw unsupported();
       return { session, ...(row.folder ? { folder: row.folder } : {}) };
     }
-    if (project === undefined) return {};
-    const root = this.parts.list.projects(viewer, agent).find(({ id }) => id === project)?.root;
-    if (!root) throw new Refused({ say: 'error.projectGone' });
-    return { folder: root };
+    return project === undefined ? {} : { folder: this.parts.list.folder(viewer, agent, project) };
   }
 
-  async models(viewer: Viewer, params: Params<'models'>): Promise<Result<'models'>> {
-    const backend = this.backend(viewer, params.agent);
+  async models(viewer: Receiver, params: Params<'models'>): Promise<Result<'models'>> {
+    const backend = this.backend(params.agent);
     if (!backend.models) throw unsupported();
     return inTime(LIMIT, backend.models(this.at(viewer, params), params.open === true));
   }
 
-  async skills(viewer: Viewer, params: Params<'skills'>): Promise<Result<'skills'>> {
-    const backend = this.backend(viewer, params.agent);
+  async skills(viewer: Receiver, params: Params<'skills'>): Promise<Result<'skills'>> {
+    const backend = this.backend(params.agent);
     return backend.skills ? inTime(LIMIT, backend.skills(this.at(viewer, params))) : [];
   }
 
-  async check(viewer: Viewer, { agent }: Params<'check'>): Promise<Result<'check'>> {
-    const backend = this.backend(viewer, agent);
+  async check({ agent }: Params<'check'>): Promise<Result<'check'>> {
+    const backend = this.backend(agent);
     if (backend.check && Date.now() - (this.checkedAt.get(agent) ?? 0) >= CHECK_EVERY) {
       this.checkedAt.set(agent, Date.now());
       await change(backend.check());
@@ -92,10 +89,11 @@ export class Settings {
   }
 
   /** An Agent that must not be asked has no `quota`. */
-  async quota(viewer: Viewer): Promise<Result<'quota'>> {
+  async quota(viewer: Receiver): Promise<Result<'quota'>> {
     const { audience, failed, keepQuota } = this.parts;
-    await Promise.all(audience.backendsOf(viewer).map(async (backend) => {
+    await Promise.all(audience.shown().map(async (backend) => {
       const { agent, seat } = backend;
+      if (!covers(viewer.scope, { agent, any: true })) return;
       if (!backend.quota || seat.state !== 'ready' || Date.now() - (this.quotaAt.get(agent) ?? 0) < QUOTA_EVERY) return;
       this.quotaAt.set(agent, Date.now());
       await inTime(QUOTA_LIMIT, backend.quota()).then((quota) => keepQuota(agent, quota), (error) => failed(agent, error));
@@ -107,7 +105,7 @@ export class Settings {
     return (row.may ?? lane.backend.seat.may).includes(action);
   }
 
-  async model(viewer: Viewer, { key, level, model, speed }: Params<'model'>): Promise<Result<'model'>> {
+  async model(viewer: Receiver, { key, level, model, speed }: Params<'model'>): Promise<Result<'model'>> {
     const { list, routes, runs } = this.parts;
     const found = list.open(viewer, key);
     const { lane: { backend }, row, session } = found;
@@ -116,7 +114,7 @@ export class Settings {
     if (!backend.choose || !backend.models || !this.can(found, 'model')) throw unsupported();
     const run = runs.get(key);
     if (run && !run.there) throw new Refused({ say: 'error.modelBusy' });
-    const route = routes.of(viewer, found);
+    const route = routes.of(found);
     if (row.holding.holder) throw new Refused({ say: 'error.modelLocked' });
     if (route.how === 'no') throw new Refused(route.why as Say);
     if (route.how === 'wait' || run) throw new Refused({ say: 'error.modelBusy' });
@@ -126,13 +124,13 @@ export class Settings {
     return change(backend.models({ session, ...(row.folder ? { folder: row.folder } : {}) }, false));
   }
 
-  async permissions(viewer: Viewer, { key, mode }: Params<'permissions'>): Promise<Result<'permissions'>> {
+  async permissions(viewer: Receiver, { key, mode }: Params<'permissions'>): Promise<Result<'permissions'>> {
     const { lane: { backend }, session } = this.parts.list.open(viewer, key);
     if (!backend.permissions) throw unsupported();
     return change(backend.permissions(session, mode));
   }
 
-  async rename(viewer: Viewer, { key, title }: Params<'rename'>): Promise<Result<'rename'>> {
+  async rename(viewer: Receiver, { key, title }: Params<'rename'>): Promise<Result<'rename'>> {
     const found = this.parts.list.open(viewer, key);
     const { backend } = found.lane;
     const name = typeof title === 'string' ? title.trim() : '';
@@ -143,7 +141,7 @@ export class Settings {
     return {};
   }
 
-  async official(viewer: Viewer, { key }: Params<'official'>): Promise<Result<'official'>> {
+  async official(viewer: Receiver, { key }: Params<'official'>): Promise<Result<'official'>> {
     const { list, routes, runs } = this.parts;
     const { lane: { backend }, session } = list.open(viewer, key);
     const run = runs.get(key);
@@ -152,7 +150,7 @@ export class Settings {
     return change(backend.official(session));
   }
 
-  mark(viewer: Viewer, { at, key, what }: Params<'mark'>): Result<'mark'> {
+  mark(viewer: Receiver, { at, key, what }: Params<'mark'>): Result<'mark'> {
     const { list, state } = this.parts;
     list.open(viewer, key);
     const item: Item | undefined = list.item(key);

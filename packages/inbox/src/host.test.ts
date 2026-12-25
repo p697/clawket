@@ -130,6 +130,7 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
   view: [
     { t: 'view', source: 'here' },
     { t: 'view', source: 'here', key: 'codex:x' },
+    { t: 'view', source: 'here', key: 'codex:x', opened: true },
   ],
   'voice/start': [{ t: 'voice/start', key: item.key, at: 1 }],
   'voice/stop': [{ t: 'voice/stop', send: true }],

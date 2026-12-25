@@ -297,7 +297,7 @@ it('a waiting message of a watched connection goes out over its own computer', a
   beta!.emitSessions([session('beta', { hasActiveRun: true })]);
   await flush(200);
   const key = innerKey('hermes', MAIN);
-  world.source('alpha').view(innerKey('codex', MAIN), 'user');
+  world.source('alpha').view(innerKey('codex', MAIN), true);
   expect(await world.source('beta').ask('send', { key, text: 'later', nonce: nonce(1) })).toEqual({ to: 'waiting' });
   beta!.emitSessions([session('beta', { hasActiveRun: false, updatedAt: 30 })]);
   for (let n = 0; n < 40; n += 1) {

@@ -37,7 +37,7 @@ async function creating(backend: BackendKind = 'codex') {
     created: () => world.computer.changes.filter((change) => change.startsWith('create')),
     /** What waits in it, as the page sees it right after it has gone there. */
     queued: async (key = id) => {
-      source.view(key, 'user');
+      source.view(key, true);
       return (await source.ask('conv', { key })).queued.map(({ held, nonce: of, state, text }) => ({ of, text, state, held }));
     },
   };

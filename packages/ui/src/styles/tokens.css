@@ -36,6 +36,8 @@
   --big: min(22rem / 17, 36px);
   --title: min(1rem, 28px);
   --body: min(15rem / 17, 26px);
+  /* iOS zooms the page in when a field with smaller text is touched */
+  --input: max(min(15rem / 17, 26px), 16px);
   --sub: min(14rem / 17, 23px);
   --meta: min(12.5rem / 17, 20px);
   --lh-read: max(1.74, var(--lh-min));
@@ -63,6 +65,7 @@
   --big: min(1.53rem, 36px);
   --title: min(1.12rem, 28px);
   --body: min(1rem, 26px);
+  --input: max(min(1rem, 26px), 16px);
   --sub: min(.885rem, 23px);
   --meta: min(.765rem, 20px);
   --lh-read: max(1.64, var(--lh-min));

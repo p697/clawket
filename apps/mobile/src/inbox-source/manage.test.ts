@@ -211,7 +211,7 @@ describe('a removed conversation', () => {
     const key = keyOf('one');
     computer.messages = [said('a', 'user', 'hello')];
     computer.gate = [];
-    source.view(key, 'user');
+    source.view(key, true);
     await flush(200);
     await source.ask('remove', { key });
     computer.gate.splice(0).forEach(({ release }) => release());

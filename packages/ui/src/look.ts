@@ -21,3 +21,8 @@ export function wear(host: UiHost): () => void {
     if (message.t === 'look' || message.t === 'insets') dress();
   });
 }
+
+/** The user wants nothing to move. Styles read `data-calm`; this is for what a script moves. */
+export const isCalm = (): boolean => document.documentElement.hasAttribute('data-calm');
+/** 1, and -1 where a line runs from right to left. Styles have it as `--dir`. */
+export const direction = (): 1 | -1 => (document.documentElement.dir === 'rtl' ? -1 : 1);

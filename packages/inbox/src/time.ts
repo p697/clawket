@@ -12,7 +12,7 @@ export interface Times {
   weekday(at: number): string;
   /** "today", "yesterday", "Fri", "Dec 4", "Dec 2025" */
   dayName(at: number): string;
-  /** As short as a row needs it: "now", "3 min. ago", the clock today, the day before that. */
+  /** As short as a row needs it: "now", "3 min", the clock today, the day before that. */
   when(at: number): string;
   /** A time to come: "today 3:05 PM", "tomorrow 3:05 PM", "Fri 3:05 PM", "Jan 4 3:05 PM" */
   until(at: number): string;
@@ -30,7 +30,11 @@ export function createTimes(language: string, now: () => number = Date.now): Tim
   const date = format({ month: 'short', day: 'numeric' });
   const month = format({ year: 'numeric', month: 'short' });
   const days = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
-  const minutes = new Intl.RelativeTimeFormat(language, { numeric: 'auto', style: 'short' });
+  const seconds = new Intl.RelativeTimeFormat(language, { numeric: 'auto', style: 'short' });
+  const unit = new Intl.NumberFormat(language, { style: 'unit', unit: 'minute', unitDisplay: 'short' });
+  // Always a space between the number and its unit: Chinese has none of its own here.
+  const minutes = (count: number) =>
+    unit.formatToParts(count).filter(({ type }) => type !== 'literal').map(({ value }) => value).join('\u00a0');
   const daysAgo = (at: number) => localDayNumber(now()) - localDayNumber(at);
 
   const dayName = (at: number): string => {
@@ -46,8 +50,8 @@ export function createTimes(language: string, now: () => number = Date.now): Tim
     dayName,
     when(at) {
       const ago = Math.floor((now() - at) / MINUTE);
-      if (ago < 1) return minutes.format(0, 'second');
-      if (ago < 60) return minutes.format(-ago, 'minute');
+      if (ago < 1) return seconds.format(0, 'second');
+      if (ago < 60) return minutes(ago);
       return daysAgo(at) < 1 ? clock(at) : dayName(at);
     },
     until(at) {

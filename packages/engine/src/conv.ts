@@ -3,14 +3,14 @@ import { Refused, toTurns, type Conv, type Delivered, type Live, type Params, ty
 import type { Accepted } from './accepted';
 import type { Asks } from './asks';
 import type { Page } from './backend';
-import { itemFor, type Client } from './clients';
+import type { Client } from './clients';
 import type { Deliver } from './deliver';
 import type { Found, List } from './list';
 import type { Pages, Source } from './pages';
 import { inTime, NoAnswer, type Aside } from './patience';
+import type { Receiver } from './permissions';
 import type { Routes } from './route';
 import type { Runs } from './runs';
-import type { Viewer } from './scope';
 import type { Shelf } from './shelf';
 import type { Entry, Queue } from './store/queue';
 
@@ -73,7 +73,7 @@ export class Convs {
   }
 
   /** `ahead`: the page reads it before anyone opens it. */
-  async open(viewer: Viewer, { ahead, cursor, key }: Params<'conv'>): Promise<Conv> {
+  async open(viewer: Receiver, { ahead, cursor, key }: Params<'conv'>): Promise<Conv> {
     const { list, pages, tick } = this.parts;
     const source = sourceOf(list.open(viewer, key));
     const asOf = tick();
@@ -96,7 +96,7 @@ export class Convs {
     }
   }
 
-  private remember({ id }: Viewer, conv: Conv): void {
+  private remember({ id }: Receiver, conv: Conv): void {
     const look = lookOf(conv);
     for (const client of this.parts.clients) if (client.viewer.id === id) client.got(conv.key, look);
     this.answered.set(`${conv.key} ${id}`, { look, until: Date.now() + REMEMBERED });
@@ -137,21 +137,21 @@ export class Convs {
   }
 
   /** The same for everybody, and then what differs between receivers. */
-  private dress(viewer: Viewer, found: Found, { asOf, cursor, turns }: Body): Conv {
+  private dress(viewer: Receiver, found: Found, { asOf, cursor, turns }: Body): Conv {
     const { deliver, list, queue, runs, shelf } = this.parts;
     const { key } = found;
     const live = runs.get(key);
     const shown = (entry: Entry) => {
-      const { at, files, nonce, text } = entry;
-      return { nonce, text, at, ...(files?.length ? { files: files.map((file) => shelf.shown(key, file)) } : {}) };
+      const { at, device, files, nonce, text } = entry;
+      return { nonce, text, at, ...(files?.length ? { files: files.map((file) => shelf.shown(key, device, file)) } : {}) };
     };
     return {
       key,
-      item: itemFor(viewer, list.item(key) ?? list.publish(key)!),
+      item: list.item(key) ?? list.publish(key)!,
       turns,
       ...(cursor === undefined ? {} : { cursor }),
       ...(live ? { live } : {}),
-      ...this.wayFor(viewer, found),
+      ...this.wayFor(found),
       queued: queue.of(key).filter((entry) => !entry.forgotten && deliver.shows(viewer, entry, found)).map((entry) => ({
         ...shown(entry),
         state: entry.state,
@@ -164,13 +164,12 @@ export class Convs {
     };
   }
 
-  private wayFor(viewer: Viewer, found: Found): Pick<Conv, 'asks' | 'route'> {
-    return { asks: this.parts.asks.of(found.key), route: this.parts.routes.of(viewer, found) };
+  private wayFor(found: Found): Pick<Conv, 'asks' | 'route'> {
+    return { asks: this.parts.asks.of(found.key), route: this.parts.routes.of(found) };
   }
 
   private viewers(key: string): Client[] {
-    const { clients, list } = this.parts;
-    return [...clients].filter((client) => client.key === key && list.sees(client.viewer, key));
+    return [...this.parts.clients].filter((client) => client.key === key);
   }
 
   /** The requests and the route of a conversation, to whoever does not have them like this. `all`: also where it is not open. */
@@ -178,9 +177,8 @@ export class Convs {
     const { clients, list } = this.parts;
     const found = list.find(key);
     if (!found) return;
+    const way = this.wayFor(found);
     for (const client of all ? clients : this.viewers(key)) {
-      if (!list.sees(client.viewer, key)) continue;
-      const way = this.wayFor(client.viewer, found);
       const isNews = client.isNews(key, 'way', wayOf(way));
       if (isNews || (all && client.key !== key)) client.send({ t: 'asks', key, ...way });
     }

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Refused, type Ask, type Params, type Result } from '@clawket/inbox';
 import type { List } from './list';
 import { inTime } from './patience';
-import type { Viewer } from './scope';
+import type { Receiver } from './permissions';
 import { idOf } from './send';
 import { handled, type Receipts } from './store/receipts';
 
@@ -82,7 +82,7 @@ function replyTo(ask: Ask, { answers, dismiss, pick }: Params<'answer'>): Pick<P
 /** The command `answer`. */
 export function answerAsk(
   { asks, list, receipts }: { asks: Asks; list: List; receipts: Receipts },
-  viewer: Viewer,
+  viewer: Receiver,
   params: Params<'answer'>,
 ): Promise<Result<'answer'>> {
   const { id, key } = params;

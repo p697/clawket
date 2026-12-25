@@ -71,10 +71,16 @@ export class Tunnel {
     return device && receiverOf(device);
   }
 
-  /** A client that has shown the owner token. */
-  owner(send: (event: SourceEvent) => void): Gate {
-    const gate = this.gate(OWNER.id, send);
-    gate.open();
+  /** For whoever has shown the owner token. Without `send` it only asks. */
+  owner(send?: (event: SourceEvent) => void): Gate {
+    const gate = this.gate(OWNER.id, send ?? (() => {}));
+    if (!send) return gate;
+    try {
+      gate.open();
+    } catch (error) {
+      this.leave(gate);
+      throw error;
+    }
     return gate;
   }
 
@@ -89,9 +95,11 @@ export class Tunnel {
     this.lines?.close();
     for (const gate of [...this.gates.keys()]) this.leave(gate);
     this.room?.close();
-    await this.lan?.turn(false);
+    // It may still ask the system for its addresses. From here on nobody comes in there any more.
+    const off = this.lan?.turn(false);
     this.devices.end();
     this.identity.end();
+    await off;
   }
 
   private gate(id: string, send: (event: SourceEvent) => void): Gate {

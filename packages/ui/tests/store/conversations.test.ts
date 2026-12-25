@@ -1,6 +1,6 @@
 import { type Conv, type Item, Refused, type SourceEvent } from '@clawket/inbox';
 import { describe, expect, it, vi } from 'vitest';
-import { computer, convOf, hostOf, item, keptBy, NOON, page, pass, shell, turn, useClock } from './bench';
+import { computer, convOf, FULL, hostOf, item, keptBy, NOON, page, pass, shell, turn, useClock } from './bench';
 
 useClock();
 const [KEY, OTHER] = ['desk/codex:a', 'desk/codex:b'];
@@ -212,9 +212,9 @@ describe('a conversation', () => {
     store.open('paired/codex:b', 'page');
     paired.rise();
     await pass(30_000);
-    expect(paired.asked).toEqual([]);
+    expect([paired.asked, paired.viewed, paired.opened]).toEqual([[], 'codex:b', []]);
 
-    // Opened while it is away: it is read as soon as it can be, and only once.
+    // Opened while it is away: it is read as soon as it can be, and only once. Only the user's tap may connect it.
     paired.fall();
     store.open('paired/codex:a');
     await pass(1_000);
@@ -224,7 +224,7 @@ describe('a conversation', () => {
     paired.fall();
     paired.rise();
     await pass(30_000);
-    expect(paired.asked).toEqual(['conv codex:a']);
+    expect([paired.asked, paired.opened]).toEqual([['conv codex:a'], ['codex:a']]);
   });
 
   it('that changed is read again on a 3.x connection only where the user has opened it', async () => {
@@ -247,6 +247,7 @@ describe('a conversation', () => {
     await pass();
     // The page draws it again, with two panes for example. That takes nothing back.
     store.open('paired/codex:a', 'page');
+    expect(paired.opened).toEqual(['codex:a']);
     paired.asked.length = 0;
     paired.tell({ t: 'touch', key: 'codex:a' });
     paired.tell({ t: 'touch', key: 'codex:b' });
@@ -452,12 +453,25 @@ describe('what the shell says', () => {
     const { host, store } = await page([desk]);
     store.open(KEY);
     await pass(16_000);
-    expect(view.mock.calls).toEqual([['codex:a'], ['codex:a'], ['codex:a']]);
+    expect(view.mock.calls).toEqual([['codex:a', true], ['codex:a', false], ['codex:a', false]]);
     host.tell({ t: 'active', on: false });
     await pass(60_000);
     expect(view.mock.calls.length).toBe(3);
     host.tell({ t: 'active', on: true });
     expect([view.mock.calls.length, front.mock.calls]).toEqual([4, [[true], [false], [true]]]);
+  });
+
+  it('tells a source at once that what the user has opened was bought, and only once', async () => {
+    const paired = computer('paired', two(), { kind: 'connection' });
+    const { host, store } = await page([paired], shell({ access: { full: false, canAdd: false, rules: [] } }));
+    const view = vi.spyOn(paired, 'view');
+    store.open('paired/codex:a');
+    await pass();
+    expect(view).not.toHaveBeenCalled();
+    host.tell({ t: 'access', access: FULL });
+    expect(view.mock.calls).toEqual([['codex:a', true]]);
+    host.tell({ t: 'access', access: FULL });
+    expect(paired.opened).toEqual(['codex:a']);
   });
 
   it('counts no time in the background as a lost connection', async () => {

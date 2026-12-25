@@ -149,7 +149,7 @@ describe('a run whose end got lost', () => {
       // Nobody asks about Claude by a clock. The user opens the conversation again.
       expect(computer.prompts).toHaveLength(1);
       source.view(undefined);
-      source.view(key, 'user');
+      source.view(key, true);
       await wait(1_000);
       expect((await conv()).route).toMatchObject({ how: 'send' });
       expect((await queue()).map(({ state }) => state)).toEqual(['held', 'held']);

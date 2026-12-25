@@ -1,6 +1,15 @@
 .home .top {
   min-height: 52px;
-  padding: calc(var(--sat) + 10px) var(--edge) 4px;
+  padding-block: calc(var(--sat) + 10px) 4px;
+  padding-inline: var(--edge) 10px;
+}
+.home .cat { margin-block: 4px; }
+/* What is left asks how wide this is, not how wide the page is. */
+.heads {
+  container: heads / inline-size;
+  flex: 1;
+  min-width: 0;
+  margin-inline: 11px 8px;
 }
 .home h1 {
   min-height: calc(var(--big) * 1.4);
@@ -13,6 +22,100 @@
   display: inline-block;
   animation: rise var(--norm) var(--out);
 }
+.home h1.quiet {
+  display: grid;
+  align-items: center;
+  font-size: var(--title);
+  font-weight: 500;
+  color: var(--inkSecondary);
+}
+
+/* The tightest limits, in one line under the title. */
+.lefts {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  max-width: 100%;
+  min-height: 22px;
+  font-size: var(--meta);
+  color: var(--inkSecondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  animation: fade var(--norm);
+}
+.lefts::after {
+  content: "";
+  position: absolute;
+  inset: -4px -10px -12px;
+}
+.lefts:active { opacity: .55; }
+.lefts em {
+  color: var(--inkTertiary);
+  margin-inline-end: -4px;
+}
+.lefts .rest { margin: 0; }
+.lefts .rest i + i { display: none; }
+.lefts > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.lefts .low { color: var(--ask); }
+/* Room is given up for the words first, and never for a number. How much there is depends on the text size. */
+@container heads (max-width: 12.65rem) {
+  .lefts .rest i:first-child { display: none; }
+  .lefts .rest i + i { display: inline; }
+  .lefts:has(.rest) { column-gap: 9px; }
+  .lefts:has(.rest) em:first-child { display: none; }
+}
+@container heads (max-width: 9.41rem) {
+  .lefts { column-gap: 9px; }
+  .lefts em:first-child { display: none; }
+}
+
+.projects {
+  flex: none;
+  display: flex;
+  gap: 10px;
+  padding: 8px var(--edge) 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.projects::-webkit-scrollbar { display: none; }
+.projects button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-radius: var(--r-m);
+  transition: opacity var(--norm), background var(--norm);
+}
+/* The name unfolds behind the picture of the chosen one. */
+.projects button > span:last-child {
+  display: grid;
+  grid-template-columns: 0fr;
+  visibility: hidden;
+  transition: grid-template-columns var(--norm) var(--out), visibility var(--norm);
+}
+.projects button b {
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--sub);
+  font-weight: 500;
+}
+.projects button b::before, .projects button b::after {
+  content: "";
+  display: inline-block;
+  width: 10px;
+}
+.projects button b::after { width: 13px; }
+.projects [aria-pressed=true] { background: var(--fill); }
+.projects [aria-pressed=true] > span:last-child {
+  grid-template-columns: 1fr;
+  visibility: visible;
+}
+.projects .dim { opacity: .42; }
 
 .tabs {
   container-type: inline-size;
@@ -66,7 +169,84 @@
   font-weight: 500;
 }
 @media (hover: hover) { .tabs [aria-selected=false]:hover { color: var(--ink); } }
-@container (max-width: 345px) { .tabs [role=tab] { padding: 0 11px; } }
+.tabs > .ib { margin-inline-start: auto; }
+
+.who {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  margin-inline-start: auto;
+  padding-inline: 5px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: var(--r-full);
+  transition: background var(--norm);
+}
+.who::after {
+  content: "";
+  position: absolute;
+  inset: -5px -2px;
+}
+.who.set {
+  background: var(--fill);
+  padding-inline-end: 12px;
+}
+.who b {
+  min-width: 0;
+  font-size: var(--sub);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tabs .who + .ib { margin-inline-start: 0; }
+/* The tabs keep their room. Without its name the picture still says which one. */
+@container (max-width: 420px) {
+  .who.long b { display: none; }
+  .who.long.set { padding-inline: 5px; }
+}
+@container (max-width: 345px) {
+  .tabs [role=tab] { padding: 0 11px; }
+  .who b { display: none; }
+  .who, .who.set { padding-inline: 3px; }
+}
+
+.find {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding-inline: var(--edge) 10px;
+  animation: fade var(--norm);
+}
+.find label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: var(--r-full);
+  background: var(--fill);
+  color: var(--inkSecondary);
+}
+.find input {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--input);
+}
+.find ::placeholder { color: var(--inkSecondary); }
+.find > button {
+  flex: none;
+  min-height: 44px;
+  padding-inline: 14px 10px;
+  font-size: var(--sub);
+  color: var(--inkSecondary);
+}
 
 .list {
   flex: 1;
@@ -79,6 +259,7 @@
 }
 .list h3 {
   display: flex;
+  justify-content: space-between;
   align-items: center;
   min-height: 40px;
   padding: 12px var(--edge) 2px;
@@ -86,106 +267,31 @@
   font-weight: 500;
   color: var(--inkTertiary);
 }
-
-.row {
-  position: relative;
-  display: flex;
-  gap: 14px;
-  width: 100%;
-  padding: 10px var(--edge);
-  background: var(--canvasGrouped);
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-.row .face { margin-top: 3px; }
-.row:active, .row[aria-current] {
-  background: color-mix(in srgb, var(--ink) 7%, var(--canvasGrouped));
-  --on: color-mix(in srgb, var(--ink) 7%, var(--canvasGrouped));
-}
-@media (hover: hover) {
-  .row:not([aria-current]):hover {
-    background: color-mix(in srgb, var(--ink) 3.5%, var(--canvasGrouped));
-    --on: color-mix(in srgb, var(--ink) 3.5%, var(--canvasGrouped));
-  }
-}
-[data-layout=wide] .row {
-  width: calc(100% - 16px);
-  margin-inline: 8px;
-  padding: 10px 12px;
-  border-radius: 14px;
-}
-.row:focus-visible { outline-offset: -2px; }
-
-.rowText {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.l1 {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-.l1 b {
-  flex: 1;
-  font-size: var(--body);
+.list h3 button {
+  margin-block: -8px;
+  padding-block: 8px;
+  font-size: var(--meta);
   font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--inkSecondary);
 }
-.fresh .l1 b { font-weight: 600; }
-.l1 time, .l3 {
+/* One quiet sentence among the rows, or one step from here. */
+.offline, .line {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px var(--edge);
+  text-align: start;
+}
+.offline {
   font-size: var(--meta);
   color: var(--inkTertiary);
 }
-.l1 time {
-  flex: none;
-  font-variant-numeric: tabular-nums;
+button.offline { color: var(--inkSecondary); }
+.offline[aria-pressed=true] { color: var(--ink); }
+.line {
+  gap: 14px;
+  font-size: var(--body);
 }
-.l2 {
-  font-size: var(--sub);
-  line-height: max(1.45, var(--lh-min));
-  color: var(--inkSecondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-}
-/* The state takes a line of its own before the place becomes too short to tell. */
-.l3 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 10px;
-  line-height: max(1.55, var(--lh-min));
-  margin-top: 1px;
-}
-.where {
-  flex: 1 1 4em;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.l3 em {
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.tAsk { color: var(--ask); }
-.tStuck { color: var(--stuck); }
-.tRun { color: var(--inkSecondary); }
-.dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--new);
-  flex: none;
-}
+.line svg { flex: none; color: var(--inkSecondary); }
+.offline:active, .line:active { opacity: .55; }

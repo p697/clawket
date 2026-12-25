@@ -1,23 +1,24 @@
 import {
   COMMANDS, isCommand, Refused, splitInner, unknownOutcome,
-  type AgentId, type Command, type Delivered, type Params, type Result, type SourceEvent,
+  type AgentId, type Bytes, type Command, type Delivered, type Host, type Params, type Result, type SourceEvent,
 } from '@clawket/inbox';
 import { Accepted } from './accepted';
 import { answerAsk, Asks } from './asks';
 import { Audience, type AudienceParts } from './audience';
 import type { Backend } from './backend';
-import { Client, itemFor } from './clients';
+import { Client } from './clients';
 import { Convs } from './conv';
 import { Deliver } from './deliver';
 import { Ear } from './ear';
-import { List, type Places } from './list';
+import type { Attached, Hub as Inbox, Part } from './gate';
+import { List, targetOf, type Places } from './list';
 import { Pages } from './pages';
 import { inTime, NoAnswer, type Aside } from './patience';
+import { covers, type Receiver, type Target } from './permissions';
 import { Post } from './post';
 import { Rounds } from './rounds';
 import { Routes } from './route';
 import { Runs } from './runs';
-import { allow, type Viewer } from './scope';
 import { Send } from './send';
 import { Settings } from './settings';
 import type { Shelf } from './shelf';
@@ -34,21 +35,14 @@ export interface HubOptions {
   shelf: Shelf;
   places: Places;
   /** A sender as it is now, the owner included. Undefined for a device that was removed. */
-  device(id: string): Viewer | undefined;
+  device(id: string): Receiver | undefined;
   host: AudienceParts['host'];
   /** A device waits for notifications. */
   isKeen(): boolean;
+  /** Makes room for a newer engine. Undefined: refused. */
+  retire?(version: string, when: 'idle' | 'now'): { turns: number } | undefined;
   /** Never gets what anybody wrote. */
   log(event: { agent?: AgentId; command?: string; error: string }): void;
-}
-
-/** One window or device that listens. */
-export interface Attached {
-  view(key?: string): void;
-  front(on: boolean): void;
-  /** Its rights or its scope are others now. */
-  change(viewer: Viewer): void;
-  close(): void;
 }
 
 /** Before the first list nobody knows whether a conversation exists. */
@@ -62,11 +56,14 @@ function nameOf(error: unknown): string {
   return 'code' in error && typeof error.code === 'string' ? error.code : error.name;
 }
 
-type Handler<C extends Command> = (viewer: Viewer, params: Params<C>) => Result<C> | Promise<Result<C>>;
+type Handler<C extends Command> = (viewer: Receiver, params: Params<C>) => Result<C> | Promise<Result<C>>;
 type Handlers = { [C in Command]?: Handler<C> };
 
-/** Every Agent of this computer as one inbox. It knows what a `Backend` can do and never which product it is. */
-export class Hub {
+/**
+ * Every Agent of this computer as one inbox. It knows what a `Backend` can do and never which product it is. What a
+ * device may do and see is decided by the `Gate` in front of it. Scope counts here only where an answer is built for it.
+ */
+export class Hub implements Inbox {
   private readonly clients = new Set<Client>();
   private readonly accepted = new Accepted();
   private readonly runs: Runs;
@@ -120,7 +117,7 @@ export class Hub {
       aside,
     );
     const audience = this.audience = new Audience({ list, state, backends, clients, host, tick });
-    const post = this.post = new Post({ list, runs, routes, accepted, queue, state, shelf, changed, free: (key) => this.deliver.free(key) });
+    const post = this.post = new Post({ list, runs, routes, accepted, queue, state, shelf, device, changed, free: (key) => this.deliver.free(key) });
     this.sending = new Send({ list, runs, routes, receipts, queue, post, changed });
     const deliver = this.deliver = new Deliver({ list, routes, accepted, receipts, queue, state, post, device, changed, sent, aside });
     const pages = this.pages = new Pages(() => this.convs.isBusy);
@@ -171,23 +168,25 @@ export class Hub {
     this.audience.hostChanged();
   }
 
-  attach(viewer: Viewer, send: (event: SourceEvent) => void): Attached {
+  attach(viewer: Receiver, send: (event: SourceEvent) => void): Attached {
     const client = new Client(viewer, send);
     this.clients.add(client);
     this.rounds.wake();
-    this.audience.hello(client);
+    try {
+      this.audience.hello(client);
+    } catch (error) {
+      this.clients.delete(client);
+      throw error;
+    }
     return {
       view: (key) => {
+        if (!this.clients.has(client)) return;
         this.rounds.wake();
         this.convs.view(client, key);
       },
       front: (on) => {
         client.isFront = on;
-        if (on) this.rounds.wake();
-      },
-      change: (now) => {
-        client.viewer = now;
-        this.audience.hello(client);
+        if (on && this.clients.has(client)) this.rounds.wake();
       },
       close: () => {
         this.clients.delete(client);
@@ -195,16 +194,47 @@ export class Hub {
     };
   }
 
-  /** The one entry for whatever a page or a device asks. Rejects with `Refused`. */
-  async ask<C extends Command>(viewer: Viewer, name: C, params: Params<C>): Promise<Result<C>> {
+  host(): Host {
+    return this.audience.host();
+  }
+
+  get isClosing(): boolean {
+    return this.routes.isClosing;
+  }
+
+  conversation(key: string): Target | undefined {
+    const found = this.list.find(key);
+    return found && targetOf(found);
+  }
+
+  /** What `place` and `project` of a command name: a project, or an assistant, which belongs to the whole Agent. */
+  project(agent: AgentId, id: string): Target | undefined {
+    const seat = this.list.lanes.get(agent)?.backend.seat;
+    if (seat?.members?.some((member) => member.id === id)) return { agent };
+    const root = this.list.root(agent, id);
+    return root === undefined ? undefined : { agent, folder: root };
+  }
+
+  /** A file belongs to the conversation that names it. */
+  file(ref: string): Target | undefined {
+    const key = this.options.shelf.owner(ref);
+    return key === undefined ? undefined : this.conversation(key);
+  }
+
+  bytes(ref: string, part: Part): Promise<Bytes> {
+    return this.options.shelf.read(ref, part);
+  }
+
+  /** Rejects with `Refused`. */
+  async ask<C extends Command>(viewer: Receiver, name: C, params: Params<C>): Promise<Result<C>> {
     const handler: Handler<C> | undefined = isCommand(name) ? this.handlers[name] : undefined;
     if (!handler) throw new Refused({ say: 'error.unsupported' });
-    allow(viewer, name, params);
-    if (this.routes.isClosing) throw new Refused({ say: 'error.offline' });
     this.rounds.wake();
     const answer = (async () => {
-      const { key } = params as { key?: unknown };
-      if (typeof key === 'string') await this.known(key);
+      const { agent, key, place, project = place } = params as Record<string, unknown>;
+      // Whoever asks about a message next finds that it has begun.
+      if (typeof key === 'string' && !this.list.find(key)) await this.known(key);
+      if (typeof agent === 'string' && typeof project === 'string' && !this.project(agent, project)) await this.knownProject(viewer, agent, project);
       return handler(viewer, params);
     })();
     this.open.add(answer);
@@ -221,13 +251,26 @@ export class Hub {
     }
   }
 
-  /** Waits for the first list of its Agent, which is not there right after a start. */
-  private async known(key: string): Promise<void> {
+  /** Waits for the first list of its Agent, which is not there right after a start. What it answers says why there is none. */
+  async known(key: string): Promise<Refused | undefined> {
     const lane = this.list.lanes.get(splitInner(key)?.agent ?? '');
-    const until = Date.now() + FIRST_LIST;
-    while (lane && !lane.isListed && !this.list.find(key) && Date.now() < until && !this.isStopped) {
-      await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN));
-    }
+    await this.until(() => !lane || lane.isListed || !!this.list.find(key));
+    return this.list.unread(key)?.why;
+  }
+
+  /** The same for a project, for which every list counts. One outside the scope of `by` is waited for like one that is nowhere. */
+  async knownProject(by: Receiver, agent: AgentId, id: string): Promise<Refused | undefined> {
+    const isThere = (): boolean => {
+      const found = this.project(agent, id);
+      return !!found && covers(by.scope, found);
+    };
+    await this.until(() => isThere() || (this.audience.isReady && this.list.isListed));
+    return isThere() ? undefined : this.list.unreadProjects(agent);
+  }
+
+  private async until(isDone: () => boolean): Promise<void> {
+    const end = Date.now() + FIRST_LIST;
+    while (!isDone() && Date.now() < end && !this.isStopped) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN));
   }
 
   private commands(): Handlers {
@@ -237,7 +280,7 @@ export class Hub {
       conv: (viewer, params) => convs.open(viewer, params),
       list: (viewer, { of, ...from }) => {
         const { cursor, items } = list.page(viewer, of, from);
-        return { items: items.map((item) => itemFor(viewer, item)), asOf: this.tick(), ...(cursor ? { cursor } : {}) };
+        return { items, asOf: this.tick(), ...(cursor ? { cursor } : {}) };
       },
       projects: (viewer, { agent }) => settings.projects(viewer, agent),
       models: (viewer, params) => settings.models(viewer, params),
@@ -247,7 +290,7 @@ export class Hub {
       rename: (viewer, params) => settings.rename(viewer, params),
       official: (viewer, params) => settings.official(viewer, params),
       mark: (viewer, params) => settings.mark(viewer, params),
-      check: (viewer, params) => settings.check(viewer, params),
+      check: (_, params) => settings.check(params),
       quota: (viewer) => settings.quota(viewer),
       fate: (viewer, { nonces }) => deliver.fate(viewer, nonces),
       send: (viewer, params) => sending.send(viewer, params),
@@ -269,20 +312,27 @@ export class Hub {
       },
       unqueue: (viewer, { key, nonce }) => {
         deliver.entry(viewer, key, nonce);
-        const { files, text } = queue.unqueue(key, nonce);
+        const { device, files, text } = queue.unqueue(key, nonce);
         this.changed(key);
-        return { text, ...(files?.length ? { files: files.map((file) => shelf.shown(key, file)) } : {}) };
+        return { text, ...(files?.length ? { files: files.map((file) => shelf.shown(key, device, file)) } : {}) };
       },
       forget: (viewer, { key, nonce }) => {
         queue.forget({ device: viewer.id, nonce }, key);
         if (key !== undefined) this.changed(key);
         return {};
       },
+      upload: (viewer, params) => shelf.take(viewer.id, params),
+      show: (_, params) => shelf.show(params),
+      retire: (_, { version, when }) => {
+        const left = this.options.retire?.(String(version), when === 'now' ? 'now' : 'idle');
+        if (!left) throw new Refused({ say: 'error.unsupported' });
+        return left;
+      },
       answer: (viewer, params) => answerAsk({ asks, list, receipts }, viewer, params),
       setup: (viewer, params) => {
         settings.setup(params);
         this.hostChanged();
-        return audience.hostFor(viewer);
+        return audience.host();
       },
     };
   }

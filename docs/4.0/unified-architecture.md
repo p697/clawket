@@ -188,7 +188,7 @@ export interface Host {
 - Grouping uses `place`, `main`, `job` and `via`, never a displayed name. Actions come from `may`, never from the Agent's name. A source always lists its `main` rows, even before the first message.
 - The home page shows `main` rows first and opens on All when every ready seat of every source is `openclaw`, `hermes` or `local-model`.
 - Turns come from the shared `turn-model`. Rows copy `startsTurn`; the text rule for woken turns applies only to a history in which no message carries `startsTurn`. The page words a `Receipt`; a source never does. A heartbeat is no turn of work: the row that begins one is a hidden prompt or carries `heartbeat`, and only what it had to say is shown, as a message of its own. It ends at a prompt, at one of OpenClaw's own `[System]` prompts, and at a row with `heartbeat: false`, which begins work whose prompt the Gateway left out.
-- While a source is not up its rows are drawn plain and show `asOf`. They keep their state and group for 20 s, at a start until the first `hello` within that time; after that `mine` is false. The badge is never lowered from kept data.
+- While a source is not up its rows are drawn plain. Once it counts as old they name their computer, and the list says `asOf` once above its rows instead of in each: alone where nothing in the list is newer, with the name of what is missing where newer rows stand beside them. A source that is `paused` or `unwatched` is not missing. They keep their state and group for 20 s, at a start until the first `hello` within that time; after that `mine` is false. The badge is never lowered from kept data.
 - A pairing request is never an `Ask`. It is a `tip` with a count on that Agent's seat, opens the connection's native page (`openclaw-direct` for a direct connection), and counts as needing the user for notifications.
 
 ### Route
@@ -254,7 +254,7 @@ export interface Bytes { data: Uint8Array; mime?: string; name?: string; size?: 
 export interface Source {
   readonly id: string; readonly kind: 'local' | 'link' | 'connection';
   start(): void; stop(): void; front(on: boolean): void;                          // front: on screen and unlocked
-  view(key?: string): void;                                                       // repeated every 8 s, lease 20 s
+  view(key?: string, opened?: boolean): void;                                     // repeated every 8 s, lease 20 s
   ask<C extends Command>(name: C, params: Params<C>): Promise<Result<C>>;         // rejects with Refused, see section 7
   bytes(ref: string, part?: { at: number; n: number } | 'small'): Promise<Bytes>; // rejects with file.*
   url?(ref: string, small?: boolean): string | undefined;                         // desktop only, streams media
@@ -262,6 +262,7 @@ export interface Source {
 }
 ```
 
+- `view` names the conversation on screen. `opened` says that the user has just opened it: true once for each opening, from a tap, a notification or a link, and absent in the repetitions and for a conversation the page opened by itself. Only a 3.x connection acts on it: what is unwatched, and Claude Code, connects for nothing else. An engine reads only files for a view, so neither loopback nor the link carries it.
 - Keys inside events are inner keys. An unknown `t` or field is ignored. After `down`, nothing held from the source is current until the next `hello`. A source sends `hello` after every gap. Returning to the foreground is one: the shell sends `hello` for each source it carries, then `conv` for the viewed conversation, before live events go on.
 - `asOf` is compared only between data received under one `hello`, where an older one never replaces a newer one; the first `items` and `conv` after a new `hello` always replace. A source keeps it rising: `max(last + 1, now)`.
 - An answer can arrive after an event that is newer than it: on a link small messages [pass](#wire) a long answer, and loopback carries answers and events on separate sockets. `item`, `gone`, `live`, `asks`, `done` and `sent` have no `asOf`, so the page's store resolves it, once for every source: it applies each event at once, and after the answer to `conv` or `list` it applies those for the same keys that came since the request again, in their order. Each carries the whole state of what it names, so this ends at the newest. Nothing is announced twice, and a `hello` drops what was kept for this.
@@ -357,7 +358,7 @@ export interface Fate { state: 'unknown' | 'queued' | 'started' | 'done' | 'clos
 - The loopback API, the encrypted channel and the 3.x source carry exactly this table. An unknown command answers `error.unsupported`; unknown fields are ignored. Reading (`view`, `front`, `bytes`) is part of `Source`, not a command.
 - `place` is a project or assistant id, as `Seat.place` says. `from` copies a conversation where `may` has `copy`.
 - `create`: a prompt refused after the conversation exists leaves it in place. The answer is its `key` with `waiting`, and the text is there as a `held` message with the reason. `key` is absent only when `to` is `unsure` and no conversation is known to exist; the new-conversation page then keeps the text and marks it. A source looks for no such conversation and makes no second one under that nonce.
-- An upload belongs to one device, lies in the engine's folder, and lives until the message that names it is settled, otherwise 24 hours, restarts included. A message naming a missing or incomplete one is refused before dispatch with `error.uploadGone`; the page uploads again and repeats it under the same nonce. What `unqueue` returns the page reads with `bytes` and attaches again.
+- An upload belongs to one device, lies in the engine's folder, and lives for 24 hours, and longer while a waiting message names it, restarts included. A message naming a missing or incomplete one is refused before dispatch with `error.uploadGone`; the page uploads again and repeats it under the same nonce. What `unqueue` returns the page reads with `bytes` and attaches again.
 - `remove` hides a row; where 3.x already deletes the conversation it calls the same delete. In the engine `reset` exists only for OpenClaw; a 3.x source offers it where the adapter and the row allow it. `update` acts at once and may interrupt a reply; its confirmation says so.
 - `presence` comes from the desktop every 20 s. After 40 s without one the user counts as away from the computer.
 - `manage` returns a single-use 3.x pairing payload, so a phone paired only through the link can open the native management pages. If no 3.x Bridge of that Agent runs, `packages/engine/src/manage.ts` starts one: the desktop app's 3.x host when the engine is `by: 'desktop'`, otherwise the background start of `clawket pair`. The pairing keeps it running until the device is removed. The phone stores it as a hidden connection: no row, no watcher, no free-unit cost, no sending, connected only while a management page is open, first use explained in one line. Removing the phone on the computer ends it too.
@@ -389,7 +390,7 @@ Each registry connection is one `PhoneSource`, a plain class, never a hidden mou
 
 1. `coordinator.observe(connectionId, listener)` delivers every update of the active or watched adapter with its `generation`. An older generation is ignored.
 2. Every write goes through `broker.withActive(connectionId, op)`, one at a time, `stop` and `answer` before deliveries. It refuses at once when the connection is paused, locked, removed or needs the user; otherwise it activates, waits at most 10 s for `ready`, checks route and access again, then runs `op`. Where the connection can stay watched, `op` ends once the request is written and its adapter lives until the request settles; elsewhere `op` ends when it settles, 30 s at most. A command whose time ran out in the line is taken out of it, never run later. A failure before `op` is proven not sent.
-3. Afterwards activation returns to the connection being viewed. `view` activates its connection, except a paused, locked or needs-user one. Only the user un-pauses. Only the user's own opening lists and checks. A command [swaps in an open socket](live-connections.md#writing-for-the-40-client) as it is and connects a closed one; a delivery, a restored page and this return only swap.
+3. Afterwards activation returns to the connection being viewed. `view` with `opened` activates its connection, except a paused, locked or needs-user one. Only the user un-pauses. Only the user's own opening lists and checks. A command [swaps in an open socket](live-connections.md#writing-for-the-40-client) as it is and connects a closed one; a delivery, a restored page and this return only swap.
 4. A mounted native page pins its connection; background deliveries wait. An explicit user command runs all the same, then activation returns to the page.
 5. A watcher never writes and never loads history. Reading pending asks is allowed.
 
@@ -468,7 +469,7 @@ export type ToHost =
   | { t: 'keep/list'; source: string; list?: Kept['lists'][string] } | { t: 'keep/conv'; key: string; conv?: KeptConv }
   | { t: 'keep/draft'; key: string; draft?: Draft } | { t: 'keep/outbox'; outbox: Echo[] } | { t: 'keep/ui'; ui: Kept['ui'] }
   | { t: 'keep/pref'; name: string; value?: string } | { t: 'badge'; n: number } | { t: 'notices/clear'; keys: string[] } | { t: 'opened' } | { t: 'share/done'; id: string }
-  | { t: 'start'; source: string; on: boolean } | { t: 'front'; source: string; on: boolean } | { t: 'view'; source: string; key?: string }
+  | { t: 'start'; source: string; on: boolean } | { t: 'front'; source: string; on: boolean } | { t: 'view'; source: string; key?: string; opened?: true }
   | { t: 'voice/start'; key: string; at: number } | { t: 'voice/stop'; send: boolean } | { t: 'voice/cancel' }
   | { t: 'track'; event: string; props?: Record<string, string | number | boolean> } | { t: 'log'; code: string };
 export type AskHost =
@@ -508,7 +509,7 @@ export function parseUp(message: string, run: string): Up | { unsupported: strin
 - **Keys.** The page never receives a device's private key. The Noise handshake takes an injected `dh`; the shell answers `link/dh` for the static key only, at most 30 a minute per link, caches the static-static result, and refuses low-order points and all-zero output. `link/new` returns the existing device key when that computer is already linked; a key never followed by `link/save` is deleted after 10 minutes. Vaults: `apps/mobile/src/link/vault.ts`, `apps/desktop/src/vault.ts` (`safeStorage`), and on the web a non-extractable `CryptoKey` in IndexedDB, or a secret wrapped by one.
 - `push` from the shell means: ask `push/reg` for every link again and send it with the `push` command. `pic` handles survive a page restart and are released when no draft, echo, or queued, held or unsure message names them. For a link the page reads the handle in ranges and uses `upload`.
 
-**Desktop.** Context isolation, sandbox, no Node in the page. The page is the app's own packaged build on the privileged scheme `clawket-app://ui/`. The main process holds the engine client and the owner token and passes source events over IPC. Media streams through the main process on the same scheme, which is what `Source.url` returns. A second child, the 3.x host from `apps/bridge-cli/src/desktop/host.ts`, runs only while a 3.x pairing made by the desktop app or by `manage` exists, or after the user chooses the code for an older phone.
+**Desktop.** Context isolation, sandbox, no Node in the page. The page is the app's own packaged build on the privileged scheme `clawket-app://ui/`. The main process holds the engine client and the owner token and passes source events over IPC. Media streams through the main process on the same scheme, at `clawket-app://ui/media?ref=…&small=1`, which is what `Source.url` returns; only pictures, sound and films are drawn there, anything else is a file to keep. `apps/desktop/src/engine-session.ts` is that side of one window. A second child, the 3.x host from `apps/bridge-cli/src/desktop/host.ts`, runs only while a 3.x pairing made by the desktop app or by `manage` exists, or after the user chooses the code for an older phone.
 
 **Phone.**
 
@@ -608,7 +609,8 @@ One engine per user account, a process of its own. The CLI service and the deskt
 | `endpoint.json`, `handover.json` | `{v:1, nonce, port, api, version, by}`, written after listening, removed on exit; `{v:1, nonce, until}` |
 | `owner.token`, `bridge.token`; `identity.json` | 64 hex each; link and signing keys, written once, with `identity.json.bak` |
 | `devices.json`, `state.json`, `queue.json`, `receipts.json` | Separate, each with the last good copy as `.bak`. `devices.json` also holds the switches `lan` and `away` and the local port |
-| `claude-code/`, `codex/`, `pi/`, `deepseek-harness/`, `hermes/`, `openclaw/device.json`, `thumbs/` | Per-Agent state |
+| `claude-code/`, `codex/`, `pi/`, `deepseek-harness/`, `hermes/`, `openclaw/device.json` | Per-Agent state |
+| `uploads/`, `thumbs/` | What devices sent, one folder of files named by hash; small pictures, made again when they are missing |
 
 - Every file is `0600` (Windows: an ACL for the user), written by temporary file, fsync and rename, and carries `{v, min}`. A reader opens it when its own version is at least `min` and keeps fields it does not know. A damaged file is renamed `<name>.broken-<time>` and reported in `Host` and `clawket doctor`; the engine continues without that part. When `identity.json` and its backup are both unreadable, the link stays off, also after a restart, the computer says so (`Host.away.why`), and only the owner creates a new identity, by resetting the engine.
 - **Attach.** Read `endpoint.json` and the token, call `GET /v1/info` with header `x-clawket`; the answer repeats the lock's nonce. A lock is stale only when its process is gone, or when nothing answers and the process start time differs. Recovery first claims the dead lock exclusively and then replaces it, so two starters cannot both win ([rules](../rules/engine.md#one-owner)). A live but silent owner is waited on for 20 s and then reported, never killed. Ports 4417 to 4436, first free. `@clawket/engine/client` is the only implementation and the only caller of the loopback API, the Bridges included.
@@ -810,7 +812,7 @@ export interface DeviceRecord {
 - A queued message names the device that sent it, and `may()` decides again at delivery. Without the right the message becomes `held`, shown only to the owner with the device's name.
 - Removing a device also remembers its key and `from`. A join with that key or through one of those pairings answers `removed` until a new code is scanned. When a device is removed or made view-only and such a 3.x pairing still works, the computer says so and offers to end that pairing.
 - `more` creates one pending request; the owner says yes on the desktop or with `clawket link allow <id>`, and the engine sends `hello` again. Only the owner token makes an owner; a linked device never is one.
-- A file belongs to a conversation, and every read checks that conversation's scope. Paths are resolved first. Refused on every system: key and credential stores, browser profiles, `.env*`, every Agent's login file and all of `~/.clawket`; also devices, sockets and pipes. A file that changed since it was named answers `gone`.
+- A file belongs to a conversation, and every read checks that conversation's scope. Paths are resolved first. Refused on every system: key and credential stores, browser profiles, `.env*`, every Agent's login file and all of `~/.clawket`; also devices, sockets and pipes. One that changed since it was named answers `file.changed`.
 
 ## 18. Push
 

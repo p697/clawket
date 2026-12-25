@@ -2,10 +2,10 @@ import { agentFace, innerKey, Refused, type Choice, type Params, type Result, ty
 import type { Row } from './backend';
 import type { List } from './list';
 import { inTime, NoAnswer } from './patience';
+import { covers, type Receiver } from './permissions';
 import { refusal, type Letter, type Post, type Way } from './post';
 import type { Routes } from './route';
 import type { Runs } from './runs';
-import { sees, seesAgent, type Viewer } from './scope';
 import type { Queue } from './store/queue';
 import { uncertain, type Id, type Receipts } from './store/receipts';
 
@@ -13,13 +13,13 @@ const CREATE_LIMIT = 120_000;
 const STOP_LIMIT = 20_000;
 const NONCE = /^[A-Za-z0-9_-]{16,64}$/;
 
-export const idOf = (viewer: Viewer, nonce: unknown): Id => {
+export const idOf = (viewer: Receiver, nonce: unknown): Id => {
   if (typeof nonce !== 'string' || !NONCE.test(nonce)) throw new Refused({ say: 'error.unsupported' });
   return { device: viewer.id, nonce };
 };
 
 /** What the page may leave out or get wrong is decided here, before anything is written down. */
-function read(viewer: Viewer, nonce: string, { files, skill, text }: Pick<Params<'send'>, 'files' | 'skill' | 'text'>): Letter {
+function read(viewer: Receiver, nonce: string, { files, skill, text }: Pick<Params<'send'>, 'files' | 'skill' | 'text'>): Letter {
   const words = typeof text === 'string' ? text.trim() : '';
   if (!words && !files?.length) throw new Refused({ say: 'error.empty' });
   return {
@@ -64,7 +64,7 @@ interface SendParts {
 export class Send {
   constructor(private readonly parts: SendParts) {}
 
-  async send(viewer: Viewer, params: Params<'send'>): Promise<Result<'send'>> {
+  async send(viewer: Receiver, params: Params<'send'>): Promise<Result<'send'>> {
     const { post, receipts } = this.parts;
     const { key } = this.parts.list.open(viewer, params.key);
     const id = idOf(viewer, params.nonce);
@@ -101,11 +101,11 @@ export class Send {
     this.parts.changed(key);
   }
 
-  async create(viewer: Viewer, params: Params<'create'>): Promise<Result<'create'>> {
+  async create(viewer: Receiver, params: Params<'create'>): Promise<Result<'create'>> {
     const { list, post, receipts } = this.parts;
     const { agent } = params;
     const lane = list.lanes.get(agent);
-    if (!lane || !seesAgent(viewer, agent)) throw new Refused({ say: 'error.unsupported' });
+    if (!lane || !covers(viewer.scope, { agent, any: true })) throw new Refused({ say: 'error.unsupported' });
     const id = idOf(viewer, params.nonce);
     const letter = read(viewer, id.nonce, params);
     const was = receipts.get(id)?.state;
@@ -135,7 +135,7 @@ export class Send {
   }
 
   /** The conversation exists, so a refusal keeps the text there instead of in the page. */
-  private async first(key: string, viewer: Viewer, letter: Letter, mark: () => void): Promise<Result<'create'>> {
+  private async first(key: string, viewer: Receiver, letter: Letter, mark: () => void): Promise<Result<'create'>> {
     try {
       const wait = () => this.wait(key, letter);
       return { key, to: (await this.parts.post.hand(key, viewer, letter, { way: wayOf({}, letter), mark, wait })) ?? 'waiting' };
@@ -147,24 +147,17 @@ export class Send {
   }
 
   /** A folder of a known project or an assistant, within the scope of the device. */
-  private placeOf(viewer: Viewer, { agent, from, place }: Params<'create'>): { folder?: string; person?: string; from?: string } {
+  private placeOf(viewer: Receiver, { agent, from, place }: Params<'create'>): { folder?: string; person?: string; from?: string } {
     const { list } = this.parts;
     const { folders, seat } = list.lanes.get(agent)!.backend;
-    const isFor = (folder?: string) => {
-      if (!sees(viewer, { agent, folder })) throw new Refused({ say: 'error.projectGone' });
-    };
     if (from !== undefined) {
       const { lane, row, session } = list.open(viewer, from);
       const may = row.may ?? seat.may;
       if (lane.backend.agent !== agent || !may.includes('copy')) throw new Refused({ say: 'error.unsupported' });
       return { from: session, ...(row.folder ? { folder: row.folder } : {}), ...(row.person ? { person: row.person } : {}) };
     }
-    if (seat.place === 'project' && place !== undefined) {
-      const root = list.projects(viewer, agent).find(({ id }) => id === place)?.root;
-      if (!root) throw new Refused({ say: 'error.projectGone' });
-      return { folder: root };
-    }
-    isFor(undefined);
+    if (seat.place === 'project' && place !== undefined) return { folder: list.folder(viewer, agent, place) };
+    if (!covers(viewer.scope, { agent })) throw new Refused({ say: 'error.projectGone' });
     if (seat.place === 'project' && folders) throw new Refused({ say: 'error.projectGone' });
     if (seat.place !== 'person' || place === undefined) return {};
     if (!seat.members?.some(({ id }) => id === place)) throw new Refused({ say: 'error.unsupported' });
@@ -172,7 +165,7 @@ export class Send {
   }
 
   /** The user no longer wants what goes on. What waits was written to follow it, so that is held first. */
-  async stop(viewer: Viewer, key: string): Promise<void> {
+  async stop(viewer: Receiver, key: string): Promise<void> {
     const { list, post, queue, runs } = this.parts;
     list.open(viewer, key);
     queue.hold(key);

@@ -14,6 +14,7 @@ import { isAlive } from './platform/process';
 import { isJson } from './store/files';
 import { isNewer } from './version';
 
+export { answerBytes, type ByteAnswer } from './byte-answer';
 export { engineHome } from './home';
 export type { Info } from './owner/endpoint';
 export type { Owner, Starter } from './owner/lock';
@@ -34,6 +35,7 @@ export interface Client {
   ask<C extends Command>(name: C, params: Params<C>): Promise<Result<C>>;
   /** As `Source.bytes`. */
   bytes(ref: string, part?: { at: number; n: number } | 'small'): Promise<Bytes>;
+  /** As `Source.view`. Files are all the engine reads for it, so it need not know who opened the conversation. */
   view(key?: string): void;
   front(on: boolean): void;
   /**

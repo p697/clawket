@@ -15,6 +15,8 @@ export interface Id {
 export interface Receipt {
   state: 'queued' | 'started' | 'done' | 'closed';
   at: number;
+  /** Of a `done` one: when it went to the Agent. */
+  since?: number;
   key?: string;
   result?: unknown;
 }
@@ -125,7 +127,8 @@ export class Receipts {
 
   fate(id: Id): Fate {
     const receipt = this.get(id);
-    if (!receipt) return { state: 'unknown' };
+    // It is still being checked whether it can go out.
+    if (!receipt) return { state: this.isRunning(id) ? 'started' : 'unknown' };
     const to = receipt.state === 'queued' ? 'waiting' : receipt.state === 'done' ? deliveredTo(receipt) : undefined;
     return { state: receipt.state, ...(receipt.key && { key: receipt.key }), ...(to && { to }) };
   }
@@ -137,6 +140,15 @@ export class Receipts {
         .filter(([nonce, receipt]) => receipt.state === 'started' && !this.isRunning({ device, nonce }))
         .map(([nonce, { key }]) => ({ id: { device, nonce }, ...(key && { key }) })),
     );
+  }
+
+  /** Of the last minutes, the oldest first. */
+  recent(): Id[] {
+    const from = this.now() - REPEATED;
+    return [...this.devices]
+      .flatMap(([device, nonces]) => [...nonces].flatMap(([nonce, { since = 0 }]) => (since > from ? [{ id: { device, nonce }, since }] : [])))
+      .sort((a, b) => a.since - b.since)
+      .map(({ id }) => id);
   }
 
   isRunning(id: Id): boolean {
@@ -241,7 +253,7 @@ export class Receipts {
     const receipt = this.get(id);
     if (receipt?.state !== 'started') return;
     const key = isJson(result) && typeof result.key === 'string' ? result.key : receipt.key;
-    const done: Receipt = { state: 'done', at: this.now(), key, result };
+    const done: Receipt = { state: 'done', at: this.now(), since: receipt.at, key, result };
     this.change(id, done);
     this.keepIfPossible();
     this.whenDone?.(id, done);

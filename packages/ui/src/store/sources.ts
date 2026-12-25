@@ -35,6 +35,8 @@ export interface SourceView {
   readonly asOf: number;
   /** Older conversations exist, `list` brings them. */
   readonly more: boolean;
+  /** Another one after every `hello`, which drops the rows that came with `list`. */
+  readonly epoch: number;
   readonly update?: Omit<Extract<SourceEvent, { t: 'update' }>, 't'>;
 }
 
@@ -106,10 +108,10 @@ export class Held {
   }
 
   now(): SourceView {
-    const { asOf, host, me, phase, source, update, wasLive, way, why } = this;
+    const { asOf, epoch, host, me, phase, source, update, wasLive, way, why } = this;
     if (this.view?.phase === phase) return this.view;
     this.view = {
-      id: source.id, kind: source.kind, source, phase, wasLive, way, why, host, me, asOf, update,
+      id: source.id, kind: source.kind, source, phase, wasLive, way, why, host, me, asOf, epoch, update,
       items: [...this.rows.keys()].map((key) => this.item(key)!),
       leftover: new Set([...this.rows].flatMap(([key, { leftover }]) => (leftover ? [key] : []))),
       more: this.more,
