@@ -12,6 +12,7 @@ import {
 import { readAgentConfig, type AgentConfig, type AgentTarget, type AgentBackend } from '../agent-inventory.js';
 import { deviceChatsRoot } from '../device-chats.js';
 import { defaultDeviceConnectionName } from '../device-connection-name.js';
+import { readCliVersion } from '../metadata.js';
 import { ownerLockBlocksStart } from '../owner-lock-probe.js';
 import { DesktopError } from './transport.js';
 
@@ -86,8 +87,10 @@ async function createServer(backend: AgentBackend, config: Config, directory: st
       await inspect(inspectCodexInstallation(command));
       return new CodexServer(new CodexService({ ...base, command }), token);
     case 'claude-code': {
-      const { executable } = await inspect(inspectClaudeInstallation(command));
-      return new ClaudeServer(new ClaudeService({ ...base, executable }), token);
+      // The desktop app's own version, named to Claude Code only.
+      const clientVersion = readCliVersion();
+      const { executable } = await inspect(inspectClaudeInstallation(command, {}, clientVersion));
+      return new ClaudeServer(new ClaudeService({ ...base, executable, clientVersion }), token);
     }
     case 'pi':
       await inspect(inspectPiInstallation(command));
