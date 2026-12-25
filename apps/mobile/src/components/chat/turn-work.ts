@@ -1,8 +1,8 @@
-import { isTranscriptBoundaryNotice } from '../../chat/agentSystemNotice';
 import { isIncomingParticipant } from '../../chat/messageAttribution';
 import { originalRunUserIndex, type RunWorkIdentity } from '../../chat/turnIdentity';
 import {
   isSystemPrompt,
+  isTranscriptBoundaryNotice,
   opensTurn as rowOpensTurn,
   shapeTurn,
   systemEventOf,

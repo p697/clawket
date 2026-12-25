@@ -1,7 +1,7 @@
 import type { RunActivity } from '../../connection/run-activity';
 import { sessionActivityAt, type BackendKind, type SessionDescriptor } from '@clawket/agent-protocol';
 import { compareAgentSummaries, type RosterConnectionGroup } from '../../connection';
-import { formatPreviewLine } from '../../utils/chat-message';
+import { formatPreviewLine } from '@clawket/inbox';
 import { rosterAgentNumbers } from '../../chat/rosterLabels';
 
 export type RosterDisplayRow = Readonly<{
