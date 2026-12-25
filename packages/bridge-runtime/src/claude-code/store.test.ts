@@ -75,6 +75,9 @@ describe('Claude durable metadata ownership', () => {
     store.records.push({ key: randomUUID(), cwd: dir, title: '', createdAt: 1, model: 'opus', effort: 'low', next: { model: 'haiku', effort: null }, fingerprints: {} });
     store.save(); store.close(); const [record] = open().records;
     expect(record).toMatchObject({ effort: 'low', next: { model: 'haiku', effort: null } });
+    // Null is a choice of its own, not the same as none.
+    const other = new ClaudeStore(join(dir, 'other'), { project: dir, device: false }); other.records = [{ ...record, effort: null }]; other.save(); other.close();
+    const reread = new ClaudeStore(join(dir, 'other'), { project: dir, device: false }); cleanups.push(() => reread.close()); expect(reread.records[0].effort).toBeNull();
     const wrong = [{ effort: '' }, { effort: 'Very high' }, { effort: 5 }, { next: [] }, { next: 'low' }, { next: { effort: 5 } }, { next: { model: 5 } }];
     const later = new ClaudeStore(join(dir, 'later'), { project: dir, device: false }); cleanups.push(() => later.close());
     for (const fields of wrong) { later.records = [{ ...record, ...fields } as any]; expect(() => later.save(), JSON.stringify(fields)).toThrow('Invalid Claude index'); }

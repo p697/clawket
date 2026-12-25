@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ClaudeSession, macProtectedFolder } from './session.js';
 
-function fixture(cwd = '/qa-project', effort?: string) {
+function fixture(cwd = '/qa-project', effort?: string | null) {
   let input!: AsyncIterator<SDKUserMessage>;
   let next: ((value: IteratorResult<SDKMessage>) => void) | undefined;
   let closed = false;
@@ -69,7 +69,14 @@ describe('Claude owned streaming session', () => {
     const chosen = fixture(undefined, 'max'); await chosen.session.start(); expect(chosen.factory.mock.calls[0][0].options).toMatchObject({ effort: 'max' }); await chosen.session.close();
   });
 
-  it('takes a choice between turns only, and tells a refusal from a process that cannot say what it uses', async () => {
+  it('is told the default level of the model before its first message, and does not start when it ends over that', async () => {
+    const chosen = fixture(undefined, null), applyFlagSettings = vi.fn().mockResolvedValue(undefined); Object.assign(chosen.iterator, { applyFlagSettings });
+    await chosen.session.start(); expect(chosen.factory.mock.calls[0][0].options).not.toHaveProperty('effort'); expect(applyFlagSettings.mock.calls).toEqual([[{ effortLevel: null }]]); await chosen.session.close();
+    const lost = fixture(undefined, null); Object.assign(lost.iterator, { applyFlagSettings: async () => { lost.iterator.close(); throw new Error('Query closed before response received'); } });
+    await expect(lost.session.start()).rejects.toThrow('closed during initialization');
+  });
+
+  it('takes a choice between turns only, and tells an error answer from a process that has ended', async () => {
     const { session, iterator, push } = fixture();
     iterator.supportedModels.mockResolvedValue([{ value: 'native-model', displayName: 'Native model', description: '', supportsEffort: true, supportedEffortLevels: ['low', 'high'] }]);
     const applyFlagSettings = vi.fn().mockResolvedValue(undefined), getSettings = vi.fn().mockResolvedValue({ applied: { model: 'native-model', effort: 'high' } });
@@ -79,20 +86,22 @@ describe('Claude owned streaming session', () => {
     await expect(session.choose({ effort: 'max' })).rejects.toMatchObject({ name: 'ClaudeChoiceRefused', what: 'level' });
     expect(applyFlagSettings).not.toHaveBeenCalled();
     // Still at the old level after the change: put back, and refused.
-    await expect(session.choose({ effort: 'low' })).rejects.toMatchObject({ name: 'ClaudeChoiceRefused', what: 'level' });
+    await expect(session.choose({ effort: 'low' })).rejects.toMatchObject({ name: 'ClaudeChoiceRefused', what: 'level', restored: true });
     expect(applyFlagSettings.mock.calls).toEqual([[{ effortLevel: 'low' }], [{ effortLevel: 'high' }]]);
-    applyFlagSettings.mockRejectedValue(new Error('gone'));
+    applyFlagSettings.mockRejectedValue(new Error('no'));
+    await expect(session.choose({ effort: 'low' })).rejects.toMatchObject({ name: 'ClaudeChoiceRefused', what: 'level', restored: false });
+    applyFlagSettings.mockImplementation(async () => { iterator.close(); throw new Error('Query closed before response received'); });
     await expect(session.choose({ effort: 'low' })).rejects.toMatchObject({ name: 'ClaudeFault', message: 'Claude Code did not confirm the model or thinking level' });
     await session.close();
   });
 
   it('does not wait longer than ten seconds for a process that never answers a choice', async () => {
     const { session, iterator } = fixture(); await session.start();
-    Object.assign(iterator, { applyFlagSettings: vi.fn(), getSettings: () => new Promise(() => {}) });
+    iterator.setModel.mockReturnValue(new Promise(() => {}));
     vi.useFakeTimers();
     try {
-      const refused = expect(session.choose({ model: 'native-model' })).rejects.toThrow('did not confirm');
-      await vi.advanceTimersByTimeAsync(10_000); await refused; expect(iterator.setModel).not.toHaveBeenCalled();
+      const unanswered = expect(session.choose({ model: 'native-model' })).rejects.toMatchObject({ name: 'ClaudeFault', message: 'Claude Code did not confirm the model or thinking level' });
+      await vi.advanceTimersByTimeAsync(10_000); await unanswered; expect(iterator.setModel).toHaveBeenCalledTimes(1);
     } finally { vi.useRealTimers(); }
     await session.close();
   });

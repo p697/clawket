@@ -31,8 +31,8 @@ type SessionOptions = {
   resume?: string;
   sessionId?: string;
   model?: string;
-  /** Thinking level; absent leaves it to Claude Code. */
-  effort?: string;
+  /** Thinking level; absent leaves it to Claude Code, null is the model's own default. */
+  effort?: string | null;
   /** QA can disable settings; product callers retain native user/project/local settings. */
   settingSources?: Options['settingSources'];
   tools?: Options['tools'];
@@ -94,6 +94,8 @@ export class ClaudeSession extends EventEmitter {
   private nativeId?: string;
   private model?: string;
   private modelRevision = 0;
+  /** This process was told a thinking level. It cannot be told to follow the user's settings again. */
+  private levelTold = false;
 
   constructor(private readonly options: SessionOptions, private readonly sdkQuery: typeof query = query) {
     super();
@@ -136,8 +138,11 @@ export class ClaudeSession extends EventEmitter {
     } });
     this.reader = this.read(this.runner);
     const deadline = setTimeout(() => this.controller.abort(), 30_000);
-    try { await this.runner.initializationResult(); }
-    catch {
+    try {
+      await this.runner.initializationResult();
+      // There is no option for this, and without it the process follows the user's settings. One that refuses still works.
+      if (this.options.effort === null) await this.tellLevel(null).catch(() => this.hasEnded());
+    } catch {
       await this.close();
       throw new ClaudeFault(macProtectedFolder(this.options.cwd)
         ? 'Claude Code did not start in this folder. If your Mac is asking whether it may access the folder, allow it on the computer, then send again.'
@@ -335,22 +340,34 @@ export class ClaudeSession extends EventEmitter {
     await this.runner!.setModel(model);
     this.rememberModel(model);
   }
+  private tellLevel(effort: string | null): Promise<void> {
+    this.levelTold = true;
+    return this.runner!.applyFlagSettings({ effortLevel: effort as Parameters<Query['applyFlagSettings']>[0]['effortLevel'] });
+  }
+  /** After a failed call: whether the process has ended rather than said no. The reader learns of an end in the same moment. */
+  private async hasEnded(): Promise<boolean> {
+    await new Promise(resolve => setImmediate(resolve));
+    return this.closed;
+  }
   /**
-   * Applies what the user chose for the next message, or throws `ClaudeChoiceRefused` and goes on as before. After any
-   * other error the caller ends this process: nobody can tell what it would use.
+   * Applies what the user chose for the next message and returns what this process was given. `ClaudeChoiceRefused`: it
+   * said no. Any other error: it has ended or did not answer, and nobody can tell what it would use.
    */
-  async choose(choice: ClaudeChoice): Promise<void> {
-    if (this.run) throw new ClaudeFault('Wait for Claude to finish before changing models');
+  async choose(choice: ClaudeChoice): Promise<ClaudeChoice> {
     const models = await this.models();
+    if (this.run) throw new ClaudeFault('Wait for Claude to finish before changing models');
+    // After a refused level this process holds one that nobody chose. A new model must not take it over.
+    if (choice.model !== undefined && choice.effort === undefined && this.levelTold) choice = { ...choice, effort: null };
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([applyChoice(this.runner!, models, choice, this.model),
+      await Promise.race([applyChoice(this.runner!, effort => this.tellLevel(effort), models, choice, this.model),
         new Promise<never>((_, reject) => { deadline = setTimeout(() => reject(new Error('No answer')), 10_000); })]);
     } catch (error) {
-      if (error instanceof ClaudeChoiceRefused) throw error;
+      if (error instanceof ClaudeChoiceRefused && !await this.hasEnded()) throw error;
       throw new ClaudeFault('Claude Code did not confirm the model or thinking level');
     } finally { clearTimeout(deadline); }
     if (choice.model !== undefined) this.rememberModel(choice.model);
+    return choice;
   }
   async close(): Promise<void> {
     this.closed = true;

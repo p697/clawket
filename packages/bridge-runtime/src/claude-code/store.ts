@@ -15,8 +15,8 @@ export type ClaudeRecord = {
   createdAt: number;
   lastActivityAt?: number;
   model?: string;
-  /** Thinking level the user chose; absent leaves it to Claude Code. */
-  effort?: string;
+  /** Thinking level the user chose, null for the model's own default; absent leaves it to Claude Code. */
+  effort?: string | null;
   /** Chosen since the last message. The next one takes it along, and it becomes `model` and `effort` once Claude Code took it. */
   next?: ClaudeChoice;
   /** Observed native model is display metadata, never a launch override. Legacy model pins remain intact. */
@@ -35,10 +35,11 @@ function validateHidden(hidden: unknown): asserts hidden is string[] {
 }
 
 function validModel(model: unknown): boolean { return typeof model === 'string' && model.length <= 300; }
+function validEffort(effort: unknown): boolean { return effort === null || isClaudeEffort(effort); }
 function validNext(next: unknown): boolean {
   if (!next || typeof next !== 'object' || Array.isArray(next)) return false;
   const { model, effort } = next as ClaudeChoice;
-  return (model === undefined || validModel(model)) && (effort === undefined || effort === null || isClaudeEffort(effort));
+  return (model === undefined || validModel(model)) && (effort === undefined || validEffort(effort));
 }
 
 function validate(records: unknown, maxRecords: number): asserts records is ClaudeRecord[] {
@@ -53,7 +54,7 @@ function validate(records: unknown, maxRecords: number): asserts records is Clau
       || !Number.isFinite(row.createdAt) || row.createdAt < 0
       || row.lastActivityAt !== undefined && (!Number.isFinite(row.lastActivityAt) || row.lastActivityAt < 0)
       || row.model !== undefined && !validModel(row.model)
-      || row.effort !== undefined && !isClaudeEffort(row.effort)
+      || row.effort !== undefined && !validEffort(row.effort)
       || row.next !== undefined && !validNext(row.next)
       || row.observedModel !== undefined && claudeModelId(row.observedModel) !== row.observedModel
       || row.materialized !== undefined && typeof row.materialized !== 'boolean'

@@ -3,13 +3,17 @@ import { ClaudeFault } from './errors.js';
 import { claudeModelId, claudeModelValue } from './models.js';
 import type { FolderModels } from './model-catalog.js';
 
-/** What the user chose for one conversation. An absent `effort` leaves the level alone, `null` is the model's own default. */
+/**
+ * What the user chose for one conversation. An absent `effort` leaves the level alone. `null` is the model's own default,
+ * which is not the same as no choice: without one Claude Code follows the user's settings.
+ */
 export type ClaudeChoice = { model?: string; effort?: string | null };
-type Chosen = { model?: string; effort?: string; next?: ClaudeChoice };
+type Chosen = ClaudeChoice & { next?: ClaudeChoice };
 
 /** Claude Code does not offer the choice, or its process did not take it. No message was sent and the earlier choice still holds. */
 export class ClaudeChoiceRefused extends ClaudeFault {
-  constructor(readonly what: 'model' | 'level') {
+  /** `restored`: the process that was asked uses what it used before. */
+  constructor(readonly what: 'model' | 'level', readonly restored = true) {
     super(what === 'model' ? 'Unsupported Claude model' : 'Unsupported Claude thinking level');
     this.name = 'ClaudeChoiceRefused';
   }
@@ -47,45 +51,52 @@ export function assertOffered(models: NativeModel[], choice: ClaudeChoice, curre
 
 /**
  * What the next message has to change, given what the conversation already uses. Undefined when that is nothing. A new
- * model without a level starts with its own default, because the level was chosen for another one.
+ * model without a level starts with its own default, because the level was chosen for another one; where none was ever
+ * chosen, Claude Code goes on deciding. A new model takes even the same level along: it may allow less than the old one.
  */
 export function nextChoice(record: Chosen, asked: { model?: string; level?: string | null }): ClaudeChoice | undefined {
   if (asked.model !== undefined && claudeModelId(asked.model) !== asked.model) throw new ClaudeChoiceRefused('model');
   if (asked.level !== undefined && asked.level !== null && !isClaudeEffort(asked.level)) throw new ClaudeChoiceRefused('level');
-  const had = { model: record.next?.model ?? record.model, effort: record.next?.effort === undefined ? record.effort ?? null : record.next.effort };
-  const model = asked.model ?? had.model;
-  const effort = asked.level !== undefined ? asked.level : model === had.model ? had.effort : null;
-  const next: ClaudeChoice = { ...(model !== record.model ? { model } : {}), ...(effort !== (record.effort ?? null) ? { effort } : {}) };
+  const had = { model: record.next?.model ?? record.model, effort: record.next?.effort === undefined ? record.effort : record.next.effort };
+  const model = asked.model ?? had.model, moved = model !== record.model;
+  const effort = asked.level !== undefined ? asked.level : model === had.model ? had.effort : record.effort === undefined ? undefined : null;
+  const next: ClaudeChoice = { ...(moved ? { model } : {}), ...(effort !== undefined && (moved || effort !== record.effort) ? { effort } : {}) };
   return Object.keys(next).length ? next : undefined;
 }
 
 /**
- * What the next request of this process would use. The answer also holds the user's whole configuration, which can
+ * The level the next request of this process would use. The answer also holds the user's whole configuration, which can
  * contain keys: nothing else of it is looked at or kept. The SDK has the call without declaring it.
  */
-async function applied(runner: Query): Promise<{ model?: string; effort: string | null }> {
-  const answer = await (runner as Query & { getSettings(): Promise<{ applied?: { model?: unknown; effort?: unknown } } | undefined> }).getSettings();
-  const model = claudeModelId(answer?.applied?.model), effort = answer?.applied?.effort;
-  return { ...(model ? { model } : {}), effort: isClaudeEffort(effort) ? effort : null };
+async function levelInUse(runner: Query): Promise<string | null> {
+  const answer = await (runner as Query & { getSettings(): Promise<{ applied?: { effort?: unknown } } | undefined> }).getSettings();
+  const effort = answer?.applied?.effort;
+  return isClaudeEffort(effort) ? effort : null;
 }
 
 /**
- * Applies a choice inside a running process, or leaves that process as it was and throws `ClaudeChoiceRefused`. Claude
- * Code does not refuse a level it will not use, such as one above a limit of the user or the organization: it quietly
- * takes a lower one, so the level is read back. Any other error means that the process did not answer.
+ * Applies a choice inside a running process, or puts that process back and throws `ClaudeChoiceRefused`. Claude Code does
+ * not refuse a level it will not use, such as one above a limit of the user or the organization: it quietly takes a lower
+ * one, so the level is read back. An error counts as a no; the caller knows whether the process has ended instead.
+ * `tell` gives it a level, `current` is the model it uses.
  */
-export async function applyChoice(runner: Query, models: NativeModel[], choice: ClaudeChoice, current?: string): Promise<void> {
+export async function applyChoice(runner: Query, tell: (effort: string | null) => Promise<void>, models: NativeModel[], choice: ClaudeChoice, current?: string): Promise<void> {
   assertOffered(models, choice, current);
-  const level = (effort: string | null) => runner.applyFlagSettings({ effortLevel: effort as Parameters<Query['applyFlagSettings']>[0]['effortLevel'] });
-  const before = await applied(runner);
-  let what: ClaudeChoiceRefused['what'] = 'model';
+  let what: ClaudeChoiceRefused['what'] = 'level', before: string | null | undefined;
   try {
+    if (choice.effort) before = await levelInUse(runner);
+  } catch { throw new ClaudeChoiceRefused(what); }
+  try {
+    what = 'model';
     if (choice.model !== undefined) await runner.setModel(choice.model);
     what = 'level';
-    if (choice.effort !== undefined) await level(choice.effort);
-    if (!choice.effort || (await applied(runner)).effort === choice.effort) return;
-  } catch { /* It said no. Or it has ended, and then going back fails as well. */ }
-  if (choice.model !== undefined) await runner.setModel(before.model);
-  if (choice.effort !== undefined) await level(before.effort);
-  throw new ClaudeChoiceRefused(what);
+    if (choice.effort !== undefined) await tell(choice.effort);
+    if (!choice.effort || await levelInUse(runner) === choice.effort) return;
+  } catch { /* It said no. */ }
+  let restored = choice.model === undefined || current !== undefined;
+  try {
+    if (choice.model !== undefined && current !== undefined) await runner.setModel(current);
+    if (what === 'level' && before !== undefined) await tell(before);
+  } catch { restored = false; }
+  throw new ClaudeChoiceRefused(what, restored);
 }

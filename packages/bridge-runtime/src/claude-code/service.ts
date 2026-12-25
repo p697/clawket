@@ -21,7 +21,7 @@ import { ClaudeSession, claudePromptContent } from './session.js';
 import { ClaudeStore, MAX_RECORDS, type ClaudeRecord } from './store.js';
 import { claudeModels, claudeModelValue } from './models.js';
 import { ClaudeModelCatalog, type FolderModels } from './model-catalog.js';
-import { assertOffered, ClaudeChoiceRefused, modelChoices, nextChoice, type ClaudeModelChoices } from './model-choice.js';
+import { assertOffered, ClaudeChoiceRefused, modelChoices, nextChoice, type ClaudeChoice, type ClaudeModelChoices } from './model-choice.js';
 import { claudeTranscriptStamp } from './preview-tail.js';
 import { isFresh } from './freshness.js';
 import { claudeSignedOutNotice } from './history.js';
@@ -60,6 +60,9 @@ const transcriptStamp = (info: { lastModified: number; fileSize?: number }) => `
 function string(value: unknown, label: string, max = 300): string {
   if (typeof value !== 'string' || !value.trim() || value.length > max) throw new ClaudeFault(`Invalid ${label}`);
   return value;
+}
+function assertNotWorking(session: ClaudeSession): void {
+  if (session.activeRun) throw new ClaudeFault('Claude is still working on this conversation');
 }
 
 /** Authenticated transport callers use this allowlist; client paths never choose native files. */
@@ -613,8 +616,9 @@ export class ClaudeService extends EventEmitter {
     const session = await this.session(record);
     try {
       if (this.stopped) throw new ClaudeFault('Claude Bridge is stopped');
-      if (record.next) await this.applyNext(record, session);
-      if (session.activeRun) throw new ClaudeFault('Claude is still working on this conversation');
+      // A waiting choice must not touch a process that works. Applying one takes a while, and the turn can go on meanwhile.
+      assertNotWorking(session);
+      if (record.next) { await this.applyNext(record, session); assertNotWorking(session); }
       const runId = randomUUID();
       const previous = { activity: record.lastActivityAt, materialized: record.materialized, title: record.title };
       record.fingerprints[key] = { hash: fingerprint, runId, clientKey: idempotencyKey };
@@ -636,18 +640,21 @@ export class ClaudeService extends EventEmitter {
 
   /** The user's choice goes along with this message, before it is recorded: one that Claude Code refuses holds nothing back but itself. */
   private async applyNext(record: ClaudeRecord, session: ClaudeSession): Promise<void> {
-    const { model = record.model, effort = record.effort } = record.next!;
-    let refused: ClaudeChoiceRefused | undefined;
-    try { await session.choose(record.next!); }
+    let applied: ClaudeChoice = {}, refused: ClaudeChoiceRefused | undefined;
+    try { applied = await session.choose(record.next!); }
     catch (error) {
-      // The next message starts another process, with the choice.
-      if (!(error instanceof ClaudeChoiceRefused)) { await this.releaseSession(record.key, session); throw error; }
+      // The turn went on meanwhile. It keeps its process, and the next message brings the choice again.
+      assertNotWorking(session);
+      // Nobody can tell what this process uses now. The next message starts another one.
+      if (!(error instanceof ClaudeChoiceRefused) || !error.restored) await this.releaseSession(record.key, session);
+      if (!(error instanceof ClaudeChoiceRefused)) throw error;
       refused = error;
       // The list that offered it is out of date.
       if (error.what === 'model') this.folderModels.forget(record.cwd);
     }
     delete record.next;
-    if (!refused) { record.model = model; record.effort = effort ?? undefined; }
+    if (applied.model !== undefined) record.model = applied.model;
+    if (applied.effort !== undefined) record.effort = applied.effort;
     this.store.save();
     if (refused) throw refused;
   }
@@ -729,8 +736,8 @@ export class ClaudeService extends EventEmitter {
   }
   /**
    * Keeps the model and thinking level for the conversation's next message and starts nothing. `level: null` is the
-   * model's own default. That message takes the choice along; if Claude Code does not accept it there, `chat.send`
-   * throws `ClaudeChoiceRefused`, nothing is sent and the earlier choice counts again.
+   * model's own default, whatever level the user's settings hold. That message takes the choice along; if Claude Code
+   * does not accept it there, `chat.send` throws `ClaudeChoiceRefused`, nothing is sent and the earlier choice counts again.
    */
   prepareModel(key: string, choice: { model?: string; level?: string | null }): Promise<void> {
     return this.updateAdmission.request(() => this.serial(async () => {
