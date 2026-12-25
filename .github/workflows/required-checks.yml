@@ -159,13 +159,41 @@ jobs:
       - run: npm run --workspace @clawket/bridge-core build
       - run: npm run test:compat
 
+  # The page of the 4.0 clients in a real browser. See "The client job" in docs/ci.md.
+  client:
+    name: Client page in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The package downloads its program only when asked to.
+      - run: npx install-electron
+      # Without them Arabic, Thai and Chinese are drawn as empty boxes.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends fonts-noto-core fonts-noto-cjk
+        continue-on-error: true
+      - run: npm run --workspace @clawket/ui build
+      - run: xvfb-run --auto-servernum npm run ui:test:browser -- --shots="$RUNNER_TEMP/client-screens"
+      # Every scene is scripted, so no picture can hold anything of a person.
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: client-screens
+          path: ${{ runner.temp }}/client-screens
+          if-no-files-found: ignore
+          retention-days: 7
+
   required:
     name: Typecheck, tests, design system, and docs
-    needs: [typecheck, mobile-tests, tests, compat]
+    needs: [typecheck, mobile-tests, tests, compat, client]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require every part of check:required and the v1 replay to pass
+      - name: Require every part of check:required, the v1 replay and the client page to pass
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
@@ -173,8 +201,8 @@ jobs:
             const jobs = Object.entries(JSON.parse(process.env.NEEDS));
             for (const [name, job] of jobs) console.log(`${name}: ${job.result}`);
             const failed = jobs.filter(([, job]) => job.result !== "success").map(([name]) => name);
-            if (jobs.length !== 4 || failed.length) {
-              console.error(`gate failed: expected 4 successful jobs, failed: ${failed.join(", ") || "none"}`);
+            if (jobs.length !== 5 || failed.length) {
+              console.error(`gate failed: expected 5 successful jobs, failed: ${failed.join(", ") || "none"}`);
               process.exit(1);
             }
             console.log(`gate passed; verified ${jobs.length} jobs`);

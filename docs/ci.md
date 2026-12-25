@@ -2,7 +2,7 @@
 
 `.github/workflows/required-checks.yml` runs on pull requests and pushes to `main`. New PR pushes cancel obsolete runs; every main push completes. Keep all four protected check names: the aggregate gate, Windows Bridge/Relay compatibility, macOS Bridge/Relay compatibility, and the Git-history secret scan.
 
-The aggregate gate requires typecheck, three in-band Mobile test shards, the remaining self-contained tests/static checks, and v1 replay. Dependency advisory review runs independently below. The desktop selector fails closed and runs both platforms for desktop-affecting PRs and every main push. A shared OS matrix uses `fail-fast: false` so a Windows failure cannot hide the macOS result. `packages/ui/` is the one workspace package the selector leaves out: it holds the client page, and every wording or style change would otherwise run both systems. Mobile/docs-only decisions still expand both protected OS labels on lightweight Ubuntu runners and skip the desktop steps. Do not skip the matrix job itself: GitHub otherwise emits an unresolved `${{ matrix.os }}` check name, leaving both protected checks missing even when all actual tests are green. Failed selectors or missing matrix output fall back to the full Windows/macOS suites. Malformed decisions run both platforms; malformed serialized JSON blocks the workflow rather than silently skipping verification. Typechecks, tests, coverage thresholds, v1 replay and secret scanning remain required.
+The aggregate gate requires typecheck, three in-band Mobile test shards, the remaining self-contained tests/static checks, v1 replay and [the client job](#the-client-job): five jobs. Dependency advisory review runs independently below. The desktop selector fails closed and runs both platforms for desktop-affecting PRs and every main push. A shared OS matrix uses `fail-fast: false` so a Windows failure cannot hide the macOS result. `packages/ui/` is the one workspace package the selector leaves out: it holds the client page, and every wording or style change would otherwise run both systems. Mobile/docs-only decisions still expand both protected OS labels on lightweight Ubuntu runners and skip the desktop steps. Do not skip the matrix job itself: GitHub otherwise emits an unresolved `${{ matrix.os }}` check name, leaving both protected checks missing even when all actual tests are green. Failed selectors or missing matrix output fall back to the full Windows/macOS suites. Malformed decisions run both platforms; malformed serialized JSON blocks the workflow rather than silently skipping verification. Typechecks, tests, coverage thresholds, v1 replay and secret scanning remain required.
 
 Desktop and Web share the existing typecheck and remaining-tests jobs. The latter runs the Desktop Vitest suite and builds the renderer, main process and embedded host without starting Electron or contacting an Agent.
 
@@ -25,7 +25,6 @@ For every package:
 | Workspace | Also in the pull request that creates it |
 |---|---|
 | `packages/engine` | Its typecheck goes after `bridge:typecheck`, which builds Bridge Core and Runtime. The `desktop` matrix job gains steps for the engine and link tests. Once the CLI ships the engine, the same job packs the CLI and starts it on Windows and macOS; a separate job would not be required for merging. |
-| `packages/ui` | The `client` job below. Its safety and CSS direction checks join `check:static`. The [wording check](../apps/mobile/docs/localization.md#the-40-clients) already reads its catalogs, and from the first `package.json` on it also requires source files. |
 
 Still to do for `apps/link-worker`, which exists: add the folder to `DESKTOP_PREFIXES` in `scripts/ci/desktop-changes.mjs` once the replay starts this Worker.
 
@@ -40,16 +39,16 @@ Still to do for `apps/link-worker`, which exists: add the folder to `DESKTOP_PRE
 
 ### The client job
 
-The pull request that creates `packages/ui` adds the `client` job on Ubuntu, with `timeout-minutes: 15`:
+The `client` job runs on Ubuntu with `timeout-minutes: 15`:
 
 1. Build `packages/ui`.
-2. Build the phone bundle and run its check.
-3. Run the browser checks under `xvfb` in the Electron that `apps/desktop` already installs.
-4. Pack the CLI and start its engine on Node 20.3.0 and 22.
+2. Run its browser checks under `xvfb` in the Electron that `apps/desktop` already installs. The `electron` package fetches its program only on request, so the job runs `install-electron` first. Noto fonts for the languages checked are installed when the mirror answers; without them the checks still measure, but the pictures show boxes.
 
-Steps 2 and 4 follow with the pull requests that create the phone bundle and the packaged engine. On failure, upload screenshots of the bundled scripted scenes only.
+A failed run keeps its pictures for a week as `client-screens`. They show the scripted scenes of `packages/ui/tests/scripted` and nothing else, so no other picture may be added to that folder. Locally: `npm run ui:test:browser -- --shots=<folder>`, under the `heavy` lease.
 
-The aggregate gate then requires five jobs. Its `needs` list, the count in its script and the printed scope change together, with a test that four and six results both fail. The four protected check names stay.
+The pull requests that create them add two steps: build the phone bundle and run its check; pack the CLI and start its engine on Node 20.3.0 and 22.
+
+The aggregate gate requires five jobs. Its `needs` list and the count in its script change together; `scripts/ci/required-gate.test.mjs` runs that script and fails when four or six results pass. The four protected check names stay.
 
 ## Independent dependency security review
 
