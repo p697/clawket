@@ -74,6 +74,7 @@ Read the matching file before changing an area. Workspaces keep their own under 
 | `packages/bridge-core` | Bridge shared helpers |
 | `packages/bridge-runtime` | Bridge runtime |
 | `packages/relay-shared` | Relay shared protocol/types |
+| `packages/link` | 4.0: encrypted channel, invitation, sealing, 3.x fingerprint and limits; `@noble/*` only |
 
 ## External Source Boundary
 

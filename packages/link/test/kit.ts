@@ -63,7 +63,7 @@ export async function streams({ recognised = true, confirmed = true } = {}) {
   computer.stream = open(computer, 'computer', greeting);
   if (confirmed) {
     device.stream.send({ t: 'open' });
-    expect(computer.stream.confirm(device.frames.shift()!)).toBe(true);
+    expect(computer.stream.confirm(device.frames.shift()!)).toBe('yes');
     if (recognised) computer.stream.recognise();
     await settle();
     expect(computer.messages.shift()?.head).toEqual({ t: 'open' });

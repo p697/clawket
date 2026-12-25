@@ -73,6 +73,28 @@ test('events keep their order although a later one is shorter or not packed', as
   expect(Buffer.compare(device.messages[1]!.body, plain)).toBe(0);
 });
 
+test('only what needs more than one frame is passed, so an event can arrive before an older answer', async () => {
+  const { device, computer } = await streams();
+  vi.useFakeTimers();
+  // The socket is full after the first frame of the answer, and the event is sent then.
+  computer.pipe.waiting = () => (computer.frames.length === 1 ? 1e9 : 0);
+  computer.stream.send({ a: 1, ok: 1 }, zeros(200_000));
+  expect(computer.frames).toHaveLength(1);
+  computer.stream.send({ t: 'live' });
+  computer.pipe.waiting = () => 0;
+  // What fits in one frame keeps its order, whatever it is.
+  device.held = 1e9;
+  for (const head of [{ t: 'front' }, { t: 'view' }, { q: 1, c: 'conv' }, { t: 'ping' }]) device.stream.send(head);
+  device.held = 0;
+  vi.advanceTimersByTime(20);
+  vi.useRealTimers();
+  for (const one of computer.frames) device.stream.take(one);
+  for (const one of device.frames) computer.stream.take(one);
+  await settle();
+  expect(names(device)).toEqual(['live', 1]);
+  expect(names(computer)).toEqual(['front', 'view', 1, 'ping']);
+});
+
 test('a changed, repeated, skipped or reflected frame ends the stream for good', async () => {
   const attacks: Record<string, (own: Uint8Array[], other: Uint8Array[]) => Uint8Array[]> = {
     changed: ([one]) => { const other = one!.slice(); other[20]! ^= 1; return [other]; },
@@ -110,11 +132,11 @@ test('a computer says nothing and trusts nothing before the first frame opens', 
   const other = await streams({ confirmed: false });
   other.device.stream.send({ t: 'open' });
   // Frames of the channel in use are offered to a new handshake first, and leave no trace there.
-  for (let turn = 0; turn < 200; turn += 1) expect(computer.stream.confirm(other.device.frames[0]!)).toBe(false);
+  for (let turn = 0; turn < 200; turn += 1) expect(computer.stream.confirm(other.device.frames[0]!)).toBe('no');
   expect(computer.stream.ended).toBe(false);
   device.stream.send({ t: 'open' });
-  expect(computer.stream.confirm(device.frames[0]!)).toBe(true);
-  expect(computer.stream.confirm(device.frames[0]!)).toBe(false);
+  expect(computer.stream.confirm(device.frames[0]!)).toBe('yes');
+  expect(computer.stream.confirm(device.frames[0]!)).toBe('no');
   await settle();
   expect(names(computer)).toEqual(['open']);
   expect(computer.stream.send({ t: 'hello' }).written).toBe(true);
@@ -122,6 +144,22 @@ test('a computer says nothing and trusts nothing before the first frame opens', 
   // Without a channel to fall back on, a first frame that does not open is the end.
   other.computer.stream.take(frame(keys.device.tx, 1, 9, zeros(0)));
   expect(other.computer.ends).toEqual(['bad_frame']);
+});
+
+test('a first frame that opens and breaks a rule does not pass for a channel to change to', async () => {
+  const first: Record<string, [last: number, piece: Uint8Array, why: string]> = {
+    'over the limit of an unrecognised device': [1, packMessage({ t: 'open' }, zeros(STRANGER.bytes)), 'limited'],
+    'malformed frame': [2, zeros(1), 'bad_frame'],
+    'unreadable message': [1, zeros(3), 'bad_message'],
+  };
+  for (const [name, [last, piece, why]] of Object.entries(first)) {
+    const { computer, keys } = await streams({ confirmed: false });
+    expect(computer.stream.confirm(frame(keys.device.tx, last, 1, piece)), name).toBe('ended');
+    expect(computer.ends, name).toEqual([why]);
+    await settle();
+    expect(computer.messages, name).toEqual([]);
+  }
+  console.info(`verified ${Object.keys(first).length} first frames`);
 });
 
 test('an unrecognised device gets 4 KB in all, however it is cut', async () => {
@@ -165,13 +203,15 @@ test('the 17th unfinished message is refused, and a sender never begins it', asy
   honest.device.held = 1e9;
   vi.useFakeTimers();
   for (let q = 0; q < 40; q += 1) honest.device.stream.send({ q, c: 'bytes' }, zeros(3 * PIECE_BYTES));
+  honest.device.stream.send({ t: 'small' });
   honest.device.held = 0;
   vi.advanceTimersByTime(20);
   vi.useRealTimers();
   for (const one of honest.device.frames) honest.computer.stream.take(one);
   await settle();
   expect(honest.computer.ends).toEqual([]);
-  expect(honest.computer.messages).toHaveLength(40);
+  expect(honest.computer.messages).toHaveLength(41);
+  expect(names(honest.computer)[0]).toBe('small');
 });
 
 test('pieces that cost nothing or are too large are refused', async () => {
@@ -187,18 +227,20 @@ test('pieces that cost nothing or are too large are refused', async () => {
 
 test('one message and all unfinished ones together have a size limit', async () => {
   const piece = zeros(PIECE_BYTES);
-  const one = await streams();
-  let sent = 0;
-  while (one.computer.ends.length === 0) {
-    one.computer.stream.take(frame(one.keys.device.tx, 0, 1, piece));
-    sent += PIECE_BYTES;
-    expect(sent).toBeLessThanOrEqual(TO_ENGINE_BYTES + PIECE_BYTES);
+  for (const [side, from, limit] of [['computer', 'device', TO_ENGINE_BYTES], ['device', 'computer', TO_DEVICE_BYTES]] as const) {
+    const one = await streams();
+    let sent = 0;
+    while (one[side].ends.length === 0) {
+      one[side].stream.take(frame(one.keys[from].tx, 0, 1, piece));
+      sent += PIECE_BYTES;
+      expect(sent).toBeLessThanOrEqual(limit + PIECE_BYTES);
+    }
+    expect(one[side].ends, side).toEqual(['too_large']);
+    expect(sent, side).toBeGreaterThan(limit);
   }
-  expect(one.computer.ends).toEqual(['too_large']);
-  expect(sent).toBeGreaterThan(TO_ENGINE_BYTES);
 
   const all = await streams();
-  sent = 0;
+  let sent = 0;
   for (let id = 0; all.computer.ends.length === 0; id = (id + 1) % PARTIAL_MESSAGES) {
     all.computer.stream.take(frame(all.keys.device.tx, 0, id, piece));
     sent += PIECE_BYTES;
@@ -215,6 +257,46 @@ test('one message and all unfinished ones together have a size limit', async () 
     for (const one of whole.device.frames.splice(0)) whole.computer.stream.take(one);
   }
   expect(whole.computer.ends).toEqual(['limited']);
+}, 60_000);
+
+test('a line carries any amount over time, and a message holds no more memory than it needs', async () => {
+  const { device, computer } = await streams();
+  const size = 10_000_000;
+  let carried = 0;
+  while (carried < PARTIAL_BYTES + 2 * size) {
+    expect(device.stream.send({ q: carried, c: 'send' }, zeros(size)).written).toBe(true);
+    for (const one of device.frames.splice(0)) computer.stream.take(one);
+    await settle();
+    const { body } = computer.messages.pop()!;
+    expect(body).toHaveLength(size);
+    expect(body.buffer.byteLength).toBeLessThan(size + 100);
+    carried += size;
+  }
+  expect([...device.ends, ...computer.ends]).toEqual([]);
+  console.info(`verified ${carried / 1e6} MB over one line`);
+}, 60_000);
+
+test('a sender keeps what is under way within what the other side holds', async () => {
+  const { device, computer } = await streams();
+  const size = 30_000_000;
+  let taken = 0;
+  device.pipe.waiting = () => (device.frames.length < taken ? 0 : 1e9);
+  vi.useFakeTimers();
+  for (const q of [1, 2]) device.stream.send({ q, c: 'send' }, zeros(size));
+  // Half of both is out. The queue has room for a third one, and the other side has not.
+  taken = size / PIECE_BYTES;
+  vi.advanceTimersByTime(20);
+  device.stream.send({ q: 3, c: 'send' }, zeros(size));
+  taken = Infinity;
+  vi.advanceTimersByTime(20);
+  vi.useRealTimers();
+  for (const [index, one] of device.frames.entries()) {
+    computer.stream.take(one);
+    if (index % 100 === 0) await settle();
+  }
+  await settle();
+  expect([...device.ends, ...computer.ends]).toEqual([]);
+  expect(names(computer)).toEqual([1, 2, 3]);
 }, 60_000);
 
 test('a sender refuses what the other side would, and stops buffering for one that takes nothing', async () => {

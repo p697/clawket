@@ -7,7 +7,7 @@ Everything a device and a computer must agree on to talk directly: the handshake
 3. Long-term and derived keys stay in `#private` fields. `KeyPair.secret()` is for the place that stores the key.
 4. Only `src/hello.ts` makes the fresh keys of a handshake, one for each. `noise.ts` takes them as parameters so that the published vectors run through the production path; do not add an option to `hello.ts` for a test.
 5. Each `Cipher` counts one direction and its counter is the nonce. A `Stream` that has met one frame it cannot open, or one broken rule, has ended and is never resumed.
-6. A computer identifies a device by its hello, but the hello may be a replay. Nothing is sent, stored or replaced before `Stream.confirm`.
+6. A computer identifies a device by its hello, but the hello may be a replay. Nothing is sent, stored or replaced before `Stream.confirm` answers `yes`.
 7. `test/vectors` is shared with the Swift and Kotlin code that opens notifications and with the phone's test (`apps/mobile/src/link/vectors.test.ts`). The expected values come from other implementations, never from this package. Changing one breaks installed apps: add a new version instead. Keys in it are plain sequences. Scan with the pinned Gitleaks before committing, because the CI scan reads all history.
 8. A new limit goes into `src/limits.ts`, and the test proves both sides of it.
 

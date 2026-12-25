@@ -46,8 +46,9 @@ interface Outgoing {
 
 /**
  * Messages over one finished handshake. Large ones are cut into pieces that take turns, so a
- * picture never holds up a reply. Events arrive in the order they were sent; an answer may pass
- * any other message. Every violation ends the stream: there is no state to go on from.
+ * picture never holds up a reply. What needs more than one frame can therefore be passed by
+ * anything sent later, also an answer by a newer event. The rest keeps its order, and events
+ * always keep theirs. Every violation ends the stream: there is no state to go on from.
  */
 export class Stream {
   readonly #options: StreamOptions;
@@ -58,7 +59,8 @@ export class Stream {
   #ended = false;
 
   #turns: Outgoing[] = [];
-  #events: Outgoing[] = [];
+  /** The event of which a part is out. The events after it wait, or a short one would pass a long one. */
+  #event?: Outgoing;
   #nextId = 1;
   #queuedBytes = 0;
   #openCount = 0;
@@ -85,18 +87,19 @@ export class Stream {
   }
 
   /**
-   * Computer only. True when `frame` is this stream's first one, which proves that the device is
-   * there now and its hello was no replay. False leaves everything as it was, so a frame can be
-   * offered here first and then to the channel that is still in use.
+   * Computer only. `yes` when `frame` is this stream's first one, which proves that the device is
+   * there now and its hello was no replay. `no` leaves everything as it was, so a frame can be
+   * offered here first and then to the channel that is still in use. `ended` when the frame is
+   * this stream's and broke a rule: `onEnd` has been called, and the channel in use stays.
    */
-  confirm(frame: Uint8Array): boolean {
-    if (this.#ended || this.#confirmed) return false;
+  confirm(frame: Uint8Array): 'yes' | 'no' | 'ended' {
+    if (this.#ended || this.#confirmed) return 'no';
     const plain = this.#open(frame);
-    if (!plain) return false;
+    if (!plain) return 'no';
     this.#confirmed = true;
     this.#count(frame);
     this.#accept(plain);
-    return true;
+    return this.#ended ? 'ended' : 'yes';
   }
 
   /** Computer only, after `confirm`: the key is a stored device, or it has claimed a valid code. */
@@ -109,7 +112,7 @@ export class Stream {
   take(frame: Uint8Array): void {
     if (this.#ended) return;
     if (!this.#confirmed) {
-      if (!this.confirm(frame)) this.#end('bad_frame');
+      if (this.confirm(frame) === 'no') this.#end('bad_frame');
       return;
     }
     this.#count(frame);
@@ -132,9 +135,7 @@ export class Stream {
     }
     this.#nextId = (this.#nextId + 1) >>> 0;
     this.#queuedBytes += data.length;
-    // One event at a time takes turns with the rest, so a short one cannot pass a long one.
-    if (item.event && this.#turns.some((other) => other.event)) this.#events.push(item);
-    else this.#turns.push(item);
+    this.#turns.push(item);
     this.#pump();
     return item;
   }
@@ -144,7 +145,7 @@ export class Stream {
     this.#ended = true;
     clearTimeout(this.#timer);
     this.#turns = [];
-    this.#events = [];
+    this.#event = undefined;
     this.#partials.clear();
   }
 
@@ -156,9 +157,7 @@ export class Stream {
 
   #pump(): void {
     while (!this.#ended && this.#timer === undefined) {
-      // The receiver refuses a 17th partial message and more than 64 MB of them, so no more are begun.
-      const index = this.#turns.findIndex((item) => item.at > 0 || item.data.length <= PIECE_BYTES
-        || (this.#openCount < PARTIAL_MESSAGES && this.#openBytes + item.data.length <= PARTIAL_BYTES));
+      const index = this.#next();
       if (index < 0) return;
       if (this.#options.pipe.waiting() > SOCKET_BYTES) {
         this.#timer = setTimeout(() => {
@@ -169,6 +168,18 @@ export class Stream {
       }
       this.#write(this.#turns.splice(index, 1)[0]!);
     }
+  }
+
+  /** The first message that may send a frame now. What has begun goes to the back, the rest stands in its order. */
+  #next(): number {
+    let event = this.#event;
+    return this.#turns.findIndex((item) => {
+      if (item.event) event ??= item;
+      if (item.event && item !== event) return false;
+      // The receiver refuses a 17th partial message and more than 64 MB of them, so no more are begun.
+      return item.at > 0 || item.data.length <= PIECE_BYTES
+        || (this.#openCount < PARTIAL_MESSAGES && this.#openBytes + item.data.length <= PARTIAL_BYTES);
+    });
   }
 
   #write(item: Outgoing): void {
@@ -189,7 +200,7 @@ export class Stream {
     }
     item.at = end;
     if (!last) this.#turns.push(item);
-    else if (item.event && this.#events.length > 0) this.#turns.push(this.#events.shift()!);
+    if (item.event) this.#event = last ? undefined : item;
     const frame = join([new Uint8Array([FRAME.data]), this.#options.tx.seal(plain)]);
     try {
       this.#options.pipe.send(frame);
@@ -264,23 +275,31 @@ export class Stream {
   }
 }
 
-/** A message on its way in. It grows by doubling, so many tiny pieces cost no more than one large one. */
+/**
+ * A message on its way in. Its pieces fill blocks of one size, so tiny pieces cost no more than
+ * large ones, and what is held is what arrived, not the double of it.
+ */
 class Incoming {
-  #buffer = EMPTY;
+  readonly #blocks: Uint8Array[] = [];
   size = 0;
 
   add(piece: Uint8Array): void {
-    const size = this.size + piece.length;
-    if (size > this.#buffer.length) {
-      const larger = new Uint8Array(Math.max(size, 2 * this.#buffer.length));
-      larger.set(this.bytes());
-      this.#buffer = larger;
+    for (let from = 0; from < piece.length;) {
+      const at = this.size % PIECE_BYTES;
+      if (at === 0) this.#blocks.push(new Uint8Array(PIECE_BYTES));
+      const part = piece.subarray(from, from + PIECE_BYTES - at);
+      this.#blocks[this.#blocks.length - 1]!.set(part, at);
+      this.size += part.length;
+      from += part.length;
     }
-    this.#buffer.set(piece, this.size);
-    this.size = size;
   }
 
   bytes(): Uint8Array {
-    return this.#buffer.subarray(0, this.size);
+    const whole = new Uint8Array(this.size);
+    this.#blocks.forEach((block, index) => {
+      const at = index * PIECE_BYTES;
+      whole.set(block.subarray(0, this.size - at), at);
+    });
+    return whole;
   }
 }
