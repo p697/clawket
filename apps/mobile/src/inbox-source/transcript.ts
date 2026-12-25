@@ -83,6 +83,8 @@ export class Transcript {
   private measured: UiMessage[] = [];
   /** The last words of a run, until the history has them. */
   private last?: UiMessage;
+  /** The newest prompt when that run ended. A newer one opens a turn those words are not part of. */
+  private asked?: UiMessage;
   private epoch = 0;
   /** Older pages taken over. */
   private pages = 0;
@@ -202,6 +204,7 @@ export class Transcript {
   /** A run is over. Its last words and the times of its steps stay until the history tells them. */
   finished(last: UiMessage | undefined, steps: readonly UiMessage[]): void {
     this.last = last;
+    this.asked = toUi(this.fromBackend().filter(({ role }) => role === 'user').slice(-1))[0];
     this.measured = [...this.measured, ...steps].slice(-HISTORY_PAGE_SIZE);
   }
 
@@ -214,7 +217,7 @@ export class Transcript {
   /** Everything told so far is no longer what the conversation is. */
   forget(): void {
     this.epoch += 1;
-    this.page = this.window = this.last = undefined;
+    this.page = this.window = this.last = this.asked = undefined;
     this.saved = this.measured = this.uncertain = [];
     this.savedFrom = undefined;
     this.savedMore = this.whole = false;
@@ -299,7 +302,7 @@ export class Transcript {
       const row = mapAdapterChatMessage(message);
       return row ? [{ message, row }] : [];
     });
-    const merged = preserveOptimisticAssistantMessage([this.last], origins.map(({ row }) => row));
+    const merged = preserveOptimisticAssistantMessage([...(this.asked ? [this.asked] : []), this.last], origins.map(({ row }) => row));
     const changed = new Map(origins.flatMap(({ message, row }, index) => (
       merged[index]!.text === row.text ? [] : [[message, { ...message, text: merged[index]!.text }] as const])));
     const added = merged.slice(origins.length).map(fromUi);

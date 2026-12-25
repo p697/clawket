@@ -19,7 +19,7 @@ The contract for the 4.0 client in [`unified-client.md`](unified-client.md) (pro
 - `packages/link` knows no command, event or phrase. `packages/ui/src/source/link.ts` turns its channel into a `Source`; `packages/ui/src/source/shell.ts` does the same for what the shell carries (`{t: 'source'}`). The ui area owns both, and there is no third.
 - `inbox` and `link` have no DOM library, Node, Electron, React Native or Expo import. Both are CommonJS packages consumed as TypeScript source, like `agent-protocol`; `apps/mobile` takes them as `file:` dependencies in both lockfiles, `scripts/setup-mobile-node-modules.mjs` links them, and `@noble` joins `transform` and `transformIgnorePatterns`. The phone lists `@noble/*` itself, because npm does not install the dependencies of a package outside its folder.
 - `packages/inbox` exports `.`, `./markdown`, `./judge` and, for tests, `./route-cases`. The parser of Markdown comes only with `./markdown` and `./judge`, so that the 3.x phone, which imports `.`, stays free of it. `packages/engine` exports `.` (`startEngine`) and `./client` (attach, start if needed, commands; no Agent code). `packages/link` exports `.`, `./invite`, `./seal`, `./fingerprint`, `./dh`, `./limits`.
-- In `packages/engine` the engine area owns state, receipts, queue, lock, hub, backends, platform, import and `moved` (`Host.replaces`, `Item.was`, hidden conversations), with `bridge-core/src/saved-pairings.ts` that reads the 3.x pairings; the link area owns `identity`, `devices`, `permissions`, `pairing`, `tunnel`, `lan`, `http`, `shelf`, `bell`, `letter`, `push`, `actions`.
+- In `packages/engine` the engine area owns state, receipts, queue, lock, hub, backends, platform, import and `moved` (`Host.replaces`, `Item.was`, hidden conversations), with `bridge-core/src/saved-pairings.ts` that reads the 3.x pairings; the link area owns `identity`, `devices`, `permissions`, `pairing`, `gate`, `tunnel`, `lan`, `room`, `http`, `shelf`, `bell`, `letter`, `push`, `actions`.
 - Phone folders: `src/client` is the shell and the only WebView host with the bridge, `src/inbox-source` the 3.x source, `src/link` keys, upgrade and push. All desktop files stay under `apps/desktop/src`.
 - `turn-model`, `tool-display`, `app-directives`, `markdown-fence` and `time-rhythm` live in `packages/inbox/src` with their tests, and the 3.x clients use them from there; `turn-model` takes `TurnKind`, `SystemEvent` and `Receipt` from `types.ts`. The Markdown syntax is `packages/inbox/src/markdown/syntax.ts`, which desktop and web of 3.x use too; `tests/markdown` holds both case files. No copy and no re-export stays behind.
 - Every new package declares `AGPL-3.0-only` and lists the third-party notices of what it bundles. A string-loaded entry point is documented in the nearest rule file: the phone page in `native-build.md`, `engine.js` in the CLI distribution rules. `scripts/ci/import-boundaries.mjs` enforces the table; no Knip or license check is added.
@@ -606,11 +606,11 @@ One engine per user account, a process of its own. The CLI service and the deskt
 | `config.json`, `off` | `{v, min, enabled}`; `off` exists when the owner turned 4.0 off |
 | `owner.lock` | `{v:1, pid, startedAt /* as the OS reports it */, nonce /* 32 hex */, by: 'service'\|'desktop'\|'terminal', version}`, created exclusively |
 | `endpoint.json`, `handover.json` | `{v:1, nonce, port, api, version, by}`, written after listening, removed on exit; `{v:1, nonce, until}` |
-| `owner.token`, `bridge.token`; `identity.json` | 64 hex each; link and signing keys, written once, with `identity.bak` |
-| `devices.json`, `state.json`, `queue.json`, `receipts.json` | Separate, each with the last good copy as `.bak` |
+| `owner.token`, `bridge.token`; `identity.json` | 64 hex each; link and signing keys, written once, with `identity.json.bak` |
+| `devices.json`, `state.json`, `queue.json`, `receipts.json` | Separate, each with the last good copy as `.bak`. `devices.json` also holds the switches `lan` and `away` and the local port |
 | `claude-code/`, `codex/`, `pi/`, `deepseek-harness/`, `hermes/`, `openclaw/device.json`, `thumbs/` | Per-Agent state |
 
-- Every file is `0600` (Windows: an ACL for the user), written by temporary file, fsync and rename, and carries `{v, min}`. A reader opens it when its own version is at least `min` and keeps fields it does not know. A damaged file is renamed `<name>.broken-<time>` and reported in `Host` and `clawket doctor`; the engine continues without that part. When `identity.json` and its backup are both unreadable, the link stays off, the computer says so, and only the owner creates a new identity.
+- Every file is `0600` (Windows: an ACL for the user), written by temporary file, fsync and rename, and carries `{v, min}`. A reader opens it when its own version is at least `min` and keeps fields it does not know. A damaged file is renamed `<name>.broken-<time>` and reported in `Host` and `clawket doctor`; the engine continues without that part. When `identity.json` and its backup are both unreadable, the link stays off, also after a restart, the computer says so (`Host.away.why`), and only the owner creates a new identity, by resetting the engine.
 - **Attach.** Read `endpoint.json` and the token, call `GET /v1/info` with header `x-clawket`; the answer repeats the lock's nonce. A lock is stale only when its process is gone, or when nothing answers and the process start time differs. Recovery first claims the dead lock exclusively and then replaces it, so two starters cannot both win ([rules](../rules/engine.md#one-owner)). A live but silent owner is waited on for 20 s and then reported, never killed. Ports 4417 to 4436, first free. `@clawket/engine/client` is the only implementation and the only caller of the loopback API, the Bridges included.
 - **Version.** Only `packages/engine/package.json` `version` is compared. It rises in every pull request that changes engine behavior. Product versions are never compared; the phone decides by `Host.can`.
 - **Handover.** A strictly newer engine asks with `retire {idle}` again and again; the older one answers how many turns run or are about to, and leaves at 0. An explicit update sends `now`, which ends running turns and says how many. The old engine writes `handover.json` (15 s) before it releases the lock; any starter that did not ask it to leave waits ([rules](../rules/engine.md#replacing-it)). `clawket update` never stops an engine that is `by: 'desktop'`.
@@ -694,7 +694,7 @@ One engine per user account, a process of its own. The CLI service and the deskt
 | Refuses | Any `Origin`; a `Host` other than `127.0.0.1:<port>` (421); POST that is not JSON; `OPTIONS` (405) | Web origins (`http`, `https`); more than 32 sockets, 6 per address | [Worker](#the-worker) |
 
 - Loopback binds to 127.0.0.1, serves no page, has no unauthenticated endpoint and takes no token from a URL. Its client is the device `here`.
-- The local listener binds to private interfaces and accepts a missing, `null`, `file://` or app-scheme `Origin`. Everything but the upgrade is an empty 404. Push registration never changes `away`.
+- The local listener binds to private interfaces, all at one port (the last one used, else the first free one of 4437 to 4456), and accepts a missing, `null`, `file://` or app-scheme `Origin`. Everything but the upgrade is an empty 404. Push registration never changes `away`.
 
 | Loopback route | Request and answer |
 | --- | --- |
@@ -754,7 +754,7 @@ The reasons, the answers to an action and how it is run are in [its rules](../ru
 | Device | 6 unconfirmed slots of 20 s, 24 confirmed by the computer. The 20 s run only while the computer is there. One more takes the place of the oldest unconfirmed, or of the quietest confirmed one. An unconfirmed device may send 64 KB in all |
 | Limits | 64 MB burst and 1 MB/s each way, kept in the socket attachment. New sockets: 60 a minute per address and room, then 429. Clients that ignore their close make the room restart once they have sent as much as one device may, or at 2,000 sockets. New rooms: 10 an hour per hashed address. A room unused for 90 days is deleted |
 | Actions, push | An action's body starts with the 8-byte key id; an id the computer did not register is 404. 10 a minute per id, 30 per hashed address. Push: 60 at once, then 1 per 6 s per room; 30 a minute per token |
-| Close codes | 4001 not yours, 4003 removed, 4008 over a limit, 4011 replaced, 4012 too slow. An engine replaced 3 times in 10 minutes stops and says another copy of this computer is running |
+| Close codes | 4001 not yours, 4003 removed, 4008 over a limit, 4011 replaced, 4012 too slow. An engine replaced 3 times in 10 minutes stops and says in `Host.away.why` that another copy of this computer is running. It tries again when the owner turns `away` on or makes an invitation |
 | Logs, configuration | Counters of fixed categories. No room, token, key id, address, URL or payload; Workers Logs and traces off. Only example files with placeholders are committed. Secrets go in from standard input. Test hosts are honored only on loopback |
 
 Between computer and Worker, frames of a device are binary with its u32be number in front; the Worker adds and removes it. Everything else is JSON text:
@@ -798,14 +798,14 @@ Nobody scans again. No code crosses the 3.x connection.
 
 ```ts
 // packages/engine/src/devices.ts
-interface DeviceRecord {
+export interface DeviceRecord {
   id: string; key: string; name: string; kind: DeviceKind; write: boolean; scope: Scope;
   added: number; seen?: number; via: 'code' | 'upgrade' | 'local'; push?: PushReg;
   from?: string[]; // fingerprints of the 3.x pairings it joined through
 }
 ```
 
-- One function, `may(device, command | event, target)`, decides. It covers every command, every `SourceEvent`, bytes and push. `note`, `pair`, `paired` and `joined` are for the owner only, `update` for devices that may write. One table-driven test takes the names from the types and runs each against owner, write, read, one-Agent and one-project devices.
+- One function, `may(device, command | event, target)`, decides. It covers every command, every `SourceEvent`, bytes and push. `note`, `pair`, `paired` and `joined` are for the owner only, `update` for devices that may write. One table-driven test takes the names from the types and runs each against owner, write, read, one-Agent and one-project devices. `gate.ts` asks it for every receiver, the owner included, between the hub and whoever listens, and builds what differs for each. The hub gives everything and says where a conversation, a project or a file is (`Hub`); it never sees a key or a way.
 - `roots` compares resolved real paths with a separator. Something outside the scope answers `gone`, so its existence is not revealed.
 - A queued message names the device that sent it, and `may()` decides again at delivery. Without the right the message becomes `held`, shown only to the owner with the device's name.
 - Removing a device also remembers its key and `from`. A join with that key or through one of those pairings answers `removed` until a new code is scanned. When a device is removed or made view-only and such a 3.x pairing still works, the computer says so and offers to end that pairing.

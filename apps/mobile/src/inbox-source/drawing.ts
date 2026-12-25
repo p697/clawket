@@ -3,7 +3,7 @@ import { Refused, toTurns, type Conv, type Live, type Turn } from '@clawket/inbo
 
 import { takesMessage } from '../chat/inbox-rows';
 import type { Accepted } from './accepted';
-import { lastTwo, waitingIn } from './conv-parts';
+import { lastTwo, startIn, waitingIn } from './conv-parts';
 import type { Conversation } from './conversation';
 import type { LiveRuns } from './live';
 import type { Row, Rows } from './rows';
@@ -32,8 +32,9 @@ export class Drawing {
     const { cursor, messages } = transcript;
     const live = open && this.live(row, open);
     const { asks, route } = table.standing(row);
-    const turns = this.turns(row.session, messages, cursor !== undefined, live !== undefined || row.running || asks.length > 0);
     const preview = row.level === 'preview';
+    // A preview does not get the run, so whatever the history has of its words stays in the turns.
+    const turns = this.turns(row.session, messages, cursor !== undefined, live !== undefined || row.running || asks.length > 0, preview ? undefined : live);
     return {
       key,
       item: row.item,
@@ -79,8 +80,9 @@ export class Drawing {
   }
 
   /** With what was accepted and is not in the history yet. */
-  private turns(session: string, told: readonly ChatMessage[], older: boolean, live: boolean): Turn[] {
+  private turns(session: string, told: readonly ChatMessage[], older: boolean, live: boolean, run?: Live): Turn[] {
     const { ahead, messages } = this.deps.accepted.read(session, told);
-    return [...toTurns(messages, { agent: this.deps.backend, live, older }).turns, ...ahead];
+    const writing = run && { text: run.text, startedAt: startIn(messages, run.startedAt) };
+    return [...toTurns(messages, { agent: this.deps.backend, live, older, ...(writing ? { writing } : {}) }).turns, ...ahead];
   }
 }

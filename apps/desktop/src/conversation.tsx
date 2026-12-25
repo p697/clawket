@@ -89,7 +89,7 @@ import {
   type ReadingPosition,
 } from './timeline-scroll';
 import { Question, ApprovalCard } from './questions';
-import { PacedBubble, type StreamSeed } from './stream';
+import { PacedBubble, savedPart, type StreamSeed } from './stream';
 import { buildTurns, findTurn, type Turn } from './work';
 import { LiveWork, WorkRecord } from './work-record';
 import type { WorkLayout } from './timeline-rows';
@@ -1183,7 +1183,8 @@ export function Conversation({
   const waiting = deciding || remoteRequest;
   const tail = all.at(-1);
   const streaming = h?.run?.text ? sanitizeDisplayText(h.run.text) : '';
-  const inHistory = tail?.role === 'assistant' && !!streaming && tail.text === streaming;
+  const saved = savedPart(tail, streaming);
+  const inHistory = saved === 'all';
   const showingStream = !inHistory && !liveStepRunning && canShowLiveText(streaming);
   useLayoutEffect(() => {
     if (!h || offline || stale || verified !== epoch) return;
@@ -1510,6 +1511,7 @@ export function Conversation({
             replyDisabled={!!(busy || draft.pending || unknown || changed)}
             seed={seed}
             liveTail={inHistory}
+            hideTail={showingStream && saved === 'beginning'}
             sentId={justSent.current}
             replyId={lastReply.current}
             delivery={

@@ -222,6 +222,19 @@ export function describeStep(tool: TurnTool, row: number): TurnStep {
 const isStep = (row: TurnRow) => row.role === 'tool' && !!row.tool && !row.approval;
 const speaks = (row: TurnRow) => row.role === 'assistant' && row.text.trim().length > 0;
 
+/** Fewer characters of a reply that is still being written can be the beginning of anything. */
+const LEAST_BEGINNING = 12;
+
+/**
+ * Whether a paragraph of the history is what a run says at the moment. Either may hold only the beginning:
+ * a stream lags behind, and a transcript is not finished yet.
+ */
+export function sameWords(history: string, run: string, isOver = false): boolean {
+  const [told, heard] = [history.trim(), run.trim()];
+  if (!told || !heard) return false;
+  return heard.startsWith(told) || (told.startsWith(heard) && (isOver || heard.length >= LEAST_BEGINNING));
+}
+
 /** A prompt that reached the Agent from this user opens a turn. */
 export function opensTurn(row: TurnRow): boolean {
   return row.role === 'user' && !row.boundary && !row.pending && !row.incoming && !isSystemPrompt(row);
