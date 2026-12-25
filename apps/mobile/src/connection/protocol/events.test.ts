@@ -1,3 +1,4 @@
+import { OpenClawReplies } from '@clawket/inbox';
 import type { GatewayProtocolEvents } from './types';
 import { routeGatewayEvent, type RoutedEventResult } from './events';
 
@@ -141,6 +142,119 @@ describe('background child lifecycle', () => {
       expect(route('agent', { ...child, sessionKey: key, stream: 'assistant', data: { text: 'Do not duplicate chat text' } })).toEqual([]);
     }
     expect(route('agent', { ...child, stream: 'lifecycle', data: { phase: 'finishing' } })).toEqual([]);
+  });
+});
+
+describe('a reply that arrives in additions', () => {
+  const run = { sessionKey: 'agent:main:main', runId: 'run-1' };
+  const other = { sessionKey: 'agent:main:other', runId: 'run-2' };
+  const message = (text: string) => ({ role: 'assistant', content: [{ type: 'text', text }], timestamp: 1 });
+
+  function connection() {
+    const emitted: EmittedEvent[] = [];
+    const replies = new OpenClawReplies();
+    const receive = (event: string, payload: object) => routeGatewayEvent(event, payload, ((name: keyof GatewayProtocolEvents, value: never) => {
+      emitted.push({ event: name, payload: value });
+    }) as never, () => 999, new Set(), replies);
+    return { emitted, receive };
+  }
+
+  /** The same reply as an older Gateway tells it, and as OpenClaw 2026.10.2 does. */
+  function tell(additions: boolean): EmittedEvent[] {
+    const { emitted, receive } = connection();
+    const said = new Map<string, string>();
+    const say = (to: typeof run, added: string, replace = false) => {
+      const before = said.get(to.runId);
+      const text = replace ? added : `${before ?? ''}${added}`;
+      said.set(to.runId, text);
+      const whole = !additions || before === undefined || replace;
+      receive('chat', {
+        ...to, seq: 1, state: 'delta',
+        ...(additions ? { deltaText: added, ...(replace ? { replace } : {}) } : {}),
+        ...(whole ? { message: message(text) } : {}),
+      });
+    };
+    const agent = (stream: string, data: object) => receive('agent', { ...run, seq: 1, stream, ts: 5, data });
+    agent('lifecycle', { phase: 'start' });
+    say(run, 'NO');
+    say(run, ' problem. I look');
+    say(other, 'Another');
+    say(run, ' at the roof.');
+    agent('item', { itemId: 'msg_1', kind: 'preamble', phase: 'update', progressText: 'Reading the forecast.' });
+    agent('tool', { phase: 'start', toolCallId: 'call-1', name: 'exec', args: { command: 'date' } });
+    agent('tool', { phase: 'result', toolCallId: 'call-1', name: 'exec', result: 'Friday' });
+    say(other, ' chat');
+    say(run, '\n\nIt is');
+    say(run, 'No problem. It is dry', true);
+    say(run, ' today.');
+    receive('chat', { ...run, seq: 9, state: 'final', message: message(said.get(run.runId)!) });
+    receive('chat', { ...other, seq: 9, state: 'aborted' });
+    return emitted;
+  }
+
+  it('looks the same as one from an older Gateway, across tools, commentary and other runs', () => {
+    const texts = tell(true).flatMap(({ event, payload }) => event === 'chatDelta' ? [(payload as { text: string }).text] : []);
+    expect(texts).toEqual([
+      'NO problem. I look', 'Another', 'NO problem. I look at the roof.', 'Another chat',
+      'NO problem. I look at the roof.\n\nIt is', 'No problem. It is dry', 'No problem. It is dry today.',
+    ]);
+    expect(tell(true)).toEqual(tell(false));
+  });
+
+  it('takes back a text only when a newer Gateway says so', () => {
+    const { emitted, receive } = connection();
+    const delta = { ...run, state: 'delta' };
+    receive('chat', { ...delta, message: message('Draft') });
+    receive('chat', { ...delta, message: message('') });
+    receive('chat', { ...delta, message: message('Draft') });
+    receive('chat', { ...delta, deltaText: '', replace: true, message: message('') });
+    receive('chat', { ...delta, deltaText: '', replace: true, message: message('') });
+    expect(emitted.map(({ payload }) => (payload as { text: string }).text)).toEqual(['Draft', 'Draft', '']);
+  });
+
+  it('reports additions without a beginning instead of showing them, and ignores those after the end', () => {
+    const { emitted, receive } = connection();
+    const delta = { ...run, state: 'delta' };
+    expect(receive('chat', { ...delta, deltaText: ' is dry.' })).toEqual({ headlessReply: run });
+    expect(emitted).toEqual([]);
+    receive('chat', { ...delta, deltaText: ' Yes.', message: message('The roof is dry. Yes.') });
+    expect(receive('chat', { ...delta, deltaText: ' Bye.' })).toEqual({});
+    expect(emitted.at(-1)).toEqual({ event: 'chatDelta', payload: { ...run, text: 'The roof is dry. Yes. Bye.' } });
+    for (const state of ['final', 'aborted', 'error']) {
+      receive('chat', { ...delta, message: message('Whole') });
+      receive('chat', { ...run, state });
+      const before = emitted.length;
+      expect(receive('chat', { ...delta, deltaText: ' late' })).toEqual({});
+      expect(emitted).toHaveLength(before);
+    }
+  });
+
+  it('follows a child run that gets no chat frames', () => {
+    const child = { sessionKey: 'agent:main:subagent:weather', runId: 'child', stream: 'assistant' };
+    const { emitted, receive } = connection();
+    receive('agent', { ...child, data: { text: 'Look', delta: 'Look', itemId: 'one' } });
+    receive('agent', { ...child, data: { delta: 'ing', itemId: 'one' } });
+    receive('agent', { ...child, stream: 'lifecycle', data: { phase: 'end' } });
+    expect(receive('agent', { ...child, data: { delta: ' late', itemId: 'one' } })).toEqual({});
+    expect(emitted.slice(0, 2)).toEqual(['Look', 'Looking'].map(text => (
+      { event: 'chatDelta', payload: { sessionKey: child.sessionKey, runId: child.runId, text } })));
+    expect(emitted.slice(2).map(({ event }) => event)).toEqual(['chatFinal', 'sessionsChanged']);
+  });
+
+  it('only ever grows a child run that tells its text both ways, over two items', () => {
+    const child = { sessionKey: 'agent:main:subagent:weather', runId: 'child' };
+    const { emitted, receive } = connection();
+    // As Gateway 2026.10.2 sends them: the item first, then the whole run.
+    const say = (added: string, itemId: string, whole?: { item: string; run?: string }) => {
+      receive('agent', { ...child, stream: 'assistant', data: { delta: added.trimStart(), itemId, ...(whole ? { text: whole.item } : {}) } });
+      receive('chat', { ...child, state: 'delta', deltaText: added, ...(whole?.run ? { message: message(whole.run) } : {}) });
+    };
+    say('Look', 'one', { item: 'Look', run: 'Look' });
+    say('\n\nFound', 'two', { item: 'Found' });
+    say(' it', 'two');
+    say(' here', 'two');
+    const texts = emitted.map(({ payload }) => (payload as { text: string }).text);
+    expect(texts).toEqual(['Look', 'Look', 'Look\n\nFound', 'Look\n\nFound it', 'Look\n\nFound it here']);
   });
 });
 
