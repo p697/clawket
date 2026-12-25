@@ -1,6 +1,7 @@
 import { reconcileOpenClawArtifactHistory, stripOpenClawMediaDirectives } from './gateway-attachments';
 import type { GatewayAdapterEvent } from './gateway-session-update';
-import type { SessionUpdate, SessionHistory } from '@clawket/agent-protocol';
+import type { AgentAdapter, SessionUpdate, SessionHistory } from '@clawket/agent-protocol';
+import { OpenClawAsks } from './openclaw-asks';
 import { readRebuildingOpenClawHistory } from './openclaw-history-retry';
 import { OpenClawArtifactReader } from './openclaw-artifacts';
 import { requestLocalUsage } from '../../services/usage-time-zone';
@@ -151,11 +152,29 @@ export class OpenClawAdapter extends GatewayAdapterBase {
       || !options.loadBridgeCapabilityMode;
     this.loadBridgeCapabilityMode = options.loadBridgeCapabilityMode;
     this.onBridgeCapabilityMode = options.onBridgeCapabilityMode;
-    this.currentCapabilities = resolveCapabilities('openclaw', { sessionFiles: false, bridgeRemoteUpdate: false });
+    this.currentCapabilities = resolveCapabilities('openclaw', { sessionFiles: false, bridgeRemoteUpdate: false, agentQuestions: false });
     this.management = this.createManagementOperations();
   }
 
-  protected override transformGatewayUpdates(_event: GatewayAdapterEvent, updates: SessionUpdate[]): SessionUpdate[] {
+  private readonly asks = new OpenClawAsks({
+    gateway: this.gateway,
+    mainSessionKey: agentId => this.mainSessionKey(agentId),
+    emit: update => this.emitUpdate(update),
+  });
+
+  /** Absent until a Gateway offers questions; a short reconnect keeps an open answer on screen. */
+  public get questions(): AgentAdapter['questions'] {
+    return this.capabilities.agentQuestions ? this.asks.questions : undefined;
+  }
+
+  private mainSessionKey(agentId: string | undefined): string {
+    const agents = this.latestRoster?.describe() ?? [];
+    const agent = agents.find(candidate => (agentId ? candidate.agentId === agentId : candidate.isMain));
+    return agent?.mainSessionKey ?? `agent:${agentId ?? 'main'}:main`;
+  }
+
+  protected override transformGatewayUpdates(event: GatewayAdapterEvent, mapped: SessionUpdate[]): SessionUpdate[] {
+    const updates = this.asks.updates(event, mapped);
     if (!this.artifacts) return updates;
     return updates.map(update => {
       if (update.type === 'agent_message_chunk' || update.type === 'agent_commentary_chunk') return { ...update, text: stripOpenClawMediaDirectives(update.text) };
@@ -404,7 +423,8 @@ export class OpenClawAdapter extends GatewayAdapterBase {
       && this.gateway.supportsMethod?.('clawket.files.list') === true && this.gateway.supportsMethod?.('clawket.files.read') === true,
       // Only the Relay Bridge's own negotiated handshake metadata can enable a phone-started update.
       bridgeRemoteUpdate: state === 'ready' && this.connection.transportKind === 'relay'
-        && (this.gateway.getConnectResponseCapabilities?.() ?? []).includes(BRIDGE_REMOTE_UPDATE_CAPABILITY) }));
+        && (this.gateway.getConnectResponseCapabilities?.() ?? []).includes(BRIDGE_REMOTE_UPDATE_CAPABILITY),
+      agentQuestions: state === 'ready' ? this.asks.offersQuestions : this.capabilities.agentQuestions === true }));
     if (state === 'connecting') this.v2HandshakeStarted = false;
     if (state === 'challenging') this.v2HandshakeStarted = true;
   }
@@ -719,11 +739,7 @@ export class OpenClawAdapter extends GatewayAdapterBase {
       logs: {
         fetch: (params) => this.invoke(() => this.gateway.fetchLogs(params)),
       },
-      approvals: {
-        resolveExec: (id, decision) => this.invoke(() => (
-          this.gateway.resolveExecApproval(id, decision)
-        )),
-      },
+      get approvals() { return adapter.asks.approvals; },
     };
   }
 

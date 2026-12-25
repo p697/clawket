@@ -1,4 +1,4 @@
-import type { ApprovalRequest } from './descriptors';
+import type { ApprovalRequest, PendingApproval } from './descriptors';
 
 // These protocol-owned data shapes mirror the existing mobile GatewayClient
 // return/input types. Keeping them here avoids a forbidden dependency from a
@@ -1023,6 +1023,13 @@ export type ManagementOperations = Partial<{
   logs: { fetch(params: LogQuery): Promise<LogPage> };
   approvals: {
     listExec?(sessionKey: string): Promise<Array<{ sessionKey: string; approval: Extract<ApprovalRequest, { kind: 'exec' }> }>>;
+    /**
+     * Every approval waiting on the connection, for backends that can say so in one read.
+     * One without a conversation belongs to its Agent's main conversation.
+     */
+    listPending?(): Promise<PendingApproval[]>;
     resolveExec(id: string, decision: 'allow-once' | 'allow-always' | 'deny'): Promise<void>;
+    /** Absent when the backend has no plugin approvals. */
+    resolvePlugin?(id: string, decision: 'allow-once' | 'allow-always' | 'deny'): Promise<void>;
   };
 }>;

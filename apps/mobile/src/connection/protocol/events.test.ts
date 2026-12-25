@@ -214,10 +214,12 @@ describe('heartbeats', () => {
       .map(({ event }) => event)).toContain('chatFinal');
   });
 
-  it('still asks for an approval raised during one', () => {
+  it('still asks for an approval or an answer raised during one', () => {
     const exec = { id: 'approval-1', request: { command: 'df -h', runId: run.runId, sessionKey: run.sessionKey }, createdAtMs: 1, expiresAtMs: 2 };
-    expect(replay(start, ['exec.approval.requested', exec], end, chat({ state: 'final' }))).toEqual([
+    const question = { id: 'question-1', questions: [], runId: run.runId, status: 'pending' };
+    expect(replay(start, ['exec.approval.requested', exec], ['question.requested', question], end, chat({ state: 'final' }))).toEqual([
       { event: 'execApprovalRequested', payload: exec },
+      { event: 'questionRequested', payload: { record: question } },
       { event: 'sessionsChanged', payload: {} },
     ]);
   });
@@ -240,5 +242,26 @@ describe('heartbeats', () => {
     }
     expect(heartbeatRuns.size).toBe(64);
     expect(heartbeatRuns.has('heartbeat-99')).toBe(true);
+  });
+});
+
+describe('plugin approvals and questions', () => {
+  it('hands requests over as they came and settles them by ID', () => {
+    const record = { id: 'plugin:1', request: { title: 'Send mail' }, createdAtMs: 1, expiresAtMs: 2 };
+    expect(route('plugin.approval.requested', record)).toEqual([{ event: 'pluginApprovalRequested', payload: { record } }]);
+    expect(route('question.requested', { id: 'question-1' })).toEqual([{ event: 'questionRequested', payload: { record: { id: 'question-1' } } }]);
+    expect(route('plugin.approval.resolved', { id: 'plugin:1', decision: 'deny', resolvedBy: 'somebody', ts: 3 }))
+      .toEqual([{ event: 'pluginApprovalResolved', payload: { id: 'plugin:1', decision: 'deny' } }]);
+    expect(route('plugin.approval.resolved', { id: 'plugin:1', decision: null }))
+      .toEqual([{ event: 'pluginApprovalResolved', payload: { id: 'plugin:1', decision: 'expired' } }]);
+    expect(route('question.resolved', { id: 'question-1', status: 'answered', answers: {} }))
+      .toEqual([{ event: 'questionResolved', payload: { id: 'question-1' } }]);
+  });
+
+  it('ignores a resolution without an ID', () => {
+    for (const payload of [undefined, null, {}, { id: '' }, { id: 7 }]) {
+      expect(route('plugin.approval.resolved', payload)).toEqual([]);
+      expect(route('question.resolved', payload)).toEqual([]);
+    }
   });
 });

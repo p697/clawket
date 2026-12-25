@@ -593,24 +593,7 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
       }),
     );
 
-    const forwardedEvents = [
-      'chatRunStart',
-      'chatDelta',
-      'chatCommentary',
-      'chatTool',
-      'chatFinal',
-      'chatAborted',
-      'chatError',
-      'chatCompaction',
-      'execApprovalRequested',
-      'execApprovalResolved',
-      'pairApprovalRequested',
-      'pairApprovalResolved',
-      'pairingRequired',
-      'pairingResolved',
-      'error',
-    ] as const;
-    for (const type of forwardedEvents) {
+    for (const type of FORWARDED_GATEWAY_EVENTS) {
       this.gatewayUnsubscribers.push(this.subscribeForwardedEvent(type));
     }
   }
@@ -782,6 +765,10 @@ const FORWARDED_GATEWAY_EVENTS = [
   'chatCompaction',
   'execApprovalRequested',
   'execApprovalResolved',
+  'pluginApprovalRequested',
+  'pluginApprovalResolved',
+  'questionRequested',
+  'questionResolved',
   'pairApprovalRequested',
   'pairApprovalResolved',
   'pairingRequired',

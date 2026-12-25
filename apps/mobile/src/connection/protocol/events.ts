@@ -42,6 +42,23 @@ export function routeGatewayEvent(
         emit('execApprovalResolved', payload as GatewayProtocolEvents['execApprovalResolved']);
       }
       return {};
+    case 'plugin.approval.requested':
+      emit('pluginApprovalRequested', { record: payload });
+      return {};
+    case 'plugin.approval.resolved': {
+      const resolved = isRecord(payload) ? payload : {};
+      const id = readString(resolved.id);
+      if (id) emit('pluginApprovalResolved', { id, decision: readString(resolved.decision) ?? 'expired' });
+      return {};
+    }
+    case 'question.requested':
+      emit('questionRequested', { record: payload });
+      return {};
+    case 'question.resolved': {
+      const id = isRecord(payload) ? readString(payload.id) : undefined;
+      if (id) emit('questionResolved', { id });
+      return {};
+    }
     case 'device.pair.requested':
     case 'node.pair.requested': {
       const requested = isRecord(payload) ? payload : {};

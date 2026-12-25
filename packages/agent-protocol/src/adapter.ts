@@ -83,7 +83,9 @@ export type SessionUpdate =
   | { type: 'compaction'; sessionKey: string; phase: 'start' | 'end' }
   | { type: 'pairing_required'; requestId?: string }
   | { type: 'pairing_resolved'; requestId?: string; decision: 'approved' | 'rejected' }
-  | { type: 'approval_requested'; sessionKey?: string; approval: ApprovalRequest }
+  | { type: 'approval_requested'; sessionKey?: string;
+      /** Whose approval it is, when the backend names no conversation. */
+      agentId?: string; approval: ApprovalRequest }
   | {
       type: 'approval_resolved';
       approvalId: string;
@@ -149,6 +151,8 @@ export interface AgentAdapter {
   projects?: { list(): Promise<ProjectDescriptor[]> };
   questions?: {
     list(key: string): Promise<AgentQuestion[]>;
+    /** Every question waiting on the connection, for backends that can say so in one read. */
+    listPending?(): Promise<Array<{ sessionKey: string; question: AgentQuestion }>>;
     respond(key: string, id: string, answer: { value?: string; confirmed?: boolean; cancelled?: boolean; answers?: Record<string, string[]> }): Promise<void>;
   };
   management?: ManagementOperations;

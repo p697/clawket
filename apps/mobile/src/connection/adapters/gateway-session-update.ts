@@ -45,6 +45,10 @@ export type GatewayAdapterEvent =
       };
     }
   | { type: 'execApprovalResolved'; payload: { id: string; decision: string } }
+  | { type: 'pluginApprovalRequested'; payload: { record: unknown } }
+  | { type: 'pluginApprovalResolved'; payload: { id: string; decision: string } }
+  | { type: 'questionRequested'; payload: { record: unknown } }
+  | { type: 'questionResolved'; payload: { id: string } }
   | {
       type: 'pairApprovalRequested';
       payload: {
@@ -185,6 +189,13 @@ export function mapGatewayAdapterEvent(
         decision: event.payload.decision,
         kind: 'exec',
       }];
+    // Only an OpenClaw Gateway sends these, and which of them count depends on
+    // the methods it advertises: `openclaw-asks.ts` maps them.
+    case 'pluginApprovalRequested':
+    case 'pluginApprovalResolved':
+    case 'questionRequested':
+    case 'questionResolved':
+      return [];
     case 'pairApprovalRequested':
       return [{
         type: 'approval_requested',

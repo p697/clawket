@@ -77,6 +77,11 @@ export type GatewayProtocolEvents = {
     expiresAtMs: number | null;
   };
   execApprovalResolved: { id: string; decision: string };
+  /** `record` is as the Gateway sent it: `adapters/openclaw-asks.ts` reads it like a list row. */
+  pluginApprovalRequested: { record: unknown };
+  pluginApprovalResolved: { id: string; decision: string };
+  questionRequested: { record: unknown };
+  questionResolved: { id: string };
   seqGap: { sessionKey?: string; fromSeq?: number; toSeq?: number };
   sessionsChanged: { sessions?: unknown[] };
   health: { status?: string; ts?: number; [key: string]: unknown };

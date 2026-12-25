@@ -501,6 +501,8 @@ it('uses Gateway transcript offsets, derived titles and Hermes live snapshots wi
     offset: 50,
     limit: 50,
   });
+  // An OpenClaw Gateway refuses the Bridge's own calls, which would mark every conversation as partial.
+  expect(call.mock.calls.map(([, method]) => method).filter((method) => /question|approval/.test(method))).toEqual([]);
   expect((await history(host, { ...claw, backend: 'hermes' }, 'key')).run).toMatchObject({
     runId: 'r',
     text: 'busy',
