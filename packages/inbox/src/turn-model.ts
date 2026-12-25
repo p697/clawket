@@ -526,14 +526,18 @@ export function receiptOf(turn: TurnShape, pageStart = false): Receipt {
   };
 }
 
-/** The receipt in the words of the phone's catalogs, failures apart. */
-export function formatReceipt(turn: TurnShape, t: Translate, pageStart = false): Readonly<{ text: string; failed: string }> {
-  const receipt = receiptOf(turn, pageStart);
+/** A receipt in the words of `t`, failures apart. Without `time` it does not say how long the turn took. */
+export function receiptText(receipt: Receipt, t: Translate, time = true): Readonly<{ text: string; failed: string }> {
   const parts: string[] = [];
-  if (receipt.ms !== undefined) parts.push(t('Worked {{time}}', { ns: 'chat', time: formatSpan(receipt.ms, t) }));
+  if (time && receipt.ms !== undefined) parts.push(t('Worked {{time}}', { ns: 'chat', time: formatSpan(receipt.ms, t) }));
   const phrase = workPhrase(receipt, t);
   if (phrase) parts.push(phrase);
   else if (receipt.event) parts.push(t('System event', { ns: 'chat' }));
   if (receipt.earlier) parts.push(t('Earlier steps are in older messages', { ns: 'chat' }));
   return { text: parts.join(' · '), failed: receipt.failed > 0 ? failedPhrase(receipt.failed, t) : '' };
+}
+
+/** The receipt of a turn as the 3.x clients show it. */
+export function formatReceipt(turn: TurnShape, t: Translate, pageStart = false): Readonly<{ text: string; failed: string }> {
+  return receiptText(receiptOf(turn, pageStart), t);
 }
