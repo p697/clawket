@@ -37,8 +37,10 @@ export interface Client {
   view(key?: string): void;
   front(on: boolean): void;
   /**
-   * The first listener opens the stream. When the engine ends or makes room for a newer one, listeners get
-   * `down`, and once an engine is there again `up` and `hello`. A client never starts one by itself.
+   * Opens the stream, which lasts until the listener leaves or the client is closed. The next listener gets a
+   * stream of its own, with `up` and `hello`. There is one at a time, as there is one `view`: a second window
+   * attaches a client of its own. When the engine ends or makes room for a newer one, the listener gets `down`,
+   * and once an engine is there again `up` and `hello`. A client never starts one by itself.
    */
   on(event: (e: SourceEvent) => void): () => void;
   close(): void;
@@ -93,12 +95,17 @@ export async function attachOrStart({ home = engineHome(), start, version }: Sta
   return new Attached(home, (await find(home, true))!);
 }
 
+/** What one listener hears, over as many connections as that takes. */
+interface Stream {
+  emit(event: SourceEvent): void;
+  socket?: WebSocket;
+  isUp: boolean;
+  wait: number;
+}
+
 class Attached implements Client {
-  private readonly listeners = new Set<(e: SourceEvent) => void>();
-  private socket: WebSocket | undefined;
-  private isUp = false;
+  private stream: Stream | undefined;
   private isClosed = false;
-  private wait = LOOK_AGAIN;
   private viewed: { key?: string } | undefined;
   private isFront: boolean | undefined;
 
@@ -148,15 +155,23 @@ class Attached implements Client {
   }
 
   on(event: (e: SourceEvent) => void): () => void {
-    this.listeners.add(event);
-    if (!this.socket && !this.isClosed) this.listen();
-    return () => this.listeners.delete(event);
+    if (this.stream) throw new Error('A client has one listener at a time');
+    if (this.isClosed) return () => {};
+    const stream: Stream = { emit: event, isUp: false, wait: LOOK_AGAIN };
+    this.stream = stream;
+    this.listen(stream);
+    return () => this.end(stream);
   }
 
   close(): void {
     this.isClosed = true;
-    this.listeners.clear();
-    this.socket?.terminate();
+    this.end(this.stream);
+  }
+
+  private end(stream: Stream | undefined): void {
+    if (!stream || this.stream !== stream) return;
+    this.stream = undefined;
+    stream.socket?.terminate();
   }
 
   /**
@@ -180,46 +195,46 @@ class Attached implements Client {
   }
 
   private tell(message: unknown): void {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+    const socket = this.stream?.socket;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   }
 
-  private emit(event: SourceEvent): void {
-    for (const listener of [...this.listeners]) listener(event);
-  }
-
-  private listen(): void {
-    const { port, token } = this.reached;
+  private listen(stream: Stream): void {
+    const { pid, port, token } = this.reached;
+    // A listener may come long after the last one, and another program may have the port by then.
+    if (!isAlive(pid)) return void this.lookAgain(stream);
     const socket = new WebSocket(`ws://127.0.0.1:${port}/v1/events`, {
       headers: { 'x-clawket': token }, handshakeTimeout: 3000, maxPayload: LARGEST_EVENT, perMessageDeflate: false,
     });
-    this.socket = socket;
+    stream.socket = socket;
     socket.on('open', () => {
-      this.isUp = true;
-      this.wait = LOOK_AGAIN;
-      this.emit({ t: 'up', way: 'here' });
+      if (this.stream !== stream) return;
+      stream.isUp = true;
+      stream.wait = LOOK_AGAIN;
+      stream.emit({ t: 'up', way: 'here' });
       if (this.isFront !== undefined) this.front(this.isFront);
       if (this.viewed) this.view(this.viewed.key);
     });
     socket.on('message', (data) => {
       const event = parse(data as Buffer);
       // An event of a newer engine goes through: whoever does not know it leaves it out.
-      if (isJson(event) && typeof event.t === 'string' && !this.isClosed) this.emit(event as SourceEvent);
+      if (isJson(event) && typeof event.t === 'string' && this.stream === stream) stream.emit(event as SourceEvent);
     });
     // `close` always follows.
     socket.on('error', () => {});
-    socket.on('close', () => void this.lookAgain());
+    socket.on('close', () => void this.lookAgain(stream));
   }
 
-  private async lookAgain(): Promise<void> {
-    if (this.isUp) this.emit({ t: 'down', why: 'starting' });
-    this.isUp = false;
+  private async lookAgain(stream: Stream): Promise<void> {
+    if (stream.isUp && this.stream === stream) stream.emit({ t: 'down', why: 'starting' });
+    stream.isUp = false;
     // The files cost nothing to read, but an engine that was stopped may stay away for days.
-    for (; !this.isClosed; this.wait = Math.min(this.wait * 1.2, 2000)) {
-      await delay(this.wait);
+    for (; this.stream === stream; stream.wait = Math.min(stream.wait * 1.2, 2000)) {
+      await delay(stream.wait);
       const reached = await reach(this.home).catch(() => undefined);
-      if (!reached || this.isClosed) continue;
+      if (!reached || this.stream !== stream) continue;
       this.reached = reached;
-      return this.listen();
+      return this.listen(stream);
     }
   }
 }

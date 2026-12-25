@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { isNonce, readFields } from '../home';
-import { codeOf, writeWhole } from '../store/files';
+import { codeOf, removeFile, writeWhole } from '../store/files';
 import { readStarter, type Starter } from './lock';
 
 /** Where the engine listens and what it is. `GET /v1/info` answers the same without the port. */
@@ -37,12 +37,8 @@ export const writeEndpoint = (home: string, endpoint: Endpoint): void =>
   writeWhole(join(home, ENDPOINT), JSON.stringify({ v: 1, ...endpoint }));
 
 export function removeEndpoint(home: string, nonce: string): void {
-  if (readEndpoint(home)?.nonce !== nonce) return;
-  try {
-    rmSync(join(home, ENDPOINT), { force: true });
-  } catch {
-    // Its nonce is not that of a lock any more, so nobody goes by it.
-  }
+  // Nobody goes by one that stays: its nonce is not that of a lock any more.
+  if (readEndpoint(home)?.nonce === nonce) removeFile(join(home, ENDPOINT));
 }
 
 /** What proves to the engine that a program runs as its user. */

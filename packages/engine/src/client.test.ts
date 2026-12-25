@@ -1,5 +1,7 @@
 import { Refused, type SourceEvent } from '@clawket/inbox';
+import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { temporaryHome } from '../test/home';
@@ -113,11 +115,19 @@ describe('asking', () => {
   });
 
   it('never talks to the port of an engine whose process has ended', async () => {
+    let visitors = 0;
+    const stranger = createServer((socket) => { visitors += 1; socket.destroy(); }).listen(0, '127.0.0.1');
+    await once(stranger, 'listening');
     const { client, played } = await attached();
-    Object.assign((client as unknown as { reached: { pid: number } }).reached, { pid: 2 ** 31 - 1 });
+    const ended = () => Object.assign((client as unknown as { reached: object }).reached, { pid: 2 ** 31 - 1, port: (stranger.address() as AddressInfo).port });
+    ended();
     // The folder still names a running owner, so it looks again and goes there.
     expect(await send(client)).toEqual({ to: 'sent' });
-    expect(played.asked).toHaveLength(1);
+    ended();
+    const { kinds } = heard(client);
+    await vi.waitFor(() => expect(kinds()).toEqual(['up', 'hello']));
+    stranger.close();
+    expect([played.asked.map(({ path }) => path), visitors]).toEqual([['/v1/ask', '/v1/events'], 0]);
   });
 });
 
@@ -167,6 +177,37 @@ describe('events', () => {
     await vi.waitFor(() => expect(played.told.at(-1)).toEqual({ t: 'view' }));
     for (const event of ['no json', '[1]', '{"t":7}', { t: 'later', x: 1 }]) played.emit(event);
     await vi.waitFor(() => expect(events.slice(2)).toEqual([{ t: 'later', x: 1 }]));
+  });
+
+  it('begin anew for the next listener, and nobody listens in between', async () => {
+    const { client, played } = await attached();
+    const kinds: string[] = [];
+    const listen = () => client.on(({ t }) => kinds.push(t));
+    const leave = listen();
+    expect(listen).toThrow('one listener');
+    await vi.waitFor(() => expect(kinds).toEqual(['up', 'hello']));
+    leave();
+    await vi.waitFor(() => expect(played.streams()).toBe(0));
+    client.view('codex:a');
+    const again = listen();
+    // One that has left already must not end the stream of the next.
+    leave();
+    await vi.waitFor(() => expect(kinds).toEqual(['up', 'hello', 'up', 'hello']));
+    await vi.waitFor(() => expect(played.told).toEqual([{ t: 'view', key: 'codex:a' }]));
+    // Gone before the stream is open.
+    again();
+    listen()();
+    await vi.waitFor(() => expect(played.streams()).toBe(0));
+    expect(kinds).toHaveLength(4);
+  });
+
+  it('come from the engine there is by then, for a listener that comes late', async () => {
+    const { home, client, engine: first } = await attached();
+    await first.stop();
+    const next = await engine(home);
+    const { kinds } = heard(client);
+    await vi.waitFor(() => expect(kinds()).toEqual(['up', 'hello']), 5000);
+    expect(client.info.nonce).toBe(next.engine.info.nonce);
   });
 
   it('say when the engine is gone, and begin again with `hello` at the next one', async () => {

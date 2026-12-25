@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { linkSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { linkSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { delay, isNonce } from '../home';
-import { isAlive, startedAt } from '../platform';
-import { codeOf, isJson, replaceFile } from '../store/files';
+import { setTimeout as pause } from 'node:timers/promises';
+import { delay, isNonce, readFields } from '../home';
+import { isAlive, startedAt, type System } from '../platform';
+import { codeOf, isJson, removeFile, replaceFile } from '../store/files';
 
 /** Who started the engine. */
 export type Starter = 'service' | 'desktop' | 'terminal';
@@ -11,7 +12,7 @@ export type Starter = 'service' | 'desktop' | 'terminal';
 /** The one engine of a folder. */
 export interface Owner {
   pid: number;
-  /** As the system says it. Absent when it did not tell. */
+  /** As the system says it. Absent while it does not tell, see `completeLock`. */
   startedAt?: string;
   /** 32 hex digits, new for every run. */
   nonce: string;
@@ -25,8 +26,8 @@ const BEING_WRITTEN = 5000;
 
 export const readStarter = (value: unknown): Starter => (value === 'service' || value === 'desktop' ? value : 'terminal');
 
-export async function newOwner(by: Starter, version: string): Promise<Owner> {
-  return { pid: process.pid, startedAt: await startedAt(process.pid), nonce: randomBytes(16).toString('hex'), by, version };
+export async function newOwner(by: Starter, version: string, sys?: System): Promise<Owner> {
+  return { pid: process.pid, startedAt: await startedAt(process.pid, sys), nonce: randomBytes(16).toString('hex'), by, version };
 }
 
 /** The owner of a folder, whether or not its process still runs. */
@@ -84,6 +85,8 @@ export async function isReplaced(owner: Owner): Promise<boolean> {
   return now !== undefined && now !== owner.startedAt;
 }
 
+const asText = (me: Owner): string => JSON.stringify({ v: 1, ...me });
+
 /** Creates a file together with its content, or gives false when there is one. */
 function createWhole(path: string, text: string): boolean {
   const temporary = join(path, '..', `${LOCK}.tmp-${randomBytes(8).toString('hex')}`);
@@ -102,8 +105,15 @@ function createWhole(path: string, text: string): boolean {
     // Windows refuses for a moment while somebody else removes the file. The caller looks again.
     return created ?? false;
   } finally {
-    rmSync(temporary, { force: true });
+    // The lock may be taken by now, so this must not throw.
+    removeFile(temporary);
   }
+}
+
+function replaceLock(home: string, me: Owner): void {
+  const temporary = join(home, `${LOCK}.tmp-${me.nonce}`);
+  writeFileSync(temporary, asText(me), { mode: 0o600 });
+  replaceFile(temporary, join(home, LOCK));
 }
 
 /**
@@ -115,23 +125,19 @@ function createWhole(path: string, text: string): boolean {
  * that the lock is still that one, and replaces it. If it dies in between, its own nonce is the next to claim.
  */
 export async function takeLock(home: string, me: Owner, gone?: Owner): Promise<boolean> {
-  const lock = join(home, LOCK);
-  const text = JSON.stringify({ v: 1, ...me });
-  if (!gone) return createWhole(lock, text);
+  if (!gone) return createWhole(join(home, LOCK), asText(me));
   for (let dead = gone; ; ) {
     const claim = join(home, `${LOCK}.${dead.nonce}`);
-    if (createWhole(claim, text)) {
+    if (createWhole(claim, asText(me))) {
       if ((await readOwner(home))?.nonce !== gone.nonce) {
-        rmSync(claim, { force: true });
+        removeFile(claim);
         return false;
       }
       try {
-        const temporary = join(home, `${LOCK}.tmp-${me.nonce}`);
-        writeFileSync(temporary, text, { mode: 0o600 });
-        replaceFile(temporary, lock);
+        replaceLock(home, me);
       } catch (error) {
         // Nobody else could take over as long as this process runs.
-        rmSync(claim, { force: true });
+        removeFile(claim);
         throw error;
       }
       return true;
@@ -143,6 +149,25 @@ export async function takeLock(home: string, me: Owner, gone?: Owner): Promise<b
 }
 
 /**
+ * For an owner that the system did not tell its own start, as on a computer that is still starting up. Without
+ * it nobody can ever tell this engine from another program that gets its number later. Between the look at the
+ * lock and the write nothing else runs here, and nobody else replaces the lock of a process that lives.
+ */
+export async function completeLock(home: string, me: Owner, sys?: System, pauses = [0, 60_000, 600_000]): Promise<void> {
+  for (const ms of pauses) {
+    // This alone keeps no process running.
+    await pause(ms, undefined, { ref: false });
+    const start = await startedAt(me.pid, sys);
+    if (start === undefined || readFields(join(home, LOCK))?.nonce !== me.nonce) continue;
+    try {
+      return replaceLock(home, { ...me, startedAt: start });
+    } catch {
+      // The disk is full, or somebody reads the lock.
+    }
+  }
+}
+
+/**
  * What starters before this one left behind. Only for the owner: while it runs, none of it is of use. The
  * temporary file of a starter that is at work is young.
  */
@@ -150,14 +175,14 @@ export function clearClaims(home: string): void {
   for (const name of readdirSync(home).filter((other) => other.startsWith(`${LOCK}.`))) {
     const path = join(home, name);
     const isOld = () => Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 60_000;
-    if (isNonce(name.slice(LOCK.length + 1)) || isOld()) rmSync(path, { force: true });
+    if (isNonce(name.slice(LOCK.length + 1)) || isOld()) removeFile(path);
   }
 }
 
 /** The last thing an engine does. If it fails, the next one finds a lock without a process. */
 export async function releaseLock(home: string, me: Owner): Promise<void> {
   try {
-    if ((await readOwner(home))?.nonce === me.nonce) rmSync(join(home, LOCK), { force: true });
+    if ((await readOwner(home))?.nonce === me.nonce) removeFile(join(home, LOCK));
   } catch {
     // See above.
   }

@@ -216,27 +216,49 @@ describe('receipts', () => {
     expect(await start('queued').once(id(9999, 'desktop'), call)).toEqual({ to: 'sent' });
   });
 
-  it('ask for proof before a first run only while an older receipt may be missing', async () => {
+  it.each([
+    ['are damaged', ['receipts.json', 'receipts.json.bak']],
+    ['come from their copy', ['receipts.json']],
+  ])('run a command without one only when the Agent has no record of it, after they %s', async (_, lost) => {
     const home = temporaryHome();
     const now = { at: NOW };
-    const proof = vi.fn(async (): Promise<Sent | undefined> => undefined);
-    const run = async (receipts: Receipts, n: number) => {
+    const open = () => new Receipts(home, () => now.at);
+    const run = async (receipts: Receipts, n: number, proof?: Call<Sent>['proof']) => {
       const call = send();
       const result = await receipts.once(id(n), { ...call, proof });
-      return [result.to, call.calls()];
+      return [result.to, call.calls(), receipts.fate(id(n)).to];
     };
-    const receipts = new Receipts(home, () => now.at);
-    expect(await run(receipts, 1)).toEqual(['sent', 1]);
+    const never = vi.fn(async () => undefined);
+    const none = async () => undefined;
+    const proven = async (): Promise<Sent> => ({ to: 'steered' });
+    const offline = () => Promise.reject(new Error('offline'));
+    // A new folder has lost nothing.
+    expect(await run(open(), 1, never)).toEqual(['sent', 1, 'sent']);
+    for (const name of lost) writeFileSync(join(home, name), 'lost');
+    const after = open();
+    expect([await run(after, 2, none), await run(after, 3, proven), await run(after, 4, offline), await run(after, 5)]).toEqual([
+      ['sent', 1, 'sent'], ['steered', 0, 'steered'], ['unsure', 0, 'unsure'], ['unsure', 0, 'unsure'],
+    ]);
+    const answer: Call<Sent> = { work: send().work };
+    expect(await why(after.once(id(6), answer))).toBe('error.uncertain');
+    // The next start still knows of the loss, and all of the answers.
+    expect(await run(open(), 7, offline)).toEqual(['unsure', 0, 'unsure']);
     now.at += HOUR;
-    expect(await run(receipts, 2)).toEqual(['sent', 1]);
-    expect(proof).toHaveBeenCalledTimes(1);
-    // The file is lost. The page repeats a command the Agent already has.
-    for (const name of ['receipts.json', 'receipts.json.bak']) writeFileSync(join(home, name), 'lost');
-    const after = new Receipts(home, () => now.at);
-    proof.mockResolvedValueOnce({ to: 'sent' });
-    expect(await run(after, 2)).toEqual(['sent', 0]);
-    proof.mockRejectedValueOnce(new Error('offline'));
-    expect(await run(after, 3)).toEqual(['sent', 1]);
+    const later = open();
+    expect([await run(later, 3, never), await run(later, 4, never), await run(later, 5), await run(later, 8, never)]).toEqual([
+      ['steered', 0, 'steered'], ['unsure', 0, 'unsure'], ['unsure', 0, 'unsure'], ['sent', 1, 'sent'],
+    ]);
+    expect(never).not.toHaveBeenCalled();
+  });
+
+  it('stay closed when the user is done with a command while the Agent is asked about it', async () => {
+    const { home, open } = settledIn();
+    writeFileSync(join(home, 'receipts.json'), 'lost');
+    const receipts = open();
+    const call = send();
+    const asked = (told: Sent | undefined) => async () => { receipts.close(id()); return told; };
+    expect(await why(receipts.once(id(), { ...call, proof: asked(undefined) }))).toBe('error.handled');
+    expect([call.calls(), receipts.fate(id()).state]).toEqual([0, 'closed']);
   });
 
   it('read a state of a newer engine as a command that may have run', async () => {

@@ -6,9 +6,10 @@ Read this before changing who runs the engine of a computer, how a program finds
 
 1. A folder (`~/.clawket/engine`, or `CLAWKET_ENGINE_HOME`) has one engine, and only `startEngine` in `packages/engine/src/start.ts` makes a process that. Nothing but the owner opens, writes or repairs a file of the folder. Two owners would each write the receipts, and a message could go out twice.
 2. `owner.lock` is created whole and exclusively. `nonce` names one run; `startedAt` is the start of the process as the system says it. It is only compared, so its form may never change: every running engine would look like another program.
-3. A lock is dead when its process is gone, or when nothing answers and the process with its number has another start. A start the system does not tell proves nothing.
+3. A lock is dead when its process is gone, or when nothing answers and the process with its number has another start. A start the system does not tell proves nothing, so an engine that did not get its own in time asks again once it is up and completes its lock.
 4. Two starters can find the same dead lock, and moving it away could move the lock of the faster one. So a starter first creates `owner.lock.<nonce of the dead one>`, which only one can, checks that the lock is still that one, and replaces it by rename. A starter that dies in between is the next dead one, and its own nonce is claimed the same way.
 5. An owner that lives and stays silent is waited on for 20 seconds and then reported as `SilentEngine`. Nobody ends it: it may be at work, and the number may be another program's. No code signals a process because of a lock.
+6. Windows refuses to remove a file that another program holds. Whatever a start or an end removes goes through `removeFile`, which never throws, so everything that can stay behind must be harmless.
 
 ## Finding it
 
@@ -17,6 +18,7 @@ Read this before changing who runs the engine of a computer, how a program finds
 3. `attach` gives nothing when no engine runs. `attachOrStart` starts one then, and also beside an older one, which it uses meanwhile. A client never starts an engine by itself later: whoever owns the client decides on `down`.
 4. Each request has a connection of its own. What was provably not carried out, because nothing took the connection or the token, is tried once more. After that the rule is `unknownOutcome` of `packages/inbox`, for every source: a message is `unsure`, another change `error.uncertain`.
 5. After `down`, the client looks for the next engine and gives `up` and its `hello`. Events in between are lost, so a page trusts nothing it held before the `hello`.
+6. A client has one view and one listener, so each window attaches its own. The stream ends with its listener, or the engine would count a closed window as attached; the next listener starts with `up` and `hello`.
 
 ## Replacing it
 

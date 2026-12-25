@@ -4,9 +4,10 @@ import fs, { readFileSync, readdirSync, statSync, utimesSync, writeFileSync } fr
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { fakeSystem } from '../../test/fake-system';
 import { temporaryHome } from '../../test/home';
 import { isAlive } from '../platform';
-import { clearClaims, isReplaced, newOwner, readOwner, releaseLock, seemsAlive, takeLock, type Owner } from './lock';
+import { clearClaims, completeLock, isReplaced, newOwner, readOwner, releaseLock, seemsAlive, takeLock, type Owner } from './lock';
 
 /** Larger than any process number of the three systems. */
 const NOBODY = 2 ** 31 - 1;
@@ -116,6 +117,34 @@ describe('the lock', () => {
     const reading = readOwner(home);
     setTimeout(() => put(home, 'owner.lock', slow), 200);
     expect(await reading).toEqual(slow);
+  });
+});
+
+describe('an owner whose start the system did not tell in time', () => {
+  const slow = (...answers: (string | undefined)[]) => fakeSystem('darwin', { programs: { '/bin/ps': () => answers.shift() } });
+  const start = 'Mon Jan  5 08:00:00 2026';
+
+  it('says it in its lock later', async () => {
+    const home = temporaryHome();
+    const sys = slow(undefined, undefined, start);
+    const owner = await newOwner('service', '1.0.0', sys);
+    await takeLock(home, owner);
+    expect((await readOwner(home))!.startedAt).toBeUndefined();
+    await completeLock(home, owner, sys, [0, 0, 0]);
+    expect(await readOwner(home)).toEqual({ ...owner, startedAt: start });
+    expect([claims(home), sys.calls.length]).toEqual([[], 3]);
+    await releaseLock(home, owner);
+    expect(await readOwner(home)).toBeUndefined();
+  });
+
+  it('writes nothing once the lock is not its own', async () => {
+    const home = temporaryHome();
+    const [owner, next] = [await newOwner('service', '1.0.0', slow()), await me()];
+    await completeLock(home, owner, slow(start), [0]);
+    expect(await readOwner(home)).toBeUndefined();
+    await takeLock(home, next);
+    await completeLock(home, owner, slow(start), [0]);
+    expect(await readOwner(home)).toEqual(next);
   });
 });
 

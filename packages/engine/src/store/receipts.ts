@@ -29,7 +29,10 @@ export interface Call<T> {
   work(mark: (key?: string) => void): Promise<T>;
   /** For `send` and `create`: their answer while the message waits, and when nobody can tell. */
   answer?(to: 'waiting' | 'unsure', key?: string): T;
-  /** For a repeat after a restart: what the Agent's own records prove. */
+  /**
+   * What the Agent's own records say about a command whose receipt does not: its result, or undefined when they
+   * would show it and do not. Rejects when they cannot tell, also because the Agent is not there.
+   */
   proof?(key?: string): Promise<T | undefined>;
 }
 
@@ -86,6 +89,8 @@ export class Receipts {
    * copy. Written down, because the loss outlives the start that noticed it.
    */
   readonly since: number;
+  /** Receipts were lost at `since`. Not so in a folder that never had any: nothing was sent from there. */
+  private readonly hasLost: boolean;
   /** The queue lets go of a message whichever way its receipt was settled. */
   whenDone?: (id: Id, receipt: Receipt) => void;
 
@@ -99,8 +104,10 @@ export class Receipts {
       const known = Object.entries(isJson(nonces) ? nonces : {});
       this.devices.set(device, new Map(known.map(([nonce, value]) => [nonce, readReceipt(value, now())])));
     }
-    this.since = this.file.from === 'file' && Number.isFinite(data.since) ? (data.since as number) : now();
-    if (this.file.from !== 'file') this.keepIfPossible();
+    const isWhole = this.file.from === 'file';
+    this.since = isWhole && Number.isFinite(data.since) ? (data.since as number) : now();
+    this.hasLost = isWhole ? data.lost === true : this.file.from === 'backup' || this.troubles.some(({ what }) => what === 'broken');
+    if (!isWhole) this.keepIfPossible();
   }
 
   get troubles(): readonly Trouble[] {
@@ -137,13 +144,8 @@ export class Receipts {
     if (running) return running as Promise<T>;
     const receipt = this.get(id);
     if (!receipt) {
-      if (this.now() - this.since > REPEATED || !call.proof) return this.run(id, call);
-      return this.alone(id, async () => {
-        const proven = await call.proof?.(call.key).catch(() => undefined);
-        if (proven === undefined) return this.perform(id, call);
-        this.settle(id, proven);
-        return proven;
-      });
+      const isFirst = !this.hasLost || this.now() - this.since > REPEATED;
+      return isFirst ? this.run(id, call) : this.alone(id, () => this.unknown(id, call));
     }
     if (receipt.state === 'closed') throw handled();
     if (receipt.state === 'queued') {
@@ -200,6 +202,17 @@ export class Receipts {
       this.restore(id, before);
       throw error;
     }
+  }
+
+  /** Its receipt may be among the lost ones, so only the Agent can tell whether this is a repeat. */
+  private async unknown<T>(id: Id, call: Call<T>): Promise<T> {
+    const told = await call.proof?.(call.key).then((result) => ({ result }), () => undefined);
+    if (told && told.result === undefined) return this.perform(id, call);
+    // Only a receipt can be settled, and `fate` and the next repeat have to get the same answer.
+    if (!this.get(id)) this.change(id, { state: 'started', at: this.now(), key: call.key });
+    if (told?.result === undefined) return this.lost(id, call);
+    this.settle(id, told.result);
+    return told.result;
   }
 
   private lost<T>(id: Id, call: Call<T>): T {
@@ -304,7 +317,7 @@ export class Receipts {
       if (nonces.size === 0) this.devices.delete(device);
     }
     const devices = Object.fromEntries([...this.devices].map(([device, nonces]) => [device, Object.fromEntries(nonces)]));
-    this.file.write({ since: this.since, devices });
+    this.file.write({ since: this.since, lost: this.hasLost, devices });
   }
 
   private keepIfPossible(): void {

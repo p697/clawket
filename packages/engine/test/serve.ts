@@ -13,12 +13,14 @@ export interface Fake {
   /** Answers instead of the usual ones. */
   answer?: (request: IncomingMessage, response: ServerResponse, body: string) => boolean;
   emit(event: unknown): void;
+  /** How many listen to the events. */
+  streams(): number;
 }
 
 export function fake(): Fake & { serve: (opened: Opened) => Promise<Served> } {
   const sockets = new Set<WebSocket>();
   const played: Fake = {
-    turns: 0, asked: [], told: [], interrupted: 0,
+    turns: 0, asked: [], told: [], interrupted: 0, streams: () => sockets.size,
     emit: (event) => sockets.forEach((socket) => socket.send(typeof event === 'string' ? event : JSON.stringify(event))),
   };
 

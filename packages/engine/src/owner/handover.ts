@@ -1,7 +1,6 @@
-import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { isNonce, readFields } from '../home';
-import { writeWhole } from '../store/files';
+import { removeFile, writeWhole } from '../store/files';
 
 const HANDOVER = 'handover.json';
 const LASTS = 15_000;
@@ -20,4 +19,4 @@ export function isPromised(home: string, after?: string, now = Date.now()): bool
   return data.until > now && data.until <= now + LASTS;
 }
 
-export const endHandover = (home: string): void => rmSync(join(home, HANDOVER), { force: true });
+export const endHandover = (home: string): void => removeFile(join(home, HANDOVER));

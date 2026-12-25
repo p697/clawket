@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SourceEvent } from '@clawket/inbox';
@@ -12,7 +13,7 @@ import { fake } from '../test/serve';
 import { attach, attachOrStart, type Client } from './client';
 import { announceHandover } from './owner/handover';
 import { newOwner, readOwner } from './owner/lock';
-import { isAlive } from './platform';
+import { isAlive, system } from './platform';
 import { startEngine, type Opened } from './start';
 
 const programs = mkdtempSync(join(tmpdir(), 'clawket-engine-programs-'));
@@ -135,6 +136,48 @@ describe('one engine for a folder', () => {
     const next = (await startEngine({ home, by: 'service', serve: (all) => { opened = all; return played.serve(all); } }))!;
     expect(opened!.troubles()).toEqual([{ file: 'queue.json', what: 'broken', kept: expect.stringMatching(/^queue\.json\.broken-\d+$/) }]);
     await next.stop();
+  });
+
+  it('comes up while a virus scanner holds every file it wants to remove', async () => {
+    const home = temporaryHome();
+    writeFileSync(join(home, 'owner.lock'), JSON.stringify({ v: 1, ...(await newOwner('service', '1.0.0')), pid: NOBODY }));
+    announceHandover(home, '1'.repeat(32), Date.now() - 60_000);
+    const remove = fs.rmSync;
+    let held = 0;
+    fs.rmSync = () => {
+      held += 1;
+      throw Object.assign(new Error('held'), { code: 'EBUSY' });
+    };
+    syncBuiltinESMExports();
+    try {
+      const engine = (await startEngine({ home, by: 'service', serve: fake().serve }))!;
+      expect([(await client(home)).info.nonce, held > 3]).toEqual([engine.info.nonce, true]);
+      fs.rmSync = remove;
+      syncBuiltinESMExports();
+      await engine.stop();
+      expect(await readOwner(home)).toBeUndefined();
+    } finally {
+      fs.rmSync = remove;
+      syncBuiltinESMExports();
+    }
+  });
+
+  it('says its own start as soon as the system tells it', async () => {
+    const home = temporaryHome();
+    // Linux reads it from a file, the others ask a program.
+    const silent = [vi.spyOn(system, 'run').mockResolvedValueOnce(undefined), vi.spyOn(system, 'read').mockReturnValueOnce(undefined)];
+    try {
+      let first: string | undefined = 'not looked at';
+      const played = fake();
+      const engine = (await startEngine({ home, by: 'service', serve: async (all) => { first = (await readOwner(home))!.startedAt; return played.serve(all); } }))!;
+      expect(first).toBeUndefined();
+      const { startedAt } = await newOwner('service', '1.0.0');
+      await vi.waitFor(async () => expect((await readOwner(home))!.startedAt).toBe(startedAt), 15_000);
+      expect([typeof startedAt, (await readOwner(home))!.nonce]).toEqual(['string', engine.info.nonce]);
+      await engine.stop();
+    } finally {
+      silent.forEach((spy) => spy.mockRestore());
+    }
   });
 
   it('is nobody again when it cannot listen, and writes nothing any more', async () => {

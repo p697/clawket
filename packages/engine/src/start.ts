@@ -4,7 +4,7 @@ import { delay, engineHome } from './home';
 import { call, lookout, parse, type Reached } from './loopback';
 import { ownerToken, removeEndpoint, writeEndpoint, type Info } from './owner/endpoint';
 import { announceHandover, endHandover, isPromised } from './owner/handover';
-import { clearClaims, newOwner, releaseLock, takeLock, type Owner, type Starter } from './owner/lock';
+import { clearClaims, completeLock, newOwner, releaseLock, takeLock, type Owner, type Starter } from './owner/lock';
 import { makePrivate } from './platform';
 import { Queue } from './store/queue';
 import type { Trouble } from './store/files';
@@ -71,9 +71,8 @@ export async function startEngine(options: EngineOptions): Promise<Engine | unde
   const home = options.home ?? engineHome();
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const me = await newOwner(options.by, options.version ?? VERSION);
-  if (!(await own(home, me, options.after))) return undefined;
   try {
-    return await open(home, me, options.serve);
+    return (await own(home, me, options.after)) ? await open(home, me, options.serve) : undefined;
   } catch (error) {
     await releaseLock(home, me);
     throw error;
@@ -174,6 +173,7 @@ async function open(home: string, me: Owner, serve: EngineOptions['serve']): Pro
     await stop();
     throw error;
   }
+  if (me.startedAt === undefined) void completeLock(home, me);
   return { info, ended, stop };
 }
 

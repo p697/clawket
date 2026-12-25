@@ -1,4 +1,4 @@
-import { closeSync, constants, fsyncSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
+import { closeSync, constants, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 
 export type Json = Record<string, unknown>;
@@ -43,6 +43,14 @@ function patiently<T>(work: () => T, platform: NodeJS.Platform = process.platfor
 export const replaceFile = (from: string, to: string, platform?: NodeJS.Platform): void => patiently(() => renameSync(from, to), platform);
 /** A file that is only held for a moment must not count as damaged. */
 export const readWhole = (path: string, platform?: NodeJS.Platform): string => patiently(() => readFileSync(path, 'utf8'), platform);
+/** For files that do no harm when they stay: whoever holds one must not stop an engine. */
+export function removeFile(path: string, platform?: NodeJS.Platform): void {
+  try {
+    patiently(() => rmSync(path, { force: true }), platform);
+  } catch {
+    // The next engine tries again.
+  }
+}
 
 export const codeOf = (error: unknown): string => String((error as NodeJS.ErrnoException | undefined)?.code ?? '');
 

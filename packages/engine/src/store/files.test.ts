@@ -1,12 +1,12 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { names, temporaryHome } from '../../test/home';
-import { VersionedFile, readWhole, replaceFile, type Format } from './files';
+import { VersionedFile, readWhole, removeFile, replaceFile, type Format } from './files';
 
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
-  return { ...fs, readFileSync: vi.fn(fs.readFileSync), renameSync: vi.fn(fs.renameSync) };
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync), renameSync: vi.fn(fs.renameSync), rmSync: vi.fn(fs.rmSync) };
 });
 afterEach(() => vi.mocked(renameSync).mockClear());
 
@@ -161,5 +161,20 @@ describe('replacing a file', () => {
     expect(() => replaceFile(join(home, 'a'), join(home, 'folder'), 'win32')).toThrow('EPERM');
     expect(Date.now() - start).toBeGreaterThan(400);
     vi.mocked(renameSync).mockReset();
+  });
+});
+
+describe('removing a file', () => {
+  it('waits on Windows for whoever holds it, and leaves it there rather than fail', () => {
+    const home = temporaryHome();
+    const remove = (platform: NodeJS.Platform, failures: number) => {
+      put(home, 'old', 'old');
+      vi.mocked(rmSync).mockClear();
+      for (let n = 0; n < failures; n += 1) vi.mocked(rmSync).mockImplementationOnce(() => { throw failure('EBUSY'); });
+      removeFile(join(home, 'old'), platform);
+      return [existsSync(join(home, 'old')), vi.mocked(rmSync).mock.calls.length];
+    };
+    expect([remove('win32', 2), remove('win32', 21), remove('linux', 1), remove('linux', 0)]).toEqual([[false, 3], [true, 21], [true, 1], [false, 1]]);
+    removeFile(join(home, 'never there'));
   });
 });

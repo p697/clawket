@@ -209,6 +209,19 @@ describe('the queue after a restart', () => {
     expect(after.receipts.fate(message('two'))).toMatchObject({ state: 'done', to: 'unsure' });
   });
 
+  it('does not show a message again that was forgotten on its way, but one that was not handed back', () => {
+    const { queue, receipts, start } = engine();
+    for (const text of ['one', 'two', 'three']) queue.add(KEY, message(text));
+    void queue.deliver(KEY, message('one'), (_, mark) => { mark(); return new Promise(() => {}); });
+    queue.forget(message('one'));
+    expect(states(queue)).toEqual(['one sending', 'two waiting', 'three waiting']);
+    // An `unqueue` that was cut off before the page got the text.
+    receipts.close(message('two'));
+    for (const after of [start(), start()]) {
+      expect([states(after.queue), unsure(after.queue), after.receipts.fate(message('one')).state]).toEqual([['three held'], ['two'], 'closed']);
+    }
+  });
+
   it('lets go of a message when the page asked about it first', async () => {
     const { queue, start } = engine();
     queue.add(KEY, message('one'));

@@ -16,9 +16,11 @@ export interface Entry extends Id {
   replaces?: string[];
   /** Waits for the user, and why. */
   held?: Text | true;
+  /** The user was done with it while it was on its way, so a restart must not show it again. */
+  forgotten?: true;
 }
 /** The engine's clock is the one that counts, so `add` sets the time. */
-export type Message = Omit<Entry, 'at'>;
+export type Message = Omit<Entry, 'at' | 'forgotten'>;
 export type QueueState = 'waiting' | 'sending' | 'held';
 /** What a delivery ends with. */
 export type Settled = Exclude<Delivered, 'waiting'>;
@@ -53,6 +55,7 @@ function readEntry(value: unknown): Entry[] {
     by: text(value.by),
     replaces: list(value.replaces)?.map(String),
     held: held === undefined ? undefined : typeof held === 'string' || isSay(held) ? held : true,
+    forgotten: value.forgotten === true ? true : undefined,
   }];
 }
 const readEntries = (value: unknown): Entry[] => (Array.isArray(value) ? value.flatMap(readEntry) : []);
@@ -210,8 +213,13 @@ export class Queue {
     // A nonce is 128 random bits: the same one from another device is the same message.
     const entry = known.find(same(id)) ?? known.find(({ nonce }) => nonce === id.nonce);
     this.receipts.close(entry ?? id, key);
+    if (!entry) return;
+    if (!this.sending.has(entry.nonce)) return this.drop(entry);
     // One that is on its way keeps its place until the Agent has answered, so that no other overtakes it.
-    if (entry && !this.sending.has(entry.nonce)) this.drop(entry);
+    for (const [at, line] of this.lines) {
+      const queue = line.queue.map((other) => (other === entry ? { ...entry, forgotten: true as const } : other));
+      if (line.queue.includes(entry)) this.update(at, { ...line, queue });
+    }
   }
 
   /** The history shows these messages, so nothing about them is unsure any more. */
@@ -295,7 +303,7 @@ export class Queue {
     for (const [key, line] of found) {
       const queue: Entry[] = [];
       const unsure = [...line.unsure];
-      for (const entry of line.queue) {
+      for (const entry of line.queue.filter(({ forgotten }) => !forgotten)) {
         const receipt = this.receipts.get(entry);
         const waits = receipt === undefined || receipt.state === 'queued';
         if (waits && entry.at >= this.receipts.since) {
