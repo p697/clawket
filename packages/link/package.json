@@ -1,0 +1,26 @@
+{
+  "name": "@clawket/link",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "license": "AGPL-3.0-only",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./dh": "./src/dh.ts",
+    "./fingerprint": "./src/fingerprint.ts",
+    "./invite": "./src/invite.ts",
+    "./limits": "./src/limits.ts",
+    "./seal": "./src/seal.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1"
+  }
+}
