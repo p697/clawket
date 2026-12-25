@@ -22,15 +22,3 @@ export function turnedAway({ headers, method }: Head, { port, token }: { port: n
   if (method === 'POST' && !/^application\/json\s*(?:;|$)/i.test(headers['content-type'] ?? '')) return 415;
   return undefined;
 }
-
-export type Range = { from: number; to?: number } | { last: number };
-
-/** One range of bytes. Anything else counts as none, and the whole file is a right answer to it. */
-export function rangeOf(header: string | undefined): Range | undefined {
-  const found = /^bytes=(\d{0,15})-(\d{0,15})$/.exec(header ?? '');
-  if (!found || (!found[1] && !found[2])) return undefined;
-  const [from, to] = [Number(found[1]), Number(found[2])];
-  if (!found[1]) return { last: to };
-  if (!found[2]) return { from };
-  return to < from ? undefined : { from, to };
-}

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isToken, rangeOf, turnedAway, type Head } from './loopback-policy';
+import { isToken, turnedAway, type Head } from './loopback-policy';
 
 const token = 'a'.repeat(64);
 const at = { port: 4417, token };
@@ -31,11 +31,4 @@ it('turns away whatever a web page could send, whether it knows the token or not
 
 it('compares a token without looking at how much of it is right', () => {
   expect([isToken(token, token), isToken('', token), isToken(undefined, token), isToken([token], token), isToken(`${token}a`, token)]).toEqual([true, false, false, false, false]);
-});
-
-it('knows one range, and takes everything else for the whole file', () => {
-  expect(rangeOf('bytes=0-9')).toEqual({ from: 0, to: 9 });
-  expect(rangeOf('bytes=5-')).toEqual({ from: 5 });
-  expect(rangeOf('bytes=-5')).toEqual({ last: 5 });
-  for (const none of [undefined, '', 'bytes=-', 'bytes=9-0', 'bytes=0-1,4-5', 'bytes=a-b', 'items=0-1', 'bytes=0x1-9', 'bytes=1e3-', `bytes=${'9'.repeat(20)}-`]) expect(rangeOf(none), none).toBeUndefined();
 });

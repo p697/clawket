@@ -1,10 +1,11 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import type { SourceEvent } from '@clawket/inbox';
-import { RANGE_BYTES, TO_ENGINE_BYTES } from '@clawket/link/limits';
+import type { Bytes, SourceEvent } from '@clawket/inbox';
+import { TO_ENGINE_BYTES } from '@clawket/link/limits';
 import WebSocket, { WebSocketServer } from 'ws';
+import { answerBytes } from './byte-answer';
 import type { Gate } from './gate';
-import { rangeOf, turnedAway } from './loopback-policy';
+import { turnedAway } from './loopback-policy';
 import { listen, type Info } from './owner/endpoint';
 import { inTime } from './patience';
 import { isJson, type Json } from './store/files';
@@ -30,7 +31,12 @@ const LAST_ANSWERS = 3_000;
 /** No web page and no program that keeps files gets anything out of an answer. */
 const HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" };
 
-type Piece = { data: Uint8Array; mime?: string; name?: string; size?: number };
+/** What the gate says instead of the bytes. */
+class Unread extends Error {
+  constructor(readonly said: object) {
+    super('Not read');
+  }
+}
 
 /**
  * The engine for the programs of this computer: the desktop app, the CLI and the Bridges. Whoever shows the owner token
@@ -123,40 +129,18 @@ export class Loopback {
   private async bytes(request: IncomingMessage, response: ServerResponse, query: URLSearchParams): Promise<void> {
     if ([...query.keys()].some((name) => name !== 'ref' && name !== 'small')) return this.refuse(request, response, 404);
     const ref = query.get('ref') ?? '';
-    const read = async (params: Json): Promise<Piece | undefined> => {
-      const answer = await this.gate.request('bytes', { ref, ...params });
-      if (answer.ok && answer.data) return { data: answer.data, mime: answer.mime, name: answer.name, size: answer.size };
-      if (!response.headersSent) say(response, 404, answer.ok ? {} : { code: answer.code, error: answer.error });
-      return undefined;
+    const read = async (part: { at: number; n: number } | 'small'): Promise<Bytes> => {
+      const { ok, ...said } = await this.gate.request('bytes', { ref, ...(part === 'small' ? { small: true } : part) });
+      if (!ok || !('data' in said) || !said.data) throw new Unread(said);
+      return { ...said, data: said.data };
     };
-    if (query.get('small') === '1') {
-      const small = await read({ small: true });
-      if (small) response.writeHead(200, { ...about(small), 'content-length': small.data.length }).end(small.data);
-      return;
-    }
-    const range = rangeOf(request.headers.range);
-    const asked = range && 'from' in range ? range : { from: 0 };
-    const limit = asked.to === undefined ? RANGE_BYTES : asked.to - asked.from + 1;
-    const first = await read({ at: asked.from, n: range && 'last' in range ? 0 : Math.min(limit, RANGE_BYTES) });
-    if (!first) return;
-    const size = first.size ?? first.data.length;
-    const from = range && 'last' in range ? Math.max(0, size - range.last) : asked.from;
-    const to = Math.min(asked.to ?? size - 1, size - 1);
-    if (range && from > to) {
-      response.writeHead(416, { ...HEADERS, 'content-range': `bytes */${size}`, 'content-length': 0 }).end();
-      return;
-    }
-    response.writeHead(range ? 206 : 200, {
-      ...about(first), 'accept-ranges': 'bytes', 'content-length': to - from + 1, ...(range ? { 'content-range': `bytes ${from}-${to}/${size}` } : {}),
+    const answer = await answerBytes(request.headers.range, query.get('small') === '1', read).catch((error: unknown) => {
+      if (error instanceof Unread) say(response, 404, error.said);
+      else throw error;
     });
-    // Piece by piece, so that each one is decided about and a long film fills no memory.
-    for (let at = from, piece: Piece | undefined = from === asked.from ? first : undefined; at <= to; piece = undefined) {
-      const next = piece?.data.length ? piece : await read({ at, n: Math.min(to - at + 1, RANGE_BYTES) });
-      // The rest is not there any more. A cut answer says so, and a short one would look whole.
-      if (!next?.data.length) return void response.destroy();
-      if (!(await write(response, next.data))) return;
-      at += next.data.length;
-    }
+    if (!answer) return;
+    response.writeHead(answer.status, answer.headers);
+    for await (const piece of answer.body) if (!(await write(response, piece))) return;
     response.end();
   }
 
@@ -188,16 +172,6 @@ export class Loopback {
 function say(response: ServerResponse, status: number, data: unknown): void {
   const text = JSON.stringify(data);
   response.writeHead(status, { ...HEADERS, 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) }).end(text);
-}
-
-function about({ mime = '', name = '' }: Piece): Record<string, string> {
-  // Names and kinds come from files and Agents. Half a character in a name would throw.
-  const written = encodeURIComponent(Buffer.from(name).toString()).replace(/['()*!]/g, (sign) => `%${sign.charCodeAt(0).toString(16)}`);
-  return {
-    ...HEADERS,
-    'content-type': /^[\w.+-]{1,64}\/[\w.+-]{1,128}$/.test(mime) ? mime : 'application/octet-stream',
-    'content-disposition': `attachment; filename*=UTF-8''${written}`,
-  };
 }
 
 /** Undefined when it is too much. Rejects when it breaks off, and nothing has begun then. */
