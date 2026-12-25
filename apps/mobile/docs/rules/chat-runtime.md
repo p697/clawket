@@ -35,6 +35,10 @@ For [work records](../../../../docs/4.0/work-record.md), use `formatElapsedLabel
 
 Use `src/chat/stop-request.ts` for [stopping a task](../../../../docs/4.0/work-record.md#停止任务) in the header, work dock and model sheet. Keep the queue on hold through stop confirmation.
 
+OpenClaw approvals and questions follow [its section of the work record](../../../../docs/4.0/work-record.md#openclaw-的请求). `openclaw-asks.ts` is the only reader of Gateway requests, for lists and events alike, and gates each kind on the advertised methods. `question.resolved` names no conversation, so the adapter remembers whose question it was. A decision refused because the request was already settled withdraws its card. `src/chat/approval-message.ts` builds the card for live and listed approvals.
+
+OpenClaw heartbeats are not runs. `routeGatewayEvent` turns their marked `agent` events into `heartbeatActivity` and remembers the run ID, because the closing `chat` event carries no mark; that one becomes `heartbeatFinished`. A visible reply reaches the conversation as `agent_message`, which starts, ends and settles nothing: a `run_finished` could be taken for the end of a message still being sent. OpenClaw's list and history do count a heartbeat as active, mostly without its ID, so `openclaw-heartbeats.ts` corrects both and ends the run when the phone had already shown one.
+
 Use `src/chat/request-deadline.ts` for the [expiry check](../../../../docs/4.0/work-record.md#请求失效) before resolving an execution approval.
 
 - Historical tool calls without results before a later user turn are unavailable, not perpetually running. Preserve explicit unavailable status through cache/protocol projection; never substitute a tool summary for output. “Continue chat” returns to the nearest existing conversation for that connection and Agent, retaining its session and scroll state.

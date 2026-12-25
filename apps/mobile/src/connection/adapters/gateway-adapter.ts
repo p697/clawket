@@ -410,6 +410,11 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
     return 'main';
   }
 
+  /** Whether live events made this run one the phone shows. */
+  protected isActiveRun(runId: string): boolean {
+    return this.activeRuns.has(runId);
+  }
+
   protected hasActiveRunForSession(key: string): boolean {
     for (const sessionKey of this.activeRuns.values()) {
       if (sessionKey === key) return true;
@@ -593,24 +598,7 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
       }),
     );
 
-    const forwardedEvents = [
-      'chatRunStart',
-      'chatDelta',
-      'chatCommentary',
-      'chatTool',
-      'chatFinal',
-      'chatAborted',
-      'chatError',
-      'chatCompaction',
-      'execApprovalRequested',
-      'execApprovalResolved',
-      'pairApprovalRequested',
-      'pairApprovalResolved',
-      'pairingRequired',
-      'pairingResolved',
-      'error',
-    ] as const;
-    for (const type of forwardedEvents) {
+    for (const type of FORWARDED_GATEWAY_EVENTS) {
       this.gatewayUnsubscribers.push(this.subscribeForwardedEvent(type));
     }
   }
@@ -728,7 +716,7 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
     this.emit('sessions', this.lastSessions.map(cloneSession));
   }
 
-  private refreshActiveRunSnapshots(sessionKey: string): void {
+  protected refreshActiveRunSnapshots(sessionKey: string): void {
     let changed = false;
     this.lastSessions = this.lastSessions.map((session) => {
       if (session.key !== sessionKey) return session;
@@ -773,6 +761,8 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
 
 const FORWARDED_GATEWAY_EVENTS = [
   'chatRunStart',
+  'heartbeatActivity',
+  'heartbeatFinished',
   'chatDelta',
   'chatCommentary',
   'chatTool',
@@ -782,6 +772,10 @@ const FORWARDED_GATEWAY_EVENTS = [
   'chatCompaction',
   'execApprovalRequested',
   'execApprovalResolved',
+  'pluginApprovalRequested',
+  'pluginApprovalResolved',
+  'questionRequested',
+  'questionResolved',
   'pairApprovalRequested',
   'pairApprovalResolved',
   'pairingRequired',
