@@ -66,6 +66,7 @@ type Run = { id: string; text: string; started: number; keyframeAt: number; canc
 type Approval = { approval: Extract<ApprovalRequest, { kind: 'exec' }>; options: AcpPermissionRequest['options']; settle(outcome: AcpPermissionOutcome): void };
 type Open = { nativeId: string; key: string; cwd: string; options: AcpConfigOption[]; /** Sign-in the options were read under. */ signIn: DshSignIn; run?: Run; approvals: Map<string, Approval>;
   closeTimer?: ReturnType<typeof setTimeout>; closing?: Promise<void>; context?: { used: number; size: number } };
+type DshChoice = { model?: string; provider?: string; level?: string | null };
 type Blocked = NonNullable<SessionDescriptor['continuationBlockedReason']>;
 
 /** `lsof` answers which processes keep a conversation's lock file open; this never takes the lock. */
@@ -727,20 +728,33 @@ export class DshService extends EventEmitter {
     const record = this.recordFor(p.sessionKey);
     const model = string(p.model, 'model');
     const provider = typeof p.provider === 'string' && p.provider ? p.provider : undefined;
-    if (!record.nativeId) {
-      // Applied when the first message creates the conversation.
-      dshModelValue(this.usableCatalog(), model, provider);
-      record.model = model; if (provider) record.provider = provider;
-      this.store.save();
-      return { ...this.newSelection(record), ok: true, scope: 'session' };
-    }
-    const open = await this.ensureOpen(record);
+    const open = await this.choose(record, { model, provider });
+    return { ...(open ? dshSelection(this.usable(open)) : this.newSelection(record)), ok: true, scope: 'session' };
+  }
+
+  /** Sets a model, a thinking level or both. All of it is checked before any of it changes, so a refusal changes nothing. */
+  private async choose(record: DshRecord, { model, provider, level }: DshChoice): Promise<Open | undefined> {
+    const open = record.nativeId ? await this.ensureOpen(record) : undefined;
     try {
-      if (open.run) throw new DshFault('Wait for DeepSeek Harness to finish before changing models');
-      const acp = await this.connection();
-      open.options = await this.setOption(acp, open, 'model', dshModelValue(this.usable(open), model, provider));
-      return { ...dshSelection(this.usable(open)), ok: true, scope: 'session' };
-    } finally { if (!open.run) this.scheduleClose(open); }
+      if (open?.run) throw new DshFault('Wait for DeepSeek Harness to finish before changing models');
+      const options = open ? this.usable(open) : this.usableCatalog();
+      const value = model === undefined ? undefined : dshModelValue(options, model, provider);
+      // dsh cannot unset a level, so going back to its default means setting that one.
+      const effort = level === null ? open && dshEffortLevels(this.usableCatalog()).current : level;
+      if (level === null && open && !effort) throw new DshFault('DeepSeek Harness has not reported its usual thinking level yet. Choose a level instead.');
+      if (effort !== undefined && !dshEffortLevels(options).levels.includes(effort as never)) throw new DshFault('This thinking level is not available for this DeepSeek Harness model');
+      if (open) {
+        const acp = await this.connection();
+        if (value) open.options = await this.setOption(acp, open, 'model', value);
+        if (effort && dshEffortLevels(open.options).current !== effort) open.options = await this.setOption(acp, open, 'reasoning_effort', effort);
+      } else if (model !== undefined) {
+        // Applied when the first message creates the conversation.
+        record.model = model; if (provider) record.provider = provider;
+      }
+      if (level !== undefined) record.effort = effort;
+      if (!open || level !== undefined) this.store.save();
+      return open;
+    } finally { if (open && !open.run) this.scheduleClose(open); }
   }
 
   // From here to `prepareModel`: called by the 4.0 engine, by no 3.x Bridge (docs/rules/claude-pi-deepseek.md, Hooks for the 4.0 engine).
@@ -759,30 +773,17 @@ export class DshService extends EventEmitter {
   }
 
   /**
-   * Sets the model and thinking level of the next message. A conversation without
-   * messages keeps them until dsh creates it; any other one is changed at once, as
-   * `models.select` does. `level: null` forgets a level chosen before the first
-   * message; dsh cannot unset one later.
+   * Sets the model and thinking level of the next message, or neither. A
+   * conversation without messages keeps them until dsh creates it; any other one
+   * is changed at once, as `models.select` does. `level: null` is dsh's own
+   * default, and is refused in an existing conversation while dsh never named it.
    */
-  prepareModel(key: string, { model, provider, level }: { model?: string; provider?: string; level?: string | null }): Promise<void> {
+  prepareModel(key: string, choice: DshChoice): Promise<void> {
     return this.updateAdmission.request(() => this.serial(async () => {
       if (!this.catalog.has(key) && !this.store.record(key)) await this.catalog.discover();
       const record = this.recordFor(key);
-      if (model !== undefined) await this.selectModel({ sessionKey: key, model, provider });
-      if (level !== undefined) await this.selectEffort(record, level);
+      if (choice.model !== undefined || choice.level !== undefined) await this.choose(record, choice);
     }));
-  }
-  private async selectEffort(record: DshRecord, effort: string | null): Promise<void> {
-    const open = record.nativeId && effort ? await this.ensureOpen(record) : undefined;
-    try {
-      if (open?.run) throw new DshFault('Wait for DeepSeek Harness to finish before changing models');
-      const { levels, current } = dshEffortLevels(open ? open.options : this.usableCatalog());
-      if (effort && !levels.includes(effort as never)) throw new DshFault('This thinking level is not available for this DeepSeek Harness model');
-      if (open && effort && current !== effort) open.options = await this.setOption(await this.connection(), open, 'reasoning_effort', effort);
-    } finally { if (open && !open.run) this.scheduleClose(open); }
-    if (record.nativeId && !effort) return;
-    record.effort = effort ?? undefined;
-    this.store.save();
   }
 
   private async history(key: string, cursor: unknown): Promise<SessionHistory> {

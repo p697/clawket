@@ -465,8 +465,21 @@ describe('DshService', () => {
       expect(methods().slice(0, 5)).toEqual(['initialize', 'session/resume', 'session/set_config_option', 'session/set_config_option', 'session/prompt']);
       await until(() => methods().includes('session/close'));
       expect(await instance.request(req('models.list', { sessionKey: 'desk-1' }))).toMatchObject({ thinkingLevel: 'low' });
+      await instance.stop();
+    });
+
+    it('goes back to the usual level of dsh in a conversation that exists, or says that it cannot', async () => {
+      const { instance, chosen } = harness();
+      await instance.prepareModel('desk-1', { level: 'max' });
       await instance.prepareModel('desk-1', { level: null });
-      expect(methods().filter(method => method === 'session/resume')).toHaveLength(1);
+      expect(chosen.get('desk-1')).toEqual({ reasoning_effort: 'high' });
+      expect(await instance.request(req('models.list', { sessionKey: 'desk-1' }))).toMatchObject({ thinkingLevel: 'high' });
+
+      // Known only once dsh has created a conversation for Clawket.
+      instance.store.catalog = OPTIONS.map(option => ({ ...option, currentValue: undefined }));
+      await instance.prepareModel('desk-1', { level: 'max' });
+      await expect(instance.prepareModel('desk-1', { model: 'deepseek-v4-pro', level: null })).rejects.toThrow(/has not reported its usual thinking level/);
+      expect(chosen.get('desk-1')).toEqual({ reasoning_effort: 'max' });
       await instance.stop();
     });
 
@@ -476,8 +489,12 @@ describe('DshService', () => {
       for (const target of [key, 'desk-1']) {
         await expect(instance.prepareModel(target, { model: 'unknown' })).rejects.toThrow(/model is not available/);
         await expect(instance.prepareModel(target, { level: 'xhigh' })).rejects.toThrow(/thinking level is not available/);
+        // Half a choice would send the next message on a model the caller still shows as refused.
+        await expect(instance.prepareModel(target, { model: 'deepseek-v4-pro', level: 'xhigh' })).rejects.toThrow(/thinking level is not available/);
+        await expect(instance.prepareModel(target, { model: 'unknown', level: 'max' })).rejects.toThrow(/model is not available/);
+        expect(instance.store.record(target)).not.toHaveProperty('model');
+        expect(instance.store.record(target)).not.toHaveProperty('effort');
       }
-      expect(instance.store.record(key)).not.toHaveProperty('model');
       expect(chosen.size).toBe(0);
       await until(() => fake.calls.some(call => call.method === 'session/close'));
       fake.hold('desk-1');
