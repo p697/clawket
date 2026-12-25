@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -25,4 +25,26 @@ export function processStartedAt(pid: number): string | undefined {
     }
   } catch { /* Gone, or not readable. */ }
   return undefined;
+}
+
+/** Unix milliseconds of a start time as `ps` writes it in UTC (`Thu Dec 24 10:37:38 2026`), exact to the second. */
+export function startTime(text: unknown): number | undefined {
+  const at = typeof text === 'string' && /^\w{3} \w{3} +\d/.test(text) ? Date.parse(`${text} UTC`) : NaN;
+  return Number.isFinite(at) ? at : undefined;
+}
+
+/**
+ * `startTime` of several processes from one `ps`. A process missing from the answer is gone or cannot be read
+ * (Windows); nothing may be concluded from that.
+ */
+export function processStartTimes(pids: readonly number[]): Promise<Map<number, number>> {
+  if (!pids.length || process.platform === 'win32') return Promise.resolve(new Map());
+  return new Promise(resolve => {
+    execFile('ps', ['-o', 'pid=,lstart=', '-p', pids.join(',')], {
+      env: { PATH: '/bin:/usr/bin', LC_ALL: 'C', TZ: 'UTC' }, encoding: 'utf8', timeout: 2_000,
+    }, (_error, stdout) => {
+      const rows = String(stdout ?? '').split('\n').map(line => /^\s*(\d+)\s+(.+?)\s*$/.exec(line));
+      resolve(new Map(rows.flatMap(row => { const at = startTime(row?.[2]); return at === undefined ? [] : [[Number(row![1]), at]]; })));
+    });
+  });
 }
