@@ -20,17 +20,14 @@ import { SavedConnection, type SourceCoordinator } from './connection';
 import { contain } from './contain';
 import { Conversations } from './conversations';
 import { whyDown } from './down';
-import { actionsOf, hostOf, meOf } from './host';
+import { actionsOf, hostOf } from './host';
 import { sourceIdOf } from './ids';
-import { ListFeed } from './list';
 import { Listing } from './listing';
 import { LiveRuns } from './live';
 import type { Judge } from './outcomes';
-import { Pace } from './pace';
+import { Publisher } from './publisher';
 import { Rows } from './rows';
 import { Writing, type WriteTools } from './writing';
-
-const LIST_EVERY_MS = 250;
 
 /** What is the same for every source and changes while they run. */
 export interface Around {
@@ -68,21 +65,19 @@ export class PhoneSource implements Source {
   private readonly listeners = new Set<(event: SourceEvent) => void>();
   private readonly agent: BackendKind;
   private readonly connection: SavedConnection;
-  private readonly feed = new ListFeed();
   private readonly asks: Asks;
   private readonly live: LiveRuns;
   private readonly listing: Listing;
   private readonly conversations: Conversations;
   private readonly writing: Writing;
   private readonly pairRequests = new Set<string>();
-  private readonly pace: Pace;
+  private readonly publisher: Publisher;
   private readonly handlers: Handlers;
 
   private fingerprint?: string;
   private unobserve?: () => void;
   private unqueue?: () => void;
   private timer?: ReturnType<typeof setTimeout>;
-  private again?: ReturnType<typeof setTimeout>;
   /** Of the socket the page has been told about. */
   private generation: number | null = null;
   /** The same, but coming back to the app does not end it. */
@@ -93,13 +88,7 @@ export class PhoneSource implements Source {
   private downSince = 0;
   /** Only the user can change that it is down. */
   private blocked = false;
-  /** The page has rows to draw, current or saved. */
-  private greeted = false;
-  private host = '';
   private inFront = true;
-  private last = 0;
-  /** Something a row comes from has changed since they were read. */
-  private stale = true;
 
   constructor(connection: ConnectionDescriptor, private readonly deps: SourceDeps) {
     this.id = sourceIdOf(connection.id);
@@ -120,9 +109,19 @@ export class PhoneSource implements Source {
       connection,
       judge: deps.judge,
       may: (offered) => actionsOf(offered, this.commands()),
-      changed: () => this.touched(),
+      changed: () => this.publisher.touch(),
     });
-    const rows = new Rows({ ...shared, source: this.id, rows: () => this.rows(), taken: (session) => this.writing.taken.has(session) });
+    this.publisher = new Publisher({
+      source: this.id,
+      connection: saved,
+      listing: this.listing,
+      now,
+      up,
+      inFront: () => this.inFront,
+      host: () => this.readHost(),
+      emit: (event) => this.emit(event),
+    });
+    const rows = new Rows({ ...shared, source: this.id, rows: () => this.publisher.rows(), taken: (session) => this.writing.taken.has(session) });
     this.writing = new Writing({
       ...shared,
       ...deps.writing,
@@ -133,7 +132,7 @@ export class PhoneSource implements Source {
       conversations: () => this.conversations,
       failed: (session, why) => {
         this.listing.unsent(session, why);
-        this.touched();
+        this.publisher.touch();
       },
       moved: () => this.moved(),
       emit: (event) => this.emit(event),
@@ -141,7 +140,7 @@ export class PhoneSource implements Source {
     this.conversations = new Conversations({
       ...shared,
       backend: this.agent,
-      asOf: () => this.asOf(),
+      asOf: () => this.publisher.asOf(),
       blocked: () => this.blocked,
       table: rows,
       accepted: this.writing.accepted,
@@ -158,12 +157,11 @@ export class PhoneSource implements Source {
     this.handlers = {
       list: async ({ of, cursor }) => {
         if (of !== 'older') throw new Refused({ say: 'error.unsupported' });
-        return { ...this.feed.older(cursor), asOf: this.asOf() };
+        return this.publisher.older(cursor);
       },
       conv: (params) => this.conversations.conv(params),
       ...this.writing.handlers,
     };
-    this.pace = new Pace(LIST_EVERY_MS, deps.now, () => contain(() => this.publish()));
   }
 
   on(event: (e: SourceEvent) => void): () => void {
@@ -175,7 +173,7 @@ export class PhoneSource implements Source {
     if (this.unobserve) return;
     this.unobserve = this.deps.coordinator.observe(this.connection.id, (event) => contain(() => this.observed(event)));
     this.unqueue = getMessageQueueStore().subscribe(() => contain(() => {
-      this.touched();
+      this.publisher.touch();
       this.conversations.tell();
       this.writing.look();
     }));
@@ -189,16 +187,14 @@ export class PhoneSource implements Source {
     this.unobserve?.();
     this.unqueue?.();
     this.unobserve = undefined;
-    this.pace.cancel();
+    this.publisher.stop();
     this.conversations.stop();
     this.writing.stop();
     this.asks.clear();
     this.live.clear();
     clearTimeout(this.timer);
-    clearTimeout(this.again);
     this.generation = null;
     this.why = undefined;
-    this.greeted = false;
   }
 
   front(on: boolean): void {
@@ -234,7 +230,7 @@ export class PhoneSource implements Source {
     contain(() => {
       if (this.inFront) return this.look();
       // Nothing is told, but a message that waits still goes, and by what is known now.
-      this.stale = true;
+      this.publisher.spoil();
       this.writing.look();
     });
   }
@@ -242,7 +238,7 @@ export class PhoneSource implements Source {
   private look(): void {
     const { coordinator } = this.deps;
     const { id } = this.connection;
-    this.stale = true;
+    this.publisher.spoil();
     const standing = coordinator.standingOf(id);
     const { generation, group } = this.connection;
     if (group) void this.listing.loadPins(group);
@@ -252,7 +248,7 @@ export class PhoneSource implements Source {
         this.asks.follow();
         this.conversations.follow();
         this.writing.look();
-        this.pace.ask();
+        this.publisher.touch();
       } else if (this.listing.since !== undefined) this.rise(generation);
       return;
     }
@@ -267,10 +263,10 @@ export class PhoneSource implements Source {
     this.hear(generation);
     // Nobody knows what waits now. The lists say it again.
     if (gap) this.asks.connected();
-    this.stale = true;
+    this.publisher.spoil();
     const { transportKind } = this.connection.descriptor;
     this.emit({ t: 'up', way: transportKind === 'relay' || transportKind === 'cloudflare' ? 'far' : 'near' });
-    this.greet(true);
+    this.publisher.greet(true);
     this.conversations.connected(gap);
     this.writing.look();
   }
@@ -294,58 +290,21 @@ export class PhoneSource implements Source {
     clearTimeout(this.timer);
     if (why === 'starting') this.timer = setTimeout(() => this.sync(), left);
     // Saved rows first, so that the page has something to draw them from.
-    else if (!this.greeted && why !== 'removed') {
+    else if (!this.publisher.greeted && why !== 'removed') {
       if (this.listing.since === undefined) return;
-      this.greet(false);
+      this.publisher.greet(false);
     }
     if (why !== this.why) {
       this.why = why;
       this.emit({ t: 'down', why });
     }
-    if (this.greeted) this.pace.ask();
+    if (this.publisher.greeted) this.publisher.touch();
   }
 
   private emit(event: SourceEvent): void {
     // The page sleeps in the background. Only what may become a notification is told.
     if (!this.inFront && event.t !== 'done' && event.t !== 'asks') return;
     for (const listener of [...this.listeners]) listener(event);
-  }
-
-  private asOf(): number {
-    this.last = Math.max(this.last + 1, this.deps.now());
-    return this.last;
-  }
-
-  /** `now`: the rows are current. Otherwise they are saved ones, which only name conversations. */
-  private greet(now: boolean): void {
-    this.greeted = true;
-    this.stale = false;
-    this.pace.cancel();
-    const host = this.readHost();
-    this.host = JSON.stringify(host);
-    const window = this.feed.hello(this.listing.read(now));
-    this.emit({ t: 'hello', host, me: meOf(this.id), ...window, asOf: this.asOf() });
-  }
-
-  private publish(): void {
-    if (!this.greeted || !this.inFront) return;
-    const host = this.readHost();
-    const text = JSON.stringify(host);
-    if (text !== this.host) {
-      this.host = text;
-      this.emit({ t: 'host', host });
-    }
-    const current = this.generation !== null;
-    this.stale = false;
-    const { events, again } = this.feed.change(this.listing.read(current), {
-      asOf: () => this.asOf(),
-      archived: this.connection.archived,
-      complete: current && this.connection.listed,
-      now: this.deps.now(),
-    });
-    events.forEach((event) => this.emit(event));
-    clearTimeout(this.again);
-    if (again !== undefined) this.again = setTimeout(() => this.pace.ask(), again);
   }
 
   private readHost(): Host {
@@ -371,23 +330,9 @@ export class PhoneSource implements Source {
     return new Set(Object.keys(this.handlers) as Command[]);
   }
 
-  /** The rows as they are at this moment. The page may hear of a change a little later. */
-  private rows(): Listing['table'] {
-    if (this.stale) {
-      this.stale = false;
-      this.listing.read(this.generation !== null);
-    }
-    return this.listing.table;
-  }
-
-  private touched(): void {
-    this.stale = true;
-    this.pace.ask();
-  }
-
   /** What a message waits for may be gone: a request, or a run. */
   private moved(): void {
-    this.touched();
+    this.publisher.touch();
     contain(() => {
       this.conversations.follow();
       this.writing.look();
@@ -409,7 +354,7 @@ export class PhoneSource implements Source {
     if (!this.asks.observe(update) && 'sessionKey' in update && update.sessionKey) {
       this.said(this.connection.rowKey(update.sessionKey), update);
     }
-    if (LASTING.has(update.type) || update.type === 'error') this.touched();
+    if (LASTING.has(update.type) || update.type === 'error') this.publisher.touch();
   }
 
   private said(session: string, update: SessionUpdate): void {
@@ -422,7 +367,7 @@ export class PhoneSource implements Source {
     const streamed = this.live.textOf(session);
     if (update.type === 'run_started') this.listing.started(session);
     const verdict = update.type === 'run_finished' ? this.listing.finished(session, update, streamed) : undefined;
-    this.stale ||= LASTING.has(update.type);
+    if (LASTING.has(update.type)) this.publisher.spoil();
     this.writing.hear(session, update);
     this.conversations.observe(session, update);
     if (update.type === 'run_finished') this.writing.finished(session, update);

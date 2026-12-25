@@ -7,10 +7,12 @@ The contract is [`unified-architecture.md` §8](../../../../docs/4.0/unified-arc
 | Module | Owns |
 |---|---|
 | `index.ts` | One `PhoneSource` per saved connection, the shared broker, and which connection the conversation on screen belongs to |
-| `PhoneSource.ts` | Up, down and `hello`, the front and the background, where each update goes |
+| `PhoneSource.ts` | Up and down, the front and the background, where each update goes |
+| `publisher.ts` | `hello`, and when the page hears of a changed row or host |
 | `connection.ts`, `cut-off.ts` | What the coordinator knows of the connection, and what fell off the end of its list. They ask no computer for anything |
 | `listing.ts`, `items.ts`, `list.ts`, `outcomes.ts` | The rows, what this phone adds to them, and what the page is told of a change |
-| `conversations.ts` | `conv`, `live`, `asks` and `done` of one connection |
+| `conversations.ts` | Which conversation is on screen, and when the page is told `conv`, `live`, `asks` and `done` |
+| `drawing.ts`, `conv-parts.ts` | What is in a `conv` |
 | `conversation.ts` | When the conversation on screen is read |
 | `transcript.ts` | Its messages: pages of the backend, then what only this phone still has, behind one opaque cursor |
 | `live.ts` | The runs as this phone hears them, over the shared `run-reducer.ts` |
