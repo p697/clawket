@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { BUTTONS, CATALOGS, checkCatalogs, checkRepository, checkSources, stringsOf } from './ui-i18n.mjs';
+import { SUPPORTED_LOCALES } from '../apps/mobile/scripts/i18n-prune.mjs';
+import { BUTTONS, CATALOGS, PHONE, checkCatalogs, checkRepository, checkSources, stringsOf } from './ui-i18n.mjs';
 
 const root = new URL('..', import.meta.url);
+const read = (file) => readFileSync(new URL(file, root), 'utf8');
 /** The real catalogs, so a corruption stands alone in the failures. */
-const real = Object.fromEntries(Object.entries(CATALOGS).map(([catalog, folder]) => [catalog, Object.fromEntries(
-  readdirSync(new URL(folder, root)).map((name) => [name.slice(0, -5), readFileSync(new URL(`${folder}/${name}`, root), 'utf8')]),
-)]));
+const real = {
+  ...Object.fromEntries(Object.entries(CATALOGS).map(([catalog, folder]) => [catalog, Object.fromEntries(
+    readdirSync(new URL(folder, root)).map((name) => [name.slice(0, -5), read(`${folder}/${name}`)]),
+  )])),
+  phone: Object.fromEntries(SUPPORTED_LOCALES.map((language) => [language, read(`${PHONE}/${language}/chat.json`)])),
+};
 
 const withText = (catalog, language, text) => ({ ...real, [catalog]: { ...real[catalog], [language]: text } });
 /** One catalog with some phrases changed; `undefined` removes one. */
@@ -46,6 +51,10 @@ const BROKEN = [
   ['a Chinese tab that is one character longer', 'ui', 'zh-Hans', { 'home.tabMine': '现在轮到我回了' }, 'zh-Hans.json: home.tabMine is 14 columns wide'],
   ['a button that is too long', 'inbox', 'es', { 'notify.deny': 'No permitirlo de ninguna manera' }, 'es.json: notify.deny is 31 columns wide, at most 24 fit'],
   ['a listed button that is gone', 'ui', 'en', { 'home.pin': undefined }, 'home.pin is listed in BUTTONS'],
+  ['a stray plural form in a translation', 'ui', 'de', { 'home.pin_one': 'x', 'home.pin_few': 'x' }, 'de.json: home.pin has a form _one, but English has no plural forms'],
+  ['a stray plural form in English', 'ui', 'en', { 'home.pin_one': 'x' }, 'en.json: home.pin has a form _one, but English has no plural forms'],
+  ['a receipt the phone words otherwise', 'inbox', 'de', { 'work.command': 'Befehl lief' }, 'de.json: work.command differs from apps/mobile/src/i18n/locales/de/chat.json "Ran a command"'],
+  ['a receipt whose English the phone does not have', 'inbox', 'en', { 'work.command': 'Ran one command' }, 'en.json: work.command differs from'],
   ['an empty text', 'ui', 'th', { 'home.pin': ' ' }, 'th.json key "home.pin" has an empty or non-string value'],
 ];
 for (const [name, catalog, language, changes, expected] of BROKEN) {
@@ -66,6 +75,12 @@ test('catalogs: malformed JSON, an empty catalog, a key written twice, a missing
     [withText('ui', 'nl', '{}'), /nl\.json: this language is not in supported-locales\.js/],
     [{ inbox: {}, ui: {} }, /en\.json: is missing/],
   ]) assert.match(failuresOf(texts).join('\n'), expected);
+});
+
+test('catalogs: a receipt the phone rewords, and a phone catalog that is gone', () => {
+  const reworded = JSON.stringify({ ...JSON.parse(real.phone.ja), 'Ran a command': 'x' });
+  assert.match(failuresOf(withText('phone', 'ja', reworded)).join('\n'), /ja\.json: work\.command differs from/);
+  assert.match(failuresOf(withText('phone', 'ja', undefined)).join('\n'), /locales\/ja\/chat\.json is missing or empty/);
 });
 
 test('catalogs: English passed off as a translation', () => {
@@ -108,6 +123,21 @@ test('sources: Chinese text in a component fails, a rule that reads Chinese does
   assert.match(failuresIn(path, 'const a = <b>\n  打开\n</b>;').join(), /Chinese text belongs in a catalog: 打开/);
   assert.match(failuresIn(path, 'const a = `${count} 条`;').join(), /Chinese text belongs in a catalog/);
   assert.deepEqual(failuresIn(path, '/* 打开 */ const asks = /吗？$/.test(line); // 打开'), []);
+});
+
+test('sources: a code handed to a call must be one, whatever its group', () => {
+  const path = 'packages/engine/src/probe.ts';
+  assert.match(failuresIn(path, "refuse('eror.offline');").join(), /eror\.offline is not a phrase/);
+  assert.match(failuresIn(path, "throw this.refused(gone ? 'eror.gone' : 'error.offline');").join(), /eror\.gone is not a phrase/);
+  assert.match(failuresIn('packages/ui/src/probe.tsx', "t('hom.pin');").join(), /hom\.pin is not a phrase/);
+  assert.deepEqual(failuresIn(path, "refuse('error.offline'); refused('Not today.'); open('state.json'); on('session.created');"), []);
+});
+
+test('sources: the 4.0 folders of the phone are worded', () => {
+  for (const path of ['apps/mobile/src/link/probe.ts', 'apps/mobile/src/client/probe.ts']) {
+    assert.match(failuresIn(path, "const a = '打开';").join(), /Chinese text belongs in a catalog/);
+    assert.match(failuresIn(path, "const a = 'error.offlin';").join(), /error\.offlin is not a phrase/);
+  }
 });
 
 test('sources: the page may use the keys of both catalogs', () => {

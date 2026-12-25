@@ -83,6 +83,7 @@
   "limits.asOfReply": "截至上次回覆",
   "conv.workRecord": "工作紀錄",
   "conv.doingNow": "正在做",
+  "conv.stepFailed": "沒成功",
   "conv.writing": "在寫",
   "conv.lostWatching": "沒連上，連上後接著看",
   "conv.goneText": "沒發出去的內容還在下面，可以複製走",

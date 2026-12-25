@@ -89,6 +89,7 @@
   "limits.asOfReply": "Segundo a última resposta",
   "conv.workRecord": "Registo de trabalho",
   "conv.doingNow": "Em curso",
+  "conv.stepFailed": "Não resultou",
   "conv.writing": "A escrever",
   "conv.lostWatching": "Sem ligação. Continua quando a ligação voltar",
   "conv.goneText": "O que não enviou ainda está em baixo. Pode copiá-lo",

@@ -83,6 +83,7 @@
   "limits.asOfReply": "前回の返信時点",
   "conv.workRecord": "作業記録",
   "conv.doingNow": "作業中",
+  "conv.stepFailed": "失敗",
   "conv.writing": "返信を書いています",
   "conv.lostWatching": "接続していません。つながると続きが表示されます",
   "conv.goneText": "送っていない内容は下に残っています。コピーできます",

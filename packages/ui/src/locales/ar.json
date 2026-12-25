@@ -113,6 +113,7 @@
   "limits.asOfReply": "بحسب آخر رد",
   "conv.workRecord": "سجل العمل",
   "conv.doingNow": "العمل جارٍ",
+  "conv.stepFailed": "لم تنجح",
   "conv.writing": "يكتب",
   "conv.lostWatching": "غير متصل. ستظهر البقية عند عودة الاتصال",
   "conv.goneText": "ما لم ترسله ما زال في الأسفل، ويمكنك نسخه",

@@ -89,6 +89,7 @@
   "limits.asOfReply": "As of the last reply",
   "conv.workRecord": "Work record",
   "conv.doingNow": "In progress",
+  "conv.stepFailed": "Did not work",
   "conv.writing": "Writing",
   "conv.lostWatching": "Not connected. This continues when the connection is back",
   "conv.goneText": "What you did not send is still below. You can copy it",

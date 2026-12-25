@@ -89,6 +89,7 @@
   "limits.asOfReply": "Son yanıta göre",
   "conv.workRecord": "Çalışma kaydı",
   "conv.doingNow": "Sürüyor",
+  "conv.stepFailed": "Olmadı",
   "conv.writing": "Yazıyor",
   "conv.lostWatching": "Bağlantı yok. Bağlantı gelince kaldığı yerden sürer",
   "conv.goneText": "Göndermedikleriniz hâlâ aşağıda. Kopyalayabilirsiniz",

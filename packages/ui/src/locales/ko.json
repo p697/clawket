@@ -83,6 +83,7 @@
   "limits.asOfReply": "마지막 답변 기준",
   "conv.workRecord": "작업 기록",
   "conv.doingNow": "진행 중",
+  "conv.stepFailed": "실패",
   "conv.writing": "답변 쓰는 중",
   "conv.lostWatching": "연결되지 않았어요. 연결되면 이어서 볼 수 있어요",
   "conv.goneText": "보내지 않은 내용은 아래에 남아 있어요. 복사할 수 있어요",

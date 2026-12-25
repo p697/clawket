@@ -14,8 +14,17 @@ const TEST_FILE = /(?:^|\/)__tests__\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
 /** `group.name` codes that any part may send, and the `page.name` keys of the client page. */
 export const CATALOGS = { inbox: 'packages/inbox/src/locales', ui: 'packages/ui/src/locales' };
+/** While the old interface exists, the `work` phrases are its own: each key there is the English text. */
+export const PHONE = 'apps/mobile/src/i18n/locales';
 /** Every string in WORDED is checked. In SENDERS, mostly 3.x code, only what stands behind `say:` is a phrase. */
-const WORDED = ['packages/inbox/src', 'packages/ui/src', 'packages/engine/src', 'apps/mobile/src/inbox-source'];
+const WORDED = [
+  'packages/inbox/src', 'packages/ui/src', 'packages/engine/src',
+  'apps/mobile/src/inbox-source', 'apps/mobile/src/link', 'apps/mobile/src/client',
+];
+/** Folders the 4.0 phone code has yet to fill: no source there is not a failure. */
+const PLANNED = ['apps/mobile/src/link', 'apps/mobile/src/client'];
+/** The calls whose first argument is a code. `t` is the page's. */
+const TAKES_CODE = ['refuse', 'refused'];
 const SENDERS = ['packages/link/src', 'apps/mobile/src', 'apps/desktop/src', 'apps/bridge-cli/src'];
 
 /** `createWord` falls back to `<group>.other`, so every group needs one. */
@@ -82,8 +91,10 @@ function phrasesOf(entries) {
 function checkPhrase(code, texts, english, forms, fail) {
   const plural = english.other !== undefined;
   const have = Object.keys(texts);
-  if (!plural && !('' in texts)) return fail(`${code} has plural forms, but English has none`);
-  if (plural) {
+  if (!plural) {
+    if (!('' in texts)) return fail(`${code} has plural forms, but English has none`);
+    for (const form of have.filter(Boolean)) fail(`${code} has a form _${form}, but English has no plural forms`);
+  } else {
     const missing = [...forms.keys()].filter((form) => !have.includes(form));
     const extra = have.filter((form) => !forms.has(form));
     if (missing.length) fail(`${code} lacks the plural form ${missing.map((form) => `_${form}`).join(', ')}`);
@@ -114,7 +125,24 @@ function checkLengths(catalog, language, phrases, fail) {
   }
 }
 
-/** Checks `{ inbox: { en: <file text>, … }, ui: { … } }`. Returns the codes of each catalog. */
+function checkPhoneWords(inbox, texts, problem, failures) {
+  for (const language of SUPPORTED_LOCALES) {
+    let phone;
+    try {
+      phone = parseLocaleCatalog(texts[language], `${PHONE}/${language}/chat.json`);
+    } catch (error) {
+      failures.push(error.message);
+      continue;
+    }
+    for (const [code, english] of inbox.get('en')) {
+      const text = inbox.get(language)?.get(code)?.[''];
+      if (!code.startsWith('work.') || text === undefined) continue;
+      if (phone[english['']] !== text) problem(language)(`${code} differs from ${PHONE}/${language}/chat.json ${JSON.stringify(english[''])}`);
+    }
+  }
+}
+
+/** Checks `{ inbox: { en: <file text>, … }, ui: { … }, phone: { … } }`. Returns the codes of each catalog. */
 export function checkCatalogs(texts) {
   const failures = [];
   const codes = { inbox: new Set(), ui: new Set() };
@@ -174,6 +202,7 @@ export function checkCatalogs(texts) {
       }
       checkLengths(catalog, language, phrases, fail);
     }
+    if (catalog === 'inbox') checkPhoneWords(read, texts.phone ?? {}, problem, failures);
   }
   return { failures, codes, checked };
 }
@@ -194,12 +223,17 @@ export function stringsOf(file, text) {
   }
   const strings = [];
   const said = new Set();
+  const calls = new Map();
   const add = (node, value) => strings.push({
-    value, said: said.has(node), line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
+    value, said: said.has(node), call: calls.get(node), line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
   });
   const visit = (node) => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
     if (ts.isPropertyAssignment(node) && node.name.getText(source) === 'say') outcomes(node.initializer).forEach((entry) => said.add(entry));
+    if (ts.isCallExpression(node) && node.arguments.length > 0) {
+      const name = (ts.isPropertyAccessExpression(node.expression) ? node.expression.name : node.expression).getText(source);
+      outcomes(node.arguments[0]).forEach((entry) => calls.set(entry, name));
+    }
     if (ts.isStringLiteralLike(node)) add(node, node.text);
     else if (ts.isTemplateExpression(node)) add(node, [node.head.text, ...node.templateSpans.map((span) => span.literal.text)]);
     else if (ts.isJsxText(node)) add(node, node.text);
@@ -230,7 +264,7 @@ export function checkSources(files, codes) {
       continue;
     }
     const known = page ? [...codes.inbox, ...codes.ui] : [...codes.inbox];
-    for (const { value, said, line } of strings) {
+    for (const { value, said, call, line } of strings) {
       const fail = (reason) => failures.push(`${file.path}:${line}: ${reason}`);
       const parts = [value].flat();
       const text = parts.join('…');
@@ -239,7 +273,8 @@ export function checkSources(files, codes) {
       const named = parts[0].includes('.') && (GROUPS.includes(group) || (page && pages.has(group)));
       const shaped = parts.length > 1 ? !/[^\w.]/.test(parts.join('')) : KEY.test(value) && !FILE_NAME.test(value);
       // Behind `say:` a text with a space is what an Agent said.
-      if (!(said && !/\s/.test(text)) && !(worded && named && shaped)) continue;
+      const taken = worded && shaped && text.includes('.') && (TAKES_CODE.includes(call) || (page && call === 't'));
+      if (!(said && !/\s/.test(text)) && !taken && !(worded && named && shaped)) continue;
       uses += 1;
       const found = parts.length > 1
         ? known.filter((code) => code.length > parts.join('').length && code.startsWith(parts[0]) && code.endsWith(parts.at(-1)))
@@ -256,6 +291,10 @@ function readRepository(root) {
     ? Object.fromEntries(readdirSync(path.join(root, folder)).filter((name) => !name.startsWith('.'))
       .map((name) => [name.replace(/\.json$/, ''), readFileSync(path.join(root, folder, name), 'utf8')]))
     : {}]));
+  texts.phone = Object.fromEntries(SUPPORTED_LOCALES
+    .map((language) => [language, path.join(root, PHONE, language, 'chat.json')])
+    .filter(([, file]) => existsSync(file))
+    .map(([language, file]) => [language, readFileSync(file, 'utf8')]));
   const paths = new Set();
   const absent = [];
   const empty = [];
@@ -264,7 +303,7 @@ function readRepository(root) {
       .map((name) => `${folder}/${name.split(path.sep).join('/')}`)
       .filter((name) => SOURCE_FILE.test(name) && !TEST_FILE.test(name));
     const workspace = folder.split('/').slice(0, 2).join('/');
-    if (found.length === 0) (existsSync(path.join(root, workspace, 'package.json')) ? empty : absent).push(folder);
+    if (found.length === 0) (!PLANNED.includes(folder) && existsSync(path.join(root, workspace, 'package.json')) ? empty : absent).push(folder);
     found.forEach((name) => paths.add(name));
   }
   const files = [...paths].sort().map((name) => ({ path: name, text: readFileSync(path.join(root, name), 'utf8') }));

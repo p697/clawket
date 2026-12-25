@@ -85,7 +85,7 @@ To add a phrase, add its key to all 19 files of one catalog in the same change. 
 - Text for a model is one fixed English sentence in code, not a phrase.
 - Never say that using Claude through Clawket is approved, or that an account is safe.
 
-`npm run check:ui-i18n` (root, part of `check:static`) fails on a missing or extra key, plural form or language, a different placeholder, a label that is too long, malformed or empty files and untranslated catalogs. In source it fails on a code that is in no catalog and on Chinese text outside the catalogs in `inbox`, `ui`, `engine` and the phone's `inbox-source`; in the other apps it reads only what stands behind `say:`. Codes put together at run time are written as templates (`` `doing.${kind}` ``), so the check can match them. Phrases nobody uses yet are only counted.
+`npm run check:ui-i18n` (root, part of `check:static`) fails on a missing or extra key, plural form or language, a different placeholder, a label that is too long, malformed or empty files, untranslated catalogs and a `work` phrase that differs from the phone's `chat.json` (its key there is the English text; kept equal while the old interface exists). In source it fails on a code that is in no catalog, including any dotted name handed to `refuse`, `refused` or the page's `t`, and on Chinese text outside the catalogs in `inbox`, `ui`, `engine` and the phone's `inbox-source`, `link` and `client`; in the other code it reads only what stands behind `say:`. Codes put together at run time are written as templates (`` `doing.${kind}` ``), so the check can match them. Phrases nobody uses yet are only counted.
 
 ## Adding or removing a locale
 

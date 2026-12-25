@@ -89,6 +89,7 @@
   "limits.asOfReply": "पिछले जवाब के अनुसार",
   "conv.workRecord": "कार्य रिकॉर्ड",
   "conv.doingNow": "जारी",
+  "conv.stepFailed": "नहीं हो पाया",
   "conv.writing": "लिख रहा है",
   "conv.lostWatching": "कनेक्ट नहीं है। कनेक्शन लौटने पर आगे चलेगा",
   "conv.goneText": "जो आपने नहीं भेजा, वह नीचे है। उसे कॉपी कर सकते हैं",

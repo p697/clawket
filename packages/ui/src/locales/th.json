@@ -83,6 +83,7 @@
   "limits.asOfReply": "ตามคำตอบล่าสุด",
   "conv.workRecord": "บันทึกการทำงาน",
   "conv.doingNow": "กำลังทำ",
+  "conv.stepFailed": "ไม่สำเร็จ",
   "conv.writing": "กำลังเขียน",
   "conv.lostWatching": "ไม่ได้เชื่อมต่ออยู่ จะไปต่อเมื่อเชื่อมต่อได้",
   "conv.goneText": "สิ่งที่ยังไม่ได้ส่งยังอยู่ด้านล่าง คัดลอกได้",

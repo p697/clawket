@@ -101,6 +101,7 @@
   "limits.asOfReply": "На момент последнего ответа",
   "conv.workRecord": "Журнал работы",
   "conv.doingNow": "В работе",
+  "conv.stepFailed": "Не получилось",
   "conv.writing": "Пишет",
   "conv.lostWatching": "Нет связи. Продолжится, когда связь вернётся",
   "conv.goneText": "Неотправленное осталось внизу. Его можно скопировать",

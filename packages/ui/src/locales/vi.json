@@ -83,6 +83,7 @@
   "limits.asOfReply": "Theo lần trả lời gần nhất",
   "conv.workRecord": "Nhật ký làm việc",
   "conv.doingNow": "Đang chạy",
+  "conv.stepFailed": "Không thành công",
   "conv.writing": "Đang viết",
   "conv.lostWatching": "Chưa kết nối. Sẽ tiếp tục khi có kết nối lại",
   "conv.goneText": "Phần bạn chưa gửi vẫn ở bên dưới. Bạn có thể sao chép",
