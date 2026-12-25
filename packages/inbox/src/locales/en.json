@@ -225,6 +225,8 @@
   "error.pushToken": "Your phone’s notification address has changed. Turn notifications off and on again",
   "error.pushFailed": "It was not sent. Try again in a while",
   "error.relayOffline": "The computer is not connected to the cloud. Try again when it is",
+  "error.otherCopy": "Another computer is running a copy of this one. Turn off “Connect from anywhere” on one of them",
+  "error.identityLost": "This computer’s pairing key is damaged, so no device can connect. Reset Clawket on the computer, then pair your devices again",
   "error.balance": "The account balance is too low",
   "error.noVision": "This model cannot see pictures. Choose another one, then send",
   "error.noNetwork": "This computer has no network",

@@ -225,6 +225,8 @@
   "error.pushToken": "L’adresse de notification de votre téléphone a changé. Désactivez puis réactivez les notifications",
   "error.pushFailed": "Rien n’a été envoyé. Réessayez dans un moment",
   "error.relayOffline": "L’ordinateur n’est pas relié au cloud. Réessayez quand il le sera",
+  "error.otherCopy": "Un autre ordinateur utilise une copie de celui-ci. Désactivez « Connexion partout » sur l’un des deux",
+  "error.identityLost": "La clé d’association de cet ordinateur est endommagée, aucun appareil ne peut se connecter. Réinitialisez Clawket sur l’ordinateur, puis associez de nouveau vos appareils",
   "error.balance": "Le solde du compte est trop bas",
   "error.noVision": "Ce modèle ne voit pas les images. Choisissez-en un autre, puis envoyez",
   "error.noNetwork": "Cet ordinateur n’a pas de réseau",

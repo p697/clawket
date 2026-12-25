@@ -169,7 +169,7 @@ export interface Host {
   version: string; update?: { to?: string };                                      // shown to people, never compared
   since: number; onboarded: boolean; ready: boolean;                              // nothing before `since` is the user's turn or, from an engine, unread; ready: first full read done
   agents: Seat[]; can: Partial<Record<Feature, true>>; devices: Device[];         // the owner gets all devices, a device only itself
-  away?: { on: boolean; ok: boolean }; lan?: { on: boolean; ok: boolean };        // owner only
+  away?: { on: boolean; ok: boolean; why?: Text }; lan?: { on: boolean; ok: boolean; why?: Text }; // owner only. why: what the user has to do
   counts?: { day: number; three: number; week: number; all: number; mine: [number, number, number] }; // owner, for `setup.days`
   reach?: { relay: string; near: Near[] };                                        // read by packages/link
   replaces?: { agent: AgentId; fp: string }[]; fp?: string;                       // within the receiver's scope; a 3.x source's own
@@ -629,7 +629,7 @@ One engine per user account, a process of its own. The CLI service and the deskt
 | `ClaudeOptions` | `query?` (conversation processes only), `listOwners?()` (list reads take holders from files), `maxSessions?` (3.x 2, engine 6), `maxRecords?` (3.x 500, engine 5000) |
 | `ClaudeService`, `claude-code/desktop-holder.ts` | `nativeRef(key)`, `addProject(path)`, `isLive(key)`, `isSettling(key)`, `release(key)`, `historyStamp(key)`; `prepareModel(key, {model?, level?})` for the next message, `modelChoices({key?, cwd?}, open)`; `claudeHolders()`, `claudeDesk()`, read-only |
 | `CodexService` | `elicitation` event and `answerElicitation(id, allow)`, `nativeRef`, `activeRun`, `turns`, `readConfig`, `modelCatalog`, `addProject`, `historyStamp`, `maxRecords`, `heldProbe: 'onOpen' \| 'beforeSend'` |
-| Both services | `chat.history {quiet: true}` reads ahead without counting as opened; the fast first page of a history |
+| Both services | `chat.history {quiet: true}` reads ahead without counting as opened. Claude: files only. Codex: only when its index provably covers the whole conversation, only through the App Server already running, and not while a turn of it runs; otherwise it is refused, which means "not available now". `SessionHistory.incomplete` (Codex): messages may be missing that cannot be read now; show it, and read again when `historyStamp` changes or the holder lets go. The fast first page of a history (Claude reads a long file from its end) |
 | Pi, DeepSeek Harness; Hermes, OpenClaw | `PiRpc.pid`, path, history and RPC exports, `nativeRef`, `addProject`, `prepareModel`; `hermesApiKey`, `ensureHermesGateway`; artifact and tool-result helpers |
 | `agent-protocol` | `ApprovalRequest.subject?: {kind: 'site' \| 'app', name, icon?}`, `link-upgrade.ts` |
 

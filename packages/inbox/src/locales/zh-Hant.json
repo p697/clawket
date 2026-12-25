@@ -224,6 +224,8 @@
   "error.pushToken": "手機的通知位址變了，關掉通知再開啟一次",
   "error.pushFailed": "沒發出去，過一會兒再試",
   "error.relayOffline": "電腦沒連上雲端，等它連上再試",
+  "error.otherCopy": "另一台電腦正在執行這台電腦的副本。在其中一台上關閉「出門也能連」",
+  "error.identityLost": "這台電腦的配對金鑰壞了，任何裝置都連不上。在電腦上重設 Clawket，再重新配對",
   "error.balance": "帳號的餘額不夠了",
   "error.noVision": "現在這個模型看不了圖，換一個再送",
   "error.noNetwork": "這台電腦沒連網路",

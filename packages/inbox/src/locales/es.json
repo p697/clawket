@@ -225,6 +225,8 @@
   "error.pushToken": "La dirección de notificaciones de tu teléfono ha cambiado. Desactiva las notificaciones y actívalas otra vez",
   "error.pushFailed": "No se envió. Inténtalo dentro de un rato",
   "error.relayOffline": "El ordenador no está conectado a la nube. Inténtalo cuando lo esté",
+  "error.otherCopy": "Otro ordenador está usando una copia de este. Desactiva «Conectar desde fuera» en uno de los dos",
+  "error.identityLost": "La clave de vinculación de este ordenador está dañada y ningún dispositivo puede conectarse. Restablece Clawket en el ordenador y vuelve a vincular tus dispositivos",
   "error.balance": "El saldo de la cuenta es demasiado bajo",
   "error.noVision": "Este modelo no puede ver imágenes. Elige otro y luego envía",
   "error.noNetwork": "Este ordenador no tiene red",

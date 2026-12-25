@@ -384,9 +384,9 @@ export interface Host {
   can: Partial<Record<Feature, true>>;
   /** The owner gets all devices, a device only itself. */
   devices: Device[];
-  /** `away` and `lan` are for the owner only. */
-  away?: { on: boolean; ok: boolean };
-  lan?: { on: boolean; ok: boolean };
+  /** `away` and `lan` are for the owner only. `why`: what keeps it off until the user does something. */
+  away?: { on: boolean; ok: boolean; why?: Text };
+  lan?: { on: boolean; ok: boolean; why?: Text };
   /**
    * For the owner choosing `setup.days`: conversations active in the last day, three days and week, and in
    * `mine` how many of each would be the user's turn.

@@ -225,6 +225,8 @@
   "error.pushToken": "L’indirizzo delle notifiche del telefono è cambiato. Disattiva le notifiche e riattivale",
   "error.pushFailed": "Non è partito. Riprova tra un po’",
   "error.relayOffline": "Il computer non è connesso al cloud. Riprova quando lo è",
+  "error.otherCopy": "Un altro computer sta usando una copia di questo. Disattiva «Connetti anche da fuori» su uno dei due",
+  "error.identityLost": "La chiave di associazione di questo computer è danneggiata e nessun dispositivo può connettersi. Reimposta Clawket sul computer, poi associa di nuovo i dispositivi",
   "error.balance": "Il saldo dell’account è troppo basso",
   "error.noVision": "Questo modello non vede le immagini. Scegline un altro, poi invia",
   "error.noNetwork": "Questo computer non ha rete",
