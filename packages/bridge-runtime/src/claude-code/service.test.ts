@@ -23,6 +23,7 @@ vi.mock('./session.js', () => ({ claudePromptContent: (input: { text: string }) 
   },
 }));
 import { ClaudeService } from './service.js';
+import { requestSession, sessionOwner } from '../session-owner.js';
 const services: ClaudeService[] = [], dirs: string[] = [];
 const request = (service: ClaudeService, method: string, params?: Record<string, unknown>) => service.request({ type: 'req', id: randomUUID(), method, params });
 function fixture(device = false) {
@@ -421,7 +422,7 @@ describe('Claude service durable send and ownership boundary', () => {
       await new Promise(resolve => setImmediate(resolve)); // the transcript is stamped as the turn settles
       // The kept process is what the native roster now lists for this conversation.
       mocks.roster.mockResolvedValue({ known: true, owners: [{ sessionId: nativeId, status: 'idle', pid: 1 }] });
-      return { service, row, nativeId, running, next: () => request(service, 'chat.send', { sessionKey: row.key, text: 'two', idempotencyKey: 'two' }) };
+      return { service, project, row, nativeId, running, next: () => request(service, 'chat.send', { sessionKey: row.key, text: 'two', idempotencyKey: 'two' }) };
     }
     it('reuses the process while nobody else holds the conversation and its transcript is unchanged', async () => {
       const { next, running, service, row } = await settledTurn();
@@ -482,6 +483,16 @@ describe('Claude service durable send and ownership boundary', () => {
       expect(mocks.close).not.toHaveBeenCalled();
       await request(service, 'chat.send', { sessionKey: row.key, text: 'two', idempotencyKey: 'two' });
       expect(mocks.starts).toHaveBeenCalledTimes(1); expect(mocks.send).toHaveBeenCalledTimes(2);
+    });
+    it('does not end the process for a Clawket process that is waiting for the conversation', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+      const { service, project, nativeId } = await settledTurn();
+      const root = join(project, 'writers'), withdraw = requestSession('claude-code', nativeId, root);
+      await vi.advanceTimersByTimeAsync(110_000);
+      expect(mocks.close).not.toHaveBeenCalled();
+      expect(sessionOwner('claude-code', nativeId, root)).toEqual({ pid: process.pid, native: false });
+      withdraw(); await service.stop();
+      expect(sessionOwner('claude-code', nativeId, root)).toBeUndefined();
     });
     it('closes the process two idle minutes after its turn', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

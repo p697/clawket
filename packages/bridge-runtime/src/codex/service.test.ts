@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createServer, type Socket } from 'node:net';
@@ -38,6 +38,7 @@ import { desktopTurns } from './desktop-state.js';
 import { DesktopIpcError } from './desktop-ipc.js';
 import { desktopTurns } from './desktop-state.js';
 import { permissionPatch } from './settings.js';
+import { SessionOwnerLock, requestSession, sessionOwner } from '../session-owner.js';
 // Use Node's standalone loader rather than Vitest's cross-workspace transform.
 function validateRows(rows: unknown[]) {
   const diagnostic = new URL('../../../../scripts/diagnostics/codex-roster.mjs', import.meta.url).href;
@@ -3722,6 +3723,208 @@ describe('Codex continuation through the native writer lock, without a Desktop b
       expect(mock.request).toHaveBeenCalledWith('thread/unsubscribe', { threadId });
       expect(mock.request.mock.calls.some(([method]) => method === 'turn/start')).toBe(false);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('Codex conversations between two Clawket processes', () => {
+  const busy = 'This conversation is in use by Codex on your computer. Send again when it is idle there.';
+  const called = (method: string) => mock.request.mock.calls.some(([name]) => name === method);
+  const send = (idempotencyKey: string) => request('chat.send', { sessionKey: key, text: 'continue', idempotencyKey });
+  const failResume = (error: Error) => {
+    const original = mock.request.getMockImplementation()!;
+    mock.request.mockImplementation(async (method, params) => { if (method === 'thread/resume') throw error; return original(method, params); });
+  };
+  /** An existing conversation after a Bridge restart; without a broker, the Bridge leaves idle conversations again. */
+  const reopen = async (version: string, broker = false) => {
+    await start(); notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
+    await service.stop(); service = new CodexService({ project, directory: join(root, 'state') });
+    updates = []; service.on('update', u => updates.push(u));
+    mock.instances.at(-1).nativeVersion = version;
+    if (!broker) {
+      const desktop = (service as any).desktop, unavailable = async () => { throw new DesktopIpcError('uncertain', 'Broker unavailable', 'broker-unavailable'); };
+      desktop.ready = false; desktop.connect = unavailable; desktop.request = unavailable;
+    }
+    mock.request.mockClear();
+  };
+
+  it.skipIf(process.platform === 'win32').each([['0.157.0', true], ['0.171.0-alpha.13', false]])('native %s never loads a conversation another Clawket process owns, and takes it once it is free', async (version, broker) => {
+    await reopen(version, broker);
+    const other = new SessionOwnerLock('codex', threadId);
+    await expect(send('owned-send')).rejects.toThrow(busy);
+    expect(called('thread/resume') || called('turn/start')).toBe(false);
+    expect(await request('chat.promptStatus', { sessionKey: key, idempotencyKey: 'owned-send' })).toEqual({ status: 'unknown' });
+    expect((service as any).records[0].permissionsUnconfirmed).toBeUndefined();
+    other.close();
+    expect((await send('free-send')).runId).toEqual(expect.any(String));
+    expect(called('thread/resume')).toBe(true);
+    expect(sessionOwner('codex', threadId)).toEqual({ pid: process.pid, native: !broker });
+    await service.stop();
+    expect(sessionOwner('codex', threadId)).toBeUndefined();
+  });
+  it('keeps another Clawket process out on a native version without its own lock, whether it created or continued the conversation', async () => {
+    await reopen('0.157.0', true);
+    await send('first');
+    expect(() => new SessionOwnerLock('codex', threadId)).toThrow('held');
+    const continued = threadId; threadId = randomUUID();
+    const created = await request('sessions.create');
+    await request('chat.send', { sessionKey: created.key, text: 'new', idempotencyKey: 'new' });
+    expect(sessionOwner('codex', threadId)).toEqual({ pid: process.pid, native: false });
+    expect(sessionOwner('codex', continued)).toEqual({ pid: process.pid, native: false });
+  });
+  it('gives the conversation back when native refuses it, and keeps it when the outcome is unknown', async () => {
+    await reopen('0.157.0', true);
+    const original = mock.request.getMockImplementation()!;
+    failResume(new CodexRpcError('Codex rejected the operation', 'rejected'));
+    await expect(send('refused')).rejects.toThrow('rejected the operation');
+    expect(sessionOwner('codex', threadId)).toBeUndefined();
+    mock.request.mockImplementation(original);
+    failResume(new CodexRpcError('Codex request timed out', 'uncertain'));
+    await expect(send('unknown')).rejects.toThrow('timed out');
+    expect(sessionOwner('codex', threadId)).toEqual({ pid: process.pid, native: false });
+  });
+  it.each([['0.157.0', true], ['0.171.0-alpha.13', false]])('never refuses on Windows, where a lock left by an ended Bridge can seem to belong to a running program (native %s)', async (version, broker) => {
+    await reopen(version, broker);
+    const other = new SessionOwnerLock('codex', threadId), platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    try { expect((await send('windows')).runId).toEqual(expect.any(String)); }
+    finally { Object.defineProperty(process, 'platform', platform); other.close(); }
+  });
+  it('names this process while a check whether native has the conversation keeps it loaded', async () => {
+    vi.useFakeTimers();
+    try {
+      await reopen('0.171.0-alpha.13'); (service as any).records[0].native = true;
+      await request('chat.history', { sessionKey: key }); await vi.advanceTimersByTimeAsync(10);
+      expect(called('thread/resume') && called('thread/unsubscribe')).toBe(true);
+      expect((service as any).loaded.size).toBe(0);
+      expect(sessionOwner('codex', threadId)).toEqual({ pid: process.pid, native: true });
+      // Native unloads it about a minute later.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(sessionOwner('codex', threadId)).toEqual({ pid: process.pid, native: true });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(sessionOwner('codex', threadId)).toBeUndefined();
+    } finally { vi.useRealTimers(); }
+  });
+  it.skipIf(process.platform === 'win32')('shows a conversation another Clawket process owns as in use, without loading it to find out', async () => {
+    vi.useFakeTimers();
+    const held = () => (service as any).descriptor((service as any).records[0]).continuationBlockedReason;
+    try {
+      await reopen('0.171.0-alpha.13'); (service as any).records[0].native = true;
+      const other = new SessionOwnerLock('codex', threadId);
+      await request('chat.history', { sessionKey: key }); await vi.advanceTimersByTimeAsync(10);
+      expect(held()).toBe('in_use'); expect(called('thread/resume')).toBe(false);
+      other.close(); await vi.advanceTimersByTimeAsync(3_000);
+      await request('chat.history', { sessionKey: key });
+      expect(held()).toBeUndefined(); expect(called('thread/resume')).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+  it.each(['a send', 'a check'])('stays the owner after %s whose outcome is unknown, and still leaves for a process that is waiting', async cause => {
+    vi.useFakeTimers();
+    let withdraw = () => {};
+    try {
+      await reopen('0.171.0-alpha.13'); (service as any).records[0].native = true;
+      failResume(new CodexRpcError('Codex request timed out', 'uncertain'));
+      if (cause === 'a send') await expect(send('unknown')).rejects.toThrow('timed out');
+      else { await request('chat.history', { sessionKey: key }); await vi.advanceTimersByTimeAsync(10); }
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(sessionOwner('codex', threadId)).toEqual({ pid: process.pid, native: true });
+      expect(called('thread/unsubscribe')).toBe(false);
+      withdraw = requestSession('codex', threadId);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(called('thread/unsubscribe')).toBe(true);
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(sessionOwner('codex', threadId)).toBeUndefined();
+    } finally { withdraw(); vi.useRealTimers(); }
+  });
+  it('frees everything once the App Server has ended, without another request to this Bridge', async () => {
+    await reopen('0.157.0', true);
+    await send('before-crash');
+    const rpc = mock.instances.at(-1);
+    // Its connection is gone first; until the process ends it may still write.
+    rpc.emit('closed');
+    expect(() => new SessionOwnerLock('codex', threadId)).toThrow('held');
+    mock.request.mockClear(); rpc.emit('exit');
+    new SessionOwnerLock('codex', threadId).close();
+    expect(mock.request).not.toHaveBeenCalled();
+  });
+  it('names no owner for an App Server that ended while it was asked to load the conversation', async () => {
+    await reopen('0.171.0-alpha.13');
+    const original = mock.request.getMockImplementation()!, rpc = mock.instances.at(-1);
+    mock.request.mockImplementation(async (method, params) => {
+      if (method !== 'thread/resume') return original(method, params);
+      rpc.emit('closed'); rpc.emit('exit');
+      throw new CodexRpcError('Codex process disconnected; check your computer before continuing.', 'uncertain');
+    });
+    await expect(send('crashed')).rejects.toThrow('disconnected');
+    expect(sessionOwner('codex', threadId)).toBeUndefined();
+  });
+  it('frees everything the replaced App Server had loaded', async () => {
+    await reopen('0.157.0', true);
+    await send('before-recovery');
+    mock.instances.at(-1).emit('closed'); (service as any).nextRecoveryAt = 0;
+    expect(sessionOwner('codex', threadId)).toEqual({ pid: process.pid, native: false });
+    await request('profile.projects');
+    expect(mock.instances).toHaveLength(3);
+    expect(sessionOwner('codex', threadId)).toBeUndefined();
+  });
+  it('continues as before when the lock files cannot be used', async () => {
+    await reopen('0.157.0', true);
+    const owners = join(homedir(), '.clawket', 'codex', 'session-owners');
+    rmSync(owners, { recursive: true, force: true }); writeFileSync(owners, 'not a directory');
+    try { expect((await send('unusable')).runId).toEqual(expect.any(String)); }
+    finally { rmSync(owners); }
+  });
+  it('leaves an idle conversation within three seconds for a process that is waiting, but never a running one', async () => {
+    vi.useFakeTimers();
+    let withdraw = () => {};
+    try {
+      await reopen('0.171.0-alpha.13');
+      await send('wanted-send'); await Promise.resolve(); notify('turn/started', { turn: { id: 'turn-1' } });
+      withdraw = requestSession('codex', threadId);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(called('thread/unsubscribe')).toBe(false);
+      notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(mock.request.mock.calls.filter(([method]) => method === 'thread/unsubscribe')).toEqual([['thread/unsubscribe', { threadId }]]);
+      // Native still refuses the conversation for about a minute, and that is still this process.
+      expect(sessionOwner('codex', threadId)).toEqual({ pid: process.pid, native: true });
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(sessionOwner('codex', threadId)).toBeUndefined();
+      // The user is still free to continue it here.
+      await send('after-wanted');
+      expect(sessionOwner('codex', threadId)).toEqual({ pid: process.pid, native: true });
+    } finally { withdraw(); vi.useRealTimers(); }
+  });
+  it.each([
+    ['native has no lock of its own to hand it over safely', '0.157.0', false],
+    ['a Desktop broker can route to this Bridge', '0.171.0-alpha.13', true],
+  ])('keeps an idle conversation that is wanted while %s', async (_reason, version, broker) => {
+    vi.useFakeTimers();
+    let withdraw = () => {};
+    try {
+      await reopen(version, true);
+      await send('kept-send'); await Promise.resolve(); notify('turn/started', { turn: { id: 'turn-1' } });
+      notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
+      (service as any).desktop.ready = broker;
+      withdraw = requestSession('codex', threadId);
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(called('thread/unsubscribe')).toBe(false);
+      expect(sessionOwner('codex', threadId)).toEqual({ pid: process.pid, native: broker });
+    } finally { withdraw(); vi.useRealTimers(); }
+  });
+  it.each(['sessions.archive', 'sessions.delete', 'sessions.reset'])('gives up its ownership with %s', async method => {
+    await start(); notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
+    expect(sessionOwner('codex', threadId)).toEqual({ pid: process.pid, native: true });
+    await request(method, { sessionKey: key, archived: true });
+    expect(sessionOwner('codex', threadId)).toBeUndefined();
+  });
+  it.each([['0.157.0', false], ['0.171.0-alpha.13', true]])('owns a branch from its creation (native %s)', async (version, native) => {
+    await start(); notify('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
+    mock.instances.at(-1).nativeVersion = version;
+    const branchId = randomUUID(), original = mock.request.getMockImplementation()!;
+    mock.request.mockImplementation(async (method, params) => method === 'thread/fork'
+      ? { ...response(), thread: { id: branchId, cwd: project } } : original(method, params));
+    await request('sessions.create', { fromSession: key, title: 'Branch' });
+    expect(sessionOwner('codex', branchId)).toEqual({ pid: process.pid, native });
   });
 });
 
