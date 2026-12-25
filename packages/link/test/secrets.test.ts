@@ -1,7 +1,8 @@
 import { inspect } from 'node:util';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import * as link from '../src/index';
 import { shake, streams, toHex } from './kit';
+import { CODE, World } from './world';
 
 /** The ways a value ends up in a log: printed, as JSON, and copied field by field. */
 const printed = (value: unknown): string => [
@@ -23,6 +24,21 @@ test('printing a key, a handshake or a stream shows no secret', async () => {
   }
   // The same search finds the public key, so it would have found the secret.
   expect(forms(pair.pub).filter((form) => printed(pair).includes(form))).toHaveLength(2);
+});
+
+test('printing a connected device or a computer shows no key, code or name', async () => {
+  const world = new World();
+  world.desk.devices.clear();
+  const channel = world.device({ claim: { code: CODE, name: 'a private name', kind: 'phone' } });
+  channel.connect();
+  await vi.waitFor(() => expect(world.events).toContain('hello'));
+  const secrets = [...forms(world.self.secret()), ...forms(world.keys.secret()), CODE, 'aprivatename'];
+  for (const value of [channel, world.lines, world.live.line, world.desk.peers[0]]) {
+    expect(value).toBeDefined();
+    for (const secret of secrets) expect(printed(value)).not.toContain(secret);
+  }
+  channel.close();
+  world.lines.close();
 });
 
 test('an error is a code, with nothing of what caused it', () => {
