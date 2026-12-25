@@ -1,18 +1,19 @@
 import type { SessionUpdate } from '@clawket/agent-protocol';
 
-import { LiveRuns } from './live';
+import { LiveRuns, type Activity } from './live';
 
 const KEY = 'agent:main:main';
 const T0 = 1_800_000_000_000;
 
 function hearing(backend: ConstructorParameters<typeof LiveRuns>[0] = 'openclaw') {
   let at = T0;
-  const live = new LiveRuns(backend, () => at);
+  const activities: Activity[] = [];
+  const live = new LiveRuns(backend, () => at, () => activities);
   const hear = (...updates: Array<{ type: SessionUpdate['type']; [field: string]: unknown }>) => updates.map((update) => {
     at += 100;
     return live.observe(KEY, { sessionKey: KEY, runId: 'r1', ...update } as unknown as SessionUpdate);
   });
-  return { hear, live };
+  return { activities, hear, live };
 }
 const chunk = (text: string) => ({ type: 'agent_message_chunk' as const, text, mode: 'append' });
 const tool = (toolCallId: string, title: string, rawInput: unknown) => ({ type: 'tool_call' as const, toolCallId, title, rawInput, status: 'running' });
@@ -39,6 +40,24 @@ describe('a run as this phone hears it', () => {
     expect([...live.sessions()]).toEqual([]);
     expect(hear({ ...chunk('next'), runId: 'r2' })).toEqual([true]);
     expect(live.read(KEY)).toMatchObject({ runId: 'r2', text: 'next' });
+  });
+
+  it('is not kept alive by the list of the connection when the backend does not know it, until it gives a sign', () => {
+    const { activities, hear, live } = hearing();
+    activities.push({ session: KEY, runId: 'r1' }, { session: 'other', runId: 'r3' });
+    expect([...live.sessions()]).toEqual([KEY, 'other']);
+    hear({ type: 'run_started' });
+    live.idle(KEY);
+    expect([...live.sessions()]).toEqual(['other']);
+    hear(chunk('still'));
+    expect([...live.sessions()]).toEqual([KEY, 'other']);
+    activities.push({ session: KEY, runId: 'r2' });
+    hear({ ...chunk('and'), runId: 'r2' });
+    live.end(KEY, 'r1');
+    // Another run of the conversation is not over because that one is.
+    expect([...live.sessions()]).toEqual([KEY, 'other']);
+    live.end(KEY, 'r2');
+    expect([...live.sessions()]).toEqual(['other']);
   });
 
   it('takes from the history what it has missed, and nothing it knows better', () => {

@@ -208,6 +208,7 @@
   "error.signInOnComputer": "Bilgisayarda {{agent}} için yeniden oturum açın",
   "error.settingsUnread": "Bu konuşmanın ayarları okunamadı. Şimdilik {{app}} içinde yanıtlayın",
   "error.folderAccess": "Bilgisayar bu klasör için izin istiyor. Orada izin verin",
+  "error.nodeOld": "Bu eski sohbet için daha yeni bir Node.js gerekiyor. Bilgisayarınızda Node.js’i 22.15 veya sonraki bir sürüme güncelleyin, orada Clawket’i yeniden başlatın, sonra yeniden gönderin",
   "error.notOpen": "{{app}} çalışmıyor. Bilgisayarda açıp yeniden deneyin",
   "error.notCaught": "{{agent}} bunu almadı. Yeniden gönderin veya {{app}} içinde yanıtlayın",
   "error.tooFast": "Çok fazla deneme. Bir dakika bekleyin",

@@ -207,6 +207,7 @@
   "error.signInOnComputer": "Hãy đăng nhập lại {{agent}} trên máy tính",
   "error.settingsUnread": "Không đọc được cài đặt của cuộc trò chuyện. Tạm thời hãy trả lời trong {{app}}",
   "error.folderAccess": "Máy tính đang hỏi quyền truy cập thư mục này. Hãy cho phép ở đó",
+  "error.nodeOld": "Cuộc trò chuyện cũ này cần Node.js mới hơn. Hãy cập nhật Node.js trên máy tính lên 22.15 trở lên, khởi động lại Clawket ở đó, rồi gửi lại",
   "error.notOpen": "{{app}} chưa chạy. Hãy mở trên máy tính rồi thử lại",
   "error.notCaught": "{{agent}} chưa nhận. Hãy gửi lại hoặc trả lời trong {{app}}",
   "error.tooFast": "Thử quá nhiều lần. Hãy đợi một phút",

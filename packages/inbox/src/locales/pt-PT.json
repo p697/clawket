@@ -208,6 +208,7 @@
   "error.signInOnComputer": "Volte a iniciar sessão no {{agent}} no computador",
   "error.settingsUnread": "Não foi possível ler as definições. Por agora, responda no {{app}}",
   "error.folderAccess": "O computador está a pedir acesso a esta pasta. Autorize lá",
+  "error.nodeOld": "Esta conversa antiga precisa de uma versão mais recente do Node.js. Atualize o Node.js no seu computador para a 22.15 ou posterior, reinicie o Clawket nele e envie novamente",
   "error.notOpen": "O {{app}} não está aberto. Abra-o no computador e tente novamente",
   "error.notCaught": "O {{agent}} não a recebeu. Envie outra vez ou responda no {{app}}",
   "error.tooFast": "Demasiadas tentativas. Espere um minuto",
