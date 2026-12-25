@@ -608,5 +608,6 @@
   "System message": "System message",
   "Worked {{time}}": "Worked {{time}}",
   "System event": "System event",
-  "Earlier steps are in older messages": "Earlier steps are in older messages"
+  "Earlier steps are in older messages": "Earlier steps are in older messages",
+  "This Agent does not support {{command}}.": "This Agent does not support {{command}}."
 }
