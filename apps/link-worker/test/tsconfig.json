@@ -1,0 +1,7 @@
+{
+  "extends": "../../../tsconfig.relay-base.json",
+  "compilerOptions": {
+    "types": ["node", "@cloudflare/workers-types"]
+  },
+  "include": ["**/*.ts", "../vitest.config.ts"]
+}
