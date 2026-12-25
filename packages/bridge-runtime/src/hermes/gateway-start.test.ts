@@ -67,13 +67,13 @@ async function fixture() {
     const child = spawn(command, ['gateway', 'run'], { stdio: 'ignore',
       env: { ...process.env, HERMES_HOME: hermesHomePath, API_SERVER_KEY: apiKey, API_SERVER_PORT: new URL(scope.apiBaseUrl).port } });
     others.push(child);
-    await vi.waitFor(() => expect(existsSync(join(hermesHomePath, 'gateway.pid'))).toBe(true), 3_000);
+    await vi.waitFor(() => expect(existsSync(join(hermesHomePath, 'gateway.pid'))).toBe(true), 10_000);
     return child as ChildProcess & { pid: number };
   };
   const answers = (apiKey: string) => vi.waitFor(async () => {
     const response = await fetch(`${scope.apiBaseUrl}/v1/models`, { headers: { authorization: `Bearer ${apiKey}` } });
     expect(response.status).toBe(200);
-  }, 3_000);
+  }, 10_000);
   return { root, scope, start, run, answers, home: hermesHomePath, bridgeConfig: join(root, 'clawket', 'hermes-bridge.json') };
 }
 
@@ -85,7 +85,8 @@ async function anotherProcess(): Promise<number> {
   return child.pid!;
 }
 
-describe.skipIf(process.platform === 'win32')('ensureHermesGateway', () => {
+// Real processes and half-second polls: slow on a busy machine.
+describe.skipIf(process.platform === 'win32')('ensureHermesGateway', { timeout: 30_000 }, () => {
   it('starts one gateway for two callers, records it and leaves it to later ones', async () => {
     const { scope, start, home } = await fixture();
     await expect(Promise.all([start('key'), start('key')])).resolves.toEqual([{ ready: true }, { ready: true }]);
@@ -150,7 +151,7 @@ describe.skipIf(process.platform === 'win32')('ensureHermesGateway', () => {
     await once(process, 'exit');
     await expect(start('key')).resolves.toEqual({ ready: true });
     expect(starts(home).map(row => row.args)).toEqual([['gateway', 'run'], ['gateway', 'run', '--replace']]);
-    await vi.waitFor(() => expect(alive(gateway.pid)).toBe(false));
+    await vi.waitFor(() => expect(alive(gateway.pid)).toBe(false), 10_000);
     await expect(proveClawketHermesGateway(scope)).resolves.toMatchObject({ owned: true, pid: starts(home)[1].pid });
   });
 

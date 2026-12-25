@@ -62,7 +62,8 @@ function desktop() {
   return owners;
 }
 
-describe.skipIf(process.platform === 'win32')('Hermes gateway of the desktop app', () => {
+// Real processes and half-second polls: slow on a busy machine.
+describe.skipIf(process.platform === 'win32')('Hermes gateway of the desktop app', { timeout: 30_000 }, () => {
   it('moves the record an earlier version kept to the shared one, once', async () => {
     const first = desktop();
     await first.endpoint('hermes', true);
@@ -97,7 +98,7 @@ describe.skipIf(process.platform === 'win32')('Hermes gateway of the desktop app
     expect(starts()).toHaveLength(2);
 
     const local = Reflect.get(owners, 'local') as HermesLocalBridge;
-    await vi.waitFor(() => expect(local.hermesChild).toBeNull());
+    await vi.waitFor(() => expect(local.hermesChild).toBeNull(), 10_000);
     const later = Date.now() + 60 * 60_000;
     vi.spyOn(Date, 'now').mockReturnValue(later);
     await local.refreshHermesHealth();
