@@ -183,6 +183,7 @@ export class ClaudeCatalog {
       allowedActions: { rename: false, reset: false, delete: false, pin: true } };
   }
 
+  has(key: string): boolean { return this.entries.has(key); }
   native(key: string): { sessionId: string; cwd: string; title: string } {
     const entry = this.entries.get(key);
     if (!entry) throw new ClaudeFault('Unknown Claude session');

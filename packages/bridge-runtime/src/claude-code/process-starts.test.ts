@@ -145,6 +145,41 @@ describe('Claude Code starts caused by a phone that only looks', () => {
   });
 });
 
+describe('Reading ahead with `quiet`', () => {
+  it('starts nothing and announces nothing for a listed, an adopted, an own and a not yet listed conversation', async () => {
+    const { service, folders } = computer();
+    const listed = await call(service, 'sessions.list') as Array<{ key: string }>;
+    await call(service, 'chat.send', { sessionKey: listed[1].key, text: 'Hello', idempotencyKey: 'one' });
+    const own = await call(service, 'sessions.create');
+    const cold = new ClaudeService({ project: folders[0], directory: join(folders[0], '..', 'second'), ownershipDirectory: join(folders[0], '..', 'writers'), executable: claude.executable, device: true });
+    services.push(cold);
+    const reads: Array<[ClaudeService, string]> = [[service, listed[0].key], [service, listed[1].key], [service, own.key], [cold, listed[2].key]];
+    const updates: unknown[] = [];
+    for (const each of [service, cold]) each.on('update', update => updates.push(update));
+    // Were Claude Code asked anyway, this answer would also be announced.
+    claude.roster = () => new Error('agents failed'); seconds(600); claude.starts.length = 0;
+    const quiet = [];
+    for (const [from, key] of reads) quiet.push(await call(from, 'chat.history', { sessionKey: key, quiet: true }));
+    console.log(`[process starts] ${reads.length} conversations read ahead:`, tally(), `${updates.length} updates`);
+    expect(claude.starts).toEqual([]); expect(updates).toEqual([]);
+    expect(quiet.map(page => page.messages.length)).toEqual([1, 1, 0, 1]);
+    // Opened for real they show the same, and the owner question follows.
+    for (const [index, [from, key]] of reads.entries()) expect(await call(from, 'chat.history', { sessionKey: key })).toEqual(quiet[index]);
+    expect(count('agents')).toBeGreaterThan(0); expect(updates).not.toEqual([]);
+  });
+
+  it('counts only a real true, and refuses an unknown conversation without a word', async () => {
+    const { service } = computer();
+    const [{ key }] = await call(service, 'sessions.list') as Array<{ key: string }>;
+    const updates: unknown[] = []; service.on('update', update => updates.push(update));
+    seconds(600); claude.starts.length = 0;
+    await expect(call(service, 'chat.history', { sessionKey: 'native:unknown', quiet: true })).rejects.toThrow('Unknown Claude session');
+    expect(claude.starts).toEqual([]); expect(updates).toEqual([]);
+    await call(service, 'chat.history', { sessionKey: key, quiet: 'true' });
+    expect(count('agents')).toBe(1); expect(updates).toHaveLength(1);
+  });
+});
+
 describe('Decisions never rest on what lists were shown', () => {
   const held = (status: string, pid = process.pid) => () => [{ sessionId: native.rows[0].sessionId, cwd: native.rows[0].cwd, pid, status }];
   const updates = (service: ClaudeService) => { const seen: any[] = []; service.on('update', update => seen.push(update)); return () => seen.filter(update => update.type === 'session_info_update').at(-1)?.session; };

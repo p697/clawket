@@ -272,7 +272,7 @@ export class ClaudeService extends EventEmitter {
       });
       case 'clawket.artifacts.open': return this.artifacts.resolve(p.sessionKey, p.artifactId, cursor => this.history(String(p.sessionKey), cursor));
       case 'clawket.artifacts.read': return this.artifacts.read(p.sessionKey, p.id, p.offset);
-      case 'chat.history': return this.history(string(p.sessionKey, 'session'), p.cursor);
+      case 'chat.history': return this.history(string(p.sessionKey, 'session'), p.cursor, p.quiet === true);
       case 'chat.send': return this.serial(async () => this.send(await this.continuationRecord(p.sessionKey), p));
       case 'chat.abort': {
         const record = this.record(p.sessionKey), session = this.sessions.get(record.key);
@@ -609,17 +609,25 @@ export class ClaudeService extends EventEmitter {
     if (!nativeId) { try { nativeId = this.catalog.native(key).sessionId; } catch { /* Not a conversation from the computer. */ } }
     return nativeId && cursor === undefined && !this.sessions.has(key) ? this.owners.shownFor(nativeId) : this.owners.shared();
   }
-  private async history(key: string, cursor: unknown): Promise<SessionHistory> {
-    const artifactEpoch = this.artifacts.epoch;
+  /** `quiet` reads ahead of the user opening it: files only, no owner question, no update, and its attachments stay out of the cache an open conversation uses. */
+  private async history(key: string, cursor: unknown, quiet = false): Promise<SessionHistory> {
+    const artifacts = quiet ? new DeliveredArtifacts() : this.artifacts, artifactEpoch = artifacts.epoch;
+    const deliver = (messages: SessionHistory['messages'], cwd: string) => {
+      try { return artifacts.project(key, messages, [cwd], artifactEpoch, cursor); }
+      finally { if (quiet) artifacts.clear(); }
+    };
     const record = this.store.records.find(row => row.key === key);
     if (!record) {
-      const descriptors = await this.discover(() => this.shownOwners(key, cursor));
-      const descriptor = descriptors.find(row => row.key === key);
-      if (descriptor) this.update({ type: 'session_info_update', session: descriptor });
+      if (quiet) { if (!this.catalog.has(key)) await this.catalog.discover(); }
+      else {
+        const descriptors = await this.discover(() => this.shownOwners(key, cursor));
+        const descriptor = descriptors.find(row => row.key === key);
+        if (descriptor) this.update({ type: 'session_info_update', session: descriptor });
+      }
       const page = await this.catalog.history(key, cursor);
-      return { ...page, messages: this.artifacts.project(key, page.messages, [this.catalog.native(key).cwd], artifactEpoch, cursor) };
+      return { ...page, messages: deliver(page.messages, this.catalog.native(key).cwd) };
     }
-    if (record.imported) this.update({ type: 'session_info_update', session: await this.descriptor(record, await this.shownOwners(key, cursor)) });
+    if (record.imported && !quiet) this.update({ type: 'session_info_update', session: await this.descriptor(record, await this.shownOwners(key, cursor)) });
     let page = record.materialized ? await claudeHistoryPage(record.nativeId!, record.cwd, cursor) : { messages: [] };
     // Claude Code writes a finished reply to the transcript about 0.1 s after its last word. A read in that
     // moment would show the conversation without the reply the phone has just been given.
@@ -633,7 +641,7 @@ export class ClaudeService extends EventEmitter {
       page = await claudeHistoryPage(record.nativeId!, record.cwd, cursor);
     }
     const activeRun = live?.activeRun;
-    const rendered = this.artifacts.project(key, page.messages, [record.cwd], artifactEpoch, cursor);
+    const rendered = deliver(page.messages, record.cwd);
     for (const message of rendered) {
       const accepted = Object.values(record.fingerprints).find(item => item.runId === message.id);
       if (message.role === 'user' && accepted) message.idempotencyKey = accepted.clientKey;
