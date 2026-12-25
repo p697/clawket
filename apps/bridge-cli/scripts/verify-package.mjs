@@ -68,6 +68,26 @@ export function computeBuildProvenanceDigest(entries, definitions = {}) {
   return hash.digest("hex");
 }
 
+/** The 4.0 engine is off unless a build asks for it, and no spelling but 0 or 1 is accepted. */
+export function readEngineSwitch(env = process.env) {
+  const value = env.CLAWKET_ENGINE || "0";
+  if (value !== "0" && value !== "1") {
+    throw new Error(`CLAWKET_ENGINE must be exactly 0 or 1, found ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+/** Reads the constant the CLI itself compares, as `src/engine-control.ts` declares it. */
+export function assertEngineOff(bundle) {
+  const values = [...bundle.matchAll(/^(?:var|let|const) CLAWKET_ENGINE = (.*);$/gm)].map((match) => match[1]);
+  if (values.length !== 1) {
+    throw new Error(`Refusing to publish: expected exactly one CLAWKET_ENGINE build value, found ${values.length}`);
+  }
+  if (values[0] !== '"0"') {
+    throw new Error(`Refusing to publish: CLAWKET_ENGINE is ${values[0]}, and only "0" may ship before the 4.0 release`);
+  }
+}
+
 export async function computeCliBuildProvenance({
   repositoryRoot = rootDir,
   env = process.env,
@@ -83,6 +103,7 @@ export async function computeCliBuildProvenance({
     content: await readFile(path.join(repositoryRoot, relativePath)),
   })));
   const definitions = {
+    CLAWKET_ENGINE: readEngineSwitch(env),
     CLAWKET_PACKAGE_DEFAULT_REGISTRY_URL: env.CLAWKET_PACKAGE_DEFAULT_REGISTRY_URL?.trim() ?? "",
   };
 
@@ -201,6 +222,7 @@ export async function verifyPackage({
     }
   }
 
+  assertEngineOff(bundle);
   const runtimeMarkers = assertRuntimeModuleBoundaries(bundle);
   const provenance = await computeCliBuildProvenance({ repositoryRoot, env });
   assertBundleBuildProvenance(bundle, provenance.digest);
@@ -253,7 +275,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.stdout.write(
       `Package contents verified: ${files.length} files; `
       + `${REQUIRED_RUNTIME_MODULE_MARKERS.length} required runtime boundaries; `
-      + `${runtimeMarkerCount} runtime modules; ${provenance.inputCount} provenance inputs\n`,
+      + `${runtimeMarkerCount} runtime modules; ${provenance.inputCount} provenance inputs; 4.0 engine off\n`,
     );
   }).catch((error) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);

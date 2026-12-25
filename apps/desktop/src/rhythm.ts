@@ -1,4 +1,4 @@
-import { THREAD_TIME_GAP_MS } from '../../mobile/src/screens/Thread/timestamps';
+import { THREAD_TIME_GAP_MS } from '@clawket/inbox';
 import type { HistoryMessage } from './model';
 
 /** The last local day and spoken time seen while walking a timeline. */

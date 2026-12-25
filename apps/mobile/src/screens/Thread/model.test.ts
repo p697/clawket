@@ -1,4 +1,4 @@
-import { formatThreadTimestamp } from './timestamps';
+import { formatThreadTimestamp } from '@clawket/inbox';
 import type { AdapterErrorCode, Capabilities, CronJob } from '@clawket/agent-protocol';
 import type { UiMessage } from '../../types/chat';
 import { foldTurnSteps } from '../../components/chat/turn-work';
