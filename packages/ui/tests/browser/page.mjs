@@ -74,7 +74,21 @@ export async function openPage({ width, height = 860, touch = false }) {
       // The same document with another hash would not load again.
       await webContents.loadURL('about:blank');
       await webContents.loadURL(address.href);
-      await waitFor(() => run(() => document.querySelector('.home') !== null), `${name} to draw`);
+      // Pictures come a frame after the words.
+      await waitFor(() => run(() => document.querySelector('.home') !== null
+        && (!document.querySelector('.row') || document.querySelector('.row img') !== null)), `${name} to draw`);
+      await settle();
+    },
+    /** Runs `work` in every page loaded from now on, before anything of its own. */
+    before: (work) => send('Page.enable').then(() => send('Page.addScriptToEvaluateOnNewDocument', { source: `(${work})()` })),
+    /** What a computer sends, as an event of the scripted source. */
+    tell: async (event) => {
+      await run((sent) => window.scripted.source.tell(sent), event);
+      await settle();
+    },
+    /** Taps an element and waits until its effect is drawn. */
+    tap: async (selector) => {
+      await run((name) => document.querySelector(name).click(), selector);
       await settle();
     },
     set: async (change) => {
@@ -83,8 +97,12 @@ export async function openPage({ width, height = 860, touch = false }) {
     },
     /** The problems of what is on screen, and how many texts were looked at. */
     inspect: () => run(inspect),
-    /** Takes a picture, proves that something was drawn, and keeps it when pictures were asked for. */
-    async shoot(name) {
+    /**
+     * Takes a picture, proves that something was drawn, and keeps it when pictures were asked for. A picture takes
+     * longer than looking at the texts, so a screen like others gets one (`asked`) only for a person who wants it.
+     */
+    async shoot(name, asked = false) {
+      if (asked && (!SHOTS || process.env.CI)) return;
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
       const picture = Buffer.from(data, 'base64');
       const pixels = nativeImage.createFromBuffer(picture).toBitmap();
@@ -106,6 +124,13 @@ export async function waitFor(ready, what, longest = 10_000) {
     if (Date.now() > until) throw new Error(`Waited too long for ${what}`);
     await new Promise((done) => setTimeout(done, 30));
   }
+}
+
+/** Changes the language of the scripted shell and waits until the page speaks it. */
+export async function speak(page, language) {
+  await page.set({ language });
+  await waitFor(() => page.run((wanted) => document.documentElement.lang === wanted, language), language);
+  await page.settle();
 }
 
 /** What was asked for or complained about since the last call. */

@@ -1,3 +1,6 @@
+import { useContext } from 'react';
+import { Pictures } from './pictures';
+
 /** Drawn on a grid of 24 with round, thin lines. `along` points along the line and turns with the language. */
 const SHAPES = {
   back: { d: 'M15 5l-7 7 7 7', along: true },
@@ -5,6 +8,7 @@ const SHAPES = {
 
 export function Icon({ name, size = 20 }: { name: keyof typeof SHAPES; size?: number }) {
   const { d, along } = SHAPES[name];
+  const drawn = useContext(Pictures);
   return (
     <svg
       className={along ? 'mirrored' : undefined}
@@ -18,7 +22,7 @@ export function Icon({ name, size = 20 }: { name: keyof typeof SHAPES; size?: nu
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <path d={d} />
+      {drawn && <path d={d} />}
     </svg>
   );
 }

@@ -10,18 +10,24 @@ const MARKS = {
 export interface ScriptedSource extends Source {
   /** Sends any event, for what a scene cannot say. */
   tell(event: SourceEvent): void;
+  /** Every command so far, with the key it named. */
+  readonly asked: string[];
 }
 
 /**
  * A computer that lives in the page. It keeps the promises of `Source` over one scene, and answers a
  * message in steps of `pace` milliseconds. No command reaches anything real.
  */
-export function scriptedSource(scene: Scene, { id = 'desk', pace = 300 }: { id?: string; pace?: number } = {}): ScriptedSource {
+export function scriptedSource(
+  scene: Scene,
+  { id = 'desk', kind = 'link', pace = 300 }: { id?: string; kind?: Source['kind']; pace?: number } = {},
+): ScriptedSource {
   const { host, me, answer } = scene;
   const items = new Map(scene.items.map((item) => [item.key, item]));
   const convs = new Map(Object.entries(scene.convs));
   const listeners = new Set<(event: SourceEvent) => void>();
   const running = new Map<string, symbol>();
+  const asked: string[] = [];
   const tell = (event: SourceEvent) => listeners.forEach((listener) => listener(event));
   const pause = () => new Promise((done) => setTimeout(done, pace));
 
@@ -99,7 +105,7 @@ export function scriptedSource(scene: Scene, { id = 'desk', pace = 300 }: { id?:
 
   return {
     id,
-    kind: 'link',
+    kind,
     start: () => queueMicrotask(() => {
       tell({ t: 'up', way: 'here' });
       tell({ t: 'hello', host, me, items: [...items.values()], asOf: Date.now() });
@@ -108,6 +114,7 @@ export function scriptedSource(scene: Scene, { id = 'desk', pace = 300 }: { id?:
     front() {},
     view() {},
     async ask<C extends Command>(name: C, params: Params<C>): Promise<Result<C>> {
+      asked.push('key' in params ? `${name} ${params.key}` : name);
       const run = commands[name] as ((params: Params<C>) => Result<C>) | undefined;
       if (!run) throw new Refused({ say: 'error.unsupported' });
       return run(params);
@@ -118,5 +125,6 @@ export function scriptedSource(scene: Scene, { id = 'desk', pace = 300 }: { id?:
       return () => void listeners.delete(listener);
     },
     tell,
+    asked,
   };
 }

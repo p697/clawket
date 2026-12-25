@@ -28,13 +28,13 @@
   align-items: center;
   min-width: 0;
   margin-inline-start: -2px;
-  /* Large text in a long language is wider than a small phone. The room above and below is for the hit areas. */
-  overflow-x: auto;
+  /* Large text in a long language is wider than a small phone, and nobody finds a tab that is out of sight.
+     The room above, below and between two lines is for the hit areas. */
+  flex-wrap: wrap;
+  row-gap: 10px;
   padding-block: 5px;
-  scrollbar-width: none;
   white-space: nowrap;
 }
-.tabs [role=tablist]::-webkit-scrollbar { display: none; }
 .tabs .thumb {
   background: var(--outgoing);
   box-shadow: none;

@@ -20,14 +20,15 @@ interface State {
 export interface Store {
   now(): State;
   watch(watcher: () => void): () => void;
-  /** Reads a conversation the user opened. */
-  read(row: Row): void;
+  /** The conversation on screen from now on, or none. Reads it; no other one is ever read. */
+  show(row?: Row): void;
 }
 
 /** One list over all sources. */
 export function createStore(sources: readonly Source[]): Store {
   const held = new Map<string, { source: Source; host: Host; items: Map<string, Item> }>();
   const watchers = new Set<() => void>();
+  let shown: string | undefined;
   let state: State = { ready: sources.length === 0, rows: [], convs: {} };
 
   const change = (part: Partial<State>) => {
@@ -70,7 +71,7 @@ export function createStore(sources: readonly Source[]): Store {
         change({ convs: { ...state.convs, [itemKey(source.id, event.conv.key)]: event.conv } });
       } else if (event.t === 'live') {
         amend(event.key, { live: event.live });
-      } else if (event.t === 'touch' && state.convs[itemKey(source.id, event.key)]) {
+      } else if (event.t === 'touch' && shown === itemKey(source.id, event.key)) {
         void read(source, event.key);
       }
     });
@@ -82,7 +83,10 @@ export function createStore(sources: readonly Source[]): Store {
       watchers.add(watcher);
       return () => void watchers.delete(watcher);
     },
-    read: ({ source, key }) => void read(source, splitKey(key)!.inner),
+    show(row) {
+      shown = row?.key;
+      if (row) void read(row.source, splitKey(row.key)!.inner);
+    },
   };
 }
 

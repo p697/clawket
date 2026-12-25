@@ -8,10 +8,10 @@ The one page of phone, desktop and web in 4.0, in React DOM. The contract is [`d
 | `src/host` | `connectHost`, the only way to the shell. A new shell adds its adapter here |
 | `src/look.ts`, `src/layout.ts` | Write appearance, one pane or two, and finger or mouse onto the root element. Styles and components read them there and never ask the browser |
 | `src/i18n` | `t` for phrases of this page, `say` for what a source sent, `times` for points in time |
-| `src/store/store.ts` | A small list over all sources, until the full store replaces it |
+| `src/store/store.ts` | A small list over all sources, until the full store replaces it. It reads only the conversation `show` names |
 | `src/styles` | `tokens.css` first, then one file per part of the page. `index.css` is their order |
 | `tests/scripted` | An invented day in five languages behind a real `Source`, and a host that a test can change |
-| `tests/browser` | Checks in Electron. `run.mjs` runs every `*.check.mjs`; a new page adds its own file |
+| `tests/browser` | Checks in Electron. `run.mjs` runs every `*.check.mjs`: `start` for what every page stands on, then one file per page |
 
 1. The page must start from `file://`: no module script, `fetch`, worker, web font or `localStorage`, and only relative addresses. The oldest engines are Safari 16.4 and Chrome 111. esbuild lowers syntax but adds no missing function, so check when a built-in arrived.
 2. Every text size and line height is in `rem`, because the user's text size is the size of `html`. A height that holds text is a `min-height`. Icon buttons stay in pixels.
@@ -20,5 +20,8 @@ The one page of phone, desktop and web in 4.0, in React DOM. The contract is [`d
 5. Covered edges and the keyboard come from the host as `--sat`, `--sar`, `--sab`, `--sal` and `--keyboard`.
 6. Words on screen are phrases of `src/locales` or of `packages/inbox`: see [The 4.0 clients](../../apps/mobile/docs/localization.md#the-40-clients). A phrase never ends in "…" on screen; only names and sentences from outside may.
 7. The scripted day is invented. Never copy a real conversation, name or path into it: the repository is public, and a failed CI run uploads its pictures.
+8. Only a tap opens a conversation of a 3.x connection (`source.kind === 'connection'`), because reading one there starts the Agent on the computer. Start-up, two panes, rotation, another language and a reconnect read nothing.
+9. The first frame has words and no pictures. A component that draws one reads `Pictures` and holds its box empty until then.
+10. A new language draws the page again from its root and keeps its state. A `memo` would keep the old words, so it takes the language as a prop.
 
 Checks: `npm run ui:typecheck`, `npm run ui:test`, `npm run ui:test:browser` (all under the `heavy` lease) and `npm run check:ui-css`. The browser checks fail on text that is cut off or runs out of its box at any width, language, color scheme and text size of the matrix, on a request to another host, and on any error the page writes. Add `-- --shots=<folder>` and look at the pictures: a check cannot see what is ugly.

@@ -52,5 +52,11 @@ export function inspect() {
   if (thumb && chosen && Math.abs(thumb.left - chosen.left) + Math.abs(thumb.width - chosen.width) > 2) {
     problems.add(`the thumb is ${Math.round(thumb.left - chosen.left)} px away from its tab`);
   }
+  // What scrolls sideways was left out above, but a tab that has to be looked for is not found.
+  for (const tab of document.querySelectorAll('.home:not(.behind *) [role=tab]')) {
+    const [own, list] = [tab, tab.parentElement].map((box) => box.getBoundingClientRect());
+    const out = Math.max(list.left - own.left, own.right - list.right, own.right - window.innerWidth, -own.left);
+    if (out > 1) problems.add(`the tab "${tab.innerText}" is ${Math.round(out)} px out of sight`);
+  }
   return { texts, problems: [...problems] };
 }

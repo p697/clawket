@@ -14,7 +14,7 @@ export function Home({ rows, ready, current, open }: {
   ready: boolean;
   /** Key of the conversation beside the list. */
   current?: string;
-  open: (key: string) => void;
+  open: (row: Row) => void;
 }) {
   const [tab, setTab] = useState<Tab>('mine');
   const mine = rows.filter(({ item }) => item.mine);
@@ -28,7 +28,7 @@ export function Home({ rows, ready, current, open }: {
   ] as const;
 
   const view = (row: Row) =>
-    <RowView key={row.key} row={row} tab={tab} current={row.key === current} open={() => open(row.key)} />;
+    <RowView key={row.key} row={row} tab={tab} current={row.key === current} open={() => open(row)} />;
   const pinned = rows.filter(({ item }) => item.pinned);
   const empty = tab === 'all' ? !rows.length : tab === 'working' ? !working.length : !mine.length && !done.length;
   return (

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { openPage, runCheck, taken, waitFor } from './page.mjs';
+import { readdirSync } from 'node:fs';
+import { openPage, runCheck, speak, taken, waitFor } from './page.mjs';
 
 const LANGUAGES = ['en', 'zh-Hans', 'ar', 'th', 'de'];
 const SCALES = [1, 1.3, 2];
@@ -12,25 +13,21 @@ const DEVICES = [
   { width: 1440, kind: 'web', touch: false, panes: [2, 2, 2] },
 ];
 
-/** The product page starts alone, words itself and reaches nobody, from a file and from a server. */
-async function starts() {
-  for (const target of ['phone', 'web']) {
-    const page = await openPage({ width: 390 });
-    await page.load(target);
-    const { lang, title, text } = await page.run(() => ({
-      lang: document.documentElement.lang, title: document.querySelector('h1').innerText, text: document.body.innerText,
-    }));
-    assert.ok(lang && title, `${target}: no words`);
-    assert.doesNotMatch(text, /\b(?:home|parts|conv)\.[a-z]/, `${target}: a code is on screen`);
-    assert.deepEqual(taken(), { foreign: [], complaints: [] }, target);
-    // The policy stops a request before it leaves the page, so the session never sees it.
-    const got = await page.run(() => fetch('https://example.invalid/').then(() => 'answered', () => 'refused'));
-    const { foreign, complaints } = taken();
-    assert.equal(got, 'refused');
-    assert.deepEqual(foreign, [], `${target}: the policy let a request out`);
-    assert.match(complaints.join(), /Content Security Policy/);
-    page.close();
-  }
+const tab = (at) => `[role=tab]:nth-of-type(${at})`;
+
+/** Taps a row of the list on screen and waits for its conversation. */
+async function open(page, key) {
+  await page.tap(`.row[data-key$="${key}"]`);
+  await waitFor(() => page.run((wanted) =>
+    document.querySelector('.right h2')?.textContent === document.querySelector(`[data-key$="${wanted}"] .l1 b`).textContent
+      && document.querySelector('.right .bubble') !== null, key), 'the conversation');
+  await page.settle();
+}
+
+/** Goes back to the list, where one lies above the other. */
+async function leave(page) {
+  await page.tap('.right .ib');
+  await waitFor(() => page.run(() => document.querySelector('.right') === null), 'the list');
 }
 
 /** The look at every text finds what it is there to find. */
@@ -43,6 +40,7 @@ async function notices() {
     ['.tabs [role=tab] { width: 20px }', /runs out of/],
     ['.l1 time { margin-inline-end: -60px }', /runs out of/],
     ['.thumb { margin-inline-start: 30px }', /px away from its tab/],
+    ['.tabs [role=tablist] { flex-wrap: nowrap; overflow-x: auto } .tabs [role=tab] { padding: 0 60px }', /the tab ".+" is \d+ px out of sight/],
   ]) {
     await page.run((css) => document.head.append(Object.assign(document.createElement('style'), { id: 'broken', textContent: css })), rule);
     assert.match((await page.inspect()).problems.join('\n'), problem, rule);
@@ -52,23 +50,29 @@ async function notices() {
   page.close();
 }
 
-/** Every size, language, scheme and text scale: the list, and a conversation. */
+/** Every size, language, scheme and text scale: the list, a conversation, and once per size the other lists and kinds. */
 async function fits() {
   const seen = { screens: 0, texts: 0 };
   const failures = [];
   for (const { width, kind, touch, panes, insets = {} } of DEVICES) {
     const page = await openPage({ width, touch });
-    const look = async (name) => {
+    const look = async (name, like = false) => {
       const { texts, problems } = await page.inspect();
       if (texts < 8) problems.push(`only ${texts} texts were found`);
       seen.screens += 1;
       seen.texts += texts;
       failures.push(...problems.map((problem) => `${name}: ${problem}`));
-      await page.shoot(name);
+      await page.shoot(name, like && !problems.length);
     };
     for (const language of LANGUAGES) {
       await page.load('phone-scripted', { kind, language, insets, calm: true });
       for (const [index, textScale] of SCALES.entries()) {
+        const beside = panes[index] === 2;
+        const conversation = async (key, name, like) => {
+          await open(page, key);
+          await look(`${name}-${key.split(':')[1]}`, like);
+          if (!beside) await leave(page);
+        };
         for (const scheme of ['light', 'dark']) {
           await page.set({ textScale, scheme });
           const name = [width, language, textScale, scheme].join('-');
@@ -77,18 +81,21 @@ async function fits() {
             return { ...dataset, dir, lang, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) };
           });
           assert.deepEqual(root, {
-            theme: scheme, calm: '', pointer: touch ? 'coarse' : 'fine', layout: panes[index] === 2 ? 'wide' : 'narrow',
+            theme: scheme, calm: '', pointer: touch ? 'coarse' : 'fine', layout: beside ? 'wide' : 'narrow',
             dir: language === 'ar' ? 'rtl' : 'ltr', lang: language, rem: root.rem,
           }, name);
           assert.ok(Math.abs(root.rem - 17 * textScale) < 0.1, `${name}: 1rem is ${root.rem}px`);
-          await look(`${name}-home`);
-          if (panes[index] === 2) continue;
-          await page.run(() => document.querySelector('.row').click());
-          await waitFor(() => page.run(() => document.querySelector('.right .bubble') !== null), 'the conversation');
-          await page.settle();
-          await look(`${name}-conversation`);
-          await page.run(() => document.querySelector('.right .ib').click());
-          await waitFor(() => page.run(() => document.querySelector('.right') === null), 'the list');
+          await look(`${name}-mine`);
+          await conversation('claude-code:home', name);
+          // Colors change no width.
+          if (scheme === 'dark') continue;
+          await page.tap(tab(2));
+          await look(`${name}-working`, true);
+          await conversation('claude-code:notes', name, true);
+          await page.tap(tab(3));
+          await look(`${name}-all`, true);
+          await conversation('openclaw:group', name, true);
+          await page.tap(tab(1));
         }
       }
     }
@@ -99,56 +106,96 @@ async function fits() {
   return seen;
 }
 
-/** Arabic is drawn from the right, and what a shell changes arrives without a new start. */
-async function follows() {
-  const page = await openPage({ width: 390, touch: true });
-  await page.load('phone-scripted', { kind: 'phone', language: 'en' });
-  const title = () => page.run(() => document.querySelector('h1').innerText);
-  const faceLeads = () => page.run(() => {
-    const { left } = document.querySelector('.row .face').getBoundingClientRect();
-    return left < document.querySelector('.row .rowText').getBoundingClientRect().left;
-  });
-  const english = await title();
-  assert.equal(await faceLeads(), true);
-  await page.set({ language: 'ar' });
-  await waitFor(() => page.run(() => document.documentElement.dir === 'rtl'), 'Arabic');
-  assert.notEqual(await title(), english);
-  assert.equal(await faceLeads(), false);
-  await page.run(() => document.querySelector('.row').click());
-  const back = await page.run(() => new DOMMatrix(getComputedStyle(document.querySelector('.right .ib svg')).transform).a);
-  assert.equal(back, -1, 'the arrow back points the wrong way');
-
-  const height = () => page.run(() => document.querySelector('.app').getBoundingClientRect().height);
-  const full = await height();
-  await page.set({ insets: { keyboard: 300 } });
-  assert.equal(await height(), full - 300, 'the page is under the keyboard');
-  await page.set({ insets: { keyboard: 0 } });
-  await page.run(() => window.scripted.host.tell({ t: 'back' }));
-  await waitFor(() => page.run(() => document.querySelector('.right') === null), 'the way back');
-
-  await page.set({ calm: true });
-  const moving = await page.run(() => document.getAnimations().filter((one) => one.playState === 'running').length);
-  assert.equal(moving, 0, 'something still moves');
+/** The words of this page in every language it has, on the narrowest list of each kind and with large text. */
+async function speaksAll() {
+  const languages = readdirSync(new URL('../../src/locales/', import.meta.url)).map((file) => file.replace('.json', ''));
+  assert.ok(languages.length > LANGUAGES.length, `only ${languages.length} languages were found`);
+  const failures = [];
+  for (const { width, kind, touch } of [
+    { width: 360, kind: 'phone', touch: true }, { width: 390, kind: 'phone', touch: true }, { width: 760, kind: 'web', touch: false },
+  ]) {
+    const page = await openPage({ width, touch });
+    await page.load('phone-scripted', { kind, language: 'en', calm: true });
+    for (const textScale of [1, 1.3, 1.6]) {
+      await page.set({ textScale });
+      for (const language of languages) {
+        await speak(page, language);
+        const { problems } = await page.inspect();
+        const name = [width, language, textScale, 'words'].join('-');
+        failures.push(...problems.map((problem) => `${name}: ${problem}`));
+        await page.shoot(name, !problems.length);
+      }
+    }
+    page.close();
+  }
+  assert.deepEqual(failures, [], `${failures.length} problems`);
   assert.deepEqual(taken(), { foreign: [], complaints: [] });
-  page.close();
+  return languages.length;
 }
 
-/** A window dragged narrower goes from two panes to one, and keeps what was open. */
-async function narrows() {
-  const page = await openPage({ width: 1440 });
-  await page.load('web-scripted', { language: 'en', calm: true });
-  const look = () => page.run(() => ({
-    layout: document.documentElement.dataset.layout,
-    list: document.querySelector('.home').checkVisibility({ visibilityProperty: true }),
-    title: document.querySelector('.ttl h2')?.innerText,
-    back: document.querySelector('.conv .ib') !== null,
+/** What a computer sends arrives on screen, and what people and Agents write keeps its own direction. */
+async function hears() {
+  const KEY = 'claude-code:home';
+  const page = await openPage({ width: 390, touch: true });
+  await page.load('phone-scripted', { kind: 'phone', language: 'en', calm: true });
+  // English people and Agents on an Arabic page.
+  await speak(page, 'ar');
+  const turned = async (least) => {
+    const found = await page.run(() => [...document.querySelectorAll('.l1 b, .l2, .ttl h2, .bubble, .words, .guest small')]
+      .map((one) => ({ text: one.innerText.slice(0, 30), direction: getComputedStyle(one).direction })));
+    assert.ok(found.length >= least, `only ${found.length} texts from outside`);
+    assert.deepEqual(found.filter(({ direction }) => direction !== 'ltr'), [], 'the page turned English around');
+    assert.equal(await page.run(() => getComputedStyle(document.querySelector('h1')).direction), 'rtl');
+  };
+  await page.tap(tab(3));
+  await open(page, 'openclaw:group');
+  await turned(26);
+  await leave(page);
+
+  await open(page, KEY);
+  const now = () => page.run(() => ({
+    turns: document.querySelectorAll('.turn').length,
+    asked: [...document.querySelectorAll('.bubble')].at(-1).innerText,
+    answered: document.querySelector('.turn:last-of-type .words')?.innerText,
+    growing: document.querySelector('.inner > .them .words')?.innerText ?? '',
+    works: document.querySelector('.doing') !== null,
   }));
-  const wide = await look();
-  assert.deepEqual({ ...wide, title: '' }, { layout: 'wide', list: true, title: '', back: false });
-  await page.resize(759);
-  assert.deepEqual(await look(), { layout: 'narrow', list: false, title: wide.title, back: true });
-  await page.resize(760);
-  assert.deepEqual(await look(), wide);
+  const { turns } = await now();
+  await page.run((key) => window.scripted.source.ask('send', { key, text: 'Add the line', nonce: 'n1' }), KEY);
+  await waitFor(async () => (await now()).works, 'the Agent to begin');
+  assert.deepEqual(await now(), { turns: turns + 1, asked: 'Add the line', answered: undefined, growing: '', works: true });
+  const grown = new Set();
+  await waitFor(async () => {
+    const { growing, works } = await now();
+    if (growing && !grown.size) await turned(28);
+    if (growing) grown.add(growing);
+    return !works;
+  }, 'the answer');
+  assert.ok(grown.size > 2, `the text was seen ${grown.size} times while it grew`);
+  const { answered, ...rest } = await now();
+  assert.deepEqual(rest, { turns: turns + 1, asked: 'Add the line', growing: '', works: false });
+  assert.ok([...grown].every((part) => answered.startsWith(part.trim())), 'the answer is not what grew');
+
+  // `touch` says only that something changed, so the page reads again.
+  await page.run(() => {
+    const { source } = window.scripted;
+    const { ask } = source;
+    source.ask = async (name, params) => {
+      const conv = await ask(name, params);
+      return name === 'conv' ? { ...conv, turns: conv.turns.slice(0, 1) } : conv;
+    };
+  });
+  await page.tell({ t: 'touch', key: KEY });
+  assert.equal((await now()).turns, 1);
+  await leave(page);
+
+  const line = () => page.run((key) => document.querySelector(`[data-key$="${key}"] .l2`)?.innerText, KEY);
+  assert.ok((await line()).startsWith(answered.slice(0, 20)), 'the row does not say what came back');
+  await page.tap(tab(1));
+  assert.ok(await line());
+  await page.run((key) => window.scripted.source.ask('mark', { key, what: 'put', at: 0 }), KEY);
+  await page.settle();
+  assert.equal(await line(), undefined, 'a row that was put away is still there');
   assert.deepEqual(taken(), { foreign: [], complaints: [] });
   page.close();
 }
@@ -179,11 +226,10 @@ async function survives() {
 }
 
 runCheck('home', async () => {
-  await starts();
   await notices();
   const { screens, texts } = await fits();
-  await follows();
-  await narrows();
+  const languages = await speaksAll();
+  await hears();
   await survives();
-  return `the page starts from a file and a server without another request; ${texts} texts on ${screens} screens fit`;
+  return `${texts} texts on ${screens} screens fit, the list in all ${languages} languages; what a computer sends is drawn`;
 });
