@@ -7,12 +7,16 @@ The one page of phone, desktop and web in 4.0, in React DOM. The contract is [`d
 | `build.mjs`, `csp.mjs` | `node build.mjs --target=phone\|desktop\|web` writes `dist`: one classic script, one stylesheet, `lang/<code>.js`, pictures, the policy and the licenses. Colors and pictures come from `apps/mobile` until they move to `packages/inbox` |
 | `src/host` | `connectHost`, the only way to the shell. A new shell adds its adapter here |
 | `src/look.ts`, `src/layout.ts` | Write appearance, one pane or two, and finger or mouse onto the root element. Styles and components read them there and never ask the browser |
+| `src/layers.ts`, `src/edge-back.ts` | What lies above the list. Escape, the Back button of Android and the edge gesture close the topmost one first. A menu, a sheet or a page takes part through `useLayer` |
 | `src/i18n` | `t` for phrases of this page, `say` for what a source sent, `times` for points in time |
 | `src/store` | One state over all sources. `store.ts` hears every source and shell and hands on what it hears; `sources.ts` is what one source says of itself and its rows, `merge.ts` the one list, `cover.ts` a 3.x connection that a link stands in for, `conversations.ts` what was read, `viewing.ts` the one on screen, `requests.ts` answers that come after newer events, `outbox.ts`, `echoes.ts`, `fates.ts` and `take-back.ts` messages of this device until a conversation shows them, `keep.ts` what the shell keeps. Components read it through `hooks.ts` |
+| `src/home` | The first page. `list.ts`, `projects.ts`, `quotas.ts` and `away.ts` decide without React what is shown, the components draw it |
+| `src/parts` | What several pages draw: icons, pictures, menu, sheet, toast |
 | `src/styles` | `tokens.css` first, then one file per part of the page. `index.css` is their order |
 | `tests/scripted` | An invented day in five languages behind a real `Source` that can fall, hold and lose answers, and a host that a test can change |
+| `tests/scripted/computers.ts` | The scenes of that day: two computers, the old connection of a phone, only assistants, long names and others |
 | `tests/store` | The store over several scripted sources, with a clock that stands still. `bench.ts` builds them |
-| `tests/browser` | Checks in Electron. `run.mjs` runs every `*.check.mjs`: `start` for what every page stands on, then one file per page |
+| `tests/browser` | Checks in Electron. `run.mjs` runs every `*.check.mjs`: `start` for what every page stands on, then `home` for how the first page looks and `list` for what it does. `page.finger`, `page.keys` and `page.menu` send real input, not events of a script. A page that needs a finger is opened with `fingers: true` |
 
 1. The page must start from `file://`: no module script, `fetch`, worker, web font or `localStorage`, and only relative addresses. The oldest engines are Safari 16.4 and Chrome 111. esbuild lowers syntax but adds no missing function, so check when a built-in arrived.
 2. Every text size and line height is in `rem`, because the user's text size is the size of `html`. A height that holds text is a `min-height`. Icon buttons stay in pixels.
