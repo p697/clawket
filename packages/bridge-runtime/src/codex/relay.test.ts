@@ -69,8 +69,7 @@ test('open plus pong without application readiness times out even on a reconnect
   relay.stop(); expect(vi.getTimerCount()).toBe(0);
 });
 test('a half-open authenticated socket without pong is recycled once, then stopped cleanly', async () => {
-  // The cadence reads `performance`, which stays real by default: a slow computer then ticks early.
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+  vi.useFakeTimers();
   const relay = new CodexRelay({ conversation: new EventEmitter() } as CodexService,
     { relayUrl: 'wss://example.test/ws', gatewayId: 'test', relaySecret: 'test' }, () => {});
   relay.start(); const socket = state.sockets[0]; socket.emit('open');
