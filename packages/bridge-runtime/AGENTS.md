@@ -12,6 +12,7 @@ Read the matching file before changing an area, and record new detail there.
 | `src/claude-code/`, `src/pi/` or `src/deepseek-harness/` | [`docs/rules/claude-pi-deepseek.md`](docs/rules/claude-pi-deepseek.md) |
 | `src/hermes/`, Python resolution, API recovery, model health | [`docs/rules/hermes.md`](docs/rules/hermes.md) |
 | `src/openclaw.ts`, `src/openclaw/` | [`docs/rules/openclaw.md`](docs/rules/openclaw.md) |
+| `src/session-owner.ts`, one Clawket process per native conversation, the `./engine` subpath | [`docs/rules/session-owners.md`](docs/rules/session-owners.md) |
 | Session lists, previews, activity, artifacts, shared SDK Relay runtimes | [`docs/rules/sessions.md`](docs/rules/sessions.md) |
 | Local models, proxies, update admission, official addresses | [`docs/rules/service.md`](docs/rules/service.md) |
 
@@ -22,6 +23,8 @@ Read the matching file before changing an area, and record new detail there.
 | `src/protocol.ts` | Bridge control frames and connect metadata parsing |
 | `src/frame-limit.ts` | Shared 8 MiB WebSocket frame boundary |
 | `src/relay-session.ts` | Backend-neutral Relay connection attempts, health evidence, heartbeat timeout, and reconnect backoff state |
+| `src/session-owner.ts` | Owner lock shared by every Clawket process of a user, per native conversation |
+| `src/engine.ts` | `@clawket/bridge-runtime/engine`: exports for the 4.0 engine only; no published Bridge imports it |
 | `src/openclaw.ts` | Installed OpenClaw discovery, credentials, setup-code, permissions, and diagnostics |
 | `src/openclaw/skill-documents.ts` | Scoped OpenClaw SKILL.md read/write compatibility for authenticated local Gateway client channels |
 | `src/openclaw/runtime.ts` | OpenClaw `BridgeRuntime`, on-demand Gateway lifecycle, and Bridge-owned connect metadata termination |

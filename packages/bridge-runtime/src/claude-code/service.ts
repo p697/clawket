@@ -10,9 +10,8 @@ import { inspectClaudeSignIn, type ClaudeSignIn } from './executable.js';
 import { EventEmitter } from 'node:events';
 import { createHash, randomUUID } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
-import { homedir } from 'node:os';
-import { ClaudeOwnerLock } from './owner-lock.js';
+import { basename } from 'node:path';
+import { SessionOwnerLock } from '../session-owner.js';
 import { forkSession, getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
 import type { ModelSelectionState, PromptInput, SessionDescriptor, SessionHistory, SessionUpdate } from '@clawket/agent-protocol';
 import { ClaudeCatalog } from './catalog.js';
@@ -67,7 +66,7 @@ export class ClaudeService extends EventEmitter {
   private keptStamps = new Map<string, string>();
   /** Imported records whose native transcript no longer exists; they may be removed from the phone's list. */
   private goneNative = new Set<string>();
-  private locks = new Map<string, ClaudeOwnerLock>();
+  private locks = new Map<string, SessionOwnerLock>();
   private probes = new Set<ClaudeSession>();
   private previews = new Map<string, { preview: string; lastActivityAt: number }>();
   private queue: Promise<unknown> = Promise.resolve();
@@ -499,9 +498,9 @@ export class ClaudeService extends EventEmitter {
       this.store.save();
     }
     // Shared across device/project pairings and Preview/Production, before checking native owners.
-    let lock: ClaudeOwnerLock;
+    let lock: SessionOwnerLock;
     try {
-      lock = new ClaudeOwnerLock(join(this.options.ownershipDirectory ?? join(homedir(), '.clawket', 'claude-code', 'session-owners'), hash(record.nativeId!)));
+      lock = new SessionOwnerLock('claude-code', record.nativeId!, { root: this.options.ownershipDirectory });
     } catch {
       await this.publishBlocked(record, 'in_use');
       throw new ClaudeFault('This conversation is in use by another Clawket Bridge.');

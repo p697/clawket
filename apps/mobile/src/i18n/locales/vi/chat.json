@@ -608,5 +608,6 @@
   "System message": "Tin nhắn hệ thống",
   "Worked {{time}}": "Đã làm {{time}}",
   "System event": "Sự kiện hệ thống",
-  "Earlier steps are in older messages": "Các bước trước nằm trong tin nhắn cũ hơn"
+  "Earlier steps are in older messages": "Các bước trước nằm trong tin nhắn cũ hơn",
+  "This Agent does not support {{command}}.": "Agent này không hỗ trợ {{command}}."
 }

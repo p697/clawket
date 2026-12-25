@@ -8,7 +8,7 @@ import {
   type AgentAdapter, type AgentDescriptor, type AgentProfileOperations, type ArtifactOperations, type BridgeUpdateOperations,
   type ConnectionDescriptor, type ConnectionRecord, type ConnectionState, type SessionDescriptor, type SessionHistory, type SessionUpdate,
   type PromptStatus, type PromptInput, type ManagementOperations, type ModelSelectionState, type ModelSelectionWriteResult,
-  type ApprovalRequest, type ProjectDescriptor, type SkillStatusEntry, type SkillStatusReport, type ThinkingLevel,
+  type ApprovalRequest, type ProjectDescriptor, type SkillStatusEntry, type SkillStatusReport,
 } from '@clawket/agent-protocol';
 import { generateId } from '../../services/gateway-auth';
 import { RelayWsTransport } from '../transports/relay-ws';
@@ -17,6 +17,7 @@ import { RELAY_CLIENT_CAPABILITIES } from '../protocol/relay-control';
 import { createTransportDiagnosticReporter } from '../../services/transport-diagnostics';
 import { bridgeUnavailableDelay } from './bridge-availability';
 import { SessionCatalogConsumer } from './session-catalog';
+import { ChosenThinking } from './chosen-thinking';
 import { requiresConnectionAction } from '../recovery-window';
 import type { WebSocketFactory } from '../transports/types';
 import { bridgeUpdateOperations } from './bridge-update';
@@ -102,11 +103,7 @@ export class DeepSeekHarnessAdapter implements AgentAdapter {
   getConnectionRuntimeMetadata(): ConnectionAdapterRuntimeMetadata { return { bridgeVersion: this.bridgeVersion }; }
   private epoch = 0;
   private readonly sessionCatalog = new SessionCatalogConsumer((method, params) => this.rpc(method, params));
-  /**
-   * The Bridge applies reasoning effort with the next message rather than through
-   * a settings call, so a choice made in the model sheet waits here for that send.
-   */
-  private readonly chosenThinking = new Map<string, ThinkingLevel>();
+  private readonly chosenThinking = new ChosenThinking();
   private handshakeError: AdapterError | null = null;
   private unavailableAttempts = 0;
   private previouslyReady = false;
@@ -163,24 +160,15 @@ export class DeepSeekHarnessAdapter implements AgentAdapter {
       skills: { status: async (_agentId, context) => dshSkillReport(await this.rpc<unknown>('skills.list', context?.sessionKey ? { sessionKey: context.sessionKey } : {})) },
       models: {
         list: async () => withNativeModelOrder(await this.rpc<ModelSelectionState>('models.list')).models,
-        getSelection: async key => this.withChosenThinking(key, withNativeModelOrder(await this.rpc<ModelSelectionState>('models.list', { sessionKey: key ?? undefined }))),
-        setSelection: async params => this.withChosenThinking(params.sessionKey, withNativeModelOrder(await this.rpc<ModelSelectionWriteResult>('models.select', { ...params }))),
+        getSelection: async key => this.chosenThinking.shown(key, withNativeModelOrder(await this.rpc<ModelSelectionState>('models.list', { sessionKey: key ?? undefined }))),
+        setSelection: async params => this.chosenThinking.shown(params.sessionKey, withNativeModelOrder(await this.rpc<ModelSelectionWriteResult>('models.select', { ...params }))),
         listThinkingLevels: () => [],
         setThinkingLevel: async (sessionKey, level) => {
           if (!this.capabilities.thinkingLevels) throw new AdapterError('unsupported', 'Update the Bridge to change the thinking level.');
-          const selection = withNativeModelOrder(await this.rpc<ModelSelectionState>('models.list', { sessionKey }));
-          const levels = selection.thinkingLevels ?? [];
-          if (levels.length && !levels.includes(level)) throw new AdapterError('unsupported', 'This model does not offer that thinking level.');
-          this.chosenThinking.set(sessionKey, level);
-          return { ...selection, thinkingLevel: level };
+          return this.chosenThinking.choose(sessionKey, level, withNativeModelOrder(await this.rpc<ModelSelectionState>('models.list', { sessionKey })));
         },
       },
     };
-  }
-
-  private withChosenThinking<T extends ModelSelectionState>(sessionKey: string | null | undefined, state: T): T {
-    const chosen = sessionKey ? this.chosenThinking.get(sessionKey) : undefined;
-    return chosen && (!state.thinkingLevels?.length || state.thinkingLevels.includes(chosen)) ? { ...state, thinkingLevel: chosen } : state;
   }
 
   private async profileRpc<T>(method: string, params?: Record<string, unknown>): Promise<T> {
@@ -295,9 +283,8 @@ export class DeepSeekHarnessAdapter implements AgentAdapter {
   prompt(key: string, input: PromptInput): Promise<{ runId: string }> {
     if (this.state !== 'ready') throw new AdapterError('bridge_offline', 'DeepSeek Harness Bridge is offline');
     if (input.attachments?.length) throw new AdapterError('unsupported', 'DeepSeek Harness accepts text messages only');
-    const thinkingLevel = input.thinkingLevel ?? this.chosenThinking.get(key);
     return this.rpc('chat.send', { sessionKey: key, text: input.text, idempotencyKey: input.idempotencyKey,
-      ...(thinkingLevel ? { thinkingLevel } : {}) });
+      ...this.chosenThinking.forPrompt(key, input.thinkingLevel) });
   }
   async getPromptStatus(key: string, idempotencyKey: string): Promise<PromptStatus> {
     if (!this.capabilities.promptStatus) return { status: 'unknown' };
@@ -317,7 +304,7 @@ export class DeepSeekHarnessAdapter implements AgentAdapter {
   /** Only an empty conversation created on the phone; the Bridge refuses any other. */
   async deleteSession(key: string): Promise<void> {
     await this.rpc('sessions.delete', { sessionKey: key });
-    this.chosenThinking.delete(key);
+    this.chosenThinking.forget(key);
     this.sessionCatalog.invalidate();
   }
 

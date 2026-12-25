@@ -608,5 +608,6 @@
   "System message": "Системное сообщение",
   "Worked {{time}}": "Работал {{time}}",
   "System event": "Системное событие",
-  "Earlier steps are in older messages": "Предыдущие шаги — в более старых сообщениях"
+  "Earlier steps are in older messages": "Предыдущие шаги — в более старых сообщениях",
+  "This Agent does not support {{command}}.": "Этот агент не поддерживает {{command}}."
 }
