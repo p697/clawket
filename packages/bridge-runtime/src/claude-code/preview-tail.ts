@@ -11,7 +11,7 @@ const HEAD_CHUNK_BYTES = 16 * 1024;
 const MAX_HEAD_BYTES = 256 * 1024;
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
-function transcriptPath(sessionId: string, cwd: string, configDir: string): string | undefined {
+export function transcriptPath(sessionId: string, cwd: string, configDir = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude')): string | undefined {
   if (!UUID.test(sessionId) || !isAbsolute(cwd) || !isAbsolute(configDir)) return undefined;
   return join(configDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`);
 }
