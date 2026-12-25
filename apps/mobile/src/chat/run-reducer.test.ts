@@ -1,7 +1,7 @@
 import type { UiMessage } from '../types/chat';
 import { mergeToolUpdate, reduceLiveRun, settleLiveTail, trackRun, type LiveRun, type LiveRunContext } from './run-reducer';
 import type { SessionRunState } from './sessionRunState';
-import type { AdapterChatUpdate } from './useAdapterChatEvents';
+import type { AdapterChatUpdate } from './adapterUpdates';
 
 const KEY = 'agent:main:main';
 const idle: LiveRun = { segments: [], tools: [], tail: null, tailAt: null, commentaryItemId: null };

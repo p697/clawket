@@ -2,6 +2,7 @@ import type { RunActivity } from '../../connection/run-activity';
 import { sessionActivityAt, type BackendKind, type SessionDescriptor } from '@clawket/agent-protocol';
 import { compareAgentSummaries, type RosterConnectionGroup } from '../../connection';
 import { formatPreviewLine } from '@clawket/inbox';
+import { sessionTitle } from '../../chat/inbox-rows';
 import { rosterAgentNumbers } from '../../chat/rosterLabels';
 
 export type RosterDisplayRow = Readonly<{
@@ -60,20 +61,6 @@ export type RosterModelOptions = Readonly<{
   }>>>;
   canAccessAgent?: (connectionId: string, agentId: string) => boolean;
 }>;
-
-/**
- * The conversation's own title, as the Session Panel shows it. OpenClaw's `channel` names the
- * platform (`slack`), not the conversation, so `#channel` made every Slack conversation shown on
- * home read `#slack` (device review 2026-09-27); it stays only as the fallback for an untitled one.
- * The platform itself is the avatar badge.
- */
-export function sessionTitle(session: SessionDescriptor): string {
-  const title = session.title?.trim();
-  if (title && title !== session.key) return title;
-  const channel = session.channel?.trim();
-  if (channel) return channel.startsWith('#') ? channel : `#${channel}`;
-  return session.title;
-}
 
 function buildPinnedRows(
   group: RosterConnectionGroup,

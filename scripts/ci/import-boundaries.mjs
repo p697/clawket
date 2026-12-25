@@ -75,7 +75,7 @@ export const BOUNDARIES = {
   'packages/inbox': { page: true, may: { 'packages/agent-protocol': ANY } },
   'packages/link': { page: true, npm: ['@noble/'], may: {} },
   'packages/relay-shared': { may: {} },
-  'packages/ui': { planned: true, page: true, may: { 'packages/inbox': ANY, 'packages/link': ANY } },
+  'packages/ui': { page: true, may: { 'packages/inbox': ANY, 'packages/link': ANY } },
 };
 
 /** Single files that cross a boundary on purpose. One that no longer does fails until it is removed. */

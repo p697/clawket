@@ -62,6 +62,14 @@ export type CachedSessionSnapshot = {
   messages: CachedMessage[];
 };
 
+export type CachedReply = {
+  sessionKey: string;
+  /** When its last message was written. */
+  at: number;
+  /** That message, unless a person wrote it. */
+  reply?: string;
+};
+
 export type ChatCacheSearchFilter = {
   agentId?: string;
   gatewayConfigId?: string;
@@ -723,6 +731,28 @@ export const ChatCacheService = {
     return runWithIndexLock(async () => {
       const { index } = await getSanitizedIndexUnsafe();
       return index;
+    });
+  },
+
+  /** How each saved conversation of one connection ends, all read in one pass. */
+  async latestReplies(gatewayConfigId: string): Promise<CachedReply[]> {
+    return runWithIndexLock(async () => {
+      const { index, messagesByKey } = await getSanitizedIndexUnsafe();
+      const seen = new Set<string>();
+      return index.flatMap((meta) => {
+        if (meta.gatewayConfigId !== gatewayConfigId || seen.has(meta.sessionKey)) return [];
+        seen.add(meta.sessionKey);
+        const last = (messagesByKey.get(meta.storageKey) ?? [])
+          .filter(({ role, sendUncertain }) => role === "assistant" || (role === "user" && !sendUncertain))
+          .at(-1);
+        return last
+          ? [{
+              sessionKey: meta.sessionKey,
+              at: last.timestampMs ?? meta.updatedAt,
+              ...(last.role === "assistant" && last.text.trim() ? { reply: last.text } : {}),
+            }]
+          : [];
+      });
     });
   },
 
