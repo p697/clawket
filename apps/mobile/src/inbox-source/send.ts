@@ -14,6 +14,7 @@ import { isUsed, type QueueRunner } from './queue-runner';
 import { HANDLED, JUST_FINISHED, refuse, UNCERTAIN, UNSUPPORTED, whyNoRoute } from './refusals';
 import type { SendReport } from './report';
 import type { Row } from './rows';
+import { Until } from './until';
 
 const NONCE = /^[A-Za-z0-9_-]{16,64}$/;
 const MOST_FATES = 50;
@@ -50,7 +51,7 @@ export class Send {
   private readonly quitting = new Set<string>();
   /** The computer has these. Whether the Agent got them nobody knows. */
   private readonly received = new Set<string>();
-  private readonly waiting = new Set<() => void>();
+  private readonly until = new Until();
 
   constructor(private readonly deps: SendDeps) {}
 
@@ -74,7 +75,7 @@ export class Send {
 
   /** A change may have ended what a send waits for. */
   look(): void {
-    for (const wake of [...this.waiting]) wake();
+    this.until.look();
   }
 
   /** Takes a message back into the composer. */
@@ -218,35 +219,10 @@ export class Send {
       if (!answer) return;
       report.nativeHolderRelease({ backend, result: answer.released ? 'released' : answer.reason });
       if (!answer.released) return refuse({ say: answer.reason === 'busy' ? 'error.appBusy' : 'error.appStayed', with: { app } });
-      await this.until(() => !isHeld(), LET_GO_LIMIT_MS);
+      await this.until.wait(() => !isHeld(), LET_GO_LIMIT_MS);
     } finally {
       this.quitting.delete(session);
     }
-  }
-
-  private until(isDone: () => boolean, limit: number): Promise<void> {
-    if (isDone()) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      const end = () => {
-        clearTimeout(timer);
-        this.waiting.delete(wake);
-      };
-      const wake = () => {
-        try {
-          if (!isDone()) return;
-          end();
-          resolve();
-        } catch (error) {
-          end();
-          reject(error);
-        }
-      };
-      const timer = setTimeout(() => {
-        end();
-        resolve();
-      }, limit);
-      this.waiting.add(wake);
-    });
   }
 
   /** What is known of a nonce that was used before. */

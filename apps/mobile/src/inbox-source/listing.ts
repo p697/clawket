@@ -20,7 +20,7 @@ export interface ListingDeps {
   group: () => RosterConnectionGroup | undefined;
   capabilities: () => Capabilities;
   access: () => Access;
-  may: (capabilities: Capabilities) => readonly ItemAction[];
+  may: () => readonly ItemAction[];
   asks: Asks;
   live: LiveRuns;
   changed: () => void;
@@ -34,6 +34,8 @@ export class Listing {
   private put: PutMarks = {};
   private readonly outcomes: Outcomes;
   private readonly pins = new Map<string, AgentRosterPreferences>();
+  /** Two pins at once must not lose each other. */
+  private pinning: Promise<unknown> = Promise.resolve();
   /** What a backend said went wrong in a run that has not ended, by session. */
   private readonly troubles = new Map<string, { runId?: string; text: string }>();
 
@@ -71,7 +73,7 @@ export class Listing {
         approvals: capabilities.execApproval,
         branches: capabilities.sessionBranch === true,
       },
-      may: may(capabilities),
+      may: may(),
       pins: this.pins,
       put: this.put,
       since,
@@ -94,6 +96,36 @@ export class Listing {
     await Promise.all(missing.map(async (agentId) => {
       this.pins.set(agentId, await SessionPreferencesService.getAgentPreferences(this.deps.connection.id, agentId));
     }));
+    this.deps.changed();
+  }
+
+  /** `main`: the standing conversation of the assistant, which is pinned as the assistant. */
+  pin({ agentId, key, main }: { agentId: string; key: string; main: boolean }, on: boolean): Promise<void> {
+    const { id } = this.deps.connection;
+    return this.prefer(agentId, () => (main
+      ? SessionPreferencesService.setAgentPinned(id, agentId, on)
+      : SessionPreferencesService.setPinnedSession(id, agentId, key, on)));
+  }
+
+  /** The user put the row away as it was at `at`, or took that back. */
+  async mark(session: string, at: number | undefined): Promise<void> {
+    this.put = await InboxMarks.put(this.deps.connection.id, session, at);
+    this.deps.changed();
+  }
+
+  /** Nothing of a removed conversation stays, and nothing of any other goes. */
+  async forget({ agentId, key, session }: { agentId: string; key: string; session: string }): Promise<void> {
+    if (Object.hasOwn(this.put, session)) await this.mark(session, undefined);
+    await this.prefer(agentId, () => SessionPreferencesService.clearSession(this.deps.connection.id, agentId, key));
+  }
+
+  private async prefer(agentId: string, write: () => Promise<unknown>): Promise<void> {
+    const written = this.pinning.then(async () => {
+      await write();
+      this.pins.set(agentId, await SessionPreferencesService.getAgentPreferences(this.deps.connection.id, agentId));
+    });
+    this.pinning = written.catch(() => undefined);
+    await written;
     this.deps.changed();
   }
 

@@ -23,7 +23,9 @@ export class Computer extends Told {
   readonly stops: { key: string; runId?: string }[] = [];
   readonly quits: string[] = [];
   readonly misplaced: string[] = [];
-  /** For the next prompt, steer, queued prompt, stop or quit, in order. */
+  /** Everything else that changes something, as `what key more`. */
+  readonly changes: string[] = [];
+  /** For the next request that is counted here, in order. */
   next: Array<() => Promise<unknown>> = [];
   /** Nonces it says it has. */
   recorded = new Set<string>();
@@ -37,7 +39,16 @@ export class Computer extends Told {
   attach(adapter: AgentAdapter, inUse: (one: AgentAdapter) => boolean): void {
     this.serve(inUse)(adapter);
     const seen = (what: string) => { if (!inUse(adapter)) this.misplaced.push(what); };
+    const change = (what: string) => (key: string, more?: unknown) => {
+      seen(what);
+      this.changes.push([what, key, ...(more === undefined ? [] : [JSON.stringify(more)])].join(' '));
+      return this.answer(() => undefined);
+    };
     Object.assign(adapter, {
+      patchSession: change('rename'),
+      archiveSession: change('archive'),
+      deleteSession: change('delete'),
+      resetSession: change('reset'),
       validatePrompt: undefined,
       prompt: (key: string, { attachments, idempotencyKey, skillId, text }: PromptInput) => {
         seen('prompt');

@@ -1,5 +1,5 @@
 import { sessionActivityAt, type Capabilities, type SessionDescriptor } from '@clawket/agent-protocol';
-import { splitInner, type Access, type Ask, type Item, type Level, type Route } from '@clawket/inbox';
+import { splitInner, type Access, type Ask, type Item, type ItemAction, type Level, type Route } from '@clawket/inbox';
 
 import type { RosterConnectionGroup } from '../connection';
 import { resolveCronRunSessionKey } from '../connection/adapters/cron-run-content';
@@ -21,6 +21,8 @@ export interface RowsDeps {
   group: () => RosterConnectionGroup | undefined;
   /** The rows as they are now. */
   rows: () => ItemTable;
+  /** What the Agent can have done to a conversation. A row says so where it can have less. */
+  may: () => readonly ItemAction[];
   asks: Asks;
   live: LiveRuns;
   /** A message of this phone is on its way there, or was taken and its run has not been heard of. */
@@ -61,6 +63,25 @@ export class Rows {
         .sort((a, b) => (sessionActivityAt(b) ?? 0) - (sessionActivityAt(a) ?? 0))[0],
       running,
     };
+  }
+
+  /** One that was put away. The list names it only as that, so it has no row. */
+  away(key: string): Row | undefined {
+    const { access, group, source } = this.deps;
+    const { agent, session } = splitInner(key) ?? {};
+    const all = group();
+    const descriptor = all?.agents.flatMap(({ sessions }) => sessions).find((known) => known.archived && known.key === session);
+    if (!all || !descriptor || agent !== all.connection.backendKind) return undefined;
+    const item: Item = {
+      key, agent, title: descriptor.title, place: { kind: 'none' }, at: sessionActivityAt(descriptor) ?? 0,
+      pinned: false, unread: false, state: 'idle', line: '', mine: false, archived: true,
+      ...(descriptor.allowedActions.archive ? {} : { may: [] }),
+    };
+    return { key, item, level: levelIn(access(), source, item), session: descriptor.key, descriptor, running: false };
+  }
+
+  may({ item }: Row, action: ItemAction): boolean {
+    return (item.may ?? this.deps.may()).includes(action);
   }
 
   of(session: string): Row | undefined {

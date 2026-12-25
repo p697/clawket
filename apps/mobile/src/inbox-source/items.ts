@@ -190,12 +190,21 @@ function deriveItem(row: RowFacts): Item {
 export const isSubAgent = ({ kind, subAgent }: Pick<SessionDescriptor, 'kind' | 'subAgent'>): boolean =>
   subAgent === true || kind === 'subagent';
 
-function mayOf({ allowedActions }: SessionDescriptor, offered: readonly ItemAction[]): string | undefined {
+/**
+ * `job`: many conversations are one row, and nobody could point at the one that would go. `main`: its row has the
+ * name of the assistant. `busy`: a coding Agent refuses these while it works.
+ */
+function mayOf(
+  { allowedActions }: SessionDescriptor,
+  offered: readonly ItemAction[],
+  { busy, job, main }: { busy: boolean; job: boolean; main: boolean },
+): string | undefined {
+  if (job) return offered.length ? '' : undefined;
   const allowed: Partial<Record<ItemAction, boolean>> = {
-    rename: allowedActions.rename,
-    archive: allowedActions.archive === true,
-    remove: allowedActions.delete,
-    reset: allowedActions.reset,
+    rename: allowedActions.rename && !main,
+    archive: allowedActions.archive === true && !busy,
+    remove: allowedActions.delete && !busy,
+    reset: allowedActions.reset && !busy,
   };
   const may = offered.filter((action) => allowed[action] !== false);
   return may.length === offered.length ? undefined : may.join(' ');
@@ -242,7 +251,8 @@ class Rows {
     const waiting = asks.get(key);
     const asking = requestKind(session.attention);
     const heldBy = open ? undefined : session.continuationHolderApp;
-    const actions = mayOf(session, may);
+    const running = current && this.isRunning(session);
+    const actions = mayOf(session, may, { busy: running && !person, job, main });
     const pinned = pins.get(agent.agentId);
     return {
       source,
@@ -265,7 +275,7 @@ class Rows {
         ? pinned?.agentPinned === true
         : session.allowedActions.pin && pinned?.pinnedSessionKeys.includes(key) === true,
       unread,
-      running: current && this.isRunning(session),
+      running,
       doing: runs.get(key),
       heldBy,
       asking: open && ((asking === 'input' && support.questions) || (asking === 'approval' && support.approvals)) ? asking : undefined,

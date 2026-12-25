@@ -200,6 +200,11 @@ export class Conversations {
     this.tell();
   }
 
+  /** It was removed. Whatever is still read of it is dropped. */
+  gone(session: string): void {
+    if (this.open?.session === session) this.leave();
+  }
+
   /** The user let go of a message that may never have arrived. */
   async drop(session: string, nonce: string): Promise<void> {
     if (this.open?.session === session) await this.open.transcript.drop(nonce);

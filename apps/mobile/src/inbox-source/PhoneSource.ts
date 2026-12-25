@@ -102,13 +102,13 @@ export class PhoneSource implements Source {
     this.asks = new Asks({ reader: () => deps.coordinator.readerOf(saved.id), group, now, changed: () => this.moved() });
     const up = () => this.generation !== null;
     const inUse = () => saved.inUse;
-    const shared = { connectionId: saved.id, now, up, group, capabilities, access, inUse, agentName: () => saved.agentName, asks: this.asks, live: this.live };
+    const may = () => actionsOf(saved.capabilities, this.commands());
+    const shared = { connectionId: saved.id, now, up, group, capabilities, access, inUse, may, agentName: () => saved.agentName, asks: this.asks, live: this.live };
     this.listing = new Listing({
       ...shared,
       source: this.id,
       connection,
       judge: deps.judge,
-      may: (offered) => actionsOf(offered, this.commands()),
       changed: () => this.publisher.touch(),
     });
     this.publisher = new Publisher({
@@ -126,6 +126,8 @@ export class PhoneSource implements Source {
       ...shared,
       ...deps.writing,
       backend: this.agent,
+      connection: saved,
+      listing: this.listing,
       rows,
       // In the background a new socket is not taken over, and what is known came over the one before.
       up: () => up() && saved.generation === this.generation,

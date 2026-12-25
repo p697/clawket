@@ -1,5 +1,6 @@
 import {
   AdapterError,
+  changeRefusal,
   isRequestSettled,
   LocalSendRejectedError,
   runRefusal,
@@ -15,7 +16,7 @@ export const TOO_LARGE: Say = { say: 'error.tooLarge' };
 export const HANDLED: Say = { say: 'error.handled' };
 export const UNCERTAIN: Say = { say: 'error.uncertain' };
 export const UNSUPPORTED: Say = { say: 'error.unsupported' };
-const OTHER: Say = { say: 'error.other' };
+export const OTHER: Say = { say: 'error.other' };
 export const JUST_FINISHED: Say = { say: 'error.justFinished' };
 
 /** Who is meant: the Agent, and the program that has the conversation, or the Agent's own where nobody can name it. */
@@ -74,6 +75,31 @@ export function whyRunRefused(error: unknown, { app }: Names): Say | undefined {
     default:
       return undefined;
   }
+}
+
+/** A change of a conversation or of its settings that was provably not made. Undefined: nobody can tell. */
+export function whyUnchanged(error: unknown, busy: Say = OTHER): Say | undefined {
+  if (error instanceof Refused) return error.why;
+  if (error instanceof LocalSendRejectedError) return TOO_LARGE;
+  if (error instanceof AdapterError && error.code === 'unsupported') return UNSUPPORTED;
+  switch (changeRefusal(sendErrorDetails(error))) {
+    case 'change_busy':
+      return busy;
+    case 'change_folder_gone':
+      return { say: 'error.projectGone' };
+    case 'change_name_taken':
+      return { say: 'error.nameTaken' };
+    case 'change_not_here':
+      return UNSUPPORTED;
+    default:
+      return undefined;
+  }
+}
+
+/** Why something could not be read. */
+export function whyUnread(error: unknown): Say {
+  if (error instanceof AdapterError && error.code !== 'server') return error.code === 'unsupported' ? UNSUPPORTED : OFFLINE;
+  return whyUnchanged(error) ?? OTHER;
 }
 
 export const whyQueueRefused = ({ reason }: Extract<QueueReceipt, { status: 'rejected' }>, { app }: Names): Say =>

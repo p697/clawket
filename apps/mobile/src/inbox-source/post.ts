@@ -96,11 +96,10 @@ export class Post {
     return messageQueueScopeKey(this.deps.connectionId, session);
   }
 
-  /** The row a command is for. */
-  row(key: string): Row {
-    const { rows, up } = this.deps;
-    if (!up()) return refuse(OFFLINE);
-    const row = rows.find(key) ?? refuse({ say: 'route.gone' });
+  /** The row a command is for. `find`: one that is not in the list. */
+  row(key: string, find: () => Row | undefined = () => this.deps.rows.find(key)): Row {
+    if (!this.deps.up()) return refuse(OFFLINE);
+    const row = find() ?? refuse({ say: 'route.gone' });
     return row.level === 'open' ? row : refuse({ say: 'error.locked' });
   }
 

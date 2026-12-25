@@ -1,4 +1,4 @@
-import { resolveCapabilities, type Capabilities, type ConnectionDescriptor } from '@clawket/agent-protocol';
+import { resolveCapabilities, type Capabilities, type ConnectionDescriptor, type SessionDescriptor } from '@clawket/agent-protocol';
 import { agentFace, innerKey } from '@clawket/inbox';
 
 import { isSavedCopy, readyConnectionOf } from '../chat/inbox-rows';
@@ -9,10 +9,20 @@ import type { InUse } from './conversation';
 import { CutOff } from './cut-off';
 import { hasAssistants } from './ids';
 import type { Activity } from './live';
+import { Ours } from './ours';
 
 export type SourceCoordinator = Pick<
   ConnectionCoordinator,
-  'fingerprintOf' | 'generationOf' | 'getAdapter' | 'getSnapshot' | 'markPromptSucceeded' | 'observe' | 'readerOf' | 'standingOf'
+  | 'fingerprintOf'
+  | 'generationOf'
+  | 'getAdapter'
+  | 'getSnapshot'
+  | 'markPromptSucceeded'
+  | 'markSessionOpened'
+  | 'observe'
+  | 'readerOf'
+  | 'refreshRoster'
+  | 'standingOf'
 >;
 
 /** What the coordinator knows of one saved connection at this moment. It asks no computer for anything. */
@@ -20,6 +30,7 @@ export class SavedConnection {
   readonly id: string;
   /** What fell off the end of its list. */
   readonly cutOff = new CutOff();
+  private readonly ours = new Ours();
 
   constructor(private readonly saved: ConnectionDescriptor, private readonly coordinator: SourceCoordinator) {
     this.id = saved.id;
@@ -36,10 +47,21 @@ export class SavedConnection {
     return typeof name === 'string' ? name : this.descriptor.label;
   }
 
-  /** With what fell off the end of its list. */
+  /** With what fell off the end of its list and what this phone made, and without what it removed. */
   get group(): RosterConnectionGroup | undefined {
     const { told } = this;
-    return told && this.cutOff.read(told, this.listed, hasAssistants(this.saved.backendKind));
+    return told && this.ours.read(this.cutOff.read(told, this.listed, hasAssistants(this.saved.backendKind)));
+  }
+
+  /** A conversation made on this phone is there before the computer lists it. */
+  made(session: SessionDescriptor, at: number): void {
+    this.ours.add({ ...session, connectionId: this.id }, at);
+  }
+
+  /** One that was removed on this phone goes at once. */
+  removed(session: string, at: number): void {
+    this.cutOff.drop(session);
+    this.ours.remove(session, at);
   }
 
   /** Its rows are what the computer has now, not a saved copy. */

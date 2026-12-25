@@ -5,9 +5,11 @@ import { Accepted } from './accepted';
 import { Answer } from './answer';
 import type { Asks } from './asks';
 import type { SourceBroker } from './broker';
-import type { SourceCoordinator } from './connection';
+import type { SavedConnection, SourceCoordinator } from './connection';
 import type { Conversations } from './conversations';
+import type { Listing } from './listing';
 import type { LiveRuns } from './live';
+import { Manage } from './manage';
 import { Post, type SendTools } from './post';
 import { QueueRunner } from './queue-runner';
 import type { SendReport } from './report';
@@ -17,18 +19,20 @@ import { Stop } from './stop';
 import { Taken } from './taken';
 
 type Written = 'answer' | 'fate' | 'forget' | 'release' | 'send' | 'stop' | 'unqueue';
-type Handlers = { [C in Written]: (params: Params<C>) => Promise<Result<C>> };
+type Handlers = { [C in Written]: (params: Params<C>) => Promise<Result<C>> } & Manage['handlers'];
 
 /** What a source needs to write. The shell gives the last two. */
 export interface WriteTools {
   broker: Pick<SourceBroker, 'withActive'>;
-  coordinator: Pick<SourceCoordinator, 'markPromptSucceeded'>;
+  coordinator: Pick<SourceCoordinator, 'markPromptSucceeded' | 'markSessionOpened' | 'refreshRoster'>;
   send?: SendTools;
   report?: SendReport;
 }
 
 export interface WritingDeps extends Pick<SendDeps, 'agentName' | 'backend' | 'capabilities' | 'connectionId' | 'inUse' | 'now' | 'rows' | 'up'>, WriteTools {
   asks: Asks;
+  connection: SavedConnection;
+  listing: Listing;
   live: LiveRuns;
   conversations: () => Conversations;
   failed: (session: string, why: Say) => void;
@@ -85,7 +89,9 @@ export class Writing {
       told: (session, history) => conversations().observe(session, { type: 'history_reconciled', sessionKey: session, history }),
     });
     const answer = new Answer({ ...shared, post: this.post });
+    const manage = new Manage({ ...shared, post: this.post, runner: this.runner, leave: (session) => conversations().gone(session) });
     this.handlers = {
+      ...manage.handlers,
       answer: async (params) => answer.answer(params),
       fate: ({ nonces }) => this.sender.fate(nonces),
       forget: async (params) => {
