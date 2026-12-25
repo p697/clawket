@@ -1,0 +1,37 @@
+name = "clawket-link"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+# Copy this file to wrangler.local.toml, which git ignores, and fill in your own host and account there.
+# A computer signs the host it dialled, so the relay must be reached under exactly this one.
+routes = [{ pattern = "link.example.com", custom_domain = true }]
+account_id = "00000000000000000000000000000000"
+
+# The Worker writes fixed words only. An invocation log or a trace would add the address and the room.
+[observability]
+enabled = true
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+[observability.traces]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "LIMITS"
+class_name = "Limiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room", "Limiter"]
+
+# `npm run link-worker:dev` listens here. Without `host` the Worker would see the route above instead.
+[dev]
+port = 8787
+host = "127.0.0.1:8787"
