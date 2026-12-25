@@ -21,6 +21,7 @@ export const EXCEPTIONS = {
   'styles/parts.css @keyframes gaze transform': 'the eyes look to both sides',
   'styles/parts.css @keyframes scan transform': 'the eyes look to both sides',
   'parts/thumb.tsx transform': 'placed by offsetLeft, which counts from the left in every language',
+  'parts/tile.tsx font-size': 'the letter that stands in for a picture is as large as its box, which is in pixels',
 };
 
 const SIDE = /(?:^|-)(?:left|right)(?:-|$)/;
@@ -55,7 +56,10 @@ function wrongWith({ prop, value }, textVariables) {
   }
   if (/\benv\(/.test(value)) return 'asks the browser for covered edges; use --sat, --sar, --sab, --sal';
   if (/url\(\s*["']?(?:https?:)?\/\//.test(value)) return 'loads from another host';
-  return prop === 'transform' || prop === 'translate' ? moves(value) : undefined;
+  if (prop === 'translate' && !/^(?:0(?:px|%)?|none|inherit|initial|unset)$/.test(parts[0]) && !parts[0].includes('var(--dir)')) {
+    return 'is not multiplied by var(--dir)';
+  }
+  return prop === 'transform' ? moves(value) : undefined;
 }
 
 /** The rule a declaration stands in, as EXCEPTIONS names it. Inside keyframes, the name of the animation. */
@@ -74,23 +78,70 @@ export function clashes(selectors) {
   return [...new Set(states)].filter((name) => parts.has(name));
 }
 
-function* wrongInScript({ path: file, text }) {
-  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const dashed = (name) => name.replace(/['"]/g, '').replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+/** Every style a script writes: `style` of an element, `x.style.name = value` and `x.style.setProperty(name, value)`. */
+function wrongInScript({ path: file, text }) {
+  const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
   const found = [];
   const add = (node, property, reason) =>
     found.push({ line: tree.getLineAndCharacterOfPosition(node.getStart()).line + 1, property, reason });
-  const dashed = (name) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-  const inStyle = (node) => {
-    for (let up = node.parent; up; up = up.parent) if (ts.isJsxAttribute(up)) return up.name.getText() === 'style';
-    return false;
+
+  const named = new Map();
+  const collect = (node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      named.set(node.name.text, [...(named.get(node.name.text) ?? []), node.initializer]);
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(tree);
+
+  const property = (node, name, value) => {
+    if (value && ts.isConditionalExpression(value)) {
+      property(node, name, value.whenTrue);
+      property(node, name, value.whenFalse);
+      return;
+    }
+    const written = value && (ts.isStringLiteralLike(value) || ts.isTemplateExpression(value));
+    const reason = wrongWith({ prop: name, value: written ? value.getText().slice(1, -1).replace(/\$\{[^}]*\}/g, '1') : '' }, new Set());
+    // `moves` reads every text of the file below, so a transform is not reported twice.
+    if (reason && name !== 'transform') add(node, name, reason);
+    // React and the browser turn a bare number into pixels, except for `line-height`.
+    else if (value && !written && TEXT_SIZE.test(name) && name !== 'line-height') {
+      add(node, name, 'may fix the size of text; write it out in rem');
+    }
+  };
+  const seen = new Set();
+  /** Follows a style through names of the same file, choices and `...`. What it cannot follow is a failure. */
+  const style = (node) => {
+    if (seen.has(node)) return;
+    seen.add(node);
+    if (ts.isObjectLiteralExpression(node)) {
+      for (const part of node.properties) {
+        if (ts.isSpreadAssignment(part)) style(part.expression);
+        else if (ts.isPropertyAssignment(part) && !ts.isComputedPropertyName(part.name)) property(part, dashed(part.name.getText()), part.initializer);
+        else if (ts.isShorthandPropertyAssignment(part)) property(part, dashed(part.name.text), named.get(part.name.text)?.[0] ?? part.name);
+        else add(part, 'style', 'has a name this check cannot read; write it out');
+      }
+    } else if (ts.isConditionalExpression(node)) [node.whenTrue, node.whenFalse].forEach(style);
+    else if (ts.isBinaryExpression(node)) {
+      // The left side of `&&` is only a condition.
+      if (node.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken) style(node.left);
+      style(node.right);
+    } else if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) style(node.expression);
+    else if (ts.isIdentifier(node) && named.has(node.text)) named.get(node.text).forEach(style);
+    else if (node.getText() !== 'undefined') add(node, 'style', 'comes from where this check cannot read it; write it out in this file');
   };
   const visit = (node) => {
-    let property;
-    if (ts.isPropertyAssignment(node) && inStyle(node)) property = dashed(node.name.getText().replace(/['"]/g, ''));
+    if (ts.isJsxAttribute(node) && node.name.getText() === 'style' && node.initializer?.expression) style(node.initializer.expression);
     if (ts.isPropertyAccessExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'style') {
-      property = dashed(node.name.text);
+      const assigned = ts.isBinaryExpression(node.parent) && node.parent.left === node ? node.parent.right : undefined;
+      property(node, dashed(node.name.text), assigned);
     }
-    if (property && SIDE.test(property)) add(node, property, 'names a side; use the inline-start and inline-end one');
+    if (ts.isCallExpression(node) && /\.style\.setProperty$/.test(node.expression.getText()) && ts.isStringLiteralLike(node.arguments[0])) {
+      property(node, node.arguments[0].text, node.arguments[1]);
+    }
     if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {
       const reason = moves(node.getText().replace(/\$\{[^}]*\}/g, '1'));
       if (reason) add(node, 'transform', reason);
@@ -98,7 +149,7 @@ function* wrongInScript({ path: file, text }) {
     ts.forEachChild(node, visit);
   };
   visit(tree);
-  yield* found;
+  return found;
 }
 
 /** `styles` and `scripts` are `{ path, text }`, with paths relative to packages/ui/src. */
@@ -149,21 +200,21 @@ export function checkStyles({ styles, scripts }, exceptions = EXCEPTIONS) {
   for (const name of unused) failures.push(`the exception "${name}" is unused; remove it`);
   if (!declarations) failures.push('no declaration was found');
   if (!selectors.length) failures.push('no class name was found');
-  if (!scripts.length) failures.push('no component was found');
+  if (!scripts.some(({ path: file }) => file.endsWith('.tsx'))) failures.push('no component was found');
   return { failures, declarations, selectors: selectors.length, files: styles.length, scripts: scripts.length };
 }
 
 function readSource(folder) {
   const read = (end) => readdirSync(folder, { recursive: true }).filter((file) => file.endsWith(end)).sort()
     .map((file) => ({ path: file.split(path.sep).join('/'), text: readFileSync(path.join(folder, file), 'utf8') }));
-  return { styles: read('.css'), scripts: read('.tsx') };
+  return { styles: read('.css'), scripts: [...read('.ts'), ...read('.tsx')] };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const result = checkStyles(readSource(path.join(REPOSITORY_ROOT, SOURCE)));
   console.log(`page styles: checked ${result.declarations} declarations and ${result.selectors} selectors in ${result.files} files, `
-    + `and the inline styles of ${result.scripts} components`);
+    + `and the styles that ${result.scripts} scripts write`);
   if (result.failures.length) {
     for (const failure of result.failures) console.error(`  ${failure}`);
     console.error(`page styles failed: ${result.failures.length} problems`);

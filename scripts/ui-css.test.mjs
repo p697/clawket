@@ -9,7 +9,8 @@ const check = (css, tsx = COMPONENT, exceptions = {}) =>
 
 test('passes styles that name no side', () => {
   assert.deepEqual(check(GOOD), []);
-  assert.deepEqual(check('.a { margin: 0 auto; inset: 0 4px; border-radius: 4px 4px 0 0; transform: translate(0, 5px); }'), []);
+  assert.deepEqual(check('.a { margin: 0 auto; inset: 0 4px; border-radius: 4px 4px 0 0; transform: translate(0, 5px); translate: 0 5px; }'), []);
+  assert.deepEqual(check('.a { translate: calc(var(--dir) * 4px) 0; } .b { translate: none; }'), []);
   assert.deepEqual(check('.a { line-height: max(1.4, var(--lh)); --lh: 1.6; } @media (hover: hover) { .b:hover { top: 1px; } }'), []);
 });
 
@@ -27,6 +28,7 @@ for (const [css, reason] of [
   ['.a { transform: translateX(-24%); }', /not multiplied/],
   ['.a { transform: scale(2) translate(calc(1px + 2px), 0); }', /not multiplied/],
   ['@keyframes b { 50% { transform: translate3d(1px, 0, 0); } } .a { top: 0; }', /@keyframes b transform/],
+  ['.a { translate: -24% 0; }', /translate is not multiplied/],
   ['.a { font-size: 14px; }', /fixes the size of text/],
   ['.a { font-size: var(--big); } .b { --big: 22px; }', /\.b --big fixes the size of text/],
   ['.a { padding-top: env(safe-area-inset-top); }', /asks the browser/],
@@ -39,6 +41,39 @@ for (const [css, reason] of [
 ]) {
   test(`finds ${css}`, () => assert.match(check(css).join('\n'), reason));
 }
+
+test('follows the style of a component to where it is written', () => {
+  const inline = (style, before = '') => check(GOOD, `${before}const A = () => <i style={${style}} />;`).join();
+  for (const [style, reason, before] of [
+    ['{ fontSize: 14 }', /font-size may fix the size of text/],
+    ['{ fontSize: size * 0.42 }', /font-size may fix the size of text/],
+    ["{ fontSize: big ? '2rem' : '14px' }", /font-size fixes the size of text/],
+    ["{ lineHeight: '20px' }", /line-height fixes the size of text/],
+    ['{ fontSize }', /font-size may fix the size of text/],
+    ["{ textAlign: 'left' }", /use start or end/],
+    ["{ translate: '4px 0' }", /translate is not multiplied/],
+    ['s', /margin-left names a side/, 'const s = { marginLeft: 3 }; '],
+    ['{ width: 3, ...(on && s) }', /margin-left names a side/, 'const s = { marginLeft: 3 }; '],
+    ['on ? s : undefined', /padding-right names a side/, 'const s = { ...t }; const t = { paddingRight: 3 }; '],
+    ['theirs', /comes from where this check cannot read it/],
+    ['make()', /comes from where this check cannot read it/],
+    ['{ [side]: 3 }', /has a name this check cannot read/],
+  ]) assert.match(inline(style, before), reason, style);
+  for (const style of ["{ fontSize: '1rem', lineHeight: 1.4 }", '{ width: size, height: size * 2 }', 'undefined', "{ translate: '0 4px' }"]) {
+    assert.equal(inline(style), '', style);
+  }
+});
+
+test('reads scripts without elements as well', () => {
+  const failures = (text) => checkStyles({
+    styles: [{ path: 'a.css', text: GOOD }], scripts: [{ path: 'a.tsx', text: COMPONENT }, { path: 'drag.ts', text }],
+  }, {}).failures.join();
+  assert.match(failures('row.style.left = `${x}px`;'), /drag\.ts:1: left names a side/);
+  assert.match(failures('const at = <Row>row; at.style.transform = `translateX(${x}px)`;'), /drag\.ts:1: transform/);
+  assert.match(failures("row.style.fontSize = '14px';"), /font-size fixes/);
+  assert.match(failures("row.style.setProperty('margin-left', '3px');"), /margin-left names a side/);
+  assert.equal(failures('row.style.transform = `translateX(calc(var(--dir) * ${x}px))`; row.style.width = `${x}px`;'), '');
+});
 
 test('finds sides in the styles of components', () => {
   assert.match(check(GOOD, 'const A = () => <i style={{ marginLeft: 3 }} />;').join(), /a\.tsx:1: margin-left names a side/);

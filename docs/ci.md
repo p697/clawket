@@ -26,6 +26,8 @@ For every package:
 |---|---|
 | `packages/engine` | Its typecheck goes after `bridge:typecheck`, which builds Bridge Core and Runtime. The `desktop` matrix job gains steps for the engine and link tests. Once the CLI ships the engine, the same job packs the CLI and starts it on Windows and macOS; a separate job would not be required for merging. |
 
+Still to do for `packages/ui`, which exists: `check:ui-safety`, for raw HTML, `eval`, frames and remote pictures in Agent text ([section 19](4.0/unified-architecture.md#19-web-page-and-agent-written-content)). It joins `check:static`, with a corrupted-input test, no later than the pull request that first draws Agent Markdown.
+
 Still to do for `apps/link-worker`, which exists: add the folder to `DESKTOP_PREFIXES` in `scripts/ci/desktop-changes.mjs` once the replay starts this Worker.
 
 ### Phone wiring
