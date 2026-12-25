@@ -11,6 +11,7 @@ Read the matching file before changing an area; a change that crosses areas read
 | Connections, pairing, health, recovery, Web Access and device sync | [`docs/rules/connections.md`](docs/rules/connections.md) |
 | Chats and Agents lists, unread state, drafts, search, avatars | [`docs/rules/chats-and-search.md`](docs/rules/chats-and-search.md) |
 | Sending, acknowledgement, history, reconciliation, streaming state, queue | [`docs/rules/chat-runtime.md`](docs/rules/chat-runtime.md) |
+| `src/inbox-source`: 3.x connections as sources of the 4.0 client | [`docs/rules/inbox-source.md`](docs/rules/inbox-source.md) |
 | Message bubbles, tool activity, work dock, chat motion, share posters | [`docs/rules/chat-presentation.md`](docs/rules/chat-presentation.md) |
 | Scroll anchoring, history prepend, viewport or geometry capture | [`docs/rules/chat-scroll-qa.md`](docs/rules/chat-scroll-qa.md) |
 | Text input, paste, attachments, voice, outbox | [`docs/rules/composer.md`](docs/rules/composer.md) |

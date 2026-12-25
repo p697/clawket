@@ -1,5 +1,6 @@
 import { AdapterError, type AgentDescriptor, type SessionUpdate } from '@clawket/agent-protocol';
 
+import { pairingFingerprint } from '@clawket/link/fingerprint';
 import { agent, createHarness, flush, session, started } from './__fixtures__/live-connections';
 import type { ConnectionRuntimeSnapshot, ObservedUpdate } from './index';
 import {
@@ -906,6 +907,31 @@ describe('taking a connection into use for a source', () => {
     }
     expect(adapter!.calls.disconnect).toBe(0);
     expect(watched().length).toBeLessThanOrEqual(MAX_WATCHED_CONNECTIONS);
+    await coordinator.stop();
+  });
+
+  it('lets a source ask what waits for the user, and nothing that reads or changes a conversation', async () => {
+    const { adaptersOf, coordinator } = await started({ backends: { beta: 'codex' } });
+    await flush(200);
+    const [watcher] = adaptersOf('beta');
+    const question = { id: 'q1', kind: 'confirm', title: 'Go on?', expiresAtMs: null } as const;
+    Object.assign(watcher!.questions!, { list: async (key: string) => key === 'talk' ? [question] : [] });
+    const reader = coordinator.readerOf('beta')!;
+    expect(await reader.questions!.of!('talk')).toEqual([{ sessionKey: 'talk', question }]);
+    expect(reader.questions!.all).toBeUndefined();
+    expect(reader.approvals).toEqual({});
+    expect(Object.keys(reader).sort()).toEqual(['approvals', 'capabilities', 'generation', 'questions']);
+    expect(reader.generation).toBe(coordinator.generationOf('beta'));
+    watcher!.emitState('offline');
+    expect(coordinator.readerOf('beta')).toBeNull();
+    await coordinator.stop();
+  });
+
+  it('names a pairing by a fingerprint that holds no secret', async () => {
+    const { coordinator } = await started({ backends: { beta: 'local-model' } });
+    const alpha = await coordinator.fingerprintOf('alpha');
+    expect(alpha).toBe(pairingFingerprint('openclaw', 'relay', 'gw_alpha'));
+    expect(await coordinator.fingerprintOf('beta')).toBeUndefined();
     await coordinator.stop();
   });
 });

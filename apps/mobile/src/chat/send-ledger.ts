@@ -43,6 +43,12 @@ export function closeSend(scopeKey: string | null, nonce: string): void {
   change(scopeKey, nonce, (_, session) => ({ session, state: 'closed', at: Date.now() }));
 }
 
+/** Whatever became of it. A message that waits is not known here. */
+export function knowsSend(scopeKey: string | null, nonce: string): boolean {
+  const scope = splitMessageQueueScopeKey(scopeKey);
+  return scope !== null && getSendFiles().of(scope.connectionId).sends.has(nonce);
+}
+
 /** Oldest first. */
 export function unsureSends(scopeKey: string | null): QueuedMessage[] {
   const scope = splitMessageQueueScopeKey(scopeKey);
