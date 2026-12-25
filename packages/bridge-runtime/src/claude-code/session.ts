@@ -1,3 +1,4 @@
+import { claudeEnvironment } from './environment.js';
 import { ClaudeFault } from './errors.js';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -23,6 +24,8 @@ type SessionOptions = {
   key: string;
   cwd: string;
   executable: string;
+  /** Clawket's own version, named to Claude Code as the client. */
+  clientVersion?: string;
   /** Only a durably mapped session with freshly verified ownership may be supplied here. */
   resume?: string;
   sessionId?: string;
@@ -115,7 +118,7 @@ export class ClaudeSession extends EventEmitter {
 
   private async startOnce(): Promise<void> {
     this.runner = this.sdkQuery({ prompt: this.inputs(), options: {
-      cwd: this.options.cwd, pathToClaudeCodeExecutable: this.options.executable,
+      cwd: this.options.cwd, pathToClaudeCodeExecutable: this.options.executable, env: claudeEnvironment(this.options.clientVersion),
       ...(this.options.resume ? { resume: this.options.resume } : {}),
       ...(!this.options.resume && this.options.sessionId ? { sessionId: this.options.sessionId } : {}),
       ...(this.options.model ? { model: this.options.model } : {}),

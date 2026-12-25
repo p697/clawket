@@ -20,12 +20,20 @@ import { ClaudeOwners, type ClaudeOwnerSnapshot } from './owners.js';
 import { ClaudeSession, claudePromptContent } from './session.js';
 import { ClaudeStore, type ClaudeRecord } from './store.js';
 import { claudeModels, claudeModelValue } from './models.js';
+import { ClaudeModelCatalog, type FolderModels } from './model-catalog.js';
+import { isFresh } from './freshness.js';
+import { claudeSignedOutNotice } from './history.js';
 import { handleRemoteUpdateRequest, isRemoteUpdateMethod, remoteUpdateHealth, type RemoteUpdateControl } from '../remote-update.js';
 
 export interface ClaudeRequest { type: 'req'; id: string; method: string; params?: Record<string, unknown> }
-export interface ClaudeOptions { bridgeVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; executable: string; device?: boolean; ownershipDirectory?: string; inspectSignIn?: (executable: string) => Promise<ClaudeSignIn> }
-/** A sign-in answer is reused this long; a phone's health checks never wait on a native process each time. */
-const SIGN_IN_TTL_MS = 60_000;
+/** `clientVersion` names this Clawket to Claude Code; it defaults to `bridgeVersion`, which health also reports. */
+export interface ClaudeOptions { bridgeVersion?: string; clientVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; executable: string; device?: boolean; ownershipDirectory?: string; inspectSignIn?: (executable: string, clientVersion?: string) => Promise<ClaudeSignIn> }
+/**
+ * A sign-in answer is reused this long after its check ended, for every phone's health checks. Signed in may stay
+ * long because a turn Claude refuses for its sign-in ends it at once; signed out is short, as the user may be signing in now.
+ */
+const SIGN_IN_TTL_MS: Record<ClaudeSignIn, number> = { 'signed-in': 10 * 60_000, unknown: 60_000, 'signed-out': 10_000 };
+const SIGNED_OUT_NOTICE = claudeSignedOutNotice('').id!;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const IDLE_SESSION_RELEASE_MS = 30 * 60_000;
 /**
@@ -50,6 +58,8 @@ export class ClaudeService extends EventEmitter {
   private readonly store: ClaudeStore;
   private readonly catalog: ClaudeCatalog;
   private readonly owners: ClaudeOwners;
+  private readonly clientVersion?: string;
+  private readonly folderModels: ClaudeModelCatalog;
   private sessions = new Map<string, ClaudeSession>();
   private idleReleases = new Map<string, ReturnType<typeof setTimeout>>();
   /** Transcript stamp of a kept imported conversation, taken when its last turn settled. */
@@ -62,7 +72,8 @@ export class ClaudeService extends EventEmitter {
   private queue: Promise<unknown> = Promise.resolve();
   private stopped = false;
   private readonly updateAdmission = new UpdateAdmission();
-  private signIn?: { at: number; value: Promise<ClaudeSignIn> };
+  private signIn?: { value: Promise<ClaudeSignIn>; answer?: { state: ClaudeSignIn; at: number } };
+  private wasSignedOut = false;
 
   constructor(private readonly options: ClaudeOptions) {
     super();
@@ -73,12 +84,15 @@ export class ClaudeService extends EventEmitter {
     const scope = { project: this.project, device: options.device === true };
     this.store = new ClaudeStore(options.directory, scope);
     this.catalog = new ClaudeCatalog(scope);
-    this.owners = new ClaudeOwners(options.executable);
+    this.clientVersion = options.clientVersion ?? options.bridgeVersion;
+    this.owners = new ClaudeOwners(options.executable, this.clientVersion);
+    this.folderModels = new ClaudeModelCatalog(options.executable, cwd => this.probeModels(cwd));
   }
 
   private readonly artifacts = new DeliveredArtifacts();
   private readonly attention = new InteractionAttention();
   private update(update: SessionUpdate): void {
+    if (update.type === 'run_finished' && update.terminalMessage?.id?.startsWith(SIGNED_OUT_NOTICE)) this.signIn = undefined;
     if (update.type === 'run_finished') { const key = update.sessionKey; update = this.artifacts.final(update, [this.store.records.find(row => row.key === key)?.cwd ?? this.project]); }
     const patch = this.attention.accept(update);
     this.emit('update', update);
@@ -99,7 +113,7 @@ export class ClaudeService extends EventEmitter {
   }
   private async descriptor(record: ClaudeRecord, roster?: ClaudeOwnerSnapshot): Promise<SessionDescriptor> {
     const project = await this.catalog.addProject(record.cwd);
-    const snapshot = record.imported ? roster ?? await this.owners.snapshot() : roster;
+    const snapshot = record.imported ? roster ?? await this.owners.shared() : roster;
     const continuation = record.imported ? this.continuation(record.nativeId!, project.available, snapshot!, record.key) : {};
     const livePreview = this.previews.get(record.key);
     const nativePreview = record.nativeId ? this.catalog.cachedPreview(record.nativeId) : undefined;
@@ -117,7 +131,7 @@ export class ClaudeService extends EventEmitter {
 
   private readonly catalogSync = new SessionCatalogSync(() => this.listSessions(true));
   private async listSessions(strict = false): Promise<SessionDescriptor[]> {
-    const roster = await this.owners.snapshot();
+    const roster = await this.owners.shared();
     const native = await this.discover(roster, strict);
     const recentOwned = [...this.store.records].filter(record => record.materialized && !!record.nativeId && !this.catalog.hasNativeEntry(record.nativeId))
       .sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0)).slice(0, 8);
@@ -135,15 +149,20 @@ export class ClaudeService extends EventEmitter {
     for (const record of this.store.records) owned.push(await this.descriptor(record, roster));
     return [...owned, ...native];
   }
-  /** Cached `claude auth status`; a signed-out answer is checked again sooner, after the user may have signed in. */
+  /** One `claude auth status` for every phone's health checks; a check still running is joined. */
   private signInState(): Promise<ClaudeSignIn> {
-    const now = Date.now();
-    if (!this.signIn || now - this.signIn.at > SIGN_IN_TTL_MS) {
-      const value = (this.options.inspectSignIn ?? inspectClaudeSignIn)(this.options.executable).catch((): ClaudeSignIn => 'unknown');
-      this.signIn = { at: now, value };
-      void value.then(state => { if (state !== 'signed-in' && this.signIn?.value === value) this.signIn.at = now - SIGN_IN_TTL_MS + 10_000; });
-    }
-    return this.signIn.value;
+    const known = this.signIn;
+    if (known && (!known.answer || isFresh(known.answer.at, SIGN_IN_TTL_MS[known.answer.state]))) return known.value;
+    const check: NonNullable<typeof this.signIn> = { value: (this.options.inspectSignIn ?? inspectClaudeSignIn)(this.options.executable, this.clientVersion)
+      .catch((): ClaudeSignIn => 'unknown').then(state => {
+        check.answer = { state, at: Date.now() };
+        // Another account may offer other models.
+        if (state === 'signed-in' && this.wasSignedOut) this.folderModels.forget();
+        if (state !== 'unknown') this.wasSignedOut = state === 'signed-out';
+        return state;
+      }) };
+    this.signIn = check;
+    return check.value;
   }
 
   async health(): Promise<object> {
@@ -175,7 +194,7 @@ export class ClaudeService extends EventEmitter {
       case 'health': return this.health();
       case 'sessions.activity': {
         const keys = sessionActivityKeys(p.keys);
-        const roster = keys.length ? await this.owners.snapshot() : { known: false as const, owners: [] };
+        const roster = keys.length ? await this.owners.shared() : { known: false as const, owners: [] };
         if (this.stopped) throw new ClaudeFault('Claude Bridge is stopped');
         return keys.map(key => {
           const record = this.store.records.find(row => row.key === key);
@@ -203,7 +222,7 @@ export class ClaudeService extends EventEmitter {
       case 'sessions.sync': return this.catalogSync.reply(p);
       case 'sessions.create': return this.serial(async () => {
         if (this.store.records.length >= 500) throw new ClaudeFault('Claude conversation limit reached');
-        await this.discover();
+        await this.discover({ known: false, owners: [] });
         const prior = this.store.records.find(row => row.imported && row.key === p.fromSession);
         const source = prior ? { sessionId: prior.nativeId!, cwd: prior.cwd, title: prior.title }
           : p.fromSession !== undefined ? this.catalog.native(string(p.fromSession, 'source session')) : undefined;
@@ -283,45 +302,21 @@ export class ClaudeService extends EventEmitter {
         session.interactions.approve(id, string(p.decision, 'decision'));
         return { ok: true };
       }
-      case 'models.list': case 'models.select': return this.serial(async () => {
-        if (p.sessionKey === undefined || p.sessionKey === null || (frame.method === 'models.list' && !this.store.records.some(row => row.key === p.sessionKey && !row.imported))) {
-          if (frame.method !== 'models.list') throw new ClaudeFault('Choose a conversation before changing its Claude model');
-          const record = this.store.records.find(row => row.key === p.sessionKey);
-          const native = p.sessionKey == null || record ? undefined : this.catalog.native(string(p.sessionKey, 'session'));
-          const cwd = record?.cwd ?? native?.cwd ?? this.project;
-          const nativeId = record?.nativeId ?? native?.sessionId;
-          const live = record && this.sessions.get(record.key);
-          if (live) {
-            const models = await live.models();
-            const current = live.currentModel ?? record.observedModel ?? record.model ?? '';
-            return { currentModel: claudeModelValue(models, current, record.model),
-              currentProvider: 'anthropic', currentBaseUrl: '', models: claudeModels(models) };
-          }
-          const current = nativeId ? await this.catalog.readModel(nativeId, cwd) ?? record?.model ?? '' : '';
-          const probe = new ClaudeSession({ key: 'model-catalog', cwd, executable: this.options.executable });
-          this.probes.add(probe);
-          try {
-            const models = await probe.models();
-            return { currentModel: claudeModelValue(models, current, record?.model), currentProvider: 'anthropic', currentBaseUrl: '',
-              models: claudeModels(models) };
-          } finally { await probe.close(); this.probes.delete(probe); }
-        }
+      case 'models.list': return this.listModels(p.sessionKey);
+      case 'models.select': return this.serial(async () => {
+        if (p.sessionKey === undefined || p.sessionKey === null) throw new ClaudeFault('Choose a conversation before changing its Claude model');
         const record = await this.continuationRecord(p.sessionKey);
         const session = await this.session(record);
         try {
-          if (frame.method === 'models.select') {
-            if (p.scope !== 'session') throw new ClaudeFault('Claude model changes are session scoped');
-            const model = string(p.model, 'model');
-            await session.setModel(model); record.model = model; this.store.save();
-          }
-          const catalog = await session.models();
-          const current = session.currentModel ?? record.observedModel ?? record.model;
-          const selection: ModelSelectionState = { currentModel: claudeModelValue(catalog, current, record.model), currentProvider: 'anthropic', currentBaseUrl: '',
-            models: claudeModels(catalog) };
-          return frame.method === 'models.select' ? { ...selection, ok: true, scope: 'session' } : selection;
+          if (p.scope !== 'session') throw new ClaudeFault('Claude model changes are session scoped');
+          const model = string(p.model, 'model');
+          // A refused choice came from a list that may be out of date.
+          try { await session.setModel(model); } catch (error) { this.folderModels.forget(record.cwd); throw error; }
+          record.model = model; this.store.save();
+          return { ...await this.liveModels(record, session), ok: true, scope: 'session' };
         } finally {
           if (record.imported && !session.activeRun && !session.settling) {
-            // A process started only to read models is closed at once. One kept after a turn stays, with the transcript as it now is.
+            // A process started only to change the model is closed at once. One kept after a turn stays, with the transcript as it now is.
             if (this.keptStamps.has(record.key) && this.sessions.get(record.key) === session) await this.keepImported(record, session);
             else await this.releaseSession(record.key, session);
           }
@@ -329,6 +324,45 @@ export class ClaudeService extends EventEmitter {
       });
       default: throw new ClaudeFault('Unsupported Claude method');
     }
+  }
+
+  private modelSelection(models: FolderModels['models'], current: string | undefined, selected: string | undefined): ModelSelectionState {
+    return { currentModel: claudeModelValue(models, current, selected), currentProvider: 'anthropic', currentBaseUrl: '', models: claudeModels(models) };
+  }
+  private async liveModels(record: ClaudeRecord, session: ClaudeSession): Promise<ModelSelectionState> {
+    const models = await session.models();
+    return this.modelSelection(models, session.currentModel ?? record.observedModel ?? record.model, record.model);
+  }
+  /**
+   * Looking at the model choices starts no process for the conversation. Its own process answers when it has one;
+   * otherwise its folder's list does, and the current model comes from what is recorded about the conversation.
+   */
+  private async listModels(key: unknown): Promise<ModelSelectionState> {
+    const record = this.store.records.find(row => row.key === key);
+    if (record && this.sessions.has(record.key)) {
+      // In turn with sends and releases, so the process is not closed during the read.
+      const answer = await this.serial(async () => {
+        const live = this.sessions.get(record.key);
+        return live && this.liveModels(record, live);
+      });
+      if (answer) return answer;
+    }
+    const native = key === undefined || key === null || record ? undefined : this.catalog.native(string(key, 'session'));
+    const cwd = record?.cwd ?? native?.cwd ?? this.project, nativeId = record?.nativeId ?? native?.sessionId;
+    if (!(await this.catalog.addProject(cwd)).available) throw new ClaudeFault('The Claude project no longer exists');
+    const folder = await this.folderModels.folder(cwd);
+    const transcript = async () => nativeId && (!record || record.materialized) ? this.catalog.readModel(nativeId, cwd) : undefined;
+    const current = record && !record.imported ? record.observedModel ?? record.model ?? await transcript() ?? folder.defaultModel
+      : await transcript() ?? record?.model;
+    return this.modelSelection(folder.models, current, record?.model);
+  }
+  /** A session process that lives only for this answer and never receives a message. */
+  private async probeModels(cwd: string): Promise<FolderModels> {
+    if (this.stopped) throw new ClaudeFault('Claude Bridge is stopped');
+    const probe = new ClaudeSession({ key: 'model-catalog', cwd, executable: this.options.executable, clientVersion: this.clientVersion });
+    this.probes.add(probe);
+    try { return { models: await probe.models(), defaultModel: probe.currentModel }; }
+    finally { await probe.close(); this.probes.delete(probe); }
   }
 
   /** The folder is gone, or the SDK no longer finds the transcript. An unreadable answer is not proof. */
@@ -392,16 +426,18 @@ export class ClaudeService extends EventEmitter {
     this.keptStamps.delete(key);
     await session.close();
     this.sessions.delete(key);
+    this.owners.forget();
     this.locks.get(key)?.close(); this.locks.delete(key);
   }
 
-  private async discover(roster?: ClaudeOwnerSnapshot, strict = false): Promise<SessionDescriptor[]> {
+  /** Without a roster, ownership is asked for afresh after the scan; `shown` is for display only. */
+  private async discover(shown?: ClaudeOwnerSnapshot | (() => Promise<ClaudeOwnerSnapshot>), strict = false): Promise<SessionDescriptor[]> {
     try {
       const result = await this.catalog.discover();
       if (strict && !result.complete) throw new ClaudeFault('Claude conversation catalog could not be refreshed completely');
       if (result.truncated) this.update({ type: 'error', code: 'unsupported', message: 'Claude history discovery reached its safety limit. Some older conversations are not shown.' });
       const ownedKeys = new Set([...this.store.records.flatMap(record => record.nativeId ? [record.nativeId] : []), ...this.store.hidden].map(id => `native:${hash(id).slice(0, 32)}`));
-      const snapshot = roster ?? await this.owners.snapshot();
+      const snapshot = typeof shown === 'function' ? await shown() : shown ?? await this.owners.snapshot();
       return result.sessions.filter(session => !ownedKeys.has(session.key)).map(session => ({ ...session,
         ...this.continuation(this.catalog.native(session.key).sessionId, session.project?.available === true, snapshot, session.key),
         hasActiveRun: snapshot.known && snapshot.owners.some(owner => owner.sessionId === this.catalog.native(session.key).sessionId && owner.status === 'busy'),
@@ -484,7 +520,7 @@ export class ClaudeService extends EventEmitter {
         if (!info) throw new ClaudeFault('Claude could not find this conversation. An uncertain message will not be resent.');
       }
       if (this.stopped) throw new ClaudeFault('Claude Bridge is stopped');
-      const session = new ClaudeSession({ key: record.key, cwd: record.cwd, executable: this.options.executable,
+      const session = new ClaudeSession({ key: record.key, cwd: record.cwd, executable: this.options.executable, clientVersion: this.clientVersion,
         model: record.model, ...(record.materialized ? { resume: record.nativeId } : { sessionId: record.nativeId }) });
       session.on('update', (update: SessionUpdate) => this.update(update));
       session.on('closed', () => { void this.serial(() => this.releaseSession(record.key, session)).catch(() => {}); });
@@ -508,8 +544,9 @@ export class ClaudeService extends EventEmitter {
         void this.descriptor(record).then(descriptor => this.update({ type: 'session_info_update', session: descriptor })).catch(() => {});
       };
       let noted: unknown;
-      session.on('replied', (result?: { text?: string; timestampMs?: number }) => { noted = result?.timestampMs; noteReply(result); });
+      session.on('replied', (result?: { text?: string; timestampMs?: number }) => { this.owners.forget(); noted = result?.timestampMs; noteReply(result); });
       session.on('settled', (result?: { text?: string; timestampMs?: number }) => {
+        this.owners.forget();
         if (result?.timestampMs === undefined || result.timestampMs !== noted) noteReply(result);
         // An imported conversation gives the native writer back two idle minutes after its turn, so the computer can resume it.
         if (record.imported) void this.serial(() => this.keepImported(record, session)).catch(() => {});
@@ -517,7 +554,13 @@ export class ClaudeService extends EventEmitter {
       });
       this.sessions.set(record.key, session);
       try { await session.start(); }
-      catch (error) { this.sessions.delete(record.key); await session.close(); throw error; }
+      catch (error) {
+        this.sessions.delete(record.key); await session.close();
+        // A missing sign-in is one reason not to start; the next health check asks again.
+        this.signIn = undefined; this.owners.forget();
+        throw error;
+      }
+      this.folderModels.started(record.cwd);
       this.armIdleRelease(record.key, session);
       return session;
     } catch (error) { lock.close(); this.locks.delete(record.key); throw error; }
@@ -560,17 +603,23 @@ export class ClaudeService extends EventEmitter {
     } finally { if (record.imported && !session.activeRun && !session.settling) await this.releaseSession(record.key, session); }
   }
 
+  /** Ownership to show with a conversation's history. Older pages and a conversation this Bridge itself runs need no check of their own. */
+  private shownOwners(key: string, cursor: unknown): Promise<ClaudeOwnerSnapshot> {
+    let nativeId = this.store.records.find(row => row.key === key)?.nativeId;
+    if (!nativeId) { try { nativeId = this.catalog.native(key).sessionId; } catch { /* Not a conversation from the computer. */ } }
+    return nativeId && cursor === undefined && !this.sessions.has(key) ? this.owners.shownFor(nativeId) : this.owners.shared();
+  }
   private async history(key: string, cursor: unknown): Promise<SessionHistory> {
     const artifactEpoch = this.artifacts.epoch;
     const record = this.store.records.find(row => row.key === key);
     if (!record) {
-      const descriptors = await this.discover();
+      const descriptors = await this.discover(() => this.shownOwners(key, cursor));
       const descriptor = descriptors.find(row => row.key === key);
       if (descriptor) this.update({ type: 'session_info_update', session: descriptor });
       const page = await this.catalog.history(key, cursor);
       return { ...page, messages: this.artifacts.project(key, page.messages, [this.catalog.native(key).cwd], artifactEpoch, cursor) };
     }
-    if (record.imported) this.update({ type: 'session_info_update', session: await this.descriptor(record) });
+    if (record.imported) this.update({ type: 'session_info_update', session: await this.descriptor(record, await this.shownOwners(key, cursor)) });
     let page = record.materialized ? await claudeHistoryPage(record.nativeId!, record.cwd, cursor) : { messages: [] };
     // Claude Code writes a finished reply to the transcript about 0.1 s after its last word. A read in that
     // moment would show the conversation without the reply the phone has just been given.

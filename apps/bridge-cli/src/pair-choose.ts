@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { inspectClaudeInstallation, inspectCodexInstallation, inspectDshInstallation, inspectPiInstallation } from '@clawket/bridge-runtime';
 import { startupFailureText } from './agent-startup.js';
+import { readCliVersion } from './metadata.js';
 
 export type PairChoiceBackend = 'openclaw' | 'hermes' | 'codex' | 'claude-code' | 'pi' | 'deepseek-harness';
 export type PairChoice = Readonly<{
@@ -63,7 +64,7 @@ export async function discoverPairChoices(input: DiscoveryInput): Promise<PairCh
   const piConfig = join(home, '.clawket', 'pi', piId, 'runtime.json');
   const inspect = input.inspect ?? {
     codex: inspectCodexInstallation,
-    claude: inspectClaudeInstallation,
+    claude: (command: string) => inspectClaudeInstallation(command, {}, readCliVersion()),
     pi: inspectPiInstallation,
     dsh: inspectDshInstallation,
   };

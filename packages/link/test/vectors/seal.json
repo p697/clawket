@@ -1,0 +1,42 @@
+[
+  {
+    "use": "down",
+    "kid": "QUJDREVGR0g",
+    "key": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    "nonce": "6162636465666768696a6b6c",
+    "json": "{\"v\":1,\"title\":\"Release notes\",\"body\":\"需要你允许:\\nnpm run build \\\"a\\\" \\\\ 🐱\",\"key\":\"codex:1\",\"acts\":[{\"id\":\"once\",\"name\":\"Allow once\"}]}",
+    "sealed": "YWJjZGVmZ2hpamtsCPP1zPo4Zcr3ZLKIFNq7EvxCx3164oY7WGaxQuRPoTRLdJ_QEmOviCgfX9KT-fVIj2o1kF0GIHBi3fls37NyV7Lb3xf6TfIXWc3ksS7CfATzq3nv6nlUpKs6lruuZ5YWhZOLUhUjgrwR8OqvBTDY3Zd12GYAuYz7eqhFN9oBNnqXZQCSorDfnr0kP9NHOvfIjve1LBOki5kU6RmedHwX6IA6sbpIPx2emPWH8_6AEqBLUsgzNOZ-HCqMhQABhU_kVjLYA3rWB-ahjGvYHi62WfYJWiEOOV_l0OzAvCkqXLzZvs1Cxbp3Lp6NpCRPOIaC1VFJzcizn5rcbLl9VEaKQhE0MgqpEbNuJKrplcIipkw"
+  },
+  {
+    "use": "up",
+    "kid": "QkNERUZHSEk",
+    "key": "02030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021",
+    "nonce": "62636465666768696a6b6c6d",
+    "json": "{\"v\":1,\"id\":\"note-1\",\"do\":\"reply\",\"text\":\"早点出发/回来 <b>ok</b>\"}",
+    "sealed": "YmNkZWZnaGlqa2xt2VoIaz3HeY-dHtmOzMv-nPrNozx1zFXJXErPuvcKGIky3fZ4RGcnWXn--c2Z5IrMwILN-uYnZXJIyqR3BvHNqy646a-CbBoXNqgeFU61EOzTla7qQYeQ3agREM9gpL9chKLwg6PSCEDrh_rbH3dmwJ35hnvcaTbfjyiOoToJXoOMmPmJ4g4P8Bfv3DyO1fBU7rgsR3SDucOsZm3V_T09ibp-Euj7oQ9JmBILJRf6QBSEULH_MshMRAlwdzLFyH80xhZkclj5itffWhQKVGYaexX-4lanmlteyqXLd-HRM5n3ZtVGg7dg3OVSw8Wp6V47IMdq4x9EJI49Lgde7kzWrjNbh_VAy2X06t979a5HGys"
+  },
+  {
+    "use": "back",
+    "kid": "Q0RFRkdISUo",
+    "key": "030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122",
+    "nonce": "636465666768696a6b6c6d6e",
+    "json": "{\"ok\":false,\"error\":{\"say\":\"error.handled\"}}",
+    "sealed": "Y2RlZmdoaWprbG1udVW7mRbAlWxYwMCHsUODI8hJrb8MUP1OlDOMArbtp-0DXvn8-3B8zDueRWInVwxGlRYZZXcnHHWZGff_vnGtHrh9RmiP98H_JMtY9x0HT5pEAI-WJkr1ECbM2ppS4cPsW_y7QKGtrSV2Uxo4hsZTXmZPXtWBeq_QFRhsyw-SlLZ-Kr_seKEiMdnx0l5q463MtU10D3M4HsycSXua4cIRqCcrhyFoNXpOUyZPCFG90Ao142B15sA4-XO7USgKEQD6Vz9gq--4P1jJ15vzpFb8LPF2hHUEPUdtL-qWy2UNSqdBP-2MKvDl9E1kkxbV73WEn9v_rY6jZcnTrUnFIASl6M8HOeFBmbIw6_BQ3z_TFWg"
+  },
+  {
+    "use": "up",
+    "kid": "REVGR0hJSks",
+    "key": "0405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223",
+    "nonce": "6465666768696a6b6c6d6e6f",
+    "json": "{\"pad\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+    "sealed": "ZGVmZ2hpamtsbW5v0LUPtTTezQL0APVMHZPeNwUQuvI1nJCYtCphUB5bl6jeAan0L4Nvwu2HaXTKzjOmvels-EjmmTXgutDYlYfRqcLLB9KxfDhMc2WNnFvskiIMMua0yzPEflOkLBh6o2bNnlQTx9hK8G-dEusnWweqLGMyUOqNFoICY26Wv1f1Roe81U_MznPtHhq6ELz1c04x-leCqoAMhF3vpJESbPzsa5I__nWr5p8A_232zKTy_uSulZXkvapeXIDw-_A4wmcwHrHq70OUVX6ESc7fev3wa74uzn0pEm7madxycuOnbDzc6JTonUkipAXXtSQIVd5e8UHlqtQsPI77X936lw9rU2BoNLGEaELFWPnqKLq0qIs"
+  },
+  {
+    "use": "up",
+    "kid": "RUZHSElKS0w",
+    "key": "05060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324",
+    "nonce": "65666768696a6b6c6d6e6f70",
+    "json": "{\"pad\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+    "sealed": "ZWZnaGlqa2xtbm9wq4oB9X5qYmFIST0Wo6JtHwcExS0sLxKJQhpF7-qlhttQE6grBs1482A9pI5bb1JGs6SO3qwnqWgzQBSDAVRk0DbyVL2BlDW5AylmJYwLrRkphKlWIBAbElQ5OP85M9s768BdF9fKS_IDQgRSs3l0MnCyvxeWAWaRUP6tg1msCmig6JWbK7OcwtAw-tlN6MBE3AlWe6To6-umE2migcnrPT5v1bjkh0S0pTaHIzN6lSNGI8YaKDvtqyrQAV61fxtogT6H7u2zejXQY3t5ygxrWg0gD2QEmThkx3HsHvbqIFDB-R_HsWlMr3cFcwhb4bs5-VzaT03LoCMGj62UMlbOE3nGtJomLUs-BdlWx1VccwsmU1GHgF77ot81VrMUX1kKvg06rl5lsZjPk_-bHeVG7j9_XQfago3F8NtONH2TBGc4mj3LwotpGMWQ6VpDAzn3iDNKL4wRhQJC_gh5hIpCyBFPrNu1kS_QwXq5EWrPw24R0lpjIO2b8nOn0_Lpz-G42_Hdpz6wq5OtzxoNN1DQYhuxPtZAAg6GXN6p3HcbFKvRBD1nd4E8NOjbfaF3HkrcwlWbnCZizp5rl0ACVtamEC2yEj3oe5dtOXza5jkI5DHJjcVOh8XKWKfIITLma2uuOc9usVsg7tfi3lTQOx1WRTc5bGXDif1xF0SnDUWp7gWdM5yvICOAvvemcp6abz0P"
+  }
+]
