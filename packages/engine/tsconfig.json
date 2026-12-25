@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.relay-base.json",
+  "compilerOptions": {
+    "isolatedModules": true
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"]
+}
