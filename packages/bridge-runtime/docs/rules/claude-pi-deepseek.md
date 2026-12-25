@@ -16,6 +16,8 @@ While an accepted Pi extension command is waiting before `agent_start`, history 
 
 Pi Relay owner-lease conflicts (HTTP 409) retry every two seconds within the startup readiness deadline; other failures retain exponential backoff. Only `relay.ready` resets recovery state, and retired socket events cannot affect the replacement.
 
+`piEntries` (`src/pi/history.ts`) is the only parser of a native session file, and `src/pi/paths.ts` the only place that knows where they are. `PiCatalog` (`src/pi/catalog.ts`) lists the native sessions of all projects for the 4.0 engine; the Bridge does not use it. It reads headers and the current branch, never writes, and keeps the last good row of a file that is damaged for the moment. A `sessionDir` in one project's settings, or a relative one, names a place per project and is not searched.
+
 ## Claude Code Agent SDK
 
 The 4.0 engine follows the stricter [Claude Code contract](../../../../docs/4.0/unified-architecture.md#13-claude-code). 4.0 does not take over a conversation a Claude desktop window holds, so every rule here keeps its full force.
