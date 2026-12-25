@@ -24,8 +24,8 @@ import type { UiMessage } from '../../types/chat';
  *
  * Every function takes `messages` newest-first, as the chat controller keeps them.
  * The rules themselves (turn boundaries, narration folding, failures, system
- * prompts, receipt wording) live in the shared `chat/turn-model.ts`, which the
- * desktop and web client read too.
+ * prompts, receipt wording) live in `turn-model.ts` of `packages/inbox`, which
+ * the desktop and web client read too.
  */
 
 /**

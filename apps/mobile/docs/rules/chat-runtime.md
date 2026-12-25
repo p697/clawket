@@ -31,7 +31,7 @@ Read this before changing the area it covers. Paths in backticks are relative to
 
 Thread's [first message](../../../../docs/4.0/desktop-web.md#直接聊天和项目) uses `src/chat/conversation-starters.ts` for the empty label and suggestions on both clients. Keep them in the empty overlay, outside the timeline and send pipeline.
 
-For [work records](../../../../docs/4.0/work-record.md), use `formatElapsedLabel` and `stepCountLabel` from `src/chat/turn-model.ts` on both clients.
+For [work records](../../../../docs/4.0/work-record.md), use `formatElapsedLabel` and `stepCountLabel` from `@clawket/inbox` on both clients.
 
 Use `src/chat/stop-request.ts` for [stopping a task](../../../../docs/4.0/work-record.md#停止任务) in the header, work dock and model sheet. Keep the queue on hold through stop confirmation.
 

@@ -17,8 +17,8 @@ import {
 import { t } from './copy';
 
 /*
- * One turn of Agent work (owner decision 2026-12-14). The rules live in the
- * phone's shared `chat/turn-model.ts`; this file maps desktop history rows to
+ * One turn of Agent work (owner decision 2026-12-14). The rules live in
+ * `turn-model.ts` of `packages/inbox`; this file maps desktop history rows to
  * it and keeps the record panel's identities. Pure and testable.
  */
 
