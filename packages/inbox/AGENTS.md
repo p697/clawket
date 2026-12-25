@@ -10,6 +10,7 @@ What every 4.0 client and every source of conversations agrees on. The contract 
 | `key.ts` | The only code that builds or splits keys and ids |
 | `commands.ts` | The one table of commands, with their parameters, results and rules |
 | `source.ts` | What a source offers and the events it sends |
+| `outcome.ts` | What a source answers when nobody can tell what became of a command |
 | `access.ts` | What this account may open |
 | `look.ts`, `layout.ts` | Appearance, one pane or two |
 | `host.ts` | What page and shell say to each other, and the parser of what the page says |
