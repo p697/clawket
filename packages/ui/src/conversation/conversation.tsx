@@ -1,10 +1,11 @@
-import { type Conv, THREAD_TIME_GAP_MS, type Turn } from '@clawket/inbox';
+import { THREAD_TIME_GAP_MS, type Turn } from '@clawket/inbox';
 import { useLayoutEffect, useRef } from 'react';
 import { say, t } from '../i18n/t';
 import { Eyes } from '../parts/eyes';
 import { Face } from '../parts/face';
 import { Icon } from '../parts/icons';
-import type { Row } from '../store/store';
+import { useConv } from '../store/hooks';
+import type { Row } from '../store/merge';
 import { TurnView } from './turn';
 
 /** A time stands above a turn that begins after a pause, the first one included. */
@@ -15,15 +16,15 @@ function afterPause(turns: readonly Turn[], index: number): boolean {
   return at !== undefined && (last === undefined || at - last >= THREAD_TIME_GAP_MS);
 }
 
-export function Conversation({ row, conv, back }: {
+export function Conversation({ row, back }: {
   row: Row;
-  /** Absent until it has been read. */
-  conv?: Conv;
   /** Absent when the list is beside it. */
   back?: () => void;
 }) {
   const { item, agentName } = row;
   const { place, via } = item;
+  const known = useConv(row.key);
+  const conv = row.level === 'locked' ? undefined : known;
   const box = useRef<HTMLDivElement>(null);
   const live = conv?.live;
   useLayoutEffect(() => {
@@ -50,15 +51,17 @@ export function Conversation({ row, conv, back }: {
       <div className="scroll" ref={box}>
         <div className="inner">
           {conv?.turns.map((turn, index, turns) => (
-            <TurnView key={turn.id} turn={turn} timed={afterPause(turns, index)} busy={!!live && index === turns.length - 1} />
+            <TurnView key={turn.id} turn={turn} timed={afterPause(turns, index)} busy={!!live && !conv.ended && index === turns.length - 1} />
           ))}
           {live && (
             <div className="them">
               {live.text && <div className="words" dir="auto">{live.text}</div>}
-              <div className="doing" role="status">
-                <Eyes writing={!!live.text} />
-                <span className="step">{live.text ? t('conv.writing') : say(live.doing ?? { say: 'doing.thinking' })}</span>
-              </div>
+              {!conv.ended && (
+                <div className="doing" role="status">
+                  <Eyes writing={!!live.text} />
+                  <span className="step">{live.text ? t('conv.writing') : say(live.doing ?? { say: 'doing.thinking' })}</span>
+                </div>
+              )}
             </div>
           )}
         </div>
