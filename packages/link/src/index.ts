@@ -1,7 +1,13 @@
 export { isPrivateAddress, type Address } from './address';
 export { readFailure, type Channel, type ChannelEvent, type Reply, type WireCode } from './channel';
+export { createChannel, type ChannelOptions, type DeviceChannel } from './client';
 export { KeyPair, fromBase64Url, toBase64Url, type StaticKey } from './dh';
 export { LinkError, type LinkErrorCode } from './errors';
 export { digest, pairingFingerprint, type PairingKind } from './fingerprint';
 export { readInvite, writeInvite, type Invite, type InviteRelay } from './invite';
+export { Lines, type Door, type Line, type LinesOptions } from './lines';
+export type { Socket } from './road';
+export type { Reach } from './routes';
 export { seal, unseal, type PushKey, type SealUse } from './seal';
+export type { About, Answer, Desk, Peer } from './visit';
+export type { Claim, Hint, Way } from './wire';

@@ -1,11 +1,11 @@
 import { addressBytes, addressText, isPrivateAddress, type Address } from './address';
 import { fromBase64Url, join, toBase64Url, utf8, view } from './bytes';
 import { LinkError } from './errors';
+import { ADDRESSES } from './limits';
 
 /** The secret part follows `#`, which a browser never sends to a server. */
 const PAGE = 'https://web.clawket.ai/link';
 const VERSION = 1;
-const MAX_ADDRESSES = 4;
 /** `host[:port]`, lower case. The scheme is always https. */
 const RELAY_HOST = /^(?=[^:]{1,253}(?::|$))[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::([1-9]\d{0,4}))?$/;
 
@@ -38,7 +38,7 @@ export function writeInvite(invite: Invite): string {
     new Uint8Array([invite.near.length]),
     ...invite.near.map(nearBytes),
   ]);
-  if (invite.near.length > MAX_ADDRESSES) throw new LinkError('bad_invite');
+  if (invite.near.length > ADDRESSES) throw new LinkError('bad_invite');
   return `${PAGE}#${VERSION}.${toBase64Url(bytes)}`;
 }
 
@@ -86,7 +86,7 @@ function readBytes(bytes: Uint8Array): Invite | 'newer' | undefined {
     const code = toBase64Url(take(16));
     const relay = readRelay();
     const count = byte();
-    if (count > MAX_ADDRESSES) return undefined;
+    if (count > ADDRESSES) return undefined;
     const near = Array.from({ length: count }, readNear);
     if (at !== bytes.length) return undefined;
     return { pub, room, code, relay, near: near.filter(({ host }) => isPrivateAddress(host)) };
@@ -100,11 +100,17 @@ function isRelayHost(host: string): boolean {
   return match !== null && Number(match[1] ?? 443) <= 65_535;
 }
 
+/** The `host[:port]` of a relay's origin, when it is one. */
+export function relayHost(origin: string): string | undefined {
+  const host = /^https:\/\/(.+)$/.exec(origin)?.[1];
+  return host !== undefined && isRelayHost(host) ? host : undefined;
+}
+
 function relayBytes(relay: InviteRelay): Uint8Array {
   if (relay === 'production') return new Uint8Array([0]);
   if (relay === 'preview') return new Uint8Array([1]);
-  const host = /^https:\/\/(.+)$/.exec(relay.origin)?.[1] ?? '';
-  if (!isRelayHost(host) || host.length > 255) throw new LinkError('bad_invite');
+  const host = relayHost(relay.origin);
+  if (host === undefined || host.length > 255) throw new LinkError('bad_invite');
   return join([new Uint8Array([2, host.length]), utf8(host)]);
 }
 
