@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { extractHostname, extractPort, isRecord } from './internal.js';
+import { HERMES_GATEWAY_OWNER_PATH, extractHostname, extractPort, isRecord } from './internal.js';
 
 const GATEWAY_RUN_COMMAND = /\bgateway\s+run\b/;
 // `ps -o lstart` under LC_ALL=C/TZ=UTC, e.g. "Wed Oct  1 01:39:23 2026".
@@ -21,7 +21,10 @@ type HermesGatewayOwnerRecord = {
   startedAt: string;
   apiBaseUrl: string;
   hermesHomePath: string;
+  /** The Clawket process that started it. Bridges up to 3.1.24 neither write nor read this. */
+  startedBy?: GatewayStarter;
 };
+type GatewayStarter = { pid: number; startedAt: string };
 
 export type HermesGatewayScope = {
   ownerPath: string;
@@ -30,7 +33,7 @@ export type HermesGatewayScope = {
 };
 
 export type HermesGatewayOwnership =
-  | { owned: true; pid: number }
+  | { owned: true; pid: number; startedBy?: GatewayStarter }
   | { owned: false; reason: 'no_record' | 'invalid_record' | 'other_scope' | 'process_changed' };
 
 /**
@@ -103,13 +106,14 @@ export function inspectHermesProcess(pid: number): Promise<HermesProcessIdentity
   });
 }
 
-/** Records a gateway this bridge just spawned. Returns false when its identity cannot be read or saved. */
+/** Records a gateway this process just spawned. Returns false when its identity cannot be read or saved. */
 export async function recordClawketHermesGateway(
   scope: HermesGatewayScope,
   pid: number,
   inspect: InspectHermesProcess = inspectHermesProcess,
+  starterPid?: number,
 ): Promise<boolean> {
-  const identity = await inspect(pid);
+  const [identity, starter] = await Promise.all([inspect(pid), starterPid === undefined ? null : inspect(starterPid)]);
   if (!identity || !GATEWAY_RUN_COMMAND.test(identity.command)) return false;
   const record: HermesGatewayOwnerRecord = {
     version: 1,
@@ -117,12 +121,17 @@ export async function recordClawketHermesGateway(
     startedAt: identity.startedAt,
     apiBaseUrl: scope.apiBaseUrl,
     hermesHomePath: scope.hermesHomePath,
+    ...(starterPid !== undefined && starter ? { startedBy: { pid: starterPid, startedAt: starter.startedAt } } : {}),
   };
-  const temporaryPath = `${scope.ownerPath}.${process.pid}.tmp`;
+  return writeOwnerRecord(scope.ownerPath, record);
+}
+
+async function writeOwnerRecord(ownerPath: string, record: HermesGatewayOwnerRecord): Promise<boolean> {
+  const temporaryPath = `${ownerPath}.${process.pid}.tmp`;
   try {
-    await mkdir(dirname(scope.ownerPath), { recursive: true, mode: 0o700 });
+    await mkdir(dirname(ownerPath), { recursive: true, mode: 0o700 });
     await writeFile(temporaryPath, `${JSON.stringify(record, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-    await rename(temporaryPath, scope.ownerPath);
+    await rename(temporaryPath, ownerPath);
     return true;
   } catch {
     await rm(temporaryPath, { force: true }).catch(() => undefined);
@@ -139,22 +148,52 @@ export async function proveClawketHermesGateway(
   scope: HermesGatewayScope,
   inspect: InspectHermesProcess = inspectHermesProcess,
 ): Promise<HermesGatewayOwnership> {
-  let value: unknown;
-  try {
-    value = JSON.parse(await readFile(scope.ownerPath, 'utf8'));
-  } catch (error) {
-    return { owned: false, reason: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'no_record' : 'invalid_record' };
-  }
-  const record = readOwnerRecord(value);
-  if (!record) return { owned: false, reason: 'invalid_record' };
+  const record = await loadOwnerRecord(scope.ownerPath);
+  if (typeof record === 'string') return { owned: false, reason: record };
   if (record.apiBaseUrl !== scope.apiBaseUrl || record.hermesHomePath !== scope.hermesHomePath) {
     return { owned: false, reason: 'other_scope' };
   }
-  const identity = await inspect(record.pid);
-  if (!identity || identity.startedAt !== record.startedAt || !GATEWAY_RUN_COMMAND.test(identity.command)) {
-    return { owned: false, reason: 'process_changed' };
+  if (!await isRecordedGatewayAlive(record, inspect)) return { owned: false, reason: 'process_changed' };
+  return { owned: true, pid: record.pid, ...(record.startedBy ? { startedBy: record.startedBy } : {}) };
+}
+
+/** Whether another Clawket process that started this gateway still runs, and so expects its own key to work. */
+export async function isGatewayStarterAlive(ownership: { startedBy?: GatewayStarter }): Promise<boolean> {
+  const { startedBy } = ownership;
+  if (!startedBy || startedBy.pid === process.pid) return false;
+  return (await inspectHermesProcess(startedBy.pid))?.startedAt === startedBy.startedAt;
+}
+
+/**
+ * Reads a record only one Clawket program knew, once: moves it to the shared
+ * path when it names a live gateway and the shared record does not, then
+ * removes it. `sharedPath` differs from the default in tests only.
+ */
+export async function adoptHermesGatewayRecord(previousPath: string, sharedPath = HERMES_GATEWAY_OWNER_PATH): Promise<void> {
+  const previous = await loadOwnerRecord(previousPath);
+  if (previous === 'no_record') return;
+  if (typeof previous !== 'string' && await isRecordedGatewayAlive(previous)) {
+    const shared = await loadOwnerRecord(sharedPath);
+    const taken = typeof shared !== 'string' && await isRecordedGatewayAlive(shared);
+    if (!taken && !await writeOwnerRecord(sharedPath, previous)) return;
   }
-  return { owned: true, pid: record.pid };
+  await rm(previousPath, { force: true }).catch(() => undefined);
+}
+
+async function isRecordedGatewayAlive(
+  record: HermesGatewayOwnerRecord,
+  inspect: InspectHermesProcess = inspectHermesProcess,
+): Promise<boolean> {
+  const identity = await inspect(record.pid);
+  return !!identity && identity.startedAt === record.startedAt && GATEWAY_RUN_COMMAND.test(identity.command);
+}
+
+async function loadOwnerRecord(ownerPath: string): Promise<HermesGatewayOwnerRecord | 'no_record' | 'invalid_record'> {
+  try {
+    return readOwnerRecord(JSON.parse(await readFile(ownerPath, 'utf8'))) ?? 'invalid_record';
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'no_record' : 'invalid_record';
+  }
 }
 
 function readOwnerRecord(value: unknown): HermesGatewayOwnerRecord | null {
@@ -163,5 +202,7 @@ function readOwnerRecord(value: unknown): HermesGatewayOwnerRecord | null {
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return null;
   if (typeof startedAt !== 'string' || !startedAt || typeof apiBaseUrl !== 'string' || !apiBaseUrl
     || typeof hermesHomePath !== 'string' || !hermesHomePath) return null;
-  return { version: 1, pid, startedAt, apiBaseUrl, hermesHomePath };
+  const startedBy = isRecord(value.startedBy) && typeof value.startedBy.pid === 'number' && typeof value.startedBy.startedAt === 'string'
+    ? { pid: value.startedBy.pid, startedAt: value.startedBy.startedAt } : undefined;
+  return { version: 1, pid, startedAt, apiBaseUrl, hermesHomePath, ...(startedBy ? { startedBy } : {}) };
 }
