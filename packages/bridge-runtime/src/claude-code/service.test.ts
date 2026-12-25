@@ -736,3 +736,16 @@ it('never shows a roster from before its own turn ended or its own process close
   session.emit('settled', { text: 'Reply', timestampMs: 1 }); expect(mocks.forget).toHaveBeenCalledTimes(2);
   session.emit('closed'); await vi.waitFor(() => expect(mocks.close).toHaveBeenCalled()); await vi.waitFor(() => expect(mocks.forget).toHaveBeenCalledTimes(3));
 });
+
+it('keeps no attachment of a conversation that was only read ahead, and still opens it on request', async () => {
+  const { service, project } = fixture();
+  writeFileSync(join(project, 'report.txt'), 'Claude attachment');
+  mocks.list.mockResolvedValue([{ sessionId: randomUUID(), cwd: project, summary: 'Native', lastModified: 1 }]);
+  mocks.history.mockResolvedValue([{ uuid: 'reply', type: 'assistant', message: { content: '[Report](report.txt)' } }]);
+  const key = (await request(service, 'sessions.list') as any[]).find(row => row.source === 'native').key;
+  const read = (id: string) => request(service, 'clawket.artifacts.read', { sessionKey: key, id, offset: 0 }) as Promise<any>;
+  const [{ attachments: [{ artifactId }] }] = (await request(service, 'chat.history', { sessionKey: key, quiet: true }) as any).messages;
+  await expect(read(artifactId)).rejects.toThrow('unavailable');
+  const file = await request(service, 'clawket.artifacts.open', { sessionKey: key, artifactId }) as any;
+  expect(Buffer.from((await read(file.id)).data, 'base64').toString()).toBe('Claude attachment');
+});

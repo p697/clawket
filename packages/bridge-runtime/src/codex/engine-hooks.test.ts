@@ -4,6 +4,8 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 const mock = vi.hoisted(() => ({ instances: [] as any[], request: vi.fn(), respond: vi.fn(), refuse: vi.fn() }));
+// Whether a history is complete is the subject of `history-index.test.ts` and `history-head.test.ts`; here it always is.
+vi.mock('./history-index.js', async importOriginal => ({ ...await importOriginal<typeof import('./history-index.js')>(), indexedHistory: async () => ({ newest: true, earlier: true }) }));
 vi.mock('./resume-settings.js', async importOriginal => ({ ...await importOriginal<typeof import('./resume-settings.js')>(), nativeResumeSpeed: async () => ({ kind: 'absent' }) }));
 vi.mock('./rpc.js', async importOriginal => {
   const actual = await importOriginal<typeof import('./rpc.js')>();
@@ -79,7 +81,7 @@ beforeEach(async () => {
     if (method === 'thread/start') return { ...settings(), cwd: params.cwd, thread: { id: randomUUID(), cwd: params.cwd } };
     if (method === 'thread/resume' && held.has(params.threadId)) throw new CodexRpcError('In use', 'rejected', 'native_writer_busy');
     if (method === 'thread/resume') return { ...settings(), thread: { id: params.threadId, cwd: project } };
-    if (method === 'thread/read') return { thread: { id: params.threadId, cwd: project } };
+    if (method === 'thread/read') return { thread: { id: params.threadId, cwd: project, path: join(root, `rollout-${params.threadId}.jsonl`) } };
     if (method === 'turn/start') return { turn: { id: `turn-${params.threadId}` } };
     if (method === 'thread/turns/list' || method === 'thread/items/list' || method === 'model/list') return { data: [] };
     return {};
