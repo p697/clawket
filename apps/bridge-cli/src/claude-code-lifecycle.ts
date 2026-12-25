@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { openSync, closeSync } from 'node:fs';
 import WebSocket from 'ws';
+import { claudeEnvironment } from '@clawket/bridge-runtime';
+import { readCliVersion } from './metadata.js';
 import type { Progress } from './progress.js';
 import { watchStartupExit } from './agent-startup.js';
 
@@ -45,7 +47,8 @@ export function claudeControl(config: { port: number; token: string }, method = 
 /** Detach only after authenticated startup. Pairing credentials go over IPC to the invoking terminal, never to persistent logs. */
 export async function startClaudeBackground(args: string[], logPath: string, progress?: Progress, executable = process.execPath, entry = process.argv[1], quiet = false): Promise<void> {
   const fd = openSync(logPath, 'a', 0o600);
-  const child = spawn(executable, [entry, 'claude-code', ...args, '--foreground'], { detached: true, stdio: ['ignore', fd, fd, 'ipc'], windowsHide: true });
+  // A runtime started from inside a Claude session outlives it and must not carry its identity.
+  const child = spawn(executable, [entry, 'claude-code', ...args, '--foreground'], { env: claudeEnvironment(readCliVersion()), detached: true, stdio: ['ignore', fd, fd, 'ipc'], windowsHide: true });
   closeSync(fd);
   await new Promise<void>((resolve, reject) => {
     let settled = false;

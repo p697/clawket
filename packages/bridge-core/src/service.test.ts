@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildLinuxCronEntry,
@@ -13,6 +14,7 @@ import {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe('service helpers', () => {
@@ -102,6 +104,19 @@ describe('service helpers', () => {
     // embedded ' must be escaped as '"'"'
     expect(entry).toContain(`'/home/o'"'"'brien/.clawket/clawket-launcher.sh'`);
     expect(entry).toContain('# clawket-bridge-cli');
+  });
+
+  it('captures no variable of the session that installs the service, except PATH in the launcher', () => {
+    const markers = { CLAUDECODE: 'marker-one', CLAUDE_CODE_ENTRYPOINT: 'marker-two', CLAUDE_CODE_SESSION_ID: 'marker-three', CLAUDE_CODE_MESSAGING_SOCKET: 'marker-four' };
+    for (const [name, value] of Object.entries(markers)) vi.stubEnv(name, value);
+    const [launcher] = getServiceProgramArgs({ nodePath: '/bin/node', scriptPath: '/bin/clawket' }, 'darwin');
+    const definitions = [readFileSync(launcher, 'utf8'), buildMacosPlist([launcher], '/log', '/error'), buildLinuxSystemdUnit([launcher], '/log', '/error'),
+      buildLinuxCronEntry([launcher], '/log', '/error'), getServiceProgramArgs({ nodePath: 'node.exe', scriptPath: 'index.js' }, 'win32').join(' ')];
+    for (const definition of definitions) {
+      expect(definition.length).toBeGreaterThan(0);
+      expect(definition).not.toMatch(/CLAUDE|marker-|EnvironmentVariables|^Environment=/m);
+    }
+    expect(definitions[0].match(/^export .*$/gm)).toEqual([expect.stringMatching(/^export PATH=/)]);
   });
 
   it('identifies unsupported autostart installation failures', () => {
