@@ -24,7 +24,8 @@ import { claudeModels, claudeModelValue } from './models.js';
 import { handleRemoteUpdateRequest, isRemoteUpdateMethod, remoteUpdateHealth, type RemoteUpdateControl } from '../remote-update.js';
 
 export interface ClaudeRequest { type: 'req'; id: string; method: string; params?: Record<string, unknown> }
-export interface ClaudeOptions { bridgeVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; executable: string; device?: boolean; ownershipDirectory?: string; inspectSignIn?: (executable: string) => Promise<ClaudeSignIn> }
+/** `clientVersion` names this Clawket to Claude Code; it defaults to `bridgeVersion`, which health also reports. */
+export interface ClaudeOptions { bridgeVersion?: string; clientVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; executable: string; device?: boolean; ownershipDirectory?: string; inspectSignIn?: (executable: string, clientVersion?: string) => Promise<ClaudeSignIn> }
 /** A sign-in answer is reused this long; a phone's health checks never wait on a native process each time. */
 const SIGN_IN_TTL_MS = 60_000;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -51,6 +52,7 @@ export class ClaudeService extends EventEmitter {
   private readonly store: ClaudeStore;
   private readonly catalog: ClaudeCatalog;
   private readonly owners: ClaudeOwners;
+  private readonly clientVersion?: string;
   private sessions = new Map<string, ClaudeSession>();
   private idleReleases = new Map<string, ReturnType<typeof setTimeout>>();
   /** Transcript stamp of a kept imported conversation, taken when its last turn settled. */
@@ -74,7 +76,8 @@ export class ClaudeService extends EventEmitter {
     const scope = { project: this.project, device: options.device === true };
     this.store = new ClaudeStore(options.directory, scope);
     this.catalog = new ClaudeCatalog(scope);
-    this.owners = new ClaudeOwners(options.executable);
+    this.clientVersion = options.clientVersion ?? options.bridgeVersion;
+    this.owners = new ClaudeOwners(options.executable, this.clientVersion);
   }
 
   private readonly artifacts = new DeliveredArtifacts();
@@ -140,7 +143,7 @@ export class ClaudeService extends EventEmitter {
   private signInState(): Promise<ClaudeSignIn> {
     const now = Date.now();
     if (!this.signIn || now - this.signIn.at > SIGN_IN_TTL_MS) {
-      const value = (this.options.inspectSignIn ?? inspectClaudeSignIn)(this.options.executable).catch((): ClaudeSignIn => 'unknown');
+      const value = (this.options.inspectSignIn ?? inspectClaudeSignIn)(this.options.executable, this.clientVersion).catch((): ClaudeSignIn => 'unknown');
       this.signIn = { at: now, value };
       void value.then(state => { if (state !== 'signed-in' && this.signIn?.value === value) this.signIn.at = now - SIGN_IN_TTL_MS + 10_000; });
     }
@@ -299,7 +302,7 @@ export class ClaudeService extends EventEmitter {
               currentProvider: 'anthropic', currentBaseUrl: '', models: claudeModels(models) };
           }
           const current = nativeId ? await this.catalog.readModel(nativeId, cwd) ?? record?.model ?? '' : '';
-          const probe = new ClaudeSession({ key: 'model-catalog', cwd, executable: this.options.executable });
+          const probe = new ClaudeSession({ key: 'model-catalog', cwd, executable: this.options.executable, clientVersion: this.clientVersion });
           this.probes.add(probe);
           try {
             const models = await probe.models();
@@ -485,7 +488,7 @@ export class ClaudeService extends EventEmitter {
         if (!info) throw new ClaudeFault('Claude could not find this conversation. An uncertain message will not be resent.');
       }
       if (this.stopped) throw new ClaudeFault('Claude Bridge is stopped');
-      const session = new ClaudeSession({ key: record.key, cwd: record.cwd, executable: this.options.executable,
+      const session = new ClaudeSession({ key: record.key, cwd: record.cwd, executable: this.options.executable, clientVersion: this.clientVersion,
         model: record.model, ...(record.materialized ? { resume: record.nativeId } : { sessionId: record.nativeId }) });
       session.on('update', (update: SessionUpdate) => this.update(update));
       session.on('closed', () => { void this.serial(() => this.releaseSession(record.key, session)).catch(() => {}); });

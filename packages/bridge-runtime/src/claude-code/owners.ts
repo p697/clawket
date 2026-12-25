@@ -27,14 +27,14 @@ export function parseClaudeOwners(value: unknown): ClaudeOwnerSnapshot {
 /** Official read-only CLI roster; does not inspect credentials or terminate any process. */
 export class ClaudeOwners {
   private pending?: Promise<ClaudeOwnerSnapshot>;
-  constructor(private readonly executable: string) {}
+  constructor(private readonly executable: string, private readonly clientVersion?: string) {}
 
   snapshot(): Promise<ClaudeOwnerSnapshot> {
     if (this.pending) return this.pending;
     const request = new Promise<ClaudeOwnerSnapshot>(resolve => {
-      const invocation = claudeCommand(this.executable, ['agents', '--json', '--all']);
+      const invocation = claudeCommand(this.executable, ['agents', '--json', '--all'], this.clientVersion);
       execFile(invocation.command, invocation.args, {
-        timeout: 8_000, maxBuffer: 1024 * 1024, encoding: 'utf8', windowsHide: true,
+        env: invocation.env, timeout: 8_000, maxBuffer: 1024 * 1024, encoding: 'utf8', windowsHide: true,
       }, (error, stdout) => {
         if (error) { resolve({ known: false, owners: [] }); return; }
         try { resolve(parseClaudeOwners(JSON.parse(stdout))); }

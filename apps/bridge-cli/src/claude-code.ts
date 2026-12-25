@@ -104,7 +104,7 @@ async function runClaudeCommand(args: string[], progress: Progress): Promise<voi
     await startClaudeBackground([...args, ...(config.device && !args.includes('--device') ? ['--device'] : []), '--config', configPath], join(directory, 'claude-code.log'), progress); return;
   }
   const show = (text: string) => { if (process.send) process.send({ type: 'claude-code.display', text }); else { progress.succeed(); console.log(text); } };
-  const installed = await inspectClaudeInstallation(config.command);
+  const installed = await inspectClaudeInstallation(config.command, {}, readCliVersion());
   const service = new ClaudeService({ bridgeVersion: readCliVersion(), remoteUpdate: createRemoteUpdateControl(), project: config.project, directory: join(directory, 'sessions'), executable: installed.executable, device: config.device });
   let server: ClaudeServer | undefined, relay: ClaudeRelay | undefined;
   let releaseOwner: (() => Promise<void>) | undefined;
