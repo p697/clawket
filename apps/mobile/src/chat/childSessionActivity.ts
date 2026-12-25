@@ -1,5 +1,5 @@
 import { sanitizeSilentPreviewText } from '../utils/chat-message';
-import { formatToolActivity } from '../utils/tool-display';
+import { formatToolActivity } from '@clawket/inbox';
 import { SessionInfo } from '../types';
 import { agentIdFromSessionKey, truncateForPreview } from './agentActivity';
 

@@ -1,4 +1,4 @@
-import type { Translate } from './turn-model';
+import type { Translate } from '@clawket/inbox';
 
 /** One live conversation and run. Reconnection and a new run each get a fresh owner. */
 export type StopRequest = Readonly<{ owner: object; pending: boolean }>;

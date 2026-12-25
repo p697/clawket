@@ -11,6 +11,11 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./route-cases": {
+      "types": "./src/route-cases.ts",
+      "import": "./src/route-cases.ts",
+      "default": "./src/route-cases.ts"
     }
   },
   "scripts": {

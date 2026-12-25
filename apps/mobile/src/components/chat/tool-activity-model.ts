@@ -1,6 +1,5 @@
-import { formatSpan, stepDuration, toolKind } from '../../chat/turn-model';
+import { formatSpan, resolveToolDetail, stepDuration, toolKind, unwrapToolCall } from '@clawket/inbox';
 import type { UiMessage } from '../../types/chat';
-import { resolveToolDetail, unwrapToolCall } from '../../utils/tool-display';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 

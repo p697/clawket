@@ -511,6 +511,8 @@
   "Searched {{count}} times": "{{count}}-mal gesucht",
   "Opened a page": "Eine Seite geöffnet",
   "Opened {{count}} pages": "{{count}} Seiten geöffnet",
+  "Took a step in the browser": "Einen Schritt im Browser ausgeführt",
+  "Took {{count}} steps in the browser": "{{count}} Schritte im Browser ausgeführt",
   "Used a tool": "Ein Werkzeug verwendet",
   "Used {{count}} tools": "{{count}} Werkzeuge verwendet",
   "{{first}}, {{second}}": "{{first}}, {{second}}",
