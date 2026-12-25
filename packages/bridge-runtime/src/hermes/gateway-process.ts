@@ -33,12 +33,16 @@ export type HermesGatewayOwnership =
   | { owned: true; pid: number }
   | { owned: false; reason: 'no_record' | 'invalid_record' | 'other_scope' | 'process_changed' };
 
-/** Starts a Clawket-managed gateway; `--replace` lets Hermes retire this HERMES_HOME's previous gateway itself. */
+/**
+ * Starts a Clawket-managed gateway. `replace` lets Hermes retire this HERMES_HOME's
+ * previous gateway itself; without it Hermes ends when one is running.
+ */
 export function spawnHermesGateway(input: {
   command: string;
   apiBaseUrl: string;
   apiKey: string;
   hermesHomePath: string;
+  replace: boolean;
   log: (line: string) => void;
 }): ChildProcess {
   // Hermes gateway stdout/stderr may contain prompts, assistant replies,
@@ -61,7 +65,7 @@ export function spawnHermesGateway(input: {
   // Strip the bridge token before inheriting env into hermes gateway.
   // Hermes does not need it, and we keep its blast radius minimal.
   delete env.CLAWKET_HERMES_BRIDGE_TOKEN;
-  const child = spawn(input.command, ['gateway', 'run', '--replace'], {
+  const child = spawn(input.command, ['gateway', 'run', ...(input.replace ? ['--replace'] : [])], {
     env,
     stdio: verbose ? 'pipe' : 'ignore',
   });
