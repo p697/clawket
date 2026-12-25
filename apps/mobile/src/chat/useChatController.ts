@@ -6,10 +6,13 @@ import { requestExpired } from './request-deadline';
 import { sameLiveToolCall } from './liveToolMessages';
 import { mergeToolUpdate, reduceLiveRun, settleLiveTail, trackRun, type LiveRun } from './run-reducer';
 import { mergeStreamText, validStreamTimestamp } from './streamText';
+import { classifySendError, sendErrorDetails } from './send-outcome';
+import { beginSend, settleSend, withdrawSend } from './send-ledger';
+import { useConversationClaim } from './useConversationClaim';
 import { hasBackendEcho, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
 import { deepSeekReplyFailureNotice } from "./agentSystemNotice";
 import { describeReplyFailure, sanitizeReplyFailure } from './reply-failure';
-import { localizeSendFailure, localizeSendRefusal } from './sendFailureNotice';
+import { localizeSendFailure, sendRefusalCopy } from './sendFailureNotice';
 import { unconfirmedSendCopy } from './send-confirmation';
 import { triggerRigidImpact, triggerSendHaptic, triggerSuccessHaptic, triggerWarningHaptic } from '../services/haptics';
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
@@ -24,7 +27,6 @@ import * as Clipboard from "expo-clipboard";
 import * as Network from "expo-network";
 import { useTranslation } from "react-i18next";
 import {
-  AdapterError,
   isImageAttachmentMimeType,
   normalizeAttachmentMimeType,
   slashCommandRoute,
@@ -140,11 +142,13 @@ import { useQueueReview } from "./useQueueReview";
 import { stopNotice, type StopRequest } from "./stop-request";
 import {
   canEnqueueMessage,
+  createSendNonce,
   holdMessageQueue,
   markQueuedMessageSending,
   nextDeliverableMessage,
   queuedMessageDelivery,
   removeQueuedMessage,
+  returnQueuedMessage,
 } from "./messageQueue";
 import { useChatPasteAttachments } from "./useChatPasteAttachments";
 import { useChatAgentIdentity } from "./useChatAgentIdentity";
@@ -2810,18 +2814,22 @@ export function useChatController({
       const submittedAt = Date.now();
       const submissionScope = sendScopeRef.current;
       const localTimestamp = queued?.createdAt ?? submittedAt;
-      const idempotencyKey = `${submittedAt}_${Math.random().toString(36).slice(2, 10)}`;
+      const idempotencyKey = queued?.nonce ?? createSendNonce(submittedAt);
       const effectiveText = getUserMessageText(text, images);
       const prompt = { text: effectiveText || " ", attachments: buildPromptAttachments(images), idempotencyKey };
       // Validate the prepared payload while its original outbox item still owns every attachment.
       adapter.validatePrompt?.(sessionKey, prompt);
+      const messageId = options?.messageId ?? `usr_${localTimestamp}`;
+      if (!beginSend(sourceQueue.scopeKey, {
+        id: messageId, nonce: idempotencyKey, text: effectiveText, images: queued?.images ?? images, createdAt: localTimestamp,
+      })) throw new Error("The dispatch of this message could not be recorded");
       setMessageSubmittedAt(submittedAt);
       if (!queued) setScrollToBottomRequestAt(submittedAt);
       setSendFailure(null);
       const realImages = images.filter((image) => isImageAttachmentMimeType(image.mimeType));
       const uiMsg = buildUserUiMessage({
         // A queued message keeps its id so its bubble settles in place once sent.
-        id: options?.messageId ?? `usr_${localTimestamp}`,
+        id: messageId,
         text: effectiveText,
         images: queued?.images ?? images,
         idempotencyKey,
@@ -2887,6 +2895,7 @@ export function useChatController({
       adapter
         .prompt(sessionKey, prompt)
         .then(({ runId: serverRunId }) => {
+          settleSend(sourceQueue.scopeKey, idempotencyKey, 'sent');
           if (submissionScope.active && sendScopeRef.current === submissionScope && sessionKeyRef.current === sessionKey) {
             setMessageAcceptedAt(submittedAt);
             setAcceptedSubmission({ at: submittedAt, text: effectiveText, attachmentUris: images.map((image) => image.uri) });
@@ -2945,40 +2954,38 @@ export function useChatController({
             sessionRunStateRef.current.delete(sessionKey);
           }
           sourceQueue.store.update(sourceQueue.scopeKey, holdMessageQueue);
-          if (adapter.capabilities.sessionPermissions && error instanceof AdapterError
-            && error.recoveryAction === 'confirm_permissions') {
+          const outcome = classifySendError(error, adapter.capabilities);
+          if (outcome === 'permissions') {
             requirePermissionsConfirmation(adapter, sessionKey);
-            // This fixed native guard rejects before dispatch. Keep the original
-            // input reviewable and paused, without labelling it uncertain or replaying it.
-            const restoredQueue = queued ? sourceQueue.store.update(sourceQueue.scopeKey, current => holdMessageQueue(
-              !current.items.some(item => item.id === queued.id) && canEnqueueMessage(current)
-                ? { ...current, items: [queued, ...current.items] } : current,
-            )) : null;
+            // Keep the original input reviewable and paused, without labelling it uncertain or replaying it.
+            const restoredQueue = queued
+              ? sourceQueue.store.update(sourceQueue.scopeKey, current => returnQueuedMessage(current, queued)) : null;
+            withdrawSend(sourceQueue.scopeKey, idempotencyKey);
             if (submissionScope.active && sendScopeRef.current === submissionScope && sessionKeyRef.current === sessionKey) {
               history.setMessages(previous => previous.map(message => message.id === uiMsg.id
-                ? { ...message, delivery: restoredQueue?.items.some(item => item.id === uiMsg.id) ? 'held' : undefined } : message));
+                ? { ...message, delivery: restoredQueue ? 'held' : undefined } : message));
               setSendFailure(null);
               setSendFailureDetails(null);
             }
             return;
           }
-          if (error instanceof LocalSendRejectedError) {
-            const item = queued ?? { id: uiMsg.id, text, images, createdAt: localTimestamp };
-            const held = sourceQueue.store.update(sourceQueue.scopeKey, current => holdMessageQueue(
-              current.items.some(row => row.id === item.id) || !canEnqueueMessage(current)
-                ? current : { ...current, items: [item, ...current.items] },
-            ));
+          if (outcome === 'tooLarge') {
+            const item = queued ?? { id: uiMsg.id, nonce: idempotencyKey, text, images, createdAt: localTimestamp };
+            sourceQueue.store.update(sourceQueue.scopeKey, current => returnQueuedMessage(current, item));
+            withdrawSend(sourceQueue.scopeKey, idempotencyKey);
             if (submissionScope.active && sendScopeRef.current === submissionScope && sessionKeyRef.current === sessionKey) {
-              if (held.items.some(row => row.id === item.id)) history.setMessages(previous => previous.filter(message => message.id !== uiMsg.id));
+              history.setMessages(previous => previous.filter(message => message.id !== uiMsg.id));
               setSendFailure(t('Message too large to send'));
               setSendFailureDetails(null);
             }
             return;
           }
+          // The Thread shows a refusal beside its message as it always has, and
+          // the ledger keeps it with the unsettled ones, so nobody sends it again.
           rememberUncertainSend(sourceQueue.scopeKey, uiMsg);
           if (messageQueueRef.current.scopeKey !== sourceQueue.scopeKey) return;
-          const details = sanitizeReplyFailure(error instanceof Error ? error.message : String(error ?? ''));
-          const reason = localizeSendRefusal(details, t);
+          const details = sendErrorDetails(error);
+          const reason = outcome === 'unsure' ? undefined : sendRefusalCopy(outcome, t);
           setSendFailure(reason ?? unconfirmedSendCopy(t).detail);
           uncertainFailureRef.current = { scope: sourceQueue.scopeKey, message: uiMsg, specificReason: Boolean(reason) };
           setSendFailureDetails(details || null);
@@ -3441,7 +3448,8 @@ export function useChatController({
     });
   }, [adapter, connectionState, history.messages, history.sessionKey, history.setMessages, input, pendingImages.length, readOnly, requestVisibleHistoryReload, settleUnsentCommand, t]);
 
-  const queueDeliveryReady = !readOnly && !runtimeSettingsBusy && !runtimeSettingsUnconfirmed
+  const queueClaim = useConversationClaim(messageQueue.scopeKey);
+  const queueDeliveryReady = !readOnly && queueClaim !== null && !runtimeSettingsBusy && !runtimeSettingsUnconfirmed
     && history.historyLoaded
     && canSendMessage({
       connectionState,
@@ -3456,12 +3464,12 @@ export function useChatController({
     : null;
   const queueDeliveryInFlightRef = useRef(false);
   useEffect(() => {
-    if (!nextQueuedMessage || queueDeliveryInFlightRef.current || runtimeSettingsPendingRef.current || runtimeSettingsUnconfirmedRef.current) return;
-    const item = nextQueuedMessage;
+    if (!queueClaim || !nextQueuedMessage || queueDeliveryInFlightRef.current || runtimeSettingsPendingRef.current || runtimeSettingsUnconfirmedRef.current) return;
     const { scopeKey, store } = messageQueue;
+    const item = store.take(queueClaim);
+    if (!item) return;
     const stillQueued = () => store.read(scopeKey).items.some((entry) => entry.id === item.id);
     queueDeliveryInFlightRef.current = true;
-    store.update(scopeKey, (current) => markQueuedMessageSending(current, item.id));
     void (async () => {
       let sent = false;
       try {
@@ -3487,7 +3495,7 @@ export function useChatController({
         }
       }
     })();
-  }, [adapter, messageQueue, nextQueuedMessage, submitMessageWithConnectionCheck, runtimeSettingsPendingRef, runtimeSettingsUnconfirmedRef]);
+  }, [adapter, messageQueue, nextQueuedMessage, queueClaim, submitMessageWithConnectionCheck, runtimeSettingsPendingRef, runtimeSettingsUnconfirmedRef]);
 
   // The lifted menu hands actions back after its closing animation. Read the
   // current queue again before changing an item or the user's next draft.

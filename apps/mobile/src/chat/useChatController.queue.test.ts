@@ -9,6 +9,9 @@ import { analyticsEvents } from '../services/analytics/events';
 import { StorageService } from '../services/storage';
 import { getMessageQueueStore, messageQueueScopeKey, MESSAGE_QUEUE_LIMIT, resetMessageQueueStore } from './messageQueue';
 import { MAX_IMAGES } from './constants';
+import { MemorySendDisk, startOn } from './__fixtures__/memory-send-disk';
+import { claimConversation } from './conversation-owner';
+import { getSendFiles } from './send-files';
 import { clearUncertainSends } from './sendRecovery';
 import { notifyAdapterPathRecovered } from '../connection/adapter-recovery';
 import * as imagePreparation from './preparePendingImagesForSend';
@@ -2052,5 +2055,131 @@ describe('useChatController message queue', () => {
     expect(adapter.prompt).toHaveBeenCalledTimes(1);
     expect(readOnly.result.current.queuedMessages).toHaveLength(1);
     readOnly.unmount();
+  });
+
+  describe('with a disk, after the app was killed', () => {
+    const scope = (adapter: ReturnType<typeof createAdapter>) => messageQueueScopeKey(adapter.connection.id, SESSION_KEY);
+    /** The next process: only what is on the disk is left. */
+    function restart(disk: MemorySendDisk, adapter: ReturnType<typeof createAdapter>, unmount: () => void): MemorySendDisk {
+      const left = disk.snapshot();
+      unmount();
+      startOn(null);
+      clearUncertainSends(adapter.connection.id);
+      startOn(left);
+      return left;
+    }
+
+    it.each(['openclaw', 'hermes', 'codex'] as const)('shows the %s queue held and sends it only when the user says so', async backend => {
+      const disk = new MemorySendDisk();
+      startOn(disk);
+      const before = createAdapter(backend);
+      const first = renderController(backend, before);
+      for (const text of ['first', 'second', 'third']) await typeAndSend(first.result, text);
+      expect(before.prompt).toHaveBeenCalledTimes(1);
+
+      const after = createAdapter(backend);
+      restart(disk, after, first.unmount);
+      const { result } = renderController(backend, after);
+      await flush();
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      // The list is drawn from the newest up.
+      expect(queuedRows(result).map((row: any) => [row.text, row.delivery])).toEqual([['third', 'held'], ['second', 'held']]);
+      expect(after.prompt).not.toHaveBeenCalled();
+
+      // A new message asks first, as for every held queue.
+      await typeAndSend(result, 'new');
+      expect(result.current.queueReview?.rows.map(({ text, paused }: any) => [text, paused])).toEqual([['new', false], ['second', true], ['third', true]]);
+      expect(after.prompt).not.toHaveBeenCalled();
+      act(() => result.current.queueReview!.cancel());
+      act(() => result.current.setInput(''));
+
+      act(() => result.current.sendQueuedMessageNow(result.current.queuedMessages[0]!.id));
+      if (result.current.queueReview) act(() => result.current.queueReview!.confirm());
+      await flush();
+      expect(after.prompt).toHaveBeenCalledTimes(1);
+      expect(after.prompt).toHaveBeenLastCalledWith(SESSION_KEY, expect.objectContaining({ text: 'second' }));
+    });
+
+    it('says that a message under way may not have arrived and never sends it again', async () => {
+      const disk = new MemorySendDisk();
+      startOn(disk);
+      const before = createAdapter();
+      before.prompt.mockImplementation(() => new Promise(() => undefined));
+      const first = renderController('openclaw', before);
+      await typeAndSend(first.result, 'under way');
+      const sentAs = (before.prompt.mock.calls as any)[0][1].idempotencyKey;
+
+      const after = createAdapter();
+      restart(disk, after, first.unmount);
+      const { result, rerender } = renderController('openclaw', after);
+      await flush();
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      expect(result.current.queuedMessages).toHaveLength(0);
+      const rows = () => result.current.listData.filter((row: any) => row.text === 'under way');
+      expect(rows()).toEqual([expect.objectContaining({ sendUncertain: true, idempotencyKey: sentAs })]);
+      expect(after.prompt).not.toHaveBeenCalled();
+
+      // Its own echo is the evidence, and stays so after the next start.
+      historyMock.messages = [{ id: 'native-1', role: 'user', text: 'under way', idempotencyKey: sentAs }] as any;
+      rerender(undefined);
+      await flush();
+      expect(rows()).toEqual([expect.not.objectContaining({ sendUncertain: true })]);
+      expect(getSendFiles().of(after.connection.id).sends.get(sentAs)).toMatchObject({ state: 'done', to: 'sent' });
+    });
+
+    it('holds what waited behind an unanswered message, and both survive', async () => {
+      const disk = new MemorySendDisk();
+      startOn(disk);
+      const adapter = createAdapter('hermes');
+      const answer = deferred<{ runId: string }>();
+      adapter.prompt.mockImplementationOnce(() => answer.promise);
+      const first = renderController('hermes', adapter);
+      await typeAndSend(first.result, 'lost answer');
+      await typeAndSend(first.result, 'waiting');
+      await act(async () => { answer.reject(new AdapterError('network', 'socket closed')); });
+      await flush();
+      expect(getMessageQueueStore().read(scope(adapter)).held).toBe(true);
+
+      const after = createAdapter('hermes');
+      restart(disk, after, first.unmount);
+      const { result } = renderController('hermes', after);
+      await flush();
+      expect(result.current.listData.filter((row: any) => row.sendUncertain).map((row: any) => row.text)).toEqual(['lost answer']);
+      expect(queuedRows(result).map((row: any) => [row.text, row.delivery])).toEqual([['waiting', 'held']]);
+      expect(after.prompt).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing while the phone cannot record it, and keeps it', async () => {
+      const disk = new MemorySendDisk();
+      startOn(disk);
+      const { result, adapter, handlers } = renderController();
+      await typeAndSend(result, 'first');
+      await typeAndSend(result, 'second');
+      disk.full = true;
+      finishRun(handlers, 'run-1');
+      await flush();
+      expect(adapter.prompt).toHaveBeenCalledTimes(1);
+      expect(queuedRows(result).map((row: any) => [row.text, row.delivery])).toEqual([['second', 'held']]);
+      disk.full = false;
+      act(() => result.current.sendQueuedMessageNow(result.current.queuedMessages[0]!.id));
+      await flush();
+      expect(adapter.prompt).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('delivers instead of the source while the Thread is mounted, and once', async () => {
+    const { result, adapter, handlers, unmount } = renderController();
+    const source = claimConversation(messageQueueScopeKey(adapter.connection.id, SESSION_KEY), 'source');
+    await typeAndSend(result, 'first');
+    await typeAndSend(result, 'second');
+    expect(getMessageQueueStore().take(source)).toBeNull();
+    finishRun(handlers, 'run-1');
+    await flush();
+    expect(adapter.prompt).toHaveBeenCalledTimes(2);
+    expect(getMessageQueueStore().take(source)).toBeNull();
+    await typeAndSend(result, 'third');
+    unmount();
+    expect(getMessageQueueStore().take(source)?.text).toBe('third');
+    source.release();
   });
 });

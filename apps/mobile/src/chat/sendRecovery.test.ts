@@ -1,8 +1,11 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
+import { forgetConversationSends, rememberUncertainSend, recoverUncertainSends, reconcilePromptReceipts, useUncertainSends } from './sendRecovery';
 import type { AgentAdapter } from '@clawket/agent-protocol';
 import { resolveUserMessageStatus } from './messageDelivery';
 import type { UiMessage } from '../types/chat';
+import { MemorySendDisk, startOn } from './__fixtures__/memory-send-disk';
+import { enqueueMessage, getMessageQueueStore, messageQueueScopeKey } from './messageQueue';
+import { beginSend, unsureSends } from './send-ledger';
 const message: UiMessage = { id: 'usr_recovery', role: 'user', text: 'Keep me', idempotencyKey: 'request', imageUris: ['file:///photo'], timestampMs: 10 };
 
 it('hydrates bounded unknown candidates from existing cold-start history and returns only receipt metadata', async () => {
@@ -127,4 +130,26 @@ it('does not accept a reprojected uncertain cache row as a backend acknowledgeme
   expect(recovered).toEqual([{ ...message, sendUncertain: true }]);
   const confirmed = { ...message, id: 'canonical-native' };
   expect(recoverUncertainSends([cached, confirmed], [message])).toEqual([confirmed]);
+});
+
+it('forgets the unsent and unconfirmed messages of a deleted conversation only, also on the disk', () => {
+  const disk = new MemorySendDisk();
+  startOn(disk);
+  const [deleted, other] = ['deleted', 'other'].map(key => messageQueueScopeKey('forget', key)) as [string, string];
+  for (const scope of [deleted, other]) {
+    const item = { id: `usr_${scope}`, nonce: `sent-${scope}`, text: 'Lost answer', images: [], createdAt: 1 };
+    beginSend(scope, item);
+    rememberUncertainSend(scope, { ...message, id: item.id, idempotencyKey: item.nonce });
+    getMessageQueueStore().update(scope, state => enqueueMessage(state, { ...item, id: `usr_2_${scope}`, nonce: `waits-${scope}`, text: 'Waiting' }));
+  }
+  const left = (scope: string) => [getMessageQueueStore().read(scope).items.length, unsureSends(scope).length];
+  expect([left(deleted), left(other)]).toEqual([[1, 1], [1, 1]]);
+  const view = renderHook(() => useUncertainSends(deleted));
+  expect(view.result.current).toHaveLength(1);
+  act(() => forgetConversationSends('forget', 'deleted'));
+  expect(view.result.current).toHaveLength(0);
+  view.unmount();
+  startOn(disk.snapshot());
+  expect([left(deleted), left(other)]).toEqual([[0, 0], [1, 1]]);
+  startOn(null);
 });
