@@ -1,47 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { BackendKind } from '@clawket/agent-protocol';
-import { Refused, type Access, type Item, type SourceEvent } from '@clawket/inbox';
+import { Refused, type Item } from '@clawket/inbox';
 
-import { flush, session, started } from '../connection/__fixtures__/live-connections';
+import { flush, session } from '../connection/__fixtures__/live-connections';
 import { InboxMarks } from '../services/inbox-marks';
-import { PhoneSources, sourceIdOf } from './index';
+import { fakeTime, MAIN, setUp, type Of } from './__fixtures__/sources';
+import { sourceIdOf } from './index';
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
-const MAIN = 'agent:main:main';
-const FULL: Access = { full: true, canAdd: true, rules: [] };
-const fakeTime = () => jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
 const pass = async (ms: number) => {
   jest.advanceTimersByTime(ms);
   await flush();
 };
-type Of<T extends SourceEvent['t']> = Extract<SourceEvent, { t: T }>;
-
-async function setUp(options: Parameters<typeof started>[0] = {}) {
-  const harness = await started({ now: () => Date.now(), ...options });
-  const sources = new PhoneSources(harness.coordinator);
-  sources.surround({ access: FULL });
-  const events = new Map<string, SourceEvent[]>();
-  const source = (id: string) => sources.all().find((one) => one.id === sourceIdOf(id))!;
-  const open = async (...ids: string[]) => {
-    for (const id of ids) {
-      const seen: SourceEvent[] = [];
-      events.set(id, seen);
-      source(id).on((event) => seen.push(event));
-      source(id).start();
-    }
-    await flush(200);
-  };
-  const seen = <T extends SourceEvent['t']>(id: string, t: T) => events.get(id)!.filter((event): event is Of<T> => event.t === t);
-  const forget = () => events.forEach((list) => list.splice(0));
-  const told = (id: string) => events.get(id)!.map((event) => event.t === 'down' ? `down ${event.why}` : event.t);
-  const end = async () => {
-    sources.dispose();
-    await harness.coordinator.stop();
-    expect(harness.misplacedWrites).toEqual([]);
-  };
-  return { ...harness, end, forget, open, seen, source, sources, told };
-}
 
 const main = (items: readonly Item[]) => items.find((item) => item.main)!;
 
@@ -101,6 +72,15 @@ describe('the sources of the saved connections', () => {
     expect(seen('beta', 'hello')[0]!.items.map(({ line, mine, state, unread }) => [line, state, mine, unread]))
       .toEqual([['beta preview', 'idle', false, false]]);
     expect(broken.mock.calls.length).toBeGreaterThan(1);
+    await end();
+  });
+
+  it('say something also for a connection that has never been reached', async () => {
+    const { end, open, seen, told } = await setUp({ ids: ['alpha', 'beta'], reached: ['alpha'], watchable: ['alpha'] });
+    await open('beta');
+    await pass(20_000);
+    expect(told('beta').filter((event) => event !== 'down starting').slice(0, 2)).toEqual(['hello', 'down unwatched']);
+    expect(seen('beta', 'hello')[0]).toMatchObject({ items: [], host: { name: 'beta', ready: false } });
     await end();
   });
 

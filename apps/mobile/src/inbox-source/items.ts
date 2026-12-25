@@ -9,6 +9,7 @@ import {
   type Ask,
   type Item,
   type ItemAction,
+  type Level,
   type Place,
   type State,
   type Text,
@@ -141,6 +142,16 @@ function placeOf({ placeKind, placeId, placeName }: RowFacts): Place {
   return placeKind === 'none' ? { kind: 'none' } : { kind: placeKind, id: placeId!, name: placeName! };
 }
 
+/** Rules of access name an item as the page does. */
+export function levelIn(access: Access, source: string, item: Item): Level {
+  const { key, place } = item;
+  return levelOf(access, {
+    ...item,
+    key: itemKey(source, key),
+    ...(place.kind === 'none' ? {} : { place: { ...place, id: scopedId(source, place.id) } }),
+  });
+}
+
 export function deriveItem(row: RowFacts): Item {
   const { agent, at, job, main, session, source } = row;
   const place = placeOf(row);
@@ -158,13 +169,8 @@ export function deriveItem(row: RowFacts): Item {
     ...(main ? { main: true as const } : {}),
     ...(job ? { job: true as const } : {}),
   };
-  const page = {
-    ...item,
-    key: itemKey(source, item.key),
-    ...(place.kind === 'none' ? {} : { place: { ...place, id: scopedId(source, place.id) } }),
-  };
   // Only title and time leave the shell. The page needs the assistant to come to the same level.
-  if (levelOf(row.access, page) === 'locked') return place.kind === 'project' ? { ...item, place: { kind: 'none' } } : item;
+  if (levelIn(row.access, source, item) === 'locked') return place.kind === 'project' ? { ...item, place: { kind: 'none' } } : item;
 
   const { state, line, asked } = standingOf(row);
   const via = viaOf(row.channel);
@@ -335,5 +341,11 @@ export class ItemTable {
     }
     this.rows = rows;
     return items;
+  }
+
+  /** As it was read last. */
+  get(session: string): { item: Item; running: boolean } | undefined {
+    const row = this.rows.get(session);
+    return row && { item: row.item, running: row.facts.running };
   }
 }
