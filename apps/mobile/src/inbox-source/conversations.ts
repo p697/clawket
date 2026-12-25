@@ -14,7 +14,7 @@ import { takesMessage } from '../chat/inbox-rows';
 import { ChatCacheService } from '../services/chat-cache';
 import type { Accepted } from './accepted';
 import type { Asks } from './asks';
-import { lastTwo, waitingIn } from './conv-parts';
+import { lastTwo, startIn, waitingIn } from './conv-parts';
 import { Conversation, type InUse } from './conversation';
 import type { LiveRuns } from './live';
 import { Pace } from './pace';
@@ -300,9 +300,10 @@ export class Conversations {
   }
 
   /** With what was accepted and is not in the history yet. */
-  private turnsOf(session: string, told: readonly ChatMessage[], older: boolean, live: boolean): Turn[] {
+  private turnsOf(session: string, told: readonly ChatMessage[], older: boolean, live: boolean, run?: Live): Turn[] {
     const { ahead, messages } = this.deps.accepted.read(session, told);
-    return [...toTurns(messages, { agent: this.deps.backend, live, older }).turns, ...ahead];
+    const writing = run && { text: run.text, startedAt: startIn(messages, run.startedAt) };
+    return [...toTurns(messages, { agent: this.deps.backend, live, older, ...(writing ? { writing } : {}) }).turns, ...ahead];
   }
 
   private build(key: string, transcript: Transcript, open?: Conversation): Conv {
@@ -311,8 +312,9 @@ export class Conversations {
     const { cursor, messages } = transcript;
     const live = open && this.liveOf(row, open);
     const { asks, route } = this.deps.table.standing(row);
-    const turns = this.turnsOf(row.session, messages, cursor !== undefined, live !== undefined || row.running || asks.length > 0);
     const preview = row.level === 'preview';
+    // A preview does not get the run, so whatever the history has of its words stays in the turns.
+    const turns = this.turnsOf(row.session, messages, cursor !== undefined, live !== undefined || row.running || asks.length > 0, preview ? undefined : live);
     if (open) this.told.set(row.session, { asks: JSON.stringify(asks), route: JSON.stringify(route) });
     return {
       key,

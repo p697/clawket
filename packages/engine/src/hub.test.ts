@@ -381,6 +381,17 @@ describe('an open conversation', () => {
     expect(first.of('conv').length).toBeGreaterThan(1);
   });
 
+  it('shows the words of a run once, also where the history already has their beginning', async () => {
+    const { ask, codex } = await start();
+    codex.begin('a');
+    codex.write('a', 'user', 'Go on');
+    codex.update('a', { type: 'agent_message_chunk', text: 'The roof of the shed' });
+    codex.write('a', 'assistant', 'The roof');
+    const conv = await ask('conv', { key: 'codex:a' });
+    expect(conv.live?.text).toBe('The roof of the shed');
+    expect(conv.turns.at(-1)).toMatchObject({ me: { text: 'Go on' }, reply: [] });
+  });
+
   it('streams at most every 60 ms, and keeps the text until the history has it', async () => {
     const { ask, codex, page } = await start();
     const window = page();

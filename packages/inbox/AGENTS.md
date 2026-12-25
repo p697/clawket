@@ -29,7 +29,7 @@ The rules for reading Agent data, which the released phone, desktop and web clie
 
 | File in `src` | Holds |
 |---|---|
-| `turn-model.ts` | Turn boundaries, narration, failures, step kinds, the receipt and the wording of all of it. A source sends `receiptOf`; `formatReceipt` and `WORK_PHRASES` use the keys of the phone's catalogs |
+| `turn-model.ts` | Turn boundaries, narration, failures, whether the history and a run say the same words (`sameWords`), step kinds, the receipt and the wording of all of it. A source sends `receiptOf`; `formatReceipt` and `WORK_PHRASES` use the keys of the phone's catalogs |
 | `tool-display.ts` | Tool names, what a call was about, and unwrapped shell and tool calls |
 | `app-directives.ts`, `markdown-fence.ts` | Codex app directives that nobody should read, and which lines are code |
 | `time-rhythm.ts` | When the timeline shows a time, and which |
@@ -49,7 +49,7 @@ On top of them, for 4.0 only:
 
 | File in `src` | Holds |
 |---|---|
-| `turns.ts` | `toTurns`: one page of any Agent's history as turns. `history-rows.ts` decides which rows count, `turn-files.ts` finds the files and links of a reply and names Clawket's own tool that hands files over (`GIFT`). Whatever only a program on that computer can do comes in as an option: opening files, reading Markdown, naming browser tools |
+| `turns.ts` | `toTurns`: one page of any Agent's history as turns. `history-rows.ts` decides which rows count, `turn-files.ts` finds the files and links of a reply and names Clawket's own tool that hands files over (`GIFT`). Whatever only a program on that computer can do comes in as an option: opening files, reading Markdown, naming browser tools. Pass the run in progress as `writing`: a client shows its text below the turns, so the newest turn leaves those words out |
 | `agents.ts`, `files.ts` | Name, picture and window of each Agent; what kind of file a name means, and the one reader of OpenClaw's `MEDIA:` lines, which 3.x uses too |
 | `news.ts` | What is worth a notification, and that it is told once |
 | `receipt.ts`, `time.ts`, `quota.ts` | A receipt, an event of the work record and a time in the user's language; the limit that runs out first |

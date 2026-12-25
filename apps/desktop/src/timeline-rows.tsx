@@ -310,6 +310,8 @@ type Props = {
   seed: RefObject<StreamSeed>;
   /** The newest saved reply is still being written. */
   liveTail: boolean;
+  /** The newest saved row is only the beginning of the reply that is written below the rows. */
+  hideTail?: boolean;
   work: WorkLayout;
   questions?: History['questions'];
   actions: RefObject<RowActions>;
@@ -331,6 +333,7 @@ export const TimelineRows = memo(function TimelineRows({
   all,
   seed,
   liveTail,
+  hideTail,
   work,
   questions,
   actions,
@@ -381,7 +384,7 @@ export const TimelineRows = memo(function TimelineRows({
     receiptAfter(i - 1);
     const m = all[i];
     // Steps and narration live in the work record; only what was said stays here.
-    if (work.folded.has(i) || m.role === 'tool') continue;
+    if (work.folded.has(i) || m.role === 'tool' || (hideTail && i === all.length - 1)) continue;
     const event = work.events.get(i);
     if (event) {
       lines.push(
