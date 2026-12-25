@@ -33,6 +33,7 @@ The rules for reading Agent data, which the released phone, desktop and web clie
 | `app-directives.ts`, `markdown-fence.ts` | Codex app directives that nobody should read, and which lines are code |
 | `time-rhythm.ts` | When the timeline shows a time, and which |
 | `message-display.ts` | Agent text without leaked reasoning, envelopes and silent replies; previews and search excerpts |
+| `openclaw-stream.ts` | The text of an OpenClaw reply while it is written: whole texts, additions, replacements, and never a text whose beginning is missing. One `OpenClawReplies` for each Gateway connection |
 | `spoken.ts` | What a person wrote in a user row, without the context an Agent or its client put around it |
 | `notices.ts` | The sentences our own sources write into a history as `system` rows, and which of them end a reply badly |
 | `models.ts` | Who made a model; for 4.0 also what a choice comes to (`settle`), what to send of it (`asked`), and the phrases for the makers' own descriptions |
