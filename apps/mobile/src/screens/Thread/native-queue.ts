@@ -1,4 +1,5 @@
 import type { AgentAdapter, QueueReceipt } from '@clawket/agent-protocol';
+import { isUsableNative, takesQueuedMessage } from '../../chat/inbox-rows';
 import { sameQueueOwner } from '../../chat/queue-owner';
 import type { ConnectionRuntimeSnapshot } from '../../connection';
 
@@ -22,16 +23,14 @@ export function nativeQueueAdapter(
     .flatMap(summary => summary.sessions.filter(item =>
       item.key === target.sessionKey && item.agentId === target.agentId && item.connectionId === target.connectionId));
   const session = matches[0];
-  if (matches.length !== 1 || !session || session.source !== 'native' || session.archived
-    || session.sessionId !== target.sessionId || session.project?.id !== target.projectId
-    || session.project?.available === false) return null;
+  if (matches.length !== 1 || !session || !isUsableNative(session)
+    || session.sessionId !== target.sessionId || session.project?.id !== target.projectId) return null;
   // The computer released the writer. Only the original, still accessible
   // native conversation may show its separate text-only draft.
   if (operation === 'draft') return adapter.capabilities.chat && session.canContinue === true ? adapter : null;
   // The same adapter may still read its receipt after the desktop releases the writer.
   if (operation === 'receipt') return adapter.getQueueReceipt ? adapter : null;
-  return adapter.queuePrompt && session.canContinue === false && session.continuationBlockedReason === 'in_use'
-    && session.canQueue === true ? adapter : null;
+  return adapter.queuePrompt && takesQueuedMessage(session) ? adapter : null;
 }
 
 // Keep the submitted text, its key and any newer draft together under the
