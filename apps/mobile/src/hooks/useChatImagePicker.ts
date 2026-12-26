@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState, useRef, useLayoutEffect, type SetStateA
 import * as ImagePicker from 'expo-image-picker';
 import { PendingImage } from '../types/chat';
 import { attachmentDrafts, leaveAttachmentDraft, readAttachmentDraft, removeAttachmentDraft } from '../chat/attachment-drafts';
-import { imagePayloadMimeType } from '../chat/image-payload';
+import { imagePayloadMimeType } from '@clawket/inbox';
 import { MAX_IMAGES } from '../chat/constants';
 
 export function useChatImagePicker(maxImages = MAX_IMAGES, scope = '', owner?: object) {

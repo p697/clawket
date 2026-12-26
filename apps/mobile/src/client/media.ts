@@ -1,5 +1,5 @@
 import { normalizeAttachmentMimeType } from '@clawket/agent-protocol';
-import { mimeOf, Refused, type Answers, type Kept, type Pic, type Up } from '@clawket/inbox';
+import { imagePayloadMimeType, mimeOf, Refused, type Answers, type Kept, type Pic, type Up } from '@clawket/inbox';
 import * as Clipboard from 'expo-clipboard';
 import * as Documents from 'expo-document-picker';
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
@@ -7,7 +7,6 @@ import * as Images from 'expo-image-picker';
 import * as Manipulator from 'expo-image-manipulator';
 import * as Sharing from 'expo-sharing';
 import { MAX_IMAGES } from '../chat/constants';
-import { imagePayloadMimeType } from '../chat/image-payload';
 import { preparePendingImagesForSend } from '../chat/preparePendingImagesForSend';
 import { PASTED_ATTACHMENT_MAX_RAW_BYTES } from '../chat/preparePastedAttachments';
 import { base64, keptPictures, MAX_FILE, type Picture, range, safeName, Transfer, validId } from './picture-files';
