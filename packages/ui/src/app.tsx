@@ -5,6 +5,7 @@ import { Conversation } from './conversation/conversation';
 import { Create } from './create/create';
 import { useCreate } from './create/use-create';
 import { Home } from './home/home';
+import { useLate } from './home/use-late';
 import { t } from './i18n/t';
 import { useEdgeBack } from './edge-back';
 import { closeTop, useLayer, useLayers } from './layers';
@@ -115,7 +116,9 @@ export function App({ host }: { host: UiHost }) {
   // A phone can boot before its old accounts are known. A provisional empty list is not its first frame.
   const awaitingAccounts = useShared((state) => !state.sources.length && !!state.access.loading);
   const written = rows.length > 0 || (ready && !awaitingAccounts);
-  const reveal = host.kind !== 'phone' || written;
+  // A slow or unreachable account must never trip the native recovery watchdog.
+  const waitingForList = host.kind === 'phone' && !written;
+  const reveal = useLate(waitingForList) || !waitingForList;
   const painted = useRef(false);
   useEffect(() => {
     if (!reveal || painted.current) return;
