@@ -27,6 +27,7 @@ export function useAccountAccess({ connections, isPro, accountPermissionsLoading
     nextFreeConnectionSwitchAt,
     switchFreeConnection,
   } = useProEntitlement({
+    registryReady: connections.initialized,
     isPro,
     subscriptionLoading: accountPermissionsLoading,
     connections: connections.connections,

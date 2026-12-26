@@ -38,8 +38,10 @@ export function useLinks(send: (m: FromHost) => void, store: PageStore, failed: 
     if (m.t === 'drop') return pending.current.delete(m.ask);
     if (m.t === 'link/save' || m.t === 'link/drop') {
       void (async () => {
-        if (m.t === 'link/save') await phoneVault.save(m.link);
-        else {
+        if (m.t === 'link/save') {
+          await phoneVault.save(m.link);
+          store.paired(m.link.id);
+        } else {
           const previous = links?.find(link => link.id === m.id);
           if (previous) await AsyncStorage.setItem('clawket.link.removed.' + previous.pub, '1');
           await phoneVault.drop(m.id);

@@ -1,7 +1,7 @@
 import type { ConnectionDescriptor } from '@clawket/agent-protocol';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { isLinkSlot, slotId, useUnits } from '../link/slots';
+import { isLinkSlot, slotId, unitsUnavailable, useUnits } from '../link/slots';
 import { getConnectionRuntime } from '../connection';
 import type { RosterConnectionGroup } from '../connection/registry/roster-cache';
 import { ChatCacheService } from '../services/chat-cache';
@@ -28,6 +28,7 @@ type RuntimeState = Readonly<{
 }>;
 
 export type UseProEntitlementInput = Readonly<{
+  registryReady?: boolean;
   isPro: boolean;
   subscriptionLoading: boolean;
   connections: ReadonlyArray<ConnectionDescriptor>;
@@ -56,6 +57,7 @@ function initialRuntimeState(): RuntimeState {
 }
 
 export function useProEntitlement({
+  registryReady = true,
   isPro,
   subscriptionLoading,
   connections,
@@ -67,6 +69,7 @@ export function useProEntitlement({
   const [runtime, setRuntime] = useState<RuntimeState>(initialRuntimeState);
   const mountedRef = useRef(true);
   const units = useUnits();
+  const unavailable = unitsUnavailable(units);
   const unitSignature = units?.map(slotId).join(',');
   const connectionIds = useMemo(() => [
     ...connections.map(({ id }) => id), ...(units ?? []).map(slotId),
@@ -86,7 +89,7 @@ export function useProEntitlement({
   }, []);
 
   useEffect(() => {
-    if (unitSignature === undefined) return;
+    if (!registryReady || unitSignature === undefined) return;
     let cancelled = false;
     const now = Date.now();
     setRuntime((current) => ({ ...current, now }));
@@ -96,7 +99,9 @@ export function useProEntitlement({
         ensureIdentity(),
         ChatCacheService.listSessions(),
       ]);
+      if (cancelled || !mountedRef.current) return;
       const resolved = await ProEntitlementStorageService.resolve({
+        ...(unavailable && { linksUnavailable: true }),
         deviceId: identity.deviceId,
         isPro,
         connectionIds,
@@ -131,6 +136,8 @@ export function useProEntitlement({
   }, [
     activeConnectionId,
     connectionSignature,
+    registryReady,
+    unavailable,
     unitSignature,
     foregroundEpoch,
     isPro,
@@ -218,7 +225,7 @@ export function useProEntitlement({
 
   return {
     entitlement,
-    loading: subscriptionLoading || !runtime.resolved,
+    loading: !registryReady || subscriptionLoading || !runtime.resolved,
     switching: runtime.switching,
     nextFreeConnectionSwitchAt,
     switchFreeConnection,

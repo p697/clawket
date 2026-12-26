@@ -213,6 +213,11 @@ export class PageStore {
     }
   }
 
+  /** A fresh, verified pairing reuses the same source id. It starts without the previous local content. */
+  paired(source: string) {
+    this.removed.delete(source);
+  }
+
   clear(source?: string) {
     const matches = (id: string | undefined) => !source || id === source;
     for (const id of Object.keys(this.lists)) {

@@ -17,6 +17,9 @@ export type Unit = {
 };
 const KEY = 'clawket.link.units.v1';
 const NONE: Unit[] = [];
+// A read error is not an authoritative empty list. Continue to serve legacy connections.
+const UNAVAILABLE: Unit[] = [];
+export const unitsUnavailable = (units?: Unit[]) => units === UNAVAILABLE;
 let known: Unit[] | undefined;
 let restoring: Promise<void> | undefined;
 let writing = Promise.resolve();
@@ -28,15 +31,15 @@ export const slotId = (unit: Pick<Unit, 'source' | 'agent'>) => 'link:' + scoped
 
 /** Store only identifiers and activity times. The authoritative choice and its cooldown remain in SecureStore. */
 function restore() {
-  if (known) return Promise.resolve();
+  if (known && known !== UNAVAILABLE) return Promise.resolve();
   return restoring ??= AsyncStorage.getItem(KEY).then(raw => {
-    if (known) return;
+    if (known && known !== UNAVAILABLE) return;
     const parsed: unknown = JSON.parse(raw ?? '[]');
     if (!Array.isArray(parsed)) throw new Error('invalid slots');
     announce(parsed.filter(u => u && typeof u.source === 'string' && typeof u.agent === 'string' &&
       u.agent && isLinkSlot(slotId(u)) && Number.isFinite(u.at) && Array.isArray(u.replaces) &&
       u.replaces.every((fp: unknown) => typeof fp === 'string') && (u.person === undefined || typeof u.person === 'string')));
-  }).catch(() => { restoring = undefined; if (!known) announce([]); });
+  }).catch(() => { restoring = undefined; if (!known) announce(UNAVAILABLE); });
 }
 const snapshot = () => isClientEnabled() ? known : NONE;
 export function useUnits() {
@@ -53,7 +56,7 @@ function commit(next: Unit[]) {
 
 export async function pruneUnits(ids: string[]) {
   await restore();
-  if (known) commit(known.filter(unit => ids.includes(unit.source)));
+  if (known && known !== UNAVAILABLE) commit(known.filter(unit => ids.includes(unit.source)));
   await writing;
 }
 
@@ -77,7 +80,7 @@ export async function recordUnits(source: string, list: List) {
   const units = unitsOf(source, list);
   if (!units.length) return;
   await restore();
-  if (known) commit([...known.filter(unit => unit.source !== source), ...units]);
+  if (known && known !== UNAVAILABLE) commit([...known.filter(unit => unit.source !== source), ...units]);
 }
 
 export function withLinks(
