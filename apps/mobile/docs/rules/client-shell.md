@@ -10,3 +10,11 @@ Follow [the shared contract](../../../../docs/4.0/unified-architecture.md#9-betw
 - Only a development build or app ID `com.p697.clawket.qa` with both `EXPO_PUBLIC_CLIENT=1` and `EXPO_PUBLIC_CLIENT_DEMO=1` can receive the offline demo. Wait for the registry to confirm zero real connections first. The demo receives no real data, writes no files, opens no links and performs no native account or source operations. Its connect action exits to native setup.
 
 Phone implementation is gated for device acceptance. The desktop and browser clients use their own hosts and do not mount a mobile WebView.
+
+## Linked computers
+
+A 4.0 pair uses the same native camera and photo picker as a saved connection. Only an explicit computer scan or confirmed paste passes the raw string to the invitation reader. Older pairing payloads still go through the existing native parser, confirmation and environment checks. Never record a scan or claim in logs.
+
+Keep private keys in the device-only SecureStore and only public records in the index. A pending key expires after ten minutes. A device removed from this computer cannot rejoin automatically. Commit a new record only after the encrypted hello for the offered key. Use the [upgrade rules](../../../../docs/4.0/unified-architecture.md#16-upgrading-a-3x-pairing) on the already active adapter only. A watcher never joins or starts an Agent. A legacy source remains available until the shared page has proof of replacement.
+
+Wait for the registry to initialize before reconciling a free choice. If the list of linked Agents cannot be read, preserve its current choice and cooldown. Only a confirmed removal can release it. A verified re-pair may use the same id for new drafts, without restoring removed content. A free choice for a linked Agent belongs in the existing entitlement store. It never becomes a registry connection. Keep the original cooldown, grant no new migration grace for linking and carry the accessible member and app-created sessions only for a matching fingerprint. Desktop and web use the shared source and pairing code. Key storage, scanning and subscription state are host-specific.

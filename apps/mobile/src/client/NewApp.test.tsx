@@ -47,6 +47,8 @@ jest.mock('./source-host', () => ({ useSourceHost: () => mockSources }));
 jest.mock('./native-actions', () => ({ useNativeActions: () => mockNative }));
 jest.mock('./system-actions', () => ({ answer: jest.fn() }));
 jest.mock('./page-disk', () => ({ pageStore: () => mockStore() }));
+jest.mock('../link/use-upgrade', () => ({ useUpgrade: () => () => false }));
+jest.mock('../link/use-links', () => ({ useLinks: () => ({ links: [], receive: () => false }) }));
 jest.mock('./drafts', () => ({ Drafts: class { stop() {} async restore() {} } }));
 jest.mock('./environment', () => ({
   useEnvironment: () => ({ active: true, values: { online: false, language: 'zh-Hans' } }),

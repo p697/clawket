@@ -26,6 +26,27 @@ describe('connections that stay live beside the active one', () => {
     await coordinator.stop();
   });
 
+  it('rests only covered readers and resumes them without changing the active connection', async () => {
+    const { adaptersOf, coordinator, group } = await started();
+    const active = coordinator.getAdapter('alpha');
+    try {
+      coordinator.setKeptOpen(new Set(['beta']));
+      coordinator.setCoveredConnections(new Set(['alpha', 'beta']));
+      await flush();
+      expect(group('beta')?.source).toBe('watch');
+      coordinator.setKeptOpen(new Set());
+      await flush();
+      expect(coordinator.getSnapshot().watchedConnections).toEqual([]);
+      expect(coordinator.getAdapter('alpha')).toBe(active);
+      expect(group('beta')?.agents.length).toBeGreaterThan(0);
+      coordinator.setCoveredConnections(new Set());
+      await flush();
+      expect(group('beta')?.source).toBe('watch');
+      expect(coordinator.getAdapter('alpha')).toBe(active);
+      expect(adaptersOf('beta').flatMap(adapter => adapter.writes)).toEqual([]);
+    } finally { await coordinator.stop(); }
+  });
+
   it('opens a read-only watcher for another usable connection once the active one is ready', async () => {
     const { adaptersOf, coordinator, group, telemetry } = await started();
 

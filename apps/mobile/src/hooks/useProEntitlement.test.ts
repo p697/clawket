@@ -72,6 +72,20 @@ describe('useProEntitlement', () => {
     jest.restoreAllMocks();
   });
 
+  it('does not reconcile an empty registry before old connections are loaded', async () => {
+    const { rerender, result } = renderHook((ready: boolean) => useProEntitlement({
+      registryReady: ready, isPro: false, subscriptionLoading: false,
+      connections: ready ? [connection] : [], activeConnectionId: ready ? 'home' : null,
+      registryFreeConnectionId: null, roster: [], foregroundEpoch: 0,
+    }), { initialProps: false });
+    await act(async () => {});
+    expect(result.current.loading).toBe(true);
+    expect(ProEntitlementStorageService.resolve).not.toHaveBeenCalled();
+    rerender(true);
+    await waitFor(() => expect(result.current.entitlement.freeConnectionId).toBe('home'));
+    expect(ProEntitlementStorageService.resolve).toHaveBeenCalledTimes(1);
+  });
+
   it('resolves device-scoped legacy use and synchronizes the authoritative free connection', async () => {
     const { result } = renderHook(() => useProEntitlement({
       isPro: false,

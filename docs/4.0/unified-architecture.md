@@ -143,7 +143,7 @@ export interface Conv {
   asOf: number;                            // the source's clock at reading
 }
 export interface Quota { id: string; label: Text; left: number; resets?: number; only?: true /* one model */; asOf?: number /* seen in a reply at that time, not read now */ }
-export interface Member { id: string; name: string; icon?: string }
+export interface Member { id: string; name: string; icon?: string; main?: true }
 export interface Seat {
   id: AgentId; name: Text /* product name, never translated; a phrase for `local-model`, which is no product */; note: Text; tip?: Text;
   state: 'connecting' | 'ready' | 'signed-out' | 'offline' | 'absent' | 'outdated' | 'denied' | 'failed';
@@ -430,6 +430,7 @@ export interface Insets { top: number; right: number; bottom: number; left: numb
 export interface HostState {
   kind: 'phone' | 'desktop' | 'web'; os: 'ios' | 'android' | 'mac' | 'windows' | 'linux' | 'web'; form: 'phone' | 'tablet' | 'window';
   device: string; version: string; language: string; rtl: boolean; online: boolean; look: Look; insets: Insets; access: Access; can: HostCan;
+  linkService?: { environment: 'production' | 'preview'; origin: string };
   links: LinkRef[]; sources: { id: string; kind: 'local' | 'connection' }[] /* the ones the shell carries */;
   last?: Kept; prefs: Record<string, string>; open?: Open;
 }
@@ -465,7 +466,8 @@ export type ToHost =
   | { t: 'nav'; view: 'home' | 'conv' | 'new' | 'find' | 'start' | 'other'; depth: number; modal: boolean; key?: string }
   | { t: 'bars'; style: 'auto' | 'light' | 'dark' } | { t: 'haptic'; kind: 'tap' | 'select' | 'success' | 'warning' | 'error' }
   | { t: 'theme'; mode: Look['mode'] } | { t: 'open'; url: string } | { t: 'page'; page: NativePage } | { t: 'classic' }
-  | { t: 'link/save'; link: LinkRef } | { t: 'link/drop'; id: string } | { t: 'link/state'; id: string; up: boolean; agents: AgentId[] /* ready */ }
+  | { t: 'link/save'; link: LinkRef } | { t: 'link/drop'; id: string }
+  | { t: 'link/checked'; id: string; state: 'active' | 'stranger' | 'later' } | { t: 'link/state'; id: string; up: boolean; agents: AgentId[]; covered?: string[] /* ready */ }
   | { t: 'keep/list'; source: string; list?: Kept['lists'][string] } | { t: 'keep/conv'; key: string; conv?: KeptConv }
   | { t: 'keep/draft'; key: string; draft?: Draft } | { t: 'keep/outbox'; outbox: Echo[] } | { t: 'keep/ui'; ui: Kept['ui'] }
   | { t: 'keep/pref'; name: string; value?: string } | { t: 'badge'; n: number } | { t: 'notices/clear'; keys: string[] } | { t: 'opened' } | { t: 'share/done'; id: string }
@@ -475,7 +477,7 @@ export type ToHost =
 export type AskHost =
   | { t: 'source'; source: string; name: Command; params: unknown } | { t: 'bytes'; source: string; ref: string; part?: { at: number; n: number } | 'small' }
   | { t: 'kept'; key: string } | { t: 'wallpaper'; id: string } | { t: 'paste' } | { t: 'pic'; id: string; at: number; n: number }
-  | { t: 'copy'; text: string; html?: string } | { t: 'pick'; from: 'camera' | 'library' | 'files'; max: number } | { t: 'folder' } | { t: 'scan' }
+  | { t: 'copy'; text: string; html?: string } | { t: 'pick'; from: 'camera' | 'library' | 'files'; max: number } | { t: 'folder' } | { t: 'scan'; raw?: string /* user confirmed paste */ }
   | { t: 'share'; text?: string; url?: string } | { t: 'poster'; key: string; turns: Turn[]; usage?: true }
   | { t: 'file'; id: string; name: string; mime: string; data: string; more: boolean; then: 'preview' | 'share' | 'save' }
   | { t: 'pro'; feature: string; key?: string } | { t: 'free'; source: string; agent: string }
@@ -494,7 +496,7 @@ export type FromHost =
   | { t: 'answer'; ask: string; ok: true; r: unknown } | { t: 'answer'; ask: string; ok: false; code: AskCode; why?: Say }
   | { t: 'look'; look: Look } | { t: 'insets'; insets: Insets } | { t: 'language'; language: string; rtl: boolean }
   | { t: 'back' } | { t: 'top' } | { t: 'active'; on: boolean } | { t: 'cover'; on: boolean } | { t: 'net'; online: boolean } | { t: 'trim' }
-  | { t: 'access'; access: Access } | { t: 'can'; can: HostCan } | { t: 'links'; links: LinkRef[] } | { t: 'open'; open: Open } | { t: 'push' }
+  | { t: 'access'; access: Access } | { t: 'can'; can: HostCan } | { t: 'links'; links: LinkRef[] } | { t: 'link/check'; link: LinkRef } | { t: 'open'; open: Open } | { t: 'push' }
   | { t: 'draft'; key: string; draft?: Draft } | { t: 'pref'; name: string; value?: string }                      // changed in another window
   | { t: 'voice'; key: string; state: 'starting' | 'on' | 'writing' | 'done' | 'failed'; level?: number; ms?: number; text?: string; send?: boolean; why?: Say; kept?: true }
   | { t: 'sources'; sources: HostState['sources'] } | { t: 'source'; source: string; event: SourceEvent };
@@ -569,7 +571,7 @@ export function sameConversation(old: { host: Pick<Host, 'fp'>; item: Item }, li
 | The link has been down, or that seat not ready, for 20 s | Show it again. A matching 3.x row says what the link row still has queued, held, sending or unsure, and a new send there asks first until those settle |
 | The 3.x source has queued, held or unsure messages; one of its conversations is open | It stays visible until they settle; the conversation keeps its key until the user leaves it |
 
-- The page reports `link/state`, so the shell stops watching covered connections. Nothing is deleted. On the first cover the page carries marks and drafts to the matching rows; the later time wins and originals stay. On a fallback it marks the matching 3.x rows read as far as the link's rows were read.
+- The page reports the covered source ids in `link/state` only after replacement. The phone can rest those background readers, keeping an active or pinned connection and restarting readers on link loss or page restart. A replacement with weaker access never hides an accessible old row. Desktop and web use the same row rule and have no phone watchers. Nothing is deleted. On the first cover the page carries marks and drafts to the matching rows; the later time wins and originals stay. On a fallback it marks the matching 3.x rows read as far as the link's rows were read.
 - Fingerprint: `base64url(SHA-256(utf8('clawket-replaces/1\n' + backend + '\n' + kind + '\n' + value))[0..16))`, without padding. `kind` `relay`: `value` is the gateway id (Hermes: bridge id) as stored. `direct`: the Bridge's own random token. None for direct OpenClaw connections, whose secret a person chose, and none for `local-model`. The function and its vectors are in `packages/link` and used by phone and engine.
 - So a direct OpenClaw connection is never covered by itself. Once a link lists OpenClaw as `ready`, its connection page offers to hide it; the user decides and can show it again.
 

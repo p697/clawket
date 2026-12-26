@@ -21,7 +21,8 @@ const link: LinkRef = {
   pub: 'A',
   key: 'B',
   room: 'C',
-  relay: 'wss://relay.example',
+  invited: 'https://relay.example',
+  relay: 'https://relay.example',
   near: [{ host: '192.0.2.1', port: 4000 }],
 };
 const item: Item = {
@@ -87,6 +88,7 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
   classic: [{ t: 'classic' }],
   'link/save': [{ t: 'link/save', link }],
   'link/drop': [{ t: 'link/drop', id: link.id }],
+  'link/checked': [{ t: 'link/checked', id: link.id, state: 'active' }],
   'link/state': [{ t: 'link/state', id: link.id, up: true, agents: ['codex', 'from-the-future'] }],
   'keep/list': [
     { t: 'keep/list', source: 'here' },

@@ -95,3 +95,8 @@ Making a conversation twice, removing one the user did not point at, and finding
 - `find` looks into messages only where the account may open the conversation, and into titles only where it may look. It asks for the level after it has read the saved messages.
 
 The page can only send files whose bytes it has (`data`). `pic` and `upload`, and taking back a message with files, are refused with `error.unsupported` until files follow. The shell that creates the sources must give them `send` (`prepare`, and the words for a message with files only) and `report`.
+
+
+### Conversation permissions
+
+Only offer `permissions` if the active adapter negotiated session permissions. For a write, re-read the exact session and check the active loan, session identity, access, running state and current choices before calling the native operation. A missing answer or a different mode keeps sending blocked until the setting is confirmed. The permission picker never sends a prompt. Both transports use the presets and labels in `packages/inbox/src/permission-modes.ts`. A legacy 3.x response with explicit availability and no list has the same three presets as its native sheet. An explicit empty list offers none.

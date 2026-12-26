@@ -7,6 +7,7 @@ import {
   type ModelSelectionState,
   type ThinkingLevel,
 } from '@clawket/agent-protocol';
+import { permissionModes, PERMISSION_MODE_ORDER } from '@clawket/inbox';
 import type { Choice, Model, Params, Picker, Result, Say } from '@clawket/inbox';
 
 import { resolveProviderModel } from '../components/chat/model-picker-data';
@@ -19,7 +20,7 @@ import type { SendReport } from './report';
 import type { Row, Rows } from './rows';
 
 type Operations = NonNullable<ManagementOperations['models']>;
-type Handlers = { [C in 'model' | 'models']: (params: Params<C>) => Promise<Result<C>> };
+type Handlers = { [C in 'model' | 'models' | 'permissions']: (params: Params<C>) => Promise<Result<C>> };
 
 export interface ModelsDeps {
   connectionId: string;
@@ -87,6 +88,7 @@ export class Models {
   readonly handlers: Handlers = {
     model: (params) => this.model(params),
     models: (params) => this.models(params),
+    permissions: (params) => this.permissions(params),
   };
   /** By the id the page has. */
   private readonly known = new Map<string, ModelInfo>();
@@ -185,6 +187,62 @@ export class Models {
     // One the new list does not have would be refused with the message.
     if (!picker.models.some(({ id }) => id === this.chosen.get(session))) this.chosen.delete(session);
     return this.shown(session);
+  }
+
+  /** Re-read this exact session before a write. Never infer access from the last model picker. */
+  private async permissions({ key, mode }: Params<'permissions'>): Promise<Result<'permissions'>> {
+    const { broker, connectionId, post, rows, moved } = this.deps;
+    const row = post.row(key);
+    const { session } = row;
+    const target = rows.scopeOf(row).key;
+    if (!this.deps.capabilities().sessionPermissions) return refuse(UNSUPPORTED);
+    const choice = PERMISSION_MODE_ORDER.find(id => id === mode);
+    if (mode !== undefined && !choice) return refuse(UNSUPPORTED);
+    return broker.withActive(connectionId, async loan => {
+      const checked = () => {
+        const current = post.row(key);
+        if (current.session !== session || rows.scopeOf(current).key !== target) return refuse({ say: 'route.gone' });
+        if (choice && rows.runTold(current) !== undefined) return refuse(MODEL_BUSY);
+        const { capabilities, management } = loan.adapter;
+        if (!capabilities.sessionPermissions || !management?.models?.setPermissions) return refuse(UNSUPPORTED);
+        return management.models;
+      };
+      const revision = runtimeSettingsStatus.version(connectionId, session);
+      const operations = checked();
+      if (!operations.getSelection) return refuse(UNSUPPORTED);
+      const state = await operations.getSelection(target).catch(error => refuse(whyUnread(error)));
+      const live = checked();
+      if (runtimeSettingsStatus.version(connectionId, session) !== revision) return refuse(MODEL_BUSY);
+      const permission = state.permissions;
+      if (!permission || permission.scope !== 'session') return refuse({ say: 'route.confirmSettings' });
+      runtimeSettingsStatus.told(connectionId, session, state, { revision, sessionPermissions: true });
+      moved();
+      const options = permissionModes(permission, true);
+      if (!choice) return options;
+      if (!options.modes.some(m => m.id === choice)) return refuse(UNSUPPORTED);
+      let pending: number;
+      try { pending = runtimeSettingsStatus.begin(connectionId, session); }
+      catch { return refuse({ say: 'route.confirmSettings' }); }
+      try {
+        const updated = await live.setPermissions!(choice, target);
+        checked();
+        if (runtimeSettingsStatus.version(connectionId, session) !== pending) return refuse(UNCERTAIN);
+        const result = updated.permissions;
+        if (!result || result.scope !== 'session' || result.mode !== choice || result.requiresConfirmation) {
+          runtimeSettingsStatus.requirePermissions(connectionId, session);
+          return refuse(UNCERTAIN);
+        }
+        runtimeSettingsStatus.confirm(connectionId, session, pending, true);
+        return permissionModes(result, true);
+      } catch (error) {
+        const why = whyUnchanged(error, MODEL_BUSY);
+        if (runtimeSettingsStatus.version(connectionId, session) === pending) {
+          if (!why) runtimeSettingsStatus.requirePermissions(connectionId, session);
+          else if (revision === undefined && !permission.requiresConfirmation) runtimeSettingsStatus.confirm(connectionId, session, pending);
+        }
+        return refuse(why ?? UNCERTAIN);
+      } finally { moved(); }
+    }, { errand: 'command' });
   }
 
   private async model({ key, level, model, speed }: Params<'model'>): Promise<Picker> {

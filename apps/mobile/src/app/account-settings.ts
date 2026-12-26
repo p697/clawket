@@ -1,3 +1,4 @@
+import { isLinkSlot } from '../link/slot-id';
 import { useCallback, useMemo } from 'react';
 import { Alert } from 'react-native';
 import type { TFunction } from 'i18next';
@@ -126,7 +127,7 @@ export function useAccountSettings({
   const switchToFreeConnection = useCallback((connectionId: string) => {
     return switchFreeConnection(connectionId).then(async (result) => {
       if (result.ok) {
-        if (result.changed) await getConnectionRuntime().activate(connectionId);
+        if (result.changed && !isLinkSlot(connectionId)) await getConnectionRuntime().activate(connectionId);
         return true;
       }
       Alert.alert(

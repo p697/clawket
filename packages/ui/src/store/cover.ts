@@ -1,12 +1,13 @@
 // Which 3.x connections a linked computer stands in for right now. `nextCover` of packages/inbox decides; this keeps
 // the time, tells the shell, and carries over what the user has marked and written.
-import { type Cover, type Draft, type Item, nextCover, type Params, type UiHost } from '@clawket/inbox';
-import { twins } from './merge';
+import { type Access, type Cover, levelOf, type Draft, type Item, nextCover, type Params, type UiHost } from '@clawket/inbox';
+import { losesAccess, twins } from './merge';
 import type { Prefs } from './prefs';
 import type { Held } from './sources';
 
 interface CoverParts {
   host: UiHost;
+  access(): Access;
   prefs: Prefs;
   held(): readonly Held[];
   /** It has unsettled messages, or one of its conversations is open. */
@@ -38,14 +39,18 @@ export class Covers {
     const now = Date.now();
     const links = all.filter(({ source }) => source.kind !== 'connection');
     const health = links.map(({ host, isLive, source: { id }, upAt }) => ({ id, up: upAt, host: isLive ? host : undefined }));
-    this.tell(links);
+    const access = this.parts.access();
     let again = Infinity;
     let isChanged = false;
     for (const old of all) {
       const { id, kind } = old.source;
       if (kind !== 'connection') continue;
       const before = this.covers.get(id) ?? this.last(id);
-      const { again: next = Infinity, ...cover } = nextCover(before, { fp: old.host?.fp, busy: isBusy(old) }, health, now);
+      const { again: next = Infinity, ...candidate } = nextCover(before, { fp: old.host?.fp, busy: isBusy(old) }, health, now);
+      const replacement = links.find(link => link.source.id === candidate.by);
+      // A replacement grant and its free-slot mapping can arrive on different ticks.
+      // Never take away a conversation while the new source still shows it as locked.
+      const cover: Cover = replacement && !this.keepsAccess(access, old, replacement) ? {} : candidate;
       again = Math.min(again, next);
       this.covers.set(id, cover);
       if (cover.by === before.by) continue;
@@ -55,6 +60,7 @@ export class Covers {
       else if (before.by !== undefined) this.returned.set(id, before.by);
       this.parts.prefs.set(`covered/${id}`, cover.by ?? '');
     }
+    this.tell(links);
     for (const [id, link] of this.returned) this.markRead(id, link);
     clearTimeout(this.timer);
     if (again < Infinity) this.timer = setTimeout(() => this.look(), Math.max(0, again - now));
@@ -68,13 +74,23 @@ export class Covers {
   forget(source: string): void {
     this.covers.delete(source);
     this.returned.delete(source);
-    this.told.delete(source);
+    if (this.told.delete(source)) this.parts.host.send({ t: 'link/state', id: source, up: false, agents: [], covered: [] });
   }
 
   /** A new start is a short drop like any other, so the list does not jump then either. */
   private last(source: string): Cover {
     const by = this.parts.prefs.get(`covered/${source}`);
     return by ? { by } : {};
+  }
+
+  private keepsAccess(access: Access, old: Held, link: Held) {
+    if (access.loading) return false;
+    if (access.full) return true;
+    const paired = new Map(this.pairsOf(old, link).map(([a, b]) => [a.key, b]));
+    return old.now().items.every(row => {
+      const to = paired.get(row.key);
+      return to ? !losesAccess(access, row, to) : levelOf(access, row) === 'locked';
+    });
   }
 
   private pairsOf(old: Held | undefined, link: Held | undefined): [old: Item, linked: Item][] {
@@ -118,10 +134,12 @@ export class Covers {
     for (const { host, isLive, source: { id, kind } } of links) {
       if (kind !== 'link') continue;
       const agents = isLive && host ? host.agents.filter(({ state }) => state === 'ready').map((seat) => seat.id) : [];
-      const state = JSON.stringify([isLive, agents]);
+      const covered = [...this.covers].flatMap(([source, cover]) =>
+        cover.by === id && cover.lost === undefined ? [source] : []);
+      const state = JSON.stringify([isLive, agents, covered]);
       if (this.told.get(id) === state) continue;
       this.told.set(id, state);
-      this.parts.host.send({ t: 'link/state', id, up: isLive, agents });
+      this.parts.host.send({ t: 'link/state', id, up: isLive, agents, covered });
     }
   }
 }
