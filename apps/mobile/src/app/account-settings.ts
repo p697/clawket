@@ -124,10 +124,10 @@ export function useAccountSettings({
     translate,
   ]);
   const switchToFreeConnection = useCallback((connectionId: string) => {
-    void switchFreeConnection(connectionId).then(async (result) => {
+    return switchFreeConnection(connectionId).then(async (result) => {
       if (result.ok) {
         if (result.changed) await getConnectionRuntime().activate(connectionId);
-        return;
+        return true;
       }
       Alert.alert(
         i18n.t('Unable to switch free connection', { ns: 'config' }),
@@ -138,11 +138,13 @@ export function useAccountSettings({
             })
           : i18n.t('Please try again later.', { ns: 'common' }),
       );
+      return false;
     }).catch(() => {
       Alert.alert(
         i18n.t('Unable to switch free connection', { ns: 'config' }),
         i18n.t('Please try again later.', { ns: 'common' }),
       );
+      return false;
     });
   }, [switchFreeConnection]);
 
@@ -151,6 +153,7 @@ export function useAccountSettings({
     canAddSettingsConnection,
     accountSettingsStatus,
     accountSettingsLabels,
+    nextFreeConnectionSwitchAt,
     resolveConnectionFreeSlot,
     switchToFreeConnection,
   };
