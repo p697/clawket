@@ -60,6 +60,7 @@ export function buildConfig(env = process.env) {
   return {
     // Untrimmed: the bundler inlines the raw value, so the check must judge exactly that.
     client: env.EXPO_PUBLIC_CLIENT ?? '',
+    demo: env.EXPO_PUBLIC_CLIENT_DEMO ?? '',
     speech: { url: readEnv('EXPO_PUBLIC_SPEECH_URL') },
     posthog: {
       enabled: posthogEnabled,
@@ -117,6 +118,12 @@ export function validateConfig(config, platform, env = process.env, root = appRo
     errors.push('EXPO_PUBLIC_CLIENT must be exactly 0 or 1.');
   } else if (officialBuild && config.client !== '0') {
     errors.push('Official builds require EXPO_PUBLIC_CLIENT=0 (environment or .env.local): the 4.0 interface is not released yet.');
+  }
+
+  if (!['', '0', '1'].includes(config.demo)) {
+    errors.push('EXPO_PUBLIC_CLIENT_DEMO must be exactly 0 or 1.');
+  } else if (config.demo === '1' && (officialBuild || config.client !== '1')) {
+    errors.push('EXPO_PUBLIC_CLIENT_DEMO=1 requires a non-official build with EXPO_PUBLIC_CLIENT=1.');
   }
 
   if (requirePostHog && !config.posthog.enabled) {

@@ -1,4 +1,6 @@
 {
+  "Switch to the new interface": "新しい画面に切り替える",
+  "The new interface could not start. Using the previous version for now.": "新しい画面を起動できなかったため、一時的に従来の画面に戻しました。",
   "Try a demo": "デモを試す",
   "Demo · No file access": "デモ · ファイルへのアクセスなし",
   "Try sending this sample task. No agent will start.": "サンプルのタスクを送ってみましょう。エージェントは起動しません。",

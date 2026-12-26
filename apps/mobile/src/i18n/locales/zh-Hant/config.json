@@ -1,4 +1,6 @@
 {
+  "Switch to the new interface": "切換至新版介面",
+  "The new interface could not start. Using the previous version for now.": "新版介面無法啟動，已暫時切回舊版。",
   "Try a demo": "先體驗看看",
   "Demo · No file access": "示範 · 不會存取你的檔案",
   "Try sending this sample task. No agent will start.": "試著傳送範例任務，不會啟動 AI 助理。",
