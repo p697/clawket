@@ -43,3 +43,11 @@ Read this before changing `identity`, `devices`, `permissions`, `pairing`, `gate
 ## Upgrading a Bridge
 
 `POST /internal/link/offer` and `POST /internal/link/join` accept only `bridge.token`. The normal owner endpoints never accept that token. The Bridge receives a public address without a code. A retry of the same key and pairing preserves manual rights and consumes no new grant. Ten new joins per Agent per hour are allowed. A remembered removal blocks both the device key and the old pairing. A whole-Agent grant absorbs only its own project grants.
+
+## Notifications
+
+`Visit` already expires a foreground device after 45 seconds without a ping. Only transitions reach the engine. Desktop presence expires after 40 seconds. Neither a registration nor a test notification turns on the relay.
+
+A registration is for one link. Only its own phone or tablet can request it. Only the current key delivers new notices, previous keys can open actions for 24 hours. Removal or opt-out takes away all keys. A retry keeps the exact ciphertext and collapse id. Recheck current rights, the request, the action offered, the registration and the account's visible Agents. Both replies and approvals enter the normal gate with the action id as their durable nonce. No lasting approval on the lock screen. A hidden or shortened body has no buttons.
+
+`src/push.test.ts` uses a local receiver, two engine lifetimes and fake delivery. `src/room.test.ts` exercises the actual socket control messages on loopback.

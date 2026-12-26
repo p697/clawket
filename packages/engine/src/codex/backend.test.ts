@@ -121,3 +121,14 @@ it('distinguishes an unacknowledged dispatch from a known pre-dispatch refusal',
   await expect(backend.send('s', out)).rejects.toBeInstanceOf(Refused);
   expect(calls()).toEqual(['chat.send', 'chat.send']);
 });
+
+it('inserts the native invocation once, keeps ordinary prompts intact and refuses missing skills', async () => {
+  fake.request.mockImplementation(async ({ method }) => method === 'skills.list'
+    ? { skills: [{ name: 'Review', skillKey: 'review', invocation: '$review ' }] }
+    : { runId: 'r' });
+  await backend.send('s', { ...out, skill: 'review' });
+  await backend.send('s', { ...out, skill: 'review', text: '$review hello' });
+  await expect(backend.send('s', { ...out, skill: 'missing' })).rejects.toBeInstanceOf(Refused);
+  const sent = fake.request.mock.calls.filter(([frame]) => frame.method === 'chat.send');
+  expect(sent.map(([frame]) => frame.params.text)).toEqual(['$review hello', '$review hello']);
+});

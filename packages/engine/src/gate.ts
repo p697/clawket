@@ -19,6 +19,8 @@ export interface Attached extends Pick<Source, 'view' | 'front'> {
 export interface Hub {
   /** The engine is about to end. Nothing new begins. */
   readonly isClosing: boolean;
+  alerts?(by: Receiver): { items: Item[]; fresh(key: string): boolean } | undefined;
+  detail?(key: string): import('./letter').Detail | undefined;
   /** `on` gets `hello` first, and may get it before this returns. Nobody is in front before `front` says so. */
   attach(by: Receiver, on: (event: SourceEvent) => void): Attached;
   /** Both reject as those of a `Source` do. */
@@ -46,6 +48,7 @@ export type Part = { at: number; n: number } | 'small';
 /** What the link area itself knows and does. */
 export interface LinkSide {
   /** Its part of `Host`, as `who` may see it. */
+  canPush?(who: Receiver): boolean;
   host(who: Receiver): Pick<Host, 'devices' | 'away' | 'lan' | 'reach' | 'replaces'>;
   /** Fingerprints of the 3.x pairings `who` joined through. */
   cameFrom(who: Receiver): readonly string[];
@@ -377,6 +380,7 @@ export class Gate {
       // A pairing for one project replaces only what the device had through it, not another one of the whole Agent.
       ...(replaces && { replaces: replaces.filter(({ agent, fp }) => covers(who.scope, { agent }) || (covers(who.scope, { agent, any: true }) && from.includes(fp))) }),
       ...this.use.link.host(who),
+      ...(this.use.link.canPush?.(who) && { can: { ...host.can, push: true } }),
     };
   }
 }

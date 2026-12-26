@@ -214,9 +214,15 @@ export abstract class CodingService<S extends Service> implements Backend {
   }
 
   async send(session: string, message: Outbound): Promise<{ runId: string }> {
+    let text = message.text;
+    if (message.skill) {
+      const installed = await this.installedSkills({ session });
+      const skill = installed.find(s => s.id === message.skill);
+      if (!skill) throw new Refused({ say: 'error.unsupported' });
+      if (!text.startsWith(skill.insert) && text.trim() !== skill.insert.trim()) text = skill.insert + text;
+    }
     const prompt: PromptInput = {
-      text: message.text, idempotencyKey: message.nonce,
-      ...(message.skill ? { skillId: message.skill } : {}),
+      text, idempotencyKey: message.nonce,
       ...(message.files.length ? { attachments: message.files.map(({ name, mime, data }) => ({
         type: 'image' as const, name, mimeType: mime, content: Buffer.from(data).toString('base64'),
       })) } : {}),

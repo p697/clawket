@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+import { registration } from './letter';
 import type { Device, DeviceKind, PushReg, Scope } from '@clawket/inbox';
 import { fromBase64Url } from '@clawket/link';
 import { isScope, type Receiver } from './permissions';
@@ -18,6 +19,7 @@ export interface DeviceRecord {
   seen?: number;
   via: 'code' | 'upgrade' | 'local';
   push?: PushReg;
+  previous?: { kid: string; key: string; until: number }[];
   /** Fingerprints of the 3.x pairings it joined through. */
   from?: string[];
   replacements?: { agent: string; fp: string }[];
@@ -56,7 +58,9 @@ const isRecord = (value: unknown): value is DeviceRecord =>
   && isText(value.via) && isTexts(value.from)
   && isMaybe(value.restricted, 'boolean') && isMaybe(value.noOpenClawApproval, 'boolean')
   && (value.replacements === undefined || (Array.isArray(value.replacements)
-    && value.replacements.every(v => isJson(v) && isText(v.agent) && isText(v.fp)))) && (value.push === undefined || isJson(value.push));
+    && value.replacements.every(v => isJson(v) && isText(v.agent) && isText(v.fp)))) && (value.push === undefined || (isJson(value.push) && (value.push.on === false || !!registration(value.push))))
+  && (value.previous === undefined || (Array.isArray(value.previous) && value.previous.every(v =>
+    isJson(v) && isText(v.kid) && fromBase64Url(v.kid)?.length === 8 && isKey(v.key) && typeof v.until === 'number')));
 const isRemoved = (value: unknown): value is Removed => isJson(value) && isKey(value.key) && isTexts(value.from);
 
 /** One entry nobody can read could be a removal or a narrower scope. So all of it is good, or the last good copy is. */
@@ -131,7 +135,7 @@ export class Devices {
   }
 
   /** Counts at once. Rejected with `error.uncertain` when the disk is behind: the change holds, but not yet over a restart. */
-  change(id: string, change: Partial<Pick<DeviceRecord, 'name' | 'write' | 'scope' | 'push'>>): void {
+  change(id: string, change: Partial<Pick<DeviceRecord, 'name' | 'write' | 'scope' | 'push' | 'previous'>>): void {
     this.enforce({ devices: this.saved.devices.map((one) => (one.id === id ? { ...one, ...change, ...(change.scope && { restricted: true }) } : one)) });
   }
 

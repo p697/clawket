@@ -198,6 +198,22 @@ export class Hub implements Inbox {
     return this.audience.host();
   }
 
+  alerts(by: Receiver) {
+    if (!this.audience.isReady) return;
+    return {
+      ...this.list.window(by),
+      fresh: (key: string) => {
+        const item = this.list.item(key);
+        return !!item && (!!item.ask || this.list.verdicts.fresh(key, this.list.find(key)?.row.at ?? item.at));
+      },
+    };
+  }
+
+  detail(key: string) {
+    const found = this.list.find(key);
+    if (found) return { ask: this.asks.of(key)[0], canReply: this.routes.of(found).how === 'send' };
+  }
+
   get isClosing(): boolean {
     return this.routes.isClosing;
   }

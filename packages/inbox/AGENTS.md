@@ -4,7 +4,7 @@ What every 4.0 client and every source of conversations agrees on. The contract 
 
 | File in `src` | Holds |
 |---|---|
-| `say.ts` | Phrases and how they are worded |
+| `say.ts`, `notice-words.ts` | Phrases and how they are worded. Only the computer imports every language at once for notifications |
 | `locales/*.json` | Every phrase code, in 19 languages. A code used anywhere must be in here; how to add one: [The 4.0 clients](../../apps/mobile/docs/localization.md#the-40-clients) |
 | `types.ts` | Hosts, seats, rows, conversations, devices |
 | `key.ts` | The only code that builds or splits keys and ids |
