@@ -39,3 +39,7 @@ Read this before changing `identity`, `devices`, `permissions`, `pairing`, `gate
 ## Testing it
 
 `src/serve.test.ts` runs a whole engine with real files, a real client and a paired device. `src/tunnel.test.ts` pairs real devices over a local socket, `tests/compat/engine-link.test.ts` over the real relay code on this computer. No test contacts a relay on the internet. `test/hub.ts` hides nothing from anybody, so what a test does not see was stopped by the gate.
+
+## Upgrading a Bridge
+
+`POST /internal/link/offer` and `POST /internal/link/join` accept only `bridge.token`. The normal owner endpoints never accept that token. The Bridge receives a public address without a code. A retry of the same key and pairing preserves manual rights and consumes no new grant. Ten new joins per Agent per hour are allowed. A remembered removal blocks both the device key and the old pairing. A whole-Agent grant absorbs only its own project grants.

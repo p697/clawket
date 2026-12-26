@@ -46,7 +46,7 @@ export type Part = { at: number; n: number } | 'small';
 /** What the link area itself knows and does. */
 export interface LinkSide {
   /** Its part of `Host`, as `who` may see it. */
-  host(who: Receiver): Pick<Host, 'devices' | 'away' | 'lan' | 'reach'>;
+  host(who: Receiver): Pick<Host, 'devices' | 'away' | 'lan' | 'reach' | 'replaces'>;
   /** Fingerprints of the 3.x pairings `who` joined through. */
   cameFrom(who: Receiver): readonly string[];
   /** Undefined: the command is for the hub. */

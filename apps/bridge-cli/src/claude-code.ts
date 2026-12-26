@@ -1,3 +1,4 @@
+import { linkControl } from './engine-control.js';
 import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints, sameRelayRegistry } from '@clawket/bridge-core';
 import { ownerLockBlocksStart } from './owner-lock-probe.js';
 import { deviceChatsRoot } from './device-chats.js';
@@ -105,7 +106,8 @@ async function runClaudeCommand(args: string[], progress: Progress): Promise<voi
   }
   const show = (text: string) => { if (process.send) process.send({ type: 'claude-code.display', text }); else { progress.succeed(); console.log(text); } };
   const installed = await inspectClaudeInstallation(config.command, {}, readCliVersion());
-  const service = new ClaudeService({ bridgeVersion: readCliVersion(), remoteUpdate: createRemoteUpdateControl(), project: config.project, directory: join(directory, 'sessions'), executable: installed.executable, device: config.device });
+  const service = new ClaudeService({ bridgeVersion: readCliVersion(), remoteUpdate: createRemoteUpdateControl(),
+    linkUpgrade: linkControl('claude-code', () => config, args.includes('--preview')), project: config.project, directory: join(directory, 'sessions'), executable: installed.executable, device: config.device });
   let server: ClaudeServer | undefined, relay: ClaudeRelay | undefined;
   let releaseOwner: (() => Promise<void>) | undefined;
   try {

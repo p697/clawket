@@ -2,6 +2,7 @@ import type { Backend } from './backend';
 import { Hub, type HubOptions } from './hub';
 import { Loopback } from './http';
 import { LocalShelf } from './local-shelf';
+import { ownerToken } from './owner/endpoint';
 import { computerName } from './platform';
 import { inTime } from './patience';
 import type { Opened, Served } from './start';
@@ -33,11 +34,12 @@ export async function serve(opened: Opened, { addresses, backends, log, places, 
     shelf: new LocalShelf({ home, user, uploads: new Uploads(home, () => queue.all()) }),
     device: (id) => tunnel.receiver(id),
     host: () => ({ name, ...(os ? { os } : {}), version: info.version, devices: [], can: {} }),
-    isKeen: () => false,
+    isKeen: (): boolean => tunnel.hasDevices,
   });
   const tunnel = new Tunnel({ home, hub, relay, addresses, proxy });
   const loopback = new Loopback({
     info, token,
+    bridge: { token: ownerToken(home, 'bridge.token'), upgrade: request => tunnel.upgrade(request, name) },
     owner: (send) => tunnel.owner(send),
     leave: (gate) => tunnel.leave(gate),
     isClosing: () => hub.isClosing,

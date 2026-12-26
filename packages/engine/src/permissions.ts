@@ -12,6 +12,7 @@ export interface Receiver {
   owner: boolean;
   write: boolean;
   scope: Scope;
+  noOpenClawApproval?: boolean;
 }
 
 /** Only the owner token makes an owner. No linked device ever is one. */
@@ -68,6 +69,7 @@ export function barred(who: Receiver, name: Deed, target?: Target, params?: unkn
   if (needs === 'owner' && !who.owner) return 'owner';
   // Before the right to write: a device that may only look learns no more about the rest than any other.
   if (target ? !covers(who.scope, target) : Object.hasOwn(AIMED, name) && who.scope !== 'all') return 'gone';
+  if (who.noOpenClawApproval && name === 'answer' && target?.agent === 'openclaw') return 'view';
   return (needs === 'write' || writes(name, params)) && !who.write ? 'view' : undefined;
 }
 

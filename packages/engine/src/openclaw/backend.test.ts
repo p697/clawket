@@ -101,7 +101,7 @@ describe('the list', () => {
     const before = of('seat').length;
     gateway.agents = { defaultId: 'main', mainKey: 'main', agents: [{ id: 'main', name: 'Molly' }, { id: 'garden', name: 'Rosa' }] };
     expect((await claw.list()).map(({ session }) => session)).toEqual([MAIN, 'agent:garden:main']);
-    expect(claw.seat.members).toEqual([{ id: 'main', name: 'Molly' }, { id: 'garden', name: 'Rosa' }]);
+    expect(claw.seat.members).toEqual([{ id: 'main', name: 'Molly', main: true }, { id: 'garden', name: 'Rosa' }]);
     expect(of('seat').length).toBe(before + 1);
   });
 });

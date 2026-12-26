@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import type { ModelSelectionState, ProfileUsage, QueueReceipt, SessionDescriptor, SkillStatusReport } from '@clawket/agent-protocol';
+import type { ModelSelectionState, ProfileUsage, QueueReceipt, SessionDescriptor } from '@clawket/agent-protocol';
 import { CodexService, requestSession, resolveCodexExecutable, type CodexElicitation } from '@clawket/bridge-runtime/engine';
 import { Refused, type Choice, type Modes, type Picker, type Quota, type Seat, type Skill } from '@clawket/inbox';
 import type { BackendEvent, Evidence, Holding, Last, Outbound, Row } from '../backend';
@@ -9,7 +9,7 @@ import { refusal } from '../coding/refusals';
 import { CodingService, type At } from '../coding/service';
 import { openUrl } from '../platform';
 
-interface Options { folder: string; project: string; command?: string }
+interface Options { folder: string; project: string; command?: string; env?: NodeJS.ProcessEnv }
 
 export class Codex extends CodingService<CodexService> {
   readonly sendsWhenFree = true;
@@ -17,7 +17,7 @@ export class Codex extends CodingService<CodexService> {
   private readonly pickers = new Map<string, Picker>();
 
   constructor(private readonly options: Options) {
-    super('codex', 'Codex', options.project);
+    super('codex', 'Codex', options.project, 'codex');
   }
 
   override get seat(): Seat {
@@ -31,13 +31,13 @@ export class Codex extends CodingService<CodexService> {
 
   look(): void {
     if (this.current) return;
-    if (!existsSync(resolveCodexExecutable(this.options.command).command)) {
+    if (!existsSync(resolveCodexExecutable(this.options.command, process.platform, this.options.env?.PATH).command)) {
       this.standing = { state: 'absent', note: { say: 'seat.absent' } };
       return;
     }
     const service = new CodexService({
       project: this.project, directory: join(this.options.folder, this.agent), device: true,
-      command: this.options.command, maxRecords: 5000, heldProbe: 'beforeSend',
+      command: this.options.command, env: this.options.env, maxRecords: 5000, heldProbe: 'beforeSend',
     });
     service.on('elicitation', this.elicitation);
     this.use(service);
@@ -225,11 +225,7 @@ export class Codex extends CodingService<CodexService> {
     };
   }
 
-  async skills(at: At): Promise<Skill[]> {
-    const { skills } = await this.call<SkillStatusReport>('skills.list', { sessionKey: at.session });
-    return skills.flatMap(({ invocation, name, skillKey, description }) =>
-      invocation ? [{ id: skillKey, name, about: description, kind: 'skill', insert: invocation }] : []);
-  }
+  skills(at: At): Promise<Skill[]> { return this.installedSkills(at); }
 
   async quota(): Promise<Quota[]> {
     const { quotas } = await this.call<ProfileUsage>('profile.usage');

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { CAPABILITY_MATRIX, sessionActivityAt, type ProjectDescriptor, type PromptInput, type SessionDescriptor, type SessionHistory, type SessionUpdate } from '@clawket/agent-protocol';
-import { sessionOwner } from '@clawket/bridge-runtime/engine';
-import { Refused, type Choice, type ItemAction, type Picker, type Seat } from '@clawket/inbox';
+import { CAPABILITY_MATRIX, sessionActivityAt, type ProjectDescriptor, type PromptInput, type SessionDescriptor, type SessionHistory, type SessionUpdate, type SkillStatusReport } from '@clawket/agent-protocol';
+import { sessionOwner, type SessionBackend } from '@clawket/bridge-runtime/engine';
+import { Refused, type Choice, type ItemAction, type Picker, type Seat, type Skill } from '@clawket/inbox';
 import type { Attachment, Backend, BackendEvent, Evidence, Holding, Last, Outbound, Page, Row, Stamp } from '../backend';
 import { Requests } from './requests';
 import { refusal } from './refusals';
@@ -11,7 +11,7 @@ interface Service {
   engineSessions(): Promise<SessionDescriptor[]>;
   nativeRef(key: string): { nativeId: string; cwd: string } | undefined;
   addProject(path: string): ProjectDescriptor | Promise<ProjectDescriptor>;
-  historyStamp(key: string): string | undefined;
+  historyStamp?(key: string): string | undefined;
   stop(): Promise<void>;
   on(event: 'update', listener: (update: SessionUpdate) => void): unknown;
   off(event: 'update', listener: (update: SessionUpdate) => void): unknown;
@@ -31,9 +31,10 @@ export abstract class CodingService<S extends Service> implements Backend {
   private readonly patches = new Map<string, Partial<SessionDescriptor>>();
 
   constructor(
-    readonly agent: 'claude-code' | 'codex',
+    readonly agent: 'claude-code' | 'codex' | 'deepseek-harness',
     protected readonly name: string,
     readonly project: string,
+    private readonly lock?: SessionBackend,
   ) {
     this.requests = new Requests(agent, (e) => this.tell(e), (method, params) => this.call(method, params));
   }
@@ -62,7 +63,18 @@ export abstract class CodingService<S extends Service> implements Backend {
   }
 
   abstract start(tell: (event: BackendEvent) => void): Promise<void>;
-  abstract last(session: string): Promise<Last | undefined>;
+  async last(session: string): Promise<Last | undefined> {
+    const { messages } = await this.page(session, { quiet: true });
+    const last = messages.slice().reverse().find(m => (m.role === 'assistant' || m.role === 'user') && m.text.trim());
+    if (last) return { is: last.role === 'user' ? 'prompt' : 'reply', text: last.text };
+  }
+
+  protected async installedSkills(at: At): Promise<Skill[]> {
+    const { skills } = await this.call<SkillStatusReport>('skills.list', { sessionKey: at.session });
+    return skills.flatMap(({ invocation, name, skillKey, description }) =>
+      invocation ? [{ id: skillKey, name, about: description, kind: 'skill', insert: invocation }] : []);
+  }
+
   abstract models(at: At, open: boolean): Promise<Picker>;
   abstract choose(session: string, choice: Choice): Promise<void>;
 
@@ -144,7 +156,7 @@ export abstract class CodingService<S extends Service> implements Backend {
   protected holding(row: SessionDescriptor): Holding {
     if (!row.project?.available || row.continuationBlockedReason === 'project_unavailable') return { folderGone: true };
     const native = this.service.nativeRef(row.key);
-    const owner = native && sessionOwner(this.agent, native.nativeId);
+    const owner = native && this.lock && sessionOwner(this.lock, native.nativeId);
     if (owner && owner.pid !== process.pid) return { holder: 'clawket' };
     const copy = this.canCopy(row) ? { branches: true as const } : {};
     if (row.canContinue === false || (row.source === 'native' && !row.canContinue)) {
@@ -175,7 +187,7 @@ export abstract class CodingService<S extends Service> implements Backend {
   }
 
   stamp(session: string): Stamp | undefined {
-    const mark = this.service.historyStamp(session);
+    const mark = this.service.historyStamp?.(session);
     return mark ? { mark } : undefined;
   }
 

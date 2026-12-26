@@ -1,3 +1,4 @@
+import { handleUpgrade, isLinkMethod, upgradeHealth, type LinkUpgradeControl } from '../link-upgrade.js';
 import { codexNativeOrigin } from '../native-origin.js';
 import { UpdateAdmission } from '../update-admission.js';
 import { DeliveredArtifacts } from '../delivered-artifacts.js';
@@ -35,7 +36,7 @@ import { descendsFrom, fileHolders, findHolderApp, nodeHolderSystem, requestAppQ
 import { handleRemoteUpdateRequest, isRemoteUpdateMethod, remoteUpdateHealth, type RemoteUpdateControl } from '../remote-update.js';
 
 export interface CodexRequest { type: 'req'; id: string; method: string; params?: Record<string, unknown> }
-export interface CodexOptions { bridgeVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; command?: string; env?: NodeJS.ProcessEnv; device?: boolean; desktop?: DesktopIpc; holderSystem?: HolderSystem;
+export interface CodexOptions { bridgeVersion?: string; remoteUpdate?: RemoteUpdateControl; linkUpgrade?: LinkUpgradeControl; project: string; directory: string; command?: string; env?: NodeJS.ProcessEnv; device?: boolean; desktop?: DesktopIpc; holderSystem?: HolderSystem;
   /** Conversations kept in the index. Set: a full index forgets the oldest one it only opened. Absent: 1000, and a full index refuses. */
   maxRecords?: number;
   /** When to find out whether another process holds an imported conversation. `beforeSend`: opening it does not ask, a send does. */
@@ -1261,7 +1262,7 @@ export class CodexService extends EventEmitter {
     await this.recover();
     const catalog = this.catalog.length ? this.catalog : await this.refreshModels();
     const account = await this.readAccount();
-    return { backend: 'codex', ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), sessionActivity: 1, profileVersion: 1, sessionCatalogSync: 1, sessionCatalogPageIndex: 1, artifacts: true, ...(this.holderReleaseAvailable ? { sessionHolderRelease: 1 } : {}), ...(this.queueAvailable ? { sessionQueue: 1 } : {}), modelReady: !!account && (account.requiresOpenaiAuth !== true || !!account.account), model: catalog.find(m => m.isDefault)?.model ?? '', vision: true, project: basename(this.project), projects: !!this.options.device, fastMode: true, sessionPermissions: true, sessionArchive: true, promptStatus: true, desktopConnected: this.desktop?.ready === true };
+    return { backend: 'codex', ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), ...upgradeHealth(this.options.linkUpgrade), sessionActivity: 1, profileVersion: 1, sessionCatalogSync: 1, sessionCatalogPageIndex: 1, artifacts: true, ...(this.holderReleaseAvailable ? { sessionHolderRelease: 1 } : {}), ...(this.queueAvailable ? { sessionQueue: 1 } : {}), modelReady: !!account && (account.requiresOpenaiAuth !== true || !!account.account), model: catalog.find(m => m.isDefault)?.model ?? '', vision: true, project: basename(this.project), projects: !!this.options.device, fastMode: true, sessionPermissions: true, sessionArchive: true, promptStatus: true, desktopConnected: this.desktop?.ready === true };
   }
   /**
    * A long-lived App Server keeps the login it started with. After the user
@@ -1308,6 +1309,7 @@ export class CodexService extends EventEmitter {
   private async dispatch(frame: CodexRequest): Promise<unknown> {
     if (frame.type !== 'req' || typeof frame.id !== 'string' || frame.id.length > 200 || !frame.id || typeof frame.method !== 'string' || (frame.params !== undefined && (!frame.params || typeof frame.params !== 'object' || Array.isArray(frame.params)))) throw new Error('Invalid Codex request');
     const p = frame.params ?? {};
+    if (isLinkMethod(frame.method)) return handleUpgrade(this.options.linkUpgrade, frame.method, frame.params);
     if (isRemoteUpdateMethod(frame.method)) return handleRemoteUpdateRequest(this.options.remoteUpdate, frame.method);
     switch (frame.method) {
       case 'health': return this.health();

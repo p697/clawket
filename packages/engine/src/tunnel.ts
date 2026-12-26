@@ -1,6 +1,9 @@
+import type { LinkJoined, LinkOffer } from '@clawket/agent-protocol';
 import { gzipSync } from 'node:zlib';
 import { Refused, type Command, type DeviceKind, type SourceEvent, type Text } from '@clawket/inbox';
 import { Lines, writeInvite, type Answer, type Desk, type InviteRelay, type Line, type Door, type Peer } from '@clawket/link';
+import { engineMode } from './control';
+import { Upgrades, type Upgrade } from './upgrade';
 import { Devices, describe, receiverOf, type Switches } from './devices';
 import { Gate, type Hub, type LinkSide } from './gate';
 import { Identity } from './identity';
@@ -33,6 +36,7 @@ const KINDS: readonly string[] = ['phone', 'tablet', 'web', 'desktop'] satisfies
 export class Tunnel {
   private readonly identity: Identity;
   private readonly devices: Devices;
+  private readonly upgrades: Upgrades;
   private readonly invitation = new Invitation();
   private readonly requests = new Requests((event) => this.tellOwner(event));
   /** One for every channel of a device, and for every client of the owner. */
@@ -52,6 +56,7 @@ export class Tunnel {
 
   constructor(private readonly options: TunnelOptions) {
     this.devices = new Devices(options.home);
+    this.upgrades = new Upgrades(this.devices);
     this.identity = new Identity(options.home, this.devices.all.length > 0);
     this.network = networks();
     this.watch = setInterval(() => this.look(), LOOK);
@@ -59,6 +64,8 @@ export class Tunnel {
     // Nothing listens and nothing is dialled before the owner has let in the first device.
     if (this.identity.keys) this.start();
   }
+
+  get hasDevices(): boolean { return this.devices.all.length > 0; }
 
   get troubles(): readonly Trouble[] {
     return [...this.identity.troubles, ...this.devices.troubles];
@@ -215,6 +222,38 @@ export class Tunnel {
 
   private async invite({ write = true, scope = 'all' }: Json): Promise<{ url: string; until: number }> {
     if (typeof write !== 'boolean' || !isScope(scope)) throw new Refused({ say: 'error.other' });
+    await this.prepareInvitation();
+    const { self, room } = this.identity.need();
+    const { code, until } = this.invitation.offer({ write, scope });
+    const near = this.lan?.near ?? [];
+    return { url: writeInvite({ pub: Buffer.from(self.pub).toString('base64url'), room, code, relay: this.options.relay.as, near }), until };
+  }
+
+  /** Only an authenticated, local 3.x Bridge can invoke this. There is no invitation to claim or cancel. */
+  async upgrade({ pairing, phone }: Upgrade, name: string): Promise<LinkOffer | LinkJoined> {
+    if (engineMode(this.options.home) === 'off') return { ok: false, reason: 'disabled' };
+    if (!phone) {
+      try { await this.prepareInvitation(); } catch { return { ok: false, reason: 'not_ready' }; }
+      const { self, room } = this.identity.need();
+      return {
+        v: 1, key: Buffer.from(self.pub).toString('base64url'), room,
+        relay: this.options.relay.origin, near: (this.lan?.near ?? []).slice(0, 4), agent: pairing.agent, name,
+      };
+    }
+    if (!this.lines || !this.identity.keys || !(this.devices.switches.lan || this.devices.switches.away)) {
+      return { ok: false, reason: 'not_ready' };
+    }
+    const known = this.devices.byKey(phone.key);
+    const deviceName = plain(phone.name) || 'phone';
+    const result = this.upgrades.join(pairing, { ...phone, name: deviceName });
+    if (result.ok && !known?.from?.includes(pairing.fp)) {
+      this.rightsChanged(result.id);
+      this.tellOwner({ t: 'joined', id: result.id, name: deviceName, via: 'upgrade' });
+    }
+    return result;
+  }
+
+  private async prepareInvitation(): Promise<void> {
     const { lan, away } = this.devices.switches;
     if (lan === false && away === false) throw new Refused({ say: 'error.needAway' });
     this.start();
@@ -224,10 +263,6 @@ export class Tunnel {
     }
     await this.turn({ lan: true, away: true });
     if (!(await this.isReachable())) throw new Refused({ say: this.devices.switches.away ? 'error.relayOffline' : 'error.noNetwork' });
-    const { self, room } = this.identity.need();
-    const { code, until } = this.invitation.offer({ write, scope });
-    const near = this.lan?.near ?? [];
-    return { url: writeInvite({ pub: Buffer.from(self.pub).toString('base64url'), room, code, relay: this.options.relay.as, near }), until };
   }
 
   private async isReachable(): Promise<boolean> {
@@ -313,6 +348,10 @@ export class Tunnel {
     const lost = this.identity.isLost ? 'error.identityLost' : undefined;
     return {
       devices,
+      ...(!who.owner && this.devices.byId(who.id)?.replacements?.length && {
+        replaces: this.devices.byId(who.id)?.replacements?.filter(r => who.scope === 'all' ||
+          who.scope.some(g => g.agent === r.agent)),
+      }),
       ...(who.owner && {
         away: { on: away === true, ok: this.room?.isOk ?? false, ...why(this.room?.isCopied ? 'error.otherCopy' : lost) },
         lan: { on: lan === true, ok: near.length > 0, ...why(lost) },

@@ -1,8 +1,8 @@
 # Engine
 
-One process for each user of a computer that turns every Agent there into one inbox. The contract is [`docs/4.0/unified-architecture.md`](../../docs/4.0/unified-architecture.md); when code and contract disagree, fix one of them in the same change. Nothing starts or ships it yet.
+One process for each user of a computer that turns every Agent there into one inbox. The contract is [`docs/4.0/unified-architecture.md`](../../docs/4.0/unified-architecture.md); when code and contract disagree, fix one of them in the same change. The CLI launches it only in an enabled build. The desktop client has its own entry.
 
-`startEngine` gives the opened folder to `serve`, which puts the `Hub` with its Agents, the loopback server and `Tunnel` together and ends them in order. What a process of it needs besides, the list of its Agents and their projects, is not there yet. `test/serve.ts` plays a small one for the tests of `start.ts`, and `test/fake-hub.ts` runs the hub over the Agents of `test/fake-backend.ts`. `version` in `package.json` rises with every change of what the engine does: it alone decides whether a running engine is replaced.
+`startEngine` gives the opened folder to `serve`, which puts the `Hub` with its Agents, the loopback server and `Tunnel` together and ends them in order. `startLocalEngine` in `local.ts` supplies local Agents and their projects after gaining ownership. `test/serve.ts` plays a small one for the tests of `start.ts`, and `test/fake-hub.ts` runs the hub over the Agents of `test/fake-backend.ts`. `version` in `package.json` rises with every change of what the engine does: it alone decides whether a running engine is replaced.
 
 | In `src` | Holds |
 |---|---|
@@ -10,13 +10,13 @@ One process for each user of a computer that turns every Agent there into one in
 | `store/state.ts` | Read marks, pins and settings |
 | `store/receipts.ts` | How far each command came, so that none runs twice |
 | `store/queue.ts` | Messages that wait, and those that may not have arrived |
-| `start.ts`, `owner` | One engine for a folder: lock, port, token, handover. Read [`docs/rules/engine.md`](../../docs/rules/engine.md) first |
+| `start.ts`, `owner`, `control.ts` | One engine for a folder: lock, port, token, handover. Read [`docs/rules/engine.md`](../../docs/rules/engine.md) first |
 | `client.ts`, `loopback.ts` | `@clawket/engine/client`, the only way to a running engine |
 | `serve.ts` | Everything between the files of an engine and whoever talks to it |
 | `http.ts`, `loopback-policy.ts`, `byte-answer.ts` | The loopback server, and what it turns away before it looks at a request. Read [`docs/rules/link.md`](docs/rules/link.md#programs-of-this-computer) first |
 | `hub.ts`, `backend.ts` and the other files beside them | Every Agent as one inbox: lists, conversations, sending. Read [`docs/rules/hub.md`](docs/rules/hub.md) first |
 | `openclaw` | The backend of OpenClaw. Read [`docs/rules/openclaw.md`](docs/rules/openclaw.md) first |
-| `identity.ts`, `devices.ts`, `permissions.ts`, `pairing.ts`, `gate.ts` | Keys, paired devices, what each may see and do. Read [`docs/rules/link.md`](docs/rules/link.md) first |
+| `identity.ts`, `devices.ts`, `upgrade.ts`, `permissions.ts`, `pairing.ts`, `gate.ts` | Keys, paired devices, what each may see and do. Read [`docs/rules/link.md`](docs/rules/link.md) first |
 | `tunnel.ts`, `lan.ts`, `room.ts` | The ways to this computer: local network and relay. The same rules |
 | `platform` | Everything that differs between macOS, Linux and Windows, and every program of the system |
 

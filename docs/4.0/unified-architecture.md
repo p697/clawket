@@ -660,6 +660,8 @@ One engine per user account, a process of its own. The CLI service and the deskt
 - Find in conversation, quoting, reading position, tables, setup and sign-in help and the sample conversation (data in `packages/inbox`, never in a source) move to `packages/ui`; `text-matches.ts` and `messageQuote.ts` to `packages/inbox`. OpenClaw history before a reset (`conv.cursor` continues into it), Gateway search (optional `node:sqlite`), diagnostics (`diagnose`), discovery (`setup.hide`) and reading marks (imported once) move to the engine.
 - Web access, the first desktop pairing and the old web page are removed; no released client uses them. The old renderer is deleted last: after the shared rules and tests have moved, the new shell stands beside it, and the web build is replaced. That pull request names, for every deleted test, its replacement or why it no longer applies.
 
+**Client status.** The desktop development entry and the offline sample use the [desktop host](../../apps/desktop/docs/rules/access.md#40-development-entry). Phone upgrade integration is pending the phone pairing task. The hosted web client remains separate pending L13. Distribution switches stay off.
+
 ## 13. Claude Code
 
 **Clawket starts or contacts Claude only as the direct result of a user action.** The user's account is worth more than any feature. "Contact" is starting the `claude` executable, opening an Agent SDK session, or any request made with the user's login. Every allowed contact is in this table; a new one needs the owner's yes.
