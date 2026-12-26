@@ -1,6 +1,6 @@
 import type { Access, Item } from '@clawket/inbox';
 import { describe, expect, it } from 'vitest';
-import { computer, FULL, item, keptBy, NOON, page, pass, shell, useClock } from './bench';
+import { computer, FULL, hostOf, item, keptBy, NOON, page, pass, shell, useClock } from './bench';
 
 useClock();
 const keys = (rows: readonly { key: string }[]) => rows.map(({ key }) => key);
@@ -77,6 +77,171 @@ describe('a linked computer and its 3.x connection', () => {
     link: computer('desk', [item('codex:native', { was: [`${FP}/agent:main`], ...linked })], { host: REPLACES }),
     phone: computer('paired', [item('codex:agent:main', old), item('codex:only', {})], { kind: 'connection', host: { fp: FP } }),
   });
+
+  const original = 'paired/codex:agent:main';
+  const linked = 'desk/codex:native';
+  const draft = { text: 'A late draft' };
+
+  it('brings over a late matching draft once without repeating changes to read marks or pins', async () => {
+    const { link, phone } = pair({}, { pinned: true });
+    const { store, host } = await page([link, phone]);
+    await pass(5_050);
+    expect(host.of('link/state').at(-1)?.covered).toEqual(['paired']);
+    const unpin = store.mark(linked, 'unpin');
+    await pass(50);
+    await unpin;
+    host.tell({ t: 'draft', key: original, draft });
+    expect(store.now().drafts).toEqual({ [linked]: draft, [original]: draft });
+    expect(host.of('keep/draft').at(-1)).toEqual({ t: 'keep/draft', key: linked, draft });
+    expect(link.read('codex:native').item.pinned).toBe(false);
+    store.draft(linked);
+    host.tell({ t: 'draft', key: original, draft: { ...draft } });
+    link.fall();
+    await pass(20_000);
+    link.rise();
+    await pass(5_000);
+    expect(store.now().drafts).toEqual({ [original]: draft });
+    expect(link.read('codex:native').item.pinned).toBe(false);
+    expect(link.asked.filter(name => name.startsWith('mark'))).toHaveLength(2);
+    const prefs = store.now().prefs;
+    expect(JSON.stringify(prefs)).not.toContain(draft.text);
+    store.stop();
+    const next = pair();
+    const boot = await page([next.link, next.phone], shell({ prefs: { ...prefs } }));
+    await pass(5_000);
+    boot.host.tell({ t: 'draft', key: original, draft: { ...draft } });
+    expect(boot.store.now().drafts[linked]).toBeUndefined();
+    boot.host.tell({ t: 'draft', key: original, draft: { text: 'Actually new words' } });
+    expect(boot.store.now().drafts[linked]?.text).toBe('Actually new words');
+  });
+
+  it('does not restore the original again after sending and restarting', async () => {
+    const { link, phone } = pair();
+    const { store, host } = await page([link, phone]);
+    await pass(5_000);
+    host.tell({ t: 'draft', key: original, draft });
+    store.open(linked);
+    await pass(100);
+    expect(store.now().drafts[linked]).toEqual(draft);
+    const sent = store.send(linked, draft);
+    await pass(1_000);
+    expect(await sent).toEqual({ key: linked });
+    expect(host.of('keep/draft').at(-1)).toEqual({ t: 'keep/draft', key: linked });
+    const prefs = store.now().prefs;
+    expect(prefs.linkedDrafts).toMatch(/^[a-zA-Z0-9_-]{22}$/);
+    store.stop();
+    const next = pair();
+    const boot = await page([next.link, next.phone], shell({ prefs: { ...prefs } }));
+    await pass(5_000);
+    boot.host.tell({ t: 'draft', key: original, draft: { ...draft } });
+    expect(boot.store.now().drafts).toEqual({ [original]: draft });
+    expect(boot.host.of('keep/draft')).toEqual([]);
+  });
+
+  it('keeps user choices within the phone boot budget when transfers or other preferences grow', async () => {
+    const { link, phone } = pair();
+    const searches = '中'.repeat(2690);
+    const { store, host } = await page([link, phone], shell({ prefs: { searches } }));
+    await pass(5_000);
+    for (let n = 0; n < 8; n++) host.tell({ t: 'draft', key: original, draft: { text: draft.text + n } });
+    const prefs = store.now().prefs;
+    expect(prefs.searches).toBe(searches);
+    expect(prefs.linkedDrafts).toMatch(/^[a-zA-Z0-9_-]{22}( [a-zA-Z0-9_-]{22})+$/);
+    expect(new TextEncoder().encode(JSON.stringify(prefs)).length).toBeLessThanOrEqual(8192);
+    const longer = '中'.repeat(2710);
+    store.prefs.set('searches', longer);
+    expect(store.now().prefs).toEqual({ searches: longer, 'covered/paired': 'desk' });
+    expect(host.of('keep/pref').slice(-2).map(m => m.name)).toEqual(['linkedDrafts', 'searches']);
+    store.draft(linked);
+    host.tell({ t: 'draft', key: original, draft: { text: draft.text + '7' } });
+    expect(store.now().drafts[linked]).toBeUndefined();
+  });
+
+  it('carries just the matched draft even when an unmatched pin prevents covering the source', async () => {
+    const { link, phone } = pair();
+    const { store, host } = await page([link, phone]);
+    phone.tell({ t: 'item', item: item('codex:only', { pinned: true }) });
+    await pass(5_050);
+    host.tell({ t: 'draft', key: original, draft });
+    expect(keys(store.now().rows)).toEqual([linked, 'paired/codex:only']);
+    expect(host.of('link/state').at(-1)?.covered).toEqual([]);
+    expect(store.now().drafts[linked]).toEqual(draft);
+    expect(link.asked.filter(name => name.startsWith('mark'))).toEqual([]);
+  });
+
+  it('waits for the editor of that conversation, not an unrelated 3.x conversation', async () => {
+    const { link, phone } = pair();
+    const { store, host } = await page([link, phone]);
+    store.open(original);
+    await pass(5_050);
+    store.draft(original, draft);
+    host.tell({ t: 'access', access: FULL });
+    expect(store.now().drafts[linked]).toBeUndefined();
+    store.open('paired/codex:only');
+    await pass(1);
+    expect(store.now().drafts[linked]).toEqual(draft);
+    expect(host.of('link/state').at(-1)?.covered).toEqual([]);
+  });
+
+  it('never overwrites a newer draft, including after the user clears it', async () => {
+    const { link, phone } = pair();
+    const { store, host } = await page([link, phone]);
+    await pass(5_000);
+    store.draft(linked, { text: 'Keep this instead' });
+    host.tell({ t: 'draft', key: original, draft });
+    expect(store.now().drafts[linked]?.text).toBe('Keep this instead');
+    store.draft(linked);
+    link.fall();
+    await pass(20_000);
+    link.rise();
+    await pass(5_000);
+    host.tell({ t: 'draft', key: original, draft: { ...draft } });
+    expect(store.now().drafts).toEqual({ [original]: draft });
+  });
+
+  it('can complete its untouched picture-only copy when the phone restores the text later', async () => {
+    const { link, phone } = pair();
+    const pics = [{ id: 'photo', mime: 'image/png', name: 'photo.png', size: 100 }];
+    const { store, host } = await page([link, phone], shell({ last: { drafts: { [original]: { text: '', pics } } } }));
+    await pass(5_000);
+    expect(store.now().drafts[linked]).toEqual({ text: '', pics });
+    host.tell({ t: 'draft', key: original, draft: { ...draft, pics } });
+    expect(store.now().drafts[linked]).toEqual({ ...draft, pics });
+  });
+
+  it('does not revive a cleared copy when only the old pictures arrived first', async () => {
+    const { link, phone } = pair();
+    const pics = [{ id: 'photo', mime: 'image/png', name: 'photo.png', size: 100 }];
+    const { store, host } = await page([link, phone], shell({ last: { drafts: { [original]: { text: '', pics } } } }));
+    await pass(5_000);
+    store.draft(linked);
+    host.tell({ t: 'draft', key: original, draft: { ...draft, pics } });
+    expect(store.now().drafts[linked]).toBeUndefined();
+    expect(store.now().drafts[original]).toEqual({ ...draft, pics });
+  });
+
+  it.each(['loading', 'preview', 'locked', 'other fingerprint', 'read only'] as const)(
+    'keeps private draft text on its original connection for %s', async condition => {
+      const { link, phone } = pair();
+      const access: Access = {
+        full: false, canAdd: false, ...(condition === 'loading' && { loading: true }),
+        rules: [
+          ...(condition === 'locked' ? [] : [{ source: 'paired', level: 'open' as const }]),
+          { source: 'desk', level: condition === 'preview' ? 'preview' : 'open' },
+        ],
+      };
+      const { store, host } = await page([link, phone], shell({ access }));
+      if (condition === 'other fingerprint') phone.tell({ t: 'host', host: hostOf({ fp: 'another' }) });
+      if (condition === 'read only') link.tell({
+        t: 'hello', host: hostOf(REPLACES), me: { id: 'reader', owner: false, write: false },
+        items: [link.read('codex:native').item], asOf: NOON,
+      });
+      await pass(5_050);
+      host.tell({ t: 'draft', key: original, draft });
+      expect(store.now().drafts).toEqual({ [original]: draft });
+      expect(host.of('keep/draft')).toEqual([]);
+    },
+  );
 
   it('shows a previously covered account again when its unmatched local draft arrives late', async () => {
     const { phone, link } = pair();
@@ -158,7 +323,7 @@ describe('a linked computer and its 3.x connection', () => {
     expect(link.asked.filter((one) => one.startsWith('mark'))).toEqual(['mark codex:native', 'mark codex:native']);
     expect(link.read('codex:native').item).toMatchObject({ pinned: true, unread: false });
     expect(store.now().drafts['desk/codex:native']).toEqual({ text: 'Half a thought' });
-    expect(host.of('keep/pref')).toEqual([{ t: 'keep/pref', name: 'covered/paired', value: 'desk' }]);
+    expect(host.of('keep/pref').filter(m => m.name !== 'linkedDrafts')).toEqual([{ t: 'keep/pref', name: 'covered/paired', value: 'desk' }]);
 
     phone.tell({ t: 'item', item: item('codex:agent:main', { unread: true, state: 'done' }) });
     link.fall();

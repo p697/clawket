@@ -1,6 +1,7 @@
 // Which 3.x connections a linked computer stands in for right now. `nextCover` of packages/inbox decides; this keeps
 // the time, tells the shell, and carries over what the user has marked and written.
 import { type Access, type Cover, levelOf, type Draft, type Item, nextCover, type Params, type UiHost } from '@clawket/inbox';
+import { digest, toBase64Url } from '@clawket/link';
 import { losesAccess, twins } from './merge';
 import type { Prefs } from './prefs';
 import type { Held } from './sources';
@@ -12,6 +13,7 @@ interface CoverParts {
   held(): readonly Held[];
   /** It has unsettled messages, or one of its conversations is open. */
   isBusy(held: Held): boolean;
+  openKey(): string | undefined;
   mark(key: string, what: Params<'mark'>['what'], at: number): void;
   draft(key: string): Draft | undefined;
   setDraft(key: string, draft: Draft): void;
@@ -23,8 +25,8 @@ export class Covers {
   /** Shown again, and its rows do not know yet what was read meanwhile. */
   private readonly returned = new Map<string, string>();
   private readonly told = new Map<string, string>();
-  /** Drafts of 3.x conversations that went over. They stay where they are, and do not go over again. */
-  private readonly carried = new Map<string, Draft | undefined>();
+  /** Remember the actual objects while the page is alive. No need to hash the same draft on every list update. */
+  private readonly carried = new Map<string, { from: Draft; stamp: string; copied?: Draft }>();
   private timer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly parts: CoverParts) {}
@@ -46,17 +48,26 @@ export class Covers {
       const { id, kind } = old.source;
       if (kind !== 'connection') continue;
       const before = this.covers.get(id) ?? this.last(id);
-      const { again: next = Infinity, ...candidate } = nextCover(before, { fp: old.host?.fp, busy: isBusy(old) }, health, now);
-      const replacement = links.find(link => link.source.id === candidate.by);
+      // A busy source stays visible. Its other conversations still have a matching row on a stable link.
+      const fp = old.host?.fp;
+      const busy = isBusy(old);
+      const { again: next = Infinity, ...stable } = nextCover(before, { fp, busy: false }, health, now);
+      const candidate = busy ? nextCover(before, { fp, busy }, health, now) : stable;
+      const replacement = links.find(link => link.source.id === stable.by);
       // A replacement grant and its free-slot mapping can arrive on different ticks.
       // Never take away a conversation while the new source still shows it as locked.
-      const cover: Cover = replacement && !this.keepsAccess(access, old, replacement) ? {} : candidate;
+      const matches = this.pairsOf(old, replacement);
+      const cover: Cover = replacement && !this.keepsAccess(access, old, replacement, matches) ? {} : candidate;
+      // A draft may arrive after the cover. Other unmatched rows may prevent a whole-source cover altogether.
+      if (replacement?.isLive && replacement.me?.write && stable.lost === undefined && !access.loading) {
+        this.carryDrafts(access, old, replacement, matches);
+      }
       again = Math.min(again, next);
       this.covers.set(id, cover);
       if (cover.by === before.by) continue;
       isChanged = true;
       this.returned.delete(id);
-      if (cover.by !== undefined) this.carry(old, links.find(({ source }) => source.id === cover.by)!);
+      if (cover.by !== undefined) this.carryMarks(old, matches);
       else if (before.by !== undefined) this.returned.set(id, before.by);
       this.parts.prefs.set(`covered/${id}`, cover.by ?? '');
     }
@@ -83,9 +94,9 @@ export class Covers {
     return by ? { by } : {};
   }
 
-  private keepsAccess(access: Access, old: Held, link: Held) {
+  private keepsAccess(access: Access, old: Held, link: Held, matches: [Item, Item][]) {
     if (access.loading) return false;
-    const paired = new Map(this.pairsOf(old, link).map(([a, b]) => [a.key, b]));
+    const paired = new Map(matches.map(([a, b]) => [a.key, b]));
     return old.now().items.every(row => {
       const to = paired.get(row.key);
       if (to) return !losesAccess(access, row, to);
@@ -100,19 +111,42 @@ export class Covers {
     return old && link ? twins([old.now(), link.now()]) : [];
   }
 
-  /** Once for each connection, or a pin taken away on the computer would come back with every start. */
-  private carry(old: Held, link: Held): void {
-    const { draft: draftOf, host, mark, prefs, setDraft } = this.parts;
-    const isFirst = prefs.get(`covered/${old.source.id}`) === undefined;
-    const pairs = this.pairsOf(old, link);
-    for (const [{ key }, to] of pairs) {
-      const draft = draftOf(key);
-      const last = this.carried.has(key) || isFirst ? this.carried.get(key) : host.last?.drafts[key];
-      // Also what was written while the link was away.
-      if (draft && draft !== last && !draftOf(to.key)) setDraft(to.key, draft);
-      this.carried.set(key, draft);
+  private carryDrafts(access: Access, old: Held, link: Held, pairs: [Item, Item][]): void {
+    const { draft: draftOf, host, prefs, setDraft } = this.parts;
+    const previouslyCovered = prefs.get(`covered/${old.source.id}`) !== undefined;
+    for (const [from, to] of pairs) {
+      const draft = draftOf(from.key);
+      const last = this.carried.get(from.key);
+      if (!draft || last?.from === draft || this.parts.openKey() === from.key || link.now().leftover.has(to.key)) continue;
+      if (levelOf(access, from) !== 'open' || levelOf(access, to) !== 'open') continue;
+      // Older pages already carried the drafts present at boot. A phone can restore text separately later.
+      if (!last && previouslyCovered && draft === host.last?.drafts[from.key]) continue;
+      const ids = draft.pics?.map(pic => pic.id) ?? [];
+      const stamp = toBase64Url(digest(JSON.stringify([from.key, to.key, draft.text, ids, draft.shares?.map(s => s.id) ?? []])).subarray(0, 16));
+      const seen = prefs.get('linkedDrafts')?.split(' ') ?? [];
+      const present = draftOf(to.key);
+      if (last?.stamp === stamp || seen.includes(stamp)) {
+        this.carried.set(from.key, { from: draft, stamp, copied: last?.copied });
+        continue;
+      }
+      // The shell may give us the pictures first. Complete only our own untouched copy.
+      const partial = last?.from && !last.from.text && draft.text && ids.length > 0
+        && last.from.pics?.length === ids.length && last.from.pics.every((pic, index) => pic.id === ids[index]);
+      let copied: Draft | undefined;
+      if (partial ? present && present === last?.copied : !present) {
+        setDraft(to.key, draft);
+        copied = draftOf(to.key);
+      }
+      this.carried.set(from.key, { from: draft, stamp, copied });
+      // A second restore can be a fresh object. Clearing the destination must not bring the old text back.
+      prefs.set('linkedDrafts', [...seen, stamp].slice(-64).join(' '));
     }
-    if (!isFirst) return;
+  }
+
+  /** Once for each connection, or a pin taken away on the computer would come back with every start. */
+  private carryMarks(old: Held, pairs: [Item, Item][]): void {
+    const { mark, prefs } = this.parts;
+    if (prefs.get(`covered/${old.source.id}`) !== undefined) return;
     for (const [from, to] of pairs) {
       if (from.pinned && !to.pinned) mark(to.key, 'pin', to.at);
       if (from.at < to.at) continue;

@@ -107,11 +107,12 @@ export class Store {
     this.covers = new Covers({
       host, prefs: this.prefs, access: () => this.now().access,
       held: () => this.held,
+      openKey: () => this.viewing.key,
       isBusy: ({ source: { id } }) => this.outbox.isBusy(id)
         || [this.viewing.key, ...this.unsettled().keys()].some((key) => key !== undefined && sourceOf(key) === id),
       mark: (key, what, at) => void this.settle(key, what, at).catch(() => undefined),
       draft: (key) => this.drafts.now()[key],
-      setDraft: (key, draft) => this.drafts.set(key, draft),
+      setDraft: (key, draft) => this.drafts.set(key, draft, true),
       changed: () => this.shared.listChanged(),
     });
     change({ convs: this.conversations.now(), echoes: byKey(this.outbox.echoes.now()) });
