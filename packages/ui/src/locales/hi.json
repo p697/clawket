@@ -122,6 +122,7 @@
   "conv.opened": "{{app}} में खुल गया",
   "conv.openedOn": "{{name}} पर {{app}} खुल गया",
   "conv.sending": "भेजा जा रहा है…",
+  "conv.otherQueue": "दूसरे कनेक्शन पर रुके हुए संदेश इस संदेश के बाद पहुँच सकते हैं। अभी भेजें?",
   "conv.queued": "कतार में",
   "conv.got": "{{agent}} को मिल गया",
   "conv.seen": "{{agent}} ने देख लिया",

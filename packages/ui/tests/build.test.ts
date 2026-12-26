@@ -42,7 +42,12 @@ describe('the built page', () => {
   });
 
   it('names what it bundles', () => {
-    expect(read('licenses.txt')).toMatch(/^react 19[\s\S]*\nreact-dom 19[\s\S]*\nscheduler /);
+    const entries = read('licenses.txt').split(/\n-{72}\n\n/);
+    for (const notice of entries) expect(notice).toMatch(/^\S+ \d+\.\d+\.\d+[^\n]*\n\n\S/);
+    const names = entries.map((notice) => notice.split('\n')[0]);
+    expect(names).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^react 19\./), expect.stringMatching(/^react-dom 19\./), expect.stringMatching(/^scheduler /),
+    ]));
   });
 
   it('for the web leaves the policy to the headers', async () => {

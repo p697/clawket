@@ -136,6 +136,7 @@
   "conv.opened": "Відкрито в {{app}}",
   "conv.openedOn": "{{app}} відкрито на {{name}}",
   "conv.sending": "Надсилання…",
+  "conv.otherQueue": "Повідомлення в черзі іншого з’єднання можуть надійти пізніше за це. Надіслати зараз?",
   "conv.queued": "У черзі",
   "conv.got": "{{agent}} отримав",
   "conv.seen": "{{agent}} побачив",

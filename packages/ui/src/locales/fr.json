@@ -122,6 +122,7 @@
   "conv.opened": "Ouvert dans {{app}}",
   "conv.openedOn": "{{app}} est ouvert sur {{name}}",
   "conv.sending": "Envoi…",
+  "conv.otherQueue": "Les messages en attente sur une autre connexion pourraient arriver après celui-ci. Envoyer maintenant ?",
   "conv.queued": "En attente",
   "conv.got": "{{agent}} l’a reçu",
   "conv.seen": "{{agent}} l’a vu",
