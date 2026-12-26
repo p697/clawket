@@ -24,17 +24,29 @@ describe('the installed page', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
 
+  it('cancels both retries when the shell answers immediately', async () => {
+    const { tell, sent, ready } = open();
+    tell(state);
+    await ready;
+    vi.advanceTimersByTime(1000);
+    expect(sent.map((m) => m.t)).toEqual(['hello']);
+  });
+
   it('waits for a complete boot, updates fields before telling anyone and ignores late events', async () => {
     const { tell, page, ready, sent } = open();
     page.__clawket!('bad');
     tell({ t: 'boot' });
     tell({ ...state, v: 2 });
-    vi.advanceTimersByTime(601);
-    expect(sent.map((m) => m.t)).toEqual(['hello', 'hello', 'hello']);
+    vi.advanceTimersByTime(64);
+    expect(sent).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(sent).toHaveLength(2);
+    vi.advanceTimersByTime(536);
+    expect(sent.map((m) => m.t)).toEqual(['hello', 'hello', 'hello', 'hello']);
     tell(state);
     const host = await ready;
     vi.advanceTimersByTime(1000);
-    expect(sent).toHaveLength(3);
+    expect(sent).toHaveLength(4);
     const langs: string[] = [];
     const off = host.on(() => langs.push(host.language));
     tell({ t: 'language', run: 'old', language: 'de' });

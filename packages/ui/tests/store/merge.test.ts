@@ -43,10 +43,12 @@ describe('one list over several computers', () => {
   });
 
   it('shows title and time of a locked row, and counts and opens it nowhere', async () => {
-    const rows = [item('codex:free', { state: 'ask', mine: true }), item('claude-code:shut', { state: 'ask', mine: true, unread: true, need: 'Secret' })];
+    const rows = [item('codex:free', { state: 'ask', mine: true }), item('claude-code:shut', { state: 'ask', mine: true, unread: true, need: 'Secret', line: 'Saved preview' })];
     const access: Access = { full: false, canAdd: false, rules: [{ source: 'desk', agent: 'codex', level: 'open' }] };
     const desk = computer('desk', rows);
     const { host, store } = await page([desk], shell({ access: { ...access, loading: true } }));
+    const preview = () => store.now().rows.find(({ key }) => key === 'desk/claude-code:shut')?.item.line;
+    expect(preview()).toBe('');
     store.open('desk/claude-code:shut');
     await pass();
     expect([store.now().counts.mine, desk.asked]).toEqual([2, []]);
@@ -58,6 +60,7 @@ describe('one list over several computers', () => {
     expect([store.now().counts.mine, desk.asked]).toEqual([1, ['ahead codex:free']]);
     host.tell({ t: 'access', access: FULL });
     await pass();
+    expect(preview()).toBe('Saved preview');
     expect(desk.asked).toContain('conv claude-code:shut');
   });
 

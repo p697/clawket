@@ -17,7 +17,7 @@ runCheck('phone', async () => {
           look: { scheme: 'light', textScale: 1, chatFont: 1, reduceMotion: true },
           insets: { left: 0, right: 0, top: 44, bottom: 24, keyboard: 0 },
           can: { classic: true, pages: ['connections', 'account'] }, language: 'zh-Hans', rtl: false,
-          prefs: {}, links: [], sources: [], access: { full: true, canAdd: true, rules: [] },
+          prefs: {}, links: [], sources: [], access: { loading: true, full: false, canAdd: false, rules: [] },
         });
       },
     };
@@ -25,14 +25,16 @@ runCheck('phone', async () => {
   await page.load('phone');
   const messages = (t) => page.run((name) => window.heard.filter((m) => m.t === name), t);
   assert.equal((await messages('hello'))[0].run, '');
-  await waitFor(async () => (await messages('painted')).length > 0, 'a frame of the installed page');
+  assert.equal(await page.run(() => document.querySelector('.list .empty p').textContent), '正在读电脑上的对话');
+  await waitFor(async () => (await messages('painted')).length > 0, 'a slow registry cannot trip native recovery');
   assert.equal((await messages('painted'))[0].run, 'one');
   await page.run(() => {
-    window.tell({ t: 'sources', sources: [{ kind: 'connection', id: 'saved' }] });
-    window.tell({ t: 'sources', sources: [{ kind: 'connection', id: 'saved' }] });
+    const sources = ['saved', 'slow1', 'slow2'].map((id) => ({ kind: 'connection', id }));
+    window.tell({ t: 'sources', sources });
+    window.tell({ t: 'sources', sources });
   });
   await page.settle();
-  assert.deepEqual((await messages('start')).map((m) => m.on), [true]);
+  assert.deepEqual((await messages('start')).map((m) => m.on), [true, true, true]);
   // Old phone accounts can say hello from disk without ever coming up.
   await page.run(() => {
     const seat = {
@@ -44,16 +46,31 @@ runCheck('phone', async () => {
     };
     const item = {
       key: 'codex:search', agent: 'codex', title: '修复搜索', place: { kind: 'none' }, at: Date.now() - 86400000,
-      pinned: false, unread: false, state: 'idle', line: '', mine: false, may: [],
+      pinned: false, unread: false, state: 'idle', line: '保存的摘要', mine: false, may: [],
     };
     const me = { id: 'saved', owner: true, write: true };
     window.account = (event) => window.tell({ t: 'source', source: 'saved', event });
     window.account({ t: 'hello', host, me, items: [item], asOf: Date.now() });
-    window.account({ t: 'down', why: 'paused' });
   });
   await waitFor(async () => (await chosen(page)) === 'all', 'paused account opens its saved list');
   assert.deepEqual(await keysOf(page), ['saved/codex:search']);
+  assert.equal(await has(page, '.row .l2'), false, 'a title can paint before its preview is authorized');
+  await page.run(() => {
+    window.account({ t: 'down', why: 'paused' });
+  });
+  await page.settle();
+  assert.deepEqual(await keysOf(page), ['saved/codex:search'], 'two slow accounts cannot hide the first');
+  await page.run(() => {
+    for (const source of ['slow1', 'slow2']) window.tell({ t: 'source', source, event: { t: 'down', why: 'paused' } });
+    window.tell({ t: 'access', access: { full: false, canAdd: false, rules: [] } });
+  });
+  await page.settle();
+  assert.equal(await has(page, '.row .l2'), false);
   assert.equal(await page.run(() => document.querySelector('h1').textContent), '已暂停', 'the first saved frame tells why');
+  await page.run(() => window.tell({ t: 'access', access: { full: true, canAdd: true, rules: [] } }));
+  await page.settle();
+  assert.equal(await page.run(() => document.querySelector('.row .l2').textContent), '保存的摘要');
+  assert.equal((await messages('painted')).length, 1);
   assert.ok(await has(page, '.list .offline'));
   assert.equal((await messages('source')).some((m) => m.name === 'conv'), false);
   await page.tap(tab('mine'));
@@ -81,7 +98,7 @@ runCheck('phone', async () => {
   await page.tap('.sheetBody .wideBtn');
   assert.equal((await messages('classic')).length, 1);
   await page.run(() => window.tell({ t: 'sources', sources: [] }));
-  assert.deepEqual((await messages('start')).map((m) => m.on), [true, false]);
+  assert.deepEqual((await messages('start')).map((m) => m.on), [true, true, true, false, false, false]);
   assert.deepEqual(taken(), { foreign: [], complaints: [] });
   page.close();
   return 'installed bundle starts, adds and removes a saved connection once, opens native pages and confirms the switch back';
