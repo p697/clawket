@@ -239,6 +239,7 @@
       "./plugins/with-android-qa-variant",
       "./plugins/with-paste-input-setup",
       "./plugins/with-xcode-env",
+      "./plugins/with-client-bundle",
       "./plugins/with-ios-pod-deployment-target",
       "./plugins/with-home-widgets",
       "./plugins/with-android-system-bars",
