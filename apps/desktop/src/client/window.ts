@@ -55,7 +55,10 @@ export async function createClientWindow(options: {
   });
   const state = () => {
     const settings = bootState(vault);
-    if (options.demo) Object.assign(settings.can, { files: false, folder: false, save: false, badge: false });
+    if (options.demo) {
+      Object.assign(settings, { language: 'zh-Hans', rtl: false, device: 'Demo' });
+      Object.assign(settings.can, { files: false, folder: false, save: false, badge: false });
+    }
     return settings;
   };
   let run = randomUUID();
