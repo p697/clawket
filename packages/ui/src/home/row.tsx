@@ -1,6 +1,7 @@
 import type { Item, Text } from '@clawket/inbox';
-import { Fragment, useRef } from 'react';
+import { useRef } from 'react';
 import { say, t, times } from '../i18n/t';
+import { caption } from '../parts/caption';
 import { Eyes } from '../parts/eyes';
 import { Face } from '../parts/face';
 import { Icon } from '../parts/icons';
@@ -24,26 +25,17 @@ export interface RowActions {
 /** Where it belongs and what else is worth knowing. Names keep their own reading direction. */
 function Where({ item, agentName, computer, tab }: { item: Item; agentName: Text; computer?: string; tab?: Tab }) {
   const place = item.place.kind === 'none' ? undefined : item.place.name;
-  // Old personal assistants often have the same name for the account, the place and the chat.
   const title = item.main ? say(item.title) : undefined;
-  const parts: (Text | undefined | false)[] = [
+  const detail = caption(title, [
     item.main && (!place || place === title) ? agentName : place ?? { say: 'name.loose' },
-    computer !== place && computer !== title && computer,
-    item.via ? item.via.name : item.job && { say: 'name.job' },
+    computer,
+    item.via?.name,
+  ], [
+    !item.via && item.job && say({ say: 'name.job' }),
     item.pinned && (item.main || tab !== 'all') && t('home.pinned'),
     item.queued !== undefined && item.queued > 0 && t('home.queued', { count: item.queued }),
-  ];
-  const words = parts.map((part) => (part ? say(part) : '')).filter(Boolean);
-  return (
-    <span className="where">
-      {words.map((word, index) => (
-        <Fragment key={index}>
-          {index > 0 && ' · '}
-          <bdi>{word}</bdi>
-        </Fragment>
-      ))}
-    </span>
-  );
+  ]);
+  return <span className="where">{detail}</span>;
 }
 
 function Standing({ row: { item, level }, tab }: { row: Row; tab?: Tab }) {

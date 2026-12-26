@@ -29,6 +29,39 @@ async function start(page, from = 'link') {
   await waitingFor(page, input);
 }
 
+async function heading(page) {
+  await start(page);
+  async function update(title, name) {
+    await page.run((key, title, name) => {
+      const { source } = window.scripted;
+      source.tell({ t: 'item', item: {
+        ...source.read(key).item, title, via: undefined,
+        place: name ? { kind: 'person', id: 'assistant', name } : { kind: 'none' },
+      } });
+    }, KEY, title, name);
+    await page.settle();
+    return page.run(() => document.querySelector('.ttl p')?.textContent);
+  }
+  const product = await update('菜单', '');
+  assert.ok(product);
+  assert.equal(await update(product, product), undefined, 'an assistant named after its product needs no repeated subtitle');
+  assert.equal(await update('菜单', product), product);
+  assert.equal(await update('菜单', '菜单'), product);
+  assert.equal(await update('菜单', '工作室'), '工作室 · ' + product);
+  await page.run((key, title) => {
+    const { source } = window.scripted;
+    source.tell({ t: 'item', item: {
+      ...source.read(key).item, main: true, title, pinned: true, via: undefined,
+      place: { kind: 'person', id: 'assistant', name: title },
+    } });
+  }, KEY, product);
+  await page.tap('[data-back]');
+  const label = `.row[data-key$="${KEY}"] .where`;
+  await waitingFor(page, label);
+  assert.equal(await page.run(name => document.querySelector(name).textContent, label), '置顶', 'the pin survives deduplication');
+  await clear(page);
+}
+
 async function sending(page) {
   await start(page, 'connection');
   await page.shoot('conversation', true);
@@ -286,6 +319,7 @@ async function words(page) {
 
 runCheck('conversation', async () => {
   const page = await openPage({ width: 390, touch: true });
+  await heading(page);
   await sending(page);
   await decisions(page);
   const ms = await reading(page);

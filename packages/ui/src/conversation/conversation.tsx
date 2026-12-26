@@ -4,6 +4,7 @@ import { GalleryHost } from '../files/gallery';
 import { Composer } from '../composer/composer';
 import { ConversationMenu } from '../home/row-menu';
 import { moment, say, t } from '../i18n/t';
+import { caption } from '../parts/caption';
 import { Face } from '../parts/face';
 import { Icon } from '../parts/icons';
 import { useConv, useShared, useSource, useStore } from '../store/hooks';
@@ -48,6 +49,8 @@ function preview({ turns, live }: Conv): Turn[] {
 export function Conversation({ row, back, host }: { row: Row; back?: () => void; host: UiHost }) {
   const { key, item, agentName, level, source } = row;
   const { place, via, opens } = item;
+  const title = say(item.title);
+  const detail = caption(title, place.kind === 'none' ? [agentName] : [place.name, via?.name ?? agentName]);
   const store = useStore();
   const known = useConv(key);
   const view = useSource(key);
@@ -122,11 +125,8 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
             )}
             <Face row={row} size={34} bare busy={item.state === 'run'} />
             <div className="ttl">
-              <h2 dir="auto">{say(item.title)}</h2>
-              <p>
-                {place.kind !== 'none' && <><bdi>{place.name}</bdi>{' · '}</>}
-                <bdi>{say(place.kind !== 'none' && via ? via.name : agentName)}</bdi>
-              </p>
+              <h2 dir="auto">{title}</h2>
+              {detail && <p>{detail}</p>}
             </div>
             {ready && opens && row.host.can.official && (
               <button className="ib" aria-label={t('conv.replyIn', { app: say(opens) })} onClick={open}><Icon name="open" /></button>
