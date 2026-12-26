@@ -1,4 +1,6 @@
 {
+  "Switch to the new interface": "Yeni arayüze geç",
+  "The new interface could not start. Using the previous version for now.": "Yeni arayüz başlatılamadı. Şimdilik önceki sürüm kullanılacak.",
   "Try a demo": "Demoyu dene",
   "Demo · No file access": "Demo · Dosyalara erişim yok",
   "Try sending this sample task. No agent will start.": "Örnek görevi göndermeyi dene. Hiçbir Agent başlatılmaz.",

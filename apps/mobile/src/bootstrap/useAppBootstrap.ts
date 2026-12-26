@@ -194,6 +194,7 @@ export function useAppBootstrap({
     initialAgentId,
     initialChatPreview,
     loading,
+    preferencesLoaded,
     nodeCapabilityToggles,
     nodeEnabled,
     setAccentId,

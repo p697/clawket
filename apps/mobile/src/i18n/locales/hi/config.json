@@ -1,4 +1,6 @@
 {
+  "Switch to the new interface": "नए इंटरफ़ेस पर जाएँ",
+  "The new interface could not start. Using the previous version for now.": "नया इंटरफ़ेस शुरू नहीं हो सका। अभी पुराने इंटरफ़ेस का उपयोग हो रहा है।",
   "Try a demo": "डेमो आज़माएँ",
   "Demo · No file access": "डेमो · आपकी फ़ाइलें नहीं पढ़ी जाएँगी",
   "Try sending this sample task. No agent will start.": "यह नमूना काम भेजकर देखें। कोई एजेंट शुरू नहीं होगा।",

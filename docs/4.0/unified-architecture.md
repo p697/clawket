@@ -505,6 +505,7 @@ export function parseUp(message: string, run: string): Up | { unsupported: strin
 
 - `connectHost()` returns the `UiHost`. Desktop: the preload's `window.clawketHost`, the same functions over IPC. Web: built in the page. Phone: the page installs `window.__clawket(json)` and sends `hello` every 300 ms until `boot`. Page to shell is `ReactNativeWebView.postMessage(JSON)`; shell to page is `injectJavaScript` of the twice-stringified JSON with U+2028 and U+2029 escaped. Nothing is injected before the script.
 - A message from another `run`, a foreign URL, or one that fails the parser is dropped. An unknown `t` is ignored; an unknown ask answers `unsupported`. No message exceeds 512 KiB; bytes go as base64 parts of 256 KiB, three in flight.
+- A large answer or snapshot from the phone comes as ordered calls to `window.__clawketPart(id, index, total, part)`, zero-based, up to 128 parts of 80 Ki UTF-16 code units. The page assembles only one at a time, rejects gaps, then checks the run of the complete envelope. A lost reply to a write has the outcome in section 7. Only explicit source refusals are reported as such.
 - `source` and `bytes` asks time out after 60 s, others after 30 s. Asks that wait for a person (`pick`, `folder`, `scan`, `share`, `poster`, `file`, `pro`, `push`) do not. Aborting sends `drop`.
 - **Keys.** The page never receives a device's private key. The Noise handshake takes an injected `dh`; the shell answers `link/dh` for the static key only, at most 30 a minute per link, caches the static-static result, and refuses low-order points and all-zero output. `link/new` returns the existing device key when that computer is already linked; a key never followed by `link/save` is deleted after 10 minutes. Vaults: `apps/mobile/src/link/vault.ts`, `apps/desktop/src/vault.ts` (`safeStorage`), and on the web a non-extractable `CryptoKey` in IndexedDB, or a secret wrapped by one.
 - `push` from the shell means: ask `push/reg` for every link again and send it with the `push` command. `pic` handles survive a page restart and are released when no draft, echo, or queued, held or unsure message names them. For a link the page reads the handle in ranges and uses `upload`.
@@ -546,6 +547,8 @@ export function parseUp(message: string, run: string): Up | { unsupported: strin
 | Phone abilities an OpenClaw Agent uses | Native; they belong to the last opened 3.x connection that supports them |
 
 On desktop and web, Agent management, archives and posters are absent in 4.0; one line points to the phone or the official app.
+
+**Status.** Phone: the page handles boot, saved sources and a confirmed switch to the native interface from the computers menu when the shell offers it. Mounting the page and handling the switch in the app are pending (SHELL-6b and SHELL-13). Desktop: the same source adapter is ready, preload pending (engine 18). Web: browser clipboard and external links are handled locally, native pages and switching interfaces do not apply.
 
 ## 10. Replacing a 3.x connection
 

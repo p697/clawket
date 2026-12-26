@@ -1,0 +1,260 @@
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AppState, BackHandler, Platform, StyleSheet, View, type ViewProps } from 'react-native';
+import { requireNativeViewManager } from 'expo-modules-core';
+import { StatusBar } from 'expo-status-bar';
+import { applicationId } from 'expo-application';
+import { isClientDemoEnabled } from '../config/public';
+import { WebView } from 'react-native-webview';
+import type { HostCan, HostState, Up } from '@clawket/inbox';
+import { PhoneNavigator } from '../app/ClassicApp';
+import { LaunchLoading } from '../app/launch-loading';
+import { useAppServices } from '../app/services-context';
+import { canOpenFromClient } from '../web/navigation-policy';
+import { PhoneBridge } from './bridge';
+import { Drafts } from './drafts';
+import { useEnvironment } from './environment';
+import { InterfaceChoice } from './interface-context';
+import { useNativeActions } from './native-actions';
+import { PageStore } from './kept';
+import { pageStore } from './page-disk';
+import { openPage, pages } from './pages';
+import { HELLO_LIMIT_MS, Recovery, type PageInfo } from './recovery';
+import { useSourceHost } from './source-host';
+import { answer, haptic } from './system-actions';
+
+type Props = { page: PageInfo; fallback: () => void };
+type Failure = 'silent' | 'died';
+const android = Platform.OS === 'android';
+const Surface = android ? requireNativeViewManager<ViewProps>('ClawketClient') : View;
+const newRun = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+const capabilities: HostCan = {
+  voice: false, camera: false, library: false, files: false, folder: false, paste: false, scan: false,
+  save: false, preview: false, poster: false, favorites: false, badge: false, notify: 'no',
+  share: true, classic: true, haptics: true, pages,
+};
+
+export function NewApp({ page, fallback }: Props) {
+  const [recovery] = useState(() => new Recovery());
+  const [attempt, setAttempt] = useState(0);
+  const environment = useEnvironment();
+  const [demoRequested, setDemoRequested] = useState(() => isClientDemoEnabled(__DEV__, applicationId));
+  const { connections } = useAppServices();
+  const demo = demoRequested && connections.connections.length === 0;
+  const leaveDemo = useCallback(() => setDemoRequested(false), []);
+  useEffect(() => {
+    if (!demo && demoRequested) leaveDemo();
+  }, [demo, demoRequested, leaveDemo]);
+  const view = useRef<WebView>(null);
+  const bridge = useMemo(() => new PhoneBridge(page.uri, android, newRun(), js => view.current?.injectJavaScript(js)), [page.uri, attempt, demo]);
+  // Keep connection coordination alive across process deaths. Only its per-page subscriptions reset.
+  const sources = useSourceHost(bridge.send, environment.values.online);
+  const native = useNativeActions(bridge.send, sources.access);
+  const failed = useCallback((cause: Failure) => {
+    if (recovery.retry(Date.now(), cause)) setAttempt(n => n + 1);
+    else fallback();
+  }, [fallback, recovery]);
+  return (
+    <View style={styles.root}>
+      <ClientPage key={String(attempt) + String(demo)} demo={demo} leaveDemo={leaveDemo} page={page} failed={failed} view={view} bridge={bridge}
+        sources={sources} native={native} environment={environment} />
+      <PhoneNavigator overClient />
+    </View>
+  );
+}
+
+function ClientPage({ page, failed, view, bridge, sources, native, environment, demo, leaveDemo }: {
+  demo: boolean;
+  leaveDemo: () => void;
+  page: PageInfo;
+  failed: (cause: Failure) => void;
+  view: React.RefObject<WebView | null>;
+  bridge: PhoneBridge;
+  sources: ReturnType<typeof useSourceHost>;
+  native: ReturnType<typeof useNativeActions>;
+  environment: ReturnType<typeof useEnvironment>;
+}) {
+  const choice = useContext(InterfaceChoice);
+  const services = useAppServices();
+  const { connections, activeRouteName, announcementVisible, paywallVisible, classic } = services;
+  const covered = (activeRouteName !== null && activeRouteName !== 'Roster') || paywallVisible ||
+    announcementVisible || classic.sessionPanelVisible || !!classic.exportTarget;
+  const { active, values, setMode, canvas, photo } = environment;
+  const ready = connections.initialized && (!connections.connections.length || sources.sources.length > 0);
+  const [store] = useState(() => demo ? new PageStore({ read: () => null, write: () => {} }) : pageStore());
+  const [drafts] = useState(() => new Drafts(store, bridge.send));
+  const firstRun = useRef(false);
+  useEffect(() => {
+    if (demo || !services.navigationReady || !activeRouteName || !connections.initialized || firstRun.current) return;
+    firstRun.current = true;
+    if (connections.connections.length === 0 && activeRouteName === 'Roster') {
+      services.rootNavigationRef.reset({ index: 0, routes: [{ name: 'Onboarding', params: { presentation: 'root' } }] });
+    }
+  }, [demo, services.navigationReady, services.rootNavigationRef, connections.initialized, connections.connections.length, activeRouteName]);
+  const can: HostCan = demo
+    ? { ...capabilities, classic: false, share: false, pages: ['connections', 'connect'] }
+    : { ...capabilities, ...native.can };
+  const [booted, setBooted] = useState(false);
+  const [painted, setPainted] = useState(false);
+  const [splash, setSplash] = useState(true);
+  const [back, setBack] = useState(false);
+  const [bars, setBars] = useState<'auto' | 'light' | 'dark'>('auto');
+  const ended = useRef(false);
+  const cleanup = useRef(() => {});
+  cleanup.current = () => { drafts.stop(); sources.reset(); native.reset(); };
+
+  const recover = useCallback((cause: Failure) => {
+    if (ended.current) return;
+    ended.current = true;
+    bridge.stop();
+    failed(cause);
+  }, [bridge, failed]);
+  useLayoutEffect(() => () => {
+    ended.current = true;
+    bridge.stop();
+    cleanup.current();
+  }, [bridge]);
+  useEffect(() => {
+    const timer = setTimeout(() => setSplash(false), painted ? (android ? 240 : 0) : 1500);
+    return () => clearTimeout(timer);
+  }, [painted]);
+  useEffect(() => {
+    if (painted || !active) return;
+    const timer = setTimeout(() => recover('silent'), HELLO_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [painted, active, recover]);
+
+  useEffect(() => {
+    if (!android || covered || !back) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      bridge.send({ t: 'back' });
+      return true;
+    });
+    return () => sub.remove();
+  }, [bridge, covered, back]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('memoryWarning', () => bridge.send({ t: 'trim' }));
+    return () => sub.remove();
+  }, [bridge]);
+  useEffect(() => { if (booted) bridge.send({ t: 'cover', on: covered }); }, [bridge, booted, covered]);
+  useEffect(() => { if (booted) bridge.send({ t: 'active', on: active }); }, [bridge, booted, active]);
+  useEffect(() => { if (!demo) bridge.send({ t: 'net', online: values.online }); }, [bridge, values.online]);
+  useEffect(() => { bridge.send({ t: 'insets', insets: values.insets }); }, [bridge, values.insets]);
+  useEffect(() => { bridge.send({ t: 'look', look: values.look }); }, [bridge, values.look]);
+  useEffect(() => {
+    bridge.send({ t: 'language', language: values.language, rtl: values.rtl });
+  }, [bridge, values.language, values.rtl]);
+  const sourceList = JSON.stringify(sources.sources);
+  const access = JSON.stringify(sources.access);
+  const canList = JSON.stringify(can);
+  useEffect(() => {
+    if (ready && !demo) bridge.send({ t: 'sources', sources: sources.sources });
+  }, [bridge, ready, sourceList]);
+  useEffect(() => {
+    if (ready && !demo) bridge.send({ t: 'access', access: sources.access });
+  }, [bridge, ready, access]);
+  useEffect(() => { bridge.send({ t: 'can', can }); }, [bridge, canList]);
+  useEffect(() => {
+    if (demo || !booted || covered || !connections.initialized || services.permissionsLoading) return;
+    void drafts.restore(services).catch(() => undefined);
+    return () => drafts.stop();
+  }, [drafts, booted, covered, connections.initialized, services.permissionsLoading, sourceList, access]);
+
+  function boot(): HostState | undefined {
+    if (demo) {
+      // Only a deliberately isolated empty-registry build waits for the registry.
+      if (!connections.initialized) return;
+      setBooted(true);
+      return { ...values, links: [], can, access: { full: true, canAdd: true, rules: [] },
+        online: true, prefs: { demo: '1' }, sources: [] };
+    }
+    try {
+      const saved = store.boot();
+      setBooted(true);
+      return {
+        ...values, ...saved, links: [], can, access: sources.access,
+        // No empty sources event before the registry is ready. The page prunes pending echoes on removal.
+        sources: ready ? sources.sources : store.sources().map(id => ({ id, kind: 'connection' })),
+      };
+    } catch {
+      recover('silent');
+      return;
+    }
+  }
+
+  function receive(m: Up) {
+    if (demo) {
+      if (m.t === 'page' && m.page.name === 'connect') return leaveDemo();
+      if (m.t !== 'painted' && m.t !== 'nav' && m.t !== 'bars' && m.t !== 'haptic') {
+        if (m.ask && m.t !== 'drop') bridge.send({ t: 'answer', ask: m.ask, ok: false, code: 'unsupported' });
+        return;
+      }
+    }
+    if (sources.receive(m) || native.receive(m)) return;
+    switch (m.t) {
+      case 'painted': return setPainted(true);
+      case 'nav': return setBack(m.modal || m.depth > 0);
+      case 'bars': return setBars(m.style);
+      case 'theme': return setMode(m.mode);
+      case 'open':
+        if (canOpenFromClient(m.url)) services.openExternalUrl(m.url);
+        return;
+      case 'page': return openPage(services, m.page);
+      case 'classic': return choice?.choose('classic');
+      case 'haptic': return void haptic(m.kind).catch(() => undefined);
+      case 'keep/list': case 'keep/conv': case 'keep/ui': case 'keep/outbox': case 'keep/pref':
+        return store.keep(m);
+      case 'keep/draft': return drafts.write(services, m.key, m.draft);
+      case 'kept':
+        if (m.ask !== undefined) bridge.send({ t: 'answer', ask: m.ask, ok: true, r: store.conversation(m.key) });
+        return;
+      case 'drop': return;
+      default: return void answer(m, bridge.send, photo);
+    }
+  }
+
+  const source = useMemo(() => ({ uri: page.uri }), [page.uri]);
+  return (
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: canvas }]} accessibilityElementsHidden={covered}
+      importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} pointerEvents={covered ? 'none' : 'auto'}>
+      {!covered && bars !== 'auto' ? <StatusBar style={bars} /> : null}
+      <Surface style={styles.root} collapsable={false}>
+        <WebView
+          ref={view}
+          source={source}
+          style={{ backgroundColor: canvas }}
+          // RN WebView opens URLs outside its whitelist itself. Decide every request here instead.
+          originWhitelist={['*']}
+          onShouldStartLoadWithRequest={request => request.url === page.uri}
+          onLoadStart={({ nativeEvent }) => { if (!bridge.load(nativeEvent.url)) recover('died'); }}
+          onMessage={({ nativeEvent }) => bridge.receive(nativeEvent.url, nativeEvent.data, boot, receive)}
+          onOpenWindow={() => {}}
+          onError={() => recover('died')}
+          onRenderProcessGone={() => recover('died')}
+          onContentProcessDidTerminate={() => recover('died')}
+          allowingReadAccessToURL={page.root}
+          allowFileAccess={false}
+          allowFileAccessFromFileURLs={false}
+          allowUniversalAccessFromFileURLs={false}
+          setSupportMultipleWindows={false}
+          javaScriptCanOpenWindowsAutomatically={false}
+          mixedContentMode="never"
+          webviewDebuggingEnabled={__DEV__}
+          sharedCookiesEnabled={false}
+          thirdPartyCookiesEnabled={false}
+          domStorageEnabled={false}
+          geolocationEnabled={false}
+          allowsLinkPreview={false}
+          textZoom={100}
+          decelerationRate={0.998}
+          bounces={false}
+          automaticallyAdjustContentInsets={false}
+          contentInsetAdjustmentBehavior="never"
+          keyboardDisplayRequiresUserAction
+        />
+      </Surface>
+      {splash ? <View style={StyleSheet.absoluteFill} pointerEvents="none"><LaunchLoading /></View> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({ root: { flex: 1 } });
