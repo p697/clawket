@@ -1,7 +1,7 @@
 // Measured iOS geometry, scripted shell, real page. A fold need not fire a window resize.
 import assert from 'node:assert/strict';
 import { openPage, runCheck, speak, waitFor } from './page.mjs';
-import { boxOf, finish, gone, row, shown } from './steps.mjs';
+import { boxOf, finish, gone, has, row, shown } from './steps.mjs';
 
 const book = { width: 951, height: 669, axis: 'x', start: 455.5, end: 495.5 };
 const options = { kind: 'phone', from: 'connection', language: 'zh-Hans', insets: { right: 84, bottom: 34 } };
@@ -50,7 +50,8 @@ async function fold() {
   await page.shoot('outside', true);
   await page.resize(951);
   await editing();
-  await page.tap('.conv .top button:last-child');
+  await page.tap('.conv .top button[aria-label="在对话里找"]');
+  await waitFor(() => has(page, '.sheet .finder input'), 'the conversation search field');
   await page.shoot('finder', true);
   assert.ok((await boxOf(page, '.sheet')).right <= book.start);
   await page.write('Clawket');
