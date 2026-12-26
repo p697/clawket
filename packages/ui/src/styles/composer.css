@@ -1,0 +1,88 @@
+.composer {
+  flex: none;
+  position: relative;
+  width: 100%;
+  max-width: 740px;
+  max-height: 50%;
+  overflow-y: auto;
+  margin: 0 auto;
+  padding: 10px 12px max(12px, var(--sab));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+[data-layout=wide] .composer { padding: 10px 24px 22px; }
+.composer > * { flex: none; }
+.hint {
+  text-align: center;
+  font-size: var(--meta);
+  color: var(--inkSecondary);
+}
+.writing {
+  border: 1px solid var(--hair);
+  background: var(--surfaceFloating);
+  border-radius: var(--r-xl);
+  padding: 4px;
+  box-shadow: 0 2px 8px var(--fill);
+}
+.writing:focus-within { border-color: var(--inkTertiary); }
+.composeLine {
+  display: flex;
+  gap: 1px;
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+.composeLine textarea {
+  min-width: 0;
+  flex: 1;
+  min-height: var(--hit);
+  max-height: min(12rem, 25vh);
+  resize: none;
+  line-height: max(1.5, var(--lh-min));
+  font-size: var(--input);
+  padding: max(5px, (var(--hit) - 1.5em) / 2) 4px;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.composeLine textarea:first-child { padding-inline-start: 14px; }
+.composeLine .ib { border-radius: var(--r-full); }
+.composeLine .sendMessage, .composeLine .stopTurn {
+  background: var(--outgoing);
+  color: var(--onOutgoing);
+  transition: opacity var(--fast);
+}
+.composeLine .sendMessage:active, .composeLine .stopTurn:active { opacity: .7; }
+.stopTurn svg { fill: currentColor; }
+.savedDraft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px;
+  background: var(--fill);
+  border-radius: var(--r-m);
+  white-space: pre-wrap;
+}
+.savedDraft svg { flex: none; }
+.chosen {
+  display: flex;
+  overflow-x: auto;
+  gap: 8px;
+  padding: 6px 8px;
+}
+.chosen > div {
+  flex: none;
+  display: flex;
+  align-items: center;
+  max-width: 82%;
+  padding-inline-start: 6px;
+  font-size: var(--sub);
+  border-radius: var(--r-m);
+  background: var(--fill);
+}
+.chosen img {
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: var(--r-s);
+}

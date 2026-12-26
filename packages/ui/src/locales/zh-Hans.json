@@ -115,6 +115,7 @@
   "conv.opened": "已经在 {{app}} 里打开",
   "conv.openedOn": "{{name}} 上已经打开 {{app}}",
   "conv.sending": "在送",
+  "conv.otherQueue": "另一条连接上还有消息没送到，可能会比这句晚到。现在发吗？",
   "conv.queued": "排着",
   "conv.got": "{{agent}} 收到了",
   "conv.seen": "{{agent}} 看到了",

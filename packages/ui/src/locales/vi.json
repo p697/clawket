@@ -115,6 +115,7 @@
   "conv.opened": "Đã mở trong {{app}}",
   "conv.openedOn": "Đã mở {{app}} trên {{name}}",
   "conv.sending": "Đang gửi…",
+  "conv.otherQueue": "Các tin nhắn đang chờ ở kết nối khác có thể đến sau tin nhắn này. Gửi ngay?",
   "conv.queued": "Đang chờ",
   "conv.got": "{{agent}} đã nhận",
   "conv.seen": "{{agent}} đã xem",

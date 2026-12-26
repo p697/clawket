@@ -3,6 +3,13 @@ import { Pictures } from './pictures';
 
 /** Drawn on a grid of 24 with round, thin lines. `along` points along the line and turns with the language. */
 const SHAPES = {
+  copy: { d: 'M9 9h11v11H9zM15 6V4H4v11h2' },
+  send: { d: 'M12 20V4M5 11l7-7 7 7' },
+  stop: { d: 'M6 5.8h12v12H6z' },
+  down: { d: 'M12 4v16M5 13l7 7 7-7' },
+  fold: { d: 'M7 10l5 5 5-5' },
+  next: { d: 'M9 5l7 7-7 7', along: true },
+  wait: { d: 'M12 4a8 8 0 100 16 8 8 0 000-16M12 8v4l3 2' },
   back: { d: 'M15 5l-7 7 7 7', along: true },
   open: { d: 'M13.5 4.5h6v6M19.5 4.5l-8 8M18 14v3.5a2 2 0 01-2 2H6.5a2 2 0 01-2-2V8a2 2 0 012-2H10', along: true },
   plus: { d: 'M12 5v14M5 12h14' },
