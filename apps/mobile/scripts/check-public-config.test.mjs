@@ -229,3 +229,12 @@ test('a local 4.0 test value is never synced to EAS store environments', () => {
     rmSync(app, { recursive: true, force: true });
   }
 });
+
+test('the isolated demo requires both test switches and a non-official build', () => {
+  const check = (env) => validateConfig(buildConfig(env), 'android', env).filter(e => e.includes('CLIENT_DEMO'));
+  const demo = { EXPO_PUBLIC_CLIENT: '1', EXPO_PUBLIC_CLIENT_DEMO: '1' };
+  assert.deepEqual(check(demo), []);
+  assert.equal(check({ EXPO_PUBLIC_CLIENT_DEMO: '1' }).length, 1);
+  assert.equal(check({ ...demo, CLAWKET_OFFICIAL_BUILD: '1' }).length, 1);
+  assert.equal(check({ ...demo, EXPO_PUBLIC_CLIENT_DEMO: 'yes' }).length, 1);
+});

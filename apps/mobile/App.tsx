@@ -6,6 +6,8 @@ import { LaunchLoading } from './src/app/launch-loading';
 import { AppProviders } from './src/bootstrap/AppProviders';
 import { useAppBootstrap } from './src/bootstrap/useAppBootstrap';
 import { useFreshInstallGate } from './src/bootstrap/useFreshInstallGate';
+import { InterfaceChoice } from './src/client/interface-context';
+import { useInterfaceChoice } from './src/client/interface-choice';
 import { getConnectionRuntime, useConnections } from './src/connection';
 import { ProPaywallProvider } from './src/contexts/ProPaywallContext';
 import { NodeClient } from './src/services/node-client';
@@ -20,6 +22,7 @@ export default function App(): React.JSX.Element {
 }
 
 function AppRoot(): React.JSX.Element {
+  const { choice, fallback, choose } = useInterfaceChoice();
   const [connectionRuntime] = useState(() => getConnectionRuntime());
   const connectionSnapshot = useConnections();
   const activeConnection = connectionSnapshot.connections.find(
@@ -35,6 +38,7 @@ function AppRoot(): React.JSX.Element {
     initialAgentId,
     initialChatPreview,
     loading,
+    preferencesLoaded,
     nodeCapabilityToggles,
     nodeEnabled,
     setAccentId,
@@ -61,7 +65,9 @@ function AppRoot(): React.JSX.Element {
     return () => { void connectionRuntime.stop(); };
   }, [connectionRuntime]);
 
-  if (loading) return <LaunchLoading />;
+  if (!choice || (choice.current === 'new' ? !preferencesLoaded : loading)) return <LaunchLoading />;
+  // Ordinary builds never evaluate the WebView, its file store or the 4.0 source host.
+  const NewApp = choice.current === 'new' ? (require('./src/client/NewApp') as typeof import('./src/client/NewApp')).NewApp : null;
 
   return (
     <AppProviders
@@ -116,7 +122,9 @@ function AppRoot(): React.JSX.Element {
             setChatAppearance(settings);
           }}
         >
-          <ClassicApp />
+          <InterfaceChoice.Provider value={choice.page && { current: choice.current, choose }}>
+            {NewApp && choice.page ? <NewApp page={choice.page} fallback={fallback} /> : <ClassicApp />}
+          </InterfaceChoice.Provider>
         </AppServices>
       </ProPaywallProvider>
     </AppProviders>

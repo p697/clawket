@@ -1,3 +1,4 @@
+import { resolveClawHubNavigation } from '../../web/navigation-policy';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import WebView, { type WebViewNavigation } from 'react-native-webview';
@@ -24,7 +25,6 @@ import {
   buildClawHubInstallPrompt,
   clawHubSkillHandle,
   parseClawHubSkillUrl,
-  resolveClawHubNavigation,
   type ClawHubSkillRef,
 } from './skill-discover-model';
 
