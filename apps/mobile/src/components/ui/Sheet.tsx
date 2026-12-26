@@ -244,10 +244,15 @@ export function Sheet({
       setContentMeasurement(current => current?.width === width && current.height === height ? current : { width, height });
     }
   }, []);
-  const preferredHeight = !usesFixedSnapPoints && panelMetrics && contentMeasurement
+  const measuredHeight = !usesFixedSnapPoints && panelMetrics && contentMeasurement
     && Math.abs(contentMeasurement.width - panelMetrics.width) < 1
     ? Math.min(contentMeasurement.height + Space.lg, maxDynamicContentSize)
     : undefined;
+  // Centered panels have one detent. Honor an explicit form height while
+  // preserving the compact sheet's detents and scrollable body.
+  const preferredHeight = usesFixedSnapPoints && panelMetrics && typeof maxHeight === 'number'
+    ? maxDynamicContentSize
+    : measuredHeight;
   const contentHeightLimit = useMemo(
     () => resolveSheetContentHeightLimit(
       maxDynamicContentSize,

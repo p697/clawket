@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { usePreventRemove, type NavigationAction } from '@react-navigation/native';
@@ -80,6 +80,7 @@ export function IdentityScreen({
   const { t } = useTranslation(['common', 'settings', 'config', 'chat']);
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const styles = useMemo(() => createStyles(theme.colors), [theme.colors]);
   const operations = adapter.management?.agents;
   const fileOperations = operations?.files;
@@ -435,6 +436,7 @@ export function IdentityScreen({
         closeAccessibilityLabel={t('Back', { ns: 'common' })}
         dismissOnBackdropPress={!saving}
         snapPoints={['55%', '90%']}
+        maxHeight={384 * Math.max(1, fontScale)}
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore"
         footer={

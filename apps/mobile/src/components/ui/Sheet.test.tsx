@@ -135,6 +135,21 @@ describe('Sheet footer', () => {
 });
 
 describe('Content-sized sheet', () => {
+  it('caps a short scrollable form only in a centered panel and keeps the compact detents', () => {
+    mockDimensions = { ...mockDimensions, width: 669, height: 951 };
+    const sheet = () => (
+      <Sheet visible onClose={jest.fn()} closeAccessibilityLabel="Close"
+        snapPoints={['55%', '90%']} maxHeight={384} testID="sheet">fields</Sheet>
+    );
+    const view = render(sheet());
+    expect(view.getByTestId('modal').props.preferredHeight).toBe(384);
+    mockInsets = { ...mockInsets, right: 84 };
+    view.rerender(sheet());
+    expect(view.getByTestId('modal').props.preferredHeight).toBeUndefined();
+    expect(view.getByTestId('modal').props.snapPoints).toEqual(['55%', '90%']);
+    expect(view.getByTestId('modal').props.enableDynamicSizing).toBe(false);
+  });
+
   it('uses the same available-width boundary as the centered iPhone shell', () => {
     mockDimensions = { ...mockDimensions, width: 650, height: 960 };
     const sheet = () => <Sheet visible onClose={jest.fn()} closeAccessibilityLabel="Close" testID="sheet">body</Sheet>;
