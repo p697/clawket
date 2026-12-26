@@ -50,7 +50,7 @@ test('resolves cold taps only against the saved room, never the current computer
   queue.notice({ room: 'second', key: 'openclaw:same', draft: 'check first' });
   queue.page(send, true, true);
   expect(send).not.toHaveBeenCalled();
-  const link = { room: 'second', id: 'labcdef0011223344', name: 'saved', pub: 'test', key: 'test', near: [], relay: 'example.org' };
+  const link = { room: 'second', id: 'labcdef0011223344', name: 'saved', pub: 'test', key: 'test', near: [], invited: 'example.org', relay: 'example.org' };
   queue.setLinks([{ ...link, id: 'l1234567812345678', room: 'first' }, link]);
   expect(send).toHaveBeenCalledTimes(1);
   expect(send).toHaveBeenCalledWith({ t: 'open', open: { do: 'conv', key: link.id + '/openclaw:same', draft: 'check first' } });
@@ -61,7 +61,7 @@ test('keeps an incoming attachment while a pairing is on top', async () => {
   const send = jest.fn();
   const pics = [{ name: 'receipt.pdf', mime: 'application/pdf', id: 'new', size: 123 }];
   const importer = jest.fn(async () => pics);
-  queue.setLinks([{ room: 'known', id: 'labcdef0011223344', name: 'local', pub: 'test', key: 'test', near: [], relay: 'example.org' }], importer);
+  queue.setLinks([{ room: 'known', id: 'labcdef0011223344', name: 'local', pub: 'test', key: 'test', near: [], invited: 'example.org', relay: 'example.org' }], importer);
   queue.page(send, true, true);
   queue.push({ do: 'pair', link: 'local-test' });
   const files = [{ uri: 'file:///kept.pdf', mimeType: 'application/pdf', name: 'receipt.pdf', size: 123 }];

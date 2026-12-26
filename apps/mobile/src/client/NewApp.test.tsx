@@ -1,10 +1,15 @@
 import React from 'react';
 import { act, render } from '@testing-library/react-native';
-import type { Down } from '@clawket/inbox';
+import type { Down, LinkRef } from '@clawket/inbox';
 import { NewApp } from './NewApp';
 import { PageStore } from './kept';
 
+let mockLinks: LinkRef[] | undefined;
+const mockOpenings = {
+  page: jest.fn(), detach: jest.fn(), setLinks: jest.fn(), done: jest.fn(), sent: jest.fn(),
+};
 const mockServices = {
+  openings: mockOpenings,
   activeRouteName: 'Roster', navigationReady: true, classic: {}, permissionsLoading: false,
   rootNavigationRef: { reset: jest.fn() }, openExternalUrl: jest.fn(),
   connections: { initialized: false, connections: [] as { id: string }[], roster: [] },
@@ -43,6 +48,7 @@ jest.mock('../app/ClassicApp', () => ({ PhoneNavigator: () => null }));
 jest.mock('../app/services-context', () => ({ useAppServices: () => mockServices }));
 jest.mock('../app/launch-loading', () => ({ LaunchLoading: () => null }));
 jest.mock('../config/public', () => ({ isClientDemoEnabled: () => mockDemo }));
+jest.mock('./media', () => ({ importShare: jest.fn() }));
 jest.mock('./source-host', () => ({ useSourceHost: () => mockSources }));
 jest.mock('../services/incoming-share', () => ({ IncomingShareStore: { remove: jest.fn() } }));
 jest.mock('./notices', () => ({ useNotices: () => ({ can: {}, receive: jest.fn(), reset: jest.fn() }) }));
@@ -51,7 +57,7 @@ jest.mock('./native-actions', () => ({ useNativeActions: () => mockNative }));
 jest.mock('./system-actions', () => ({ answer: jest.fn() }));
 jest.mock('./page-disk', () => ({ pageStore: () => mockStore() }));
 jest.mock('../link/use-upgrade', () => ({ useUpgrade: () => () => false }));
-jest.mock('../link/use-links', () => ({ useLinks: () => ({ links: [], receive: () => false }) }));
+jest.mock('../link/use-links', () => ({ useLinks: () => ({ links: mockLinks, receive: () => false }) }));
 jest.mock('./drafts', () => ({ Drafts: class { stop() {} async restore() {} } }));
 jest.mock('./environment', () => ({
   useEnvironment: () => ({ active: true, values: { online: false, language: 'zh-Hans' } }),
@@ -79,6 +85,7 @@ beforeEach(() => {
   mockServices.connections = { initialized: false, connections: [], roster: [] };
   mockSources.sources = [];
   mockDemo = false;
+  mockLinks = [];
   jest.clearAllMocks();
   jest.useFakeTimers();
 });
@@ -112,6 +119,31 @@ it('boots without waiting for a registry, then overlays native pages and handles
   expect(mockSources.reset).not.toHaveBeenCalled();
   view.unmount();
   expect(mockNative.reset).toHaveBeenCalled();
+});
+
+it('waits for the paired computers before choosing onboarding or delivering a shared file', () => {
+  mockLinks = undefined;
+  mockServices.connections.initialized = true;
+  const { view, load, hello, post, redraw } = mount();
+  load();
+  hello();
+  expect(mockMessages).toHaveLength(0);
+  expect(mockServices.rootNavigationRef.reset).not.toHaveBeenCalled();
+  expect(mockOpenings.setLinks).not.toHaveBeenCalled();
+  mockLinks = [{ id: 'l1234567812345678', room: 'example', name: 'Home', pub: 'test', key: 'phone', near: [], invited: 'example.org', relay: 'example.org' }];
+  redraw();
+  hello();
+  expect(mockMessages[0]).toMatchObject({ t: 'boot', links: mockLinks });
+  expect(mockServices.rootNavigationRef.reset).not.toHaveBeenCalled();
+  expect(mockOpenings.setLinks).toHaveBeenCalledWith(mockLinks, expect.any(Function));
+  post({ t: 'painted' });
+  expect(mockOpenings.page).toHaveBeenLastCalledWith(expect.any(Function), true, true);
+  post({ t: 'nav', view: 'home', depth: 0, modal: true });
+  expect(mockOpenings.page).toHaveBeenLastCalledWith(expect.any(Function), false, false);
+  post({ t: 'share/done', id: 'example' });
+  expect(mockOpenings.done).toHaveBeenCalledWith('example');
+  expect(mockOpenings.sent).not.toHaveBeenCalled();
+  view.unmount();
 });
 
 it('quarantines demo operations, exits to native setup and never includes samples alongside a real connection', () => {
