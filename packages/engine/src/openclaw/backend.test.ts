@@ -268,6 +268,16 @@ describe('what the user does', () => {
     await expect(claw.rename(KEY, 'The sea')).rejects.toMatchObject({ why: { say: 'error.nameTaken' } });
   });
 
+  it('refuses resets without sending an unsupported request to an older Gateway', async () => {
+    const { claw, gateway } = await startClaw(fake => {
+      fake.row(KEY);
+      fake.methods = fake.methods.filter(method => method !== 'sessions.reset');
+    });
+    expect(claw.seat.may).not.toContain('reset');
+    await expect(claw.reset(KEY)).rejects.toMatchObject({ why: { say: 'error.unsupported' } });
+    expect(gateway.of('sessions.reset')).toEqual([]);
+  });
+
   it('searches where the Gateway can, and says when it did not see everything', async () => {
     const hit = { sessionKey: KEY, messageId: 'one', role: 'user', timestamp: NOW, snippet: 'to the sea' };
     const { claw, gateway } = await startClaw((fake) => {

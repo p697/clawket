@@ -387,7 +387,9 @@ describe('the size of the index', () => {
     ['a speed choice', { speedPreference: { serviceTier: 'priority', provider: 'openai' } }, 'kept'],
     ['unconfirmed permissions', { permissionsUnconfirmed: true }, 'kept'],
   ])('with %s in its record, a conversation is dealt with accordingly', async (_name, more, outcome) => {
-    expect(await (await only(more)).kept()).toBe(outcome);
+    const { key, kept } = await only(more);
+    expect(service.unconfirmedSessions()).toEqual('permissionsUnconfirmed' in more ? [key] : []);
+    expect(await kept()).toBe(outcome);
   });
   it('keeps a conversation while a send is being prepared', async () => {
     const { key, kept } = await only();

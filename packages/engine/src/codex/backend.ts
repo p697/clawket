@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import type { ModelSelectionState, ProfileUsage, QueueReceipt, SessionDescriptor } from '@clawket/agent-protocol';
+import { CAPABILITY_MATRIX, type ModelSelectionState, type ProfileUsage, type QueueReceipt, type SessionDescriptor } from '@clawket/agent-protocol';
 import { CodexService, requestSession, resolveCodexExecutable, type CodexElicitation } from '@clawket/bridge-runtime/engine';
-import { Refused, type Choice, type Modes, type Picker, type Quota, type Seat, type Skill } from '@clawket/inbox';
+import { PERMISSION_MODE_ORDER, permissionModes, Refused, type Choice, type Modes, type Picker, type Quota, type Seat, type Skill } from '@clawket/inbox';
 import type { BackendEvent, Evidence, Holding, Last, Outbound, Row } from '../backend';
 import { refusal } from '../coding/refusals';
 import { CodingService, type At } from '../coding/service';
@@ -21,7 +21,7 @@ export class Codex extends CodingService<CodexService> {
   }
 
   override get seat(): Seat {
-    return { ...super.seat, modes: true };
+    return { ...super.seat, ...(CAPABILITY_MATRIX[this.agent].sessionPermissions && { modes: true as const }) };
   }
 
   async start(tell: (event: BackendEvent) => void): Promise<void> {
@@ -39,6 +39,7 @@ export class Codex extends CodingService<CodexService> {
       project: this.project, directory: join(this.options.folder, this.agent), device: true,
       command: this.options.command, env: this.options.env, maxRecords: 5000, heldProbe: 'beforeSend',
     });
+    for (const key of service.unconfirmedSessions()) this.unconfirmed.add(key);
     service.on('elicitation', this.elicitation);
     this.use(service);
     this.tell({ type: 'seat' });
@@ -70,6 +71,7 @@ export class Codex extends CodingService<CodexService> {
 
   protected override async sessions(): Promise<SessionDescriptor[]> {
     const rows = await super.sessions();
+    for (const key of this.service.unconfirmedSessions()) this.unconfirmed.add(key);
     const archived = await this.call<SessionDescriptor[]>('sessions.archived');
     return rows.concat(archived.map(item => ({ ...item, archived: true })));
   }
@@ -163,8 +165,7 @@ export class Codex extends CodingService<CodexService> {
 
   private async selection(sessionKey: string, method = 'models.list', params: Record<string, unknown> = {}): Promise<ModelSelectionState> {
     const result = await this.change<ModelSelectionState>(method, { sessionKey, ...params });
-    if (result.permissions?.requiresConfirmation) this.unconfirmed.add(sessionKey);
-    else if (result.permissions) this.unconfirmed.delete(sessionKey);
+    if (result.permissions?.requiresConfirmation) this.confirmation(sessionKey, true);
     return result;
   }
 
@@ -213,16 +214,35 @@ export class Codex extends CodingService<CodexService> {
     await this.picker(at, state);
   }
 
-  async permissions(session: string, mode?: string): Promise<Modes> {
-    const { permissions } = mode === undefined ? await this.selection(session) : await this.selection(session, 'models.permissions', { mode });
-    if (!permissions?.available) throw new Refused({ say: 'error.unsupported' });
-    return {
-      now: permissions.mode ?? undefined,
-      modes: (permissions.availableModes ?? []).map(id => ({
-        id, name: { say: id === 'full-access' ? 'ask.fullAccess' : id === 'read-only' ? 'ask.readOnly' : 'ask.workspace' },
-        ...(id === 'full-access' ? { full: true } : {}),
-      })),
-    };
+  private confirmation(sessionKey: string, required: boolean): void {
+    if (this.unconfirmed.has(sessionKey) === required) return;
+    if (required) this.unconfirmed.add(sessionKey);
+    else this.unconfirmed.delete(sessionKey);
+    this.tell({ type: 'confirmation', sessionKey, required });
+  }
+
+  async permissions(session: string, mode?: string, beforeWrite?: () => void): Promise<Modes> {
+    const unsupported = () => new Refused({ say: 'error.unsupported' });
+    if (!this.seat.modes || (mode !== undefined && !PERMISSION_MODE_ORDER.some(id => id === mode))) throw unsupported();
+    const current = (await this.selection(session)).permissions;
+    if (!current?.available || current.scope !== 'session') throw unsupported();
+    const offered = permissionModes({ ...current, requiresConfirmation: this.unconfirmed.has(session) });
+    if (mode === undefined) return offered;
+    if (!offered.modes.some(choice => choice.id === mode) || offered.unencrypted) throw unsupported();
+    beforeWrite?.();
+    this.confirmation(session, true);
+    // An interrupted or uncertain write must never unlock a held conversation.
+    const wrote = await this.selection(session, 'models.permissions', { mode });
+    const checked = await this.selection(session);
+    for (const { permissions } of [wrote, checked]) {
+      if (permissions?.scope !== 'session' || permissions.mode !== mode || permissions.requiresConfirmation !== false) {
+        throw new Refused({ say: 'error.uncertain' });
+      }
+    }
+    const actual = permissionModes(checked.permissions!);
+    if (!actual.modes.some(choice => choice.id === mode)) throw new Refused({ say: 'error.uncertain' });
+    this.confirmation(session, false);
+    return actual;
   }
 
   skills(at: At): Promise<Skill[]> { return this.installedSkills(at); }

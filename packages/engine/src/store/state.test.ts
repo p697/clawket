@@ -17,7 +17,7 @@ describe('what the engine remembers', () => {
     state.set({ read: { 'codex:a': 5 }, onboarded: true });
     expect(() => read(home)).toThrow('ENOENT');
     vi.advanceTimersByTime(200);
-    expect(read(home)).toMatchObject({ v: 1, min: 1, pins: ['codex:a'], read: { 'codex:a': 5 }, onboarded: true });
+    expect(read(home)).toMatchObject({ v: 2, min: 1, pins: ['codex:a'], read: { 'codex:a': 5 }, onboarded: true });
     expect(new State(home).now).toEqual(state.now);
   });
 
@@ -35,6 +35,16 @@ describe('what the engine remembers', () => {
     expect(read(home).hidden).toEqual(['pi']);
   });
 
+  it('keeps the old list when an engine starts for the first time with local removal', () => {
+    const home = temporaryHome();
+    writeFileSync(join(home, 'state.json'), JSON.stringify({ v: 1, min: 1, archived: ['a'], pins: ['b'], read: { a: 5 } }));
+    const state = new State(home);
+    expect(state.now).toMatchObject({ archived: ['a'], pins: ['b'], read: { a: 5 }, removed: {} });
+    state.set({ removed: { c: 7 } });
+    state.end();
+    expect(read(home)).toMatchObject({ v: 2, min: 1, archived: ['a'], pins: ['b'], read: { a: 5 }, removed: { c: 7 } });
+  });
+
   it('drops only what cannot be used, and keeps fields of a newer engine', () => {
     const home = temporaryHome();
     writeFileSync(join(home, 'state.json'), JSON.stringify({
@@ -43,7 +53,7 @@ describe('what the engine remembers', () => {
     }));
     const state = new State(home);
     expect(state.now).toEqual({
-      since: 0, onboarded: true, read: { a: 1 }, put: {}, pins: ['a'], archived: [], hidden: [],
+      since: 0, onboarded: true, read: { a: 1 }, put: {}, pins: ['a'], archived: [], removed: {}, hidden: [],
       failed: { a: { at: 1, line: { say: 'state.stopped' } } }, quota: { codex: { at: 1, now: [] } },
     });
     state.set({ pins: [] });

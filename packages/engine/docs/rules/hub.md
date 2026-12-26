@@ -14,6 +14,7 @@ Read this before changing how the engine lists, opens, sends or delivers. The co
 | `clients.ts`, `audience.ts` | Windows and devices, and what each is told |
 | `rounds.ts`, `ear.ts` | What happens by itself: passes, reading ahead, sleep; what Agents tell |
 | `settings.ts` | The commands about models, permissions, names and marks |
+| `library.ts`, `find.ts` | Local archive and removal, guarded reset, scoped search |
 | `shelf.ts`, `local-shelf.ts` | What the hub asks about files, and the files of this computer |
 | `uploads.ts`, `thumbs.ts` | What devices send, and small pictures |
 | `secret-paths.ts`, `mentions.ts`, `dimensions.ts` | Files that stay here, the ones a text names, how large a picture is |
@@ -72,3 +73,11 @@ Read the [account rules](../../../../docs/4.0/unified-architecture.md#13-claude-
 ## Assistant identity across upgrades
 
 A standing conversation and a default assistant are separate. For OpenClaw, the configured default id identifies one member and the configured main key identifies one conversation per member. For Hermes both names are `main`. Restore the public 3.x keys from the current Bridge session index before folding compressed histories. A replaced or deleted backing id can remain in native history and must never inherit access to a new standing conversation.
+
+
+## Permissions and conversations
+
+- Opening Codex permissions takes a writer. Require the current project grant, a free conversation and an available preset. Check the grant again immediately before writing. A timed-out preset read must never dispatch. Keep a restored guard or an unverified change blocking sends until the requested mode is confirmed by both the write and a fresh selection read. Publish the changed route immediately.
+- Archive and removal are local to this computer and sync to its devices. Neither invokes an Agent's delete or archive method. Keep standing conversations, schedules, children and Agent archives out of these actions. Do not strand a request, an active run or an unsettled message. An archived row returns when the user has to answer. A removed row returns after new activity. State v2 keeps the v1 fields and records the activity through which the row stays hidden.
+- Reset needs the backend hook, the seat and the row. The OpenClaw Gateway must advertise `sessions.reset`. Refuse uncertain or busy ownership and invalidate stale history on success.
+- Search only in scope, before and after a read. Use the same literal matching and visible text as the clients. Use at most 200 conversations at a time, cached pages and the Gateway index, with a three-second budget. No history is opened to satisfy a search. Return partial results when the index is absent or slow.

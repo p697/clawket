@@ -115,6 +115,7 @@ export type BackendEvent =
   | { type: 'settled'; askId: string }
   /** The list or a content is another now. */
   | { type: 'changed' }
+  | { type: 'confirmation'; sessionKey: string; required: boolean }
   | { type: 'seat' }
   /** Came with a reply: all that is known by now, each entry with its `asOf`. */
   | { type: 'quota'; quota: Quota[] };
@@ -198,7 +199,8 @@ export interface Backend {
   models?(at: { session?: string; folder?: string }, open: boolean): Promise<Picker>;
   /** Holds for the next message. */
   choose?(session: string, choice: Choice): Promise<void>;
-  permissions?(session: string, mode?: string): Promise<Modes>;
+  /** Recheck the sender's rights after reading the presets, immediately before dispatch. */
+  permissions?(session: string, mode?: string, beforeWrite?: () => void): Promise<Modes>;
   rename?(session: string, title: string): Promise<void>;
   /** Begins anew under the same name, and ends a run there. `page` goes on into what was before, where it can. */
   reset?(session: string): Promise<void>;
