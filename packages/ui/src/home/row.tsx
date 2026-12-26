@@ -22,12 +22,15 @@ export interface RowActions {
 }
 
 /** Where it belongs and what else is worth knowing. Names keep their own reading direction. */
-function Where({ item, computer, tab }: { item: Item; computer?: string; tab?: Tab }) {
+function Where({ item, agentName, computer, tab }: { item: Item; agentName: Text; computer?: string; tab?: Tab }) {
+  const place = item.place.kind === 'none' ? undefined : item.place.name;
+  // Old personal assistants often have the same name for the account, the place and the chat.
+  const title = item.main ? say(item.title) : undefined;
   const parts: (Text | undefined | false)[] = [
-    item.place.kind === 'none' ? { say: 'name.loose' } : item.place.name,
-    computer,
+    item.main && (!place || place === title) ? agentName : place ?? { say: 'name.loose' },
+    computer !== place && computer !== title && computer,
     item.via ? item.via.name : item.job && { say: 'name.job' },
-    item.pinned && tab !== 'all' && t('home.pinned'),
+    item.pinned && (item.main || tab !== 'all') && t('home.pinned'),
     item.queued !== undefined && item.queued > 0 && t('home.queued', { count: item.queued }),
   ];
   const words = parts.map((part) => (part ? say(part) : '')).filter(Boolean);
@@ -106,7 +109,7 @@ export function RowView({ row, current, actions }: { row: Row; current: boolean;
           </span>
           {line && <span className="l2" dir="auto">{line}</span>}
           <span className="l3">
-            <Where item={item} computer={isTold(row) ? row.host.name : undefined} tab={tab} />
+            <Where item={item} agentName={row.agentName} computer={isTold(row) ? row.host.name : undefined} tab={tab} />
             <Standing row={row} tab={tab} />
           </span>
         </span>

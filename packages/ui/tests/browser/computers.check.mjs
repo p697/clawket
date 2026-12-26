@@ -141,7 +141,7 @@ async function others() {
   page.close();
 
   page = await start({ scene: 'assistants' });
-  same([await chosen(page), await page.run(() => document.querySelector('.list h3').innerText)], ['all', 'Pinned']);
+  same([await chosen(page), await page.run(() => document.querySelector('.list h3').innerText)], ['all', 'Assistants']);
   same((await keysOf(page))[0], 'desk/openclaw:main', 'the assistant is on top');
   finish(page);
 }

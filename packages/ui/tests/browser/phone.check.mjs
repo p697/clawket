@@ -1,5 +1,6 @@
 // Product entry, not the page that starts with scripted sources. Only the native host is a stand-in.
 import assert from 'node:assert/strict';
+import { chosen, has, keysOf, tab } from './steps.mjs';
 import { openPage, runCheck, taken, waitFor } from './page.mjs';
 
 runCheck('phone', async () => {
@@ -32,6 +33,36 @@ runCheck('phone', async () => {
   });
   await page.settle();
   assert.deepEqual((await messages('start')).map((m) => m.on), [true]);
+  // Old phone accounts can say hello from disk without ever coming up.
+  await page.run(() => {
+    const seat = {
+      id: 'codex', name: 'Codex', state: 'offline', note: '', place: 'none', may: [], models: 'none',
+      takes: { images: false, files: false },
+    };
+    const host = {
+      name: '代码助手', version: '3.2.1', since: 0, onboarded: true, ready: true, agents: [seat], can: {}, devices: [],
+    };
+    const item = {
+      key: 'codex:search', agent: 'codex', title: '修复搜索', place: { kind: 'none' }, at: Date.now() - 86400000,
+      pinned: false, unread: false, state: 'idle', line: '', mine: false, may: [],
+    };
+    const me = { id: 'saved', owner: true, write: true };
+    window.account = (event) => window.tell({ t: 'source', source: 'saved', event });
+    window.account({ t: 'hello', host, me, items: [item], asOf: Date.now() });
+    window.account({ t: 'down', why: 'paused' });
+  });
+  await waitFor(async () => (await chosen(page)) === 'all', 'paused account opens its saved list');
+  assert.deepEqual(await keysOf(page), ['saved/codex:search']);
+  assert.equal((await messages('source')).some((m) => m.name === 'conv'), false);
+  await page.tap(tab('mine'));
+  assert.ok(await has(page, '.empty .pill'));
+  await page.tap('.empty .pill');
+  assert.deepEqual(await keysOf(page), ['saved/codex:search']);
+  await page.tap(tab('working'));
+  await page.run(() => window.account({ t: 'up', way: 'here' }));
+  await page.settle();
+  assert.equal(await chosen(page), 'working', 'a reconnect keeps a manual choice');
+  await page.tap(tab('all'));
   await page.tap('.home header button[aria-label="电脑和账号"]');
   await page.shoot('phone-settings');
   await page.tap('.menu button:first-of-type');
