@@ -86,19 +86,19 @@
   background: var(--fillOn);
 }
 /* A panel on the upper half has no hardware edge to attach to. */
-[data-tabletop][data-layout=narrow] .veil {
+.centerSheet[data-layout=narrow] .veil {
   align-items: center;
   padding-block: calc(var(--sat) + 12px) calc(var(--panel-bottom) - var(--keyboard) + 12px);
   padding-inline: calc(var(--panel-start) + 16px) calc(var(--panel-end) + 16px);
 }
-[data-tabletop][data-layout=narrow] .sheet {
+.centerSheet[data-layout=narrow] .sheet {
   max-width: 500px;
   max-height: 100%;
   border-radius: var(--r-xl);
   padding-bottom: 0;
   animation: sheet var(--norm) var(--out);
 }
-[data-tabletop][data-layout=narrow] .out .sheet { transform: none !important; }
+.centerSheet[data-layout=narrow] .out .sheet { transform: none !important; }
 [data-calm] .veil, [data-calm] .sheet, [data-calm] .menu, [data-calm] .toast { animation: fade .12s !important; }
 
 .menuVeil {
@@ -147,7 +147,7 @@
   font-size: var(--sub);
 }
 .menu button:disabled { color: var(--inkTertiary); }
-.menu button:focus, .menu button:active { background: var(--fill); outline: 0; }
+.menu button:focus-visible, .menu button:active { background: var(--fill); outline: 0; }
 @media (hover: hover) { .menu button:not(:disabled):hover { background: var(--fill); } }
 .menu svg {
   flex: none;
@@ -278,3 +278,20 @@
 }
 .wideBtn:active { transform: scale(.98); opacity: .88; }
 .wideBtn:disabled { opacity: .36; }
+
+[data-book] .veil.detail {
+  padding-inline: calc(var(--detail-start) + 16px) calc(var(--detail-end) + 16px);
+}
+.sheet h2 { min-width: 0; overflow-wrap: anywhere; }
+.centerSheet .sheet header::before { display: none; }
+.centerSheet .sheet header { padding-top: 8px; touch-action: auto; }
+
+
+[data-book] .veil:not(.detail) {
+  padding-inline: calc(var(--list-start) + 16px) calc(var(--list-end) + 16px);
+}
+.rail .sheetBody > .pill, .rail .peopleTop .pill, .rail .empty .pill { min-height: var(--hit); }
+.rail .sheetBody, .rail .modelRows {
+  padding-bottom: 12px;
+  mask-image: linear-gradient(to top, transparent, black 10px);
+}

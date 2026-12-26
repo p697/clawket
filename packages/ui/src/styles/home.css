@@ -92,7 +92,7 @@
   transition: opacity var(--norm), background var(--norm);
 }
 /* The name unfolds behind the picture of the chosen one. */
-.projects button > span:last-child {
+.projects button > span:nth-child(2) {
   display: grid;
   grid-template-columns: 0fr;
   visibility: hidden;
@@ -111,7 +111,7 @@
 }
 .projects button b::after { width: 13px; }
 .projects [aria-pressed=true] { background: var(--fill); }
-.projects [aria-pressed=true] > span:last-child {
+.projects [aria-pressed=true] > span:nth-child(2) {
   grid-template-columns: 1fr;
   visibility: visible;
 }
@@ -295,3 +295,50 @@ button.offline { color: var(--inkSecondary); }
 }
 .line svg { flex: none; color: var(--inkSecondary); }
 .offline:active, .line:active { opacity: .55; }
+
+.projectButton { display: none; }
+.rail .projectButton { display: grid; }
+.rail .home {
+  --big: min(1.12rem, 28px);
+  --body: min(.94rem, 26px);
+  --edge: 16px;
+}
+.rail .home .top { padding-block: calc(var(--sat) + 8px) 0; padding-inline-end: 6px; }
+.rail .home .cat { width: 26px; height: 26px; }
+.rail .heads { margin-inline: 9px 2px; }
+.rail .lefts { column-gap: 8px; }
+.rail .projects { padding-block: 4px 0; }
+.rail .projects button { max-width: 100%; min-height: var(--hit); padding-inline: 8px 12px; }
+.rail .projects button > span:nth-child(2) { min-width: 0; }
+.rail .projects button b { display: block; text-overflow: ellipsis; }
+.rail .tabs {
+  min-height: 52px;
+  padding-inline: 10px 6px;
+  margin-bottom: 3px;
+}
+.rail .tabs [role=tab] {
+  min-width: var(--hit);
+  justify-content: center;
+  padding-inline: 10px;
+  gap: 4px;
+  font-size: var(--sub);
+}
+.rail .tabs .thumb { background: var(--fillOn); }
+.rail .tabs [aria-selected=true] { color: var(--ink); font-weight: 600; }
+.rail .who { flex: none; justify-content: center; min-width: var(--hit); color: var(--inkSecondary); }
+.rail .who.set { max-width: 28%; }
+.rail .row { padding-block: 9px; gap: 11px; }
+.rail .l1 { gap: 6px; }
+.rail .l2 { font-size: min(.84rem, 23px); }
+.rail .rowBox { border-radius: 12px; }
+.rail[data-layout=wide] .row { padding-inline: 10px; border-radius: 12px; }
+.rail[data-layout=wide] .l2 { -webkit-line-clamp: 1; }
+
+.rail .row[aria-current] {
+  --on: color-mix(in srgb, var(--new) 10%, var(--canvasGrouped));
+  background: var(--on);
+}
+.rail .projects button > svg { flex: none; }
+.rail .home .top { max-height: 30%; overflow-y: auto; }
+.rail .tabs { max-height: 34%; overflow-y: auto; }
+.rail .tabs [role=tablist] { margin-block: auto; }

@@ -85,3 +85,42 @@
   justify-content: center;
   padding-bottom: 120px;
 }
+
+/* Continuous surfaces through the system rail. Only content stops at the safe edges. */
+.rail[data-layout=wide] .left {
+  width: var(--list-width, clamp(328px, 19.5rem, 40%));
+  background: var(--canvasGrouped);
+}
+.rail[data-layout=wide] .right {
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.rail[data-layout=wide]:not([data-book]) .right { border-inline-start: 1px solid var(--hair); }
+.rail[data-layout=wide] #app { background: var(--canvas); }
+.rail[data-layout=wide] #app::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 50%;
+  background: var(--canvasGrouped);
+  pointer-events: none;
+}
+.rail[data-layout=narrow] #app:has(.behind) { background: var(--canvas); }
+
+.singlePage #app { padding-inline: var(--panel-start) var(--panel-end); }
+.rail[data-layout=narrow] .home { max-width: 600px; margin-inline: auto; }
+.rail[data-layout=narrow] .conv { container: conversation / inline-size; }
+.rail[data-layout=narrow] .conv > .top, .rail[data-layout=narrow] .inner,
+.rail[data-layout=narrow] .composer, .rail[data-layout=narrow] .newBody {
+  width: 100%;
+  max-width: 600px;
+  margin-inline: auto;
+}
+@container conversation (max-width: 420px) {
+  .conv .top .face:not(:has(.arc)) { display: none; }
+  .conv .top .ttl { margin-inline-start: 2px; }
+}
+.rail .right > .empty { padding-block: var(--sat) var(--sab); gap: 10px; }
+.rail .right > .empty svg { opacity: .52; }

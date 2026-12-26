@@ -206,7 +206,7 @@ export function ProPaywallOverlay({ visible, connectedBackends, onClose, onConti
       allowSwipeDismissal={!interactionLocked}
       onRequestClose={handleClose}
     >
-      <PresentationSafeAreaProvider style={{ backgroundColor: buildPaywallTheme(theme).colors.canvas }}>
+      <PresentationSafeAreaProvider singleRegion style={{ backgroundColor: buildPaywallTheme(theme).colors.canvas }}>
         <PaywallModalFrame>
           <PaywallScreen
             blockedFeature={blockedFeature}

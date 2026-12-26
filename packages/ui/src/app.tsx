@@ -7,8 +7,10 @@ import { Home } from './home/home';
 import { t } from './i18n/t';
 import { useEdgeBack } from './edge-back';
 import { closeTop, useLayer, useLayers } from './layers';
-import { useWide } from './layout';
+import { useCompactList, useWide } from './layout';
+import { Icon } from './parts/icons';
 import { afterPaint, Pictures } from './parts/pictures';
+import { DetailPane } from './parts/sheet';
 import { Toast } from './parts/toast';
 import { useItems, useShared, useStore } from './store/hooks';
 import type { Row } from './store/merge';
@@ -34,6 +36,7 @@ export function App({ host }: { host: UiHost }) {
   const openKey = useShared((state) => state.openKey);
   const opened = useShared((state) => state.opened);
   const wide = useWide();
+  const compact = useCompactList();
   const [leaving, setLeaving] = useState<Row>();
   const [tapped, setTapped] = useState<Row>();
   const [pictures, setPictures] = useState(false);
@@ -124,15 +127,18 @@ export function App({ host }: { host: UiHost }) {
         </div>
         {(wide || shown || make.from) && (
           <div className={!wide && !isOver ? 'pane right leaving' : 'pane right'}>
-            {make.from ? (
-              <Create host={host} from={make.from} close={make.close} open={created} />
-            ) : shown ? (
-              <Conversation host={host} key={shown.key} row={shown} back={wide ? undefined : back} />
-            ) : (
-              <div className="empty">
-                <p>{t(openKey === undefined ? 'home.pickOne' : 'home.reading')}</p>
-              </div>
-            )}
+            <DetailPane value>
+              {make.from ? (
+                <Create host={host} from={make.from} close={make.close} open={created} />
+              ) : shown ? (
+                <Conversation host={host} key={shown.key} row={shown} back={wide ? undefined : back} />
+              ) : (
+                <div className="empty">
+                  {compact && openKey === undefined && <Icon name="chat" size={42} />}
+                  <p>{t(openKey === undefined ? 'home.pickOne' : 'home.reading')}</p>
+                </div>
+              )}
+            </DetailPane>
           </div>
         )}
         <Toast />

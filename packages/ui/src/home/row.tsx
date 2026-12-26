@@ -1,6 +1,7 @@
 import type { Item, Text } from '@clawket/inbox';
 import { Fragment, useRef } from 'react';
 import { say, t, times } from '../i18n/t';
+import { useCompactList } from '../layout';
 import { Eyes } from '../parts/eyes';
 import { Face } from '../parts/face';
 import { Icon } from '../parts/icons';
@@ -64,6 +65,7 @@ function swipeOf({ asOf, item, me }: Row): 'put' | 'read' | undefined {
 }
 
 export function RowView({ row, current, actions }: { row: Row; current: boolean; actions: RowActions }) {
+  const compact = useCompactList();
   const { item, key } = row;
   const { held, isTold, mark, menu, open, tab } = actions;
   const what = swipeOf(row);
@@ -98,7 +100,7 @@ export function RowView({ row, current, actions }: { row: Row; current: boolean;
         style={isPulled ? { transform: `translateX(calc(var(--dir) * ${pulled}px))` } : undefined}
         {...handlers}
       >
-        <Face row={row} />
+        <Face row={row} size={compact ? 36 : undefined} />
         <span className="rowText">
           <span className="l1">
             <b dir="auto">{say(item.title)}</b>

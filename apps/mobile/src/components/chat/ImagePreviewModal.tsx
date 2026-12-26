@@ -2,7 +2,7 @@ import { ImageZoom, type ImageZoomRef } from '@likashefqet/react-native-image-zo
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, I18nManager, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import type { Metrics } from 'react-native-safe-area-context';
+import { dividedSpace } from '@clawket/inbox';
 import { Gesture, GestureDetector, gestureHandlerRootHOC } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -23,7 +23,7 @@ import { saveImageUriToPhotoLibrary } from '../../services/photo-library';
 import { useAppTheme } from '../../theme';
 import { BorderWidth, ControlSize, FontSize, FontWeight, IconSize, LineHeight, PresentationColor, Radius, Space } from '../../theme/tokens';
 import { FloatingButton, SettingsGroup, SettingsRow, Sheet } from '../ui';
-import { PresentationSafeAreaProvider } from '../ui/PresentationSafeAreaProvider';
+import { type PresentationMetrics, PresentationSafeAreaProvider } from '../ui/PresentationSafeAreaProvider';
 
 type Props = {
   visible: boolean;
@@ -103,14 +103,18 @@ export function ImagePreviewModal({
   onClose,
   onIndexChange,
 }: Props): React.JSX.Element {
-  const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [metrics, setMetrics] = useState<PresentationMetrics | null>(null);
   const screenWidth = metrics?.frame.width ?? 0;
   const screenHeight = metrics?.frame.height ?? 0;
   const insetsTop = metrics?.insets.top ?? 0;
   const insetsBottom = metrics?.insets.bottom ?? 0;
+  // The photo and its gestures still occupy the whole presentation. Keep the
+  // controls together on one page without changing the zoom geometry.
+  const panel = metrics && dividedSpace(screenWidth, screenHeight, metrics.insets, metrics.division, I18nManager.isRTL)?.panel;
+  const controls = panel ?? metrics?.insets;
   const horizontalEdges = {
-    start: (I18nManager.isRTL ? metrics?.insets.right : metrics?.insets.left) ?? 0,
-    end: (I18nManager.isRTL ? metrics?.insets.left : metrics?.insets.right) ?? 0,
+    start: (I18nManager.isRTL ? controls?.right : controls?.left) ?? 0,
+    end: (I18nManager.isRTL ? controls?.left : controls?.right) ?? 0,
   };
   const hasMetrics = metrics !== null;
   const { t } = useTranslation('chat');
@@ -513,7 +517,7 @@ export function ImagePreviewModal({
   return (
     <>
       <Modal testID="image-preview-modal" visible={visible} animationType="none" transparent onRequestClose={animateClose}>
-        <PresentationSafeAreaProvider onMetrics={setMetrics} style={{ backgroundColor: PresentationColor.cameraBackground }}>
+        <PresentationSafeAreaProvider singleRegion onMetrics={setMetrics} style={{ backgroundColor: PresentationColor.cameraBackground }}>
         {hasMetrics ? <ModalGestureRoot>
           <Animated.View style={[styles.previewOverlay, overlayAnimatedStyle]}>
           <View pointerEvents="none" style={[styles.statusBarScrim, { height: insetsTop }]} />

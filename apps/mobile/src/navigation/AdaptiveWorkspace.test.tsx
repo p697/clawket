@@ -157,7 +157,7 @@ it.each([false, true])('aligns the roster and chat with the active division only
   expect(Object.assign({}, ...view.getByTestId('workspace-sidebar').props.style))
     .toMatchObject({ width: rtl ? 371.5 : 455.5, marginEnd: 40 });
   fireEvent.press(view.getByTestId('toggle'));
-  expect(detail()).toBe(867);
+  expect(detail()).toBe(455.5);
   fireEvent.press(view.getByTestId('toggle'));
   expect(detail()).toBe(rtl ? 455.5 : 371.5);
   change([fold], 800);
@@ -176,4 +176,14 @@ it('keeps native routes over the web view inside the rail without a second list 
   expect(view.getByTestId('pane-width').props.children).toBe(867);
   expect(view.getByTestId('toggle').props.onPress).toBeUndefined();
   expect(Object.assign({}, ...view.getByTestId('workspace').props.style)).toMatchObject({ paddingStart: 84, paddingEnd: 0 });
+  fireEvent.press(view.getByTestId('type'));
+  fireEvent(view.getByTestId('regions'), 'regionsChange', {
+    nativeEvent: { width: 951, height: 834, regions: [{ x: 455.5, y: 0, width: 40, height: 834 }] },
+  });
+  expect(view.getByTestId('pane-width').props.children).toBe(455.5);
+  expect(Object.assign({}, ...view.getByTestId('workspace').props.style)).toMatchObject({ paddingStart: 495.5, paddingEnd: 0 });
+  mockWidth = 466;
+  view.rerender(<AdaptiveWorkspace routeName="Thread" roster={null}>{() => <Conversation />}</AdaptiveWorkspace>);
+  expect(view.getByTestId('pane-width').props.children).toBe(382);
+  expect(view.getByTestId('draft').props.children).toBe('中文草稿');
 });

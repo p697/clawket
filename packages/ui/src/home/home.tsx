@@ -2,6 +2,7 @@ import type { AgentId, UiHost } from '@clawket/inbox';
 import { type KeyboardEvent, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { moment, say, t, times } from '../i18n/t';
 import { closeTop, useLayers } from '../layers';
+import { useCompactList } from '../layout';
 import { direction, isCalm } from '../look';
 import { Cat } from '../parts/cat';
 import { Icon } from '../parts/icons';
@@ -17,7 +18,7 @@ import { agentsOf, byDay, groupsOf, matches, onlyAssistants, sharedNames, type T
 import { List } from './list-view';
 import { OfflineLine } from './offline-line';
 import { useOlder } from './older';
-import { ProjectStrip } from './project-strip';
+import { ProjectButton, ProjectStrip } from './project-strip';
 import { projectsOf } from './projects';
 import { QuotaLine } from './quota-line';
 import { QuotaSheet } from './quota-sheet';
@@ -94,6 +95,7 @@ export function Home({ host, current, open, create, devices }: {
   const fits = ({ item: { agent: own, place } }: Row) =>
     (!project || (place.kind !== 'none' && project.places.has(place.id))) && (!agent || own === agent);
   const inScope = rows.filter(fits);
+  const compact = useCompactList();
   const isFiltered = project !== undefined || agent !== undefined;
   const pick = (next: Tab) => {
     setPicked(next);
@@ -183,18 +185,19 @@ export function Home({ host, current, open, create, devices }: {
       <header className="top">
         <Cat looks={counts.working > 0} asleep={isDown} glad={glad} />
         <div className="heads">
-          <Title mine={counts.mine} away={isDown ? whyNone(sources, online) : undefined} />
+          <Title mine={compact && isFiltered ? mine : counts.mine} away={isDown ? whyNone(sources, online) : undefined} />
           <QuotaLine accounts={accounts} open={() => setShowsQuotas(true)} />
         </div>
+        {projects.length > 1 && <ProjectButton projects={projects} chosen={project?.id} choose={setProjectId} />}
         {sources.some(({ host: computer, me }) => me?.write && computer?.can.create) && (
           <button data-create className="ib" aria-label={t('home.newChat')} title={t('home.newChat')} disabled={!create} onClick={() => create?.(agent, project?.places)}><Icon name="plus" size={22} /></button>
         )}
         <DevicesButton host={host} devices={devices} />
       </header>
-      {projects.length > 1 && <ProjectStrip projects={projects} chosen={project?.id} choose={setProjectId} />}
+      {projects.length > 1 && (!compact || project) && <ProjectStrip compact={compact} projects={projects} chosen={project?.id} choose={setProjectId} />}
       {typed === undefined ? (
         <Filters
-          tab={tab} counts={{ mine, working }} choose={pick}
+          tab={tab} counts={{ mine: compact ? 0 : mine, working }} choose={pick}
           agents={agents} seats={seats} agent={agent} chooseAgent={setAgentId} accounts={accounts} search={search}
         />
       ) : (

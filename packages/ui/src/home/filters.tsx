@@ -1,6 +1,7 @@
 import { type AgentId, agentFace, low, type Quota } from '@clawket/inbox';
 import { type KeyboardEvent, useState } from 'react';
 import { say, t } from '../i18n/t';
+import { useCompactList } from '../layout';
 import { direction } from '../look';
 import { type AgentLook, Faces } from '../parts/agent-picture';
 import { Icon } from '../parts/icons';
@@ -21,6 +22,7 @@ function AgentFilter({ agents, chosen, least, choose }: {
   choose: (agent?: AgentId) => void;
 }) {
   const [at, setAt] = useState<Spot>();
+  const compact = useCompactList();
   const only = agents.find(({ agent }) => agent === chosen);
   const mood = ['who', only && 'set', only && only.name.length > LONG && 'long'].filter(Boolean).join(' ');
   const entryOf = (look: AgentLook) => {
@@ -43,7 +45,7 @@ function AgentFilter({ agents, chosen, least, choose }: {
           setAt({ x: direction() < 0 ? left : right, y: bottom + 4, end: true });
         }}
       >
-        <Faces agents={only ? [only] : agents} />
+        {compact && !only ? <Icon name="filter" /> : <Faces agents={only ? [only] : agents} />}
         {only && <b>{only.name}</b>}
       </button>
       {at && (

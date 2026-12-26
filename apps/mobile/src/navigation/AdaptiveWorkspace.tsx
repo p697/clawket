@@ -23,22 +23,26 @@ export function AdaptiveWorkspace({ routeName, selectionKey, roster, children }:
   const insets = useSafeAreaInsets();
   const usableWidth = Math.max(0, width - insets.left - insets.right);
   const enabled = getRuntimePlatform() === 'ios';
-  const horizontalInsets = enabled ? {
-    paddingStart: I18nManager.isRTL ? insets.right : insets.left,
-    paddingEnd: I18nManager.isRTL ? insets.left : insets.right,
-  } : { paddingLeft: insets.left, paddingRight: insets.right };
+  const [division, setDivision] = useState<Division>();
+  const split = enabled && division ? dividedSpace(width, height, insets, division, I18nManager.isRTL) : undefined;
   const { t } = useTranslation('common');
   const [collapsed, setCollapsed] = useState(false);
-  const [drawer, setDrawer] = useState(false);
   const layout = resolveWorkspaceLayout({ width: usableWidth, fontScale, enabled });
   const eligible = roster != null && !['Onboarding', 'OpenClawDirect', 'Paywall'].includes(routeName);
   const wideRoster = layout.wide && eligible && (routeName === 'Roster' || !collapsed);
+  // Keep an unsplit navigator on a single page of the book. The transparent
+  // roster placeholder above the client must leave the whole client visible.
+  const single = !wideRoster && split?.columns ? split.panel : insets;
+  const horizontalInsets = enabled ? {
+    paddingStart: I18nManager.isRTL ? single.right : single.left,
+    paddingEnd: I18nManager.isRTL ? single.left : single.right,
+  } : { paddingLeft: insets.left, paddingRight: insets.right };
+  const [drawer, setDrawer] = useState(false);
   const overlay = layout.canShowRoster && eligible && !layout.wide && drawer && routeName !== 'Roster';
   useEffect(() => { setDrawer(false); }, [routeName, selectionKey, layout.wide, layout.canShowRoster]);
-  const [division, setDivision] = useState<Division>();
-  const columns = wideRoster && division ? dividedSpace(width, height, insets, division, I18nManager.isRTL)?.columns : undefined;
+  const columns = wideRoster ? split?.columns : undefined;
   const sidebarWidth = columns?.leading ?? layout.sidebarWidth;
-  const paneWidth = columns?.trailing ?? Math.max(0, usableWidth - (wideRoster ? sidebarWidth : 0));
+  const paneWidth = columns?.trailing ?? Math.max(0, width - single.left - single.right - (wideRoster ? sidebarWidth : 0));
   const canToggle = layout.canShowRoster && eligible;
   const context = useMemo(() => ({
     constrainContent: layout.canShowRoster,
@@ -51,8 +55,8 @@ export function AdaptiveWorkspace({ routeName, selectionKey, roster, children }:
   }), [enabled, paneWidth, layout.wide, layout.canShowRoster, canToggle]);
   return (
     <WorkspaceContext.Provider value={context}>
-      <View testID="workspace" style={[styles.workspace, roster != null && { backgroundColor: theme.colors.canvas }, horizontalInsets]}>
-        {enabled && roster != null && <ReservedRegions onRegionsChange={event => setDivision(divisionOf(event.nativeEvent))} />}
+      <View testID="workspace" style={[styles.workspace, (roster != null || routeName !== 'Roster') && { backgroundColor: theme.colors.canvas }, horizontalInsets]}>
+        {enabled && <ReservedRegions onRegionsChange={event => setDivision(divisionOf(event.nativeEvent))} />}
         <View testID="workspace-sidebar" style={[
           styles.sidebar,
           { width: sidebarWidth, marginEnd: columns?.gap ?? 0, display: wideRoster ? 'flex' : 'none' },
@@ -66,7 +70,7 @@ export function AdaptiveWorkspace({ routeName, selectionKey, roster, children }:
         {overlay ? <View testID="workspace-roster-overlay" style={[StyleSheet.absoluteFill, horizontalInsets]} accessibilityViewIsModal>
           <Pressable testID="workspace-dismiss-roster" accessibilityRole="button" accessibilityLabel={t('Close')}
             onPress={() => setDrawer(false)} style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.scrim }]} />
-          <View testID="workspace-roster-drawer" style={[styles.drawer, { width: Math.min(layout.sidebarWidth, usableWidth - Space.xl * 2), backgroundColor: theme.colors.canvas }]}>
+          <View testID="workspace-roster-drawer" style={[styles.drawer, { width: Math.min(layout.sidebarWidth, paneWidth - Space.xl * 2), backgroundColor: theme.colors.canvas }]}>
             {roster}
           </View>
         </View> : null}

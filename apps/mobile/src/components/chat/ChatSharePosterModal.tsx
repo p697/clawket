@@ -355,7 +355,7 @@ export function ChatSharePosterModal({
 
   return (
     <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-      <PresentationSafeAreaProvider style={{ backgroundColor: PresentationColor.mediaOverlayStrong }}>
+      <PresentationSafeAreaProvider singleRegion style={{ backgroundColor: PresentationColor.mediaOverlayStrong }}>
         <PosterPresentation posterRef={posterRef} posterContent={posterContent} onClose={onClose} onCaptureReadyChange={onCaptureReadyChange}>
           {modelLabel ? (
             <View style={s.toggleRow}>
