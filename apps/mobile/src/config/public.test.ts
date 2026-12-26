@@ -1,5 +1,6 @@
 import {
   buildSupportEmailUrl,
+  isClientDemoEnabled,
   resolvePublicAnalyticsConfig,
   resolvePublicAppLinks,
   resolvePublicPaywallSocialProof,
@@ -121,4 +122,14 @@ describe('buildSupportEmailUrl', () => {
     expect(buildSupportEmailUrl('support@example.com')).toBe('mailto:support@example.com');
     expect(buildSupportEmailUrl(null)).toBeNull();
   });
+});
+
+it('keeps samples out of store ids and requires both explicit demo switches in QA', () => {
+  const env = { EXPO_PUBLIC_CLIENT: '1', EXPO_PUBLIC_CLIENT_DEMO: '1' };
+  expect(isClientDemoEnabled(true, null, env)).toBe(true);
+  expect(isClientDemoEnabled(false, 'com.p697.clawket.qa', env)).toBe(true);
+  expect(isClientDemoEnabled(false, 'com.p697.clawket', env)).toBe(false);
+  expect(isClientDemoEnabled(false, 'com.p697.clawket.qa.extra', env)).toBe(false);
+  expect(isClientDemoEnabled(true, null, { EXPO_PUBLIC_CLIENT: '1' })).toBe(false);
+  expect(isClientDemoEnabled(true, null, { EXPO_PUBLIC_CLIENT_DEMO: '1' })).toBe(false);
 });

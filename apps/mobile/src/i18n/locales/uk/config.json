@@ -1,4 +1,6 @@
 {
+  "Switch to the new interface": "Перейти на новий інтерфейс",
+  "The new interface could not start. Using the previous version for now.": "Не вдалося запустити новий інтерфейс. Наразі використовується попередній.",
   "Try a demo": "Спробувати демо",
   "Demo · No file access": "Демо · Без доступу до файлів",
   "Try sending this sample task. No agent will start.": "Спробуйте надіслати пробне завдання. Агент не запуститься.",
