@@ -78,7 +78,9 @@ export function Home({ host, current, open, create, devices }: {
 
   // What is there, and what is only remembered.
   const isUp = sources.some(isLive);
-  const isDown = useLate(sources.length > 0 && !isUp);
+  // The phone already knows that a saved account is paused. Reserve the grace period for a lost connection.
+  const saved = sources.length > 0 && sources.every((view) => isOld(view) && !view.wasLive);
+  const isDown = useLate(!saved && sources.length > 0 && !isUp) || saved;
   const away = awayOf(sources);
   const isMissing = useLate(isUp && away.length > 0);
   const lost = away.filter(isOld);

@@ -151,7 +151,8 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
     cleanup.current();
   }, [bridge]);
   useEffect(() => {
-    const timer = setTimeout(() => setSplash(false), painted ? (android ? 240 : 0) : 1500);
+    if (painted) return;
+    const timer = setTimeout(() => setSplash(false), 1500);
     return () => clearTimeout(timer);
   }, [painted]);
   useEffect(() => {
@@ -314,7 +315,7 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
         preview(undefined);
         if (poster?.ask) bridge.send({ t: 'answer', ask: poster.ask, ok: true, r: { done: true } });
       }} />}
-      {splash ? <View style={StyleSheet.absoluteFill} pointerEvents="none"><LaunchLoading /></View> : null}
+      {splash && !painted ? <View style={StyleSheet.absoluteFill} pointerEvents="none"><LaunchLoading /></View> : null}
     </View>
   );
 }

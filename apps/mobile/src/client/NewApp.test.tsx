@@ -46,7 +46,7 @@ jest.mock('react-native-webview', () => {
 });
 jest.mock('../app/ClassicApp', () => ({ PhoneNavigator: () => null }));
 jest.mock('../app/services-context', () => ({ useAppServices: () => mockServices }));
-jest.mock('../app/launch-loading', () => ({ LaunchLoading: () => null }));
+jest.mock('../app/launch-loading', () => ({ LaunchLoading: () => require('react').createElement('View', { testID: 'opening' }) }));
 jest.mock('../config/public', () => ({ isClientDemoEnabled: () => mockDemo }));
 jest.mock('./media', () => ({ importShare: jest.fn() }));
 jest.mock('./source-host', () => ({ useSourceHost: () => mockSources }));
@@ -102,7 +102,9 @@ it('boots without waiting for a registry, then overlays native pages and handles
   load();
   hello();
   expect(mockMessages[0]).toMatchObject({ t: 'boot', prefs: {}, sources: [] });
+  expect(view.getByTestId('opening')).toBeTruthy();
   post({ t: 'painted', what: 'start' });
+  expect(view.queryByTestId('opening')).toBeNull();
   mockServices.connections = { initialized: true, connections: [{ id: 'one' }], roster: [] };
   mockSources.sources = [{ id: 'c1', kind: 'connection' }];
   redraw();

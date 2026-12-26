@@ -111,6 +111,7 @@ export function phoneHost(page: PhoneWindow, ui: string, kind: 'phone' | 'deskto
         if (state || message.kind !== kind || !Array.isArray(message.sources) || !Array.isArray(message.links)
             || !message.look || !message.insets || !message.can || !message.access || !message.prefs
             || typeof message.language !== 'string') return;
+        clearTimeout(early);
         clearInterval(timer);
         run = message.run;
         state = message;
@@ -133,6 +134,8 @@ export function phoneHost(page: PhoneWindow, ui: string, kind: 'phone' | 'deskto
     page.__clawket = (json) => { if (typeof json === 'string' && mayCross(json)) receive(json); };
     page.__clawketPart = join(receive);
     const hello = () => send({ t: 'hello', ui });
+    // Storage often finishes just after the first hello. Retry once early, then keep the usual pace.
+    const early = setTimeout(hello, 65);
     const timer = setInterval(hello, 300);
     hello();
   });

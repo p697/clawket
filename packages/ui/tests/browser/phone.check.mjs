@@ -53,6 +53,8 @@ runCheck('phone', async () => {
   });
   await waitFor(async () => (await chosen(page)) === 'all', 'paused account opens its saved list');
   assert.deepEqual(await keysOf(page), ['saved/codex:search']);
+  assert.equal(await page.run(() => document.querySelector('h1').textContent), '已暂停', 'the first saved frame tells why');
+  assert.ok(await has(page, '.list .offline'));
   assert.equal((await messages('source')).some((m) => m.name === 'conv'), false);
   await page.tap(tab('mine'));
   assert.ok(await has(page, '.empty .pill'));
