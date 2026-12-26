@@ -145,3 +145,4 @@
 .rail .modelRows h3 { margin-block: 8px 2px; }
 .rail .models .choiceRow { padding-block: 6px; }
 .shortEditor .composer { max-height: 60%; padding-block: 4px 8px; }
+.rail .begin textarea::placeholder { text-wrap: balance; }

@@ -109,6 +109,11 @@ async function reading() {
   await page.resize(466, 678);
   await page.tell({ t: 'live', key, live: { runId: 'run', text: '新回复', steps: 2, startedAt: Date.now(), said: [] } });
   assert.ok(Math.abs(await offset() - before) <= 1, 'reading position during a live reply on the cover');
+  await page.set({ insets: { keyboard: 312, bottom: 0 } });
+  const jump = await boxOf(page, '.latest .ib');
+  assert.ok(jump.top >= (await boxOf(page, '.scroll')).bottom);
+  assert.ok(jump.right <= (await boxOf(page, '.writing')).left);
+  await page.set({ insets: { keyboard: 0, bottom: 34 } });
   await page.resize(951, 669);
   assert.ok(Math.abs(await offset() - before) <= 1, 'reading position after reopening');
   finish(page);
