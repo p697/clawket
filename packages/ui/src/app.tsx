@@ -91,7 +91,12 @@ export function App({ host }: { host: UiHost }) {
   const modal = depth < layers.length;
   useEffect(() => host.send({ t: 'nav', view, depth, modal, ...(view === 'conv' && { key: openKey }) }), [host, view, depth, modal, openKey]);
 
-  const showsDevices = host.can.pages?.includes('connections') === true;
+  const [can, setCan] = useState(host.can);
+  useEffect(() => host.on((m) => { if (m.t === 'can') setCan(m.can); }), [host]);
+  const showsDevices = can.pages?.includes('connections') === true;
+  useEffect(() => afterPaint(() => {
+    host.send({ t: 'painted', what: host.last ? 'kept' : host.sources.length ? 'live' : 'start' });
+  }), [host]);
   const written = ready || rows.length > 0;
   useEffect(() => (written ? afterPaint(() => setPictures(true)) : undefined), [written]);
 

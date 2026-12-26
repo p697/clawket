@@ -9,6 +9,7 @@ import type { Spot } from '../parts/menu';
 import { useCounts, useItems, useSeats, useShared, useSources, useStore } from '../store/hooks';
 import type { Row } from '../store/merge';
 import { awayOf, heardOf, isLive, isOld, waitedAt, whyNone } from './away';
+import { DevicesButton } from './devices-button';
 import { Empty } from './empty';
 import { Filters } from './filters';
 import { useFind, useSearches } from './find';
@@ -188,7 +189,7 @@ export function Home({ host, current, open, create, devices }: {
         {sources.some(({ host: computer, me }) => me?.write && computer?.can.create) && (
           <button className="ib" aria-label={t('home.newChat')} title={t('home.newChat')} disabled={!create} onClick={create}><Icon name="plus" size={22} /></button>
         )}
-        <button className="ib" aria-label={t('devices.title')} title={t('devices.title')} disabled={!devices} onClick={devices}><Icon name="devices" size={22} /></button>
+        <DevicesButton host={host} devices={devices} />
       </header>
       {projects.length > 1 && <ProjectStrip projects={projects} chosen={project?.id} choose={setProjectId} />}
       {typed === undefined ? (

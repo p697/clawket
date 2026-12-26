@@ -1,4 +1,5 @@
-import { closestLanguage, type FromHost, type HostCan, type HostState, type Look, type UiHost } from '@clawket/inbox';
+import { closestLanguage, type Answers, type AskHost, type Cancel, type FromHost, type ToHost, type HostCan, type HostState, type Look, type UiHost } from '@clawket/inbox';
+import { destinationOf } from '@clawket/inbox/markdown';
 import { NoAnswer } from './no-answer';
 
 const CAN: HostCan = {
@@ -39,11 +40,24 @@ export function webHost(): UiHost {
   addEventListener('online', net);
   addEventListener('offline', net);
   return Object.assign(state, {
-    send() {},
+    send(message: ToHost) {
+      if (message.t !== 'open') return;
+      const target = destinationOf(message.url);
+      if (target && target.kind !== 'file') window.open(target.url, '_blank', 'noopener,noreferrer');
+    },
     on(listener: (message: FromHost) => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    ask: () => Promise.reject(new NoAnswer('unsupported')),
+    async ask<K extends AskHost['t']>(request: Extract<AskHost, { t: K }>, cancel?: Cancel): Promise<Answers[K]> {
+      if (cancel?.aborted) throw new NoAnswer('cancelled');
+      const message: AskHost = request;
+      if (message.t === 'copy' && navigator.clipboard?.writeText) {
+        try { await navigator.clipboard.writeText(message.text); }
+        catch { throw new NoAnswer('denied'); }
+        return true as Answers[K];
+      }
+      throw new NoAnswer('unsupported');
+    },
   });
 }
