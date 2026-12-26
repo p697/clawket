@@ -1,3 +1,4 @@
+import { isLinkSlot } from '../link/slot-id';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -225,7 +226,7 @@ export function AppServices({
     if (entitlementLoading || entitlement.isPro || isGraceActive(entitlement)) return;
     if (!activeConnection || canUseConnection(activeConnection, entitlement)) return;
     const freeConnectionId = entitlement.freeConnectionId;
-    if (!freeConnectionId || freeConnectionId === activeConnection.id) return;
+    if (!freeConnectionId || isLinkSlot(freeConnectionId) || freeConnectionId === activeConnection.id) return;
     void getConnectionRuntime().activate(freeConnectionId).catch(() => undefined);
   }, [activeConnection, entitlement, entitlementLoading]);
 

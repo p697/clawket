@@ -50,3 +50,5 @@ Optional `profileManagement` is Codex-only and runtime-negotiated by profile ver
 Optional `ChatMessage.turnId` groups native execution items independently of local run IDs. Active history and run/text/tool updates may carry `turnId` plus the original `inputMessageId`, with `inputMessageKey` only when a durable receipt proves that original client key. Same-run `run_started` enrichment must preserve presentation. Missing/invalid metadata retains legacy boundaries; never group by text/time or an unkeyed user. These fields do not authorize dispatch or ownership.
 
 `link-upgrade.ts` defines the optional Bridge upgrade. Unknown versions, malformed answers and unavailable capabilities keep the existing 3.x connection. The parser copies only the fields a phone is allowed to provide.
+
+An adapter exposes `linkUpgrade` only on a ready, negotiated connection. OpenClaw requires the authenticated Relay channel, Hermes its Bridge handshake, and the coding adapters an explicit `health.linkUpgrade === 1`. A local model never offers an upgrade. A new handshake clears the previous decision.

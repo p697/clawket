@@ -52,3 +52,8 @@ export function parseLinkJoined(v: unknown): LinkJoined | undefined {
   if (v.ok === true && text(v.id) && typeof v.write === 'boolean'
     && (v.scope === 'all' || (Array.isArray(v.scope) && v.scope.length > 0 && v.scope.every(grant)))) return v as unknown as LinkJoined;
 }
+
+export interface LinkUpgradeOperations {
+  offer(): Promise<LinkOffer | LinkFailure>;
+  join(params: LinkJoin): Promise<LinkJoined>;
+}

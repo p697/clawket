@@ -213,6 +213,7 @@ export type ToHost =
   | { t: 'classic' }
   | { t: 'link/save'; link: LinkRef }
   | { t: 'link/drop'; id: string }
+  | { t: 'link/checked'; id: string; state: 'active' | 'stranger' | 'later' }
   /** `agents`: the ones that are ready. */
   | { t: 'link/state'; id: string; up: boolean; agents: AgentId[] }
   | { t: 'keep/list'; source: string; list?: Kept['lists'][string] }
@@ -245,7 +246,7 @@ export type AskHost =
   | { t: 'copy'; text: string; html?: string }
   | { t: 'pick'; from: 'camera' | 'library' | 'files'; max: number }
   | { t: 'folder' }
-  | { t: 'scan' }
+  | { t: 'scan'; raw?: string }
   | { t: 'share'; text?: string; url?: string }
   | { t: 'poster'; key: string; turns: Turn[]; usage?: true }
   | {
@@ -306,6 +307,7 @@ export type FromHost =
   | { t: 'access'; access: Access }
   | { t: 'can'; can: HostCan }
   | { t: 'links'; links: LinkRef[] }
+  | { t: 'link/check'; link: LinkRef }
   | { t: 'open'; open: Open }
   | { t: 'push' }
   /** `draft` and `pref` changed in another window. */
@@ -486,6 +488,7 @@ const TO_HOST: { readonly [T in ToHost['t']]: Checks<Rest<ToHost, 't', T>> } = {
   classic: {},
   'link/save': { link },
   'link/drop': { id: text },
+  'link/checked': { id: text, state: oneOf('active', 'stranger', 'later') },
   'link/state': { id: text, up: flag, agents: listOf(text) },
   'keep/list': { source: text, list: optional(list) },
   'keep/conv': { key: text, conv: optional(keptConv) },
@@ -526,7 +529,7 @@ const ASK_HOST: { readonly [T in AskHost['t']]: Checks<Rest<AskHost, 't', T>> } 
   copy: { text, html: optional(text) },
   pick: { from: oneOf('camera', 'library', 'files'), max: number },
   folder: {},
-  scan: {},
+  scan: { raw: optional(text) },
   share: { text: optional(text), url: optional(text) },
   poster: { key: text, turns: listOf(copyOf<Turn>({ id: text })), usage: optional(oneOf(true)) },
   file: {

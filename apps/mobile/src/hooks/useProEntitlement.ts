@@ -1,6 +1,7 @@
 import type { ConnectionDescriptor } from '@clawket/agent-protocol';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { isLinkSlot, slotId, useUnits } from '../link/slots';
 import { getConnectionRuntime } from '../connection';
 import type { RosterConnectionGroup } from '../connection/registry/roster-cache';
 import { ChatCacheService } from '../services/chat-cache';
@@ -65,7 +66,11 @@ export function useProEntitlement({
 }: UseProEntitlementInput): ProEntitlementRuntime {
   const [runtime, setRuntime] = useState<RuntimeState>(initialRuntimeState);
   const mountedRef = useRef(true);
-  const connectionIds = useMemo(() => connections.map(({ id }) => id), [connections]);
+  const units = useUnits();
+  const unitSignature = units?.map(slotId).join(',');
+  const connectionIds = useMemo(() => [
+    ...connections.map(({ id }) => id), ...(units ?? []).map(slotId),
+  ], [connections, units]);
   const connectionSignature = connections.map(({ id, backendKind }) => (
     `${id}:${backendKind}`
   )).join('\u0000');
@@ -81,6 +86,7 @@ export function useProEntitlement({
   }, []);
 
   useEffect(() => {
+    if (unitSignature === undefined) return;
     let cancelled = false;
     const now = Date.now();
     setRuntime((current) => ({ ...current, now }));
@@ -111,7 +117,7 @@ export function useProEntitlement({
         resolved: true,
       }));
       const nextFreeConnectionId = resolved.state.freeConnectionId;
-      if (nextFreeConnectionId && nextFreeConnectionId !== registryFreeConnectionId) {
+      if (nextFreeConnectionId && !isLinkSlot(nextFreeConnectionId) && nextFreeConnectionId !== registryFreeConnectionId) {
         await getConnectionRuntime().setFreeConnection(nextFreeConnectionId);
       }
     })().catch(() => {
@@ -125,6 +131,7 @@ export function useProEntitlement({
   }, [
     activeConnectionId,
     connectionSignature,
+    unitSignature,
     foregroundEpoch,
     isPro,
     registryFreeConnectionId,
@@ -173,7 +180,7 @@ export function useProEntitlement({
           now,
         }));
       }
-      if (result.ok && result.changed) {
+      if (result.ok && result.changed && !isLinkSlot(connectionId)) {
         try {
           await getConnectionRuntime().setFreeConnection(result.state.freeConnectionId ?? connectionId);
         } catch {

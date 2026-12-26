@@ -11,6 +11,8 @@ import { LaunchLoading } from '../app/launch-loading';
 import { useAppServices } from '../app/services-context';
 import { canOpenFromClient } from '../web/navigation-policy';
 import { PhoneBridge } from './bridge';
+import { useUpgrade } from '../link/use-upgrade';
+import { useLinks } from '../link/use-links';
 import { Drafts } from './drafts';
 import { useEnvironment } from './environment';
 import { InterfaceChoice } from './interface-context';
@@ -82,19 +84,25 @@ function ClientPage({ page, failed, view, bridge, sources, native, environment, 
   const ready = connections.initialized && (!connections.connections.length || sources.sources.length > 0);
   const [store] = useState(() => demo ? new PageStore({ read: () => null, write: () => {} }) : pageStore());
   const [drafts] = useState(() => new Drafts(store, bridge.send));
+  const unavailable = useCallback(() => failed('silent'), [failed]);
+  const paired = useLinks(bridge.send, store, unavailable);
+  const { links } = paired;
+  useEffect(() => { if (demo && links?.length) leaveDemo(); }, [demo, links, leaveDemo]);
   const firstRun = useRef(false);
   useEffect(() => {
-    if (demo || !services.navigationReady || !activeRouteName || !connections.initialized || firstRun.current) return;
+    if (demo || !links || links.length || !services.navigationReady || !activeRouteName || !connections.initialized || firstRun.current) return;
     firstRun.current = true;
     if (connections.connections.length === 0 && activeRouteName === 'Roster') {
       services.rootNavigationRef.reset({ index: 0, routes: [{ name: 'Onboarding', params: { presentation: 'root' } }] });
     }
-  }, [demo, services.navigationReady, services.rootNavigationRef, connections.initialized, connections.connections.length, activeRouteName]);
+  }, [demo, links, services.navigationReady, services.rootNavigationRef, connections.initialized, connections.connections.length, activeRouteName]);
   const can: HostCan = demo
     ? { ...capabilities, classic: false, share: false, pages: ['connections', 'connect'] }
-    : { ...capabilities, ...native.can };
+    : { ...capabilities, ...native.can, scan: true };
   const [booted, setBooted] = useState(false);
   const [painted, setPainted] = useState(false);
+  const upgrade = useUpgrade(!demo && painted && active && ready && connections.activeState === 'ready'
+    ? connections.activeConnectionId : null, values.device, bridge.send);
   const [splash, setSplash] = useState(true);
   const [back, setBack] = useState(false);
   const [bars, setBars] = useState<'auto' | 'light' | 'dark'>('auto');
@@ -160,6 +168,7 @@ function ClientPage({ page, failed, view, bridge, sources, native, environment, 
   }, [drafts, booted, covered, connections.initialized, services.permissionsLoading, sourceList, access]);
 
   function boot(): HostState | undefined {
+    if (!links || (demo && links.length)) return;
     if (demo) {
       // Only a deliberately isolated empty-registry build waits for the registry.
       if (!connections.initialized) return;
@@ -171,9 +180,9 @@ function ClientPage({ page, failed, view, bridge, sources, native, environment, 
       const saved = store.boot();
       setBooted(true);
       return {
-        ...values, ...saved, links: [], can, access: sources.access,
+        ...values, ...saved, links, can, access: sources.access,
         // No empty sources event before the registry is ready. The page prunes pending echoes on removal.
-        sources: ready ? sources.sources : store.sources().map(id => ({ id, kind: 'connection' })),
+        sources: ready ? sources.sources : store.sources().filter(id => !id.startsWith('l')).map(id => ({ id, kind: 'connection' })),
       };
     } catch {
       recover('silent');
@@ -189,7 +198,7 @@ function ClientPage({ page, failed, view, bridge, sources, native, environment, 
         return;
       }
     }
-    if (sources.receive(m) || native.receive(m)) return;
+    if (upgrade(m) || paired.receive(m) || sources.receive(m) || native.receive(m)) return;
     switch (m.t) {
       case 'painted': return setPainted(true);
       case 'nav': return setBack(m.modal || m.depth > 0);

@@ -87,3 +87,14 @@ export async function pair(host: UiHost, address: string, signal?: AbortSignal):
 export function disconnect(host: UiHost, link: LinkRef) {
   host.send({ t: 'link/drop', id: link.id });
 }
+
+/** Automatic upgrades use the authenticated offer and never a QR claim. The old source stays usable. */
+export async function verifyUpgrade(host: UiHost, link: LinkRef) {
+  try {
+    await save(host, await confirm(channelFor(host, link), link));
+    host.send({ t: 'link/checked', id: link.id, state: 'active' });
+  } catch (error) {
+    const stranger = error instanceof Refused && error.why.say === 'error.inviteExpired';
+    host.send({ t: 'link/checked', id: link.id, state: stranger ? 'stranger' : 'later' });
+  }
+}

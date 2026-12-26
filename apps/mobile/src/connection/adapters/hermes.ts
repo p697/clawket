@@ -1,3 +1,5 @@
+import { LINK_UPGRADE_CAPABILITY } from '@clawket/agent-protocol';
+import { linkOperations } from './link-upgrade';
 import { normalizeSessionUpdatedAt } from '@clawket/inbox';
 import type { SessionFilesOperations } from '@clawket/agent-protocol';
 import { isHermesSubAgent } from '@clawket/inbox';
@@ -87,7 +89,7 @@ export class HermesAdapter extends GatewayAdapterBase {
       fallbackSessionKey: 'main',
       options,
     });
-    this.currentCapabilities = resolveCapabilities('hermes', { sessionFiles: false, steer: false, execApproval: false, documentAttachments: false, modelHealth: false, cronModel: false, bridgeRemoteUpdate: false });
+    this.currentCapabilities = resolveCapabilities('hermes', { sessionFiles: false, steer: false, execApproval: false, documentAttachments: false, modelHealth: false, cronModel: false, bridgeRemoteUpdate: false, linkUpgrade: false });
     this.management = this.createManagementOperations();
   }
 
@@ -104,7 +106,7 @@ export class HermesAdapter extends GatewayAdapterBase {
     this.bridgeCapabilities = Object.freeze([]);
     this.commandRuns.clear();
     super.disconnect();
-    this.currentCapabilities = resolveCapabilities('hermes', { sessionFiles: false, steer: false, execApproval: false, documentAttachments: false, modelHealth: false, cronModel: false, bridgeRemoteUpdate: false });
+    this.currentCapabilities = resolveCapabilities('hermes', { sessionFiles: false, steer: false, execApproval: false, documentAttachments: false, modelHealth: false, cronModel: false, bridgeRemoteUpdate: false, linkUpgrade: false });
   }
 
   public override getConnectionRuntimeMetadata(): ConnectionAdapterRuntimeMetadata {
@@ -210,6 +212,8 @@ export class HermesAdapter extends GatewayAdapterBase {
     void this.refreshSessionsAfterMutation();
   }
 
+  private readonly upgrade = linkOperations((method, params) => this.invoke(() => this.gateway.request(method, params)));
+  get linkUpgrade() { return this.state === 'ready' && this.capabilities.linkUpgrade ? this.upgrade : undefined; }
   private readonly remoteUpdateOperations = bridgeUpdateOperations(method => this.invoke(() => this.gateway.request(method, {})));
   public get bridgeUpdate(): BridgeUpdateOperations | undefined {
     return this.state === 'ready' && this.capabilities.bridgeRemoteUpdate ? this.remoteUpdateOperations : undefined;
@@ -234,6 +238,7 @@ export class HermesAdapter extends GatewayAdapterBase {
       execApproval: capabilities.includes('hermes.run-approval.v1'),
       modelHealth: capabilities.includes('hermes.model-health.v1'),
       cronModel: capabilities.includes('hermes.cron-model.v1'),
+      linkUpgrade: capabilities.includes(LINK_UPGRADE_CAPABILITY),
       bridgeRemoteUpdate: capabilities.includes(BRIDGE_REMOTE_UPDATE_CAPABILITY),
       ...(!supportsMultiSession ? {
           sessions: false,
