@@ -1,10 +1,12 @@
+import { useWorkspaceLayout } from '../../navigation/workspace-context';
 import { Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scrollInsets } from '../../components/ui/scrollInsets';
 import { Space } from '../../theme/tokens';
 
 export function useSetupInsets() {
-  const safe = useSafeAreaInsets();
+  const raw = useSafeAreaInsets();
+  const safe = useWorkspaceLayout().paneWidth === undefined ? raw : { ...raw, left: 0, right: 0 };
   const { fixed, scrollEnd } = scrollInsets(safe.bottom);
   return {
     ...safe,

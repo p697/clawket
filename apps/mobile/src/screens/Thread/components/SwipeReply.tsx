@@ -1,3 +1,4 @@
+import { useWorkspaceLayout } from '../../../navigation/workspace-context';
 import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { I18nManager, StyleSheet, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -23,6 +24,7 @@ export function SwipeReply({ children, message, onReply }: Props) {
   const { theme: { colors } } = useAppTheme();
   const rtl = I18nManager.isRTL;
   const { width } = useWindowDimensions();
+  const { paneWidth } = useWorkspaceLayout();
   const reduce = useReducedMotion();
   const drag = useSharedValue(0);
   const ready = useSharedValue(false);
@@ -40,7 +42,7 @@ export function SwipeReply({ children, message, onReply }: Props) {
     drag.value = 0;
     ready.value = false;
     return () => { target.current = null; };
-  }, [message, onReply, width, drag, ready, owner]);
+  }, [message, onReply, width, paneWidth, drag, ready, owner]);
   const commit = useCallback((token: number) => {
     const current = target.current;
     if (current && token === revision.current) current.onReply?.(current.message);

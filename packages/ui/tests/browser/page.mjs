@@ -69,7 +69,8 @@ export async function openPage({ width, height = 860, touch = false, fingers = f
     run,
     settle,
     /** Another width for the same page, as when a window is dragged. */
-    resize: async (size) => {
+    resize: async (size, nextHeight = height) => {
+      height = nextHeight;
       await resize(size);
       await settle();
     },

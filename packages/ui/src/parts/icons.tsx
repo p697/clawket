@@ -3,6 +3,9 @@ import { Pictures } from './pictures';
 
 /** Drawn on a grid of 24 with round, thin lines. `along` points along the line and turns with the language. */
 const SHAPES = {
+  chat: { d: 'M20.5 11.5a8.5 7.5 0 01-11.6 7L4 20l1.3-4A8.5 7.5 0 1120.5 11.5zM8.5 10.5h7m-7 3h4' },
+  folder: { d: 'M3 7V5.5a1 1 0 011-1h5l2 2h9a1 1 0 011 1V18a1 1 0 01-1 1H4a1 1 0 01-1-1V7zm0 2h18' },
+  filter: { d: 'M3 7h4m4 0h10M7 7a2 2 0 104 0 2 2 0 10-4 0M3 17h10m4 0h4m-8 0a2 2 0 104 0 2 2 0 10-4 0' },
   copy: { d: 'M9 9h11v11H9zM15 6V4H4v11h2' },
   send: { d: 'M12 20V4M5 11l7-7 7 7' },
   stop: { d: 'M6 5.8h12v12H6z' },

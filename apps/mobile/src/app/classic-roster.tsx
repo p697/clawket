@@ -19,6 +19,7 @@ import { useAppServices } from './services-context';
 export function useClassicRoster(removeConnectionAndExit: (connectionId: string) => Promise<void>) {
   const {
     activeAdapter,
+    activeRouteName,
     activeCapabilities,
     agentPreferences,
     canAccessConnection,
@@ -103,7 +104,7 @@ export function useClassicRoster(removeConnectionAndExit: (connectionId: string)
       onReviewInteraction={cancelReviewOpportunity}
       onReviewBusyChange={setRosterReviewBusy}
       presentation={presentation}
-      selectedThread={threadContext ?? undefined}
+      selectedThread={activeRouteName === 'Thread' ? threadContext ?? undefined : undefined}
       onManageActiveConnection={(connectionId) => navigation.navigate('Connection', { connectionId })}
       pinnedSessionKeys={pinnedSessionKeys}
       agentPreferences={agentPreferences}

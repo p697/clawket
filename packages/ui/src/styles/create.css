@@ -116,3 +116,33 @@
 }
 .remain p:first-child { color: var(--ink); white-space: pre-wrap; }
 [data-layout=wide] .newBody { padding-inline: 32px; }
+[data-book] .newBody { padding-inline: var(--edge); }
+.rail .modelChip { min-height: var(--hit); }
+.rail .composeChoices { margin: 0; flex-wrap: nowrap; overflow-x: auto; }
+.rail .composeChoices .modelChip { flex: none; max-width: 75%; }
+.rail .modelChip span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rail .composeLine textarea { max-height: max(var(--hit), min(12rem, (100vh - var(--keyboard) - var(--sat)) * .22)); }
+
+.currentRecipient { display: none; }
+.rail .newBody { padding-block: 8px 20px; gap: 12px; }
+.rail .peopleTop { margin-bottom: 4px; }
+.rail .few {
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 4px;
+}
+.rail .pickOne {
+  flex-direction: row;
+  min-height: 56px;
+  padding: 6px 8px;
+  border-radius: var(--r-m);
+}
+.rail .pickOne > span:not(.tile) { text-align: start; min-width: 0; }
+.rail .pickOne[aria-pressed=true] { background: var(--mine); }
+.rail .claudeInfo { padding: 14px; gap: 8px; }
+.shortEditor .currentRecipient { display: flex; background: var(--fill); }
+.shortEditor .currentRecipient ~ .few, .shortEditor .currentRecipient ~ .peopleTop { display: none; }
+.rail .models { gap: 8px; }
+.rail .modelRows h3 { margin-block: 8px 2px; }
+.rail .models .choiceRow { padding-block: 6px; }
+.shortEditor .composer { max-height: 60%; padding-block: 4px 8px; }
+.rail .begin textarea::placeholder { text-wrap: balance; }

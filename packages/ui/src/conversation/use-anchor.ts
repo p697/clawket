@@ -1,5 +1,6 @@
 import type { Turn, UiHost } from '@clawket/inbox';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { onMeasure } from '../layout';
 import { useTurnWindow } from './use-turn-window';
 
 interface Reading {
@@ -20,6 +21,8 @@ export function useAnchor(host: UiHost, turns: Turn[], onRead: () => void) {
   const inner = useRef<HTMLDivElement>(null);
   const hand = useRef(false);
   const follow = useRef(true);
+  const viewportHeight = useRef(0);
+  const keepEndUntil = useRef(0);
   const held = useRef<Reading>(undefined);
   const [far, setFar] = useState(false);
   const inView = useRef<() => void>(() => {});
@@ -34,7 +37,14 @@ export function useAnchor(host: UiHost, turns: Turn[], onRead: () => void) {
   const visible = () => {
     const list = box.current;
     if (!list) return;
-    const gap = list.scrollHeight - list.clientHeight - list.scrollTop;
+    viewportHeight.current = list.clientHeight;
+    const gap = list.scrollHeight - viewportHeight.current - list.scrollTop;
+    // During a keyboard transition WebKit can restore the old scroll offset
+    // even after the resize has settled. Only defend an already pinned end.
+    if (gap >= 12 && follow.current && performance.now() < keepEndUntil.current) {
+      list.scrollTop = list.scrollHeight;
+      return;
+    }
     follow.current = gap < 12;
     setFar(gap > 82);
     if (follow.current) {
@@ -62,6 +72,7 @@ export function useAnchor(host: UiHost, turns: Turn[], onRead: () => void) {
     const was = held.current;
     if (id !== undefined) {
       const turn = [...list.querySelectorAll<HTMLElement>('.turn')].find((el) => el.dataset.turn === id);
+      keepEndUntil.current = 0;
       window.target.current = undefined;
       if (turn) {
         list.scrollTop += topOf(turn) - topOf(list) - 32;
@@ -91,24 +102,40 @@ export function useAnchor(host: UiHost, turns: Turn[], onRead: () => void) {
     const observer = new ResizeObserver(() => settle.current());
     observer.observe(list);
     observer.observe(inner.current!);
-    const start = () => { hand.current = true; };
+    const release = () => { keepEndUntil.current = 0; };
+    const start = () => { release(); hand.current = true; };
+    const off = host.os === 'ios' ? onMeasure(() => {
+      if (follow.current && !hand.current && host.insets.keyboard > 0) {
+        keepEndUntil.current = performance.now() + 500;
+      } else release();
+    }) : undefined;
     const end = () => {
       hand.current = false;
       settle.current();
     };
-    const change = () => inView.current();
+    const change = () => {
+      // WebKit can deliver a scroll before ResizeObserver as the keyboard rises.
+      // Resolve the old reading position before interpreting the new gap.
+      if (!hand.current && list.clientHeight !== viewportHeight.current) settle.current();
+      else inView.current();
+    };
+    list.addEventListener('wheel', release, { passive: true });
+    list.addEventListener('keydown', release);
     list.addEventListener('scroll', change, { passive: true });
     list.addEventListener('touchstart', start, { passive: true });
     list.addEventListener('touchend', end);
     list.addEventListener('touchcancel', end);
     return () => {
       observer.disconnect();
+      off?.();
+      list.removeEventListener('wheel', release);
+      list.removeEventListener('keydown', release);
       list.removeEventListener('scroll', change);
       list.removeEventListener('touchstart', start);
       list.removeEventListener('touchend', end);
       list.removeEventListener('touchcancel', end);
     };
-  }, []);
+  }, [host]);
   useLayoutEffect(() => {
     // Android gives us the final inset at the beginning of the movement. Lay out once and slide into place.
     let before = host.insets.keyboard;

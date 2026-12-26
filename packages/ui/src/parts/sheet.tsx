@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { createContext, useContext, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '../i18n/t';
 import { useBeside, useLayer } from '../layers';
@@ -8,6 +8,8 @@ import { Icon } from './icons';
 
 /** Length of `--norm`. */
 const LEAVING_MS = 200;
+
+export const DetailPane = createContext(false);
 /** A sheet that was pulled down so far closes, and one that was thrown. */
 const FAR = 110;
 const FAST = 0.5;
@@ -20,6 +22,7 @@ export function Sheet({ title, close, children }: { title: string; close: () => 
   const drag = useRef<{ y: number; at: number; by: number }>(undefined);
   const name = useId();
   const wide = useWide();
+  const detail = useContext(DetailPane);
   const leave = () => {
     if (timer.current !== undefined) return;
     setLeaving(true);
@@ -59,7 +62,7 @@ export function Sheet({ title, close, children }: { title: string; close: () => 
     }
   }), []);
   const start = (event: PointerEvent) => {
-    if (wide || (event.target as Element).closest('button')) return;
+    if (wide || document.documentElement.classList.contains('centerSheet') || (event.target as Element).closest('button')) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { y: event.clientY, at: Date.now(), by: 0 };
   };
@@ -78,7 +81,7 @@ export function Sheet({ title, close, children }: { title: string; close: () => 
     } else pull(0, 'transform var(--norm) var(--out)');
   };
   return createPortal(
-    <div className={leaving ? 'veil out' : 'veil'} {...beside} onKeyDown={keepInside}>
+    <div className={['veil', leaving && 'out', detail && 'detail'].filter(Boolean).join(' ')} {...beside} onKeyDown={keepInside}>
       <div ref={box} className="sheet" role="dialog" aria-modal="true" aria-labelledby={name} tabIndex={-1}>
         <header onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={() => { drag.current = undefined; pull(0, 'none'); }}>
           <h2 id={name}>{title}</h2>

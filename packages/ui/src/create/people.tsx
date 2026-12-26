@@ -34,6 +34,13 @@ export function People({ all, now, choose }: { all: Recipient[]; now?: Recipient
   };
   return (
     <div className="people">
+      {now && (
+        <button className="currentRecipient choiceRow" aria-haspopup="dialog" aria-expanded={show} onClick={() => set(true)}>
+          <Avatar who={now} />
+          <span><b dir="auto">{now.name}</b><small dir="auto">{which(now, all) || now.owner}</small></span>
+          <Icon name="fold" />
+        </button>
+      )}
       <div className="peopleTop">
         <h3>{t('who.title')}</h3>
         {all.length > few.length && <button className="pill" onClick={() => set(true)}>{t('parts.more')}</button>}

@@ -66,7 +66,7 @@ function day(words: Words, now: number): Scene {
   const [first, second, third] = [3 * HOUR, 12 * MINUTE, 9 * MINUTE];
   put('claude-code:home', words.home.map(([me, reply], index) => {
     const at = now - [first, second, third][index]!;
-    return { id: `home/${index}`, me: { text: me, at }, reply: [{ id: `home/${index}r`, text: reply, at: at + (index === 2 ? 5 : 1) * MINUTE }] };
+    return { id: `home/${index}`, me: { text: me, at }, reply: [{ id: `home/${index}r`, text: index === words.home.length - 1 ? `${reply}\n${texts.home[1]}` : reply, at: at + (index === 2 ? 5 : 1) * MINUTE }] };
   }), { cursor: 'older', live: undefined });
   put('claude-code:notes', [{ id: 'notes/1', me: { text: texts.notes[0], at: now - 3 * MINUTE }, reply: [] }],
     { live: { runId: 'run', text: '', startedAt: now - 95_000, doing: { say: 'doing.read' }, steps: 4, said: [] } });

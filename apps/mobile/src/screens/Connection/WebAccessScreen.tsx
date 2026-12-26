@@ -1,3 +1,4 @@
+import { useWorkspaceLayout } from '../../navigation/workspace-context';
 import React, { Fragment, useEffect, useState } from 'react';
 import { BackHandler, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
@@ -132,6 +133,7 @@ export function WebAccessScreen({ onBack }: { onBack: () => void }): React.JSX.E
     theme: { colors },
   } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const framed = useWorkspaceLayout().paneWidth !== undefined;
   const focused = useIsFocused();
   const control = useWebAccess();
   const { page, home, working, devices, retire } = control;
@@ -186,8 +188,8 @@ export function WebAccessScreen({ onBack }: { onBack: () => void }): React.JSX.E
             styles.content,
             {
               paddingBottom: insets.bottom + Space.xl,
-              paddingLeft: insets.left + Space.lg,
-              paddingRight: insets.right + Space.lg,
+              paddingLeft: (framed ? 0 : insets.left) + Space.lg,
+              paddingRight: (framed ? 0 : insets.right) + Space.lg,
             },
           ]}
         >

@@ -1,3 +1,4 @@
+import { useWorkspaceLayout } from '../../navigation/workspace-context';
 import React, { useMemo, useState } from 'react';
 import { numberedAgent } from '../../chat/rosterLabels';
 import {
@@ -144,7 +145,8 @@ function displaySessionTitle(result: SearchResult, t: (key: string, options?: Re
 // text sizes. Subscribe once for the list.
 function useStackedTime() {
   const { width, fontScale } = useWindowDimensions();
-  return width < 320 * fontScale;
+  const { paneWidth } = useWorkspaceLayout();
+  return (paneWidth ?? width) < 320 * fontScale;
 }
 
 function SearchResultRow({

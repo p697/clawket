@@ -6,7 +6,7 @@ import { saveImageUriToPhotoLibrary } from '../../services/photo-library';
 import { copyImageToClipboard } from '../../services/image-clipboard';
 import { ImagePreviewModal } from './ImagePreviewModal';
 
-let mockMetrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 24, bottom: 16, left: 0, right: 0 } };
+let mockMetrics: import('../ui/PresentationSafeAreaProvider').PresentationMetrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 24, bottom: 16, left: 0, right: 0 } };
 let mockPublishMetrics = true;
 let mockDeferTiming = false;
 const mockTimingCompletions: Array<(finished: boolean) => void> = [];
@@ -281,6 +281,16 @@ it.each([false, true])('keeps the selected zoom view and safe chrome across resi
     const pages = view.getByTestId('image-preview-pages').props.style;
     expect(pages[2].transform[0].translateX).toBe(-width);
   }
+  mockMetrics = {
+    frame: { x: 0, y: 0, width: 951, height: 669 }, insets: { left: 0, right: 84, top: 0, bottom: 34 },
+    division: { axis: 'x', width: 951, height: 669, start: 455.5, end: 495.5 },
+  };
+  view.rerender(<ImagePreviewModal visible {...viewerProps} />);
+  expect(view.getByTestId('image-preview-chrome').props.style[1]).toMatchObject({
+    start: (rtl ? 495.5 : 0) + Space.lg, end: (rtl ? 0 : 495.5) + Space.lg,
+  });
+  expect(selected.props.style.width).toBe(951);
+  expect(selected.props.scale.value).toBe(2.2);
   expect(withTiming.mock.calls.filter(([value]: [number]) => value === 1)).toHaveLength(1);
   expect(viewerProps.onIndexChange).not.toHaveBeenCalled();
   expect(viewerProps.onClose).not.toHaveBeenCalled();

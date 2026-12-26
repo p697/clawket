@@ -321,3 +321,47 @@
 .pending .answerButtons { justify-content: flex-end; }
 .pending .pill { font-weight: 500; font-size: var(--meta); }
 .pending[data-state=sending] { opacity: .68; }
+
+.rail .conv .top { border-bottom: 1px solid var(--hair); }
+.rail .conv .top::after {
+  height: 12px;
+  background: linear-gradient(var(--canvas) 4px, transparent);
+}
+/* At large type a narrow title can consume most of the keyboard-height
+   viewport. Keep the usual one-line native title when two lines won't help. */
+.rail .ttl { container: chat-title / inline-size; }
+@container chat-title (min-width: 14rem) {
+  .rail .ttl h2 {
+    text-wrap: balance;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+.rail .inner { gap: 14px; padding-block: 14px 6px; }
+.rail .turnGroup { gap: 14px; }
+.rail .turn { gap: 11px; }
+.rail .them { gap: 4px; }
+.rail .time { padding: 0; }
+.rail .after { margin-block: -4px; }
+.rail .writing { box-shadow: none; background: var(--fill); border-radius: 22px; border-color: transparent; }
+.rail .writing:focus-within { border-color: color-mix(in srgb, var(--ink) 22%, transparent); }
+.rail .bubble { padding: 8px 14px; }
+
+/* With the keyboard up the reading area may be only a few lines tall.
+   Give the jump button its own space next to the editor. */
+.shortEditor .latest:has(+ .composer) {
+  width: 100%;
+  max-width: 600px;
+  margin-inline: auto;
+}
+.shortEditor .latest:has(+ .composer) .ib {
+  top: 9px;
+  bottom: auto;
+  inset-inline-start: 12px;
+  background: var(--fill);
+  box-shadow: none;
+}
+.shortEditor .latest + .composer { max-width: 600px; padding-inline-start: 64px; }

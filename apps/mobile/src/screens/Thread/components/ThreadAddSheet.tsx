@@ -137,7 +137,8 @@ export function ThreadAddSheet({
   const selectionLimit = Math.max(0, remainingAttachmentSlots);
   const attachmentActionsDisabled = !attachmentsEnabled || selectionLimit <= 0;
 
-  const contentWidth = Math.max(0, windowWidth - SHEET_HORIZONTAL_PADDING * 2);
+  const [sheetWidth, setSheetWidth] = useState<number>();
+  const contentWidth = Math.max(0, (sheetWidth ?? windowWidth) - SHEET_HORIZONTAL_PADDING * 2);
   const tileSize = useMemo(() => resolveMediaStripTileSize(contentWidth, MEDIA_GAP), [contentWidth]);
   const styles = useMemo(() => createStyles(theme.colors), [theme.colors]);
 
@@ -400,7 +401,7 @@ export function ThreadAddSheet({
       snapPoints={compactMenu ? undefined : THREAD_ADD_SHEET_SNAP_POINTS}
       testID="thread-add-sheet"
     >
-      {compactMenu ? <View style={styles.content}>
+      {compactMenu ? <View style={styles.content} onLayout={event => setSheetWidth(event.nativeEvent.layout.width)}>
         {mediaSection}
         {mediaSection && composeRows.length > 0 ? <SettingsDivider inset="none" /> : null}
         {composeRows.length > 0 ? <View>{composeRows}</View> : null}
@@ -408,6 +409,7 @@ export function ThreadAddSheet({
         {agentRows.length > 0 ? <View>{agentRows}</View> : null}
       </View> : <BottomSheetScrollView
         showsVerticalScrollIndicator={false}
+        onLayout={event => setSheetWidth(event.nativeEvent.layout.width)}
         contentContainerStyle={styles.content}
       >
         {mediaSection}
