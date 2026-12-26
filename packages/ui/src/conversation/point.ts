@@ -8,10 +8,15 @@ export function clearMatch() {
 /** Select a line in the rendered answer without changing the Markdown or replacing the user's own selection. */
 export function pointToMatch(turn: HTMLElement, hit?: Match): number | undefined {
   clearMatch();
-  if (!hit?.line.hit) return;
+  if (!hit) return;
   const block = hit.reply == null ? turn.querySelector('.bubble') :
     [...turn.querySelectorAll<HTMLElement>('.reply')].find((el) => el.dataset.reply === hit.reply)?.querySelector('.words');
   if (!block) return;
+  if (hit.chapter !== undefined) {
+    const chapter = hit.chapter >= 0 && block.querySelectorAll(':scope > :is(h2,h3,h4,h5,h6)')[hit.chapter];
+    return (chapter || block).getBoundingClientRect().top;
+  }
+  if (!hit.line.hit) return;
   const index = literalMatches(hit.line.hit).latest(block.textContent ?? '', (hit.fromEnd ?? 0) + 1)[0];
   if (index === undefined) return block.getBoundingClientRect().top;
   const end = index + hit.line.hit.length;

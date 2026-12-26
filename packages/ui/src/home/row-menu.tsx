@@ -9,7 +9,8 @@ import { whyOf } from '../store/outbox';
 import { type Change, currentRow, hasPending, mayDo, offers } from './actions';
 
 /** What can be done with a row, by its own computer and as far as that lets this device. */
-export function RowMenu({ row, at, close, rename, done, confirm, inside }: {
+export function RowMenu({ row, at, close, rename, done, confirm, inside, reading = [] }: {
+  reading?: MenuEntry[];
   confirm: (change: Change) => void;
   inside?: boolean;
   row: Row;
@@ -37,6 +38,7 @@ export function RowMenu({ row, at, close, rename, done, confirm, inside }: {
     },
   ];
   const all: (MenuEntry | false | undefined)[] = [
+    ...reading,
     ...primary,
     isOpen && mayDo(row, 'rename') && { name: t('conv.rename'), icon: 'edit', act: rename },
     offers(row, 'archive') && {
@@ -154,18 +156,20 @@ function Confirm({ row, action, epoch, done, close }: Pending & { done(): void; 
 }
 
 /** Only the actions not already beside the conversation title. */
-export function ConversationMenu({ row }: { row: Row }) {
+export function ConversationMenu({ row, reading, manage }: { row: Row; reading: MenuEntry[]; manage: boolean }) {
   const [at, set] = useState<Spot>();
   const [naming, rename] = useState(false);
   const done = () => {};
   const change = useConfirmation(done);
-  if (!mayDo(row, 'rename') && !offers(row, 'archive') && !offers(row, 'remove') && !offers(row, 'reset')) return null;
+  const actions = manage && (mayDo(row, 'rename') || offers(row, 'archive') || offers(row, 'remove') || offers(row, 'reset'));
+  if (!actions && !reading.length) return null;
   return <>
     <button className="ib" data-commands aria-label={t('parts.more')} aria-haspopup="menu" onClick={(event) => {
       const { left, right, bottom } = event.currentTarget.getBoundingClientRect();
       set({ x: (left + right) / 2, y: bottom, end: true });
     }}><Icon name="more" /></button>
-    {at && <RowMenu row={row} at={at} close={() => set(undefined)} rename={() => rename(true)}
+    {at && !actions && <Menu label={say(row.item.title)} at={at} entries={reading} close={() => set(undefined)} />}
+    {at && actions && <RowMenu reading={reading} row={row} at={at} close={() => set(undefined)} rename={() => rename(true)}
       confirm={(action) => change.confirm(row, action)} done={done} inside />}
     {naming && <RenameSheet row={row} close={() => rename(false)} done={done} />}
     {change.sheet}

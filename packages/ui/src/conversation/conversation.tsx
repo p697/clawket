@@ -12,8 +12,10 @@ import { whyOf } from '../store/outbox';
 import { Words } from '../words/words';
 import { AskCard } from './ask-card';
 import { ChatHost } from './context';
+import { Export } from './export';
 import { Find } from './find';
 import { useMessageMenu } from './message-menu';
+import { hasOutline, Outline } from './outline';
 import { Pending } from './pending';
 import { TurnView } from './turn';
 import { useAnchor } from './use-anchor';
@@ -60,6 +62,15 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
   const turns = useMemo(() => !conv ? [] : full ? conv.turns : preview(conv), [full, conv]);
   const messages = useMessageMenu(host, row, turns, current && full, ready && conv.route.how !== 'no');
   const [older, setOlder] = useState(false);
+  const [exporting, save] = useState(false);
+  const [outline, showOutline] = useState(false);
+  const chapters = current && full && hasOutline(turns);
+  const canExport = fresh && !!row.host.can.conv && host.prefs.demo !== 'isolated' &&
+    (host.kind !== 'phone' || host.can.save || host.can.share);
+  const reading = [
+    ...(chapters ? [{ name: t('conv.outline'), icon: 'outline' as const, act: () => showOutline(!outline) }] : []),
+    ...(canExport ? [{ name: t('conv.export'), icon: 'document' as const, act: () => save(true) }] : []),
+  ];
   const [find, setFind] = useState(false);
   const read = useRef<number>(undefined);
   const [active, setActive] = useState(true);
@@ -123,7 +134,7 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
             {full && turns.length > 0 && (
               <button className="ib" aria-label={t('conv.find')} onClick={() => setFind(true)}><Icon name="search" /></button>
             )}
-            {ready && <ConversationMenu row={row} />}
+            <ConversationMenu row={row} reading={reading} manage={ready} />
           </header>
           <div className="scroll" ref={box}>
             <div className="inner" ref={inner} {...messages.input}>
@@ -167,9 +178,11 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
           {far && <div className="latest"><button className="ib" aria-label={t('conv.latest')} onClick={latest}><Icon name="down" /></button></div>}
           {full && conv && <Composer row={row} conv={conv} ready={ready} latest={latest} />}
           {messages.menu}
+          {current && full && exporting && <Export row={row} close={() => save(false)} />}
           {full && find && <Find turns={turns} aim={window.aim} close={() => setFind(false)} more={fresh && !!conv.cursor}
             room={key} source={fresh && row.host.can.find ? source.id : undefined} />}
         </section>
+        {chapters && outline && <Outline agent={say(agentName)} turns={turns} aim={window.aim} close={() => showOutline(false)} />}
       </GalleryHost>
     </ChatHost>
   );
