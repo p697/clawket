@@ -201,6 +201,24 @@ async function reading(page) {
   await page.set({ insets: { keyboard: 300 } });
   assert.ok(Math.abs(held.y - await where(held.id)) <= 1, 'live text and a keyboard moved the reader');
   await page.set({ insets: { keyboard: 0 } });
+  // Changing panes keeps the same reader, editor and selected text, including with the keyboard visible.
+  await compose(page, 'Keep the selected part');
+  await page.run(() => {
+    window.editor = document.querySelector('.composer textarea');
+    window.editor.setSelectionRange(5, 8);
+  });
+  await page.set({ insets: { keyboard: 240 } });
+  const near = await position();
+  for (const width of [1080, 390]) {
+    await page.resize(width);
+    assert.deepEqual(await page.run(() => {
+      const field = document.querySelector('.composer textarea');
+      return [field === window.editor, field === document.activeElement, field.value.slice(field.selectionStart, field.selectionEnd)];
+    }), [true, true, 'the']);
+    const y = await where(near.id);
+    assert.ok(y >= -100 && y < 480, `the same part of the conversation stays visible (${y})`);
+  }
+  await page.set({ insets: { keyboard: 0 } });
   await page.keys('Meta+f');
   await waitingFor(page, '.finder');
   await page.write('needle');

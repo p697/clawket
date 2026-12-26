@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { useCopy } from '../conversation/context';
 import { say, t } from '../i18n/t';
 import { ConversationModel } from '../models/conversation-model';
+import { PermissionButton } from '../models/permissions';
+import { canChoose, needsConfirmation } from '../store/permissions';
 import { Icon } from '../parts/icons';
 import { Sheet } from '../parts/sheet';
 import { MOST } from '../store/attachments';
@@ -47,11 +49,14 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
   const pics = draft?.pics ?? [];
   const seat = row.host.agents.find(({ id }) => id === item.agent);
   const takes = seat?.takes;
-  const duplicate = route.how === 'no' && route.copy && row.host.can.create;
+  const gated = needsConfirmation(route);
+  const duplicate = !gated && route.how === 'no' && route.copy && row.host.can.create;
   const quit = route.how === 'handover' && route.cost === 'quit';
   const allowed = row.me?.write && !gone && (conv.old || (route.how === 'no' ? duplicate : route.how !== 'handover' || quit));
   const steering = route.how === 'steer' && !live?.there && !pics.length;
   const running = ready && live && !conv.ended && !live.there;
+  const model = ready && !running && allowed && row.host.can.models && seat?.models === 'each' && (item.may ?? seat.may).includes('model');
+  const permissions = ready && !live && !gated && canChoose(row, route);
   const placeholder = t(steering ? 'conv.addHint' : item.state === 'ask' ? 'conv.replyHint' : 'conv.carryOnHint');
   const info = !row.me?.write ? say({ say: 'error.viewOnly' }) : hint(route, !ready);
   const skills = useSkills(key, text, ready && allowed && row.host.can.skills && route.how === 'send'
@@ -106,13 +111,17 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
   return (
     <footer className="composer">
       {(gone ? !!draft : !!info) && <p className="hint" dir="auto">{gone ? t('conv.goneText') : info}</p>}
+      {ready && gated && !live && <PermissionButton row={row} route={route} />}
       {!allowed && text && (
         <button className="savedDraft" dir="auto" onClick={() => copy(text)}>{text}<Icon name="copy" size={16} /></button>
       )}
       {(allowed || running) && (
         <div className="writing">
-          {ready && !running && allowed && row.host.can.models && seat?.models === 'each' && (item.may ?? seat.may).includes('model') && (
-            <div className="composeChoices"><ConversationModel row={row} /></div>
+          {(model || permissions) && (
+            <div className="composeChoices">
+              {model && <ConversationModel row={row} />}
+              {permissions && <PermissionButton row={row} route={route} />}
+            </div>
           )}
           {allowed && pics.length > 0 && <>
             <Chosen pics={pics} remove={(index) => store.draft(key, { text, pics: pics.filter((_, i) => i !== index) })} />

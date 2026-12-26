@@ -125,7 +125,7 @@ export function App({ host }: { host: UiHost }) {
             />
           </div>
           {(wide || shown || make.from) && (
-            <div className={!wide && !isOver ? 'pane right leaving' : 'pane right'} key={wide ? 'beside' : 'over'}>
+            <div className={!wide && !isOver ? 'pane right leaving' : 'pane right'}>
               {make.from ? (
                 <Create host={host} from={make.from} close={make.close} open={created} />
               ) : shown ? (
