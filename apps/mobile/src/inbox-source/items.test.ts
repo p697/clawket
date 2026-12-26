@@ -215,6 +215,14 @@ describe('the list of one connection', () => {
     expect(only('codex', { allowedActions: { rename: false, reset: false, delete: false, pin: false } }).may).toEqual([]);
   });
 
+  it.each(['openclaw', 'hermes', 'codex'] as const)('identifies native deletion only for a live authorized %s row', (backend) => {
+    expect(only(backend, {}).removeKind).toBe('delete');
+    expect(only(backend, { allowedActions: { rename: true, reset: true, delete: false, pin: true } }).removeKind).toBeUndefined();
+    expect(only(backend, {}, { may: ['reset'] }).removeKind).toBeUndefined();
+    expect(only(backend, {}, { current: false }).removeKind).toBeUndefined();
+    expect(only(backend, {}, { access: { full: false, canAdd: false, rules: [] } }).removeKind).toBeUndefined();
+  });
+
   it('derives 5,000 rows once, and afterwards only the one that changed', () => {
     const sessions = Array.from({ length: 5_000 }, (_, index) => row('codex', { key: `talk-${index}`, lastActivityAt: index }));
     const table = new ItemTable();

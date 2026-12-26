@@ -86,6 +86,7 @@ Making a conversation twice, removing one the user did not point at, and finding
 - Once the conversation exists the first message is never lost. It is sent, or it is `held` there with the reason, and that includes settings that could not be chosen.
 - A new conversation may be opened only when the shell says so, after `ManualSessions.remember`. `create` waits 5 s for that. The shell must call `surround` when the remembered conversations change.
 - A row offers what `Item.may` or its `Seat` says. `Rows.may` decides, before and after the wait for the broker. A schedule offers nothing, because many conversations are one row. `copy` is for what came from the computer, or takes no message here.
+- Only a live, unlocked row that can call the native delete operation advertises `removeKind: delete`. A cached row never promises deletion.
 - `remove` takes along the saved messages, the draft, the pin, the marks and what waits of that key only, and only after the computer said that it is gone. Its row goes at once and comes back when something newer happens there.
 - `reset` holds what waits, also when nobody knows whether it was done.
 - After a change the list is read again, except for `claude-code`, where that would start Claude.
