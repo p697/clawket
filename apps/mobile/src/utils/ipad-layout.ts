@@ -1,3 +1,5 @@
+import { dividedSpace, panes, type Division } from '@clawket/inbox';
+
 export const IPAD_MODAL_SHEET_MAX_WIDTH = 640;
 export const IPAD_MODAL_SHEET_MIN_MARGIN = 24;
 export const IPAD_MODAL_SHEET_MAX_HEIGHT = 720;
@@ -10,6 +12,7 @@ export function getIpadModalSheetMetrics(params: {
   leftInset?: number;
   rightInset?: number;
   preferredHeight?: number;
+  division?: Division;
 }): {
   width: number;
   height: number;
@@ -18,11 +21,14 @@ export function getIpadModalSheetMetrics(params: {
   topInset: number;
   bottomInset: number;
 } {
-  const horizontal = sheetAxis(params.windowWidth, params.leftInset, params.rightInset, IPAD_MODAL_SHEET_MAX_WIDTH);
+  const area = dividedSpace(params.windowWidth, params.windowHeight, {
+    left: params.leftInset ?? 0, right: params.rightInset ?? 0, top: params.topInset ?? 0, bottom: params.bottomInset ?? 0,
+  }, params.division, false)?.panel;
+  const horizontal = sheetAxis(params.windowWidth, area?.left ?? params.leftInset, area?.right ?? params.rightInset, IPAD_MODAL_SHEET_MAX_WIDTH);
   const maximumHeight = typeof params.preferredHeight === 'number' && Number.isFinite(params.preferredHeight) && params.preferredHeight > 0
     ? Math.min(IPAD_MODAL_SHEET_MAX_HEIGHT, params.preferredHeight)
     : IPAD_MODAL_SHEET_MAX_HEIGHT;
-  const vertical = sheetAxis(params.windowHeight, params.topInset, params.bottomInset, maximumHeight);
+  const vertical = sheetAxis(params.windowHeight, area?.top ?? params.topInset, area?.bottom ?? params.bottomInset, maximumHeight);
   return {
     width: horizontal.size,
     height: vertical.size,
@@ -48,9 +54,6 @@ function sheetAxis(windowSize: number, startInset: number | undefined, endInset:
 
 export const IPAD_CHAT_MAX_WIDTH = 760;
 export const IPAD_SIDEBAR_WIDTH = 300;
-// Reserve readable detail space after the window's physical safe areas are consumed.
-export const IPAD_WORKSPACE_MIN_WIDTH = IPAD_SIDEBAR_WIDTH + 540;
-
 /** Enough local space for a panel without replacing compact phone navigation. */
 export function hasPanelSpace(width: number): boolean {
   return Number.isFinite(width) && width >= 600;
@@ -61,8 +64,7 @@ export function resolveWorkspaceLayout({ width, enabled, fontScale = 1 }: {
   width: number; enabled: boolean; fontScale?: number;
 }): { wide: boolean; sidebarWidth: number; canShowRoster: boolean } {
   return {
-    wide: enabled && Number.isFinite(width) && width >= IPAD_WORKSPACE_MIN_WIDTH
-      && width / Math.max(1, fontScale) >= 720,
+    wide: enabled && panes({ kind: 'phone', width, textScale: fontScale }) === 2,
     sidebarWidth: IPAD_SIDEBAR_WIDTH,
     canShowRoster: enabled && hasPanelSpace(width),
   };

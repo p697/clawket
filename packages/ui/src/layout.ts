@@ -1,7 +1,20 @@
-import { panes, type UiHost } from '@clawket/inbox';
+import { dividedSpace, panes, type UiHost } from '@clawket/inbox';
 import { useSyncExternalStore } from 'react';
 
 let wide = false;
+let current: UiHost | undefined;
+export function menuPanel(x: number) {
+  if (!current) return;
+  const { clientWidth, clientHeight } = document.documentElement;
+  const { insets, rtl } = current;
+  return dividedSpace(clientWidth, clientHeight, insets, insets.division, rtl, x)?.panel;
+}
+
+const measurements = new Set<() => void>();
+export function onMeasure(reposition: () => void): () => void {
+  measurements.add(reposition);
+  return () => void measurements.delete(reposition);
+}
 const watchers = new Set<() => void>();
 
 /**
@@ -9,13 +22,35 @@ const watchers = new Set<() => void>();
  * "finger or mouse": styles use them and components `useWide`, never a query of their own.
  */
 export function watchLayout(host: UiHost): () => void {
+  current = host;
   const root = document.documentElement;
   const coarse = matchMedia('(pointer: coarse)');
   const measure = () => {
     root.dataset.pointer = coarse.matches ? 'coarse' : 'fine';
-    const now = panes({ kind: host.kind, width: root.clientWidth, textScale: host.look.textScale }) === 2;
+    const { insets, rtl } = host;
+    const { left, right, keyboard, division } = insets;
+    const width = root.clientWidth - left - right;
+    const now = panes({ kind: host.kind, width, textScale: host.look.textScale }) === 2;
+    const split = dividedSpace(root.clientWidth, root.clientHeight, insets, division, rtl);
+    const columns = now && split?.columns;
+    root.toggleAttribute('data-book', !!columns);
+    if (columns) {
+      root.style.setProperty('--list-width', `${columns.leading}px`);
+      root.style.setProperty('--fold-gap', `${columns.gap}px`);
+    }
+    // Portals on the body are outside #app's physical padding.
+    const panel = split?.panel ?? insets;
+    root.style.setProperty('--panel-start', `${rtl ? panel.right : panel.left}px`);
+    root.style.setProperty('--panel-end', `${rtl ? panel.left : panel.right}px`);
+    root.style.setProperty('--panel-bottom', `${Math.max(panel.bottom, keyboard)}px`);
+    root.toggleAttribute('data-tabletop', !!split && !split.columns);
     root.dataset.layout = now ? 'wide' : 'narrow';
+    measurements.forEach((reposition) => reposition());
     if (now === wide) return;
+    // This is a resize of the current page, not a push or a new presentation.
+    for (const el of document.querySelectorAll('.pane, .right > .conv, .sheet')) {
+      for (const animation of el.getAnimations()) if (animation instanceof CSSAnimation) animation.cancel();
+    }
     wide = now;
     watchers.forEach((watcher) => watcher());
   };
@@ -23,9 +58,10 @@ export function watchLayout(host: UiHost): () => void {
   addEventListener('resize', measure);
   coarse.addEventListener('change', measure);
   const off = host.on((message) => {
-    if (message.t === 'look') measure();
+    if (message.t === 'look' || message.t === 'insets' || message.t === 'language') measure();
   });
   return () => {
+    current = undefined;
     removeEventListener('resize', measure);
     coarse.removeEventListener('change', measure);
     off();

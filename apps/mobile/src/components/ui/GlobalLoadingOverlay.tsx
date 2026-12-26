@@ -37,7 +37,7 @@ export function GlobalLoadingOverlay({ visible, message }: Props): React.JSX.Ele
   if (!visible) return null;
 
   const content = (
-    <PresentationSafeAreaProvider testID="global-loading-presentation">
+    <PresentationSafeAreaProvider singleRegion testID="global-loading-presentation">
       <LoadingPresentation opacity={opacity} scene={scene} message={displayMessage} />
     </PresentationSafeAreaProvider>
   );

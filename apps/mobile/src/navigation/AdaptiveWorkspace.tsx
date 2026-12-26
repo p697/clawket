@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { I18nManager, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { dividedSpace, type Division } from '@clawket/inbox';
+import { divisionOf, ReservedRegions } from '../components/ui/ReservedRegions';
 import { Space } from '../theme/tokens';
 import { useTranslation } from 'react-i18next';
 import { useAppTheme } from '../theme';
@@ -16,7 +18,7 @@ export function AdaptiveWorkspace({ routeName, selectionKey, roster, children }:
   roster: React.ReactNode;
   children: (wideRoster: boolean) => React.ReactNode;
 }): React.JSX.Element {
-  const { width, fontScale } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
   const usableWidth = Math.max(0, width - insets.left - insets.right);
@@ -29,25 +31,31 @@ export function AdaptiveWorkspace({ routeName, selectionKey, roster, children }:
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const layout = resolveWorkspaceLayout({ width: usableWidth, fontScale, enabled });
-  const eligible = !['Onboarding', 'OpenClawDirect', 'Paywall'].includes(routeName);
+  const eligible = roster != null && !['Onboarding', 'OpenClawDirect', 'Paywall'].includes(routeName);
   const wideRoster = layout.wide && eligible && (routeName === 'Roster' || !collapsed);
   const overlay = layout.canShowRoster && eligible && !layout.wide && drawer && routeName !== 'Roster';
   useEffect(() => { setDrawer(false); }, [routeName, selectionKey, layout.wide, layout.canShowRoster]);
+  const [division, setDivision] = useState<Division>();
+  const columns = wideRoster && division ? dividedSpace(width, height, insets, division, I18nManager.isRTL)?.columns : undefined;
+  const sidebarWidth = columns?.leading ?? layout.sidebarWidth;
+  const paneWidth = columns?.trailing ?? Math.max(0, usableWidth - (wideRoster ? sidebarWidth : 0));
+  const canToggle = layout.canShowRoster && eligible;
   const context = useMemo(() => ({
     constrainContent: layout.canShowRoster,
     dismissRoster: () => setDrawer(false),
-    paneWidth: enabled ? Math.max(0, usableWidth - (wideRoster ? layout.sidebarWidth : 0)) : undefined,
-    toggleRoster: layout.canShowRoster ? () => {
+    paneWidth: enabled ? paneWidth : undefined,
+    toggleRoster: canToggle ? () => {
       if (layout.wide) setCollapsed(value => !value);
       else setDrawer(value => !value);
     } : undefined,
-  }), [enabled, usableWidth, wideRoster, layout.sidebarWidth, layout.wide, layout.canShowRoster]);
+  }), [enabled, paneWidth, layout.wide, layout.canShowRoster, canToggle]);
   return (
     <WorkspaceContext.Provider value={context}>
-      <View testID="workspace" style={[styles.workspace, { backgroundColor: theme.colors.canvas }, horizontalInsets]}>
+      <View testID="workspace" style={[styles.workspace, roster != null && { backgroundColor: theme.colors.canvas }, horizontalInsets]}>
+        {enabled && roster != null && <ReservedRegions onRegionsChange={event => setDivision(divisionOf(event.nativeEvent))} />}
         <View testID="workspace-sidebar" style={[
           styles.sidebar,
-          { width: layout.sidebarWidth, display: wideRoster ? 'flex' : 'none' },
+          { width: sidebarWidth, marginEnd: columns?.gap ?? 0, display: wideRoster ? 'flex' : 'none' },
         ]} accessibilityElementsHidden={!wideRoster} importantForAccessibility={wideRoster ? 'auto' : 'no-hide-descendants'}>
           {wideRoster ? roster : null}
         </View>

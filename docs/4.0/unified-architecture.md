@@ -426,7 +426,8 @@ export interface Pic { id: string; name: string; mime: string; size: number; w?:
 /** pub: the computer's public key. key: this device's public key. No private key is ever here. invited: the relay of the invitation, never changed. */
 export interface LinkRef { id: string /* source id */; name: string; pub: string; key: string; room: string; invited: string; relay: string; near: Near[] }
 /** CSS px. keyboard: how much of the page the keyboard covers, 0 when none or when the shell shortened the page. bottom is 0 while a keyboard is up. */
-export interface Insets { top: number; right: number; bottom: number; left: number; keyboard: number }
+export interface Division { width: number; height: number; axis: 'x' | 'y'; start: number; end: number }
+export interface Insets { top: number; right: number; bottom: number; left: number; keyboard: number; division?: Division }
 export interface HostState {
   kind: 'phone' | 'desktop' | 'web'; os: 'ios' | 'android' | 'mac' | 'windows' | 'linux' | 'web'; form: 'phone' | 'tablet' | 'window';
   device: string; version: string; language: string; rtl: boolean; online: boolean; look: Look; insets: Insets; access: Access; can: HostCan;
@@ -595,6 +596,7 @@ export function panes(o: { kind: HostState['kind']; width: number; textScale: nu
 ```
 
 - A new user gets `plain`, `solid`, `mono`. A saved appearance keeps what `normalizeChatAppearanceSettings` gives today.
+- Measure the window inside its physical left and right insets. A phone can report an active division in view coordinates with the measured width and height, including changes without a resize. Ignore mismatched frames. Keep the editor and conversation mounted across pane changes. See [iPhone Duo](../3.0/26-iphone-duo.md) for pane and overlay placement.
 - Two panes: from 760 px on desktop and web; on the phone app from 840 px when `width / max(1, textScale)` is at least 720. The result is `data-layout` on the root; styles use it, not media queries. Reading width is 760. Beside the list the page opens a conversation by itself, but never one of a 3.x connection: there reading may start Claude ([section 13](#13-claude-code)), so the pane stays empty until a tap.
 - Pro is computed only in the shell, from today's functions. The free unit is one Agent on one computer; `local-model` is its own. Outside it everything is locked. Inside it a non-main assistant of an Agent with several is locked; main conversations, conversations made in the app and all conversations of a coding Agent are open; any other shows its last two messages.
 - `levelOf` compares ids in the page's form ([section 2](#2-ids-and-keys)). The shell writes `person` with `scopedId(source, assistant)` and `keys` with `itemKey`, and gives a row of its own that form before it asks.

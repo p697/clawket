@@ -30,7 +30,7 @@ import {
   type ReduceMotion,
   type WithTimingConfig,
 } from 'react-native-reanimated';
-import { useSafeAreaInsets, type Metrics } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../../theme';
 import { Motion, Radius, Space } from '../../theme/tokens';
 import { getIpadModalSheetMetrics, hasPanelSpace } from '../../utils/ipad-layout';
@@ -39,6 +39,7 @@ import {
   AdaptiveBottomSheetModal,
   type AdaptiveBottomSheetModalRef,
 } from './AdaptiveBottomSheetModal';
+import type { PresentationMetrics } from './PresentationSafeAreaProvider';
 import { SheetBackdrop } from './SheetBackdrop';
 import {
   SheetDragHandle,
@@ -193,7 +194,7 @@ export function Sheet({
   const { theme } = useAppTheme();
   const window = useWindowDimensions();
   const inheritedInsets = useSafeAreaInsets();
-  const [presentation, setPresentation] = useState<Metrics | null>(null);
+  const [presentation, setPresentation] = useState<PresentationMetrics | null>(null);
   const windowWidth = presentation?.frame.width ?? window.width;
   const windowHeight = presentation?.frame.height ?? window.height;
   const insets = presentation?.insets ?? inheritedInsets;
@@ -223,13 +224,14 @@ export function Sheet({
       ? getIpadModalSheetMetrics({
         windowWidth,
         windowHeight,
+        division: presentation?.division,
         topInset: insets.top,
         bottomInset: insets.bottom,
         leftInset: insets.left,
         rightInset: insets.right,
       })
       : undefined),
-    [adaptive, insets.bottom, insets.top, insets.left, insets.right, windowHeight, windowWidth],
+    [adaptive, insets.bottom, insets.top, insets.left, insets.right, presentation?.division, windowHeight, windowWidth],
   );
   const fixedPanelHeight = panelMetrics?.height;
   const [contentMeasurement, setContentMeasurement] = useState<{ width: number; height: number } | null>(null);

@@ -4,18 +4,18 @@ import {
   BottomSheetModal,
   type BottomSheetModalProps,
 } from '@gorhom/bottom-sheet';
-import { useSafeAreaInsets, type Metrics } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getIpadModalSheetMetrics, hasPanelSpace } from '../../utils/ipad-layout';
 import { getRuntimePlatform } from '../../utils/platform';
 import { Radius } from '../../theme/tokens';
-import { PresentationSafeAreaProvider } from './PresentationSafeAreaProvider';
+import { PresentationSafeAreaProvider, type PresentationMetrics } from './PresentationSafeAreaProvider';
 
 export type AdaptiveBottomSheetModalRef = React.ElementRef<typeof BottomSheetModal>;
 
 type AdaptiveBottomSheetModalProps<T = unknown> = BottomSheetModalProps<T> & {
   adaptive?: boolean;
   preferredHeight?: number;
-  onPresentationMetrics?: (metrics: Metrics) => void;
+  onPresentationMetrics?: (metrics: PresentationMetrics) => void;
 };
 
 export const AdaptiveBottomSheetModal = React.forwardRef<
@@ -42,7 +42,7 @@ export const AdaptiveBottomSheetModal = React.forwardRef<
 ): React.JSX.Element {
   const window = useWindowDimensions();
   const inheritedInsets = useSafeAreaInsets();
-  const [presentation, setPresentation] = useState<Metrics | null>(null);
+  const [presentation, setPresentation] = useState<PresentationMetrics | null>(null);
   const windowWidth = presentation?.frame.width ?? window.width;
   const windowHeight = presentation?.frame.height ?? window.height;
   const insets = presentation?.insets ?? inheritedInsets;
@@ -51,7 +51,7 @@ export const AdaptiveBottomSheetModal = React.forwardRef<
   const onMetricsRef = useRef(onPresentationMetrics);
   containerRef.current = containerComponent;
   onMetricsRef.current = onPresentationMetrics;
-  const handleMetrics = useCallback((value: Metrics) => {
+  const handleMetrics = useCallback((value: PresentationMetrics) => {
     setPresentation(value);
     onMetricsRef.current?.(value);
   }, []);
@@ -59,7 +59,7 @@ export const AdaptiveBottomSheetModal = React.forwardRef<
   // while reporting the detached presentation's own measurements to its owner.
   const [MeasuredContainer] = useState(() => function MeasuredSheetContainer({ children }: React.PropsWithChildren) {
     const Container = containerRef.current ?? React.Fragment;
-    return <Container><PresentationSafeAreaProvider style={StyleSheet.absoluteFill} pointerEvents="box-none" onMetrics={handleMetrics}>{children}</PresentationSafeAreaProvider></Container>;
+    return <Container><PresentationSafeAreaProvider singleRegion style={StyleSheet.absoluteFill} pointerEvents="box-none" onMetrics={handleMetrics}>{children}</PresentationSafeAreaProvider></Container>;
   });
   const metrics = useMemo(
     () => (
@@ -67,6 +67,7 @@ export const AdaptiveBottomSheetModal = React.forwardRef<
         ? getIpadModalSheetMetrics({
           windowWidth,
           windowHeight,
+          division: presentation?.division,
           topInset: insets.top,
           bottomInset: insets.bottom,
           leftInset: insets.left,
@@ -75,7 +76,7 @@ export const AdaptiveBottomSheetModal = React.forwardRef<
         })
         : null
     ),
-    [enabled, insets.bottom, insets.top, insets.left, insets.right, windowHeight, windowWidth, preferredHeight],
+    [enabled, insets.bottom, insets.top, insets.left, insets.right, presentation?.division, windowHeight, windowWidth, preferredHeight],
   );
 
   if (!metrics) {

@@ -25,7 +25,9 @@ export function useLayer(close: () => void, { view, on = true }: { view?: Layer[
   useLayoutEffect(() => {
     if (!on) return;
     const layer: Layer = { view, close: () => latest.current() };
-    change([...layers, layer]);
+    // A fold can put the conversation over the list while a dialog is still open above both.
+    const modal = layers.findIndex((other) => other.view === undefined);
+    change(view && modal >= 0 ? [...layers.slice(0, modal), layer, ...layers.slice(modal)] : [...layers, layer]);
     return () => change(layers.filter((one) => one !== layer));
   }, [on, view]);
 }
