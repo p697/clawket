@@ -1,6 +1,6 @@
 import type { FromHost, Up } from '@clawket/inbox';
 import { flush } from '../connection/__fixtures__/live-connections';
-import { keepPictures, part, paste, pick, picture, resetPictures, transfers } from './media';
+import { importShare, keepPictures, part, paste, pick, picture, resetPictures, transfers } from './media';
 import { MediaActions } from './media-actions';
 
 const mockFiles = new Map<string, string>();
@@ -158,4 +158,16 @@ it('hands a complete file to the OS in order, with no directory from its name', 
   await files.put({ ...start, at: 3, data: btoa('two'), more: false });
   expect(mockShare).toHaveBeenCalledWith(expect.stringMatching(/^temp\/clawket-shares\/[0-9a-f]{32}\/[^/]+.pdf$/), { mimeType: start.mime });
   expect([...mockFiles.values()]).toContain('onetwo');
+});
+
+it('copies the whole share without handing out its location or consuming the original', async () => {
+  const file = { uri: 'saved/doc', mimeType: 'text/plain', name: 'notes.txt', size: 3 };
+  mockFiles.set(file.uri, 'abc');
+  await expect(importShare([file, { ...file, uri: 'missing' }])).rejects.toThrow();
+  expect([...mockFiles.keys()].filter(key => key.includes('/client/pics/'))).toEqual([]);
+  const [pic] = await importShare([file]);
+  expect(JSON.stringify(pic)).not.toContain(file.uri);
+  expect(mockFiles.get(file.uri)).toBe('abc');
+  mockFiles.delete(file.uri);
+  expect(await picture(pic!.id).read()).toBe('YWJj');
 });

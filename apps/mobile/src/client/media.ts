@@ -6,6 +6,7 @@ import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import * as Images from 'expo-image-picker';
 import * as Manipulator from 'expo-image-manipulator';
 import * as Sharing from 'expo-sharing';
+import type { IncomingShare } from '../services/incoming-share';
 import { MAX_IMAGES } from '../chat/constants';
 import { preparePendingImagesForSend } from '../chat/preparePendingImagesForSend';
 import { PASTED_ATTACHMENT_MAX_RAW_BYTES } from '../chat/preparePastedAttachments';
@@ -168,9 +169,27 @@ export async function pick({ from, max }: PickRequest): Promise<Pic[]> {
       chosen.push({ uri: f.uri, data: f.base64 ?? undefined, mime: f.mimeType ?? 'image/jpeg', width: f.width, height: f.height });
     }
   }
+  return storedFiles(chosen, started);
+}
+
+/** Copy only app-owned incoming files. A page cannot supply a path or consume the saved share. */
+export function importShare(files: IncomingShare['files']): Promise<Pic[]> {
+  return storedFiles(files.map(({ uri, mimeType, name }) => ({ uri, mime: mimeType, name })), revision);
+}
+
+async function storedFiles(chosen: Chosen[], started: number) {
+  if (chosen.length > MAX_IMAGES) throw tooLarge();
   const pics: Pic[] = [];
-  for (const f of chosen) pics.push(await store(f, started));
-  return pics;
+  try {
+    for (const f of chosen) pics.push(await store(f, started));
+    return pics;
+  } catch (error) {
+    for (const { id } of pics) {
+      remove(new File(folder(), id));
+      remove(new File(folder(), id + '.json'));
+    }
+    throw error;
+  }
 }
 
 /** Only a paste action from the page may read the clipboard. */
