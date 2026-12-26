@@ -15,6 +15,7 @@ export * from './look';
 export * from './markdown-fence';
 export * from './message-attribution';
 export * from './message-display';
+export * from './text-matches';
 export * from './models';
 export * from './news';
 export * from './notices';

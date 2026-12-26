@@ -1,3 +1,6 @@
+import { splitGraphemes } from '@clawket/inbox';
+export { splitGraphemes };
+
 /**
  * Approximate advance widths of system-font semibold text, in em. Measured from SF Pro Text and
  * PingFang SC on 2026-10-06; Roboto runs a little narrower, so Android estimates err long. React
@@ -23,15 +26,8 @@ const MID = new Set('frt()[]{}-"/\\');
 const WIDE = new Set('mwMW@%');
 const FULL_WIDTH = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}⺀-⿟　-〿！-｠￠-￦]/u;
 const PICTOGRAPHIC = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator})/u;
-// A user-perceived character: a base with its marks and variation or skin-tone modifiers,
-// joined emoji sequences, or a flag. Hermes has no Intl.Segmenter, so every platform uses this.
-const CLUSTER = /\p{Regional_Indicator}{2}|\P{M}(?:[\p{M}︎️]|\p{Emoji_Modifier})*(?:‍\P{M}(?:[\p{M}︎️]|\p{Emoji_Modifier})*)*|\p{M}+/gu;
 // Spaces and separators left in front of the ellipsis read as a broken word.
 const TRAILING_BREAK = /[\s·•\-–—_,.;:/|]+$/u;
-
-export function splitGraphemes(text: string): string[] {
-  return text.match(CLUSTER) ?? [];
-}
 
 function clusterEm(cluster: string): number {
   if (PICTOGRAPHIC.test(cluster)) return EM.emoji;
