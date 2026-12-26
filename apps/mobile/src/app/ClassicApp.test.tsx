@@ -125,9 +125,11 @@ const connection = { id: 'openclaw', backendKind: 'openclaw', label: 'Desk', tra
 const agent = { agentId: 'main', connectionId: 'openclaw', isMain: true, mainSessionKey: 'agent:main:main', name: 'Main' };
 const reset = jest.fn();
 
-function renderClassicApp() {
+const lastThread = { connectionId: 'openclaw', agentId: 'main', sessionKey: 'agent:main:main' };
+function renderClassicApp(activeRouteName?: 'Thread' | 'AgentSettings' | 'Search') {
   const services = {
     activeAdapter: null,
+    activeRouteName,
     activeCapabilities: {},
     bridgeRelease: {},
     bridgeRemoteUpdate: { view: null },
@@ -135,7 +137,7 @@ function renderClassicApp() {
     bridgeVersions: {},
     canAccessConnection: () => true,
     canAccessRosterAgent: () => true,
-    classic: { exportTarget: null, manualSessions: [], pendingExport: { current: null }, sessionPanelRef: { current: null }, threadContext: null },
+    classic: { exportTarget: null, manualSessions: [], pendingExport: { current: null }, sessionPanelRef: { current: null }, threadContext: activeRouteName ? lastThread : null },
     connections: {
       activeAdapter: null, activeConnectionId: 'openclaw', activeState: 'ready', connectionDetails: {}, connections: [connection],
       roster: [{ connection, agents: [{ agent }] }],
@@ -182,4 +184,11 @@ describe.each(['android', 'ios'] as const)('on %s', (platform) => {
     expect(mockResetDevice).toHaveBeenCalledWith(expect.objectContaining({ connectionIds: ['openclaw'] }));
     expect(reset).toHaveBeenLastCalledWith({ index: 0, routes: [{ name: 'Onboarding', params: { presentation: 'root' } }] });
   });
+});
+
+test.each(['Thread', 'AgentSettings', 'Search'] as const)('iOS sidebar selection follows the visible page on %s', route => {
+  mockPlatform = 'ios';
+  const view = renderClassicApp(route);
+  const { RosterController } = require('../screens/Roster');
+  expect(view.UNSAFE_getByType(RosterController).props.selectedThread).toEqual(route === 'Thread' ? lastThread : undefined);
 });
