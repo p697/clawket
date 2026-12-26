@@ -2,13 +2,16 @@ name: Required checks
 
 on:
   pull_request:
+  schedule:
+    - cron: '37 19 * * *'
+  workflow_dispatch:
   push:
     branches:
       - main
 
 # A new push to a pull request supersedes its running checks; every push to main completes.
 concurrency:
-  group: required-checks-${{ github.event.pull_request.number || github.sha }}
+  group: required-checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -41,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       desktop: ${{ steps.detect.outputs.desktop }}
-      desktop_matrix: ${{ steps.detect.outputs.desktop_matrix }}
+      macos_matrix: ${{ steps.detect.outputs.macos_matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,58 +52,85 @@ jobs:
       - id: detect
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/ci/desktop-changes.mjs >> "$GITHUB_OUTPUT"
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/ci/platform-changes.mjs >> "$GITHUB_OUTPUT"
 
-  # The desktop Bridge ships to Windows and macOS users. These jobs run for changes that can
-  # affect it (scripts/ci/desktop-changes.mjs) and on every push to main; a failed selector runs them.
-  desktop:
+  # Windows splits the same suite over two machines. The protected name is
+  # reported once by the gate, including on changes that need neither half.
+  windows-tests:
+    name: Windows (${{ matrix.suite }})
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.desktop != 'false') }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [bridge, replay]
+        runDesktop: [true]
+    steps: &desktop-steps
+      - name: No desktop-affecting changes
+        if: ${{ !matrix.runDesktop }}
+        run: echo 'No desktop changes'
+      - uses: actions/checkout@v4
+        if: matrix.runDesktop
+        with:
+          fetch-depth: ${{ matrix.suite == 'bridge' && 1 || 0 }}
+      - uses: actions/setup-node@v4
+        if: matrix.runDesktop
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        if: matrix.runDesktop
+        with:
+          python-version: '3.12'
+      - run: npm ci
+        if: matrix.runDesktop
+      - run: npm run bridge:build
+        if: matrix.runDesktop && matrix.suite != 'replay'
+      - run: npm run bridge:test:built
+        if: matrix.runDesktop && matrix.suite != 'replay'
+      - run: npm run link:test
+        if: matrix.runDesktop && matrix.suite != 'replay'
+      - run: node --test scripts/bridge/local-model-supervisor.test.mjs
+        if: matrix.runDesktop && matrix.suite != 'replay'
+      - run: npm run --workspace @clawket/bridge-core build
+        if: matrix.runDesktop && matrix.suite == 'replay'
+      - run: npm run engine:test
+        if: matrix.runDesktop && matrix.suite != 'bridge'
+      - run: npm run test:compat
+        if: matrix.runDesktop && matrix.suite != 'bridge'
+      - run: npx vitest run tests/integration/local-model.e2e.test.ts
+        if: matrix.runDesktop && matrix.suite != 'bridge'
+
+  windows:
+    name: Bridge and Relay compatibility (windows-latest)
+    needs: [changes, windows-tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both Windows suites unless explicitly excluded
+        env:
+          RESULT: ${{ needs.windows-tests.result }}
+          SKIP: ${{ needs.changes.result == 'success' && needs.changes.outputs.desktop == 'false' }}
+        run: |
+          echo "Windows matrix result $RESULT, excluded $SKIP"
+          [[ "$RESULT" == success || ( "$SKIP" == true && "$RESULT" == skipped ) ]]
+
+  macos:
     name: Bridge and Relay compatibility (${{ matrix.os }})
     needs: changes
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
-      # A failed selector falls back to real checks on both desktop platforms.
-      matrix: ${{ fromJSON(needs.changes.result == 'success' && needs.changes.outputs.desktop_matrix || '{"include":[{"os":"windows-latest","runner":"windows-latest","runDesktop":true},{"os":"macos-latest","runner":"macos-latest","runDesktop":true}]}') }}
-    steps:
-      - name: No desktop-affecting changes
-        if: ${{ !matrix.runDesktop }}
-        run: echo 'Desktop tests are unnecessary for this change; preserving both protected check names.'
-      - uses: actions/checkout@v4
-        if: ${{ matrix.runDesktop }}
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        if: ${{ matrix.runDesktop }}
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-python@v5
-        if: ${{ matrix.runDesktop }}
-        with:
-          python-version: '3.12'
-      - run: npm ci
-        if: ${{ matrix.runDesktop }}
-      - run: npm run bridge:build
-        if: ${{ matrix.runDesktop }}
-      - run: npm run bridge:test:required
-        if: ${{ matrix.runDesktop }}
-      - run: npm run link:test
-        if: ${{ matrix.runDesktop }}
-      - run: npm run engine:test
-        if: ${{ matrix.runDesktop }}
-      - run: node --test scripts/bridge/local-model-supervisor.test.mjs
-        if: ${{ matrix.runDesktop }}
-      - run: npm run test:compat
-        if: ${{ matrix.runDesktop }}
-      - run: npx vitest run tests/integration/local-model.e2e.test.ts
-        if: ${{ matrix.runDesktop }}
+      matrix: ${{ fromJSON(needs.changes.result == 'success' && needs.changes.outputs.macos_matrix || '{"include":[{"os":"macos-latest","suite":"all","runner":"macos-26","runDesktop":true}]}') }}
+    steps: *desktop-steps
 
   # `npm run check:required` split into parallel jobs; the gate job below keeps the required name.
   typecheck:
-    name: Typecheck
+    name: Static checks and typecheck
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -109,6 +139,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run check:static
       - run: npm run typecheck
 
   mobile-tests:
@@ -127,8 +158,20 @@ jobs:
       - run: npm ci
       - run: npm run test:required:mobile -- --shard=${{ matrix.shard }}/3
 
+  bridge:
+    name: Bridge tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run bridge:test:required
+
   tests:
-    name: Tests and static checks
+    name: Workspace and tooling tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -141,11 +184,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Runtime tests import source, but bridge-core resolves through its dist entry.
-      # The CLI test command builds its own runtime dependencies later.
       - run: npm run --workspace @clawket/bridge-core build
       - run: npm run test:required:rest
-      - run: npm run check:static
 
   compat:
     name: v1 protocol compatibility replay
@@ -193,7 +233,7 @@ jobs:
 
   required:
     name: Typecheck, tests, design system, and docs
-    needs: [typecheck, mobile-tests, tests, compat, client]
+    needs: [typecheck, mobile-tests, bridge, tests, compat, client]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
@@ -205,8 +245,8 @@ jobs:
             const jobs = Object.entries(JSON.parse(process.env.NEEDS));
             for (const [name, job] of jobs) console.log(`${name}: ${job.result}`);
             const failed = jobs.filter(([, job]) => job.result !== "success").map(([name]) => name);
-            if (jobs.length !== 5 || failed.length) {
-              console.error(`gate failed: expected 5 successful jobs, failed: ${failed.join(", ") || "none"}`);
+            if (jobs.length !== 6 || failed.length) {
+              console.error(`gate failed: expected 6 successful jobs, failed: ${failed.join(", ") || "none"}`);
               process.exit(1);
             }
             console.log(`gate passed; verified ${jobs.length} jobs`);

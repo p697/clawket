@@ -1,8 +1,14 @@
 # Required CI checks
 
-`.github/workflows/required-checks.yml` runs on pull requests and pushes to `main`. New PR pushes cancel obsolete runs; every main push completes. Keep all four protected check names: the aggregate gate, Windows Bridge/Relay compatibility, macOS Bridge/Relay compatibility, and the Git-history secret scan.
+`.github/workflows/required-checks.yml` runs on PRs, pushes to `main`, nightly at 19:37 UTC and on manual dispatch. New PR pushes supersede older runs. Every main push completes. Keep the four protected names for the aggregate gate, Windows and macOS Bridge/Relay compatibility, and the Git-history secret scan.
 
-The aggregate gate requires typecheck, three in-band Mobile test shards, the remaining self-contained tests/static checks, v1 replay and [the client job](#the-client-job): five jobs. Dependency advisory review runs independently below. The desktop selector fails closed and runs both platforms for desktop-affecting PRs and every main push. A shared OS matrix uses `fail-fast: false` so a Windows failure cannot hide the macOS result. `packages/ui/` is the one workspace package the selector leaves out: it holds the client page, and every wording or style change would otherwise run both systems. Mobile/docs-only decisions still expand both protected OS labels on lightweight Ubuntu runners and skip the desktop steps. Do not skip the matrix job itself: GitHub otherwise emits an unresolved `${{ matrix.os }}` check name, leaving both protected checks missing even when all actual tests are green. Failed selectors or missing matrix output fall back to the full Windows/macOS suites. Malformed decisions run both platforms; malformed serialized JSON blocks the workflow rather than silently skipping verification. Typechecks, tests, coverage thresholds, v1 replay and secret scanning remain required.
+The aggregate gate requires six results. Static checks start before typecheck. Three in-band Mobile shards, Bridge tests, other workspace and tooling tests, v1 replay and [the client job](#the-client-job) run alongside them. All checks, coverage thresholds and the independent dependency review retain their scope.
+
+### Desktop compatibility
+
+`scripts/ci/platform-changes.mjs` compares the PR head to its merge base or the push head directly to the previous main tip. A move counts at both paths. Mobile-only edits outside postinstall, ordinary docs and `packages/ui/` alone skip desktop work. The Link Worker participates in replay, so changes there count. Unknown ranges, failed detection, scheduled runs and manual runs require real checks.
+
+Windows runs Bridge, Link and the local-model supervisor alongside a second job for the engine, historical replay and local-model integration. The protected Windows job accepts a skipped matrix only after a successful exclusion. macOS runs the combined suite on ARM64 (`macos-26`) under the protected `macos-latest` name. In the [same-commit comparison](https://github.com/p697/clawket/actions/runs/51920479500), ARM completed all checks in 7m33s. Intel timed out on a Bridge test after 8m12s of job time. Keep the original test deadlines. Keep both matrices independent with fail-fast disabled. An excluded Mac check uses a lightweight Ubuntu job so its name still resolves. Missing Mac output defaults to a real suite. Invalid matrix JSON blocks CI.
 
 Desktop and Web share the existing typecheck and remaining-tests jobs. The latter runs the Desktop Vitest suite and builds the renderer, main process and embedded host without starting Electron or contacting an Agent.
 
@@ -26,9 +32,7 @@ For every package:
 
 Still to do for `packages/ui`, which exists: `check:ui-safety`, for raw HTML, `eval`, frames and remote pictures in Agent text ([section 19](4.0/unified-architecture.md#19-web-page-and-agent-written-content)). It joins `check:static`, with a corrupted-input test, no later than the pull request that first draws Agent Markdown.
 
-Still to do for `apps/link-worker`, which exists: add the folder to `DESKTOP_PREFIXES` in `scripts/ci/desktop-changes.mjs` once the replay starts this Worker.
-
-`packages/engine` exists: its typecheck runs after `bridge:typecheck`, which builds Bridge Core and Runtime, and the `desktop` matrix job runs the engine and link tests on Windows and macOS. `tests/client-engine` drives the page's state (`packages/ui`) over the real hub, because neither package may import the other; it is part of `test:required:rest` and runs alone with `npm run test:client-engine`. Once the CLI ships the engine, the same job packs the CLI and starts it there; a separate job would not be required for merging.
+`packages/engine` exists: its typecheck runs after `bridge:typecheck`, which builds Bridge Core and Runtime, and desktop jobs run the engine and link tests on Windows and macOS. `tests/client-engine` drives the page's state (`packages/ui`) over the real hub, because neither package may import the other; it is part of `test:required:rest` and runs alone with `npm run test:client-engine`. Once the CLI ships the engine, the same job packs the CLI and starts it there; a separate job would not be required for merging.
 
 ### Phone wiring
 
@@ -50,7 +54,7 @@ A failed run keeps its pictures for a week as `client-screens`. They show the sc
 
 The pull requests that create them add two steps: build the phone bundle and run its check; pack the CLI and start its engine on Node 20.3.0 and 22.
 
-The aggregate gate requires five jobs. Its `needs` list and the count in its script change together; `scripts/ci/required-gate.test.mjs` runs that script and fails when four or six results pass. The four protected check names stay.
+Update the aggregate gate’s `needs` list, count and `scripts/ci/required-gate.test.mjs` together. Missing, extra and unsuccessful results fail the gate.
 
 ## Independent dependency security review
 
@@ -60,15 +64,19 @@ Before an authorized release, run `npm run security:audit` on the fixed candidat
 
 ## Native Apple checks
 
-`.github/workflows/native-apple.yml` independently builds and tests `packages/apple` on macOS for native package/App, native-contract, historical-fixture and workflow changes; it also supports manual dispatch. The Swift 6 package preserves iOS 16.4/macOS 13 support. Discovery must produce a nonempty list, prints the verified test scope, and failures block that workflow. Tests include deterministic socket/clock regressions and a real loopback URLSession WebSocket roundtrip; they require no maintainer credentials, live Bridge or production service. The selected runner Xcode/Swift versions are printed; this gate does not require the owner's Xcode 27 installation. Existing protected checks and `check:required` keep their current composition. Before merging a matching PR, wait for this native check as well as the protected checks.
+`.github/workflows/native-apple.yml` independently builds and tests `packages/apple` on macOS for native package/App, native-contract, historical-fixture and workflow changes; it also supports manual dispatch. Markdown alone triggers neither native job. When the only affected native input is `packages/apple/Tests/ClawketRuntimeTests/Fixtures/sdk-history.json`, Swift package tests still read it and Linux validates it against Bridge producers. Only the iOS simulator job is omitted. Other native inputs, unknown ranges and manual runs keep both jobs. Keep the path list in sync with `nativeInputs` in `scripts/ci/platform-changes.mjs`.
+
+The Swift 6 package preserves iOS 16.4/macOS 13 support. Discovery must produce a nonempty list, prints the verified test scope, and failures block that workflow. Tests include deterministic socket/clock regressions and a real loopback URLSession WebSocket roundtrip; they require no maintainer credentials, live Bridge or production service. The selected runner Xcode/Swift versions are printed; this gate does not require the owner's Xcode 27 installation. Existing protected checks and `check:required` keep their current composition. Before merging a matching PR, wait for this native check as well as the protected checks.
 
 Local Swift builds/tests use the `heavy` lease, at most two compiler jobs, and one affected test file at a time. Native package tests are not phone/Relay/inference acceptance or release authorization.
 
 ## Build and checkout costs
 
-The CLI's standalone build and typecheck commands already compile Bridge Core and Runtime. Root wrappers delegate to them once. Ubuntu source-test and replay jobs need only Core's built entry; CLI tests build their own runtime dependencies, and historical replay builds its pinned Bridges independently. Relative to the previous desktop-affecting workflow, this removes twelve duplicate/unneeded TypeScript compiler invocations and two unused CLI bundle builds. Typecheck, Mobile and self-contained test jobs use shallow checkout; secret scanning, change detection and historical replay retain full history.
+`bridge:build` compiles Core and Runtime and bundles the CLI. Desktop jobs that just built it use `bridge:test:built` to reuse those outputs. The standalone CLI test and Linux `bridge:test:required` build dependencies first. The remaining Ubuntu tests and source replay prebuild Core only. Historical replay builds its pinned Bridges independently and needs full checkout, as do secret scanning and change detection.
 
 ## Local test reliability
+
+Link simulations that advance the fake clock for many scenarios use one Vitest case per scenario. A single timeout around a long loop can leave it advancing the next test’s clock. Keep the per-case deadline and the assertions on event order.
 
 Live OpenClaw, Hermes and historical Bridge replay use `--port 0` and `--inspector-port 0`. Each Wrangler child reports its bound loopback port through `DEV_SERVER_READY` before the harness probes health. An unrelated healthy listener cannot stand in for the test process. Explicit ports remain available to other callers.
 

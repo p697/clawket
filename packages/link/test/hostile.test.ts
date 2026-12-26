@@ -22,40 +22,40 @@ async function inTheRoom() {
   return { world, channel };
 }
 
-test('whatever is done to a frame, a command runs once or not at all, and the device comes back', async () => {
-  const attacks: Record<string, (frame: Uint8Array) => Uint8Array[]> = {
-    'sent twice': (frame) => [frame, frame],
-    'left out': () => [],
-    changed: (frame) => { const other = frame.slice(); other[other.length - 1]! ^= 1; return [other]; },
-    'after junk': (frame) => [new Uint8Array([3, ...randomBytes(50)]), frame],
-    'as another type': (frame) => [new Uint8Array([2, ...frame.slice(1)])],
-    'cut short': (frame) => [frame.slice(0, 10)],
-  };
-  for (const [name, attack] of Object.entries(attacks)) {
-    for (const side of ['toComputer', 'toDevice'] as const) {
-      const { world, channel } = await inTheRoom();
-      const wire = world.live;
-      let once = false;
-      (wire[side] as unknown) = (frame: Uint8Array | string) => {
-        if (once || typeof frame === 'string' || frame[0] !== 3) return [frame];
-        once = true;
-        return attack(frame);
-      };
-      const first = follow(channel.request('send', { nonce: 'a' }));
-      await pass(500);
-      const second = follow(channel.request('send', { nonce: 'b' }));
-      await pass(90_000);
-      const nonces = world.desk.asked.map(({ params }) => (params as { nonce: string }).nonce);
-      expect(new Set(nonces).size, `${name} ${side}`).toBe(nonces.length);
-      expect([first.reply, second.reply].every(Boolean), `${name} ${side}`).toBe(true);
-      // `offline` promises that the computer has not seen it.
-      if (first.reply?.ok === false && !first.reply.written) expect(nonces, `${name} ${side}`).not.toContain('a');
-      expect(await channel.request('conv', {}), `${name} ${side}`).toMatchObject({ ok: true });
-      channel.close();
-    }
-  }
-  console.info(`verified ${2 * Object.keys(attacks).length} attacks on a frame`);
-});
+// Each case owns its fake clock. A timed-out loop can otherwise keep advancing
+// the next test's timers while its own async work is still finishing.
+const attacks: Record<string, (frame: Uint8Array) => Uint8Array[]> = {
+  'sent twice': (frame) => [frame, frame],
+  'left out': () => [],
+  changed: (frame) => { const other = frame.slice(); other[other.length - 1]! ^= 1; return [other]; },
+  'after junk': (frame) => [new Uint8Array([3, ...randomBytes(50)]), frame],
+  'as another type': (frame) => [new Uint8Array([2, ...frame.slice(1)])],
+  'cut short': (frame) => [frame.slice(0, 10)],
+};
+
+for (const [name, attack] of Object.entries(attacks)) {
+  test.each(['toComputer', 'toDevice'] as const)(`${name} %s: a command runs once or not at all, and the device comes back`, async (side) => {
+    const { world, channel } = await inTheRoom();
+    const wire = world.live;
+    let once = false;
+    (wire[side] as unknown) = (frame: Uint8Array | string) => {
+      if (once || typeof frame === 'string' || frame[0] !== 3) return [frame];
+      once = true;
+      return attack(frame);
+    };
+    const first = follow(channel.request('send', { nonce: 'a' }));
+    await pass(500);
+    const second = follow(channel.request('send', { nonce: 'b' }));
+    await pass(90_000);
+    const nonces = world.desk.asked.map(({ params }) => (params as { nonce: string }).nonce);
+    expect(new Set(nonces).size, `${name} ${side}`).toBe(nonces.length);
+    expect([first.reply, second.reply].every(Boolean), `${name} ${side}`).toBe(true);
+    // `offline` promises that the computer has not seen it.
+    if (first.reply?.ok === false && !first.reply.written) expect(nonces, `${name} ${side}`).not.toContain('a');
+    expect(await channel.request('conv', {}), `${name} ${side}`).toMatchObject({ ok: true });
+    channel.close();
+  });
+}
 
 test('a request that somebody kept on the way is not run once the device has moved on', async () => {
   const { world, channel } = await inTheRoom();
@@ -121,21 +121,19 @@ test('two frames in the wrong order end the channel, and neither is taken for th
   expect(world.take()).toEqual(['down starting', 'up far', 'hello']);
 });
 
-test('hints out of nowhere never end a link, and never more than its channel', async () => {
-  const hints = [
-    '{"t":"here"}', '{"t":"again"}', '{"t":"version","min":2,"max":9}', '{"t":"version","min":1,"max":1}', '{"t":"version","min":0,"max":0}',
-    '{"t":"removed"}', '{"t":"stranger"}', '{"t":"hello"}', '{"t":"down","why":"removed"}', 'null', '', '{', 'x'.repeat(100_000), '{"t":"away"}',
-  ];
-  for (const hint of hints) {
-    const { world, channel } = await inTheRoom();
-    for (let turn = 0; turn < 20; turn += 1) world.live?.give(hint);
-    await pass(40_000);
-    const heard = world.take().filter((e) => e.startsWith('down'));
-    expect(heard.filter((e) => e !== 'down starting' && e !== 'down away'), hint.slice(0, 40)).toEqual([]);
-    expect(await channel.request('conv', {}), hint.slice(0, 40)).toMatchObject({ ok: true });
-    channel.close();
-  }
-  console.info(`verified ${hints.length} hints`);
+const hints = [
+  '{"t":"here"}', '{"t":"again"}', '{"t":"version","min":2,"max":9}', '{"t":"version","min":1,"max":1}', '{"t":"version","min":0,"max":0}',
+  '{"t":"removed"}', '{"t":"stranger"}', '{"t":"hello"}', '{"t":"down","why":"removed"}', 'null', '', '{', 'x'.repeat(100_000), '{"t":"away"}',
+];
+
+test.each(hints)('hints out of nowhere never end a link, and never more than its channel (#%#)', async (hint) => {
+  const { world, channel } = await inTheRoom();
+  for (let turn = 0; turn < 20; turn += 1) world.live?.give(hint);
+  await pass(40_000);
+  const heard = world.take().filter((e) => e.startsWith('down'));
+  expect(heard.filter((e) => e !== 'down starting' && e !== 'down away'), hint.slice(0, 40)).toEqual([]);
+  expect(await channel.request('conv', {}), hint.slice(0, 40)).toMatchObject({ ok: true });
+  channel.close();
 });
 
 test('before the computer has proved itself a version hint is only the reason that is shown', async () => {

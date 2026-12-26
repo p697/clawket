@@ -2,7 +2,7 @@ name: Native Apple checks
 
 on:
   pull_request:
-    paths:
+    paths: &native-paths
       - packages/apple/**
       - apps/ios/**
       - tests/native-contract/**
@@ -11,17 +11,11 @@ on:
       - scripts/native-ios/**
       - docs/native-ios/localization-inventory.json
       - .github/workflows/native-apple.yml
+      - scripts/ci/platform-changes.mjs
+      - '!**/*.md'
   push:
     branches: [main]
-    paths:
-      - packages/apple/**
-      - apps/ios/**
-      - tests/native-contract/**
-      - tests/compat/fixtures/v1/**
-      - apps/mobile/src/connection/adapters/__fixtures__/openclaw-session-reset.json
-      - scripts/native-ios/**
-      - docs/native-ios/localization-inventory.json
-      - .github/workflows/native-apple.yml
+    paths: *native-paths
   workflow_dispatch:
 
 permissions:
@@ -32,6 +26,22 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Check simulator inputs
+    runs-on: ubuntu-latest
+    outputs:
+      simulator: ${{ steps.detect.outputs.simulator }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/ci/platform-changes.mjs >> "$GITHUB_OUTPUT"
+
   swift-package:
     name: Native Apple package
     runs-on: macos-15
@@ -76,6 +86,8 @@ jobs:
       - name: Test native package with Swift 6 concurrency checking
         run: swift test --jobs 2
   ios-application:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.simulator != 'false') }}
     name: Native iOS application
     runs-on: macos-15
     timeout-minutes: 25
