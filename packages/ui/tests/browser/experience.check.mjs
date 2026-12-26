@@ -28,6 +28,19 @@ runCheck('experience', async () => {
   await wide.keys('Enter');
   await waitFor(() => wide.run(() => document.querySelector('.turn .bubble')?.textContent === '给菜单加上说明'), 'new conversation beside the list');
   await wide.shoot('experience-wide-created', true);
+  await waitFor(() => wide.run(() => !!document.querySelector('.composer [data-permissions]')), 'offline permissions');
+  await wide.tap('[data-permissions]');
+  await waitFor(() => wide.run(() => !!document.querySelector('[data-mode=workspace][aria-pressed=true]')), 'the default choice');
+  assert.match(await wide.run(() => document.querySelector('[data-sample]').innerText), /不会更改电脑的权限/);
+  await wide.shoot('experience-permissions', true);
+  await wide.tap('[data-mode=full-access]');
+  await wide.tap('.permissions .pill');
+  await wide.tap('[data-mode=read-only]');
+  await waitFor(() => wide.run(() => !document.querySelector('.permissions')), 'a local choice');
+  await wide.tap('[data-permissions]');
+  await waitFor(() => wide.run(() => !!document.querySelector('[data-mode=read-only][aria-pressed=true]')), 'only the chosen preset');
+  await wide.keys('Escape');
+  await wide.settle();
   assert.deepEqual((await wide.inspect()).problems, []);
   wide.close();
 

@@ -1,6 +1,6 @@
 import {
   type Command, type Conv, type DownWhy, type Fate, type Item, type Live, type Params, Refused, type Result, type Source, type SourceEvent, type Turn,
-  unknownOutcome,
+  PERMISSION_MODE_ORDER, permissionModes, unknownOutcome,
 } from '@clawket/inbox';
 import { bytesOf } from './files';
 import type { Scene } from './scenes';
@@ -59,6 +59,7 @@ export function scriptedSource(
   const items = new Map(scene.items.map((item) => [item.key, item]));
   const convs = new Map(Object.entries(scene.convs));
   const listeners = new Set<(event: SourceEvent) => void>();
+  const permissions = new Map<string, string>();
   const running = new Map<string, symbol>();
   const asked: string[] = [];
   /** What became of every nonce, as an engine remembers it for a day. */
@@ -201,11 +202,19 @@ export function scriptedSource(
       });
       return { hits };
     },
-    list({ cursor = '0' }) {
+    list({ cursor = '0', of }) {
       const from = Number(cursor);
-      const page = before.slice(from, from + PAGE);
-      listed = Math.max(listed, from + page.length);
-      return { items: page, asOf: Date.now(), ...(from + PAGE < before.length && { cursor: String(from + PAGE) }) };
+      const rows = of === 'archived' ? [...items.values(), ...before].filter((item) => item.archived) : before;
+      const page = rows.slice(from, from + PAGE);
+      if (of !== 'archived') listed = Math.max(listed, from + page.length);
+      return { items: page, asOf: Date.now(), ...(from + PAGE < rows.length && { cursor: String(from + PAGE) }) };
+    },
+    permissions({ key, mode }) {
+      const { agent } = known(key).item;
+      if (!host.can.permissions || !host.agents.some(({ id, modes }) => id === agent && modes) ||
+        (mode !== undefined && !PERMISSION_MODE_ORDER.some(id => id === mode))) throw new Refused({ say: 'error.unsupported' });
+      if (mode) permissions.set(key, mode);
+      return permissionModes({ available: true, availableModes: PERMISSION_MODE_ORDER, mode: permissions.get(key) ?? 'workspace' });
     },
     quota: () => ({}),
     rename({ key, title }) {
