@@ -6,6 +6,6 @@ it('keeps the native wallpaper tile and its eight independent marks', () => {
   expect(new Set(chatDoodles.map(({ transform }) => transform)).size).toBe(8);
   for (const { transform, d } of chatDoodles) {
     expect(transform).toMatch(/^translate\(\d+ \d+\)( rotate\(-?\d+\))?$/);
-    expect(d).toMatch(/^M[\d. \-MaClHVhvlZz]+$/);
+    expect(d).toMatch(/^M[\d. \-MaCLHVhvlZz]+$/);
   }
 });

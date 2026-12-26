@@ -20,7 +20,7 @@ const folder = mkdtempSync(path.join(tmpdir(), 'clawket-ui-'));
 let failed = 0;
 try {
   const entry = 'tests/scripted/main.tsx';
-  if (checks.includes('experience.check.mjs')) {
+  if (checks.includes('experience.check.mjs') || checks.includes('wallpaper.check.mjs')) {
     await buildPage({ target: 'phone', entry: 'tests/scripted/experience.ts', out: path.join(folder, 'experience') });
   }
   const relay = 'relay.invalid';

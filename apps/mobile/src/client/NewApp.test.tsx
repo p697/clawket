@@ -95,7 +95,7 @@ it('boots without waiting for a registry, then overlays native pages and handles
   const { view, props, load, hello, post, redraw } = mount();
   expect(props()).toMatchObject({
     allowFileAccess: false, allowFileAccessFromFileURLs: false, setSupportMultipleWindows: false, mixedContentMode: 'never',
-    allowUniversalAccessFromFileURLs: false, domStorageEnabled: false, textZoom: 100, decelerationRate: 0.998,
+    allowUniversalAccessFromFileURLs: false, domStorageEnabled: false, scrollEnabled: true, textZoom: 100, decelerationRate: 0.998,
   });
   expect(props().onShouldStartLoadWithRequest({ url: 'https://example.org' })).toBe(false);
   expect(props().onShouldStartLoadWithRequest({ url: page.uri })).toBe(true);

@@ -286,6 +286,8 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
           allowsLinkPreview={false}
           textZoom={100}
           decelerationRate={0.998}
+          // iOS tries to pan the whole WKWebView on focus. Only the inner list should scroll.
+          scrollEnabled={android}
           bounces={false}
           automaticallyAdjustContentInsets={false}
           contentInsetAdjustmentBehavior="never"

@@ -1,8 +1,9 @@
 import { answer } from './system-actions';
 
 const mockOpen = jest.fn();
+jest.mock('expo-haptics', () => ({}));
+jest.mock('expo-clipboard', () => ({}));
 jest.mock('expo-file-system', () => ({
-  ...jest.requireActual('expo-file-system'),
   File: function (path: string) {
     mockOpen(path);
     return { type: 'image/png', exists: true, size: 5, base64: async () => 'YWJj' };
