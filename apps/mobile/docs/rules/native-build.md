@@ -38,6 +38,8 @@ Expo SDK 57 supplies Device Hub support. Keep official UIScene support enabled, 
 
 For an isolated iOS simulator, set `CLAWKET_IOS_QA=1` and `CLAWKET_OFFICIAL_BUILD=0` before prebuild. This separates the app ID, URL scheme, sharing extension and app group. Set `EXPO_PUBLIC_CLIENT=1 EXPO_PUBLIC_CLIENT_DEMO=1` throughout prebuild and compilation to include the offline example in a QA build. Only an empty registry may start it. Test a real connection or an upgrade with the demo switch off. See [client shell](client-shell.md) for runtime checks.
 
+For the Android offline example, set `CLAWKET_ANDROID_QA=1`, `CLAWKET_OFFICIAL_BUILD=0`, `EXPO_PUBLIC_CLIENT=1` and `EXPO_PUBLIC_CLIENT_DEMO=1` through a clean Android prebuild and Gradle. The `.qa` app uses `clawket-qa` and leaves the store app’s verified links alone. Outside the example, the QA build retains its usual pairing tests.
+
 ## Linked computer notifications
 
 Normal community builds have neither notification registration nor an additional signed target. iOS opt-in builds set `CLAWKET_IOS_PUSH_ENV` to `development` or `production` during a clean prebuild. The ClawketNotice target belongs only to the official bundle identifier. The previous app Keychain groups stay in order, followed by the notification group. Only notification keys go there. Confirm both target entitlements, the built app’s push environment and continued access to the previous installation’s saved accounts on an upgrade before distribution. Do not infer the APNs environment from the Debug flag.

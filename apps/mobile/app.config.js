@@ -48,6 +48,11 @@ module.exports = ({ config }) => {
       extension.entitlements['com.apple.security.application-groups'] = ['group.' + id];
     }
   }
+  if (process.env.CLAWKET_ANDROID_QA === '1' && process.env.EXPO_PUBLIC_CLIENT_DEMO === '1') {
+    if (process.env.CLAWKET_OFFICIAL_BUILD !== '0') throw new Error('Android demo requires an explicit non-official build.');
+    // Gradle supplies the .qa application ID. Never offer this example for the store app's links.
+    expoConfig = { ...expoConfig, scheme: 'clawket-qa', android: { ...expoConfig.android, intentFilters: [] } };
+  }
   const version = String(packageJson.version || '0.0.0');
   const appleTeamId = process.env.EXPO_APPLE_TEAM_ID?.trim();
   const easOwner = process.env.EXPO_EAS_OWNER?.trim();

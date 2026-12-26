@@ -37,7 +37,20 @@ dependencies {
   if (active) {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20250517'
-    implementation project(':expo-notifications')
+    // Expo SDK 57 normally autolinks the package's local Maven publication. A source
+    // build exposes the same module as a Gradle project instead.
+    def source = rootProject.findProject(':expo-notifications')
+    if (source != null) {
+      implementation source
+    } else {
+      def pkg = providers.exec {
+        workingDir rootDir
+        commandLine 'node', '--print', "require.resolve('expo-notifications/package.json')"
+      }.standardOutput.asText.get().trim()
+      def config = new File(new File(pkg).parentFile, 'expo-module.config.json')
+      def published = new groovy.json.JsonSlurper().parse(config).android.publication
+      implementation "${published.groupId}:${published.artifactId}:${published.version}"
+    }
     implementation 'androidx.core:core:1.17.0'
     implementation 'com.google.firebase:firebase-messaging:25.0.1'
     implementation 'androidx.work:work-runtime:2.10.5'
@@ -50,7 +63,8 @@ if (active) {
   def ui = file('../../../../../packages/ui/src/locales')
   def generated = layout.buildDirectory.dir('generated/pushResources')
   def words = tasks.register('clawketNoticeWords') {
-    inputs.dirs(locales, ui)
+    inputs.dir(locales)
+    inputs.dir(ui)
     outputs.dir(generated)
     doLast {
       def files = fileTree(locales).matching { include '*.json' }
