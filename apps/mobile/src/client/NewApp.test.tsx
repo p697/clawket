@@ -4,6 +4,8 @@ import type { Down, LinkRef } from '@clawket/inbox';
 import { NewApp } from './NewApp';
 import { PageStore } from './kept';
 
+const mockReveal = jest.fn();
+jest.mock('./android-start', () => ({ show: mockReveal }));
 let mockLinks: LinkRef[] | undefined;
 const mockOpenings = {
   page: jest.fn(), detach: jest.fn(), setLinks: jest.fn(), done: jest.fn(), sent: jest.fn(),
@@ -44,7 +46,8 @@ jest.mock('react-native-webview', () => {
     return react.createElement('WebView', props);
   }) };
 });
-jest.mock('../app/ClassicApp', () => ({ PhoneNavigator: () => null }));
+const mockNavigator = jest.fn((_props: object) => null);
+jest.mock('../app/ClassicApp', () => ({ PhoneNavigator: (props: object) => mockNavigator(props) }));
 jest.mock('../app/services-context', () => ({ useAppServices: () => mockServices }));
 jest.mock('../app/launch-loading', () => ({ LaunchLoading: () => require('react').createElement('View', { testID: 'opening' }) }));
 jest.mock('../config/public', () => ({ isClientDemoEnabled: () => mockDemo }));
@@ -78,7 +81,11 @@ function mount() {
   const hello = () => post({ t: 'hello', ui: '4.0.0', run: '' });
   return { view, props, load, post, hello, fallback, redraw: () => view.rerender(build()) };
 }
+const originalFrame = global.requestAnimationFrame;
+const originalCancel = global.cancelAnimationFrame;
 beforeEach(() => {
+  global.requestAnimationFrame = callback => setTimeout(() => callback(Date.now()), 16) as unknown as number;
+  global.cancelAnimationFrame = id => clearTimeout(id);
   Object.assign(globalThis, { __DEV__: false });
   mockMessages.length = 0;
   mockServices.activeRouteName = 'Roster';
@@ -89,7 +96,25 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.useFakeTimers();
 });
-afterEach(() => { jest.useRealTimers(); });
+afterEach(() => {
+  jest.useRealTimers();
+  global.requestAnimationFrame = originalFrame;
+  global.cancelAnimationFrame = originalCancel;
+});
+
+it('commits the page before the native stack and cancels a pending mount when changing interfaces', () => {
+  const first = mount();
+  expect(first.props().source.uri).toBe(page.uri);
+  expect(mockNavigator).not.toHaveBeenCalled();
+  first.view.unmount();
+  act(() => { jest.advanceTimersByTime(40); });
+  expect(mockNavigator).not.toHaveBeenCalled();
+
+  const next = mount();
+  act(() => { jest.advanceTimersByTime(40); });
+  expect(mockNavigator).toHaveBeenCalledWith({ overClient: true });
+  next.view.unmount();
+});
 
 it('boots without waiting for a registry, then overlays native pages and handles Android back in the right order', () => {
   const { view, props, load, hello, post, redraw } = mount();
@@ -99,7 +124,9 @@ it('boots without waiting for a registry, then overlays native pages and handles
   });
   expect(props().onShouldStartLoadWithRequest({ url: 'https://example.org' })).toBe(false);
   expect(props().onShouldStartLoadWithRequest({ url: page.uri })).toBe(true);
+  expect(mockReveal).not.toHaveBeenCalled();
   load();
+  expect(mockReveal).toHaveBeenCalledTimes(1);
   hello();
   expect(mockMessages[0]).toMatchObject({ t: 'boot', prefs: {}, sources: [] });
   expect(view.getByTestId('opening')).toBeTruthy();

@@ -6,7 +6,6 @@ import { applicationId } from 'expo-application';
 import { isClientDemoEnabled } from '../config/public';
 import { WebView } from 'react-native-webview';
 import type { HostCan, HostState, Up } from '@clawket/inbox';
-import { PhoneNavigator } from '../app/ClassicApp';
 import { LaunchLoading } from '../app/launch-loading';
 import { useAppServices } from '../app/services-context';
 import { canOpenFromClient } from '../web/navigation-policy';
@@ -45,6 +44,18 @@ function sentShareId(message: { t: string; id?: unknown }): string | undefined {
   return message.t === 'share/sent' && typeof message.id === 'string' ? message.id : undefined;
 }
 
+// Give the WebView a native commit before loading the other screens. They can initialize while WebKit starts.
+function NativePages() {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  if (!mounted) return null;
+  const { PhoneNavigator } = require('../app/ClassicApp') as typeof import('../app/ClassicApp');
+  return <PhoneNavigator overClient />;
+}
+
 export function NewApp({ page, fallback }: Props) {
   const [recovery] = useState(() => new Recovery());
   const [attempt, setAttempt] = useState(0);
@@ -70,7 +81,7 @@ export function NewApp({ page, fallback }: Props) {
     <View style={styles.root}>
       <ClientPage key={String(attempt) + String(demo)} demo={demo} leaveDemo={leaveDemo} page={page} failed={failed} view={view} bridge={bridge}
         sources={sources} native={native} voice={voice} environment={environment} />
-      <PhoneNavigator overClient />
+      <NativePages />
     </View>
   );
 }
@@ -282,7 +293,10 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
           // RN WebView opens URLs outside its whitelist itself. Decide every request here instead.
           originWhitelist={['*']}
           onShouldStartLoadWithRequest={request => request.url === page.uri}
-          onLoadStart={({ nativeEvent }) => { if (!bridge.load(nativeEvent.url)) recover('died'); }}
+          onLoadStart={({ nativeEvent }) => {
+            if (!bridge.load(nativeEvent.url)) return recover('died');
+            if (android) (require('./android-start') as typeof import('./android-start')).show();
+          }}
           onMessage={({ nativeEvent }) => bridge.receive(nativeEvent.url, nativeEvent.data, boot, receive)}
           onOpenWindow={() => {}}
           onError={() => recover('died')}
