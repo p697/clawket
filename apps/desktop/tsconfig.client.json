@@ -1,6 +1,12 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "types": ["node"] },
+  "compilerOptions": {
+    "types": ["node"],
+    "paths": {
+      "@clawket/bridge-runtime/engine": ["../../packages/bridge-runtime/src/engine.ts"],
+      "@clawket/bridge-core": ["../../packages/bridge-core/src/index.ts"]
+    }
+  },
   "include": ["src/client", "tests/client-*.ts"],
   "exclude": []
 }
