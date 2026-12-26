@@ -10,7 +10,7 @@ const inspect = demo && process.argv.includes("--check");
 const home = mkdtempSync(join(tmpdir(), 'clawket-client-'));
 try {
   const languages = readdirSync('dist/client/page/lang').map(file => file.replace(/\.js$/, ''));
-  await build({
+  if (!demo || !process.argv.includes("--built")) await build({
     entryPoints: [demo ? 'tests/client-demo.ts' : 'tests/client-smoke.ts'], outfile: demo ? 'dist/client/demo.mjs' : 'dist/client/smoke.mjs',
     bundle: true, platform: 'node', target: 'node22', format: 'esm', external: ['electron', 'ws'],
     define: { CLAWKET_LANGUAGES: JSON.stringify(languages) },
@@ -18,7 +18,7 @@ try {
   });
   const result = spawnSync(electron, [resolve(demo ? 'dist/client/demo.mjs' : 'dist/client/smoke.mjs'), '--user-data-dir=' + home], {
     cwd: home, encoding: 'utf8', timeout: demo && !inspect ? undefined : 30_000,
-    env: { ...(inspect && { CLAWKET_DEMO_CHECK: resolve("dist/client/demo.png") }), HOME: home, USERPROFILE: home, PATH: '', SystemRoot: process.env.SystemRoot ?? '', TMPDIR: home, LANG: 'en_US.UTF-8' },
+    env: { ...(inspect && { CLAWKET_DEMO_CHECK: resolve("dist/client/demo.png") }), HOME: home, USERPROFILE: home, PATH: '', SystemRoot: process.env.SystemRoot ?? '', TMPDIR: home, LANG: demo ? 'zh_CN.UTF-8' : 'en_US.UTF-8' },
   });
   if (result.error) throw new Error(result.error.message + "\n" + result.stderr);
   if (result.status !== 0 || (!demo && !result.stdout.includes('Client page ready.'))) throw new Error(result.stderr || result.stdout || 'Client window failed');

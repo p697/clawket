@@ -20,6 +20,7 @@ protocol.registerSchemesAsPrivileged([{
 }]);
 const inspection = process.env.CLAWKET_DEMO_CHECK;
 app.setName('Clawket Demo');
+app.commandLine.appendSwitch('lang', 'zh-CN');
 if (inspection) app.dock?.hide();
 void run().catch(error => {
   console.error(error instanceof Error ? error.message : 'Desktop test failed');
@@ -28,7 +29,7 @@ void run().catch(error => {
 
 async function run() {
   await app.whenReady();
-  const words: Record<string, string> = app.getLocale().startsWith('zh') ? zh : {};
+  const words: Record<string, string> = zh;
   const sample = sampleTask(text => words[text] ?? text);
   const home = join(app.getPath('userData'), 'demo-' + randomUUID());
 
@@ -36,9 +37,17 @@ async function run() {
     const fixture = new FakeBackend({ agent, seat: { place: 'none', takes: { images: false, files: false } }, without: ['official', 'quit', 'permissions'] });
     const session = 'example-' + index;
     const at = Date.now() - (index + 1) * 60_000;
-    fixture.row(session, { title: sample.title, at, preview: sample.hint });
-    fixture.write(session, 'user', sample.task, { timestampMs: at - 1000 });
-    fixture.write(session, 'assistant', index === 0 ? sample.hint : sample.result, { timestampMs: at });
+    const [title, task, result] = [
+      [sample.title, sample.task, sample.hint],
+      ['周末徒步清单', '周六徒步带些什么？', '带上水、防晒、雨衣和一双合脚的鞋。出发前再看一下天气。'],
+      ['修复搜索框的键盘操作', '用回车打开第一条搜索结果。', '现在按回车就能打开第一条结果。没有匹配项时，焦点会留在搜索框。'],
+      ['梳理设置页', '哪些设置可以收在一起？', '建议把字号、头像和气泡样式放进「外观」，保留一个入口。'],
+      ['整理书单', '把最近的书按主题整理一下。', '分成了旅行、人物传记、自然和设计四组。'],
+      ['会议纪要', '提取下一步行动。', '周三前确认路线，周五检查物资。'],
+    ][index];
+    fixture.row(session, { title, at, preview: result });
+    fixture.write(session, 'user', task, { timestampMs: at - 1000 });
+    fixture.write(session, 'assistant', result, { timestampMs: at });
     const pending = new Map<string, string>();
     fixture.after.send = () => {
       const sent = fixture.got.at(-1)!;
@@ -83,7 +92,7 @@ async function run() {
       ready = await inspect("document.body.innerText.includes(" + JSON.stringify(sample.title) + ")");
     }
     if (!ready) {
-      console.error('Demo conversations failed to load.');
+      console.error('Demo conversations failed to load.', await inspect('document.body.innerText.slice(0,500)'));
       await engine.stop();
       app.exit(1);
     } else {
