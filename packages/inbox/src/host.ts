@@ -45,6 +45,8 @@ export interface LinkRef {
   /** This device's public key. */
   key: string;
   room: string;
+  /** Original relay origin, unaffected by subsequent changes of address. */
+  invited: string;
   relay: string;
   near: Near[];
 }
@@ -71,6 +73,8 @@ export interface HostState {
   insets: Insets;
   access: Access;
   can: HostCan;
+  /** Absent on a build with no official link service configured. */
+  linkService?: { environment: 'production' | 'preview'; origin: string };
   links: LinkRef[];
   /** The ones the shell carries. */
   sources: { id: string; kind: 'local' | 'connection' }[];
@@ -400,6 +404,7 @@ const link = shape<LinkRef>({
   pub: text,
   key: text,
   room: text,
+  invited: text,
   relay: text,
   near: listOf(shape<Near>({ host: text, port: number })),
 });

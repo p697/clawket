@@ -21,7 +21,8 @@ const link: LinkRef = {
   pub: 'A',
   key: 'B',
   room: 'C',
-  relay: 'wss://relay.example',
+  invited: 'https://relay.example',
+  relay: 'https://relay.example',
   near: [{ host: '192.0.2.1', port: 4000 }],
 };
 const item: Item = {
