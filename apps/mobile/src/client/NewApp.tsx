@@ -6,6 +6,7 @@ import { applicationId } from 'expo-application';
 import { isClientDemoEnabled } from '../config/public';
 import { WebView } from 'react-native-webview';
 import type { HostCan, HostState, Up } from '@clawket/inbox';
+import { divisionOf, ReservedRegions } from '../components/ui/ReservedRegions';
 import { PhoneNavigator } from '../app/ClassicApp';
 import { LaunchLoading } from '../app/launch-loading';
 import { useAppServices } from '../app/services-context';
@@ -36,7 +37,8 @@ const capabilities: HostCan = {
 export function NewApp({ page, fallback }: Props) {
   const [recovery] = useState(() => new Recovery());
   const [attempt, setAttempt] = useState(0);
-  const environment = useEnvironment();
+  const [division, setDivision] = useState<HostState['insets']['division']>();
+  const environment = useEnvironment(division);
   const [demoRequested, setDemoRequested] = useState(() => isClientDemoEnabled(__DEV__, applicationId));
   const { connections } = useAppServices();
   const demo = demoRequested && connections.connections.length === 0;
@@ -57,6 +59,7 @@ export function NewApp({ page, fallback }: Props) {
     <View style={styles.root}>
       <ClientPage key={String(attempt) + String(demo)} demo={demo} leaveDemo={leaveDemo} page={page} failed={failed} view={view} bridge={bridge}
         sources={sources} native={native} environment={environment} />
+      <ReservedRegions onRegionsChange={event => setDivision(divisionOf(event.nativeEvent))} />
       <PhoneNavigator overClient />
     </View>
   );
@@ -246,6 +249,9 @@ function ClientPage({ page, failed, view, bridge, sources, native, environment, 
           allowsLinkPreview={false}
           textZoom={100}
           decelerationRate={0.998}
+          // The page already shortens for the keyboard. A second WKWebView pan can move
+          // the entire document offscreen on a display change. Inner scrollers stay native.
+          scrollEnabled={Platform.OS !== 'ios'}
           bounces={false}
           automaticallyAdjustContentInsets={false}
           contentInsetAdjustmentBehavior="never"

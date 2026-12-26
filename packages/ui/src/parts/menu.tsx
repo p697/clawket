@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useBeside, useLayer } from '../layers';
+import { menuPanel, onMeasure } from '../layout';
 import { direction } from '../look';
 import { type AgentLook, Faces } from './agent-picture';
 import { Icon, type IconName } from './icons';
@@ -33,13 +34,29 @@ export function Menu({ at, label, entries, note, close }: { at: Spot; label: str
   const beside = useBeside(close);
   useLayoutEffect(() => {
     const menu = box.current!;
-    const room = menu.parentElement!.getBoundingClientRect();
-    const { offsetHeight, offsetWidth } = menu;
-    const growsLeft = (direction() < 0) !== (at.end === true);
-    const [x, y] = [at.x - room.left, at.y - room.top];
-    const left = clamp(growsLeft ? x - offsetWidth : x, room.width - offsetWidth);
-    const top = clamp(y, room.height - offsetHeight);
-    setPlace({ left, top, origin: `${x - left}px ${y - top}px` });
+    const position = () => {
+      const parent = menu.parentElement!;
+      const panel = menuPanel(at.x);
+      if (panel) {
+        parent.style.setProperty('--panel-start', `${direction() < 0 ? panel.right : panel.left}px`);
+        parent.style.setProperty('--panel-end', `${direction() < 0 ? panel.left : panel.right}px`);
+      } else {
+        parent.style.removeProperty('--panel-start');
+        parent.style.removeProperty('--panel-end');
+      }
+      const room = parent.getBoundingClientRect();
+      const { offsetHeight, offsetWidth } = menu;
+      const growsLeft = (direction() < 0) !== (at.end === true);
+      const [x, y] = [at.x - room.left, at.y - room.top];
+      const left = clamp(growsLeft ? x - offsetWidth : x, room.width - offsetWidth);
+      const top = clamp(y, room.height - offsetHeight);
+      setPlace({ left, top, origin: `${x - left}px ${y - top}px` });
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(menu);
+    const off = onMeasure(position);
+    return () => { off(); observer.disconnect(); };
   }, [at]);
   useEffect(() => {
     const last = document.activeElement;

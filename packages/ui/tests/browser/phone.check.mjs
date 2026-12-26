@@ -12,7 +12,7 @@ runCheck('phone', async () => {
         const m = JSON.parse(json);
         window.heard.push(m);
         if (m.t === 'hello') window.tell({
-          t: 'boot', kind: 'phone', form: 'phone', os: 'android', online: true,
+          t: 'boot', kind: 'phone', form: 'phone', os: location.hash.includes('ios') ? 'ios' : 'android', online: true,
           look: { scheme: 'light', textScale: 1, chatFont: 1, reduceMotion: true },
           insets: { left: 0, right: 0, top: 44, bottom: 24, keyboard: 0 },
           can: { classic: true, pages: ['connections', 'account'] }, language: 'zh-Hans', rtl: false,
@@ -49,6 +49,25 @@ runCheck('phone', async () => {
   assert.equal((await messages('classic')).length, 1);
   await page.run(() => window.tell({ t: 'sources', sources: [] }));
   assert.deepEqual((await messages('start')).map((m) => m.on), [true, false]);
+  const keyboard = async (height) => {
+    await page.run((keyboard) => window.tell({ t: 'insets', insets: { top: 0, right: 0, bottom: 0, left: 0, keyboard } }), height);
+    await page.settle();
+  };
+  const visible = () => page.run(() => document.querySelector('.app').clientHeight);
+  const toolbar = () => page.run(() => {
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, value: 441 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await keyboard(360);
+  await toolbar();
+  assert.equal(await visible(), 500, 'Android already supplies the final height');
+  await page.load('phone', { os: 'ios' });
+  await keyboard(360);
+  assert.equal(await visible(), 500, 'use the shell until WebKit has a measurement');
+  await toolbar();
+  assert.equal(await visible(), 441, 'avoid the keyboard accessory exactly once');
+  await keyboard(0);
+  assert.equal(await visible(), 860, 'discard a previous viewport on hide');
   assert.deepEqual(taken(), { foreign: [], complaints: [] });
   page.close();
   return 'installed bundle starts, adds and removes a saved connection once, opens native pages and confirms the switch back';

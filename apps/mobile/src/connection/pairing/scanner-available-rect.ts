@@ -1,5 +1,4 @@
 export type ScannerRect = { x: number; y: number; width: number; height: number };
-export type ScannerRegionsSnapshot = { width: number; height: number; regions: ScannerRect[] };
 
 /** Keep the scanner's related controls in one region; the camera still fills the view. */
 export function availableScannerRect(safeRect: ScannerRect, regions: readonly ScannerRect[]): ScannerRect {

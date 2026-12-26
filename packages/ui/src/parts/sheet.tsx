@@ -2,7 +2,7 @@ import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useId
 import { createPortal } from 'react-dom';
 import { t } from '../i18n/t';
 import { useBeside, useLayer } from '../layers';
-import { useWide } from '../layout';
+import { onMeasure, useWide } from '../layout';
 import { isCalm } from '../look';
 import { Icon } from './icons';
 
@@ -52,6 +52,12 @@ export function Sheet({ title, close, children }: { title: string; close: () => 
   const pull = (by: number | undefined, transition: string) => {
     Object.assign(box.current!.style, { transition, ...(by !== undefined && { animation: 'none' }), transform: by ? `translateY(${by}px)` : '' });
   };
+  useEffect(() => onMeasure(() => {
+    if (drag.current) {
+      drag.current = undefined;
+      pull(0, 'none');
+    }
+  }), []);
   const start = (event: PointerEvent) => {
     if (wide || (event.target as Element).closest('button')) return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -74,7 +80,7 @@ export function Sheet({ title, close, children }: { title: string; close: () => 
   return createPortal(
     <div className={leaving ? 'veil out' : 'veil'} {...beside} onKeyDown={keepInside}>
       <div ref={box} className="sheet" role="dialog" aria-modal="true" aria-labelledby={name} tabIndex={-1}>
-        <header onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+        <header onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={() => { drag.current = undefined; pull(0, 'none'); }}>
           <h2 id={name}>{title}</h2>
           <button className="ib" aria-label={t('parts.close')} onClick={leave}><Icon name="x" /></button>
         </header>

@@ -1,6 +1,6 @@
 import type { UiHost } from '@clawket/inbox';
 
-const SIDES = { '--sat': 'top', '--sar': 'right', '--sab': 'bottom', '--sal': 'left', '--keyboard': 'keyboard' } as const;
+const SIDES = { '--sat': 'top', '--sar': 'right', '--sab': 'bottom', '--sal': 'left' } as const;
 
 /**
  * Keeps the root element true to what the shell says about colors, text size, motion and covered edges.

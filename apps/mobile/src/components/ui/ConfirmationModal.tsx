@@ -36,7 +36,7 @@ export function ConfirmationModal({
 }: ConfirmationModalProps): React.JSX.Element {
   return (
     <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <PresentationSafeAreaProvider>
+      <PresentationSafeAreaProvider singleRegion>
         <ConfirmationContent {...props} onClose={onClose} />
       </PresentationSafeAreaProvider>
     </Modal>

@@ -6,6 +6,7 @@ Follow [the shared contract](../../../../docs/4.0/unified-architecture.md#9-betw
 
 - `PhoneBridge` verifies the last load, sender and per-process run. A process replacement clears the old page's handlers. Send larger responses in up to 128 fragments of 80 Ki JavaScript code units, never evaluating message text as source.
 - The Android wrapper stops system and IME insets from reaching the WebView twice. Safe areas and final keyboard height go through the shared bridge. Native surfaces take precedence over page back handling.
+- On iOS keep the outer WKWebView fixed. Only the inner lists and panels scroll. While the keyboard is up, use the visual viewport when it reports a reduced height, including the accessory bar. Fall back to the shell inset and never subtract both.
 - Keep lists, conversation snapshots, outbox and UI in separate files under `Documents/client/page/`. Loading the list never reads all the saved conversations. Store 3.x text only with the existing scoped composer drafts. Cache clearing leaves drafts and outbox intact. Explicit connection removal also removes that connection's saved page data.
 - Only a development build or app ID `com.p697.clawket.qa` with both `EXPO_PUBLIC_CLIENT=1` and `EXPO_PUBLIC_CLIENT_DEMO=1` can receive the offline demo. Wait for the registry to confirm zero real connections first. The demo receives no real data, writes no files, opens no links and performs no native account or source operations. Its connect action exits to native setup.
 
