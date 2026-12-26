@@ -96,6 +96,10 @@ export function twins(views: readonly SourceView[]): [old: Item, linked: Item][]
   });
 }
 
+const rank = { locked: 0, preview: 1, open: 2 };
+export const losesAccess = (access: Access, old: Item, linked: Item) =>
+  rank[levelOf(access, old)] > rank[levelOf(access, linked)];
+
 /**
  * `views`: the sources that are shown, so without a 3.x connection a link stands in for. `openKey` and a 3.x row
  * with messages that are not settled stay in the list, whatever else is the same conversation.
@@ -109,7 +113,7 @@ export function merge(
   const elsewhere = new Map<string, number>();
   for (const [old, linked] of twins(views)) {
     // The computer itself says more than the connection to one of its Agents, as long as it can be asked.
-    if (isLive(old) && !isLive(linked)) {
+    if (losesAccess(access, old, linked) || (isLive(old) && !isLive(linked))) {
       const waiting = unsettled.get(linked.key);
       if (waiting) elsewhere.set(old.key, waiting);
       if (linked.key !== openKey) hidden.add(linked.key);

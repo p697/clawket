@@ -218,7 +218,7 @@ export type ToHost =
   | { t: 'link/drop'; id: string }
   | { t: 'link/checked'; id: string; state: 'active' | 'stranger' | 'later' }
   /** `agents`: the ones that are ready. */
-  | { t: 'link/state'; id: string; up: boolean; agents: AgentId[] }
+  | { t: 'link/state'; id: string; up: boolean; agents: AgentId[]; covered?: string[] }
   | { t: 'keep/list'; source: string; list?: Kept['lists'][string] }
   | { t: 'keep/conv'; key: string; conv?: KeptConv }
   | { t: 'keep/draft'; key: string; draft?: Draft }
@@ -497,7 +497,7 @@ const TO_HOST: { readonly [T in ToHost['t']]: Checks<Rest<ToHost, 't', T>> } = {
   'link/save': { link },
   'link/drop': { id: text },
   'link/checked': { id: text, state: oneOf('active', 'stranger', 'later') },
-  'link/state': { id: text, up: flag, agents: listOf(text) },
+  'link/state': { id: text, up: flag, agents: listOf(text), covered: optional(listOf(text)) },
   'keep/list': { source: text, list: optional(list) },
   'keep/conv': { key: text, conv: optional(keptConv) },
   'keep/draft': { key: text, draft: optional(draft) },
