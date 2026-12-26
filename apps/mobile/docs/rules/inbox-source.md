@@ -33,11 +33,17 @@ The contract is [`unified-architecture.md` §8](../../../../docs/4.0/unified-arc
 
 Rules shared with the 3.x screens live in one module that both import: `chat/inbox-rows.ts` (which sessions are rows, titles, whether one takes a message), `chat/adapterUpdates.ts` (from an adapter's update to what the Thread shows), the recovery times in `chat/constants.ts`, `connection/runtime-settings-status.ts` (whether anybody can tell the settings), `chat/text-matches.ts` (which line of a message was found), and `packages/inbox` for the rest. Never write one of them a second time here. Only the adapter knows what its backend calls a sub-agent (`SessionDescriptor.subAgent`); a `parentSessionKey` is no sign of one.
 
+## Page and phone
+
+The 4.0 shell uses `src/client/source-host.ts` for the whole mounted lifetime of the inbox. The app services own the connections, and the shell only subscribes. A native Thread or Agent page pins its connection. Refresh access on changes to the roster, subscription, grace period **and** remembered sessions. `native-actions.ts` waits for the native paywall to close or the actual free connection to change before answering. The connection page and the new interface use the same switch operation and cooldown.
+
+`source-session.ts` receives messages after the shell has checked their run. A cached list may start before its source arrives. Remember that start and any opening, but never queue an unanswered command for later delivery. Dropping an ask drops only its answer. A page reset ends all its subscriptions, leaving each source and the send ledger with the phone. Never forward an answer from an old subscription into a new one. Links and the desktop engine use their own transports.
+
 ## Reading
 
 - Only the conversation on screen is read from the network: when it is opened, after a gap, after a run, and at most once a second after something no run here told. `ahead` answers from this phone or with `error.notCached`, and touches no adapter.
 - A read takes the adapter in use from `SavedConnection.inUse`, not through the broker, so that a slow page never holds up a stop or an answer. Ask again before every request of a page: a watcher never reads history. Writing goes through the broker without exception.
-- `claude-code` is sparing, because every read starts Claude on the computer: one read when the user opens the conversation, one after a gap while it is open, one when a run ends. No trailing read, no check of a quiet run, no question about activity. A restored page is not the user's opening. It shows the saved copy, so the shell must pass `view(key, 'user')` when the user opens a conversation.
+- `claude-code` is sparing, because every read starts Claude on the computer: one read when the user opens the conversation, one after a gap while it is open, one when a run ends. No trailing read, no check of a quiet run, no question about activity. A restored page is not the user's opening. It shows the saved copy, so the shell must pass `view(key, true)` when the user opens a conversation.
 - A conversation the user opens may have no row yet. Its connection is opened all the same, and it is read as soon as the row is there, for as long as the page says that it shows it.
 - An answer over an older socket is dropped, and so is an older page that arrives after something newer. An update that names a finished run changes nothing, and a second end of it is not told.
 - Only `run_finished`, or a history without an active run, ends a run. A Bridge also sends `error` with a run that goes on. Its words are kept as the possible reason, for backends that end the run without one.
