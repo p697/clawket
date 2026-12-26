@@ -48,6 +48,8 @@ Default Claude executable discovery prefers the newest runnable Desktop Code hos
 
 No 3.x Bridge sets or calls any of these, and without them every request behaves and answers as before. Which user action may start Claude Code is decided by the [contract](../../../../docs/4.0/unified-architecture.md#13-claude-code); `process-starts.test.ts` and `engine-hooks.test.ts` count it.
 
+- **`rateLimit`.** Only a running or settling conversation may report what its own reply carried. A login check and a model-list probe never count.
+- **`engineSessions()`.** Gives the engine the same strict scan as a catalog sync. A partial scan rejects so that no conversation disappears from the last complete list.
 - **Who holds a conversation.** `claudeHolders()` reads the `sessions/<pid>.json` every Claude Code process keeps about itself, `claudeDesk()` the session index of the Claude desktop app (macOS). `desktop-holder.ts` is the only reader of both formats, passes on named fields only, never opens the `.key` files beside them, and signals no process: `kill(pid, 0)` only asks whether it exists. A file left behind by a process that has ended is recognized by the start time. An unreadable file of a live process makes the whole answer unknown.
 - **`listOwners`** puts those files in place of `claude agents` for lists, activity, history and for the first check of a conversation from the computer. They may refuse a conversation, never release one: `snapshot()` still asks Claude Code immediately before a process starts or is reused, once per message.
 - **`query`** wraps the processes of conversations only. The process that reads a model list stays the SDK's own, without added tools.

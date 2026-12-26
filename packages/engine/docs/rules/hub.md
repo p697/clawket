@@ -4,6 +4,7 @@ Read this before changing how the engine lists, opens, sends or delivers. The co
 
 | In `src` | Holds |
 |---|---|
+| `coding`, `claude`, `codex` | Claude Code and Codex through the public [runtime hooks](../../../../docs/4.0/unified-architecture.md#what-the-engine-uses-from-bridge-runtime) |
 | `backend.ts` | What an Agent has to offer the hub. `test/fake-backend.ts` plays one |
 | `hub.ts` | Puts the parts together; the one entry for commands (`ask`) and listeners (`attach`) |
 | `lane.ts`, `list.ts`, `verdicts.ts` | The rows of one Agent, all of them as the inbox, and whose turn it is |
@@ -50,3 +51,13 @@ Read this before changing how the engine lists, opens, sends or delivers. The co
 2. `isSecret` is asked about the path as it is named and as the system resolves it, when it gets its `ref` and again when it is opened, and what is opened is a plain file. A new Agent adds its login files there.
 3. A `ref` stands for one version of a file. A file that changed since then answers `file.changed`, so nobody gets half of each.
 4. An upload belongs to the device that sent it and lives for a day, or as long as a waiting message names it.
+
+
+## Claude Code and Codex
+
+Read the [account rules](../../../../docs/4.0/unified-architecture.md#13-claude-code) and the [Claude Code](../../../bridge-runtime/docs/rules/claude-pi-deepseek.md#claude-hooks-for-the-40-engine) and [Codex](../../../bridge-runtime/docs/rules/codex.md#codex-hooks-for-the-40-engine) hooks first.
+
+1. `engineSessions()` is a strict scan. A Codex scan also needs the archive. If either fails, keep the previous list. When `Page.incomplete` is set, show the messages that are available and a note, skip the cache and never count an unseen prompt as lost from that page.
+2. Claude Code starts with file reads only. Only a tap checks the login or reads the model list. A model choice is stored until the next message. A holder is checked again before dispatch. A user's tap on the official link may release our own idle process, never somebody else's.
+3. A Codex message to the official queue needs its own receipt. A missing receipt, a dispatch error and a recorded prompt without a native acknowledgment never establish that a message can be sent again. A running turn can take guidance only with its own turn ID.
+4. `Requests` scopes each ID to one Agent and checks the session on every answer. Show the whole warning and call arguments of a Codex tool. Only the runtime can interpret a decision or extend it to the conversation.

@@ -144,6 +144,9 @@ export class ClaudeService extends EventEmitter {
   }
 
   private readonly catalogSync = new SessionCatalogSync(() => this.listSessions(true));
+  /** In-process catalog. Partial scans must not drop rows from the engine's last complete list. */
+  engineSessions(): Promise<SessionDescriptor[]> { return this.updateAdmission.request(() => this.listSessions(true)); }
+
   private async listSessions(strict = false): Promise<SessionDescriptor[]> {
     const roster = await this.owners.shared();
     const native = await this.discover(roster, strict);
@@ -556,6 +559,8 @@ export class ClaudeService extends EventEmitter {
       const session = new ClaudeSession({ key: record.key, cwd: record.cwd, executable: this.options.executable, clientVersion: this.clientVersion,
         model: record.model, effort: record.effort, ...(record.materialized ? { resume: record.nativeId } : { sessionId: record.nativeId }) }, this.options.query);
       session.on('update', (update: SessionUpdate) => this.update(update));
+      // Only conversation processes are observed. A model-list probe is never a source of account data.
+      if (this.options.listOwners) session.on('rateLimit', info => this.emit('rateLimit', info));
       session.on('closed', () => { void this.serial(() => this.releaseSession(record.key, session)).catch(() => {}); });
       session.on('model', () => {
         if (session.currentModel) {
