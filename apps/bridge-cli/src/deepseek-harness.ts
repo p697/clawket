@@ -1,3 +1,4 @@
+import { linkControl } from './engine-control.js';
 import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints, sameRelayRegistry } from '@clawket/bridge-core';
 import { buildPairingSessionDraft, securePairingCodeKeyHex } from '@clawket/bridge-core';
 import { DshRelay, DshServer, DshService, inspectDshInstallation, DSH_AUTOMATIC_COMMAND, type DshRelayConfig } from '@clawket/bridge-runtime';
@@ -109,7 +110,8 @@ async function runDshCommand(args: string[], progress: Progress): Promise<void> 
   const show = (text: string) => { if (process.send) process.send({ type: `${BACKEND}.display`, text }); else { progress.succeed(); console.log(text); } };
   const installed = await inspectDshInstallation(config.command);
   mkdirSync(config.project, { recursive: true, mode: 0o700 });
-  const service = new DshService({ bridgeVersion: readCliVersion(), remoteUpdate: createRemoteUpdateControl(), home: dshHome(config.home), directory: sessionsDirectory,
+  const service = new DshService({ bridgeVersion: readCliVersion(), remoteUpdate: createRemoteUpdateControl(),
+    linkUpgrade: linkControl('deepseek-harness', () => config, args.includes('--preview')), home: dshHome(config.home), directory: sessionsDirectory,
     executable: installed.executable, helperNode: installed.helperNode, defaultProject: config.project });
   let server: DshServer | undefined, relay: DshRelay | undefined;
   let releaseOwner: (() => Promise<void>) | undefined;

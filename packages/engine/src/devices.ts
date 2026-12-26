@@ -20,6 +20,9 @@ export interface DeviceRecord {
   push?: PushReg;
   /** Fingerprints of the 3.x pairings it joined through. */
   from?: string[];
+  replacements?: { agent: string; fp: string }[];
+  restricted?: boolean;
+  noOpenClawApproval?: boolean;
 }
 
 /** So that neither its key nor its old pairings bring it back without a new code. */
@@ -50,7 +53,10 @@ const isMaybe = (value: unknown, type: 'boolean' | 'number'): boolean => value =
 const isRecord = (value: unknown): value is DeviceRecord =>
   isJson(value) && isText(value.id) && value.id !== '' && isKey(value.key) && isText(value.name) && isText(value.kind)
   && typeof value.write === 'boolean' && isScope(value.scope) && typeof value.added === 'number' && isMaybe(value.seen, 'number')
-  && isText(value.via) && isTexts(value.from) && (value.push === undefined || isJson(value.push));
+  && isText(value.via) && isTexts(value.from)
+  && isMaybe(value.restricted, 'boolean') && isMaybe(value.noOpenClawApproval, 'boolean')
+  && (value.replacements === undefined || (Array.isArray(value.replacements)
+    && value.replacements.every(v => isJson(v) && isText(v.agent) && isText(v.fp)))) && (value.push === undefined || isJson(value.push));
 const isRemoved = (value: unknown): value is Removed => isJson(value) && isKey(value.key) && isTexts(value.from);
 
 /** One entry nobody can read could be a removal or a narrower scope. So all of it is good, or the last good copy is. */
@@ -109,7 +115,13 @@ export class Devices {
   admit(device: Omit<DeviceRecord, 'id' | 'added'>): DeviceRecord {
     const known = this.byKey(device.key);
     const record: DeviceRecord = known
-      ? { ...known, write: device.write, scope: device.scope }
+      ? {
+        ...known, write: device.write, scope: device.scope,
+        ...(device.via === 'upgrade' && {
+          from: device.from, replacements: device.replacements, noOpenClawApproval: known.noOpenClawApproval || device.noOpenClawApproval,
+        }),
+        ...(device.via === 'code' && { via: 'code' as const, noOpenClawApproval: false }),
+      }
       : { ...device, id: this.freshId(), added: Date.now() };
     this.write({
       devices: known ? this.saved.devices.map((one) => (one === known ? record : one)) : [...this.saved.devices, record],
@@ -120,7 +132,7 @@ export class Devices {
 
   /** Counts at once. Rejected with `error.uncertain` when the disk is behind: the change holds, but not yet over a restart. */
   change(id: string, change: Partial<Pick<DeviceRecord, 'name' | 'write' | 'scope' | 'push'>>): void {
-    this.enforce({ devices: this.saved.devices.map((one) => (one.id === id ? { ...one, ...change } : one)) });
+    this.enforce({ devices: this.saved.devices.map((one) => (one.id === id ? { ...one, ...change, ...(change.scope && { restricted: true }) } : one)) });
   }
 
   /** Counts at once, like `change`. */
@@ -201,7 +213,8 @@ export class Devices {
 }
 
 /** What the record lets a device do. */
-export const receiverOf = ({ id, name, write, scope }: DeviceRecord): Receiver => ({ id, name, owner: false, write, scope });
+export const receiverOf = ({ id, name, write, scope, noOpenClawApproval }: DeviceRecord): Receiver =>
+  ({ id, name, owner: false, write, scope, ...(noOpenClawApproval && { noOpenClawApproval }) });
 
 /** How the owner's list and the device itself see the record. */
 export const describe = ({ id, name, kind, added, seen, write, scope, push }: DeviceRecord): Device => ({

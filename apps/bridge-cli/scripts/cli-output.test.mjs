@@ -168,7 +168,18 @@ if (baselinePackage) {
   });
 
   it("lets the package check pass this build and refuse the same build with the engine on", async () => {
-    await expect(verifyPackage({ packageDirectory, env: buildEnv })).resolves.toMatchObject({ files: ["dist/index.js", "package.json"] });
+    await expect(verifyPackage({ packageDirectory, env: buildEnv })).resolves.toMatchObject({ files: ["dist/engine.js", "dist/index.js", "package.json"] });
+
+    const broken = path.join(workspace, "engine-broken");
+    cpSync(packageDirectory, broken, { recursive: true });
+    const engine = path.join(broken, "dist", "engine.js");
+    const content = readFileSync(engine, "utf8");
+    writeFileSync(engine, content.replace(/clawket-build-provenance-sha256:[a-f0-9]+/, "clawket-build-provenance-sha256:" + "0".repeat(64)));
+    await expect(verifyPackage({ packageDirectory: broken, env: buildEnv })).rejects.toThrow(/stale bundle/);
+    writeFileSync(engine, "");
+    await expect(verifyPackage({ packageDirectory: broken, env: buildEnv })).rejects.toThrow(/provenance marker/);
+    rmSync(engine);
+    await expect(verifyPackage({ packageDirectory: broken, env: buildEnv })).rejects.toThrow(/without dist\/engine.js/);
 
     const engineOn = path.join(workspace, "engine-on");
     cpSync(packageDirectory, engineOn, { recursive: true });

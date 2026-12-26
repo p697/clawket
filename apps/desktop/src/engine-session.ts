@@ -1,6 +1,6 @@
 // One window of the 4.0 page and the engine of this computer. It runs in the main process, which alone knows where the
 // engine listens and its token: the page gets events, answers and addresses of the app's own scheme.
-// Nothing starts it yet (docs/4.0/unified-architecture.md, section 9).
+// See docs/4.0/unified-architecture.md, section 9.
 import { answerBytes, type Client } from '@clawket/engine/client';
 import { Refused, type Answers, type AskHost, type FromHost, type SourceEvent, type ToHost } from '@clawket/inbox';
 

@@ -9,11 +9,13 @@ import { refuse } from './lan';
 import { turnedAway } from './loopback-policy';
 import { listen, type Info } from './owner/endpoint';
 import { inTime } from './patience';
+import { readUpgrade, type Upgrade } from './upgrade';
 import { isJson, type Json } from './store/files';
 
 export interface LoopbackOptions {
   info: Info;
   token: string;
+  bridge?: { token: string; upgrade(request: Upgrade): Promise<unknown> };
   /** For whoever has shown the token. Without `send` it only asks. */
   owner(send?: (event: SourceEvent) => void): Gate;
   leave(gate: Gate): void;
@@ -94,8 +96,17 @@ export class Loopback {
   }
 
   private async answer(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const status = turnedAway(request, { port: this.port, token: this.options.token });
+    const bridge = request.url === '/internal/link/offer' || request.url === '/internal/link/join' ? this.options.bridge : undefined;
+    const status = turnedAway(request, { port: this.port, token: bridge?.token ?? this.options.token });
     if (status) return this.refuse(request, response, status);
+    if (bridge && request.method === 'POST') {
+      if (this.options.isClosing()) return say(response, 503, { ok: false, reason: 'not_ready' });
+      if (Number(request.headers['content-length']) > 8192) return this.refuse(request, response, 413);
+      const text = await bodyOf(request);
+      const upgrade = text && text.length <= 8192 && readUpgrade(read(text), request.url === '/internal/link/join');
+      if (!upgrade) return say(response, 400, { ok: false, reason: 'unavailable' });
+      return say(response, 200, await bridge.upgrade(upgrade));
+    }
     // Compared as it was sent: nothing is decoded and no `..` is followed.
     const [path, query = ''] = request.url!.split(/\?(.*)/s);
     switch (`${request.method} ${path}`) {

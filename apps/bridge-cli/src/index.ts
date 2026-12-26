@@ -25,7 +25,8 @@ import {
   readRecentCliLogs,
 } from './diagnostics.js';
 import { isClawketBridgeRuntimeCommand } from './clawket-process.js';
-import { refuseEngineCommand } from './engine-control.js';
+import { superviseEngine } from './engine-watchdog.js';
+import { engineEnabled, linkControl, loadEngine, refuseEngineCommand } from './engine-control.js';
 import { productConnections, productLogSources, printOperations, requestedBackend } from './operations.js';
 import { showLogs } from './cli-logs.js';
 import { buildGatewayControlUiOrigin, buildLocalPairingInfo, detectLanIp, resolveLocalPairGatewayUrl } from './local-pair.js';
@@ -115,6 +116,9 @@ async function main(): Promise<void> {
   }
 
   refuseEngineCommand(command);
+  if (engineEnabled && ['link', 'engine', 'open'].includes(command)) {
+    return (await loadEngine()).command(command, args);
+  }
   const backend = requestedBackend(args);
   if (command === 'update') { await handleUpdateCommand(args); return; }
   if (['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness', 'local-model'].includes(rawCommand) && backend && backend !== rawCommand) {
@@ -303,7 +307,7 @@ async function main(): Promise<void> {
       }
       stopRuntimeProcesses();
     }
-    const gatewayUrl = resolveGatewayUrl(readFlag(args, '--gateway-url') ?? readFlag(args, '-g'));
+    const gatewayUrl = runtimeConfigs.length ? resolveGatewayUrl(readFlag(args, '--gateway-url') ?? readFlag(args, '-g')) : '';
     const emitRuntimeLine = (line: string) => {
       console.log(`[${Date.now()}] ${line}`);
     };
@@ -331,6 +335,7 @@ async function main(): Promise<void> {
       const runtime = new BridgeRuntime({
         clientChannels: true,
         remoteUpdate: createRemoteUpdateControl(),
+        linkUpgrade: linkControl('openclaw', () => ({ relay: { gatewayId: config.gatewayId } }), environment === 'preview'),
         config,
         gatewayUrl,
         bridgeVersion,
@@ -355,12 +360,15 @@ async function main(): Promise<void> {
       runtime.start();
       return runtime;
     });
-    const primaryConfig = runtimeConfigs[0].config;
-    registerRuntimeProcess({
+    const primaryConfig = runtimeConfigs[0]?.config;
+    if (primaryConfig) registerRuntimeProcess({
       gatewayId: primaryConfig.gatewayId,
       instanceId: primaryConfig.instanceId,
       serviceMode: isServiceMode,
     });
+    const stopEngineWatchdog = isServiceMode && engineEnabled
+      ? superviseEngine(async () => (await loadEngine()).watchEngine(), emitRuntimeLine)
+      : undefined;
     const hermesServiceWatchdog = isServiceMode
       ? startHermesServiceWatchdog((line) => {
         emitRuntimeLine(`[hermes-service] ${line}`);
@@ -377,6 +385,7 @@ async function main(): Promise<void> {
     const shutdown = async () => {
       if (stopping) return;
       stopping = true;
+      stopEngineWatchdog?.();
       await Promise.all(runtimes.map((runtime) => runtime.stop()));
       if (hermesServiceWatchdog) {
         clearInterval(hermesServiceWatchdog);
@@ -503,6 +512,13 @@ function startPairProgress(backend: PairBackendKind, jsonOutput: boolean): Progr
   return startProgress(`Checking ${name}…`, { enabled: !jsonOutput, doneText: `${name} is ready to pair` });
 }
 
+async function pairingLink(args: string[]) {
+  if (!engineEnabled) return {};
+  if (args.includes('--preview')) return { link: null };
+  try { return { link: await (await loadEngine()).existingLink() }; }
+  catch { return { link: null }; }
+}
+
 async function handlePairCommand(args: string[], jsonOutput: boolean): Promise<void> {
   const pairSubcommand = readPairSubcommand(args);
   const localPair = pairSubcommand === 'local' || hasFlag(args, '--local');
@@ -522,6 +538,11 @@ async function handlePairCommand(args: string[], jsonOutput: boolean): Promise<v
       : detectAvailablePairBackends();
 
   if (backends.length === 0) {
+    if (engineEnabled && !localPair && !previewPair && args.every(arg => arg === '--json')) {
+      await (await loadEngine()).command('link', args);
+      if (!jsonOutput) printPairChooseHint();
+      return;
+    }
     throw new Error(
       'No OpenClaw or Hermes installation was detected on this machine. '
       + 'To pair Codex, Claude Code or Pi, run `npx @p697/clawket@latest pair choose`, or add `--backend codex`, `--backend claude-code` or `--backend pi`.',
@@ -581,6 +602,7 @@ async function handlePairCommand(args: string[], jsonOutput: boolean): Promise<v
     printJson({
       ok: successes.length > 0,
       partialFailure,
+      ...await pairingLink(args),
       mode: localPair ? 'pair-local' : 'pair',
       backends,
       results: successes.map((entry) => ({
@@ -610,6 +632,9 @@ async function handleLifecycleCommand(command: LifecycleCommand, jsonOutput: boo
 
   let openclawMessage = 'OpenClaw is not paired. Left the OpenClaw service unchanged.';
   let openclawServiceStatus = getServiceStatus();
+  const engineOnly = engineEnabled && !backend && !openclawConfig &&
+    (command === 'install' || command === 'restart') &&
+    await loadEngine().then(engine => engine.wantsService(), () => false);
 
   if (backend === 'hermes') {
     openclawMessage = 'Selected Hermes runtimes.';
@@ -619,6 +644,9 @@ async function handleLifecycleCommand(command: LifecycleCommand, jsonOutput: boo
       openclawServiceStatus = installService();
       openclawServiceStatus = await waitForOpenClawServiceReady(lifecycleStartedAtMs, openclawServiceStatus);
       openclawMessage = `Installed background service for gateway ${openclawConfig.gatewayId}.`;
+    } else if (engineOnly) {
+      openclawServiceStatus = installService();
+      openclawMessage = 'Installed the Clawket engine service.';
     }
   } else if (command === 'restart') {
     stopRuntimeProcesses();
@@ -629,6 +657,9 @@ async function handleLifecycleCommand(command: LifecycleCommand, jsonOutput: boo
       openclawServiceStatus = restartService();
       openclawServiceStatus = await waitForOpenClawServiceReady(lifecycleStartedAtMs, openclawServiceStatus);
       openclawMessage = `Restarted background service for gateway ${openclawConfig.gatewayId}.`;
+    } else if (engineOnly) {
+      openclawServiceStatus = restartService();
+      openclawMessage = 'Restarted the Clawket engine service.';
     }
   } else if (command === 'stop') {
     openclawServiceStatus = stopService();
@@ -642,6 +673,10 @@ async function handleLifecycleCommand(command: LifecycleCommand, jsonOutput: boo
       : 'OpenClaw is not paired. Ensured no OpenClaw service registration remains.';
   }
 
+  if (engineEnabled && !backend && (command === 'stop' || command === 'uninstall')) {
+    try { await (await loadEngine()).stopServiceEngine(); }
+    catch { openclawMessage += ' Could not confirm the Clawket engine stopped.'; }
+  }
   const hermesHandledByServiceLauncher = (command === 'install' || command === 'restart')
     && Boolean(openclawConfig)
     && openclawServiceStatus.installed
@@ -1177,7 +1212,7 @@ async function handleOpenClawRelayPairCommand(args: string[], jsonOutput: boolea
   const progress = startPairProgress('openclaw', jsonOutput);
   const result = await track(progress, () => performOpenClawRelayPairing(args, progress));
   if (jsonOutput) {
-    printJson(result.jsonValue);
+    printJson({ ...result.jsonValue, ...await pairingLink(args) });
     return;
   }
   const environmentLine = result.summaryLines.find((line) => line.startsWith('Environment: '));
@@ -1245,7 +1280,7 @@ async function handleOpenClawLocalPairCommand(args: string[], jsonOutput: boolea
   const progress = startPairProgress('openclaw', jsonOutput);
   const result = await track(progress, () => performOpenClawLocalPairing(args, progress));
   if (jsonOutput) {
-    printJson(result.jsonValue);
+    printJson({ ...result.jsonValue, ...await pairingLink(args) });
   } else {
     const payload = result.jsonValue as {
       gatewayUrl: string;
@@ -1273,7 +1308,7 @@ async function handleHermesLocalPairCommand(args: string[], jsonOutput: boolean)
   const result = await trackHermesPairing(progress, jsonOutput, () => performHermesLocalPairing(args, progress));
   if (!result) return;
   if (jsonOutput) {
-    printJson(result.jsonValue);
+    printJson({ ...result.jsonValue, ...await pairingLink(args) });
   } else {
     console.log(result.summaryLines[0]);
     console.log('\nScan this Hermes local bridge QR in the Clawket app:\n');
@@ -1287,7 +1322,7 @@ async function handleHermesRelayPairCommand(args: string[], jsonOutput: boolean)
   const result = await trackHermesPairing(progress, jsonOutput, () => performHermesRelayPairing(args, progress));
   if (!result) return;
   if (jsonOutput) {
-    printJson(result.jsonValue);
+    printJson({ ...result.jsonValue, ...await pairingLink(args) });
     return;
   }
   console.log(result.summaryLines[0]);
@@ -1553,6 +1588,10 @@ async function startHermesBridgeRuntime(options: HermesBridgeRuntimeOptions): Pr
 
   const bridge = new HermesLocalBridge({
     remoteUpdate: createRemoteUpdateControl(),
+    linkUpgrade: linkControl('hermes', () => {
+      const relay = readHermesRelayConfig();
+      return { token, ...(relay && { relay: { gatewayId: relay.bridgeId } }) };
+    }),
     host,
     port,
     apiBaseUrl,
@@ -1975,7 +2014,7 @@ function resolveOpenClawRuntimeConfigs(
   const preview = readPairingConfig('preview');
   if (production) configs.push({ environment: 'production', config: production });
   if (preview) configs.push({ environment: 'preview', config: preview });
-  if (configs.length === 0) {
+  if (configs.length === 0 && !engineEnabled) {
     console.error('Not paired. Run "clawket pair" or "clawket pair --preview" first.');
     process.exit(1);
   }
@@ -2431,6 +2470,12 @@ function openPairingPage(url: string): void {
 
 function printHelp(): void {
   console.log([
+    ...(engineEnabled ? [
+      'clawket link [devices|allow <id>|readonly <id>|remove <id>] [--json]',
+      'clawket open',
+      'clawket engine <run|start|stop|restart|status|logs|on|off|reset --yes>',
+      'clawket engine <lan|away> <on|off>',
+    ] : []),
     'clawket local-model pair [--preview] [--base-url <http://127.0.0.1:8080>] [--engine <llamacpp|ollama|openai-compatible>] [--endpoints <file.json>] [--config <file.json>] [--qr-file <file.png>]',
     'clawket local-model pair --llama-server <executable> --models-preset <file.ini> [--base-url <loopback-url>]',
     'clawket local-model run [--config <file.json>]',

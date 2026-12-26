@@ -20,6 +20,7 @@
       "react-dom"
     ]
   },
+  "exclude": ["src/client", "tests/client-*.ts"],
   "include": [
     "src",
     "tests"

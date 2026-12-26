@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeBackend } from '../test/fake-backend';
 import { names, temporaryHome } from '../test/home';
 import { NEAR, Phone, RELAY, listenHere, read } from '../test/phone';
-import { attach, type Client } from './client';
+import { KeyPair, pairingFingerprint, toBase64Url } from '@clawket/link';
+import { call, reach } from './loopback';
+import { attach, bridgeLink, type Client } from './client';
 import { listen } from './owner/endpoint';
 import { serve, type ServeParts } from './serve';
 import { startEngine, type Engine } from './start';
@@ -261,4 +263,43 @@ describe('the end of an engine', () => {
     const next: Engine = (await engine({ home })).running;
     expect(next.info.version).toBe('1.0.0');
   });
+});
+
+it('upgrades a saved project on a real link, never exchanges a code or broadens the grant and remembers removal', async () => {
+  const { home, work, window } = await engine();
+  const { client } = await window();
+  const fp = pairingFingerprint('codex', 'relay', 'saved-pair')!;
+  const pairing = { agent: 'codex' as const, fp, write: true, project: work };
+  const self = KeyPair.create();
+  const phone = { v: 1 as const, key: toBase64Url(self.pub), name: 'Phone', kind: 'phone' as const };
+  expect(await bridgeLink(pairing, phone, home)).toEqual({ ok: false, reason: 'not_ready' });
+  const offered = await bridgeLink(pairing, undefined, home);
+  if (!('room' in offered)) throw new Error('No offer');
+  expect(offered).not.toHaveProperty('code');
+  const result = await bridgeLink(pairing, phone, home);
+  expect(result).toMatchObject({ ok: true, scope: [{ agent: 'codex', roots: [work] }], write: true });
+  expect(await bridgeLink(pairing, phone, home)).toEqual(result);
+  const linked = new Phone({ pub: offered.key, room: offered.room }, { port: offered.near[0]!.port }, self);
+  open.push(() => linked.close());
+  const hello = await until(() => linked.hello);
+  expect(hello.host.replaces).toEqual([{ agent: 'codex', fp }]);
+  expect(hello.host.agents.map(row => row.id)).toEqual(['codex']);
+  expect(hello.host.devices).toHaveLength(1);
+  await client.ask('device', { id: hello.me.id, write: false });
+  expect(await bridgeLink(pairing, phone, home)).toMatchObject({ ok: true, write: false });
+  await client.ask('device', { id: hello.me.id, remove: true });
+  expect(await bridgeLink(pairing, phone, home)).toEqual({ ok: false, reason: 'removed' });
+  expect(await bridgeLink(pairing, { ...phone, key: toBase64Url(KeyPair.create().pub) }, home)).toEqual({ ok: false, reason: 'removed' });
+});
+
+it('keeps the Bridge token separate from the owner and refuses an absent Pi grant', async () => {
+  const { home } = await engine();
+  const owner = (await reach(home))!;
+  const bridge = { ...owner, token: readFileSync(join(home, 'bridge.token'), 'utf8') };
+  expect(bridge.token).not.toEqual(owner.token);
+  expect((await call(bridge, '/v1/info', { patience: 500 })).status).toBe(401);
+  const request = { patience: 500, body: { pairing: { agent: 'pi', write: true, fp: pairingFingerprint('pi', 'relay', 'saved') } } };
+  expect((await call(owner, '/internal/link/offer', request)).status).toBe(401);
+  expect((await call(bridge, '/internal/link/offer', request)).status).toBe(400);
+  expect((await call(bridge, '/internal/link/join', request)).status).toBe(400);
 });

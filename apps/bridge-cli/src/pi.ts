@@ -1,3 +1,4 @@
+import { linkControl } from './engine-control.js';
 import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints, sameRelayRegistry } from '@clawket/bridge-core';
 import { ownerLockBlocksStart } from './owner-lock-probe.js';
 import { registerRuntimeOwner } from './runtime-owner.js';
@@ -154,7 +155,8 @@ async function runPiCommand(args: string[], progress: Progress): Promise<void> {
     await startPiBackground([...args, '--config', configPath], join(directory, 'pi.log'), progress); return;
   }
   await inspectPiInstallation(config.command);
-  const service = new PiService({ bridgeVersion: readCliVersion(), remoteUpdate: createRemoteUpdateControl(), project: config.project, directory: join(directory, 'sessions'), command: config.command, agentDirectory: config.agentDirectory, nativeSessionDirectory: config.nativeSessionDirectory });
+  const service = new PiService({ bridgeVersion: readCliVersion(), remoteUpdate: createRemoteUpdateControl(),
+    linkUpgrade: linkControl('pi', () => config, args.includes('--preview')), project: config.project, directory: join(directory, 'sessions'), command: config.command, agentDirectory: config.agentDirectory, nativeSessionDirectory: config.nativeSessionDirectory });
   let server: PiServer | undefined, relay: PiRelay | undefined;
   let releaseOwner: (() => Promise<void>) | undefined;
   try {

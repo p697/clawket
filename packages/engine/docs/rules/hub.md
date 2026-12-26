@@ -61,3 +61,10 @@ Read the [account rules](../../../../docs/4.0/unified-architecture.md#13-claude-
 2. Claude Code starts with file reads only. Only a tap checks the login or reads the model list. A model choice is stored until the next message. A holder is checked again before dispatch. A user's tap on the official link may release our own idle process, never somebody else's.
 3. A Codex message to the official queue needs its own receipt. A missing receipt, a dispatch error and a recorded prompt without a native acknowledgment never establish that a message can be sent again. A running turn can take guidance only with its own turn ID.
 4. `Requests` scopes each ID to one Agent and checks the session on every answer. Show the whole warning and call arguments of a Codex tool. Only the runtime can interpret a decision or extend it to the conversation.
+
+## Local Agent adapters
+
+- Hermes checks the loopback API identity before sending a key. Never follow a redirect with credentials or replace a gateway that answered. Reconnect a running request by its saved id. Never replay its input.
+- Pi reads the active branch of the native transcript. Before a write, check the folder and its terminal owner, then keep the shared owner lock through RPC shutdown. A draft yields to native history when its first turn appears.
+- DeepSeek Harness uses the public ACP service and its own ownership rules. The provider and model together identify a choice.
+- OpenClaw marks the member selected by the Gateway default id. Neither the first item nor the visible name identifies the default.

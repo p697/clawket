@@ -2,7 +2,7 @@
  * The shapes every source sends and every client draws. A `Text` is a phrase or something an Agent or a
  * person wrote; a plain `string` is never a sentence of ours. Times are Unix milliseconds.
  */
-import type { BackendKind, Usage } from '@clawket/agent-protocol';
+import type { BackendKind, LinkNear, Usage } from '@clawket/agent-protocol';
 import type { NativePage } from './host';
 import type { Text } from './say';
 
@@ -339,10 +339,7 @@ export interface Me {
   /** The command `more` can ask for the rest. */
   limited?: true;
 }
-export interface Near {
-  host: string;
-  port: number;
-}
+export type Near = LinkNear;
 
 /** What a source can do. The page hides what is not listed. */
 export type Feature =

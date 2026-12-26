@@ -2,17 +2,18 @@
  * The one way to the engine of this computer, for the desktop app, the CLI and the Bridges. It knows no Agent,
  * so a program that only asks for the state starts as fast as before.
  */
+import type { LinkAgent, LinkOffer, LinkJoined, LinkJoin, LinkFailure } from '@clawket/agent-protocol';
 import { Refused, isSay, unknownOutcome, type Bytes, type Command, type Params, type Result, type SourceEvent } from '@clawket/inbox';
 import { readFailure } from '@clawket/link';
 import WebSocket from 'ws';
 import { delay, engineHome } from './home';
 import { Lost, call, lookout, parse, reach, type Answer, type Asked, type Reached } from './loopback';
-import type { Info } from './owner/endpoint';
-import { isPromised } from './owner/handover';
+import { readToken, type Info } from './owner/endpoint';
+import { endHandover, isPromised } from './owner/handover';
 import type { Owner } from './owner/lock';
 import { isAlive } from './platform/process';
 import { isJson } from './store/files';
-import { isNewer } from './version';
+import { isNewer, VERSION } from './version';
 
 export { answerBytes, type ByteAnswer } from './byte-answer';
 export { engineHome } from './home';
@@ -258,4 +259,52 @@ function decode(name: string): string {
   } catch {
     return name;
   }
+}
+
+export { archiveEngine, engineMode, setEngineMode } from './control';
+
+/** An explicit stop. Do not follow a handover or retry against another program, even with a valid token. */
+export async function stopManagedEngine(home = engineHome(), restart = false): Promise<{ turns: number; after?: string }> {
+  const look = lookout(home);
+  const { reached, owner, isGone } = await look();
+  if (!reached) {
+    if (owner && !isGone) throw new Error('Clawket engine is not answering. No process was stopped.');
+    return { turns: 0 };
+  }
+  if (reached.info.by === 'desktop') throw new Error('The desktop app owns this engine. Quit it there first.');
+  if (!isAlive(reached.pid)) throw new Error('The Clawket engine changed. Try again.');
+  const answer = await call(reached, '/v1/ask', { body: { c: 'retire', p: { version: VERSION, when: 'now' } }, patience: 5_000 });
+  const result = answer.status === 200 ? parse(answer.body) : undefined;
+  if (!isJson(result) || typeof result.turns !== 'number') throw new Error('The engine did not confirm the stop.');
+  const after = reached.info.nonce;
+  const until = Date.now() + 20_000;
+  while (Date.now() < until) {
+    const current = await look();
+    if ((!current.owner && !current.reached) || current.isGone) {
+      if (!restart) endHandover(home);
+      return { turns: result.turns, after };
+    }
+    if ((current.owner?.nonce ?? current.reached?.info.nonce) !== after) throw new Error('Another Clawket engine started. It was left running.');
+    await delay(80);
+  }
+  throw new Error('Clawket engine is still shutting down.');
+}
+
+/** Sent only by the authenticated local Bridge. A phone supplies none of this. */
+export interface Pairing {
+  agent: LinkAgent;
+  fp: string;
+  project?: string;
+  write: boolean;
+  approve?: boolean;
+}
+
+export async function bridgeLink(pairing: Pairing, phone?: LinkJoin, home = engineHome()): Promise<LinkOffer | LinkJoined> {
+  const unavailable: LinkFailure = { ok: false, reason: 'not_ready' };
+  const reached = await reach(home);
+  const token = readToken(home, 'bridge.token');
+  if (!reached || !token || !isAlive(reached.pid)) return unavailable;
+  const path = phone ? '/internal/link/join' : '/internal/link/offer';
+  const answer = await call({ port: reached.port, token }, path, { body: { pairing, phone }, patience: 8_000 });
+  return answer.status === 200 ? parse(answer.body) as LinkOffer | LinkJoined : unavailable;
 }
