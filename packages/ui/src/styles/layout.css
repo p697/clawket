@@ -15,6 +15,10 @@
   width: max(348px, min(348rem / 17, 38%));
   flex: none;
 }
+[data-book] .left {
+  width: var(--list-width);
+  margin-inline-end: var(--fold-gap);
+}
 [data-layout=wide] .right {
   flex: 1;
   margin-block: 8px;

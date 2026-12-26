@@ -277,7 +277,9 @@ export function PhoneNavigator({ overClient = false }: { overClient?: boolean })
         <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
         {overClient ? (
           <View style={{ flex: 1 }} pointerEvents={!activeRouteName || activeRouteName === 'Roster' ? 'none' : 'auto'}>
-            {renderStack(false)}
+            {getRuntimePlatform() === 'ios'
+              ? <AdaptiveWorkspace routeName={activeRouteName ?? initialRoute} roster={null}>{renderStack}</AdaptiveWorkspace>
+              : renderStack(false)}
           </View>
         ) : getRuntimePlatform() === 'ios'
           ? renderRoster(rootNavigationRef, 'sidebar', renderWorkspace)

@@ -38,9 +38,9 @@ jest.mock('react-native', () => {
   };
 });
 jest.mock('expo-camera', () => ({ CameraView: 'CameraView' }));
-jest.mock('./ScannerReservedRegions', () => ({
-  get hasScannerReservedRegions() { return mockHasRegions; },
-  ScannerReservedRegions: (props: Record<string, unknown>) => require('react').createElement('ReservedRegions', { ...props, testID: 'qr-scanner-reserved-regions' }),
+jest.mock('../../components/ui/ReservedRegions', () => ({
+  get hasReservedRegions() { return mockHasRegions; },
+  ReservedRegions: (props: Record<string, unknown>) => require('react').createElement('ReservedRegions', { ...props, testID: 'qr-scanner-reserved-regions' }),
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('../../theme', () => ({ useAppTheme: () => ({ theme: { colors: { accent: '#123456' } } }) }));

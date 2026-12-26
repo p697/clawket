@@ -4,6 +4,10 @@ import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-nat
 import { PresentationSafeAreaProvider } from './PresentationSafeAreaProvider';
 
 // Exercise the installed provider, replacing only its native measurement boundary.
+jest.mock('./ReservedRegions', () => ({
+  ...jest.requireActual('./ReservedRegions'),
+  ReservedRegions: (props: object) => require('react').createElement('Observer', { ...props, testID: 'regions' }),
+}));
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/lib/commonjs/SafeAreaContext'));
 jest.mock('react-native-safe-area-context/lib/commonjs/NativeSafeAreaProvider', () => ({
   NativeSafeAreaProvider: ({ children, ...props }: React.PropsWithChildren) => (
@@ -47,4 +51,21 @@ it('waits for presentation metrics and preserves content through frame and inset
   expect(onMetrics).toHaveBeenLastCalledWith(resized);
   expect(content.props.draft).toBe('保持编辑');
   expect(mounted).toHaveBeenCalledTimes(1);
+});
+
+it('moves a floating card above a tabletop fold without changing the measured frame or remounting', () => {
+  function Card() {
+    return React.createElement('Card', { testID: 'card', frame: useSafeAreaFrame(), insets: useSafeAreaInsets() });
+  }
+  const view = render(<PresentationSafeAreaProvider testID="local" singleRegion><Card /></PresentationSafeAreaProvider>);
+  const frame = { x: 0, y: 0, width: 669, height: 951 };
+  const insets = { left: 0, right: 0, top: 82, bottom: 34 };
+  fireEvent(view.getByTestId('local'), 'insetsChange', { nativeEvent: { frame, insets } });
+  const card = view.getByTestId('card');
+  const change = (regions: object[]) => fireEvent(view.getByTestId('regions'), 'regionsChange', { nativeEvent: { ...frame, regions } });
+  change([{ x: 0, y: 455.5, width: 669, height: 40 }]);
+  expect(card.props).toMatchObject({ frame, insets: { ...insets, bottom: 495.5 } });
+  change([]);
+  expect(view.getByTestId('card')).toBe(card);
+  expect(card.props.insets).toEqual(insets);
 });

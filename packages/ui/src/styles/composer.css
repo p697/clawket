@@ -12,7 +12,8 @@
   gap: 6px;
   overflow-wrap: anywhere;
 }
-[data-layout=wide] .composer { padding: 10px 24px 22px; }
+[data-layout=wide] .composer { padding: 10px 24px max(22px, var(--sab)); }
+[data-book] .composer { padding-inline: 12px; }
 .composer > * { flex: none; }
 .hint {
   text-align: center;

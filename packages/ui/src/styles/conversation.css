@@ -65,6 +65,8 @@
   gap: 26px;
 }
 [data-layout=wide] .inner { padding: 26px 32px 18px; }
+[data-book] .inner { padding-inline: var(--edge); }
+[data-book] .conv .top { padding-inline: 12px 8px; }
 
 .turn {
   display: flex;
@@ -85,6 +87,7 @@
   align-items: flex-end;
   gap: 6px;
 }
+[data-book] .me { max-width: min(90%, 540px); }
 .bubble {
   background: var(--chat-mine, var(--mine));
   color: var(--chat-ink, var(--onMine));

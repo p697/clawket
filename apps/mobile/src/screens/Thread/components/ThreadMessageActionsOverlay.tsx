@@ -174,7 +174,7 @@ export function ThreadMessageActionsOverlay({
       navigationBarTranslucent
       onRequestClose={handleRequestClose}
     >
-      <PresentationSafeAreaProvider>
+      <PresentationSafeAreaProvider singleRegion anchorX={selection?.anchor ? selection.anchor.x + selection.anchor.width / 2 : undefined}>
       {selection && message ? (
         <ThreadMessageActionsContent
           key={selection.messageId}

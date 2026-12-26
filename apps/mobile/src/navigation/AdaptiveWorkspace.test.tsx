@@ -7,6 +7,10 @@ import { useWorkspaceLayout } from './workspace-context';
 let mockWidth = 1194;
 let mockPlatform = 'ios';
 let mockInsets = { left: 0, right: 0 };
+jest.mock('../components/ui/ReservedRegions', () => ({
+  ...jest.requireActual('../components/ui/ReservedRegions'),
+  ReservedRegions: (props: object) => require('react').createElement('Observer', { ...props, testID: 'regions' }),
+}));
 jest.mock('react-native', () => {
   const R = require('react');
   const host = (name: string) => ({ children, ...props }: any) => R.createElement(name, props, children);
@@ -132,4 +136,44 @@ it.each([false, true])('uses physical safe areas for the pane and drawer and rea
   mockInsets = { left: 24, right: 64 }; r.rerender(screen());
   expect(r.queryByTestId('workspace-roster-drawer')).toBeNull();
   expect(Object.assign({}, ...r.getByTestId('workspace').props.style)).toMatchObject({ paddingStart: rtl ? 64 : 24, paddingEnd: rtl ? 24 : 64 });
+});
+
+it.each([false, true])('aligns the roster and chat with the active division only (RTL=%s)', rtl => {
+  I18nManager.isRTL = rtl;
+  mockWidth = 951;
+  mockInsets = { left: 0, right: 84 };
+  const view = render(screen('hermes:main'));
+  const change = (regions: object[], height = 834) => fireEvent(view.getByTestId('regions'), 'regionsChange', {
+    nativeEvent: { width: 951, height, regions },
+  });
+  const fold = { x: 455.5, y: 0, width: 40, height: 834 };
+  const camera = { x: 867, y: 0, width: 84, height: 120 };
+  const detail = () => view.getByTestId('pane-width').props.children;
+  fireEvent.press(view.getByTestId('type'));
+  change([camera]);
+  expect(detail()).toBe(567);
+  change([camera, fold]);
+  expect(detail()).toBe(rtl ? 455.5 : 371.5);
+  expect(Object.assign({}, ...view.getByTestId('workspace-sidebar').props.style))
+    .toMatchObject({ width: rtl ? 371.5 : 455.5, marginEnd: 40 });
+  fireEvent.press(view.getByTestId('toggle'));
+  expect(detail()).toBe(867);
+  fireEvent.press(view.getByTestId('toggle'));
+  expect(detail()).toBe(rtl ? 455.5 : 371.5);
+  change([fold], 800);
+  expect(detail()).toBe(567);
+  change([fold]);
+  change([]);
+  expect(detail()).toBe(567);
+  expect(view.getByTestId('draft').props.children).toBe('中文草稿');
+  expect(mounted).toHaveBeenCalledTimes(1);
+});
+
+it('keeps native routes over the web view inside the rail without a second list or a dead toggle', () => {
+  mockWidth = 951;
+  mockInsets = { left: 84, right: 0 };
+  const view = render(<AdaptiveWorkspace routeName="Thread" roster={null}>{() => <Conversation />}</AdaptiveWorkspace>);
+  expect(view.getByTestId('pane-width').props.children).toBe(867);
+  expect(view.getByTestId('toggle').props.onPress).toBeUndefined();
+  expect(Object.assign({}, ...view.getByTestId('workspace').props.style)).toMatchObject({ paddingStart: 84, paddingEnd: 0 });
 });

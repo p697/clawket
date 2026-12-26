@@ -6,6 +6,7 @@ import type { Access } from './access';
 import { isCommand } from './commands';
 import type { Command, Delivered, Params } from './commands';
 import type { Look } from './look';
+import type { Division } from './layout';
 import type { Say, Text } from './say';
 import type { SourceEvent } from './source';
 import type { AgentId, Conv, Host, Item, Me, Near, PushReg, Turn } from './types';
@@ -52,6 +53,7 @@ export interface LinkRef {
 }
 /** CSS pixels. */
 export interface Insets {
+  division?: Division;
   top: number;
   right: number;
   /** 0 while a keyboard is up. */

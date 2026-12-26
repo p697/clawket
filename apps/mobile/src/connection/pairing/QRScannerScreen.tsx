@@ -8,8 +8,8 @@ import { BorderWidth, ControlSize, FontSize, FontWeight, LineHeight, Motion, Pre
 import { desktopKey } from '../../web-access/desktop-ticket';
 import { parseQRPayload, QRScanResult } from './qrPayload';
 import { isBarcodeInsideScanFrame, type QrScanFrame } from './qr-scan-frame';
-import { ScannerReservedRegions, hasScannerReservedRegions } from './ScannerReservedRegions';
-import { availableScannerRect, type ScannerRegionsSnapshot } from './scanner-available-rect';
+import { ReservedRegions, hasReservedRegions, type RegionsSnapshot } from '../../components/ui/ReservedRegions';
+import { availableScannerRect } from './scanner-available-rect';
 
 type Props = {
   onCancel: () => void;
@@ -26,9 +26,9 @@ export function QRScannerScreen({ onScanned, onDesktop, onWebCode, onInvitation,
   const { t } = useTranslation('config');
   const frame = useSafeAreaFrame();
   const insets = useSafeAreaInsets();
-  const [reservedRegions, setReservedRegions] = useState<ScannerRegionsSnapshot | null>(null);
+  const [reservedRegions, setReservedRegions] = useState<RegionsSnapshot | null>(null);
   const [controlsHeight, setControlsHeight] = useState(0);
-  const regionsReady = !hasScannerReservedRegions || (reservedRegions !== null &&
+  const regionsReady = !hasReservedRegions || (reservedRegions !== null &&
     Math.abs(reservedRegions.width - frame.width) < 1 && Math.abs(reservedRegions.height - frame.height) < 1);
   const activeRegions = regionsReady ? reservedRegions?.regions ?? [] : [];
   const available = availableScannerRect({ x: insets.left, y: insets.top,
@@ -167,7 +167,7 @@ export function QRScannerScreen({ onScanned, onDesktop, onWebCode, onInvitation,
         barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
         onBarcodeScanned={scanned ? undefined : handleBarCodeScanned}
       />
-      <ScannerReservedRegions onRegionsChange={(event) => setReservedRegions(event.nativeEvent)} />
+      <ReservedRegions testID="qr-scanner-reserved-regions" onRegionsChange={(event) => setReservedRegions(event.nativeEvent)} />
 
       {/* Overlay with cutout */}
       <View style={styles.overlay}>

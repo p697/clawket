@@ -17,7 +17,7 @@ export function geometry(safe: Omit<Insets, 'keyboard'>, keyboard: number): Inse
   return { ...safe, bottom: keyboard > 0 ? 0 : safe.bottom, keyboard: Math.max(0, keyboard) };
 }
 
-function useGeometry() {
+function useGeometry(division: Insets['division']) {
   const { top, left, right, bottom } = useSafeAreaInsets();
   const [height, setHeight] = useState(0);
   useEffect(() => {
@@ -25,10 +25,10 @@ function useGeometry() {
     const hide = KeyboardEvents.addListener('keyboardWillHide', () => setHeight(0));
     return () => { show.remove(); hide.remove(); };
   }, []);
-  return useMemo(() => geometry({ top, left, right, bottom }, height), [top, left, right, bottom, height]);
+  return useMemo(() => geometry({ top, left, right, bottom, division }, height), [top, left, right, bottom, height, division]);
 }
 
-export function useEnvironment() {
+export function useEnvironment(division?: Insets['division']) {
   const { i18n } = useTranslation();
   const { width, height, fontScale } = useWindowDimensions();
   const { mode, resolvedScheme, accentId, setMode, theme } = useAppTheme();
@@ -43,7 +43,7 @@ export function useEnvironment() {
     const state = AppState.addEventListener('change', value => setActive(value === 'active'));
     return () => { mounted = false; motion.remove(); state.remove(); };
   }, []);
-  const insets = useGeometry();
+  const insets = useGeometry(division);
   const look = useMemo<Look>(() => {
     const { kind, blur, dim } = chatAppearance.background;
     const custom = kind !== 'plain' || accentId !== 'mono' || chatAppearance.bubbles.style !== 'solid';

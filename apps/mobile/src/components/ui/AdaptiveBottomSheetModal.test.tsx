@@ -176,6 +176,16 @@ describe('AdaptiveBottomSheetModal', () => {
     fireEvent(view.getByTestId('presentation'), 'metrics', local);
     expect(view.getByTestId('native-bottom-sheet').props).toMatchObject({ snapPoints: [300], topInset: 167, bottomInset: 202, containerComponent: container });
     expect(onMetrics).toHaveBeenCalledWith(local);
+    fireEvent(view.getByTestId('presentation'), 'metrics', {
+      ...local, division: { width: 951, height: 669, axis: 'x', start: 455.5, end: 495.5 },
+    });
+    expect(flattenStyle(view.getByTestId('native-bottom-sheet').props.containerStyle))
+      .toMatchObject({ marginStart: 24, marginEnd: 519.5 });
+    fireEvent(view.getByTestId('presentation'), 'metrics', {
+      frame: { x: 0, y: 0, width: 669, height: 951 }, insets: { top: 82, bottom: 34, left: 0, right: 0 },
+      division: { width: 669, height: 951, axis: 'y', start: 455.5, end: 495.5 },
+    });
+    expect(view.getByTestId('native-bottom-sheet').props).toMatchObject({ snapPoints: [300], topInset: 118, bottomInset: 533 });
     fireEvent(view.getByTestId('presentation'), 'metrics', { ...local, frame: { ...local.frame, width: 466, height: 678 } });
     expect(view.getByTestId('native-bottom-sheet').props.detached).toBeUndefined();
     expect(view.getByTestId('local-draft').props.children).toBe('中文草稿');

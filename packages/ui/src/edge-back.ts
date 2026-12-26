@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { onMeasure } from './layout';
 import { direction, isCalm } from './look';
 
 /** A finger that starts this close to the edge where lines begin may pull the page away. */
@@ -33,7 +34,7 @@ export function useEdgeBack(on: boolean, back: () => void): void {
   useEffect(() => {
     if (!on) return;
     let pull: Pull | undefined;
-    let isBusy = false;
+    let settling: Pull | undefined;
     const place = ({ list, page }: Pull, by: number, transition = '') => {
       const share = by / page.offsetWidth;
       page.style.transition = transition;
@@ -45,19 +46,21 @@ export function useEdgeBack(on: boolean, back: () => void): void {
     };
     const tidy = ({ list, page }: Pull) => {
       for (const { style } of [list, page]) for (const name of ['transition', 'transform', 'opacity', 'visibility']) style.removeProperty(name);
-      isBusy = false;
+      settling = undefined;
     };
     const start = ({ touches }: TouchEvent) => {
       const [touch] = touches;
-      if (isBusy || pull?.on || !touch) return;
+      if (settling || pull?.on || !touch) return;
       pull = undefined;
       const { clientX: x, clientY: y } = touch;
-      const along = direction() > 0 ? x : innerWidth - x;
       const list = document.querySelector<HTMLElement>('.left.behind');
       const page = document.querySelector<HTMLElement>('.right:not(.leaving)');
+      if (!page || !list) return;
+      const frame = page.parentElement!.getBoundingClientRect();
+      const along = direction() > 0 ? x - frame.left : frame.right - x;
       // A menu or a sheet lies outside of the page and is closed first.
       const isCovered = document.querySelector('.veil, .menuVeil') !== null;
-      if (touches.length === 1 && along <= EDGE && list && page && !isCovered) pull = { x, y, page, list, by: 0, speed: 0, last: { x, at: performance.now() } };
+      if (touches.length === 1 && along >= 0 && along <= EDGE && !isCovered) pull = { x, y, page, list, by: 0, speed: 0, last: { x, at: performance.now() } };
     };
     const move = (event: TouchEvent) => {
       const [touch] = event.touches;
@@ -88,25 +91,36 @@ export function useEdgeBack(on: boolean, back: () => void): void {
       const width = page.offsetWidth;
       const leaves = event.type === 'touchend' && (speed > FLICK || (by > width * 0.42 && speed > -0.2));
       const ms = isCalm() ? 0 : Math.round(Math.max(120, Math.min(280, (leaves ? width - by : by) / Math.max(Math.abs(speed), 1.1))));
-      isBusy = true;
+      settling = now;
       place(now, leaves ? width : 0, `transform ${ms}ms ${OUT}, opacity ${ms}ms ${OUT}`);
       setTimeout(() => {
+        if (settling !== now) return;
         if (!leaves) return tidy(now);
         latest.current();
         // Tidied up before the list is in front again, the page would flash back.
         let frames = 0;
         const wait = () => {
+          if (settling !== now) return;
           if (now.list.classList.contains('behind') && frames++ < MOST_FRAMES) requestAnimationFrame(wait);
           else tidy(now);
         };
         wait();
       }, ms + 20);
     };
+    // A gesture in the old coordinate space must not move or dismiss the newly arranged panes.
+    const reset = () => {
+      if (pull?.on) tidy(pull);
+      if (settling) tidy(settling);
+      pull = undefined;
+    };
+    const off = onMeasure(reset);
     document.addEventListener('touchstart', start, { passive: true });
     document.addEventListener('touchmove', move, { passive: false });
     document.addEventListener('touchend', end);
     document.addEventListener('touchcancel', end);
     return () => {
+      off();
+      reset();
       document.removeEventListener('touchstart', start);
       document.removeEventListener('touchmove', move);
       document.removeEventListener('touchend', end);

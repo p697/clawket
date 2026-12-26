@@ -1,4 +1,5 @@
 import React from 'react';
+import { Platform } from 'react-native';
 import { act, render } from '@testing-library/react-native';
 import type { Down, LinkRef } from '@clawket/inbox';
 import { NewApp } from './NewApp';
@@ -222,4 +223,15 @@ it('recovers from a lost process with a different run and falls back after two s
   act(() => { jest.advanceTimersByTime(8_001); });
   expect(fallback).toHaveBeenCalledTimes(1);
   view.unmount();
+});
+
+it('leaves scrolling to the inner page on iOS so WebKit cannot pan the whole workspace', () => {
+  const previous = Platform.OS;
+  try {
+    Object.assign(Platform, { OS: 'ios' });
+    const { props } = mount();
+    expect(props().scrollEnabled).toBe(false);
+  } finally {
+    Object.assign(Platform, { OS: previous });
+  }
 });

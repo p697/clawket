@@ -8,7 +8,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding-inline: calc(var(--panel-start) + 20px) calc(var(--panel-end) + 20px);
+  padding-block: calc(var(--sat) + 20px) calc(var(--panel-bottom) - var(--keyboard) + 20px);
   animation: fade var(--norm);
 }
 .veil.out {
@@ -54,7 +55,8 @@
 
 [data-layout=narrow] .veil {
   align-items: flex-end;
-  padding: 0;
+  padding-inline: var(--panel-start) var(--panel-end);
+  padding-block: var(--sat) 0;
 }
 [data-layout=narrow] .sheet {
   max-width: none;
@@ -83,6 +85,20 @@
   border-radius: 2px;
   background: var(--fillOn);
 }
+/* A panel on the upper half has no hardware edge to attach to. */
+[data-tabletop][data-layout=narrow] .veil {
+  align-items: center;
+  padding-block: calc(var(--sat) + 12px) calc(var(--panel-bottom) - var(--keyboard) + 12px);
+  padding-inline: calc(var(--panel-start) + 16px) calc(var(--panel-end) + 16px);
+}
+[data-tabletop][data-layout=narrow] .sheet {
+  max-width: 500px;
+  max-height: 100%;
+  border-radius: var(--r-xl);
+  padding-bottom: 0;
+  animation: sheet var(--norm) var(--out);
+}
+[data-tabletop][data-layout=narrow] .out .sheet { transform: none !important; }
 [data-calm] .veil, [data-calm] .sheet, [data-calm] .menu, [data-calm] .toast { animation: fade .12s !important; }
 
 .menuVeil {
@@ -92,7 +108,8 @@
 }
 .menuRoom {
   position: absolute;
-  inset: calc(var(--sat) + 8px) 8px calc(var(--sab) + var(--keyboard) + 8px);
+  inset-block: calc(var(--sat) + 8px) calc(var(--panel-bottom) + 8px);
+  inset-inline: calc(var(--panel-start) + 8px) calc(var(--panel-end) + 8px);
   pointer-events: none;
 }
 .menu {
@@ -157,8 +174,8 @@
 
 .toasts {
   position: fixed;
-  inset-inline: 0;
-  bottom: calc(var(--sab) + var(--keyboard) + 112px);
+  inset-inline: var(--panel-start) var(--panel-end);
+  bottom: calc(var(--panel-bottom) + 112px);
   z-index: 60;
   padding-inline: 6%;
   pointer-events: none;
