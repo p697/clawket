@@ -14,12 +14,14 @@ The one page of phone, desktop and web in 4.0, in React DOM. The contract is [`d
 | `src/conversation` | The open conversation. Only `use-anchor.ts` moves its scroll position. `use-turn-window.ts` keeps the turns around the reader, the selection and the end. A preview never uses an earlier subscription's cached work or messages beyond the last two |
 | `src/words` | React rendering of the shared Markdown tree. Addresses open through the shell on a tap. A remote picture makes no request |
 | `src/composer` | Draft and attachments under the conversation's key. The route decides how to send. A copy starts with `create.from`, leaving the unrelated new-conversation draft alone |
+| `src/create` | A new conversation on one computer. The destination is fixed once seen, even if that computer goes away. A main assistant can start another conversation. A grant for one existing conversation alone cannot |
+| `src/models` | The same choice sheet for the first message and the next. Only a tap opens the full model list (`open: true`). A project change may read the cache. The choice follows the seat, never a name |
 | `src/parts` | What several pages draw: icons, pictures, menu, sheet, toast |
 | `src/styles` | `tokens.css` first, then one file per part of the page. `index.css` is their order |
 | `tests/scripted` | An invented day in five languages behind a real `Source` that can fall, hold and lose answers, and a host that a test can change |
 | `tests/scripted/computers.ts` | The scenes of that day: two computers, the old connection of a phone, only assistants, long names and others |
 | `tests/store` | The store over several scripted sources, with a clock that stands still. `bench.ts` builds them |
-| `tests/browser` | Checks in Electron. `run.mjs` runs every `*.check.mjs`: `start` for what every page stands on, then `home` for how the first page looks, `list` for what it does and `conversation` for the reader and composer. `page.finger`, `page.keys` and `page.menu` send real input, not events of a script. A page that needs a finger is opened with `fingers: true` |
+| `tests/browser` | Checks in Electron. `run.mjs` runs every `*.check.mjs`: `start` for what every page stands on, then `home` for how the first page looks, `list` for what it does, `conversation` for the reader and composer and `create` for the first message on two computers. `page.finger`, `page.keys` and `page.menu` send real input, not events of a script. A page that needs a finger is opened with `fingers: true` |
 
 1. The page must start from `file://`: no module script, `fetch`, worker, web font or `localStorage`, and only relative addresses. The oldest engines are Safari 16.4 and Chrome 111. esbuild lowers syntax but adds no missing function, so check when a built-in arrived.
 2. Every text size and line height is in `rem`, because the user's text size is the size of `html`. A height that holds text is a `min-height`. Icon buttons stay in pixels.

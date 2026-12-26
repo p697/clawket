@@ -1,6 +1,8 @@
-import type { UiHost } from '@clawket/inbox';
+import { splitKey, type UiHost } from '@clawket/inbox';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Conversation } from './conversation/conversation';
+import { Create } from './create/create';
+import { useCreate } from './create/use-create';
 import { Home } from './home/home';
 import { t } from './i18n/t';
 import { useEdgeBack } from './edge-back';
@@ -27,6 +29,7 @@ function firstOf(rows: readonly Row[]): Row | undefined {
 export function App({ host }: { host: UiHost }) {
   const store = useStore();
   const rows = useItems();
+  const make = useCreate(host);
   const ready = useShared((state) => state.ready);
   const openKey = useShared((state) => state.openKey);
   const opened = useShared((state) => state.opened);
@@ -42,6 +45,7 @@ export function App({ host }: { host: UiHost }) {
   const open = (row: Row) => {
     const { host: computer, key, level, source } = row;
     const show = () => {
+      make.close();
       // Without `can.conv` the page of the phone reads it, also right after it was bought.
       if (source.kind === 'connection' && !computer.can.conv) return host.send({ t: 'page', page: { name: 'thread', key } });
       clearTimeout(timer.current);
@@ -54,6 +58,12 @@ export function App({ host }: { host: UiHost }) {
       void host.ask({ t: 'pro', feature: 'conversation', key }).then(({ open: isOpen }) => isOpen && show(), () => undefined);
     } else show();
   };
+  const created = (key: string) => {
+    make.close();
+    const source = store.now().sources.find((one) => one.id === splitKey(key)?.source);
+    if (source?.kind === 'connection' && !source.host?.can.conv) return host.send({ t: 'page', page: { name: 'thread', key } });
+    store.open(key);
+  };
   const back = () => {
     // Nothing lies above a list that has the conversation beside it.
     if (wide || openKey === undefined) return;
@@ -63,12 +73,12 @@ export function App({ host }: { host: UiHost }) {
     timer.current = setTimeout(() => setLeaving(undefined), host.look.reduceMotion ? 0 : LEAVING_MS);
   };
   useLayoutEffect(() => {
-    const first = wide && openKey === undefined ? firstOf(rows) : undefined;
+    const first = !make.from && wide && openKey === undefined ? firstOf(rows) : undefined;
     if (first) store.open(first.key, 'page');
-  }, [store, wide, openKey, rows]);
-  const isOver = !wide && openKey !== undefined && shown !== undefined;
-  useLayer(back, { view: 'conv', on: isOver });
-  useEdgeBack(isOver, back);
+  }, [store, wide, openKey, rows, make.from]);
+  const isOver = !wide && (!!make.from || (openKey !== undefined && shown !== undefined));
+  useLayer(back, { view: 'conv', on: isOver && !make.from });
+  useEdgeBack(isOver, make.from ? make.close : back);
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       // Escape of an input method, or of a field that had something to clear.
@@ -101,14 +111,17 @@ export function App({ host }: { host: UiHost }) {
         <div className={isOver ? 'pane left behind' : 'pane left'}>
           <Home
             host={host}
-            current={wide ? openKey : undefined}
+            current={wide && !make.from ? openKey : undefined}
+            create={make.create}
             open={open}
             devices={showsDevices ? () => host.send({ t: 'page', page: { name: 'connections' } }) : undefined}
           />
         </div>
-        {(wide || shown) && (
+        {(wide || shown || make.from) && (
           <div className={!wide && !isOver ? 'pane right leaving' : 'pane right'} key={wide ? 'beside' : 'over'}>
-            {shown ? (
+            {make.from ? (
+              <Create host={host} from={make.from} close={make.close} open={created} />
+            ) : shown ? (
               <Conversation host={host} key={shown.key} row={shown} back={wide ? undefined : back} />
             ) : (
               <div className="empty">

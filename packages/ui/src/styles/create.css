@@ -1,0 +1,118 @@
+.newBody {
+  width: 100%;
+  max-width: 740px;
+  padding: 20px var(--edge) 30px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.peopleTop, .composeChoices, .modelChip, .choiceRow, .pickOne {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.peopleTop {
+  min-height: var(--hit);
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.peopleTop h3, .claudeInfo h3 { font-size: var(--title); }
+.help, .remain { font-size: var(--sub); color: var(--inkSecondary); overflow-wrap: anywhere; }
+.few {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(6.2rem, 42%), 1fr));
+  gap: 8px;
+}
+.pickOne {
+  justify-content: flex-start;
+  min-height: 5.4rem;
+  padding: 12px 4px;
+  flex-direction: column;
+  color: var(--inkSecondary);
+  border-radius: var(--r-l);
+}
+.pickOne[aria-pressed=true] { background: var(--fill); color: var(--ink); }
+.pickOne > span:not(.tile), .choiceRow span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.pickOne > span:not(.tile) { text-align: center; }
+.pickOne b, .choiceRow b { font-weight: 530; font-size: var(--body); }
+.pickOne b { font-size: var(--sub); }
+.pickOne small, .choiceRow small { color: var(--inkSecondary); font-size: var(--meta); }
+.choiceRow span:not(.tile) { flex: 1; }
+.choiceRow {
+  flex: none;
+  width: 100%;
+  min-height: var(--hit);
+  border-radius: var(--r-m);
+  padding: 9px;
+}
+.choiceRow:disabled { color: var(--inkTertiary); }
+.choiceRow[aria-pressed=true] { background: var(--fill); }
+.choiceRow:active, .pickOne:active, .modelChip:active { background: var(--fillOn); }
+@media (hover: hover) {
+  .choiceRow:hover:not(:disabled), .pickOne:hover:not(:disabled), .modelChip:hover { background: var(--fillOn); }
+}
+.choices { gap: 4px; }
+.choices input {
+  padding: 10px;
+  width: 100%;
+  flex: none;
+  margin-bottom: 8px;
+  border-radius: var(--r-m);
+  font-size: var(--input);
+  background: var(--fill);
+}
+.choices .help { margin-block: 12px; }
+.models { gap: 14px; }
+.models .wideBtn { flex: none; }
+.modelRows { overflow-y: auto; }
+.modelRows h3 {
+  margin-block: 16px 6px;
+  margin-inline: 9px;
+  font-size: var(--meta);
+  color: var(--inkSecondary);
+}
+.modelRows .pill { margin: 8px; }
+.claudeInfo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--edge);
+  background: var(--fill);
+  border-radius: var(--r-l);
+  gap: 12px;
+  font-size: var(--sub);
+  overflow-wrap: anywhere;
+}
+.claudeInfo p { color: var(--inkSecondary); }
+.composeChoices {
+  flex-wrap: wrap;
+  margin: 7px 10px;
+}
+.modelChip {
+  min-width: 0;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--r-full);
+  font-size: var(--meta);
+  color: var(--inkSecondary);
+  background: var(--fill);
+  overflow-wrap: anywhere;
+}
+.modelChip svg { flex: none; }
+.modelChip span { text-align: start; }
+.remain {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px;
+}
+.remain p:first-child { color: var(--ink); white-space: pre-wrap; }
+[data-layout=wide] .newBody { padding-inline: 32px; }

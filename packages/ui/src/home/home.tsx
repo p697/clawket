@@ -43,7 +43,7 @@ export function Home({ host, current, open, create, devices }: {
   current?: string;
   open: (row: Row) => void;
   /** Leads to a new conversation. */
-  create?: () => void;
+  create?: (agent?: AgentId, places?: ReadonlySet<string>) => void;
   devices?: () => void;
 }) {
   const store = useStore();
@@ -186,7 +186,7 @@ export function Home({ host, current, open, create, devices }: {
           <QuotaLine accounts={accounts} open={() => setShowsQuotas(true)} />
         </div>
         {sources.some(({ host: computer, me }) => me?.write && computer?.can.create) && (
-          <button className="ib" aria-label={t('home.newChat')} title={t('home.newChat')} disabled={!create} onClick={create}><Icon name="plus" size={22} /></button>
+          <button data-create className="ib" aria-label={t('home.newChat')} title={t('home.newChat')} disabled={!create} onClick={() => create?.(agent, project?.places)}><Icon name="plus" size={22} /></button>
         )}
         <button className="ib" aria-label={t('devices.title')} title={t('devices.title')} disabled={!devices} onClick={devices}><Icon name="devices" size={22} /></button>
       </header>
