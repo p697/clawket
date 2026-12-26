@@ -213,6 +213,8 @@
   "conv.copyId": "نسخ معرّف المحادثة",
   "conv.quote": "اقتباس",
   "conv.removeQuote": "إزالة الاقتباس",
+  "conv.earlierMatch": "تطابق أقدم",
+  "conv.laterMatch": "تطابق أحدث",
   "conv.find": "البحث في المحادثة",
   "conv.favorite": "إضافة إلى المفضلة",
   "conv.unfavorite": "إزالة من المفضلة",

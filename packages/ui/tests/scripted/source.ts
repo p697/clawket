@@ -161,7 +161,7 @@ export function scriptedSource(
     models({ agent }) {
       const name = host.agents.find((seat) => seat.id === agent)?.name;
       return {
-        now: { model: 'everyday' },
+        now: { model: 'everyday', speed: 'standard' },
         models: [
           { id: 'everyday', name: typeof name === 'string' ? name : agent, about: { say: 'model.everyday' },
             levels: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }], level: 'medium',
@@ -184,7 +184,16 @@ export function scriptedSource(
     },
     fate: ({ nonces }) => Object.fromEntries(nonces.map((nonce) => [nonce, fates.get(nonce) ?? { state: 'unknown' }])),
     // Every word stands in the title or in what somebody said, which a list does not show.
-    find({ text }) {
+    find({ text, key }) {
+      if (key) {
+        const item = items.get(key);
+        if (!item) return { hits: [] };
+        const hits = [...(scene.older[key] ?? []), ...(convs.get(key)?.turns ?? [])].flatMap(({ id, me, reply }) => {
+          const line = [me?.text ?? '', ...reply.map((one) => one.text)].find((word) => word.toLowerCase().includes(text.toLowerCase()));
+          return line === undefined ? [] : [{ item, turn: id, text: line }];
+        });
+        return { hits: hits.reverse() };
+      }
       const hits = [...before, ...items.values()].flatMap((item) => {
         const said = convs.get(item.key)?.turns.flatMap(({ me: mine, reply }) => [mine?.text ?? '', ...reply.map((one) => one.text)]) ?? [];
         const line = [String(item.title), ...said].find((one) => one.toLowerCase().includes(text.toLowerCase()));

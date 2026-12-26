@@ -181,6 +181,8 @@
   "conv.copyId": "Gesprächs-ID kopieren",
   "conv.quote": "Zitieren",
   "conv.removeQuote": "Zitat entfernen",
+  "conv.earlierMatch": "Älterer Treffer",
+  "conv.laterMatch": "Neuerer Treffer",
   "conv.find": "Im Gespräch suchen",
   "conv.favorite": "Favorit",
   "conv.unfavorite": "Aus Favoriten entfernen",

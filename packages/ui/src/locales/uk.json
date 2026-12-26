@@ -197,6 +197,8 @@
   "conv.copyId": "Копіювати ID розмови",
   "conv.quote": "Цитувати",
   "conv.removeQuote": "Прибрати цитату",
+  "conv.earlierMatch": "Попередній збіг",
+  "conv.laterMatch": "Наступний збіг",
   "conv.find": "Пошук у розмові",
   "conv.favorite": "До вибраного",
   "conv.unfavorite": "Прибрати з вибраного",

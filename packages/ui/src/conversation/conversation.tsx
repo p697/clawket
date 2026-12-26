@@ -162,7 +162,8 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
           </div>
           {far && <div className="latest"><button className="ib" aria-label={t('conv.latest')} onClick={latest}><Icon name="down" /></button></div>}
           {full && conv && <Composer row={row} conv={conv} ready={ready} latest={latest} />}
-          {full && find && <Find turns={turns} aim={window.aim} close={() => setFind(false)} />}
+          {full && find && <Find turns={turns} aim={window.aim} close={() => setFind(false)} more={fresh && !!conv.cursor}
+            room={key} source={fresh && row.host.can.find ? source.id : undefined} />}
         </section>
       </GalleryHost>
     </ChatHost>

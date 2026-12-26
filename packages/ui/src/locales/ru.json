@@ -197,6 +197,8 @@
   "conv.copyId": "Копировать ID диалога",
   "conv.quote": "Цитировать",
   "conv.removeQuote": "Убрать цитату",
+  "conv.earlierMatch": "Предыдущее совпадение",
+  "conv.laterMatch": "Следующее совпадение",
   "conv.find": "Поиск в диалоге",
   "conv.favorite": "В избранное",
   "conv.unfavorite": "Убрать из избранного",

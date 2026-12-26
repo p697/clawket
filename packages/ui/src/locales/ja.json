@@ -173,6 +173,8 @@
   "conv.copyId": "会話 ID をコピー",
   "conv.quote": "引用",
   "conv.removeQuote": "引用を削除",
+  "conv.earlierMatch": "前の一致箇所",
+  "conv.laterMatch": "次の一致箇所",
   "conv.find": "会話内を検索",
   "conv.favorite": "お気に入り",
   "conv.unfavorite": "お気に入りから削除",

@@ -204,8 +204,10 @@ async function reading(page) {
   await page.keys('Meta+f');
   await waitingFor(page, '.finder');
   await page.write('needle');
-  await page.tap('.finder button');
+  await waitingFor(page, '.finder [data-result] mark');
+  await page.tap('.finder [data-result]');
   assert.ok((await where('t/2')) < 250);
+  assert.equal(await page.run(() => [...CSS.highlights.get('found-in-turn')][0].toString()), 'needle');
   await page.run(() => {
     const texts = [...document.querySelectorAll('.turnGroup .bubble')].filter((el) => el.closest('.turn').dataset.turn.startsWith('t/'));
     const selection = getSelection();

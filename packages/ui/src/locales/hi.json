@@ -181,6 +181,8 @@
   "conv.copyId": "बातचीत ID कॉपी करें",
   "conv.quote": "उद्धृत करें",
   "conv.removeQuote": "उद्धरण हटाएँ",
+  "conv.earlierMatch": "पिछला मिलान",
+  "conv.laterMatch": "अगला मिलान",
   "conv.find": "बातचीत में खोजें",
   "conv.favorite": "पसंदीदा में जोड़ें",
   "conv.unfavorite": "पसंदीदा से हटाएँ",

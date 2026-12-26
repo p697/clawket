@@ -173,6 +173,8 @@
   "conv.copyId": "Sao chép ID cuộc trò chuyện",
   "conv.quote": "Trích dẫn",
   "conv.removeQuote": "Bỏ trích dẫn",
+  "conv.earlierMatch": "Kết quả trước",
+  "conv.laterMatch": "Kết quả tiếp theo",
   "conv.find": "Tìm trong cuộc này",
   "conv.favorite": "Thêm vào yêu thích",
   "conv.unfavorite": "Bỏ yêu thích",

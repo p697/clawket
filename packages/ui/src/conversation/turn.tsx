@@ -23,7 +23,7 @@ function Links({ list }: { list: Pr[] }) {
 
 function Reply({ line }: { line: Said }) {
   return (
-    <div className={line.failed ? 'reply failed' : 'reply'}>
+    <div className={line.failed ? 'reply failed' : 'reply'} data-reply={line.id}>
       {line.text && <InReply value={line.links}><Words text={line.text} /></InReply>}
       {line.failed && <p dir="auto">{line.failed === true ? t('conv.stepFailed') : say(line.failed)}</p>}
       <Files files={line.files} />

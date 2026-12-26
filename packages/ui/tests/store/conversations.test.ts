@@ -435,6 +435,22 @@ describe('what the shell says', () => {
     expect([store.now().openKey, host.of('opened').length]).toEqual([undefined, 2]);
   });
 
+  it('persists the latest edit before a switch of interface or removal and restores only on its original key', async () => {
+    const old = computer('desk', two(), { kind: 'connection' });
+    const { store, host } = await page([old]);
+    const draft = { text: 'One last edit', pics: [{ id: 'p', name: 'Menu.png', mime: 'image/png', size: 518 }] };
+    store.draft(KEY, draft);
+    expect(host.of('keep/draft')).toEqual([]);
+    store.saveNow();
+    const last = keptBy(host);
+    expect(last.drafts?.[KEY]).toEqual(draft);
+    const { store: next } = await page([computer('other', two())], shell({ last }));
+    expect(next.now().drafts['other/codex:a']).toBeUndefined();
+    next.use([computer('desk', two(), { kind: 'connection' })]);
+    await pass();
+    expect(next.now().drafts[KEY]).toEqual(draft);
+  });
+
   it('hands a notification and draft to the original phone thread when its connection lacks conversations', async () => {
     const old = computer('paired', two(), { kind: 'connection', host: { can: {} } });
     const key = 'paired/codex:a';

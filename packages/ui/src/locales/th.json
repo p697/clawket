@@ -173,6 +173,8 @@
   "conv.copyId": "คัดลอก ID บทสนทนา",
   "conv.quote": "อ้างอิง",
   "conv.removeQuote": "นำข้อความอ้างอิงออก",
+  "conv.earlierMatch": "ผลลัพธ์ก่อนหน้า",
+  "conv.laterMatch": "ผลลัพธ์ถัดไป",
   "conv.find": "ค้นหาในบทสนทนา",
   "conv.favorite": "เพิ่มในรายการโปรด",
   "conv.unfavorite": "นำออกจากรายการโปรด",

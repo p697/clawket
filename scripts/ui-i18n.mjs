@@ -48,7 +48,7 @@ export const BUTTONS = {
   down: 'updateApp updateComputer pairAgain scanNew resume',
   home: 'newChat clearFilter clearToSearch noReply backToMe seen markRead pin unpin clearRecent',
   conv: 'sendNow sendAfter sendAgain edit takeBack forget sendHeld keepHeld copyOn quitGo allow showAll writeOwn answerThis answer '
-    + 'seePro changeModel rename archive unarchive remove reset copyReply quote find favorite unfavorite share skills makeJob',
+    + 'seePro changeModel rename archive unarchive remove reset copyReply quote find earlierMatch laterMatch favorite unfavorite share skills makeJob',
   composer: 'send stop addImage addFile camera library paste',
   files: 'save openWith showFolder finder',
   devices: 'computers connections connectPhone canReply viewOnly turnOff askMore removeGo oldPairingEnd updateGo',

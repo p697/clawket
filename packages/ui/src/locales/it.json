@@ -181,6 +181,8 @@
   "conv.copyId": "Copia ID conversazione",
   "conv.quote": "Cita",
   "conv.removeQuote": "Rimuovi citazione",
+  "conv.earlierMatch": "Risultato precedente",
+  "conv.laterMatch": "Risultato successivo",
   "conv.find": "Cerca qui",
   "conv.favorite": "Aggiungi ai preferiti",
   "conv.unfavorite": "Rimuovi dai preferiti",
