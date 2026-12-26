@@ -77,6 +77,58 @@ it('keeps lineage across a native compression and maps tools onto their results'
   expect(routes.at(-1)).toEqual(['/api/sessions/recent/messages', 'GET']);
 });
 
+const missing = () => result({ error: { code: 'session_not_found' } }, 404);
+async function whileSending(history: () => Response) {
+  await start();
+  await backend.list();
+  handle = path => path.endsWith('/events') ? stream([])
+    : path.endsWith('/messages') ? history() : result({ status: 'running' });
+  await backend.send('main', out);
+}
+
+it('keeps the first main turn readable until Hermes creates its history, without replaying the prompt', async () => {
+  let read = missing;
+  await whileSending(() => read());
+  await backend.list();
+  expect(await backend.page('main', {})).toEqual({ messages: [] });
+  await expect(backend.page('main', { cursor: '200' })).rejects.toMatchObject({ status: 404 });
+  await expect(backend.page('original', {})).rejects.toMatchObject({ status: 404 });
+  read = () => result({ error: { code: 'unknown_route' } }, 404);
+  await expect(backend.page('main', {})).rejects.toMatchObject({ code: 'unknown_route' });
+  read = () => result({ error: { code: 'session_not_found' } }, 403);
+  await expect(backend.page('main', {})).rejects.toMatchObject({ status: 403 });
+  read = () => result({ data: [{ id: 1, role: 'user', content: 'Hello' }] });
+  expect((await backend.page('main', {})).messages).toMatchObject([{ role: 'user', text: 'Hello' }]);
+  read = missing;
+  await expect(backend.page('main', {})).rejects.toMatchObject({ status: 404 });
+  expect(routes.filter(([, method]) => method === 'POST')).toEqual([['/v1/runs', 'POST']]);
+});
+
+it('stops allowing a missing history as soon as the catalog contains main', async () => {
+  await whileSending(missing);
+  extra.push({ id: 'main' });
+  await backend.list();
+  await expect(backend.page('main', {})).rejects.toMatchObject({ status: 404 });
+});
+
+it('reports missing history once a first run ends, even if no catalog arrived', async () => {
+  await start();
+  await backend.list();
+  handle = path => path.endsWith('/events') ? stream([{ event: 'run.completed', output: 'done' }]) : missing();
+  await backend.send('main', out);
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'run_finished' }));
+  await expect(backend.page('main', {})).rejects.toMatchObject({ status: 404 });
+});
+
+it('does not hide missing history for a 3.x main key, even if absent from the catalog', async () => {
+  mkdirSync(join(root, '.clawket'), { recursive: true });
+  writeFileSync(join(root, '.clawket', 'hermes-bridge-sessions.json'), JSON.stringify({
+    version: 1, sessions: [{ key: 'main', sessionId: 'clawket-hermes:main:real' }],
+  }));
+  await whileSending(missing);
+  await expect(backend.page('main', {})).rejects.toMatchObject({ status: 404 });
+});
+
 it('falls back to the same run after a broken stream, preserving streamed whitespace and the unapplied steer', async () => {
   await start();
   await backend.list();

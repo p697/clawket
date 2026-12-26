@@ -23,6 +23,7 @@ interface Active extends Watch {
   pending: Map<string, string>;
   text: string;
   stopping: boolean;
+  awaitingPrimary: boolean;
 }
 
 const escape = encodeURIComponent;
@@ -229,7 +230,10 @@ export class Hermes implements Backend {
       throw error;
     }
     const primary = [...aliases].find(([, key]) => key === 'main')?.[0] ?? 'main';
-    this.emptyPrimary = !rows.has('main') && !keys.has('main');
+    const primaryRun = this.active.get('main');
+    const missing = !rows.has('main') && !keys.has('main');
+    if (primaryRun && !missing) primaryRun.awaitingPrimary = false;
+    this.emptyPrimary = missing && !primaryRun;
     if (!rows.has('main')) rows.set('main', {
       id: primary, row: { session: 'main', title: 'Hermes', person: 'main', main: true, at: 0, holding: {} },
     });
@@ -252,9 +256,19 @@ export class Hermes implements Backend {
   async page(session: string, { cursor }: { cursor?: string; quiet?: true }): Promise<Page> {
     const offset = cursor === undefined ? 0 : Number(cursor);
     if (!Number.isSafeInteger(offset) || offset < 0) throw unsupported();
-    if (session === 'main' && this.emptyPrimary && !this.active.has(session)) return { messages: [] };
-    const result = await this.connected.get(this.path(session) + '/messages?limit=200&order=latest&offset=' + offset);
+    if (session === 'main' && this.emptyPrimary) return { messages: [] };
+    const run = this.active.get(session);
+    let result: Json;
+    try {
+      result = await this.connected.get(this.path(session) + '/messages?limit=200&order=latest&offset=' + offset);
+    } catch (error) {
+      // Hermes can accept the first run before it creates the standing conversation.
+      if (cursor === undefined && run?.awaitingPrimary && this.active.get(session) === run
+          && error instanceof Status && error.status === 404 && error.code === 'session_not_found') return { messages: [] };
+      throw error;
+    }
     if (!Array.isArray(result.data) || !result.data.every(isJson)) throw new Error('Invalid Hermes history');
+    if (run) run.awaitingPrimary = false;
     return {
       messages: historyOf(result.data),
       ...(result.has_more || result.data.length === 200 ? { cursor: String(offset + 200) } : {}),
@@ -310,20 +324,24 @@ export class Hermes implements Backend {
       ...(prompt ? [{ type: 'text', text: prompt }] : []),
       ...files.map(file => ({ type: 'image_url', image_url: { url: 'data:' + file.mime + ';base64,' + Buffer.from(file.data).toString('base64') } })),
     ] }] : prompt;
+    const firstMain = session === 'main' && this.emptyPrimary;
     this.starting.add(session);
     try {
       const result = await this.connected.get('/v1/runs', { body: { input, session_id: item.id }, ms: 30_000, nonce });
       const runId = text(result.run_id);
       if (!runId) throw new Error('Hermes did not confirm dispatch');
-      if (session === 'main') this.emptyPrimary = false;
-      if (!this.stopped) this.begin({ runId, nonce, session }, false);
+      if (!this.stopped) this.begin({ runId, nonce, session }, false, firstMain);
       return { runId };
     } finally { this.starting.delete(session); }
   }
 
-  private begin(watch: Watch, resumed: boolean): void {
+  private begin(watch: Watch, resumed: boolean, firstMain = false): void {
     if (this.active.has(watch.session)) return;
-    const run: Active = { ...watch, controller: new AbortController(), pending: new Map(), text: '', stopping: false };
+    const run: Active = {
+      ...watch, controller: new AbortController(), pending: new Map(), text: '', stopping: false,
+      awaitingPrimary: firstMain && this.emptyPrimary,
+    };
+    if (run.session === 'main') this.emptyPrimary = false;
     this.active.set(run.session, run);
     if (!resumed) this.remember();
     this.tell({ type: 'run_started', sessionKey: run.session, runId: run.runId, inputMessageKey: run.nonce });

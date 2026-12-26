@@ -65,7 +65,7 @@ Read the [account rules](../../../../docs/4.0/unified-architecture.md#13-claude-
 
 ## Local Agent adapters
 
-- Hermes checks the loopback API identity before sending a key. Never follow a redirect with credentials or replace a gateway that answered. Reconnect a running request by its saved id. Never replay its input.
+- Hermes checks the loopback API identity before sending a key. Never follow a redirect with credentials or replace a gateway that answered. Reconnect a running request by its saved id. Never replay its input. A new standing conversation may briefly return HTTP 404 `session_not_found` after the first run starts. Show an empty latest page only for that run until a catalog entry or a valid history appears. Never apply this to a Bridge alias.
 - Pi reads the active branch of the native transcript. Before a write, check the folder and its terminal owner, then keep the shared owner lock through RPC shutdown. A draft yields to native history when its first turn appears.
 - DeepSeek Harness uses the public ACP service and its own ownership rules. The provider and model together identify a choice.
 - OpenClaw marks the member selected by the Gateway default id. Neither the first item nor the visible name identifies the default.
