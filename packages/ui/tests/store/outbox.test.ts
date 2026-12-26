@@ -7,6 +7,38 @@ import {
 useClock();
 
 describe('a message', () => {
+  it.each(['phone', 'desktop'] as const)('keeps the draft and sends nothing when the %s cannot keep a creation', async (kind) => {
+    const source = desk();
+    const { store, host } = await open(source, shell({ kind }));
+    const text = '原文'.repeat(45_000);
+    const draft = { text };
+    store.draft('new', draft);
+    expect(await store.create({ agent: 'desk/codex', text })).toEqual({ refused: { say: 'error.tooLarge' } });
+    await pass(400);
+    expect(store.now().drafts.new).toEqual(draft);
+    expect(host.of('keep/draft').at(-1)?.draft).toEqual(draft);
+    expect(host.of('keep/outbox')).toEqual([]);
+    expect(source.asked.some((one) => one.startsWith('create'))).toBe(false);
+  });
+
+  it('checks the whole queue before a reply without clearing earlier sends or the new draft', async () => {
+    const source = desk();
+    const { store, host } = await open(source);
+    source.fall();
+    const text = '字'.repeat(90_000);
+    const first = store.send(KEY, { text });
+    const draft = { text: text + '二' };
+    store.draft(KEY, draft);
+    expect(await store.send(KEY, draft)).toMatchObject({ refused: { say: 'error.tooLarge' } });
+    expect(store.now().drafts[KEY]).toEqual(draft);
+    expect(host.of('keep/outbox').at(-1)?.outbox.map(e => e.text)).toEqual([text]);
+    expect(sends(source)).toHaveLength(0);
+    source.rise();
+    await pass();
+    await first;
+    expect(sends(source)).toHaveLength(1);
+  });
+
   it('starting a copy uses its own composer only and returns the message there on refusal or edit', async () => {
     const source = desk();
     const { store } = await open(source);

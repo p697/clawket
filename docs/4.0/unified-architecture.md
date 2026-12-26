@@ -497,7 +497,8 @@ export interface Answers {
   'link/new': { id: string; key: string }; 'link/dh': { secret: string };
 }
 export type FromHost =
-  | ({ t: 'boot'; run: string } & HostState)
+  | { t: 'boot/outbox'; id: string; outbox: Echo[] }
+  | ({ t: 'boot'; run: string; outboxId?: string } & HostState)
   | { t: 'answer'; ask: string; ok: true; r: unknown } | { t: 'answer'; ask: string; ok: false; code: AskCode; why?: Say }
   | { t: 'look'; look: Look } | { t: 'insets'; insets: Insets } | { t: 'language'; language: string; rtl: boolean }
   | { t: 'back' } | { t: 'top' } | { t: 'active'; on: boolean } | { t: 'cover'; on: boolean } | { t: 'net'; online: boolean } | { t: 'trim' }
@@ -541,7 +542,7 @@ export function parseUp(message: string, run: string): Up | { unsupported: strin
 | Stored by the phone shell | Where |
 | --- | --- |
 | Links | SecureStore: `clawket.links.v1`, and `clawket.link.v1.<id>` each, unlocked and this device only |
-| Kept data | `Documents/client/`, written then renamed, excluded from backups: 60 rows per source; 80 conversations, 120 KB each, 1.5 MB in all; outbox; ui; pictures. `boot` carries at most 400 KB |
+| Kept data | `Documents/client/`, written then renamed, excluded from backups: 60 rows per source; 80 conversations, 120 KB each, 1.5 MB in all; outbox; ui; pictures. `boot` carries at most 400 KB. If the saved outbox would not fit with the drafts, the phone delivers it first in `boot/outbox`. Match both run and attempt id before opening the page. An incomplete pair waits for the next hello, never an empty replacement queue |
 | Drafts | `composerDraftStorage` for 3.x and links, within 300 ms, so both interfaces show the same draft |
 | Queue, ledger and unsure messages of 3.x sources | `Documents/client/sends/<source>.json` with copies of their attachments in `sends/<source>/`, written before `waiting` is answered; removed with the connection. After a restart what was waiting is `held` and what was `sending` is `unsure` |
 | Resets | The fresh-install and device resets clear links, push keys, kept data and `sends`. Clearing the cache keeps links, drafts, outbox and `sends` |

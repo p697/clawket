@@ -89,17 +89,13 @@ export class Outbox {
 
   /** Takes over the text of the composer. */
   send(key: string, { pics = [], text, ...how }: Message): Promise<Outcome> {
-    const sent = this.begin({ nonce: newNonce(), key, text, pics, ...this.parts.drafts.shares(key, text, pics), at: Date.now(), state: 'sending' }, how);
-    this.empty(key, text);
-    return sent;
+    return this.begin({ nonce: newNonce(), key, text, pics, ...this.parts.drafts.shares(key, text, pics), at: Date.now(), state: 'sending' }, how, key);
   }
 
   create({ pics = [], ...rest }: Beginning): Promise<Outcome> {
     const nonce = newNonce();
-    const sent = this.begin({ nonce, create: { ...rest, nonce }, text: rest.text, pics,
-      ...this.parts.drafts.shares(rest.from ?? NEW, rest.text, pics), at: Date.now(), state: 'sending' });
-    this.empty(rest.from ?? NEW, rest.text);
-    return sent;
+    return this.begin({ nonce, create: { ...rest, nonce }, text: rest.text, pics,
+      ...this.parts.drafts.shares(rest.from ?? NEW, rest.text, pics), at: Date.now(), state: 'sending' }, {}, rest.from ?? NEW);
   }
 
   /** The same message under its own nonce, after it was proven that it did not go out. */
@@ -213,9 +209,17 @@ export class Outbox {
   }
 
   /** Kept before anything goes out. */
-  begin(echo: Echo, how: Flight['how'] = {}): Promise<Outcome> {
-    this.echoes.add(echo);
-    return this.fly(echo.nonce, how);
+  begin(echo: Echo, how: Flight['how'] = {}, composer?: string): Promise<Outcome> {
+    if (!this.echoes.add(echo)) {
+      // A retry may have released its previous nonce already. Put it back without replacing newer text.
+      if (!composer) this.parts.drafts.add(echo.key ?? echo.create?.from ?? NEW, echo);
+      const refused = { say: 'error.tooLarge' };
+      this.parts.toast(refused);
+      return Promise.resolve({ refused });
+    }
+    const sent = this.fly(echo.nonce, how);
+    if (composer) this.empty(composer, echo.text);
+    return sent;
   }
 
   /** What was sent is no draft any more. Something else that is written there stays. */

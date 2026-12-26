@@ -18,7 +18,7 @@ export interface Keep {
   /** `isNow`: its text is nowhere else. */
   draft(key: string, draft?: Draft, isNow?: boolean): void;
   /** Written at once: a message is on its way only after it is kept. */
-  outbox(echoes: readonly Echo[]): void;
+  outbox(echoes: readonly Echo[], adding: boolean): boolean;
   ui(ui: Kept['ui']): void;
   pref(name: string, value?: string): void;
   /** Whether a draft written here has not been handed over yet. */
@@ -43,9 +43,12 @@ function fit(conv: Conv): { conv: Conv; cut?: true } {
 }
 
 /** Small pictures are the first thing to go where drafts or messages are too large for one message to the shell. */
-const slim = <T extends { pics?: Pic[] }>(all: readonly T[]): T[] => (mayCross(JSON.stringify(all))
-  ? [...all]
-  : all.map((one) => ({ ...one, ...(one.pics && { pics: one.pics.map(({ thumb: _, ...pic }) => pic) }) })));
+const slim = <T extends { pics?: Pic[] }>(all: readonly T[]): T[] =>
+  all.map((one) => ({ ...one, ...(one.pics && { pics: one.pics.map(({ thumb: _, ...pic }) => pic) }) }));
+
+// Leave room for the run id and for status, receipt and conversation keys added after enqueueing.
+const reserve = ' '.repeat(8 * 1024);
+const fits = (message: ToHost, adding = false) => mayCross(JSON.stringify(message) + (adding ? reserve : reserve.slice(0, 128)));
 
 export function createKeep(host: UiHost): Keep {
   const due = new Map<string, { timer: ReturnType<typeof setTimeout>; write: () => void }>();
@@ -82,12 +85,24 @@ export function createKeep(host: UiHost): Keep {
     },
     draft(key, draft, isNow) {
       const name = `draft/${key}`;
-      const message = (): ToHost => ({ t: 'keep/draft', key, ...(draft && { draft: slim([draft])[0] }) });
+      const message = (): ToHost => {
+        const next: ToHost = { t: 'keep/draft', key, ...(draft && { draft }) };
+        return draft && !fits(next) ? { ...next, draft: slim([draft])[0] } : next;
+      };
       // Sent or deleted: it must not be there again after a restart.
       if (!draft || isNow) now(name, message());
       else later(name, DRAFT_PACE, message);
     },
-    outbox: (echoes) => now('outbox', { t: 'keep/outbox', outbox: slim(echoes) }),
+    outbox(echoes, adding) {
+      if (isBrowser) return true;
+      const next: ToHost = { t: 'keep/outbox', outbox: [...echoes] };
+      if (!fits(next, adding)) {
+        next.outbox = slim(echoes);
+        if (adding && !fits(next, true)) return false;
+      }
+      now('outbox', next);
+      return true;
+    },
     ui: (ui) => later('ui', PACE, () => ({ t: 'keep/ui', ui })),
     pref: (name, value) => host.send({ t: 'keep/pref', name, ...(value !== undefined && { value }) }),
     isWriting: (key) => due.has(`draft/${key}`),

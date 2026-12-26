@@ -301,7 +301,8 @@ export interface Answers {
 }
 
 export type FromHost =
-  | ({ t: 'boot'; run: string } & HostState)
+  | { t: 'boot/outbox'; id: string; outbox: Echo[] }
+  | ({ t: 'boot'; run: string; outboxId?: string } & HostState)
   | { t: 'answer'; ask: string; ok: true; r: unknown }
   | { t: 'answer'; ask: string; ok: false; code: AskCode; why?: Say }
   | { t: 'look'; look: Look }

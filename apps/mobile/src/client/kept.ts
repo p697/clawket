@@ -126,9 +126,6 @@ export class PageStore {
     const last = empty();
     const prefs = size(this.prefs) <= 8 * 1024 ? this.prefs : {};
     let room = LAST - size(last);
-    if (size(this.outbox) > room) throw new Error('Pending messages need more space');
-    last.outbox = this.outbox;
-    room -= size(this.outbox);
     if (size(this.ui) < room) { last.ui = this.ui; room -= size(this.ui); }
     for (const [key, draft] of Object.entries(this.drafts)) {
       const n = size({ [key]: draft });
@@ -136,6 +133,11 @@ export class PageStore {
       last.drafts[key] = draft;
       room -= n;
     }
+    // A valid outbox can be larger than the whole first page. Restore it before boot
+    // instead of dropping a pending send or failing every subsequent startup.
+    const outboxBytes = size(this.outbox);
+    const pending = outboxBytes > room ? this.outbox : undefined;
+    if (!pending) { last.outbox = this.outbox; room -= outboxBytes; }
     const conv = last.ui.key && this.conversation(last.ui.key);
     if (conv && size(conv) + 10 <= room) { last.conv = conv; room -= size(conv) + 10; }
     const byTime = Object.entries(this.lists).sort(([, a], [, b]) => b.asOf - a.asOf);
@@ -152,7 +154,7 @@ export class PageStore {
         room -= n;
       }
     }
-    return { last, prefs };
+    return { last, prefs, pending };
   }
 
   /** 3.x text stays in composerDraftStorage. This file only keeps image handles and page-only drafts. */

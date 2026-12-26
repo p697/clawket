@@ -32,6 +32,24 @@ describe('the installed page', () => {
     expect(sent.map((m) => m.t)).toEqual(['hello']);
   });
 
+  it('does not open with an empty, stale or mixed outbox after an interrupted boot', async () => {
+    const { tell, ready, sent } = open();
+    const boot = { ...state, last: { outbox: [] }, outboxId: '2' };
+    const outbox = [{ nonce: 'once', text: '字'.repeat(140_000), pics: [], at: 1, state: 'unsure' }];
+    tell(boot);
+    tell({ t: 'boot/outbox', run: 'stale', id: '2', outbox });
+    tell(boot);
+    tell({ t: 'boot/outbox', id: '1', outbox });
+    tell(boot);
+    vi.advanceTimersByTime(300);
+    expect(sent).toHaveLength(3);
+    tell({ t: 'boot/outbox', id: '2', outbox });
+    tell(boot);
+    const host = await ready;
+    tell({ t: 'boot/outbox', id: '2', outbox: [] });
+    expect(host.last?.outbox).toEqual(outbox);
+  });
+
   it('waits for a complete boot, updates fields before telling anyone and ignores late events', async () => {
     const { tell, page, ready, sent } = open();
     page.__clawket!('bad');

@@ -26,8 +26,8 @@ export class Echoes {
   find = (nonce: string): Echo | undefined => this.all.find((echo) => echo.nonce === nonce);
   of = (source: string | undefined): Echo[] => this.all.filter((echo) => sourceOfEcho(echo) === source);
 
-  add(echo: Echo): void {
-    this.set([...this.all, echo]);
+  add(echo: Echo): boolean {
+    return this.set([...this.all, echo], true);
   }
 
   /** Nothing where it is no longer there. */
@@ -40,10 +40,11 @@ export class Echoes {
     this.set(this.all.filter(({ nonce }) => !nonces.includes(nonce)));
   }
 
-  private set(all: readonly Echo[]): void {
+  private set(all: readonly Echo[], adding = false): boolean {
+    if (!this.keep.outbox(all, adding)) return false;
     this.all = all;
-    this.keep.outbox(all);
     this.changed(all);
+    return true;
   }
 }
 

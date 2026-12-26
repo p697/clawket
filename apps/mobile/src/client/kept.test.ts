@@ -47,6 +47,38 @@ it('recovers the last page and pending messages within the cold-start budget in 
   expect(Buffer.byteLength(JSON.stringify({ last, prefs }))).toBeLessThan(400 * 1024);
 });
 
+it('recovers a valid oversized pending creation separately, keeping its nonce, draft and first page', () => {
+  const { disk, store } = memory();
+  const text = '图'.repeat(70_000);
+  const pending = [{ nonce: 'once', at: 1, text, state: 'unsure' as const, pics: [],
+    create: { nonce: 'once', text, agent: 'one/hermes' } }];
+  keepEchoes(store, pending);
+  store.draft('new', { text: 'Another note' }, false);
+  store.keep(list('one'));
+  const recovered = new PageStore(disk);
+  const { pending: separate, ...boot } = recovered.boot();
+  expect(separate).toEqual(pending);
+  expect(boot.last.outbox).toEqual([]);
+  expect(boot.last.drafts.new.text).toBe('Another note');
+  expect(boot.last.lists.one.items).toHaveLength(60);
+  expect(Buffer.byteLength(JSON.stringify(boot))).toBeLessThan(400 * 1024);
+  recovered.clear();
+  expect(new PageStore(disk).boot().pending).toEqual(pending);
+  recovered.clear('one');
+  expect(new PageStore(disk).boot().pending).toBeUndefined();
+});
+
+it('preserves a new draft when it and an earlier pending reply fit individually but not together', () => {
+  const { disk, store } = memory();
+  const pending = [{ ...echo('one'), text: '甲'.repeat(90_000) }];
+  keepEchoes(store, pending);
+  store.draft('new', { text: '乙'.repeat(90_000) }, false);
+  const { last, pending: separate } = new PageStore(disk).boot();
+  expect(separate).toEqual(pending);
+  expect(last.drafts.new.text).toBe('乙'.repeat(90_000));
+  expect(Buffer.byteLength(JSON.stringify(last))).toBeLessThan(400 * 1024);
+});
+
 it('enforces count, byte and per-conversation limits, never returning a different conversation', () => {
   const { store, disk, files } = memory();
   const key = (i: number) => 'one/openclaw:' + i;
