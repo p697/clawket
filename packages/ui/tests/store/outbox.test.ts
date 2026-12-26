@@ -7,6 +7,22 @@ import {
 useClock();
 
 describe('a message', () => {
+  it('starting a copy uses its own composer only and returns the message there on refusal or edit', async () => {
+    const source = desk();
+    const { store } = await open(source);
+    const draft = { text: 'Plan' };
+    store.draft('new', draft);
+    for (const say of ['error.queueFull', 'error.other'] as const) {
+      answers(source, 'create', () => Promise.reject(new Refused({ say })));
+      store.draft(KEY, draft);
+      const copy = store.create({ agent: 'desk/codex', from: KEY, text: draft.text });
+      expect(store.now().drafts).toEqual({ new: draft });
+      expect(await copy).toMatchObject({ refused: { say } });
+      if (say === 'error.other') await store.edit(KEY, store.now().echoes.new![0]!.nonce);
+      expect(store.now().drafts).toEqual({ new: draft, [KEY]: draft });
+    }
+  });
+
   it('is kept before it goes out, shows at once, and gives way to the conversation in one step', async () => {
     const source = desk();
     const { host, store } = await open(source);
