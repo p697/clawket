@@ -158,3 +158,34 @@ test('release shrinking validation fails closed on missing or malformed inputs',
     assert.equal(validateAndroidReleaseShrinking(expo).length, 1);
   }
 });
+
+test('the local iOS QA identity cannot replace the store app or share its group or links', () => {
+  const { expo } = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8'));
+  const env = ['CLAWKET_IOS_QA', 'CLAWKET_OFFICIAL_BUILD'];
+  const before = env.map((name) => process.env[name]);
+  try {
+    process.env.CLAWKET_IOS_QA = '1';
+    delete process.env.CLAWKET_OFFICIAL_BUILD;
+    assert.throws(() => appConfig({ config: expo }), /non-official/);
+    process.env.CLAWKET_OFFICIAL_BUILD = '1';
+    assert.throws(() => appConfig({ config: expo }), /non-official/);
+    process.env.CLAWKET_OFFICIAL_BUILD = '0';
+    const qa = appConfig({ config: expo });
+    assert.equal(qa.ios.bundleIdentifier, 'com.p697.clawket.qa');
+    assert.equal(qa.scheme, 'clawket-qa');
+    assert.deepEqual(qa.ios.associatedDomains, []);
+    const [share] = qa.extra.eas.build.experimental.ios.appExtensions;
+    assert.equal(share.bundleIdentifier, 'com.p697.clawket.qa.expo-sharing-extension');
+    assert.deepEqual(share.entitlements['com.apple.security.application-groups'], ['group.com.p697.clawket.qa']);
+    delete process.env.CLAWKET_IOS_QA;
+    const store = appConfig({ config: expo });
+    assert.equal(store.ios.bundleIdentifier, 'com.p697.clawket');
+    assert.equal(store.scheme, 'clawket');
+    assert.equal(store.extra.eas.build.experimental.ios.appExtensions[0].bundleIdentifier, 'com.p697.clawket.expo-sharing-extension');
+  } finally {
+    env.forEach((name, i) => {
+      if (before[i] === undefined) delete process.env[name];
+      else process.env[name] = before[i];
+    });
+  }
+});

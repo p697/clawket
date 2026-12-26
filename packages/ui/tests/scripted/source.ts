@@ -198,7 +198,11 @@ export function scriptedSource(
       return {};
     },
     answer({ key, id: ask }) {
-      show(key, { asks: known(key).asks.filter((one) => one.id !== ask) });
+      const asks = known(key).asks.filter((one) => one.id !== ask);
+      if (asks.length !== known(key).asks.length && !asks.length) {
+        amend(key, { state: 'done', mine: false, unread: false, line: '' });
+      }
+      show(key, { asks });
       return {};
     },
   };

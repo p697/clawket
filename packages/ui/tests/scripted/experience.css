@@ -1,0 +1,24 @@
+.samplePage { display: flex; flex-direction: column; }
+.samplePage #app { --sat: 0px; flex: 1; min-height: 0; }
+.sampleBar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding-block: calc(var(--sat) + 4px) 4px;
+  padding-inline: 16px;
+  background: var(--fill);
+  color: var(--inkSecondary);
+  font-size: .76rem;
+  text-align: center;
+}
+.sampleBar button {
+  margin-inline-start: auto;
+  min-height: 36px;
+  font-weight: 600;
+  color: var(--ink);
+  flex: none;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+}
