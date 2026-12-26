@@ -262,7 +262,7 @@ class Rows {
       shared: session.kind === 'channel' || session.kind === 'group',
       current,
       pinned: main
-        ? pinned?.agentPinned === true
+        ? pinned?.agentPinned === true || pinned?.pinnedSessionKeys.includes(key) === true
         : session.allowedActions.pin && pinned?.pinnedSessionKeys.includes(key) === true,
       unread,
       running,

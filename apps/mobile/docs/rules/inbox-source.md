@@ -102,3 +102,5 @@ For 3.x, the phone resolves a picker handle (`pic`) to its native name, MIME typ
 ### Conversation permissions
 
 Only offer `permissions` if the active adapter negotiated session permissions. For a write, re-read the exact session and check the active loan, session identity, access, running state and current choices before calling the native operation. A missing answer or a different mode keeps sending blocked until the setting is confirmed. The permission picker never sends a prompt. Both transports use the presets and labels in `packages/inbox/src/permission-modes.ts`. A legacy 3.x response with explicit availability and no list has the same three presets as its native sheet. An explicit empty list offers none.
+
+A cold list without a live connection carries the saved roster time. A standing assistant can have a 3.x Agent pin, a main-session pin, or both. Read either as pinned without rewriting storage. Unpinning that combined row clears only those two flags in one write. The 3.x interface continues to edit its flags independently.

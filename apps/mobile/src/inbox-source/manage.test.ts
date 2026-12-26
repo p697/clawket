@@ -330,6 +330,20 @@ describe('a mark', () => {
     await done();
   });
 
+  it.each(['openclaw', 'hermes'] as const)('honors a 3.x main-session pin on %s without rewriting it on read', async backend => {
+    await SessionPreferencesService.setPinnedSession('alpha', 'main', 'two', true);
+    await SessionPreferencesService.setPinnedSession('alpha', 'main', MAIN, true);
+    const { done, keyOf, row, settle, source } = await managing(backend);
+    await settle();
+    expect(row(MAIN)?.pinned).toBe(true);
+    expect(await SessionPreferencesService.getAgentPreferences('alpha', 'main')).toEqual({ agentPinned: false, pinnedSessionKeys: [MAIN, 'two'] });
+    await source.ask('mark', { key: keyOf(MAIN), what: 'unpin', at: T0 });
+    await settle();
+    expect(row(MAIN)?.pinned).toBe(false);
+    expect(await SessionPreferencesService.getAgentPreferences('alpha', 'main')).toEqual({ agentPinned: false, pinnedSessionKeys: ['two'] });
+    await done();
+  });
+
   it('puts a row away until something newer happens, and pins it', async () => {
     const { done, keyOf, row, settle, show, source } = await managing('openclaw');
     const key = keyOf('one');
