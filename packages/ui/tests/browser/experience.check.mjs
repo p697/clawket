@@ -27,6 +27,7 @@ runCheck('experience', async () => {
   await wide.write('给菜单加上说明');
   await wide.keys('Enter');
   await waitFor(() => wide.run(() => document.querySelector('.turn .bubble')?.textContent === '给菜单加上说明'), 'new conversation beside the list');
+  await waitFor(() => wide.run(() => document.querySelector('.turn .words')?.innerText.includes('说明放在菜名下面')), 'a menu description');
   await wide.shoot('experience-wide-created', true);
   await waitFor(() => wide.run(() => !!document.querySelector('.composer [data-permissions]')), 'offline permissions');
   await wide.tap('[data-permissions]');
@@ -76,6 +77,16 @@ runCheck('experience', async () => {
   await page.tap('.sendMessage');
   await waitFor(() => page.run(() => document.body.innerText.includes('不用你惦记。') && !document.body.innerText.includes('在写')), 'a reply on this device');
   await page.shoot('experience-reply');
+  await page.keys('Escape');
+  await page.settle();
+  await page.tap('.row[data-key$="codex:map"]');
+  await waitFor(() => has('.composer textarea'), 'bird map');
+  await page.run(() => document.querySelector('.composer textarea').focus());
+  await page.write('先别用地图服务，想办法错开这些点');
+  await page.tap('.sendMessage');
+  await waitFor(() => page.run(() => document.querySelector('.turn:last-of-type .words')?.innerText.includes('放大后再分开')), 'the map example answers about pins');
+  assert.equal(await page.run(() => document.querySelector('.scroll').innerText.includes('营业时间')), false);
+  await page.shoot('experience-map');
   await page.keys('Escape');
   await page.settle();
   await page.tap('.row[data-key$="claude-code:deploy"]');
