@@ -4,7 +4,7 @@ Read this before changing the area it covers. Paths in backticks are relative to
 
 ## Quality Gate Rule
 
-1. `npm run check:required` is the CI-safe gate. Keep the six aggregate inputs in sync with the root scripts and gate tests. They cover static checks and typecheck, three in-band Mobile shards, Bridge, other workspace and tooling tests, v1 replay and the 4.0 browser page. Preserve all four protected check names. Desktop-affecting PRs and main pushes require Windows and macOS. Nightly and manual checks run the full suite on both Mac architectures. Unknown changes require full checks. See [CI scope and failure evidence](../ci.md) for platform selection and build reuse.
+1. `npm run check:required` is the CI-safe gate. Keep the six aggregate inputs in sync with the root scripts and gate tests. They cover static checks and typecheck, three in-band Mobile shards, Bridge, other workspace and tooling tests, v1 replay and the 4.0 browser page. Preserve all four protected check names. Desktop-affecting PRs and main pushes require Windows and macOS. Nightly and manual checks run the full suite including ARM Mac compatibility. Unknown changes require full checks. See [CI scope and failure evidence](../ci.md) for platform selection and build reuse.
 2. Check scripts must fail with a non-zero exit code when their inputs are missing, malformed, or empty; they must not silently skip verification.
 3. Checks must print the number or scope of verified items so an accidental coverage reduction is visible.
 4. New check logic should expose testable validation functions and include a corrupted-input regression test.

@@ -104,14 +104,12 @@ test('an unknown or corrupted change list runs the desktop jobs', () => {
 });
 
 
-test('a lightweight macOS check retains the protected name, real runs can compare both architectures', () => {
-  const skip = macosMatrix(affectsDesktop(['apps/mobile/App.tsx'], manifest), true);
+test('macOS retains its protected name on both a lightweight skip and the full ARM suite', () => {
+  const skip = macosMatrix(affectsDesktop(['apps/mobile/App.tsx'], manifest));
   assert.deepEqual(skip.include, [{ os: 'macos-latest', suite: 'all', runner: 'ubuntu-latest', runDesktop: false }]);
   const decision = affectsDesktop(['.github/workflows/required-checks.yml'], manifest);
-  assert.deepEqual(macosMatrix(decision).include.map(item => item.runner), ['macos-26-intel']);
-  assert.deepEqual(macosMatrix(decision, true).include, [
-    { os: 'macos-latest', suite: 'all', runner: 'macos-26-intel', runDesktop: true },
-    { os: 'macos-arm64', suite: 'all', runner: 'macos-26', runDesktop: true },
+  assert.deepEqual(macosMatrix(decision).include, [
+    { os: 'macos-latest', suite: 'all', runner: 'macos-26', runDesktop: true },
   ]);
 });
 

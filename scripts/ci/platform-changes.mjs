@@ -63,13 +63,10 @@ export function affectsDesktop(paths, packageJson) {
   return { desktop: matched.length > 0, matched, reason: matched.length ? 'desktop paths changed' : 'no desktop paths changed' };
 }
 
-// Keep the protected name stable on Intel and on lightweight skips. The extra ARM
-// run compares the same commit when changing CI and in the scheduled/manual suite.
-export function macosMatrix(decision, compare) {
+// Always resolve the protected name, including when no Mac needs to start.
+export function macosMatrix(decision) {
   const runDesktop = decision?.desktop !== false;
-  const include = [{ os: 'macos-latest', suite: 'all', runner: runDesktop ? 'macos-26-intel' : 'ubuntu-latest', runDesktop }];
-  if (runDesktop && compare) include.push({ os: 'macos-arm64', suite: 'all', runner: 'macos-26', runDesktop });
-  return { include };
+  return { include: [{ os: 'macos-latest', suite: 'all', runner: runDesktop ? 'macos-26' : 'ubuntu-latest', runDesktop }] };
 }
 
 /** Every path the push or pull request touches, or null when git cannot say. A moved file counts at both ends. */
@@ -93,9 +90,8 @@ if (isMain) {
   process.stdout.write(`simulator=${needsSimulator(paths)}\n`);
   const manifest = JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, 'package.json'), 'utf8'));
   const decision = affectsDesktop(paths, manifest);
-  const compare = !paths?.length || (EVENT_NAME === 'pull_request' && paths.includes('.github/workflows/required-checks.yml'));
   if (paths) console.error(`checked ${paths.length} changed paths; ${decision.matched.length} affect the desktop Bridge`);
   for (const entry of decision.matched.slice(0, 20)) console.error(`  ${entry}`);
   console.error(`desktop jobs: ${decision.desktop ? 'run' : 'skip'} (${decision.reason})`);
-  process.stdout.write(`desktop=${decision.desktop}\nmacos_matrix=${JSON.stringify(macosMatrix(decision, compare))}\n`);
+  process.stdout.write(`desktop=${decision.desktop}\nmacos_matrix=${JSON.stringify(macosMatrix(decision))}\n`);
 }
