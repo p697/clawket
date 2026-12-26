@@ -6,6 +6,8 @@ export type ChatControllerOptions = {
   routeConnectionId?: string;
   routeAgentId?: string;
   routeSessionKey?: string;
+  /** The listed, accessible session may read its local history without an active adapter. */
+  readPausedHistory?: boolean;
   /** Only supplied for a live, writable chat on the matching adapter. */
   attachmentDraftScope?: string;
   /** Recheck the original screen's live recipient just before releasing paused work. */

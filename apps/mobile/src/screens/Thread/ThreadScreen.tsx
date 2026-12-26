@@ -383,12 +383,16 @@ function ThreadScreenContent({
       && chat.canContinue === rosterSession.canContinue;
   };
   const attachmentDraftScope = capabilities.attachments && rosterSession && canEdit(connections) ? queueScope : undefined;
+  const savedConversation = paused && !locked && !sessionPreview && rosterSession && !rosterSession.archived
+    && rosterSession.connectionId === connectionId && rosterSession.agentId === agentId
+    ? { connectionId, agentId, sessionKey } : undefined;
   const controller = useChatController({
     adapter,
     routeConnectionId: connectionId,
     routeAgentId: agentId,
     routeSessionKey: sessionKey,
-    readOnly: sessionPreview || nativeReadOnly,
+    readOnly: sessionPreview || nativeReadOnly || paused,
+    readPausedHistory: !!savedConversation,
     attachmentDraftScope,
     queueReviewAccess: () => canEdit(getConnectionRuntime().getSnapshot()),
     debugMode: app.debugMode,
@@ -796,7 +800,8 @@ function ThreadScreenContent({
     : null;
   if (projection) previewSnapshot.current = projection.snapshot;
   else if (!sessionPreview) previewSnapshot.current = null;
-  const visibleMessages = sessionPreview ? projection?.messages ?? [] : controller.listData;
+  const visibleMessages = sessionPreview ? projection?.messages ?? []
+    : paused && (!savedConversation || controller.sessionKey !== sessionKey) ? [] : controller.listData;
   // A session this app just created is discarded when the reader leaves it with nothing sent and the
   // composer untouched, so new sessions never pile up empty (owner decision 2026-09-27). Only the
   // controller's own session counts: right after a switch it still holds the previous session's rows.
@@ -1205,6 +1210,7 @@ function ThreadScreenContent({
         runWorkIdentity={controller.runWorkIdentity}
         interactionAttention={rosterSession ? rosterSession.attention : currentSession?.attention}
         capabilities={timelineCapabilities}
+        savedConversation={savedConversation}
         readOnlyFooter={queueAccess && (queueAdapter || offeredQueue === queueScope || showQueueDraft || unconfirmedQueue(receiptAdapter, queueTarget)) ? (
           <NativeQueue key={queueScope}
             adapter={queueAdapter} receiptAdapter={receiptAdapter} target={queueTarget} showDraft={showQueueDraft}
@@ -1245,7 +1251,7 @@ function ThreadScreenContent({
         composerRef={controller.composerRef}
         isRunning={controller.isSending}
         sendInFlight={controller.sendInFlight}
-        canSend={!sessionPreview && controller.canSend}
+        canSend={!paused && !sessionPreview && controller.canSend}
         loadingMoreHistory={!sessionPreview && controller.loadingMoreHistory}
         historyPagingBlocked={controller.refreshing}
         historyScope={`${connectionId}:${agentId}:${sessionKey}`}

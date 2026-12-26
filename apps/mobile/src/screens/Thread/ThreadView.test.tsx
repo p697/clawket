@@ -17,6 +17,7 @@ jest.mock('./useChatGeometryQa', () => {
 });
 jest.mock('../../components/ui/Sheet', () => ({ Sheet: ({ visible, children, footer, titleContent, ...props }: any) => visible ? React.createElement(require('react-native').View, props, titleContent, children, footer) : null }));
 import React from 'react';
+import { composerDraftStorage } from '../../services/composer-drafts';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { Keyboard } from 'react-native';
 import { CAPABILITY_MATRIX, type Capabilities } from '@clawket/agent-protocol';
@@ -1580,6 +1581,27 @@ describe('ThreadView', () => {
     expect(view.getByTestId('thread-connection-unavailable')).toBeTruthy();
     view.rerender(<ThreadView {...props} sessionKey="different" state={{ kind: 'offline' }} />);
     expect(view.getByTestId('thread-connection-unavailable')).toBeTruthy();
+  });
+
+  it.each(['openclaw', 'hermes'] as const)('shows paused %s history and its scoped draft read-only', async backend => {
+    const read = jest.spyOn(composerDraftStorage, 'getComposerDraft').mockResolvedValueOnce('Saved text').mockResolvedValue(null);
+    const savedConversation = { connectionId: backend, agentId: 'main', sessionKey: 'read' };
+    const props = createProps({
+      capabilities: { ...CAPABILITY_MATRIX[backend] },
+      connectionFailure: { scope: backend, name: 'My computer', message: 'Paused' },
+      savedConversation, sessionKey: 'read', state: { kind: 'offline' }, onRetry: jest.fn(),
+    });
+    const view = render(<ThreadView {...props} />);
+    expect(await view.findByText('Saved text')).toBeTruthy();
+    expect(read).toHaveBeenCalledWith('main', 'read', backend);
+    expect(view.getByText('Ready to help.')).toBeTruthy();
+    expect(view.queryByTestId('thread-connection-unavailable')).toBeNull();
+    expect(view.queryByTestId('thread-screen-composer-input')).toBeNull();
+    view.rerender(<ThreadView {...props} savedConversation={{ ...savedConversation, connectionId: 'other' }} />);
+    expect(view.queryByText('Saved text')).toBeNull();
+    view.rerender(<ThreadView {...props} savedConversation={undefined} />);
+    expect(view.getByTestId('thread-connection-unavailable')).toBeTruthy();
+    read.mockRestore();
   });
 
   it('shows only a known connection timestamp and keeps timeout guidance neutral', () => {
