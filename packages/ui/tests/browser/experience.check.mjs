@@ -32,6 +32,7 @@ runCheck('experience', async () => {
     };
   });
   await page.load('experience');
+  assert.equal(await page.run(() => document.querySelectorAll('.home .top > button').length), 1, 'the only way out is in the example bar');
   await page.shoot('experience-list');
   await page.tap('.row[data-key$="claude-code:home"]');
   const has = (selector) => page.run((s) => !!document.querySelector(s), selector);

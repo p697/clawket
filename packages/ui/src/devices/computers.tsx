@@ -17,14 +17,19 @@ function Computer({ link, source, online, remove, again }: {
   const status = ready ? t('devices.online') : source ? say(whyAway(source, online)) : t('start.connecting');
   const agents = source?.host?.agents.filter((seat) => seat.state !== 'absent').map((seat) => say(seat.name));
   const access = source?.me;
+  const state = source?.update?.state;
+  const rePair = source?.why === 'removed' || source?.why === 'needs-you';
+  const statusLine = state === 'failed' ? t('devices.updateFailed') : state === 'done' ? t('devices.updated')
+    : state === 'checking' || state === 'running' ? t('devices.updating')
+      : source?.why === 'old-computer' || source?.host?.update ? t('devices.needsUpdate') : '';
   return (
     <div className="computer">
       <h3 dir="auto">{source?.host?.name || link.name || t('home.unnamed')}</h3>
       <p>{status}{access && <> · {t(access.write ? 'devices.canReply' : 'devices.viewOnly')}</>}</p>
       {!!agents?.length && <p dir="auto">{listed(agents)}</p>}
-      {source?.why === 'old-computer' && <p>{t('devices.needsUpdate')}</p>}
+      {statusLine && <p>{statusLine}</p>}
       <div>
-        {!ready && again && <button className="pill" onClick={again}>{t('down.pairAgain')}</button>}
+        {!ready && rePair && again && <button className="pill" onClick={again}>{t('down.pairAgain')}</button>}
         <button className="pill disconnect" onClick={remove}>{t('devices.disconnect')}</button>
       </div>
     </div>
@@ -82,6 +87,7 @@ export function useComputers(host: UiHost) {
     fail(undefined);
     try {
       if (action === 'confirm' && view?.address) {
+        store.saveNow();
         if (view.pasted && !readInvite(view.address)) {
           const check = { t: 'scan', raw: view.address } as const;
           const accepted = await host.ask(check, signal);
@@ -132,6 +138,7 @@ export function useComputers(host: UiHost) {
             <h3 dir="auto">{remove.name}</h3>
             <p>{t('devices.disconnectBody')}</p>
             <button className="wideBtn" onClick={() => {
+              store.saveNow();
               if (host.links.some((link) => link.id === remove.id && link.key === remove.key)) disconnect(host, remove);
               show({});
             }}>{t('devices.disconnect')}</button>

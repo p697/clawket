@@ -181,6 +181,8 @@
   "conv.copyId": "Copy conversation ID",
   "conv.quote": "Quote",
   "conv.removeQuote": "Remove quote",
+  "conv.earlierMatch": "Earlier match",
+  "conv.laterMatch": "Later match",
   "conv.find": "Find in conversation",
   "conv.favorite": "Favorite",
   "conv.unfavorite": "Remove favorite",

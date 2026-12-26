@@ -181,6 +181,8 @@
   "conv.copyId": "Konuşma kimliğini kopyala",
   "conv.quote": "Alıntıla",
   "conv.removeQuote": "Alıntıyı kaldır",
+  "conv.earlierMatch": "Önceki eşleşme",
+  "conv.laterMatch": "Sonraki eşleşme",
   "conv.find": "Konuşmada ara",
   "conv.favorite": "Favorilere ekle",
   "conv.unfavorite": "Favorilerden kaldır",

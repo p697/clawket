@@ -173,6 +173,8 @@
   "conv.copyId": "대화 ID 복사",
   "conv.quote": "인용",
   "conv.removeQuote": "인용문 삭제",
+  "conv.earlierMatch": "이전 검색 결과",
+  "conv.laterMatch": "다음 검색 결과",
   "conv.find": "대화에서 찾기",
   "conv.favorite": "즐겨찾기",
   "conv.unfavorite": "즐겨찾기 해제",

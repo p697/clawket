@@ -236,8 +236,11 @@ export class Store {
   };
 
   /** Ends all it does. The sources are stopped, and nothing is forgotten. */
+  /** A shell action can replace this page before the draft debounce has run. */
+  saveNow(): void { this.keep.flush(); }
+
   stop(): void {
-    this.keep.flush();
+    this.saveNow();
     this.off();
     clearTimeout(this.toastTimer);
     for (const part of [this.viewing, this.covers, this.conversations, this.outbox]) part.stop();

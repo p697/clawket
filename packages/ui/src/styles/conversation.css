@@ -242,13 +242,33 @@
   overflow-wrap: anywhere;
 }
 .finder > * { flex: none; }
+.findInput {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: sticky;
+  top: 0;
+  padding-bottom: 8px;
+  background: var(--canvasGrouped);
+}
+.findStep {
+  display: flex;
+  align-items: center;
+  font-size: var(--meta);
+  white-space: nowrap;
+}
+.findStep .ib:first-of-type svg { transform: rotate(180deg); }
+::highlight(found-in-turn) { color: var(--ink); background-color: var(--picked); }
+.finder mark { color: var(--ink); background: var(--picked); font-weight: 650; }
+.finder [aria-current=true] { background: var(--fill); border-radius: var(--r-m); }
+.finder [data-result] { scroll-margin-top: 66px; }
 .finder input {
+  min-width: 0;
   width: 100%;
   background: var(--fill);
   border-radius: var(--r-m);
   padding: 10px 12px;
   font-size: var(--input);
-  margin-bottom: 12px;
 }
 .finder > button {
   min-height: var(--hit);

@@ -35,9 +35,8 @@ async function tryPage(host: UiHost) {
     prefs: {}, access: { full: true, canAdd: false, rules: [] }, links: [], sources: [],
     linkService: undefined,
     can: { ...host.can, scan: false, camera: false, library: false, voice: false, paste: false, files: false,
-      classic: false, pages: phone ? ['connections'] : [] },
+      classic: false, pages: [] },
     send(message) {
-      if (message.t === 'page' && phone && message.page.name === 'connections') leave();
       if (['painted', 'nav', 'haptic', 'bars'].includes(message.t)) host.send(message);
     },
     ask: () => Promise.reject(new NoAnswer('unsupported')),

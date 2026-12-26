@@ -173,6 +173,8 @@
   "conv.copyId": "复制对话 ID",
   "conv.quote": "引用",
   "conv.removeQuote": "去掉引用",
+  "conv.earlierMatch": "较早一处",
+  "conv.laterMatch": "较新一处",
   "conv.find": "在对话里找",
   "conv.favorite": "收藏",
   "conv.unfavorite": "取消收藏",
