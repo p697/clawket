@@ -10,14 +10,20 @@ const content = (value: unknown): string => Array.isArray(value)
 const at = (value: unknown): number => typeof value === 'number' && Number.isFinite(value) ? Math.round(value * 1000) : 0;
 const channels = new Set(['telegram', 'discord', 'slack', 'whatsapp', 'signal', 'matrix', 'wechat', 'feishu', 'email']);
 
-export function rowOf(item: Json): { id: string; row: Row } | undefined {
+export function rowOf(item: Json, aliases = new Map<string, string>()): { id: string; row: Row } | undefined {
   const id = text(item.id);
   if (!id) throw new Error('Incomplete Hermes catalog');
   const channel = text(item.source);
   if (item.hidden || isHermesSubAgent({ channel })) return;
-  const session = text(item._lineage_root_id) || id;
+  const root = text(item._lineage_root_id) || id;
+  // A Bridge's current backing id is authoritative. A deleted or reset conversation can
+  // still be in Hermes history and must not inherit the new conversation's rights.
+  const alias = aliases.get(root) ?? aliases.get(id);
+  if (!alias && (root.startsWith('clawket-hermes:') || id.startsWith('clawket-hermes:'))) return;
+  const session = alias ?? root;
   const row: Row = {
-    session, title: text(item.title) || text(item.preview), preview: text(item.preview), holding: {},
+    session, person: 'main', ...(session === 'main' && { main: true as const }),
+    title: session === 'main' ? 'Hermes' : text(item.title) || text(item.preview), preview: text(item.preview), holding: {},
     at: at(item.last_active) || at(item.started_at),
     ...(item.archived ? { archived: true } : {}),
     ...(channel === 'cron' ? { job: true } : {}),

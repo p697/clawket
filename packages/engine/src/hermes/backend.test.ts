@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { temporaryHome } from '../../test/home';
@@ -13,6 +14,7 @@ const folder = () => temporaryHome();
 let root: string;
 let backend: Hermes;
 let events: BackendEvent[];
+let extra: object[];
 let routes: [string, string][];
 let handle: (path: string, init: RequestInit) => Response;
 const gateway = vi.fn();
@@ -25,7 +27,7 @@ const make = () => new Hermes({
     if (path === '/health') return result({ platform: 'hermes-agent', version: '1.0' });
     if (path === '/api/sessions') return result({ data: [
       { id: 'recent', _lineage_root_id: 'original', title: 'Conversation', last_active: 100 },
-      { id: 'original', last_active: 1 }, { id: 'worker', source: 'subagent' },
+      ...extra, { id: 'original', last_active: 1 }, { id: 'worker', source: 'subagent' },
     ] });
     if (path === '/v1/runs') return result({ run_id: 'run' });
     return handle(path, init ?? {});
@@ -34,6 +36,7 @@ const make = () => new Hermes({
 beforeEach(() => {
   root = folder();
   events = [];
+  extra = [];
   routes = [];
   gateway.mockReset();
   handle = path => path === '/v1/capabilities' ? result({ features }) : result({});
@@ -57,7 +60,9 @@ it.each([
 
 it('keeps lineage across a native compression and maps tools onto their results', async () => {
   await start();
-  expect(await backend.list()).toMatchObject([{ session: 'original', at: 100000 }]);
+  expect(backend.seat).toMatchObject({ place: 'person', members: [{ id: 'main', main: true }] });
+  expect(await backend.list()).toMatchObject([{ session: 'original', person: 'main', at: 100000 }, { session: 'main', main: true, person: 'main' }]);
+  expect(await backend.page('main', {})).toEqual({ messages: [] });
   handle = () => result({ data: [
     { id: 1, role: 'user', content: 'hello' },
     { id: 2, role: 'assistant', content: '', tool_calls: [{ id: 'c', function: { name: 'file', arguments: '{"path":"hello"}' } }] },
@@ -94,6 +99,7 @@ it('watches an approval across restart without replaying the prompt, and refuses
   await backend.stop();
   backend = make();
   events = [];
+  extra = [];
   const previous = handle;
   handle = (path, init) => path === '/v1/capabilities' ? result({ features }) : previous(path, init);
   await start();
@@ -101,4 +107,29 @@ it('watches an approval across restart without replaying the prompt, and refuses
   await expect(backend.answer('wrong', 'hermes:run:ask', { pick: 'once' })).rejects.toThrow();
   await backend.answer('original', 'hermes:run:ask', { pick: 'deny' });
   expect(routes.filter(([_, method]) => method === 'POST')).toEqual([['/v1/runs', 'POST'], ['/v1/runs/run/approval', 'POST']]);
+});
+
+it('preserves the exact active Bridge keys, hiding stale backing ids and colliding native rows', async () => {
+  mkdirSync(join(root, '.clawket'), { recursive: true });
+  writeFileSync(join(root, '.clawket', 'hermes-bridge-sessions.json'), JSON.stringify({
+    version: 1, sessions: [{ key: 'main', sessionId: 'clawket-hermes:main:current' }, { key: 'saved', sessionId: 'clawket-hermes:saved:current' }],
+  }));
+  extra = [
+    { id: 'clawket-hermes:main:reset', last_active: 900 },
+    { id: 'clawket-hermes:main:current', last_active: 1 },
+    { id: 'compressed', _lineage_root_id: 'clawket-hermes:main:current', last_active: 9 },
+    { id: 'clawket-hermes:saved:current', title: 'Manual', last_active: 10 },
+    { id: 'main', last_active: 999 }, { id: 'saved', last_active: 999 },
+  ];
+  await start();
+  const rows = await backend.list();
+  expect(rows.map(row => row.session)).toEqual(['original', 'main', 'saved']);
+  expect(rows.filter(row => row.main)).toEqual([expect.objectContaining({ session: 'main', person: 'main', at: 9000 })]);
+  expect(rows[2]).toMatchObject({ person: 'main', title: 'Manual' });
+  handle = () => result({ data: [] });
+  await backend.page('main', {});
+  expect(routes.at(-1)?.[0]).toBe('/api/sessions/compressed/messages');
+  await backend.page('saved', {});
+  expect(routes.at(-1)?.[0]).toBe('/api/sessions/clawket-hermes%3Asaved%3Acurrent/messages');
+  await expect(backend.create({ choice: {}, person: 'other' })).rejects.toThrow();
 });

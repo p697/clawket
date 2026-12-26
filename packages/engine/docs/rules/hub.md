@@ -68,3 +68,7 @@ Read the [account rules](../../../../docs/4.0/unified-architecture.md#13-claude-
 - Pi reads the active branch of the native transcript. Before a write, check the folder and its terminal owner, then keep the shared owner lock through RPC shutdown. A draft yields to native history when its first turn appears.
 - DeepSeek Harness uses the public ACP service and its own ownership rules. The provider and model together identify a choice.
 - OpenClaw marks the member selected by the Gateway default id. Neither the first item nor the visible name identifies the default.
+
+## Assistant identity across upgrades
+
+A standing conversation and a default assistant are separate. For OpenClaw, the configured default id identifies one member and the configured main key identifies one conversation per member. For Hermes both names are `main`. Restore the public 3.x keys from the current Bridge session index before folding compressed histories. A replaced or deleted backing id can remain in native history and must never inherit access to a new standing conversation.

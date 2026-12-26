@@ -39,7 +39,7 @@ export class Hermes implements Backend {
   readonly sendsWhenFree = true;
   readonly seat: Seat = {
     id: 'hermes', name: 'Hermes', state: 'connecting', note: { say: 'seat.connecting' },
-    place: 'none', models: 'shared', takes: { images: true, files: false }, may: ['rename'],
+    place: 'person', members: [{ id: 'main', name: 'Hermes', ...{ main: true as const } }], models: 'shared', takes: { images: true, files: false }, may: ['rename'],
   };
   private readonly saved: VersionedFile;
   private readonly user: string;
@@ -55,6 +55,7 @@ export class Hermes implements Backend {
   private nextCheck = 0;
   private stopped = false;
   private steerable = false;
+  private emptyPrimary = false;
   private rows = new Map<string, { id: string; row: Row }>();
   private readonly fresh = new Map<string, { id: string; row: Row }>();
   private model?: string;
@@ -179,7 +180,29 @@ export class Hermes implements Backend {
     return '/api/sessions/' + escape(item.id);
   }
 
+  /** Only the current id in the Bridge's own session index may use its public 3.x key. */
+  private aliases(): Map<string, string> {
+    const aliases = new Map<string, string>();
+    const known = new Set<string>();
+    for (const name of ['hermes-bridge-sessions.json', join('desktop', 'hermes-sessions.json')]) {
+      const path = join(this.user, '.clawket', name);
+      if (!existsSync(path)) continue;
+      const index: unknown = JSON.parse(readFileSync(path, 'utf8'));
+      if (!isJson(index) || index.version !== 1 || !Array.isArray(index.sessions)) throw new Error('Invalid Hermes index');
+      for (const entry of index.sessions) {
+        if (!isJson(entry)) throw new Error('Invalid Hermes entry');
+        const key = text(entry.key), id = text(entry.sessionId);
+        if (!key || !id.startsWith('clawket-hermes:' + key + ':')) throw new Error('Invalid Hermes identity');
+        if (!known.has(key)) aliases.set(id, key);
+        known.add(key);
+      }
+    }
+    return aliases;
+  }
+
   async list(): Promise<Row[]> {
+    const aliases = this.aliases();
+    const keys = new Set(aliases.values());
     const rows = new Map(this.fresh);
     const api = this.connected;
     try {
@@ -189,8 +212,10 @@ export class Hermes implements Backend {
         if (!Array.isArray(result.data) || (result.has_more && result.data.length !== 200)) throw new Error('Incomplete Hermes catalog');
         for (const entry of result.data) {
           if (!isJson(entry)) throw new Error('Invalid Hermes conversation');
-          const item = rowOf(entry);
+          const item = rowOf(entry, aliases);
           if (!item) continue;
+          const root = text(entry._lineage_root_id) || item.id;
+          if (keys.has(item.row.session) && !aliases.has(root) && !aliases.has(item.id)) continue;
           const { session } = item.row;
           if (!rows.has(session) || rows.get(session)!.row.at <= item.row.at) rows.set(session, item);
         }
@@ -201,6 +226,11 @@ export class Hermes implements Backend {
       else this.state('offline', 'seat.offline', 'tip.hermes.start');
       throw error;
     }
+    const primary = [...aliases].find(([, key]) => key === 'main')?.[0] ?? 'main';
+    this.emptyPrimary = !rows.has('main') && !keys.has('main');
+    if (!rows.has('main')) rows.set('main', {
+      id: primary, row: { session: 'main', title: 'Hermes', person: 'main', main: true, at: 0, holding: {} },
+    });
     for (const session of this.active.keys()) {
       const row = rows.get(session) ?? this.rows.get(session);
       if (row) rows.set(session, { id: row.id, row: { ...row.row, running: true } });
@@ -220,6 +250,7 @@ export class Hermes implements Backend {
   async page(session: string, { cursor }: { cursor?: string; quiet?: true }): Promise<Page> {
     const offset = cursor === undefined ? 0 : Number(cursor);
     if (!Number.isSafeInteger(offset) || offset < 0) throw unsupported();
+    if (session === 'main' && this.emptyPrimary && !this.active.has(session)) return { messages: [] };
     const result = await this.connected.get(this.path(session) + '/messages?limit=200&order=latest&offset=' + offset);
     if (!Array.isArray(result.data) || !result.data.every(isJson)) throw new Error('Invalid Hermes history');
     return {
@@ -244,8 +275,8 @@ export class Hermes implements Backend {
     return { models: id ? [{ id, name: id.split('/').pop()!, levels: [], speeds: [] }] : [], usual: id, now: { model: id, speed: 'standard' } };
   }
 
-  async create({ choice, from }: { choice: Choice; from?: string }): Promise<Row> {
-    if (from || choice.model || choice.level || (choice.speed && choice.speed !== 'standard')) throw unsupported();
+  async create({ choice, from, person }: { choice: Choice; from?: string; person?: string }): Promise<Row> {
+    if ((person && person !== 'main') || from || choice.model || choice.level || (choice.speed && choice.speed !== 'standard')) throw unsupported();
     const { session } = await this.connected.get('/api/sessions', { body: {} });
     const item = isJson(session) && rowOf(session);
     if (!item) throw new Error('Hermes did not confirm creation');
@@ -282,6 +313,7 @@ export class Hermes implements Backend {
       const result = await this.connected.get('/v1/runs', { body: { input, session_id: item.id }, ms: 30_000, nonce });
       const runId = text(result.run_id);
       if (!runId) throw new Error('Hermes did not confirm dispatch');
+      if (session === 'main') this.emptyPrimary = false;
       if (!this.stopped) this.begin({ runId, nonce, session }, false);
       return { runId };
     } finally { this.starting.delete(session); }
