@@ -39,6 +39,12 @@ function create(project, bundle) {
       'PBXSourcesBuildPhase', 'Sources', uuid);
     project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', uuid);
     project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', uuid);
+    // Expo can run this plugin before widgets. xcode requires a logical Resources group.
+    if (!project.pbxGroupByName('Resources')) {
+      const group = project.addPbxGroup([], 'Resources');
+      project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
+      delete project.pbxGroupByName('Resources').path;
+    }
     const variant = project.pbxCreateVariantGroup('Localizable.strings');
     project.addToPbxGroup(variant, project.getFirstProject().firstProject.mainGroup);
     for (const target of [uuid, main]) {
