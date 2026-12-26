@@ -119,6 +119,13 @@ function Actions({ row, message, write, close }: { row: Row; message: Message; w
       store.toast({ say: 'error.other' });
     } finally { wait(false); }
   };
+  const poster = () => {
+    if (!reply) return;
+    const text = selected();
+    close();
+    void host.ask({ t: 'poster', key, turns: [{ id: turn, reply: [{ id: reply, text }] }] })
+      .catch(() => store.toast({ say: 'error.other' }));
+  };
   const share = () => {
     const part = selected();
     close();
@@ -149,6 +156,7 @@ function Actions({ row, message, write, close }: { row: Row; message: Message; w
           {others && action('forward', t('conv.addDraft'), () => to(selected()))}
           {favorite !== undefined && action('star', t(favorite ? 'conv.unfavorite' : 'conv.favorite'), keep)}
           {host.can.share && action('share', t('conv.share'), share)}
+          {host.can.poster && row.source.kind === 'connection' && reply && action('picture', t('conv.poster'), poster)}
         </div>
       </div>
     </div>, document.body,

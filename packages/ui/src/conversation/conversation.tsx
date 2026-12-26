@@ -123,7 +123,7 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
             {full && turns.length > 0 && (
               <button className="ib" aria-label={t('conv.find')} onClick={() => setFind(true)}><Icon name="search" /></button>
             )}
-            {ready && <ConversationMenu row={row} />}
+            {ready && <ConversationMenu row={row} host={host} />}
           </header>
           <div className="scroll" ref={box}>
             <div className="inner" ref={inner} {...messages.input}>

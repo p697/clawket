@@ -1,6 +1,7 @@
 import type { AppServices } from '../app/services-context';
 import { sourceIdOf } from '../inbox-source/ids';
 import { MessageFavoritesService } from '../services/message-favorites';
+import { selectedReply } from './poster';
 import { answerFavorites } from './favorites';
 
 jest.mock('../utils/notice-alert', () => ({ showNoticeAlert: jest.fn() }));
@@ -45,4 +46,17 @@ test('refuses stale, inaccessible, preview-only or not-yet-authorized requests b
   expect(MessageFavoritesService.listFavorites).not.toHaveBeenCalled();
   expect(send).toHaveBeenCalledTimes(4);
   expect(send).toHaveBeenCalledWith({ t: 'answer', ask, ok: false, code: 'denied' });
+});
+
+test('poster preview uses the saved identity and exactly one readable assistant extract', () => {
+  const reply = { id: 'reply', text: 'Only this line', at: 5 };
+  const message = { ...base, turns: [{ id: 't', reply: [reply], me: { text: 'private' } }], t: 'poster' as const };
+  expect(selectedReply(services, message)).toEqual({
+    agentName: 'Helper', agentPlatform: 'hermes', messageText: 'Only this line', timestampMs: 5,
+  });
+  expect(selectedReply({ ...services, permissionsLoading: true }, message)).toBeUndefined();
+  expect(selectedReply({ ...services, canAccessRosterAgent: () => false }, message)).toBeUndefined();
+  expect(selectedReply(services, { ...message, key: base.key.replace('main', 'imported') })).toBeUndefined();
+  expect(selectedReply(services, { ...message, turns: [{ id: 't', reply: [reply, reply] }] })).toBeUndefined();
+  expect(selectedReply(services, { ...message, turns: [{ id: 't', reply: [] }] })).toBeUndefined();
 });

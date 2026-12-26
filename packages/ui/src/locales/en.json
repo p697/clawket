@@ -205,6 +205,7 @@
   "conv.find": "Find in conversation",
   "conv.favorite": "Favorite",
   "conv.unfavorite": "Remove favorite",
+  "conv.poster": "Make poster",
   "conv.share": "Share",
   "conv.skills": "Commands and skills",
   "conv.makeJob": "Make it a scheduled task",

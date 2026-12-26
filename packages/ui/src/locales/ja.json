@@ -197,6 +197,7 @@
   "conv.find": "会話内を検索",
   "conv.favorite": "お気に入り",
   "conv.unfavorite": "お気に入りから削除",
+  "conv.poster": "ポスターを作成",
   "conv.share": "共有",
   "conv.skills": "コマンドとスキル",
   "conv.makeJob": "定期タスクにする",

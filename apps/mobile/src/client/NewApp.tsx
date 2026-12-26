@@ -27,6 +27,7 @@ import { HELLO_LIMIT_MS, Recovery, type PageInfo } from './recovery';
 import { useSourceHost } from './source-host';
 import { useNotices } from './notices';
 import { useVoiceActions } from './voice';
+import { selectedReply } from './poster';
 import { answer, haptic } from './system-actions';
 
 type Props = { page: PageInfo; fallback: () => void };
@@ -89,7 +90,9 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
   const choice = useContext(InterfaceChoice);
   const services = useAppServices();
   const { connections, activeRouteName, announcementVisible, paywallVisible, classic } = services;
-  const covered = (activeRouteName !== null && activeRouteName !== 'Roster') || paywallVisible ||
+  const [poster, preview] = useState<Extract<Up, { t: 'poster' }>>();
+  const selected = poster && selectedReply(services, poster);
+  const covered = !!selected || (activeRouteName !== null && activeRouteName !== 'Roster') || paywallVisible ||
     announcementVisible || !!services.openings?.waitingForShare || classic.sessionPanelVisible || classic.archivesVisible || !!classic.exportTarget;
   const { active, values, setMode, canvas, photo } = environment;
   const ready = connections.initialized && (!connections.connections.length || sources.sources.length > 0);
@@ -110,9 +113,14 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
   const notices = useNotices(services.openings, sources.access, values.language, active, !demo, bridge.send);
   const can: HostCan = demo
     ? { ...capabilities, classic: false, share: false, pages: ['connections', 'connect'] }
-    : { ...capabilities, ...native.can, ...voice.can, ...notices.can, favorites: true, scan: true };
+    : { ...capabilities, ...native.can, ...voice.can, ...notices.can, poster: true, favorites: true, scan: true };
   const [booted, setBooted] = useState(false);
   const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    if (!poster || selected) return;
+    if (poster.ask) bridge.send({ t: 'answer', ask: poster.ask, ok: false, code: 'denied' });
+    preview(undefined);
+  }, [bridge, poster, selected]);
   const upgrade = useUpgrade(!demo && painted && active && ready && connections.activeState === 'ready'
     ? connections.activeConnectionId : null, values.device, bridge.send);
   const [splash, setSplash] = useState(true);
@@ -237,6 +245,14 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
       case 'open':
         if (canOpenFromClient(m.url)) services.openExternalUrl(m.url);
         return;
+      case 'poster':
+        if (!m.ask) return;
+        if (covered || !selectedReply(services, m)) return bridge.send({ t: 'answer', ask: m.ask, ok: false, code: 'denied' });
+        preview(m);
+        return;
+      case 'drop':
+        if (poster?.ask === m.ask) preview(undefined);
+        return;
       case 'favorite': case 'favorites': return void answerFavorites(services, m, bridge.send);
       case 'page': return openPage(services, m.page);
       case 'classic': return choice?.choose('classic');
@@ -247,11 +263,11 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
       case 'kept':
         if (m.ask !== undefined) bridge.send({ t: 'answer', ask: m.ask, ok: true, r: store.conversation(m.key) });
         return;
-      case 'drop': return;
       default: return void answer(m, bridge.send, photo);
     }
   }
 
+  const Poster = selected ? (require('../components/chat/ChatSharePosterModal') as typeof import('../components/chat/ChatSharePosterModal')).ChatSharePosterModal : null;
   const source = useMemo(() => ({ uri: page.uri }), [page.uri]);
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: canvas }]} accessibilityElementsHidden={covered}
@@ -294,6 +310,10 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
           keyboardDisplayRequiresUserAction
         />
       </Surface>
+      {Poster && selected && <Poster visible {...selected} onClose={() => {
+        preview(undefined);
+        if (poster?.ask) bridge.send({ t: 'answer', ask: poster.ask, ok: true, r: { done: true } });
+      }} />}
       {splash ? <View style={StyleSheet.absoluteFill} pointerEvents="none"><LaunchLoading /></View> : null}
     </View>
   );

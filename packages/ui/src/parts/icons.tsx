@@ -4,6 +4,7 @@ import { Pictures } from './pictures';
 /** Drawn on a grid of 24 with round, thin lines. `along` points along the line and turns with the language. */
 const SHAPES = {
   mic: { d: 'M9 6a3 3 0 016 0v5a3 3 0 01-6 0zM5 10v1a7 7 0 0014 0v-1M12 18v3M9 21h6' },
+  picture: { d: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 17l5-5 4 4 4-5 5 6M15 8h.4' },
   document: { d: 'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h4' },
   play: { d: 'M7 4l12 8-12 8z' },
   quote: { d: 'M10 5C5 7 4 10 4 14v4h6v-6H6M20 5c-5 2-6 5-6 9v4h6v-6h-4' },

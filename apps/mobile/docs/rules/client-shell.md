@@ -13,6 +13,10 @@ Follow [the shared contract](../../../../docs/4.0/unified-architecture.md#9-betw
 
 Phone implementation is gated for device acceptance. The desktop and browser clients use their own hosts and do not mount a mobile WebView.
 
+## Saved account actions
+
+For a 3.x connection, pass the actual scoped assistant to native management. The poster sheet uses the same current account, membership and manual-session check as a saved favorite. It accepts one selected assistant reply, takes the identity from the phone and closes if access disappears. Opening the preview must never itself share or save anything. Do not offer these actions for a link with no saved account.
+
 ## Saved chat appearance
 
 Use the native bubble and wallpaper resolvers for custom chat surfaces. Only resolved colors, a shared vector tile and an opaque photo handle reach the page. Resolve an old photo name in today's app directory. A new look invalidates the previous photo request even when the handle stays the same. If the file is unavailable, keep the built-in pattern. Plain, default chats keep the page's own styling.

@@ -197,6 +197,7 @@
   "conv.find": "在对话里找",
   "conv.favorite": "收藏",
   "conv.unfavorite": "取消收藏",
+  "conv.poster": "生成海报",
   "conv.share": "分享",
   "conv.skills": "命令和技能",
   "conv.makeJob": "改成定时任务",

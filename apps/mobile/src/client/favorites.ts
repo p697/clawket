@@ -5,16 +5,25 @@ import { MessageFavoritesService } from '../services/message-favorites';
 import { isGraceActive } from '../utils/pro';
 import { destination } from './pages';
 
-/** A favorite belongs to a concrete saved account, Agent and session, even across interface changes. */
-export async function answerFavorites(services: AppServices, m: Extract<Up, { t: 'favorite' | 'favorites' }>, send: (message: FromHost) => void) {
-  const { ask } = m;
-  if (!ask) return;
-  const target = destination(services.connections, m.key);
+export function readableConversation(services: AppServices, key: string) {
+  const target = destination(services.connections, key);
   const { roster } = services.connections;
   const { manualSessions } = services.classic;
   if (!target || services.permissionsLoading || !services.canAccessRosterAgent(target.connectionId, target.agentId)
     || (!services.isPro && !isGraceActive(services.entitlement)
       && !isFreeSearchSession({ roster, manualSessions }, target.connectionId, target.agentId, target.sessionKey))) {
+    return undefined;
+  }
+  return target;
+}
+
+/** A favorite belongs to a concrete saved account, Agent and session, even across interface changes. */
+export async function answerFavorites(services: AppServices, m: Extract<Up, { t: 'favorite' | 'favorites' }>, send: (message: FromHost) => void) {
+  const { ask } = m;
+  if (!ask) return;
+  const target = readableConversation(services, m.key);
+  const { roster } = services.connections;
+  if (!target) {
     return send({ t: 'answer', ask, ok: false, code: 'denied' });
   }
   const { connectionId, agentId, sessionKey } = target;
