@@ -53,6 +53,14 @@ it('inherits only a successful replacement, retaining manual conversations and t
   expect(withLinks({ ...empty, full: true }, 'old', units, new Map()).full).toBe(true);
 });
 
+it('does not widen an incomplete assistant identity to an entire Agent during migration', () => {
+  for (const person of ['', 'other/work']) {
+    const access: Access = { ...empty, rules: [{ source: 'cold', person, level: 'open' }] };
+    const linked = withLinks(access, 'old', units, new Map([['cold', 'matching']]));
+    expect(levelOf(linked, row('openclaw', 3, 'work'))).toBe('locked');
+  }
+});
+
 it('uses the existing secure free choice and 24-hour cooldown across both paths', () => {
   const input = { isPro: false, connectionIds: units.map(slotId), activeConnectionId: null, hasNonMainAgentSession: false, now: 1_000 };
   const initial = createInitialProEntitlementState(input);

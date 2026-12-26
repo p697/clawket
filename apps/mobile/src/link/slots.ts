@@ -129,8 +129,8 @@ export function withLinks(
     for (const rule of access.rules) {
       const fp = fingerprints.get(rule.source);
       if (!fp || !unit.replaces.includes(fp) || (rule.agent && rule.agent !== agent)) continue;
-      const old = rule.person && splitScoped(rule.person);
-      if (rule.person && old?.source !== rule.source) continue;
+      const old = rule.person === undefined ? undefined : splitScoped(rule.person);
+      if (rule.person !== undefined && old?.source !== rule.source) continue;
       if (old && rule.level === 'open' && rule.main && !rule.keys) addCreated(scopedId(source, old.id));
       const keys = rule.keys?.flatMap(key => {
         const inner = splitKey(key);
