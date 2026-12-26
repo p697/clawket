@@ -54,3 +54,7 @@ modules/*/ios/build/
 
 # Strategy docs (private, not tracked)
 strategy/
+
+# Built from packages/ui at prebuild and before native compilation.
+/modules/clawket-client/ios/client/
+/modules/clawket-client/android/src/main/assets/client/
