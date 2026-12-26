@@ -1,3 +1,5 @@
+import { LINK_UPGRADE_CAPABILITY } from '@clawket/agent-protocol';
+import { linkOperations } from './link-upgrade';
 import {
   inferOpenClawAgentId,
   inferOpenClawSessionKind,
@@ -120,6 +122,8 @@ export class OpenClawAdapter extends GatewayAdapterBase {
     return this.connection.transportKind !== 'relay' && this.gateway.supportsMethod?.('artifacts.get') && this.gateway.supportsMethod?.('artifacts.download') ? this.artifactReader?.operations : undefined;
   }
 
+  private readonly upgrade = linkOperations((method, params) => this.invoke(() => this.gateway.requestBridgeLink(method, params)));
+  get linkUpgrade() { return this.state === 'ready' && this.capabilities.linkUpgrade ? this.upgrade : undefined; }
   private readonly remoteUpdateOperations = bridgeUpdateOperations(method => this.invoke(() => method === BRIDGE_UPDATE_START_METHOD
     ? this.gateway.requestBridgeUpdate() : this.gateway.requestBridgeUpdateStatus()));
   public get bridgeUpdate(): BridgeUpdateOperations | undefined {
@@ -158,7 +162,7 @@ export class OpenClawAdapter extends GatewayAdapterBase {
       || !options.loadBridgeCapabilityMode;
     this.loadBridgeCapabilityMode = options.loadBridgeCapabilityMode;
     this.onBridgeCapabilityMode = options.onBridgeCapabilityMode;
-    this.currentCapabilities = resolveCapabilities('openclaw', { sessionFiles: false, bridgeRemoteUpdate: false, agentQuestions: false });
+    this.currentCapabilities = resolveCapabilities('openclaw', { sessionFiles: false, bridgeRemoteUpdate: false, linkUpgrade: false, agentQuestions: false });
     this.management = this.createManagementOperations();
   }
 
@@ -457,6 +461,8 @@ export class OpenClawAdapter extends GatewayAdapterBase {
     this.updateCapabilities(resolveCapabilities('openclaw', { sessionFiles: state === 'ready'
       && this.gateway.supportsMethod?.('clawket.files.list') === true && this.gateway.supportsMethod?.('clawket.files.read') === true,
       // Only the Relay Bridge's own negotiated handshake metadata can enable a phone-started update.
+      linkUpgrade: state === 'ready' && this.connection.transportKind === 'relay'
+        && (this.gateway.getConnectResponseCapabilities?.() ?? []).includes(LINK_UPGRADE_CAPABILITY),
       bridgeRemoteUpdate: state === 'ready' && this.connection.transportKind === 'relay'
         && (this.gateway.getConnectResponseCapabilities?.() ?? []).includes(BRIDGE_REMOTE_UPDATE_CAPABILITY),
       agentQuestions: this.asks.offersQuestions }));

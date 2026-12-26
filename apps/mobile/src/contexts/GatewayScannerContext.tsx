@@ -34,6 +34,8 @@ import { analyticsEvents, type SecurePairingOutcomeReason } from '../services/an
 import type { RelayServiceEnvironment } from '../types';
 
 type GatewayScannerOptions = {
+  /** Return the raw value to the invitation reader only for an explicit computer scan. */
+  onRaw?: (value: string) => void;
   onDesktop?: (key: string) => void;
   onScanned: (result: QRScanResult) => void | Promise<void>;
   onCancel?: () => void;
@@ -54,6 +56,7 @@ type SecurePairingExpectation = Readonly<{
 type GatewayScannerContextType = {
   /** Opens the camera scanner; its photo action reads a saved QR through the same callbacks. */
   openGatewayScanner: (options: GatewayScannerOptions) => void;
+  connectScannedCode: (raw: string) => Promise<boolean>;
   connectPairingLink: (url: string, expectation?: SecurePairingExpectation) => Promise<boolean>;
   connectPairingCode: (input: {
     serverUrl: string;
@@ -280,6 +283,7 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
     try {
       const barcodes = await Camera.scanFromURLAsync(pickerResult.assets[0].uri, ['qr']);
       if (barcodes.length === 0) {
+        if (resolvedOptions.onRaw) resolvedOptions.onCancel?.();
         analyticsEvents.gatewayScanStep('invalid');
         showNoticeAlert(
           i18n.t('No QR Code Found', { ns: 'config' }),
@@ -288,6 +292,10 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
         return;
       }
 
+      if (resolvedOptions.onRaw) {
+        resolvedOptions.onRaw(barcodes[0].data);
+        return;
+      }
       const key = resolvedOptions.onDesktop && desktopKey(barcodes[0].data);
       if (key && resolvedOptions.onDesktop) {
         analyticsEvents.gatewayScanStep('parsed');
@@ -307,6 +315,7 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
       analyticsEvents.gatewayScanStep('parsed');
       await resolvedOptions.onScanned(parsed);
     } catch {
+      if (resolvedOptions.onRaw) resolvedOptions.onCancel?.();
       analyticsEvents.gatewayScanStep('error');
       showNoticeAlert(
         i18n.t('Scan Failed', { ns: 'config' }),
@@ -386,7 +395,7 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
     setTimeout(() => {
       if (!options) return;
       analyticsEvents.gatewayScanStep('parsed');
-      if (typeof result === 'string') options.onDesktop?.(result);
+      if (typeof result === 'string') (options.onRaw ?? options.onDesktop)?.(result);
       else void options.onScanned(result);
     }, SCANNER_DISMISS_MS);
   }, [scannerOptions]);
@@ -413,9 +422,15 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
     }, SCANNER_DISMISS_MS);
   }, [importGatewayQrImage, scannerOptions]);
 
+  const connectScannedCode = useCallback(async (raw: string) => {
+    const payload = parseQRPayload(raw);
+    if (!payload) return false;
+    await createFromScan(payload);
+    return true;
+  }, [createFromScan]);
   const value = useMemo(
-    () => ({ openGatewayScanner, connectPairingLink, connectPairingCode }),
-    [connectPairingCode, connectPairingLink, openGatewayScanner],
+    () => ({ openGatewayScanner, connectPairingLink, connectPairingCode, connectScannedCode }),
+    [connectPairingCode, connectPairingLink, openGatewayScanner, connectScannedCode],
   );
 
   return (
@@ -423,7 +438,9 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
       {children}
       <Modal onRequestClose={handleCancel} visible={scannerVisible} animationType="slide" presentationStyle="fullScreen">
         <PresentationSafeAreaProvider>
-          <QRScannerScreen onInvalid={() => analyticsEvents.gatewayScanStep('invalid')} onScanned={handleScanned} onDesktop={scannerOptions?.onDesktop ? handleScanned : undefined} onCancel={handleCancel} onChoosePhoto={handleChoosePhoto} />
+          {scannerOptions?.onRaw ?
+            <QRScannerScreen onWebCode={handleScanned} onCancel={handleCancel} onChoosePhoto={handleChoosePhoto} /> :
+            <QRScannerScreen onInvalid={() => analyticsEvents.gatewayScanStep('invalid')} onScanned={handleScanned} onDesktop={scannerOptions?.onDesktop ? handleScanned : undefined} onCancel={handleCancel} onChoosePhoto={handleChoosePhoto} />}
         </PresentationSafeAreaProvider>
       </Modal>
       <ConfirmationModal

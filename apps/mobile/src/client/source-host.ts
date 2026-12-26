@@ -1,6 +1,6 @@
 import type { FromHost, HostState, Up } from '@clawket/inbox';
 import { judge } from '@clawket/inbox/judge';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppServices } from '../app/services-context';
 import { resolveAttachmentOnlyFallbackKey } from '../chat/chatControllerUtils';
@@ -10,6 +10,8 @@ import { accessOf, PhoneSources } from '../inbox-source';
 import { analyticsEvents } from '../services/analytics/events';
 import { useManualSessions } from '../services/manual-sessions';
 import { picture } from './media';
+import { useUnits, withLinks } from '../link/slots';
+import { sourceIdOf } from '../inbox-source/ids';
 import { SourceSession } from './source-session';
 
 /** One broker across page reloads. The 3.x coordinator remains the sole owner of the actual sockets. */
@@ -19,7 +21,7 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
     canAddSettingsConnection, nextFreeConnectionSwitchAt,
   } = useAppServices();
   const manualSessions = useManualSessions();
-  const access = useMemo(() => accessOf({
+  const legacy = useMemo(() => accessOf({
     loading: permissionsLoading || !connections.initialized,
     entitlement,
     canAdd: canAddSettingsConnection,
@@ -28,6 +30,24 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
     manualSessions,
   }), [connections.initialized, connections.roster, entitlement, permissionsLoading, manualSessions,
     canAddSettingsConnection, nextFreeConnectionSwitchAt]);
+
+  const units = useUnits();
+  const [prints, setPrints] = useState(new Map<string, string>());
+  const matching = units?.some(unit => unit.replaces.length) ?? false;
+  useEffect(() => {
+    if (!matching || !connections.initialized) return;
+    let cancelled = false;
+    const runtime = getConnectionRuntime();
+    const entries = connections.connections.map(async ({ id }) => ({
+      id: sourceIdOf(id), fp: await runtime.fingerprintOf(id).catch(() => undefined),
+    }));
+    void Promise.all(entries).then(values => {
+      if (!cancelled) setPrints(new Map(values.flatMap(({ id, fp }) => fp ? [[id, fp] as const] : [])));
+    });
+    return () => { cancelled = true; };
+  }, [matching, connections.initialized, connections.connections]);
+  const access = useMemo(() => withLinks(legacy, entitlement.freeConnectionId, units ?? [], prints),
+    [legacy, entitlement.freeConnectionId, units, prints]);
 
   const [sources, setSources] = useState<HostState['sources']>([]);
   const current = useRef<{ phone: PhoneSources; page: SourceSession } | null>(null);

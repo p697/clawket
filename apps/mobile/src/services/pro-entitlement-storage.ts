@@ -1,3 +1,4 @@
+import { isLinkSlot } from '../link/slot-id';
 import * as SecureStore from 'expo-secure-store';
 import { sha256 } from 'js-sha256';
 
@@ -170,7 +171,7 @@ export function createInitialProEntitlementState(input: Readonly<{
   const connectionIds = normalizeConnectionIds(input.connectionIds);
   const graceEligible = input.allowGrace !== false
     && !input.isPro
-    && (connectionIds.length > 1 || input.hasNonMainAgentSession);
+    && (connectionIds.filter(id => !isLinkSlot(id)).length > 1 || input.hasNonMainAgentSession);
   return {
     version: 1,
     freeConnectionId: selectDefaultFreeConnectionId(connectionIds, input.activeConnectionId),

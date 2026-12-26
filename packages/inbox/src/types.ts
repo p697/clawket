@@ -282,6 +282,8 @@ export interface Quota {
   asOf?: number;
 }
 export interface Member {
+  /** The default assistant, if this Agent has several. */
+  main?: true;
   id: string;
   name: string;
   icon?: string;
