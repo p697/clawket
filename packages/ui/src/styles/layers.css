@@ -261,3 +261,6 @@
 }
 .wideBtn:active { transform: scale(.98); opacity: .88; }
 .wideBtn:disabled { opacity: .36; }
+.freeChoice > * { flex: none; overflow-wrap: anywhere; }
+.freeChoice .pill { min-height: var(--hit); }
+.freeChoice [role=alert] { color: var(--stuck); font-size: var(--sub); }

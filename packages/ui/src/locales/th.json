@@ -159,6 +159,8 @@
   "conv.answer": "ตอบ",
   "conv.seePro": "ดู Pro",
   "conv.previewOnly": "ที่นี่แสดงเฉพาะสองข้อความล่าสุด เมื่อใช้ Pro คุณอ่านได้ทั้งหมดและตอบได้",
+  "conv.freeNotice": "ต้องใช้ Pro เพื่อใช้งานเอเจนต์เดิม คุณเปลี่ยนได้อีกครั้งใน 24 ชั่วโมง",
+  "conv.freeFailed": "เปลี่ยนเอเจนต์ฟรีไม่ได้",
   "conv.useFree": "ใช้ {{agent}} ฟรีแทน",
   "conv.useFreeAt": "เปลี่ยนได้หลัง {{time}}",
   "conv.changeModel": "เปลี่ยนโมเดล",

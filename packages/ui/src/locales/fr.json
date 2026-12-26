@@ -167,6 +167,8 @@
   "conv.answer": "Répondre",
   "conv.seePro": "Découvrir Pro",
   "conv.previewOnly": "Seuls les deux derniers messages sont affichés. Avec Pro, vous pouvez tout lire et répondre",
+  "conv.freeNotice": "Il faudra Pro pour utiliser l’ancien agent. Vous pourrez changer à nouveau dans 24 heures.",
+  "conv.freeFailed": "Impossible de changer d’agent gratuit.",
   "conv.useFree": "Utiliser {{agent}} gratuitement à la place",
   "conv.useFreeAt": "Vous pourrez changer après {{time}}",
   "conv.changeModel": "Changer de modèle",

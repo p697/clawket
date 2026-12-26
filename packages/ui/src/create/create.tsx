@@ -2,11 +2,12 @@ import type { Choice, Project, UiHost } from '@clawket/inbox';
 import { useEffect, useRef, useState } from 'react';
 import { ChatHost } from '../conversation/context';
 import { say, t } from '../i18n/t';
+import { useFreeChoice } from '../parts/free-choice';
 import { Icon } from '../parts/icons';
 import { useSeats, useShared, useStore } from '../store/hooks';
 import { Begin } from './begin';
 import { People } from './people';
-import { chooseProject, everyone, initial, type Recipient, type Start } from './recipients';
+import { canStart, chooseProject, everyone, initial, type Recipient, type Start } from './recipients';
 
 /** The CLI's sign-in belongs to Claude. This page only explains what is involved. */
 function ClaudeInfo({ host, accept }: { host: UiHost; accept(): void }) {
@@ -44,6 +45,7 @@ export function Create({ host, from, close, open }: {
   host: UiHost; from: Start; close(): void; open(key: string): void;
 }) {
   const store = useStore();
+  const free = useFreeChoice(host);
   const seats = useSeats();
   const access = useShared((s) => s.access);
   const accepted = useShared((s) => s.prefs['new.claudeInfo'] === '1');
@@ -87,13 +89,23 @@ export function Create({ host, from, close, open }: {
     });
     return () => { gone = true; };
   }, [store, allowed, seat, inside, projectsOf, problem]);
-  const choose = (next: Recipient) => {
+  const choose = (next: Recipient, leave?: () => void) => {
     if (busy || access.loading || !next.online) return;
     if (next.locked) {
       const feature = access.rules.some((rule) => rule.source === next.source.id) ? 'agents' : 'gatewayConnections';
-      void host.ask({ t: 'pro', feature }).catch(() => {});
+      free.locked({
+        source: next.source.source, agent: next.seat.id, person: next.member?.id,
+        permits: (access) => canStart(access, next, next.member),
+        pro: () => void host.ask({ t: 'pro', feature }).catch(() => {}),
+        selected() {
+          const { seats, access } = store.now();
+          const current = everyone(seats, access).find((one) => one.token === next.token);
+          if (current?.online && !current.locked) choose(current, leave);
+        },
+      });
       return;
     }
+    leave?.();
     if (project) previous.current = project;
     if (canCheck(next) && (next.seat.id !== 'claude-code' || accepted)) {
       void store.act(next.source.id, 'check', { agent: next.id });
@@ -140,6 +152,7 @@ export function Create({ host, from, close, open }: {
             shortcut={!busy && allowed && (!inside || projectsOf) ? from.shortcut : undefined}
             list={projectsOf} project={project} select={select} choice={choice} change={change} busy={busy} wait={wait} open={open} />
         )}
+        {free.sheet}
       </section>
     </ChatHost>
   );
