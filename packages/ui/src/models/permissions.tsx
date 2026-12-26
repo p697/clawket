@@ -20,6 +20,7 @@ function detail(mode: Mode) {
 
 function Permissions({ row, close }: { row: Row; close(): void }) {
   const store = useStore();
+  const host = useChatHost();
   const [review, show] = useState<Review>();
   const [error, fail] = useState<Text>();
   const [confirm, ask] = useState<Mode>();
@@ -69,6 +70,7 @@ function Permissions({ row, close }: { row: Row; close(): void }) {
       {() => (
         <div className="sheetBody choices permissions">
           <p className="help"><bdi>{say(row.item.title)}</bdi> · <bdi>{row.host.name}</bdi></p>
+          {host.prefs.demo === 'isolated' && <p className="help" data-sample>{t('conv.practice')}</p>}
           {error ? <>
             <p role="alert">{say(error)}</p>
             <button className="pill" onClick={read}>{t('parts.retry')}</button>

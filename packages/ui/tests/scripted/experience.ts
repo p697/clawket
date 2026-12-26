@@ -27,12 +27,16 @@ async function tryPage(host: UiHost) {
   }];
   delete scene.host.can.official;
   scene.host.can.models = true;
-  for (const seat of scene.host.agents) seat.takes = { images: false, files: false };
+  scene.host.can.permissions = true;
+  for (const seat of scene.host.agents) {
+    seat.takes = { images: false, files: false };
+    if (seat.id === 'codex') seat.modes = true;
+  }
   // Keep the old interface, OS, clipboard, browser and actual connections out of the examples.
   const leave = () => host.send({ t: 'page', page: { name: 'connect' } });
   const isolated: UiHost = {
     ...host, language, rtl: !standalone && host.rtl, online: true, last: undefined, open: undefined,
-    prefs: {}, access: { full: true, canAdd: false, rules: [] }, links: [], sources: [],
+    prefs: { demo: 'isolated' }, access: { full: true, canAdd: false, rules: [] }, links: [], sources: [],
     linkService: undefined,
     can: { ...host.can, scan: false, camera: false, library: false, voice: false, paste: false, files: false,
       classic: false, share: false, favorites: false, poster: false, preview: false, save: false, pages: [] },

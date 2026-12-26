@@ -2,6 +2,7 @@ import { type Conv, THREAD_TIME_GAP_MS, type Turn, type UiHost } from '@clawket/
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { GalleryHost } from '../files/gallery';
 import { Composer } from '../composer/composer';
+import { ConversationMenu } from '../home/row-menu';
 import { moment, say, t } from '../i18n/t';
 import { Face } from '../parts/face';
 import { Icon } from '../parts/icons';
@@ -122,6 +123,7 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
             {full && turns.length > 0 && (
               <button className="ib" aria-label={t('conv.find')} onClick={() => setFind(true)}><Icon name="search" /></button>
             )}
+            {ready && <ConversationMenu row={row} />}
           </header>
           <div className="scroll" ref={box}>
             <div className="inner" ref={inner} {...messages.input}>
