@@ -1198,6 +1198,9 @@ export class CodexService extends EventEmitter {
     }
     throw new Error('Codex model catalog pagination did not finish');
   }
+  /** In-process catalog. Partial scans must not drop rows from the engine's last complete list. */
+  engineSessions(): Promise<SessionDescriptor[]> { return this.readNative(() => this.listSessions(true)); }
+
   private async listSessions(strict = false): Promise<SessionDescriptor[]> {
     const discovered = await this.discover();
     if (strict && !discovered.complete) throw new Error('Codex conversation catalog could not be refreshed completely');

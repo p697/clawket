@@ -45,6 +45,8 @@ export interface Row {
 /** One page of a history, oldest message first. */
 export interface Page {
   messages: ChatMessage[];
+  /** Native history could not prove that every message was readable. Do not settle deliveries from this page. */
+  incomplete?: true;
   /** Goes on with older messages. */
   cursor?: string;
 }
