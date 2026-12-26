@@ -1,3 +1,4 @@
+import { clearPageData } from '../client/cleanup';
 import { reconnectTransportCause, type ReconnectDiagnostic } from '../services/transport-diagnostics';
 import { startConnectionDiagnostic } from '../services/connection-diagnostics';
 import { bindAdapterRecovery, notifyAdapterPathRecovered } from './adapter-recovery';
@@ -829,6 +830,7 @@ export class ConnectionCoordinator {
       DocumentVersions.clearConnection(connectionId),
       ConversationArchives.clearConnection(connectionId),
       StorageService.clearConnectionComposerDrafts(connectionId),
+      clearPageData('remove', connectionId),
       this.sessionPreferences.clearConnection(connectionId),
       InboxMarks.clearConnection(connectionId),
       this.cronFailureAcks.clearConnection(connectionId),

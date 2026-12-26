@@ -1,4 +1,6 @@
 {
+  "Switch to the new interface": "Chuyển sang giao diện mới",
+  "The new interface could not start. Using the previous version for now.": "Không thể mở giao diện mới. Tạm thời sử dụng giao diện cũ.",
   "Try a demo": "Thử bản demo",
   "Demo · No file access": "Bản demo · Không truy cập tệp",
   "Try sending this sample task. No agent will start.": "Thử gửi tác vụ mẫu này. Trợ lý sẽ không khởi chạy.",
