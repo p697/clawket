@@ -12,6 +12,10 @@ Follow [the shared contract](../../../../docs/4.0/unified-architecture.md#9-betw
 
 Phone implementation is gated for device acceptance. The desktop and browser clients use their own hosts and do not mount a mobile WebView.
 
+## Saved chat appearance
+
+Use the native bubble and wallpaper resolvers for custom chat surfaces. Only resolved colors, a shared vector tile and an opaque photo handle reach the page. Resolve an old photo name in today's app directory. A new look invalidates the previous photo request even when the handle stays the same. If the file is unavailable, keep the built-in pattern. Plain, default chats keep the page's own styling.
+
 ## Linked computers
 
 A 4.0 pair uses the same native camera and photo picker as a saved connection. Only an explicit computer scan or confirmed paste passes the raw string to the invitation reader. Older pairing payloads still go through the existing native parser, confirmation and environment checks. Never record a scan or claim in logs.

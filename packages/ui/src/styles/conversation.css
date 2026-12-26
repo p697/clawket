@@ -86,8 +86,8 @@
   gap: 6px;
 }
 .bubble {
-  background: var(--mine);
-  color: var(--onMine);
+  background: var(--chat-mine, var(--mine));
+  color: var(--chat-ink, var(--onMine));
   padding: 9px 15px;
   border-radius: var(--r-l);
   border-end-end-radius: 6px;
@@ -160,7 +160,14 @@
   object-fit: cover;
   pointer-events: none;
 }
-.wallpaper ~ .scroll { position: relative; background: color-mix(in srgb, var(--canvas) 56%, transparent); }
+.wallpaper ~ .scroll { position: relative; }
+img.wallpaper ~ .scroll { background: color-mix(in srgb, var(--canvas) 56%, transparent); }
+[data-chat-surface] .reply {
+  background: var(--chat-reply);
+  border: var(--chat-edge);
+  border-radius: var(--r-l);
+  padding: 10px 14px;
+}
 .conv:not(:has(.composer)) .inner { padding-bottom: calc(var(--sab) + 20px); }
 .turnGroup {
   display: flex;

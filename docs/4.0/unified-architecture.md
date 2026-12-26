@@ -587,6 +587,9 @@ export type Accent = 'mono' | 'iceBlue' | 'jadeGreen' | 'oceanTeal' | 'sunsetOra
 export interface Look {
   mode: 'light' | 'dark' | 'system'; scheme: 'light' | 'dark'; accent: Accent; textScale: number; chatFont: number;
   bubble: { style: 'solid' | 'soft' | 'glass'; opacity: number }; avatars: boolean; usage: boolean; reduceMotion: boolean;
+  // When the native phone has a custom appearance, the resolved colors travel with it. No file name crosses.
+  chat?: { outgoing: string; ink: string; incoming: string; edge: string; stroke: number;
+    gradient: readonly [string, string, string]; doodle: string; doodleOpacity: number };
   wallpaper: { kind: 'pattern' | 'photo' | 'plain'; id?: string; blur: number; dim: number };
 }
 // packages/inbox/src/access.ts

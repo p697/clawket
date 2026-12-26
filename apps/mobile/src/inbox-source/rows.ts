@@ -1,9 +1,10 @@
 import { sessionActivityAt, type Capabilities, type SessionDescriptor } from '@clawket/agent-protocol';
-import { resolveCronRunSessionKey, splitInner, type Access, type Ask, type Item, type ItemAction, type Level, type Route } from '@clawket/inbox';
+import { innerKey, resolveCronRunSessionKey, splitInner, type Access, type Ask, type Item, type ItemAction, type Level, type Route } from '@clawket/inbox';
 
 import type { RosterConnectionGroup } from '../connection';
 import type { Asks } from './asks';
 import { levelIn, type ItemTable } from './items';
+import { pageOf } from './list';
 import type { LiveRuns } from './live';
 import { routeFor } from './route';
 import type { CacheScope } from './transcript';
@@ -65,19 +66,40 @@ export class Rows {
     };
   }
 
-  /** One that was put away. The list names it only as that, so it has no row. */
+  /** Read the latest descriptors, including rows archived before this page ever opened. */
+  archived(cursor?: string) {
+    const group = this.deps.group();
+    if (!group) return { items: [] };
+    const items: Item[] = [];
+    const { backendKind } = group.connection;
+    for (const { sessions } of group.agents) {
+      for (const session of sessions) {
+        if (!session.archived) continue;
+        const row = this.archivedRow(backendKind, session);
+        if (row.level === 'open' && this.may(row, 'archive')) items.push(row.item);
+      }
+    }
+    return pageOf(items, cursor);
+  }
+
   away(key: string): Row | undefined {
-    const { access, group, source } = this.deps;
     const { agent, session } = splitInner(key) ?? {};
-    const all = group();
-    const descriptor = all?.agents.flatMap(({ sessions }) => sessions).find((known) => known.archived && known.key === session);
-    if (!all || !descriptor || agent !== all.connection.backendKind) return undefined;
+    const all = this.deps.group();
+    if (!all || agent !== all.connection.backendKind) return undefined;
+    const descriptor = all.agents.flatMap(({ sessions }) => sessions).find((known) => known.archived && known.key === session);
+    return descriptor && this.archivedRow(agent, descriptor);
+  }
+
+  private archivedRow(agent: Item['agent'], descriptor: SessionDescriptor): Row {
+    const { access, source, may } = this.deps;
+    const key = innerKey(agent, descriptor.key);
+    const running = descriptor.hasActiveRun === true;
     const item: Item = {
       key, agent, title: descriptor.title, place: { kind: 'none' }, at: sessionActivityAt(descriptor) ?? 0,
       pinned: false, unread: false, state: 'idle', line: '', mine: false, archived: true,
-      ...(descriptor.allowedActions.archive ? {} : { may: [] }),
+      may: !running && descriptor.allowedActions.archive === true && may().includes('archive') ? ['archive'] : [],
     };
-    return { key, item, level: levelIn(access(), source, item), session: descriptor.key, descriptor, running: false };
+    return { key, item, level: levelIn(access(), source, item), session: descriptor.key, descriptor, running };
   }
 
   may({ item }: Row, action: ItemAction): boolean {

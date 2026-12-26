@@ -224,12 +224,42 @@ describe('a removed conversation', () => {
 });
 
 describe('a conversation that is put away', () => {
+  it.each([LOCKED, PREVIEW])('keeps restricted archives out of the list and rechecks on restore', async (access) => {
+    const { computer, done, keyOf, source, sources } = await managing('codex', [talk('old', { archived: true })]);
+    expect((await source.ask('list', { of: 'archived' })).items).toHaveLength(1);
+    sources.surround({ access });
+    expect((await source.ask('list', { of: 'archived' })).items).toEqual([]);
+    expect(await why(source.ask('archive', { key: keyOf('old'), on: false }))).toEqual({ say: 'error.locked' });
+    expect(computer.changes).toEqual([]);
+    await done();
+  });
+
+  it('finds old archives with a stable cursor, without opening them or exposing another Agent', async () => {
+    const many = Array.from({ length: 53 }, (_, i) => talk('away-' + i, { archived: true }));
+    const { computer, done, keyOf, source } = await managing('codex', [
+      ...many, talk('live'), talk('no', { archived: true, allowedActions: { ...ALL, archive: false } }),
+      talk('busy', { archived: true, hasActiveRun: true }),
+    ]);
+    const first = await source.ask('list', { of: 'archived', agent: 'codex' });
+    expect(first.items).toHaveLength(50);
+    expect(first.cursor).toBeDefined();
+    const last = await source.ask('list', { of: 'archived', cursor: first.cursor });
+    expect(last.cursor).toBeUndefined();
+    const all = [...first.items, ...last.items];
+    expect(all.map(({ key }) => key).sort()).toEqual(many.map(({ key }) => keyOf(key)).sort());
+    expect(all.every((item) => item.archived && item.may?.join(' ') === 'archive')).toBe(true);
+    expect((await source.ask('list', { of: 'archived', agent: 'openclaw' })).items).toEqual([]);
+    expect(computer.changes).toEqual([]);
+    await done();
+  });
+
   it('can be taken out again', async () => {
     const { computer, done, keyOf, row, show, source } = await managing('codex');
     const key = keyOf('one');
     expect(await source.ask('archive', { key, on: true })).toEqual({});
     await show(talk('one', { archived: true }), talk('two'));
     expect(row('one')).toMatchObject({ archived: true });
+    expect((await source.ask('list', { of: 'archived' })).items).toMatchObject([{ key, archived: true }]);
     expect(await why(source.ask('rename', { key, title: 'New' }))).toEqual({ say: 'route.gone' });
     expect(await source.ask('archive', { key, on: false })).toEqual({});
     expect(await why(source.ask('archive', { key: keyOf('two'), on: false }))).toEqual({ say: 'route.gone' });

@@ -12,6 +12,7 @@ export * from './key';
 export * from './language';
 export * from './layout';
 export * from './look';
+export * from './wallpaper';
 export * from './markdown-fence';
 export * from './message-attribution';
 export * from './message-display';

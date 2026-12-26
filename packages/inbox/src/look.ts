@@ -12,6 +12,11 @@ export interface Look {
   /** Text size of messages only. */
   chatFont: number;
   bubble: { style: 'solid' | 'soft' | 'glass'; opacity: number };
+  /** The phone resolves these with the same theme and saved settings as the native reader. */
+  chat?: {
+    outgoing: string; ink: string; incoming: string; edge: string; stroke: number;
+    gradient: readonly [string, string, string]; doodle: string; doodleOpacity: number;
+  };
   avatars: boolean;
   usage: boolean;
   reduceMotion: boolean;

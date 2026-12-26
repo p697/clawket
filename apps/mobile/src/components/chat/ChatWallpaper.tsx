@@ -1,7 +1,8 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, StyleSheet, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
-import Svg, { Circle, Defs, Ellipse, G, Path, Pattern, Rect } from 'react-native-svg';
+import { CHAT_WALLPAPER_STROKE, CHAT_WALLPAPER_TILE, chatDoodles } from '@clawket/inbox';
+import Svg, { Defs, G, Path, Pattern, Rect } from 'react-native-svg';
 import {
   CHAT_WALLPAPER_DRIFT_SCALE,
   chatWallpaperDriftGradient,
@@ -9,10 +10,6 @@ import {
   type ChatWallpaperPalette,
 } from '../../theme/chat-wallpaper';
 import { Motion } from '../../theme/tokens';
-
-/** One doodle tile, in points; the pattern repeats it edge to edge. */
-export const CHAT_WALLPAPER_TILE = 132;
-const DOODLE_STROKE_WIDTH = 1.4;
 
 type Props = Readonly<{
   palette: ChatWallpaperPalette;
@@ -78,41 +75,13 @@ export const ChatWallpaper = React.memo(function ChatWallpaper({ palette, driftS
               fill="none"
               stroke={palette.doodle}
               strokeOpacity={palette.doodleOpacity}
-              strokeWidth={DOODLE_STROKE_WIDTH}
+              strokeWidth={CHAT_WALLPAPER_STROKE}
               strokeLinecap="round"
               strokeLinejoin="round"
             >
-              <G transform="translate(10 12) rotate(-12)">
-                <Ellipse cx="9" cy="12" rx="5" ry="4" />
-                <Circle cx="3.5" cy="6.5" r="1.7" />
-                <Circle cx="7" cy="3.3" r="1.7" />
-                <Circle cx="11" cy="3.3" r="1.7" />
-                <Circle cx="14.5" cy="6.5" r="1.7" />
-              </G>
-              <G transform="translate(70 8)">
-                <Path d="M9 0C9.8 5 13 8.2 18 9C13 9.8 9.8 13 9 18C8.2 13 5 9.8 0 9C5 8.2 8.2 5 9 0Z" />
-              </G>
-              <G transform="translate(104 46) rotate(8)">
-                <Path d="M2 4l5 5-5 5" />
-                <Path d="M10 15h7" />
-              </G>
-              <G transform="translate(38 56)">
-                <Circle cx="9" cy="9" r="8" />
-                <Path d="M9 4.5V9l3 2" />
-              </G>
-              <G transform="translate(8 92) rotate(-6)">
-                <Path d="M3 3h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
-              </G>
-              <G transform="translate(76 90) rotate(14)">
-                <Path d="M6 3L1 9l5 6" />
-                <Path d="M14 3l5 6-5 6" />
-              </G>
-              <G transform="translate(112 106)">
-                <Circle cx="4" cy="4" r="2.5" />
-              </G>
-              <G transform="translate(52 118)">
-                <Path d="M4 0C4.4 2.3 5.7 3.6 8 4C5.7 4.4 4.4 5.7 4 8C3.6 5.7 2.3 4.4 0 4C2.3 3.6 3.6 2.3 4 0Z" />
-              </G>
+              {chatDoodles.map(({ transform, d }) => (
+                <Path key={transform} transform={transform} d={d} />
+              ))}
             </G>
           </Pattern>
         </Defs>

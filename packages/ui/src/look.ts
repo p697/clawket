@@ -11,6 +11,12 @@ export function wear(host: UiHost): () => void {
   const root = document.documentElement;
   const dress = () => {
     root.dataset.theme = host.look.scheme;
+    const { chat, wallpaper, bubble } = host.look;
+    root.toggleAttribute('data-chat-surface', !!chat && (wallpaper.kind !== 'plain' || bubble.style !== 'solid'));
+    root.style.setProperty('--chat-mine', chat?.outgoing ?? '');
+    root.style.setProperty('--chat-ink', chat?.ink ?? '');
+    root.style.setProperty('--chat-reply', chat?.incoming ?? '');
+    root.style.setProperty('--chat-edge', chat ? `${chat.stroke}px solid ${chat.edge}` : '');
     root.toggleAttribute('data-calm', host.look.reduceMotion);
     root.style.setProperty('--text-scale', String(host.look.textScale));
     root.style.setProperty('--chat-scale', String(host.look.chatFont));
