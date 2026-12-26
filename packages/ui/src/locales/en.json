@@ -43,6 +43,8 @@
   "home.seeWorking_other": "See {{count}} in progress",
   "home.noWork": "Nothing is running right now",
   "home.noWorkHere": "Nothing is running here",
+  "home.seeSaved": "View saved conversations",
+  "home.noSaved": "No conversations saved on this device",
   "home.empty": "No conversations yet",
   "home.emptyHere": "No conversations here yet",
   "home.reading": "Reading the conversations on your computer",

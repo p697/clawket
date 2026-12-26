@@ -43,6 +43,8 @@
   "home.seeWorking_other": "जारी {{count}} काम देखें",
   "home.noWork": "अभी कोई काम नहीं चल रहा",
   "home.noWorkHere": "यहाँ कोई काम नहीं चल रहा",
+  "home.seeSaved": "सहेजी गई चैट देखें",
+  "home.noSaved": "इस डिवाइस पर कोई चैट नहीं सहेजी गई है",
   "home.empty": "अभी कोई बातचीत नहीं है",
   "home.emptyHere": "यहाँ अभी कोई बातचीत नहीं है",
   "home.reading": "आपके कंप्यूटर की बातचीत पढ़ी जा रही है",

@@ -40,6 +40,8 @@
   "home.seeWorking_other": "看看在做的 {{count}} 件",
   "home.noWork": "现在没有在做的事",
   "home.noWorkHere": "这里没有在做的事",
+  "home.seeSaved": "查看本机对话",
+  "home.noSaved": "本机还没有保存的对话",
   "home.empty": "还没有对话",
   "home.emptyHere": "这里还没有对话",
   "home.reading": "正在读电脑上的对话",

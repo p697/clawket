@@ -31,11 +31,12 @@ import { useLate } from './use-late';
 const NOBODY: ReadonlySet<string> = new Set();
 
 /** Until the user chooses one. It is settled once the lists were read, so that it never changes under a reader. */
-function useFirstTab(): Tab {
+function useFirstTab(savedOnly: boolean): Tab {
   const only = onlyAssistants(useSeats());
   const ready = useShared((state) => state.ready);
   const settled = useRef<Tab>(undefined);
-  if (!settled.current && ready && only !== undefined) settled.current = only ? 'all' : 'mine';
+  // A paused 3.x account has no ready seat and its cached conversations are never actionable.
+  if (!settled.current && ready && (savedOnly || only !== undefined)) settled.current = savedOnly || only ? 'all' : 'mine';
   return settled.current ?? (only ? 'all' : 'mine');
 }
 
@@ -57,7 +58,6 @@ export function Home({ host, current, open, create, devices }: {
   const older = useOlder();
   const { remember, forget, searches } = useSearches();
   const box = useRef<HTMLDivElement>(null);
-  const first = useFirstTab();
   const [picked, setPicked] = useState<Tab>();
   const [projectId, setProjectId] = useState<string>();
   const [agentId, setAgentId] = useState<AgentId>();
@@ -71,7 +71,6 @@ export function Home({ host, current, open, create, devices }: {
   /** A menu or a sheet is on top, and keys are its own. */
   const isHeld = layers.length > 0 && layers.at(-1)!.view === undefined;
 
-  const tab = picked ?? first;
   const words = useDeferredValue((typed ?? '').trim());
   const found = useFind(words);
   const change = useConfirmation(found.again);
@@ -86,6 +85,9 @@ export function Home({ host, current, open, create, devices }: {
   // The next time one is missing is another question.
   if (onlyAway && !isMissing) setOnlyAway(false);
   const remembered: ReadonlySet<string> = new Set(lost.flatMap(waitedAt));
+  const savedOnly = rows.length > 0 && sources.every(isOld) && remembered.size === 0;
+  const first = useFirstTab(savedOnly);
+  const tab = picked ?? first;
   const isReading = sources.length > 0 && sources.every(({ host: computer, phase }) => phase === 'starting' || (phase === 'live' && !computer?.ready));
 
   // What the user looks at.
@@ -223,6 +225,7 @@ export function Home({ host, current, open, create, devices }: {
         {isEmpty && !startsSearch && (
           <Empty
             words={words} tab={tab} isUp={isUp} isReading={isReading} isWaiting={found.waiting > 0} isFiltered={isFiltered}
+            saved={inScope.length} showAll={() => pick('all')}
             mine={counts.mine} waited={waited} working={{ here: working, all: counts.working }} clear={clear} showWorking={() => pick('working')}
           />
         )}

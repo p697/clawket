@@ -40,6 +40,8 @@
   "home.seeWorking_other": "진행 중인 {{count}}개 보기",
   "home.noWork": "지금 진행 중인 일이 없어요",
   "home.noWorkHere": "여기에는 진행 중인 일이 없어요",
+  "home.seeSaved": "저장된 대화 보기",
+  "home.noSaved": "이 기기에 저장된 대화가 없습니다",
   "home.empty": "아직 대화가 없어요",
   "home.emptyHere": "여기에는 아직 대화가 없어요",
   "home.reading": "컴퓨터의 대화를 읽는 중",

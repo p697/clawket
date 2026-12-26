@@ -43,6 +43,8 @@
   "home.seeWorking_other": "{{count}} in Arbeit ansehen",
   "home.noWork": "Gerade läuft nichts",
   "home.noWorkHere": "Hier läuft nichts",
+  "home.seeSaved": "Gespeicherte Chats anzeigen",
+  "home.noSaved": "Auf diesem Gerät sind keine Chats gespeichert",
   "home.empty": "Noch keine Gespräche",
   "home.emptyHere": "Hier gibt es noch keine Gespräche",
   "home.reading": "Gespräche auf deinem Computer werden gelesen",

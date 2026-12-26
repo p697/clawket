@@ -43,6 +43,8 @@
   "home.seeWorking_other": "Ver {{count}} en marcha",
   "home.noWork": "Ahora no hay nada en marcha",
   "home.noWorkHere": "Aquí no hay nada en marcha",
+  "home.seeSaved": "Ver conversaciones guardadas",
+  "home.noSaved": "No hay conversaciones guardadas en este dispositivo",
   "home.empty": "Aún no hay conversaciones",
   "home.emptyHere": "Aquí aún no hay conversaciones",
   "home.reading": "Leyendo las conversaciones de tu ordenador",

@@ -43,6 +43,8 @@
   "home.seeWorking_other": "Süren {{count}} işi göster",
   "home.noWork": "Şu anda süren bir iş yok",
   "home.noWorkHere": "Burada süren bir iş yok",
+  "home.seeSaved": "Kayıtlı sohbetleri gör",
+  "home.noSaved": "Bu cihazda kayıtlı sohbet yok",
   "home.empty": "Henüz konuşma yok",
   "home.emptyHere": "Burada henüz konuşma yok",
   "home.reading": "Bilgisayarınızdaki konuşmalar okunuyor",

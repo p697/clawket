@@ -40,6 +40,8 @@
   "home.seeWorking_other": "作業中の {{count}} 件を見る",
   "home.noWork": "今、作業中のものはありません",
   "home.noWorkHere": "ここには作業中のものはありません",
+  "home.seeSaved": "保存済みの会話を見る",
+  "home.noSaved": "この端末に保存された会話はありません",
   "home.empty": "会話はまだありません",
   "home.emptyHere": "ここにはまだ会話がありません",
   "home.reading": "パソコンの会話を読み込んでいます",

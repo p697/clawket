@@ -40,6 +40,8 @@
   "home.seeWorking_other": "Xem {{count}} việc đang chạy",
   "home.noWork": "Hiện không có việc nào đang chạy",
   "home.noWorkHere": "Ở đây không có việc nào đang chạy",
+  "home.seeSaved": "Xem cuộc trò chuyện đã lưu",
+  "home.noSaved": "Chưa có cuộc trò chuyện nào được lưu trên thiết bị này",
   "home.empty": "Chưa có cuộc trò chuyện nào",
   "home.emptyHere": "Ở đây chưa có cuộc trò chuyện nào",
   "home.reading": "Đang đọc các cuộc trò chuyện trên máy tính",
