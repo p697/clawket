@@ -115,6 +115,7 @@
   "conv.opened": "{{app}}에서 열었어요",
   "conv.openedOn": "{{name}}에서 {{app}}를 열었어요",
   "conv.sending": "보내는 중…",
+  "conv.otherQueue": "다른 연결에서 대기 중인 메시지가 이 메시지보다 늦게 도착할 수 있어요. 지금 보낼까요?",
   "conv.queued": "대기 중",
   "conv.got": "{{agent}}가 받았어요",
   "conv.seen": "{{agent}}가 봤어요",

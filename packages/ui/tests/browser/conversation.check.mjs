@@ -1,0 +1,275 @@
+// Conversation checks through the real store, with a connection that can be lost or refuse a message.
+import assert from 'node:assert/strict';
+import { openPage, runCheck, speak, taken, waitFor } from './page.mjs';
+
+const KEY = 'claude-code:home';
+const input = '.composer textarea';
+const count = (page, selector) => page.run((name) => document.querySelectorAll(name).length, selector);
+const has = async (page, selector) => (await count(page, selector)) !== 0;
+const value = (page) => page.run((name) => document.querySelector(name).value, input);
+const compose = async (page, text) => {
+  await page.run((name) => document.querySelector(name).focus(), input);
+  await page.write(text);
+};
+const fresh = async (page, data) => {
+  await page.run((key, patch) => {
+    const { source } = window.scripted;
+    source.tell({ t: 'conv', conv: { ...source.read(key), ...patch, asOf: Date.now() } });
+  }, KEY, data);
+  await page.settle();
+};
+const waitingFor = (page, selector) => waitFor(() => has(page, selector), selector);
+const clear = async (page) => {
+  assert.deepEqual((await page.inspect()).problems, []);
+  assert.deepEqual(taken(), { foreign: [], complaints: [] });
+};
+async function start(page, from = 'link') {
+  await page.load('phone-scripted', { kind: 'phone', language: 'zh-Hans', calm: true, from });
+  await page.tap(`.row[data-key$="${KEY}"]`);
+  await waitingFor(page, input);
+}
+
+async function sending(page) {
+  await start(page, 'connection');
+  await page.shoot('conversation', true);
+  await clear(page);
+  await compose(page, 'A short answer');
+  await page.run((name) => {
+    document.querySelector(name).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true, bubbles: true }));
+  }, input);
+  assert.equal(await value(page), 'A short answer', 'Return in a composition is not send');
+  await page.keys('Enter');
+  await waitingFor(page, '.doing');
+  assert.equal(await value(page), '');
+  assert.equal(await page.run(() => window.scripted.source.asked.filter((one) => one.startsWith('send ')).length), 1);
+  await page.tap('.stopTurn');
+  assert.equal(await has(page, '.stopTurn'), false);
+  await compose(page, 'Keep while away');
+  await page.run(() => window.scripted.source.fall());
+  await page.settle();
+  assert.equal(await page.run(() => document.querySelector('.sendMessage').disabled), true);
+  await page.keys('Enter');
+  assert.equal(await value(page), 'Keep while away');
+  await page.run(() => window.scripted.source.rise());
+  await page.settle();
+  assert.equal(await value(page), 'Keep while away');
+  await clear(page);
+  await page.run(() => window.scripted.source.fall('paused'));
+  await page.settle();
+  assert.equal(await value(page), 'Keep while away', 'saved history still has an editor for the offline draft');
+}
+
+async function decisions(page) {
+  await start(page);
+  await page.run(() => {
+    const { source } = window.scripted;
+    const { ask } = source;
+    window.commands = [];
+    source.ask = async (name, params) => {
+      window.commands.push({ name, ...params });
+      if (['answer', 'forget', 'release'].includes(name)) return {};
+      if (name === 'unqueue') return { text: 'To edit' };
+      if (name === 'send') return { to: 'sent' };
+      return ask(name, params);
+    };
+  });
+  const called = (name) => page.run((wanted) => window.commands.filter((one) => one.name === wanted), name);
+  const approval = {
+    type: 'approval', id: 'allow-1', kind: 'command', title: 'Check the menu?', detail: 'cat menu.txt',
+    where: '/project', picks: ['deny', 'once'],
+  };
+  await fresh(page, { asks: [approval] });
+  assert.equal(await count(page, '[data-pick]'), 2);
+  assert.equal(await has(page, '[data-pick=always]'), false);
+  assert.ok(await page.run(() => document.querySelector('.askCard').innerText.includes('Studio')));
+  await page.tap('[data-pick=once]');
+  await page.tap('[data-pick=once]');
+  assert.deepEqual((await called('answer')).map(({ id, pick }) => [id, pick]), [['allow-1', 'once']]);
+  await fresh(page, { asks: [{ ...approval, id: 'allow-2', picks: ['always', 'deny', 'once'] }] });
+  assert.deepEqual(await page.run(() => [...document.querySelectorAll('[data-pick]')].map((one) => one.dataset.pick)), ['once', 'always', 'deny']);
+  await page.shoot('approval', true);
+  await page.tap('[data-pick=always]');
+  await fresh(page, { asks: [{ ...approval, id: 'allow-3', until: Date.now() - 1 }] });
+  await waitFor(async () => !await has(page, '[data-pick]'), 'expiry');
+  await fresh(page, { asks: [{
+    type: 'question', id: 'menu',
+    fields: [{ id: 'kind', title: 'Choose one', kind: 'choice', options: [{ id: 'c1', label: 'Coffee' }], custom: true }],
+  }] });
+  await page.tap('.answerOption');
+  await page.tap('.answerButtons .primary');
+  assert.deepEqual((await called('answer')).at(-1).answers, { kind: ['c1'] });
+  const route = { how: 'handover', app: 'ChatGPT', cost: 'quit', agreed: true };
+  await fresh(page, { route: { ...route, cost: 'release' } });
+  assert.equal(await has(page, input), false, 'this page never takes a conversation away from its holder');
+  await fresh(page, { route });
+  await compose(page, 'Continue');
+  await page.tap('.sendMessage');
+  await waitingFor(page, '.sheet');
+  await page.shoot('quit', true);
+  assert.equal((await called('send')).length, 0);
+  await page.keys('Escape');
+  assert.equal(await value(page), 'Continue');
+  await page.tap('.sendMessage');
+  await page.tap('.sheet .wideBtn');
+  assert.deepEqual((await called('send')).map(({ agree }) => agree), ['quit']);
+  await compose(page, 'Next');
+  await page.tap('.sendMessage');
+  assert.equal((await called('send')).length, 1, 'previous agreement does not count');
+  await page.keys('Escape');
+
+  const queued = [
+    { nonce: 'q', at: 2, text: 'To edit', state: 'waiting' },
+    { nonce: 'h', at: 3, text: 'Other', state: 'held' },
+  ];
+  await fresh(page, { route: { how: 'steer' }, queued });
+  await page.tap('[data-state=waiting] .pill');
+  assert.deepEqual((await called('unqueue')).map(({ nonce }) => nonce), ['q']);
+  assert.equal(await value(page), 'To edit\n\nNext');
+  await page.tap('.composeLine textarea + button');
+  assert.equal((await called('send')).at(-1).as, 'wait');
+  await waitingFor(page, '.sheet .wideBtn');
+  assert.equal((await called('release')).length, 0, 'a fresh send releases nothing');
+  await page.tap('.sheet .wideBtn');
+  assert.deepEqual((await called('release')).map(({ nonce }) => nonce), ['h']);
+  await fresh(page, { unsure: [{ nonce: 'u', text: 'Uncertain', at: 4, received: true }] });
+  await page.tap('[data-state=unsure] .pill');
+  assert.deepEqual((await called('forget')).map(({ nonce }) => nonce), ['u']);
+  assert.notEqual((await called('send')).at(-1).nonce, 'u');
+  assert.equal((await called('send')).at(-1).text, 'Uncertain');
+  assert.deepEqual(await page.run(() => window.commands.slice(-2).map(({ name }) => name)), ['forget', 'send']);
+  await clear(page);
+}
+
+async function reading(page) {
+  await start(page);
+  const scroll = (y) => page.run((top) => { document.querySelector('.scroll').scrollTop = top; }, y).then(page.settle);
+  const where = (id) => page.run((turn) => document.querySelector(`[data-turn="${turn}"] .bubble`)?.getBoundingClientRect().top, id);
+  const end = () => page.run(() => {
+    const el = document.querySelector('.scroll');
+    return Math.abs(el.scrollHeight - el.scrollTop - el.clientHeight) <= 1;
+  });
+  assert.ok(await end());
+  await scroll(0);
+  const before = await where('home/0');
+  await page.tap('.earlier');
+  assert.ok(Math.abs(await where('home/0') - before) <= 1, 'loading earlier turns should preserve the visible line');
+  assert.equal(await count(page, '.turn'), 6);
+  await scroll(1e6);
+  const ms = await page.run(async (key) => {
+    const { source } = window.scripted;
+    const turns = Array.from({ length: 600 }, (_, index) => ({
+      id: `t/${index}`,
+      me: { at: Date.now(), text: index === 2 ? 'needle' : `Question ${index}` },
+      reply: [{ id: 'a', text: `**Answer ${index}** · ${'go '.repeat(index % 8)}` }],
+    }));
+    const start = performance.now();
+    source.tell({ t: 'conv', conv: { ...source.read(key), turns, asOf: Date.now() } });
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return Math.round(performance.now() - start);
+  }, KEY);
+  assert.ok(ms < 300, `opening took ${ms} ms`);
+  assert.ok(await end());
+  assert.ok((await count(page, '.turn')) < 80);
+  const drift = await page.run(async () => {
+    const list = document.querySelector('.scroll');
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    const top = list.getBoundingClientRect().top;
+    let worst = 0;
+    for (let i = 0; i < 200 && list.scrollTop > 0; i++) {
+      list.scrollTop -= list.clientHeight;
+      const label = [...list.querySelectorAll('.bubble')].find((el) => el.getBoundingClientRect().top >= top);
+      const y = label.getBoundingClientRect().top;
+      await frame();
+      await frame();
+      worst = Math.max(worst, Math.abs(y - label.getBoundingClientRect().top));
+    }
+    return { worst, first: list.scrollTop };
+  });
+  assert.equal(drift.first, 0);
+  assert.ok(drift.worst <= 1, `a line moved by ${drift.worst} px`);
+  const top = await where('t/0');
+  await page.tap('.earlier');
+  assert.ok(Math.abs(await where('t/0') - top) <= 1, 'an uneven prepend kept its first turn');
+  await scroll(30000);
+  const position = () => page.run(() => {
+    const list = document.querySelector('.scroll').getBoundingClientRect();
+    const label = [...document.querySelectorAll('.bubble')].find((one) => one.getBoundingClientRect().top > list.top);
+    return { id: label.closest('.turn').dataset.turn, y: label.getBoundingClientRect().top };
+  });
+  const held = await position();
+  await page.tell({ t: 'live', key: KEY, live: { runId: 'run', text: 'words '.repeat(400), steps: 2, startedAt: Date.now(), said: [] } });
+  await page.set({ insets: { keyboard: 300 } });
+  assert.ok(Math.abs(held.y - await where(held.id)) <= 1, 'live text and a keyboard moved the reader');
+  await page.set({ insets: { keyboard: 0 } });
+  await page.keys('Meta+f');
+  await waitingFor(page, '.finder');
+  await page.write('needle');
+  await page.tap('.finder button');
+  assert.ok((await where('t/2')) < 250);
+  await page.run(() => {
+    const texts = [...document.querySelectorAll('.turnGroup .bubble')].filter((el) => el.closest('.turn').dataset.turn.startsWith('t/'));
+    const selection = getSelection();
+    selection.setBaseAndExtent(texts[2].firstChild, 0, texts[7].firstChild, 3);
+  });
+  await scroll(45000);
+  assert.ok(await page.run(() => getSelection().toString().includes('needle')), 'selection across groups still exists');
+  await page.run(() => getSelection().removeAllRanges());
+  await page.tap('.latest .ib');
+  await waitFor(end, 'return to latest');
+  assert.ok((await count(page, '.turn')) < 80);
+  await clear(page);
+  return ms;
+}
+
+async function words(page) {
+  await start(page);
+  const body = [
+    '# تقرير', 'هذا هو **الملخص**', '~~~js\nconst word = "hello";\n~~~',
+    '| Name | Value |\n| --- | ---: |\n| One | 1 |',
+    '[Menu](https://example.invalid/menu) [unsafe](javascript:alert) ![Poster](https://example.invalid/img) <script>alert(0)</script>',
+  ].join('\n\n');
+  const work = {
+    receipt: { did: [{ kind: 'read', n: 1 }], steps: 1, failed: 0, ms: 3_000 },
+    entries: [{ steps: [{ kind: 'read', title: 'Read menu.txt', detail: 'Line one\nLine two', child: 'codex:route' }] }],
+  };
+  const turn = { id: 'report', me: { text: 'Recap' }, reply: [{ id: 'r', text: body }], work };
+  await fresh(page, { turns: [turn] });
+  await speak(page, 'ar');
+  await page.set({ scheme: 'dark' });
+  assert.equal(await count(page, '.words img, .words script'), 0);
+  assert.deepEqual(await page.run(() => [...document.querySelectorAll('.words [role=link]')].map((one) => one.title)),
+    ['https://example.invalid/menu', 'https://example.invalid/img'], 'an external picture is a link, not a request');
+  assert.equal(await count(page, '.words table tr'), 2);
+  assert.equal(await page.run(() => getComputedStyle(document.querySelector('.words pre')).direction), 'ltr');
+  await page.shoot('words-ar', true);
+  await page.tap('.words [role=link]');
+  await page.tap('.codeTop button');
+  const heard = await page.run(() => window.scripted.host.heard.filter(({ t }) => ['copy', 'open'].includes(t)));
+  assert.deepEqual(heard, [{ t: 'open', url: 'https://example.invalid/menu' }, { t: 'copy', text: 'const word = "hello";' }]);
+  await page.tap('.receipt');
+  await page.tap('.recordStep button');
+  assert.equal(await count(page, '.recordStep pre'), 1);
+  await page.tap('.recordStep .pill');
+  assert.equal(await count(page, '.sheet'), 2);
+  assert.equal(await count(page, '.sheet textarea'), 0);
+  await page.keys('Escape', 'Escape');
+  assert.equal(await count(page, '.sheet'), 0);
+  await clear(page);
+  await fresh(page, { turns: [turn, { ...turn, id: 'public', work: undefined, reply: [{ id: 'r', text: 'End' }] }] });
+  await page.set({ access: { rules: [{ source: 'desk', level: 'preview' }] } });
+  assert.equal(await count(page, '.receipt, .words table, .composer'), 0);
+  assert.equal(await count(page, '.words, .bubble'), 2, 'only two messages are shown after the plan changes');
+  await page.set({ access: { rules: [] } });
+  assert.equal(await count(page, '.words, .bubble, .composer'), 0, 'locked chats never show cached content');
+  await clear(page);
+}
+
+runCheck('conversation', async () => {
+  const page = await openPage({ width: 390, touch: true });
+  await sending(page);
+  await decisions(page);
+  const ms = await reading(page);
+  await words(page);
+  page.close();
+  return `editing, routing, approvals, delivery, recovery, Markdown and a 600-turn conversation (${ms} ms)`;
+});
