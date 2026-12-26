@@ -15,7 +15,7 @@ export const SPLASH_COMPANION_WIDTH = (94 * 3.2 / 1024) * SPLASH_IMAGE_WIDTH;
 export function LaunchLoading(): React.JSX.Element {
   return (
     <View style={[loadingStyles.loading, { backgroundColor: LOADING_THEME.colors.canvas }]}>
-      <Image source={LAUNCH_MARK} style={loadingStyles.launchMark} resizeMode="contain" accessibilityIgnoresInvertColors />
+      <Image source={LAUNCH_MARK} fadeDuration={0} style={loadingStyles.launchMark} resizeMode="contain" accessibilityIgnoresInvertColors />
       <StatusBar style="auto" />
     </View>
   );

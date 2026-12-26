@@ -112,10 +112,18 @@ export function App({ host }: { host: UiHost }) {
   const [can, setCan] = useState(host.can);
   useEffect(() => host.on((m) => { if (m.t === 'can') setCan(m.can); }), [host]);
   const showsDevices = can.pages?.includes('connections') === true;
-  useEffect(() => afterPaint(() => {
-    host.send({ t: 'painted', what: host.last ? 'kept' : host.sources.length ? 'live' : 'start' });
-  }), [host]);
-  const written = ready || rows.length > 0;
+  // A phone can boot before its old accounts are known. A provisional empty list is not its first frame.
+  const awaitingAccounts = useShared((state) => !state.sources.length && !!state.access.loading);
+  const written = rows.length > 0 || (ready && !awaitingAccounts);
+  const reveal = host.kind !== 'phone' || written;
+  const painted = useRef(false);
+  useEffect(() => {
+    if (!reveal || painted.current) return;
+    return afterPaint(() => {
+      painted.current = true;
+      host.send({ t: 'painted', what: host.last ? 'kept' : host.sources.length ? 'live' : 'start' });
+    });
+  }, [host, reveal]);
   useEffect(() => (written ? afterPaint(() => setPictures(true)) : undefined), [written]);
 
   return (

@@ -44,7 +44,8 @@ export function rowOf(view: SourceView, access: Access, item: Item): Row | undef
   const isMemory = phase === 'old' || leftover.has(item.key);
   const known = level === 'locked' ? locked(item) : isMemory ? rest(item) : item;
   return {
-    key: item.key, source, host, me, item: known, level,
+    // A saved line can belong to a conversation that will be locked when access resolves.
+    key: item.key, source, host, me, item: access.loading ? { ...known, line: '' } : known, level,
     agentName: host.agents.find(({ id }) => id === item.agent)?.name ?? agentFace(item.agent).name,
     ...((phase !== 'live' || isMemory) && { asOf }),
   };

@@ -37,7 +37,7 @@ function useFirstTab(savedOnly: boolean): Tab {
   const settled = useRef<Tab>(undefined);
   // A paused 3.x account has no ready seat and its cached conversations are never actionable.
   if (!settled.current && ready && (savedOnly || only !== undefined)) settled.current = savedOnly || only ? 'all' : 'mine';
-  return settled.current ?? (only ? 'all' : 'mine');
+  return settled.current ?? (savedOnly || only ? 'all' : 'mine');
 }
 
 export function Home({ host, current, open, create, devices }: {
@@ -79,7 +79,8 @@ export function Home({ host, current, open, create, devices }: {
   // What is there, and what is only remembered.
   const isUp = sources.some(isLive);
   // The phone already knows that a saved account is paused. Reserve the grace period for a lost connection.
-  const saved = sources.length > 0 && sources.every((view) => isOld(view) && !view.wasLive);
+  const cold = host.kind === 'phone' && sources.length > 0 && sources.every((view) => !view.wasLive);
+  const saved = cold && sources.some(isOld);
   const isDown = useLate(!saved && sources.length > 0 && !isUp) || saved;
   const away = awayOf(sources);
   const isMissing = useLate(isUp && away.length > 0);
@@ -87,10 +88,12 @@ export function Home({ host, current, open, create, devices }: {
   // The next time one is missing is another question.
   if (onlyAway && !isMissing) setOnlyAway(false);
   const remembered: ReadonlySet<string> = new Set(lost.flatMap(waitedAt));
-  const savedOnly = rows.length > 0 && sources.every(isOld) && remembered.size === 0;
+  // A paused account may answer before the others. Show the saved rows while the first tab is undecided.
+  const savedOnly = rows.length > 0 && remembered.size === 0 && (sources.every(isOld) || (cold && !counts.mine));
   const first = useFirstTab(savedOnly);
   const tab = picked ?? first;
-  const isReading = sources.length > 0 && sources.every(({ host: computer, phase }) => phase === 'starting' || (phase === 'live' && !computer?.ready));
+  const checkingAccess = useShared((state) => state.access.loading);
+  const isReading = !sources.length ? !!checkingAccess : sources.every(({ host: computer, phase }) => phase === 'starting' || (phase === 'live' && !computer?.ready));
 
   // What the user looks at.
   const projects = projectsOf(rows);
@@ -113,7 +116,6 @@ export function Home({ host, current, open, create, devices }: {
   const mine = inScope.filter(({ item }) => item.mine).length;
   const working = inScope.filter(({ item }) => item.state === 'run').length;
   const waited = { here: inScope.filter(({ key }) => remembered.has(key)).length, all: remembered.size };
-  const checkingAccess = useShared((state) => state.access.loading);
   const loaded = words && !checkingAccess ? inScope.filter((row) => matches(row, words, say)) : [];
   const hits = found.rows.filter((hit) => fits(hit) && !loaded.some(({ key }) => key === hit.key));
   const groups = words
@@ -190,7 +192,7 @@ export function Home({ host, current, open, create, devices }: {
       <header className="top">
         <Cat looks={counts.working > 0} asleep={isDown} glad={glad} />
         <div className="heads">
-          <Title mine={counts.mine} away={isDown ? whyNone(sources, online) : undefined} />
+          <Title mine={counts.mine} away={isDown ? whyNone(sources, online) : isReading && !counts.mine ? t('start.reading') : undefined} />
           <QuotaLine accounts={accounts} open={() => setShowsQuotas(true)} />
         </div>
         {sources.some(({ host: computer, me }) => me?.write && computer?.can.create) && (
