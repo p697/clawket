@@ -10,6 +10,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.p697.clawket",
       "associatedDomains": [
+        "applinks:web.clawket.ai",
         "applinks:registry.clawket.ai",
         "applinks:clawket-registry-preview.clawket.workers.dev",
         "applinks:registry-preview.clawket.ai",
@@ -69,6 +70,12 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.p697.clawket",
       "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [{ "scheme": "https", "host": "web.clawket.ai", "path": "/link" }],
+          "category": ["BROWSABLE", "DEFAULT"]
+        },
         {
           "action": "VIEW",
           "autoVerify": true,
@@ -242,6 +249,7 @@
       "./plugins/with-client-bundle",
       "./plugins/with-ios-pod-deployment-target",
       "./plugins/with-home-widgets",
+      "./plugins/with-notification-service",
       "./plugins/with-android-system-bars",
       "./plugins/with-openclaw-direct-networking",
       "./plugins/with-ios-signing",
@@ -255,7 +263,7 @@
           "android": {
             "enableMinifyInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": false,
-            "extraProguardRules": "# Reflection entry points without library consumer rules; see docs/android-build.md (R8).\n-keep class com.google.mlkit.vision.barcode.BarcodeScanning\n-keepclassmembers class com.canhub.cropper.CropImageActivity { *; }\n-keepclassmembers class com.facebook.react.uimanager.JSPointerDispatcher { public void handleMotionEvent(...); }"
+            "extraProguardRules": "-keep class com.clawket.push.ReplyWorker { *; }\n# Reflection entry points without library consumer rules; see docs/android-build.md (R8).\n-keep class com.google.mlkit.vision.barcode.BarcodeScanning\n-keepclassmembers class com.canhub.cropper.CropImageActivity { *; }\n-keepclassmembers class com.facebook.react.uimanager.JSPointerDispatcher { public void handleMotionEvent(...); }"
           }
         }
       ],

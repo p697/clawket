@@ -1,0 +1,118 @@
+import { itemKey, splitInner, type FromHost, type LinkRef, type Open, type Pic } from '@clawket/inbox';
+import type { IncomingShare } from '../services/incoming-share';
+
+type Send = (message: FromHost) => void;
+
+/**
+ * The app owns pending openings, not the WebView. Only a painted, uncovered page can receive one.
+ * An invitation remains in memory until acknowledged. Never write it to the page cache or analytics.
+ */
+export class OpenQueue {
+  private readonly items: Open[] = [];
+  private readonly shares = new Set<string>();
+  private readonly accepted = new Set<string>();
+  private links?: readonly LinkRef[];
+  private attachments?: (files: IncomingShare['files']) => Promise<Pic[]>;
+  private readonly notices: { room: string; key?: string; draft?: string }[] = [];
+  private delivered?: Send;
+  private ready?: Send;
+  private home = false;
+  private shareVisible = false;
+
+  constructor(private changed: () => void) {}
+
+  push = (open: Open) => {
+    if (open.do === 'share') {
+      if (this.shares.has(open.id)) return;
+      this.shares.add(open.id);
+    }
+    if (open.do === 'pair' && this.items.some(row => row.do === 'pair' && row.link === open.link)) return;
+    this.items.push(open);
+    this.changed();
+    this.flush();
+  };
+
+  setLinks(links: readonly LinkRef[], importShare?: (files: IncomingShare['files']) => Promise<Pic[]>) {
+    const changed = !this.links || this.links.length !== links.length || this.attachments !== importShare ||
+      this.links.some((link, i) => link.id !== links[i]?.id || link.room !== links[i]?.room);
+    this.links = links;
+    this.attachments = importShare;
+    for (const entry of this.notices.splice(0)) this.notice(entry);
+    if (changed) this.changed();
+  }
+
+  link(id: string) { return this.links?.find(row => row.id === id); }
+  get computers() { return this.links; }
+  get linked() { return !!this.links?.length; }
+  get mayOfferShare() { return !!this.ready && !this.pending; }
+  get shareTarget() { return this.linked && this.attachments ? this.share : undefined; }
+
+  notice(event: { room: string; key?: string; draft?: string }) {
+    if (!this.links) {
+      if (this.notices.length < 16) this.notices.push(event);
+      return;
+    }
+    const source = this.links.find(link => link.room === event.room);
+    if (!source) return;
+    if (!event.key || !splitInner(event.key)) return this.push({ do: 'home' });
+    this.push({ do: 'conv', key: itemKey(source.id, event.key), ...(event.draft && { draft: event.draft }) });
+  }
+
+  readonly share = async (share: IncomingShare) => {
+    if (!this.attachments || !this.linked) throw new Error('share_unavailable');
+    const pics = await this.attachments(share.files);
+    if (!this.linked) throw new Error('share_unavailable');
+    this.push({ do: 'share', id: share.id, text: share.text, pics });
+  };
+
+  get pending() { return this.items.length > 0; }
+  get first() { return this.items[0]; }
+  get waitingForShare() { return this.shareVisible; }
+  get atRest() { return this.home && !this.pending && !this.shareVisible; }
+
+  showShare = (visible: boolean) => {
+    if (this.shareVisible === visible) return;
+    this.shareVisible = visible;
+    this.changed();
+    if (!visible) this.flush();
+  };
+
+  page(send: Send, visible: boolean, home: boolean) {
+    const previouslyReady = !!this.ready;
+    const atHome = visible && home;
+    this.ready = visible ? send : undefined;
+    if (this.home !== atHome || previouslyReady !== visible) {
+      this.home = atHome;
+      this.changed();
+    }
+    this.flush();
+  }
+
+  detach(send: Send) {
+    if (this.delivered === send) this.delivered = undefined;
+    if (this.ready === send) this.page(send, false, false);
+  }
+
+  opened(send: Send) {
+    if (this.delivered !== send) return;
+    this.delivered = undefined;
+    this.items.shift();
+    this.changed();
+    this.flush();
+  }
+
+  done(id: string) {
+    if (!this.shares.delete(id)) return false;
+    this.accepted.add(id);
+    return true;
+  }
+
+  /** A draft is not a receipt from the computer. Never consume incoming files on 'opened' or 'share/done'. */
+  sent(id: string) { return this.accepted.delete(id); }
+
+  private flush() {
+    if (!this.ready || this.delivered || !this.first || this.shareVisible) return;
+    this.delivered = this.ready;
+    this.ready({ t: 'open', open: this.first });
+  }
+}
