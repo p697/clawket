@@ -54,7 +54,7 @@ runCheck('voice', async () => {
   await hear(page, 'done', { text: 'please', send: true });
   await waitFor(() => page.run(() => window.scripted.source.asked.filter((command) => command.startsWith('send ')).length === 1), 'voice delivery');
   await page.tap('[data-back]');
-  await page.run(() => window.scripted.host.tell({ t: 'open', open: { do: 'new', start: 'voice', draft: 'Menu' } }));
+  await page.run(() => window.scripted.host.tell({ t: 'open', open: { do: 'new', key: 'desk/codex:week', start: 'voice', draft: 'Menu' } }));
   await waitFor(async () => (await last(page, 'voice/start'))?.key === 'new', 'widget');
   await hear(page, 'on', {}, 'new');
   await page.tap(record);

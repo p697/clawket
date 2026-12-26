@@ -1,14 +1,16 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useShared, useStore } from '../store/hooks';
+import { VoiceInput } from './voice';
 
 interface Props {
   id: string;
   placeholder: string;
   send(): void;
+  shortcut?: () => void;
 }
 
 /** One editor for an existing conversation and the first message, including tablets with a physical keyboard. */
-export function DraftInput({ id, placeholder, send }: Props) {
+export function DraftInput({ id, placeholder, send, shortcut }: Props) {
   const input = useRef<HTMLTextAreaElement>(null);
   const store = useStore();
   const draft = useShared((s) => s.drafts[id]);
@@ -37,6 +39,7 @@ export function DraftInput({ id, placeholder, send }: Props) {
     };
   }, [text, placeholder]);
   return (
+    <>
     <textarea ref={input} rows={1} dir="auto" aria-label={placeholder} placeholder={placeholder} value={text}
       onChange={(e) => store.draft(id, { ...store.now().drafts[id], text: e.target.value })}
       onKeyDown={(e) => {
@@ -46,5 +49,7 @@ export function DraftInput({ id, placeholder, send }: Props) {
         e.preventDefault();
         if (!e.repeat) send();
       }} />
+    <VoiceInput id={id} input={input} send={send} shortcut={shortcut} />
+    </>
   );
 }

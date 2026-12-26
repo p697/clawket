@@ -137,6 +137,7 @@ export function Create({ host, from, close, open }: {
         </div>
         {who && !explain && !who.locked && (
           <Begin key={JSON.stringify([who.token, project?.id])} who={who} all={all} enabled={allowed && (!inside || !!projectsOf)}
+            shortcut={!busy && allowed && (!inside || projectsOf) ? from.shortcut : undefined}
             list={projectsOf} project={project} select={select} choice={choice} change={change} busy={busy} wait={wait} open={open} />
         )}
       </section>

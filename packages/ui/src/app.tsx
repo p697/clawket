@@ -1,5 +1,6 @@
 import { splitKey, type UiHost } from '@clawket/inbox';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { VoiceHost } from './composer/voice';
 import { Conversation } from './conversation/conversation';
 import { Create } from './create/create';
 import { useCreate } from './create/use-create';
@@ -111,6 +112,7 @@ export function App({ host }: { host: UiHost }) {
   useEffect(() => (written ? afterPaint(() => setPictures(true)) : undefined), [written]);
 
   return (
+    <VoiceHost host={host}>
     <Pictures value={pictures}>
       <div className="app">
         <div className={isOver ? 'pane left behind' : 'pane left'}>
@@ -138,5 +140,6 @@ export function App({ host }: { host: UiHost }) {
         <Toast />
       </div>
     </Pictures>
+    </VoiceHost>
   );
 }

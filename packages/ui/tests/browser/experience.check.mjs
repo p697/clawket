@@ -54,6 +54,18 @@ runCheck('experience', async () => {
     const row = document.querySelector('.row[data-key$="claude-code:deploy"]');
     return row && !row.innerText.includes('想运行发布命令');
   }), 'no pending approval in the list');
+  await page.tap('[data-create]');
+  await page.tap('[data-recipient="desk/codex"]');
+  await waitFor(() => has('.projectChip'), 'project list');
+  await page.tap('.projectChip');
+  await page.tap('[data-project="desk/cafe"]');
+  await page.run(() => document.querySelector('.begin textarea').focus());
+  await page.write('菜单要再加一个选项');
+  await page.shoot('experience-create');
+  await page.tap('.begin .sendMessage');
+  await waitFor(() => page.run(() => document.querySelector('.turn .bubble')?.textContent === '菜单要再加一个选项'), 'new conversation');
+  await page.keys('Escape');
+  await page.settle();
   await page.tap('.sampleBar button');
   const requests = await page.run(() => window.heard.filter((m) => !['hello', 'painted', 'nav', 'bars', 'haptic'].includes(m.t)));
   assert.deepEqual(requests.map((m) => [m.t, m.page?.name]), [['page', 'connect']]);

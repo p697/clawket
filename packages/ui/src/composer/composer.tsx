@@ -5,6 +5,7 @@ import { say, t } from '../i18n/t';
 import { ConversationModel } from '../models/conversation-model';
 import { Icon } from '../parts/icons';
 import { Sheet } from '../parts/sheet';
+import { MOST } from '../store/attachments';
 import type { Shown } from '../store/conversations';
 import { useShared, useStore } from '../store/hooks';
 import type { Row } from '../store/merge';
@@ -53,7 +54,7 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
   const placeholder = t(steering ? 'conv.addHint' : item.state === 'ask' ? 'conv.replyHint' : 'conv.carryOnHint');
   const info = !row.me?.write ? say({ say: 'error.viewOnly' }) : hint(route, !ready);
   const hasText = !!text.trim() || !!pics.length;
-  const blocked = !allowed || !ready || !hasText || !!(pics.length && route.textOnly);
+  const blocked = !allowed || !ready || !hasText || pics.length > MOST || !!(pics.length && route.textOnly);
   const waiting = conv.queued.filter((one) => one.state === 'held').map((one) => one.nonce);
   const release = held.filter((nonce) => waiting.includes(nonce));
   const requires = !!(duplicate || quit || elsewhere);
@@ -112,6 +113,7 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
           )}
           {allowed && pics.length > 0 && <>
             <Chosen pics={pics} remove={(index) => store.draft(key, { text, pics: pics.filter((_, i) => i !== index) })} />
+            {pics.length > MOST && <p className="hint">{t('composer.six')}</p>}
             {route.textOnly && <p className="hint">{say(route.textOnly)}</p>}
           </>}
           <div className="composeLine">

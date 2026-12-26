@@ -150,11 +150,31 @@ export function scriptedSource(
         return {};
       });
     },
-    create({ agent, nonce, text }) {
+    projects() {
+      const seen = new Set<string>();
+      return [...items.values()].flatMap(({ place, at }) => {
+        if (place.kind !== 'project' || seen.has(place.id)) return [];
+        seen.add(place.id);
+        return [{ ...place, path: `/projects/${place.id}`, at }];
+      });
+    },
+    models({ agent }) {
+      const name = host.agents.find((seat) => seat.id === agent)?.name;
+      return {
+        now: { model: 'everyday' },
+        models: [
+          { id: 'everyday', name: typeof name === 'string' ? name : agent, about: { say: 'model.everyday' },
+            levels: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }], level: 'medium',
+            speeds: [{ id: 'fast', times: 2, more: true }] },
+          { id: 'quick', name: 'Quick', about: { say: 'model.quickest' }, levels: [], speeds: [] },
+        ],
+      };
+    },
+    create({ agent, nonce, text, place }) {
       return once(nonce, () => {
         const key = `${agent}:${nonce}`;
         const item: Item = {
-          key, agent, place: { kind: 'none' }, state: 'run', title: text, line: '', at: Date.now(), pinned: false, unread: false, mine: false,
+          key, agent, place: [...items.values()].find((row) => row.place.kind !== 'none' && row.place.id === place)?.place ?? { kind: 'none' }, state: 'run', title: text, line: '', at: Date.now(), pinned: false, unread: false, mine: false,
         };
         items.set(key, item);
         convs.set(key, { key, item, turns: [], asks: [], route: { how: 'send' }, queued: [], unsure: [], asOf: Date.now() });

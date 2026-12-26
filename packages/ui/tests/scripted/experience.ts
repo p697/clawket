@@ -26,12 +26,16 @@ async function tryPage(host: UiHost) {
     where: '/cafe', picks: ['once', 'deny'],
   }];
   delete scene.host.can.official;
+  scene.host.can.models = true;
+  for (const seat of scene.host.agents) seat.takes = { images: false, files: false };
   // Keep the old interface, OS, clipboard, browser and actual connections out of the examples.
   const leave = () => host.send({ t: 'page', page: { name: 'connect' } });
   const isolated: UiHost = {
     ...host, language, rtl: !standalone && host.rtl, online: true, last: undefined, open: undefined,
     prefs: {}, access: { full: true, canAdd: false, rules: [] }, links: [], sources: [],
-    can: { ...host.can, pages: phone ? ['connections'] : [] },
+    linkService: undefined,
+    can: { ...host.can, scan: false, camera: false, library: false, voice: false, paste: false, files: false,
+      classic: false, pages: phone ? ['connections'] : [] },
     send(message) {
       if (message.t === 'page' && phone && message.page.name === 'connections') leave();
       if (['painted', 'nav', 'haptic', 'bars'].includes(message.t)) host.send(message);

@@ -61,7 +61,7 @@ export function VoiceHost({ host, children }: { host: UiHost; children: ReactNod
       if (state !== 'done' || !event.text || target?.cancelled) return;
       const { updated, caret, same } = insert(store.now().drafts[key], event.text, target);
       store.draft(key, updated);
-      if (target && same) complete({ input: target.input, draft: updated, caret, send: !!(target.stop && event.send) });
+      if (target && same) complete({ input: target.input, draft: store.now().drafts[key], caret, send: !!(target.stop && event.send) });
     } else {
       if (target?.cancelled) return;
       show(event);
@@ -126,6 +126,7 @@ export function VoiceInput({ id, input, send, shortcut }: Props) {
   useEffect(() => {
     if (can && shortcut && input.current) {
       shortcut();
+      input.current.setSelectionRange(input.current.value.length, input.current.value.length);
       mic.start(id, input.current);
     }
   }, [shortcut, can]);
