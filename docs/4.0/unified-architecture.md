@@ -90,6 +90,7 @@ export interface Item {
   opens?: Text;                            // app that `official` opens; absent when there is none
   queued?: number; archived?: true; was?: string[]; parent?: string; // parent: key of the conversation that started this one
   may?: ItemAction[];                      // absent: the actions of its seat
+  removeKind?: 'hide' | 'delete';          // required to offer removal, in addition to may
 }
 export type FileGone = 'gone' | 'secret' | 'blocked' | 'large' | 'failed';
 export interface Img {
@@ -359,7 +360,7 @@ export interface Fate { state: 'unknown' | 'queued' | 'started' | 'done' | 'clos
 - `place` is a project or assistant id, as `Seat.place` says. `from` copies a conversation where `may` has `copy`.
 - `create`: a prompt refused after the conversation exists leaves it in place. The answer is its `key` with `waiting`, and the text is there as a `held` message with the reason. `key` is absent only when `to` is `unsure` and no conversation is known to exist; the new-conversation page then keeps the text and marks it. A source looks for no such conversation and makes no second one under that nonce.
 - An upload belongs to one device, lies in the engine's folder, and lives for 24 hours, and longer while a waiting message names it, restarts included. A message naming a missing or incomplete one is refused before dispatch with `error.uploadGone`; the page uploads again and repeats it under the same nonce. What `unqueue` returns the page reads with `bytes` and attaches again.
-- `remove` hides a row; where 3.x already deletes the conversation it calls the same delete. In the engine `reset` exists only for OpenClaw; a 3.x source offers it where the adapter and the row allow it. `update` acts at once and may interrupt a reply; its confirmation says so.
+- Offer `remove` only for a row that reports `removeKind` and permits the action. The engine reports `hide` for removing it from the list. A 3.x source that calls the same delete as its adapter reports `delete`. Say which will happen before confirming. In the engine `reset` exists only for OpenClaw; a 3.x source offers it where the adapter and the row allow it. `update` acts at once and may interrupt a reply; its confirmation says so.
 - `presence` comes from the desktop every 20 s. After 40 s without one the user counts as away from the computer.
 - `manage` returns a single-use 3.x pairing payload, so a phone paired only through the link can open the native management pages. If no 3.x Bridge of that Agent runs, `packages/engine/src/manage.ts` starts one: the desktop app's 3.x host when the engine is `by: 'desktop'`, otherwise the background start of `clawket pair`. The pairing keeps it running until the device is removed. The phone stores it as a hidden connection: no row, no watcher, no free-unit cost, no sending, connected only while a management page is open, first use explained in one line. Removing the phone on the computer ends it too.
 
@@ -444,10 +445,11 @@ export interface Kept {
   v: 1; at: number; lists: Record<string, { host: Host; me: Me; items: Item[]; asOf: number }>;
   conv?: KeptConv; drafts: Record<string, Draft> /* by key; `new` for the new-conversation page */; outbox: Echo[]; ui: { filter?: string; key?: string; seen?: string[] };
 }
-export interface Draft { text: string; pics?: Pic[] }
+export interface SharedContent { id: string; text: string; pics: string[] }
+export interface Draft { text: string; pics?: Pic[]; shares?: SharedContent[] }
 export interface KeptConv { key: string; conv: Conv; at: number; cut?: true; seen?: number }
 export interface Echo {
-  nonce: string; key?: string; create?: Params<'create'>; text: string; pics: Pic[]; at: number;
+  nonce: string; key?: string; create?: Params<'create'>; text: string; pics: Pic[]; shares?: SharedContent[]; at: number;
   state: 'sending' | 'sent' /* accepted, not in a Conv yet */ | 'unsure' | 'failed'; to?: Delivered; why?: Text;
 }
 export type AgentSection = 'identity' | 'models' | 'skills' | 'cron' | 'files' | 'usage' | 'connection' | 'openclaw' | 'tools' | 'plugins' | 'channels-devices' | 'logs';
@@ -468,7 +470,7 @@ export type ToHost =
   | { t: 'link/save'; link: LinkRef } | { t: 'link/drop'; id: string } | { t: 'link/state'; id: string; up: boolean; agents: AgentId[] /* ready */ }
   | { t: 'keep/list'; source: string; list?: Kept['lists'][string] } | { t: 'keep/conv'; key: string; conv?: KeptConv }
   | { t: 'keep/draft'; key: string; draft?: Draft } | { t: 'keep/outbox'; outbox: Echo[] } | { t: 'keep/ui'; ui: Kept['ui'] }
-  | { t: 'keep/pref'; name: string; value?: string } | { t: 'badge'; n: number } | { t: 'notices/clear'; keys: string[] } | { t: 'opened' } | { t: 'share/done'; id: string }
+  | { t: 'keep/pref'; name: string; value?: string } | { t: 'badge'; n: number } | { t: 'notices/clear'; keys: string[] } | { t: 'opened' } | { t: 'share/done'; id: string } | { t: 'share/sent'; id: string }
   | { t: 'start'; source: string; on: boolean } | { t: 'front'; source: string; on: boolean } | { t: 'view'; source: string; key?: string; opened?: true }
   | { t: 'voice/start'; key: string; at: number } | { t: 'voice/stop'; send: boolean } | { t: 'voice/cancel' }
   | { t: 'track'; event: string; props?: Record<string, string | number | boolean> } | { t: 'log'; code: string };
@@ -477,7 +479,7 @@ export type AskHost =
   | { t: 'kept'; key: string } | { t: 'wallpaper'; id: string } | { t: 'paste' } | { t: 'pic'; id: string; at: number; n: number }
   | { t: 'copy'; text: string; html?: string } | { t: 'pick'; from: 'camera' | 'library' | 'files'; max: number } | { t: 'folder' } | { t: 'scan' }
   | { t: 'share'; text?: string; url?: string } | { t: 'poster'; key: string; turns: Turn[]; usage?: true }
-  | { t: 'file'; id: string; name: string; mime: string; data: string; more: boolean; then: 'preview' | 'share' | 'save' }
+  | { t: 'file'; id: string; at?: number /* byte offset, required for parts */; name: string; mime: string; data: string; more: boolean; then: 'preview' | 'share' | 'save' }
   | { t: 'pro'; feature: string; key?: string } | { t: 'free'; source: string; agent: string }
   | { t: 'push'; on: boolean } | { t: 'push/reg'; link: string }
   | { t: 'favorite'; key: string; turn: string; reply: string; text: string; on: boolean } | { t: 'favorites'; key: string }
@@ -526,7 +528,7 @@ export function parseUp(message: string, run: string): Up | { unsupported: strin
 | Network | `NSAllowsArbitraryLoads` stays false. The iOS local-network text names the user's computers and the OpenClaw Gateway, localized. Where WebKit refuses `ws://` to a local address the link uses the room. On Android `ws://` to a local address works from the bundle; before the target SDK becomes 37 the app must declare and ask for `ACCESS_LOCAL_NETWORK` |
 | Back | The page keeps its stack in memory and reports `nav`. iOS: the page handles the leading-edge swipe. Android: `BackHandler` sends `back` while `depth > 0` or `modal`, otherwise Android leaves. Selected text counts as `modal`; `back` clears it first |
 | Recovery | A dead web process means a new mount with the open conversation, drafts and outbox in `boot`; without it the last picture stays on screen and looks alive. Android freezes the whole app after about a minute in the background and delivers everything at once on return, so on return the page asks its sources again and no elapsed time counts as a lost connection. No `hello` within 8 s, or three deaths in 60 s: one more mount, then the old interface for this run with one line of explanation |
-| Opening | Notification, widget, link and share become one `Open`, kept until `opened`. A share is acknowledged only after `share/done` |
+| Opening | Notification, widget, link and share become one `Open`, kept until `opened`. A share is received at `share/done`. Only `share/sent`, after the matching text and files are actually delivered, consumes the phone’s saved copy |
 | Old interface | `clawket.interface.v1` is `new` or `classic`. `App.tsx` becomes `AppServices` with one child, `NewApp` or `ClassicApp`; connections stay open across a switch and both use the same stores. `ClassicApp` opens no link. Push stays registered there: a tap opens the matching 3.x conversation, or one line saying that this computer needs the new interface |
 | Voice | Capture and recovery live in `src/chat/voice-session.ts`, used by both interfaces. `level` at most every 80 ms. A page restart does not end a recording |
 | Languages, analytics | `lang` and `dir` come from `boot`; CSS uses logical properties only, checked. `nav` maps to the existing screen names with `interface: 'new' \| 'classic'`. `track` accepts an allow list; no text, key or title |

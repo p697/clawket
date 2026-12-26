@@ -25,7 +25,10 @@ export function useLayer(close: () => void, { view, on = true }: { view?: Layer[
   useLayoutEffect(() => {
     if (!on) return;
     const layer: Layer = { view, close: () => latest.current() };
-    change([...layers, layer]);
+    // A page may gain a Back action under an existing sheet when a tablet narrows.
+    const modal = view && layers.findIndex((item) => !item.view);
+    change(typeof modal === 'number' && modal >= 0
+      ? [...layers.slice(0, modal), layer, ...layers.slice(modal)] : [...layers, layer]);
     return () => change(layers.filter((one) => one !== layer));
   }, [on, view]);
 }

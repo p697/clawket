@@ -1,6 +1,7 @@
 import { blocks, type Blocks, completeLive, destinationOf, parse } from '@clawket/inbox/markdown';
 import { Fragment, memo, type ReactNode, useMemo, useRef } from 'react';
 import { useChatHost, useCopy } from '../conversation/context';
+import { LocalLink } from '../files/files';
 import { t } from '../i18n/t';
 import { Icon } from '../parts/icons';
 
@@ -10,7 +11,8 @@ type Node = ReturnType<typeof parse>['children'][number];
 export function Address({ url, children }: { url: string; children: ReactNode }) {
   const host = useChatHost();
   const to = destinationOf(url);
-  if (!to || to.kind === 'file') return <>{children}</>;
+  if (!to) return <>{children}</>;
+  if (to.kind === 'file') return <LocalLink path={to.path}>{children}</LocalLink>;
   return (
     <button type="button" className="address" role="link" title={to.url} onClick={() => host.send({ t: 'open', url: to.url })}>
       {children}
@@ -88,7 +90,11 @@ function element(node: Node): ReactNode {
     case 'inlineCode': return <code dir="ltr">{node.value}</code>;
     case 'code': return <Code text={node.value} lang={node.lang} />;
     case 'link': return <Address url={node.url}>{children()}</Address>;
-    case 'image': return node.alt || t('files.file');
+    case 'image': {
+      const to = destinationOf(node.url);
+      const alt = node.alt || t('files.file');
+      return to?.kind === 'file' ? <LocalLink path={to.path} picture>{alt}</LocalLink> : alt;
+    }
     case 'heading': {
       const Tag = (['h2', 'h3', 'h4', 'h5', 'h6'] as const)[node.depth - 1] ?? 'h6';
       return <Tag dir="auto">{children()}</Tag>;

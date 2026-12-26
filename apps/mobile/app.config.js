@@ -28,7 +28,26 @@ function resolveAndroidVersionCode(version) {
 }
 
 module.exports = ({ config }) => {
-  const expoConfig = config ?? baseConfig.expo ?? {};
+  let expoConfig = config ?? baseConfig.expo ?? {};
+  if (process.env.CLAWKET_IOS_QA === '1') {
+    if (process.env.CLAWKET_OFFICIAL_BUILD !== '0') throw new Error('iOS QA requires an explicit non-official build.');
+    // Keep the app, its share extension, its group and its deep links separate from an installed store copy.
+    expoConfig = structuredClone(expoConfig);
+    const id = 'com.p697.clawket.qa';
+    expoConfig.scheme = 'clawket-qa';
+    expoConfig.ios = {
+      ...expoConfig.ios,
+      bundleIdentifier: id,
+      associatedDomains: [],
+      infoPlist: { ...expoConfig.ios?.infoPlist, CFBundleDisplayName: 'Clawket QA' },
+    };
+    const extensions = expoConfig.extra?.eas?.build?.experimental?.ios?.appExtensions ?? [];
+    for (const extension of extensions) {
+      if (extension.targetName !== 'expo-sharing-extension') continue;
+      extension.bundleIdentifier = id + '.expo-sharing-extension';
+      extension.entitlements['com.apple.security.application-groups'] = ['group.' + id];
+    }
+  }
   const version = String(packageJson.version || '0.0.0');
   const appleTeamId = process.env.EXPO_APPLE_TEAM_ID?.trim();
   const easOwner = process.env.EXPO_EAS_OWNER?.trim();

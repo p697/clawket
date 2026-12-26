@@ -213,16 +213,6 @@
   font-size: var(--sub);
 }
 .prLink small { color: var(--inkSecondary); }
-.fileName {
-  background: var(--fill);
-  color: var(--inkSecondary);
-  padding: 8px;
-  margin-block: 3px;
-  display: inline-block;
-  border-radius: var(--r-s);
-  font-size: var(--sub);
-  overflow-wrap: anywhere;
-}
 .latest {
   position: relative;
   display: flex;
@@ -252,13 +242,33 @@
   overflow-wrap: anywhere;
 }
 .finder > * { flex: none; }
+.findInput {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: sticky;
+  top: 0;
+  padding-bottom: 8px;
+  background: var(--canvasGrouped);
+}
+.findStep {
+  display: flex;
+  align-items: center;
+  font-size: var(--meta);
+  white-space: nowrap;
+}
+.findStep .ib:first-of-type svg { transform: rotate(180deg); }
+::highlight(found-in-turn) { color: var(--ink); background-color: var(--picked); }
+.finder mark { color: var(--ink); background: var(--picked); font-weight: 650; }
+.finder [aria-current=true] { background: var(--fill); border-radius: var(--r-m); }
+.finder [data-result] { scroll-margin-top: 66px; }
 .finder input {
+  min-width: 0;
   width: 100%;
   background: var(--fill);
   border-radius: var(--r-m);
   padding: 10px 12px;
   font-size: var(--input);
-  margin-bottom: 12px;
 }
 .finder > button {
   min-height: var(--hit);
@@ -318,3 +328,36 @@
 .pending .answerButtons { justify-content: flex-end; }
 .pending .pill { font-weight: 500; font-size: var(--meta); }
 .pending[data-state=sending] { opacity: .68; }
+
+.right:has(> .outlinePanel) { display: flex; }
+.right:has(> .outlinePanel) > .conv { flex: 1; min-width: 0; }
+.outlinePanel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: min(32%, 264px);
+  background: var(--fill);
+  padding-block: var(--sat) var(--sab);
+}
+.outlinePanel header {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 10px;
+  padding-inline-start: 16px;
+}
+.outlinePanel h2 { flex: 1; font-size: var(--body); overflow-wrap: anywhere; }
+.outlinePanel .chapters { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 12px; }
+.chapters { flex: none; min-height: 0; overflow-wrap: anywhere; }
+.chapters [data-chapter] {
+  width: 100%;
+  text-align: start;
+  display: block;
+  padding: 10px;
+  border-radius: 10px;
+  font-size: var(--sub);
+}
+.chapters small { display: block; font-size: var(--meta); color: var(--inkSecondary); margin-block-end: 4px; }
+.chapters span { display: block; }
+.chapters [aria-current=true], .chapters [data-chapter]:active { background: var(--fillOn); }
+@media (hover: hover) { .chapters [data-chapter]:hover { background: var(--fill); } }

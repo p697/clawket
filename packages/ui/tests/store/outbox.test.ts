@@ -359,6 +359,59 @@ describe('a source that is removed', () => {
   });
 });
 
+describe('incoming shares', () => {
+  const shared = { text: 'Menu', shares: [{ id: 'menu', text: 'Menu', pics: [] }] };
+
+  it('acknowledges only the nonce which delivered the shared content, once, even after queueing', async () => {
+    const source = desk();
+    const { store, host } = await open(source);
+    let sent = '';
+    answers(source, 'send', ({ nonce }) => {
+      sent = nonce;
+      return { to: 'waiting' };
+    });
+    store.draft(KEY, shared);
+    store.draft(KEY, { text: 'Review Menu' });
+    await store.send(KEY, { text: 'Review Menu' });
+    expect(host.of('share/sent')).toEqual([]);
+    source.tell({ t: 'conv', conv: convOf(item('codex:a'), [], { queued: [
+      { nonce: sent, text: 'Review Menu', state: 'waiting', at: NOON },
+    ] }) });
+    expect(host.of('share/sent')).toEqual([]);
+    for (const nonce of ['wrong', sent, sent]) source.tell({ t: 'sent', key: 'codex:a', nonce, to: 'sent' });
+    expect(host.of('share/sent')).toEqual([{ t: 'share/sent', id: 'menu' }]);
+  });
+
+  it('keeps an original on refusal and never clears a share removed from the draft', async () => {
+    const source = desk();
+    const { store, host } = await open(source);
+    store.draft(KEY, shared);
+    answers(source, 'send', async () => { throw new Refused({ say: 'error.queueFull' }); });
+    await store.send(KEY, shared);
+    expect(store.now().drafts[KEY]?.shares).toEqual(shared.shares);
+    expect(host.of('share/sent')).toEqual([]);
+    store.draft(KEY, { text: 'Something else' });
+    answers(source, 'send', () => ({ to: 'sent' }));
+    await store.send(KEY, { text: 'Something else' });
+    expect(host.of('share/sent')).toEqual([]);
+  });
+
+  it('waits for actual delivery, including first messages and a late acknowledgement after restart', async () => {
+    const source = desk();
+    const { store, host } = await open(source);
+    store.draft('new', shared);
+    answers(source, 'create', () => ({ key: 'codex:a', to: 'unsure' }));
+    await store.create({ agent: 'desk/codex', text: 'Menu' });
+    expect(host.of('share/sent')).toEqual([]);
+    const next = desk();
+    const kept = keptBy(host);
+    const nonce = kept.outbox![0]!.nonce;
+    answers(next, 'fate', () => ({ [nonce]: { state: 'done', key: 'codex:a', to: 'sent' } }));
+    const reopened = await open(next, shell({ last: kept }));
+    expect(reopened.host.of('share/sent')).toEqual([{ t: 'share/sent', id: 'menu' }]);
+  });
+});
+
 describe('files', () => {
   const pic = (id: string, size: number): Pic => ({ id, name: `${id}.png`, mime: 'image/png', size });
   const sentBy = async (kind: 'link' | 'connection', pics: Pic[]) => {

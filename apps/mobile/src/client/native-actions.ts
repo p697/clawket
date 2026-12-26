@@ -1,10 +1,11 @@
 import { splitKey, type Access, type FromHost, type HostCan, type Up } from '@clawket/inbox';
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useAppServices } from '../app/services-context';
 import { sourceIdOf } from '../inbox-source/ids';
 import type { ProFeature } from '../utils/pro';
+import { MediaActions } from './media-actions';
 
-const can: Partial<HostCan> = {};
+const can: Partial<HostCan> = { camera: true, library: true, files: true, paste: true, save: true };
 
 type Pending = { ask: string } & (
   | { t: 'pro'; shown: boolean }
@@ -33,7 +34,11 @@ export function useNativeActions(send: (message: FromHost) => void, access: Acce
     connections, isPro, paywallVisible, presentPaywall, entitlement, resolveConnectionFreeSlot, switchToFreeConnection,
   } = useAppServices();
   const current = useRef<Pending | undefined>(undefined);
-  const reset = useCallback(() => { current.current = undefined; }, []);
+  const [media] = useState(() => new MediaActions());
+  const reset = useCallback(() => {
+    current.current = undefined;
+    media.reset();
+  }, [media]);
   useLayoutEffect(() => reset, [reset]);
 
   useLayoutEffect(() => {
@@ -49,8 +54,9 @@ export function useNativeActions(send: (message: FromHost) => void, access: Acce
   }, [send, access, paywallVisible, isPro, entitlement.freeConnectionId]);
 
   const receive = useCallback((m: Up): boolean => {
+    if (media.receive(m, send)) return true;
     if (m.t === 'drop' && current.current?.ask === m.ask) {
-      reset();
+      current.current = undefined;
       return true;
     }
     if ((m.t !== 'pro' && m.t !== 'free') || !m.ask) return false;
@@ -75,12 +81,12 @@ export function useNativeActions(send: (message: FromHost) => void, access: Acce
       current.current = p;
       void switchToFreeConnection(target.id).then((ok) => {
         if (ok || current.current !== p) return;
-        reset();
+        current.current = undefined;
         send({ t: 'answer', ask, ok: false, code: 'denied' });
       });
     }
     return true;
-  }, [send, reset, access, connections.connections, isPro, paywallVisible, presentPaywall, resolveConnectionFreeSlot, switchToFreeConnection]);
+  }, [send, media, access, connections.connections, isPro, paywallVisible, presentPaywall, resolveConnectionFreeSlot, switchToFreeConnection]);
 
   return { can, receive, reset };
 }

@@ -12,7 +12,7 @@ export interface Scene {
   convs: Record<string, Conv>;
   /** Older turns, by key, that a cursor leads to. */
   older: Record<string, Turn[]>;
-  answer: string;
+  answer: string | ((item: Item, text: string) => string);
   /** Rows from before the window of the list, which `list` pages. */
   before?: Item[];
 }

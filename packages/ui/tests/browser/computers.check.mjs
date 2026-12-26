@@ -116,6 +116,7 @@ async function plans() {
   same(await page.run(() => document.querySelectorAll('.locked').length), 7, 'the others are there');
   same((await page.inspect()).problems, []);
   await page.tap(row('codex:route'));
+  await page.tap('.freeChoice .pill');
   same([await heard(page, 'pro'), await has(page, '.right')], [[{ t: 'pro', feature: 'conversation', key: 'desk/codex:route' }], false]);
   await page.set({ access: { full: true }, buys: true });
   await page.tap(row('codex:route'));

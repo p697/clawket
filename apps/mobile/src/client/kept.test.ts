@@ -96,3 +96,43 @@ it('ignores corrupt files and keeps outbox separate from the list index', () => 
   files.set('outbox', '{"t":"keep/outbox","outbox":[{"state":"oops"}]}');
   expect(new PageStore(disk).boot().last.outbox).toEqual([]);
 });
+
+it('preserves the full set of attachment handles across cache clearing, restart and removal of one connection', () => {
+  const { disk } = memory();
+  const changed = jest.fn();
+  const id = 'a'.repeat(32);
+  const pic = { id, size: 4, name: 'one.jpg', mime: 'image/jpeg' };
+  const first = new PageStore(disk, changed);
+  first.draft('one/hermes:main', { text: 'own', pics: [pic] }, true);
+  keepEchoes(first, [{ ...echo('two'), pics: [{ ...pic, id: 'b'.repeat(32) }] }]);
+  first.clear();
+  const restored = new PageStore(disk, changed);
+  expect(changed).toHaveBeenLastCalledWith({
+    drafts: { 'one/hermes:main': { text: '', pics: [pic] } },
+    outbox: [expect.objectContaining({ pics: [{ ...pic, id: 'b'.repeat(32) }] })],
+  });
+  restored.clear('one');
+  expect(changed).toHaveBeenLastCalledWith({ drafts: {}, outbox: [expect.objectContaining({ key: 'two/hermes:main' })] });
+});
+
+it('never sweeps picture files using unreadable or uncommitted references', () => {
+  const { files, disk } = memory();
+  const changed = jest.fn();
+  files.set('drafts', '{');
+  new PageStore(disk, changed);
+  expect(changed).toHaveBeenLastCalledWith(null);
+  files.clear();
+  const store = new PageStore({ ...disk, write: () => { throw new Error('full'); } }, changed);
+  store.draft('new', { text: 'mine' }, false);
+  expect(changed).toHaveBeenLastCalledWith(null);
+});
+
+it('retains pending share references through a restart without duplicating the private composer text', () => {
+  const { disk, store } = memory();
+  const shares = [{ id: 'example', text: 'shared', pics: [] }];
+  store.draft('one/hermes:main', { text: 'private shared', shares }, true);
+  keepEchoes(store, [{ ...echo('two'), shares }]);
+  const { last } = new PageStore(disk).boot();
+  expect(last.drafts['one/hermes:main']).toEqual({ text: '', shares });
+  expect(last.outbox[0].shares).toEqual(shares);
+});

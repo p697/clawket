@@ -9,6 +9,7 @@ import type { Spot } from '../parts/menu';
 import { useCounts, useItems, useSeats, useShared, useSources, useStore } from '../store/hooks';
 import type { Row } from '../store/merge';
 import { awayOf, heardOf, isLive, isOld, waitedAt, whyNone } from './away';
+import { Archive } from './archive';
 import { DevicesButton } from './devices-button';
 import { Empty } from './empty';
 import { Filters } from './filters';
@@ -22,7 +23,7 @@ import { projectsOf } from './projects';
 import { QuotaLine } from './quota-line';
 import { QuotaSheet } from './quota-sheet';
 import { accountsOf } from './quotas';
-import { RenameSheet, RowMenu } from './row-menu';
+import { RenameSheet, RowMenu, useConfirmation } from './row-menu';
 import { SearchBar, SearchEnd, SearchStart } from './search';
 import { Title, useGlad, useOnline } from './title';
 import { useLate } from './use-late';
@@ -73,6 +74,7 @@ export function Home({ host, current, open, create, devices }: {
   const tab = picked ?? first;
   const words = useDeferredValue((typed ?? '').trim());
   const found = useFind(words);
+  const change = useConfirmation(found.again);
   const now = Date.now();
 
   // What is there, and what is only remembered.
@@ -231,9 +233,11 @@ export function Home({ host, current, open, create, devices }: {
         {tab === 'all' && !words && !startsSearch && older.has && (
           <button className="offline" disabled={older.isBusy} onClick={() => older.load('again')}>{t('parts.more')}</button>
         )}
+        {tab === 'all' && typed === undefined && <Archive open={enter} />}
       </List>
+      {change.sheet}
       {menu && (
-        <RowMenu row={fresh(menu.row)} at={menu.at} close={() => setMenu(undefined)} rename={() => setNaming(menu.row)} done={found.again} />
+        <RowMenu confirm={(action) => change.confirm(menu.row, action)} row={fresh(menu.row)} at={menu.at} close={() => setMenu(undefined)} rename={() => setNaming(menu.row)} done={found.again} />
       )}
       {naming && <RenameSheet row={fresh(naming)} close={() => setNaming(undefined)} done={found.again} />}
       {showsQuotas && <QuotaSheet accounts={accounts} close={() => setShowsQuotas(false)} />}

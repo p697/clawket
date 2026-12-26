@@ -9,6 +9,7 @@ import { getConnectionRuntime } from '../connection';
 import { accessOf, PhoneSources } from '../inbox-source';
 import { analyticsEvents } from '../services/analytics/events';
 import { useManualSessions } from '../services/manual-sessions';
+import { picture } from './media';
 import { SourceSession } from './source-session';
 
 /** One broker across page reloads. The 3.x coordinator remains the sole owner of the actual sockets. */
@@ -33,12 +34,14 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
   const dispatch = useRef({ send, translate });
   useLayoutEffect(() => { dispatch.current = { send, translate }; }, [send, translate]);
   useLayoutEffect(() => {
-    const page = new SourceSession((m) => dispatch.current.send(m));
+    const page = new SourceSession((m) => dispatch.current.send(m), picture);
     const phone = new PhoneSources(getConnectionRuntime(), {
       judge,
       report: analyticsEvents,
       send: {
-        prepare: async (images) => (await preparePendingImagesForSend([...images])).images,
+        // Attachments from the page are already prepared by the native picker, with no file URI.
+        prepare: async (images) => images.every((image) => !image.uri && image.base64)
+          ? [...images] : (await preparePendingImagesForSend([...images])).images,
         wordless(images) {
           const key = resolveAttachmentOnlyFallbackKey(images);
           return key ? dispatch.current.translate(key, { ns: 'chat' }) : '';

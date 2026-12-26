@@ -1,19 +1,10 @@
 import { literalMatches, matchExcerpt, MAX_CHAT_MATCHES, stepChatMatch, type MatchExcerpt } from '../../chat/text-matches';
 import { isIncomingParticipant, messageSenderLabel } from '../../chat/messageAttribution';
 import { quoteSearchTerms, visibleQuote } from '../../chat/messageQuote';
-import { nextFence } from '@clawket/inbox';
+import { OUTLINE_MIN_MESSAGES, outlineEntries, outlinePreview as preview, readingReply, type OutlineEntry } from '@clawket/inbox';
 import type { ThreadTimelineItem } from './model';
 
-export type OutlineEntry = Readonly<{
-  key: string;
-  messageKey: string;
-  title: string;
-  author: string;
-  section?: string;
-  source: string;
-  text: string;
-  offset: number;
-}>;
+export { readingReply, replyHeadings, type OutlineEntry } from '@clawket/inbox';
 
 function indexable(row: ThreadTimelineItem): row is Extract<ThreadTimelineItem, { type: 'message' }> {
   return row.type === 'message' && !row.message.approval && !row.message.delivery
@@ -21,43 +12,12 @@ function indexable(row: ThreadTimelineItem): row is Extract<ThreadTimelineItem, 
     && /\S/.test(row.message.text);
 }
 
-// A multi-paragraph answer gets the full measure on a plain monochrome canvas.
-// Bound the heading probe so a streaming transcript never scans its entire history.
-export function readingReply(text: string): boolean {
-  return text.length >= 360 || (text.length >= 80 && /^ {0,3}#{1,6}[\t ]+\S/m.test(text));
-}
-
 export function hasChatOutline(rows: readonly ThreadTimelineItem[]): boolean {
   let messages = 0;
   for (const row of rows) {
-    if (indexable(row) && (++messages >= 8 || (row.message.role === 'assistant' && readingReply(row.message.text)))) return true;
+    if (indexable(row) && (++messages >= OUTLINE_MIN_MESSAGES || (row.message.role === 'assistant' && readingReply(row.message.text)))) return true;
   }
   return false;
-}
-
-type Heading = { offset: number; title: string };
-
-// ATX headings only. Never rewrite or split the native Markdown in the timeline.
-// Skip fenced blocks, indented code and block quotes. Backtick and tilde closers
-// need the same character and at least as many marks as the opening fence.
-export function replyHeadings(text: string): Heading[] {
-  const headings: Heading[] = [];
-  let fence = '';
-  const candidates = /^ {0,3}(`{3,}|~{3,}|#{1,6}(?=[\t ]))(.*)$/gm;
-  for (let match = candidates.exec(text); match; match = candidates.exec(text)) {
-    const [, mark, rest] = match;
-    if (mark[0] !== '#') {
-      fence = nextFence(fence, mark, rest);
-    } else if (!fence) {
-      const title = rest.replace(/[\t ]+#+[\t ]*$/, '').trim();
-      if (title) headings.push({ offset: match.index, title });
-    }
-  }
-  return headings;
-}
-
-function preview(text: string): string {
-  return text.slice(0, 200).trim().replace(/^#{1,6}\s+/, '').replace(/\s+/g, ' ');
 }
 
 // Built on demand from visible timeline rows, never from the unfiltered history.
@@ -70,24 +30,7 @@ export function chatOutline(rows: readonly ThreadTimelineItem[], agent: string, 
     const { text, attribution } = message;
     const author = message.role === 'assistant' ? agent
       : isIncomingParticipant(message) && attribution ? messageSenderLabel(attribution) : self;
-    const headings = message.role === 'assistant' ? replyHeadings(text) : [];
-    const intro = message.role === 'user' ? visibleQuote(text)?.plain ?? text : text.slice(0, headings[0]?.offset);
-    const startsWithHeading = headings.length > 0 && !intro.trim();
-    if (!startsWithHeading) {
-      entries.push({
-        key, messageKey: key, title: preview(intro) || preview(intro.trimStart()), author, source: intro,
-        text, offset: 0,
-      });
-    }
-    headings.forEach(({ offset, title }, i) => {
-      const section = text.slice(offset, headings[i + 1]?.offset);
-      // A leading heading is also the opening. Keep one destination with the author's byline.
-      const opening = startsWithHeading && i === 0;
-      entries.push({
-        key: opening ? key : JSON.stringify([key, offset]), messageKey: key, title: preview(title), author, section,
-        text, offset, source: section.replace(/^ {0,3}#{1,6}[\t ]+/, ''),
-      });
-    });
+    for (const entry of outlineEntries(key, text, author, message.role === 'assistant')) entries.push(entry);
   }
   return entries;
 }
