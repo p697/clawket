@@ -20,7 +20,8 @@ function words(locale) {
   const read = name => JSON.parse(fs.readFileSync(path.join(__dirname, '../../../packages', name, 'src/locales', locale + '.json')));
   const inbox = read('inbox');
   const ui = read('ui');
-  const entries = { 'notify.other': inbox['notify.other'], 'notify.notSent': inbox['notify.notSent'], 'composer.send': ui['composer.send'] };
+  const entries = { 'notify.other': inbox['notify.other'], 'notify.notSent': inbox['notify.notSent'],
+    'notify.alreadyHandled': inbox['notify.alreadyHandled'], 'conv.unsureWhy': ui['conv.unsureWhy'], 'composer.send': ui['composer.send'] };
   return Object.entries(entries).map(([name, value]) => {
     if (!value) throw Error('Missing phone notification phrase in ' + locale);
     return JSON.stringify(name) + ' = ' + JSON.stringify(value) + ';';

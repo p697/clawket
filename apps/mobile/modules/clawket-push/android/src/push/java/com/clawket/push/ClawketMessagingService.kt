@@ -26,10 +26,11 @@ class ClawketMessagingService : ExpoFirebaseMessagingService() {
     val source = runCatching { PushKeys.get(this, kid) }.getOrNull() ?: return
     val row = runCatching { source.read("down", sealed.bytes()) }.getOrNull()
     if (fields["tidy"] == "1") {
-      val keep = row?.optJSONArray("ks") ?: return
+      val keep = row?.optJSONArray("keep") ?: return
       val at = row.optLong("at")
-      Notices.remove(this) { room, key, time ->
-        room == source.room && time <= at && (0 until keep.length()).none { keep.optString(it) == key }
+      Notices.remove(this) { room, keys, time ->
+        room == source.room && time > 0L && time <= at && keys.isNotEmpty() &&
+          (0 until keep.length()).none { keep.optString(it) in keys }
       }
       return
     }
@@ -39,13 +40,13 @@ class ClawketMessagingService : ExpoFirebaseMessagingService() {
 
 internal object Notices {
   private const val PREFIX = "clawket.notice."
-  fun remove(context: Context, match: (String, String, Long) -> Boolean) {
+  fun remove(context: Context, match: (String, List<String>, Long) -> Boolean) {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     manager.activeNotifications.forEach { row ->
       if (row.tag?.startsWith(PREFIX) != true) return@forEach
       val meta = row.notification.extras
       val room = meta.getString("ckRoom") ?: return@forEach
-      if (match(room, meta.getString("ckKey").orEmpty(), meta.getLong("ckAt"))) manager.cancel(row.tag, row.id)
+      if (match(room, meta.getStringArray("ckKeys")?.toList().orEmpty(), meta.getLong("ckAt"))) manager.cancel(row.tag, row.id)
     }
   }
 
@@ -63,6 +64,9 @@ internal object Notices {
         if (loud) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT))
     }
     val key = row.optString("k")
+    val keys = row.optJSONArray("ks")?.let { array ->
+      Array(array.length()) { index -> array.optString(index) }
+    } ?: arrayOf(key)
     val tag = PREFIX + source.room + "." + (fields["same"] ?: source.kid)
     val open = Intent(context, NoticeOpenActivity::class.java).putExtra("kid", source.kid)
       .putExtra("key", key).putExtra("draft", draft)
@@ -74,7 +78,7 @@ internal object Notices {
       .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
       .setContentIntent(PendingIntent.getActivity(context, requestCode(), open, PendingIntent.FLAG_IMMUTABLE))
       .setSilent(fields["sound"] != "1")
-      .setExtras(Bundle().apply { putString("ckRoom", source.room); putString("ckKey", key); putLong("ckAt", row.optLong("at")) })
+      .setExtras(Bundle().apply { putString("ckRoom", source.room); putStringArray("ckKeys", keys); putLong("ckAt", row.optLong("at")) })
     fields["thread"]?.let { builder.setGroup(PREFIX + it) }
     fields["badge"]?.toIntOrNull()?.let { builder.setNumber(it.coerceAtLeast(0)) }
     fun add(id: String, title: String, reply: Boolean) {

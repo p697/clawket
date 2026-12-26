@@ -48,8 +48,8 @@ class ActionReceiver : BroadcastReceiver() {
   }
 }
 
-private fun undelivered(context: Context, source: PushKey, value: JSONObject) {
-  val row = JSONObject().put("b", context.getString(R.string.clawket_not_sent)).put("k", value.getString("k"))
+private fun undelivered(context: Context, source: PushKey, value: JSONObject, reason: Int = R.string.clawket_not_sent) {
+  val row = JSONObject().put("b", context.getString(reason)).put("k", value.getString("k"))
   Notices.show(context, source, row, mapOf("same" to value.getString("id")), value.optString("text").ifBlank { null })
 }
 
@@ -59,6 +59,7 @@ class ReplyWorker(context: Context, params: WorkerParameters) : Worker(context, 
     val box = inputData.getString("box")?.bytes() ?: return Result.failure()
     val source = PushKeys.get(applicationContext, kid) ?: return Result.failure()
     val draft = source.read("up", box)
+    var reason = R.string.clawket_unsure
     val request = URL(source.relay + "/v1/act/" + source.room).openConnection() as HttpsURLConnection
     try {
       request.requestMethod = "POST"
@@ -80,12 +81,20 @@ class ReplyWorker(context: Context, params: WorkerParameters) : Worker(context, 
           bytes.copyOf(total)
         }
         val result = source.read("back", bytes)
-        if (result.optString("id") == draft.getString("id") && result.optBoolean("ok")) return Result.success()
+        if (result.optString("id") == draft.getString("id")) {
+          if (result.optBoolean("ok")) return Result.success()
+          reason = when (result.optString("how")) {
+            "gone" -> R.string.clawket_handled
+            "no" -> R.string.clawket_not_sent
+            else -> R.string.clawket_unsure
+          }
+        }
       } else if (request.responseCode == 504 && runAttemptCount == 0) return Result.retry()
+      else if (request.responseCode in listOf(429, 503)) reason = R.string.clawket_not_sent
     } catch (_: Exception) {
       if (runAttemptCount == 0) return Result.retry()
     } finally { request.disconnect() }
-    undelivered(applicationContext, source, draft)
+    undelivered(applicationContext, source, draft, reason)
     return Result.failure()
   }
 }

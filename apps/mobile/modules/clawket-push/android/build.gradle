@@ -64,6 +64,7 @@ if (active) {
         def output = new File(generated.get().asFile, folder + '/clawket-notice.xml')
         output.parentFile.mkdirs()
         def values = [other: inboxWords['notify.other'], not_sent: inboxWords['notify.notSent'],
+          unsure: uiWords['conv.unsureWhy'], handled: inboxWords['notify.alreadyHandled'],
           need: uiWords['notice.need'], done: uiWords['notice.done']]
         output.text = '<resources>' + values.collect { name, text ->
           if (!text) throw new GradleException('Missing notification phrase for ' + code)
