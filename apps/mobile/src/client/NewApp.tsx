@@ -20,6 +20,7 @@ import { pageStore } from './page-disk';
 import { openPage, pages } from './pages';
 import { HELLO_LIMIT_MS, Recovery, type PageInfo } from './recovery';
 import { useSourceHost } from './source-host';
+import { useVoiceActions } from './voice';
 import { answer, haptic } from './system-actions';
 
 type Props = { page: PageInfo; fallback: () => void };
@@ -49,6 +50,7 @@ export function NewApp({ page, fallback }: Props) {
   // Keep connection coordination alive across process deaths. Only its per-page subscriptions reset.
   const sources = useSourceHost(bridge.send, environment.values.online);
   const native = useNativeActions(bridge.send, sources.access);
+  const voice = useVoiceActions(bridge.send, !demo);
   const failed = useCallback((cause: Failure) => {
     if (recovery.retry(Date.now(), cause)) setAttempt(n => n + 1);
     else fallback();
@@ -56,13 +58,13 @@ export function NewApp({ page, fallback }: Props) {
   return (
     <View style={styles.root}>
       <ClientPage key={String(attempt) + String(demo)} demo={demo} leaveDemo={leaveDemo} page={page} failed={failed} view={view} bridge={bridge}
-        sources={sources} native={native} environment={environment} />
+        sources={sources} native={native} voice={voice} environment={environment} />
       <PhoneNavigator overClient />
     </View>
   );
 }
 
-function ClientPage({ page, failed, view, bridge, sources, native, environment, demo, leaveDemo }: {
+function ClientPage({ page, failed, view, bridge, sources, native, voice, environment, demo, leaveDemo }: {
   demo: boolean;
   leaveDemo: () => void;
   page: PageInfo;
@@ -71,6 +73,7 @@ function ClientPage({ page, failed, view, bridge, sources, native, environment, 
   bridge: PhoneBridge;
   sources: ReturnType<typeof useSourceHost>;
   native: ReturnType<typeof useNativeActions>;
+  voice: ReturnType<typeof useVoiceActions>;
   environment: ReturnType<typeof useEnvironment>;
 }) {
   const choice = useContext(InterfaceChoice);
@@ -92,7 +95,7 @@ function ClientPage({ page, failed, view, bridge, sources, native, environment, 
   }, [demo, services.navigationReady, services.rootNavigationRef, connections.initialized, connections.connections.length, activeRouteName]);
   const can: HostCan = demo
     ? { ...capabilities, classic: false, share: false, pages: ['connections', 'connect'] }
-    : { ...capabilities, ...native.can };
+    : { ...capabilities, ...native.can, ...voice.can };
   const [booted, setBooted] = useState(false);
   const [painted, setPainted] = useState(false);
   const [splash, setSplash] = useState(true);
@@ -100,7 +103,7 @@ function ClientPage({ page, failed, view, bridge, sources, native, environment, 
   const [bars, setBars] = useState<'auto' | 'light' | 'dark'>('auto');
   const ended = useRef(false);
   const cleanup = useRef(() => {});
-  cleanup.current = () => { drafts.stop(); sources.reset(); native.reset(); };
+  cleanup.current = () => { drafts.stop(); sources.reset(); native.reset(); voice.reset(); };
 
   const recover = useCallback((cause: Failure) => {
     if (ended.current) return;
@@ -189,7 +192,7 @@ function ClientPage({ page, failed, view, bridge, sources, native, environment, 
         return;
       }
     }
-    if (sources.receive(m) || native.receive(m)) return;
+    if (sources.receive(m) || native.receive(m) || voice.receive(m)) return;
     switch (m.t) {
       case 'painted': return setPainted(true);
       case 'nav': return setBack(m.modal || m.depth > 0);
