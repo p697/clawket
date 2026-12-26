@@ -75,6 +75,34 @@ describe('a linked computer and its 3.x connection', () => {
     phone: computer('paired', [item('codex:agent:main', old), item('codex:only', {})], { kind: 'connection', host: { fp: FP } }),
   });
 
+  it('shows a previously covered account again when its unmatched local draft arrives late', async () => {
+    const { phone, link } = pair();
+    const { host, store } = await page([link, phone]);
+    await pass(5_000);
+    expect(host.of('link/state').at(-1)?.covered).toEqual(['paired']);
+    const key = 'paired/codex:only';
+    host.tell({ t: 'draft', key, draft: { text: 'Old offline notes' } });
+    await pass(1);
+    expect(keys(store.now().rows)).toContain(key);
+    expect(host.of('link/state').at(-1)?.covered).toEqual([]);
+    expect(store.now().drafts[key]?.text).toBe('Old offline notes');
+    expect(store.now().drafts['desk/codex:native']).toBeUndefined();
+    host.tell({ t: 'draft', key });
+    await pass(5_001);
+    expect(host.of('link/state').at(-1)?.covered).toEqual(['paired']);
+  });
+
+  it.each([{ pinned: true }, { unread: true }, { state: 'run' as const }, { mine: true }])(
+    'keeps an old row with local work until it has a verified counterpart', async (state) => {
+      const { link, phone } = pair();
+      const { host, store } = await page([link, phone]);
+      phone.tell({ t: 'item', item: item('codex:only', state) });
+      await pass(5_001);
+      expect(keys(store.now().rows)).toContain('paired/codex:only');
+      expect(host.of('link/state').at(-1)?.covered).toEqual([]);
+    },
+  );
+
   it('keeps the usable original until the linked copy grants the same access', async () => {
     const { link, phone } = pair();
     const access: Access = { full: false, canAdd: false, rules: [{ source: 'paired', level: 'open' }] };

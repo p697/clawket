@@ -126,7 +126,11 @@ export class Store {
       else if (message.t === 'active') this.wake(message.on);
       else if (message.t === 'trim') this.conversations.trim(1);
       else if (message.t === 'open') this.arrive(message.open);
-      else if (message.t === 'draft') this.drafts.hear(message.key, message.draft);
+      else if (message.t === 'draft') {
+        this.drafts.hear(message.key, message.draft);
+        // The native registry can finish restoring text after the linked computer first connects.
+        if (this.heldOf(message.key)?.source.kind === 'connection') this.shared.listChanged();
+      }
       else if (message.t === 'pref') this.prefs.hear(message.name, message.value);
     });
     this.place = last?.ui.key;

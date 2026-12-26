@@ -85,11 +85,14 @@ export class Covers {
 
   private keepsAccess(access: Access, old: Held, link: Held) {
     if (access.loading) return false;
-    if (access.full) return true;
     const paired = new Map(this.pairsOf(old, link).map(([a, b]) => [a.key, b]));
     return old.now().items.every(row => {
       const to = paired.get(row.key);
-      return to ? !losesAccess(access, row, to) : levelOf(access, row) === 'locked';
+      if (to) return !losesAccess(access, row, to);
+      if (levelOf(access, row) === 'locked') return true;
+      // The first page can be smaller than the old list. Never strand local work behind a missing alias.
+      if (!access.full || link.now().more || !paired.size) return false;
+      return !row.pinned && !row.unread && !row.mine && row.state !== 'run' && !this.parts.draft(row.key);
     });
   }
 
