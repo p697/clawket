@@ -53,11 +53,10 @@ final class NoticeDelegate: NotificationDelegate {
     let text = (response as? UNTextInputNotificationResponse)?.userText
     Task {
       defer { completionHandler() }
-      let sent = await Self.reply(source, key: key, nonce: nonce, action: String(choice.dropFirst(8)), text: text)
-      if !sent {
+      if let reason = await Self.reply(source, key: key, nonce: nonce, action: String(choice.dropFirst(8)), text: text) {
         let failure = UNMutableNotificationContent()
         failure.title = content.title
-        failure.body = NSLocalizedString("notify.notSent", comment: "")
+        failure.body = reason
         var details = ["kid": kid, "clawketRoom": source.room, "k": key]
         details["draft"] = text
         failure.userInfo = details
@@ -72,28 +71,31 @@ final class NoticeDelegate: NotificationDelegate {
     guard let kid = userInfo["kid"] as? String, let source = PushKeys.get(kid),
           let raw = userInfo["c"] as? String, let box = Data(base64url: raw),
           let plain = NotifySeal.read(key: source.key, kid: kid, use: "down", box: box),
-          let keys = plain["ks"] as? [String], let at = plain["at"] as? Double else { return false }
+          let keys = plain["keep"] as? [String], let at = plain["at"] as? Double else { return false }
     Self.remove { item in
       guard item.userInfo["clawketRoom"] as? String == source.room,
-            let key = item.userInfo["k"] as? String, let time = item.userInfo["at"] as? Double else { return false }
-      return time <= at && !keys.contains(key)
+            let listed = item.userInfo["ks"] as? [String], !listed.isEmpty,
+            let time = item.userInfo["at"] as? Double else { return false }
+      return time <= at && !listed.contains(where: keys.contains)
     }
     completionHandler(.newData)
     return true
   }
 
-  private static func reply(_ source: PushKey, key: String, nonce: String, action: String, text: String?) async -> Bool {
+  private static func reply(_ source: PushKey, key: String, nonce: String, action: String, text: String?) async -> String? {
+    let failed = NSLocalizedString("notify.notSent", comment: "")
+    let unsure = NSLocalizedString("conv.unsureWhy", comment: "")
     let id = NotifySeal.random(18).base64url
     var value: [String: Any] = ["v": 1, "id": id, "at": Int(Date().timeIntervalSince1970 * 1000),
       "do": action, "k": key, "n": nonce]
     value["text"] = text
     guard let body = NotifySeal.action(key: source.key, kid: source.kid, value: value),
-          var base = URLComponents(string: source.relay) else { return false }
+          var base = URLComponents(string: source.relay) else { return failed }
     base.scheme = "https"
     base.path = "/v1/act/" + source.room
     base.query = nil
     base.fragment = nil
-    guard let url = base.url else { return false }
+    guard let url = base.url else { return failed }
     var request = URLRequest(url: url, timeoutInterval: 7)
     request.httpMethod = "POST"
     request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
@@ -102,12 +104,18 @@ final class NoticeDelegate: NotificationDelegate {
     for _ in 0..<2 {
       do {
         let (bytes, response) = try await session.upload(for: request, from: body)
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let result = NotifySeal.read(key: source.key, kid: source.kid, use: "back", box: bytes),
-              result["id"] as? String == id else { return false }
-        return result["ok"] as? Bool == true
+        let status = (response as? HTTPURLResponse)?.statusCode
+        if status == 503 || status == 429 { return failed }
+        guard status == 200, let result = NotifySeal.read(key: source.key, kid: source.kid, use: "back", box: bytes),
+              result["id"] as? String == id else { return unsure }
+        if result["ok"] as? Bool == true { return nil }
+        switch result["how"] as? String {
+        case "gone": return NSLocalizedString("notify.alreadyHandled", comment: "")
+        case "no": return result["why"] as? String ?? failed
+        default: return unsure
+        }
       } catch { continue }
     }
-    return false
+    return unsure
   }
 }

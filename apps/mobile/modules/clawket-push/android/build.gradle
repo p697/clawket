@@ -26,11 +26,17 @@ android {
       if (active) manifest.srcFile 'src/push/AndroidManifest.xml'
     }
   }
-  testOptions.unitTests.all { maxParallelForks = 1 }
+  if (active) sourceSets.test.java.srcDir('src/pushTest/java')
+  testOptions.unitTests.all {
+    maxParallelForks = 1
+    systemProperty 'clawket.noticeVectors', project.file('../../../../../packages/link/test/vectors/seal.json').absolutePath
+  }
 }
 
 dependencies {
   if (active) {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
     implementation project(':expo-notifications')
     implementation 'androidx.core:core:1.17.0'
     implementation 'com.google.firebase:firebase-messaging:25.0.1'
@@ -58,6 +64,7 @@ if (active) {
         def output = new File(generated.get().asFile, folder + '/clawket-notice.xml')
         output.parentFile.mkdirs()
         def values = [other: inboxWords['notify.other'], not_sent: inboxWords['notify.notSent'],
+          unsure: uiWords['conv.unsureWhy'], handled: inboxWords['notify.alreadyHandled'],
           need: uiWords['notice.need'], done: uiWords['notice.done']]
         output.text = '<resources>' + values.collect { name, text ->
           if (!text) throw new GradleException('Missing notification phrase for ' + code)

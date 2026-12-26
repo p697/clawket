@@ -56,7 +56,7 @@ class ClawketPushModule : Module() {
       Notices.remove(context) { room, _, _ -> room !in rooms }
     }
     AsyncFunction("clear") { rows: List<Map<String, String>> ->
-      Notices.remove(context) { room, key, _ -> rows.any { it["room"] == room && it["key"] == key } }
+      Notices.remove(context) { room, keys, _ -> keys.isNotEmpty() && keys.all { key -> rows.any { it["room"] == room && it["key"] == key } } }
     }
   }
 }

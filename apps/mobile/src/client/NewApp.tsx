@@ -117,6 +117,7 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
     ? connections.activeConnectionId : null, values.device, bridge.send);
   const [splash, setSplash] = useState(true);
   const [back, setBack] = useState(false);
+  const [modal, setModal] = useState(false);
   const [bars, setBars] = useState<'auto' | 'light' | 'dark'>('auto');
   const ended = useRef(false);
   const openings = services.openings;
@@ -124,8 +125,8 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
     if (links && !demo) openings?.setLinks(links, importShare);
   }, [links, openings, demo]);
   useEffect(() => {
-    openings?.page(bridge.send, active && painted && !demo && !covered && ready, !back);
-  }, [openings, bridge, active, painted, demo, covered, ready, back]);
+    openings?.page(bridge.send, active && painted && !demo && !covered && !modal && ready, !back);
+  }, [openings, bridge, active, painted, demo, covered, modal, ready, back]);
   useLayoutEffect(() => () => openings?.detach(bridge.send), [openings, bridge]);
   const cleanup = useRef(() => {});
   cleanup.current = () => { drafts.stop(); sources.reset(); native.reset(); voice.reset(); notices.reset(); };
@@ -228,7 +229,9 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
     switch (m.t) {
       case 'opened': return openings?.opened(bridge.send);
       case 'painted': return setPainted(true);
-      case 'nav': return setBack(m.modal || m.depth > 0);
+      case 'nav':
+        setModal(m.modal);
+        return setBack(m.modal || m.depth > 0);
       case 'bars': return setBars(m.style);
       case 'theme': return setMode(m.mode);
       case 'open':

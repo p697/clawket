@@ -124,8 +124,8 @@ describe('useDeepLinkHandler', () => {
     (Linking.addEventListener as jest.Mock).mockReturnValue({ remove: jest.fn() });
   });
 
-  function setupHook(overrides: Partial<DeepLinkDeps> = {}) {
-    useDeepLinkHandler({ ...deps, ...overrides });
+  function setupHook(overrides?: Partial<DeepLinkDeps>) {
+    useDeepLinkHandler(overrides ? { ...deps, ...overrides } : deps);
     // Run the captured useEffect callback
     if (effectCallback) effectCallback();
   }
