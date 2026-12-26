@@ -302,6 +302,7 @@ export class Store {
     switch (event.t) {
       case 'hello':
         if (held.isLive) this.rise(held, event.more === true);
+        if (this.pending?.do === 'conv' && this.heldOf(this.pending.key) === held) this.arrive(this.pending);
         return;
       case 'down':
         this.age(held);
@@ -396,8 +397,17 @@ export class Store {
     this.pending = undefined;
     if (open.do === 'home') this.close();
     else if (open.do === 'conv' && this.heldOf(open.key)) {
-      if (open.draft) this.drafts.add(this.standIn(open.key), { text: open.draft });
-      this.open(open.key);
+      const key = this.standIn(open.key);
+      const held = this.heldOf(key);
+      // A notification may precede the first list. Only then does a saved connection say who reads its threads.
+      if (held?.source.kind === 'connection' && !held.host) {
+        this.pending = open;
+        return;
+      }
+      if (open.draft) this.drafts.add(key, { text: open.draft });
+      if (held?.source.kind === 'connection' && !held.host?.can.conv) {
+        this.host.send({ t: 'page', page: { name: 'thread', key } });
+      } else this.open(key);
     } else {
       if (open.do === 'conv') this.pending = open;
       return;

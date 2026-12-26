@@ -33,14 +33,21 @@ interface Mic {
 
 const Recording = createContext<Mic | undefined>(undefined);
 
+function gap(before: string, after: string) {
+  if (!before || !after || /[\s([{（【]$/u.test(before) || /^[\s,.!?:;。，、；！？）】]/u.test(after)) return '';
+  // Chinese and Japanese text does not gain spaces at the caret.
+  return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}。！？、，]$/u.test(before)
+    || /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(after) ? '' : ' ';
+}
+
 /** Always keep a later edit. A recovered recording has no current selection and can never send itself. */
 function insert(draft: Draft | undefined, words: string, target?: Capture) {
   const text = draft?.text ?? '';
   const same = target && target.draft === draft && target.input.isConnected;
   const before = text.slice(0, same ? target.at : text.length);
   const after = same ? text.slice(target.end) : '';
-  const spoken = before && !/\s$/.test(before) && !/^\s/.test(words) ? `${before} ${words}` : before + words;
-  const result = spoken + (after && !/^[\s,.!?，。！？]/.test(after) ? ' ' : '') + after;
+  const spoken = before + gap(before, words) + words;
+  const result = spoken + gap(words, after) + after;
   return { updated: { ...draft, text: result }, caret: spoken.length, same };
 }
 

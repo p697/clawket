@@ -113,33 +113,33 @@ export function App({ host }: { host: UiHost }) {
 
   return (
     <VoiceHost host={host}>
-    <Pictures value={pictures}>
-      <div className="app">
-        <div className={isOver ? 'pane left behind' : 'pane left'}>
-          <Home
-            host={host}
-            current={wide && !make.from ? openKey : undefined}
-            create={make.create}
-            open={open}
-            devices={showsDevices ? () => host.send({ t: 'page', page: { name: 'connections' } }) : undefined}
-          />
-        </div>
-        {(wide || shown || make.from) && (
-          <div className={!wide && !isOver ? 'pane right leaving' : 'pane right'} key={wide ? 'beside' : 'over'}>
-            {make.from ? (
-              <Create host={host} from={make.from} close={make.close} open={created} />
-            ) : shown ? (
-              <Conversation host={host} key={shown.key} row={shown} back={wide ? undefined : back} />
-            ) : (
-              <div className="empty">
-                <p>{t(openKey === undefined ? 'home.pickOne' : 'home.reading')}</p>
-              </div>
-            )}
+      <Pictures value={pictures}>
+        <div className="app">
+          <div className={isOver ? 'pane left behind' : 'pane left'}>
+            <Home
+              host={host}
+              current={wide && !make.from ? openKey : undefined}
+              create={make.create}
+              open={open}
+              devices={showsDevices ? () => host.send({ t: 'page', page: { name: 'connections' } }) : undefined}
+            />
           </div>
-        )}
-        <Toast />
-      </div>
-    </Pictures>
+          {(wide || shown || make.from) && (
+            <div className={!wide && !isOver ? 'pane right leaving' : 'pane right'} key={wide ? 'beside' : 'over'}>
+              {make.from ? (
+                <Create host={host} from={make.from} close={make.close} open={created} />
+              ) : shown ? (
+                <Conversation host={host} key={shown.key} row={shown} back={wide ? undefined : back} />
+              ) : (
+                <div className="empty">
+                  <p>{t(openKey === undefined ? 'home.pickOne' : 'home.reading')}</p>
+                </div>
+              )}
+            </div>
+          )}
+          <Toast />
+        </div>
+      </Pictures>
     </VoiceHost>
   );
 }

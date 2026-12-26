@@ -60,6 +60,9 @@ runCheck('voice', async () => {
   await page.tap(record);
   await hear(page, 'done', { text: 'prices', send: false }, 'new');
   assert.equal(await draft(page), 'Menu prices');
+  await hear(page, 'done', { text: '菜单', send: false }, 'new');
+  await hear(page, 'done', { text: '价格', send: false }, 'new');
+  assert.equal(await draft(page), 'Menu prices菜单价格');
   await page.set({ kind: 'web', can: { voice: true } });
   assert.equal(await has(page, record), false);
   assert.deepEqual(taken(), { foreign: [], complaints: [] });

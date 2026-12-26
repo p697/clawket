@@ -43,7 +43,8 @@ export function useComputers(host: UiHost) {
   const access = useShared((state) => state.access);
   const [links, replace] = useState(host.links);
   const [view, open] = useState<Route | undefined>(() =>
-    host.kind === 'phone' && host.can.scan && !host.open && !host.sources.length && !host.links.length && !sources.length ? {} : undefined);
+    host.kind === 'phone' && host.can.scan && !host.open && !host.sources.length && !host.links.length
+      && !Object.keys(host.last?.lists ?? {}).length && !sources.length ? {} : undefined);
   const [waiting, wait] = useState(false);
   const [error, fail] = useState<string>();
   const task = useRef<AbortController>(undefined);

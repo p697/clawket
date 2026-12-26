@@ -64,14 +64,17 @@
   white-space: pre-wrap;
 }
 .savedDraft svg { flex: none; }
-.chosen {
+.composer .chosen, .pending .chosen {
   max-width: 100%;
   display: flex;
   overflow-x: auto;
   gap: 8px;
   padding: 6px 8px;
 }
+.pending .chosen { width: 100%; }
+.pending .chosen > div:first-child { margin-inline-start: auto; }
 .chosen > div {
+  overflow-wrap: anywhere;
   position: relative;
   min-height: var(--hit);
   flex: none;

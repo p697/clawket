@@ -435,6 +435,21 @@ describe('what the shell says', () => {
     expect([store.now().openKey, host.of('opened').length]).toEqual([undefined, 2]);
   });
 
+  it('hands a notification and draft to the original phone thread when its connection lacks conversations', async () => {
+    const old = computer('paired', two(), { kind: 'connection', host: { can: {} } });
+    const key = 'paired/codex:a';
+    const host = shell({ open: { do: 'conv', key, draft: 'From outside' }, last: { drafts: { [key]: { text: 'Mine' } } } });
+    const { store } = await page([], host);
+    store.use([old]);
+    expect(host.of('opened')).toEqual([]);
+    await pass();
+    expect(host.of('page')).toEqual([{ t: 'page', page: { name: 'thread', key } }]);
+    expect(host.of('opened')).toHaveLength(1);
+    expect(host.of('keep/draft').at(-1)).toMatchObject({ key, draft: { text: 'From outside\n\nMine' } });
+    expect(store.now().openKey).toBeUndefined();
+    expect(old.asked).toEqual([]);
+  });
+
   it('takes away notifications that are over', async () => {
     const desk = computer('desk', [item('codex:a', { mine: true, state: 'ask' }), item('codex:b', { unread: true, state: 'done' })]);
     const { host, store } = await page([desk]);

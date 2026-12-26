@@ -40,16 +40,16 @@ export function DraftInput({ id, placeholder, send, shortcut }: Props) {
   }, [text, placeholder]);
   return (
     <>
-    <textarea ref={input} rows={1} dir="auto" aria-label={placeholder} placeholder={placeholder} value={text}
-      onChange={(e) => store.draft(id, { ...store.now().drafts[id], text: e.target.value })}
-      onKeyDown={(e) => {
-        if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
-        // A virtual keyboard has no physical key code. Keep Return there for a new line.
-        if (!e.code && !e.ctrlKey && !e.metaKey) return;
-        e.preventDefault();
-        if (!e.repeat) send();
-      }} />
-    <VoiceInput id={id} input={input} send={send} shortcut={shortcut} />
+      <textarea ref={input} rows={1} dir="auto" aria-label={placeholder} placeholder={placeholder} value={text}
+        onChange={(e) => store.draft(id, { ...store.now().drafts[id], text: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+          // A virtual keyboard has no physical key code. Keep Return there for a new line.
+          if (!e.code && !e.ctrlKey && !e.metaKey) return;
+          e.preventDefault();
+          if (!e.repeat) send();
+        }} />
+      <VoiceInput id={id} input={input} send={send} shortcut={shortcut} />
     </>
   );
 }

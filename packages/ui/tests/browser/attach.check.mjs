@@ -85,6 +85,7 @@ async function phone(page) {
     await page.tap(`[data-pick-from=${from}]`);
   }
   assert.equal(await buttons(page), 3);
+  assert.deepEqual((await page.inspect()).problems, []);
   assert.equal(await page.run(() => document.querySelector('.composer textarea').value), 'Tea');
   assert.deepEqual(await page.run(() => window.scripted.host.heard.filter(({ t }) => t === 'pick').map(({ max }) => max)), [6, 5, 4]);
   assert.deepEqual(taken(), { foreign: [], complaints: [] });
