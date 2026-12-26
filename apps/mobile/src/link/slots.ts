@@ -1,6 +1,6 @@
 import { isLinkSlot } from './slot-id';
 export { isLinkSlot };
-import { innerKey, itemKey, scopedId, splitKey, splitScoped, type Access, type Echo, type Kept } from '@clawket/inbox';
+import { freeMember, innerKey, itemKey, scopedId, splitKey, splitScoped, type Access, type Echo, type Kept } from '@clawket/inbox';
 import { useEffect, useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isClientEnabled } from '../config/public';
@@ -69,7 +69,7 @@ export function unitsOf(source: string, { host, items }: List): Unit[] {
     const agent = seat.id;
     if (!agent || !isLinkSlot(slotId({ source, agent }))) return [];
     const active = items.filter(i => i.agent === agent && splitKey(i.key)?.source === source);
-    const member = seat.members?.find(m => m.main) ?? (seat.members?.length === 1 ? seat.members[0] : undefined);
+    const member = freeMember(seat);
     const person = seat.place === 'person' ? member?.id ?? '' : undefined;
     return [{
       source, agent, at: Math.max(0, ...active.map(i => i.at)), person,

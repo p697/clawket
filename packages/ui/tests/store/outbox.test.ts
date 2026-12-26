@@ -303,6 +303,8 @@ describe('a new conversation', () => {
     const { key } = await begun;
     expect(key).toMatch(/^desk\/codex:[0-9a-f]{32}$/);
     expect(store.now().echoes.new).toBeUndefined();
+    const sent = host.of('keep/outbox').flatMap(write => write.outbox).find(e => e.key === key && e.state === 'sent');
+    expect(sent?.create).toMatchObject({ agent: 'desk/codex', nonce: sent?.nonce });
     store.open(key!);
     await pass(1_000);
     expect(store.now().convs[key!]!.turns.map(({ me }) => me!.text)).toEqual(['Plan']);
