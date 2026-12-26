@@ -18,6 +18,9 @@ test('registers no notifications until permissions are known and a complete Agen
     on: true, platform: 'ios', agents: ['claude-code'], env: 'sandbox', need: true, done: true, ...pair,
   });
   const android = registration({ ...free, full: true }, link, 'en', 'token', 'android', 'production', pair);
+  expect(android).toMatchObject({ body: true });
+  expect(registration(access, link, 'en', 'token', 'ios', 'production', pair, false))
+    .toMatchObject({ on: true, body: false, agents: ['claude-code'] });
   expect(android).not.toHaveProperty('env');
   expect(android).not.toHaveProperty('agents');
 });

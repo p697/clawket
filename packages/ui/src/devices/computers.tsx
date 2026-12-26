@@ -9,6 +9,7 @@ import { disconnect, pair } from '../source/pair';
 import { useShared, useSources, useStore } from '../store/hooks';
 import { whyOf } from '../store/outbox';
 import type { SourceView } from '../store/sources';
+import { useNotifications } from './notifications';
 import { BeforeLeaving, Unsent, unsent } from './unsent';
 
 function Computer({ link, source, online, remove, again }: {
@@ -47,6 +48,7 @@ interface Route {
 
 export function useComputers(host: UiHost) {
   const store = useStore();
+  const notifications = useNotifications(host);
   const sources = useSources();
   const access = useShared((state) => state.access);
   const [links, replace] = useState(host.links);
@@ -194,6 +196,7 @@ export function useComputers(host: UiHost) {
             {!links.length && <p>{t('start.how')}</p>}
             {links.map((link) => <Computer key={link.id} link={link} source={sources.find(({ id }) => id === link.id)}
               online={host.online} remove={() => show({ remove: link })} again={canScan ? () => request('scan') : undefined} />)}
+            {notifications}
             {canScan && <button className="wideBtn" data-scan disabled={waiting} onClick={() => request('scan')}>{t('start.scan')}</button>}
             {host.can.paste && <button className="pill" disabled={waiting} onClick={() => request('paste')}>{t('composer.paste')}</button>}
           </>}

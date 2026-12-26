@@ -28,3 +28,35 @@
 .computer p { font-size: var(--sub); color: var(--inkSecondary); }
 .computer > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .computer .disconnect, .computers [role=alert] { color: var(--stuck); }
+.noticeOptions label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  font-size: var(--body);
+}
+.noticeOptions input {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--inkSecondary);
+}
+.noticeOptions input::before {
+  content: '';
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surfaceFloating);
+}
+.noticeOptions input:checked { background: var(--ink); }
+.noticeOptions input:checked::before { transform: translateX(calc(var(--dir) * 18px)); }
+.noticeOptions input:disabled { opacity: .48; }
