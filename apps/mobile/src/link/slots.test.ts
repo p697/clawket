@@ -55,6 +55,9 @@ it('uses the existing secure free choice and 24-hour cooldown across both paths'
   expect(initial.freeConnectionId).toBe(slotId(coding));
   expect(initial.lastFreeConnectionSwitchAt).toBeNull();
   expect(initial.graceUntil).toBeNull();
+  const failed = { ...input, linksUnavailable: true, connectionIds: ['old'] };
+  expect(reconcileProEntitlementState(initial, failed)).toBe(initial);
+  expect(reconcileProEntitlementState(initial, { ...failed, linksUnavailable: false }).freeConnectionId).toBe('old');
   const both = { ...input, connectionIds: ['old', ...input.connectionIds] };
   const changed = resolveFreeConnectionSwitch(initial, { ...both, targetConnectionId: 'old' });
   if (!changed.ok) throw new Error('first switch must be free');

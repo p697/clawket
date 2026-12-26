@@ -96,3 +96,18 @@ it('ignores corrupt files and keeps outbox separate from the list index', () => 
   files.set('outbox', '{"t":"keep/outbox","outbox":[{"state":"oops"}]}');
   expect(new PageStore(disk).boot().last.outbox).toEqual([]);
 });
+
+it('ignores late drafts from a removed computer and resumes storage on a verified re-pair', () => {
+  const { disk, store } = memory();
+  const source = 'l0123456789abcdef';
+  const key = source + '/hermes:main';
+  store.keep(list(source));
+  store.draft(key, { text: 'previous' }, false);
+  store.clear(source);
+  store.draft(key, { text: 'late' }, false);
+  expect(new PageStore(disk).boot().last.drafts[key]).toBeUndefined();
+  store.paired(source);
+  store.keep(list(source));
+  store.draft(key, { text: 'again' }, false);
+  expect(new PageStore(disk).boot().last.drafts[key]?.text).toBe('again');
+});
