@@ -43,7 +43,7 @@ async function run() {
     const fixture = new FakeBackend({
       agent,
       seat: {
-        ...(standing ? { place: 'person', members: [{ id: 'main', name: sample.title, ...{ main: true as const } }] } : { place: 'none' }),
+        ...(standing ? { place: 'person', members: [{ id: 'main', name: agent === 'openclaw' ? '截图助手' : '出行助手', ...{ main: true as const } }] } : { place: 'none' }),
         takes: { images: false, files: false },
       },
       without: ['official', 'quit', 'permissions'],
@@ -51,7 +51,7 @@ async function run() {
     const session = agent === 'openclaw' ? 'agent:main:main' : agent === 'hermes' ? 'main' : 'example-' + index;
     const at = Date.now() - (index + 1) * 60_000;
     const [title, task, result] = [
-      [sample.title, sample.task, sample.hint],
+      [sample.title, sample.task, '找到了 12 张示例截图。'],
       ['周末徒步清单', '周六徒步带些什么？', '带上水、防晒、雨衣和一双合脚的鞋。出发前再看一下天气。'],
       ['修复搜索框的键盘操作', '用回车打开第一条搜索结果。', '现在按回车就能打开第一条结果。没有匹配项时，焦点会留在搜索框。'],
       ['梳理设置页', '哪些设置可以收在一起？', '建议把字号、头像和气泡样式放进「外观」，保留一个入口。'],
@@ -86,7 +86,7 @@ async function run() {
     backend.answer = async (key, id, choice) => {
       if (pending.get(key) !== id) return;
       pending.delete(key);
-      fixture.finish(key, choice.pick === 'once' ? sample.result : sample.hint);
+      fixture.finish(key, choice.pick === 'once' ? sample.result : '好的，示例截图留在原处。');
     };
     return backend;
   }
@@ -144,7 +144,13 @@ async function run() {
       await until('document.querySelector("[data-pick=deny]")');
       await inspect('document.querySelector("[data-pick=deny]").click()');
       await until('!document.querySelector("[data-pick=deny]")');
-      console.log('Loaded, approved, sent and declined in an isolated engine.');
+      await until('document.body.innerText.includes("好的，示例截图留在原处。")');
+      await inspect('document.querySelector("[data-tab=all]").click()');
+      await until('document.body.innerText.includes("梳理设置页")');
+      await wait(500);
+      const all = await win.webContents.capturePage();
+      await writeFile(inspection + '.all.png', all.resize({ width: 1190 }).toPNG());
+      console.log('Loaded, approved, sent, declined and switched to all conversations in an isolated engine.');
       win.destroy();
     }
   }
