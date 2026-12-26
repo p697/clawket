@@ -14,6 +14,7 @@ export interface ServeParts extends Pick<TunnelOptions, 'relay' | 'addresses' | 
   backends: readonly Backend[];
   /** For tests. The user's folder, where files named with `~` are. */
   user?: string;
+  computer?: string;
 }
 
 /** How long each step of the end may take. Together they are over before `start.ts` stops waiting for them. */
@@ -25,9 +26,9 @@ const SYSTEMS: Partial<Record<NodeJS.Platform, 'mac' | 'windows' | 'linux'>> = {
  * Everything between the files of an engine and whoever talks to it. `hub` knows the Agents, `tunnel` the devices and
  * `loopback` the programs of this computer. Both of these reach the hub only through a `Gate`.
  */
-export async function serve(opened: Opened, { addresses, backends, log, places, proxy, relay, user }: ServeParts): Promise<Served> {
+export async function serve(opened: Opened, { addresses, backends, computer, log, places, proxy, relay, user }: ServeParts): Promise<Served> {
   const { home, info, queue, receipts, retire, state, token } = opened;
-  const name = (await computerName()) ?? '';
+  const name = computer ?? (await computerName()) ?? '';
   const os = SYSTEMS[process.platform];
   const hub: Hub = new Hub({
     state, receipts, queue, backends, places, log, retire,

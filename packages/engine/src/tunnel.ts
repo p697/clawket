@@ -11,6 +11,7 @@ import { Lan } from './lan';
 import { Invitation, Requests } from './pairing';
 import { OWNER, isScope, type Receiver } from './permissions';
 import { lanAddresses, proxyFor, system } from './platform';
+import { Push } from './push';
 import { Room } from './room';
 import { isJson, type Json, type Trouble } from './store/files';
 
@@ -42,12 +43,16 @@ export class Tunnel {
   /** One for every channel of a device, and for every client of the owner. */
   private readonly gates = new Map<Gate, string>();
   private readonly peers = new Map<Peer, Gate>();
+  private readonly foreground = new Set<Gate>();
   private lines: Lines | undefined;
   private lan: Lan | undefined;
   private room: Room | undefined;
   private network = '';
   private readonly watch: NodeJS.Timeout;
+  private readonly notices: Push;
+  private readonly bell: NodeJS.Timeout;
   private readonly side: LinkSide = {
+    canPush: who => this.notices.can(who),
     host: (who) => this.hostPart(who),
     cameFrom: (who) => this.devices.byId(who.id)?.from ?? [],
     ask: (who, name, params) => this.ask(who, name, params),
@@ -57,6 +62,15 @@ export class Tunnel {
   constructor(private readonly options: TunnelOptions) {
     this.devices = new Devices(options.home);
     this.upgrades = new Upgrades(this.devices);
+    this.notices = new Push({
+      devices: this.devices, hub: options.hub, room: () => this.room, changed: () => this.hostChanged(),
+      request: async (id, name, params) => {
+        const gate = new Gate({ hub: this.options.hub, link: this.side, who: () => this.receiver(id), send: () => {} });
+        try { return await gate.request(name, params); }
+        finally { gate.close(); }
+      },
+    });
+    this.bell = setInterval(() => this.notices.tick(), 2000).unref();
     this.identity = new Identity(options.home, this.devices.all.length > 0);
     this.network = networks();
     this.watch = setInterval(() => this.look(), LOOK);
@@ -91,7 +105,16 @@ export class Tunnel {
     return gate;
   }
 
+  private foregroundOf(gate: Gate, on: boolean): void {
+    const id = this.gates.get(gate);
+    if (!id) return;
+    if (on) this.foreground.add(gate);
+    else this.foreground.delete(gate);
+    this.notices.active(id, on || [...this.foreground].some(other => this.gates.get(other) === id));
+  }
+
   leave(gate: Gate): void {
+    if (this.foreground.has(gate)) this.foregroundOf(gate, false);
     this.gates.delete(gate);
     gate.close();
   }
@@ -99,6 +122,8 @@ export class Tunnel {
   /** Nothing reaches this computer any more, and nothing is written afterwards. */
   async close(): Promise<void> {
     clearInterval(this.watch);
+    clearInterval(this.bell);
+    this.notices.close();
     this.lines?.close();
     for (const gate of [...this.gates.keys()]) this.leave(gate);
     this.room?.close();
@@ -125,7 +150,7 @@ export class Tunnel {
     const open = (door: Door): Line => lines.open(door);
     const { addresses = lanAddresses, proxy = proxyFor, relay } = this.options;
     this.lan = new Lan({ open, addresses: () => addresses(), port: this.devices.port, changed: () => this.reachChanged() });
-    this.room = new Room({ relay: relay.origin, keys, open, proxy: (host) => proxy(host), changed: () => this.hostChanged() });
+    this.room = new Room({ notices: this.notices, relay: relay.origin, keys, open, proxy: (host) => proxy(host), changed: () => this.hostChanged() });
     this.lines = lines;
     void this.turn({ lan: true, away: true });
     return lines;
@@ -190,7 +215,13 @@ export class Tunnel {
       if (this.devices.byId(id)) this.devices.seen(id);
     },
     view: (peer, key) => this.peers.get(peer)?.view(key),
-    front: (peer, on) => this.peers.get(peer)?.front(on),
+    front: (peer, on) => {
+      const gate = this.peers.get(peer);
+      if (gate) {
+        this.foregroundOf(gate, on);
+        gate.front(on);
+      }
+    },
     request: async (peer, name, params) => this.peers.get(peer)?.request(name, params) ?? NOBODY,
   };
 
@@ -198,6 +229,9 @@ export class Tunnel {
 
   private ask(who: Receiver, name: Command, params: Json): Promise<unknown> | undefined {
     switch (name) {
+      case 'presence': return this.notices.presence(params);
+      case 'push': return this.notices.set(who, params);
+      case 'push/test': return this.notices.test(who);
       case 'away': return this.switch({ away: params.on === true });
       case 'lan': return this.switch({ lan: params.on === true });
       case 'invite': return this.invite(params);
@@ -304,6 +338,7 @@ export class Tunnel {
       this.devices.remove(id);
     } finally {
       this.requests.drop(id);
+      this.notices.reset(id);
       // Its gates give and take nothing from this moment on. The lines end after the answer to `leave` is out.
       for (const [gate, whose] of this.gates) if (whose === id) gate.close();
       setImmediate(() => { if (key !== undefined && !this.devices.byKey(key)) this.lines?.remove(key); });
@@ -326,6 +361,7 @@ export class Tunnel {
    * name, the owner what the list of devices says now.
    */
   private rightsChanged(id: string): void {
+    this.notices.reset(id);
     for (const [gate, whose] of this.gates) if (whose === id) gate.open();
     this.hostChanged();
   }

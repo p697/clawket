@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hostname } from 'node:os';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, session, shell, systemPreferences } from 'electron';
 import { closestLanguage, parseUp, type AskHost, type FromHost, type HostState, type ToHost, type Up } from '@clawket/inbox';
 import type { Client } from '@clawket/engine/client';
 import { EngineSession } from '../engine-session';
@@ -84,6 +84,9 @@ export async function createClientWindow(options: {
       send(message);
     },
   });
+  const presence = setInterval(() => {
+    if (!options.demo) engine.presence(powerMonitor.getSystemIdleTime(), powerMonitor.getSystemIdleState(120) === 'locked');
+  }, 20_000);
   const root = join(dir, 'page');
   const policy = JSON.parse(readFileSync(join(root, 'headers.json'), 'utf8'))['Content-Security-Policy'];
   isolated.protocol.handle('clawket-app', scheme(root, policy, request => engine.media(request)));
@@ -175,6 +178,7 @@ export async function createClientWindow(options: {
     ipcMain.removeListener('client:up', hear);
     nativeTheme.removeListener('updated', theme);
     pending.clear();
+    clearInterval(presence);
     engine.close();
     vault.flush();
     isolated.protocol.unhandle('clawket-app');

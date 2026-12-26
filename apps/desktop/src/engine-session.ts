@@ -39,6 +39,13 @@ export class EngineSession {
     if (this.leave) void this.client?.then((client) => (message.t === 'front' ? client.front(message.on) : client.view(message.key)), () => {});
   }
 
+  presence(idle: number, locked: boolean): void {
+    if (!this.leave || this.isClosed) return;
+    void this.client?.then(client => client.ask('presence', {
+      idle, locked, ...(this.isFront && this.viewed && { looking: this.viewed }),
+    })).catch(() => {});
+  }
+
   /** Never rejects. A failure without a reason is one whose outcome nobody knows. */
   async answer(ask: SourceAsk): Promise<Answer> {
     if (ask.source !== this.options.source || this.isClosed) return { ok: false, code: 'unsupported' };

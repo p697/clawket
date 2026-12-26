@@ -841,6 +841,10 @@ export type PushReg = { on: false } | {
 - **Android.** FCM data messages to a native service in `modules/clawket-push`, extending Expo's. Firebase values come from the build environment; without them the switch is absent and the build succeeds. No `google-services.json`. Channels: needs you, finished. Permission is asked only after the user turns notifications on.
 - An OpenClaw Agent's own `notify` keeps its separate channel and category.
 
+The sealed payload has `{v:1, at, t, s?, b, ks, k?, n?, acts?:[{id,name}], say?}`. A cleanup has `{v:1, at, keep}`. An action starts with the eight raw key-id bytes and a sealed `{v:1, id, k, n, at, do, text?}`. The answer seals `{id,ok,how,why?}`, where `how` is `done`, `gone`, `no` or `unsure`. Buttons offer `yes` for one approval, `no`, `o0` through `o2`, or `say` for text.
+
+Phone delivery is pending the native notification work and device verification. Desktop reports presence in the development client. Web does not register for native phone notifications.
+
 ## 19. Web page and Agent-written content
 
 - The 4.0 page replaces the current one at `/` of the `clawket-browser` Worker, once no client in use depends on it. The previous version stays available for rollback. No other old address is kept. Drafts stay in memory, with a warning before leaving; the browser keeps no conversation on disk and offers to forget itself.
