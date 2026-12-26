@@ -1,6 +1,7 @@
 .veil.messageVeil {
   align-items: center;
-  padding: max(12px, var(--sat)) max(12px, var(--sar)) max(12px, var(--sab)) max(12px, var(--sal));
+  padding-block: max(12px, var(--sat)) max(12px, var(--sab));
+  padding-inline: max(12px, var(--sal), var(--sar));
 }
 .messageTools {
   display: flex;

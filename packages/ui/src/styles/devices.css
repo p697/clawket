@@ -9,6 +9,21 @@
   padding: 16px;
   background: var(--fill);
 }
+.unsent {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 32vh;
+  user-select: text;
+  -webkit-user-select: text;
+  background: var(--fill);
+  padding: 12px;
+  border-radius: var(--r-m);
+}
+.unsent > div { flex: none; }
+.unsent small { display: block; font-size: var(--meta); color: var(--inkSecondary); }
 .computers h3 { font-size: var(--title); }
 .computer p { font-size: var(--sub); color: var(--inkSecondary); }
 .computer > div { display: flex; flex-wrap: wrap; gap: 6px; }
