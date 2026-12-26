@@ -44,7 +44,7 @@ async function prepare(wide) {
       if (window.blocked === 'running') return { ...conv, live: { runId: 'one' } };
       if (window.blocked === 'incomplete') return { ...conv, turns: [{ id: 'missing', note: { say: 'error.incomplete' }, reply: [] }] };
       if (window.blocked === 'hold') await new Promise((done) => { window.resume = done; });
-      return data.cursor ? { ...conv, turns: [{ id: 'earlier', me: { text: '先确认菜单' }, reply: [] }] } : { ...conv, cursor: 'older' };
+      return data.cursor ? { ...conv, cursor: undefined, turns: [{ id: 'earlier', me: { text: '先确认菜单' }, reply: [] }] } : { ...conv, cursor: 'older' };
     };
     const { ask: answer } = host;
     window.files = [];
@@ -84,7 +84,8 @@ async function phone() {
   await open(page, '导出会话');
   await page.shoot('export', true);
   await page.tap('[data-export=json]');
-  await waitFor(() => page.run(() => window.files.length === 1), 'one complete transfer');
+  await waitFor(() => page.run(() => window.files.length === 1 || !!document.querySelector('.choices [role=alert]')), 'one complete transfer');
+  same(await page.run(() => document.querySelector('.choices [role=alert]')?.innerText), undefined);
   same(await page.run(() => window.pages), ['current', 'older', 'current']);
   same(await page.run(() => {
     const { text, type, name } = window.files[0];

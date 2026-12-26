@@ -19,7 +19,7 @@ export const exportFileName = (name: string) => name.split(/[\\/]/).at(-1)?.repl
 
 /** Capture all pages in source order. The phone's 3.x connection can grow its first page as it reads older turns. */
 export async function stableExport(key: string, title: string, read: (cursor?: string) => Promise<Page>,
-  signal: AbortSignal, expands = false): Promise<ConversationExport> {
+  signal: { readonly aborted: boolean }, expands = false): Promise<ConversationExport> {
   const check = () => { if (signal.aborted) throw new Error('export_cancelled'); };
   const seen = new Map<string, string>();
   const cursors = new Set<string>();
