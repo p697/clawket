@@ -107,6 +107,8 @@ group('devices', () => {
     const wrong: Record<string, unknown>[] = [
       { scope: 'everything' }, { scope: [{ agent: 'codex', roots: 'all' }] }, { scope: undefined }, { write: 'yes' }, { key: 'short' }, { id: '' },
       { from: 'x' }, { name: 5 },
+      { replacements: [{ agent: 'codex', fp: 'fp', project: 'relative' }] },
+      { replacements: [{ agent: 'codex', fp: 'fp', write: 'yes' }] },
     ];
     for (const change of wrong) {
       const home = temporaryHome();

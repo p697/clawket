@@ -10,6 +10,7 @@ Read this before changing `identity`, `devices`, `permissions`, `pairing`, `gate
 4. What is outside the scope and what does not exist get the same answer, `gone`. Never add a different text, a count or an event that tells them apart. What nobody can place counts as outside.
 5. A folder is compared as the system resolves it, link by link and name by name. A path that cannot be resolved is outside.
 6. Only a client with the owner token is the owner. No field of a device can make it one.
+7. A device has one write flag. If merging another automatic upgrade would lose an existing permission or grant a new one to a read-only pairing, return `limited` and leave both paths alone. The original project and rights stay with each replacement in `devices.json` v2. Publish only `agent` and `fp`, and only while the current grant still covers the original one. A v1 replacement with unknown rights needs whole-Agent write access.
 
 ## Keys and records
 

@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { registration } from './letter';
 import type { Device, DeviceKind, PushReg, Scope } from '@clawket/inbox';
 import { fromBase64Url } from '@clawket/link';
-import { isScope, type Receiver } from './permissions';
+import { covers, isScope, type Receiver } from './permissions';
 import { VersionedFile, isJson, type Json, type Trouble } from './store/files';
 import { uncertain } from './store/receipts';
 
@@ -22,7 +22,8 @@ export interface DeviceRecord {
   previous?: { kid: string; key: string; until: number }[];
   /** Fingerprints of the 3.x pairings it joined through. */
   from?: string[];
-  replacements?: { agent: string; fp: string }[];
+  /** Original grants. Only the fingerprints currently covered leave this computer. */
+  replacements?: { agent: string; fp: string; project?: string; write?: boolean; approve?: boolean }[];
   restricted?: boolean;
   noOpenClawApproval?: boolean;
 }
@@ -58,7 +59,10 @@ const isRecord = (value: unknown): value is DeviceRecord =>
   && isText(value.via) && isTexts(value.from)
   && isMaybe(value.restricted, 'boolean') && isMaybe(value.noOpenClawApproval, 'boolean')
   && (value.replacements === undefined || (Array.isArray(value.replacements)
-    && value.replacements.every(v => isJson(v) && isText(v.agent) && isText(v.fp)))) && (value.push === undefined || (isJson(value.push) && (value.push.on === false || !!registration(value.push))))
+    && value.replacements.every(v => isJson(v) && isText(v.agent) && isText(v.fp)
+      && (v.project === undefined || (isText(v.project) && isAbsolute(v.project)))
+      && isMaybe(v.write, 'boolean') && isMaybe(v.approve, 'boolean'))))
+  && (value.push === undefined || (isJson(value.push) && (value.push.on === false || !!registration(value.push))))
   && (value.previous === undefined || (Array.isArray(value.previous) && value.previous.every(v =>
     isJson(v) && isText(v.kid) && fromBase64Url(v.kid)?.length === 8 && isKey(v.key) && typeof v.until === 'number')));
 const isRemoved = (value: unknown): value is Removed => isJson(value) && isKey(value.key) && isTexts(value.from);
@@ -78,7 +82,7 @@ export class Devices {
   private timer: NodeJS.Timeout | undefined;
 
   constructor(home: string) {
-    this.file = new VersionedFile(join(home, 'devices.json'), { v: 1, min: 1 }, fits);
+    this.file = new VersionedFile(join(home, 'devices.json'), { v: 2, min: 1 }, fits);
     const { devices = [], removed = [], lan, away, port } = (this.file.data ?? {}) as Partial<Saved>;
     this.saved = { devices, removed, lan, away, port };
   }
@@ -105,6 +109,15 @@ export class Devices {
 
   byKey(key: string): DeviceRecord | undefined {
     return this.saved.devices.find((device) => device.key === key);
+  }
+
+  /** A narrowed project or a lost right must not hide the still-working 3.x connection. */
+  replaces(who: Receiver): { agent: string; fp: string }[] {
+    const saved = this.byId(who.id)?.replacements ?? [];
+    return saved.flatMap(({ agent, fp, project, write, approve }) => {
+      if ((!who.write && write !== false) || (approve && who.noOpenClawApproval)) return [];
+      return covers(who.scope, { agent, folder: project }) ? [{ agent, fp }] : [];
+    });
   }
 
   /** The owner took away this key, or a device that joined through this 3.x pairing. */

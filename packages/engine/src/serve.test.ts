@@ -285,7 +285,12 @@ it('upgrades a saved project on a real link, never exchanges a code or broadens 
   expect(hello.host.replaces).toEqual([{ agent: 'codex', fp }]);
   expect(hello.host.agents.map(row => row.id)).toEqual(['codex']);
   expect(hello.host.devices).toHaveLength(1);
+  await client.ask('device', { id: hello.me.id, scope: [{ agent: 'codex', roots: [join(work, 'elsewhere')] }] });
+  await until(() => linked.hello.host.replaces?.length === 0);
+  await client.ask('device', { id: hello.me.id, scope: [{ agent: 'codex', roots: [work] }] });
+  await until(() => linked.hello.host.replaces?.length === 1);
   await client.ask('device', { id: hello.me.id, write: false });
+  await until(() => !linked.hello.me.write && linked.hello.host.replaces?.length === 0);
   expect(await bridgeLink(pairing, phone, home)).toMatchObject({ ok: true, write: false });
   await client.ask('device', { id: hello.me.id, remove: true });
   expect(await bridgeLink(pairing, phone, home)).toEqual({ ok: false, reason: 'removed' });

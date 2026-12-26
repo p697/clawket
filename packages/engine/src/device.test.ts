@@ -68,7 +68,8 @@ describe('a device in front of the hub', () => {
     const { hub, refusal } = await start();
     const names = Object.keys(ASKED) as Command[];
     const handled = (Object.keys(COMMANDS) as Command[]).filter((name) => (hub as unknown as { handlers: object }).handlers[name as never]);
-    expect(names.sort(), 'every command of the hub is asked here').toEqual(handled.sort());
+    // Keep the original order so removal is the final change to the fixture, after rename and send.
+    expect([...names].sort(), 'every command of the hub is asked here').toEqual(handled.sort());
     let checked = 0;
     for (const name of names.filter((one) => !OPEN.includes(one))) {
       for (const key of hidden) {
