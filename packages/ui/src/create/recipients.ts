@@ -18,7 +18,7 @@ export interface Start {
   places?: ReadonlySet<string>;
   /** Only a tap, never a restored page or an incoming share, may check whether an Agent is signed in. */
   tapped: boolean;
-  shortcut?: { what: 'voice' | 'camera' | 'photos'; done(): void };
+  shortcut?: { what: 'voice' | 'camera' | 'photos' | 'skills'; done(): void };
 }
 
 function allowed(access: Access, { source, seat }: SeatRow, member?: Member): boolean {

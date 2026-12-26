@@ -1,5 +1,6 @@
 import { asked, type Choice, type Project, settle } from '@clawket/inbox';
 import { useEffect, useRef, useState } from 'react';
+import { useSkills } from '../composer/skills';
 import { DraftInput } from '../composer/draft-input';
 import { Attach, Chosen } from '../composer/pictures';
 import { say, t } from '../i18n/t';
@@ -40,6 +41,9 @@ export function Begin({ who, all, list, project, select, shortcut, choice, chang
   const here = useRef(true);
   const text = draft?.text ?? '';
   const pics = draft?.pics ?? [];
+  const skills = useSkills(NEW, text, enabled && !busy && source.host?.can.skills
+    ? { source: source.id, agent: id, ...(place && { project: place }) } : undefined,
+    shortcut?.what === 'skills' ? shortcut.done : undefined);
   const { takes } = seat;
   const mismatch = pics.some(({ mime }) => mime.startsWith('image/') ? !takes.images : !takes.files);
   const reason = pics.length > MOST ? t('composer.six') : mismatch ? takes.images ? t('composer.onlyImages') : t('conv.textOnly', { agent: who.name }) : '';
@@ -97,10 +101,11 @@ export function Begin({ who, all, list, project, select, shortcut, choice, chang
           </div>
         )}
         {!!pics.length && <Chosen pics={pics} remove={(index) => store.draft(NEW, { text, pics: pics.filter((_, i) => i !== index) })} />}
+        {skills.menu}
         <div className="composeLine">
-          <Attach id={NEW} takes={takes} shortcut={shortcut && shortcut.what !== 'voice' ?
+          <Attach id={NEW} takes={takes} shortcut={shortcut && (shortcut.what === 'camera' || shortcut.what === 'photos') ?
             { from: shortcut.what === 'camera' ? 'camera' : 'library', done: shortcut.done } : undefined} />
-          <DraftInput id={NEW} placeholder={hint} send={send} shortcut={shortcut?.what === 'voice' ? shortcut.done : undefined} />
+          <DraftInput id={NEW} skills={skills} placeholder={hint} send={send} shortcut={shortcut?.what === 'voice' ? shortcut.done : undefined} />
           <button className="ib sendMessage" aria-label={t('composer.send')} disabled={blocked} onClick={send}><Icon name="send" /></button>
         </div>
       </div>

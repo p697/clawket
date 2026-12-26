@@ -112,3 +112,47 @@
   object-fit: cover;
   border-radius: var(--r-s);
 }
+.suggestions {
+  margin: 0 6px;
+  padding: 0 4px 6px;
+  max-height: min(200px, 20vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: var(--sub);
+}
+.suggestions > div {
+  position: sticky;
+  top: 0;
+  background: var(--surfaceFloating);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.suggestion {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 6px 9px;
+  min-height: var(--hit);
+  scroll-margin-top: var(--hit);
+  border-radius: var(--r-m);
+}
+.suggestion small {
+  color: var(--inkSecondary);
+  text-align: start;
+  font-size: var(--meta);
+}
+.suggestion[aria-current=true], .suggestion:active { background: var(--fill); }
+.skillPrefix {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: var(--hit);
+  padding-inline: 12px;
+  font-size: var(--sub);
+  border-radius: var(--r-l);
+  background: var(--picked);
+}
+.skillPrefix svg { flex: none; }

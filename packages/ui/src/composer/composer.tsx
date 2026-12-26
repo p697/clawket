@@ -9,6 +9,7 @@ import { MOST } from '../store/attachments';
 import type { Shown } from '../store/conversations';
 import { useShared, useStore } from '../store/hooks';
 import type { Row } from '../store/merge';
+import { useSkills } from './skills';
 import { DraftInput } from './draft-input';
 import { Attach, Chosen } from './pictures';
 
@@ -53,6 +54,8 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
   const running = ready && live && !conv.ended && !live.there;
   const placeholder = t(steering ? 'conv.addHint' : item.state === 'ask' ? 'conv.replyHint' : 'conv.carryOnHint');
   const info = !row.me?.write ? say({ say: 'error.viewOnly' }) : hint(route, !ready);
+  const skills = useSkills(key, text, ready && allowed && row.host.can.skills && route.how === 'send'
+    ? { source: source.id, agent: item.agent, key } : undefined);
   const hasText = !!text.trim() || !!pics.length;
   const blocked = !allowed || !ready || !hasText || pics.length > MOST || !!(pics.length && route.textOnly);
   const waiting = conv.queued.filter((one) => one.state === 'held').map((one) => one.nonce);
@@ -116,10 +119,11 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
             {pics.length > MOST && <p className="hint">{t('composer.six')}</p>}
             {route.textOnly && <p className="hint">{say(route.textOnly)}</p>}
           </>}
+          {skills.menu}
           <div className="composeLine">
             {allowed && <>
               {takes && !route.textOnly && <Attach id={key} takes={takes} />}
-              <DraftInput id={key} placeholder={placeholder} send={() => send(false)} />
+              <DraftInput id={key} skills={skills} placeholder={placeholder} send={() => send(false)} />
               {steering && hasText && (
                 <button className="ib" disabled={blocked} aria-label={t('conv.sendAfter')} title={t('conv.sendAfter')} onClick={() => send(true)}>
                   <Icon name="wait" />
