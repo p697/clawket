@@ -10,7 +10,9 @@ import { Client } from './clients';
 import { Convs } from './conv';
 import { Deliver } from './deliver';
 import { Ear } from './ear';
+import { find } from './find';
 import type { Attached, Hub as Inbox, Part } from './gate';
+import { Library } from './library';
 import { List, targetOf, type Places } from './list';
 import { Pages } from './pages';
 import { inTime, NoAnswer, type Aside } from './patience';
@@ -125,7 +127,7 @@ export class Hub implements Inbox {
     const rounds = this.rounds = new Rounds({ backends, clients, state, list, runs, asks, convs, deliver, pages, isKeen, turns: () => this.turns(), aside });
     this.ear = new Ear({ list, runs, asks, convs, deliver, audience, rounds, queue, state, aside });
     this.settings = new Settings({
-      list, runs, routes, state, audience, refresh: (agent) => rounds.refreshSoon(agent),
+      list, runs, routes, state, audience, device, refresh: (agent) => rounds.refreshSoon(agent),
       keepQuota: (agent, quota) => this.ear.keepQuota(agent, quota),
       failed: (agent, error) => log({ agent, command: 'quota', error: nameOf(error) }),
     });
@@ -291,9 +293,17 @@ export class Hub implements Inbox {
 
   private commands(): Handlers {
     const { asks, audience, convs, deliver, list, sending, settings } = this;
-    const { queue, receipts, shelf } = this.options;
+    const { device, queue, receipts, shelf, state } = this.options;
+    const library = new Library({
+      state, list, queue, device, pages: this.pages, routes: this.routes, accepted: this.accepted,
+      sending: key => this.post.keys().includes(key), changed: key => this.changed(key),
+    });
     return {
       conv: (viewer, params) => convs.open(viewer, params),
+      find: (viewer, params) => find(list, this.pages, viewer, params),
+      archive: (viewer, params) => library.archive(viewer, params),
+      remove: (viewer, params) => library.remove(viewer, params),
+      reset: (viewer, params) => library.reset(viewer, params),
       list: (viewer, { of, ...from }) => {
         const { cursor, items } = list.page(viewer, of, from);
         return { items, asOf: this.tick(), ...(cursor ? { cursor } : {}) };

@@ -2416,6 +2416,10 @@ export class CodexService extends EventEmitter {
     }).catch(() => { /* The next send reads native state again. */ });
   }
   // From here to `historyStamp`: called by the 4.0 engine, by no 3.x Bridge (docs/rules/codex.md, Codex hooks for the 4.0 engine).
+  /** Persisted permission guards. Listing them starts no native process. */
+  unconfirmedSessions(): string[] {
+    return this.records.filter(row => row.permissionsUnconfirmed === true).map(row => row.id);
+  }
   /** The Codex conversation behind a session key, imported or not. Undefined before its first message. */
   nativeRef(key: string): { nativeId: string; cwd: string } | undefined {
     const r = this.records.find(row => row.id === key);

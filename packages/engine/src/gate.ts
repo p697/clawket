@@ -200,7 +200,7 @@ export class Gate {
     // Rights can change while an Agent is read. What was carried out is reported as it happened.
     const still = this.use.who();
     if (!still) return BARS.gone;
-    return (COMMANDS[name].who === 'read' && this.bar(name, params)) || { ok: true, json: this.result(still, name, params, result) };
+    return ((COMMANDS[name].who === 'read' || name === 'permissions') && this.bar(name, params)) || { ok: true, json: this.result(still, name, params, result) };
   }
 
   /**
@@ -355,6 +355,7 @@ export class Gate {
     if (who.scope !== 'all') this.shown.add(item.key);
     else if (who.write) return item;
     const { parent, ...rest } = item;
+    if (!who.write && 'removeKind' in rest) delete rest.removeKind;
     return {
       ...rest,
       ...(parent !== undefined && this.sees(who, 'conv', parent) && { parent }),
@@ -373,21 +374,29 @@ export class Gate {
   private hostFor(who: Receiver, host: Host): Host {
     const { counts, replaces, agents, away: _away, lan: _lan, reach: _reach, ...rest } = host;
     const from = this.use.link.cameFrom(who);
+    const available = agents.filter(({ id }) => covers(who.scope, { agent: id, any: true })).map((seat) => seatFor(who, seat));
+    const can = { ...host.can };
+    if (!available.some(seat => seat.modes)) delete can.permissions;
+    if (!available.some(seat => seat.may.includes('reset'))) delete can.reset;
+    if (!who.write) {
+      delete can.archive;
+      delete can.remove;
+    }
     return {
       ...rest,
-      agents: agents.filter(({ id }) => covers(who.scope, { agent: id, any: true })).map((seat) => seatFor(who, seat)),
+      agents: available,
       ...(who.owner && counts && { counts }),
       // A pairing for one project replaces only what the device had through it, not another one of the whole Agent.
       ...(replaces && { replaces: replaces.filter(({ agent, fp }) => covers(who.scope, { agent }) || (covers(who.scope, { agent, any: true }) && from.includes(fp))) }),
       ...this.use.link.host(who),
-      ...(this.use.link.canPush?.(who) && { can: { ...host.can, push: true } }),
+      can: this.use.link.canPush?.(who) ? { ...can, push: true } : can,
     };
   }
 }
 
 /** An assistant belongs to the whole Agent, not to one of its projects. */
-function seatFor(who: Receiver, { members, ...seat }: Seat): Seat {
-  return { ...seat, ...(members && covers(who.scope, { agent: seat.id }) && { members }), ...(!who.write && { may: [] }) };
+function seatFor(who: Receiver, { members, modes, ...seat }: Seat): Seat {
+  return { ...seat, ...(who.write && modes && { modes }), ...(members && covers(who.scope, { agent: seat.id }) && { members }), ...(!who.write && { may: [] }) };
 }
 
 function partOf({ at, n, small }: Json): Part {

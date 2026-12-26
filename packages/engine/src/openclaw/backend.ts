@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { CAPABILITY_MATRIX } from '@clawket/agent-protocol';
 import { inferOpenClawAgentId, OpenClawActivityClock, Refused, resolveCronRunSessionKey, type Choice, type OpenClawEvents, type Picker, type Seat } from '@clawket/inbox';
 import type { Attachment, Backend, BackendEvent, Evidence, Finds, Holding, Last, Outbound, Page, Row, Stamp } from '../backend';
 import { delay } from '../home';
@@ -105,7 +106,11 @@ export class OpenClaw implements Backend {
 
   get seat(): Seat {
     const { ready, roster: { members }, trouble } = this;
-    return seatOf({ trouble, ...(ready ? { ready: { ...ready, members } } : {}) });
+    const seat = seatOf({ trouble, ...(ready ? { ready: { ...ready, members } } : {}) });
+    if (!CAPABILITY_MATRIX.openclaw.sessionReset || !this.wire.has('sessions.reset')) {
+      seat.may = seat.may.filter(action => action !== 'reset');
+    }
+    return seat;
   }
 
   /** Resolves when it is known whether there is one. */
@@ -399,6 +404,7 @@ export class OpenClaw implements Backend {
   }
 
   async reset(session: string): Promise<void> {
+    if (!this.seat.may.includes('reset')) throw new Refused({ say: 'error.unsupported' });
     await this.change('sessions.reset', { key: session, reason: 'reset' });
     this.changed(session);
   }
