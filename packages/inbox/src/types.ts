@@ -76,6 +76,8 @@ export interface Item {
   opens?: Text;
   queued?: number;
   archived?: true;
+  /** Required to offer removal. A source without it has not said whether it deletes the original. */
+  removeKind?: 'hide' | 'delete';
   /** `<fingerprint>/<3.x sessionKey>` for each saved 3.x pairing that knew this conversation. */
   was?: string[];
   /** Key of the conversation that started this one. */
