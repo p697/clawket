@@ -90,6 +90,7 @@ export interface Item {
   opens?: Text;                            // app that `official` opens; absent when there is none
   queued?: number; archived?: true; was?: string[]; parent?: string; // parent: key of the conversation that started this one
   may?: ItemAction[];                      // absent: the actions of its seat
+  removeKind?: 'hide' | 'delete';          // required to offer removal, in addition to may
 }
 export type FileGone = 'gone' | 'secret' | 'blocked' | 'large' | 'failed';
 export interface Img {
@@ -303,7 +304,7 @@ export interface Model {
 }
 export interface Choice { model?: string; level?: string | null; speed?: string }
 export interface Picker { models: Model[]; usual?: string; now: { model?: string; level?: string; speed: string } }
-export interface Modes { now?: string; modes: { id: string; name: Text; about?: Text; full?: true }[] }
+export interface Modes { now?: string; requiresConfirmation?: true; unencrypted?: true; modes: { id: string; name: Text; about?: Text; full?: true }[] }
 export interface Hit { item: Item; turn?: string; at?: number; text: string }
 /** data: small and inline. upload: sent before. pic: a shell handle, only for 3.x sources on that phone. */
 export type Outgoing = { name: string; mime: string } & ({ data: string } | { upload: string } | { pic: string });
@@ -359,7 +360,9 @@ export interface Fate { state: 'unknown' | 'queued' | 'started' | 'done' | 'clos
 - `place` is a project or assistant id, as `Seat.place` says. `from` copies a conversation where `may` has `copy`.
 - `create`: a prompt refused after the conversation exists leaves it in place. The answer is its `key` with `waiting`, and the text is there as a `held` message with the reason. `key` is absent only when `to` is `unsure` and no conversation is known to exist; the new-conversation page then keeps the text and marks it. A source looks for no such conversation and makes no second one under that nonce.
 - An upload belongs to one device, lies in the engine's folder, and lives for 24 hours, and longer while a waiting message names it, restarts included. A message naming a missing or incomplete one is refused before dispatch with `error.uploadGone`; the page uploads again and repeats it under the same nonce. What `unqueue` returns the page reads with `bytes` and attaches again.
-- `remove` hides a row; where 3.x already deletes the conversation it calls the same delete. In the engine `reset` exists only for OpenClaw; a 3.x source offers it where the adapter and the row allow it. `update` acts at once and may interrupt a reply; its confirmation says so.
+- On a computer, archive and removal change only the shared engine inbox. An archived conversation returns when the user needs to answer again. Removal hides it through its current activity and preserves the original history. Refuse either change during a run, an open request or an unsettled send. A restored Codex permission guard blocks sends until the selected preset is verified again. The engine searches visible titles, cached turns and the authorized Gateway index without opening another conversation.
+- Engine commands are shared by phone, desktop and web. Archive recovery and permission controls in the shared page are tracked as part of the conversation menus.
+- Offer `remove` only for a row that reports `removeKind` and permits the action. The engine reports `hide` for removing it from the list. A 3.x source that calls the same delete as its adapter reports `delete`. Say which will happen before confirming. In the engine `reset` exists only for OpenClaw; a 3.x source offers it where the adapter and the row allow it. `update` acts at once and may interrupt a reply; its confirmation says so.
 - `presence` comes from the desktop every 20 s. After 40 s without one the user counts as away from the computer.
 - `manage` returns a single-use 3.x pairing payload, so a phone paired only through the link can open the native management pages. If no 3.x Bridge of that Agent runs, `packages/engine/src/manage.ts` starts one: the desktop app's 3.x host when the engine is `by: 'desktop'`, otherwise the background start of `clawket pair`. The pairing keeps it running until the device is removed. The phone stores it as a hidden connection: no row, no watcher, no free-unit cost, no sending, connected only while a management page is open, first use explained in one line. Removing the phone on the computer ends it too.
 
@@ -635,7 +638,7 @@ One engine per user account, a process of its own. The CLI service and the deskt
 | --- | --- |
 | `ClaudeOptions` | `query?` (conversation processes only), `listOwners?()` (list reads take holders from files), `maxSessions?` (3.x 2, engine 6), `maxRecords?` (3.x 500, engine 5000) |
 | `ClaudeService`, `claude-code/desktop-holder.ts` | `nativeRef(key)`, `addProject(path)`, `isLive(key)`, `isSettling(key)`, `release(key)`, `historyStamp(key)`; `prepareModel(key, {model?, level?})` for the next message, `modelChoices({key?, cwd?}, open)`; `claudeHolders()`, `claudeDesk()`, read-only |
-| `CodexService` | `elicitation` event and `answerElicitation(id, allow)`, `nativeRef`, `activeRun`, `turns`, `readConfig`, `modelCatalog`, `addProject`, `historyStamp`, `maxRecords`, `heldProbe: 'onOpen' \| 'beforeSend'` |
+| `CodexService` | `elicitation` event and `answerElicitation(id, allow)`, `nativeRef`, `unconfirmedSessions`, `activeRun`, `turns`, `readConfig`, `modelCatalog`, `addProject`, `historyStamp`, `maxRecords`, `heldProbe: 'onOpen' \| 'beforeSend'` |
 | Both services | `engineSessions()` returns a strict catalog or rejects on partial discovery. `chat.history {quiet: true}` reads ahead without counting as opened. Claude: files only. Codex: only when its index provably covers the whole conversation, only through the App Server already running, and not while a turn of it runs; otherwise it is refused, which means "not available now". `SessionHistory.incomplete` (Codex): messages may be missing that cannot be read now; show it, and read again when `historyStamp` changes or the holder lets go. The fast first page of a history (Claude reads a long file from its end) |
 | Pi, DeepSeek Harness; Hermes, OpenClaw | `PiRpc.pid`, path, history and RPC exports, `nativeRef`, `addProject`, `prepareModel`; `hermesApiKey`, `ensureHermesGateway`; artifact and tool-result helpers |
 | `agent-protocol` | `ApprovalRequest.subject?: {kind: 'site' \| 'app', name, icon?}`, `link-upgrade.ts` |
@@ -656,6 +659,8 @@ One engine per user account, a process of its own. The CLI service and the deskt
 
 - Find in conversation, quoting, reading position, tables, setup and sign-in help and the sample conversation (data in `packages/inbox`, never in a source) move to `packages/ui`; `text-matches.ts` and `messageQuote.ts` to `packages/inbox`. OpenClaw history before a reset (`conv.cursor` continues into it), Gateway search (optional `node:sqlite`), diagnostics (`diagnose`), discovery (`setup.hide`) and reading marks (imported once) move to the engine.
 - Web access, the first desktop pairing and the old web page are removed; no released client uses them. The old renderer is deleted last: after the shared rules and tests have moved, the new shell stands beside it, and the web build is replaced. That pull request names, for every deleted test, its replacement or why it no longer applies.
+
+**Client status.** The desktop development entry and the offline sample use the [desktop host](../../apps/desktop/docs/rules/access.md#40-development-entry). Phone upgrade integration is pending the phone pairing task. The hosted web client remains separate pending L13. Distribution switches stay off.
 
 ## 13. Claude Code
 
@@ -790,13 +795,14 @@ Nobody scans again. No code crosses the 3.x connection.
 
 | Step | Content |
 | --- | --- |
-| Capability | `bridge.link-upgrade.v1`, advertised when this computer can start an engine and `off` is absent; never by `local-model`. Native Bridges say `linkUpgrade: 1` in health, Hermes lists it, OpenClaw patches it into the connect response. Constants and parsers: `agent-protocol/src/link-upgrade.ts`, registered in `KNOWN_HANDSHAKE_CAPABILITIES` |
+| Capability | `bridge.link-upgrade.v1`, advertised when this computer can start an engine and `off` is absent; never by `local-model` or a Bridge whose private histories cannot be matched. Native Bridges say `linkUpgrade: 1` in health, Hermes lists it, OpenClaw patches it into the connect response. Constants and parsers: `agent-protocol/src/link-upgrade.ts`, registered in `KNOWN_HANDSHAKE_CAPABILITIES` |
 | `bridge.link.offer {v: 1}` | `{v: 1, key, room, relay, near, name, agent}`. Starts the engine; `not_ready` until it is up, and the phone retries for up to 30 s |
 | `bridge.link.join {v: 1, key, name, kind: 'phone'}` | `{ok: true, id, write, scope}` or `{ok: false, reason: 'disabled' \| 'unavailable' \| 'not_ready' \| 'limited' \| 'removed'}`. `key` is the phone's public key. Repeating it is harmless |
 | Phone | Offer, reuse or create the device key, store it as pending, join (10 s, same key again), open the link, check the handshake used the offered `key`, mark it active. One upgrade at a time per computer key. `disabled` waits 24 h. `removed` stops it until a new code is scanned, and says so. `stranger` right after a join: stop, keep 3.x, say so on the connection page |
 
-- The same computer means the same `key`, never a name, address or gateway id. Scope comes from the computer's own runtime files, never from the phone: a device pairing gives the whole Agent, a project pairing gives `roots: [project]`, Pi always gives roots, Hermes gives Hermes. Grants from several pairings are merged per Agent; a whole-Agent grant absorbs that Agent's roots and nothing else.
+- The same computer means the same `key`, never a name, address or gateway id. Scope comes from the computer's own runtime files, never from the phone: a device pairing gives the whole Agent, a project pairing gives `roots: [project]`, a Pi grant always needs roots, Hermes gives Hermes. Grants from several pairings are merged per Agent; a whole-Agent grant absorbs that Agent's roots and nothing else.
 - OpenClaw uses the relay controls `bridge-link-offer.*` and `bridge-link-join.*`. They answer only on that client's own channel, after the Gateway accepted its `connect` with role `operator`, and with a loopback Gateway. `write` needs `operator.write`; answering asks needs their scopes. Otherwise `link_not_ready`.
+- Keep Pi’s private Bridge histories on 3.x. For Codex, Claude Code and DeepSeek Harness, the Bridge submits materialized key pairs locally, never through the phone. The engine matches the complete set within the original project. If it cannot, retain 3.x. Otherwise each corresponding `Item.was` carries the old fingerprint and session key only to that device. A retry cannot remap the same key or widen the original authorization. OpenClaw and Hermes keep their original session keys. Each imported gateway grant requires the same local destination and rights. An alternate gateway on the same computer cannot assume it.
 - An upgrade trusts what its 3.x connection already trusts to pass on both keys, and gives no more access than that connection has. The new device appears in the computer's list and can be removed.
 
 ## 17. What a device may reach
@@ -807,6 +813,7 @@ export interface DeviceRecord {
   id: string; key: string; name: string; kind: DeviceKind; write: boolean; scope: Scope;
   added: number; seen?: number; via: 'code' | 'upgrade' | 'local'; push?: PushReg;
   from?: string[]; // fingerprints of the 3.x pairings it joined through
+  replacements?: Replacement[]; // original scope, rights and local session index, never sent to a client
 }
 ```
 
@@ -835,6 +842,10 @@ export type PushReg = { on: false } | {
 - **iOS.** Extension `ClawketNotice` (`com.p697.clawket.notice`, 16.4). It shares only the Keychain group `$(AppIdentifierPrefix)com.p697.clawket.push`, which holds only push keys, available after first unlock. The app's existing group stays first in the entitlement. An unreadable message shows a localized fallback, never ciphertext. Actions need an unlocked phone, register through expo-notifications' delegate list, not as a second notification delegate, and run without starting JavaScript. `aps-environment` is set explicitly for each build and read back from the exported app before a release; `env` comes from the embedded profile, and no profile means `production`.
 - **Android.** FCM data messages to a native service in `modules/clawket-push`, extending Expo's. Firebase values come from the build environment; without them the switch is absent and the build succeeds. No `google-services.json`. Channels: needs you, finished. Permission is asked only after the user turns notifications on.
 - An OpenClaw Agent's own `notify` keeps its separate channel and category.
+
+The sealed payload has `{v:1, at, t, s?, b, ks, k?, n?, acts?:[{id,name}], say?}`. A cleanup has `{v:1, at, keep}`. An action starts with the eight raw key-id bytes and a sealed `{v:1, id, k, n, at, do, text?}`. The answer seals `{id,ok,how,why?}`, where `how` is `done`, `gone`, `no` or `unsure`. Buttons offer `yes` for one approval, `no`, `o0` through `o2`, or `say` for text.
+
+Phone delivery is pending the native notification work and device verification. Desktop reports presence in the development client. Web does not register for native phone notifications.
 
 ## 19. Web page and Agent-written content
 

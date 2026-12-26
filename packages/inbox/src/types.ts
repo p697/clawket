@@ -2,7 +2,7 @@
  * The shapes every source sends and every client draws. A `Text` is a phrase or something an Agent or a
  * person wrote; a plain `string` is never a sentence of ours. Times are Unix milliseconds.
  */
-import type { BackendKind, Usage } from '@clawket/agent-protocol';
+import type { BackendKind, LinkNear, Usage } from '@clawket/agent-protocol';
 import type { NativePage } from './host';
 import type { Text } from './say';
 
@@ -76,6 +76,8 @@ export interface Item {
   opens?: Text;
   queued?: number;
   archived?: true;
+  /** Required to offer removal. A source without it has not said whether it deletes the original. */
+  removeKind?: 'hide' | 'delete';
   /** `<fingerprint>/<3.x sessionKey>` for each saved 3.x pairing that knew this conversation. */
   was?: string[];
   /** Key of the conversation that started this one. */
@@ -339,10 +341,7 @@ export interface Me {
   /** The command `more` can ask for the rest. */
   limited?: true;
 }
-export interface Near {
-  host: string;
-  port: number;
-}
+export type Near = LinkNear;
 
 /** What a source can do. The page hides what is not listed. */
 export type Feature =

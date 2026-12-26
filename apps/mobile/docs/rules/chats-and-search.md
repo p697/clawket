@@ -27,7 +27,7 @@ The scanner's local `clawket-reserved-regions` Expo view reads active UIKit divi
 
 Follow [draft discovery](../../../../docs/4.0/desktop-web.md#找回草稿) and [Agent search](../../../../docs/4.0/monochrome.md#同名-agent) in Roster and Search. Use `inboxSources` and `buildInbox` for current access, `src/chat/draft-copy.ts` for the shared wording and `numberedLabel` in `src/chat/recipientLabels.ts` for searchable numbers. Derive the Drafts footer from visible row access and cache state only, never from a hidden draft key.
 
-For [search previews](../../../../docs/4.0/desktop-web.md#搜索预览), use `formatSearchSnippet` and the shared `literalMatches` in `src/chat/text-matches.ts`. Include the visible conversation source once in its accessibility label. Keep hidden or locked text out of both visible results and accessibility labels. Test live and cached previews against the exact connection, Agent and conversation.
+For [search previews](../../../../docs/4.0/desktop-web.md#搜索预览), use `formatSearchSnippet` and the shared `literalMatches` of `@clawket/inbox` through `src/chat/text-matches.ts`. Include the visible conversation source once in its accessibility label. Keep hidden or locked text out of both visible results and accessibility labels. Test live and cached previews against the exact connection, Agent and conversation.
 
 Keep [OpenClaw recipient names](../../../../docs/4.0/desktop-web.md#直接聊天和项目) in `src/services/agent-display-name.ts` and the session key parser in `src/chat/agentActivity.ts` usable by both clients. The phone's private ID fallback stays outside `configuredAgentName`.
 

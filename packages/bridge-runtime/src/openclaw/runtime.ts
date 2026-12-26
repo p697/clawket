@@ -1,3 +1,4 @@
+import { handleUpgrade, LINK_JOIN_METHOD, LINK_OFFER_METHOD, LINK_UPGRADE_CAPABILITY, type LinkAuthority, type LinkUpgradeControl } from '../link-upgrade.js';
 import { OpenClawArtifacts } from './artifacts.js';
 import { OpenClawSessionFiles } from './session-files.js';
 import { OpenClawSkillDocuments } from './skill-documents.js';
@@ -98,6 +99,7 @@ export type BridgeRuntimeOptions = {
   bridgeVersion?: string;
   /** CLI-injected phone-started update control, answered through Relay controls. */
   remoteUpdate?: RemoteUpdateControl;
+  linkUpgrade?: LinkUpgradeControl;
   /** Additive owner negotiation; legacy runtime consumers retain the v1 wire. */
   clientChannels?: boolean;
   reconnectBaseDelayMs?: number;
@@ -413,6 +415,8 @@ export class BridgeRuntime {
     this.forwardOrQueueGatewayMessage({ kind: 'text', text });
   }
 
+  private linkAuthority?: LinkAuthority;
+
   private async handleRelayControl(control: {
     event: string;
     requestId?: string;
@@ -470,6 +474,24 @@ export class BridgeRuntime {
 
     if (control.event === 'doctor-fix.request') {
       await this.handleDoctorFixRequest(control);
+      return;
+    }
+
+    if (control.event === 'bridge-link-offer.request' || control.event === 'bridge-link-join.request') {
+      const id = control.sourceClientId?.trim();
+      const requestId = control.requestId?.trim();
+      // Never answer on the owner connection, even by forwarding to an id named in a frame.
+      // The relay authenticates sourceClientId. targetConnectionId is the socket's diagnostic id, not the user id.
+      if (!this.targetConnectionId || !id || !requestId) return;
+      const authority = this.linkAuthority;
+      const base = control.event === 'bridge-link-offer.request' ? 'bridge-link-offer' : 'bridge-link-join';
+      const method = base === 'bridge-link-offer' ? LINK_OFFER_METHOD : LINK_JOIN_METHOD;
+      const payload = authority && await handleUpgrade(this.options.linkUpgrade, method, control.payload, authority);
+      if (authority !== this.linkAuthority) return;
+      this.sendRelayControl({
+        event: base + (payload ? '.result' : '.error'), requestId, targetClientId: id,
+        payload: payload ? { ...payload } : { code: 'link_not_ready', message: 'This connection is not ready.' },
+      });
       return;
     }
 
@@ -942,16 +964,24 @@ export class BridgeRuntime {
       }
       const pending = this.inFlightConnectHandshakes.get(response.id);
       if (response.ok && pending?.bridgeCapabilitiesRequested) {
-        relayText = patchConnectResponseBridgeCapabilities(text, this.bridgeVersion,
-          this.options.remoteUpdate?.available() ? [BRIDGE_REMOTE_UPDATE_CAPABILITY] : []).text;
+        const auth = JSON.parse(text).payload?.auth;
+        const scopes = normalizeConnectCapabilities(auth?.scopes);
+        const operator = this.targetConnectionId && isLoopbackHostname(new URL(this.options.gatewayUrl).hostname)
+          && auth?.role === 'operator' && (scopes.includes('operator.read') || scopes.includes('operator.write') || scopes.includes('operator.admin'));
+        this.clearSkillDocuments();
+        if (operator && this.options.linkUpgrade?.available()) {
+          this.linkAuthority = { write: scopes.includes('operator.write'), approve: scopes.includes('operator.approvals') };
+        }
+        relayText = patchConnectResponseBridgeCapabilities(text, this.bridgeVersion, [
+          ...(this.options.remoteUpdate?.available() ? [BRIDGE_REMOTE_UPDATE_CAPABILITY] : []),
+          ...(this.linkAuthority ? [LINK_UPGRADE_CAPABILITY] : []),
+        ]).text;
         // Only isolated full-client channels to a local Gateway can read host files.
         // Legacy shared channels and remote Gateways keep transparent forwarding.
         const hello = JSON.parse(relayText);
-        const auth = hello.payload?.auth;
         const nativeMethods = normalizeConnectCapabilities(hello.payload?.features?.methods);
         if (this.targetConnectionId && isLoopbackHostname(new URL(this.options.gatewayUrl).hostname)
           && auth?.role === 'operator' && nativeMethods.includes('skills.status')) {
-          this.clearSkillDocuments();
           this.skillDocuments = new OpenClawSkillDocuments({
             nativeMethods,
             scopes: normalizeConnectCapabilities(auth.scopes),
@@ -1154,6 +1184,7 @@ export class BridgeRuntime {
   }
 
   private clearSkillDocuments(): void {
+    this.linkAuthority = undefined;
     this.artifacts?.dispose();
     this.artifacts = null;
     this.sessionFiles?.dispose();

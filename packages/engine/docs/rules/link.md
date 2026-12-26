@@ -10,6 +10,8 @@ Read this before changing `identity`, `devices`, `permissions`, `pairing`, `gate
 4. What is outside the scope and what does not exist get the same answer, `gone`. Never add a different text, a count or an event that tells them apart. What nobody can place counts as outside.
 5. A folder is compared as the system resolves it, link by link and name by name. A path that cannot be resolved is outside.
 6. Only a client with the owner token is the owner. No field of a device can make it one.
+7. A device has one write flag. If merging another automatic upgrade would lose an existing permission or grant a new one to a read-only pairing, return `limited` and leave both paths alone. The original project and rights stay with each replacement in `devices.json` v2. Publish only `agent` and `fp`, and only while the current grant still covers the original one. Keep the 3.x connection visible for v1 replacements whose original rights are unknown.
+8. A coding Bridge sends only its own materialized key pairs to the authenticated local join endpoint. An incomplete, oversized, ambiguous, hidden, mismatched or out-of-project index cannot stand in for that connection. Match every entry again on the current list before announcing a replacement. Only that device's rows gain `was` entries, each with the old fingerprint and session key. A retry can add settled conversations but cannot redirect an old key or alter a grant. OpenClaw and Hermes keep their own keys. Bind imported grants to the actual bare loopback origin of the connected socket or local API. Check it before joining and again at read, notification and delivery. A different port or an unknown destination cannot use that grant. Pi's Bridge-private files stay on the original connection.
 
 ## Keys and records
 
@@ -39,3 +41,15 @@ Read this before changing `identity`, `devices`, `permissions`, `pairing`, `gate
 ## Testing it
 
 `src/serve.test.ts` runs a whole engine with real files, a real client and a paired device. `src/tunnel.test.ts` pairs real devices over a local socket, `tests/compat/engine-link.test.ts` over the real relay code on this computer. No test contacts a relay on the internet. `test/hub.ts` hides nothing from anybody, so what a test does not see was stopped by the gate.
+
+## Upgrading a Bridge
+
+`POST /internal/link/offer` and `POST /internal/link/join` accept only `bridge.token`. The normal owner endpoints never accept that token. The Bridge receives a public address without a code. A retry of the same key and pairing preserves manual rights and consumes no new grant. Ten new joins per Agent per hour are allowed. A remembered removal blocks both the device key and the old pairing. A whole-Agent grant absorbs only its own project grants.
+
+## Notifications
+
+`Visit` already expires a foreground device after 45 seconds without a ping. Only transitions reach the engine. Desktop presence expires after 40 seconds. Neither a registration nor a test notification turns on the relay.
+
+A registration is for one link. Only its own phone or tablet can request it. Only the current key delivers new notices, previous keys can open actions for 24 hours. Removal or opt-out takes away all keys. A retry keeps the exact ciphertext and collapse id. Recheck current rights, the request, the action offered, the registration and the account's visible Agents. Both replies and approvals enter the normal gate with the action id as their durable nonce. No lasting approval on the lock screen. A hidden or shortened body has no buttons.
+
+`src/push.test.ts` uses a local receiver, two engine lifetimes and fake delivery. `src/room.test.ts` exercises the actual socket control messages on loopback.

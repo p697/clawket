@@ -1,3 +1,4 @@
+import { LINK_UPGRADE_CAPABILITY, type LinkUpgradeControl } from '../link-upgrade.js';
 import { readHermesModelHealth } from './model-health.js';
 import { BRIDGE_REMOTE_UPDATE_CAPABILITY, type ModelHealthReport } from '@clawket/agent-protocol';
 import type { RemoteUpdateControl } from '../remote-update.js';
@@ -90,6 +91,7 @@ type HermesSkillContentDetail = {
 
 export abstract class HermesManagementMethods {
   declare hermesRunCapabilities: ReadonlySet<string>;
+  declare linkUpgrade: LinkUpgradeControl | undefined;
   declare remoteUpdate: RemoteUpdateControl | undefined;
   declare hermesHomePath: string;
   declare hermesSourcePath: string;
@@ -112,6 +114,7 @@ export abstract class HermesManagementMethods {
 
   getBridgeCapabilities(): string[] {
     const capabilities: string[] = ['bridge.session-files.v1', 'bridge.artifacts.v1', ...HERMES_BRIDGE_CAPABILITIES, ...(this.hermesRunCapabilities ?? []),
+      ...(this.linkUpgrade?.available() ? [LINK_UPGRADE_CAPABILITY] : []),
       ...(this.remoteUpdate?.available() ? [BRIDGE_REMOTE_UPDATE_CAPABILITY] : [])];
     try {
       const installer = join(this.hermesSourcePath, 'tools', 'skills_hub_install.py');

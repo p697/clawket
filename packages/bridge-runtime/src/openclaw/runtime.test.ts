@@ -1893,3 +1893,40 @@ it.each([
     expect(relay.sent).toHaveLength(count);
   } finally { await runtime.stop(); }
 });
+
+it.each([
+  { channel: true, local: true, role: 'operator', scopes: ['operator.read'], write: false },
+  { channel: true, local: true, role: 'operator', scopes: ['operator.write', 'operator.approvals'], write: true },
+  { channel: true, local: true, role: 'node', scopes: ['operator.write'], write: undefined },
+  { channel: false, local: true, role: 'operator', scopes: ['operator.write'], write: undefined },
+  { channel: true, local: false, role: 'operator', scopes: ['operator.write'], write: undefined },
+])('upgrades only this local authenticated OpenClaw operator channel: %j', async ({ channel, local, role, scopes, write }) => {
+  const sockets: FakeSocket[] = [];
+  const upgrade = vi.fn(async () => ({ ok: false as const, reason: 'not_ready' as const }));
+  const runtime = new BridgeRuntime({
+    config: BASE_CONFIG, gatewayUrl: local ? 'ws://127.0.0.1:18789' : 'ws://remote.example:18789',
+    linkUpgrade: { available: () => true, upgrade },
+    createWebSocket: (url, options) => { const socket = new FakeSocket(url, options); sockets.push(socket); return socket; },
+  }, channel ? '11111111-1111-4111-8111-111111111111' : undefined);
+  runtime.start();
+  try {
+    const relay = sockets[0]; relay.open();
+    const ask = () => relay.message('__clawket_relay_control__:' + JSON.stringify({
+      event: 'bridge-link-offer.request', requestId: 'one', sourceClientId: 'phone', payload: { v: 1, write: true, scope: 'all' },
+    }));
+    ask();
+    expect(upgrade).not.toHaveBeenCalled();
+    relay.message(JSON.stringify({ type: 'req', id: 'upgrade', method: 'connect', params: { caps: [BRIDGE_CAPABILITIES_V2] } }));
+    const gateway = sockets[1]; gateway.open();
+    gateway.message(JSON.stringify({ type: 'res', id: 'upgrade', ok: true, payload: { auth: { role, scopes }, features: { methods: [] } } }));
+    const hello = JSON.parse(String(relay.sent.at(-1)));
+    expect(hello.meta.capabilities.includes('bridge.link-upgrade.v1')).toBe(write !== undefined);
+    ask();
+    if (write === undefined) expect(upgrade).not.toHaveBeenCalled();
+    else {
+      await vi.waitFor(() => expect(upgrade).toHaveBeenCalledWith(undefined, { write, approve: write }));
+      await vi.waitFor(() => expect(String(relay.sent.at(-1))).toContain('bridge-link-offer.result'));
+      expect(String(relay.sent.at(-1))).toContain('"targetClientId":"phone"');
+    }
+  } finally { await runtime.stop(); }
+});

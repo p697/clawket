@@ -13,6 +13,8 @@ export interface Saved {
   put: Record<string, number>;
   pins: string[];
   archived: string[];
+  /** Hidden locally through this activity. New work on the original conversation brings it back. */
+  removed: Record<string, number>;
   /** Why the last run failed, for Agents that do not keep it themselves. */
   failed: Record<string, { at: number; line: Text }>;
   /** Last known, shown until it is read again. */
@@ -37,13 +39,14 @@ const READ: { [Field in keyof Saved]: (value: unknown) => Saved[Field] | undefin
   put: each(time),
   pins: all(text),
   archived: all(text),
+  removed: each(time),
   failed: each((value): value is Saved['failed'][string] => isJson(value) && time(value.at) && (text(value.line) || isSay(value.line))),
   quota: each((value): value is Saved['quota'][string] => isJson(value) && time(value.at) && Array.isArray(value.now)),
   hidden: all(text),
 };
 
 const fresh = (): Saved => ({
-  since: 0, onboarded: false, read: {}, put: {}, pins: [], archived: [], failed: {}, quota: {}, hidden: [],
+  since: 0, onboarded: false, read: {}, put: {}, pins: [], archived: [], removed: {}, failed: {}, quota: {}, hidden: [],
 });
 
 function parse(data: Json): Saved {
@@ -67,7 +70,7 @@ export class State {
   private timer: NodeJS.Timeout | undefined;
 
   constructor(home: string) {
-    this.file = new VersionedFile(join(home, 'state.json'), { v: 1, min: 1 }, () => true);
+    this.file = new VersionedFile(join(home, 'state.json'), { v: 2, min: 1 }, () => true);
     this.saved = parse(this.file.data ?? {});
   }
 

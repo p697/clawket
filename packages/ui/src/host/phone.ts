@@ -57,7 +57,7 @@ function update(state: HostState, message: FromHost) {
 }
 
 /** One page, one run. A late reply of a dead page cannot answer a new ask with the same number. */
-export function phoneHost(page: PhoneWindow, ui: string): Promise<UiHost> {
+export function phoneHost(page: PhoneWindow, ui: string, kind: 'phone' | 'desktop' = 'phone'): Promise<UiHost> {
   return new Promise((ready) => {
     const waiting = new Map<string, (answer: Answer) => void>();
     const listeners = new Set<Receiver>();
@@ -108,7 +108,7 @@ export function phoneHost(page: PhoneWindow, ui: string): Promise<UiHost> {
       try { message = JSON.parse(json) as Down; } catch { return; }
       if (!message || message.v !== 1 || typeof message.run !== 'string' || !message.run) return;
       if (message.t === 'boot') {
-        if (state || message.kind !== 'phone' || !Array.isArray(message.sources) || !Array.isArray(message.links)
+        if (state || message.kind !== kind || !Array.isArray(message.sources) || !Array.isArray(message.links)
             || !message.look || !message.insets || !message.can || !message.access || !message.prefs
             || typeof message.language !== 'string') return;
         clearInterval(timer);

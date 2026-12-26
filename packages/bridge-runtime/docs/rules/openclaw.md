@@ -21,3 +21,7 @@ Close the read descriptor before atomically replacing a skill document so Window
 ## OpenClaw attachment transfer
 
 `src/openclaw/artifacts.ts` terminates negotiated artifact reads only on authenticated isolated local Gateway client channels. Obtain transcript authority through native `artifacts.get/download`; never accept caller paths/URLs, forward owner credentials, follow redirects or persist payloads. Preserve the 8 MiB frame limit with inline-size preflight; managed-file buffers, chunk sizes, timeouts and disposal are bounded as documented in `../../docs/3.1/openclaw-attachments.md`. Keep existing workspace-file and other backend behavior unchanged.
+
+## 4.0 upgrade
+
+Upgrade controls require a negotiated per-client channel and an accepted operator connection to a loopback Gateway. The socket id is a Relay diagnostic id, different from the authenticated client id. Reply on the same channel and discard a late answer after a reconnect. Write and approval scopes are separate. No upgrade request may run on the shared owner connection.

@@ -1,5 +1,5 @@
 import {
-  COMMANDS, isCommand, Refused, splitInner, unknownOutcome,
+  COMMANDS, innerKey, isCommand, Refused, splitInner, unknownOutcome,
   type AgentId, type Bytes, type Command, type Delivered, type Host, type Params, type Result, type SourceEvent,
 } from '@clawket/inbox';
 import { Accepted } from './accepted';
@@ -10,7 +10,9 @@ import { Client } from './clients';
 import { Convs } from './conv';
 import { Deliver } from './deliver';
 import { Ear } from './ear';
+import { find } from './find';
 import type { Attached, Hub as Inbox, Part } from './gate';
+import { Library } from './library';
 import { List, targetOf, type Places } from './list';
 import { Pages } from './pages';
 import { inTime, NoAnswer, type Aside } from './patience';
@@ -25,6 +27,7 @@ import type { Shelf } from './shelf';
 import type { Queue } from './store/queue';
 import type { Receipts } from './store/receipts';
 import type { State } from './store/state';
+import { gatewayOrigin } from './target';
 
 export interface HubOptions {
   state: State;
@@ -125,7 +128,7 @@ export class Hub implements Inbox {
     const rounds = this.rounds = new Rounds({ backends, clients, state, list, runs, asks, convs, deliver, pages, isKeen, turns: () => this.turns(), aside });
     this.ear = new Ear({ list, runs, asks, convs, deliver, audience, rounds, queue, state, aside });
     this.settings = new Settings({
-      list, runs, routes, state, audience, refresh: (agent) => rounds.refreshSoon(agent),
+      list, runs, routes, state, audience, device, refresh: (agent) => rounds.refreshSoon(agent),
       keepQuota: (agent, quota) => this.ear.keepQuota(agent, quota),
       failed: (agent, error) => log({ agent, command: 'quota', error: nameOf(error) }),
     });
@@ -198,8 +201,49 @@ export class Hub implements Inbox {
     return this.audience.host();
   }
 
+  alerts(by: Receiver) {
+    if (!this.audience.isReady) return;
+    return {
+      ...this.list.window(by),
+      fresh: (key: string) => {
+        const item = this.list.item(key);
+        return !!item && (!!item.ask || this.list.verdicts.fresh(key, this.list.find(key)?.row.at ?? item.at));
+      },
+    };
+  }
+
+  detail(key: string) {
+    const found = this.list.find(key);
+    if (found) return { ask: this.asks.of(key)[0], canReply: this.routes.of(found).how === 'send' };
+  }
+
   get isClosing(): boolean {
     return this.routes.isClosing;
+  }
+
+  endpoint(agent: string): string | undefined {
+    return gatewayOrigin(agent, this.list.lanes.get(agent)?.backend.endpoint);
+  }
+
+  /** Match only a complete Bridge index against unique, visible native rows in its original project. */
+  match(agent: string, project: string | undefined, moves: { key: string; nativeId: string }[]): string[] | undefined {
+    const lane = this.list.lanes.get(agent);
+    if (!lane?.isRead || lane.backend.seat.state !== 'ready') return;
+    const ids = new Map<string, string | undefined>();
+    for (const { session, nativeId } of lane.rows.values()) {
+      if (nativeId) ids.set(nativeId, ids.has(nativeId) ? undefined : session);
+    }
+    const keys: string[] = [];
+    for (const { key, nativeId } of moves) {
+      const session = ids.get(nativeId);
+      // A same-key fallback on the phone must never point at a different row.
+      if (!session || (session !== key && lane.rows.has(key))) return;
+      const found = this.list.find(innerKey(agent, session));
+      if (!found || found.row.holding?.folderGone
+        || (project && !covers([{ agent, roots: [project] }], targetOf(found)))) return;
+      keys.push(found.key);
+    }
+    return keys;
   }
 
   conversation(key: string): Target | undefined {
@@ -275,9 +319,17 @@ export class Hub implements Inbox {
 
   private commands(): Handlers {
     const { asks, audience, convs, deliver, list, sending, settings } = this;
-    const { queue, receipts, shelf } = this.options;
+    const { device, queue, receipts, shelf, state } = this.options;
+    const library = new Library({
+      state, list, queue, device, pages: this.pages, routes: this.routes, accepted: this.accepted,
+      sending: key => this.post.keys().includes(key), changed: key => this.changed(key),
+    });
     return {
       conv: (viewer, params) => convs.open(viewer, params),
+      find: (viewer, params) => find(list, this.pages, viewer, params),
+      archive: (viewer, params) => library.archive(viewer, params),
+      remove: (viewer, params) => library.remove(viewer, params),
+      reset: (viewer, params) => library.reset(viewer, params),
       list: (viewer, { of, ...from }) => {
         const { cursor, items } = list.page(viewer, of, from);
         return { items, asOf: this.tick(), ...(cursor ? { cursor } : {}) };
