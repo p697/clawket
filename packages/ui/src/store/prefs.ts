@@ -5,6 +5,7 @@ import type { Keep } from './keep';
 export type PrefName =
   /** Scoped id of the seat a new conversation starts with. */
   | 'new.agent'
+  | 'new.claudeInfo'
   /** By source: where it starts. */
   | `new.place/${string}`
   /** By source and Agent. */

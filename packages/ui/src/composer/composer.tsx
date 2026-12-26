@@ -1,12 +1,14 @@
 import { type Draft, type Route, scopedId } from '@clawket/inbox';
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useCopy } from '../conversation/context';
 import { say, t } from '../i18n/t';
+import { ConversationModel } from '../models/conversation-model';
 import { Icon } from '../parts/icons';
 import { Sheet } from '../parts/sheet';
 import type { Shown } from '../store/conversations';
 import { useShared, useStore } from '../store/hooks';
 import type { Row } from '../store/merge';
+import { DraftInput } from './draft-input';
 import { Attach, Chosen } from './pictures';
 
 function hint(route: Route, offline: boolean): string {
@@ -39,10 +41,10 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
   const [confirm, ask] = useState<Decision>();
   const [held, offer] = useState<string[]>([]);
   const [stopping, stop] = useState(false);
-  const field = useRef<HTMLTextAreaElement>(null);
   const text = draft?.text ?? '';
   const pics = draft?.pics ?? [];
-  const takes = row.host.agents.find(({ id }) => id === item.agent)?.takes;
+  const seat = row.host.agents.find(({ id }) => id === item.agent);
+  const takes = seat?.takes;
   const duplicate = route.how === 'no' && route.copy && row.host.can.create;
   const quit = route.how === 'handover' && route.cost === 'quit';
   const allowed = row.me?.write && !gone && (conv.old || (route.how === 'no' ? duplicate : route.how !== 'handover' || quit));
@@ -55,13 +57,6 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
   const waiting = conv.queued.filter((one) => one.state === 'held').map((one) => one.nonce);
   const release = held.filter((nonce) => waiting.includes(nonce));
   const requires = !!(duplicate || quit || elsewhere);
-
-  useLayoutEffect(() => {
-    const input = field.current;
-    if (!input) return;
-    input.style.height = 'auto';
-    input.style.height = `${input.scrollHeight}px`;
-  }, [text, allowed]);
 
   const send = async (wait: boolean) => {
     if (blocked || !draft || draft !== store.now().drafts[key] || store.now().openKey !== key) return;
@@ -102,13 +97,6 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
     stop(true);
     try { await store.act(source.id, 'stop', { key }); } finally { stop(false); }
   };
-  const enter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
-    // Virtual keyboards omit the physical key code. Keep their Return for a new line.
-    if (!event.code && !event.ctrlKey && !event.metaKey) return;
-    event.preventDefault();
-    if (!event.repeat) void send(false);
-  };
   const title = quit ? t('conv.quitTitle', { app: say(route.app) }) : duplicate ? t('conv.copyOn') : t('composer.send');
   const button = quit ? t('conv.quitGo') : duplicate ? t('conv.copyOn') : t('composer.send');
   return (
@@ -119,6 +107,9 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
       )}
       {(allowed || running) && (
         <div className="writing">
+          {ready && !running && allowed && row.host.can.models && seat?.models === 'each' && (item.may ?? seat.may).includes('model') && (
+            <div className="composeChoices"><ConversationModel row={row} /></div>
+          )}
           {allowed && pics.length > 0 && <>
             <Chosen pics={pics} remove={(index) => store.draft(key, { text, pics: pics.filter((_, i) => i !== index) })} />
             {route.textOnly && <p className="hint">{say(route.textOnly)}</p>}
@@ -126,8 +117,7 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
           <div className="composeLine">
             {allowed && <>
               {takes && !route.textOnly && <Attach id={key} takes={takes} />}
-              <textarea ref={field} rows={1} dir="auto" aria-label={placeholder} placeholder={placeholder} value={text}
-                onChange={(e) => store.draft(key, { text: e.target.value, ...(pics.length && { pics }) })} onKeyDown={enter} />
+              <DraftInput id={key} placeholder={placeholder} send={() => send(false)} />
               {steering && hasText && (
                 <button className="ib" disabled={blocked} aria-label={t('conv.sendAfter')} title={t('conv.sendAfter')} onClick={() => send(true)}>
                   <Icon name="wait" />
