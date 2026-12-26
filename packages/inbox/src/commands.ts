@@ -46,6 +46,8 @@ export interface Picker {
   now: { model?: string; level?: string; speed: string };
 }
 export interface Modes {
+  requiresConfirmation?: true;
+  unencrypted?: true;
   now?: string;
   modes: { id: string; name: Text; about?: Text; full?: true }[];
 }
