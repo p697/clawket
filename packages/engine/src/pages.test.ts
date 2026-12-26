@@ -36,6 +36,17 @@ describe('pages', () => {
     vi.useRealTimers();
   });
 
+  it('keeps a partial history visible but never settles or caches it, even when only an older page was partial', async () => {
+    answer = cursor => cursor
+      ? { messages: [row('1', 'user', 'Question')], incomplete: true }
+      : { messages: [row('2', 'assistant', 'Answer')], cursor: 'more' };
+    expect(await pages.latest(source())).toMatchObject({ incomplete: true, messages: [{ id: '1' }, { id: '2' }] });
+    expect(pages.isSettled(source())).toBe(false);
+    answer = () => ({ messages: [row('3', 'user', 'New message')] });
+    expect(await pages.latest(source())).toEqual({ messages: [row('3', 'user', 'New message')] });
+    expect(pages.isSettled(source())).toBe(true);
+  });
+
   it('are read once while nothing changes, and by one reader at a time', async () => {
     await Promise.all([pages.latest(source()), pages.latest(source())]);
     await pages.latest(source());

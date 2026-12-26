@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
@@ -9,6 +10,8 @@ export default defineConfig({
   resolve: {
     // Both are published as built files. The tests read their source, so nothing has to be built first.
     alias: {
+      // Resolve the fake SDK to the exact dependency used by ClaudeService, including a nested install.
+      '@anthropic-ai/claude-agent-sdk': createRequire(source('bridge-runtime/package.json')).resolve('@anthropic-ai/claude-agent-sdk'),
       '@clawket/bridge-core': source('bridge-core/src/index.ts'),
       '@clawket/bridge-runtime/engine': source('bridge-runtime/src/engine.ts'),
     },
