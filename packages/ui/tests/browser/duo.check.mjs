@@ -84,6 +84,7 @@ async function reading() {
   const page = await openPage({ width: 951, height: 669, touch: true });
   await page.load('phone-scripted', { ...options, calm: true });
   const key = 'claude-code:home';
+  await page.run(() => { window.scripted.host.os = 'ios'; });
   await page.tap(row(key));
   await shown(page);
   await page.run((key) => {
@@ -105,6 +106,25 @@ async function reading() {
     return list.scrollHeight - list.clientHeight - list.scrollTop;
   });
   assert.ok(Math.abs(gap) < 1, 'a keyboard scroll before resize must not detach the newest reply');
+  await page.run(() => {
+    const list = document.querySelector('.scroll');
+    list.scrollTop -= 300;
+    list.dispatchEvent(new Event('scroll'));
+  });
+  await page.settle();
+  assert.ok(await page.run(() => {
+    const list = document.querySelector('.scroll');
+    return list.scrollHeight - list.clientHeight - list.scrollTop < 1;
+  }), 'ignore a stale WebKit offset during keyboard presentation');
+  await page.run(() => {
+    const list = document.querySelector('.scroll');
+    list.dispatchEvent(new Event('touchstart'));
+    list.scrollTop -= 300;
+    list.dispatchEvent(new Event('scroll'));
+    list.dispatchEvent(new Event('touchend'));
+  });
+  await page.settle();
+  assert.ok(await page.run(() => !!document.querySelector('.latest')), 'a finger can still scroll immediately');
   await page.set({ insets: { keyboard: 0, bottom: 34 } });
   const offset = (align = false) => page.run((align) => {
     const list = document.querySelector('.scroll');
