@@ -115,6 +115,7 @@
   "conv.opened": "เปิดใน {{app}} แล้ว",
   "conv.openedOn": "เปิด {{app}} บน {{name}} แล้ว",
   "conv.sending": "กำลังส่ง…",
+  "conv.otherQueue": "ข้อความที่รอส่งผ่านการเชื่อมต่ออื่นอาจมาถึงหลังข้อความนี้ ส่งตอนนี้ไหม",
   "conv.queued": "อยู่ในคิว",
   "conv.got": "{{agent}} ได้รับแล้ว",
   "conv.seen": "{{agent}} เห็นแล้ว",

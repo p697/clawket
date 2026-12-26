@@ -97,7 +97,7 @@ export class Outbox {
   create({ pics = [], ...rest }: Beginning): Promise<Outcome> {
     const nonce = newNonce();
     const sent = this.begin({ nonce, create: { ...rest, nonce }, text: rest.text, pics, at: Date.now(), state: 'sending' });
-    this.empty(NEW, rest.text);
+    this.empty(rest.from ?? NEW, rest.text);
     return sent;
   }
 
@@ -304,8 +304,8 @@ export class Outbox {
     this.finish(nonce, flight, { refused: why });
   }
 
-  private takeBack({ key, nonce, pics, text }: Echo): void {
-    this.parts.drafts.add(key ?? NEW, { text, pics });
+  private takeBack({ key, nonce, pics, text, create }: Echo): void {
+    this.parts.drafts.add(key ?? create?.from ?? NEW, { text, pics });
     this.remove([nonce]);
   }
 

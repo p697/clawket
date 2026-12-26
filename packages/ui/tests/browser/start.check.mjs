@@ -115,7 +115,7 @@ async function asksOnlyForATap() {
 
   await page.load('phone-scripted', { ...PHONE, from: 'link' });
   // What it reads ahead comes a moment later, and only where that is a file.
-  assert.deepEqual((await asked()).filter((one) => !one.startsWith('ahead ')), ['conv claude-code:home']);
+  assert.deepEqual((await asked()).filter((one) => !one.startsWith('ahead ')), ['conv claude-code:home', 'mark claude-code:home']);
   assert.ok(await title(page), 'nothing stands beside the list');
 
   await page.load('phone-scripted', { ...PHONE, from: 'connection' });
@@ -232,7 +232,7 @@ async function narrows() {
     layout: document.documentElement.dataset.layout,
     list: document.querySelector('.home').checkVisibility({ visibilityProperty: true }),
     title: document.querySelector('.ttl h2')?.innerText,
-    back: document.querySelector('.conv .ib') !== null,
+    back: document.querySelector('.conv [data-back]') !== null,
   }));
   const wide = await look();
   assert.deepEqual({ ...wide, title: '' }, { layout: 'wide', list: true, title: '', back: false });
