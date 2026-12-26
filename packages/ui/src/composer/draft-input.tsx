@@ -15,17 +15,26 @@ export function DraftInput({ id, placeholder, send }: Props) {
   const text = draft?.text ?? '';
   useLayoutEffect(() => {
     const el = input.current!;
-    let width = 0;
+    let last = '';
+    let frame = 0;
     const fit = () => {
-      if (width && width === el.clientWidth) return;
-      width = el.clientWidth;
+      const size = `${el.offsetWidth}/${getComputedStyle(el).fontSize}`;
+      if (last === size) return;
+      last = size;
       el.style.height = 'auto';
       el.style.height = `${el.scrollHeight}px`;
     };
     fit();
-    const watch = new ResizeObserver(fit);
+    // Resizing the field changes the conversation's height. Let all its observers finish this frame first.
+    const watch = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
     watch.observe(el);
-    return () => watch.disconnect();
+    return () => {
+      watch.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [text, placeholder]);
   return (
     <textarea ref={input} rows={1} dir="auto" aria-label={placeholder} placeholder={placeholder} value={text}
