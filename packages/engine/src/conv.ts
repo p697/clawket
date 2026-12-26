@@ -123,8 +123,9 @@ export class Convs {
       ...(backend.browser ? { browser: backend.browser } : {}),
     });
     const cursor = page.cursor === undefined ? {} : { cursor: page.cursor };
+    if (page.incomplete) turns.unshift({ id: 'incomplete:' + (turns[0]?.id ?? ''), reply: [], note: { say: 'error.incomplete' } });
     if (!isNewest) return { turns, ...cursor };
-    const marked = accepted.mark(key, turns, !isRunning);
+    const marked = accepted.mark(key, turns, !isRunning && !page.incomplete);
     for (const lost of marked.lost) {
       queue.addUnsure(key, lost);
       sent(key, lost.nonce, 'unsure');
