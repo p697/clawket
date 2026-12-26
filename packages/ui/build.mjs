@@ -49,7 +49,10 @@ async function writeWords(out, languages) {
 
 /** The licenses of every npm package that ended up in the script. */
 async function writeNotices(out, metafile) {
-  const folders = new Set(Object.keys(metafile.inputs)
+  // Input files can belong to trees that esbuild discarded (e.g. the syntax parser behind a URL helper).
+  const bundled = Object.values(metafile.outputs).flatMap(({ inputs }) =>
+    Object.entries(inputs).filter(([, info]) => info.bytesInOutput > 0).map(([file]) => file));
+  const folders = new Set(bundled
     .map((file) => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(file.split(path.sep).join('/'))?.[1])
     .filter(Boolean));
   if (!folders.size) throw new Error('The build bundled no npm package, not even React');
