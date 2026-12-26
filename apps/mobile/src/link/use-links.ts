@@ -3,7 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useRef, useState } from 'react';
 import type { PageStore } from '../client/kept';
 import { useGatewayScanner } from '../contexts/GatewayScannerContext';
-import { pruneUnits, recordUnits } from './slots';
+import { ManualSessions } from '../services/manual-sessions';
+import { createdSession, pruneUnits, recordUnits, useUnits } from './slots';
 import { readInvite } from '@clawket/link/invite';
 import { parsePairingLink } from '../services/pairing-session';
 import { phoneVault } from './vault';
@@ -12,13 +13,15 @@ import { phoneVault } from './vault';
 export function useLinks(send: (m: FromHost) => void, store: PageStore, failed: () => void) {
   const [links, setLinks] = useState<LinkRef[]>();
   const { openGatewayScanner, connectPairingLink, connectScannedCode } = useGatewayScanner();
+  const units = useUnits();
+  const receipts = useRef(new Set<string>());
   const live = useRef(false);
   const pending = useRef(new Map<string, Up>());
   const scanning = useRef(false);
   useEffect(() => {
     live.current = true;
     let stopped = false;
-    void phoneVault.links().then((saved) => { if (!stopped) { setLinks(saved); void pruneUnits(saved.map(link => link.id)); } }, () => { if (!stopped) failed(); });
+    void phoneVault.links().then((saved) => { if (!stopped) { setLinks(saved); void pruneUnits(saved.map(link => link.id)).catch(failed); } }, () => { if (!stopped) failed(); });
     return () => {
       stopped = true;
       live.current = false;
@@ -27,6 +30,19 @@ export function useLinks(send: (m: FromHost) => void, store: PageStore, failed: 
   }, [failed]);
 
   function receive(m: Up) {
+    if (m.t === 'keep/outbox' && links?.length && units) {
+      const seen = receipts.current;
+      const current = new Set(m.outbox.map(echo => echo.nonce));
+      for (const nonce of seen) if (!current.has(nonce)) seen.delete(nonce);
+      for (const echo of m.outbox) {
+        if (seen.has(echo.nonce)) continue;
+        const entry = createdSession(echo, links, units);
+        if (!entry) continue;
+        seen.add(echo.nonce);
+        void ManualSessions.remember(entry).catch(() => seen.delete(echo.nonce));
+      }
+      return false;
+    }
     if (m.t === 'keep/draft' && links?.some(l => l.id === splitKey(m.key)?.source)) {
       store.draft(m.key, m.draft, false);
       return true;

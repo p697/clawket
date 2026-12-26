@@ -1,8 +1,12 @@
-import { levelOf, type Access, type Item, type Kept } from '@clawket/inbox';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ManualSessions } from '../services/manual-sessions';
+import { levelOf, type Echo, type Access, type Item, type Kept } from '@clawket/inbox';
 import {
   createInitialProEntitlementState, reconcileProEntitlementState, resolveFreeConnectionSwitch,
 } from '../services/pro-entitlement-storage';
-import { slotId, unitsOf, withLinks, type Unit } from './slots';
+import { createdSession, pruneUnits, slotId, unitsOf, withLinks, type Unit } from './slots';
+
+jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
 const source = 'l0123456789abcdef';
 const empty: Access = { full: false, canAdd: true, rules: [] };
@@ -74,4 +78,50 @@ it('cannot widen access via duplicate link or assistant names', () => {
   expect(levelOf(access, { ...row('codex', 3), key: 'other/codex:work' })).toBe('locked');
   const noDefault = withLinks(empty, slotId(assistant), [{ ...assistant, person: '' }], new Map());
   expect(levelOf(noDefault, { ...row('openclaw', 0, 'work'), main: true })).toBe('locked');
+});
+
+
+const made: Echo = {
+  create: { agent: source + '/openclaw', place: source + '/work', nonce: 'made', text: 'Hi' },
+  nonce: 'made', key: source + '/openclaw:mine/one', text: 'Hi', at: 42, pics: [], state: 'sent', to: 'sent',
+};
+
+it.each(['openclaw', 'hermes'])('keeps only confirmed %s creations open in the right free slot after reload', async agent => {
+  const unit = { ...assistant, agent };
+  const current = [unit, coding];
+  const key = source + '/' + agent + ':mine/one';
+  const echo = { ...made, key, create: { ...made.create!, agent: source + '/' + agent } };
+  const created = createdSession(echo, [{ id: source }], current);
+  expect(created).toEqual({ connectionId: slotId(unit), agentId: 'work', key: 'mine/one' });
+  await ManualSessions.remember(created!);
+  const load = async () => JSON.parse((await AsyncStorage.getItem('clawket.manual-sessions.v1'))!);
+  const manual = await load();
+  const item = { ...row(agent, 3, 'work'), key };
+  const access = withLinks(empty, slotId(unit), current, new Map(), manual);
+  expect(levelOf(access, item)).toBe('open');
+  expect(levelOf(access, row(agent, 3, 'work'))).toBe('preview');
+  expect(levelOf(access, { ...row(agent, 3, 'other'), key })).toBe('locked');
+  expect(levelOf(withLinks(empty, slotId(coding), current, new Map(), manual), item)).toBe('locked');
+  const inherited: Access = { ...empty, rules: [
+    { source: 'cold', person: 'cold/work', main: true, level: 'open' },
+    { source: 'cold', person: 'cold/work', level: 'preview' },
+  ] };
+  expect(levelOf(withLinks(inherited, 'old', current, new Map([['cold', 'matching']]), manual), item)).toBe('open');
+  expect(levelOf(withLinks(inherited, 'old', current, new Map(), manual), item)).toBe('locked');
+  const legacy = { connectionId: 'old', agentId: 'work', key: 'mine/one' };
+  await ManualSessions.remember(legacy);
+  await pruneUnits([]);
+  expect(await load()).toEqual([legacy]);
+  await ManualSessions.removeConnection('old');
+});
+
+it('rejects uncertain, unpaired, normal and cross-account outbox entries', () => {
+  const created = (changes: Partial<Echo>) => createdSession({ ...made, ...changes }, [{ id: source }], units);
+  expect(created({ state: 'unsure' })).toBeUndefined();
+  expect(created({ to: 'unsure' })).toBeUndefined();
+  expect(created({ create: undefined })).toBeUndefined();
+  expect(created({ nonce: 'other' })).toBeUndefined();
+  expect(created({ key: source + '/hermes:mine/one' })).toBeUndefined();
+  expect(created({ create: { ...made.create!, place: 'other/work' } })).toBeUndefined();
+  expect(createdSession(made, [], units)).toBeUndefined();
 });

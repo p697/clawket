@@ -46,8 +46,8 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
     });
     return () => { cancelled = true; };
   }, [matching, connections.initialized, connections.connections]);
-  const access = useMemo(() => withLinks(legacy, entitlement.freeConnectionId, units ?? [], prints),
-    [legacy, entitlement.freeConnectionId, units, prints]);
+  const access = useMemo(() => withLinks(legacy, entitlement.freeConnectionId, units ?? [], prints, manualSessions),
+    [legacy, entitlement.freeConnectionId, units, prints, manualSessions]);
 
   const covers = useRef(new Map<string, string[]>());
   const clearCovers = useCallback(() => {

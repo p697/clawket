@@ -111,7 +111,8 @@ export function Home({ host, current, open, create, devices }: {
   const mine = inScope.filter(({ item }) => item.mine).length;
   const working = inScope.filter(({ item }) => item.state === 'run').length;
   const waited = { here: inScope.filter(({ key }) => remembered.has(key)).length, all: remembered.size };
-  const loaded = words ? inScope.filter((row) => matches(row, words, say)) : [];
+  const checkingAccess = useShared((state) => state.access.loading);
+  const loaded = words && !checkingAccess ? inScope.filter((row) => matches(row, words, say)) : [];
   const hits = found.rows.filter((hit) => fits(hit) && !loaded.some(({ key }) => key === hit.key));
   const groups = words
     ? byDay([...loaded, ...hits].toSorted((a, b) => b.item.at - a.item.at), times.dayName)
