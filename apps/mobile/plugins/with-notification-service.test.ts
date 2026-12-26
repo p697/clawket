@@ -27,3 +27,38 @@ test('native fallback and action strings cover each app language', () => {
     expect(text).not.toContain('undefined');
   }
 });
+
+test('a clean app project needs no earlier widget pass, and a second pass does not duplicate the extension', () => {
+  const targets: Record<string, object> = { main: {} };
+  let group: { path?: string } | undefined;
+  const resources: string[] = [];
+  const references: Record<string, object> = {};
+  const project = {
+    getFirstTarget: () => ({ uuid: 'main' }),
+    getFirstProject: () => ({ firstProject: { mainGroup: 'root' } }),
+    pbxNativeTargetSection: () => targets,
+    addTarget(name: string) { targets.notice = { name, buildConfigurationList: 'configs' }; return { uuid: 'notice' }; },
+    addBuildPhase: jest.fn(),
+    pbxGroupByName: () => group,
+    addPbxGroup: () => { group = { path: 'undefined' }; return { uuid: 'resources' }; },
+    addToPbxGroup: jest.fn(), pbxCreateVariantGroup: () => 'words',
+    generateUuid: () => String(resources.length),
+    addToPbxBuildFileSection: jest.fn(),
+    addToPbxResourcesBuildPhase: ({ target }: { target: string }) => resources.push(target),
+    addKnownRegion: jest.fn(),
+    addResourceFile: (fileRef: string) => {
+      if (!group) throw Error('Missing resources group');
+      references[fileRef] = {};
+      return { fileRef };
+    },
+    pbxFileReferenceSection: () => references,
+    pbxXCConfigurationList: () => ({ configs: { buildConfigurations: [{ value: 'debug' }] } }),
+    pbxXCBuildConfigurationSection: () => ({ debug: { buildSettings: {} } }),
+  };
+  create(project, 'example.notice');
+  create(project, 'example.notice');
+  expect(group).toEqual({});
+  expect(resources).toEqual(['notice', 'main']);
+  expect(Object.keys(references)).toHaveLength(SUPPORTED_LOCALES.length);
+  expect(project.addBuildPhase).toHaveBeenCalledTimes(3);
+});
