@@ -60,33 +60,52 @@ export async function read(source: Source, file: Img, small: boolean, far: boole
 
 export interface Loaded { url: string; blob: Blob }
 
-/** Each conversation owns its URLs. Release even a late arrival after a change of device or access. */
+interface Copy {
+  users: number;
+  stop(): void;
+  loaded: Promise<Loaded>;
+}
+
+/** One read while the file is visible or being saved. Closing the last viewer also stops long downloads. */
 export class Copies {
-  private entries = new Map<string, Promise<Loaded>>();
-  private epoch = 0;
+  private entries = new Map<string, Copy>();
   constructor(readonly source: Source, readonly far: boolean) {}
 
-  get(file: Img, small: boolean, progress: Progress = () => {}) {
+  use(file: Img, small: boolean, progress: Progress = () => {}) {
     const id = scopedId(this.source.id, JSON.stringify([file.ref, small, file.size]));
-    let promise = this.entries.get(id);
-    if (!promise) {
-      const epoch = this.epoch;
-      const left = () => this.epoch !== epoch;
-      promise = read(this.source, file, small, this.far, progress, left).then((blob) => {
+    let entry = this.entries.get(id);
+    if (!entry) {
+      let gone = false;
+      const left = () => gone;
+      const loaded = read(this.source, file, small, this.far, progress, left).then((blob) => {
         if (left()) throw failed();
         return { url: URL.createObjectURL(blob), blob };
       });
-      this.entries.set(id, promise);
-      void promise.catch(() => {
-        if (promise === this.entries.get(id)) this.entries.delete(id);
+      entry = { users: 0, loaded, stop: () => { gone = true; } };
+      this.entries.set(id, entry);
+      void loaded.catch(() => {
+        if (entry === this.entries.get(id)) this.entries.delete(id);
       });
     }
-    return promise;
+    entry.users++;
+    let done = false;
+    return {
+      loaded: entry.loaded,
+      release: () => {
+        if (done) return;
+        done = true;
+        if (--entry.users === 0 && this.entries.get(id) === entry) this.drop(id, entry);
+      },
+    };
+  }
+
+  private drop(id: string, entry: Copy) {
+    this.entries.delete(id);
+    entry.stop();
+    void entry.loaded.then(({ url }) => URL.revokeObjectURL(url), () => {});
   }
 
   clear() {
-    this.epoch++;
-    for (const entry of this.entries.values()) void entry.then(({ url }) => URL.revokeObjectURL(url), () => {});
-    this.entries.clear();
+    for (const [id, entry] of this.entries) this.drop(id, entry);
   }
 }

@@ -56,6 +56,7 @@ async function start(page) {
       { name: 'Plan.txt', image: false, ref: 'missing', gone: 'gone' },
       { name: 'Notes.csv', image: false, ref: 'blocked', gone: 'blocked' },
       { name: 'Map.pdf', image: false, ref: 'large', size: 160000000 },
+      { name: 'Poster.png', image: true, ref: 'poster', size: 12000000 },
     ];
     const links = { '/example/menu.txt': { image: false, kind: 'text', ref: 'note', name: 'Text.txt' } };
     const prs = [{ id: 'example/menu#1', title: 'Update the menu', url: 'https://github.com/example/menu/pull/1', state: 'merged' }];
@@ -71,7 +72,7 @@ runCheck('files', async () => {
   await start(page);
   assert.equal(await page.run(() => document.querySelectorAll('.documentTile:disabled').length), 3);
   const calls = await read(page);
-  assert.deepEqual(calls.filter(([ref]) => ['blocked', 'missing', 'large'].includes(ref)), []);
+  assert.deepEqual(calls.filter(([ref]) => ['blocked', 'missing', 'large', 'poster'].includes(ref)), []);
   assert.ok(calls.some(([ref, part]) => ref === 'pic/cafe' && part === 'small'));
   assert.equal(calls.some(([ref, part]) => ref === 'pic/cafe' && !part), false);
   await clear(page);
@@ -82,6 +83,7 @@ runCheck('files', async () => {
   await speak(page, 'ar');
   await page.set({ scheme: 'dark' });
   await page.tap('.flip button:last-child');
+  await waitFor(() => page.run(() => window.revoked.length >= 1), 'release the previous full image');
   await waitFor(() => has(page, '.sharp img[alt="Cover.png"]'), 'second image');
   await clear(page);
   await page.shoot('gallery-ar', true);

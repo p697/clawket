@@ -34,6 +34,8 @@ function Computer({ link, source, online, remove, again }: {
 interface Route {
   /** The address is never shown, copied to preferences or included in a diagnostic. */
   address?: string;
+  /** Ask the phone about an older format only on a tap after an explicit paste. */
+  pasted?: true;
   remove?: LinkRef;
 }
 
@@ -80,6 +82,15 @@ export function useComputers(host: UiHost) {
     fail(undefined);
     try {
       if (action === 'confirm' && view?.address) {
+        if (view.pasted && !readInvite(view.address)) {
+          const check = { t: 'scan', raw: view.address } as const;
+          const accepted = await host.ask(check, signal);
+          if (!signal.aborted) {
+            if (accepted && readInvite(accepted)) open({ address: accepted });
+            else fail(t('start.badCode'));
+          }
+          return;
+        }
         const linked = await pair(host, view.address, signal);
         if (signal.aborted) return;
         store.toast(t('start.joined', { name: linked.name }));
@@ -87,11 +98,15 @@ export function useComputers(host: UiHost) {
       } else {
         const address = action === 'scan' ? await host.ask({ t: 'scan' }, signal) : (await host.ask({ t: 'paste' }, signal)).text;
         if (signal.aborted) return;
-        if (address?.trim()) open({ address: address.trim() });
+        if (address?.trim()) open({ address: address.trim(), ...(action === 'paste' && host.can.scan && { pasted: true }) });
         else fail(t('start.badCode'));
       }
     } catch (error) {
-      if (signal.aborted || (error instanceof NoAnswer && error.code === 'cancelled')) return;
+      if (signal.aborted) return;
+      if (error instanceof NoAnswer && error.code === 'cancelled') {
+        if (action === 'confirm' && view?.pasted) show();
+        return;
+      }
       fail(say(error instanceof NoAnswer && error.why ? error.why : whyOf(error)));
     } finally {
       if (job === task.current) {
@@ -103,12 +118,12 @@ export function useComputers(host: UiHost) {
   const address = view?.address;
   const invite = address ? readInvite(address) : undefined;
   const remove = view?.remove;
-  const invalid = address !== undefined && (!invite || invite === 'newer');
+  const invalid = address !== undefined && ((!invite && !view?.pasted) || invite === 'newer');
   const canScan = host.kind === 'phone' && host.can.scan;
   const enabled = host.kind === 'phone' && (canScan || links.length > 0);
   const title = remove ? t('devices.disconnect') : links.length && !address ? t('devices.computers') : t('start.connectComputer');
   const problem = invalid ? t(invite === 'newer' ? 'start.newerCode' : 'start.badCode') : error;
-  const checks = !!invite && invite !== 'newer';
+  const checks = address !== undefined && !invalid;
   const panel = view && (
     <Sheet title={title} close={() => show()}>
       {(leave) => (
@@ -122,7 +137,7 @@ export function useComputers(host: UiHost) {
             }}>{t('devices.disconnect')}</button>
           </> : checks ? <>
             <p>{t('devices.trust')}</p>
-            {typeof invite.relay !== 'string' && <bdi dir="ltr">{invite.relay.origin}</bdi>}
+            {invite && invite !== 'newer' && typeof invite.relay !== 'string' && <bdi dir="ltr">{invite.relay.origin}</bdi>}
             <button className="wideBtn" disabled={waiting || !!access.loading} onClick={() => request('confirm')}>
               {t(waiting ? 'start.connecting' : 'start.connectComputer')}
             </button>

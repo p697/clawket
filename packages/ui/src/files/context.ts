@@ -28,16 +28,17 @@ export function useFile(file: Img, request: 'small' | 'view' | 'text' | undefine
   const { ref, size, name } = file;
   const small = request === 'small';
   const stream = request === 'view' && ref && copies?.source.url?.(ref);
-  const direct = stream && stream.startsWith('clawket-app:') ? stream : undefined;
+  const direct = stream && stream.startsWith('clawket-app://ui/media?') ? stream : undefined;
   useEffect(() => {
     if (!copies || !request || !ref || direct) return;
     let left = false;
     set({});
-    void copies.get(file, small, (progress) => { if (!left) set({ progress }); }).then(
+    const copy = copies.use(file, small, (progress) => { if (!left) set({ progress }); });
+    void copy.loaded.then(
       (loaded) => { if (!left) set({ loaded }); },
       (error) => { if (!left) set({ error: say(whyOf(error)) }); },
     );
-    return () => { left = true; };
+    return () => { left = true; copy.release(); };
   }, [copies, request, ref, size, name, direct]);
   return { ...state, url: direct ?? state.loaded?.url };
 }

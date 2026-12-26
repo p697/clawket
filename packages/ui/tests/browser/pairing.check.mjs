@@ -9,18 +9,29 @@ const actions = (page, key) => page.run((name) => window.scripted.host.heard.fil
 runCheck('pairing', async () => {
   const page = await openPage({ width: 390, touch: true });
   await page.load('phone-scripted', { kind: 'phone', language: 'zh-Hans', from: 'connection', calm: true,
-    can: { scan: true, classic: true, pages: ['connections', 'account'] } });
+    can: { scan: true, paste: true, classic: true, pages: ['connections', 'account'] } });
   assert.equal(await has(page, '.computers'), false, 'a saved connection never opens onboarding');
   await page.run(() => {
     const { host } = window.scripted;
     const original = host.ask;
-    host.ask = async (query) => query.t === 'scan' ? 'invalid' : original(query);
+    window.scanned = [];
+    host.ask = async (query) => {
+      if (query.t === 'paste') return { text: 'example-pasted-invitation', pics: [] };
+      if (query.t !== 'scan') return original(query);
+      window.scanned.push(query);
+      return 'invalid';
+    };
     host.linkService = { environment: 'preview', origin: 'https://example.invalid' };
   });
   await page.tap(devices);
   await page.tap(first);
   await page.tap('[data-scan]');
   assert.ok(await has(page, '.computers [role=alert]'));
+  assert.equal(await actions(page, 'link/new'), 0);
+  await page.tap('.computers .pill:not(.cancelPair)');
+  assert.deepEqual(await page.run(() => window.scanned), [{ t: 'scan' }]);
+  await page.tap('.computers .wideBtn');
+  assert.deepEqual(await page.run(() => window.scanned.at(-1)), { t: 'scan', raw: 'example-pasted-invitation' });
   assert.equal(await actions(page, 'link/new'), 0);
   await page.keys('Escape');
   const external = () => page.run(() => window.scripted.host.tell({

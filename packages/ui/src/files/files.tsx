@@ -36,7 +36,9 @@ function Tile({ file, list }: { file: Img; list: Img[] }) {
   const photo = kind === 'image';
   const film = kind === 'video' || kind === 'audio';
   const playable = !!context && !!file.ref && !blocked;
-  const picture = playable && ((photo && (!file.odd || file.small)) || (kind === 'video' && file.small));
+  // A multi-megabyte original without a thumbnail is a deliberate tap, even on fast connections.
+  const inline = file.small || (!file.odd && (file.size ?? Infinity) <= 2_000_000);
+  const picture = playable && ((photo && inline) || (kind === 'video' && file.small));
   const why = blocked || fileInfo(file, host.language);
   const title = photo ? t('files.viewBig', { name }) : film ? t('files.play', { name }) : name;
   return (

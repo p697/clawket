@@ -42,12 +42,14 @@ export function Reader({ file, owner }: { file: Img; owner: boolean }) {
   const exportFile = async (then: 'save' | 'preview' | 'share') => {
     if (busy) return;
     wait(true);
+    const copy = copies.use(file, false, update);
     try {
-      await save(host, name, await copies.get(file, false, update), then);
+      await save(host, name, await copy.loaded, then);
     } catch (error) {
       if (error instanceof NoAnswer && error.code === 'cancelled') return;
       store.toast(error instanceof NoAnswer && error.why ? error.why : whyOf(error));
     } finally {
+      copy.release();
       wait(false);
       update(undefined);
     }
