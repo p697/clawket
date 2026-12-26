@@ -41,6 +41,29 @@ describe('scopes of saved connections', () => {
     expect(upgrade.join(saved(3, { agent: 'openclaw', write: false }), two)).toEqual({ ok: false, reason: 'limited' });
   });
 
+  it('preserves both directions of a mixed read-only and writable migration', () => {
+    const devices = new Devices(temporaryHome()), upgrade = new Upgrades(devices), me = phone();
+    const read = saved(1, { agent: 'openclaw', write: false, approve: false });
+    expect(upgrade.join(read, me)).toMatchObject({ ok: true, write: false });
+    expect(upgrade.join(saved(2), me)).toEqual({ ok: false, reason: 'limited' });
+    expect(devices.all[0]?.from).toEqual([read.fp]);
+    expect(devices.replaces(receiverOf(devices.all[0]!))).toEqual([{ agent: 'openclaw', fp: read.fp }]);
+  });
+
+  it('advertises only still-covered pairing fingerprints, without disclosing project metadata', () => {
+    const home = temporaryHome(), devices = new Devices(home), upgrade = new Upgrades(devices), me = phone();
+    const a = saved(0, { project: join(home, 'one') }), b = saved(1, { project: join(home, 'two') });
+    upgrade.join(a, me);
+    upgrade.join(b, me);
+    upgrade.join(saved(2), me);
+    const id = devices.all[0]!.id;
+    devices.change(id, { scope: [{ agent: 'codex', roots: [b.project!] }] });
+    const restored = new Devices(home);
+    expect(restored.replaces(receiverOf(restored.byId(id)!))).toEqual([{ agent: b.agent, fp: b.fp }]);
+    restored.change(id, { write: false });
+    expect(restored.replaces(receiverOf(restored.byId(id)!))).toEqual([]);
+  });
+
   it('limits new grants per Agent, without charging the same join twice', () => {
     const upgrade = new Upgrades(new Devices(temporaryHome())), first = phone();
     const result = upgrade.join(saved(0), first, 0);

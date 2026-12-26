@@ -47,8 +47,8 @@ export class Upgrades {
     if (known?.from?.includes(fp)) {
       return { ok: true, id: known.id, write: known.write, scope: known.scope };
     }
-    // A global write grant must not turn a read-only OpenClaw connection into a writer.
-    if (known?.write && !write && known.scope !== 'all') return { ok: false, reason: 'limited' };
+    // One device has one write flag. Preserve either old connection when merging would change its rights.
+    if (known && known.write !== write && !(known.write && known.scope === 'all')) return { ok: false, reason: 'limited' };
     const attempts = (this.attempts.get(agent) ?? []).filter(t => now - t < 3_600_000);
     if (attempts.length >= 10) return { ok: false, reason: 'limited' };
     this.attempts.set(agent, [...attempts, now]);
@@ -60,7 +60,7 @@ export class Upgrades {
     const record = this.devices.admit({
       name, key, kind, via: 'upgrade', write: known?.write ?? write, scope,
       from: [...(known?.from ?? []), fp],
-      replacements: [...(known?.replacements ?? []), { agent, fp }],
+      replacements: [...(known?.replacements ?? []), { agent, fp, project: pairing.project, write, approve: pairing.approve }],
       ...(agent === 'openclaw' && pairing.approve !== true && !known?.replacements?.some(r => r.agent === agent)
         && known?.scope !== 'all' && { noOpenClawApproval: true }),
     });

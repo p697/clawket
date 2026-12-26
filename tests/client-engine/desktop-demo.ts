@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attach } from '@clawket/engine/client';
+import { permissionModes, PERMISSION_MODE_ORDER, Refused } from '@clawket/inbox';
 import type { Backend } from '../../packages/engine/src/backend';
 import { serve } from '../../packages/engine/src/serve';
 import { startEngine } from '../../packages/engine/src/start';
@@ -44,6 +45,7 @@ async function run() {
       agent,
       seat: {
         ...(standing ? { place: 'person', members: [{ id: 'main', name: agent === 'openclaw' ? '截图助手' : '出行助手', ...{ main: true as const } }] } : { place: 'none' }),
+        ...(agent === 'codex' && { modes: true as const }),
         takes: { images: false, files: false },
       },
       without: ['official', 'quit', 'permissions'],
@@ -83,6 +85,17 @@ async function run() {
       fixture.asks(session, { id, type: 'approval', title: sample.question, kind: 'file', picks: ['once', 'deny'] });
     };
     const backend: Backend = fixture;
+    if (agent === 'codex') {
+      const modes = new Map<string, string>();
+      backend.permissions = async (key, choice, beforeWrite) => {
+        if (choice !== undefined) {
+          if (!PERMISSION_MODE_ORDER.some(id => id === choice)) throw new Refused({ say: 'error.unsupported' });
+          beforeWrite?.();
+          modes.set(key, choice);
+        }
+        return permissionModes({ mode: modes.get(key) ?? 'workspace', available: true, availableModes: PERMISSION_MODE_ORDER });
+      };
+    }
     backend.answer = async (key, id, choice) => {
       if (pending.get(key) !== id) return;
       pending.delete(key);
@@ -150,6 +163,29 @@ async function run() {
       await wait(500);
       const all = await win.webContents.capturePage();
       await writeFile(inspection + '.all.png', all.resize({ width: 1190 }).toPNG());
+      if (process.env.CLAWKET_DEMO_CHECK_PERMISSIONS) {
+        const click = async (selector: string) => {
+          const element = 'document.querySelector(' + JSON.stringify(selector) + ')';
+          await until(element);
+          await inspect(element + '.click()');
+        };
+        await click('.row[data-key$="codex:example-2"]');
+        await click('[data-permissions]');
+        await until('document.querySelector("[data-mode=workspace]")?.ariaPressed === "true"');
+        await click('[data-mode="full-access"]');
+        await until('document.querySelector(".permissions .wideBtn")');
+        await wait(300);
+        const warning = await win.webContents.capturePage();
+        await writeFile(inspection + '.permissions.png', warning.resize({ width: 1190 }).toPNG());
+        await click('.permissions .pill');
+        await click('[data-mode="read-only"]');
+        await until('!document.querySelector(".permissions")');
+        await click('[data-permissions]');
+        await until('document.querySelector("[data-mode=read-only]")?.ariaPressed === "true"');
+        await click('[data-mode="workspace"]');
+        await until('!document.querySelector(".permissions")');
+        console.log('Confirmed permission review, cancelled full access and verified a read-only selection.');
+      }
       console.log('Loaded, approved, sent, declined and switched to all conversations in an isolated engine.');
       win.destroy();
     }

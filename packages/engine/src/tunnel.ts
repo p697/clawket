@@ -385,8 +385,7 @@ export class Tunnel {
     return {
       devices,
       ...(!who.owner && this.devices.byId(who.id)?.replacements?.length && {
-        replaces: this.devices.byId(who.id)?.replacements?.filter(r => who.scope === 'all' ||
-          who.scope.some(g => g.agent === r.agent)),
+        replaces: this.devices.replaces(who),
       }),
       ...(who.owner && {
         away: { on: away === true, ok: this.room?.isOk ?? false, ...why(this.room?.isCopied ? 'error.otherCopy' : lost) },
