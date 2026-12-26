@@ -1,7 +1,7 @@
 import type { Access } from '@clawket/inbox';
 import { noticeKeys, registration } from './notice-policy';
 
-const link = { id: 'labc123', room: 'computer', name: 'Computer', pub: '', key: '', relay: '', near: [] };
+const link = { id: 'labc123', room: 'computer', name: 'Computer', pub: '', key: '', invited: 'https://first.example', relay: 'https://relay.example', near: [] };
 const pair = { key: 'test', kid: 'example' };
 const free: Access = { full: false, canAdd: false, rules: [
   { source: 'other', agent: 'codex', level: 'open' },
