@@ -1,0 +1,68 @@
+import type { UiHost } from '@clawket/inbox';
+import { connectHost } from '../../src/host/host';
+import { NoAnswer } from '../../src/host/no-answer';
+import { t } from '../../src/i18n/t';
+import { launch } from '../../src/launch';
+import { start } from '../../src/start';
+import { sceneOf } from './scenes';
+import { scriptedSource } from './source';
+import { WORDS, type SceneLanguage } from './words';
+import './experience.css';
+
+/** Only a QA phone with no saved connections, or a local file opened on its own. Nothing is persisted. */
+async function tryPage(host: UiHost) {
+  const standalone = host.kind === 'web' && location.protocol === 'file:';
+  const phone = host.kind === 'phone' && host.prefs.demo === '1' && !host.sources.length && !host.links.length;
+  if (!standalone && !phone) return launch(host);
+  const language = standalone ? 'zh-Hans' : host.language;
+  const scene = sceneOf('day', Object.hasOwn(WORDS, language) ? language as SceneLanguage : 'en');
+  const home = scene.convs['claude-code:home']!;
+  delete home.item.opens;
+  const last = home.turns.at(-1)?.reply.at(-1);
+  if (last) last.text += '\n\n' + String(home.item.line);
+  const deploy = scene.convs['claude-code:deploy']!;
+  deploy.asks = [{
+    id: 'deploy', type: 'approval', kind: 'command', title: String(deploy.item.line), detail: 'npm run preview',
+    where: '/cafe', picks: ['once', 'deny'],
+  }];
+  delete scene.host.can.official;
+  // Keep the old interface, OS, clipboard, browser and actual connections out of the examples.
+  const leave = () => host.send({ t: 'page', page: { name: 'connect' } });
+  const isolated: UiHost = {
+    ...host, language, rtl: !standalone && host.rtl, online: true, last: undefined, open: undefined,
+    prefs: {}, access: { full: true, canAdd: false, rules: [] }, links: [], sources: [],
+    can: { ...host.can, pages: phone ? ['connections'] : [] },
+    send(message) {
+      if (message.t === 'page' && phone && message.page.name === 'connections') leave();
+      if (['painted', 'nav', 'haptic', 'bars'].includes(message.t)) host.send(message);
+    },
+    ask: () => Promise.reject(new NoAnswer('unsupported')),
+    on: (listener) => host.on((message) => {
+      switch (message.t) {
+        case 'back': case 'active': case 'cover': case 'top': case 'trim':
+          listener(message);
+          break;
+        case 'look': case 'insets':
+          Object.assign(isolated, { insets: host.insets, look: host.look });
+          listener(message);
+          break;
+      }
+    }),
+  };
+  const bar = document.createElement('aside');
+  bar.className = 'sampleBar';
+  document.body.classList.add('samplePage');
+  document.body.prepend(bar);
+  await start(isolated, [scriptedSource(scene, { pace: 110 })]);
+  const label = document.createElement('span');
+  label.textContent = t('start.sampleTag');
+  bar.append(label);
+  if (phone) {
+    const end = document.createElement('button');
+    end.textContent = t('start.connectComputer');
+    end.onclick = leave;
+    bar.append(end);
+  }
+}
+
+void connectHost().then(tryPage);
