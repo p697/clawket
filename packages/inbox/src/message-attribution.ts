@@ -104,6 +104,12 @@ export function readGatewayMessageAttribution(key: string, value: Record<string,
     avatarUrl: meta.senderAvatarUrl ?? meta.senderProfileAvatarUrl,
     kind: identity.senderKind,
   };
+  // OpenClaw stamps direct UI prompts with its built-in profile. It identifies
+  // no other participant and proves no local send. Channel owners can be peers.
+  if (!channel && !fallback && !nativeSender.name && !nativeSender.username
+      && meta.senderIsOwner === true && nativeSender.id === 'gateway-owner'
+      && identity.type === 'profile' && identity.id === nativeSender.id
+      && Array.isArray(transport.clients) && transport.clients.some(client => record(client).mode === 'ui')) return undefined;
   // A web/client send inside a Slack session is not a Slack participant.
   if (channel && ['webchat', 'cli', 'gateway', 'internal'].includes(channel.toLowerCase())) {
     if (!meta.senderId && !meta.senderName && !value.senderLabel) return undefined;
