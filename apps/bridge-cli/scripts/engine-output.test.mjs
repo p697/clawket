@@ -49,7 +49,11 @@ it("can still run the old CLI when its sibling fails to load", () => {
     writeFileSync(engine, "throw new Error('broken engine');");
     expect(cli("engine", "status").status).toBe(1);
     expect(cli("pair", "--help").stdout).toContain("clawket pair");
-    expect(cli("status", "--json").status).toBe(0);
+    // The 3.x CLI reports an unpaired computer with exit 1 and a structured summary.
+    const status = cli("status", "--json");
+    expect(status.stderr).toBe("");
+    expect(status.status).toBe(1);
+    expect(JSON.parse(status.stdout).summary.overall).toBe("missing");
     expect(cli("engine", "run", "--help").stdout).toContain("clawket link");
   } finally { writeFileSync(engine, original); }
 }, 30_000);
