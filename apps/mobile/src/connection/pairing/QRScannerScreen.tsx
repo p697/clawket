@@ -1,3 +1,4 @@
+import { readInvite } from '@clawket/link/invite';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, I18nManager, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CameraView, BarcodeScanningResult } from 'expo-camera';
@@ -12,6 +13,7 @@ import { availableScannerRect, type ScannerRegionsSnapshot } from './scanner-ava
 
 type Props = {
   onCancel: () => void;
+  onInvitation?: (address: string) => void;
   onInvalid?: () => void;
   /** Reads the QR from a saved image instead; the scanner stops before handing over. */
   onChoosePhoto?: () => void;
@@ -20,7 +22,7 @@ type Props = {
   | { onWebCode: (raw: string) => void; onScanned?: never; onDesktop?: never }
 );
 
-export function QRScannerScreen({ onScanned, onDesktop, onWebCode, onCancel, onInvalid, onChoosePhoto }: Props): React.JSX.Element {
+export function QRScannerScreen({ onScanned, onDesktop, onWebCode, onInvitation, onCancel, onInvalid, onChoosePhoto }: Props): React.JSX.Element {
   const { t } = useTranslation('config');
   const frame = useSafeAreaFrame();
   const insets = useSafeAreaInsets();
@@ -126,6 +128,11 @@ export function QRScannerScreen({ onScanned, onDesktop, onWebCode, onCancel, onI
         onWebCode(result.data);
         return;
       }
+      if (onInvitation && readInvite(result.data)) {
+        setScanned(true);
+        onInvitation(result.data);
+        return;
+      }
       const key = onDesktop && desktopKey(result.data);
       if (key && onDesktop) {
         setScanned(true);
@@ -149,7 +156,7 @@ export function QRScannerScreen({ onScanned, onDesktop, onWebCode, onCancel, onI
         );
       }
     },
-    [onInvalid, onScanned, onDesktop, onWebCode, scanned, t],
+    [onInvalid, onScanned, onDesktop, onWebCode, onInvitation, scanned, t],
   );
 
   return (

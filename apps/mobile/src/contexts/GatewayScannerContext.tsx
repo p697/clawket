@@ -1,3 +1,4 @@
+import { readInvite } from '@clawket/link/invite';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Linking, Modal } from 'react-native';
 import { Camera } from 'expo-camera';
@@ -71,7 +72,7 @@ const GatewayScannerContext = React.createContext<GatewayScannerContextType | nu
 /** The full-screen scanner slides away before its result, cancellation or photo picker runs. */
 const SCANNER_DISMISS_MS = 350;
 
-export function GatewayScannerProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
+export function GatewayScannerProvider({ children, openInvitation }: { children: React.ReactNode; openInvitation?: (address: string) => void }): React.JSX.Element {
   const [scannerVisible, setScannerVisible] = useState(false);
   const [scannerOptions, setScannerOptions] = useState<GatewayScannerOptions | null>(null);
   const [pendingPairingConfirmation, setPendingPairingConfirmation] = useState<
@@ -296,6 +297,10 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
         resolvedOptions.onRaw(barcodes[0].data);
         return;
       }
+      if (resolvedOptions.onDesktop && openInvitation && readInvite(barcodes[0].data)) {
+        openInvitation(barcodes[0].data);
+        return;
+      }
       const key = resolvedOptions.onDesktop && desktopKey(barcodes[0].data);
       if (key && resolvedOptions.onDesktop) {
         analyticsEvents.gatewayScanStep('parsed');
@@ -322,7 +327,7 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
         i18n.t('Could not decode the QR code from this image.', { ns: 'config' }),
       );
     }
-  }, [createFromScan]);
+  }, [createFromScan, openInvitation]);
 
   const openGatewayScanner = useCallback(async (options: GatewayScannerOptions) => {
     if (isMacCatalyst) {
@@ -388,17 +393,18 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
     void openPendingFlow({ onScanned: createFromScan });
   }, [clearPendingAddGateway, createFromScan, importGatewayQrImage, openGatewayScanner, pendingAddGateway, scannerVisible]);
 
-  const handleScanned = useCallback((result: QRScanResult | string) => {
+  const handleScanned = useCallback((result: QRScanResult | string, invitation = false) => {
     const options = scannerOptions;
     setScannerVisible(false);
     setScannerOptions(null);
     setTimeout(() => {
       if (!options) return;
       analyticsEvents.gatewayScanStep('parsed');
-      if (typeof result === 'string') (options.onRaw ?? options.onDesktop)?.(result);
+      if (invitation && options.onDesktop && typeof result === 'string') openInvitation?.(result);
+      else if (typeof result === 'string') (options.onRaw ?? options.onDesktop)?.(result);
       else void options.onScanned(result);
     }, SCANNER_DISMISS_MS);
-  }, [scannerOptions]);
+  }, [scannerOptions, openInvitation]);
 
   const handleCancel = useCallback(() => {
     analyticsEvents.gatewayScanStep('cancel');
@@ -440,7 +446,9 @@ export function GatewayScannerProvider({ children }: { children: React.ReactNode
         <PresentationSafeAreaProvider>
           {scannerOptions?.onRaw ?
             <QRScannerScreen onWebCode={handleScanned} onCancel={handleCancel} onChoosePhoto={handleChoosePhoto} /> :
-            <QRScannerScreen onInvalid={() => analyticsEvents.gatewayScanStep('invalid')} onScanned={handleScanned} onDesktop={scannerOptions?.onDesktop ? handleScanned : undefined} onCancel={handleCancel} onChoosePhoto={handleChoosePhoto} />}
+            <QRScannerScreen onInvalid={() => analyticsEvents.gatewayScanStep('invalid')} onScanned={handleScanned}
+              onInvitation={openInvitation && scannerOptions?.onDesktop ? address => handleScanned(address, true) : undefined}
+              onDesktop={scannerOptions?.onDesktop ? handleScanned : undefined} onCancel={handleCancel} onChoosePhoto={handleChoosePhoto} />}
         </PresentationSafeAreaProvider>
       </Modal>
       <ConfirmationModal

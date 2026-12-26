@@ -646,7 +646,7 @@ export function AppServices({
   return (
     <AppContextProvider value={appContextValue}>
       <GlobalLoadingOverlayProvider>
-        <GatewayScannerProvider>
+        <GatewayScannerProvider openInvitation={pageFirst ? openInvitation : undefined}>
           {!permissionsLoading ? (
             <AppDeepLinkHandler
               rootNavigationRef={rootNavigationRef}
