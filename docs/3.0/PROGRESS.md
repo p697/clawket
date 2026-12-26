@@ -1,5 +1,6 @@
 # PROGRESS · Clawket 3.0 进度日志
 
+- 2026-12-26 [原连接上的对话权限](../../apps/mobile/docs/rules/inbox-source.md#conversation-permissions)。手机从当前电脑读取这条对话能选的权限，修改前复核，会话切换、回答不确定时不能据此自动发送。共享显示顺序和待确认状态，等待跨端界面和真机验收。
 - 2026-12-26 [冷启动和重新扫码](../../apps/mobile/docs/rules/client-shell.md#linked-computers)。等旧连接读完再确认免费名额，新电脑列表读取失败不改原选择。重新配对后能保存新草稿，断开前的内容不回流。
 - 2026-12-26 [旧连接的替换时机](../4.0/unified-architecture.md#10-replacing-a-3x-connection)。等待新电脑上对应的对话有同等权限再收起旧入口。后台只读连接可以暂歇，原有活动连接和处理中任务不动。断线和重载恢复监听。
 - 2026-12-26 [手机配对和旧连接升级](../../apps/mobile/docs/rules/client-shell.md#linked-computers)。新连接在电脑返回已验证的首屏后才保存。旧连接只在已连接、协商支持时尝试升级，未完成和断线时保留原有路径。免费名额沿用原来的选择和等待时间。测试构建仍待跨设备、扫码、切换与权限验收，未启用正式中转。
