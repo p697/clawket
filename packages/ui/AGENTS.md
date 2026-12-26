@@ -17,7 +17,7 @@ The one page of phone, desktop and web in 4.0, in React DOM. The contract is [`d
 | `src/files` | Only references the current source supplied. Desktop streams through its own scheme. Other previews use `bytes`; release their URLs with the conversation. A document is text, never markup |
 | `src/devices` | Saved computers, pairing and disconnection. A new invite needs confirmation even when the shell received it as a link. Keep the original connection and classic interface in the same menu when available. A revocation offers the local unsent text of just that computer before dropping its link. A request to pair again keeps everything |
 | `src/create` | A new conversation on one computer. The destination is fixed once seen, even if that computer goes away. A main assistant can start another conversation. A grant for one existing conversation alone cannot |
-| `src/models` | The same choice sheet for the first message and the next. Only a tap opens the full model list (`open: true`). A project change may read the cache. The choice follows the seat, never a name |
+| `src/models` | The same choice sheet for the first message and the next. Only a tap opens the full model list (`open: true`). A project change may read the cache. The choice follows the seat, never a name. Permission changes use the exact modes returned for one live, writable conversation, recheck before applying, and require a second tap for full access |
 | `src/parts` | What several pages draw: icons, pictures, menu, sheet, toast |
 | `src/styles` | `tokens.css` first, then one file per part of the page. `index.css` is their order |
 | `tests/scripted` | An invented day in five languages behind a real `Source` that can fall, hold and lose answers, and a host that a test can change |

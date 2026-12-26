@@ -180,6 +180,9 @@ export class Store {
     this.shared.batch(() => this.viewing.close());
   }
 
+  /** A confirmed permission change may have opened a previously blocked sending route. */
+  refresh = (key: string): Promise<void> => this.conversations.reload(key);
+
   /** Reads the turns before the first one, if there are any. */
   older = (key: string): Promise<void> => this.conversations.older(key);
   /** What stands in the composer of a conversation, or under `new`. Without a draft the user has deleted it. */
