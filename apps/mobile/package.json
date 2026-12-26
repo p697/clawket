@@ -33,7 +33,7 @@
     "typecheck": "tsc --noEmit",
     "check:ui-style": "node scripts/check-ui-style.mjs",
     "check:ui-style:selftest": "node scripts/check-ui-style.selftest.mjs",
-    "check:app-config": "node scripts/check-app-config.mjs && node --test scripts/check-app-config.test.mjs",
+    "check:app-config": "node scripts/check-app-config.mjs && node --test scripts/check-app-config.test.mjs && node --test scripts/check-client-bundle.test.mjs",
     "check:design-system:docs": "node scripts/check-design-system-docs.mjs && node --test scripts/check-design-system-docs.selftest.mjs",
     "check:design-system": "npm run check:ui-style && npm run check:ui-style:selftest && npm run check:app-config && npm run check:design-system:docs",
     "i18n:check": "node scripts/i18n-prune.mjs --strict && node --test scripts/i18n-prune.selftest.mjs",
