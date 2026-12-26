@@ -115,8 +115,14 @@ export class Store {
       changed: () => this.shared.listChanged(),
     });
     change({ convs: this.conversations.now(), echoes: byKey(this.outbox.echoes.now()) });
+    let paired = new Set(host.links.map((link) => link.id));
     this.off = host.on((message) => {
       if (message.t === 'access') this.permit(message.access);
+      else if (message.t === 'links') {
+        const latest = new Set(message.links.map((link) => link.id));
+        for (const id of paired) if (!latest.has(id)) this.unpaired(id);
+        paired = latest;
+      }
       else if (message.t === 'active') this.wake(message.on);
       else if (message.t === 'trim') this.conversations.trim(1);
       else if (message.t === 'open') this.arrive(message.open);
@@ -268,6 +274,22 @@ export class Store {
     clearTimeout(this.ages.get(held));
     this.ages.delete(held);
     this.guard(held, () => held.source.stop());
+  }
+
+  /** The shell confirms removing a pairing only after the page has offered local drafts for copying.
+   * Losing a source temporarily or returning to a 3.x connection is not a removal. */
+  private unpaired(id: string): void {
+    const held = this.byId(id);
+    if (held && held.source.kind !== 'link') return;
+    this.shared.batch(() => {
+      if (this.viewing.key && sourceOf(this.viewing.key) === id) this.viewing.close();
+      this.saveNow();
+      for (const key of Object.keys(this.drafts.now())) {
+        if (sourceOf(key) === id) this.drafts.hear(key);
+      }
+      this.outbox.remove(this.outbox.echoes.of(id).map(({ nonce }) => nonce));
+      this.conversations.forget(id);
+    });
   }
 
   private end(held: Held): void {

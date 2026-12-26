@@ -8,6 +8,27 @@ runCheck('experience', async () => {
   await wide.shoot('experience-wide');
   assert.deepEqual((await wide.inspect()).problems, []);
   assert.equal(await wide.run(() => !!window.scripted), false);
+  await wide.tap('.row[data-key$="claude-code:home"]');
+  await waitFor(() => wide.run(() => !!document.querySelector('.turn[data-turn="home/1"]')), 'the chosen example');
+  await wide.run(() => document.querySelector('.composer textarea').focus());
+  await wide.write('把营业时间放在菜单旁边');
+  await wide.keys('Enter');
+  await waitFor(() => wide.run(() => document.body.innerText.includes('不用你惦记。')), 'desktop keyboard reply');
+  await wide.tap('.row[data-key$="claude-code:deploy"]');
+  await waitFor(() => wide.run(() => !!document.querySelector('[data-pick=deny]')), 'approval beside the list');
+  await wide.tap('[data-pick=deny]');
+  await waitFor(() => wide.run(() => !document.querySelector('[data-pick=deny]')), 'decline in place');
+  await wide.tap('[data-create]');
+  await wide.tap('[data-recipient="desk/codex"]');
+  await waitFor(() => wide.run(() => !!document.querySelector('.projectChip')), 'desktop project picker');
+  await wide.tap('.projectChip');
+  await wide.tap('[data-project="desk/cafe"]');
+  await wide.run(() => document.querySelector('.begin textarea').focus());
+  await wide.write('给菜单加上说明');
+  await wide.keys('Enter');
+  await waitFor(() => wide.run(() => document.querySelector('.turn .bubble')?.textContent === '给菜单加上说明'), 'new conversation beside the list');
+  await wide.shoot('experience-wide-created', true);
+  assert.deepEqual((await wide.inspect()).problems, []);
   wide.close();
 
   const page = await openPage({ width: 390, touch: true });

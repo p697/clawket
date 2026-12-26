@@ -9,6 +9,7 @@ import { disconnect, pair } from '../source/pair';
 import { useShared, useSources, useStore } from '../store/hooks';
 import { whyOf } from '../store/outbox';
 import type { SourceView } from '../store/sources';
+import { BeforeLeaving, Unsent, unsent } from './unsent';
 
 function Computer({ link, source, online, remove, again }: {
   link: LinkRef; source?: SourceView; online: boolean; remove(): void; again?: () => void;
@@ -49,6 +50,8 @@ export function useComputers(host: UiHost) {
   const sources = useSources();
   const access = useShared((state) => state.access);
   const [links, replace] = useState(host.links);
+  const [removed, remember] = useState<{ link: LinkRef; entries: ReturnType<typeof unsent> }[]>([]);
+  const notified = useRef(new Map<string, string>());
   const [view, open] = useState<Route | undefined>(() =>
     host.kind === 'phone' && host.can.scan && !host.open && !host.sources.length && !host.links.length
       && !Object.keys(host.last?.lists ?? {}).length && !sources.length ? {} : undefined);
@@ -79,6 +82,34 @@ export function useComputers(host: UiHost) {
       task.current?.abort();
     };
   }, [host]);
+  // A confirmed revocation is different from a connection that needs another scan.
+  // Offer only the pending words. The copy sheet survives the removal of the host and its kept content.
+  useEffect(() => {
+    if (host.kind !== 'phone') return;
+    for (const id of notified.current.keys()) {
+      if (!links.some((link) => link.id === id)) notified.current.delete(id);
+    }
+    for (const link of links) {
+      if (notified.current.has(link.id) && notified.current.get(link.id) === link.key) continue;
+      const source = sources.find((one) => one.id === link.id && one.kind === 'link');
+      if (source?.why !== 'removed') continue;
+      notified.current.set(link.id, link.key);
+      const entries = unsent(store.now(), link.id);
+      remember((all) => [...all, { link, entries }]);
+      open((route) => route?.remove?.id === link.id ? undefined : route);
+    }
+  }, [host, links, sources, store]);
+  const revoked = removed[0];
+  const sent = useRef<LinkRef>(undefined);
+  useEffect(() => {
+    if (!revoked || revoked.link === sent.current) return;
+    const { link } = revoked;
+    sent.current = link;
+    if (host.links.some((one) => one.id === link.id && one.key === link.key)) {
+      store.saveNow();
+      disconnect(host, link);
+    }
+  }, [host, revoked, store]);
   const request = async (action: 'scan' | 'paste' | 'confirm') => {
     if (task.current) return;
     const job = task.current = new AbortController();
@@ -130,13 +161,24 @@ export function useComputers(host: UiHost) {
   const title = remove ? t('devices.disconnect') : links.length && !address ? t('devices.computers') : t('start.connectComputer');
   const problem = invalid ? t(invite === 'newer' ? 'start.newerCode' : 'start.badCode') : error;
   const checks = address !== undefined && !invalid;
-  const panel = view && (
+  const panel = revoked ? (
+    <Sheet key={revoked.link.id} title={revoked.link.name || t('home.unnamed')} close={() => remember((all) => all.slice(1))}>
+      {(leave) => (
+        <div className="sheetBody computers">
+          <p>{t('down.removed')}</p>
+          <Unsent host={host} entries={revoked.entries} removed />
+          <button className="wideBtn" onClick={leave}>{t('parts.ok')}</button>
+        </div>
+      )}
+    </Sheet>
+  ) : view && (
     <Sheet title={title} close={() => show()}>
       {(leave) => (
         <div className="sheetBody computers">
           {remove ? <>
             <h3 dir="auto">{remove.name}</h3>
             <p>{t('devices.disconnectBody')}</p>
+            <BeforeLeaving host={host} id={remove.id} />
             <button className="wideBtn" onClick={() => {
               store.saveNow();
               if (host.links.some((link) => link.id === remove.id && link.key === remove.key)) disconnect(host, remove);
