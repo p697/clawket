@@ -90,3 +90,10 @@ it('recovers after a failed initial lookup without publishing an unowned legacy 
   await act(async () => { expect(await store.clearComposerDraftIfMatches('main', 'project', 'recovered', 'one')).toBe(true); });
   expect(result.current).toBeNull();
 });
+
+it('restores scoped text to the requesting phone page only, ignoring ambiguous old keys and removed destinations', async () => {
+  names.mockResolvedValueOnce([legacy, sibling, own]);
+  jest.mocked(AsyncStorage.multiGet).mockResolvedValueOnce([[own, 'mine'], [sibling, 'other'], [legacy, 'old']]);
+  expect(await store.readScopedDrafts([row])).toEqual([{ ...row, text: 'mine' }]);
+  expect(AsyncStorage.multiGet).toHaveBeenCalledWith([own]);
+});
