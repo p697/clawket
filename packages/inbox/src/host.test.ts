@@ -179,7 +179,7 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
     { t: 'pro', feature: 'agents', key: item.key },
   ],
   free: [{ t: 'free', source: 'here', agent: 'codex' }],
-  push: [{ t: 'push', on: true }],
+  push: [{ t: 'push', on: true }, { t: 'push', on: true, body: false }],
   'push/reg': [{ t: 'push/reg', link: link.id }],
   favorite: [{ t: 'favorite', key: item.key, turn: 't1', reply: 'm1', text: 'Done.', on: true }],
   favorites: [{ t: 'favorites', key: item.key }],
@@ -215,6 +215,10 @@ const all: Message[] = Object.values(MESSAGES).flat();
 const named = all.map((message): [string, Message] => [message.t, message]);
 
 describe('a message of the page', () => {
+  it('does not accept a string instead of a notification privacy setting', () => {
+    expect(parse({ ...envelope({ t: 'push' }), on: true, body: 'false' })).toBeUndefined();
+  });
+
   it.each(named)('%s is read', (_name, message) => {
     expect(parse(envelope(message))).toEqual(envelope(message));
   });

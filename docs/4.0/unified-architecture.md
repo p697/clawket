@@ -443,7 +443,7 @@ export interface UiHost extends Readonly<HostState> {                           
   ask<K extends AskHost['t']>(m: Extract<AskHost, { t: K }>, cancel?: Cancel): Promise<Answers[K]>;
 }
 export interface HostCan extends Record<'voice' | 'camera' | 'library' | 'files' | 'folder' | 'paste' | 'scan' | 'share' | 'save' | 'preview'
-  | 'poster' | 'favorites' | 'haptics' | 'badge' | 'classic', boolean> { notify: 'no' | 'ask' | 'on' | 'denied'; pages: NativePage['name'][] }
+  | 'poster' | 'favorites' | 'haptics' | 'badge' | 'classic', boolean> { notify: 'no' | 'ask' | 'on' | 'denied'; notifyBody?: boolean; pages: NativePage['name'][] }
 export interface Kept {
   v: 1; at: number; lists: Record<string, { host: Host; me: Me; items: Item[]; asOf: number }>;
   conv?: KeptConv; drafts: Record<string, Draft> /* by key; `new` for the new-conversation page */; outbox: Echo[]; ui: { filter?: string; key?: string; seen?: string[] };
@@ -485,7 +485,7 @@ export type AskHost =
   | { t: 'share'; text?: string; url?: string } | { t: 'poster'; key: string; turns: Turn[]; usage?: true }
   | { t: 'file'; id: string; at?: number /* byte offset, required for parts */; name: string; mime: string; data: string; more: boolean; then: 'preview' | 'share' | 'save' }
   | { t: 'pro'; feature: string; key?: string } | { t: 'free'; source: string; agent: string }
-  | { t: 'push'; on: boolean } | { t: 'push/reg'; link: string }
+  | { t: 'push'; on: boolean; body?: boolean } | { t: 'push/reg'; link: string }
   | { t: 'favorite'; key: string; turn: string; reply: string; text: string; on: boolean } | { t: 'favorites'; key: string }
   | { t: 'link/new'; pub: string } | { t: 'link/dh'; link: string; pub: string };
 export interface Answers {
@@ -841,6 +841,7 @@ export type PushReg = { on: false } | {
 
 - The engine decides what is worth a notification, words it in `lang`, and seals title, text, buttons and key with `key`. The Worker gets `{platform, env?, token, kid, c, badge?, sound, loud, thread, same, keep, tidy?}`; `c` is `base64url(nonce12 | ChaCha20-Poly1305(JSON padded to 256))` with additional data `clawket-push/1|down|<kid>`, and `up` for actions, `back` for the answer to an action. The padding is spaces, up to a multiple of 256 bytes; `kid` is in base64url. `thread` and `same` are HMACs of at most 64 characters, `keep` is in seconds, `tidy` shows nothing and only takes back what was dealt with. `NOTICE_CHARS` in `link/limits` is the most `c` may be, which is 2,816 bytes of JSON.
 - The Worker passes on only a notification whose `kid` the computer has named with `keys`. An iPhone gets `{aps, kid, c}`; the alert in `aps` is the phrase `notify.other` as `loc-key`, so the app carries the 19 translations under this name. Android gets data only, all of it text: `kid`, `c`, `thread`, `same`, `badge` when given, and `sound`, `loud`, `tidy` as `1` when set.
+- On phones with permission and delivery support, `notifyBody` reflects the saved choice. A `push` request with `body` changes it without asking for permission again. Turning previews off clears earlier notification keys and pending previews on the phone before registering again, including when the computer is offline. On desktop and web, phone notification preferences do not apply.
 - `body` is on by default and can be turned off; then the notification says only which Agent needs the user. The key changes on every registration; the old one works for 24 h. The badge counts only `agents`.
 - A device counts as in front until 45 s after its last ping with `front`; the phone drives `front` from the app state, not page visibility. `can.push` is absent when the Worker cannot deliver to that platform. Worker results: `sent`; `gone`: the engine drops the registration; `refused`: not repeated, the registration stays; `retry`: again after `after` seconds or the engine's own pause, three times at most and only within `keep`. No answer at all counts as `retry`. The first try may have arrived after all, so a repeated one is the same message with the same `same`: Apple puts it in the place of the first, though the iPhone may alert again, and the Android app has to do the same by `same`.
 - **iOS.** Extension `ClawketNotice` (`com.p697.clawket.notice`, 16.4). It shares only the Keychain group `$(AppIdentifierPrefix)com.p697.clawket.push`, which holds only push keys, available after first unlock. The app's existing group stays first in the entitlement. An unreadable message shows a localized fallback, never ciphertext. Actions need an unlocked phone, register through expo-notifications' delegate list, not as a second notification delegate, and run without starting JavaScript. `aps-environment` is set explicitly for each build and read back from the exported app before a release; `env` comes from the embedded profile, and no profile means `production`.

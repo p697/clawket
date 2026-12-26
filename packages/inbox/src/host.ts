@@ -112,6 +112,7 @@ export interface HostCan extends Record<
   boolean
 > {
   notify: 'no' | 'ask' | 'on' | 'denied';
+  notifyBody?: boolean;
   pages: NativePage['name'][];
 }
 
@@ -266,7 +267,7 @@ export type AskHost =
     }
   | { t: 'pro'; feature: string; key?: string }
   | { t: 'free'; source: string; agent: string }
-  | { t: 'push'; on: boolean }
+  | { t: 'push'; on: boolean; body?: boolean }
   | { t: 'push/reg'; link: string }
   | { t: 'favorite'; key: string; turn: string; reply: string; text: string; on: boolean }
   | { t: 'favorites'; key: string }
@@ -552,7 +553,7 @@ const ASK_HOST: { readonly [T in AskHost['t']]: Checks<Rest<AskHost, 't', T>> } 
   },
   pro: { feature: text, key: optional(text) },
   free: { source: text, agent: text },
-  push: { on: flag },
+  push: { on: flag, body: optional(flag) },
   'push/reg': { link: text },
   favorite: { key: text, turn: text, reply: text, text, on: flag },
   favorites: { key: text },
