@@ -1,0 +1,9 @@
+{
+  "name": "clawket-client",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Clawket's packaged phone page and WebView availability.",
+  "license": "AGPL-3.0-only",
+  "author": "Clawket",
+  "homepage": "https://github.com/p697/clawket"
+}

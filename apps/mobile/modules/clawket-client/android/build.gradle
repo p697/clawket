@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.clawket.modules'
+version = '1.0.0'
+
+android {
+  namespace "com.clawket.client"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+def clientPage = tasks.register("buildClawketPhonePage", Exec) {
+  workingDir project.file("../../..")
+  commandLine System.getenv("NODE_BINARY") ?: "node", "scripts/build-client.mjs", "android"
+}
+tasks.named("preBuild").configure { dependsOn clientPage }

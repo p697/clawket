@@ -26,6 +26,12 @@ Store packaging follows the root `AGENTS.md` Release Authorization Rule; the com
 
 Android release builds run R8 minification (2026-12-08, Google Play DEX-optimization warning); resource shrinking stays off because JS images load as drawables by name. Keep reflection keeps in `app.json` `extraProguardRules`, enforced by `check:app-config`; review a new native dependency's reflection before adding it, and smoke-test a release build on a phone. Every Play build's `mapping.txt` is embedded in its AAB and archived per versionCode. See `docs/android-build.md` "R8 code shrinking".
 
+## The 4.0 phone page
+
+`plugins/with-client-bundle.js` runs `scripts/build-client.mjs` for each native project before dependency synchronization. The local `modules/clawket-client` Expo module's pod script phase and Android preBuild task run it again so a direct native build picks up page edits. With `EXPO_PUBLIC_CLIENT=1` in a development build the script invokes the UI workspace builder and checks all files in the packaged resource folder. Otherwise it leaves only a marker file, even after building a 4.0 variant in that checkout. EAS pre-install still only checks public configuration.
+
+The iOS `client` resource is a folder, preserving the same paths as Android's `assets/client`. The module reads its own bundled URL. Android also reports the installed WebView provider version. After a native build, from `apps/mobile` run `node scripts/check-client-bundle.mjs <folder>` against the app's client directory (extract `assets/client` from the APK) to compare it byte for byte with a clean phone build. Its rejection cases run under `check:app-config`.
+
 ## Local iOS development tooling
 
 Expo SDK 57 supplies Device Hub support. Keep official UIScene support enabled, build-properties after the paste-input plugin, and paste registration after the scene creates the React host. Keep Expo modules source-built while the permission patch is required, and propagate the configured signing team to generated extension targets. The minimum iOS version is 16.4. Lifecycle upgrades require physical-device Debug and standalone Release startup verification plus Android compilation. See `docs/engineering-baseline.md`.
