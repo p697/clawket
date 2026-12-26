@@ -89,6 +89,7 @@ async function revocation() {
   assert.equal(await page.run(() => document.querySelector('.unsent p').innerText), '在第一台');
   assert.equal(await page.run(() => document.querySelector('.unsent').innerText.includes('在第二台')), false);
   assert.equal(await actions(page, 'link/drop'), 1);
+  await page.settle();
   await page.shoot('revoked-unsent', true);
   await page.tap('.computers .wideBtn');
   await page.tap(devices);
