@@ -76,6 +76,8 @@ Local Swift builds/tests use the `heavy` lease, at most two compiler jobs, and o
 
 ## Local test reliability
 
+Link simulations that advance the fake clock for many scenarios use one Vitest case per scenario. A single timeout around a long loop can leave it advancing the next test’s clock. Keep the per-case deadline and the assertions on event order.
+
 Live OpenClaw, Hermes and historical Bridge replay use `--port 0` and `--inspector-port 0`. Each Wrangler child reports its bound loopback port through `DEV_SERVER_READY` before the harness probes health. An unrelated healthy listener cannot stand in for the test process. Explicit ports remain available to other callers.
 
 Each backend starts a Relay first. Its Registry verification URL points to a loopback TCP listener held for the test, which pipes bytes to that backend's Registry once started. This resolves the circular dependency without reserving and releasing a future service port. Registry advertises the live Relay URL and test clients connect directly. Startup checks the verification path and tears down partially started groups on failure. No CI retries or changes to replay coverage are involved.
