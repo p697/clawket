@@ -95,3 +95,8 @@ Making a conversation twice, removing one the user did not point at, and finding
 - `find` looks into messages only where the account may open the conversation, and into titles only where it may look. It asks for the level after it has read the saved messages.
 
 For 3.x, the phone resolves a picker handle (`pic`) to its native name, MIME type and bytes before handing a message to the source. Reject unowned handles, page-supplied bytes, oversized messages and link uploads. Recheck that the page and source are still active after reading the bytes. The native queue keeps its own copies. Withdrawing a queued message with files stays unavailable until the page can take ownership of the copies. The shell supplies `send` (preparation and the words for a message with files only) and `report`.
+
+
+### Conversation permissions
+
+Only offer `permissions` if the active adapter negotiated session permissions. For a write, re-read the exact session and check the active loan, session identity, access, running state and current choices before calling the native operation. A missing answer or a different mode keeps sending blocked until the setting is confirmed. The permission picker never sends a prompt. Both transports use the presets and labels in `packages/inbox/src/permission-modes.ts`. A legacy 3.x response with explicit availability and no list has the same three presets as its native sheet. An explicit empty list offers none.

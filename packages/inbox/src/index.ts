@@ -3,6 +3,7 @@ export * from './agents';
 export * from './app-directives';
 export * from './ask-shapes';
 export * from './commands';
+export * from './permission-modes';
 export * from './files';
 export * from './gateway-attachments';
 export { endsGatewayRun, isSendIdentity, mapGatewayHistoryMessage, mapGatewayHistoryMessages, sendIdentityOfRow } from './gateway-history';

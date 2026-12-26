@@ -44,6 +44,9 @@ async function choosing(backend: BackendKind, state: Partial<ModelSelectionState
   };
   const models = {
     list: async () => (await answer('list')).models,
+    setPermissions: (mode, key) => answer(`permissions ${key} ${mode}`, {
+      permissions: { available: true, scope: 'session', mode, requiresConfirmation: false },
+    }),
     getSelection: (key) => answer(`read ${key ?? '-'}`),
     setSelection: ({ model, provider, scope, sessionKey }) => answer(`model ${[model, provider, scope, sessionKey ?? '-'].join(' ')}`, { currentModel: model }),
     listThinkingLevels: () => [],
@@ -322,6 +325,49 @@ describe('Claude Code', () => {
     expect(asked).toEqual([]);
     await ends('run-9');
     expect([asked, computer.prompts.length]).toEqual([[`model deep maker session ${MAIN}`], 1]);
+    await done();
+  });
+});
+
+describe('verified session permissions over an existing connection', () => {
+  it('requires a deliberate choice for this session, then lets the user send', async () => {
+    const { source, key, asked, route, send, done, computer } = await choosing('codex', {
+      permissions: { available: true, mode: 'workspace', scope: 'session',
+        availableModes: ['workspace', 'read-only'], requiresConfirmation: true, unencryptedTransport: true },
+    });
+    const read = await source.ask('permissions', { key });
+    expect(read.now).toBeUndefined();
+    expect(read.unencrypted).toBe(true);
+    expect(read.modes.map(m => m.id)).toEqual(['read-only', 'workspace']);
+    expect(await route()).toMatchObject(UNCONFIRMED);
+    expect(await why(source.ask('permissions', { key, mode: 'full-access' }))).toEqual({ say: 'error.unsupported' });
+    expect(await why(source.ask('permissions', { key, mode: 'future' }))).toEqual({ say: 'error.unsupported' });
+    expect((await source.ask('permissions', { key, mode: 'read-only' })).now).toBe('read-only');
+    expect(asked.filter(x => x.startsWith('permissions'))).toEqual([`permissions ${MAIN} read-only`]);
+    expect(await route()).toMatchObject({ how: 'send' });
+    expect(computer.prompts).toHaveLength(0);
+    expect(await send(1)).toEqual({ to: 'sent' });
+    await done();
+  });
+
+  it('keeps a lost or mismatched reply unresolved and does not repeat a write', async () => {
+    const { source, key, asked, next, route, done, computer } = await choosing('codex', {
+      permissions: { mode: 'workspace', scope: 'session', available: true },
+    });
+    for (const fail of [lost, async () => ({ permissions: { mode: 'workspace', available: true, scope: 'session' } })]) {
+      next.push(undefined, fail);
+      expect(await why(source.ask('permissions', { key, mode: 'read-only' }))).toEqual({ say: 'error.uncertain' });
+      expect(await route()).toMatchObject(UNCONFIRMED);
+    }
+    expect(asked.filter(x => x.startsWith('permissions'))).toHaveLength(2);
+    expect(computer.prompts).toEqual([]);
+    await done();
+  });
+
+  it.each(['openclaw', 'hermes'] as const)('does not read or write unsupported modes on %s', async backend => {
+    const { source, key, asked, done } = await choosing(backend);
+    expect(await why(source.ask('permissions', { key, mode: 'workspace' }))).toEqual({ say: 'error.unsupported' });
+    expect(asked).toEqual([]);
     await done();
   });
 });
