@@ -201,6 +201,10 @@ export class ClaudeSession extends EventEmitter {
   }
 
   private receive(message: SDKMessage): void {
+    if (message.type === 'rate_limit_event') {
+      if (this.run || this.settling) this.emit('rateLimit', message.rate_limit_info);
+      return;
+    }
     if (message.type === 'system' && message.subtype === 'init') {
       this.nativeId = message.session_id;
       this.rememberModel(message.model);

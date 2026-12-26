@@ -109,7 +109,7 @@ export class Pages {
       const isCurrent = before && after && before.mark === after.mark && (after.exact || after.stands >= STOOD);
       this.drop(key);
       this.settled.delete(key);
-      if (isCurrent && !this.isStopped) {
+      if (isCurrent && !page.incomplete && !this.isStopped) {
         this.settled.set(key, after.mark);
         this.add(key, page, after.mark, quiet);
       }
@@ -203,7 +203,11 @@ async function complete(backend: Backend, session: string, page: Page, quiet?: t
   let whole = page;
   for (let more = 0; more < MOST_OLDER && whole.cursor && !beginsWithPrompt(whole); more += 1) {
     const older = await backend.page(session, { cursor: whole.cursor, ...(quiet ? { quiet } : {}) });
-    whole = { messages: [...older.messages, ...whole.messages], ...(older.cursor ? { cursor: older.cursor } : {}) };
+    whole = {
+      messages: [...older.messages, ...whole.messages],
+      ...(older.cursor ? { cursor: older.cursor } : {}),
+      ...(older.incomplete || whole.incomplete ? { incomplete: true } : {}),
+    };
   }
   return whole;
 }
