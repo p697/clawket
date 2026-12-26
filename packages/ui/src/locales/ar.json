@@ -150,6 +150,7 @@
   "conv.opened": "فُتحت في {{app}}",
   "conv.openedOn": "فُتح {{app}} على {{name}}",
   "conv.sending": "جارٍ الإرسال…",
+  "conv.otherQueue": "قد تصل الرسائل المنتظرة على اتصال آخر بعد هذه الرسالة. هل تريد الإرسال الآن؟",
   "conv.queued": "في الطابور",
   "conv.got": "استلمها {{agent}}",
   "conv.seen": "رآها {{agent}}",

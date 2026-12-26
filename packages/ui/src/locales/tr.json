@@ -122,6 +122,7 @@
   "conv.opened": "{{app}} içinde açıldı",
   "conv.openedOn": "{{name}} üzerinde {{app}} açıldı",
   "conv.sending": "Gönderiliyor…",
+  "conv.otherQueue": "Başka bir bağlantıda bekleyen mesajlar bu mesajdan sonra ulaşabilir. Şimdi gönderilsin mi?",
   "conv.queued": "Kuyrukta",
   "conv.got": "{{agent}} aldı",
   "conv.seen": "{{agent}} gördü",
