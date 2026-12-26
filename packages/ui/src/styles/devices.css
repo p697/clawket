@@ -1,0 +1,15 @@
+.computers { overflow-wrap: anywhere; }
+.computers > * { flex: none; }
+.computer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  border-radius: var(--r-l);
+  padding: 16px;
+  background: var(--fill);
+}
+.computers h3 { font-size: var(--title); }
+.computer p { font-size: var(--sub); color: var(--inkSecondary); }
+.computer > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.computer .disconnect, .computers [role=alert] { color: var(--stuck); }

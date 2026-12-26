@@ -51,7 +51,7 @@ export const BUTTONS = {
     + 'seePro changeModel rename archive unarchive remove reset copyReply quote find favorite unfavorite share skills makeJob',
   composer: 'send stop addImage addFile camera library paste',
   files: 'save openWith showFolder finder',
-  devices: 'connectPhone canReply viewOnly turnOff askMore removeGo oldPairingEnd updateGo',
+  devices: 'computers connections connectPhone canReply viewOnly turnOff askMore removeGo oldPairingEnd updateGo',
   settings: 'classicGo leave stay',
   notice: 'on noThanks gotIt goSettings test',
   phone: 'copyLink new',

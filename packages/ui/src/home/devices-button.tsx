@@ -1,5 +1,6 @@
 import type { UiHost } from '@clawket/inbox';
 import { useState } from 'react';
+import { useComputers } from '../devices/computers';
 import { t } from '../i18n/t';
 import { direction } from '../look';
 import { Icon } from '../parts/icons';
@@ -10,9 +11,11 @@ import { Sheet } from '../parts/sheet';
 export function DevicesButton({ host, devices }: { host: UiHost; devices?: () => void }) {
   const [at, show] = useState<Spot>();
   const [confirm, ask] = useState(false);
+  const computers = useComputers(host);
   const title = t('devices.title');
   const entries: MenuEntry[] = [];
-  if (devices) entries.push({ name: title, act: devices });
+  if (computers.enabled) entries.push({ name: computers.name, act: computers.list });
+  if (devices) entries.push({ name: computers.enabled ? t('devices.connections') : title, act: devices });
   if (host.kind === 'phone') {
     if (host.can.pages.includes('account')) entries.push({
       name: t('settings.title'), act: () => host.send({ t: 'page', page: { name: 'account' } }),
@@ -30,6 +33,7 @@ export function DevicesButton({ host, devices }: { host: UiHost; devices?: () =>
           show({ x: direction() < 0 ? left : right, y: bottom, end: true });
         }}
       ><Icon name="devices" size={22} /></button>
+      {computers.panel}
       {at && <Menu label={title} at={at} entries={entries} close={() => show(undefined)} />}
       {confirm && (
         <Sheet title={t('settings.classic')} close={() => ask(false)}>
