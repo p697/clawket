@@ -25,7 +25,7 @@ interface Done {
 interface Mic {
   now?: Voice;
   done?: Done;
-  start(id: string, input: HTMLTextAreaElement): void;
+  start(id: string, input: HTMLTextAreaElement, offset: number): void;
   cancel(): void;
   stop(send: boolean): void;
   wrote(): void;
@@ -78,10 +78,10 @@ export function VoiceHost({ host, children }: { host: UiHost; children: ReactNod
       }
     }
   }), [host, store]);
-  const start = (id: string, input: HTMLTextAreaElement) => {
+  const start = (id: string, input: HTMLTextAreaElement, offset: number) => {
     if (!host.can.voice || host.kind !== 'phone' || capture.current || (now && now.state !== 'failed')) return;
-    const at = input.selectionStart;
-    capture.current = { id, input, at, end: input.selectionEnd, draft: store.now().drafts[id] };
+    const at = input.selectionStart + offset;
+    capture.current = { id, input, at, end: input.selectionEnd + offset, draft: store.now().drafts[id] };
     show({ t: 'voice', key: id, state: 'starting' });
     host.send({ t: 'voice/start', key: id, at });
   };
@@ -108,12 +108,13 @@ export function VoiceHost({ host, children }: { host: UiHost; children: ReactNod
 interface Props {
   id: string;
   input: RefObject<HTMLTextAreaElement | null>;
+  offset: number;
   send(): void;
   shortcut?: () => void;
 }
 
 /** Tap to dictate, hold and release to insert. Only the separate Send button asks for delivery. */
-export function VoiceInput({ id, input, send, shortcut }: Props) {
+export function VoiceInput({ id, input, offset, send, shortcut }: Props) {
   const host = useChatHost();
   const store = useStore();
   const mic = useContext(Recording)!;
@@ -128,20 +129,20 @@ export function VoiceInput({ id, input, send, shortcut }: Props) {
     mic.wrote();
     if (done.draft !== store.now().drafts[id]) return;
     if (done.send && !document.hidden && !document.querySelector('[aria-modal=true]')) send();
-    else done.input.setSelectionRange(done.caret, done.caret);
+    else done.input.setSelectionRange(done.caret - offset, done.caret - offset);
   }, [done, id, input, store, send, mic]);
   useEffect(() => {
     if (can && shortcut && input.current) {
       shortcut();
       input.current.setSelectionRange(input.current.value.length, input.current.value.length);
-      mic.start(id, input.current);
+      mic.start(id, input.current, offset);
     }
   }, [shortcut, can]);
   if (!can) return null;
   const label = active ? t('composer.stopVoice') : voice?.kept ? t('composer.savedRecording') : t('composer.voice');
   const press = () => {
     if (active) mic.stop(false);
-    else if (input.current) mic.start(id, input.current);
+    else if (input.current) mic.start(id, input.current, offset);
   };
   const seconds = Math.floor((voice?.ms ?? 0) / 1000);
   return (

@@ -24,7 +24,7 @@ export function useCreate(host: UiHost) {
       const item = open.do === 'new' ? store.now().rows.find((row) => row.key === open.key)?.item : undefined;
       start({
         tapped: false, agent: item?.agent,
-        ...(open.do === 'new' && open.start && open.start !== 'skills' && {
+        ...(open.do === 'new' && open.start && {
           shortcut: { what: open.start, done: () => start((now) => now && { ...now, shortcut: undefined }) },
         }),
         ...(item && item.place.kind !== 'none' && { places: new Set([item.place.id]) }),
