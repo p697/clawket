@@ -20,6 +20,7 @@ export function useAnchor(host: UiHost, turns: Turn[], onRead: () => void) {
   const inner = useRef<HTMLDivElement>(null);
   const hand = useRef(false);
   const follow = useRef(true);
+  const viewportHeight = useRef(0);
   const held = useRef<Reading>(undefined);
   const [far, setFar] = useState(false);
   const inView = useRef<() => void>(() => {});
@@ -34,7 +35,8 @@ export function useAnchor(host: UiHost, turns: Turn[], onRead: () => void) {
   const visible = () => {
     const list = box.current;
     if (!list) return;
-    const gap = list.scrollHeight - list.clientHeight - list.scrollTop;
+    viewportHeight.current = list.clientHeight;
+    const gap = list.scrollHeight - viewportHeight.current - list.scrollTop;
     follow.current = gap < 12;
     setFar(gap > 82);
     if (follow.current) {
@@ -96,7 +98,12 @@ export function useAnchor(host: UiHost, turns: Turn[], onRead: () => void) {
       hand.current = false;
       settle.current();
     };
-    const change = () => inView.current();
+    const change = () => {
+      // WebKit can deliver a scroll before ResizeObserver as the keyboard rises.
+      // Resolve the old reading position before interpreting the new gap.
+      if (!hand.current && list.clientHeight !== viewportHeight.current) settle.current();
+      else inView.current();
+    };
     list.addEventListener('scroll', change, { passive: true });
     list.addEventListener('touchstart', start, { passive: true });
     list.addEventListener('touchend', end);

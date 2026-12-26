@@ -95,6 +95,17 @@ async function reading() {
     source.tell({ t: 'conv', conv: { ...source.read(key), turns, asOf: Date.now() } });
   }, key);
   await page.settle();
+  await page.run(() => {
+    window.scripted.host.set({ insets: { keyboard: 312, bottom: 0 } });
+    document.querySelector('.scroll').dispatchEvent(new Event('scroll'));
+  });
+  await page.settle();
+  const gap = await page.run(() => {
+    const list = document.querySelector('.scroll');
+    return list.scrollHeight - list.clientHeight - list.scrollTop;
+  });
+  assert.ok(Math.abs(gap) < 1, 'a keyboard scroll before resize must not detach the newest reply');
+  await page.set({ insets: { keyboard: 0, bottom: 34 } });
   const offset = (align = false) => page.run((align) => {
     const list = document.querySelector('.scroll');
     const bubble = document.querySelector('[data-turn=r7] .bubble');
