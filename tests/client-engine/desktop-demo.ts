@@ -6,20 +6,24 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attach } from '@clawket/engine/client';
-import type { Backend } from '../../../packages/engine/src/backend';
-import { serve } from '../../../packages/engine/src/serve';
-import { startEngine } from '../../../packages/engine/src/start';
-import { FakeBackend } from '../../../packages/engine/test/fake-backend';
-import { sampleTask } from '../../mobile/src/screens/Onboarding/sample-task';
-import zh from '../../mobile/src/i18n/locales/zh-Hans/config.json';
-import { createClientWindow } from '../src/client/window';
-import { Vault } from '../src/client/vault';
+import type { Backend } from '../../packages/engine/src/backend';
+import { serve } from '../../packages/engine/src/serve';
+import { startEngine } from '../../packages/engine/src/start';
+import { FakeBackend } from '../../packages/engine/test/fake-backend';
+import { sampleTask } from '../../apps/mobile/src/screens/Onboarding/sample-task';
+import zh from '../../apps/mobile/src/i18n/locales/zh-Hans/config.json';
+import { createClientWindow } from '../../apps/desktop/src/client/window';
+import { Vault } from '../../apps/desktop/src/client/vault';
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'clawket-app', privileges: { secure: true, standard: true, supportFetchAPI: true, stream: true },
 }]);
 const inspection = process.env.CLAWKET_DEMO_CHECK;
 app.setName('Clawket Demo');
+const profile = process.env.HOME;
+if (!profile || !process.argv.includes('--user-data-dir=' + profile) || !/[/\\]clawket-client-[a-zA-Z0-9]+$/.test(profile)) throw new Error('A disposable demo profile is required');
+for (const name of ['appData', 'userData', 'sessionData', 'logs', 'crashDumps'] as const) app.setPath(name, profile);
+app.commandLine.appendSwitch('use-mock-keychain');
 app.commandLine.appendSwitch('lang', 'zh-CN');
 if (inspection) app.dock?.hide();
 void run().catch(error => {
@@ -33,9 +37,18 @@ async function run() {
   const sample = sampleTask(text => words[text] ?? text);
   const home = join(app.getPath('userData'), 'demo-' + randomUUID());
 
+  let first: (() => void) | undefined;
   function example(agent: string, index: number): Backend {
-    const fixture = new FakeBackend({ agent, seat: { place: 'none', takes: { images: false, files: false } }, without: ['official', 'quit', 'permissions'] });
-    const session = 'example-' + index;
+    const standing = agent === 'hermes' || agent === 'openclaw';
+    const fixture = new FakeBackend({
+      agent,
+      seat: {
+        ...(standing ? { place: 'person', members: [{ id: 'main', name: sample.title, ...{ main: true as const } }] } : { place: 'none' }),
+        takes: { images: false, files: false },
+      },
+      without: ['official', 'quit', 'permissions'],
+    });
+    const session = agent === 'openclaw' ? 'agent:main:main' : agent === 'hermes' ? 'main' : 'example-' + index;
     const at = Date.now() - (index + 1) * 60_000;
     const [title, task, result] = [
       [sample.title, sample.task, sample.hint],
@@ -45,19 +58,29 @@ async function run() {
       ['整理书单', '把最近的书按主题整理一下。', '分成了旅行、人物传记、自然和设计四组。'],
       ['会议纪要', '提取下一步行动。', '周三前确认路线，周五检查物资。'],
     ][index];
-    fixture.row(session, { title, at, preview: result });
+    fixture.row(session, { title, at, preview: result, ...(standing && { person: 'main', main: true as const }) });
     fixture.write(session, 'user', task, { timestampMs: at - 1000 });
     fixture.write(session, 'assistant', result, { timestampMs: at });
     const pending = new Map<string, string>();
     fixture.after.send = () => {
       const sent = fixture.got.at(-1)!;
       setTimeout(() => {
+        if (index !== 0) {
+          fixture.finish(sent.session, sample.hint);
+          return;
+        }
         if (!pending.has(sent.session)) {
           const id = randomUUID();
           pending.set(sent.session, id);
           fixture.asks(sent.session, { id, type: 'approval', title: sample.question, kind: 'file', picks: ['once', 'deny'] });
         }
       }, 400);
+    };
+    if (index === 0) first = () => {
+      const id = randomUUID();
+      pending.set(session, id);
+      fixture.begin(session);
+      fixture.asks(session, { id, type: 'approval', title: sample.question, kind: 'file', picks: ['once', 'deny'] });
     };
     const backend: Backend = fixture;
     backend.answer = async (key, id, choice) => {
@@ -71,7 +94,7 @@ async function run() {
   const engine = await startEngine({
     home, by: 'desktop',
     serve: opened => serve(opened, {
-      user: home, backends: ['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness'].map(example),
+      computer: 'Demo', user: home, backends: ['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness'].map(example),
       places: { of: () => undefined }, addresses: async () => [], proxy: async () => undefined,
       relay: { origin: 'http://127.0.0.1:1', as: { origin: 'https://relay.invalid' } }, log: () => {},
     }),
@@ -82,6 +105,7 @@ async function run() {
     attach: async () => (await attach(home))!,
   });
   win.setTitle(sample.title);
+  first?.();
   win.once('closed', () => { void engine.stop().finally(() => app.quit()); });
 
   if (inspection) {
@@ -96,9 +120,31 @@ async function run() {
       await engine.stop();
       app.exit(1);
     } else {
+      await wait(1300);
       const screenshot = await win.webContents.capturePage();
-      await writeFile(inspection, screenshot.toPNG());
-      console.log('Loaded sample conversations in an isolated engine.');
+      await writeFile(inspection, screenshot.resize({ width: 1190 }).toPNG());
+      const until = async (test: string) => {
+        for (let n = 0; n < 65; n++) {
+          if (await inspect('Boolean(' + test + ')')) return;
+          await wait(80);
+        }
+        throw new Error('Demo interaction failed: ' + test);
+      };
+      await until('document.querySelector("[data-pick=once]")');
+      await inspect('document.querySelector("[data-pick=once]").click()');
+      await until('document.body.innerText.includes(' + JSON.stringify(sample.result) + ')');
+      await until('document.querySelector(".composer textarea:not(:disabled)")');
+      await inspect(`(() => {
+        const input = document.querySelector('.composer textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, ${JSON.stringify(sample.task)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await until('document.querySelector(".composer .sendMessage:not(:disabled)")');
+      await inspect('document.querySelector(".composer .sendMessage").click()');
+      await until('document.querySelector("[data-pick=deny]")');
+      await inspect('document.querySelector("[data-pick=deny]").click()');
+      await until('!document.querySelector("[data-pick=deny]")');
+      console.log('Loaded, approved, sent and declined in an isolated engine.');
       win.destroy();
     }
   }

@@ -1,10 +1,12 @@
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
-import { buildPage } from '../../packages/ui/build.mjs';
+import { execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 const outdir = 'dist/client';
-const { languages } = await buildPage({ target: 'desktop', out: fileURLToPath(new URL('./dist/client/page', import.meta.url)) });
+execFileSync(process.execPath, ['../../packages/ui/build.mjs', '--target=desktop', '--out=' + outdir + '/page'], { stdio: 'inherit' });
+const languages = readdirSync(outdir + '/page/lang').map(file => file.replace(/\.js$/, ''));
 const options = {
   bundle: true,
   platform: 'node',

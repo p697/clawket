@@ -11,7 +11,7 @@ const home = mkdtempSync(join(tmpdir(), 'clawket-client-'));
 try {
   const languages = readdirSync('dist/client/page/lang').map(file => file.replace(/\.js$/, ''));
   if (!demo || !process.argv.includes("--built")) await build({
-    entryPoints: [demo ? 'tests/client-demo.ts' : 'tests/client-smoke.ts'], outfile: demo ? 'dist/client/demo.mjs' : 'dist/client/smoke.mjs',
+    entryPoints: [demo ? '../../tests/client-engine/desktop-demo.ts' : 'tests/client-smoke.ts'], outfile: demo ? 'dist/client/demo.mjs' : 'dist/client/smoke.mjs',
     bundle: true, platform: 'node', target: 'node22', format: 'esm', external: ['electron', 'ws'],
     define: { CLAWKET_LANGUAGES: JSON.stringify(languages) },
     banner: { js: "import { createRequire as makeRequire } from 'node:module'; const require = makeRequire(import.meta.url);" },

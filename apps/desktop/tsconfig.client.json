@@ -7,6 +7,6 @@
       "@clawket/bridge-core": ["../../packages/bridge-core/src/index.ts"]
     }
   },
-  "include": ["src/client", "tests/client-*.ts"],
+  "include": ["src/client", "tests/client-*.ts", "../../tests/client-engine/desktop-demo.ts"],
   "exclude": []
 }
