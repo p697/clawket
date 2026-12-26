@@ -36,6 +36,11 @@ import { AnnouncementSheet, IncomingShares } from './shared-sheets';
 
 /** The 3.x interface. It runs no effect of its own: everything that must keep running is in AppServices. */
 export function ClassicApp(): React.JSX.Element {
+  return <PhoneNavigator />;
+}
+
+/** Both interfaces use the same native stack. In the new interface its root lets the page underneath through. */
+export function PhoneNavigator({ overClient = false }: { overClient?: boolean }): React.JSX.Element {
   const services = useAppServices();
   const {
     activeRouteName,
@@ -128,19 +133,13 @@ export function ClassicApp(): React.JSX.Element {
     },
   };
 
-  const initialRoute = connections.connections.length > 0 ? 'Roster' : 'Onboarding';
-  const renderWorkspace = (rosterViewProps?: RosterViewProps) => (
-    <AdaptiveWorkspace
-      routeName={activeRouteName ?? initialRoute}
-      selectionKey={threadContext ? `${threadContext.connectionId}:${threadContext.sessionKey}` : undefined}
-      roster={rosterViewProps ? <RosterView {...rosterViewProps} /> : renderRoster(rootNavigationRef, 'sidebar')}
-    >
-      {(wideRoster) => (
+  const initialRoute = overClient || connections.connections.length > 0 ? 'Roster' : 'Onboarding';
+  const renderStack = (wideRoster: boolean, rosterViewProps?: RosterViewProps) => (
         <RootStack.Navigator
           initialRouteName={initialRoute}
           screenOptions={({ route }) => ({
             headerShown: false,
-            contentStyle: { backgroundColor: theme.colors.canvas,
+            contentStyle: { backgroundColor: overClient && route.name === 'Roster' ? 'transparent' : theme.colors.canvas,
               ...(getRuntimePlatform() === 'ios' && !['Thread', 'Roster', 'Paywall'].includes(route.name)
                 ? { maxWidth: IPAD_CHAT_MAX_WIDTH, width: '100%', alignSelf: 'center' } : {}),
             },
@@ -148,7 +147,7 @@ export function ClassicApp(): React.JSX.Element {
         >
           {renderPairingPages(services, pageActions)}
           <RootStack.Screen name="Roster">
-            {({ navigation }) => wideRoster ? (
+            {({ navigation }) => overClient ? <View /> : wideRoster ? (
               <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Space.lg }}>
                 <Text style={{ color: theme.colors.inkSecondary, fontSize: FontSize.body }}>{rosterViewProps?.filters && rosterViewProps.filters.active !== 'agents'
                   ? translate('Select a chat', { ns: 'common' })
@@ -252,21 +251,34 @@ export function ClassicApp(): React.JSX.Element {
           </RootStack.Screen>
           {renderClosingPages(services)}
         </RootStack.Navigator>
-      )}
+  );
+  const renderWorkspace = (rosterViewProps?: RosterViewProps) => (
+    <AdaptiveWorkspace
+      routeName={activeRouteName ?? initialRoute}
+      selectionKey={threadContext ? `${threadContext.connectionId}:${threadContext.sessionKey}` : undefined}
+      roster={rosterViewProps ? <RosterView {...rosterViewProps} /> : renderRoster(rootNavigationRef, 'sidebar')}
+    >
+      {(wideRoster) => renderStack(wideRoster, rosterViewProps)}
     </AdaptiveWorkspace>
   );
 
   return (
     <NavigationContainer
       ref={rootNavigationRef}
-      theme={navigationTheme}
+      theme={overClient
+        ? { ...navigationTheme, colors: { ...navigationTheme.colors, background: 'transparent' } }
+        : navigationTheme}
       direction={I18nManager.isRTL ? 'rtl' : 'ltr'}
       onReady={handleNavigationReady}
       onStateChange={handleNavigationStateChange}
     >
       <BottomSheetModalProvider>
         <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
-        {getRuntimePlatform() === 'ios'
+        {overClient ? (
+          <View style={{ flex: 1 }} pointerEvents={!activeRouteName || activeRouteName === 'Roster' ? 'none' : 'auto'}>
+            {renderStack(false)}
+          </View>
+        ) : getRuntimePlatform() === 'ios'
           ? renderRoster(rootNavigationRef, 'sidebar', renderWorkspace)
           : renderWorkspace()}
         <AnnouncementSheet />

@@ -1,4 +1,6 @@
 {
+  "Switch to the new interface": "Cambiar a la nueva interfaz",
+  "The new interface could not start. Using the previous version for now.": "No se pudo iniciar la nueva interfaz. De momento se usará la anterior.",
   "Try a demo": "Probar la demo",
   "Demo · No file access": "Demo · Sin acceso a archivos",
   "Try sending this sample task. No agent will start.": "Prueba a enviar esta tarea de ejemplo. No se iniciará ningún agente.",

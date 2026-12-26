@@ -1,4 +1,5 @@
 import type { BackendKind } from '@clawket/agent-protocol';
+import { CLAWHUB_HOST_RE, parseHttpUrl } from '../../web/navigation-policy';
 
 /** ClawHub's own web catalog, opened inside the Discover page. */
 export const CLAWHUB_ORIGIN = 'https://clawhub.ai';
@@ -11,20 +12,9 @@ export type ClawHubSkillRef = Readonly<{
   url: string;
 }>;
 
-// Hand-rolled so the decision is identical under Node's WHATWG URL and React
-// Native's regex URL shim, which does not parse non-http schemes the same way.
-const SCHEME_RE = /^([a-z][a-z0-9+.-]*):/i;
-const HTTP_URL_RE = /^https?:\/\/(?:[^@/?#]*@)?([^/?#:]+)(?::\d+)?(\/[^?#]*)?/i;
-const CLAWHUB_HOST_RE = /^(?:www\.)?clawhub\.ai$/i;
 // The 2026-09 detail page shape. `/skills/publish` and `/{owner}` have too few
 // segments to match; plugin pages (`/{owner}/plugins/{slug}`) are not skills.
 const SKILL_PATH_RE = /^\/([^/]+)\/skills\/([^/]+)\/?$/;
-
-function parseHttpUrl(url: string): Readonly<{ host: string; pathname: string }> | null {
-  const match = HTTP_URL_RE.exec(url.trim());
-  if (!match) return null;
-  return { host: match[1], pathname: match[2] || '/' };
-}
 
 function decodeSegment(segment: string): string {
   try {
@@ -44,34 +34,6 @@ export function parseClawHubSkillUrl(url: string): ClawHubSkillRef | null {
   const slug = decodeSegment(match[2]);
   if (!owner || !slug) return null;
   return { owner, slug, url: `${CLAWHUB_ORIGIN}/${encodeURIComponent(owner)}/skills/${encodeURIComponent(slug)}` };
-}
-
-export type ClawHubNavigation = 'allow' | 'external' | 'block';
-
-/**
- * Keeps the in-app page on ClawHub: other websites and handoff schemes open in
- * the system browser instead of trapping the user inside the page, and scheme
- * URLs the system cannot handle are dropped.
- */
-export function resolveClawHubNavigation(url: string): ClawHubNavigation {
-  const scheme = SCHEME_RE.exec(url.trim())?.[1]?.toLowerCase();
-  switch (scheme) {
-    case 'about':
-    case 'blob':
-    case 'data':
-      return 'allow';
-    case 'https':
-    case 'http': {
-      const parsed = parseHttpUrl(url);
-      return parsed && CLAWHUB_HOST_RE.test(parsed.host) ? 'allow' : 'external';
-    }
-    case 'mailto':
-    case 'tel':
-    case 'sms':
-      return 'external';
-    default:
-      return 'block';
-  }
 }
 
 export function clawHubSkillHandle(skill: Pick<ClawHubSkillRef, 'owner' | 'slug'>): string {

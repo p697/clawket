@@ -1,4 +1,6 @@
 {
+  "Switch to the new interface": "Switch to the new interface",
+  "The new interface could not start. Using the previous version for now.": "The new interface could not start. Using the previous version for now.",
   "Try a demo": "Try a demo",
   "Demo · No file access": "Demo · No file access",
   "Try sending this sample task. No agent will start.": "Try sending this sample task. No agent will start.",
