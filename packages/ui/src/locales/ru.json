@@ -136,6 +136,7 @@
   "conv.opened": "Открыто в {{app}}",
   "conv.openedOn": "{{app}} открыт на {{name}}",
   "conv.sending": "Отправка…",
+  "conv.otherQueue": "Сообщения в очереди другого подключения могут прийти позже этого. Отправить сейчас?",
   "conv.queued": "В очереди",
   "conv.got": "{{agent}} получил",
   "conv.seen": "{{agent}} увидел",

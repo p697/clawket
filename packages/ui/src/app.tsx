@@ -109,7 +109,7 @@ export function App({ host }: { host: UiHost }) {
         {(wide || shown) && (
           <div className={!wide && !isOver ? 'pane right leaving' : 'pane right'} key={wide ? 'beside' : 'over'}>
             {shown ? (
-              <Conversation key={shown.key} row={shown} back={wide ? undefined : back} />
+              <Conversation host={host} key={shown.key} row={shown} back={wide ? undefined : back} />
             ) : (
               <div className="empty">
                 <p>{t(openKey === undefined ? 'home.pickOne' : 'home.reading')}</p>
