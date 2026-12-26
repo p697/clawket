@@ -247,6 +247,8 @@ export type AskHost =
   | {
       t: 'file';
       id: string;
+      /** Byte offset before decoding this part. A single part may omit it. */
+      at?: number;
       name: string;
       mime: string;
       data: string;
@@ -526,6 +528,7 @@ const ASK_HOST: { readonly [T in AskHost['t']]: Checks<Rest<AskHost, 't', T>> } 
   poster: { key: text, turns: listOf(copyOf<Turn>({ id: text })), usage: optional(oneOf(true)) },
   file: {
     id: text,
+    at: optional(number),
     name: text,
     mime: text,
     data: text,

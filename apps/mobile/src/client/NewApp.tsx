@@ -153,11 +153,11 @@ function ClientPage({ page, failed, view, bridge, sources, native, environment, 
     if (ready && !demo) bridge.send({ t: 'access', access: sources.access });
   }, [bridge, ready, access]);
   useEffect(() => { bridge.send({ t: 'can', can }); }, [bridge, canList]);
+  const showDrafts = !demo && booted && !covered && connections.initialized && !services.permissionsLoading;
+  useEffect(() => () => drafts.stop(), [drafts, showDrafts]);
   useEffect(() => {
-    if (demo || !booted || covered || !connections.initialized || services.permissionsLoading) return;
-    void drafts.restore(services).catch(() => undefined);
-    return () => drafts.stop();
-  }, [drafts, booted, covered, connections.initialized, services.permissionsLoading, sourceList, access]);
+    if (showDrafts) void drafts.restore(services).catch(() => undefined);
+  }, [drafts, showDrafts, connections.roster, sourceList, access]);
 
   function boot(): HostState | undefined {
     if (demo) {

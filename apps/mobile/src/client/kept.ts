@@ -28,7 +28,13 @@ export class PageStore {
   private drafts = dict<Draft>();
   private removed = new Set<string>();
 
-  constructor(private disk: PageDisk) {
+  private pictureReadFailed = false;
+  private pictureWrites = new Set<string>();
+
+  constructor(
+    private disk: PageDisk,
+    private readonly picturesChanged?: (value: Pick<Kept, 'drafts' | 'outbox'> | null) => void,
+  ) {
     const index = this.read('index');
     if (Array.isArray(index?.lists)) {
       for (const source of index.lists) {
@@ -55,15 +61,26 @@ export class PageStore {
     for (const [key, draft] of Object.entries(drafts ?? {})) {
       const m = this.parse({ t: 'keep/draft', key, draft });
       if (m?.t === 'keep/draft' && m.draft) this.drafts[key] = m.draft;
+      else this.pictureReadFailed = true;
     }
+    this.updatePictures();
+  }
+
+  private updatePictures() {
+    this.picturesChanged?.(this.pictureReadFailed || this.pictureWrites.size ? null :
+      { drafts: this.drafts, outbox: this.outbox });
   }
 
   private read(name: string): Record<string, unknown> | undefined {
     try {
       const json = this.disk.read(name);
       const record = json && JSON.parse(json);
-      return record && typeof record === 'object' && !Array.isArray(record) ? record : undefined;
-    } catch { return; }
+      if (record && typeof record === 'object' && !Array.isArray(record)) return record;
+      if (json !== null && (name === 'drafts' || name === 'outbox')) this.pictureReadFailed = true;
+    } catch {
+      if (name === 'drafts' || name === 'outbox') this.pictureReadFailed = true;
+    }
+    return undefined;
   }
 
   private parse(fields: Record<string, unknown>) {
@@ -73,12 +90,21 @@ export class PageStore {
 
   private checked(name: string) {
     const fields = this.read(name);
-    return fields && this.parse(fields);
+    const message = fields && this.parse(fields);
+    if (name === 'outbox' && fields && message?.t !== 'keep/outbox') this.pictureReadFailed = true;
+    return message;
   }
 
   private save(name: string, data: unknown) {
-    try { this.disk.write(name, data === undefined ? null : JSON.stringify(data)); }
-    catch { /* A full disk cannot close the live page or change the 3.x delivery ledger. */ }
+    const references = name === 'outbox' || name === 'drafts';
+    try {
+      this.disk.write(name, data === undefined ? null : JSON.stringify(data));
+      if (references) this.pictureWrites.delete(name);
+    } catch {
+      // If a write failed the previous copy may still need files no longer shown by the page.
+      if (references) this.pictureWrites.add(name);
+    }
+    if (references) this.updatePictures();
   }
 
   private index() {

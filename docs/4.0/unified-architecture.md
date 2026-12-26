@@ -477,7 +477,7 @@ export type AskHost =
   | { t: 'kept'; key: string } | { t: 'wallpaper'; id: string } | { t: 'paste' } | { t: 'pic'; id: string; at: number; n: number }
   | { t: 'copy'; text: string; html?: string } | { t: 'pick'; from: 'camera' | 'library' | 'files'; max: number } | { t: 'folder' } | { t: 'scan' }
   | { t: 'share'; text?: string; url?: string } | { t: 'poster'; key: string; turns: Turn[]; usage?: true }
-  | { t: 'file'; id: string; name: string; mime: string; data: string; more: boolean; then: 'preview' | 'share' | 'save' }
+  | { t: 'file'; id: string; at?: number /* byte offset, required for parts */; name: string; mime: string; data: string; more: boolean; then: 'preview' | 'share' | 'save' }
   | { t: 'pro'; feature: string; key?: string } | { t: 'free'; source: string; agent: string }
   | { t: 'push'; on: boolean } | { t: 'push/reg'; link: string }
   | { t: 'favorite'; key: string; turn: string; reply: string; text: string; on: boolean } | { t: 'favorites'; key: string }

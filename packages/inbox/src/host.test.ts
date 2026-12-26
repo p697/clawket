@@ -166,7 +166,10 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
     { t: 'poster', key: item.key, turns: [turn] },
     { t: 'poster', key: item.key, turns: [], usage: true },
   ],
-  file: [{ t: 'file', id: 'f1', name: 'a.txt', mime: 'text/plain', data: 'AA==', more: false, then: 'save' }],
+  file: [
+    { t: 'file', id: 'f1', name: 'a.txt', mime: 'text/plain', data: 'AA==', more: false, then: 'save' },
+    { t: 'file', id: 'f2', at: 128, name: 'b.pdf', mime: 'application/pdf', data: 'AA==', more: true, then: 'share' },
+  ],
   pro: [
     { t: 'pro', feature: 'agents' },
     { t: 'pro', feature: 'agents', key: item.key },
