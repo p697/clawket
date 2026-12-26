@@ -213,16 +213,6 @@
   font-size: var(--sub);
 }
 .prLink small { color: var(--inkSecondary); }
-.fileName {
-  background: var(--fill);
-  color: var(--inkSecondary);
-  padding: 8px;
-  margin-block: 3px;
-  display: inline-block;
-  border-radius: var(--r-s);
-  font-size: var(--sub);
-  overflow-wrap: anywhere;
-}
 .latest {
   position: relative;
   display: flex;

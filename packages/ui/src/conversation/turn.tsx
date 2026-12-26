@@ -1,5 +1,7 @@
-import type { Img, Pr, Said, Turn } from '@clawket/inbox';
+import type { Pr, Said, Turn } from '@clawket/inbox';
 import { memo } from 'react';
+import { InReply } from '../files/context';
+import { Files } from '../files/files';
 import { dayHeading, say, t, times } from '../i18n/t';
 import { Icon } from '../parts/icons';
 import { Address, Words } from '../words/words';
@@ -9,10 +11,6 @@ import { Receipt } from './work-record';
 const STATUS = {
   draft: 'files.prDraft', open: 'files.prOpen', merged: 'files.prMerged', closed: 'files.prClosed', failed: 'files.prFailed',
 } as const;
-
-export function Files({ files }: { files?: Img[] }) {
-  return files?.map(({ name, ref }, index) => <bdi key={ref ?? index} className="fileName">{name || t('files.file')}</bdi>);
-}
 
 function Links({ list }: { list: Pr[] }) {
   return list.map(({ id, url, title, state }) => (
@@ -26,7 +24,7 @@ function Links({ list }: { list: Pr[] }) {
 function Reply({ line }: { line: Said }) {
   return (
     <div className={line.failed ? 'reply failed' : 'reply'}>
-      {line.text && <Words text={line.text} />}
+      {line.text && <InReply value={line.links}><Words text={line.text} /></InReply>}
       {line.failed && <p dir="auto">{line.failed === true ? t('conv.stepFailed') : say(line.failed)}</p>}
       <Files files={line.files} />
     </div>

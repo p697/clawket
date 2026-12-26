@@ -65,12 +65,15 @@
 }
 .savedDraft svg { flex: none; }
 .chosen {
+  max-width: 100%;
   display: flex;
   overflow-x: auto;
   gap: 8px;
   padding: 6px 8px;
 }
 .chosen > div {
+  position: relative;
+  min-height: var(--hit);
   flex: none;
   display: flex;
   align-items: center;
@@ -79,6 +82,26 @@
   font-size: var(--sub);
   border-radius: var(--r-m);
   background: var(--fill);
+}
+.chosen > div:has(progress), .pending .chosen > div { padding-inline: 8px; }
+.chosen progress {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  width: 100%;
+  height: 4px;
+  accent-color: var(--ink);
+}
+.putFiles {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--picked);
+  border-radius: var(--r-m);
+  box-shadow: var(--lift);
+  z-index: 1;
+  pointer-events: none;
 }
 .chosen img {
   width: 42px;
