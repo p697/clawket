@@ -162,10 +162,18 @@ export class Outbox {
     const shown = shownBy(conv);
     const isAtRest = !conv.live && conv.item.state !== 'run';
     this.remove(this.echoes.of(sourceOf(conv.key)).flatMap((echo) => {
-      if (echo.shares?.length && shown.has(echo.nonce)) {
+      if ((echo.shares?.length || echo.create) && shown.has(echo.nonce)) {
         // A queue entry is still retractable. Keep the receipt with its nonce until there is proof.
-        if (!conv.turns.some(({ me }) => me?.nonce === echo.nonce && !me.wait)) return [];
-        this.received(echo);
+        if (!conv.turns.some(({ me }) => me?.nonce === echo.nonce && !me.wait)) {
+          if (echo.shares?.length || (echo.create && !echo.key)) return [];
+        } else {
+          const received = this.received(echo);
+          // A source may send the first turn before answering create. Give the phone the confirmed
+          // key and original nonce together before the conversation retires this echo.
+          if (echo.create && (!echo.key || !isDelivered(echo)) && (!echo.key || echo.key === conv.key)) {
+            this.echoes.put({ ...received, key: conv.key, state: 'sent', to: 'sent', why: undefined });
+          }
+        }
       }
       return shown.has(echo.nonce) || (isAtRest && echo.key === conv.key && isDelivered(echo) && this.certain.has(echo.nonce))
         ? [echo.nonce] : [];
