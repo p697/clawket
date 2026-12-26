@@ -40,10 +40,13 @@ export function IncomingShares({ onConnect, onOpen }: Readonly<{
     navigationReady,
     paywallVisible,
     permissionsLoading,
+    openings,
     presentPaywall,
   } = useAppServices();
   return (
-    <IncomingShareCoordinator ready={navigationReady && !permissionsLoading && !paywallVisible && !announcementPresentation}
+    <IncomingShareCoordinator ready={navigationReady && !permissionsLoading && !paywallVisible && !announcementPresentation &&
+      (!openings || openings.mayOfferShare || openings.waitingForShare)}
+      onVisible={openings?.showShare} onNew={openings?.shareTarget}
       targets={connections.roster.flatMap((group) => group.agents.map((item) => item.agent))}
       resolvePlatform={(connectionId) => connections.connections.find((item) => item.id === connectionId)?.backendKind}
       onConnect={onConnect}

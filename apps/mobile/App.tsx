@@ -78,6 +78,7 @@ function AppRoot(): React.JSX.Element {
     >
       <ProPaywallProvider>
         <AppServices
+          pageFirst={choice.current === 'new'}
           nodeClient={nodeClient}
           debugMode={debugMode}
           showAgentAvatar={showAgentAvatar}

@@ -1,0 +1,113 @@
+import ExpoNotifications
+import UserNotifications
+
+final class NoticeDelegate: NotificationDelegate {
+  static let current = NoticeDelegate()
+  private var taps: [[String: String]] = []
+  private var callback: (() -> Void)?
+  private let lock = NSLock()
+
+  func listen(_ listener: (() -> Void)?) {
+    lock.lock()
+    callback = listener
+    lock.unlock()
+  }
+
+  func take() -> [[String: String]] {
+    lock.lock()
+    defer { lock.unlock() }
+    let list = taps
+    taps.removeAll()
+    return list
+  }
+
+  static func remove(where matches: @escaping (UNNotificationContent) -> Bool) {
+    let center = UNUserNotificationCenter.current()
+    center.getDeliveredNotifications { items in
+      center.removeDeliveredNotifications(withIdentifiers: items.compactMap {
+        matches($0.request.content) ? $0.request.identifier : nil
+      })
+    }
+  }
+
+  func didReceive(_ response: UNNotificationResponse, completionHandler: @escaping () -> Void) -> Bool {
+    let content = response.notification.request.content
+    let info = content.userInfo
+    guard let kid = info["kid"] as? String, let source = PushKeys.get(kid) else { return false }
+    let choice = response.actionIdentifier
+    if choice == UNNotificationDismissActionIdentifier { completionHandler(); return true }
+    let key = info["k"] as? String
+    if choice == UNNotificationDefaultActionIdentifier {
+      var row = ["room": source.room]
+      row["key"] = key
+      row["draft"] = info["draft"] as? String
+      lock.lock()
+      taps.append(row)
+      let listener = callback
+      lock.unlock()
+      listener?()
+      completionHandler()
+      return true
+    }
+    guard let key, let nonce = info["n"] as? String, choice.hasPrefix("clawket.") else { return false }
+    let text = (response as? UNTextInputNotificationResponse)?.userText
+    Task {
+      defer { completionHandler() }
+      let sent = await Self.reply(source, key: key, nonce: nonce, action: String(choice.dropFirst(8)), text: text)
+      if !sent {
+        let failure = UNMutableNotificationContent()
+        failure.title = content.title
+        failure.body = NSLocalizedString("notify.notSent", comment: "")
+        var details = ["kid": kid, "clawketRoom": source.room, "k": key]
+        details["draft"] = text
+        failure.userInfo = details
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(
+          identifier: "clawket.failure." + UUID().uuidString, content: failure, trigger: nil))
+      }
+    }
+    return true
+  }
+
+  func didReceive(_ userInfo: [AnyHashable: Any], completionHandler: @escaping (UIBackgroundFetchResult) -> Void) -> Bool {
+    guard let kid = userInfo["kid"] as? String, let source = PushKeys.get(kid),
+          let raw = userInfo["c"] as? String, let box = Data(base64url: raw),
+          let plain = NotifySeal.read(key: source.key, kid: kid, use: "down", box: box),
+          let keys = plain["ks"] as? [String], let at = plain["at"] as? Double else { return false }
+    Self.remove { item in
+      guard item.userInfo["clawketRoom"] as? String == source.room,
+            let key = item.userInfo["k"] as? String, let time = item.userInfo["at"] as? Double else { return false }
+      return time <= at && !keys.contains(key)
+    }
+    completionHandler(.newData)
+    return true
+  }
+
+  private static func reply(_ source: PushKey, key: String, nonce: String, action: String, text: String?) async -> Bool {
+    let id = NotifySeal.random(18).base64url
+    var value: [String: Any] = ["v": 1, "id": id, "at": Int(Date().timeIntervalSince1970 * 1000),
+      "do": action, "k": key, "n": nonce]
+    value["text"] = text
+    guard let body = NotifySeal.action(key: source.key, kid: source.kid, value: value),
+          var base = URLComponents(string: source.relay) else { return false }
+    base.scheme = "https"
+    base.path = "/v1/act/" + source.room
+    base.query = nil
+    base.fragment = nil
+    guard let url = base.url else { return false }
+    var request = URLRequest(url: url, timeoutInterval: 7)
+    request.httpMethod = "POST"
+    request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.finishTasksAndInvalidate() }
+    for _ in 0..<2 {
+      do {
+        let (bytes, response) = try await session.upload(for: request, from: body)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let result = NotifySeal.read(key: source.key, kid: source.kid, use: "back", box: bytes),
+              result["id"] as? String == id else { return false }
+        return result["ok"] as? Bool == true
+      } catch { continue }
+    }
+    return false
+  }
+}

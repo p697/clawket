@@ -44,6 +44,9 @@ jest.mock('../app/services-context', () => ({ useAppServices: () => mockServices
 jest.mock('../app/launch-loading', () => ({ LaunchLoading: () => null }));
 jest.mock('../config/public', () => ({ isClientDemoEnabled: () => mockDemo }));
 jest.mock('./source-host', () => ({ useSourceHost: () => mockSources }));
+jest.mock('../services/incoming-share', () => ({ IncomingShareStore: { remove: jest.fn() } }));
+jest.mock('./notices', () => ({ useNotices: () => ({ can: {}, receive: jest.fn(), reset: jest.fn() }) }));
+jest.mock('./voice', () => ({ useVoiceActions: () => ({ can: {}, receive: jest.fn(), reset: jest.fn() }) }));
 jest.mock('./native-actions', () => ({ useNativeActions: () => mockNative }));
 jest.mock('./system-actions', () => ({ answer: jest.fn() }));
 jest.mock('./page-disk', () => ({ pageStore: () => mockStore() }));
