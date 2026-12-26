@@ -55,7 +55,8 @@
   min-width: 56px;
   max-width: 150px;
   min-height: var(--hit);
-  padding: 8px 4px;
+  padding: 8px 1px;
+  text-wrap: balance;
   font-size: var(--meta);
   border-radius: var(--r-l);
   text-align: center;

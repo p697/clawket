@@ -28,6 +28,10 @@ runCheck('native-actions', async () => {
   await waitFor(() => page.run(() => !!document.querySelector('.extract')), 'reply');
   const selected = await page.run(() => document.querySelector('.extract').textContent);
   await page.shoot('native-poster');
+  assert.equal(await page.run(() => {
+    const buttons = [...document.querySelectorAll('.messageTools .actions button')];
+    return buttons.length === 6 && buttons.every((button) => button.scrollWidth <= button.clientWidth && button.offsetHeight < 63);
+  }), true);
   await click('.messageTools .actions button', '生成海报');
   const [poster] = await page.run(() => window.scripted.host.heard.filter((m) => m.t === 'poster'));
   assert.equal(poster.key, 'desk/claude-code:home');

@@ -53,5 +53,6 @@ runCheck('wallpaper', async () => {
   await page.run(() => window.paint('light', 'plain'));
   await waitFor(async () => !(await exists('.wallpaper')), 'a plain page again');
   assert.equal(await page.run(() => document.documentElement.style.getPropertyValue('--chat-mine')), '');
-  await page.close();
+  page.close();
+  return 'saved palette in both schemes, fallback when an image is missing and restoration of plain styling';
 });

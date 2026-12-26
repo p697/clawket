@@ -166,7 +166,8 @@ export function ConversationMenu({ row, host, reading: tools, manage }: { row: R
   const member = place.kind === 'person' ? splitScoped(place.id) : undefined;
   const canManage = manage && host.kind === 'phone' && host.can.pages.includes('agent') && row.source.kind === 'connection' &&
     row.level === 'open' && row.me?.write && (place.kind !== 'person' || member?.source === row.source.id);
-  const entry = canManage ? {
+  const entry: MenuEntry | undefined = canManage ? {
+    icon: 'sliders',
     name: t('devices.manage', { agent: place.kind === 'person' ? place.name : say(row.agentName) }),
     act: () => host.send({ t: 'page', page: { name: 'agent', source: row.source.id, agent: member?.id ?? row.item.agent } }),
   } : undefined;
