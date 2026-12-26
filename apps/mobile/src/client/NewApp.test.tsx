@@ -1,4 +1,5 @@
 import React from 'react';
+import { Platform } from 'react-native';
 import { act, render } from '@testing-library/react-native';
 import type { Down } from '@clawket/inbox';
 import { NewApp } from './NewApp';
@@ -83,7 +84,7 @@ it('boots without waiting for a registry, then overlays native pages and handles
   const { view, props, load, hello, post, redraw } = mount();
   expect(props()).toMatchObject({
     allowFileAccess: false, allowFileAccessFromFileURLs: false, setSupportMultipleWindows: false, mixedContentMode: 'never',
-    allowUniversalAccessFromFileURLs: false, domStorageEnabled: false, textZoom: 100, decelerationRate: 0.998,
+    allowUniversalAccessFromFileURLs: false, domStorageEnabled: false, scrollEnabled: true, textZoom: 100, decelerationRate: 0.998,
   });
   expect(props().onShouldStartLoadWithRequest({ url: 'https://example.org' })).toBe(false);
   expect(props().onShouldStartLoadWithRequest({ url: page.uri })).toBe(true);
@@ -156,4 +157,15 @@ it('recovers from a lost process with a different run and falls back after two s
   act(() => { jest.advanceTimersByTime(8_001); });
   expect(fallback).toHaveBeenCalledTimes(1);
   view.unmount();
+});
+
+it('leaves scrolling to the inner page on iOS so WebKit cannot pan the whole workspace', () => {
+  const previous = Platform.OS;
+  try {
+    Object.assign(Platform, { OS: 'ios' });
+    const { props } = mount();
+    expect(props().scrollEnabled).toBe(false);
+  } finally {
+    Object.assign(Platform, { OS: previous });
+  }
 });

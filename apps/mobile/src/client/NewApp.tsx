@@ -249,6 +249,9 @@ function ClientPage({ page, failed, view, bridge, sources, native, environment, 
           allowsLinkPreview={false}
           textZoom={100}
           decelerationRate={0.998}
+          // The page already shortens for the keyboard. A second WKWebView pan can move
+          // the entire document offscreen on a display change. Inner scrollers stay native.
+          scrollEnabled={Platform.OS !== 'ios'}
           bounces={false}
           automaticallyAdjustContentInsets={false}
           contentInsetAdjustmentBehavior="never"

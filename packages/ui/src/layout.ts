@@ -24,11 +24,18 @@ const watchers = new Set<() => void>();
 export function watchLayout(host: UiHost): () => void {
   current = host;
   const root = document.documentElement;
+  const viewport = host.os === 'ios' ? window.visualViewport : null;
   const coarse = matchMedia('(pointer: coarse)');
   const measure = () => {
     root.dataset.pointer = coarse.matches ? 'coarse' : 'fine';
     const { insets, rtl } = host;
-    const { left, right, keyboard, division } = insets;
+    const { left, right, division } = insets;
+    // WebKit knows the final keyboard accessory height. Fold and rotation can change
+    // it without a new keyboard show event. Use one occlusion, never add the two.
+    const covered = viewport && viewport.scale === 1 && viewport.height > 0
+      ? root.clientHeight - viewport.height : 0;
+    const keyboard = insets.keyboard > 0 && covered > 1 ? covered : insets.keyboard;
+    root.style.setProperty('--keyboard', `${keyboard}px`);
     const width = root.clientWidth - left - right;
     const now = panes({ kind: host.kind, width, textScale: host.look.textScale }) === 2;
     const split = dividedSpace(root.clientWidth, root.clientHeight, insets, division, rtl);
@@ -56,6 +63,7 @@ export function watchLayout(host: UiHost): () => void {
   };
   measure();
   addEventListener('resize', measure);
+  viewport?.addEventListener('resize', measure);
   coarse.addEventListener('change', measure);
   const off = host.on((message) => {
     if (message.t === 'look' || message.t === 'insets' || message.t === 'language') measure();
@@ -63,6 +71,7 @@ export function watchLayout(host: UiHost): () => void {
   return () => {
     current = undefined;
     removeEventListener('resize', measure);
+    viewport?.removeEventListener('resize', measure);
     coarse.removeEventListener('change', measure);
     off();
   };
