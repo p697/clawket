@@ -28,6 +28,7 @@ export * from './openclaw-sessions';
 export * from './openclaw-stream';
 export * from './outcome';
 export * from './quota';
+export * from './quote';
 export * from './receipt';
 export * from './replace';
 export * from './reply-failure';

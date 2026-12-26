@@ -235,10 +235,10 @@ export class Store {
     this.toastTimer = setTimeout(() => this.shared.change({ toast: undefined }), TOAST_FOR);
   };
 
-  /** Ends all it does. The sources are stopped, and nothing is forgotten. */
   /** A shell action can replace this page before the draft debounce has run. */
   saveNow(): void { this.keep.flush(); }
 
+  /** Ends all it does. The sources are stopped, and nothing is forgotten. */
   stop(): void {
     this.saveNow();
     this.off();

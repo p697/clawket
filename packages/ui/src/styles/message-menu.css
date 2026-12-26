@@ -1,0 +1,82 @@
+.veil.messageVeil {
+  align-items: center;
+  padding: max(12px, var(--sat)) max(12px, var(--sar)) max(12px, var(--sab)) max(12px, var(--sal));
+}
+.messageTools {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  overflow-wrap: anywhere;
+  max-height: 86%;
+  width: min(100%, 560px);
+}
+.closeActions {
+  align-self: flex-end;
+  flex: none;
+  border-radius: var(--r-full);
+  background: var(--canvasGrouped);
+}
+.extract {
+  width: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overscroll-behavior: contain;
+  background: var(--canvasGrouped);
+  padding: 16px;
+  border-radius: var(--r-l);
+  box-shadow: var(--lift);
+  user-select: text;
+  -webkit-user-select: text;
+  font-size: var(--body);
+  line-height: var(--lh-read);
+}
+.messageTools .actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  width: min(100%, 380px);
+  max-height: 48vh;
+  overflow-y: auto;
+  flex: none;
+  gap: 2px;
+  padding: 6px;
+  border-radius: var(--r-xl);
+  background: var(--canvasGrouped);
+  box-shadow: var(--lift);
+}
+.messageTools .actions button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1 1 56px;
+  gap: 6px;
+  min-width: 56px;
+  max-width: 150px;
+  min-height: var(--hit);
+  padding: 8px 4px;
+  font-size: var(--meta);
+  border-radius: var(--r-l);
+  text-align: center;
+}
+.messageTools .actions button:is(:focus-visible, :active) { background: var(--fill); }
+.transfer { overflow-wrap: anywhere; }
+.transfer > * { flex: none; }
+.transfer > div, .transfer > input {
+  background: var(--fill);
+  padding: 12px;
+  border-radius: var(--r-m);
+}
+.transfer > div { white-space: pre-wrap; max-height: 22vh; overflow-y: auto; }
+.transfer > input { font-size: var(--input); }
+.transfer > button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: var(--hit);
+}
+.transfer small { font-size: var(--meta); color: var(--inkSecondary); }
+.transfer > button:active { opacity: .65; }
+[data-pointer=coarse] .turn :is(.words, .bubble) {
+  -webkit-touch-callout: none;
+}

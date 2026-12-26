@@ -12,6 +12,7 @@ import { Words } from '../words/words';
 import { AskCard } from './ask-card';
 import { ChatHost } from './context';
 import { Find } from './find';
+import { useMessageMenu } from './message-menu';
 import { Pending } from './pending';
 import { TurnView } from './turn';
 import { useAnchor } from './use-anchor';
@@ -56,6 +57,7 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
   const fresh = current && full && connected && !!conv && !conv.old && !conv.gone;
   const ready = fresh && !!row.me?.write;
   const turns = useMemo(() => !conv ? [] : full ? conv.turns : preview(conv), [full, conv]);
+  const messages = useMessageMenu(host, row, turns, current && full, ready && conv.route.how !== 'no');
   const [older, setOlder] = useState(false);
   const [find, setFind] = useState(false);
   const read = useRef<number>(undefined);
@@ -122,7 +124,7 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
             )}
           </header>
           <div className="scroll" ref={box}>
-            <div className="inner" ref={inner}>
+            <div className="inner" ref={inner} {...messages.input}>
               {!conv && <p className="notice">{error ? say(error) : t(connected ? 'home.reading' : 'conv.notStored')}</p>}
               {fresh && conv.cursor && (
                 <button className="pill earlier" disabled={older} onClick={earlier}>{t(older ? 'home.reading' : 'conv.earlier')}</button>
@@ -132,7 +134,7 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
                 return (
                   <div key={chunk.id} className="turnGroup" data-group={chunk.id} style={show ? undefined : { height: window.estimate(chunk) }}>
                     {show && chunk.turns.map((turn, i) => (
-                      <TurnView key={turn.id} turn={turn} timed={afterPause(turns, chunk.from + i)} language={host.language}
+                      <TurnView key={turn.id} enabled={full} turn={turn} timed={afterPause(turns, chunk.from + i)} language={host.language}
                         busy={activeRun && chunk.from + i === turns.length - 1} />
                     ))}
                   </div>
@@ -162,6 +164,7 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
           </div>
           {far && <div className="latest"><button className="ib" aria-label={t('conv.latest')} onClick={latest}><Icon name="down" /></button></div>}
           {full && conv && <Composer row={row} conv={conv} ready={ready} latest={latest} />}
+          {messages.menu}
           {full && find && <Find turns={turns} aim={window.aim} close={() => setFind(false)} more={fresh && !!conv.cursor}
             room={key} source={fresh && row.host.can.find ? source.id : undefined} />}
         </section>
