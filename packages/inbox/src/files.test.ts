@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agentFace } from './agents';
-import { fileKind, fileSize, filesSent, mimeOf, pullRequestId, stripOpenClawMediaDirectives, takeMedia } from './files';
+import { fileKind, fileSize, filesSent, imagePayloadMimeType, mimeOf, pullRequestId, stripOpenClawMediaDirectives, takeMedia } from './files';
 
 describe('a file', () => {
   it.each([
@@ -64,4 +64,12 @@ it('names an Agent this client does not know by its id, and a local model in the
   expect(agentFace('claude-code')).toMatchObject({ name: 'Claude Code', window: 'Claude' });
   expect(agentFace('pi').window).toEqual({ say: 'name.app.terminal' });
   for (const id of ['newcomer', 'constructor']) expect(agentFace(id)).toEqual({ name: id, picture: 'agent.png', window: id });
+});
+
+it.each([
+  ['/9j/', 'image/jpeg'], ['iVBORw0KGgo=', 'image/png'], ['R0lGODlh', 'image/gif'],
+  ['UklGRgAAAABXRUJQ', 'image/webp'], ['UklGRgAAAABXQVZF', undefined],
+  ['***', undefined], ['aGk=', undefined], ['', undefined],
+])('checks image bytes before trusting the reported type (%s)', (data, type) => {
+  expect(imagePayloadMimeType(data)).toBe(type);
 });

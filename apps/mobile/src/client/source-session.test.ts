@@ -23,11 +23,13 @@ beforeEach(async () => {
 });
 afterEach(() => jest.useRealTimers());
 
-async function phone(backend: BackendKind, delay = false) {
+async function phone(backend: BackendKind, delay = false, read?: () => Promise<string>) {
   const world = await writing(backend, { isOpen: false });
   world.source.stop();
   const events: FromHost[] = [];
-  const page = new SourceSession((m) => events.push(m));
+  const page = new SourceSession((m) => events.push(m), read && ((id) => ({
+    info: { id, name: 'sample.png', mime: 'image/png', size: 2 }, read,
+  })));
   const base = { v: 1, run: 'run', source: world.source.id } as const;
   const start = () => page.receive({ ...base, t: 'start', on: true });
   const view = (opened?: true) => page.receive({ ...base, t: 'view', key: world.key, opened });
@@ -132,6 +134,20 @@ it('rejects a missing connection, malformed commands and implausible byte ranges
     { ok: false, why: { say: 'error.unsupported' } },
   ]);
   expect(computer.prompts).toEqual([]);
+  page.reset();
+  await done();
+});
+
+it.each([false, true])('reads a shell attachment only for its original page (reset %s)', async (reset) => {
+  const ready = later<string>();
+  const { page, msg, answers, computer, done } = await phone('pi', false, ready.answer);
+  const files = [{ pic: 'a'.repeat(32), name: 'fake', mime: 'text/plain' }];
+  page.receive({ ...msg, params: { ...(msg.params as object), files } });
+  if (reset) page.reset();
+  ready.resolve('aGk=');
+  await flush(400);
+  expect(computer.prompts.map((p) => p.files)).toEqual(reset ? [] : [1]);
+  expect(answers()).toHaveLength(reset ? 0 : 1);
   page.reset();
   await done();
 });
