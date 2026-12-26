@@ -35,7 +35,8 @@ export function useFind(words: string): Found {
   const able = permitted.filter(canFind);
   const epochs = able.map(({ epoch }) => epoch).join(' ');
   // A fresh hello or changed rights must drop the old excerpts immediately, even before the next request.
-  const request = useMemo(() => ({ access, words, epochs, round }), [access, words, epochs, round]);
+  // Pinning refreshes the same search. Keep its rows visible until the answer arrives.
+  const request = useMemo(() => ({ access, words, epochs }), [access, words, epochs]);
   type Answers = { request: typeof request; of: Readonly<Record<string, readonly Item[] | 'failed'>> };
   const [answers, setAnswers] = useState<Answers>();
   useEffect(() => {
@@ -57,7 +58,7 @@ export function useFind(words: string): Found {
       left = true;
       clearTimeout(timer);
     };
-  }, [store, request]);
+  }, [store, request, round]);
   if (!words) return { rows: [], waiting: 0, missed: [], again };
   const of = answers?.request === request ? answers.of : {};
   const rows = able.flatMap((view) => {
