@@ -10,8 +10,8 @@ import { whyOf } from '../store/outbox';
 import { type Change, currentRow, hasPending, mayDo, offers } from './actions';
 
 /** What can be done with a row, by its own computer and as far as that lets this device. */
-export function RowMenu({ row, at, close, rename, done, confirm, inside, manage }: {
-  manage?: MenuEntry;
+export function RowMenu({ row, at, close, rename, done, confirm, inside, reading = [] }: {
+  reading?: MenuEntry[];
   confirm: (change: Change) => void;
   inside?: boolean;
   row: Row;
@@ -39,8 +39,8 @@ export function RowMenu({ row, at, close, rename, done, confirm, inside, manage 
     },
   ];
   const all: (MenuEntry | false | undefined)[] = [
+    ...reading,
     ...primary,
-    manage,
     isOpen && mayDo(row, 'rename') && { name: t('conv.rename'), icon: 'edit', act: rename },
     offers(row, 'archive') && {
       name: t(item.archived ? 'conv.unarchive' : 'conv.archive'), icon: 'archive',
@@ -157,26 +157,29 @@ function Confirm({ row, action, epoch, done, close }: Pending & { done(): void; 
 }
 
 /** Only the actions not already beside the conversation title. */
-export function ConversationMenu({ row, host }: { row: Row; host: UiHost }) {
+export function ConversationMenu({ row, host, reading: tools, manage }: { row: Row; host: UiHost; reading: MenuEntry[]; manage: boolean }) {
   const [at, set] = useState<Spot>();
   const [naming, rename] = useState(false);
   const done = () => {};
   const change = useConfirmation(done);
   const place = row.item.place;
   const member = place.kind === 'person' ? splitScoped(place.id) : undefined;
-  const canManage = host.kind === 'phone' && host.can.pages.includes('agent') && row.source.kind === 'connection' &&
+  const canManage = manage && host.kind === 'phone' && host.can.pages.includes('agent') && row.source.kind === 'connection' &&
     row.level === 'open' && row.me?.write && (place.kind !== 'person' || member?.source === row.source.id);
-  const manage = canManage ? {
+  const entry = canManage ? {
     name: t('devices.manage', { agent: place.kind === 'person' ? place.name : say(row.agentName) }),
     act: () => host.send({ t: 'page', page: { name: 'agent', source: row.source.id, agent: member?.id ?? row.item.agent } }),
   } : undefined;
-  if (!manage && !mayDo(row, 'rename') && !offers(row, 'archive') && !offers(row, 'remove') && !offers(row, 'reset')) return null;
+  const reading = entry ? [...tools, entry] : tools;
+  const actions = manage && (mayDo(row, 'rename') || offers(row, 'archive') || offers(row, 'remove') || offers(row, 'reset'));
+  if (!actions && !reading.length) return null;
   return <>
     <button className="ib" data-commands aria-label={t('parts.more')} aria-haspopup="menu" onClick={(event) => {
       const { left, right, bottom } = event.currentTarget.getBoundingClientRect();
       set({ x: (left + right) / 2, y: bottom, end: true });
     }}><Icon name="more" /></button>
-    {at && <RowMenu manage={manage} row={row} at={at} close={() => set(undefined)} rename={() => rename(true)}
+    {at && !actions && <Menu label={say(row.item.title)} at={at} entries={reading} close={() => set(undefined)} />}
+    {at && actions && <RowMenu reading={reading} row={row} at={at} close={() => set(undefined)} rename={() => rename(true)}
       confirm={(action) => change.confirm(row, action)} done={done} inside />}
     {naming && <RenameSheet row={row} close={() => rename(false)} done={done} />}
     {change.sheet}

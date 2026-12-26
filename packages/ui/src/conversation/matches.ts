@@ -7,6 +7,8 @@ export interface Match {
   at?: number;
   reply?: string;
   fromEnd?: number;
+  /** -1 for the opening, otherwise a top-level heading in this message. */
+  chapter?: number;
   line: MatchExcerpt;
 }
 
