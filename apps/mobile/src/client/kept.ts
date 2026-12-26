@@ -158,12 +158,12 @@ export class PageStore {
   /** 3.x text stays in composerDraftStorage. This file only keeps image handles and page-only drafts. */
   draft(key: string, draft: Draft | undefined, shared: boolean) {
     if (this.removed.has(sourceOf(key) ?? '')) return;
-    if (!draft || (shared && !draft.pics?.length)) delete this.drafts[key];
-    else this.drafts[key] = shared ? { text: '', pics: draft.pics } : draft;
+    if (!draft || (shared && !draft.pics?.length && !draft.shares?.length)) delete this.drafts[key];
+    else this.drafts[key] = shared ? { text: '', pics: draft.pics, shares: draft.shares } : draft;
     this.save('drafts', this.drafts);
   }
 
-  pictures(key: string) { return this.drafts[key]?.pics; }
+  attachments(key: string) { return this.drafts[key]; }
 
   keep(m: Up): void {
     switch (m.t) {

@@ -67,8 +67,8 @@ export class Drafts {
       // A local edit wins only in its own conversation. A partial roster cannot erase the rest.
       if (editing.has(key) || this.shown.get(key) === next.get(key)) continue;
       const text = next.get(key) ?? '';
-      const pics = this.page.pictures(key);
-      this.send({ t: 'draft', key, draft: text || pics ? { text, pics } : undefined });
+      const { pics, shares } = this.page.attachments(key) ?? {};
+      this.send({ t: 'draft', key, draft: text || pics || shares ? { text, pics, shares } : undefined });
       if (text) this.shown.set(key, text);
       else this.shown.delete(key);
     }

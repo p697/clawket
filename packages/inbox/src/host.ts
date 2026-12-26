@@ -122,7 +122,9 @@ export interface Kept {
   outbox: Echo[];
   ui: { filter?: string; key?: string; seen?: string[] };
 }
+export interface SharedContent { id: string; text: string; pics: string[] }
 export interface Draft {
+  shares?: SharedContent[];
   text: string;
   pics?: Pic[];
 }
@@ -135,6 +137,7 @@ export interface KeptConv {
 }
 /** A message of this device that no `Conv` shows yet. */
 export interface Echo {
+  shares?: SharedContent[];
   nonce: string;
   key?: string;
   create?: Params<'create'>;
@@ -221,6 +224,7 @@ export type ToHost =
   | { t: 'notices/clear'; keys: string[] }
   | { t: 'opened' }
   | { t: 'share/done'; id: string }
+  | { t: 'share/sent'; id: string }
   | { t: 'start'; source: string; on: boolean }
   | { t: 'front'; source: string; on: boolean }
   /** As in `Source.view`. */
@@ -388,7 +392,8 @@ const pic = shape<Pic>({
   h: optional(number),
   thumb: optional(text),
 });
-const draft = shape<Draft>({ text, pics: optional(listOf(pic)) });
+const shares = optional(listOf(shape<SharedContent>({ id: text, text, pics: listOf(text) })));
+const draft = shape<Draft>({ text, pics: optional(listOf(pic)), shares });
 const link = shape<LinkRef>({
   id: text,
   name: text,
@@ -412,6 +417,7 @@ const keptConv = shape<KeptConv>({
   seen: optional(number),
 });
 const echo = shape<Echo>({
+  shares,
   nonce: text,
   key: optional(text),
   create: optional(copyOf<Params<'create'>>({ agent: text })),
@@ -496,6 +502,7 @@ const TO_HOST: { readonly [T in ToHost['t']]: Checks<Rest<ToHost, 't', T>> } = {
   'notices/clear': { keys: listOf(text) },
   opened: {},
   'share/done': { id: text },
+  'share/sent': { id: text },
   start: { source: text, on: flag },
   front: { source: text, on: flag },
   view: { source: text, key: optional(text), opened: optional(oneOf(true)) },

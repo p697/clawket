@@ -444,10 +444,11 @@ export interface Kept {
   v: 1; at: number; lists: Record<string, { host: Host; me: Me; items: Item[]; asOf: number }>;
   conv?: KeptConv; drafts: Record<string, Draft> /* by key; `new` for the new-conversation page */; outbox: Echo[]; ui: { filter?: string; key?: string; seen?: string[] };
 }
-export interface Draft { text: string; pics?: Pic[] }
+export interface SharedContent { id: string; text: string; pics: string[] }
+export interface Draft { text: string; pics?: Pic[]; shares?: SharedContent[] }
 export interface KeptConv { key: string; conv: Conv; at: number; cut?: true; seen?: number }
 export interface Echo {
-  nonce: string; key?: string; create?: Params<'create'>; text: string; pics: Pic[]; at: number;
+  nonce: string; key?: string; create?: Params<'create'>; text: string; pics: Pic[]; shares?: SharedContent[]; at: number;
   state: 'sending' | 'sent' /* accepted, not in a Conv yet */ | 'unsure' | 'failed'; to?: Delivered; why?: Text;
 }
 export type AgentSection = 'identity' | 'models' | 'skills' | 'cron' | 'files' | 'usage' | 'connection' | 'openclaw' | 'tools' | 'plugins' | 'channels-devices' | 'logs';
@@ -468,7 +469,7 @@ export type ToHost =
   | { t: 'link/save'; link: LinkRef } | { t: 'link/drop'; id: string } | { t: 'link/state'; id: string; up: boolean; agents: AgentId[] /* ready */ }
   | { t: 'keep/list'; source: string; list?: Kept['lists'][string] } | { t: 'keep/conv'; key: string; conv?: KeptConv }
   | { t: 'keep/draft'; key: string; draft?: Draft } | { t: 'keep/outbox'; outbox: Echo[] } | { t: 'keep/ui'; ui: Kept['ui'] }
-  | { t: 'keep/pref'; name: string; value?: string } | { t: 'badge'; n: number } | { t: 'notices/clear'; keys: string[] } | { t: 'opened' } | { t: 'share/done'; id: string }
+  | { t: 'keep/pref'; name: string; value?: string } | { t: 'badge'; n: number } | { t: 'notices/clear'; keys: string[] } | { t: 'opened' } | { t: 'share/done'; id: string } | { t: 'share/sent'; id: string }
   | { t: 'start'; source: string; on: boolean } | { t: 'front'; source: string; on: boolean } | { t: 'view'; source: string; key?: string; opened?: true }
   | { t: 'voice/start'; key: string; at: number } | { t: 'voice/stop'; send: boolean } | { t: 'voice/cancel' }
   | { t: 'track'; event: string; props?: Record<string, string | number | boolean> } | { t: 'log'; code: string };
@@ -526,7 +527,7 @@ export function parseUp(message: string, run: string): Up | { unsupported: strin
 | Network | `NSAllowsArbitraryLoads` stays false. The iOS local-network text names the user's computers and the OpenClaw Gateway, localized. Where WebKit refuses `ws://` to a local address the link uses the room. On Android `ws://` to a local address works from the bundle; before the target SDK becomes 37 the app must declare and ask for `ACCESS_LOCAL_NETWORK` |
 | Back | The page keeps its stack in memory and reports `nav`. iOS: the page handles the leading-edge swipe. Android: `BackHandler` sends `back` while `depth > 0` or `modal`, otherwise Android leaves. Selected text counts as `modal`; `back` clears it first |
 | Recovery | A dead web process means a new mount with the open conversation, drafts and outbox in `boot`; without it the last picture stays on screen and looks alive. Android freezes the whole app after about a minute in the background and delivers everything at once on return, so on return the page asks its sources again and no elapsed time counts as a lost connection. No `hello` within 8 s, or three deaths in 60 s: one more mount, then the old interface for this run with one line of explanation |
-| Opening | Notification, widget, link and share become one `Open`, kept until `opened`. A share is acknowledged only after `share/done` |
+| Opening | Notification, widget, link and share become one `Open`, kept until `opened`. A share is received at `share/done`. Only `share/sent`, after the matching text and files are actually delivered, consumes the phone’s saved copy |
 | Old interface | `clawket.interface.v1` is `new` or `classic`. `App.tsx` becomes `AppServices` with one child, `NewApp` or `ClassicApp`; connections stay open across a switch and both use the same stores. `ClassicApp` opens no link. Push stays registered there: a tap opens the matching 3.x conversation, or one line saying that this computer needs the new interface |
 | Voice | Capture and recovery live in `src/chat/voice-session.ts`, used by both interfaces. `level` at most every 80 ms. A page restart does not end a recording |
 | Languages, analytics | `lang` and `dir` come from `boot`; CSS uses logical properties only, checked. `nav` maps to the existing screen names with `interface: 'new' \| 'classic'`. `track` accepts an allow list; no text, key or title |

@@ -52,7 +52,8 @@ const conv: KeptConv = {
   },
 };
 const me: Me = { id: 'd1', owner: true, write: true };
-const echo: Echo = { nonce: 'n1', text: 'Hi', pics: [], at: 1, state: 'sending' };
+const shares = [{ id: 's1', text: 'Hi', pics: [pic.id] }];
+const echo: Echo = { nonce: 'n1', shares, text: 'Hi', pics: [], at: 1, state: 'sending' };
 const list = {
   host: {
     name: 'Studio',
@@ -100,7 +101,7 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
   'keep/draft': [
     { t: 'keep/draft', key: 'new' },
     { t: 'keep/draft', key: 'new', draft: { text: 'Hi' } },
-    { t: 'keep/draft', key: 'new', draft: { text: 'Hi', pics: [pic, fullPic] } },
+    { t: 'keep/draft', key: 'new', draft: { text: 'Hi', pics: [pic, fullPic], shares } },
   ],
   'keep/outbox': [
     { t: 'keep/outbox', outbox: [] },
@@ -125,6 +126,7 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
   'notices/clear': [{ t: 'notices/clear', keys: [item.key] }],
   opened: [{ t: 'opened' }],
   'share/done': [{ t: 'share/done', id: 's1' }],
+  'share/sent': [{ t: 'share/sent', id: 's1' }],
   start: [{ t: 'start', source: 'here', on: true }],
   front: [{ t: 'front', source: 'here', on: false }],
   view: [

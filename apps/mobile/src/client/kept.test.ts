@@ -126,3 +126,13 @@ it('never sweeps picture files using unreadable or uncommitted references', () =
   store.draft('new', { text: 'mine' }, false);
   expect(changed).toHaveBeenLastCalledWith(null);
 });
+
+it('retains pending share references through a restart without duplicating the private composer text', () => {
+  const { disk, store } = memory();
+  const shares = [{ id: 'example', text: 'shared', pics: [] }];
+  store.draft('one/hermes:main', { text: 'private shared', shares }, true);
+  keepEchoes(store, [{ ...echo('two'), shares }]);
+  const { last } = new PageStore(disk).boot();
+  expect(last.drafts['one/hermes:main']).toEqual({ text: '', shares });
+  expect(last.outbox[0].shares).toEqual(shares);
+});
