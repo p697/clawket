@@ -174,6 +174,7 @@ async function run() {
         await until('document.querySelector("[data-mode=workspace]")?.ariaPressed === "true"');
         await click('[data-mode="full-access"]');
         await until('document.querySelector(".permissions .wideBtn")');
+        await until('document.querySelector(".permissions [data-sample]")');
         await wait(300);
         const warning = await win.webContents.capturePage();
         await writeFile(inspection + '.permissions.png', warning.resize({ width: 1190 }).toPNG());
@@ -185,6 +186,32 @@ async function run() {
         await click('[data-mode="workspace"]');
         await until('!document.querySelector(".permissions")');
         console.log('Confirmed permission review, cancelled full access and verified a read-only selection.');
+        await inspect(`(() => {
+          const input = document.querySelector('.composer textarea');
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '再试试键盘导航');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`);
+        await click('[data-commands]');
+        const archive = '[...document.querySelectorAll(".menu button")].find(b => b.innerText.trim() === "归档")';
+        await until(archive);
+        await inspect(archive + '.click()');
+        const row = '.row[data-key$="codex:example-2"]';
+        await until('!document.querySelector(' + JSON.stringify(row) + ')');
+        await click('[data-archive-list]');
+        const restore = '[data-restore$="codex:example-2"]';
+        await until('document.querySelector(' + JSON.stringify(restore) + ')');
+        await wait(350);
+        const archived = await win.webContents.capturePage();
+        await writeFile(inspection + '.archive.png', archived.resize({ width: 1190 }).toPNG());
+        await click(restore);
+        await until('document.querySelector(' + JSON.stringify(row) + ')');
+        await click('.sheet header button');
+        await until('!document.querySelector(".sheet")');
+        await click('.row[data-key$="claude-code:example-3"]');
+        await until('document.querySelector(".composer textarea")?.value === ""');
+        await click(row);
+        await until('document.querySelector(".composer textarea")?.value === "再试试键盘导航"');
+        console.log('Archived and restored the same conversation with the draft intact.');
       }
       console.log('Loaded, approved, sent, declined and switched to all conversations in an isolated engine.');
       win.destroy();

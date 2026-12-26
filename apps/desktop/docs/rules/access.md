@@ -19,6 +19,6 @@ Read this before changing the area it covers. Paths in backticks are relative to
 
 `npm run --workspace @clawket/desktop client:demo` uses temporary folders, the packaged shared page and six sample Agents. It cannot invite devices, open websites or select files. `client` starts the real local engine if needed. The existing desktop and web targets remain separate.
 
-For a staged desktop page and preload under `dist/demo-next`, use `node tests/client-smoke.mjs --demo --candidate --check`. Add `--permissions` when the staged page offers the permission menu. This checks the in-memory Codex presets and leaves the original demo available.
+For a staged desktop page and preload under `dist/demo-next`, use `node tests/client-smoke.mjs --demo --candidate --check`. Add `--permissions` when the staged page offers permissions and the archive. Verify the sample warning, cancelling full access, reading back the selected preset and restoring an archived conversation with its unsent draft. The original demo stays available.
 
 Only the packaged main frame on `clawket-app://ui/` can speak to the main process. The preload passes the same versioned envelopes as the phone. The engine client and its token stay in main. The vault requires OS-backed encryption for disk persistence, otherwise state is temporary. The web renderer never gains this preload.
