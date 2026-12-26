@@ -178,6 +178,8 @@ export class Store {
   older = (key: string): Promise<void> => this.conversations.older(key);
   /** What stands in the composer of a conversation, or under `new`. Without a draft the user has deleted it. */
   draft = (key: string, draft?: Draft): void => this.drafts.set(key, draft);
+  /** New words from a share or widget join a draft before the shell can forget them. */
+  addDraft = (key: string, draft: Draft): void => this.drafts.add(key, draft);
   send: Outbox['send'] = (key, message) => this.outbox.send(key, message);
   create: Outbox['create'] = (beginning) => this.outbox.create(beginning);
   retry: Outbox['retry'] = (nonce) => this.outbox.retry(nonce);
