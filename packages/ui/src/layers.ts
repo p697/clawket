@@ -2,7 +2,7 @@ import { type MouseEvent, type PointerEvent, useLayoutEffect, useRef, useSyncExt
 
 /** Something that lies above the page and can be closed. `view`: a page of its own, else a menu or a sheet. */
 interface Layer {
-  view?: 'conv' | 'find';
+  view?: 'conv' | 'find' | 'new';
   close(): void;
 }
 
