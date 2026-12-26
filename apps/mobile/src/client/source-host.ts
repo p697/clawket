@@ -1,0 +1,75 @@
+import type { FromHost, HostState, Up } from '@clawket/inbox';
+import { judge } from '@clawket/inbox/judge';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+import { useAppServices } from '../app/services-context';
+import { resolveAttachmentOnlyFallbackKey } from '../chat/chatControllerUtils';
+import { preparePendingImagesForSend } from '../chat/preparePendingImagesForSend';
+import { getConnectionRuntime } from '../connection';
+import { accessOf, PhoneSources } from '../inbox-source';
+import { analyticsEvents } from '../services/analytics/events';
+import { useManualSessions } from '../services/manual-sessions';
+import { SourceSession } from './source-session';
+
+/** One broker across page reloads. The 3.x coordinator remains the sole owner of the actual sockets. */
+export function useSourceHost(send: (message: FromHost) => void, online = true) {
+  const {
+    connections, entitlement, permissionsLoading, translate, rootNavigationRef, activeRouteName,
+    canAddSettingsConnection, nextFreeConnectionSwitchAt,
+  } = useAppServices();
+  const manualSessions = useManualSessions();
+  const access = useMemo(() => accessOf({
+    loading: permissionsLoading || !connections.initialized,
+    entitlement,
+    canAdd: canAddSettingsConnection,
+    nextSwitch: nextFreeConnectionSwitchAt ?? undefined,
+    roster: connections.roster,
+    manualSessions,
+  }), [connections.initialized, connections.roster, entitlement, permissionsLoading, manualSessions,
+    canAddSettingsConnection, nextFreeConnectionSwitchAt]);
+
+  const [sources, setSources] = useState<HostState['sources']>([]);
+  const current = useRef<{ phone: PhoneSources; page: SourceSession } | null>(null);
+  const dispatch = useRef({ send, translate });
+  useLayoutEffect(() => { dispatch.current = { send, translate }; }, [send, translate]);
+  useLayoutEffect(() => {
+    const page = new SourceSession((m) => dispatch.current.send(m));
+    const phone = new PhoneSources(getConnectionRuntime(), {
+      judge,
+      report: analyticsEvents,
+      send: {
+        prepare: async (images) => (await preparePendingImagesForSend([...images])).images,
+        wordless(images) {
+          const key = resolveAttachmentOnlyFallbackKey(images);
+          return key ? dispatch.current.translate(key, { ns: 'chat' }) : '';
+        },
+      },
+    });
+    current.current = { phone, page };
+    const list = () => {
+      const all = phone.all();
+      page.use(all);
+      setSources(all.map(({ id }) => ({ id, kind: 'connection' })));
+    };
+    const off = phone.subscribe(list);
+    list();
+    return () => {
+      current.current = null;
+      off();
+      page.reset();
+      phone.dispose();
+    };
+  }, []);
+
+  // In particular, remembering a session the free account just created lets its first message go.
+  useLayoutEffect(() => current.current?.phone.surround({ access, online }), [access, online]);
+  const route = rootNavigationRef.isReady() ? rootNavigationRef.getCurrentRoute() : undefined;
+  const nativeId = (activeRouteName === 'Thread' || activeRouteName === 'AgentSettings' || activeRouteName === 'AgentSettingsSection')
+    && route?.params && 'connectionId' in route.params ? route.params.connectionId : undefined;
+  useLayoutEffect(() => {
+    if (nativeId) return current.current?.phone.broker.pin(nativeId);
+  }, [nativeId]);
+  const receive = useCallback((m: Up) => current.current?.page.receive(m) ?? false, []);
+  const reset = useCallback(() => current.current?.page.reset(), []);
+  return { sources, access, receive, reset };
+}
