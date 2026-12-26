@@ -102,6 +102,9 @@ async function reasons() {
     await page.run((one) => window.scripted.source.fall(one), reason);
     await later(page);
     await waitFor(async () => (await has(page, 'h1.quiet')) && (await offline(page)).length === 1, reason);
+    if (reason === 'needs-you') {
+      same(await page.run(() => document.querySelector('h1.quiet').textContent), 'Check your connection settings');
+    }
     same([(await keysOf(page)).length, /^As of .*\d/.test((await offline(page))[0])], [count, true], reason);
     await page.run(() => window.scripted.source.rise());
     await waitFor(async () => !(await has(page, 'h1.quiet')), 'it is back');

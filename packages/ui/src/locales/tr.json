@@ -22,6 +22,7 @@
   "down.retrying": "Bağlanılamıyor. Yeniden deneniyor…",
   "down.oldApp": "Bilgisayardaki Clawket daha yeni. Bu uygulamayı güncelleyin",
   "down.oldComputer": "Bilgisayardaki Clawket çok eski. Önce onu güncelleyin",
+  "down.checkConnection": "Bağlantı ayarlarını kontrol edin",
   "down.needsYou": "Bağlanmak için yeniden eşleştirin",
   "down.removed": "Bu cihaz kaldırıldı. Yeniden bağlanmak için yeni bir kod tarayın",
   "down.paused": "Duraklatıldı",

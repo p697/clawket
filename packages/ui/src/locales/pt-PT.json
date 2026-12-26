@@ -22,6 +22,7 @@
   "down.retrying": "Não foi possível ligar. A tentar novamente…",
   "down.oldApp": "O Clawket no computador é mais recente. Atualize esta aplicação",
   "down.oldComputer": "O Clawket no computador é demasiado antigo. Atualize-o primeiro",
+  "down.checkConnection": "Verifique as definições de ligação",
   "down.needsYou": "Emparelhe novamente para ligar",
   "down.removed": "Este dispositivo foi removido. Leia um novo código para voltar a ligar",
   "down.paused": "Em pausa",

@@ -21,6 +21,7 @@
   "down.retrying": "연결할 수 없어요. 다시 시도하는 중…",
   "down.oldApp": "컴퓨터의 Clawket이 더 최신이에요. 이 앱을 업데이트하세요",
   "down.oldComputer": "컴퓨터의 Clawket이 너무 오래됐어요. 먼저 업데이트하세요",
+  "down.checkConnection": "연결 설정을 확인하세요",
   "down.needsYou": "연결하려면 다시 페어링하세요",
   "down.removed": "이 기기는 제거됐어요. 새 코드를 스캔하면 다시 연결돼요",
   "down.paused": "일시 정지됨",

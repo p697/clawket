@@ -21,6 +21,7 @@
   "down.retrying": "Không kết nối được. Đang thử lại…",
   "down.oldApp": "Clawket trên máy tính mới hơn. Hãy cập nhật ứng dụng này",
   "down.oldComputer": "Clawket trên máy tính quá cũ. Hãy cập nhật ở đó trước",
+  "down.checkConnection": "Kiểm tra cài đặt kết nối",
   "down.needsYou": "Hãy ghép nối lại để kết nối",
   "down.removed": "Thiết bị này đã bị gỡ. Quét mã mới để kết nối lại",
   "down.paused": "Đã tạm dừng",

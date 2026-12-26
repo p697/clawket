@@ -21,6 +21,7 @@
   "down.retrying": "连不上，在重试",
   "down.oldApp": "电脑上的 Clawket 版本更高，先更新这个 App",
   "down.oldComputer": "电脑上的 Clawket 太旧，先更新它",
+  "down.checkConnection": "请确认连接",
   "down.needsYou": "要重新配对才能连上",
   "down.removed": "这台设备被移除了，扫新的码才能再连",
   "down.paused": "已暂停",

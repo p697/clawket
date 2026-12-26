@@ -1066,6 +1066,30 @@ describe('ThreadScreen connection container', () => {
     expect(mockRuntime.probeActive).not.toHaveBeenCalled();
   });
 
+  it('guides only this device through approval and retries the saved account without pairing again', async () => {
+    const props = createNavigationProps();
+    const direct = { id: 'connection-1', backendKind: 'openclaw', transportKind: 'local', label: 'Computer' };
+    mockConnections = { ...mockConnections, activeConnectionId: direct.id, connections: [direct], activePairingRequired: true,
+      error: { operation: 'connect', connectionId: direct.id, message: 'socket closed' } };
+    const view = render(<ThreadScreen {...props} />);
+    expect(mockThreadViewProps?.state).toEqual({ kind: 'offline' });
+    expect(mockThreadViewProps?.connectionFailure?.message)
+      .toBe('Approve this device in OpenClaw on your computer, then connect again.');
+    await act(async () => { mockThreadViewProps?.onRetry?.(); });
+    expect(mockRuntime.reconnectConnection).toHaveBeenCalledWith(direct.id);
+    expect(props.navigation.navigate).not.toHaveBeenCalledWith('Onboarding', expect.anything());
+    mockConnections = { ...mockConnections, connections: [{ ...direct, backendKind: 'hermes' }] };
+    view.rerender(<ThreadScreen {...props} />);
+    expect(mockThreadViewProps?.connectionFailure?.message).toBe('Pairing required');
+    mockConnections = { ...mockConnections, activePairingRequired: false, error: null };
+    view.rerender(<ThreadScreen {...props} />);
+    expect(mockThreadViewProps?.connectionFailure?.message).toBeUndefined();
+    mockConnections = { ...mockConnections, activePairingRequired: true, activeConnectionId: 'connection-2' };
+    view.rerender(<ThreadScreen {...props} locked />);
+    expect(mockThreadViewProps?.state).toEqual({ kind: 'locked' });
+    expect(mockThreadViewProps?.connectionFailure?.message).toBeUndefined();
+  });
+
   it.each(['openclaw', 'hermes'] as const)('opens %s pairing instead of retrying expired credentials', (backend) => {
     mockConnections.connections = [{ id: 'connection-1', backendKind: backend, label: 'Computer' }];
     const props = createNavigationProps();

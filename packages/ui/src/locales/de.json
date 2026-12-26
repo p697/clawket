@@ -22,6 +22,7 @@
   "down.retrying": "Keine Verbindung. Neuer Versuch…",
   "down.oldApp": "Auf dem Computer ist Clawket neuer. Aktualisiere diese App",
   "down.oldComputer": "Clawket auf dem Computer ist zu alt. Aktualisiere es zuerst",
+  "down.checkConnection": "Verbindungseinstellungen prüfen",
   "down.needsYou": "Kopple erneut, um dich zu verbinden",
   "down.removed": "Dieses Gerät wurde entfernt. Scanne einen neuen Code, um dich wieder zu verbinden",
   "down.paused": "Pausiert",

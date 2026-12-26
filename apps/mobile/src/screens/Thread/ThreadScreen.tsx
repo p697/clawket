@@ -875,6 +875,9 @@ function ThreadScreenContent({
     sessionKey: controller.sessionKey,
     sessionLabel: currentSession?.title ?? currentSession?.label,
   });
+  const routeConnection = connections.connections.find((connection) => connection.id === connectionId);
+  // A device waiting for the owner's approval needs neither a new QR nor a network diagnosis.
+  const awaitingApproval = routeIsActive && !paused && !locked && connections.activePairingRequired;
   const connectionError = connections.error
     && (connections.error.operation === 'connect' || connections.error.operation === 'probe')
     && (!connections.error.connectionId || connections.error.connectionId === connectionId)
@@ -885,7 +888,7 @@ function ThreadScreenContent({
     : connectionError
       ? createThreadError(t, connectionError)
       : null;
-  const state = deriveThreadContentState({
+  const state = awaitingApproval ? { kind: 'offline' as const } : deriveThreadContentState({
     locked,
     paused,
     recovering: routeIsActive && connections.recovering,
@@ -1110,7 +1113,6 @@ function ThreadScreenContent({
     || Boolean(addSheetActions.onOpenTools);
 
   // Read the title, provenance and shared product from the route's own connection even mid-switch.
-  const routeConnection = connections.connections.find((connection) => connection.id === connectionId);
   const agentPlatform = routeConnection?.backendKind ?? null;
   // The product holding a conversation, named where the reader must quit it to continue here.
   const continuationProduct = productFaceBrand(agentPlatform);
@@ -1180,10 +1182,14 @@ function ThreadScreenContent({
         artifactOperations={focused && !locked && !sessionPreview && routeIsActive ? adapter?.artifacts : undefined}
         connectionFailure={{
           scope: `${connectionId}:${agentId}`,
-          name: connections.connections.find((item) => item.id === connectionId)?.label ?? agentName,
+          name: routeConnection?.label ?? agentName,
           lastReadyAt: connections.connectionDetails[connectionId]?.lastReadyAt,
           onManage: () => navigation.navigate('Connection', { connectionId }),
-          message: paused ? t('Connection paused', { ns: 'config' }) : undefined,
+          message: paused ? t('Connection paused', { ns: 'config' })
+            : !awaitingApproval ? undefined
+              : routeConnection?.backendKind === 'openclaw' && routeConnection.transportKind === 'local'
+                ? t('Approve this device in OpenClaw on your computer, then connect again.', { ns: 'config' })
+                : t('Pairing required', { ns: 'chat' }),
         }}
         connectingLabel={controller.connectionState !== 'ready' ? t('Connecting', { ns: 'common' }) : undefined}
         chatAppearance={app.chatAppearance}
