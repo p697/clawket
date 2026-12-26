@@ -26,7 +26,7 @@ it('exposes only the public identity, persists bound keys, refuses mismatches an
   const computer = KeyPair.create();
   const pub = toBase64Url(computer.pub);
   const pair = vault.create(pub);
-  const link = { ...pair, pub, name: 'Work', room: 'x', relay: 'https://relay.invalid', near: [] };
+  const link = { ...pair, pub, name: 'Work', room: 'x', invited: 'https://first.invalid', relay: 'https://relay.invalid', near: [] };
   expect(vault.create(pub)).toEqual(pair);
   expect(() => vault.save({ ...link, key: pub })).toThrow(/Mismatched/);
   vault.save(link);
