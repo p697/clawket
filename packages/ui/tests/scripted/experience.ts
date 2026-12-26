@@ -35,7 +35,7 @@ async function tryPage(host: UiHost) {
     prefs: {}, access: { full: true, canAdd: false, rules: [] }, links: [], sources: [],
     linkService: undefined,
     can: { ...host.can, scan: false, camera: false, library: false, voice: false, paste: false, files: false,
-      classic: false, pages: [] },
+      classic: false, share: false, favorites: false, poster: false, preview: false, save: false, pages: [] },
     send(message) {
       if (['painted', 'nav', 'haptic', 'bars'].includes(message.t)) host.send(message);
     },

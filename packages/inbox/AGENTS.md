@@ -35,6 +35,7 @@ The rules for reading Agent data, which the released phone, desktop and web clie
 | `app-directives.ts`, `markdown-fence.ts` | Codex app directives that nobody should read, and which lines are code |
 | `time-rhythm.ts` | When the timeline shows a time, and which |
 | `language.ts` | Which of our languages a device or browser gets |
+| `quote.ts` | Editable quotations, safe attribution and forwarding. Both installed clients keep their existing imports through `apps/mobile/src/chat/messageQuote.ts` |
 | `text-matches.ts` | Literal search, positions in the original string and grapheme-safe excerpts. The 3.x clients use the exports of `apps/mobile/src/chat/text-matches.ts` |
 | `message-display.ts` | Agent text without leaked reasoning, envelopes and silent replies; previews and search excerpts |
 | `openclaw-stream.ts` | The text of an OpenClaw reply while it is written: whole texts, additions, replacements, and never a text whose beginning is missing. One `OpenClawReplies` for each Gateway connection |
