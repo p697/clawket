@@ -96,6 +96,20 @@ export const composerDraftStorage = {
     });
   },
 
+  /** Called when returning to the page. Never adopt an unscoped or another connection's draft. */
+  async readScopedDrafts(targets: Destination[]): Promise<Array<Destination & { text: string }>> {
+    return withComposerDraftStorage(async () => {
+      const byKey = new Map(targets.map(row => [scopedKey(row.connectionId, row.agentId, row.sessionKey), row]));
+      const names = (await AsyncStorage.getAllKeys()).filter(key => byKey.has(key));
+      if (!names.length) return [];
+      const drafts = await AsyncStorage.multiGet(names);
+      return drafts.flatMap(([key, text]) => {
+        const destination = byKey.get(key);
+        return destination && text ? [{ ...destination, text }] : [];
+      });
+    });
+  },
+
   async clearConnectionComposerDrafts(connectionId: string): Promise<void> {
     const owned = connectionPrefix(connectionId);
     await withComposerDraftStorage(async () => {

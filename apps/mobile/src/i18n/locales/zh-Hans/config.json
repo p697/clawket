@@ -1,4 +1,6 @@
 {
+  "Switch to the new interface": "切换到新版界面",
+  "The new interface could not start. Using the previous version for now.": "新版界面启动失败，已暂时切回旧版。",
   "Try a demo": "先体验一下",
   "Demo · No file access": "演示 · 不访问你的文件",
   "Try sending this sample task. No agent will start.": "试着发送示例任务，不会启动 Agent。",

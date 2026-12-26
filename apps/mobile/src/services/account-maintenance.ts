@@ -1,3 +1,4 @@
+import { clearPageData } from '../client/cleanup';
 import { ChatCacheService } from './chat-cache';
 import { MessageFavoritesService } from './message-favorites';
 import { StorageService } from './storage';
@@ -10,6 +11,7 @@ export async function clearAccountCache(): Promise<void> {
     ThreadActivityCacheService.clearAll(),
     MessageFavoritesService.clearAll(),
     StorageService.clearLifetimeUpgradeAnnouncementShown(),
+    clearPageData('cache'),
   ]); });
 }
 
@@ -27,6 +29,7 @@ export async function resetForFreshInstall(input: Readonly<{
   await input.removeAllConnections();
   await Promise.all([
     StorageService.clearLegacyGatewayConfig(),
+    clearPageData('reset'),
     StorageService.clearLocalPreferences(),
   ]);
 }
@@ -44,5 +47,6 @@ export async function resetAccountDevice(input: Readonly<{
     MessageFavoritesService.clearAll(),
     StorageService.clearIdentity(),
     StorageService.clearLegacyGatewayConfig(),
+    clearPageData('reset'),
   ]); });
 }

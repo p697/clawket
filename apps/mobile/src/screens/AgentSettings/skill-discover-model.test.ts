@@ -1,9 +1,9 @@
+import { resolveClawHubNavigation } from '../../web/navigation-policy';
 import {
   CLAWHUB_SKILLS_URL,
   buildClawHubInstallPrompt,
   clawHubSkillHandle,
   parseClawHubSkillUrl,
-  resolveClawHubNavigation,
 } from './skill-discover-model';
 
 describe('skill-discover-model', () => {

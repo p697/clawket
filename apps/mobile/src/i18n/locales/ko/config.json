@@ -1,4 +1,6 @@
 {
+  "Switch to the new interface": "새 인터페이스로 전환",
+  "The new interface could not start. Using the previous version for now.": "새 인터페이스를 시작할 수 없어 일시적으로 이전 버전을 사용합니다.",
   "Try a demo": "데모 체험하기",
   "Demo · No file access": "데모 · 파일에 접근하지 않아요",
   "Try sending this sample task. No agent will start.": "예시 작업을 보내 보세요. 에이전트는 실행되지 않아요.",
