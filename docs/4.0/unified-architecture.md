@@ -90,6 +90,7 @@ export interface Item {
   opens?: Text;                            // app that `official` opens; absent when there is none
   queued?: number; archived?: true; was?: string[]; parent?: string; // parent: key of the conversation that started this one
   may?: ItemAction[];                      // absent: the actions of its seat
+  removeKind?: 'hide' | 'delete';          // required to offer removal, in addition to may
 }
 export type FileGone = 'gone' | 'secret' | 'blocked' | 'large' | 'failed';
 export interface Img {
@@ -359,7 +360,7 @@ export interface Fate { state: 'unknown' | 'queued' | 'started' | 'done' | 'clos
 - `place` is a project or assistant id, as `Seat.place` says. `from` copies a conversation where `may` has `copy`.
 - `create`: a prompt refused after the conversation exists leaves it in place. The answer is its `key` with `waiting`, and the text is there as a `held` message with the reason. `key` is absent only when `to` is `unsure` and no conversation is known to exist; the new-conversation page then keeps the text and marks it. A source looks for no such conversation and makes no second one under that nonce.
 - An upload belongs to one device, lies in the engine's folder, and lives for 24 hours, and longer while a waiting message names it, restarts included. A message naming a missing or incomplete one is refused before dispatch with `error.uploadGone`; the page uploads again and repeats it under the same nonce. What `unqueue` returns the page reads with `bytes` and attaches again.
-- `remove` hides a row; where 3.x already deletes the conversation it calls the same delete. In the engine `reset` exists only for OpenClaw; a 3.x source offers it where the adapter and the row allow it. `update` acts at once and may interrupt a reply; its confirmation says so.
+- Offer `remove` only for a row that reports `removeKind` and permits the action. The engine reports `hide` for removing it from the list. A 3.x source that calls the same delete as its adapter reports `delete`. Say which will happen before confirming. In the engine `reset` exists only for OpenClaw; a 3.x source offers it where the adapter and the row allow it. `update` acts at once and may interrupt a reply; its confirmation says so.
 - `presence` comes from the desktop every 20 s. After 40 s without one the user counts as away from the computer.
 - `manage` returns a single-use 3.x pairing payload, so a phone paired only through the link can open the native management pages. If no 3.x Bridge of that Agent runs, `packages/engine/src/manage.ts` starts one: the desktop app's 3.x host when the engine is `by: 'desktop'`, otherwise the background start of `clawket pair`. The pairing keeps it running until the device is removed. The phone stores it as a hidden connection: no row, no watcher, no free-unit cost, no sending, connected only while a management page is open, first use explained in one line. Removing the phone on the computer ends it too.
 
