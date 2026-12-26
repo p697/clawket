@@ -4,6 +4,7 @@ import { NoAnswer } from '../../src/host/no-answer';
 import { t } from '../../src/i18n/t';
 import { launch } from '../../src/launch';
 import { start } from '../../src/start';
+import { replyTo } from './replies';
 import { sceneOf } from './scenes';
 import { scriptedSource } from './source';
 import { WORDS, type SceneLanguage } from './words';
@@ -15,7 +16,9 @@ async function tryPage(host: UiHost) {
   const phone = host.kind === 'phone' && host.prefs.demo === '1' && !host.sources.length && !host.links.length;
   if (!standalone && !phone) return launch(host);
   const language = standalone ? 'zh-Hans' : host.language;
-  const scene = sceneOf('day', Object.hasOwn(WORDS, language) ? language as SceneLanguage : 'en');
+  const locale = Object.hasOwn(WORDS, language) ? language as SceneLanguage : 'en';
+  const scene = sceneOf('day', locale);
+  scene.answer = replyTo(locale);
   const home = scene.convs['claude-code:home']!;
   delete home.item.opens;
   const last = home.turns.at(-1)?.reply.at(-1);

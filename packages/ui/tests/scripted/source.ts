@@ -52,7 +52,7 @@ export function scriptedSource(
   scene: Scene,
   { id = 'desk', kind = 'link', pace = 300 }: { id?: string; kind?: Source['kind']; pace?: number } = {},
 ): ScriptedSource {
-  const { host, me, answer } = scene;
+  const { host, me } = scene;
   const before = [...(scene.before ?? [])];
   /** So many of them the page has. */
   let listed = 0;
@@ -106,6 +106,7 @@ export function scriptedSource(
 
   /** What a working Agent looks like: a step, the text as it grows, and the finished turn. */
   async function work(key: string, turn: Turn): Promise<void> {
+    const answer = typeof scene.answer === 'string' ? scene.answer : scene.answer(known(key).item, turn.me?.text ?? '');
     const run = Symbol(key);
     running.set(key, run);
     let live: Live = { runId: turn.id, text: '', startedAt: Date.now(), steps: 1, said: [], doing: { say: 'doing.read' } };
