@@ -1,0 +1,62 @@
+package com.clawket.push
+
+import android.app.Activity
+import android.content.Context
+import android.os.Bundle
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+
+internal fun prepareFirebase(context: Context) {
+  if (FirebaseApp.getApps(context).any { it.name == FirebaseApp.DEFAULT_APP_NAME }) return
+  FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
+    .setApplicationId(BuildConfig.FIREBASE_APP_ID)
+    .setApiKey(BuildConfig.FIREBASE_API_KEY)
+    .setProjectId(BuildConfig.FIREBASE_PROJECT_ID)
+    .setGcmSenderId(BuildConfig.FIREBASE_SENDER_ID).build())
+}
+
+private object Taps {
+  private val pending = mutableListOf<Map<String, String>>()
+  @Volatile var wake: (() -> Unit)? = null
+  @Synchronized fun add(row: Map<String, String>) { pending.add(row); wake?.invoke() }
+  @Synchronized fun take() = pending.toList().also { pending.clear() }
+}
+
+/** The entry activity is private. No data from a caller of the exported launcher becomes a draft. */
+class NoticeOpenActivity : Activity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    val kid = intent.getStringExtra("kid")
+    val push = kid?.let { runCatching { PushKeys.get(this, it) }.getOrNull() }
+    if (push != null) {
+      val row = mutableMapOf("room" to push.room)
+      for (field in listOf("key", "draft")) intent.getStringExtra(field)?.let { row[field] = it }
+      Taps.add(row)
+    }
+    packageManager.getLaunchIntentForPackage(packageName)?.let { startActivity(it) }
+    finish()
+  }
+}
+
+class ClawketPushModule : Module() {
+  private val context get() = requireNotNull(appContext.reactContext).applicationContext
+  override fun definition() = ModuleDefinition {
+    Name("ClawketPush")
+    Constants("available" to true, "environment" to "production")
+    Events("onOpening")
+    OnCreate { Taps.wake = { sendEvent("onOpening", Bundle()) } }
+    OnDestroy { Taps.wake = null }
+    AsyncFunction("take") { Taps.take() }
+    AsyncFunction("prepare") { prepareFirebase(context) }
+    AsyncFunction("rotate") { room: String, relay: String -> PushKeys.rotate(context, room, relay) }
+    AsyncFunction("retain") { rooms: List<String> ->
+      PushKeys.retain(context, rooms)
+      Notices.remove(context) { room, _, _ -> room !in rooms }
+    }
+    AsyncFunction("clear") { rows: List<Map<String, String>> ->
+      Notices.remove(context) { room, key, _ -> rows.any { it["room"] == room && it["key"] == key } }
+    }
+  }
+}

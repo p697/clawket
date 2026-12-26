@@ -1,0 +1,8 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["ClawketPushModule"],
+    "appDelegateSubscribers": ["ClawketPushSubscriber"]
+  },
+  "android": { "modules": ["com.clawket.push.ClawketPushModule"] }
+}
