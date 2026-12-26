@@ -17,7 +17,7 @@ function mockPage(name: string) {
 
 jest.mock('react-native', () => {
   const react = require('react');
-  const host = (name: string) => ({ children }: { children?: unknown }) => react.createElement(name, null, children);
+  const host = (name: string) => (props: Record<string, unknown>) => react.createElement(name, props);
   return { ...jest.requireActual('react-native'), Text: host('Text'), View: host('View') };
 });
 jest.mock('@react-navigation/native', () => ({
@@ -126,9 +126,10 @@ const connection = { id: 'openclaw', backendKind: 'openclaw', label: 'Desk', tra
 const agent = { agentId: 'main', connectionId: 'openclaw', isMain: true, mainSessionKey: 'agent:main:main', name: 'Main' };
 const reset = jest.fn();
 
-function renderClassicApp(overClient = false) {
+function classicTree(overClient = false, activeRouteName?: 'Roster' | 'Onboarding') {
   const services = {
     activeAdapter: null,
+    activeRouteName,
     navigationTheme: { colors: {} },
     activeCapabilities: {},
     bridgeRelease: {},
@@ -149,7 +150,11 @@ function renderClassicApp(overClient = false) {
     settingsConnections: [],
     translate: (key: string) => key,
   } as unknown as AppServices;
-  return render(<AppServicesProvider value={services}>{overClient ? <PhoneNavigator overClient /> : <ClassicApp />}</AppServicesProvider>);
+  return <AppServicesProvider value={services}>{overClient ? <PhoneNavigator overClient /> : <ClassicApp />}</AppServicesProvider>;
+}
+
+function renderClassicApp(overClient = false) {
+  return render(classicTree(overClient));
 }
 
 describe.each(['android', 'ios'] as const)('on %s', (platform) => {
@@ -178,6 +183,19 @@ describe.each(['android', 'ios'] as const)('on %s', (platform) => {
     expect(mockPages.has('RosterView')).toBe(false);
     expect(mockPages.has('ThreadScreen')).toBe(true);
     expect(mockPages.has('AccountSettingsScreen')).toBe(true);
+  });
+
+  test('keeps the Android stack parent mounted as touch handling passes to setup and back', () => {
+    const view = render(classicTree(true, 'Roster'));
+    const stackParent = () => view.UNSAFE_getAllByType('View' as never).find(node => node.props.pointerEvents);
+    const parent = stackParent();
+    expect(parent?.props).toMatchObject({ pointerEvents: 'none', collapsable: platform !== 'android' });
+    view.rerender(classicTree(true, 'Onboarding'));
+    expect(stackParent()).toBe(parent);
+    expect(parent?.props).toMatchObject({ pointerEvents: 'auto', collapsable: platform !== 'android' });
+    view.rerender(classicTree(true, 'Roster'));
+    expect(stackParent()).toBe(parent);
+    expect(parent?.props.pointerEvents).toBe('none');
   });
 
   test('shared pages lead back through the classic Roster and first run', async () => {
