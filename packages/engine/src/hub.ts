@@ -1,5 +1,5 @@
 import {
-  COMMANDS, isCommand, Refused, splitInner, unknownOutcome,
+  COMMANDS, innerKey, isCommand, Refused, splitInner, unknownOutcome,
   type AgentId, type Bytes, type Command, type Delivered, type Host, type Params, type Result, type SourceEvent,
 } from '@clawket/inbox';
 import { Accepted } from './accepted';
@@ -27,6 +27,7 @@ import type { Shelf } from './shelf';
 import type { Queue } from './store/queue';
 import type { Receipts } from './store/receipts';
 import type { State } from './store/state';
+import { gatewayOrigin } from './target';
 
 export interface HubOptions {
   state: State;
@@ -218,6 +219,31 @@ export class Hub implements Inbox {
 
   get isClosing(): boolean {
     return this.routes.isClosing;
+  }
+
+  endpoint(agent: string): string | undefined {
+    return gatewayOrigin(agent, this.list.lanes.get(agent)?.backend.endpoint);
+  }
+
+  /** Match only a complete Bridge index against unique, visible native rows in its original project. */
+  match(agent: string, project: string | undefined, moves: { key: string; nativeId: string }[]): string[] | undefined {
+    const lane = this.list.lanes.get(agent);
+    if (!lane?.isRead || lane.backend.seat.state !== 'ready') return;
+    const ids = new Map<string, string | undefined>();
+    for (const { session, nativeId } of lane.rows.values()) {
+      if (nativeId) ids.set(nativeId, ids.has(nativeId) ? undefined : session);
+    }
+    const keys: string[] = [];
+    for (const { key, nativeId } of moves) {
+      const session = ids.get(nativeId);
+      // A same-key fallback on the phone must never point at a different row.
+      if (!session || (session !== key && lane.rows.has(key))) return;
+      const found = this.list.find(innerKey(agent, session));
+      if (!found || found.row.holding?.folderGone
+        || (project && !covers([{ agent, roots: [project] }], targetOf(found)))) return;
+      keys.push(found.key);
+    }
+    return keys;
   }
 
   conversation(key: string): Target | undefined {

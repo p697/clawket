@@ -75,6 +75,8 @@ export class OpenClaw implements Backend {
   private toldAt = 0;
   private telling?: NodeJS.Timeout;
 
+  get endpoint(): string | undefined { return this.wire.endpoint; }
+
   constructor(private readonly options: OpenClawOptions) {
     this.local = options.local ?? here;
     const wire = this.wire = new Wire({

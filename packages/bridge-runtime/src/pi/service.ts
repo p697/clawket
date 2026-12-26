@@ -1,4 +1,4 @@
-import { handleUpgrade, isLinkMethod, upgradeHealth, type LinkUpgradeControl } from '../link-upgrade.js';
+import { handleUpgrade, isLinkMethod, type LinkUpgradeControl } from '../link-upgrade.js';
 import { UpdateAdmission } from '../update-admission.js';
 import { DeliveredArtifacts } from '../delivered-artifacts.js';
 import { SessionCatalogSync } from '../session-catalog.js';
@@ -180,7 +180,7 @@ export class PiService extends EventEmitter {
     const catalog = await live.rpc.request('get_available_models');
     const record = this.records.find(item => this.processes.get(item.id) === live);
     if (record) { record.model = state.model?.id; record.provider = state.model?.provider; }
-    return { backend: 'pi', ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), ...upgradeHealth(this.options.linkUpgrade), sessionCatalogSync: 1, artifacts: true, promptStatus: true, protocol: 1, modelReady: (catalog.models ?? []).some((m: any) => m.provider === state.model?.provider && m.id === state.model?.id), model: state.model?.id ?? '', vision: state.model?.input?.includes('image') === true, project: basename(this.project) };
+    return { backend: 'pi', ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), sessionCatalogSync: 1, artifacts: true, promptStatus: true, protocol: 1, modelReady: (catalog.models ?? []).some((m: any) => m.provider === state.model?.provider && m.id === state.model?.id), model: state.model?.id ?? '', vision: state.model?.input?.includes('image') === true, project: basename(this.project) };
   }
   async request(frame: PiRequest): Promise<unknown> {
     return this.updateAdmission.request(() => this.requestNow(frame));
@@ -194,7 +194,8 @@ export class PiService extends EventEmitter {
   private async dispatch(frame: PiRequest): Promise<unknown> {
     if (frame?.type !== 'req' || typeof frame.id !== 'string' || !frame.id || frame.id.length > 200) throw new Error('Invalid request');
     const p = frame.params ?? {};
-    if (isLinkMethod(frame.method)) return handleUpgrade(this.options.linkUpgrade, frame.method, frame.params);
+    // Its Bridge-private files and hashed path keys do not identify Pi's own sessions.
+    if (isLinkMethod(frame.method)) return handleUpgrade(undefined, frame.method, frame.params);
     if (isRemoteUpdateMethod(frame.method)) return handleRemoteUpdateRequest(this.options.remoteUpdate, frame.method);
     switch (frame.method) {
       case 'health': case 'connect': return this.health();

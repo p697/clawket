@@ -26,6 +26,7 @@ export const loadEngine = (): Promise<typeof import('./engine.js')> => import(ne
 
 export type SavedPairing = {
   project?: string;
+  endpoint?: string;
   device?: boolean;
   token?: string;
   relay?: { gatewayId: string; registryUrl?: string };
@@ -40,8 +41,8 @@ export function linkControl(agent: LinkAgent, current: () => SavedPairing, previ
       if (existsSync(join(home, 'off')) || !existsSync(new URL('./engine.js', import.meta.url))) return false;
       try { return !current().relay?.registryUrl?.includes('preview'); } catch { return false; }
     },
-    async upgrade(phone, authority) {
-      return (await loadEngine()).upgrade(agent, current(), phone, authority);
+    async upgrade(phone, authority, moves) {
+      return (await loadEngine()).upgrade(agent, current(), phone, authority, moves);
     },
   };
 }

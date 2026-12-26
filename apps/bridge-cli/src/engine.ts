@@ -1,11 +1,11 @@
 // A separate entry. Importing this module neither contacts an Agent nor starts an engine.
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import type { LinkAgent, LinkAuthority, LinkJoin, LinkJoined, LinkOffer } from '@clawket/bridge-runtime';
+import type { LinkAgent, LinkAuthority, LinkMoves, LinkJoin, LinkJoined, LinkOffer } from '@clawket/bridge-runtime';
 import type { SavedPairing } from './engine-control.js';
 import { startLocalEngine, openUrl, pairingFingerprint } from '@clawket/engine';
 import {
-  archiveEngine, attach, attachOrStart, bridgeLink, engineHome, engineMode, setEngineMode, stopManagedEngine, VERSION, type Client,
+  archiveEngine, attach, attachOrStart, bridgeLink, engineHome, engineMode, gatewayOrigin, setEngineMode, stopManagedEngine, VERSION, type Client,
 } from '@clawket/engine/client';
 import qrcodeTerminal from 'qrcode-terminal';
 import { readCliVersion } from './metadata.js';
@@ -157,16 +157,18 @@ let starting: Promise<void> | undefined;
 
 /** First contact is cheap. A slow startup returns not_ready and the same phone can safely try again. */
 export async function upgrade(
-  agent: LinkAgent, saved: SavedPairing, phone?: LinkJoin, authority?: LinkAuthority,
+  agent: LinkAgent, saved: SavedPairing, phone?: LinkJoin, authority?: LinkAuthority, moves?: LinkMoves,
 ): Promise<LinkOffer | LinkJoined> {
   if (engineMode() === 'off') return { ok: false, reason: 'disabled' };
   const kind = saved.relay ? 'relay' : 'direct';
   const fp = pairingFingerprint(agent, kind, saved.relay?.gatewayId ?? saved.token ?? '');
   if (!fp || (agent === 'openclaw' && !authority)) return { ok: false, reason: 'unavailable' };
+  const endpoint = gatewayOrigin(agent, saved.endpoint);
+  if ((agent === 'openclaw' || agent === 'hermes') && !endpoint) return { ok: false, reason: 'limited' };
   const scoped = agent === 'pi' || ((agent === 'codex' || agent === 'claude-code') && !saved.device);
   if (scoped && !saved.project) return { ok: false, reason: 'limited' };
   const result = await bridgeLink({
-    agent, fp, write: authority?.write ?? true, approve: authority?.approve,
+    agent, fp, moves, endpoint, write: authority?.write ?? true, approve: authority?.approve,
     ...(scoped && { project: saved.project }),
   }, phone);
   if (!phone && 'ok' in result && !result.ok && result.reason === 'not_ready') {

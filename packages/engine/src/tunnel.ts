@@ -52,6 +52,7 @@ export class Tunnel {
   private readonly notices: Push;
   private readonly bell: NodeJS.Timeout;
   private readonly side: LinkSide = {
+    history: who => this.upgrades.history(who),
     canPush: who => this.notices.can(who),
     host: (who) => this.hostPart(who),
     cameFrom: (who) => this.devices.byId(who.id)?.from ?? [],
@@ -61,7 +62,7 @@ export class Tunnel {
 
   constructor(private readonly options: TunnelOptions) {
     this.devices = new Devices(options.home);
-    this.upgrades = new Upgrades(this.devices);
+    this.upgrades = new Upgrades(this.devices, options.hub);
     this.notices = new Push({
       devices: this.devices, hub: options.hub, room: () => this.room, changed: () => this.hostChanged(),
       request: async (id, name, params) => {
@@ -89,7 +90,7 @@ export class Tunnel {
   receiver(id: string): Receiver | undefined {
     if (id === OWNER.id) return OWNER;
     const device = this.devices.byId(id);
-    return device && receiverOf(device);
+    return device && receiverOf(device, this.options.hub);
   }
 
   /** For whoever has shown the owner token. Without `send` it only asks. */
@@ -279,7 +280,14 @@ export class Tunnel {
     }
     const known = this.devices.byKey(phone.key);
     const deviceName = plain(phone.name) || 'phone';
-    const result = this.upgrades.join(pairing, { ...phone, name: deviceName });
+    let result: LinkJoined;
+    try {
+      result = this.upgrades.join(pairing, { ...phone, name: deviceName });
+    } finally {
+      if (known?.from?.includes(pairing.fp) && this.devices.byKey(phone.key)?.replacements !== known.replacements) {
+        this.rightsChanged(known.id);
+      }
+    }
     if (result.ok && !known?.from?.includes(pairing.fp)) {
       this.rightsChanged(result.id);
       this.tellOwner({ t: 'joined', id: result.id, name: deviceName, via: 'upgrade' });
@@ -384,9 +392,6 @@ export class Tunnel {
     const lost = this.identity.isLost ? 'error.identityLost' : undefined;
     return {
       devices,
-      ...(!who.owner && this.devices.byId(who.id)?.replacements?.length && {
-        replaces: this.devices.replaces(who),
-      }),
       ...(who.owner && {
         away: { on: away === true, ok: this.room?.isOk ?? false, ...why(this.room?.isCopied ? 'error.otherCopy' : lost) },
         lan: { on: lan === true, ok: near.length > 0, ...why(lost) },

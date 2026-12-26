@@ -1309,7 +1309,9 @@ export class CodexService extends EventEmitter {
   private async dispatch(frame: CodexRequest): Promise<unknown> {
     if (frame.type !== 'req' || typeof frame.id !== 'string' || frame.id.length > 200 || !frame.id || typeof frame.method !== 'string' || (frame.params !== undefined && (!frame.params || typeof frame.params !== 'object' || Array.isArray(frame.params)))) throw new Error('Invalid Codex request');
     const p = frame.params ?? {};
-    if (isLinkMethod(frame.method)) return handleUpgrade(this.options.linkUpgrade, frame.method, frame.params);
+    if (isLinkMethod(frame.method)) return handleUpgrade(this.options.linkUpgrade, frame.method, frame.params, undefined, () =>
+      this.runs.size || this.queues.size || this.records.some(row => row.permissionsUnconfirmed) ? undefined :
+        this.records.map(({ id }) => ({ key: id, nativeId: this.nativeRef(id)?.nativeId })));
     if (isRemoteUpdateMethod(frame.method)) return handleRemoteUpdateRequest(this.options.remoteUpdate, frame.method);
     switch (frame.method) {
       case 'health': return this.health();

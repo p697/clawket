@@ -46,6 +46,7 @@ describe('the list', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ session: JOB, title: 'Weather', running: true, may: [] });
     expect(await claw.last(JOB)).toEqual({ is: 'failed', line: { say: 'stop.jobFailed' } });
+    expect(claw.endpoint).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/?$/);
     expect(gateway.of('cron.list')).toEqual([{ includeDisabled: true, lastRunStatus: 'error', limit: 200 }]);
   });
 

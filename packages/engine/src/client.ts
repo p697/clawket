@@ -20,6 +20,7 @@ export { engineHome } from './home';
 export type { Info } from './owner/endpoint';
 export type { Owner, Starter } from './owner/lock';
 export { VERSION } from './version';
+export { gatewayOrigin } from './target';
 
 /** An engine that runs or was started, and does not answer. Nobody ends it by himself: it may be at work. */
 export class SilentEngine extends Error {
@@ -297,10 +298,15 @@ export interface Pairing {
   project?: string;
   write: boolean;
   approve?: boolean;
+  endpoint?: string;
+  /** Complete list of old, Bridge-owned keys and their materialized native sessions. */
+  moves?: { key: string; nativeId: string }[];
 }
 
 export async function bridgeLink(pairing: Pairing, phone?: LinkJoin, home = engineHome()): Promise<LinkOffer | LinkJoined> {
   const unavailable: LinkFailure = { ok: false, reason: 'not_ready' };
+  // Never truncate an index to fit the local Bridge endpoint.
+  if (Buffer.byteLength(JSON.stringify({ pairing, phone })) > 8192) return { ok: false, reason: 'limited' };
   const reached = await reach(home);
   const token = readToken(home, 'bridge.token');
   if (!reached || !token || !isAlive(reached.pid)) return unavailable;

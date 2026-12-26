@@ -6,6 +6,33 @@ import { fromBase64Url } from '@clawket/link';
 import { covers, isScope, type Receiver } from './permissions';
 import { VersionedFile, isJson, type Json, type Trouble } from './store/files';
 import { uncertain } from './store/receipts';
+import { gatewayOrigin } from './target';
+
+export interface Replacement {
+  agent: string;
+  fp: string;
+  project?: string;
+  write?: boolean;
+  approve?: boolean;
+  moves?: { key: string; nativeId: string }[];
+  suspended?: boolean;
+  endpoint?: string;
+}
+
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,199}$/.test(v);
+
+/** One-to-one only. No paths, messages, titles or arbitrary metadata. */
+export function isMoves(value: unknown): value is NonNullable<Replacement['moves']> {
+  if (!Array.isArray(value) || value.length > 256) return false;
+  const keys = new Set<string>(), native = new Set<string>();
+  for (const row of value) {
+    if (!isJson(row) || Object.keys(row).length !== 2 || !isId(row.key) || !isId(row.nativeId)
+      || keys.has(row.key) || native.has(row.nativeId)) return false;
+    keys.add(row.key);
+    native.add(row.nativeId);
+  }
+  return true;
+}
 
 export interface DeviceRecord {
   id: string;
@@ -23,7 +50,7 @@ export interface DeviceRecord {
   /** Fingerprints of the 3.x pairings it joined through. */
   from?: string[];
   /** Original grants. Only the fingerprints currently covered leave this computer. */
-  replacements?: { agent: string; fp: string; project?: string; write?: boolean; approve?: boolean }[];
+  replacements?: Replacement[];
   restricted?: boolean;
   noOpenClawApproval?: boolean;
 }
@@ -61,7 +88,8 @@ const isRecord = (value: unknown): value is DeviceRecord =>
   && (value.replacements === undefined || (Array.isArray(value.replacements)
     && value.replacements.every(v => isJson(v) && isText(v.agent) && isText(v.fp)
       && (v.project === undefined || (isText(v.project) && isAbsolute(v.project)))
-      && isMaybe(v.write, 'boolean') && isMaybe(v.approve, 'boolean'))))
+      && (v.endpoint === undefined || (isText(v.endpoint) && gatewayOrigin(v.agent, v.endpoint) === v.endpoint))
+      && isMaybe(v.suspended, 'boolean') && isMaybe(v.write, 'boolean') && isMaybe(v.approve, 'boolean') && (v.moves === undefined || isMoves(v.moves)))))
   && (value.push === undefined || (isJson(value.push) && (value.push.on === false || !!registration(value.push))))
   && (value.previous === undefined || (Array.isArray(value.previous) && value.previous.every(v =>
     isJson(v) && isText(v.kid) && fromBase64Url(v.kid)?.length === 8 && isKey(v.key) && typeof v.until === 'number')));
@@ -112,12 +140,23 @@ export class Devices {
   }
 
   /** A narrowed project or a lost right must not hide the still-working 3.x connection. */
-  replaces(who: Receiver): { agent: string; fp: string }[] {
-    const saved = this.byId(who.id)?.replacements ?? [];
-    return saved.flatMap(({ agent, fp, project, write, approve }) => {
-      if ((!who.write && write !== false) || (approve && who.noOpenClawApproval)) return [];
-      return covers(who.scope, { agent, folder: project }) ? [{ agent, fp }] : [];
+  covered(who: Receiver): Replacement[] {
+    const record = this.byId(who.id);
+    return (record?.replacements ?? []).filter(({ agent, fp, project, write, approve, suspended }) => {
+      if (suspended || write === undefined || !record?.from?.includes(fp)
+        || (!who.write && write) || (approve && who.noOpenClawApproval)) return false;
+      return covers(who.scope, { agent, folder: project });
     });
+  }
+
+  /** A retry may update the Bridge index. It never changes who was admitted or which rights were granted. */
+  replace(id: string, fp: string, latest: Replacement): void {
+    const entry = this.byId(id);
+    if (!entry) return;
+    const replacements = [...(entry.replacements ?? []).filter(one => one.fp !== fp), latest];
+    const next = { devices: this.saved.devices.map(one => one === entry ? { ...one, replacements } : one) };
+    if (latest.suspended) this.enforce(next);
+    else this.write(next);
   }
 
   /** The owner took away this key, or a device that joined through this 3.x pairing. */
@@ -230,8 +269,18 @@ export class Devices {
 }
 
 /** What the record lets a device do. */
-export const receiverOf = ({ id, name, write, scope, noOpenClawApproval }: DeviceRecord): Receiver =>
-  ({ id, name, owner: false, write, scope, ...(noOpenClawApproval && { noOpenClawApproval }) });
+export function receiverOf(
+  { id, name, write, scope, noOpenClawApproval, via, replacements }: DeviceRecord,
+  hub?: { endpoint?(agent: string): string | undefined },
+): Receiver {
+  // A grant imported from one gateway does not authorize another one after a reconnect.
+  if (via === 'upgrade' && scope !== 'all') scope = scope.filter(({ agent }) => {
+    if (agent !== 'openclaw' && agent !== 'hermes') return true;
+    const actual = hub?.endpoint?.(agent);
+    return !!actual && !!replacements?.some(one => one.agent === agent && !one.suspended && one.endpoint === actual);
+  });
+  return { id, name, owner: false, write, scope, ...(noOpenClawApproval && { noOpenClawApproval }) };
+}
 
 /** How the owner's list and the device itself see the record. */
 export const describe = ({ id, name, kind, added, seen, write, scope, push }: DeviceRecord): Device => ({

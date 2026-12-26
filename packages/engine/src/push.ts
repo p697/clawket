@@ -128,20 +128,20 @@ export class Push {
 
   private visible(d: Phone, item: Item): boolean {
     const target = this.options.hub.conversation(item.key);
-    return !!target && target.agent === item.agent && (!d.push.agents || d.push.agents.includes(item.agent)) && may(receiverOf(d), 'item', target);
+    return !!target && target.agent === item.agent && (!d.push.agents || d.push.agents.includes(item.agent)) && may(receiverOf(d, this.options.hub), 'item', target);
   }
 
   private detail(d: Phone, item: Item): Detail {
     const found = this.options.hub.detail?.(item.key);
     const ask = found?.ask?.id === item.ask ? found?.ask : undefined;
     const canReply = (ask ? true : !item.ask && !!found?.canReply) &&
-      may(receiverOf(d), ask ? 'answer' : 'send', this.options.hub.conversation(item.key));
+      may(receiverOf(d, this.options.hub), ask ? 'answer' : 'send', this.options.hub.conversation(item.key));
     return { ask, canReply };
   }
 
   private feed(device: Phone, now: number): void {
     const { id, push: reg } = device;
-    const source = this.options.hub.alerts?.(receiverOf(device));
+    const source = this.options.hub.alerts?.(receiverOf(device, this.options.hub));
     if (!source) return;
     const items = source.items.filter(item => this.visible(device, item));
     const visible = new Map(items.map(item => [item.key, item]));
@@ -249,7 +249,7 @@ export class Push {
     const { k, n, at, text } = act;
     if (act.v !== 1 || typeof k !== 'string' || typeof n !== 'string' || typeof act.do !== 'string' || typeof at !== 'number') return no();
     if (Math.abs(Date.now() - at) > DRIFT) return no('gone', 'notify.tooLate');
-    const source = this.options.hub.alerts?.(receiverOf(device));
+    const source = this.options.hub.alerts?.(receiverOf(device, this.options.hub));
     const item = source?.items.find(i => i.key === k);
     const kind = item && kindOf(item);
     if (!item || !kind || !device.push[kind] || !device.push.body || !this.visible(device, item) ||

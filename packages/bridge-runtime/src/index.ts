@@ -40,4 +40,4 @@ export { DshRelay, type DshRelayConfig } from './deepseek-harness/relay.js';
 export { inspectDshInstallation, resolveDshExecutable, DSH_AUTOMATIC_COMMAND, type DshInstallation } from './deepseek-harness/executable.js';
 
 export { WEBSOCKET_FRAME_LIMIT_BYTES } from './frame-limit.js';
-export type { LinkUpgradeControl, LinkAgent, LinkAuthority, LinkJoin, LinkJoined, LinkOffer } from './link-upgrade.js';
+export type { LinkUpgradeControl, LinkAgent, LinkAuthority, LinkMoves, LinkJoin, LinkJoined, LinkOffer } from './link-upgrade.js';
