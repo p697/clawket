@@ -26,6 +26,8 @@ describe('the built page', () => {
   it('uses nothing a page from a file does not have', () => {
     const script = read('ui.js');
     expect(script.length).toBeGreaterThan(50_000);
+    expect(script).not.toContain('sampleBar');
+    expect(script).not.toContain('The home page is slow and the menu is hard to find');
     expect(script).not.toMatch(/\bimport\s*\(|\blocalStorage\b|\bindexedDB\b|\bcrypto\.subtle\b|\bnew Worker\b|(?<![.\w])fetch\(/);
     expect(read('ui.css')).not.toMatch(/@font-face|url\(/);
   });

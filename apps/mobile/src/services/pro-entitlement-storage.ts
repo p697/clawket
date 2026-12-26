@@ -1,3 +1,4 @@
+import { isLinkSlot } from '../link/slot-id';
 import * as SecureStore from 'expo-secure-store';
 import { sha256 } from 'js-sha256';
 
@@ -21,6 +22,7 @@ export type PersistedProEntitlementState = Readonly<{
 }>;
 
 export type ResolveProEntitlementInput = Readonly<{
+  linksUnavailable?: boolean;
   deviceId: string;
   isPro: boolean;
   connectionIds: readonly string[];
@@ -170,7 +172,7 @@ export function createInitialProEntitlementState(input: Readonly<{
   const connectionIds = normalizeConnectionIds(input.connectionIds);
   const graceEligible = input.allowGrace !== false
     && !input.isPro
-    && (connectionIds.length > 1 || input.hasNonMainAgentSession);
+    && (connectionIds.filter(id => !isLinkSlot(id)).length > 1 || input.hasNonMainAgentSession);
   return {
     version: 1,
     freeConnectionId: selectDefaultFreeConnectionId(connectionIds, input.activeConnectionId),
@@ -183,12 +185,14 @@ export function createInitialProEntitlementState(input: Readonly<{
 export function reconcileProEntitlementState(
   state: PersistedProEntitlementState,
   input: Readonly<{
+    linksUnavailable?: boolean;
     isPro: boolean;
     connectionIds: readonly string[];
     activeConnectionId: string | null;
   }>,
 ): PersistedProEntitlementState {
   const connectionIds = normalizeConnectionIds(input.connectionIds);
+  if (input.linksUnavailable && state.freeConnectionId && isLinkSlot(state.freeConnectionId)) return state;
   const currentIsAvailable = state.freeConnectionId !== null
     && connectionIds.includes(state.freeConnectionId);
   let freeConnectionId = currentIsAvailable ? state.freeConnectionId : null;
@@ -263,9 +267,6 @@ export class ProEntitlementStore {
       const key = createProEntitlementStorageKey(input.deviceId);
       const read = parsePersistedState(await this.secureStorage.getItemAsync(key, SECURE_OPTIONS));
       const recoveredCorruptState = read.kind === 'corrupt';
-      const graceGranted = read.kind === 'missing'
-        && !input.isPro
-        && (normalizeConnectionIds(input.connectionIds).length > 1 || input.hasNonMainAgentSession);
       const initial = read.kind === 'ready'
         ? read.state
         : createInitialProEntitlementState({
@@ -274,6 +275,7 @@ export class ProEntitlementStore {
           allowGrace: read.kind === 'missing',
         });
       const state = reconcileProEntitlementState(initial, input);
+      const graceGranted = read.kind === 'missing' && state.graceUntil !== null;
       if (read.kind !== 'ready' || !statesEqual(read.state, state)) {
         await this.secureStorage.setItemAsync(key, JSON.stringify(state), SECURE_OPTIONS);
       }

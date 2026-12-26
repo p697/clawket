@@ -1,3 +1,5 @@
+import type { Open } from '@clawket/inbox';
+import { readInvite } from '@clawket/link/invite';
 import { useEffect, useRef } from 'react';
 import * as Linking from 'expo-linking';
 import { NavigationContainerRefWithCurrent } from '@react-navigation/native';
@@ -31,6 +33,8 @@ export type DeepLinkDeps = {
     reason: AccessDeniedReason,
     onContinue?: () => void | Promise<void>,
   ) => void;
+  openNew?: (open: Extract<Open, { do: 'new' }>) => void;
+  openInvitation?: (address: string) => void;
   requestConfirmation: (request: DeepLinkConfirmationRequest) => void;
 };
 
@@ -109,6 +113,11 @@ async function executeAction(
     case 'agent':
     case 'widget': {
       if (!rootNavigationRef.isReady()) break;
+      if (!activeConnectionId && deps.openNew && (action.type === 'widget' || !action.sessionKey)) {
+        deps.openNew(action.type === 'widget' ? { do: 'new', ...(action.action !== 'chat' && { start: action.action }) }
+          : { do: 'new', draft: action.message });
+        break;
+      }
       if (!activeConnectionId) {
         if (action.type === 'widget') rootNavigationRef.navigate('Onboarding', { presentation: 'modal' });
         else showNoticeAlert(i18n.t('Connection required', { ns: 'common' }), i18n.t('Connect to an Agent before sending this message.', { ns: 'common' }));
@@ -224,6 +233,10 @@ export function useDeepLinkHandler(deps: DeepLinkDeps) {
     const previous = processedRef.current;
     if (initial && previous?.initialConsumed) return;
     processedRef.current = { ...previous, url, initialConsumed: initial || previous?.initialConsumed === true };
+    if (deps.openInvitation && url.startsWith('https://web.clawket.ai/link#') && readInvite(url)) {
+      if (previous?.url !== url || !initial) deps.openInvitation(url);
+      return;
+    }
     const action = parseDeepLink(url);
     // A new tap on a widget or link is intentional; replaying the launch URL is not.
     if (previous?.url === url && (initial || !isConversationAction(action))) return;
@@ -281,5 +294,7 @@ export function useDeepLinkHandler(deps: DeepLinkDeps) {
     deps.requestConfirmation,
     deps.rootNavigationRef,
     deps.onOpenPaywall,
+    deps.openInvitation,
+    deps.openNew,
   ]);
 }

@@ -74,6 +74,25 @@ beforeEach(() => {
 });
 afterEach(async () => { for (const made of services) await made.stop(); services = []; vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
+it('keeps Claude drafts and hidden transcripts on the saved Bridge without a new probe', async () => {
+  const upgrade = vi.fn(async () => ({ ok: false as const, reason: 'not_ready' as const }));
+  const made = service({ linkUpgrade: { available: () => true, upgrade } });
+  const phone = { v: 1, key: 'a'.repeat(43), name: 'Phone', kind: 'phone' };
+  const join = () => call(made, 'bridge.link.join', phone);
+  const key = await create(made);
+  expect(await join()).toEqual({ ok: false, reason: 'limited' });
+  expect(claude.byService).toBe(0);
+  await send(made, key, 'hello');
+  expect(await join()).toEqual({ ok: false, reason: 'limited' });
+  await finish(made, key);
+  await join();
+  expect(upgrade).toHaveBeenCalledWith(phone, undefined, [{ key, nativeId: made.nativeRef(key)?.nativeId }]);
+  await call(made, 'sessions.delete', { sessionKey: key });
+  expect(await join()).toEqual({ ok: false, reason: 'limited' });
+  expect(upgrade).toHaveBeenCalledTimes(1);
+  expect(claude.byService).toBe(1);
+});
+
 describe('Model and thinking level of the next message', () => {
   it('starts nothing for a choice; the next message takes it along and later processes start with it', async () => {
     const made = service(), key = await create(made);

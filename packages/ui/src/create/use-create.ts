@@ -17,12 +17,16 @@ export function useCreate(host: UiHost) {
       if (open.do === 'home' || open.do === 'conv') return start(undefined);
       if (open.do !== 'new' && open.do !== 'share') return;
       if (open.do === 'share') {
-        store.addDraft(NEW, { text: open.text, pics: open.pics });
+        const { text, id, pics } = open;
+        store.addDraft(NEW, { text, pics, shares: [{ id, text, pics: pics.map((pic) => pic.id) }] });
         host.send({ t: 'share/done', id: open.id });
       } else if (open.draft) store.addDraft(NEW, { text: open.draft });
       const item = open.do === 'new' ? store.now().rows.find((row) => row.key === open.key)?.item : undefined;
       start({
         tapped: false, agent: item?.agent,
+        ...(open.do === 'new' && open.start && {
+          shortcut: { what: open.start, done: () => start((now) => now && { ...now, shortcut: undefined }) },
+        }),
         ...(item && item.place.kind !== 'none' && { places: new Set([item.place.id]) }),
       });
       host.send({ t: 'opened' });

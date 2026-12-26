@@ -1,3 +1,4 @@
+import { handleUpgrade, isLinkMethod, upgradeHealth, type LinkUpgradeControl } from '../link-upgrade.js';
 import { UpdateAdmission } from '../update-admission.js';
 import { DeliveredArtifacts } from '../delivered-artifacts.js';
 import { sessionActivityKeys } from '../session-activity.js';
@@ -29,7 +30,7 @@ import { handleRemoteUpdateRequest, isRemoteUpdateMethod, remoteUpdateHealth, ty
 
 export interface ClaudeRequest { type: 'req'; id: string; method: string; params?: Record<string, unknown> }
 /** `clientVersion` names this Clawket to Claude Code; it defaults to `bridgeVersion`, which health also reports. */
-export interface ClaudeOptions { bridgeVersion?: string; clientVersion?: string; remoteUpdate?: RemoteUpdateControl; project: string; directory: string; executable: string; device?: boolean; ownershipDirectory?: string; inspectSignIn?: (executable: string, clientVersion?: string) => Promise<ClaudeSignIn>;
+export interface ClaudeOptions { bridgeVersion?: string; clientVersion?: string; remoteUpdate?: RemoteUpdateControl; linkUpgrade?: LinkUpgradeControl; project: string; directory: string; executable: string; device?: boolean; ownershipDirectory?: string; inspectSignIn?: (executable: string, clientVersion?: string) => Promise<ClaudeSignIn>;
   // The rest is for the 4.0 engine. A 3.x Bridge sets none of it.
   /** Starts the processes of conversations in place of the SDK's own `query`, to add tools and permission cards. Reading a model list never goes through it. */
   query?: typeof query;
@@ -186,7 +187,7 @@ export class ClaudeService extends EventEmitter {
     if (this.stopped) throw new ClaudeFault('Claude Bridge is stopped');
     // Viewing projects/history remains useful when model authentication needs attention.
     const signIn = await this.signInState();
-    return { backend: 'claude-code', signIn, ...(signIn === 'signed-out' ? { modelReady: false } : {}), ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), sessionActivity: 1, sessionCatalogSync: 1, artifacts: true, promptStatus: true, projects: true, vision: true,
+    return { backend: 'claude-code', signIn, ...(signIn === 'signed-out' ? { modelReady: false } : {}), ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), ...upgradeHealth(this.options.linkUpgrade), sessionActivity: 1, sessionCatalogSync: 1, artifacts: true, promptStatus: true, projects: true, vision: true,
       capabilities: { steer: false, thinkingLevels: false, skills: false, sessionBranch: true } };
   }
 
@@ -206,6 +207,9 @@ export class ClaudeService extends EventEmitter {
       throw new ClaudeFault('Invalid Claude request');
     }
     const p = frame.params ?? {};
+    if (isLinkMethod(frame.method)) return handleUpgrade(this.options.linkUpgrade, frame.method, frame.params, undefined, () =>
+      this.store.hidden.length || [...this.sessions.values()].some(s => s.activeRun || s.settling) ? undefined :
+        this.store.records.map(({ key }) => ({ key, nativeId: this.nativeRef(key)?.nativeId })));
     if (isRemoteUpdateMethod(frame.method)) return handleRemoteUpdateRequest(this.options.remoteUpdate, frame.method);
     switch (frame.method) {
       case 'health': return this.health();

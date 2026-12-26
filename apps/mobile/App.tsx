@@ -1,7 +1,6 @@
 import 'react-native-get-random-values';
 import React, { useEffect, useState } from 'react';
 import { AppServices } from './src/app/AppServices';
-import { ClassicApp } from './src/app/ClassicApp';
 import { LaunchLoading } from './src/app/launch-loading';
 import { AppProviders } from './src/bootstrap/AppProviders';
 import { useAppBootstrap } from './src/bootstrap/useAppBootstrap';
@@ -12,6 +11,11 @@ import { getConnectionRuntime, useConnections } from './src/connection';
 import { ProPaywallProvider } from './src/contexts/ProPaywallContext';
 import { NodeClient } from './src/services/node-client';
 import { StorageService } from './src/services/storage';
+
+function Classic() {
+  const { ClassicApp } = require('./src/app/ClassicApp') as typeof import('./src/app/ClassicApp');
+  return <ClassicApp />;
+}
 
 export default function App(): React.JSX.Element {
   // Keychain state outlives the bundle on iOS: settle the fresh-install reset
@@ -71,6 +75,7 @@ function AppRoot(): React.JSX.Element {
 
   return (
     <AppProviders
+      pageFirst={!!NewApp}
       mode={themeMode}
       accentId={accentId}
       onModeChange={setThemeMode}
@@ -78,6 +83,7 @@ function AppRoot(): React.JSX.Element {
     >
       <ProPaywallProvider>
         <AppServices
+          pageFirst={choice.current === 'new'}
           nodeClient={nodeClient}
           debugMode={debugMode}
           showAgentAvatar={showAgentAvatar}
@@ -123,7 +129,7 @@ function AppRoot(): React.JSX.Element {
           }}
         >
           <InterfaceChoice.Provider value={choice.page && { current: choice.current, choose }}>
-            {NewApp && choice.page ? <NewApp page={choice.page} fallback={fallback} /> : <ClassicApp />}
+            {NewApp && choice.page ? <NewApp page={choice.page} fallback={fallback} /> : <Classic />}
           </InterfaceChoice.Provider>
         </AppServices>
       </ProPaywallProvider>

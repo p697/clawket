@@ -102,6 +102,9 @@ async function reasons() {
     await page.run((one) => window.scripted.source.fall(one), reason);
     await later(page);
     await waitFor(async () => (await has(page, 'h1.quiet')) && (await offline(page)).length === 1, reason);
+    if (reason === 'needs-you') {
+      same(await page.run(() => document.querySelector('h1.quiet').textContent), 'Check your connection settings');
+    }
     same([(await keysOf(page)).length, /^As of .*\d/.test((await offline(page))[0])], [count, true], reason);
     await page.run(() => window.scripted.source.rise());
     await waitFor(async () => !(await has(page, 'h1.quiet')), 'it is back');
@@ -116,6 +119,7 @@ async function plans() {
   same(await page.run(() => document.querySelectorAll('.locked').length), 7, 'the others are there');
   same((await page.inspect()).problems, []);
   await page.tap(row('codex:route'));
+  await page.tap('.freeChoice .pill');
   same([await heard(page, 'pro'), await has(page, '.right')], [[{ t: 'pro', feature: 'conversation', key: 'desk/codex:route' }], false]);
   await page.set({ access: { full: true }, buys: true });
   await page.tap(row('codex:route'));
@@ -141,7 +145,7 @@ async function others() {
   page.close();
 
   page = await start({ scene: 'assistants' });
-  same([await chosen(page), await page.run(() => document.querySelector('.list h3').innerText)], ['all', 'Pinned']);
+  same([await chosen(page), await page.run(() => document.querySelector('.list h3').innerText)], ['all', 'Assistants']);
   same((await keysOf(page))[0], 'desk/openclaw:main', 'the assistant is on top');
   finish(page);
 }

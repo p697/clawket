@@ -371,3 +371,20 @@ it('delivers a desktop ticket once through the generic scanner inside the cutout
   expect(onDesktop).toHaveBeenCalledWith('ABCD'.repeat(8));
   expect(onScanned).not.toHaveBeenCalled();
 });
+
+it('routes an invitation from the cutout once without claiming it as a legacy desktop or gateway', () => {
+  const onInvitation = jest.fn();
+  const onDesktop = jest.fn();
+  const onScanned = jest.fn();
+  const view = render(<QRScannerScreen onInvitation={onInvitation} onScanned={onScanned} onDesktop={onDesktop} onCancel={jest.fn()} />);
+  measure(view);
+  const code = 'https://web.clawket.ai/link#2.test-invitation';
+  emit(view, barcode(code, 5, 30));
+  expect(onInvitation).not.toHaveBeenCalled();
+  emit(view, barcode(code));
+  emit(view, barcode(code));
+  expect(onInvitation).toHaveBeenCalledTimes(1);
+  expect(onInvitation).toHaveBeenCalledWith(code);
+  expect(onDesktop).not.toHaveBeenCalled();
+  expect(onScanned).not.toHaveBeenCalled();
+});

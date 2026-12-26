@@ -6,6 +6,9 @@ import android.view.WindowInsets
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
 import android.webkit.WebView
+import android.webkit.WebSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -13,6 +16,18 @@ class ClawketClientModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ClawketClient")
     View(ClientSurface::class) {}
+
+    // Overlap the WebView provider's process initialization with the native app's setup.
+    // Uses the same fallback as AndroidX async startup. No WebView, URL or storage access.
+    Function("warm") {
+      val application = appContext.reactContext?.applicationContext
+      if (application != null && Build.VERSION.SDK_INT >= 26) {
+        appContext.backgroundCoroutineScope.launch(Dispatchers.IO) {
+          runCatching { WebSettings.getDefaultUserAgent(application) }
+        }
+      }
+      Unit
+    }
 
     Function("page") {
       if (Build.VERSION.SDK_INT < 26) null

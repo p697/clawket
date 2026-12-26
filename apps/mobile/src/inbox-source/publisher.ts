@@ -78,7 +78,14 @@ export class Publisher {
     const host = readHost();
     this.host = JSON.stringify(host);
     const window = this.feed.hello(this.read(now));
-    emit({ t: 'hello', host, me: meOf(source), ...window, asOf: this.asOf() });
+    emit({ t: 'hello', host, me: meOf(source), ...window, asOf: this.listTime(now) });
+  }
+
+  /** Reopening or locally pinning a saved row is not a sync with the computer. */
+  private listTime(current: boolean): number {
+    if (current) return this.asOf();
+    const saved = this.deps.connection.group?.syncedAt;
+    return saved && saved > 0 ? Math.min(saved, this.deps.now()) : this.asOf();
   }
 
   private read(current: boolean): Map<string, Item> {
@@ -96,7 +103,7 @@ export class Publisher {
       emit({ t: 'host', host });
     }
     const { events, again } = this.feed.change(this.read(up()), {
-      asOf: () => this.asOf(),
+      asOf: () => this.listTime(up()),
       archived: connection.archived,
       complete: up() && connection.listed,
       now: now(),

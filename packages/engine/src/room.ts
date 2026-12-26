@@ -2,6 +2,7 @@ import type { Door, Hint, Line } from '@clawket/link';
 import { FRAME_BYTES, RETRY, ROOM_CLOSE } from '@clawket/link/limits';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import WebSocket from 'ws';
+import type { Parcel, Result } from './letter';
 import type { Keys } from './identity';
 import { end } from './lan';
 import { isJson, type Json } from './store/files';
@@ -24,6 +25,7 @@ export interface RoomOptions {
   open(door: Door): Line;
   /** `isOk` or `isCopied` is different now. */
   changed(): void;
+  notices?: { kids(): string[]; act(body: string): Promise<string | undefined> };
   proxy(host: string): Promise<string | undefined>;
 }
 
@@ -33,6 +35,9 @@ export interface RoomOptions {
  * what it can do anyway, which is to pass frames on or not.
  */
 export class Room {
+  private sequence = 0;
+  private readonly replies = new Map<number, (result: Result) => void>();
+  private platforms: { ios?: boolean; android?: boolean } = {};
   private socket: WebSocket | undefined;
   private readonly lines = new Map<number, Line>();
   private isOn = false;
@@ -57,6 +62,30 @@ export class Room {
     if (!isRelay(options.relay)) throw new Error('A relay has an https address');
     this.beat = setInterval(() => this.tick(), TICK);
     this.beat.unref();
+  }
+
+  supports(platform?: 'ios' | 'android'): boolean {
+    return this.isProven && (platform ? this.platforms[platform] === true : !!(this.platforms.ios || this.platforms.android));
+  }
+
+  register(): void {
+    if (this.isProven) this.say({ t: 'keys', kids: this.options.notices?.kids() ?? [] });
+  }
+
+  async notify(p: Parcel): Promise<Result> {
+    if (!this.supports(p.platform) || this.replies.size >= 128) return { to: 'retry' };
+    const n = ++this.sequence;
+    return new Promise<Result>(resolve => {
+      const timeout = setTimeout(() => done({ to: 'retry' }), 20_000).unref();
+      const done = (result: Result) => {
+        clearTimeout(timeout);
+        this.replies.delete(n);
+        resolve(result);
+      };
+      this.replies.set(n, done);
+      try { this.say({ t: 'push', n, p }); }
+      catch { done({ to: 'retry' }); }
+    });
   }
 
   get isOk(): boolean {
@@ -171,6 +200,7 @@ export class Room {
     for (const line of lines) line.close();
     if (!this.isProven) return;
     this.isProven = false;
+    for (const done of this.replies.values()) done({ to: 'retry' });
     this.options.changed();
   }
 
@@ -213,8 +243,20 @@ export class Room {
       this.isProven = true;
       this.steady = 0;
       // The relay answers no lock-screen action before it has heard this.
-      this.say({ t: 'keys', kids: [] });
+      const push = isJson(said.push) ? said.push : {};
+      this.platforms = { ios: push.ios === true, android: push.android === true };
+      this.register();
       this.options.changed();
+    } else if (this.isProven && said?.t === 'act' && typeof said.n === 'number' && typeof said.b === 'string' && said.b.length <= 22_000) {
+      const { socket } = this;
+      void this.options.notices?.act(said.b).then(b => {
+        if (b && socket === this.socket) this.say({ t: 'acted', n: said.n, b });
+      }).catch(() => {});
+    } else if (this.isProven && said?.t === 'pushed' && typeof said.n === 'number') {
+      const { to, after } = said;
+      if (to === 'sent' || to === 'gone' || to === 'refused' || to === 'retry') {
+        this.replies.get(said.n)?.({ to, ...(typeof after === 'number' && after >= 1 && { after }) });
+      }
     } else if (said?.t === 'bye' && typeof said.id === 'number') {
       const line = this.lines.get(said.id);
       this.lines.delete(said.id);

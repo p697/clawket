@@ -3,6 +3,16 @@ import { Pictures } from './pictures';
 
 /** Drawn on a grid of 24 with round, thin lines. `along` points along the line and turns with the language. */
 const SHAPES = {
+  mic: { d: 'M9 6a3 3 0 016 0v5a3 3 0 01-6 0zM5 10v1a7 7 0 0014 0v-1M12 18v3M9 21h6' },
+  sliders: { d: 'M4 7h4M12 7h8M4 17h8M16 17h4M8 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M12 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0' },
+  picture: { d: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 17l5-5 4 4 4-5 5 6M15 8h.4' },
+  outline: { d: 'M4 6h.5M9 6h11M4 12h.5M9 12h11M4 18h.5M9 18h11' },
+  document: { d: 'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h4' },
+  play: { d: 'M7 4l12 8-12 8z' },
+  quote: { d: 'M10 5C5 7 4 10 4 14v4h6v-6H6M20 5c-5 2-6 5-6 9v4h6v-6h-4' },
+  forward: { d: 'M13 4l8 7-8 7v-4c-5 0-8 2-10 6 0-7 3-11 10-12z' },
+  share: { d: 'M9 9H5v12h14V9h-4M12 14V3M8 7l4-4 4 4' },
+  more: { d: 'M5 12h.5M12 12h.5M19 12h.5' },
   copy: { d: 'M9 9h11v11H9zM15 6V4H4v11h2' },
   send: { d: 'M12 20V4M5 11l7-7 7 7' },
   stop: { d: 'M6 5.8h12v12H6z' },

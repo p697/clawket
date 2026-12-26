@@ -1,13 +1,16 @@
-import { splitKey, type UiHost } from '@clawket/inbox';
+import { levelOf, splitKey, type UiHost } from '@clawket/inbox';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { VoiceHost } from './composer/voice';
 import { Conversation } from './conversation/conversation';
 import { Create } from './create/create';
 import { useCreate } from './create/use-create';
 import { Home } from './home/home';
+import { useLate } from './home/use-late';
 import { t } from './i18n/t';
 import { useEdgeBack } from './edge-back';
 import { closeTop, useLayer, useLayers } from './layers';
 import { useWide } from './layout';
+import { useFreeChoice } from './parts/free-choice';
 import { afterPaint, Pictures } from './parts/pictures';
 import { Toast } from './parts/toast';
 import { useItems, useShared, useStore } from './store/hooks';
@@ -30,6 +33,7 @@ export function App({ host }: { host: UiHost }) {
   const store = useStore();
   const rows = useItems();
   const make = useCreate(host);
+  const free = useFreeChoice(host);
   const ready = useShared((state) => state.ready);
   const openKey = useShared((state) => state.openKey);
   const opened = useShared((state) => state.opened);
@@ -54,8 +58,13 @@ export function App({ host }: { host: UiHost }) {
       store.open(key);
     };
     if (level === 'locked') {
-      // The shell says it is open before the store has heard the new access.
-      void host.ask({ t: 'pro', feature: 'conversation', key }).then(({ open: isOpen }) => isOpen && show(), () => undefined);
+      const { item } = row;
+      free.locked({
+        source, agent: item.agent, main: !!item.main, person: item.place.kind === 'person' ? item.place.id : undefined,
+        permits: (access) => levelOf(access, item) === 'open',
+        selected: show,
+        pro: () => void host.ask({ t: 'pro', feature: 'conversation', key }).then(({ open }) => open && show(), () => undefined),
+      });
     } else show();
   };
   const created = (key: string) => {
@@ -104,39 +113,52 @@ export function App({ host }: { host: UiHost }) {
   const [can, setCan] = useState(host.can);
   useEffect(() => host.on((m) => { if (m.t === 'can') setCan(m.can); }), [host]);
   const showsDevices = can.pages?.includes('connections') === true;
-  useEffect(() => afterPaint(() => {
-    host.send({ t: 'painted', what: host.last ? 'kept' : host.sources.length ? 'live' : 'start' });
-  }), [host]);
-  const written = ready || rows.length > 0;
+  // A phone can boot before its old accounts are known. A provisional empty list is not its first frame.
+  const awaitingAccounts = useShared((state) => !state.sources.length && !!state.access.loading);
+  const written = rows.length > 0 || (ready && !awaitingAccounts);
+  // A slow or unreachable account must never trip the native recovery watchdog.
+  const waitingForList = host.kind === 'phone' && !written;
+  const reveal = useLate(waitingForList) || !waitingForList;
+  const painted = useRef(false);
+  useEffect(() => {
+    if (!reveal || painted.current) return;
+    return afterPaint(() => {
+      painted.current = true;
+      host.send({ t: 'painted', what: host.last ? 'kept' : host.sources.length ? 'live' : 'start' });
+    });
+  }, [host, reveal]);
   useEffect(() => (written ? afterPaint(() => setPictures(true)) : undefined), [written]);
 
   return (
-    <Pictures value={pictures}>
-      <div className="app">
-        <div className={isOver ? 'pane left behind' : 'pane left'}>
-          <Home
-            host={host}
-            current={wide && !make.from ? openKey : undefined}
-            create={make.create}
-            open={open}
-            devices={showsDevices ? () => host.send({ t: 'page', page: { name: 'connections' } }) : undefined}
-          />
-        </div>
-        {(wide || shown || make.from) && (
-          <div className={!wide && !isOver ? 'pane right leaving' : 'pane right'}>
-            {make.from ? (
-              <Create host={host} from={make.from} close={make.close} open={created} />
-            ) : shown ? (
-              <Conversation host={host} key={shown.key} row={shown} back={wide ? undefined : back} />
-            ) : (
-              <div className="empty">
-                <p>{t(openKey === undefined ? 'home.pickOne' : 'home.reading')}</p>
-              </div>
-            )}
+    <VoiceHost host={host}>
+      <Pictures value={pictures}>
+        <div className="app">
+          <div className={isOver ? 'pane left behind' : 'pane left'}>
+            <Home
+              host={host}
+              current={wide && !make.from ? openKey : undefined}
+              create={make.create}
+              open={open}
+              devices={showsDevices ? () => host.send({ t: 'page', page: { name: 'connections' } }) : undefined}
+            />
           </div>
-        )}
-        <Toast />
-      </div>
-    </Pictures>
+          {(wide || shown || make.from) && (
+            <div className={!wide && !isOver ? 'pane right leaving' : 'pane right'}>
+              {make.from ? (
+                <Create host={host} from={make.from} close={make.close} open={created} />
+              ) : shown ? (
+                <Conversation host={host} key={shown.key} row={shown} back={wide ? undefined : back} />
+              ) : (
+                <div className="empty">
+                  <p>{t(openKey === undefined ? 'home.pickOne' : 'home.reading')}</p>
+                </div>
+              )}
+            </div>
+          )}
+          {free.sheet}
+          <Toast />
+        </div>
+      </Pictures>
+    </VoiceHost>
   );
 }

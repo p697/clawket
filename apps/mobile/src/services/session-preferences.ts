@@ -133,9 +133,14 @@ export const SessionPreferencesService = {
     gatewayConfigId: string,
     agentId: string,
     pinned: boolean,
+    // The 4.0 row combines the 3.x agent and its main chat. Only an explicit unpin clears both.
+    mainSession?: string,
   ): Promise<AgentRosterPreferences> {
     const state = await readState(gatewayConfigId, agentId);
-    const next = { ...state, agentPinned: pinned };
+    const next = {
+      ...state, agentPinned: pinned,
+      ...(!pinned && mainSession && { pinnedSessionKeys: state.pinnedSessionKeys.filter(key => key !== mainSession) }),
+    };
     await writeState(gatewayConfigId, agentId, next);
     return next;
   },

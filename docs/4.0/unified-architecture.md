@@ -90,6 +90,7 @@ export interface Item {
   opens?: Text;                            // app that `official` opens; absent when there is none
   queued?: number; archived?: true; was?: string[]; parent?: string; // parent: key of the conversation that started this one
   may?: ItemAction[];                      // absent: the actions of its seat
+  removeKind?: 'hide' | 'delete';          // required to offer removal, in addition to may
 }
 export type FileGone = 'gone' | 'secret' | 'blocked' | 'large' | 'failed';
 export interface Img {
@@ -143,7 +144,7 @@ export interface Conv {
   asOf: number;                            // the source's clock at reading
 }
 export interface Quota { id: string; label: Text; left: number; resets?: number; only?: true /* one model */; asOf?: number /* seen in a reply at that time, not read now */ }
-export interface Member { id: string; name: string; icon?: string }
+export interface Member { id: string; name: string; icon?: string; main?: true }
 export interface Seat {
   id: AgentId; name: Text /* product name, never translated; a phrase for `local-model`, which is no product */; note: Text; tip?: Text;
   state: 'connecting' | 'ready' | 'signed-out' | 'offline' | 'absent' | 'outdated' | 'denied' | 'failed';
@@ -303,7 +304,7 @@ export interface Model {
 }
 export interface Choice { model?: string; level?: string | null; speed?: string }
 export interface Picker { models: Model[]; usual?: string; now: { model?: string; level?: string; speed: string } }
-export interface Modes { now?: string; modes: { id: string; name: Text; about?: Text; full?: true }[] }
+export interface Modes { now?: string; requiresConfirmation?: true; unencrypted?: true; modes: { id: string; name: Text; about?: Text; full?: true }[] }
 export interface Hit { item: Item; turn?: string; at?: number; text: string }
 /** data: small and inline. upload: sent before. pic: a shell handle, only for 3.x sources on that phone. */
 export type Outgoing = { name: string; mime: string } & ({ data: string } | { upload: string } | { pic: string });
@@ -359,7 +360,9 @@ export interface Fate { state: 'unknown' | 'queued' | 'started' | 'done' | 'clos
 - `place` is a project or assistant id, as `Seat.place` says. `from` copies a conversation where `may` has `copy`.
 - `create`: a prompt refused after the conversation exists leaves it in place. The answer is its `key` with `waiting`, and the text is there as a `held` message with the reason. `key` is absent only when `to` is `unsure` and no conversation is known to exist; the new-conversation page then keeps the text and marks it. A source looks for no such conversation and makes no second one under that nonce.
 - An upload belongs to one device, lies in the engine's folder, and lives for 24 hours, and longer while a waiting message names it, restarts included. A message naming a missing or incomplete one is refused before dispatch with `error.uploadGone`; the page uploads again and repeats it under the same nonce. What `unqueue` returns the page reads with `bytes` and attaches again.
-- `remove` hides a row; where 3.x already deletes the conversation it calls the same delete. In the engine `reset` exists only for OpenClaw; a 3.x source offers it where the adapter and the row allow it. `update` acts at once and may interrupt a reply; its confirmation says so.
+- On a computer, archive and removal change only the shared engine inbox. An archived conversation returns when the user needs to answer again. Removal hides it through its current activity and preserves the original history. Refuse either change during a run, an open request or an unsettled send. A restored Codex permission guard blocks sends until the selected preset is verified again. The engine searches visible titles, cached turns and the authorized Gateway index without opening another conversation.
+- Engine commands are shared by phone, desktop and web. Archive recovery and permission controls in the shared page are tracked as part of the conversation menus.
+- Offer `remove` only for a row that reports `removeKind` and permits the action. The engine reports `hide` for removing it from the list. A 3.x source that calls the same delete as its adapter reports `delete`. Say which will happen before confirming. In the engine `reset` exists only for OpenClaw; a 3.x source offers it where the adapter and the row allow it. `update` acts at once and may interrupt a reply; its confirmation says so.
 - `presence` comes from the desktop every 20 s. After 40 s without one the user counts as away from the computer.
 - `manage` returns a single-use 3.x pairing payload, so a phone paired only through the link can open the native management pages. If no 3.x Bridge of that Agent runs, `packages/engine/src/manage.ts` starts one: the desktop app's 3.x host when the engine is `by: 'desktop'`, otherwise the background start of `clawket pair`. The pairing keeps it running until the device is removed. The phone stores it as a hidden connection: no row, no watcher, no free-unit cost, no sending, connected only while a management page is open, first use explained in one line. Removing the phone on the computer ends it too.
 
@@ -431,6 +434,7 @@ export interface Insets { top: number; right: number; bottom: number; left: numb
 export interface HostState {
   kind: 'phone' | 'desktop' | 'web'; os: 'ios' | 'android' | 'mac' | 'windows' | 'linux' | 'web'; form: 'phone' | 'tablet' | 'window';
   device: string; version: string; language: string; rtl: boolean; online: boolean; look: Look; insets: Insets; access: Access; can: HostCan;
+  linkService?: { environment: 'production' | 'preview'; origin: string };
   links: LinkRef[]; sources: { id: string; kind: 'local' | 'connection' }[] /* the ones the shell carries */;
   last?: Kept; prefs: Record<string, string>; open?: Open;
 }
@@ -440,15 +444,16 @@ export interface UiHost extends Readonly<HostState> {                           
   ask<K extends AskHost['t']>(m: Extract<AskHost, { t: K }>, cancel?: Cancel): Promise<Answers[K]>;
 }
 export interface HostCan extends Record<'voice' | 'camera' | 'library' | 'files' | 'folder' | 'paste' | 'scan' | 'share' | 'save' | 'preview'
-  | 'poster' | 'favorites' | 'haptics' | 'badge' | 'classic', boolean> { notify: 'no' | 'ask' | 'on' | 'denied'; pages: NativePage['name'][] }
+  | 'poster' | 'favorites' | 'haptics' | 'badge' | 'classic', boolean> { notify: 'no' | 'ask' | 'on' | 'denied'; notifyBody?: boolean; pages: NativePage['name'][] }
 export interface Kept {
   v: 1; at: number; lists: Record<string, { host: Host; me: Me; items: Item[]; asOf: number }>;
   conv?: KeptConv; drafts: Record<string, Draft> /* by key; `new` for the new-conversation page */; outbox: Echo[]; ui: { filter?: string; key?: string; seen?: string[] };
 }
-export interface Draft { text: string; pics?: Pic[] }
+export interface SharedContent { id: string; text: string; pics: string[] }
+export interface Draft { text: string; pics?: Pic[]; shares?: SharedContent[] }
 export interface KeptConv { key: string; conv: Conv; at: number; cut?: true; seen?: number }
 export interface Echo {
-  nonce: string; key?: string; create?: Params<'create'>; text: string; pics: Pic[]; at: number;
+  nonce: string; key?: string; create?: Params<'create'>; text: string; pics: Pic[]; shares?: SharedContent[]; at: number;
   state: 'sending' | 'sent' /* accepted, not in a Conv yet */ | 'unsure' | 'failed'; to?: Delivered; why?: Text;
 }
 export type AgentSection = 'identity' | 'models' | 'skills' | 'cron' | 'files' | 'usage' | 'connection' | 'openclaw' | 'tools' | 'plugins' | 'channels-devices' | 'logs';
@@ -466,21 +471,22 @@ export type ToHost =
   | { t: 'nav'; view: 'home' | 'conv' | 'new' | 'find' | 'start' | 'other'; depth: number; modal: boolean; key?: string }
   | { t: 'bars'; style: 'auto' | 'light' | 'dark' } | { t: 'haptic'; kind: 'tap' | 'select' | 'success' | 'warning' | 'error' }
   | { t: 'theme'; mode: Look['mode'] } | { t: 'open'; url: string } | { t: 'page'; page: NativePage } | { t: 'classic' }
-  | { t: 'link/save'; link: LinkRef } | { t: 'link/drop'; id: string } | { t: 'link/state'; id: string; up: boolean; agents: AgentId[] /* ready */ }
+  | { t: 'link/save'; link: LinkRef } | { t: 'link/drop'; id: string }
+  | { t: 'link/checked'; id: string; state: 'active' | 'stranger' | 'later' } | { t: 'link/state'; id: string; up: boolean; agents: AgentId[]; covered?: string[] /* ready */ }
   | { t: 'keep/list'; source: string; list?: Kept['lists'][string] } | { t: 'keep/conv'; key: string; conv?: KeptConv }
   | { t: 'keep/draft'; key: string; draft?: Draft } | { t: 'keep/outbox'; outbox: Echo[] } | { t: 'keep/ui'; ui: Kept['ui'] }
-  | { t: 'keep/pref'; name: string; value?: string } | { t: 'badge'; n: number } | { t: 'notices/clear'; keys: string[] } | { t: 'opened' } | { t: 'share/done'; id: string }
+  | { t: 'keep/pref'; name: string; value?: string } | { t: 'badge'; n: number } | { t: 'notices/clear'; keys: string[] } | { t: 'opened' } | { t: 'share/done'; id: string } | { t: 'share/sent'; id: string }
   | { t: 'start'; source: string; on: boolean } | { t: 'front'; source: string; on: boolean } | { t: 'view'; source: string; key?: string; opened?: true }
   | { t: 'voice/start'; key: string; at: number } | { t: 'voice/stop'; send: boolean } | { t: 'voice/cancel' }
   | { t: 'track'; event: string; props?: Record<string, string | number | boolean> } | { t: 'log'; code: string };
 export type AskHost =
   | { t: 'source'; source: string; name: Command; params: unknown } | { t: 'bytes'; source: string; ref: string; part?: { at: number; n: number } | 'small' }
   | { t: 'kept'; key: string } | { t: 'wallpaper'; id: string } | { t: 'paste' } | { t: 'pic'; id: string; at: number; n: number }
-  | { t: 'copy'; text: string; html?: string } | { t: 'pick'; from: 'camera' | 'library' | 'files'; max: number } | { t: 'folder' } | { t: 'scan' }
+  | { t: 'copy'; text: string; html?: string } | { t: 'pick'; from: 'camera' | 'library' | 'files'; max: number } | { t: 'folder' } | { t: 'scan'; raw?: string /* user confirmed paste */ }
   | { t: 'share'; text?: string; url?: string } | { t: 'poster'; key: string; turns: Turn[]; usage?: true }
-  | { t: 'file'; id: string; name: string; mime: string; data: string; more: boolean; then: 'preview' | 'share' | 'save' }
+  | { t: 'file'; id: string; at?: number /* byte offset, required for parts */; name: string; mime: string; data: string; more: boolean; then: 'preview' | 'share' | 'save' }
   | { t: 'pro'; feature: string; key?: string } | { t: 'free'; source: string; agent: string }
-  | { t: 'push'; on: boolean } | { t: 'push/reg'; link: string }
+  | { t: 'push'; on: boolean; body?: boolean } | { t: 'push/reg'; link: string }
   | { t: 'favorite'; key: string; turn: string; reply: string; text: string; on: boolean } | { t: 'favorites'; key: string }
   | { t: 'link/new'; pub: string } | { t: 'link/dh'; link: string; pub: string };
 export interface Answers {
@@ -491,11 +497,12 @@ export interface Answers {
   'link/new': { id: string; key: string }; 'link/dh': { secret: string };
 }
 export type FromHost =
-  | ({ t: 'boot'; run: string } & HostState)
+  | { t: 'boot/outbox'; id: string; outbox: Echo[] }
+  | ({ t: 'boot'; run: string; outboxId?: string } & HostState)
   | { t: 'answer'; ask: string; ok: true; r: unknown } | { t: 'answer'; ask: string; ok: false; code: AskCode; why?: Say }
   | { t: 'look'; look: Look } | { t: 'insets'; insets: Insets } | { t: 'language'; language: string; rtl: boolean }
   | { t: 'back' } | { t: 'top' } | { t: 'active'; on: boolean } | { t: 'cover'; on: boolean } | { t: 'net'; online: boolean } | { t: 'trim' }
-  | { t: 'access'; access: Access } | { t: 'can'; can: HostCan } | { t: 'links'; links: LinkRef[] } | { t: 'open'; open: Open } | { t: 'push' }
+  | { t: 'access'; access: Access } | { t: 'can'; can: HostCan } | { t: 'links'; links: LinkRef[] } | { t: 'link/check'; link: LinkRef } | { t: 'open'; open: Open } | { t: 'push' }
   | { t: 'draft'; key: string; draft?: Draft } | { t: 'pref'; name: string; value?: string }                      // changed in another window
   | { t: 'voice'; key: string; state: 'starting' | 'on' | 'writing' | 'done' | 'failed'; level?: number; ms?: number; text?: string; send?: boolean; why?: Say; kept?: true }
   | { t: 'sources'; sources: HostState['sources'] } | { t: 'source'; source: string; event: SourceEvent };
@@ -527,7 +534,7 @@ export function parseUp(message: string, run: string): Up | { unsupported: strin
 | Network | `NSAllowsArbitraryLoads` stays false. The iOS local-network text names the user's computers and the OpenClaw Gateway, localized. Where WebKit refuses `ws://` to a local address the link uses the room. On Android `ws://` to a local address works from the bundle; before the target SDK becomes 37 the app must declare and ask for `ACCESS_LOCAL_NETWORK` |
 | Back | The page keeps its stack in memory and reports `nav`. iOS: the page handles the leading-edge swipe. Android: `BackHandler` sends `back` while `depth > 0` or `modal`, otherwise Android leaves. Selected text counts as `modal`; `back` clears it first |
 | Recovery | A dead web process means a new mount with the open conversation, drafts and outbox in `boot`; without it the last picture stays on screen and looks alive. Android freezes the whole app after about a minute in the background and delivers everything at once on return, so on return the page asks its sources again and no elapsed time counts as a lost connection. No `hello` within 8 s, or three deaths in 60 s: one more mount, then the old interface for this run with one line of explanation |
-| Opening | Notification, widget, link and share become one `Open`, kept until `opened`. A share is acknowledged only after `share/done` |
+| Opening | Notification, widget, link and share become one `Open`, kept until `opened`. A share is received at `share/done`. Only `share/sent`, after the matching text and files are actually delivered, consumes the phone’s saved copy |
 | Old interface | `clawket.interface.v1` is `new` or `classic`. `App.tsx` becomes `AppServices` with one child, `NewApp` or `ClassicApp`; connections stay open across a switch and both use the same stores. `ClassicApp` opens no link. Push stays registered there: a tap opens the matching 3.x conversation, or one line saying that this computer needs the new interface |
 | Voice | Capture and recovery live in `src/chat/voice-session.ts`, used by both interfaces. `level` at most every 80 ms. A page restart does not end a recording |
 | Languages, analytics | `lang` and `dir` come from `boot`; CSS uses logical properties only, checked. `nav` maps to the existing screen names with `interface: 'new' \| 'classic'`. `track` accepts an allow list; no text, key or title |
@@ -535,7 +542,7 @@ export function parseUp(message: string, run: string): Up | { unsupported: strin
 | Stored by the phone shell | Where |
 | --- | --- |
 | Links | SecureStore: `clawket.links.v1`, and `clawket.link.v1.<id>` each, unlocked and this device only |
-| Kept data | `Documents/client/`, written then renamed, excluded from backups: 60 rows per source; 80 conversations, 120 KB each, 1.5 MB in all; outbox; ui; pictures. `boot` carries at most 400 KB |
+| Kept data | `Documents/client/`, written then renamed, excluded from backups: 60 rows per source; 80 conversations, 120 KB each, 1.5 MB in all; outbox; ui; pictures. `boot` carries at most 400 KB. If the saved outbox would not fit with the drafts, the phone delivers it first in `boot/outbox`. Match both run and attempt id before opening the page. An incomplete pair waits for the next hello, never an empty replacement queue |
 | Drafts | `composerDraftStorage` for 3.x and links, within 300 ms, so both interfaces show the same draft |
 | Queue, ledger and unsure messages of 3.x sources | `Documents/client/sends/<source>.json` with copies of their attachments in `sends/<source>/`, written before `waiting` is answered; removed with the connection. After a restart what was waiting is `held` and what was `sending` is `unsure` |
 | Resets | The fresh-install and device resets clear links, push keys, kept data and `sends`. Clearing the cache keeps links, drafts, outbox and `sends` |
@@ -570,7 +577,8 @@ export function sameConversation(old: { host: Pick<Host, 'fp'>; item: Item }, li
 | The link has been down, or that seat not ready, for 20 s | Show it again. A matching 3.x row says what the link row still has queued, held, sending or unsure, and a new send there asks first until those settle |
 | The 3.x source has queued, held or unsure messages; one of its conversations is open | It stays visible until they settle; the conversation keeps its key until the user leaves it |
 
-- The page reports `link/state`, so the shell stops watching covered connections. Nothing is deleted. On the first cover the page carries marks and drafts to the matching rows; the later time wins and originals stay. On a fallback it marks the matching 3.x rows read as far as the link's rows were read.
+- The page reports the covered source ids in `link/state` only after replacement. The phone can rest those background readers, keeping an active or pinned connection and restarting readers on link loss or page restart. A replacement with weaker access never hides an accessible old row. Even with full access, wait when a partial list cannot match an old row, nothing matches, or an unmatched row has a draft, a pin, unread work or a running turn. Desktop and web use the same row rule and have no phone watchers. On the first cover the page carries marks to the matching rows. The later time wins and originals stay. On a fallback it marks the matching 3.x rows read as far as the link's rows were read.
+- A late 3.x draft rechecks the cover. Once the link is stable, each verified match can carry its draft even if the rest of the connection must stay visible. Both rows must allow full reading and the link must allow writing. Leave the original in place. Never overwrite an existing draft or copy a draft still being edited. If pictures arrive first, only complete an untouched copy. The page remembers up to 64 recent transfers as local digests to avoid refilling a cleared or sent composer on restart. These take only the space left by user preferences in the 8 KiB startup budget. The digests contain no draft text or identifiers.
 - Fingerprint: `base64url(SHA-256(utf8('clawket-replaces/1\n' + backend + '\n' + kind + '\n' + value))[0..16))`, without padding. `kind` `relay`: `value` is the gateway id (Hermes: bridge id) as stored. `direct`: the Bridge's own random token. None for direct OpenClaw connections, whose secret a person chose, and none for `local-model`. The function and its vectors are in `packages/link` and used by phone and engine.
 - So a direct OpenClaw connection is never covered by itself. Once a link lists OpenClaw as `ready`, its connection page offers to hide it; the user decides and can show it again.
 
@@ -582,6 +590,9 @@ export type Accent = 'mono' | 'iceBlue' | 'jadeGreen' | 'oceanTeal' | 'sunsetOra
 export interface Look {
   mode: 'light' | 'dark' | 'system'; scheme: 'light' | 'dark'; accent: Accent; textScale: number; chatFont: number;
   bubble: { style: 'solid' | 'soft' | 'glass'; opacity: number }; avatars: boolean; usage: boolean; reduceMotion: boolean;
+  // When the native phone has a custom appearance, the resolved colors travel with it. No file name crosses.
+  chat?: { outgoing: string; ink: string; incoming: string; edge: string; stroke: number;
+    gradient: readonly [string, string, string]; doodle: string; doodleOpacity: number };
   wallpaper: { kind: 'pattern' | 'photo' | 'plain'; id?: string; blur: number; dim: number };
 }
 // packages/inbox/src/access.ts
@@ -637,7 +648,7 @@ One engine per user account, a process of its own. The CLI service and the deskt
 | --- | --- |
 | `ClaudeOptions` | `query?` (conversation processes only), `listOwners?()` (list reads take holders from files), `maxSessions?` (3.x 2, engine 6), `maxRecords?` (3.x 500, engine 5000) |
 | `ClaudeService`, `claude-code/desktop-holder.ts` | `nativeRef(key)`, `addProject(path)`, `isLive(key)`, `isSettling(key)`, `release(key)`, `historyStamp(key)`; `prepareModel(key, {model?, level?})` for the next message, `modelChoices({key?, cwd?}, open)`; `claudeHolders()`, `claudeDesk()`, read-only |
-| `CodexService` | `elicitation` event and `answerElicitation(id, allow)`, `nativeRef`, `activeRun`, `turns`, `readConfig`, `modelCatalog`, `addProject`, `historyStamp`, `maxRecords`, `heldProbe: 'onOpen' \| 'beforeSend'` |
+| `CodexService` | `elicitation` event and `answerElicitation(id, allow)`, `nativeRef`, `unconfirmedSessions`, `activeRun`, `turns`, `readConfig`, `modelCatalog`, `addProject`, `historyStamp`, `maxRecords`, `heldProbe: 'onOpen' \| 'beforeSend'` |
 | Both services | `engineSessions()` returns a strict catalog or rejects on partial discovery. `chat.history {quiet: true}` reads ahead without counting as opened. Claude: files only. Codex: only when its index provably covers the whole conversation, only through the App Server already running, and not while a turn of it runs; otherwise it is refused, which means "not available now". `SessionHistory.incomplete` (Codex): messages may be missing that cannot be read now; show it, and read again when `historyStamp` changes or the holder lets go. The fast first page of a history (Claude reads a long file from its end) |
 | Pi, DeepSeek Harness; Hermes, OpenClaw | `PiRpc.pid`, path, history and RPC exports, `nativeRef`, `addProject`, `prepareModel`; `hermesApiKey`, `ensureHermesGateway`; artifact and tool-result helpers |
 | `agent-protocol` | `ApprovalRequest.subject?: {kind: 'site' \| 'app', name, icon?}`, `link-upgrade.ts` |
@@ -658,6 +669,8 @@ One engine per user account, a process of its own. The CLI service and the deskt
 
 - Find in conversation, quoting, reading position, tables, setup and sign-in help and the sample conversation (data in `packages/inbox`, never in a source) move to `packages/ui`; `text-matches.ts` and `messageQuote.ts` to `packages/inbox`. OpenClaw history before a reset (`conv.cursor` continues into it), Gateway search (optional `node:sqlite`), diagnostics (`diagnose`), discovery (`setup.hide`) and reading marks (imported once) move to the engine.
 - Web access, the first desktop pairing and the old web page are removed; no released client uses them. The old renderer is deleted last: after the shared rules and tests have moved, the new shell stands beside it, and the web build is replaced. That pull request names, for every deleted test, its replacement or why it no longer applies.
+
+**Client status.** The desktop development entry and the offline sample use the [desktop host](../../apps/desktop/docs/rules/access.md#40-development-entry). Phone upgrade integration is pending the phone pairing task. The hosted web client remains separate pending L13. Distribution switches stay off.
 
 ## 13. Claude Code
 
@@ -792,13 +805,14 @@ Nobody scans again. No code crosses the 3.x connection.
 
 | Step | Content |
 | --- | --- |
-| Capability | `bridge.link-upgrade.v1`, advertised when this computer can start an engine and `off` is absent; never by `local-model`. Native Bridges say `linkUpgrade: 1` in health, Hermes lists it, OpenClaw patches it into the connect response. Constants and parsers: `agent-protocol/src/link-upgrade.ts`, registered in `KNOWN_HANDSHAKE_CAPABILITIES` |
+| Capability | `bridge.link-upgrade.v1`, advertised when this computer can start an engine and `off` is absent; never by `local-model` or a Bridge whose private histories cannot be matched. Native Bridges say `linkUpgrade: 1` in health, Hermes lists it, OpenClaw patches it into the connect response. Constants and parsers: `agent-protocol/src/link-upgrade.ts`, registered in `KNOWN_HANDSHAKE_CAPABILITIES` |
 | `bridge.link.offer {v: 1}` | `{v: 1, key, room, relay, near, name, agent}`. Starts the engine; `not_ready` until it is up, and the phone retries for up to 30 s |
 | `bridge.link.join {v: 1, key, name, kind: 'phone'}` | `{ok: true, id, write, scope}` or `{ok: false, reason: 'disabled' \| 'unavailable' \| 'not_ready' \| 'limited' \| 'removed'}`. `key` is the phone's public key. Repeating it is harmless |
 | Phone | Offer, reuse or create the device key, store it as pending, join (10 s, same key again), open the link, check the handshake used the offered `key`, mark it active. One upgrade at a time per computer key. `disabled` waits 24 h. `removed` stops it until a new code is scanned, and says so. `stranger` right after a join: stop, keep 3.x, say so on the connection page |
 
-- The same computer means the same `key`, never a name, address or gateway id. Scope comes from the computer's own runtime files, never from the phone: a device pairing gives the whole Agent, a project pairing gives `roots: [project]`, Pi always gives roots, Hermes gives Hermes. Grants from several pairings are merged per Agent; a whole-Agent grant absorbs that Agent's roots and nothing else.
+- The same computer means the same `key`, never a name, address or gateway id. Scope comes from the computer's own runtime files, never from the phone: a device pairing gives the whole Agent, a project pairing gives `roots: [project]`, a Pi grant always needs roots, Hermes gives Hermes. Grants from several pairings are merged per Agent; a whole-Agent grant absorbs that Agent's roots and nothing else.
 - OpenClaw uses the relay controls `bridge-link-offer.*` and `bridge-link-join.*`. They answer only on that client's own channel, after the Gateway accepted its `connect` with role `operator`, and with a loopback Gateway. `write` needs `operator.write`; answering asks needs their scopes. Otherwise `link_not_ready`.
+- Keep Pi’s private Bridge histories on 3.x. For Codex, Claude Code and DeepSeek Harness, the Bridge submits materialized key pairs locally, never through the phone. The engine matches the complete set within the original project. If it cannot, retain 3.x. Otherwise each corresponding `Item.was` carries the old fingerprint and session key only to that device. A retry cannot remap the same key or widen the original authorization. OpenClaw and Hermes keep their original session keys. Each imported gateway grant requires the same local destination and rights. An alternate gateway on the same computer cannot assume it.
 - An upgrade trusts what its 3.x connection already trusts to pass on both keys, and gives no more access than that connection has. The new device appears in the computer's list and can be removed.
 
 ## 17. What a device may reach
@@ -809,6 +823,7 @@ export interface DeviceRecord {
   id: string; key: string; name: string; kind: DeviceKind; write: boolean; scope: Scope;
   added: number; seen?: number; via: 'code' | 'upgrade' | 'local'; push?: PushReg;
   from?: string[]; // fingerprints of the 3.x pairings it joined through
+  replacements?: Replacement[]; // original scope, rights and local session index, never sent to a client
 }
 ```
 
@@ -832,11 +847,16 @@ export type PushReg = { on: false } | {
 
 - The engine decides what is worth a notification, words it in `lang`, and seals title, text, buttons and key with `key`. The Worker gets `{platform, env?, token, kid, c, badge?, sound, loud, thread, same, keep, tidy?}`; `c` is `base64url(nonce12 | ChaCha20-Poly1305(JSON padded to 256))` with additional data `clawket-push/1|down|<kid>`, and `up` for actions, `back` for the answer to an action. The padding is spaces, up to a multiple of 256 bytes; `kid` is in base64url. `thread` and `same` are HMACs of at most 64 characters, `keep` is in seconds, `tidy` shows nothing and only takes back what was dealt with. `NOTICE_CHARS` in `link/limits` is the most `c` may be, which is 2,816 bytes of JSON.
 - The Worker passes on only a notification whose `kid` the computer has named with `keys`. An iPhone gets `{aps, kid, c}`; the alert in `aps` is the phrase `notify.other` as `loc-key`, so the app carries the 19 translations under this name. Android gets data only, all of it text: `kid`, `c`, `thread`, `same`, `badge` when given, and `sound`, `loud`, `tidy` as `1` when set.
+- On phones with permission and delivery support, `notifyBody` reflects the saved choice. A `push` request with `body` changes it without asking for permission again. Turning previews off clears earlier notification keys and pending previews on the phone before registering again, including when the computer is offline. On desktop and web, phone notification preferences do not apply.
 - `body` is on by default and can be turned off; then the notification says only which Agent needs the user. The key changes on every registration; the old one works for 24 h. The badge counts only `agents`.
 - A device counts as in front until 45 s after its last ping with `front`; the phone drives `front` from the app state, not page visibility. `can.push` is absent when the Worker cannot deliver to that platform. Worker results: `sent`; `gone`: the engine drops the registration; `refused`: not repeated, the registration stays; `retry`: again after `after` seconds or the engine's own pause, three times at most and only within `keep`. No answer at all counts as `retry`. The first try may have arrived after all, so a repeated one is the same message with the same `same`: Apple puts it in the place of the first, though the iPhone may alert again, and the Android app has to do the same by `same`.
 - **iOS.** Extension `ClawketNotice` (`com.p697.clawket.notice`, 16.4). It shares only the Keychain group `$(AppIdentifierPrefix)com.p697.clawket.push`, which holds only push keys, available after first unlock. The app's existing group stays first in the entitlement. An unreadable message shows a localized fallback, never ciphertext. Actions need an unlocked phone, register through expo-notifications' delegate list, not as a second notification delegate, and run without starting JavaScript. `aps-environment` is set explicitly for each build and read back from the exported app before a release; `env` comes from the embedded profile, and no profile means `production`.
 - **Android.** FCM data messages to a native service in `modules/clawket-push`, extending Expo's. Firebase values come from the build environment; without them the switch is absent and the build succeeds. No `google-services.json`. Channels: needs you, finished. Permission is asked only after the user turns notifications on.
 - An OpenClaw Agent's own `notify` keeps its separate channel and category.
+
+The sealed payload has `{v:1, at, t, s?, b, ks, k?, n?, acts?:[{id,name}], say?}`. A cleanup has `{v:1, at, keep}`. An action starts with the eight raw key-id bytes and a sealed `{v:1, id, k, n, at, do, text?}`. The answer seals `{id,ok,how,why?}`, where `how` is `done`, `gone`, `no` or `unsure`. Buttons offer `yes` for one approval, `no`, `o0` through `o2`, or `say` for text.
+
+Phone delivery is pending the native notification work and device verification. Desktop reports presence in the development client. Web does not register for native phone notifications.
 
 ## 19. Web page and Agent-written content
 

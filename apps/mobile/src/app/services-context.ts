@@ -2,6 +2,7 @@ import React from 'react';
 import type { AgentAdapter, Capabilities } from '@clawket/agent-protocol';
 import type { NavigationContainerRefWithCurrent, NavigationState, Theme } from '@react-navigation/native';
 import type { TFunction } from 'i18next';
+import type { OpenQueue } from '../client/open-queue';
 import type { ConnectionRuntimeSnapshot } from '../connection';
 import type { ProPaywallContextType } from '../contexts/ProPaywallContext';
 import type { useBridgeRelease } from '../features/app-updates/useBridgeRelease';
@@ -19,6 +20,7 @@ import type { useRosterPreferences } from './roster-state';
 
 /** What AppServices keeps running for the interface it shows, whichever one that is. */
 export type AppServices = Readonly<{
+  openings?: OpenQueue;
   translate: TFunction;
   debugMode: boolean;
   onDebugToggle: (enabled: boolean) => void;

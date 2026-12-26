@@ -305,6 +305,7 @@ export class ConnectionCoordinator {
   private leftWithoutAdapter: string | null = null;
   /** Watchers a source still needs, kept before others at the cap. */
   private keptOpen: ReadonlySet<string> = new Set();
+  private covered: ReadonlySet<string> = new Set();
   private readonly observers = new ConnectionObservers();
   private readonly synced = new Set<string>();
   /** When each connection was last the one in use, to rank watchers at the cap. */
@@ -615,6 +616,14 @@ export class ConnectionCoordinator {
 
   setKeptOpen(connectionIds: ReadonlySet<string>): void {
     this.keptOpen = connectionIds;
+    if (this.covered.size) this.scheduleWatchReconcile(false);
+  }
+
+  /** Only suspend a spare reader. Never change activation, the registry, access or an in-flight operation. */
+  setCoveredConnections(ids: ReadonlySet<string>): void {
+    if (this.covered.size === ids.size && [...ids].every(id => this.covered.has(id))) return;
+    this.covered = new Set(ids);
+    this.scheduleWatchReconcile(false);
   }
 
   /**
@@ -1886,6 +1895,7 @@ export class ConnectionCoordinator {
   ): boolean {
     return this.started && !this.retired && this.adapterFactory !== null
       && this.watchable.has(connectionId)
+      && (!this.covered.has(connectionId) || this.keptOpen.has(connectionId))
       && !this.pausedIds.includes(connectionId)
       && storeSnapshot.connections.some((connection) => connection.id === connectionId);
   }

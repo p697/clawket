@@ -227,6 +227,23 @@ describe('ProEntitlementStore persistence', () => {
     );
   });
 
+  it('does not advertise migration grace for new links or replace the choice during a read failure', async () => {
+    const storage = new MemorySecureStorage();
+    const store = new ProEntitlementStore(storage);
+    const chosen = 'link:l0123456789abcdef/hermes';
+    const first = await store.resolve(resolveInput({
+      connectionIds: [chosen, 'link:l0123456789abcdef/codex'], activeConnectionId: null,
+    }));
+    expect(first.graceGranted).toBe(false);
+    expect(first.state).toMatchObject({ freeConnectionId: chosen, graceUntil: null });
+    const unavailable = await store.resolve(resolveInput({ linksUnavailable: true }));
+    expect(unavailable.state.freeConnectionId).toBe(chosen);
+    expect(storage.writes).toHaveLength(1);
+    const removed = await store.resolve(resolveInput());
+    expect(removed.state.freeConnectionId).toBe('work');
+    expect(removed.graceGranted).toBe(false);
+  });
+
   it('evaluates grace once for the same identity and never reissues it', async () => {
     const storage = new MemorySecureStorage();
     const store = new ProEntitlementStore(storage);

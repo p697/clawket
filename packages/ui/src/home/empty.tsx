@@ -2,7 +2,7 @@ import { t } from '../i18n/t';
 import type { Tab } from './list';
 
 /** Why nothing stands here, and the one step that leads to something. */
-export function Empty({ words, tab, isUp, isReading, isWaiting, isFiltered, mine, waited, working, clear, showWorking }: {
+export function Empty({ words, tab, isUp, isReading, isWaiting, isFiltered, mine, waited, working, clear, showWorking, saved, showAll }: {
   words: string;
   tab: Tab;
   /** A computer is there. Without one nobody can say that nothing waits. */
@@ -18,6 +18,8 @@ export function Empty({ words, tab, isUp, isReading, isWaiting, isFiltered, mine
   working: { here: number; all: number };
   clear: () => void;
   showWorking: () => void;
+  saved: number;
+  showAll: () => void;
 }) {
   const away = (label: string, act: () => void) => <button className="pill" onClick={act}>{label}</button>;
   if (words) {
@@ -30,7 +32,15 @@ export function Empty({ words, tab, isUp, isReading, isWaiting, isFiltered, mine
     );
   }
   if (isReading) return <div className="empty"><p>{t('home.reading')}</p></div>;
-  if (!isUp && !isFiltered) return null;
+  if (!isUp) {
+    return (
+      <div className="empty">
+        {saved > 0 && tab !== 'all'
+          ? away(t('home.seeSaved'), showAll)
+          : isFiltered ? away(t('home.clearFilter'), clear) : <p>{t('home.noSaved')}</p>}
+      </div>
+    );
+  }
   if (tab === 'working') {
     return (
       <div className="empty">

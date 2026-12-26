@@ -17,13 +17,13 @@ export function heardOf(sources: readonly SourceView[]): number | undefined {
 }
 
 /** Why one computer is not there. `online`: this device has a network. */
-export function whyAway({ host, why }: SourceView, online: boolean): Text {
+export function whyAway({ kind, host, why }: SourceView, online: boolean): Text {
   switch (why) {
     case 'away': return { say: 'down.away' };
     case 'net': return { say: online ? 'down.retrying' : 'down.net' };
     case 'old-app': return { say: 'down.oldApp' };
     case 'old-computer': return { say: 'down.oldComputer' };
-    case 'needs-you': return { say: 'down.needsYou' };
+    case 'needs-you': return { say: kind === 'connection' ? 'down.checkConnection' : 'down.needsYou' };
     case 'removed': return { say: 'down.removed' };
     case 'paused': return { say: 'down.paused' };
     case 'unwatched': return { say: 'down.unwatched' };

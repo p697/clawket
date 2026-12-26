@@ -86,6 +86,8 @@ Making a conversation twice, removing one the user did not point at, and finding
 - Once the conversation exists the first message is never lost. It is sent, or it is `held` there with the reason, and that includes settings that could not be chosen.
 - A new conversation may be opened only when the shell says so, after `ManualSessions.remember`. `create` waits 5 s for that. The shell must call `surround` when the remembered conversations change.
 - A row offers what `Item.may` or its `Seat` says. `Rows.may` decides, before and after the wait for the broker. A schedule offers nothing, because many conversations are one row. `copy` is for what came from the computer, or takes no message here.
+- `list({ of: 'archived' })` reads current restorable descriptors even on the first open, without starting a session. It filters by backend, permission and activity before paging. Restore checks the row and active loan again.
+- Only a live, unlocked row that can call the native delete operation advertises `removeKind: delete`. A cached row never promises deletion.
 - `remove` takes along the saved messages, the draft, the pin, the marks and what waits of that key only, and only after the computer said that it is gone. Its row goes at once and comes back when something newer happens there.
 - `reset` holds what waits, also when nobody knows whether it was done.
 - After a change the list is read again, except for `claude-code`, where that would start Claude.
@@ -94,4 +96,11 @@ Making a conversation twice, removing one the user did not point at, and finding
 - The list of models of `claude-code` is read only with `open`. A chosen model goes out in `Post.hand`, in the same turn of the broker as the user's message and right before it. If it is refused, or nobody can tell, the message has not been sent, the choice stays, and the message is `held`. Never answer `error.offline` there: the queue would try again by itself, and each time the Bridge would start Claude. It is forgotten when the app closes.
 - `find` looks into messages only where the account may open the conversation, and into titles only where it may look. It asks for the level after it has read the saved messages.
 
-The page can only send files whose bytes it has (`data`). `pic` and `upload`, and taking back a message with files, are refused with `error.unsupported` until files follow. The shell that creates the sources must give them `send` (`prepare`, and the words for a message with files only) and `report`.
+For 3.x, the phone resolves a picker handle (`pic`) to its native name, MIME type and bytes before handing a message to the source. Reject unowned handles, page-supplied bytes, oversized messages and link uploads. Recheck that the page and source are still active after reading the bytes. The native queue keeps its own copies. Withdrawing a queued message with files stays unavailable until the page can take ownership of the copies. The shell supplies `send` (preparation and the words for a message with files only) and `report`.
+
+
+### Conversation permissions
+
+Only offer `permissions` if the active adapter negotiated session permissions. For a write, re-read the exact session and check the active loan, session identity, access, running state and current choices before calling the native operation. A missing answer or a different mode keeps sending blocked until the setting is confirmed. The permission picker never sends a prompt. Both transports use the presets and labels in `packages/inbox/src/permission-modes.ts`. A legacy 3.x response with explicit availability and no list has the same three presets as its native sheet. An explicit empty list offers none.
+
+A cold list without a live connection carries the saved roster time. A standing assistant can have a 3.x Agent pin, a main-session pin, or both. Read either as pinned without rewriting storage. Unpinning that combined row clears only those two flags in one write. The 3.x interface continues to edit its flags independently.

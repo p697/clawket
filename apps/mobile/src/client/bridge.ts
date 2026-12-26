@@ -1,4 +1,4 @@
-import { mayCross, parseUp, type FromHost, type HostState, type Up } from '@clawket/inbox';
+import { mayCross, parseUp, type Echo, type FromHost, type HostState, type Up } from '@clawket/inbox';
 
 /** A file page has an opaque origin in Android WebView. Require a known main-frame load as well. */
 export function fromPage(expected: string, loaded: string | null, sender: string, android: boolean): boolean {
@@ -65,7 +65,7 @@ export class PhoneBridge {
     inject(this.write, json, this.run + ':' + ++this.sequence);
   };
 
-  receive(url: string, data: string, boot: () => HostState | undefined, onMessage: (m: Up) => void): void {
+  receive(url: string, data: string, boot: () => (HostState & { pending?: Echo[] }) | undefined, onMessage: (m: Up) => void): void {
     if (this.stopped || !fromPage(this.uri, this.loaded, url, this.android)) return;
     const message = parseUp(data, this.run);
     if (!message) return;
@@ -75,7 +75,10 @@ export class PhoneBridge {
       const state = boot();
       if (!state) return; // The page repeats hello until native boot is ready.
       this.ready = true;
-      this.send({ ...state, t: 'boot', run: this.run });
+      const { pending, ...initial } = state;
+      const outboxId = pending && String(++this.sequence);
+      if (pending && outboxId) this.send({ t: 'boot/outbox', id: outboxId, outbox: pending });
+      this.send({ ...initial, t: 'boot', run: this.run, outboxId });
     } else if (this.ready) onMessage(message);
   }
 }

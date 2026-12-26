@@ -46,6 +46,8 @@ export interface LinkRef {
   /** This device's public key. */
   key: string;
   room: string;
+  /** Original relay origin, unaffected by subsequent changes of address. */
+  invited: string;
   relay: string;
   near: Near[];
 }
@@ -73,6 +75,8 @@ export interface HostState {
   insets: Insets;
   access: Access;
   can: HostCan;
+  /** Absent on a build with no official link service configured. */
+  linkService?: { environment: 'production' | 'preview'; origin: string };
   links: LinkRef[];
   /** The ones the shell carries. */
   sources: { id: string; kind: 'local' | 'connection' }[];
@@ -110,6 +114,7 @@ export interface HostCan extends Record<
   boolean
 > {
   notify: 'no' | 'ask' | 'on' | 'denied';
+  notifyBody?: boolean;
   pages: NativePage['name'][];
 }
 
@@ -124,7 +129,9 @@ export interface Kept {
   outbox: Echo[];
   ui: { filter?: string; key?: string; seen?: string[] };
 }
+export interface SharedContent { id: string; text: string; pics: string[] }
 export interface Draft {
+  shares?: SharedContent[];
   text: string;
   pics?: Pic[];
 }
@@ -137,6 +144,7 @@ export interface KeptConv {
 }
 /** A message of this device that no `Conv` shows yet. */
 export interface Echo {
+  shares?: SharedContent[];
   nonce: string;
   key?: string;
   create?: Params<'create'>;
@@ -211,8 +219,9 @@ export type ToHost =
   | { t: 'classic' }
   | { t: 'link/save'; link: LinkRef }
   | { t: 'link/drop'; id: string }
+  | { t: 'link/checked'; id: string; state: 'active' | 'stranger' | 'later' }
   /** `agents`: the ones that are ready. */
-  | { t: 'link/state'; id: string; up: boolean; agents: AgentId[] }
+  | { t: 'link/state'; id: string; up: boolean; agents: AgentId[]; covered?: string[] }
   | { t: 'keep/list'; source: string; list?: Kept['lists'][string] }
   | { t: 'keep/conv'; key: string; conv?: KeptConv }
   | { t: 'keep/draft'; key: string; draft?: Draft }
@@ -223,6 +232,7 @@ export type ToHost =
   | { t: 'notices/clear'; keys: string[] }
   | { t: 'opened' }
   | { t: 'share/done'; id: string }
+  | { t: 'share/sent'; id: string }
   | { t: 'start'; source: string; on: boolean }
   | { t: 'front'; source: string; on: boolean }
   /** As in `Source.view`. */
@@ -243,12 +253,14 @@ export type AskHost =
   | { t: 'copy'; text: string; html?: string }
   | { t: 'pick'; from: 'camera' | 'library' | 'files'; max: number }
   | { t: 'folder' }
-  | { t: 'scan' }
+  | { t: 'scan'; raw?: string }
   | { t: 'share'; text?: string; url?: string }
   | { t: 'poster'; key: string; turns: Turn[]; usage?: true }
   | {
       t: 'file';
       id: string;
+      /** Byte offset before decoding this part. A single part may omit it. */
+      at?: number;
       name: string;
       mime: string;
       data: string;
@@ -257,7 +269,7 @@ export type AskHost =
     }
   | { t: 'pro'; feature: string; key?: string }
   | { t: 'free'; source: string; agent: string }
-  | { t: 'push'; on: boolean }
+  | { t: 'push'; on: boolean; body?: boolean }
   | { t: 'push/reg'; link: string }
   | { t: 'favorite'; key: string; turn: string; reply: string; text: string; on: boolean }
   | { t: 'favorites'; key: string }
@@ -289,7 +301,8 @@ export interface Answers {
 }
 
 export type FromHost =
-  | ({ t: 'boot'; run: string } & HostState)
+  | { t: 'boot/outbox'; id: string; outbox: Echo[] }
+  | ({ t: 'boot'; run: string; outboxId?: string } & HostState)
   | { t: 'answer'; ask: string; ok: true; r: unknown }
   | { t: 'answer'; ask: string; ok: false; code: AskCode; why?: Say }
   | { t: 'look'; look: Look }
@@ -304,6 +317,7 @@ export type FromHost =
   | { t: 'access'; access: Access }
   | { t: 'can'; can: HostCan }
   | { t: 'links'; links: LinkRef[] }
+  | { t: 'link/check'; link: LinkRef }
   | { t: 'open'; open: Open }
   | { t: 'push' }
   /** `draft` and `pref` changed in another window. */
@@ -388,13 +402,15 @@ const pic = shape<Pic>({
   h: optional(number),
   thumb: optional(text),
 });
-const draft = shape<Draft>({ text, pics: optional(listOf(pic)) });
+const shares = optional(listOf(shape<SharedContent>({ id: text, text, pics: listOf(text) })));
+const draft = shape<Draft>({ text, pics: optional(listOf(pic)), shares });
 const link = shape<LinkRef>({
   id: text,
   name: text,
   pub: text,
   key: text,
   room: text,
+  invited: text,
   relay: text,
   near: listOf(shape<Near>({ host: text, port: number })),
 });
@@ -412,6 +428,7 @@ const keptConv = shape<KeptConv>({
   seen: optional(number),
 });
 const echo = shape<Echo>({
+  shares,
   nonce: text,
   key: optional(text),
   create: optional(copyOf<Params<'create'>>({ agent: text })),
@@ -483,7 +500,8 @@ const TO_HOST: { readonly [T in ToHost['t']]: Checks<Rest<ToHost, 't', T>> } = {
   classic: {},
   'link/save': { link },
   'link/drop': { id: text },
-  'link/state': { id: text, up: flag, agents: listOf(text) },
+  'link/checked': { id: text, state: oneOf('active', 'stranger', 'later') },
+  'link/state': { id: text, up: flag, agents: listOf(text), covered: optional(listOf(text)) },
   'keep/list': { source: text, list: optional(list) },
   'keep/conv': { key: text, conv: optional(keptConv) },
   'keep/draft': { key: text, draft: optional(draft) },
@@ -496,6 +514,7 @@ const TO_HOST: { readonly [T in ToHost['t']]: Checks<Rest<ToHost, 't', T>> } = {
   'notices/clear': { keys: listOf(text) },
   opened: {},
   'share/done': { id: text },
+  'share/sent': { id: text },
   start: { source: text, on: flag },
   front: { source: text, on: flag },
   view: { source: text, key: optional(text), opened: optional(oneOf(true)) },
@@ -523,11 +542,12 @@ const ASK_HOST: { readonly [T in AskHost['t']]: Checks<Rest<AskHost, 't', T>> } 
   copy: { text, html: optional(text) },
   pick: { from: oneOf('camera', 'library', 'files'), max: number },
   folder: {},
-  scan: {},
+  scan: { raw: optional(text) },
   share: { text: optional(text), url: optional(text) },
   poster: { key: text, turns: listOf(copyOf<Turn>({ id: text })), usage: optional(oneOf(true)) },
   file: {
     id: text,
+    at: optional(number),
     name: text,
     mime: text,
     data: text,
@@ -536,7 +556,7 @@ const ASK_HOST: { readonly [T in AskHost['t']]: Checks<Rest<AskHost, 't', T>> } 
   },
   pro: { feature: text, key: optional(text) },
   free: { source: text, agent: text },
-  push: { on: flag },
+  push: { on: flag, body: optional(flag) },
   'push/reg': { link: text },
   favorite: { key: text, turn: text, reply: text, text, on: flag },
   favorites: { key: text },

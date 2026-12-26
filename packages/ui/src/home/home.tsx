@@ -9,6 +9,7 @@ import type { Spot } from '../parts/menu';
 import { useCounts, useItems, useSeats, useShared, useSources, useStore } from '../store/hooks';
 import type { Row } from '../store/merge';
 import { awayOf, heardOf, isLive, isOld, waitedAt, whyNone } from './away';
+import { Archive } from './archive';
 import { DevicesButton } from './devices-button';
 import { Empty } from './empty';
 import { Filters } from './filters';
@@ -22,7 +23,7 @@ import { projectsOf } from './projects';
 import { QuotaLine } from './quota-line';
 import { QuotaSheet } from './quota-sheet';
 import { accountsOf } from './quotas';
-import { RenameSheet, RowMenu } from './row-menu';
+import { RenameSheet, RowMenu, useConfirmation } from './row-menu';
 import { SearchBar, SearchEnd, SearchStart } from './search';
 import { Title, useGlad, useOnline } from './title';
 import { useLate } from './use-late';
@@ -30,12 +31,13 @@ import { useLate } from './use-late';
 const NOBODY: ReadonlySet<string> = new Set();
 
 /** Until the user chooses one. It is settled once the lists were read, so that it never changes under a reader. */
-function useFirstTab(): Tab {
+function useFirstTab(savedOnly: boolean): Tab {
   const only = onlyAssistants(useSeats());
   const ready = useShared((state) => state.ready);
   const settled = useRef<Tab>(undefined);
-  if (!settled.current && ready && only !== undefined) settled.current = only ? 'all' : 'mine';
-  return settled.current ?? (only ? 'all' : 'mine');
+  // A paused 3.x account has no ready seat and its cached conversations are never actionable.
+  if (!settled.current && ready && (savedOnly || only !== undefined)) settled.current = savedOnly || only ? 'all' : 'mine';
+  return settled.current ?? (savedOnly || only ? 'all' : 'mine');
 }
 
 export function Home({ host, current, open, create, devices }: {
@@ -56,7 +58,6 @@ export function Home({ host, current, open, create, devices }: {
   const older = useOlder();
   const { remember, forget, searches } = useSearches();
   const box = useRef<HTMLDivElement>(null);
-  const first = useFirstTab();
   const [picked, setPicked] = useState<Tab>();
   const [projectId, setProjectId] = useState<string>();
   const [agentId, setAgentId] = useState<AgentId>();
@@ -70,21 +71,29 @@ export function Home({ host, current, open, create, devices }: {
   /** A menu or a sheet is on top, and keys are its own. */
   const isHeld = layers.length > 0 && layers.at(-1)!.view === undefined;
 
-  const tab = picked ?? first;
   const words = useDeferredValue((typed ?? '').trim());
   const found = useFind(words);
+  const change = useConfirmation(found.again);
   const now = Date.now();
 
   // What is there, and what is only remembered.
   const isUp = sources.some(isLive);
-  const isDown = useLate(sources.length > 0 && !isUp);
+  // The phone already knows that a saved account is paused. Reserve the grace period for a lost connection.
+  const cold = host.kind === 'phone' && sources.length > 0 && sources.every((view) => !view.wasLive);
+  const saved = cold && sources.some(isOld);
+  const isDown = useLate(!saved && sources.length > 0 && !isUp) || saved;
   const away = awayOf(sources);
   const isMissing = useLate(isUp && away.length > 0);
   const lost = away.filter(isOld);
   // The next time one is missing is another question.
   if (onlyAway && !isMissing) setOnlyAway(false);
   const remembered: ReadonlySet<string> = new Set(lost.flatMap(waitedAt));
-  const isReading = sources.length > 0 && sources.every(({ host: computer, phase }) => phase === 'starting' || (phase === 'live' && !computer?.ready));
+  // A paused account may answer before the others. Show the saved rows while the first tab is undecided.
+  const savedOnly = rows.length > 0 && remembered.size === 0 && (sources.every(isOld) || (cold && !counts.mine));
+  const first = useFirstTab(savedOnly);
+  const tab = picked ?? first;
+  const checkingAccess = useShared((state) => state.access.loading);
+  const isReading = !sources.length ? !!checkingAccess : sources.every(({ host: computer, phase }) => phase === 'starting' || (phase === 'live' && !computer?.ready));
 
   // What the user looks at.
   const projects = projectsOf(rows);
@@ -107,7 +116,7 @@ export function Home({ host, current, open, create, devices }: {
   const mine = inScope.filter(({ item }) => item.mine).length;
   const working = inScope.filter(({ item }) => item.state === 'run').length;
   const waited = { here: inScope.filter(({ key }) => remembered.has(key)).length, all: remembered.size };
-  const loaded = words ? inScope.filter((row) => matches(row, words, say)) : [];
+  const loaded = words && !checkingAccess ? inScope.filter((row) => matches(row, words, say)) : [];
   const hits = found.rows.filter((hit) => fits(hit) && !loaded.some(({ key }) => key === hit.key));
   const groups = words
     ? byDay([...loaded, ...hits].toSorted((a, b) => b.item.at - a.item.at), times.dayName)
@@ -183,7 +192,7 @@ export function Home({ host, current, open, create, devices }: {
       <header className="top">
         <Cat looks={counts.working > 0} asleep={isDown} glad={glad} />
         <div className="heads">
-          <Title mine={counts.mine} away={isDown ? whyNone(sources, online) : undefined} />
+          <Title mine={counts.mine} away={isDown ? whyNone(sources, online) : isReading && !counts.mine ? t('start.reading') : undefined} />
           <QuotaLine accounts={accounts} open={() => setShowsQuotas(true)} />
         </div>
         {sources.some(({ host: computer, me }) => me?.write && computer?.can.create) && (
@@ -221,6 +230,7 @@ export function Home({ host, current, open, create, devices }: {
         {isEmpty && !startsSearch && (
           <Empty
             words={words} tab={tab} isUp={isUp} isReading={isReading} isWaiting={found.waiting > 0} isFiltered={isFiltered}
+            saved={inScope.length} showAll={() => pick('all')}
             mine={counts.mine} waited={waited} working={{ here: working, all: counts.working }} clear={clear} showWorking={() => pick('working')}
           />
         )}
@@ -231,9 +241,11 @@ export function Home({ host, current, open, create, devices }: {
         {tab === 'all' && !words && !startsSearch && older.has && (
           <button className="offline" disabled={older.isBusy} onClick={() => older.load('again')}>{t('parts.more')}</button>
         )}
+        {tab === 'all' && typed === undefined && <Archive open={enter} />}
       </List>
+      {change.sheet}
       {menu && (
-        <RowMenu row={fresh(menu.row)} at={menu.at} close={() => setMenu(undefined)} rename={() => setNaming(menu.row)} done={found.again} />
+        <RowMenu confirm={(action) => change.confirm(menu.row, action)} row={fresh(menu.row)} at={menu.at} close={() => setMenu(undefined)} rename={() => setNaming(menu.row)} done={found.again} />
       )}
       {naming && <RenameSheet row={fresh(naming)} close={() => setNaming(undefined)} done={found.again} />}
       {showsQuotas && <QuotaSheet accounts={accounts} close={() => setShowsQuotas(false)} />}

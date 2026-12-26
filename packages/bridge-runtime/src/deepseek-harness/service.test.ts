@@ -97,6 +97,26 @@ const req = (method: string, params?: Record<string, unknown>) => ({ type: 'req'
 const until = async (check: () => boolean) => { for (let i = 0; i < 200 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5)); expect(check()).toBe(true); };
 
 describe('DshService', () => {
+  it('keeps a DeepSeek draft on the Bridge instead of offering a partial index', async () => {
+    const seen: unknown[] = [];
+    const { instance, fake } = service(() => ({}), { linkUpgrade: {
+      available: () => true, upgrade: async (_phone, _authority, moves) => {
+        seen.push(moves);
+        return { ok: false, reason: 'not_ready' };
+      },
+    } });
+    try {
+      const join = () => instance.request(req('bridge.link.join', { v: 1, key: 'a'.repeat(43), name: 'Phone', kind: 'phone' }));
+      instance.store.adopt('desk-1', project);
+      await join();
+      expect(seen).toEqual([[{ key: 'desk-1', nativeId: 'desk-1' }]]);
+      await instance.request(req('sessions.create'));
+      expect(await join()).toEqual({ ok: false, reason: 'limited' });
+      expect(seen).toHaveLength(1);
+      expect(fake.calls).toEqual([]);
+    } finally { await instance.stop(); }
+  });
+
   it('lists desktop history and reads it without starting dsh', async () => {
     const { instance, fake } = service(() => ({}));
     const sessions = await instance.request(req('sessions.list')) as Array<Record<string, unknown>>;

@@ -1,3 +1,4 @@
+import { linkOperations } from './link-upgrade';
 import type { ConnectionAdapterRuntimeMetadata } from '../runtime-details';
 import { sessionActivityUpdate, validateSessionActivity } from './session-activity';
 import { artifactHistoryDisplay, artifactUpdateDisplay } from './artifact-display';
@@ -39,10 +40,12 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     read: (sessionKey, id, offset) => this.rpc('clawket.artifacts.read', { sessionKey, id, offset }),
   };
   get artifacts(): ArtifactOperations | undefined { return this.currentState === 'ready' && this.artifactsEnabled ? this.artifactOperations : undefined; }
+  private readonly upgrade = linkOperations((method, params) => this.rpc(method, params, 10_000));
+  get linkUpgrade() { return this.state === 'ready' && this.capabilities.linkUpgrade ? this.upgrade : undefined; }
   private readonly remoteUpdateOperations = bridgeUpdateOperations(method => this.rpc(method));
   get bridgeUpdate(): BridgeUpdateOperations | undefined { return this.currentState === 'ready' && this.capabilities.bridgeRemoteUpdate ? this.remoteUpdateOperations : undefined; }
   readonly connection: ConnectionDescriptor;
-  readonly capabilities = resolveCapabilities('claude-code', { bridgeRemoteUpdate: false, promptStatus: false, attachments: false });
+  readonly capabilities = resolveCapabilities('claude-code', { bridgeRemoteUpdate: false, linkUpgrade: false, promptStatus: false, attachments: false });
   readonly projects = { list: () => this.rpc<import('@clawket/agent-protocol').ProjectDescriptor[]>('projects.list') };
   readonly questions = {
     list: (key: string) => this.rpc<AgentQuestion[]>('questions.list', { sessionKey: key }),
@@ -123,10 +126,11 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     try {
       // Relay authenticates its socket; only direct connections need connect/token.
       // A Relay connect request starts OpenClaw's challenge lifecycle.
-      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; sessionActivity?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; backend: string; vision: boolean; model: string; projects?: boolean }>(this.record.transportKind === 'relay' ? 'health' : 'connect', { token: this.record.auth?.token });
+      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; linkUpgrade?: unknown; sessionActivity?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; backend: string; vision: boolean; model: string; projects?: boolean }>(this.record.transportKind === 'relay' ? 'health' : 'connect', { token: this.record.auth?.token });
       if (epoch !== this.epoch) return;
       if (health.backend !== 'claude-code') throw new AdapterError('unsupported', 'Endpoint is not a Claude Code Bridge');
       this.bridgeVersion = typeof health.bridgeVersion === 'string' ? health.bridgeVersion : undefined; this.capabilities.bridgeRemoteUpdate = health.remoteUpdate === 1;
+      this.capabilities.linkUpgrade = health.linkUpgrade === 1;
       this.activityEnabled = health.sessionActivity === 1;
       this.sessionCatalog.configure(health.sessionCatalogSync);
       this.artifactsEnabled = health.artifacts === true;
@@ -182,9 +186,10 @@ export class ClaudeCodeAdapter implements AgentAdapter {
   async probe(timeoutMs = 5_000): Promise<boolean> {
     const epoch = this.epoch;
     try {
-      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; sessionActivity?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; backend: string; vision: boolean; model: string; projects?: boolean }>('health', {}, timeoutMs);
+      const health = await this.rpc<{ bridgeVersion?: string; remoteUpdate?: unknown; linkUpgrade?: unknown; sessionActivity?: unknown; artifacts?: boolean; promptStatus?: boolean; sessionCatalogSync?: unknown; backend: string; vision: boolean; model: string; projects?: boolean }>('health', {}, timeoutMs);
       if (epoch !== this.epoch || health.backend !== 'claude-code') return false;
       this.bridgeVersion = typeof health.bridgeVersion === 'string' ? health.bridgeVersion : undefined; this.capabilities.bridgeRemoteUpdate = health.remoteUpdate === 1;
+      this.capabilities.linkUpgrade = health.linkUpgrade === 1;
       this.activityEnabled = health.sessionActivity === 1;
       this.sessionCatalog.configure(health.sessionCatalogSync);
       this.artifactsEnabled = health.artifacts === true;

@@ -1,10 +1,46 @@
 import { describe, expect, it } from 'vitest';
 import { isSendIdentity, mapGatewayHistoryMessage, mapGatewayHistoryMessages, sendIdentityOfRow } from './gateway-history';
+import { toTurns } from './turns';
 
 const KEY = 'agent:main:main';
 const user = (id: string, text: string, more: object = {}) => ({ role: 'user', content: text, timestamp: 1_800_000_000_000, __openclaw: { id, ...more } });
 
 describe('rows of an OpenClaw or Hermes history', () => {
+  const owner = {
+    senderIsOwner: true, senderId: 'gateway-owner',
+    senderIdentity: { type: 'profile', id: 'gateway-owner' },
+    transport: { clients: [{ id: 'gateway-client', mode: 'ui', displayName: 'Clawket' }] },
+  };
+
+  it('keeps direct client messages free of a colleague label without claiming a local send', () => {
+    for (const id of ['gateway-client', 'openclaw-ios', 'openclaw-android']) {
+      const prompt = user('a', 'Hi', { ...owner, transport: { clients: [{ id, mode: 'ui' }] } });
+      const rows = mapGatewayHistoryMessages(KEY, [{ ...prompt, sentLocally: true }]);
+      expect(rows[0]?.attribution).toBeUndefined();
+      expect(rows[0]?.sentLocally).toBeUndefined();
+      expect(toTurns(rows, { agent: 'openclaw' }).turns[0]?.me).toEqual({ text: 'Hi', at: prompt.timestamp });
+    }
+  });
+
+  it('preserves named senders, other profiles and channel authors even when the gateway calls them owners', () => {
+    const author = (more: object, key = KEY) => mapGatewayHistoryMessage(key, user('a', 'Hi', { ...owner, ...more }), 0)?.attribution;
+    expect(author({ senderName: 'Alex' })?.sender?.name).toBe('Alex');
+    expect(author({ senderUsername: 'alex' })?.sender?.username).toBe('alex');
+    expect(author({ senderId: 'guest', senderIdentity: { type: 'profile', id: 'guest' } })?.sender?.id).toBe('guest');
+    expect(author({ senderIdentity: { type: 'observation', id: 'gateway-owner', pluginId: 'slack' } })?.channel).toBe('slack');
+    expect(author({ transport: { ...owner.transport, channel: 'telegram' } })?.channel).toBe('telegram');
+    const group = 'agent:main:discord:group:team';
+    expect(author({}, group)?.channel).toBe('discord');
+    const channelRows = mapGatewayHistoryMessages(group, [user('a', 'Hi', owner)]);
+    expect(toTurns(channelRows, { agent: 'openclaw' }).turns[0]?.me?.from).toEqual({ say: 'name.colleague' });
+    expect(author({ transport: {} })?.sender?.id).toBe('gateway-owner');
+    const attribution = { channel: 'slack', sender: { id: 'U1', name: 'Kai' } };
+    for (const agent of ['hermes', 'openclaw'] as const) {
+      const rows = mapGatewayHistoryMessages(KEY, [{ ...user('b', 'Hi', owner), attribution }]);
+      expect(toTurns(rows, { agent }).turns[0]?.me?.from).toBe('Kai');
+    }
+  });
+
   it('gives a message back the identity our clients sent it with', () => {
     const identities = ['1800000000000_ab12cd', 'nonce-of-4.0-is-no-identity', 'V1StGXR8_Z5jdHi6B-myT'];
     expect(identities.map(isSendIdentity)).toEqual([true, false, true]);

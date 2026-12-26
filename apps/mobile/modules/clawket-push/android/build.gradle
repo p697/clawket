@@ -1,0 +1,94 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.clawket.modules'
+version = '1.0.0'
+def active = System.getenv('CLAWKET_ANDROID_PUSH') == '1'
+def fields = ['APP_ID', 'API_KEY', 'PROJECT_ID', 'SENDER_ID']
+
+android {
+  namespace 'com.clawket.push'
+  buildFeatures { buildConfig true }
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    if (active) fields.each { suffix ->
+      def value = System.getenv('CLAWKET_FIREBASE_' + suffix)
+      if (!value?.trim()) throw new GradleException('Missing Clawket Firebase value: ' + suffix)
+      buildConfigField 'String', 'FIREBASE_' + suffix, groovy.json.JsonOutput.toJson(value)
+    }
+  }
+  sourceSets {
+    main {
+      java.srcDirs += active ? ['src/push/java'] : ['src/community/java']
+      if (active) manifest.srcFile 'src/push/AndroidManifest.xml'
+    }
+  }
+  if (active) sourceSets.test.java.srcDir('src/pushTest/java')
+  testOptions.unitTests.all {
+    maxParallelForks = 1
+    systemProperty 'clawket.noticeVectors', project.file('../../../../../packages/link/test/vectors/seal.json').absolutePath
+  }
+}
+
+dependencies {
+  if (active) {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
+    // Expo SDK 57 normally autolinks the package's local Maven publication. A source
+    // build exposes the same module as a Gradle project instead.
+    def source = rootProject.findProject(':expo-notifications')
+    if (source != null) {
+      implementation source
+    } else {
+      def pkg = providers.exec {
+        workingDir rootDir
+        commandLine 'node', '--print', "require.resolve('expo-notifications/package.json')"
+      }.standardOutput.asText.get().trim()
+      def config = new File(new File(pkg).parentFile, 'expo-module.config.json')
+      def published = new groovy.json.JsonSlurper().parse(config).android.publication
+      implementation "${published.groupId}:${published.artifactId}:${published.version}"
+    }
+    implementation 'androidx.core:core:1.17.0'
+    implementation 'com.google.firebase:firebase-messaging:25.0.1'
+    implementation 'androidx.work:work-runtime:2.10.5'
+    implementation 'com.google.crypto.tink:tink-android:1.18.0'
+  }
+}
+
+if (active) {
+  def locales = file('../../../../../packages/inbox/src/locales')
+  def ui = file('../../../../../packages/ui/src/locales')
+  def generated = layout.buildDirectory.dir('generated/pushResources')
+  def words = tasks.register('clawketNoticeWords') {
+    inputs.dir(locales)
+    inputs.dir(ui)
+    outputs.dir(generated)
+    doLast {
+      def files = fileTree(locales).matching { include '*.json' }
+      if (files.empty) throw new GradleException('Missing notification languages')
+      files.each { def source ->
+        def code = source.name.replace('.json', '')
+        def parser = new groovy.json.JsonSlurper()
+        def inboxWords = parser.parse(source)
+        def uiWords = parser.parse(new File(ui, source.name))
+        def folder = code == 'en' ? 'values' : 'values-b+' + code.replace('-', '+')
+        def output = new File(generated.get().asFile, folder + '/clawket-notice.xml')
+        output.parentFile.mkdirs()
+        def values = [other: inboxWords['notify.other'], not_sent: inboxWords['notify.notSent'],
+          unsure: uiWords['conv.unsureWhy'], handled: inboxWords['notify.alreadyHandled'],
+          need: uiWords['notice.need'], done: uiWords['notice.done']]
+        output.text = '<resources>' + values.collect { name, text ->
+          if (!text) throw new GradleException('Missing notification phrase for ' + code)
+          def escaped = text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+            .replace("'", "\\'").replace('"', '\\"')
+          '<string name="clawket_' + name + '" formatted="false">' + escaped + '</string>'
+        }.join('') + '</resources>'
+      }
+    }
+  }
+  android.sourceSets.main.res.srcDir(generated)
+  tasks.named('preBuild').configure { dependsOn(words) }
+}

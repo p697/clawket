@@ -46,6 +46,7 @@ describe('the list', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ session: JOB, title: 'Weather', running: true, may: [] });
     expect(await claw.last(JOB)).toEqual({ is: 'failed', line: { say: 'stop.jobFailed' } });
+    expect(claw.endpoint).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/?$/);
     expect(gateway.of('cron.list')).toEqual([{ includeDisabled: true, lastRunStatus: 'error', limit: 200 }]);
   });
 
@@ -101,7 +102,7 @@ describe('the list', () => {
     const before = of('seat').length;
     gateway.agents = { defaultId: 'main', mainKey: 'main', agents: [{ id: 'main', name: 'Molly' }, { id: 'garden', name: 'Rosa' }] };
     expect((await claw.list()).map(({ session }) => session)).toEqual([MAIN, 'agent:garden:main']);
-    expect(claw.seat.members).toEqual([{ id: 'main', name: 'Molly' }, { id: 'garden', name: 'Rosa' }]);
+    expect(claw.seat.members).toEqual([{ id: 'main', name: 'Molly', main: true }, { id: 'garden', name: 'Rosa' }]);
     expect(of('seat').length).toBe(before + 1);
   });
 });
@@ -266,6 +267,16 @@ describe('what the user does', () => {
       throw new No('INVALID_REQUEST', { message: 'label already in use: The sea' });
     };
     await expect(claw.rename(KEY, 'The sea')).rejects.toMatchObject({ why: { say: 'error.nameTaken' } });
+  });
+
+  it('refuses resets without sending an unsupported request to an older Gateway', async () => {
+    const { claw, gateway } = await startClaw(fake => {
+      fake.row(KEY);
+      fake.methods = fake.methods.filter(method => method !== 'sessions.reset');
+    });
+    expect(claw.seat.may).not.toContain('reset');
+    await expect(claw.reset(KEY)).rejects.toMatchObject({ why: { say: 'error.unsupported' } });
+    expect(gateway.of('sessions.reset')).toEqual([]);
   });
 
   it('searches where the Gateway can, and says when it did not see everything', async () => {

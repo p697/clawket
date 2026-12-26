@@ -295,3 +295,11 @@ button.offline { color: var(--inkSecondary); }
 }
 .line svg { flex: none; color: var(--inkSecondary); }
 .offline:active, .line:active { opacity: .55; }
+.archive { flex: none; overflow-wrap: anywhere; }
+.archive h3 { font-size: var(--sub); color: var(--inkSecondary); margin-block: 10px; }
+.archive > div { display: flex; align-items: center; gap: 8px; }
+.archive .choiceRow { flex: 1; width: auto; min-width: 0; }
+.archive .pill { max-width: 44%; flex: none; text-align: center; }
+.confirmChange { overflow-wrap: anywhere; }
+.confirmChange > * { flex: none; }
+.confirmChange [role=alert] { color: var(--stuck); }

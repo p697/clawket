@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.bridge-base.json",
   "compilerOptions": {
+    "resolveJsonModule": true,
     "outDir": "dist",
     "rootDir": "src"
   },

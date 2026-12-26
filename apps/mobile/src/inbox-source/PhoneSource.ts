@@ -158,7 +158,12 @@ export class PhoneSource implements Source {
       emit: (event) => this.emit(event),
     });
     this.handlers = {
-      list: async ({ of, cursor }) => {
+      list: async ({ of, cursor, agent }) => {
+        if (of === 'archived' && may().includes('archive')) {
+          if (!up()) throw new Refused({ say: 'error.offline' });
+          const page = agent && agent !== this.agent ? { items: [] } : rows.archived(cursor);
+          return { ...page, asOf: this.publisher.asOf() };
+        }
         if (of !== 'older') throw new Refused({ say: 'error.unsupported' });
         return this.publisher.older(cursor);
       },

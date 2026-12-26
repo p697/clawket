@@ -1,4 +1,5 @@
 import type { ArtifactOperations, SessionFilesOperations } from './session-files';
+import type { LinkUpgradeOperations } from './link-upgrade';
 import type { BridgeUpdateOperations } from './bridge-update';
 import type { Capabilities } from './capabilities';
 import type {
@@ -165,6 +166,8 @@ export interface AgentAdapter {
   artifacts?: ArtifactOperations;
   /** Present only while the connected Bridge negotiated `bridgeRemoteUpdate`. */
   bridgeUpdate?: BridgeUpdateOperations;
+  /** Present only on a ready Bridge after it advertised link upgrade. */
+  linkUpgrade?: LinkUpgradeOperations;
   on(event: 'update', listener: (update: SessionUpdate) => void): () => void;
   on(event: 'state', listener: (state: ConnectionState, reason?: string) => void): () => void;
   on(event: 'sessions', listener: (sessions: SessionDescriptor[]) => void): () => void;

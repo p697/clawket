@@ -1066,6 +1066,30 @@ describe('ThreadScreen connection container', () => {
     expect(mockRuntime.probeActive).not.toHaveBeenCalled();
   });
 
+  it('guides only this device through approval and retries the saved account without pairing again', async () => {
+    const props = createNavigationProps();
+    const direct = { id: 'connection-1', backendKind: 'openclaw', transportKind: 'local', label: 'Computer' };
+    mockConnections = { ...mockConnections, activeConnectionId: direct.id, connections: [direct], activePairingRequired: true,
+      error: { operation: 'connect', connectionId: direct.id, message: 'socket closed' } };
+    const view = render(<ThreadScreen {...props} />);
+    expect(mockThreadViewProps?.state).toEqual({ kind: 'offline' });
+    expect(mockThreadViewProps?.connectionFailure?.message)
+      .toBe('Approve this device in OpenClaw on your computer, then connect again.');
+    await act(async () => { mockThreadViewProps?.onRetry?.(); });
+    expect(mockRuntime.reconnectConnection).toHaveBeenCalledWith(direct.id);
+    expect(props.navigation.navigate).not.toHaveBeenCalledWith('Onboarding', expect.anything());
+    mockConnections = { ...mockConnections, connections: [{ ...direct, backendKind: 'hermes' }] };
+    view.rerender(<ThreadScreen {...props} />);
+    expect(mockThreadViewProps?.connectionFailure?.message).toBe('Pairing required');
+    mockConnections = { ...mockConnections, activePairingRequired: false, error: null };
+    view.rerender(<ThreadScreen {...props} />);
+    expect(mockThreadViewProps?.connectionFailure?.message).toBeUndefined();
+    mockConnections = { ...mockConnections, activePairingRequired: true, activeConnectionId: 'connection-2' };
+    view.rerender(<ThreadScreen {...props} locked />);
+    expect(mockThreadViewProps?.state).toEqual({ kind: 'locked' });
+    expect(mockThreadViewProps?.connectionFailure?.message).toBeUndefined();
+  });
+
   it.each(['openclaw', 'hermes'] as const)('opens %s pairing instead of retrying expired credentials', (backend) => {
     mockConnections.connections = [{ id: 'connection-1', backendKind: backend, label: 'Computer' }];
     const props = createNavigationProps();
@@ -2014,6 +2038,30 @@ describe('ThreadScreen connection container', () => {
     expect(mockThreadOverlayProps?.onOpenSkills).toBeUndefined();
     expect(mockThreadOverlayProps?.onCreateScheduledTask).toBeUndefined();
     expect(mockThreadOverlayProps?.onOpenTools).toBeUndefined();
+  });
+
+  it('reads an inactive paused conversation without resuming the connection or crossing scopes', async () => {
+    const props = createNavigationProps();
+    const { connectionId, agentId, sessionKey } = props.route.params;
+    const session = { key: sessionKey, connectionId, agentId };
+    mockConnections = {
+      ...mockConnections, pausedConnectionIds: [connectionId], activeConnectionId: 'connection-2',
+      roster: [{ connection: { id: connectionId }, agents: [{ agent: { agentId }, sessions: [session] }] }],
+    };
+    mockRuntime.getSnapshot.mockReturnValue(mockConnections as any);
+    const view = render(<ThreadScreen {...props} />);
+    await act(async () => Promise.resolve());
+    expect(mockRuntime.activate).not.toHaveBeenCalled();
+    expect(mockRuntime.reconnectConnection).not.toHaveBeenCalled();
+    expect(mockThreadViewProps?.savedConversation).toEqual({ connectionId, agentId, sessionKey });
+    expect(mockThreadViewProps?.state).toEqual({ kind: 'offline' });
+    expect(mockThreadViewProps?.canSend).toBe(false);
+    view.rerender(<ThreadScreen {...props} canAccessAgent={() => false} />);
+    expect(mockThreadViewProps?.savedConversation).toBeUndefined();
+    expect(mockThreadViewProps?.messages).toEqual([]);
+    view.rerender(<ThreadScreen {...props} locked />);
+    expect(mockThreadViewProps?.savedConversation).toBeUndefined();
+    expect(mockRuntime.activate).not.toHaveBeenCalled();
   });
 
   it('activates an inactive route and keeps the view in loading with no optimistic capabilities', async () => {

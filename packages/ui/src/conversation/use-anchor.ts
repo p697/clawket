@@ -1,5 +1,6 @@
 import type { Turn, UiHost } from '@clawket/inbox';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { clearMatch, pointToMatch } from './point';
 import { useTurnWindow } from './use-turn-window';
 
 interface Reading {
@@ -16,6 +17,7 @@ const topOf = (el: Element) => el.getBoundingClientRect().top;
 /** One writer of the scroll position. We hold a line rather than a percentage of a changing history. */
 export function useAnchor(host: UiHost, turns: Turn[], onRead: () => void) {
   const window = useTurnWindow(turns);
+  useLayoutEffect(() => clearMatch, []);
   const box = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const hand = useRef(false);
@@ -58,13 +60,14 @@ export function useAnchor(host: UiHost, turns: Turn[], onRead: () => void) {
   const fit = () => {
     const list = box.current;
     if (!list || hand.current) return;
-    const id = window.target.current;
+    const goal = window.target.current;
     const was = held.current;
-    if (id !== undefined) {
-      const turn = [...list.querySelectorAll<HTMLElement>('.turn')].find((el) => el.dataset.turn === id);
+    if (goal) {
+      const turn = [...list.querySelectorAll<HTMLElement>('.turn')].find((el) => el.dataset.turn === goal.id);
       window.target.current = undefined;
       if (turn) {
-        list.scrollTop += topOf(turn) - topOf(list) - 32;
+        const line = pointToMatch(turn, goal.hit);
+        list.scrollTop += (line ?? topOf(turn)) - topOf(list) - 32;
         turn.focus({ preventScroll: true });
       }
     } else if (follow.current) {

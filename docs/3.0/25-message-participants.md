@@ -30,6 +30,8 @@ Display fallback: name → username → platform ID → localized channel member
 
 OpenClaw native `__openclaw.senderId`, `senderName`, `senderUsername`, `senderIdentity` and `transport` map to the contract. Legacy `senderLabel` is a display fallback. Explicit web/client transport overrides a channel-session fallback. Recognized channel/group/direct/issue session keys can supply the platform when sender data is absent; main, cron and subagents do not become participants by inference.
 
+OpenClaw can stamp a direct UI prompt with its built-in `gateway-owner` profile. With no channel, named sender or explicit attribution, that profile adds no participant label. It never grants `sentLocally`. A channel participant can also have `senderIsOwner`, so retain their identity. Phone, desktop and web share this rule in `@clawket/inbox`.
+
 Adapters may supply the same optional `attribution` for Hermes, Telegram, Discord, Linear or custom channels. No new RPC, Relay storage, cloud directory, backend source mutation or channel login is required. Existing direct Hermes/OpenClaw histories keep their previous behavior. A foreign run refreshes its user input through the existing coalesced history loader; recovery events use the same metadata projection.
 
 The owner's Slack history was verified to contain IDs/names for the screenshot's messages, but no avatar. Native profile avatar fields are consumed only when they are usable public URLs; a relative Gateway profile URL is not a Slack photo and is not fetched against the Relay origin. Automatic platform directory/photo lookup is not provided by the existing history contract. Upstream producers must supply a safe avatar URL for a real photo; missing photos are an expected first-class state.

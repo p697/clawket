@@ -28,6 +28,14 @@ async function save(next: readonly Entry[]): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   entries = next; listeners.forEach((listener) => listener());
 }
+function removeWhere(matches: (id: string) => boolean) {
+  return serialize(async () => {
+    await load();
+    const kept = entries.filter(entry => !matches(entry.connectionId));
+    if (kept.length !== entries.length) await save(kept);
+  });
+}
+
 export const ManualSessions = {
   create: (adapter: AgentAdapter, agentId: string, operationId = 'manual', options?: { fromSession?: string; projectId?: string; title?: string }): Promise<SessionDescriptor> => {
     if (!adapter.capabilities.sessionCreate || !adapter.createSession) return Promise.reject(new Error('Session creation unavailable'));
@@ -64,7 +72,8 @@ export const ManualSessions = {
     if (entries.length >= 1000) throw new Error('manual_sessions_full');
     await save([...entries, { ...entry }]);
   }),
-  removeConnection: (connectionId: string) => serialize(async () => { await load(); await save(entries.filter((entry) => entry.connectionId !== connectionId)); }),
+  removeConnection: (connectionId: string) => removeWhere(id => id === connectionId),
+  removeWhere,
 };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 /** Only explicitly created sessions qualify. Never infer a free session from an untrusted key. */

@@ -1,5 +1,6 @@
 import type { Echo, Img, Queued, Text, Unsure } from '@clawket/inbox';
 import { type ReactNode, useState } from 'react';
+import { Chosen } from '../composer/pictures';
 import { say, t } from '../i18n/t';
 import { Icon } from '../parts/icons';
 import type { Shown } from '../store/conversations';
@@ -8,7 +9,7 @@ import { shownBy } from '../store/echoes';
 import { useShared, useStore } from '../store/hooks';
 import type { Row } from '../store/merge';
 import { useCopy } from './context';
-import { Files } from './turn';
+import { Files } from '../files/files';
 
 type Entry = Queued | Unsure | Echo;
 
@@ -44,7 +45,7 @@ function Message({ row, entry, ready, gone }: { row: Row; entry: Entry; ready: b
   );
   return (
     <div className="me pending" data-state={state}>
-      <Files files={files} />
+      {'pics' in entry && entry.pics.length ? <Chosen pics={entry.pics} /> : <Files files={files} />}
       {text && <div className="bubble" dir="auto">{text}</div>}
       <p className={unsure || state === 'failed' ? 'note failed' : 'note'}>{label(entry, say(row.agentName))}</p>
       {'by' in entry && entry.by && <p className="note">{t('conv.from', { device: entry.by })}</p>}

@@ -117,6 +117,10 @@ export class Wire {
 
   constructor(private readonly parts: WireParts) {}
 
+  get endpoint(): string | undefined {
+    return this.isOpen ? this.socket?.url : undefined;
+  }
+
   get isOpen(): boolean {
     return this.hello !== undefined;
   }
