@@ -48,6 +48,11 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
   const access = useMemo(() => withLinks(legacy, entitlement.freeConnectionId, units ?? [], prints),
     [legacy, entitlement.freeConnectionId, units, prints]);
 
+  const covers = useRef(new Map<string, string[]>());
+  const clearCovers = useCallback(() => {
+    covers.current.clear();
+    getConnectionRuntime().setCoveredConnections(new Set());
+  }, []);
   const [sources, setSources] = useState<HostState['sources']>([]);
   const current = useRef<{ phone: PhoneSources; page: SourceSession } | null>(null);
   const dispatch = useRef({ send, translate });
@@ -75,6 +80,7 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
     list();
     return () => {
       current.current = null;
+      clearCovers();
       off();
       page.reset();
       phone.dispose();
@@ -89,7 +95,19 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
   useLayoutEffect(() => {
     if (nativeId) return current.current?.phone.broker.pin(nativeId);
   }, [nativeId]);
-  const receive = useCallback((m: Up) => current.current?.page.receive(m) ?? false, []);
-  const reset = useCallback(() => current.current?.page.reset(), []);
+  const receive = useCallback((m: Up) => {
+    if (m.t !== 'link/state') return current.current?.page.receive(m) ?? false;
+    const ids = connections.connections
+      .filter(({ id, backendKind }) => m.up && m.covered?.includes(sourceIdOf(id)) && m.agents.includes(backendKind))
+      .map(({ id }) => id);
+    if (ids.length) covers.current.set(m.id, ids);
+    else covers.current.delete(m.id);
+    getConnectionRuntime().setCoveredConnections(new Set([...covers.current.values()].flat()));
+    return true;
+  }, [connections.connections]);
+  const reset = useCallback(() => {
+    clearCovers();
+    current.current?.page.reset();
+  }, [clearCovers]);
   return { sources, access, receive, reset };
 }

@@ -105,7 +105,7 @@ export class Store {
       changed: (openKey) => change({ openKey }, true),
     });
     this.covers = new Covers({
-      host, prefs: this.prefs,
+      host, prefs: this.prefs, access: () => this.now().access,
       held: () => this.held,
       isBusy: ({ source: { id } }) => this.outbox.isBusy(id)
         || [this.viewing.key, ...this.unsettled().keys()].some((key) => key !== undefined && sourceOf(key) === id),

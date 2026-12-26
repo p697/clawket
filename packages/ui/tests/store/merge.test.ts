@@ -75,6 +75,20 @@ describe('a linked computer and its 3.x connection', () => {
     phone: computer('paired', [item('codex:agent:main', old), item('codex:only', {})], { kind: 'connection', host: { fp: FP } }),
   });
 
+  it('keeps the usable original until the linked copy grants the same access', async () => {
+    const { link, phone } = pair();
+    const access: Access = { full: false, canAdd: false, rules: [{ source: 'paired', level: 'open' }] };
+    const { host, store } = await page([link, phone], shell({ access }));
+    await pass(6_000);
+    expect(keys(store.now().rows)).toContain('paired/codex:agent:main');
+    expect(keys(store.now().rows)).not.toContain('desk/codex:native');
+    expect(host.of('link/state').at(-1)?.covered).toEqual([]);
+    host.tell({ t: 'access', access: FULL });
+    await pass(1);
+    expect(host.of('link/state').at(-1)?.covered).toEqual(['paired']);
+    expect(keys(store.now().rows)).toEqual(['desk/codex:native']);
+  });
+
   it('are one list after 5 s, and the connection is back 20 s after the link has gone', async () => {
     const { link, phone } = pair();
     const { host, store } = await page([link, phone]);
@@ -84,9 +98,10 @@ describe('a linked computer and its 3.x connection', () => {
     expect(store.now().sources.length).toBe(2);
     await pass(100);
     expect([keys(store.now().rows), store.now().sources.length, store.now().seats.length]).toEqual([['desk/codex:native'], 1, 2]);
-    expect(host.of('link/state').at(-1)).toEqual({ t: 'link/state', id: 'desk', up: true, agents: ['codex', 'claude-code'] });
+    expect(host.of('link/state').at(-1)).toEqual({ t: 'link/state', id: 'desk', up: true, agents: ['codex', 'claude-code'], covered: ['paired'] });
 
     link.fall();
+    expect(host.of('link/state').at(-1)).toMatchObject({ up: false, covered: [] });
     await pass(5_000);
     expect(keys(store.now().rows)).toEqual(['desk/codex:native']);
     link.rise();
