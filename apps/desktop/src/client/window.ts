@@ -56,7 +56,7 @@ export async function createClientWindow(options: {
   const state = () => {
     const settings = bootState(vault);
     if (options.demo) {
-      Object.assign(settings, { language: 'zh-Hans', rtl: false, device: 'Demo' });
+      Object.assign(settings, { language: 'zh-Hans', rtl: false, device: 'Demo', prefs: { ...settings.prefs, demo: 'isolated' } });
       Object.assign(settings.can, { files: false, folder: false, save: false, badge: false });
     }
     return settings;
