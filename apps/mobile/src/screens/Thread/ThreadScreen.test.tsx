@@ -2016,6 +2016,30 @@ describe('ThreadScreen connection container', () => {
     expect(mockThreadOverlayProps?.onOpenTools).toBeUndefined();
   });
 
+  it('reads an inactive paused conversation without resuming the connection or crossing scopes', async () => {
+    const props = createNavigationProps();
+    const { connectionId, agentId, sessionKey } = props.route.params;
+    const session = { key: sessionKey, connectionId, agentId };
+    mockConnections = {
+      ...mockConnections, pausedConnectionIds: [connectionId], activeConnectionId: 'connection-2',
+      roster: [{ connection: { id: connectionId }, agents: [{ agent: { agentId }, sessions: [session] }] }],
+    };
+    mockRuntime.getSnapshot.mockReturnValue(mockConnections as any);
+    const view = render(<ThreadScreen {...props} />);
+    await act(async () => Promise.resolve());
+    expect(mockRuntime.activate).not.toHaveBeenCalled();
+    expect(mockRuntime.reconnectConnection).not.toHaveBeenCalled();
+    expect(mockThreadViewProps?.savedConversation).toEqual({ connectionId, agentId, sessionKey });
+    expect(mockThreadViewProps?.state).toEqual({ kind: 'offline' });
+    expect(mockThreadViewProps?.canSend).toBe(false);
+    view.rerender(<ThreadScreen {...props} canAccessAgent={() => false} />);
+    expect(mockThreadViewProps?.savedConversation).toBeUndefined();
+    expect(mockThreadViewProps?.messages).toEqual([]);
+    view.rerender(<ThreadScreen {...props} locked />);
+    expect(mockThreadViewProps?.savedConversation).toBeUndefined();
+    expect(mockRuntime.activate).not.toHaveBeenCalled();
+  });
+
   it('activates an inactive route and keeps the view in loading with no optimistic capabilities', async () => {
     mockController.listData = [];
     mockConnections = {

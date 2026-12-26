@@ -286,7 +286,8 @@ function ThreadScreenContent({
   }), [paused, t]);
 
   useEffect(() => {
-    if (!focused || !connections.initialized || routeIsActive || locked) return;
+    // Opening another paused computer to read saved items is not consent to resume it.
+    if (!focused || !connections.initialized || routeIsActive || locked || paused) return;
     let cancelled = false;
     setActivationFailure(null);
     void getConnectionRuntime().activate(connectionId).catch((error: unknown) => {
@@ -296,7 +297,7 @@ function ThreadScreenContent({
     return () => {
       cancelled = true;
     };
-  }, [connectionId, connections.initialized, focused, locked, routeIsActive]);
+  }, [connectionId, connections.initialized, focused, locked, paused, routeIsActive]);
 
   useEffect(() => {
     if (app.currentAgentId !== agentId) app.setCurrentAgentId(agentId);
@@ -383,7 +384,8 @@ function ThreadScreenContent({
       && chat.canContinue === rosterSession.canContinue;
   };
   const attachmentDraftScope = capabilities.attachments && rosterSession && canEdit(connections) ? queueScope : undefined;
-  const savedConversation = paused && !locked && !sessionPreview && rosterSession && !rosterSession.archived
+  const savedConversation = paused && !locked && !sessionPreview && canAccessAgent?.(connectionId, agentId) !== false
+    && rosterSession && !rosterSession.archived
     && rosterSession.connectionId === connectionId && rosterSession.agentId === agentId
     ? { connectionId, agentId, sessionKey } : undefined;
   const controller = useChatController({
