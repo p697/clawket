@@ -215,6 +215,24 @@ describe('a yes-or-no question from a tool', () => {
   });
 });
 
+it('upgrades only settled Codex rows with a materialized thread and never makes an RPC for the mapping', async () => {
+  const upgrade = vi.fn(async () => ({ ok: false as const, reason: 'not_ready' as const }));
+  await open({ linkUpgrade: { available: () => true, upgrade } });
+  const phone = { v: 1, key: 'a'.repeat(43), name: 'Phone', kind: 'phone' };
+  const join = () => request('bridge.link.join', phone);
+  const run = await running();
+  expect(await join()).toEqual({ ok: false, reason: 'limited' });
+  run.end();
+  await vi.waitFor(() => expect(service.activeRun(run.key)).toBeUndefined());
+  mock.request.mockClear();
+  await join();
+  expect(upgrade).toHaveBeenCalledWith(phone, undefined, [{ key: run.key, nativeId: run.threadId }]);
+  expect(mock.request).not.toHaveBeenCalled();
+  await request('sessions.create');
+  expect(await join()).toEqual({ ok: false, reason: 'limited' });
+  expect(upgrade).toHaveBeenCalledTimes(1);
+});
+
 describe('what the engine reads', () => {
   it('names the Codex conversation behind a key without importing it', async () => {
     const native = thread(5); threads = [native];

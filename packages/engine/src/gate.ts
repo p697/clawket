@@ -19,6 +19,8 @@ export interface Attached extends Pick<Source, 'view' | 'front'> {
 export interface Hub {
   /** The engine is about to end. Nothing new begins. */
   readonly isClosing: boolean;
+  endpoint?(agent: string): string | undefined;
+  match?(agent: string, project: string | undefined, moves: { key: string; nativeId: string }[]): string[] | undefined;
   alerts?(by: Receiver): { items: Item[]; fresh(key: string): boolean } | undefined;
   detail?(key: string): import('./letter').Detail | undefined;
   /** `on` gets `hello` first, and may get it before this returns. Nobody is in front before `front` says so. */
@@ -48,6 +50,7 @@ export type Part = { at: number; n: number } | 'small';
 /** What the link area itself knows and does. */
 export interface LinkSide {
   /** Its part of `Host`, as `who` may see it. */
+  history?(who: Receiver): { replaces: { agent: string; fp: string }[]; was: Map<string, string[]>; tracked: boolean };
   canPush?(who: Receiver): boolean;
   host(who: Receiver): Pick<Host, 'devices' | 'away' | 'lan' | 'reach' | 'replaces'>;
   /** Fingerprints of the 3.x pairings `who` joined through. */
@@ -91,9 +94,11 @@ const UNREAD: Answer = { ok: false, code: 'refused', error: { say: 'file.failed'
  */
 export class Gate {
   private attached: Attached | undefined;
+  private was?: Map<string, string[]>;
   private host: Host | undefined;
   /** The last `Host` that went out. An unchanged one does not go out again. */
   private said = '';
+  private scope = '';
   /** What this receiver knows about. Nothing says `gone` of a conversation it has never seen. */
   private readonly shown = new Set<string>();
   private viewed: string | undefined;
@@ -264,6 +269,11 @@ export class Gate {
     const who = this.use.who();
     // The way is the client's own to say, and before `hello` nothing else means anything.
     if (!who || event.t === 'up' || event.t === 'down' || (!this.host && event.t !== 'hello')) return;
+    // A gateway may have reconnected to another destination since this viewer was attached.
+    if (event.t === 'hello') this.scope = JSON.stringify(who.scope);
+    if (event.t === 'host' && this.attached && JSON.stringify(who.scope) !== this.scope) return this.open();
+    if (this.was && (event.t === 'items' || event.t === 'gone' ||
+      (event.t === 'item' && (!this.was.size || this.was.has(event.item.key))))) this.hostChanged();
     const seen = this.event(who, event);
     if (seen && this.isNews(seen)) this.use.send(seen);
     if (event.t === 'items') this.dropLost(who);
@@ -352,6 +362,8 @@ export class Gate {
   }
 
   private item(who: Receiver, item: Item): Item {
+    const was = this.was?.get(item.key);
+    if (was) item = { ...item, was };
     if (who.scope !== 'all') this.shown.add(item.key);
     else if (who.write) return item;
     const { parent, ...rest } = item;
@@ -374,14 +386,14 @@ export class Gate {
   private hostFor(who: Receiver, host: Host): Host {
     const { counts, replaces, agents, away: _away, lan: _lan, reach: _reach, ...rest } = host;
     const from = this.use.link.cameFrom(who);
+    const history = from.length ? this.use.link.history?.(who) : undefined;
+    this.was = history?.tracked ? history.was : undefined;
     const available = agents.filter(({ id }) => covers(who.scope, { agent: id, any: true })).map((seat) => seatFor(who, seat));
     const can = { ...host.can };
     if (!available.some(seat => seat.modes)) delete can.permissions;
     if (!available.some(seat => seat.may.includes('reset'))) delete can.reset;
-    if (!who.write) {
-      delete can.archive;
-      delete can.remove;
-    }
+    // Readers may list archived conversations. Only writable rows have an archive action.
+    if (!who.write) delete can.remove;
     return {
       ...rest,
       agents: available,
@@ -389,6 +401,7 @@ export class Gate {
       // A pairing for one project replaces only what the device had through it, not another one of the whole Agent.
       ...(replaces && { replaces: replaces.filter(({ agent, fp }) => covers(who.scope, { agent }) || (covers(who.scope, { agent, any: true }) && from.includes(fp))) }),
       ...this.use.link.host(who),
+      ...(history && { replaces: history.replaces }),
       can: this.use.link.canPush?.(who) ? { ...can, push: true } : can,
     };
   }

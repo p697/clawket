@@ -46,8 +46,8 @@ async function engine(more: Partial<ServeParts> & { home?: string; version?: str
   const work = join(user, 'work');
   mkdirSync(work, { recursive: true });
   const [codex, pi] = [new FakeBackend(), new FakeBackend({ agent: 'pi' })];
-  codex.row('a', { folder: work });
-  codex.row('b');
+  codex.row('a', { folder: work, nativeId: 'inside-thread' });
+  codex.row('b', { nativeId: 'other-thread' });
   pi.row('c', { folder: work });
   const logged: unknown[] = [];
   const running = (await startEngine({
@@ -269,13 +269,20 @@ it('upgrades a saved project on a real link, never exchanges a code or broadens 
   const { home, work, window } = await engine();
   const { client } = await window();
   const fp = pairingFingerprint('codex', 'relay', 'saved-pair')!;
-  const pairing = { agent: 'codex' as const, fp, write: true, project: work };
+  const moves = [{ key: 'bridge-key', nativeId: 'inside-thread' }];
+  const pairing = { agent: 'codex' as const, fp, write: true, project: work, moves };
   const self = KeyPair.create();
   const phone = { v: 1 as const, key: toBase64Url(self.pub), name: 'Phone', kind: 'phone' as const };
   expect(await bridgeLink(pairing, phone, home)).toEqual({ ok: false, reason: 'not_ready' });
   const offered = await bridgeLink(pairing, undefined, home);
   if (!('room' in offered)) throw new Error('No offer');
   expect(offered).not.toHaveProperty('code');
+  for (const nativeId of ['missing', 'other-thread']) {
+    expect(await bridgeLink({ ...pairing, moves: [...moves, { key: 'another', nativeId }] }, phone, home))
+      .toEqual({ ok: false, reason: 'limited' });
+  }
+  expect(await bridgeLink({ ...pairing, moves: Array(200).fill({ key: 'x'.repeat(60), nativeId: 'n' }) }, phone, home))
+    .toEqual({ ok: false, reason: 'limited' });
   const result = await bridgeLink(pairing, phone, home);
   expect(result).toMatchObject({ ok: true, scope: [{ agent: 'codex', roots: [work] }], write: true });
   expect(await bridgeLink(pairing, phone, home)).toEqual(result);
@@ -285,12 +292,22 @@ it('upgrades a saved project on a real link, never exchanges a code or broadens 
   expect(hello.host.replaces).toEqual([{ agent: 'codex', fp }]);
   expect(hello.host.agents.map(row => row.id)).toEqual(['codex']);
   expect(hello.host.devices).toHaveLength(1);
+  expect(hello.items).toMatchObject([{ key: 'codex:a', was: [fp + '/bridge-key'] }]);
+  expect(JSON.stringify(hello)).not.toContain('inside-thread');
+  expect((await client.ask('conv', { key: 'codex:a' })).item.was).toBeUndefined();
+  const changed = { ...pairing, moves: [{ key: 'bridge-key', nativeId: 'missing' }] };
+  expect(await bridgeLink(changed, phone, home)).toEqual({ ok: false, reason: 'limited' });
+  await until(() => linked.hello.host.replaces?.length === 0);
+  expect(linked.hello.items[0]?.was).toBeUndefined();
+  expect(await bridgeLink(pairing, phone, home)).toEqual(result);
+  await until(() => linked.hello.items[0]?.was?.[0] === fp + '/bridge-key');
   await client.ask('device', { id: hello.me.id, scope: [{ agent: 'codex', roots: [join(work, 'elsewhere')] }] });
   await until(() => linked.hello.host.replaces?.length === 0);
   await client.ask('device', { id: hello.me.id, scope: [{ agent: 'codex', roots: [work] }] });
   await until(() => linked.hello.host.replaces?.length === 1);
   await client.ask('device', { id: hello.me.id, write: false });
   await until(() => !linked.hello.me.write && linked.hello.host.replaces?.length === 0);
+  expect(linked.hello.items[0]?.was).toBeUndefined();
   expect(await bridgeLink(pairing, phone, home)).toMatchObject({ ok: true, write: false });
   await client.ask('device', { id: hello.me.id, remove: true });
   expect(await bridgeLink(pairing, phone, home)).toEqual({ ok: false, reason: 'removed' });

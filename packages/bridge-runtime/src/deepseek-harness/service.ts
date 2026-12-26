@@ -536,7 +536,9 @@ export class DshService extends EventEmitter {
       throw new DshFault('Invalid DeepSeek Harness request');
     }
     const p = frame.params ?? {};
-    if (isLinkMethod(frame.method)) return handleUpgrade(this.options.linkUpgrade, frame.method, frame.params);
+    if (isLinkMethod(frame.method)) return handleUpgrade(this.options.linkUpgrade, frame.method, frame.params, undefined, () =>
+      [...this.open.values()].some(s => s.run) ? undefined :
+        this.store.records.map(({ key, nativeId }) => ({ key, nativeId })));
     if (isRemoteUpdateMethod(frame.method)) return handleRemoteUpdateRequest(this.options.remoteUpdate, frame.method);
     switch (frame.method) {
       case 'health': return this.health();

@@ -60,6 +60,7 @@ it.each([
 
 it('keeps lineage across a native compression and maps tools onto their results', async () => {
   await start();
+  expect(backend.endpoint).toBe('http://127.0.0.1:8642');
   expect(backend.seat).toMatchObject({ place: 'person', members: [{ id: 'main', main: true }] });
   expect(await backend.list()).toMatchObject([{ session: 'original', person: 'main', at: 100000 }, { session: 'main', main: true, person: 'main' }]);
   expect(await backend.page('main', {})).toEqual({ messages: [] });

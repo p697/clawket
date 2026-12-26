@@ -171,7 +171,7 @@ export abstract class CodingService<S extends Service> implements Backend {
       (action !== 'rename' || item.allowedActions.rename) &&
       (action !== 'copy' || this.canCopy(item)));
     return {
-      session: item.key, title: item.title, holding: this.holding(item), may,
+      session: item.key, nativeId: this.service.nativeRef(item.key)?.nativeId, title: item.title, holding: this.holding(item), may,
       at: sessionActivityAt(item) ?? item.updatedAt ?? 0,
       ...(item.preview ? { preview: item.preview } : {}),
       ...(item.project ? { folder: item.project.path } : {}),

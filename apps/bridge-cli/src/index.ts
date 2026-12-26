@@ -335,7 +335,7 @@ async function main(): Promise<void> {
       const runtime = new BridgeRuntime({
         clientChannels: true,
         remoteUpdate: createRemoteUpdateControl(),
-        linkUpgrade: linkControl('openclaw', () => ({ relay: { gatewayId: config.gatewayId } }), environment === 'preview'),
+        linkUpgrade: linkControl('openclaw', () => ({ endpoint: gatewayUrl, relay: { gatewayId: config.gatewayId } }), environment === 'preview'),
         config,
         gatewayUrl,
         bridgeVersion,
@@ -1590,7 +1590,7 @@ async function startHermesBridgeRuntime(options: HermesBridgeRuntimeOptions): Pr
     remoteUpdate: createRemoteUpdateControl(),
     linkUpgrade: linkControl('hermes', () => {
       const relay = readHermesRelayConfig();
-      return { token, ...(relay && { relay: { gatewayId: relay.bridgeId } }) };
+      return { token, endpoint: apiBaseUrl, ...(relay && { relay: { gatewayId: relay.bridgeId } }) };
     }),
     host,
     port,

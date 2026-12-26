@@ -801,13 +801,14 @@ Nobody scans again. No code crosses the 3.x connection.
 
 | Step | Content |
 | --- | --- |
-| Capability | `bridge.link-upgrade.v1`, advertised when this computer can start an engine and `off` is absent; never by `local-model`. Native Bridges say `linkUpgrade: 1` in health, Hermes lists it, OpenClaw patches it into the connect response. Constants and parsers: `agent-protocol/src/link-upgrade.ts`, registered in `KNOWN_HANDSHAKE_CAPABILITIES` |
+| Capability | `bridge.link-upgrade.v1`, advertised when this computer can start an engine and `off` is absent; never by `local-model` or a Bridge whose private histories cannot be matched. Native Bridges say `linkUpgrade: 1` in health, Hermes lists it, OpenClaw patches it into the connect response. Constants and parsers: `agent-protocol/src/link-upgrade.ts`, registered in `KNOWN_HANDSHAKE_CAPABILITIES` |
 | `bridge.link.offer {v: 1}` | `{v: 1, key, room, relay, near, name, agent}`. Starts the engine; `not_ready` until it is up, and the phone retries for up to 30 s |
 | `bridge.link.join {v: 1, key, name, kind: 'phone'}` | `{ok: true, id, write, scope}` or `{ok: false, reason: 'disabled' \| 'unavailable' \| 'not_ready' \| 'limited' \| 'removed'}`. `key` is the phone's public key. Repeating it is harmless |
 | Phone | Offer, reuse or create the device key, store it as pending, join (10 s, same key again), open the link, check the handshake used the offered `key`, mark it active. One upgrade at a time per computer key. `disabled` waits 24 h. `removed` stops it until a new code is scanned, and says so. `stranger` right after a join: stop, keep 3.x, say so on the connection page |
 
-- The same computer means the same `key`, never a name, address or gateway id. Scope comes from the computer's own runtime files, never from the phone: a device pairing gives the whole Agent, a project pairing gives `roots: [project]`, Pi always gives roots, Hermes gives Hermes. Grants from several pairings are merged per Agent; a whole-Agent grant absorbs that Agent's roots and nothing else.
+- The same computer means the same `key`, never a name, address or gateway id. Scope comes from the computer's own runtime files, never from the phone: a device pairing gives the whole Agent, a project pairing gives `roots: [project]`, a Pi grant always needs roots, Hermes gives Hermes. Grants from several pairings are merged per Agent; a whole-Agent grant absorbs that Agent's roots and nothing else.
 - OpenClaw uses the relay controls `bridge-link-offer.*` and `bridge-link-join.*`. They answer only on that client's own channel, after the Gateway accepted its `connect` with role `operator`, and with a loopback Gateway. `write` needs `operator.write`; answering asks needs their scopes. Otherwise `link_not_ready`.
+- Keep Pi’s private Bridge histories on 3.x. For Codex, Claude Code and DeepSeek Harness, the Bridge submits materialized key pairs locally, never through the phone. The engine matches the complete set within the original project. If it cannot, retain 3.x. Otherwise each corresponding `Item.was` carries the old fingerprint and session key only to that device. A retry cannot remap the same key or widen the original authorization. OpenClaw and Hermes keep their original session keys. Each imported gateway grant requires the same local destination and rights. An alternate gateway on the same computer cannot assume it.
 - An upgrade trusts what its 3.x connection already trusts to pass on both keys, and gives no more access than that connection has. The new device appears in the computer's list and can be removed.
 
 ## 17. What a device may reach
@@ -818,6 +819,7 @@ export interface DeviceRecord {
   id: string; key: string; name: string; kind: DeviceKind; write: boolean; scope: Scope;
   added: number; seen?: number; via: 'code' | 'upgrade' | 'local'; push?: PushReg;
   from?: string[]; // fingerprints of the 3.x pairings it joined through
+  replacements?: Replacement[]; // original scope, rights and local session index, never sent to a client
 }
 ```
 

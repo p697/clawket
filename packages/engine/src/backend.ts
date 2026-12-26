@@ -9,6 +9,8 @@ export type Holding = Pick<Standing, 'holder' | 'queue' | 'unconfirmed' | 'folde
 /** One conversation as its Agent lists it. */
 export interface Row {
   session: string;
+  /** Local only, to resolve a Bridge-owned session to the same native conversation. */
+  nativeId?: string;
   /** As the Agent has it. The hub takes out what clients put around a prompt, and Markdown. */
   title: string | Exclude<Text, string>;
   /** When a person last wrote or was answered. Housekeeping does not count. */
@@ -133,6 +135,8 @@ export type BackendEvent =
  */
 export interface Backend {
   readonly agent: AgentId;
+  /** Actual local destination of a gateway backend, used only to check a 3.x grant. */
+  readonly endpoint?: string;
   /** As it stands. A change is told with `seat`. */
   readonly seat: Seat;
   /**

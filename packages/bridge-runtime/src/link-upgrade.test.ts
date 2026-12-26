@@ -22,3 +22,18 @@ it('keeps the engine off by default, degrades cleanly and never forwards phone-s
   upgrade.mockRejectedValueOnce(new Error('sensitive native failure'));
   expect(await handleUpgrade(on, LINK_JOIN_METHOD, phone)).toEqual({ ok: false, reason: 'unavailable' });
 });
+
+it('uses only local session identifiers on join and declines a partial index without a grant', async () => {
+  const upgrade = vi.fn(async () => ({ ok: false as const, reason: 'not_ready' as const }));
+  const control = { available: () => true, upgrade };
+  const phone = { v: 1, key: 'a'.repeat(43), name: 'Phone', kind: 'phone' };
+  const records = vi.fn(() => [{ key: 'old', nativeId: 'thread', cwd: '/private', title: 'secret' }]);
+  await handleUpgrade(control, LINK_OFFER_METHOD, { v: 1 }, undefined, records);
+  expect(records).not.toHaveBeenCalled();
+  await handleUpgrade(control, LINK_JOIN_METHOD, { ...phone, moves: [{ key: 'wrong', nativeId: 'thread' }] }, undefined, records);
+  expect(upgrade).toHaveBeenLastCalledWith(phone, undefined, [{ key: 'old', nativeId: 'thread' }]);
+  for (const read of [() => undefined, () => [...records(), { key: 'draft' }]]) {
+    expect(await handleUpgrade(control, LINK_JOIN_METHOD, phone, undefined, read)).toEqual({ ok: false, reason: 'limited' });
+  }
+  expect(upgrade).toHaveBeenCalledTimes(2);
+});

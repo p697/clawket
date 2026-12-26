@@ -24,6 +24,9 @@ it('archives locally, tells both devices, survives restart and only resurfaces w
   const open = second.page();
   expect(open.item(key)).toBeUndefined();
   expect((await second.ask('list', { of: 'archived' })).items.map(row => row.key)).toEqual([key]);
+  expect(second.page(reader).of('hello')[0].host.can.archive).toBe(true);
+  expect((await second.ask('list', { of: 'archived' }, reader)).items).toMatchObject([{ key, may: [] }]);
+  expect(await second.refusal('archive', { key, on: false }, reader)).toBe('error.viewOnly');
   await second.ask('archive', { key, on: false });
   expect(open.item(key)?.archived).toBeUndefined();
   await second.ask('archive', { key, on: true });

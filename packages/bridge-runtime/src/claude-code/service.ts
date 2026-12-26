@@ -207,7 +207,9 @@ export class ClaudeService extends EventEmitter {
       throw new ClaudeFault('Invalid Claude request');
     }
     const p = frame.params ?? {};
-    if (isLinkMethod(frame.method)) return handleUpgrade(this.options.linkUpgrade, frame.method, frame.params);
+    if (isLinkMethod(frame.method)) return handleUpgrade(this.options.linkUpgrade, frame.method, frame.params, undefined, () =>
+      this.store.hidden.length || [...this.sessions.values()].some(s => s.activeRun || s.settling) ? undefined :
+        this.store.records.map(({ key }) => ({ key, nativeId: this.nativeRef(key)?.nativeId })));
     if (isRemoteUpdateMethod(frame.method)) return handleRemoteUpdateRequest(this.options.remoteUpdate, frame.method);
     switch (frame.method) {
       case 'health': return this.health();

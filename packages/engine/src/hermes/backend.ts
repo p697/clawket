@@ -72,6 +72,8 @@ export class Hermes implements Backend {
     this.resume = Array.isArray(this.saved.data?.runs) ? this.saved.data.runs.filter(recorded) : [];
   }
 
+  get endpoint(): string | undefined { return this.seat.state === 'ready' ? this.base : undefined; }
+
   private save(): void {
     this.saved.write({ token: this.token, runs: [...this.resume, ...[...this.active.values()].map(({ session, runId, nonce }) => ({ session, runId, nonce }))] });
   }
