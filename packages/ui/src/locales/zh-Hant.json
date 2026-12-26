@@ -162,6 +162,8 @@
   "conv.answer": "回答",
   "conv.seePro": "了解 Pro",
   "conv.previewOnly": "這裡只有最近兩句。有了 Pro 能看全部，也能回",
+  "conv.freeNotice": "換過後，原本那一家需要 Pro。24 小時後才能再換。",
+  "conv.freeFailed": "無法更換免費 Agent，請稍後再試。",
   "conv.useFree": "免費的那一家換成 {{agent}}",
   "conv.useFreeAt": "{{time}} 以後可以換",
   "conv.changeModel": "換模型",

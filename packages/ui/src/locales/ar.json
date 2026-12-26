@@ -202,6 +202,8 @@
   "conv.answer": "إجابة",
   "conv.seePro": "التعرّف على Pro",
   "conv.previewOnly": "تظهر هنا آخر رسالتين فقط. مع Pro يمكنك قراءة الكل والرد",
+  "conv.freeNotice": "سيحتاج استخدام الوكيل السابق إلى Pro. يمكنك التبديل مجددًا بعد 24 ساعة.",
+  "conv.freeFailed": "تعذّر تبديل الوكيل المجاني.",
   "conv.useFree": "استخدام {{agent}} مجانًا بدلًا منه",
   "conv.useFreeAt": "يمكنك التغيير بعد {{time}}",
   "conv.changeModel": "تغيير النموذج",

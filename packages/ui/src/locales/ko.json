@@ -162,6 +162,8 @@
   "conv.answer": "답하기",
   "conv.seePro": "Pro 알아보기",
   "conv.previewOnly": "마지막 메시지 2개만 표시돼요. Pro에서는 전부 읽고 답장할 수 있어요",
+  "conv.freeNotice": "기존 에이전트를 사용하려면 Pro가 필요해요. 24시간 후에 다시 변경할 수 있어요.",
+  "conv.freeFailed": "무료 에이전트를 변경하지 못했어요.",
   "conv.useFree": "무료로 쓸 에이전트를 {{agent}}로 바꾸기",
   "conv.useFreeAt": "{{time}} 이후에 바꿀 수 있어요",
   "conv.changeModel": "모델 변경",

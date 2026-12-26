@@ -170,6 +170,8 @@
   "conv.answer": "Yanıtla",
   "conv.seePro": "Pro’ya göz at",
   "conv.previewOnly": "Burada yalnızca son iki mesaj var. Pro ile tümünü okuyup yanıtlayabilirsiniz",
+  "conv.freeNotice": "Önceki ajan için Pro gerekecek. 24 saat sonra tekrar değiştirebilirsin.",
+  "conv.freeFailed": "Ücretsiz ajan değiştirilemedi.",
   "conv.useFree": "Bunun yerine {{agent}} ile ücretsiz devam et",
   "conv.useFreeAt": "{{time}} sonrasında değiştirebilirsiniz",
   "conv.changeModel": "Modeli değiştir",

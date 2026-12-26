@@ -170,6 +170,8 @@
   "conv.answer": "Antworten",
   "conv.seePro": "Pro ansehen",
   "conv.previewOnly": "Hier stehen nur die letzten zwei Nachrichten. Mit Pro kannst du alles lesen und antworten",
+  "conv.freeNotice": "Für den bisherigen Agenten brauchst du dann Pro. Du kannst nach 24 Stunden erneut wechseln.",
+  "conv.freeFailed": "Der kostenlose Agent konnte nicht gewechselt werden.",
   "conv.useFree": "Stattdessen {{agent}} kostenlos nutzen",
   "conv.useFreeAt": "Wechseln kannst du nach {{time}}",
   "conv.changeModel": "Modell wechseln",

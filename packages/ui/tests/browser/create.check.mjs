@@ -168,6 +168,7 @@ async function share(page) {
   await page.set({ access: { rules: [{ source: 'desk', agent: 'codex', level: 'open' }] } });
   await page.tap(create);
   await page.tap(agent('desk/claude-code'));
+  await page.tap('.freeChoice .pill');
   assert.equal(await page.run(() => window.scripted.host.heard.filter(({ t }) => t === 'pro').length), 1);
   assert.equal(await page.run(() => document.querySelector('[data-recipient][aria-pressed=true]').dataset.recipient), 'desk/codex');
   await speak(page, 'ar');

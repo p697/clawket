@@ -162,6 +162,8 @@
   "conv.answer": "回答",
   "conv.seePro": "Pro を見る",
   "conv.previewOnly": "ここに表示されるのは最新の 2 件だけです。Pro ならすべて読めて、返信もできます",
+  "conv.freeNotice": "これまでのエージェントには Pro が必要になります。再び変更できるのは24時間後です。",
+  "conv.freeFailed": "無料のエージェントを変更できませんでした。",
   "conv.useFree": "無料で使うのを {{agent}} に変更",
   "conv.useFreeAt": "{{time}} 以降に変更できます",
   "conv.changeModel": "モデルを変更",

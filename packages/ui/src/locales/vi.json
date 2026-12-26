@@ -162,6 +162,8 @@
   "conv.answer": "Trả lời",
   "conv.seePro": "Xem Pro",
   "conv.previewOnly": "Ở đây chỉ hiện hai tin nhắn cuối. Với Pro, bạn đọc được tất cả và trả lời",
+  "conv.freeNotice": "Bạn sẽ cần Pro để dùng tác nhân cũ. Sau 24 giờ bạn có thể đổi lại.",
+  "conv.freeFailed": "Không thể đổi tác nhân miễn phí.",
   "conv.useFree": "Chuyển sang dùng {{agent}} miễn phí",
   "conv.useFreeAt": "Bạn có thể đổi sau {{time}}",
   "conv.changeModel": "Đổi mô hình",
