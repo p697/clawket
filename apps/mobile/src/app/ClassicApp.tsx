@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { getConnectionRuntime } from '../connection';
 import { liveRecipient, readyForChat } from '../connection/pairing/chat-recipient';
 import { resolveConnectedThreadTarget } from '../connection/session-scope';
+import { ConversationArchiveSheet } from '../features/sharing/ConversationArchiveSheet';
 import { ConversationExportSheet } from '../features/sharing/ConversationExportSheet';
 import { AdaptiveWorkspace } from '../navigation/AdaptiveWorkspace';
 import { firstChatStack, type StartupThreadTarget } from '../navigation/launch-paywall';
@@ -357,6 +358,10 @@ export function PhoneNavigator({ overClient = false }: { overClient?: boolean })
             } else open();
           }}
         />
+        {overClient && classic.archivesVisible && (
+          <ConversationArchiveSheet visible suspended={paywallVisible} isPro={services.isPro}
+            onClose={() => classic.setArchivesVisible(false)} onRequirePro={action => presentPaywall('archiveTools', action)} />
+        )}
         <ConversationExportSheet target={exportTarget && !paywallVisible && canExportSession(exportTarget) ? exportTarget : null}
           adapter={connections.activeAdapter?.connection.id === exportTarget?.connectionId ? connections.activeAdapter : null}
           onClose={() => setExportTarget(null)} />

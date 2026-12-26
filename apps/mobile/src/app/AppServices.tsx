@@ -72,6 +72,8 @@ const NO_CAPABILITIES = Object.freeze(Object.fromEntries(
 )) as unknown as Capabilities;
 
 type AppServicesProps = {
+  /** Only the bundled page can boot from the saved list before the registry is ready. */
+  pageFirst?: boolean;
   nodeClient: NodeClient;
   debugMode: boolean;
   showAgentAvatar: boolean;
@@ -100,6 +102,7 @@ type AppServicesProps = {
  * updates, links and analytics. Its effects run in the order written here.
  */
 export function AppServices({
+  pageFirst = false,
   nodeClient,
   debugMode,
   showAgentAvatar,
@@ -565,7 +568,7 @@ export function AppServices({
     trackInitialScreen();
   };
 
-  if (!connections.initialized) {
+  if (!connections.initialized && !pageFirst) {
     return (
       <View style={[loadingStyles.loading, { backgroundColor: theme.colors.canvas }]}>
         <Companion size={SPLASH_COMPANION_WIDTH} />

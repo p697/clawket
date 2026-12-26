@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import type { ConnectionDescriptor } from '@clawket/agent-protocol';
 
+import { InterfaceChoice } from '../../client/interface-context';
 import { ControlSize, FontSize } from '../../theme/tokens';
 import {
   AccountSettingsScreen,
@@ -431,4 +432,19 @@ it('opens web access from settings before any agent is connected', () => {
   const view = render(<AccountSettingsScreen {...createProps({ connections: [], onOpenWeb })} />);
   fireEvent.press(view.getByTestId('account-settings-web'));
   expect(onOpenWeb).toHaveBeenCalledTimes(1);
+});
+
+it('offers a way back to the new interface only when the installed phone can run it', () => {
+  const props = createProps();
+  const choose = jest.fn();
+  const view = render(<AccountSettingsScreen {...props} />);
+  expect(view.queryByTestId('account-settings-new-interface')).toBeNull();
+  view.unmount();
+  const enabled = render(
+    <InterfaceChoice.Provider value={{ current: 'classic', choose }}>
+      <AccountSettingsScreen {...props} />
+    </InterfaceChoice.Provider>,
+  );
+  fireEvent.press(enabled.getByTestId('account-settings-new-interface'));
+  expect(choose).toHaveBeenCalledWith('new');
 });

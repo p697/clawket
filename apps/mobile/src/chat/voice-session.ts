@@ -11,7 +11,6 @@ import { SpeechPcm } from '../services/speech/speechPcm';
 import { createSpeechLevelState, processSpeechLevel } from '../services/speech/speechLevel';
 import { voiceCapture, voiceCaptureAvailable, type VoiceCaptureTiming } from '../services/speech/voiceCapture';
 
-
 export type VoicePhase = 'idle' | 'listening' | 'transcribing';
 export type VoiceClient = {
   scope?: string;

@@ -17,6 +17,7 @@ import { InterfaceChoice } from './interface-context';
 import { useNativeActions } from './native-actions';
 import { PageStore } from './kept';
 import { pageStore } from './page-disk';
+import { answerFavorites } from './favorites';
 import { openPage, pages } from './pages';
 import { HELLO_LIMIT_MS, Recovery, type PageInfo } from './recovery';
 import { useSourceHost } from './source-host';
@@ -80,7 +81,7 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
   const services = useAppServices();
   const { connections, activeRouteName, announcementVisible, paywallVisible, classic } = services;
   const covered = (activeRouteName !== null && activeRouteName !== 'Roster') || paywallVisible ||
-    announcementVisible || classic.sessionPanelVisible || !!classic.exportTarget;
+    announcementVisible || classic.sessionPanelVisible || classic.archivesVisible || !!classic.exportTarget;
   const { active, values, setMode, canvas, photo } = environment;
   const ready = connections.initialized && (!connections.connections.length || sources.sources.length > 0);
   const [store] = useState(() => demo ? new PageStore({ read: () => null, write: () => {} }) : pageStore());
@@ -95,7 +96,7 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
   }, [demo, services.navigationReady, services.rootNavigationRef, connections.initialized, connections.connections.length, activeRouteName]);
   const can: HostCan = demo
     ? { ...capabilities, classic: false, share: false, pages: ['connections', 'connect'] }
-    : { ...capabilities, ...native.can, ...voice.can };
+    : { ...capabilities, ...native.can, ...voice.can, favorites: true };
   const [booted, setBooted] = useState(false);
   const [painted, setPainted] = useState(false);
   const [splash, setSplash] = useState(true);
@@ -201,6 +202,7 @@ function ClientPage({ page, failed, view, bridge, sources, native, voice, enviro
       case 'open':
         if (canOpenFromClient(m.url)) services.openExternalUrl(m.url);
         return;
+      case 'favorite': case 'favorites': return void answerFavorites(services, m, bridge.send);
       case 'page': return openPage(services, m.page);
       case 'classic': return choice?.choose('classic');
       case 'haptic': return void haptic(m.kind).catch(() => undefined);
