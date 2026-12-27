@@ -314,6 +314,35 @@ it('upgrades a saved project on a real link, never exchanges a code or broadens 
   expect(await bridgeLink(pairing, { ...phone, key: toBase64Url(KeyPair.create().pub) }, home)).toEqual({ ok: false, reason: 'removed' });
 });
 
+it('keeps an upgraded OpenClaw writer without approvals in sync with the owner over a real link', async () => {
+  const endpoint = 'ws://127.0.0.1:18789';
+  const agent = 'openclaw';
+  const claw = Object.assign(new FakeBackend({ agent }), { endpoint });
+  claw.row('main', { main: true });
+  const { home, window } = await engine({ backends: [claw] });
+  const { client } = await window();
+  const pairing = { agent, endpoint, fp: pairingFingerprint(agent, 'relay', 'saved')!, write: true, approve: false } as const;
+  const offer = await bridgeLink(pairing, undefined, home);
+  if (!('room' in offer)) throw new Error('No offer');
+  const self = KeyPair.create();
+  const phone = { v: 1, kind: 'phone', name: 'Phone', key: toBase64Url(self.pub) } as const;
+  expect(await bridgeLink(pairing, phone, home)).toMatchObject({ ok: true, write: true });
+  const linked = new Phone({ pub: offer.key, room: offer.room }, { port: offer.near[0]!.port }, self);
+  open.push(() => linked.close());
+  const key = 'openclaw:main';
+  await until(() => linked.hello?.items.some((item) => item.key === key));
+  expect(await linked.ask('send', { key, text: 'Move?', nonce: nonce('move') })).toEqual({ to: 'sent' });
+  claw.asks('main', { id: 'a', type: 'approval', kind: 'file', title: 'Move?', picks: ['once', 'deny'] });
+  const ask = await until(() => linked.said.find((event) => event.t === 'asks' && event.asks.length));
+  expect(ask.asks).toMatchObject([{ id: 'a', viewOnly: true }]);
+  expect(await linked.ask('conv', { key })).toMatchObject({ asks: ask.asks });
+  expect(await linked.ask('answer', { key, id: 'a', pick: 'once', nonce: nonce('phone') })).toMatchObject({ code: 'forbidden' });
+  expect((await client.ask('conv', { key })).asks[0]).not.toHaveProperty('viewOnly');
+  await client.ask('answer', { key, id: 'a', pick: 'deny', nonce: nonce('owner') });
+  await until(() => linked.said.filter((event) => event.t === 'asks').at(-1)?.asks.length === 0);
+  expect(claw.contacts.filter((name) => name === 'answer')).toHaveLength(1);
+});
+
 it('keeps the Bridge token separate from the owner and refuses an absent Pi grant', async () => {
   const { home } = await engine();
   const owner = (await reach(home))!;

@@ -318,7 +318,9 @@ export class Gate {
       case 'conv':
         return this.sees(who, event.t, event.conv.key) ? { ...event, conv: this.conv(who, event.conv) } : undefined;
       case 'asks':
-        return this.sees(who, event.t, event.key) ? { ...event, route: this.route(who, event.route) } : undefined;
+        return this.sees(who, event.t, event.key) ? {
+          ...event, asks: this.asks(who, event.key, event.asks), route: this.route(who, event.route),
+        } : undefined;
       case 'live': case 'done': case 'touch': case 'sent': case 'note':
         return this.sees(who, event.t, event.key) ? event : undefined;
       default:
@@ -376,7 +378,13 @@ export class Gate {
   }
 
   private conv(who: Receiver, conv: Conv): Conv {
-    return { ...conv, item: this.item(who, conv.item), route: this.route(who, conv.route) };
+    return { ...conv, item: this.item(who, conv.item), asks: this.asks(who, conv.key, conv.asks), route: this.route(who, conv.route) };
+  }
+
+  /** An upgraded device may send messages but lack the right to answer this Agent's requests. */
+  private asks(who: Receiver, key: string, asks: Conv['asks']): Conv['asks'] {
+    if (!asks.length || this.sees(who, 'answer', key)) return asks;
+    return asks.map((ask) => ({ ...ask, viewOnly: true }));
   }
 
   private route(who: Receiver, route: Conv['route']): Conv['route'] {
