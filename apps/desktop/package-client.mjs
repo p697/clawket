@@ -107,10 +107,17 @@ function verifyLaunch(exe) {
   const home = join(scratch, 'profile');
   mkdirSync(home);
   const done = join(home, 'verified');
+  // Keep the native tools for process identity and directory ACLs, never the user's Agent paths or credentials.
+  const root = process.env.SystemRoot;
+  const system = process.platform === 'win32' && root ? {
+    SystemRoot: root, windir: root, ComSpec: join(root, 'System32', 'cmd.exe'),
+    PATH: [join(root, 'System32'), join(root, 'System32', 'WindowsPowerShell', 'v1.0')].join(';'),
+    USERNAME: process.env.USERNAME, USERDOMAIN: process.env.USERDOMAIN,
+  } : { PATH: '' };
   const result = spawnSync(exe, ['--user-data-dir=' + home], {
     timeout: 45_000, cwd: home, encoding: 'utf8',
     env: { HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, TMPDIR: home, TMP: home, TEMP: home,
-      CLAWKET_ENGINE_HOME: join(home, 'engine'), PATH: '', SystemRoot: process.env.SystemRoot ?? '', LANG: 'en_US.UTF-8', CLAWKET_SMOKE_RESULT: done },
+      CLAWKET_ENGINE_HOME: join(home, 'engine'), ...system, LANG: 'en_US.UTF-8', CLAWKET_SMOKE_RESULT: done },
   });
   if (result.status !== 0 || !existsSync(done) || readFileSync(done, 'utf8') !== 'ok') {
     throw new Error(result.error?.message || result.stderr || 'Packaged client did not confirm reload and isolation.');

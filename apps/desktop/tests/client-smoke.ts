@@ -1,5 +1,6 @@
 import { fork } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import { app, protocol } from 'electron';
@@ -69,20 +70,30 @@ async function run() {
 
 // This test-only bundle starts the packaged child with no Agent discovery, shell lookup or external service.
 async function checkEngine() {
+  const home = process.env.CLAWKET_ENGINE_HOME;
+  if (!home) throw new Error('Missing isolated engine home');
   const child = fork(new URL('./engine.mjs', import.meta.url), ['4'], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
   await new Promise<void>((resolve, reject) => {
     let ready = false;
-    const timer = setTimeout(() => { child.kill(); reject(new Error('Engine timeout')); }, 15_000);
-    child.once('error', reject);
+    const timeout = () => {
+      const stage = ready ? 'shutdown' : 'startup';
+      const files = ['.', 'owner.lock', 'endpoint.json'].filter(file => existsSync(join(home, file)));
+      child.kill();
+      reject(new Error('Engine ' + stage + ' timeout, present: ' + files.join(', ')));
+    };
+    let timer = setTimeout(timeout, 15_000);
+    child.once('error', error => { clearTimeout(timer); reject(error); });
     child.once('message', message => {
       ready = message === 'owner';
+      clearTimeout(timer);
+      timer = setTimeout(timeout, 15_000);
       child.disconnect();
     });
     child.once('exit', code => {
       clearTimeout(timer);
-      if (ready && code === 0) resolve();
+      if (ready && code === 0 && !existsSync(join(home, 'owner.lock')) && !existsSync(join(home, 'endpoint.json'))) resolve();
       else reject(new Error('Packaged engine failed'));
     });
   });
