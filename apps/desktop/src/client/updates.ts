@@ -1,8 +1,19 @@
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Item } from '@clawket/inbox';
 
 /** An approval replaces a running row until it has an answer. Old questions have no live request id. */
 export function interruptionRisk(item: Pick<Item, 'state' | 'ask'>): boolean {
   return item.state === 'run' || item.ask !== undefined;
+}
+
+// Squirrel stages a replacement in the user's caches. A cross-volume move can leave the old app partly removed.
+export function sameUpdateVolume(exe: string, home: string, device = (file: string) => statSync(file).dev): boolean {
+  try {
+    return device(exe) === device(join(home, 'Library', 'Caches'));
+  } catch {
+    return false;
+  }
 }
 
 /** One native updater, owned by the main process. No feed or command comes from the renderer. */

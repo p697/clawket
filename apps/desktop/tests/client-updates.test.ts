@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { interruptionRisk, updateFeed, updates } from '../src/client/updates';
+import { interruptionRisk, sameUpdateVolume, updateFeed, updates } from '../src/client/updates';
 
 function fake() {
   const app = {
@@ -8,6 +8,14 @@ function fake() {
   };
   return { app, service: updates(app) };
 }
+
+it('never attempts a cross-volume replacement, including when the volume cannot be identified', () => {
+  const volumes = vi.fn((path: string) => path === 'external' ? 2 : 1);
+  expect(sameUpdateVolume('internal', 'home', volumes)).toBe(true);
+  expect(volumes.mock.calls[1]?.[0].replaceAll('\\', '/')).toBe('home/Library/Caches');
+  expect(sameUpdateVolume('external', 'home', volumes)).toBe(false);
+  expect(sameUpdateVolume('missing', 'home', () => { throw new Error('missing'); })).toBe(false);
+});
 
 it('contacts a fixed feed only from a packaged, official Mac build', () => {
   for (const arch of ['arm64', 'x64']) {

@@ -1,5 +1,5 @@
 import { app, autoUpdater, dialog, Menu, MenuItem, type BrowserWindow } from 'electron';
-import { updateFeed, updates, type UpdateStatus } from './updates';
+import { sameUpdateVolume, updateFeed, updates, type UpdateStatus } from './updates';
 
 declare const CLAWKET_MAC_UPDATE: boolean;
 
@@ -13,7 +13,16 @@ export function installUpdateMenu(win: BrowserWindow, busy: () => boolean, prepa
   const labels: Record<UpdateStatus, string> = zh
     ? { idle: '检查更新…', checking: '正在检查更新', downloading: '正在下载更新', ready: '重新启动并更新…', installing: '正在安装更新' }
     : { idle: 'Check for Updates…', checking: 'Checking for Updates', downloading: 'Downloading Update', ready: 'Restart and Update…', installing: 'Installing Update' };
-  const item = new MenuItem({ label: labels.idle, click: () => controller.check(true) });
+  function supported(manual: boolean) {
+    if (sameUpdateVolume(app.getPath('exe'), app.getPath('home'))) return true;
+    if (manual) void dialog.showMessageBox({
+      message: zh ? '请把 Clawket 移到个人文件夹所在磁盘的“应用程序”中，重新打开后再更新。'
+        : 'Move Clawket to Applications on the same volume as your home folder, then reopen it to update.',
+      buttons: [zh ? '好' : 'OK'],
+    });
+    return false;
+  }
+  const item = new MenuItem({ label: labels.idle, click: () => { if (supported(true)) controller.check(true); } });
   application.insert(1, item);
   Menu.setApplicationMenu(menu);
   const controller = updates({
@@ -41,7 +50,7 @@ export function installUpdateMenu(win: BrowserWindow, busy: () => boolean, prepa
     undo,
     install: () => {
       // Squirrel closes windows *before* before-quit. Let the app cancel while tasks are running.
-      if (!prepare()) return false;
+      if (!supported(true) || !prepare()) return false;
       autoUpdater.quitAndInstall();
       return true;
     },
@@ -50,7 +59,8 @@ export function installUpdateMenu(win: BrowserWindow, busy: () => boolean, prepa
   autoUpdater.on('update-available', controller.found);
   autoUpdater.on('update-downloaded', controller.downloaded);
   autoUpdater.on('update-not-available', controller.current);
-  const first = setTimeout(() => controller.check(), 15_000);
-  const every = setInterval(() => controller.check(), 4 * 60 * 60_000);
+  const check = () => { if (supported(false)) controller.check(); };
+  const first = setTimeout(check, 15_000);
+  const every = setInterval(check, 4 * 60 * 60_000);
   app.once('will-quit', () => { clearTimeout(first); clearInterval(every); });
 }
