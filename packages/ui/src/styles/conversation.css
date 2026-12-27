@@ -293,6 +293,7 @@ img.wallpaper ~ .scroll { background: color-mix(in srgb, var(--canvas) 56%, tran
   font-size: var(--body);
 }
 .askCard {
+  container: ask / inline-size;
   background: var(--surfaceFloating);
   border-radius: var(--r-l);
   box-shadow: var(--float);
@@ -315,6 +316,23 @@ img.wallpaper ~ .scroll { background: color-mix(in srgb, var(--canvas) 56%, tran
 .answerButtons .primary {
   background: var(--outgoing);
   color: var(--onOutgoing);
+}
+.answerButtons[role=group] {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-rows: 1fr;
+  align-items: stretch;
+}
+.answerButtons [data-pick] {
+  min-height: max(44px, var(--hit));
+  padding-inline: 9px;
+}
+@container ask (max-width: 14rem) {
+  .answerButtons[role=group] { grid-auto-flow: row; }
+}
+@container ask (max-width: 18rem) {
+  .answerButtons[role=group]:has(:nth-child(3)) { grid-auto-flow: row; }
 }
 .answerButtons .pill:disabled { opacity: .45; }
 .answerOption, .answerText {

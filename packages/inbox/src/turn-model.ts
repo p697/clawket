@@ -493,6 +493,12 @@ export function formatElapsedLabel(ms: number | undefined, t: Translate): string
     : '';
 }
 
+/** The live feed can know the total before the individual steps reach the history. */
+export function totalStepsLabel(count: number, t: Translate): string {
+  if (!count) return '';
+  return count === 1 ? t('1 step', { ns: 'chat' }) : t('{{count}} steps', { ns: 'chat', count });
+}
+
 /** Show an ordinal only while that step is active. A pause or request leaves the total. */
 export function stepCountLabel<T>(
   { steps, current, running = 0 }: Readonly<{ steps: readonly T[]; current?: T; running?: number }>,
@@ -504,7 +510,7 @@ export function stepCountLabel<T>(
     const index = steps.indexOf(current);
     return t('Step {{count}}', { ns: 'chat', count: index >= 0 ? index + 1 : steps.length });
   }
-  return steps.length === 1 ? t('1 step', { ns: 'chat' }) : t('{{count}} steps', { ns: 'chat', count: steps.length });
+  return totalStepsLabel(steps.length, t);
 }
 
 export function failedPhrase(count: number, t: Translate): string {

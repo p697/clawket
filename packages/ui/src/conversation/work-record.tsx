@@ -1,5 +1,5 @@
-import { type Conv, levelOf, type Live, spell, type Step, type Turn, type WorkEntry, wordEvent, wordReceipt } from '@clawket/inbox';
-import { useState } from 'react';
+import { type Conv, levelOf, type Live, spell, type Step, type Turn, type WorkEntry, wordEvent, wordProgress, wordReceipt } from '@clawket/inbox';
+import { useMemo, useState } from 'react';
 import { say, t } from '../i18n/t';
 import { Eyes } from '../parts/eyes';
 import { Icon } from '../parts/icons';
@@ -95,29 +95,43 @@ export function Receipt({ work }: { work: Work }) {
   );
 }
 
-export function Activity({ live, work }: { live?: Live; work?: Work }) {
+export function Activity({ live, work, waiting }: { live?: Live; work?: Work; waiting: boolean }) {
   const [show, setShow] = useState(false);
+  // Freeze at the request. Opening the record and changing language do not add the user's wait.
+  const pausedAt = useMemo(() => waiting ? Date.now() : undefined, [waiting, live?.runId]);
+  const steps = Math.max(live?.steps ?? 0, work?.receipt.steps ?? 0);
+  const said = () => live?.said.map((line, index) => <Words key={index} text={line} />);
+  const text = live?.text && <Words text={live.text} live={!waiting} />;
+  if (waiting && !steps && !show) {
+    if (!work?.entries.length && !live?.said.length && !text) return null;
+    return <div className="them">{work && <Entries entries={work.entries} />}{said()}{text}</div>;
+  }
   const words = live?.text ? t('conv.writing') : say(live?.doing ?? { say: 'doing.thinking' });
-  const available = !!(live?.said.length || work?.entries.length);
-  const label = <><Eyes writing={!!live?.text} /><span className="step">{words}</span></>;
+  const available = waiting || !!(live?.said.length || work?.entries.length);
+  const title = t(waiting ? 'conv.workRecord' : 'conv.doingNow');
+  const progress = waiting && wordProgress(steps, live && pausedAt ? pausedAt - live.startedAt : work?.receipt.ms ?? 0, say);
+  const label = waiting
+    ? <span>{title}{progress && ' · '}{progress}</span>
+    : <><Eyes writing={!!live?.text} /><span className="step">{words}</span></>;
   return (
-    <>
+    <div className="them">
+      {text}
       {available ? (
-        <button className="doing" aria-haspopup="dialog" onClick={() => setShow(true)}>
+        <button className={waiting ? 'receipt' : 'doing'} aria-haspopup="dialog" onClick={() => setShow(true)}>
           {label}<Icon name="next" size={14} />
         </button>
       ) : <div className="doing" role="status">{label}</div>}
       {show && (
-        <Sheet title={t('conv.doingNow')} close={() => setShow(false)}>
+        <Sheet title={title} close={() => setShow(false)}>
           {() => (
             <div className="sheetBody trail">
               {work && <Entries entries={work.entries} />}
-              {live?.said.map((line, index) => <Words key={index} text={line} />)}
-              <div className="doing">{label}</div>
+              {said()}
+              {waiting ? <p className="note">{progress}</p> : <div className="doing">{label}</div>}
             </div>
           )}
         </Sheet>
       )}
-    </>
+    </div>
   );
 }

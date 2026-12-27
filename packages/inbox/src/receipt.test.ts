@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { RECEIPT_CODES, spell, wordEvent, wordReceipt } from './receipt';
+import { RECEIPT_CODES, spell, wordEvent, wordProgress, wordReceipt } from './receipt';
 import { createWord, type Catalog } from './say';
 import { receiptText, systemEventLabel, type Translate } from './turn-model';
 import type { Receipt, SystemEvent } from './types';
@@ -22,7 +22,13 @@ it('has a code for every phrase, and a phrase for every code', () => {
   for (const [text, code] of RECEIPT_CODES) expect(english[code], code).toBe(text);
   const others = Object.keys(english).filter((code) => code.startsWith('work.') && ![...RECEIPT_CODES.values()].includes(code));
   expect(others).toEqual([]);
-  expect(RECEIPT_CODES.size).toBe(40);
+  expect(RECEIPT_CODES.size).toBe(43);
+});
+
+it('uses a total while waiting, with elapsed time from the first full second', () => {
+  expect(wordProgress(1, 999, wordIn('en'))).toBe('1 step');
+  expect(wordProgress(2, 1_000, wordIn('en'))).toBe('2 steps · Elapsed 0:01');
+  expect(wordProgress(3, 65_000, wordIn('zh-Hans'))).toBe('3 步 · 已用 1:05');
 });
 
 describe('a receipt', () => {
