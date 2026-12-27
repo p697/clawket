@@ -12,8 +12,8 @@ import sharp from 'sharp';
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 const require = createRequire(import.meta.url);
-const { devDependencies, license } = require('./package.json');
-const { version } = require('../../packages/ui/package.json');
+const { devDependencies, license, clientVersion: version } = require('./package.json');
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected a numeric desktop version.');
 const windows = process.argv.includes('--windows');
 const arch = windows ? 'x64' : process.arch;
 const platform = windows ? 'win32' : process.platform;
@@ -143,6 +143,7 @@ try {
     dir: stage, out, name, platform, arch, electronVersion: devDependencies.electron, appVersion: version,
     appBundleId: 'com.p697.clawket.desktop' + (release ? '' : smoke ? '.check' : '.preview'),
     icon: await appIcon(), asar: false, prune: false, quiet: true,
+    ...(!mac && { win32metadata: { CompanyName: 'Clawket contributors' } }),
     ...(sign && { osxSign: signing }), ...(notarize && { osxNotarize: { keychainProfile } }),
   });
   if (!folder) throw new Error('No packaged app');

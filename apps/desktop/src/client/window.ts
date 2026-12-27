@@ -7,6 +7,7 @@ import { closestLanguage, parseUp, type AskHost, type FromHost, type HostState, 
 import type { Client } from '@clawket/engine/client';
 import { EngineSession } from '../engine-session';
 import { address, scheme } from './scheme';
+import { interruptionRisk } from './updates';
 import { Vault } from './vault';
 
 declare const CLAWKET_LANGUAGES: string[];
@@ -77,10 +78,10 @@ export async function createClientWindow(options: {
       const { event } = message;
       if (event.t === 'items' || event.t === 'hello') {
         busy.clear();
-        for (const item of event.items) if (item.state === 'run') busy.add(item.key);
+        for (const item of event.items) if (interruptionRisk(item)) busy.add(item.key);
       }
       if (event.t === 'item') {
-        if (event.item.state === 'run') busy.add(event.item.key);
+        if (interruptionRisk(event.item)) busy.add(event.item.key);
         else busy.delete(event.item.key);
       }
       if (event.t === 'done' || event.t === 'gone') busy.delete(event.key);

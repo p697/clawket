@@ -1,3 +1,10 @@
+import type { Item } from '@clawket/inbox';
+
+/** An approval replaces a running row until it has an answer. Old questions have no live request id. */
+export function interruptionRisk(item: Pick<Item, 'state' | 'ask'>): boolean {
+  return item.state === 'run' || item.ask !== undefined;
+}
+
 /** One native updater, owned by the main process. No feed or command comes from the renderer. */
 export type UpdateStatus = 'idle' | 'checking' | 'downloading' | 'ready' | 'installing';
 
@@ -12,6 +19,7 @@ export function updates(actions: {
   report(result: 'current' | 'failed'): void;
   confirm(): boolean;
   install(): boolean;
+  undo?(): void;
   visible(): boolean;
 }) {
   let state: UpdateStatus = 'idle';
@@ -22,6 +30,7 @@ export function updates(actions: {
   }
   function fail() {
     const report = manual || state === 'installing';
+    if (state === 'installing') actions.undo?.();
     manual = false;
     set('idle');
     if (report) actions.report('failed');

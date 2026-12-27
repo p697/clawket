@@ -33,9 +33,6 @@ async function boot() {
   const show = () => { if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
   app.on('activate', show);
   app.on('second-instance', show);
-  win.on('close', event => {
-    if (!quitting && process.platform === 'darwin') { event.preventDefault(); win.hide(); }
-  });
   const prepare = () => {
     if (quitting) return true;
     if (busy && engine.connected()) {
@@ -50,6 +47,16 @@ async function boot() {
     quitting = true;
     return true;
   };
+  win.on('close', event => {
+    if (quitting) return;
+    if (process.platform === 'darwin') {
+      event.preventDefault();
+      win.hide();
+    } else if (!prepare()) {
+      // The user can still keep working. window-all-closed would be too late.
+      event.preventDefault();
+    }
+  });
   installUpdateMenu(win, () => busy, prepare, () => { quitting = false; });
   app.on('before-quit', event => {
     if (!prepare()) event.preventDefault();

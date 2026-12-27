@@ -1,9 +1,9 @@
 import { expect, it, vi } from 'vitest';
-import { updateFeed, updates } from '../src/client/updates';
+import { interruptionRisk, updateFeed, updates } from '../src/client/updates';
 
 function fake() {
   const app = {
-    check: vi.fn(), changed: vi.fn(), report: vi.fn(), install: vi.fn(() => true),
+    check: vi.fn(), changed: vi.fn(), report: vi.fn(), undo: vi.fn(), install: vi.fn(() => true),
     visible: vi.fn(() => true), confirm: vi.fn(() => false),
   };
   return { app, service: updates(app) };
@@ -64,4 +64,25 @@ it('surfaces manual results, stays quiet in the background and recovers on error
   service.check(true);
   service.current();
   expect(app.report.mock.calls).toEqual([['failed'], ['current']]);
+});
+
+it('protects a live task while waiting for an answer and releases it when finished', () => {
+  expect(interruptionRisk({ state: 'run' })).toBe(true);
+  expect(interruptionRisk({ state: 'allow', ask: 'pending' })).toBe(true);
+  expect(interruptionRisk({ state: 'ask', ask: 'pending' })).toBe(true);
+  expect(interruptionRisk({ state: 'ask' })).toBe(false);
+  expect(interruptionRisk({ state: 'done' })).toBe(false);
+});
+
+it('restores quit protection only if an installation fails', () => {
+  const { app, service } = fake();
+  service.check();
+  service.fail();
+  expect(app.undo).not.toHaveBeenCalled();
+  app.confirm.mockReturnValue(true);
+  service.check();
+  service.downloaded();
+  service.fail();
+  expect(app.undo).toHaveBeenCalledOnce();
+  expect(app.changed).toHaveBeenLastCalledWith('idle');
 });

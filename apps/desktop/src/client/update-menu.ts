@@ -38,14 +38,15 @@ export function installUpdateMenu(win: BrowserWindow, busy: () => boolean, prepa
       buttons: zh ? ['重新启动并更新', '稍后'] : ['Restart and Update', 'Later'],
       defaultId: 1, cancelId: 1,
     }) === 0,
+    undo,
     install: () => {
       // Squirrel closes windows *before* before-quit. Let the app cancel while tasks are running.
       if (!prepare()) return false;
-      try { autoUpdater.quitAndInstall(); } catch (error) { undo(); throw error; }
+      autoUpdater.quitAndInstall();
       return true;
     },
   });
-  autoUpdater.on('error', () => { undo(); controller.fail(); });
+  autoUpdater.on('error', controller.fail);
   autoUpdater.on('update-available', controller.found);
   autoUpdater.on('update-downloaded', controller.downloaded);
   autoUpdater.on('update-not-available', controller.current);

@@ -1,9 +1,10 @@
 // Builds the client page: `node build.mjs [--target=phone|desktop|web] [--out=dir] [--relay=host]`.
 import { build } from 'esbuild';
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { writeNotices } from '../../scripts/bundle-notices.mjs';
 import { policyOf } from './csp.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -47,25 +48,6 @@ async function writeWords(out, languages) {
   }));
 }
 
-/** The licenses of every npm package that ended up in the script. */
-async function writeNotices(out, metafile) {
-  // Input files can belong to trees that esbuild discarded (e.g. the syntax parser behind a URL helper).
-  const bundled = Object.values(metafile.outputs).flatMap(({ inputs }) =>
-    Object.entries(inputs).filter(([, info]) => info.bytesInOutput > 0).map(([file]) => file));
-  const folders = new Set(bundled
-    .map((file) => /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(file.split(path.sep).join('/'))?.[1])
-    .filter(Boolean));
-  if (!folders.size) throw new Error('The build bundled no npm package, not even React');
-  const notices = await Promise.all([...folders].sort().map(async (folder) => {
-    const where = path.resolve(HERE, folder);
-    const { name, version } = await readJson(path.join(where, 'package.json'));
-    const file = (await readdir(where)).find((entry) => /^licen[cs]e/i.test(entry));
-    if (!file) throw new Error(`${name} has no license file`);
-    return `${name} ${version}\n\n${(await readFile(path.join(where, file), 'utf8')).trim()}\n`;
-  }));
-  await writeFile(path.join(out, 'licenses.txt'), notices.join(`\n${'-'.repeat(72)}\n\n`));
-}
-
 /**
  * `entry` is the product page, or for the browser checks the page with the scripted source.
  * @param {{ target?: string, out?: string, relay?: string, entry?: string }} [options]
@@ -105,7 +87,7 @@ export async function buildPage({ target = 'phone', out = path.join(HERE, 'dist'
   if (target !== 'phone') await writeFile(path.join(out, 'headers.json'), JSON.stringify({ 'Content-Security-Policy': policy }));
   await Promise.all(Object.entries(PICTURES).map(([name, from]) => copyFile(path.join(PHONE, 'assets', from), path.join(out, 'img', name))));
   await writeWords(out, languages);
-  await writeNotices(out, metafile);
+  await writeNotices(HERE, out, metafile);
   const script = Object.entries(metafile.outputs).find(([file]) => file.endsWith('ui.js'))[1].bytes;
   return { out, target, languages: languages.map(({ code }) => code), pictures: Object.keys(PICTURES), script };
 }
