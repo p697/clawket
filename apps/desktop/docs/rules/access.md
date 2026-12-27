@@ -17,7 +17,7 @@ Read this before changing the area it covers. Paths in backticks are relative to
 
 ## 4.0 development entry
 
-`npm run --workspace @clawket/desktop client:demo` uses temporary folders, the packaged shared page and six sample Agents. It cannot invite devices, open websites or select files. `client` starts the real local engine if needed. The existing desktop and web targets remain separate.
+`npm run --workspace @clawket/desktop client:demo` uses temporary folders, the packaged shared page and six sample Agents. Only the sample screenshot task in the original conversation asks to move files. Verify independent replies when switching between Hermes and Codex. The demo cannot invite devices, open websites or select files. `client` starts the real local engine if needed. The existing desktop and web targets remain separate.
 
 For a staged desktop page and preload under `dist/demo-next`, use `node tests/client-smoke.mjs --demo --candidate --check`. Add `--permissions` when the staged page offers permissions and the archive. Verify the sample warning, cancelling full access, reading back the selected preset and restoring an archived conversation with its unsent draft. The original demo stays available.
 
