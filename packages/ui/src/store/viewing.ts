@@ -95,12 +95,16 @@ export class Viewing {
     });
   }
 
-  /** Something happened in a conversation. Reads it again if it is on screen, a 3.x one only if the user has opened it. */
-  reread(key: string): void {
+  /** A 3.x conversation may be read again only if the user has opened it. */
+  mayRefresh(key: string): boolean {
     const { access, conversations, held: find } = this.parts;
     const held = key === this.key ? find(key) : undefined;
-    if (!held?.isLive || access().loading || this.isLocked(held)) return;
-    if (this.isOpened || held.source.kind !== 'connection') void conversations.reload(key);
+    if (!held?.isLive || held.isRemoved || access().loading || this.isLocked(held) || conversations.get(key)?.gone) return false;
+    return this.isOpened || held.source.kind !== 'connection';
+  }
+
+  reread(key: string): void {
+    if (this.mayRefresh(key)) void this.parts.conversations.reload(key);
   }
 
   /** Its source said `hello`. `hasMore`: older conversations are not in its list. */
@@ -141,7 +145,7 @@ export class Viewing {
 
   /** Its title and time are all there is of it. */
   private isLocked(held: Held): boolean {
-    const item = held.item(this.key!);
+    const item = held.item(this.key!) ?? this.parts.conversations.get(this.key!)?.item;
     return item !== undefined && levelOf(this.parts.access(), item) === 'locked';
   }
 
