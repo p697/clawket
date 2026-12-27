@@ -195,7 +195,23 @@ describe('GatewayAdapter lifecycle boundaries', () => {
     }
   });
 
-  it('loads a persisted legacy bridge mode once before opening the socket', async () => {
+  it('starts the OpenClaw handshake without waiting for a cached capability', async () => {
+    const fake = new LifecycleGateway();
+    fake.onConnect = () => fake.emit('connection', { state: 'ready' });
+    let release!: (mode: 'v2') => void;
+    const cached = new Promise<'v2'>(resolve => { release = resolve; });
+    const adapter = new OpenClawAdapter(connection('openclaw', 'slow-cache'), {
+      gateway: gateway(fake), historyCache: null, loadBridgeCapabilityMode: () => cached,
+    });
+    await adapter.connect();
+    expect(adapter.negotiatedBridgeCapabilityMode).toBe('legacy');
+    release('v2');
+    await cached;
+    expect(adapter.negotiatedBridgeCapabilityMode).toBe('legacy');
+    adapter.dispose();
+  });
+
+  it('loads a persisted legacy bridge mode only once across handshakes', async () => {
     const fake = new LifecycleGateway();
     fake.onConnect = () => fake.emit('connection', { state: 'ready' });
     const loadMode = jest.fn(async () => 'legacy' as const);

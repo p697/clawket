@@ -6,7 +6,6 @@ import type { CachedSessionMeta } from './chat-cache';
 export type ProEntitlementBootstrapInput = Readonly<{
   connections: ReadonlyArray<ConnectionDescriptor>;
   roster: ReadonlyArray<RosterConnectionGroup>;
-  cachedSessions: ReadonlyArray<CachedSessionMeta>;
 }>;
 
 /**
@@ -14,21 +13,20 @@ export type ProEntitlementBootstrapInput = Readonly<{
  * Hermes deliberately does not use agent-id heuristics: its sole descriptor
  * is always the main agent, even when its cached id is not literally `main`.
  */
-export function hasCachedNonMainAgentSession({
+export function nonMainAgentSessionFilter({
   connections,
   roster,
-  cachedSessions,
-}: ProEntitlementBootstrapInput): boolean {
+}: ProEntitlementBootstrapInput) {
   const connectionsById = new Map(connections.map((connection) => [connection.id, connection]));
   const agentsByScope = new Map(roster.flatMap((group) => group.agents.map(({ agent }) => (
     [`${group.connection.id}:${agent.agentId}`, agent] as const
   ))));
 
-  return cachedSessions.some((session) => {
+  return (session: CachedSessionMeta) => {
     const connection = connectionsById.get(session.gatewayConfigId);
     if (connection?.backendKind !== 'openclaw') return false;
     const descriptor = agentsByScope.get(`${connection.id}:${session.agentId}`);
     if (descriptor) return !descriptor.isMain;
-    return session.agentId.trim() !== 'main';
-  });
+    return typeof session.agentId === 'string' && session.agentId.trim() !== 'main';
+  };
 }

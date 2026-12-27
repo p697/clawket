@@ -1,5 +1,5 @@
 import type { Item, Text } from '@clawket/inbox';
-import { useRef } from 'react';
+import { memo, useRef } from 'react';
 import { say, t, times } from '../i18n/t';
 import { useCompactList } from '../layout';
 import { caption } from '../parts/caption';
@@ -13,6 +13,7 @@ import { useTouch } from './touch';
 
 /** What a row needs that all rows share. */
 export interface RowActions {
+  language: string;
   /** Absent among what was found: nothing around a row says there what it is. */
   tab?: Tab;
   /** Rows that have to say which computer they are on. */
@@ -39,7 +40,7 @@ function Where({ item, agentName, computer, tab }: { item: Item; agentName: Text
   return <span className="where">{detail}</span>;
 }
 
-function Standing({ row: { item, level }, tab }: { row: Row; tab?: Tab }) {
+function Standing({ item, level, tab }: Pick<Row, 'item' | 'level'> & { tab?: Tab }) {
   if (level === 'locked') return <i className="locked" role="img" aria-label={t('home.locked')}><Icon name="lock" size={16} /></i>;
   if (item.mine) return <em className={item.state === 'stuck' ? 'tStuck' : 'tAsk'}>{say({ say: `state.${item.state}` })}</em>;
   if (item.state === 'run' && tab !== 'working') {
@@ -72,7 +73,6 @@ export function RowView({ row, current, actions }: { row: Row; current: boolean;
     menu: (at) => menu(row, at),
     held,
   });
-  const line = say(item.line);
   const isPulled = what !== undefined && pulled !== 0;
   return (
     <div className="rowBox" data-id={key}>
@@ -95,19 +95,37 @@ export function RowView({ row, current, actions }: { row: Row; current: boolean;
         style={isPulled ? { transform: `translateX(calc(var(--dir) * ${pulled}px))` } : undefined}
         {...handlers}
       >
-        <Face row={row} size={compact ? 36 : undefined} />
-        <span className="rowText">
-          <span className="l1">
-            <b dir="auto">{say(item.title)}</b>
-            <time>{times.when(item.at)}</time>
-          </span>
-          {line && <span className="l2" dir="auto">{line}</span>}
-          <span className="l3">
-            <Where item={item} agentName={row.agentName} computer={isTold(row) ? row.host.name : undefined} tab={tab} />
-            <Standing row={row} tab={tab} />
-          </span>
-        </span>
+        <RowContent
+          item={item} level={row.level} asOf={row.asOf} agentName={row.agentName} source={row.source}
+          compact={compact} computer={isTold(row) ? row.host.name : undefined} tab={tab}
+          language={actions.language} time={times.when(item.at)}
+        />
       </button>
     </div>
   );
 }
+
+// Keep callbacks on the live button. A new list, a swipe or an open chat
+// can leave the picture and text alone, but never keep yesterday's clock or language.
+const RowContent = memo(function RowContent(row: Pick<Row, 'item' | 'level' | 'asOf' | 'agentName' | 'source'> & {
+  compact: boolean; computer?: string; tab?: Tab; language: string; time: string;
+}) {
+  const { item, compact, computer, tab, time } = row;
+  const line = say(item.line);
+  return (
+    <>
+      <Face row={row} size={compact ? 36 : undefined} />
+      <span className="rowText">
+        <span className="l1">
+          <b dir="auto">{say(item.title)}</b>
+          <time>{time}</time>
+        </span>
+        {line && <span className="l2" dir="auto">{line}</span>}
+        <span className="l3">
+          <Where item={item} agentName={row.agentName} computer={computer} tab={tab} />
+          <Standing item={item} level={row.level} tab={tab} />
+        </span>
+      </span>
+    </>
+  );
+});

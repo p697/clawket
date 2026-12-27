@@ -5,7 +5,7 @@ import type {
 
 import type { RosterConnectionGroup } from '../connection/registry/roster-cache';
 import type { CachedSessionMeta } from './chat-cache';
-import { hasCachedNonMainAgentSession } from './pro-entitlement-bootstrap';
+import { nonMainAgentSessionFilter, type ProEntitlementBootstrapInput } from './pro-entitlement-bootstrap';
 
 function connection(id: string, backendKind: ConnectionDescriptor['backendKind']): ConnectionDescriptor {
   return {
@@ -61,6 +61,10 @@ function cached(connectionId: string, agentId: string): CachedSessionMeta {
     messageCount: 1,
     updatedAt: 1,
   };
+}
+
+function hasCachedNonMainAgentSession(input: ProEntitlementBootstrapInput & { cachedSessions: CachedSessionMeta[] }) {
+  return input.cachedSessions.some(nonMainAgentSessionFilter(input));
 }
 
 describe('hasCachedNonMainAgentSession', () => {

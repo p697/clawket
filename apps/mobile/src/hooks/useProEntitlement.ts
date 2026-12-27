@@ -6,7 +6,7 @@ import { getConnectionRuntime } from '../connection';
 import type { RosterConnectionGroup } from '../connection/registry/roster-cache';
 import { ChatCacheService } from '../services/chat-cache';
 import { ensureIdentity } from '../services/gateway-auth';
-import { hasCachedNonMainAgentSession } from '../services/pro-entitlement-bootstrap';
+import { nonMainAgentSessionFilter } from '../services/pro-entitlement-bootstrap';
 import {
   ProEntitlementStorageService,
   type FreeConnectionSwitchResult,
@@ -97,7 +97,7 @@ export function useProEntitlement({
     void (async () => {
       const [identity, cachedSessions] = await Promise.all([
         ensureIdentity(),
-        ChatCacheService.listSessions(),
+        ChatCacheService.listSessions(nonMainAgentSessionFilter({ connections, roster })),
       ]);
       if (cancelled || !mountedRef.current) return;
       const resolved = await ProEntitlementStorageService.resolve({
@@ -106,11 +106,7 @@ export function useProEntitlement({
         isPro,
         connectionIds,
         activeConnectionId,
-        hasNonMainAgentSession: hasCachedNonMainAgentSession({
-          connections,
-          roster,
-          cachedSessions,
-        }),
+        hasNonMainAgentSession: cachedSessions.length > 0,
         now,
       });
       if (cancelled || !mountedRef.current) return;

@@ -1,4 +1,4 @@
-import type { BackendKind } from '@clawket/agent-protocol';
+import type { BackendKind, ConnectionDescriptor } from '@clawket/agent-protocol';
 import type { ConnectionRuntimeSnapshot } from '../index';
 import { resolveConnectedThreadTarget } from '../session-scope';
 
@@ -17,6 +17,17 @@ export function online(snapshot: ConnectionRuntimeSnapshot, { connectionId, back
 
 export function readyForChat(snapshot: ConnectionRuntimeSnapshot, target: ChatDestination) {
   return snapshot.activeConnectionId === target.connectionId && online(snapshot, target);
+}
+
+// Adding the first connection selects it and waits for reconciliation. When
+// that exact adapter is already ready, selecting it again rereads the secure
+// store and publishes the same roster. Still probe it before leaving setup.
+export function firstAdapterReady(snapshot: ConnectionRuntimeSnapshot, saved: ConnectionDescriptor) {
+  const adapter = snapshot.activeAdapter;
+  return snapshot.initialized && snapshot.connections.length === 1 && !snapshot.error
+    && readyForChat(snapshot, { connectionId: saved.id, backendKind: saved.backendKind })
+    && adapter?.state === 'ready' && adapter.connection.id === saved.id
+    && adapter.connection.backendKind === saved.backendKind && adapter.connection.transportKind === saved.transportKind;
 }
 
 // The same destination as the onboarding route, if discovery has already finished.

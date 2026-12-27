@@ -119,7 +119,8 @@ export function Home({ host, current, open, create, devices }: {
   const working = inScope.filter(({ item }) => item.state === 'run').length;
   const waited = { here: inScope.filter(({ key }) => remembered.has(key)).length, all: remembered.size };
   const loaded = words && !checkingAccess ? inScope.filter((row) => matches(row, words, say)) : [];
-  const hits = found.rows.filter((hit) => fits(hit) && !loaded.some(({ key }) => key === hit.key));
+  const loadedKeys = found.rows.length ? new Set(loaded.map(row => row.key)) : undefined;
+  const hits = found.rows.filter((hit) => fits(hit) && !loadedKeys?.has(hit.key));
   const groups = words
     ? byDay([...loaded, ...hits].toSorted((a, b) => b.item.at - a.item.at), times.dayName)
     : showsAway
@@ -164,7 +165,7 @@ export function Home({ host, current, open, create, devices }: {
   }, [host]);
 
   const actions = {
-    tab: words ? undefined : tab, open: enter,
+    language: host.language, tab: words ? undefined : tab, open: enter,
     isTold: ({ item: { place }, source }: Row) =>
       sources.length > 1 && (old.has(source.id) || (place.kind !== 'none' && names.has(place.name))),
     menu: (row: Row, at: Spot) => setMenu({ row, at }),

@@ -26,6 +26,20 @@ describe('connections that stay live beside the active one', () => {
     await coordinator.stop();
   });
 
+  it('restores only offline catalogs once while switching between live connections', async () => {
+    const { coordinator, cache, adaptersOf } = await started({
+      ids: ['alpha', 'beta', 'offline'], reached: ['alpha', 'beta'],
+      backends: { beta: 'hermes' },
+    });
+    const read = jest.spyOn(cache, 'getMany');
+    const beta = adaptersOf('beta')[0]!;
+    await coordinator.activate('beta');
+    expect(read.mock.calls).toEqual([[['offline']]]);
+    expect(coordinator.getAdapter('beta')).toBe(beta);
+    expect(beta.calls.connect).toBe(1);
+    await coordinator.stop();
+  });
+
   it('rests only covered readers and resumes them without changing the active connection', async () => {
     const { adaptersOf, coordinator, group } = await started();
     const active = coordinator.getAdapter('alpha');

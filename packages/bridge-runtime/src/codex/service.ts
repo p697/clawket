@@ -186,7 +186,7 @@ export class CodexService extends EventEmitter {
   private readonly updateAdmission = new UpdateAdmission();
   private disconnected = false;
   private catalog: any[] = [];
-  private projects = new Map<string, ReturnType<typeof projectDescriptor>>();
+  private projects = new Map<string, ProjectDescriptor>();
   private desktop?: DesktopIpc;
   private desktopFollowers = new Map<string, Set<string>>();
   private publishTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -624,8 +624,14 @@ export class CodexService extends EventEmitter {
     })().finally(() => this.publishing.delete(threadId));
     this.publishing.set(threadId, { followers, promise: work }); return work;
   }
-  private projectDetails(path: string) {
-    const descriptor = projectDescriptor(path);
+  // Only the synchronous projection of one list may reuse a filesystem
+  // observation. Each row still owns its descriptor, and writes check anew.
+  private projectDetails(path: string, batch?: Map<string, ProjectDescriptor>) {
+    let descriptor = batch?.get(path);
+    if (!descriptor) {
+      descriptor = projectDescriptor(path);
+      batch?.set(path, descriptor);
+    }
     return { ...descriptor, name: this.projects.get(descriptor.id)?.name ?? descriptor.name };
   }
   private rememberProject(path: string): void {
@@ -724,11 +730,16 @@ export class CodexService extends EventEmitter {
       do {
         const result = await this.rpc.request('thread/list', { ...(this.options.device ? {} : { cwd: this.project }), archived: false, limit: 100, modelProviders: [], sourceKinds: ['cli', 'vscode', 'appServer', 'exec', 'unknown'], sortKey: 'updated_at', useStateDbOnly: true, ...(cursor ? { cursor } : {}) });
         if (!Array.isArray(result.data)) throw new Error('Invalid Codex conversation catalog');
+        const seenPaths = new Set<string>();
         for (const t of result.data) {
           if (!t || typeof t.cwd !== 'string' || typeof t.id !== 'string' || !ID.test(t.id)) { complete = false; continue; }
           if (this.options.device || t.cwd === this.project) {
             if (found.has(`native:${t.id}`)) complete = false;
-            this.rememberProject(t.cwd); found.set(`native:${t.id}`, t);
+            if (!seenPaths.has(t.cwd)) {
+              this.rememberProject(t.cwd);
+              seenPaths.add(t.cwd);
+            }
+            found.set(`native:${t.id}`, t);
           }
         }
         if (found.size > 10000) throw new Error('Codex catalog exceeds 10,000 conversations; use a project-scoped connection');
@@ -1074,14 +1085,14 @@ export class CodexService extends EventEmitter {
     this.emit('update', update);
     if (patch) this.emit('update', patch);
   }
-  private descriptor(r: Entry): SessionDescriptor {
+  private descriptor(r: Entry, batch?: Map<string, ProjectDescriptor>): SessionDescriptor {
     const active = this.runs.has(r.id), held = r.native && this.heldElsewhere.has(r.id);
     const holder = held && this.heldApps.get(r.id)?.app.name;
     return {
       connectionId: '', agentId: 'codex', key: r.id, kind: 'direct', title: r.title || basename(r.cwd ?? this.project),
       updatedAt: r.activity ?? r.created, lastActivityAt: r.activity ?? null, preview: r.preview, model: modelName(r.model),
       modelProvider: r.provider, sessionId: r.threadId, hasActiveRun: active, attention: this.attention.get(r.id),
-      project: this.options.device ? this.projectDetails(r.cwd ?? this.project) : undefined,
+      project: this.options.device ? this.projectDetails(r.cwd ?? this.project, batch) : undefined,
       canContinue: r.native ? !!this.options.device && !held : undefined,
       ...(held ? { continuationBlockedReason: 'in_use' as const } : {}),
       ...(held && this.queueProbes.get(r)?.ready && this.queueEligible(r) ? { canQueue: true } : {}),
@@ -1210,16 +1221,18 @@ export class CodexService extends EventEmitter {
     const elsewhere = await this.runningElsewhere();
     const marked = (row: SessionDescriptor): SessionDescriptor => row.sessionId && !row.hasActiveRun && elsewhere.has(row.sessionId) ? { ...row, hasActiveRun: true } : row;
     const origin = (originator: unknown) => { const nativeOrigin = codexNativeOrigin(originator); return nativeOrigin ? { nativeOrigin } : {}; };
+    const indexed = new Set(this.records.map(r => r.threadId));
+    const batch = new Map<string, ProjectDescriptor>();
     return [...this.records.filter(r => !r.archived).map((r): SessionDescriptor => {
       const native = r.threadId ? this.nativePreviews.get(`native:${r.threadId}`) : undefined;
       // An imported conversation keeps the label of the client it began in.
       const started = r.native && r.threadId ? origin(discovered.entries.get(`native:${r.threadId}`)?.originator) : {};
       return { ...(native && !this.runs.has(r.id) && (r.preview === undefined || (r.native && !Object.keys(r.keys).length) || (native.lastActivityAt ?? 0) > (r.activity ?? 0))
-        ? { ...this.descriptor(r), preview: native.preview, lastActivityAt: native.lastActivityAt,
-          updatedAt: Math.max(r.activity ?? r.created, native.lastActivityAt ?? 0) } : this.descriptor(r)), ...started };
-    }), ...[...discovered.entries].filter(([, t]) => !this.records.some(r => r.threadId === t.id)).map(([key, t]): SessionDescriptor => {
+        ? { ...this.descriptor(r, batch), preview: native.preview, lastActivityAt: native.lastActivityAt,
+          updatedAt: Math.max(r.activity ?? r.created, native.lastActivityAt ?? 0) } : this.descriptor(r, batch)), ...started };
+    }), ...[...discovered.entries].filter(([, t]) => !indexed.has(t.id)).map(([key, t]): SessionDescriptor => {
       const visible = this.nativePreviews.get(key);
-      return { connectionId: '', agentId: 'codex', key, kind: 'direct', title: t.name || t.preview?.slice(0, 80) || basename(t.cwd), updatedAt: t.updatedAt * 1000, lastActivityAt: visible?.lastActivityAt ?? (t.recencyAt ?? t.updatedAt) * 1000, preview: visible?.preview, model: modelName(t.model), modelProvider: t.modelProvider, hasActiveRun: t.status?.type === 'active', project: this.options.device ? this.projectDetails(t.cwd) : undefined, canContinue: this.options.device === true, source: 'native', sessionId: t.id, allowedActions: { rename: this.options.device === true, reset: false, delete: false, pin: true, archive: this.options.device === true }, ...origin(t.originator) };
+      return { connectionId: '', agentId: 'codex', key, kind: 'direct', title: t.name || t.preview?.slice(0, 80) || basename(t.cwd), updatedAt: t.updatedAt * 1000, lastActivityAt: visible?.lastActivityAt ?? (t.recencyAt ?? t.updatedAt) * 1000, preview: visible?.preview, model: modelName(t.model), modelProvider: t.modelProvider, hasActiveRun: t.status?.type === 'active', project: this.options.device ? this.projectDetails(t.cwd, batch) : undefined, canContinue: this.options.device === true, source: 'native', sessionId: t.id, allowedActions: { rename: this.options.device === true, reset: false, delete: false, pin: true, archive: this.options.device === true }, ...origin(t.originator) };
     })].map(marked);
   }
   /**
@@ -1396,11 +1409,13 @@ export class CodexService extends EventEmitter {
         } while (cursor);
         this.reconcileMetadata(found, true, baseline);
         this.archivedNative = found;
-        return [...this.records.filter(r => r.archived).map(r => this.descriptor(r)),
-          ...[...found.entries()].filter(([, t]) => !this.records.some(r => r.threadId === t.id)).map(([key, t]) => ({
+        const indexed = new Set(this.records.map(r => r.threadId));
+        const batch = new Map<string, ProjectDescriptor>();
+        return [...this.records.filter(r => r.archived).map(r => this.descriptor(r, batch)),
+          ...[...found.entries()].filter(([, t]) => !indexed.has(t.id)).map(([key, t]) => ({
             connectionId: '', agentId: 'codex', key, sessionId: t.id, kind: 'direct', source: 'native', archived: true, ...(codexNativeOrigin(t.originator) ? { nativeOrigin: codexNativeOrigin(t.originator) } : {}),
             title: t.name || t.preview?.slice(0, 80) || basename(t.cwd), updatedAt: t.updatedAt * 1000,
-            project: this.options.device ? this.projectDetails(t.cwd) : undefined, canContinue: false,
+            project: this.options.device ? this.projectDetails(t.cwd, batch) : undefined, canContinue: false,
             allowedActions: { rename: this.options.device === true, reset: false, delete: false, pin: false, archive: this.options.device === true },
           }))];
       }

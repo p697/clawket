@@ -90,6 +90,25 @@ beforeEach(async () => {
 });
 afterEach(async () => { vi.useRealTimers(); await service.stop(); rmSync(root, { recursive: true, force: true }); });
 
+it('shares project lookups within a catalog only and preserves independent rows and project names', async () => {
+  const cwd = join(root, 'work');
+  mkdirSync(cwd);
+  writeFileSync(join(root, 'codex-home', '.codex-global-state.json'), JSON.stringify({
+    'electron-saved-workspace-roots': [cwd], 'electron-workspace-root-labels': { [cwd]: 'Shared project' },
+  }));
+  threads = Array.from({ length: 40 }, (_, i) => thread(i, { cwd }));
+  const rows = await service.engineSessions();
+  expect(rows).toHaveLength(40);
+  expect(rows.every(row => row.project?.available && row.project.name === 'Shared project')).toBe(true);
+  expect(rows[0].project).not.toBe(rows[1].project);
+  renameSync(cwd, join(root, 'gone'));
+  expect((await service.engineSessions()).every(row => row.project?.available === false)).toBe(true);
+  answers['thread/list'] = () => ({ data: threads });
+  const archived = await request('sessions.archived');
+  expect(archived).toHaveLength(40);
+  expect(archived[0].project).toMatchObject({ available: false, name: 'Shared project' });
+});
+
 describe('a yes-or-no question from a tool', () => {
   it('reaches the listener, and an allowed app stays allowed for this conversation only', async () => {
     const run = await running();

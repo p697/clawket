@@ -145,6 +145,39 @@ export class HermesNativeSessionReader {
     }
   }
 
+  /** One read-only connection per batch, returning no transcript or tool bodies. */
+  async readSummaries(ids: string[]) {
+    const summaries = new Map<string, {
+      updatedAt: number; lastActivityAt: number | null; lastMessagePreview: string; model?: string; provider?: string;
+    }>();
+    if (!ids.length || !existsSync(this.stateDbPath)) return summaries;
+    for (let offset = 0; offset < ids.length; offset += 32) {
+      const sessionIds = ids.slice(offset, offset + 32);
+      try {
+        const rows = await this.python.run<unknown>(READ_SUMMARIES_SCRIPT, { dbPath: this.stateDbPath, sessionIds });
+        if (!Array.isArray(rows) || rows.length !== sessionIds.length) throw new Error('Invalid session summaries');
+        rows.forEach((row, i) => {
+          if (row === null) return;
+          const id = sessionIds[i];
+          if (!isRecord(row) || row.sessionId !== id) {
+            this.warn('Hermes native history is unavailable (read-only query failed).');
+            return;
+          }
+          summaries.set(id, {
+            updatedAt: readNumber(row.updatedAt) ?? 0,
+            lastActivityAt: readNumber(row.lastActivityAt) ?? null,
+            lastMessagePreview: readString(row.lastMessagePreview) || '',
+            model: readString(row.model) || undefined,
+            provider: readString(row.provider) || undefined,
+          });
+        });
+      } catch (error) {
+        this.warn(`Hermes native history is unavailable (read-only query failed): ${formatReaderError(error)}`);
+      }
+    }
+    return summaries;
+  }
+
   async readHistoryBySessionId(sessionId: string): Promise<HermesNativeHistory | null> {
     if (!existsSync(this.stateDbPath)) return null;
     try {
@@ -280,7 +313,7 @@ const FIND_SESSION_SCRIPT = [
   'print(json.dumps({"key":session_id,"sessionId":session_id,"title":title,"updatedAt":int(float(row["updated_ts"] or 0)*1000),"lastActivityAt":int(float(row["activity_ts"])*1000) if row["activity_ts"] is not None else None,"lastMessagePreview":str(row["last_message_preview"] or ""),"channel":str(row["source"] or "") or None,"model":str(row["model"] or "") or None,"modelProvider":str(row["billing_provider"] or "") or None}))',
 ].join('\n');
 
-const READ_HISTORY_SCRIPT = [
+const HISTORY_READER = [
   ...READ_ONLY_DB_PREAMBLE,
   'import ast, re',
   'def bridge_tool_blocks(content):',
@@ -293,36 +326,68 @@ const READ_HISTORY_SCRIPT = [
   '  if not re.fullmatch(r"run_[0-9a-f]{32}:tool:[0-9]+", str(block.get("id") or "")): return None',
   '  if not isinstance(block.get("name"), str) or not block["name"] or not isinstance(block.get("arguments"), (str, dict)): return None',
   ' return blocks',
+  'def session_row(session_id):',
+  ' cur.execute("""SELECT id, title, model, billing_provider, COALESCE((SELECT MAX(m.timestamp) FROM messages m WHERE m.session_id=sessions.id), ended_at, started_at, 0) AS updated_ts FROM sessions WHERE id=? LIMIT 1""", (session_id,))',
+  ' return cur.fetchone()',
+  'def history(row, order):',
+  ' cur.execute(f"""SELECT id, role, content, tool_call_id, tool_calls, tool_name, timestamp, finish_reason FROM messages WHERE session_id=? ORDER BY timestamp {order}, id {order}""", (row["id"],))',
+  ' for message in cur:',
+  '  role = str(message["role"] or "")',
+  '  timestamp = int(float(message["timestamp"] or 0)*1000)',
+  '  content = str(message["content"] or "")',
+  '  if role == "assistant":',
+  '   blocks = []',
+  '   recovered = bridge_tool_blocks(content) if not message["tool_calls"] else None',
+  '   if recovered: blocks.extend(recovered)',
+  '   elif content.strip(): blocks.append({"type":"text","text":content})',
+  '   try: tool_calls = json.loads(message["tool_calls"] or "[]")',
+  '   except Exception: tool_calls = []',
+  '   for call in tool_calls if isinstance(tool_calls, list) else []:',
+  '    if not isinstance(call, dict): continue',
+  '    fn = call.get("function") if isinstance(call.get("function"), dict) else {}',
+  '    blocks.append({"type":"toolCall","id":call.get("id") or call.get("call_id"),"name":fn.get("name") or call.get("name"),"arguments":fn.get("arguments")})',
+  '  cursor_id = "native:" + str(message["id"]).zfill(20)',
+  '  if role == "assistant":',
+  '   if blocks: yield {"role":"assistant","content":blocks if len(blocks)>1 or any(b.get("type")=="toolCall" for b in blocks) else blocks[0].get("text", ""),"timestamp":timestamp,"model":str(row["model"] or "") or None,"provider":str(row["billing_provider"] or "") or None,"_cursorId":cursor_id,"_nativeId":str(message["id"])}',
+  '  elif role == "tool": yield {"role":"toolResult","content":content,"timestamp":timestamp,"toolCallId":message["tool_call_id"] or None,"toolName":message["tool_name"] or None,"_cursorId":cursor_id,"_nativeId":str(message["id"])}',
+  '  elif role in ("user", "system"): yield {"role":role,"content":content,"timestamp":timestamp,"_cursorId":cursor_id,"_nativeId":str(message["id"])}',
+  'def human_text(message):',
+  ' content = message["content"]',
+  ' if message["role"] == "user": return content',
+  ' if message["role"] != "assistant": return None',
+  ' if isinstance(content, list): content = " ".join(str(b.get("text") or "") for b in content if b.get("type") == "text")',
+  ' return content if content.strip() else None',
+];
+
+const READ_SUMMARIES_SCRIPT = [
+  ...HISTORY_READER,
+  'def summary(session_id):',
+  ' row = session_row(session_id)',
+  ' if row is None: return None',
+  ' result = {"sessionId": session_id, "updatedAt": int(float(row["updated_ts"] or 0)*1000)}',
+  ' for index, message in enumerate(history(row, "DESC")):',
+  '  if index == 0:',
+  '   result.update(model=message.get("model"), provider=message.get("provider"))',
+  '  text = human_text(message)',
+  '  if text is not None:',
+  '   result.update(lastActivityAt=message["timestamp"], lastMessagePreview=text)',
+  '   break',
+  ' return result',
+  'rows = []',
+  'for session_id in payload["sessionIds"]:',
+  ' try: rows.append(summary(session_id))',
+  ' except (sqlite3.Error, TypeError, ValueError, OverflowError): rows.append(False)',
+  'print(json.dumps(rows))',
+].join('\n');
+
+const READ_HISTORY_SCRIPT = [
+  ...HISTORY_READER,
   'session_id = str(payload.get("sessionId") or "")',
-  'cur.execute("""SELECT id, title, model, billing_provider, COALESCE((SELECT MAX(m.timestamp) FROM messages m WHERE m.session_id=sessions.id), ended_at, started_at, 0) AS updated_ts FROM sessions WHERE id=? LIMIT 1""", (session_id,))',
-  'row = cur.fetchone()',
+  'row = session_row(session_id)',
   'if row is None: print("null"); raise SystemExit(0)',
-  'cur.execute("""SELECT id, role, content, tool_call_id, tool_calls, tool_name, timestamp, finish_reason FROM messages WHERE session_id=? ORDER BY timestamp ASC, id ASC""", (session_id,))',
-  'messages = []',
-  'for message in cur.fetchall():',
-  ' role = str(message["role"] or "")',
-  ' timestamp = int(float(message["timestamp"] or 0)*1000)',
-  ' content = str(message["content"] or "")',
-  ' if role == "assistant":',
-  '  blocks = []',
-  '  recovered = bridge_tool_blocks(content) if not message["tool_calls"] else None',
-  '  if recovered: blocks.extend(recovered)',
-  '  elif content.strip(): blocks.append({"type":"text","text":content})',
-  '  try: tool_calls = json.loads(message["tool_calls"] or "[]")',
-  '  except Exception: tool_calls = []',
-  '  for call in tool_calls if isinstance(tool_calls, list) else []:',
-  '   if not isinstance(call, dict): continue',
-  '   fn = call.get("function") if isinstance(call.get("function"), dict) else {}',
-  '   blocks.append({"type":"toolCall","id":call.get("id") or call.get("call_id"),"name":fn.get("name") or call.get("name"),"arguments":fn.get("arguments")})',
-  ' cursor_id = "native:" + str(message["id"]).zfill(20)',
-  ' if role == "assistant":',
-  '  if blocks: messages.append({"role":"assistant","content":blocks if len(blocks)>1 or any(b.get("type")=="toolCall" for b in blocks) else blocks[0].get("text", ""),"timestamp":timestamp,"model":str(row["model"] or "") or None,"provider":str(row["billing_provider"] or "") or None,"_cursorId":cursor_id,"_nativeId":str(message["id"])})',
-  ' elif role == "tool": messages.append({"role":"toolResult","content":content,"timestamp":timestamp,"toolCallId":message["tool_call_id"] or None,"toolName":message["tool_name"] or None,"_cursorId":cursor_id,"_nativeId":str(message["id"])})',
-  ' elif role in ("user", "system"): messages.append({"role":role,"content":content,"timestamp":timestamp,"_cursorId":cursor_id,"_nativeId":str(message["id"])})',
-  'human_messages = [m for m in messages if m["role"] == "user" or (m["role"] == "assistant" and (isinstance(m["content"], str) and m["content"].strip() or isinstance(m["content"], list) and any(b.get("type") == "text" and str(b.get("text") or "").strip() for b in m["content"])))]',
-  'latest = human_messages[-1] if human_messages else None',
-  'preview = latest["content"] if latest else ""',
-  'if isinstance(preview, list): preview = " ".join(str(b.get("text") or "") for b in preview if b.get("type") == "text")',
+  'messages = list(history(row, "ASC"))',
+  'latest = next((m for m in reversed(messages) if human_text(m) is not None), None)',
+  'preview = human_text(latest) if latest else ""',
   'title = str(row["title"] or "").strip() or ("Hermes" if session_id == "main" else session_id)',
   'print(json.dumps({"sessionId":session_id,"title":title,"updatedAt":int(float(row["updated_ts"] or 0)*1000),"lastActivityAt":latest["timestamp"] if latest else None,"lastMessagePreview":str(preview),"messages":messages}))',
 ].join('\n');
@@ -335,9 +400,10 @@ export async function listHermesSessionSnapshots(
   active: (key: string) => boolean,
 ): Promise<HermesSessionListEntry[]> {
   const bridgeSessions: HermesSessionListEntry[] = [];
-  for (const session of store.listSessions(limit, active)) {
-    const backing = (await native.readHistoryBySessionId(session.sessionId));
-    const lastMessage = backing?.messages.at(-1);
+  const sessions = store.listSessions(limit, active);
+  const summaries = await native.readSummaries(sessions.map(session => session.sessionId));
+  for (const session of sessions) {
+    const backing = summaries.get(session.sessionId);
     const nativeActivity = backing?.lastActivityAt ?? null;
     const localActivity = session.lastActivityAt ?? null;
     const useNativePreview = nativeActivity !== null && (localActivity === null || nativeActivity >= localActivity);
@@ -349,8 +415,8 @@ export async function listHermesSessionSnapshots(
         : localActivity === null ? nativeActivity : Math.max(nativeActivity, localActivity),
       preview,
       lastMessagePreview: preview,
-      model: lastMessage?.model ?? session.model,
-      modelProvider: lastMessage?.provider ?? session.modelProvider,
+      model: backing?.model ?? session.model,
+      modelProvider: backing?.provider ?? session.modelProvider,
     });
   }
   const bridgeKeys = new Set(bridgeSessions.map((session) => session.key));
