@@ -45,6 +45,10 @@ A room without traffic loses its memory after about ten seconds while its socket
 3. Memory holds only what may be lost: when the computer was last heard, the actions that wait for an answer, what closed sockets have sent, and which sockets take part. The last is read from the attachments once after each sleep.
 4. A new rule needs a test in `apps/link-worker/test/room.test.ts` that calls `wake()` in the middle. `apps/link-worker/test/relay.test.ts` shows a real sleep on the local runtime.
 
+## Closing a connection
+
+When a client initiates a close, retire it once, notify its peer and [reply to the close frame](https://developers.cloudflare.com/durable-objects/best-practices/websockets/) without copying the reason. Never reply to an abnormal disconnect (1006) or overwrite a close the room already sent. Check the client receives a normal close as well as the peer receiving `bye` or `away`, including after hibernation.
+
 ## Clients that ignore their close
 
 `close()` only asks. The runtime keeps the connection and delivers its frames until the other side answers, and there is no call that ends one socket. Waiting inside the handler does not slow it down either: the runtime hands over the next frame meanwhile.
@@ -106,7 +110,7 @@ A wrong `APNS_TOPIC` looks like dead phones: Apple answers that the token is for
 - Secrets go in with `wrangler secret put` from standard input, never as an argument or in a file: `APNS_KEY` (the whole `.p8` file), `APNS_KEY_ID`, `APNS_TEAM` and `FCM_SERVICE_ACCOUNT` (the whole JSON file; the account needs only the right to send messages). `APNS_TOPIC` is a setting in the local Wrangler file. Preview has keys of its own.
 - `wrangler dev` speaks no HTTP/2 to other hosts, which Apple requires. Whether Apple is reached shows only on a deployed relay.
 - `wrangler tail` shows live request URLs, and a URL holds the room. Do not save its output, and read the counted words in the dataset instead.
-- Browser checks and bot rules of the zone must let `/v1/` on this host through; keep rate limiting on.
+- On Preview, exempt only the four HTTPS routes in the Worker contract from Super Bot Fight Mode. Match the exact preview host, no query, the method, the room path prefix and length, and a WebSocket upgrade on the two socket routes. The Worker checks the room alphabet. Keep match logging off, managed rules and rate limiting on. Verify a request outside the exception is still checked.
 - Every deploy and rollback ends all sockets, and clients connect again. A rollback cannot go behind the migration that created the classes. Losing a room's storage costs it nothing but its place in the counter of new rooms, and gives it a full allowance of notifications again.
 
 ## Known limits of the room
