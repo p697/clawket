@@ -8,7 +8,7 @@ export type Phrase = keyof typeof english extends infer Key ? (Key extends `${in
 let word = createWord([]);
 /** Points in time as the user writes them. */
 export let times = createTimes('en');
-let spoken = 'en';
+export let spoken = 'en';
 
 /** The page is drawn again from its root afterwards, so no component has to watch the language. */
 export function speak(catalog: Catalog): void {

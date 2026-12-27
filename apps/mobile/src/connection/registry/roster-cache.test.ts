@@ -79,6 +79,39 @@ function deferred<T>() {
 }
 
 describe('RosterCache', () => {
+  it('reads at most two catalogs together and blocks writes until both settle even on failure', async () => {
+    const storage = new MemoryCacheStorage();
+    const cache = new RosterCache({ storage });
+    const pending = deferred<null>();
+    const read = jest.spyOn(storage, 'getDashboardCache')
+      .mockRejectedValueOnce(new Error('broken')).mockReturnValueOnce(pending.promise);
+    const load = cache.getMany(['a', 'b', 'c']);
+    const remove = cache.remove('b');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(storage.entries.size).toBe(0);
+    pending.resolve(null);
+    await expect(load).rejects.toThrow('broken');
+    await remove;
+    expect(storage.entries.size).toBe(1);
+  });
+
+  it('selects one human preview by time, main and key without reordering the underlying sessions', () => {
+    const rows = [
+      session('a', 'main', 'z', 20, { preview: 'last' }),
+      session('a', 'main', 'a', 20, { preview: 'first' }),
+      session('a', 'main', 'main:main', 20, { preview: 'main' }),
+      session('a', 'main', 'job', 30, { kind: 'cron', preview: 'job' }),
+      session('b', 'main', 'other', 40, { preview: 'other' }),
+    ];
+    const summary = (sessions: SessionDescriptor[]) => aggregateRoster([{
+      connection: connection('a', 1), agents: [agent('a', 'main')], sessions, source: 'live', syncedAt: 1,
+    }], 'a')[0].agents[0];
+    expect(summary(rows)).toMatchObject({ preview: 'main', unreadCount: 1, sessions: rows.slice(0, 4) });
+    expect(summary(rows.slice(0, 2))).toMatchObject({ preview: 'first', unreadCount: 0 });
+  });
+
   it('round-trips a credential-free tier-zero snapshot through StorageService primitives', async () => {
     const storage = new MemoryCacheStorage();
     const cache = new RosterCache({ storage, now: () => 500 });

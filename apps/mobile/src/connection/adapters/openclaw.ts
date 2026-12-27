@@ -246,17 +246,20 @@ export class OpenClawAdapter extends GatewayAdapterBase {
   }
 
   public override async connect(): Promise<void> {
-    await this.loadPersistedBridgeCapabilityMode();
     const extension = this.gateway as typeof this.gateway & OpenClawConnectMetaGateway;
     const canControlMeta = typeof extension.setConnectRequestMeta === 'function';
 
     if (!canControlMeta) {
+      await this.loadPersistedBridgeCapabilityMode();
       extension.setConnectRequestMeta?.(undefined);
       await this.connectGateway();
       if (this.bridgeCapabilityMode === 'unknown') this.rememberBridgeCapabilityMode('legacy');
       return;
     }
 
+    // The saved mode only avoids a redundant write. A late read cannot
+    // override the negotiated mode, so opening the socket need not wait.
+    void this.loadPersistedBridgeCapabilityMode().catch(() => undefined);
     // caps is Gateway-compatible even through old Bridges. Re-advertise it on
     // each handshake so a cached legacy result cannot hide a later Bridge upgrade.
     extension.setConnectRequestMeta?.({ capabilities: [OPENCLAW_BRIDGE_CAPABILITY] });

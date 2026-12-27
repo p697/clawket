@@ -15,6 +15,7 @@ import { parseQRPayload, type QRScanResult } from '../connection/pairing/qrPaylo
 import {
   assessPairingPayload,
   claimRelayPairing,
+  resolvePairingPayloadBackend,
   type GatewayScanPayload,
   type PairingBackendKind,
 } from '../connection/pairing/gateway-scan-flow';
@@ -38,7 +39,9 @@ type GatewayScannerOptions = {
   /** Return the raw value to the invitation reader only for an explicit computer scan. */
   onRaw?: (value: string) => void;
   onDesktop?: (key: string) => void;
-  onScanned: (result: QRScanResult) => void | Promise<void>;
+  /** Only onboarding can start a validated claim while the camera closes. */
+  claimDuringDismiss?: boolean;
+  onScanned: (result: QRScanResult, scannerDismissed?: Promise<void>) => void | Promise<void>;
   onCancel?: () => void;
   onPermissionDenied?: () => void;
 };
@@ -397,6 +400,13 @@ export function GatewayScannerProvider({ children, openInvitation }: { children:
     const options = scannerOptions;
     setScannerVisible(false);
     setScannerOptions(null);
+    if (options?.claimDuringDismiss && typeof result !== 'string' &&
+        result.relay?.accessCode && resolvePairingPayloadBackend(result)) {
+      const dismissed = new Promise<void>(resolve => setTimeout(resolve, SCANNER_DISMISS_MS));
+      analyticsEvents.gatewayScanStep('parsed');
+      void options.onScanned(result, dismissed);
+      return;
+    }
     setTimeout(() => {
       if (!options) return;
       analyticsEvents.gatewayScanStep('parsed');

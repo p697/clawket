@@ -12,6 +12,7 @@ import {
 import type { NewConnectionRecord } from '../registry/connection-store';
 import { resolveOfficialRelayEnvironment } from '../../services/relay-environment';
 import { analyticsEvents } from '../../services/analytics/events';
+import { firstAdapterReady } from './chat-recipient';
 import type { GatewayScanPayload } from './gateway-scan-flow';
 
 export type PairingConnectionRuntime = Pick<
@@ -106,7 +107,9 @@ export async function savePairedConnection(input: Readonly<{
     return { ...saved, probeSucceeded: false };
   }
   const saved = await input.runtime.upsertConnection(record);
-  await input.runtime.activate(saved.connection.id);
+  if (!saved.created || !firstAdapterReady(input.runtime.getSnapshot(), saved.connection)) {
+    await input.runtime.activate(saved.connection.id);
+  }
   const probeSucceeded = await input.runtime.probeActive();
   analyticsEvents.gatewayConnectSaved({
     backend: saved.connection.backendKind,

@@ -1325,6 +1325,32 @@ describe('ConnectionCoordinator', () => {
     });
   });
 
+  it('waits for slow pause preferences before opening any connection on startup', async () => {
+    const { store } = await createStoreHarness();
+    await store.setActive('alpha');
+    const storage = new MemoryDashboardStorage();
+    const paused = deferred<string[]>();
+    const read = jest.fn(() => paused.promise);
+    const create = jest.fn((_record: unknown, descriptor: ConnectionDescriptor) => instrumentAdapter(descriptor, []));
+    const coordinator = new ConnectionCoordinator({
+      store,
+      cache: new RosterCache({ storage }),
+      watermarks: new UnreadWatermarks({ storage }),
+      pausedStore: { read, write: async () => undefined },
+      adapterFactory: create,
+      chatCache: { clearConnection: async () => undefined },
+    });
+    const start = coordinator.start();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+    paused.resolve(['alpha']);
+    await start;
+    expect(coordinator.getSnapshot().pausedConnectionIds).toEqual(['alpha']);
+    expect(create).not.toHaveBeenCalled();
+    await coordinator.stop();
+  });
+
   it('never republishes a stale active id when a switch overtakes cache hydration', async () => {
     const { store } = await createStoreHarness();
     const dashboardStorage = new MemoryDashboardStorage();

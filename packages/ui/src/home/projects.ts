@@ -50,9 +50,11 @@ export function projectsOf(rows: readonly Row[]): Project[] {
     if (project.row.asOf !== undefined && row.asOf === undefined) project.row = row;
   }
   const projects = [...all.values()].filter(({ id }) => recent.has(id));
-  return projects.map((project) => {
-    const { name, row } = project;
-    const isElsewhere = projects.some((other) => other.name === name && other.row.source.id !== row.source.id);
-    return isElsewhere ? { ...project, computer: row.host.name } : project;
-  });
+  const first = new Map<string, string>();
+  const shared = new Set<string>();
+  for (const { name, row } of projects) {
+    if ((first.get(name) ?? row.source.id) !== row.source.id) shared.add(name);
+    first.set(name, row.source.id);
+  }
+  return projects.map((project) => shared.has(project.name) ? { ...project, computer: project.row.host.name } : project);
 }

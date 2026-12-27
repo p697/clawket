@@ -15,7 +15,7 @@ jest.mock('../../services/analytics/events', () => ({
 
 function descriptor(
   id: string,
-  backendKind: 'openclaw' | 'hermes' = 'openclaw',
+  backendKind: ConnectionDescriptor['backendKind'] = 'openclaw',
 ): ConnectionDescriptor {
   return {
     id,
@@ -124,6 +124,32 @@ describe('save paired connection', () => {
       environment: 'preview',
     });
     expect(buildHermesRelay('https://self-hosted.example')).not.toHaveProperty('environment');
+  });
+
+  it.each(['openclaw', 'hermes', 'codex'] as const)('probes an already selected first %s adapter without reactivating it', async backendKind => {
+    const connection = descriptor('first', backendKind);
+    const snapshot = {
+      initialized: true, connections: [connection], activeConnectionId: connection.id,
+      activeState: 'ready', activeAdapter: { connection, state: 'ready' },
+    };
+    const activate = jest.fn();
+    const probeActive = jest.fn(async () => true);
+    const runtime = {
+      getSnapshot: () => snapshot, activate, probeActive,
+      upsertConnection: async () => ({ connection, created: true }),
+    } as unknown as PairingConnectionRuntime;
+    const input = {
+      runtime, debugMode: false,
+      payload: { url: 'wss://relay.example/ws', backendKind, transportKind: 'relay' as const,
+        relay: { serverUrl: 'https://registry.example', gatewayId: 'gateway-1' } },
+    };
+    await savePairedConnection(input);
+    expect(activate).not.toHaveBeenCalled();
+    expect(probeActive).toHaveBeenCalledTimes(1);
+    snapshot.activeAdapter.connection = descriptor('other', backendKind);
+    await savePairedConnection(input);
+    expect(activate).toHaveBeenCalledWith(connection.id);
+    expect(probeActive).toHaveBeenCalledTimes(2);
   });
 
   it('upserts, activates, and probes through the coordinator in order', async () => {

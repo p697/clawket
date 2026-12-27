@@ -451,9 +451,9 @@ export class ConnectionCoordinator {
     const lifecycleRevision = ++this.lifecycleRevision;
     this.startPromise = this.enqueue(async () => {
       try {
-        const storeSnapshot = await this.store.load();
-        this.pausedIds = await this.pausedStore.read();
+        const [storeSnapshot, paused] = await Promise.all([this.store.load(), this.pausedStore.read()]);
         if (!this.started || lifecycleRevision !== this.lifecycleRevision) return this.snapshot;
+        this.pausedIds = paused;
         this.storeUnsubscribe ??= this.store.subscribe(this.handleStoreChange);
         await this.hydrateRosterCaches(storeSnapshot);
         if (!this.started || lifecycleRevision !== this.lifecycleRevision) return this.snapshot;
@@ -515,6 +515,14 @@ export class ConnectionCoordinator {
     } while (pending !== this.operation);
   }
 
+  private async selectConnection(connectionId: string): Promise<void> {
+    // setActive publishes even when reselecting. Its listener has already
+    // queued a reconcile, which may be reading the cache by the time we resume.
+    const subscribed = this.storeUnsubscribe;
+    await this.store.setActive(connectionId);
+    if (!subscribed) this.scheduleReconcile();
+  }
+
   async activate(connectionId: string): Promise<ConnectionRuntimeSnapshot> {
     if (this.swapOnly === connectionId) this.swapOnly = null;
     if (this.store.getSnapshot().activeConnectionId !== connectionId) {
@@ -526,8 +534,7 @@ export class ConnectionCoordinator {
         await this.pausedStore.write(next);
         this.pausedIds = next;
       }
-      await this.store.setActive(connectionId);
-      this.scheduleReconcile();
+      await this.selectConnection(connectionId);
     });
     await this.whenIdle();
     return this.snapshot;
@@ -641,8 +648,7 @@ export class ConnectionCoordinator {
     if (how === 'open') {
       if (this.swapOnly === connectionId) this.swapOnly = null;
       if (this.store.getSnapshot().activeConnectionId !== connectionId) this.nextConnectReason = 'switch';
-      await this.store.setActive(connectionId);
-      this.scheduleReconcile();
+      await this.selectConnection(connectionId);
       return true;
     }
     if (this.active?.connectionId === connectionId) return true;
@@ -1334,6 +1340,13 @@ export class ConnectionCoordinator {
     this.publish();
   }
 
+  private keepsRoster(id: string): boolean {
+    const current = this.rosterInputs.get(id);
+    if (!current) return false;
+    return (current.source === 'watch' && this.watchers.isLive(id))
+      || (this.active?.connectionId === id && (current.source === 'live' || this.active.adapter.state === 'ready'));
+  }
+
   private async hydrateRosterCaches(storeSnapshot: ConnectionStoreSnapshot): Promise<void> {
     const descriptors = storeSnapshot.connections;
     const descriptorById = new Map(descriptors.map((connection) => [connection.id, connection]));
@@ -1345,7 +1358,10 @@ export class ConnectionCoordinator {
     }
     let cached: Awaited<ReturnType<RosterCachePort['getMany']>> = EMPTY_CACHED_ROSTERS;
     try {
-      cached = await this.cache.getMany(descriptors.map((connection) => connection.id));
+      // A live catalog always wins below. In particular, a swap between
+      // two open sockets need not read either saved catalog from disk.
+      const ids = descriptors.filter(({ id }) => !this.keepsRoster(id)).map(({ id }) => id);
+      if (ids.length) cached = await this.cache.getMany(ids);
     } catch (error) {
       if (this.store.getSnapshot() === storeSnapshot) {
         this.error = failure('roster', error, storeSnapshot.activeConnectionId ?? undefined);

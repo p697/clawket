@@ -7,7 +7,7 @@ import { Pictures } from './pictures';
 import { Tile } from './tile';
 
 /** Whose conversation it is: its project with the Agent in the corner, or the Agent alone. `busy` runs a line around it. */
-export function Face({ row, size = 46, busy, bare }: { row: Row; size?: number; busy?: boolean; bare?: boolean }) {
+export function Face({ row, size = 46, busy, bare }: { row: Pick<Row, 'item' | 'source' | 'agentName' | 'asOf'>; size?: number; busy?: boolean; bare?: boolean }) {
   const { item, source } = row;
   const drawn = useContext(Pictures);
   const agentName = say(row.agentName);

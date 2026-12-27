@@ -76,6 +76,7 @@ export type BackendPairingPayload = GatewayScanPayload;
 
 export type BackendPayloadPairingInput = BackendPairingContext & Readonly<{
   payload: BackendPairingPayload;
+  scannerDismissed?: Promise<void>;
   syncCurrent?: () => boolean;
   /** Registry which supplied a decrypted invitation, when applicable. */
   sourceServerUrl?: string;
@@ -284,11 +285,17 @@ const relayClaimInFlightRef: {
 export async function connectBackendPairingPayload(
   input: BackendPayloadPairingInput,
 ): Promise<BackendPairingResult> {
-  assertAcceptedPayload(input, input.payload, 'pair_payload');
-  const resolved = input.payload.relay?.accessCode
-    ? await claimRelayPairing(input.payload, relayClaimInFlightRef)
-    : input.payload;
-  assertAcceptedPayload(input, resolved, 'pair_claim_result');
+  let resolved: GatewayScanPayload;
+  try {
+    assertAcceptedPayload(input, input.payload, 'pair_payload');
+    resolved = input.payload.relay?.accessCode
+      ? await claimRelayPairing(input.payload, relayClaimInFlightRef)
+      : input.payload;
+    assertAcceptedPayload(input, resolved, 'pair_claim_result');
+  } finally {
+    // Saving can navigate immediately. Errors also need the scanner out of the way.
+    if (input.scannerDismissed) await input.scannerDismissed;
+  }
   const saved = await savePairedConnection({
     runtime: input.runtime,
     payload: resolved,

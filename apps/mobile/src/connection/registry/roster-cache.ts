@@ -284,27 +284,29 @@ function compareConnectionGroups(a: RosterConnectionGroup, b: RosterConnectionGr
 
 function buildAgentSummary(
   agent: AgentDescriptor,
-  sessions: ReadonlyArray<SessionDescriptor>,
+  agentSessions: SessionDescriptor[],
   watermarks: SessionWatermarks,
   liveSignalsEnabled: boolean,
 ): RosterAgentSummary {
-  const agentSessions = sessions.filter((session) => (
-    session.connectionId === agent.connectionId && session.agentId === agent.agentId
-  ));
   const signals = summarizeSessionSignals(agentSessions, watermarks, {
     unreadEnabled: liveSignalsEnabled,
   });
-  const mainUnreadCount = summarizeSessionSignals(
-    agentSessions.filter((session) => session.key === agent.mainSessionKey),
-    watermarks,
-    { unreadEnabled: liveSignalsEnabled },
-  ).unreadCount;
-  const recentSession = agentSessions
-    .filter((session) => HUMAN_SESSION_KINDS.has(session.kind) && sessionActivityAt(session) !== null)
-    .sort((a, b) => activityValue(sessionActivityAt(b)) - activityValue(sessionActivityAt(a))
-      || Number(b.key === agent.mainSessionKey) - Number(a.key === agent.mainSessionKey)
-      || a.key.localeCompare(b.key))[0];
-  const previewSession = recentSession ?? agentSessions.find((session) => session.key === agent.mainSessionKey);
+  const mainUnreadCount = Number(signals.unreadSessionKeys.includes(agent.mainSessionKey));
+  let main: SessionDescriptor | undefined;
+  let recentSession: SessionDescriptor | undefined;
+  let latest = Number.NEGATIVE_INFINITY;
+  for (const session of agentSessions) {
+    if (session.key === agent.mainSessionKey) main ??= session;
+    if (!HUMAN_SESSION_KINDS.has(session.kind)) continue;
+    const at = sessionActivityAt(session);
+    if (at === null) continue;
+    if (!recentSession || at > latest || (at === latest && recentSession.key !== agent.mainSessionKey
+      && (session.key === agent.mainSessionKey || session.key.localeCompare(recentSession.key) < 0))) {
+      recentSession = session;
+      latest = at;
+    }
+  }
+  const previewSession = recentSession ?? main;
   const previewText = previewSession?.preview;
   // An untitled session's descriptor title falls back to its opaque key, which is not a name.
   const namedTitle = previewSession?.title?.trim() && previewSession.title.trim() !== previewSession.key
@@ -335,11 +337,18 @@ export function aggregateRoster(
     const liveSignalsEnabled = input.source === 'watch'
       || (input.source === 'live' && input.connection.id === activeConnectionId);
     const watermarks = input.watermarks ?? {};
+    const byAgent = new Map<string, SessionDescriptor[]>();
+    for (const session of input.sessions) {
+      if (session.connectionId !== input.connection.id) continue;
+      const group = byAgent.get(session.agentId);
+      if (group) group.push(session);
+      else byAgent.set(session.agentId, [session]);
+    }
     const agents = input.agents
       .filter((agent) => agent.connectionId === input.connection.id)
       .map((agent) => buildAgentSummary(
         agent,
-        input.sessions,
+        byAgent.get(agent.agentId) ?? [],
         watermarks,
         liveSignalsEnabled,
       ))
@@ -451,25 +460,38 @@ export class RosterCache {
   }
 
   async get(connectionId: string): Promise<RosterCacheSnapshot | null> {
-    return this.enqueue(async () => {
-      const normalizedConnectionId = connectionId.trim();
-      if (!normalizedConnectionId) return null;
-      const entry = await this.storage.getDashboardCache<PersistedRoster>(rosterScope(normalizedConnectionId));
-      const payload = normalizePersistedRoster(entry?.data, normalizedConnectionId);
-      if (!entry || !payload) return null;
-      return Object.freeze({
-        connectionId: normalizedConnectionId,
-        savedAt: entry.savedAt,
-        connectionStateAtSave: entry.connectionStateAtSave,
-        agents: Object.freeze(payload.agents),
-        sessions: Object.freeze(payload.sessions),
-      });
+    return this.enqueue(() => this.read(connectionId));
+  }
+
+  private async read(connectionId: string): Promise<RosterCacheSnapshot | null> {
+    const normalizedConnectionId = connectionId.trim();
+    if (!normalizedConnectionId) return null;
+    const entry = await this.storage.getDashboardCache<PersistedRoster>(rosterScope(normalizedConnectionId));
+    const payload = normalizePersistedRoster(entry?.data, normalizedConnectionId);
+    if (!entry || !payload) return null;
+    return Object.freeze({
+      connectionId: normalizedConnectionId,
+      savedAt: entry.savedAt,
+      connectionStateAtSave: entry.connectionStateAtSave,
+      agents: Object.freeze(payload.agents),
+      sessions: Object.freeze(payload.sessions),
     });
   }
 
   async getMany(connectionIds: ReadonlyArray<string>): Promise<ReadonlyArray<RosterCacheSnapshot>> {
-    const snapshots = await Promise.all(connectionIds.map((connectionId) => this.get(connectionId)));
-    return Object.freeze(snapshots.filter((snapshot): snapshot is RosterCacheSnapshot => snapshot !== null));
+    // Keep writes behind the entire read, including a failed pair. Limit
+    // simultaneous deserialization of large saved catalogs at cold start.
+    return this.enqueue(async () => {
+      const snapshots: RosterCacheSnapshot[] = [];
+      for (let i = 0; i < connectionIds.length; i += 2) {
+        const pair = await Promise.allSettled(connectionIds.slice(i, i + 2).map(id => this.read(id)));
+        for (const result of pair) {
+          if (result.status === 'rejected') throw result.reason;
+          if (result.value) snapshots.push(result.value);
+        }
+      }
+      return Object.freeze(snapshots);
+    });
   }
 
   async remove(connectionId: string): Promise<void> {

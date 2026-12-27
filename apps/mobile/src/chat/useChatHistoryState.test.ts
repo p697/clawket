@@ -2345,6 +2345,7 @@ describe('useChatHistoryState', () => {
     });
 
     expect(StorageService.getLastOpenedSessionSnapshot).toHaveBeenCalledWith('gw-1', 'writer');
+    expect(ChatCacheService.listSessions).not.toHaveBeenCalled();
     expect(result.current.state.sessionKey).toBe('agent:writer:dm:alice');
     expect(result.current.sessionKeyRef.current).toBe('agent:writer:dm:alice');
     expect(result.current.state.sessions).toEqual([

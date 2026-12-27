@@ -223,6 +223,10 @@ function generationSortValue(meta: CachedSessionMeta): number {
   return meta.firstMessageMs ?? meta.lastMessageMs ?? meta.updatedAt;
 }
 
+function oldestGenerationFirst(a: CachedSessionMeta, b: CachedSessionMeta): number {
+  return generationSortValue(a) - generationSortValue(b) || a.updatedAt - b.updatedAt;
+}
+
 function chunkStorageKey(
   storageKey: string,
   chunkIndex: number,
@@ -348,42 +352,41 @@ async function sanitizeIndexedSession(meta: CachedSessionMeta): Promise<{
   }
 }
 
-async function getSanitizedIndexUnsafe(): Promise<{
-  index: CachedSessionMeta[];
-  messagesByKey: Map<string, CachedMessage[]>;
-}> {
+type CacheScope = (meta: CachedSessionMeta) => boolean;
+
+function sessionScope(gatewayConfigId: string, agentId: string, sessionKey: string, sessionId?: string): CacheScope {
+  const id = normalizeSessionId(sessionId);
+  const key = id && makeStorageKey(gatewayConfigId, agentId, sessionKey, id);
+  return (meta) => meta.gatewayConfigId === gatewayConfigId && meta.agentId === agentId
+    && meta.sessionKey === sessionKey && (!key || meta.storageKey === key);
+}
+
+// Only open bodies in scope. Repair the full index in place under the same
+// lock, retaining even unread generations outside this request.
+async function getSanitizedIndexUnsafe(select?: CacheScope) {
   const index = await readIndex();
-  const normalized = await Promise.all(
-    index.map((meta) => sanitizeIndexedSession(meta)),
-  );
-  const nextIndex = normalized
-    .map((item) => item.meta)
-    .filter((item): item is CachedSessionMeta => item !== null)
-    .sort((a, b) => b.updatedAt - a.updatedAt);
-
-  if (
-    normalized.some((item) => item.changed) ||
-    nextIndex.length !== index.length
-  ) {
-    await writeIndex(nextIndex);
-  }
-
-  return {
-    index: nextIndex,
-    messagesByKey: new Map(
-      normalized
-        .filter(
-          (
-            item,
-          ): item is {
-            meta: CachedSessionMeta;
-            messages: CachedMessage[];
-            changed: boolean;
-          } => item.meta !== null,
-        )
-        .map((item) => [item.meta.storageKey, item.messages]),
-    ),
-  };
+  const normalized = await Promise.all(index.map((meta) =>
+    !select || select(meta) ? sanitizeIndexedSession(meta) : undefined,
+  ));
+  const messagesByKey = new Map<string, CachedMessage[]>();
+  const selected: CachedSessionMeta[] = [];
+  let changed = false;
+  const repaired: CachedSessionMeta[] = [];
+  normalized.forEach((item, position) => {
+    if (!item) {
+      repaired.push(index[position]);
+      return;
+    }
+    if (item.changed) changed = true;
+    if (item.meta) {
+      repaired.push(item.meta);
+      selected.push(item.meta);
+      messagesByKey.set(item.meta.storageKey, item.messages);
+    }
+  });
+  const newestFirst = (a: CachedSessionMeta, b: CachedSessionMeta) => b.updatedAt - a.updatedAt;
+  if (changed) await writeIndex(repaired.sort(newestFirst));
+  return { index: selected.sort(newestFirst), messagesByKey };
 }
 
 async function removeIndexedSessionUnsafe(storageKey: string): Promise<void> {
@@ -534,7 +537,7 @@ async function writeGenerationMessages(
   });
 }
 
-async function removeGenerationStorage(storageKey: string): Promise<void> {
+async function readGenerationLayout(storageKey: string): Promise<StoredGenerationLayout> {
   const raw = await AsyncStorage.getItem(storageKey).catch(() => null);
   let layout: StoredGenerationLayout = { chunkCount: 0 };
   if (raw) {
@@ -555,6 +558,11 @@ async function removeGenerationStorage(storageKey: string): Promise<void> {
     }
   }
 
+  return layout;
+}
+
+async function removeGenerationStorage(storageKey: string): Promise<void> {
+  const layout = await readGenerationLayout(storageKey);
   const keys = [storageKey];
   for (let chunkIndex = 0; chunkIndex < layout.chunkCount; chunkIndex += 1) {
     keys.push(chunkStorageKey(storageKey, chunkIndex, layout.revision));
@@ -633,13 +641,7 @@ export const ChatCacheService = {
 
         if (cacheable.length === 0) return;
 
-        const existing = await readGenerationMessages(storageKey).catch(() => ({
-          messages: [] as CachedMessage[],
-          changed: false,
-          missing: true,
-          layout: { chunkCount: 0 } as StoredGenerationLayout,
-        }));
-        await writeGenerationMessages(storageKey, cacheable, existing.layout);
+        await writeGenerationMessages(storageKey, cacheable, await readGenerationLayout(storageKey));
 
         const index = await readIndex();
         const existingIndex = index.findIndex(
@@ -691,25 +693,10 @@ export const ChatCacheService = {
   ): Promise<CachedMessage[]> {
     try {
       return runWithIndexLock(async () => {
-        const { index, messagesByKey } = await getSanitizedIndexUnsafe();
-        const stableSessionId = normalizeSessionId(sessionId);
-
-        if (stableSessionId) {
-          const storageKey = makeStorageKey(
-            gatewayConfigId,
-            agentId,
-            sessionKey,
-            stableSessionId,
-          );
-          return messagesByKey.get(storageKey) ?? [];
-        }
-
-        const latest = index.find(
-          (item) =>
-            item.gatewayConfigId === gatewayConfigId &&
-            item.agentId === agentId &&
-            item.sessionKey === sessionKey,
+        const { index, messagesByKey } = await getSanitizedIndexUnsafe(
+          sessionScope(gatewayConfigId, agentId, sessionKey, sessionId),
         );
+        const latest = index[0];
         if (!latest) return [];
         return messagesByKey.get(latest.storageKey) ?? [];
       });
@@ -722,7 +709,7 @@ export const ChatCacheService = {
   async getMessagesByStorageKey(storageKey: string): Promise<CachedMessage[]> {
     try {
       return runWithIndexLock(async () => {
-        const { messagesByKey } = await getSanitizedIndexUnsafe();
+        const { messagesByKey } = await getSanitizedIndexUnsafe(meta => meta.storageKey === storageKey);
         return messagesByKey.get(storageKey) ?? [];
       });
     } catch {
@@ -731,9 +718,9 @@ export const ChatCacheService = {
   },
 
   /** List all cached session metadata, sorted by updatedAt desc. */
-  async listSessions(): Promise<CachedSessionMeta[]> {
+  async listSessions(select?: CacheScope): Promise<CachedSessionMeta[]> {
     return runWithIndexLock(async () => {
-      const { index } = await getSanitizedIndexUnsafe();
+      const { index } = await getSanitizedIndexUnsafe(select);
       return index;
     });
   },
@@ -741,10 +728,10 @@ export const ChatCacheService = {
   /** How each saved conversation of one connection ends, all read in one pass. */
   async latestReplies(gatewayConfigId: string): Promise<CachedReply[]> {
     return runWithIndexLock(async () => {
-      const { index, messagesByKey } = await getSanitizedIndexUnsafe();
+      const { index, messagesByKey } = await getSanitizedIndexUnsafe(meta => meta.gatewayConfigId === gatewayConfigId);
       const seen = new Set<string>();
       return index.flatMap((meta) => {
-        if (meta.gatewayConfigId !== gatewayConfigId || seen.has(meta.sessionKey)) return [];
+        if (seen.has(meta.sessionKey)) return [];
         seen.add(meta.sessionKey);
         const last = (messagesByKey.get(meta.storageKey) ?? [])
           .filter(({ role, sendUncertain }) => role === "assistant" || (role === "user" && !sendUncertain))
@@ -767,19 +754,8 @@ export const ChatCacheService = {
     sessionKey: string,
   ): Promise<CachedSessionMeta[]> {
     return runWithIndexLock(async () => {
-      const { index } = await getSanitizedIndexUnsafe();
-      return index
-        .filter(
-          (item) =>
-            item.gatewayConfigId === gatewayConfigId &&
-            item.agentId === agentId &&
-            item.sessionKey === sessionKey,
-        )
-        .sort(
-          (a, b) =>
-            generationSortValue(a) - generationSortValue(b) ||
-            a.updatedAt - b.updatedAt,
-        );
+      const { index } = await getSanitizedIndexUnsafe(sessionScope(gatewayConfigId, agentId, sessionKey));
+      return index.sort(oldestGenerationFirst);
     });
   },
 
@@ -791,19 +767,8 @@ export const ChatCacheService = {
   ): Promise<CachedSessionSnapshot[]> {
     try {
       return runWithIndexLock(async () => {
-        const { index, messagesByKey } = await getSanitizedIndexUnsafe();
-        const generations = index
-          .filter(
-            (item) =>
-              item.gatewayConfigId === gatewayConfigId &&
-              item.agentId === agentId &&
-              item.sessionKey === sessionKey,
-          )
-          .sort(
-            (a, b) =>
-              generationSortValue(a) - generationSortValue(b) ||
-              a.updatedAt - b.updatedAt,
-          );
+        const { index, messagesByKey } = await getSanitizedIndexUnsafe(sessionScope(gatewayConfigId, agentId, sessionKey));
+        const generations = index.sort(oldestGenerationFirst);
         return generations.map((meta) => ({
           meta,
           messages: messagesByKey.get(meta.storageKey) ?? [],
@@ -822,25 +787,8 @@ export const ChatCacheService = {
     sessionId?: string,
   ): Promise<CachedSessionMeta | null> {
     return runWithIndexLock(async () => {
-      const { index } = await getSanitizedIndexUnsafe();
-      const stableSessionId = normalizeSessionId(sessionId);
-      if (stableSessionId) {
-        const storageKey = makeStorageKey(
-          gatewayConfigId,
-          agentId,
-          sessionKey,
-          stableSessionId,
-        );
-        return index.find((item) => item.storageKey === storageKey) ?? null;
-      }
-      return (
-        index.find(
-          (item) =>
-            item.gatewayConfigId === gatewayConfigId &&
-            item.agentId === agentId &&
-            item.sessionKey === sessionKey,
-        ) ?? null
-      );
+      const { index } = await getSanitizedIndexUnsafe(sessionScope(gatewayConfigId, agentId, sessionKey, sessionId));
+      return index[0] ?? null;
     });
   },
 
@@ -964,8 +912,7 @@ export const ChatCacheService = {
     filter?: ChatCacheSearchFilter,
   ): Promise<Array<{ meta: CachedSessionMeta; matches: CachedMessage[] }>> {
     return runWithIndexLock(async () => {
-      const { index, messagesByKey } = await getSanitizedIndexUnsafe();
-      const filtered = index.filter((item) => {
+      const { index: filtered, messagesByKey } = await getSanitizedIndexUnsafe((item) => {
         if (filter?.agentId && item.agentId !== filter.agentId) return false;
         if (
           filter?.gatewayConfigId &&
@@ -1015,19 +962,8 @@ export const ChatCacheService = {
   ): Promise<{ messages: CachedMessage[]; hasMore: boolean }> {
     const pageSize = Math.max(1, options?.pageSize ?? 50);
     return runWithIndexLock(async () => {
-      const { index, messagesByKey } = await getSanitizedIndexUnsafe();
-      const timeline = index
-        .filter(
-          (item) =>
-            item.gatewayConfigId === gatewayConfigId &&
-            item.agentId === agentId &&
-            item.sessionKey === sessionKey,
-        )
-        .sort(
-          (a, b) =>
-            generationSortValue(a) - generationSortValue(b) ||
-            a.updatedAt - b.updatedAt,
-        )
+      const { index, messagesByKey } = await getSanitizedIndexUnsafe(sessionScope(gatewayConfigId, agentId, sessionKey));
+      const timeline = index.sort(oldestGenerationFirst)
         .flatMap((meta) => messagesByKey.get(meta.storageKey) ?? []);
       if (timeline.length === 0) {
         return { messages: [], hasMore: false };

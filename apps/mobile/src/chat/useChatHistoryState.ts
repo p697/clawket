@@ -580,19 +580,19 @@ export function useChatHistoryState({
     let cancelled = false;
 
     const restoreStartupPreview = async () => {
-      const [rawSnapshot, cachedSessions] = await Promise.all([
-        StorageService.getLastOpenedSessionSnapshot(gatewayConfigId, currentAgentId).catch(() => null),
-        ChatCacheService.listSessions().catch((): CachedSessionMeta[] => []),
-      ]);
-      const snapshot = sanitizeSnapshotForAgent(rawSnapshot, currentAgentId, { mainSessionKey });
+      const rawSnapshot = await StorageService.getLastOpenedSessionSnapshot(gatewayConfigId, currentAgentId).catch(() => null);
       if (cancelled || sessionKeyRef.current) return;
-
-      const snapshotPreview = buildSnapshotPreviewSession(snapshot);
-      const previewCacheKey = snapshot?.sessionKey ?? mainSessionKey;
-      const cachedPreview = buildCachedPreviewSessions(cachedSessions, gatewayConfigId, previewCacheKey)
-        .filter((session) => isSessionKeyInAgentScope(session.key, currentAgentId, { mainSessionKey }));
-      const previewSessions = [...snapshotPreview, ...cachedPreview]
-        .filter((session, index, list) => list.findIndex((item) => item.key === session.key) === index);
+      const snapshot = sanitizeSnapshotForAgent(rawSnapshot, currentAgentId, { mainSessionKey });
+      let previewSessions = buildSnapshotPreviewSession(snapshot);
+      if (!previewSessions.length) {
+        const cached = await ChatCacheService.listSessions(
+          meta => meta.gatewayConfigId === gatewayConfigId && meta.sessionKey === mainSessionKey,
+        ).catch((): CachedSessionMeta[] => []);
+        if (cancelled || sessionKeyRef.current) return;
+        previewSessions = buildCachedPreviewSessions(cached, gatewayConfigId, mainSessionKey)
+          .filter(session => isSessionKeyInAgentScope(session.key, currentAgentId, { mainSessionKey }))
+          .slice(0, 1);
+      }
       if (previewSessions.length > 0) {
         setSessions((prev) => (prev.length > 0 ? prev : previewSessions));
       }

@@ -95,6 +95,35 @@ function makeMsg(overrides: Partial<UiMessage> = {}): UiMessage {
 }
 
 describe("ChatCacheService", () => {
+  it("opens only the requested generation and keeps other connections intact during repair", async () => {
+    const scope = { gatewayConfigId: "gw", agentId: "a", sessionKey: "chat" };
+    for (const sessionId of ["old", "new"]) {
+      await ChatCacheService.saveMessages({ ...scope, sessionId }, [makeMsg({ text: sessionId })]);
+    }
+    await ChatCacheService.saveMessages({ ...scope, gatewayConfigId: "other" }, [makeMsg({ text: "other" })]);
+    const reads = AsyncStorage.getItem as jest.Mock;
+    const key = makeStorageKey("gw", "a", "chat", "new");
+    reads.mockClear();
+    expect(await ChatCacheService.getMessages("gw", "a", "chat", "new")).toMatchObject([{ text: "new" }]);
+    expect(reads.mock.calls.map(([value]) => value)).toEqual([INDEX_KEY, key, expect.stringContaining(key)]);
+    store[key] = "broken";
+    expect(await ChatCacheService.getMessages("gw", "a", "chat")).toMatchObject([{ text: "old" }]);
+    expect(await ChatCacheService.getMessages("other", "a", "chat")).toMatchObject([{ text: "other" }]);
+    expect(await ChatCacheService.listSessions()).toHaveLength(2);
+  });
+
+  it("reads just the manifest before replacing a long conversation and cleans up its old chunks", async () => {
+    const scope = { gatewayConfigId: "gw", agentId: "a", sessionKey: "chat" };
+    await ChatCacheService.saveMessages(scope, Array.from({ length: 301 }, (_, i) => makeMsg({ id: String(i) })));
+    const old = Object.keys(store).filter(key => key !== INDEX_KEY && key !== makeStorageKey("gw", "a", "chat"));
+    expect(old).toHaveLength(4);
+    const reads = AsyncStorage.getItem as jest.Mock;
+    reads.mockClear();
+    await ChatCacheService.saveMessages(scope, [makeMsg()]);
+    expect(reads).toHaveBeenCalledTimes(2);
+    for (const key of old) expect(store[key]).toBeUndefined();
+  });
+
   it("retains native execution groups across cache reload without accepting malformed identities", async () => {
     const scope = { gatewayConfigId: "gw1", agentId: "main", sessionKey: "chat" };
     await ChatCacheService.saveMessages(scope, [makeMsg({ id: "main", turnId: "native-turn" }),
