@@ -20,6 +20,7 @@ This repository is still in the migration and open-source-hardening phase.
 
 - keep public-source defaults generic
 - avoid adding new hardcoded hosted URLs or operator-specific values
+- keep recorded protocol shapes, but replace names, home directories, recipient IDs, messages, and other personal data with synthetic values in fixtures, documentation, and screenshots
 - update docs when a configuration surface changes
 - add or update tests when behavior changes
 

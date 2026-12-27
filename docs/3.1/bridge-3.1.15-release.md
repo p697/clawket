@@ -12,7 +12,7 @@ This package includes all prior Bridge fixes, including Claude history without o
 
 ## Publication gates
 
-Require six publish-guard cases, documentation rules, both lockfile dependency audits, v1 replay, fresh read-only Production Worker snapshot compatibility, exact-source CI including Windows/macOS, bundle provenance, fixed-tarball dry run and isolated empty-auth candidate installation. Public completion requires version/latest and a complete unauthenticated download matching the fixed candidate and npm integrity, followed by an independent public installation. Private evidence lives at `/Volumes/Lucy-SSD/clawket-release-evidence/bridge-3.1.15-20261006`.
+Require six publish-guard cases, documentation rules, both lockfile dependency audits, v1 replay, fresh read-only Production Worker snapshot compatibility, exact-source CI including Windows/macOS, bundle provenance, fixed-tarball dry run and isolated empty-auth candidate installation. Public completion requires version/latest and a complete unauthenticated download matching the fixed candidate and npm integrity, followed by an independent public installation. Private evidence lives at `/Volumes/<external-drive>/clawket-release-evidence/bridge-3.1.15-20261006`.
 
 ## Recovery and acceptance
 

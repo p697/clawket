@@ -30,25 +30,25 @@ jest.mock('../../components/ui/Sheet', () => ({ Sheet: ({ visible, children, ...
 } }));
 jest.mock('@gorhom/bottom-sheet', () => ({ BottomSheetScrollView: ({ children, ...props }: Record<string, unknown>) => require('react').createElement('BottomSheetScrollView', props, children) }));
 
-const BRIEF = '早。昨天周五，主站 DAU 36.5k，比七日均低了 26%。';
-const STABLE_KEY = 'agent:main:cron:41230a62';
+const BRIEF = '早上好。演示项目的三项检查都已通过。';
+const STABLE_KEY = 'agent:main:cron:00000001';
 
-// Recorded 2026-09-19 from OpenClaw 2026.9.1: delivery mode `none`, the Agent sent
+// Anonymized recording from OpenClaw 2026.9.1: delivery mode `none`, the Agent sent
 // the brief itself through the message tool, the summary is its own narration.
 const messageToolRun: CronRunLogEntry = {
-  ts: 1_789_772_706_577,
-  runAtMs: 1_789_772_400_041,
-  jobId: '41230a62',
-  jobName: '团队日报 07:00',
+  ts: 1_704_092_700_000,
+  runAtMs: 1_704_092_400_000,
+  jobId: '00000001',
+  jobName: '演示日报 07:00',
   action: 'finished',
   status: 'ok',
-  summary: '已发送：2026-09-18 简报已发到褚一 Telegram 私聊，messageId 31853。',
+  summary: '已发送：演示简报已发到测试账号的 Telegram 私聊，messageId 1。',
   delivered: false,
   deliveryStatus: 'not-requested',
-  delivery: { intended: { channel: 'last', to: null }, messageToolSentTo: [{ channel: 'telegram', to: 'telegram:8053522863' }], delivered: false },
-  sessionId: '9e1dda96',
-  sessionKey: `${STABLE_KEY}:run:9e1dda96`,
-  durationMs: 306_536,
+  delivery: { intended: { channel: 'last', to: null }, messageToolSentTo: [{ channel: 'telegram', to: 'telegram:0000000000' }], delivered: false },
+  sessionId: '00000002',
+  sessionKey: `${STABLE_KEY}:run:00000002`,
+  durationMs: 300_000,
   model: 'deepseek-flash',
 };
 
@@ -71,7 +71,7 @@ describe('CronRunSheet', () => {
 
   it('leads with the messages the run sent and opens the stable session after dismissing', async () => {
     const loadContent = jest.fn(async () => ({
-      deliveries: [{ channel: 'telegram', target: '8053522863', text: BRIEF }],
+      deliveries: [{ channel: 'telegram', target: '0000000000', text: BRIEF }],
       sessionKey: STABLE_KEY,
     }));
     const onOpenSession = jest.fn();
@@ -81,7 +81,7 @@ describe('CronRunSheet', () => {
     await waitFor(() => expect(view.getByTestId('agent-cron-run-deliveries')).toBeTruthy());
     expect(loadContent).toHaveBeenCalledWith(messageToolRun);
     expect(view.getByText('Delivered content')).toBeTruthy();
-    expect(view.getByText('Telegram · 8053522863')).toBeTruthy();
+    expect(view.getByText('Telegram · 0000000000')).toBeTruthy();
     expect(view.getByTestId('agent-cron-run-delivery-0').props.children).toBe(BRIEF);
     // The Agent's narration stays as the summary; the notification row says who sent.
     expect(view.getByText('Summary')).toBeTruthy();
@@ -104,7 +104,7 @@ describe('CronRunSheet', () => {
     const view = render(<Host run={messageToolRun} loadContent={loadContent} onOpenSession={jest.fn()} />);
 
     await waitFor(() => expect(view.getByTestId('agent-cron-run-content-unavailable')).toBeTruthy());
-    expect(view.getByText('Telegram · 8053522863')).toBeTruthy();
+    expect(view.getByText('Telegram · 0000000000')).toBeTruthy();
     expect(view.getByText('The conversation for this run is no longer available.')).toBeTruthy();
     expect(view.queryByTestId('agent-cron-run-open-session')).toBeNull();
     expect(view.getByText(messageToolRun.summary!)).toBeTruthy();

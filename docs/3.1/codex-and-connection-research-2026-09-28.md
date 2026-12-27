@@ -13,8 +13,8 @@
 - 发布版基线：Bridge 3.1.3，来源提交 `4d483b913ab9afafcf6f25c28f85a544644095f4`。
 - 当前 main 有其他会话未提交的诊断、命名、移动端与 Codex speed 改动；不能把这些视为已发布功能。本报告未改动这些文件。
 - 本机独立 Codex CLI `0.153.3`；其 `app-server generate-ts --experimental` 已确认模型 speed tiers、线程运行设置、权限字段。生成类型只证明协议表面，不能替代端到端行为验证。
-- Remodex 本地参考仓库 `/Users/lucy/Desktop/me/references/remodex`：checkout 保持 `e0e342d`；仅 fetch 后只读研究 `origin/main` 的 `00b29057c35794d7802b3fbc7d9a4d102d34517f`（2026-09-26）。
-- 按负责人建议克隆官方 [openai/codex](https://github.com/openai/codex) 至 `/Users/lucy/Desktop/me/references/codex`；最新 main 固定为 `44fe510ce3ee61c8ef623adcbf89b901c73ddd61`（2026-09-28）。源码仅作阅读参考，不编译或替换本机 Codex。
+- Remodex 本地参考仓库 `<remodex-checkout>`：checkout 保持 `e0e342d`；仅 fetch 后只读研究 `origin/main` 的 `00b29057c35794d7802b3fbc7d9a4d102d34517f`（2026-09-26）。
+- 按负责人建议克隆官方 [openai/codex](https://github.com/openai/codex) 至 `<codex-checkout>`；最新 main 固定为 `44fe510ce3ee61c8ef623adcbf89b901c73ddd61`（2026-09-28）。源码仅作阅读参考，不编译或替换本机 Codex。
 - 同时 fetch `rust-v0.153.3`（commit `b1a547b1f73ce86205d9222ac19cff334b3b7a2e`）和 `rust-v0.158.0-alpha.2.1`（`0d9c7cbfa6cf1489f55a8a9542b75ddd2c061807`），对照本机两个实际版本；保持参考 checkout 为 main。以下设置 ACK 语义在两个安装版本对应源码中均得到确认。
 - 用户前四张图片视觉内容相同，均为官方 Composer；未从图片观察到展开的高级设置菜单。菜单设计建议来自描述、官方资料和参考源码。
 

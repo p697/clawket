@@ -204,12 +204,12 @@ describe('Thread model', () => {
   });
 
   it('shows project paths home-relative on macOS, Linux and Windows', () => {
-    expect(displayProjectPath('/Users/lucy/Documents/Clawket/Chats')).toBe('~/Documents/Clawket/Chats');
+    expect(displayProjectPath('/Users/demo/Documents/Clawket/Chats')).toBe('~/Documents/Clawket/Chats');
     expect(displayProjectPath('/home/dev/app ')).toBe('~/app');
-    expect(displayProjectPath('/Users/lucy')).toBe('~');
-    expect(displayProjectPath('C:\\Users\\Lucy\\repo')).toBe('~\\repo');
+    expect(displayProjectPath('/Users/demo')).toBe('~');
+    expect(displayProjectPath('C:\\Users\\demo\\repo')).toBe('~\\repo');
     expect(displayProjectPath('/opt/work/app')).toBe('/opt/work/app');
-    expect(displayProjectPath('/Users2/lucy/app')).toBe('/Users2/lucy/app');
+    expect(displayProjectPath('/Users2/demo/app')).toBe('/Users2/demo/app');
   });
 
   it('titles a copied conversation within the Bridge title limit without splitting characters', () => {
