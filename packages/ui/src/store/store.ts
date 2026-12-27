@@ -67,9 +67,10 @@ export class Store {
       host, keep,
       held: this.heldOf,
       viewed: () => this.viewing?.key,
+      mayRefresh: (key) => this.viewing.mayRefresh(key),
       read: this.read,
       mayRead: (key) => {
-        const item = this.heldOf(key)?.item(key);
+        const item = this.heldOf(key)?.item(key) ?? this.conversations.get(key)?.item;
         return item !== undefined && !this.now().access.loading && levelOf(this.now().access, item) === 'open';
       },
       isLeaving: (nonce) => this.takeBack.isLeaving(nonce),
@@ -260,6 +261,7 @@ export class Store {
 
   private quit(held: Held): void {
     held.isRemoved = true;
+    this.requests.forget(held);
     this.guard(held, () => this.offs.get(held)?.());
     this.offs.delete(held);
     clearTimeout(this.ages.get(held));

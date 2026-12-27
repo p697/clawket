@@ -34,6 +34,8 @@ interface ConversationsParts {
   read(key: string, options: { cursor?: string; ahead?: true }, accept: (conv: Conv) => void): Promise<void>;
   /** The one on screen. */
   viewed(): string | undefined;
+  /** A queued read may outlive the view or its permission. */
+  mayRefresh(key: string): boolean;
   /** Its account may, and it knows by now. */
   mayRead(key: string): boolean;
   /** The user takes this message back, and it is in the outbox for that time. */
@@ -207,7 +209,9 @@ export class Conversations {
       this.fail(key);
     }).catch((error: unknown) => {
       const had = this.all[key];
-      if (!isAhead && (!had || had.old)) this.fail(key, error instanceof Refused ? error.why : { say: 'error.other' });
+      if (!isAhead && name === this.nameOf(key) && this.parts.viewed() === key && (!had || had.old)) {
+        this.fail(key, error instanceof Refused ? error.why : { say: 'error.other' });
+      }
     }).finally(() => this.loading.delete(name));
     this.loading.set(name, work);
     return work;
@@ -220,7 +224,7 @@ export class Conversations {
     if (!running) return this.load(key);
     const next = this.next.get(name) ?? running.then(() => {
       this.next.delete(name);
-      return this.load(key);
+      if (this.stillOpen(key, name)) return this.load(key);
     });
     this.next.set(name, next);
     return next;
@@ -229,19 +233,25 @@ export class Conversations {
   /** An answer that was asked for before a gap may never come, and does not hold up a new one. */
   private nameOf = (key: string, isAhead = false): string => `${this.parts.held(key)?.epoch} ${isAhead} ${key}`;
 
+  private stillOpen(key: string, name: string): boolean {
+    return name === this.nameOf(key) && this.parts.mayRefresh(key);
+  }
+
   async older(key: string): Promise<void> {
-    if (this.paging.has(key)) return;
-    this.paging.add(key);
+    const name = this.nameOf(key);
+    const current = () => this.stillOpen(key, name) && !this.all[key]?.old && this.parts.mayRead(key);
+    if (this.paging.has(name)) return;
+    this.paging.add(name);
     try {
       // A page can hold nothing new: a conversation that was kept has turns from before its first page.
-      for (let isDone = false; !isDone;) {
+      for (let isDone = false; !isDone && current();) {
         isDone = true;
         const cursor = this.all[key]?.cursor;
         if (cursor === undefined) return;
         await this.parts.read(key, { cursor }, (page) => {
           const now = this.all[key];
           // Drawn anew meanwhile: the page belongs before something that is no longer the beginning.
-          if (!now || now.cursor !== cursor) return;
+          if (!current() || !now || now.cursor !== cursor) return;
           const known = new Set(now.turns.map(({ id }) => id));
           const at = page.turns.findIndex(({ id }) => known.has(id));
           const turns = at < 0 ? page.turns : page.turns.slice(0, at);
@@ -250,8 +260,10 @@ export class Conversations {
           isDone = turns.length > 0 || page.cursor === cursor;
         });
       }
+    } catch (error) {
+      if (current()) throw error;
     } finally {
-      this.paging.delete(key);
+      this.paging.delete(name);
     }
   }
 
