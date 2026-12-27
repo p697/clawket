@@ -25,7 +25,7 @@ describe('the connection to a Gateway', () => {
   it('introduces the engine as a device of its own and keeps its key', async () => {
     const { claw, folder, gateway } = await startClaw();
     expect(claw.seat).toMatchObject({ state: 'ready', note: { say: 'seat.connected', with: { version: '2026.10.2' } } });
-    expect(claw.seat.members).toEqual([{ id: 'main', name: 'Molly' }, { id: 'work', name: 'Otto' }]);
+    expect(claw.seat.members).toEqual([{ id: 'main', name: 'Molly', main: true }, { id: 'work', name: 'Otto' }]);
     const [connect] = gateway.of('connect');
     expect(connect).toMatchObject({ role: 'operator', minProtocol: 3, maxProtocol: 4, auth: { token: TOKEN }, client: { id: 'gateway-client', displayName: 'Clawket' } });
     const kept = readFileSync(join(folder, 'openclaw', 'device.json'), 'utf8');

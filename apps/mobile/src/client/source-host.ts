@@ -1,6 +1,6 @@
 import type { FromHost, HostState, Up } from '@clawket/inbox';
 import { judge } from '@clawket/inbox/judge';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppServices } from '../app/services-context';
 import { resolveAttachmentOnlyFallbackKey } from '../chat/chatControllerUtils';
@@ -9,6 +9,9 @@ import { getConnectionRuntime } from '../connection';
 import { accessOf, PhoneSources } from '../inbox-source';
 import { analyticsEvents } from '../services/analytics/events';
 import { useManualSessions } from '../services/manual-sessions';
+import { picture } from './media';
+import { useUnits, withLinks } from '../link/slots';
+import { sourceIdOf } from '../inbox-source/ids';
 import { SourceSession } from './source-session';
 
 /** One broker across page reloads. The 3.x coordinator remains the sole owner of the actual sockets. */
@@ -18,7 +21,7 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
     canAddSettingsConnection, nextFreeConnectionSwitchAt,
   } = useAppServices();
   const manualSessions = useManualSessions();
-  const access = useMemo(() => accessOf({
+  const legacy = useMemo(() => accessOf({
     loading: permissionsLoading || !connections.initialized,
     entitlement,
     canAdd: canAddSettingsConnection,
@@ -28,17 +31,42 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
   }), [connections.initialized, connections.roster, entitlement, permissionsLoading, manualSessions,
     canAddSettingsConnection, nextFreeConnectionSwitchAt]);
 
+  const units = useUnits();
+  const [prints, setPrints] = useState(new Map<string, string>());
+  const matching = units?.some(unit => unit.replaces.length) ?? false;
+  useEffect(() => {
+    if (!matching || !connections.initialized) return;
+    let cancelled = false;
+    const runtime = getConnectionRuntime();
+    const entries = connections.connections.map(async ({ id }) => ({
+      id: sourceIdOf(id), fp: await runtime.fingerprintOf(id).catch(() => undefined),
+    }));
+    void Promise.all(entries).then(values => {
+      if (!cancelled) setPrints(new Map(values.flatMap(({ id, fp }) => fp ? [[id, fp] as const] : [])));
+    });
+    return () => { cancelled = true; };
+  }, [matching, connections.initialized, connections.connections]);
+  const access = useMemo(() => withLinks(legacy, entitlement.freeConnectionId, units ?? [], prints, manualSessions),
+    [legacy, entitlement.freeConnectionId, units, prints, manualSessions]);
+
+  const covers = useRef(new Map<string, string[]>());
+  const clearCovers = useCallback(() => {
+    covers.current.clear();
+    getConnectionRuntime().setCoveredConnections(new Set());
+  }, []);
   const [sources, setSources] = useState<HostState['sources']>([]);
   const current = useRef<{ phone: PhoneSources; page: SourceSession } | null>(null);
   const dispatch = useRef({ send, translate });
   useLayoutEffect(() => { dispatch.current = { send, translate }; }, [send, translate]);
   useLayoutEffect(() => {
-    const page = new SourceSession((m) => dispatch.current.send(m));
+    const page = new SourceSession((m) => dispatch.current.send(m), picture);
     const phone = new PhoneSources(getConnectionRuntime(), {
       judge,
       report: analyticsEvents,
       send: {
-        prepare: async (images) => (await preparePendingImagesForSend([...images])).images,
+        // Attachments from the page are already prepared by the native picker, with no file URI.
+        prepare: async (images) => images.every((image) => !image.uri && image.base64)
+          ? [...images] : (await preparePendingImagesForSend([...images])).images,
         wordless(images) {
           const key = resolveAttachmentOnlyFallbackKey(images);
           return key ? dispatch.current.translate(key, { ns: 'chat' }) : '';
@@ -55,6 +83,7 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
     list();
     return () => {
       current.current = null;
+      clearCovers();
       off();
       page.reset();
       phone.dispose();
@@ -69,7 +98,19 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
   useLayoutEffect(() => {
     if (nativeId) return current.current?.phone.broker.pin(nativeId);
   }, [nativeId]);
-  const receive = useCallback((m: Up) => current.current?.page.receive(m) ?? false, []);
-  const reset = useCallback(() => current.current?.page.reset(), []);
+  const receive = useCallback((m: Up) => {
+    if (m.t !== 'link/state') return current.current?.page.receive(m) ?? false;
+    const ids = connections.connections
+      .filter(({ id, backendKind }) => m.up && m.covered?.includes(sourceIdOf(id)) && m.agents.includes(backendKind))
+      .map(({ id }) => id);
+    if (ids.length) covers.current.set(m.id, ids);
+    else covers.current.delete(m.id);
+    getConnectionRuntime().setCoveredConnections(new Set([...covers.current.values()].flat()));
+    return true;
+  }, [connections.connections]);
+  const reset = useCallback(() => {
+    clearCovers();
+    current.current?.page.reset();
+  }, [clearCovers]);
   return { sources, access, receive, reset };
 }

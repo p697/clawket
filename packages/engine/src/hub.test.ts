@@ -42,6 +42,21 @@ describe('one Agent among others', () => {
     await hub.stop();
   });
 
+  it('refuses an ambiguous match, a different project, and a collision with the old key', async () => {
+    const codex = new FakeBackend();
+    codex.row('one', { nativeId: 'duplicate', folder: '/work' });
+    codex.row('two', { nativeId: 'duplicate', folder: '/other' });
+    codex.row('three', { nativeId: 'unique', folder: '/work' });
+    const { hub, ask } = await startHub([codex]);
+    const match = (key: string, nativeId: string, project = '/work') => hub.match('codex', project, [{ key, nativeId }]);
+    expect(match('old', 'duplicate')).toBeUndefined();
+    expect(match('one', 'unique')).toBeUndefined();
+    expect(match('old', 'unique', '/other')).toBeUndefined();
+    expect(match('old', 'unique')).toEqual(['codex:three']);
+    await ask('remove', { key: 'codex:three' });
+    expect(match('old', 'unique')).toBeUndefined();
+  });
+
   it('keeps its rows when its list fails later', async () => {
     const codex = new FakeBackend();
     codex.row('a');

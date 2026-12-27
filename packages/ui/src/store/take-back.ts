@@ -39,7 +39,7 @@ export class TakeBack {
     if (echo?.create && echo.key === undefined) {
       const fresh = newNonce();
       void this.outbox.begin({ ...echo, nonce: fresh, create: { ...echo.create, nonce: fresh }, at: Date.now(), state: 'sending', to: undefined });
-    } else void this.outbox.begin({ nonce: newNonce(), key, text, pics: echo?.pics ?? [], at: Date.now(), state: 'sending' });
+    } else void this.outbox.begin({ nonce: newNonce(), key, text, pics: echo?.pics ?? [], ...(echo?.shares && { shares: echo.shares }), at: Date.now(), state: 'sending' });
     return undefined;
   }
 
@@ -50,7 +50,7 @@ export class TakeBack {
     if (!echo && !entry) return undefined;
     const back = echo?.state === 'failed' ? {} : await this.release(key, nonce);
     if (!back) return undefined;
-    this.drafts.add(echo && echo.key === undefined ? echo.create?.from ?? NEW : key, { text: back.text ?? echo?.text ?? entry?.text ?? '', pics: echo?.pics });
+    this.drafts.add(echo && echo.key === undefined ? echo.create?.from ?? NEW : key, { text: back.text ?? echo?.text ?? entry?.text ?? '', pics: echo?.pics, shares: echo?.shares });
     this.outbox.remove([nonce]);
     return back.files ?? entry?.files;
   }

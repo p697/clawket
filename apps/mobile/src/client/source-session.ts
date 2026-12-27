@@ -2,6 +2,7 @@ import {
   COMMANDS, isCommand, Refused, type Bytes, type Command, type FromHost, type Params,
   type Source, type Up,
 } from '@clawket/inbox';
+import { base64, forConnection, type Picture, PART } from './picture-files';
 
 type Ask = Extract<Up, { t: 'source' | 'bytes' }>;
 type Started = { source: Source; unsubscribe: () => void };
@@ -11,26 +12,33 @@ type Reply = (answer: Answer) => void;
 const unsupported = () => new Refused({ say: 'error.unsupported' });
 
 function file({ data, ...rest }: Bytes) {
-  if (data.length > 256 * 1024) throw new Refused({ say: 'error.tooLarge' });
-  let binary = '';
-  for (let i = 0; i < data.length; i += 8192) {
-    binary += String.fromCharCode(...data.subarray(i, i + 8192));
-  }
-  return { ...rest, data: btoa(binary) };
+  if (data.length > PART) throw new Refused({ say: 'error.tooLarge' });
+  return { ...rest, data: base64(data) };
 }
 
 /** The source still checks the conversation, model, rights and route at the moment of the operation. */
-async function invoke(source: Source | undefined, message: Ask): Promise<unknown> {
+async function invoke(
+  source: Source | undefined,
+  message: Ask,
+  picture: ((id: string) => Picture) | undefined,
+  stillHere: () => boolean,
+): Promise<unknown> {
   if (!source) throw new Refused({ say: 'error.offline' });
   if (message.t === 'bytes') {
     const { ref, part } = message;
     if (part && part !== 'small' && (!Number.isSafeInteger(part.at) || part.at < 0 ||
-        !Number.isSafeInteger(part.n) || part.n < 1 || part.n > 256 * 1024)) throw unsupported();
+        !Number.isSafeInteger(part.n) || part.n < 1 || part.n > PART)) throw unsupported();
     return file(await source.bytes(ref, part));
   }
   const { name, params } = message;
   if (!isCommand(name) || COMMANDS[name].who === 'owner' || COMMANDS[name].link ||
       !params || typeof params !== 'object' || Array.isArray(params)) throw unsupported();
+  if ((name === 'send' || name === 'create') && 'files' in params) {
+    if (!picture) throw unsupported();
+    const files = await forConnection(params.files, picture);
+    if (!stillHere()) throw new Refused({ say: 'error.offline' });
+    return source.ask(name, { ...params, files } as Params<typeof name>);
+  }
   return source.ask(name, params as Params<Command>);
 }
 
@@ -47,7 +55,10 @@ export class SourceSession {
   private readonly pending = new Map<string, Reply>();
   private sources = new Map<string, Source>();
 
-  constructor(private readonly send: (message: FromHost) => void) {}
+  constructor(
+    private readonly send: (message: FromHost) => void,
+    private readonly picture?: (id: string) => Picture,
+  ) {}
 
   /** Connections may arrive after the page has asked for the list it saw at the last boot. */
   use(sources: readonly Source[]) {
@@ -138,7 +149,8 @@ export class SourceSession {
       } else this.send(answer);
     };
     this.pending.set(ask, reply);
-    void invoke(live?.source, message).then(
+    void invoke(live?.source, message, this.picture,
+      () => this.pending.get(ask) === reply && this.started.get(message.source) === live).then(
       (r) => reply({ t: 'answer', ask, ok: true, r }),
       (e: unknown) => reply(e instanceof Refused
         ? { t: 'answer', ask, ok: false, code: 'refused', why: e.why }

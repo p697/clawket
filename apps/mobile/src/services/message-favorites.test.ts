@@ -110,3 +110,24 @@ describe('MessageFavoritesService', () => {
     });
   });
 });
+
+it('keeps 3.x metadata on repeated saves and never removes another account’s copy', async () => {
+  const native = { gatewayConfigId: 'a', agentId: 'writer', sessionKey: 'same', message: makeMessage({ modelLabel: 'old' }) };
+  const page = { ...native, message: makeMessage({ timestampMs: undefined }) };
+  await MessageFavoritesService.toggleFavorite(native);
+  await MessageFavoritesService.setReply({ ...page, gatewayConfigId: 'b' }, true);
+  await Promise.all([true, true].map(on => MessageFavoritesService.setReply(page, on)));
+  const saved = await MessageFavoritesService.listFavorites();
+  expect(saved).toHaveLength(2);
+  expect(saved.find(row => row.gatewayConfigId === 'a')).toMatchObject({ modelLabel: 'old', timestampMs: 1700000000000 });
+  await Promise.all([false, false].map(on => MessageFavoritesService.setReply(page, on)));
+  expect(await MessageFavoritesService.listFavorites()).toMatchObject([{ gatewayConfigId: 'b' }]);
+});
+
+it('unfavorites a page entry from the original Thread when its timestamp and model are now known', async () => {
+  const page = { gatewayConfigId: 'a', agentId: 'writer', sessionKey: 'same', message: makeMessage({ timestampMs: undefined }) };
+  await MessageFavoritesService.setReply(page, true);
+  const removed = await MessageFavoritesService.toggleFavorite({ ...page, message: makeMessage({ modelLabel: 'model' }) });
+  expect(removed.favorited).toBe(false);
+  expect(await MessageFavoritesService.listFavorites()).toEqual([]);
+});

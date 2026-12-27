@@ -1,0 +1,90 @@
+.gifts, .fileActions, .flip, .documentTile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gifts, .fileActions { flex-wrap: wrap; }
+.gifts {
+  align-items: flex-start;
+  margin-block: 6px;
+  max-width: 100%;
+}
+.me .gifts { justify-content: flex-end; }
+.pictureTile, .documentTile {
+  max-width: 100%;
+  border-radius: var(--r-m);
+  overflow: hidden;
+  font-size: var(--sub);
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+  background: var(--fill);
+}
+.documentTile {
+  padding: 12px;
+  min-height: var(--hit);
+  text-align: start;
+}
+.documentTile svg { flex: none; }
+.documentTile small {
+  display: block;
+  font-size: var(--meta);
+  color: var(--inkSecondary);
+}
+.pictureTile {
+  width: min(100%, 246px);
+  position: relative;
+}
+.gifts .pictureTile:not(:only-child) { width: min(48%, 174px); }
+.photo {
+  display: grid;
+  place-items: center;
+  max-height: 308px;
+  width: 100%;
+}
+.photo img { width: 100%; height: 100%; object-fit: cover; }
+.play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.play svg { border-radius: var(--r-full); background: var(--picked); padding: 8px; box-sizing: content-box; }
+.fileActions, .flip { justify-content: center; }
+.fileActions span, .flip span {
+  font-size: var(--meta);
+  color: var(--inkSecondary);
+  overflow-wrap: anywhere;
+}
+.fileActions span:empty { display: none; }
+.sheet:has(.fileReader) { max-width: 800px; }
+.sheet:has(.fileReader) h2 { overflow-wrap: anywhere; }
+.fileReader { text-align: center; }
+.fileReader > * { flex: none; }
+.fileReader pre {
+  text-align: start;
+  font-size: var(--sub);
+  font-family: var(--mono);
+  background: var(--fill);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: var(--r-m);
+  padding: 12px;
+  user-select: text;
+}
+.fileReader video, .fileReader audio { width: 100%; max-height: 58vh; }
+.sharp {
+  display: block;
+  max-height: 58vh;
+  overflow: auto;
+  cursor: zoom-in;
+  overscroll-behavior: contain;
+}
+.sharp img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 58vh;
+  object-fit: contain;
+}
+.widePhoto { cursor: zoom-out; }
+.widePhoto img { width: 200%; max-width: none; max-height: none; }

@@ -1,3 +1,4 @@
+import { isLinkSlot } from '../link/slot-id';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -62,6 +63,7 @@ import { useAnnouncementActions, useAnnouncementState } from './announcements';
 import { useClassicState } from './classic-state';
 import { useForegroundRecovery } from './foreground-recovery';
 import { loadingStyles, SPLASH_COMPANION_WIDTH } from './launch-loading';
+import { OpenQueue } from '../client/open-queue';
 import { useNodeSidecar } from './node-sidecar';
 import { GlobalProPaywallOverlay, usePaywallActions } from './paywall';
 import { useRosterPreferences, useRosterViewedAnalytics } from './roster-state';
@@ -72,6 +74,8 @@ const NO_CAPABILITIES = Object.freeze(Object.fromEntries(
 )) as unknown as Capabilities;
 
 type AppServicesProps = {
+  /** Only the bundled page can boot from the saved list before the registry is ready. */
+  pageFirst?: boolean;
   nodeClient: NodeClient;
   debugMode: boolean;
   showAgentAvatar: boolean;
@@ -100,6 +104,7 @@ type AppServicesProps = {
  * updates, links and analytics. Its effects run in the order written here.
  */
 export function AppServices({
+  pageFirst = false,
   nodeClient,
   debugMode,
   showAgentAvatar,
@@ -122,6 +127,9 @@ export function AppServices({
   children,
 }: AppServicesProps): React.JSX.Element {
   const { t: translate } = useTranslation();
+  const [, updateOpenings] = useState(0);
+  const [openings] = useState(() => new OpenQueue(() => updateOpenings(n => n + 1)));
+  const quiet = !pageFirst || openings.atRest;
   const { theme, mode: activeThemeMode, accentId: activeAccentId } = useAppTheme();
   const {
     isPro,
@@ -225,7 +233,7 @@ export function AppServices({
     if (entitlementLoading || entitlement.isPro || isGraceActive(entitlement)) return;
     if (!activeConnection || canUseConnection(activeConnection, entitlement)) return;
     const freeConnectionId = entitlement.freeConnectionId;
-    if (!freeConnectionId || freeConnectionId === activeConnection.id) return;
+    if (!freeConnectionId || isLinkSlot(freeConnectionId) || freeConnectionId === activeConnection.id) return;
     void getConnectionRuntime().activate(freeConnectionId).catch(() => undefined);
   }, [activeConnection, entitlement, entitlementLoading]);
 
@@ -516,6 +524,13 @@ export function AppServices({
   });
   const { presentAnnouncement } = announcementActions;
 
+  const openInvitation = useCallback((address: string) => {
+    openings.push({ do: 'pair', link: address });
+    if (rootNavigationRef.isReady() && rootNavigationRef.getCurrentRoute()?.name === 'Onboarding') {
+      rootNavigationRef.reset({ index: 0, routes: [{ name: 'Roster' }] });
+    }
+  }, [openings, rootNavigationRef]);
+
   const openStartupThread = useCallback((target: StartupThreadTarget) => {
     if (!rootNavigationRef.isReady()) return;
     activeRouteRef.current = 'Thread';
@@ -532,7 +547,7 @@ export function AppServices({
       pendingAutoOpen,
     });
     if (action.type === 'show_update_announcement') {
-      if (!launchAnnouncement || announcementPresentation) return;
+      if (!quiet || !launchAnnouncement || announcementPresentation) return;
       getConnectionRuntime().markLaunchPaywallShown();
       setLaunchAnnouncement(null);
       presentAnnouncement(launchAnnouncement, 'launch');
@@ -543,10 +558,10 @@ export function AppServices({
       openStartupThread(action.target);
     }
   }, [navigationReady, activeRouteName, paywallVisible, rosterRenderedAt, launchState, pendingAutoOpen, openStartupThread,
-    launchAnnouncement, announcementPresentation, presentAnnouncement]);
+    quiet, launchAnnouncement, announcementPresentation, presentAnnouncement]);
 
   const cancelReviewOpportunity = useAutomaticAppReview(activeRouteName,
-    navigationReady && approvalScanReady && connections.activeState === 'ready'
+    quiet && navigationReady && approvalScanReady && connections.activeState === 'ready'
     && !connections.recovering && !connections.error
     // Work on a computer kept live beside this one does not hold the invitation back.
     && !connections.runActivities?.some(activity => activity.connectionId === connections.activeConnectionId)
@@ -565,7 +580,7 @@ export function AppServices({
     trackInitialScreen();
   };
 
-  if (!connections.initialized) {
+  if (!connections.initialized && !pageFirst) {
     return (
       <View style={[loadingStyles.loading, { backgroundColor: theme.colors.canvas }]}>
         <Companion size={SPLASH_COMPANION_WIDTH} />
@@ -576,6 +591,7 @@ export function AppServices({
 
   // A fresh value on every render: the interface below re-renders whenever the services do.
   const services: AppServicesValue = {
+    openings: pageFirst ? openings : undefined,
     translate,
     debugMode,
     onDebugToggle,
@@ -630,11 +646,13 @@ export function AppServices({
   return (
     <AppContextProvider value={appContextValue}>
       <GlobalLoadingOverlayProvider>
-        <GatewayScannerProvider>
+        <GatewayScannerProvider openInvitation={pageFirst ? openInvitation : undefined}>
           {!permissionsLoading ? (
             <AppDeepLinkHandler
               rootNavigationRef={rootNavigationRef}
               navigationReady={navigationReady && connections.initialized}
+              openInvitation={pageFirst ? openInvitation : undefined}
+              openNew={pageFirst && openings.linked ? openings.push : undefined}
               agentTarget={deepLinkTarget}
               activeConnectionId={connections.activeConnectionId}
               activeAdapter={connections.activeAdapter}

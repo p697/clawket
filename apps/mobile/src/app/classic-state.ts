@@ -5,13 +5,14 @@ import type { SessionPanelHandle, SessionPanelRow } from '../screens/SessionPane
 import { useManualSessions } from '../services/manual-sessions';
 
 /**
- * What only the classic interface shows: its session panel, chat export and open Thread.
+ * Shared native surfaces for both interfaces: its session panel, chat export and open Thread.
  * AppServices holds it because automatic review waits for these surfaces, and because
  * these effects run among its own on every connection change.
  */
 export function useClassicState(activeAdapter: AgentAdapter | null) {
   const sessionPanelRef = useRef<SessionPanelHandle>(null);
   const [sessionPanelVisible, setSessionPanelVisible] = useState(false);
+  const [archivesVisible, setArchivesVisible] = useState(false);
   const [rosterReviewBusy, setRosterReviewBusy] = useState(false);
   const [exportTarget, setExportTarget] = useState<SessionPanelRow | null>(null);
   const pendingExport = useRef<SessionPanelRow | null>(null);
@@ -23,6 +24,8 @@ export function useClassicState(activeAdapter: AgentAdapter | null) {
     sessionPanelRef,
     sessionPanelVisible,
     setSessionPanelVisible,
+    archivesVisible,
+    setArchivesVisible,
     rosterReviewBusy,
     setRosterReviewBusy,
     exportTarget,

@@ -29,6 +29,39 @@ async function start(page, from = 'link') {
   await waitingFor(page, input);
 }
 
+async function heading(page) {
+  await start(page);
+  async function update(title, name) {
+    await page.run((key, title, name) => {
+      const { source } = window.scripted;
+      source.tell({ t: 'item', item: {
+        ...source.read(key).item, title, via: undefined,
+        place: name ? { kind: 'person', id: 'assistant', name } : { kind: 'none' },
+      } });
+    }, KEY, title, name);
+    await page.settle();
+    return page.run(() => document.querySelector('.ttl p')?.textContent);
+  }
+  const product = await update('菜单', '');
+  assert.ok(product);
+  assert.equal(await update(product, product), undefined, 'an assistant named after its product needs no repeated subtitle');
+  assert.equal(await update('菜单', product), product);
+  assert.equal(await update('菜单', '菜单'), product);
+  assert.equal(await update('菜单', '工作室'), '工作室 · ' + product);
+  await page.run((key, title) => {
+    const { source } = window.scripted;
+    source.tell({ t: 'item', item: {
+      ...source.read(key).item, main: true, title, pinned: true, via: undefined,
+      place: { kind: 'person', id: 'assistant', name: title },
+    } });
+  }, KEY, product);
+  await page.tap('[data-back]');
+  const label = `.row[data-key$="${KEY}"] .where`;
+  await waitingFor(page, label);
+  assert.equal(await page.run(name => document.querySelector(name).textContent, label), '置顶', 'the pin survives deduplication');
+  await clear(page);
+}
+
 async function sending(page) {
   await start(page, 'connection');
   await page.shoot('conversation', true);
@@ -201,11 +234,31 @@ async function reading(page) {
   await page.set({ insets: { keyboard: 300 } });
   assert.ok(Math.abs(held.y - await where(held.id)) <= 1, 'live text and a keyboard moved the reader');
   await page.set({ insets: { keyboard: 0 } });
+  // Changing panes keeps the same reader, editor and selected text, including with the keyboard visible.
+  await compose(page, 'Keep the selected part');
+  await page.run(() => {
+    window.editor = document.querySelector('.composer textarea');
+    window.editor.setSelectionRange(5, 8);
+  });
+  await page.set({ insets: { keyboard: 240 } });
+  const near = await position();
+  for (const width of [1080, 390]) {
+    await page.resize(width);
+    assert.deepEqual(await page.run(() => {
+      const field = document.querySelector('.composer textarea');
+      return [field === window.editor, field === document.activeElement, field.value.slice(field.selectionStart, field.selectionEnd)];
+    }), [true, true, 'the']);
+    const y = await where(near.id);
+    assert.ok(y >= -100 && y < 480, `the same part of the conversation stays visible (${y})`);
+  }
+  await page.set({ insets: { keyboard: 0 } });
   await page.keys('Meta+f');
   await waitingFor(page, '.finder');
   await page.write('needle');
-  await page.tap('.finder button');
+  await waitingFor(page, '.finder [data-result] mark');
+  await page.tap('.finder [data-result]');
   assert.ok((await where('t/2')) < 250);
+  assert.equal(await page.run(() => [...CSS.highlights.get('found-in-turn')][0].toString()), 'needle');
   await page.run(() => {
     const texts = [...document.querySelectorAll('.turnGroup .bubble')].filter((el) => el.closest('.turn').dataset.turn.startsWith('t/'));
     const selection = getSelection();
@@ -266,6 +319,7 @@ async function words(page) {
 
 runCheck('conversation', async () => {
   const page = await openPage({ width: 390, touch: true });
+  await heading(page);
   await sending(page);
   await decisions(page);
   const ms = await reading(page);

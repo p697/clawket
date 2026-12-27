@@ -12,7 +12,7 @@ function Avatar({ who }: { who: Recipient }) {
     : <AgentPicture agent={seat.id} name={name} size={34} />;
 }
 
-export function People({ all, now, choose }: { all: Recipient[]; now?: Recipient; choose(who: Recipient): void }) {
+export function People({ all, now, choose }: { all: Recipient[]; now?: Recipient; choose(who: Recipient, leave?: () => void): void }) {
   const [show, set] = useState(false);
   const [query, write] = useState('');
   const few = all.filter((one) => one.online).slice(0, 5);
@@ -25,7 +25,7 @@ export function People({ all, now, choose }: { all: Recipient[]; now?: Recipient
       : source.phase === 'live' ? say(who.seat.note) : t('home.away', { name: who.owner });
     return (
       <button key={token} className={short ? 'pickOne' : 'choiceRow'} data-recipient={token} aria-pressed={now === who}
-        disabled={!online} onClick={() => { if (!locked) leave?.(); choose(who); }}>
+        disabled={!online} onClick={() => choose(who, leave)}>
         <Avatar who={who} />
         <span><b dir="auto">{name}</b>{sub && <small dir="auto">{sub}</small>}</span>
         {locked ? <Icon name="lock" size={15} /> : !short && now === who && <Icon name="check" size={18} />}

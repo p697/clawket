@@ -1,3 +1,4 @@
+import { handleUpgrade, isLinkMethod, upgradeHealth, type LinkUpgradeControl } from '../link-upgrade.js';
 import { EventEmitter } from 'node:events';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -25,7 +26,7 @@ import { DshStore, type DshRecord } from './store.js';
 export interface DshRequest { type: 'req'; id: string; method: string; params?: Record<string, unknown> }
 export interface DshOptions {
   bridgeVersion?: string;
-  remoteUpdate?: RemoteUpdateControl;
+  remoteUpdate?: RemoteUpdateControl; linkUpgrade?: LinkUpgradeControl;
   /** `$DSH_HOME`, normally `~/.dsh`. */
   home: string;
   /** Bridge state directory. */
@@ -474,6 +475,9 @@ export class DshService extends EventEmitter {
     };
   }
 
+  /** A missing catalog must never be mistaken for an empty inbox. */
+  engineSessions(): Promise<SessionDescriptor[]> { return this.updateAdmission.request(() => this.listSessions(true)); }
+
   private async listSessions(strict = false): Promise<SessionDescriptor[]> {
     let result;
     try { result = await this.catalog.discover(); }
@@ -513,7 +517,7 @@ export class DshService extends EventEmitter {
 
   async health(): Promise<object> {
     if (this.stopped) throw new DshFault('DeepSeek Harness Bridge is stopped');
-    return { backend: AGENT_ID, ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate),
+    return { backend: AGENT_ID, ...(this.options.bridgeVersion ? { bridgeVersion: this.options.bridgeVersion } : {}), ...remoteUpdateHealth(this.options.remoteUpdate), ...upgradeHealth(this.options.linkUpgrade),
       sessionActivity: 1, sessionCatalogSync: 1, profileVersion: 1, artifacts: true, promptStatus: true, projects: true, vision: false,
       capabilities: { steer: false, thinkingLevels: true, skills: true, sessionBranch: false } };
   }
@@ -532,6 +536,9 @@ export class DshService extends EventEmitter {
       throw new DshFault('Invalid DeepSeek Harness request');
     }
     const p = frame.params ?? {};
+    if (isLinkMethod(frame.method)) return handleUpgrade(this.options.linkUpgrade, frame.method, frame.params, undefined, () =>
+      [...this.open.values()].some(s => s.run) ? undefined :
+        this.store.records.map(({ key, nativeId }) => ({ key, nativeId })));
     if (isRemoteUpdateMethod(frame.method)) return handleRemoteUpdateRequest(this.options.remoteUpdate, frame.method);
     switch (frame.method) {
       case 'health': return this.health();

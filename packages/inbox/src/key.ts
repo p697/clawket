@@ -58,3 +58,8 @@ export function splitScoped(value: string): { source: string; id: string } | und
   const id = value.slice(at + 1);
   return SOURCE.test(source) && id ? { source, id } : undefined;
 }
+
+/** An unsent first message belongs to the chosen Agent before it has a conversation key. */
+export function sourceOfEcho({ key, create }: { key?: string; create?: { agent: string } }): string | undefined {
+  return key !== undefined ? splitKey(key)?.source : create && splitScoped(create.agent)?.source;
+}

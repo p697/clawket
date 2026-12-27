@@ -36,6 +36,13 @@ describe('pages', () => {
     vi.useRealTimers();
   });
 
+  it('cannot resurrect a removed history when a late read finishes', async () => {
+    const pending = pages.latest(source());
+    pages.forget(source().key);
+    await pending;
+    expect(pages.current(source())).toBeUndefined();
+  });
+
   it('keeps a partial history visible but never settles or caches it, even when only an older page was partial', async () => {
     answer = cursor => cursor
       ? { messages: [row('1', 'user', 'Question')], incomplete: true }

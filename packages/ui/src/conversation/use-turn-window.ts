@@ -1,3 +1,4 @@
+import type { Match } from './matches';
 import type { Turn } from '@clawket/inbox';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -43,15 +44,15 @@ export function useTurnWindow(turns: Turn[]) {
   const [seen, setSeen] = useState<Set<string>>(() => new Set());
   const size = useRef('');
   const width = useRef(390);
-  const target = useRef<string>(undefined);
+  const target = useRef<{ id: string; hit?: Match }>(undefined);
   const firstNeeded = chunks.length - 2;
   const show = (index: number) => index >= firstNeeded || seen.has(chunks[index].id);
   const estimate = (chunk: Chunk) =>
     heights.current.get(chunk.id) ?? Math.round(chunk.turns.length * 132 + chunk.letters * 260 / width.current);
-  const aim = (id: string) => {
+  const aim = (id: string, hit?: Match) => {
     const chunk = chunks.find((one) => one.turns.some((turn) => turn.id === id));
     if (!chunk) return;
-    target.current = id;
+    target.current = { id, hit };
     setSeen((was) => new Set(was).add(chunk.id));
   };
 

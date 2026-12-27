@@ -95,6 +95,7 @@ interface RowFacts {
   queued: number;
   /** Absent: the same as its seat. Joined, to be compared as one value. */
   may?: string;
+  deletes: boolean;
   access: Access;
 }
 
@@ -167,6 +168,7 @@ function deriveItem(row: RowFacts): Item {
     ...item,
     ...standing(row),
     ...(via ? { via } : {}),
+    ...(row.deletes ? { removeKind: 'delete' as const } : {}),
     ...(row.queued ? { queued: row.queued } : {}),
     ...(row.may === undefined ? {} : { may: row.may ? row.may.split(' ') as ItemAction[] : [] }),
   };
@@ -185,18 +187,17 @@ function mayOf(
   { allowedActions, project, source }: SessionDescriptor,
   offered: readonly ItemAction[],
   { busy, job, main, open }: { busy: boolean; job: boolean; main: boolean; open: boolean },
-): string | undefined {
-  if (job) return offered.length ? '' : undefined;
+): readonly ItemAction[] {
+  if (job) return [];
   const allowed: Partial<Record<ItemAction, boolean>> = {
     rename: allowedActions.rename && !main,
     archive: allowedActions.archive === true && !busy,
-    remove: allowedActions.delete && !busy,
-    reset: allowedActions.reset && !busy,
+    remove: allowedActions.delete === true && !busy,
+    reset: allowedActions.reset === true && !busy,
     model: open,
     copy: (source === 'native' || !open) && project?.available !== false,
   };
-  const may = offered.filter((action) => allowed[action] !== false);
-  return may.length === offered.length ? undefined : may.join(' ');
+  return offered.filter((action) => allowed[action] !== false);
 }
 
 function titleOf(agent: AgentDescriptor, session: SessionDescriptor, main: boolean, job: boolean): Text {
@@ -261,7 +262,7 @@ class Rows {
       shared: session.kind === 'channel' || session.kind === 'group',
       current,
       pinned: main
-        ? pinned?.agentPinned === true
+        ? pinned?.agentPinned === true || pinned?.pinnedSessionKeys.includes(key) === true
         : session.allowedActions.pin && pinned?.pinnedSessionKeys.includes(key) === true,
       unread,
       running,
@@ -275,7 +276,8 @@ class Rows {
       put: Object.hasOwn(put, key) ? put[key] : undefined,
       since,
       queued: this.inputs.queued(key),
-      ...(actions === undefined ? {} : { may: actions }),
+      deletes: current && actions.includes('remove'),
+      ...(actions.length === may.length ? {} : { may: actions.join(' ') }),
       access,
     };
   }

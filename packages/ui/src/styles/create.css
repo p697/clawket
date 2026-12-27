@@ -69,6 +69,12 @@
 }
 .choices .help { margin-block: 12px; }
 .models { gap: 14px; }
+.permissions { gap: 10px; overflow-wrap: anywhere; }
+.permissions > * { flex: none; }
+.permissions .help { margin-block: 0 6px; }
+.permissions [role=alert] { color: var(--stuck); font-size: var(--sub); }
+.composer [data-permissions] { align-self: center; min-height: var(--hit); }
+.composer [data-permissions].pill { display: flex; align-items: center; gap: 6px; }
 .models .wideBtn { flex: none; }
 .modelRows { overflow-y: auto; }
 .modelRows h3 {

@@ -7,7 +7,8 @@ import type { PageStore } from './kept';
 
 /** Scope both ways by connection, Agent and session, including when returning from a native Thread. */
 export class Drafts {
-  private generation = 0;
+  private known?: Map<string, string>;
+  private editing?: Set<string>;
   private shown = new Map<string, string>();
   constructor(private page: PageStore, private send: (m: FromHost) => void) {}
 
@@ -19,17 +20,19 @@ export class Drafts {
     }
     const { connectionId, agentId, sessionKey } = target;
     if (!services.canAccessRosterAgent(connectionId, agentId)) return;
-    this.generation++;
+    this.editing?.add(key);
     this.page.draft(key, draft, true);
     if (draft?.text) this.shown.set(key, draft.text);
     else this.shown.delete(key);
     void store.setComposerDraft(agentId, sessionKey, draft?.text ?? '', connectionId).catch(() => undefined);
   }
 
-  stop() { this.generation++; }
+  stop() {
+    this.known = undefined;
+    this.editing = undefined;
+  }
 
   async restore({ connections, canAccessRosterAgent }: AppServices) {
-    const request = ++this.generation;
     const names = new Map<string, string>();
     const targets = connections.roster.flatMap(({ connection, agents }) => {
       const connectionId = connection.id;
@@ -42,19 +45,32 @@ export class Drafts {
         });
       });
     });
-    const saved = await store.readScopedDrafts(targets);
-    if (request !== this.generation) return;
+    // Roster objects change for live status and sorting too. Only new destinations need another read.
+    const known = this.known;
+    if (known && known.size === names.size && [...names].every(([id, key]) => known.get(id) === key)) return;
+    this.known = names;
+    const editing = new Set<string>();
+    this.editing = editing;
+    const saved = await store.readScopedDrafts(targets).catch(() => undefined);
+    if (this.known !== names) return;
+    this.editing = undefined;
+    if (!saved) {
+      this.known = undefined;
+      return;
+    }
     const next = new Map<string, string>();
     for (const { agentId, sessionKey, connectionId, text } of saved) {
       const key = names.get(store._draftKey(agentId, sessionKey, connectionId));
       if (key) next.set(key, text);
     }
-    for (const key of new Set([...this.shown.keys(), ...next.keys()])) {
-      if (this.shown.get(key) === next.get(key)) continue;
+    for (const key of names.values()) {
+      // A local edit wins only in its own conversation. A partial roster cannot erase the rest.
+      if (editing.has(key) || this.shown.get(key) === next.get(key)) continue;
       const text = next.get(key) ?? '';
-      const pics = this.page.pictures(key);
-      this.send({ t: 'draft', key, draft: text || pics ? { text, pics } : undefined });
+      const { pics, shares } = this.page.attachments(key) ?? {};
+      this.send({ t: 'draft', key, draft: text || pics || shares ? { text, pics, shares } : undefined });
+      if (text) this.shown.set(key, text);
+      else this.shown.delete(key);
     }
-    this.shown = next;
   }
 }

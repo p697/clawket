@@ -4,7 +4,7 @@ Read this before changing who runs the engine of a computer, how a program finds
 
 ## One owner
 
-1. A folder (`~/.clawket/engine`, or `CLAWKET_ENGINE_HOME`) has one engine, and only `startEngine` in `packages/engine/src/start.ts` makes a process that. Nothing but the owner opens, writes or repairs a file of the folder. Two owners would each write the receipts, and a message could go out twice.
+1. A folder (`~/.clawket/engine`, or `CLAWKET_ENGINE_HOME`) has one engine, and only `startEngine` in `packages/engine/src/start.ts` makes a process that. Only the owner writes engine data. The CLI also controls `config.json` and `off` while the engine is stopped. Two owners would each write the receipts, and a message could go out twice.
 2. `owner.lock` is created whole and exclusively. `nonce` names one run; `startedAt` is the start of the process as the system says it. It is only compared, so its form may never change: every running engine would look like another program.
 3. A lock is dead when its process is gone, or when nothing answers and the process with its number has another start. A start the system does not tell proves nothing, so an engine that did not get its own in time asks again once it is up and completes its lock.
 4. Two starters can find the same dead lock, and moving it away could move the lock of the faster one. So a starter first creates `owner.lock.<nonce of the dead one>`, which only one can, checks that the lock is still that one, and replaces it by rename. A starter that dies in between is the next dead one, and its own nonce is claimed the same way.
@@ -26,3 +26,9 @@ Read this before changing who runs the engine of a computer, how a program finds
 2. From its answer on, the leaving engine refuses commands with `offline`. It lets started answers out for a few seconds, writes `handover.json`, closes its files, removes `endpoint.json` and releases the lock, in that order. A write after the lock is gone would undo what the next engine has written, so a closed file refuses it.
 3. `handover.json` names the leaving engine and lasts 15 seconds. Only a starter that asked this engine to leave, or was started with `after` and its nonce, may pass. Whoever ends an engine with `now` to start another passes `after`.
 4. A change here runs `packages/engine/src/start.test.ts`, which races real processes for a folder and kills one before every change to it.
+
+## Local startup and pairing
+
+- `startLocalEngine` creates each backend separately after the lock is won. `Projects` groups only a worktree with a reciprocal Git pointer. Access still follows the actual conversation folder.
+- `config.json` opts the local service into supervision. `off` also refuses upgrades until an explicit `engine on`. A service stop talks only to a non-desktop owner, once. Reset archives known engine data under the lock and leaves native history and all 3.x pairings alone.
+- An upgrade has a separate token and only two paths. The controller takes its grant and fingerprint from the local runtime. The phone supplies version, key, kind and name. Never add project, scope, session mappings or write fields to its request. A supported coding Bridge adds its local index on the computer side. Follow the [rules for replacement](../../packages/engine/docs/rules/link.md#what-a-device-may-do) before advertising the saved connection on the link.

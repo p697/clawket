@@ -54,12 +54,13 @@ export class Audience {
   private can(): Host['can'] {
     const some = (has: (backend: Backend) => unknown) => this.parts.backends.some(has);
     return {
-      conv: true, list: true, create: true, files: true, upload: true,
+      conv: true, list: true, create: true, files: true, upload: true, find: true, archive: true, remove: true,
+      ...(some(({ seat, reset }) => reset && seat.may.includes('reset')) ? { reset: true as const } : {}),
       ...(some(({ models }) => models) ? { models: true as const } : {}),
       ...(some(({ skills }) => skills) ? { skills: true as const } : {}),
       ...(some(({ check }) => check) ? { check: true as const } : {}),
       ...(some(({ quota }) => quota) ? { quota: true as const } : {}),
-      ...(some(({ permissions }) => permissions) ? { permissions: true as const } : {}),
+      ...(some(({ seat, permissions }) => permissions && seat.modes) ? { permissions: true as const } : {}),
       ...(some(({ official }) => official) ? { official: true as const } : {}),
     };
   }

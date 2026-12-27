@@ -6,6 +6,8 @@ import { useNetworkState } from 'expo-network';
 import { useTranslation } from 'react-i18next';
 import type { HostState, Insets, Look } from '@clawket/inbox';
 import { useAppContext } from '../contexts/AppContext';
+import { resolveChatBubbleAppearance } from '../features/chat-appearance/resolver';
+import { resolveChatWallpaperPalette } from '../theme/chat-wallpaper';
 import { useAppTheme } from '../theme';
 import { getRuntimeSystemName, isIPad } from '../utils/platform';
 import { APP_PACKAGE_VERSION } from '../constants/app-version';
@@ -44,17 +46,25 @@ export function useEnvironment(division?: Insets['division']) {
   const insets = useGeometry(division);
   const look = useMemo<Look>(() => {
     const { kind, blur, dim } = chatAppearance.background;
+    const custom = kind !== 'plain' || accentId !== 'mono' || chatAppearance.bubbles.style !== 'solid';
+    const { gradient, doodle, doodleOpacity } = resolveChatWallpaperPalette(accentId, resolvedScheme);
+    const { userBubble, assistantBubble } = resolveChatBubbleAppearance(theme, chatAppearance, accentId);
     return {
       mode, scheme: resolvedScheme, accent: accentId, textScale: Math.min(1.6, Math.max(0.85, fontScale)),
       chatFont: chatFontSize / DEFAULT_CHAT_FONT_SIZE, bubble: chatAppearance.bubbles, avatars: showAgentAvatar, usage: showModelUsage,
+      ...(custom && { chat: {
+        outgoing: userBubble.backgroundColor, ink: userBubble.textColor,
+        incoming: assistantBubble.backgroundColor, edge: assistantBubble.borderColor, stroke: assistantBubble.borderWidth,
+        gradient, doodle, doodleOpacity,
+      } }),
       reduceMotion, wallpaper: { kind, blur, dim, ...(kind === 'photo' && { id: 'current' }) },
     };
-  }, [mode, resolvedScheme, accentId, fontScale, chatFontSize, chatAppearance, showAgentAvatar, showModelUsage, reduceMotion]);
+  }, [theme, mode, resolvedScheme, accentId, fontScale, chatFontSize, chatAppearance, showAgentAvatar, showModelUsage, reduceMotion]);
   const values: Pick<HostState, 'kind' | 'os' | 'form' | 'device' | 'version' | 'language' | 'rtl' | 'online' | 'look' | 'insets'> = {
     kind: 'phone', os: Platform.OS === 'ios' ? 'ios' : 'android',
     form: isIPad || Math.min(width, height) >= 600 ? 'tablet' : 'phone',
     device: getRuntimeSystemName(), version: APP_PACKAGE_VERSION,
     language: i18n.language, rtl: i18n.dir() === 'rtl', online: isConnected !== false, look, insets,
   };
-  return { active, values, setMode, canvas: theme.colors.canvas, photo: chatAppearance.background.imagePath };
+  return { active, values, setMode, canvas: theme.colors.canvas, photo: chatAppearance.background.kind === 'photo' ? chatAppearance.background.imagePath : undefined };
 }

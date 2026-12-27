@@ -57,11 +57,12 @@ function update(state: HostState, message: FromHost) {
 }
 
 /** One page, one run. A late reply of a dead page cannot answer a new ask with the same number. */
-export function phoneHost(page: PhoneWindow, ui: string): Promise<UiHost> {
+export function phoneHost(page: PhoneWindow, ui: string, kind: 'phone' | 'desktop' = 'phone'): Promise<UiHost> {
   return new Promise((ready) => {
     const waiting = new Map<string, (answer: Answer) => void>();
     const listeners = new Set<Receiver>();
     let state: HostState | undefined;
+    let pending: Extract<Down, { t: 'boot/outbox' }> | undefined;
     let run = '';
     let next = 0;
     function post(message: ToHost | AskHost, ask?: string) {
@@ -107,10 +108,22 @@ export function phoneHost(page: PhoneWindow, ui: string): Promise<UiHost> {
       let message: Down;
       try { message = JSON.parse(json) as Down; } catch { return; }
       if (!message || message.v !== 1 || typeof message.run !== 'string' || !message.run) return;
+      if (message.t === 'boot/outbox') {
+        if (!state && kind === 'phone' && typeof message.id === 'string' && message.id && Array.isArray(message.outbox)) pending = message;
+        return;
+      }
       if (message.t === 'boot') {
-        if (state || message.kind !== 'phone' || !Array.isArray(message.sources) || !Array.isArray(message.links)
+        if (state || message.kind !== kind || !Array.isArray(message.sources) || !Array.isArray(message.links)
             || !message.look || !message.insets || !message.can || !message.access || !message.prefs
             || typeof message.language !== 'string') return;
+        // An interrupted transfer must never turn an existing queue into an empty one.
+        // Keep saying hello until the two pieces of this attempt agree.
+        if (message.outboxId !== undefined) {
+          if (!message.last || !pending || pending.run !== message.run || pending.id !== message.outboxId) return;
+          message.last.outbox = pending.outbox;
+        }
+        pending = undefined;
+        clearTimeout(early);
         clearInterval(timer);
         run = message.run;
         state = message;
@@ -133,6 +146,8 @@ export function phoneHost(page: PhoneWindow, ui: string): Promise<UiHost> {
     page.__clawket = (json) => { if (typeof json === 'string' && mayCross(json)) receive(json); };
     page.__clawketPart = join(receive);
     const hello = () => send({ t: 'hello', ui });
+    // Storage often finishes just after the first hello. Retry once early, then keep the usual pace.
+    const early = setTimeout(hello, 65);
     const timer = setInterval(hello, 300);
     hello();
   });

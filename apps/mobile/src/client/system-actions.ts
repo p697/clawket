@@ -3,6 +3,7 @@ import { Share } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { File } from 'expo-file-system';
+import { resolveStoredChatBackgroundImagePath } from '../features/chat-appearance/image-store';
 import { canOpenFromClient } from '../web/navigation-policy';
 
 export function haptic(kind: Extract<Up, { t: 'haptic' }>['kind']) {
@@ -34,7 +35,9 @@ export async function answer(message: Up, send: (m: FromHost) => void, photo?: s
       }
       case 'wallpaper': {
         if (!photo || message.id !== 'current') break;
-        const file = new File(photo);
+        const uri = resolveStoredChatBackgroundImagePath(photo);
+        if (!uri) break;
+        const file = new File(uri);
         if (!file.exists || file.size > 6 * 1024 * 1024 || !file.type.startsWith('image/')) break;
         return ok({ data: await file.base64(), mime: file.type });
       }

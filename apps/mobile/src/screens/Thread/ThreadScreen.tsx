@@ -286,7 +286,8 @@ function ThreadScreenContent({
   }), [paused, t]);
 
   useEffect(() => {
-    if (!focused || !connections.initialized || routeIsActive || locked) return;
+    // Opening another paused computer to read saved items is not consent to resume it.
+    if (!focused || !connections.initialized || routeIsActive || locked || paused) return;
     let cancelled = false;
     setActivationFailure(null);
     void getConnectionRuntime().activate(connectionId).catch((error: unknown) => {
@@ -296,7 +297,7 @@ function ThreadScreenContent({
     return () => {
       cancelled = true;
     };
-  }, [connectionId, connections.initialized, focused, locked, routeIsActive]);
+  }, [connectionId, connections.initialized, focused, locked, paused, routeIsActive]);
 
   useEffect(() => {
     if (app.currentAgentId !== agentId) app.setCurrentAgentId(agentId);
@@ -383,12 +384,17 @@ function ThreadScreenContent({
       && chat.canContinue === rosterSession.canContinue;
   };
   const attachmentDraftScope = capabilities.attachments && rosterSession && canEdit(connections) ? queueScope : undefined;
+  const savedConversation = paused && !locked && !sessionPreview && canAccessAgent?.(connectionId, agentId) !== false
+    && rosterSession && !rosterSession.archived
+    && rosterSession.connectionId === connectionId && rosterSession.agentId === agentId
+    ? { connectionId, agentId, sessionKey } : undefined;
   const controller = useChatController({
     adapter,
     routeConnectionId: connectionId,
     routeAgentId: agentId,
     routeSessionKey: sessionKey,
-    readOnly: sessionPreview || nativeReadOnly,
+    readOnly: sessionPreview || nativeReadOnly || paused,
+    readPausedHistory: !!savedConversation,
     attachmentDraftScope,
     queueReviewAccess: () => canEdit(getConnectionRuntime().getSnapshot()),
     debugMode: app.debugMode,
@@ -796,7 +802,8 @@ function ThreadScreenContent({
     : null;
   if (projection) previewSnapshot.current = projection.snapshot;
   else if (!sessionPreview) previewSnapshot.current = null;
-  const visibleMessages = sessionPreview ? projection?.messages ?? [] : controller.listData;
+  const visibleMessages = sessionPreview ? projection?.messages ?? []
+    : paused && (!savedConversation || controller.sessionKey !== sessionKey) ? [] : controller.listData;
   // A session this app just created is discarded when the reader leaves it with nothing sent and the
   // composer untouched, so new sessions never pile up empty (owner decision 2026-09-27). Only the
   // controller's own session counts: right after a switch it still holds the previous session's rows.
@@ -868,6 +875,9 @@ function ThreadScreenContent({
     sessionKey: controller.sessionKey,
     sessionLabel: currentSession?.title ?? currentSession?.label,
   });
+  const routeConnection = connections.connections.find((connection) => connection.id === connectionId);
+  // A device waiting for the owner's approval needs neither a new QR nor a network diagnosis.
+  const awaitingApproval = routeIsActive && !paused && !locked && connections.activePairingRequired;
   const connectionError = connections.error
     && (connections.error.operation === 'connect' || connections.error.operation === 'probe')
     && (!connections.error.connectionId || connections.error.connectionId === connectionId)
@@ -878,7 +888,7 @@ function ThreadScreenContent({
     : connectionError
       ? createThreadError(t, connectionError)
       : null;
-  const state = deriveThreadContentState({
+  const state = awaitingApproval ? { kind: 'offline' as const } : deriveThreadContentState({
     locked,
     paused,
     recovering: routeIsActive && connections.recovering,
@@ -1103,7 +1113,6 @@ function ThreadScreenContent({
     || Boolean(addSheetActions.onOpenTools);
 
   // Read the title, provenance and shared product from the route's own connection even mid-switch.
-  const routeConnection = connections.connections.find((connection) => connection.id === connectionId);
   const agentPlatform = routeConnection?.backendKind ?? null;
   // The product holding a conversation, named where the reader must quit it to continue here.
   const continuationProduct = productFaceBrand(agentPlatform);
@@ -1173,10 +1182,14 @@ function ThreadScreenContent({
         artifactOperations={focused && !locked && !sessionPreview && routeIsActive ? adapter?.artifacts : undefined}
         connectionFailure={{
           scope: `${connectionId}:${agentId}`,
-          name: connections.connections.find((item) => item.id === connectionId)?.label ?? agentName,
+          name: routeConnection?.label ?? agentName,
           lastReadyAt: connections.connectionDetails[connectionId]?.lastReadyAt,
           onManage: () => navigation.navigate('Connection', { connectionId }),
-          message: paused ? t('Connection paused', { ns: 'config' }) : undefined,
+          message: paused ? t('Connection paused', { ns: 'config' })
+            : !awaitingApproval ? undefined
+              : routeConnection?.backendKind === 'openclaw' && routeConnection.transportKind === 'local'
+                ? t('Approve this device in OpenClaw on your computer, then connect again.', { ns: 'config' })
+                : t('Pairing required', { ns: 'chat' }),
         }}
         connectingLabel={controller.connectionState !== 'ready' ? t('Connecting', { ns: 'common' }) : undefined}
         chatAppearance={app.chatAppearance}
@@ -1205,6 +1218,7 @@ function ThreadScreenContent({
         runWorkIdentity={controller.runWorkIdentity}
         interactionAttention={rosterSession ? rosterSession.attention : currentSession?.attention}
         capabilities={timelineCapabilities}
+        savedConversation={savedConversation}
         readOnlyFooter={queueAccess && (queueAdapter || offeredQueue === queueScope || showQueueDraft || unconfirmedQueue(receiptAdapter, queueTarget)) ? (
           <NativeQueue key={queueScope}
             adapter={queueAdapter} receiptAdapter={receiptAdapter} target={queueTarget} showDraft={showQueueDraft}
@@ -1245,7 +1259,7 @@ function ThreadScreenContent({
         composerRef={controller.composerRef}
         isRunning={controller.isSending}
         sendInFlight={controller.sendInFlight}
-        canSend={!sessionPreview && controller.canSend}
+        canSend={!paused && !sessionPreview && controller.canSend}
         loadingMoreHistory={!sessionPreview && controller.loadingMoreHistory}
         historyPagingBlocked={controller.refreshing}
         historyScope={`${connectionId}:${agentId}:${sessionKey}`}

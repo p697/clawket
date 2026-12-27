@@ -44,7 +44,8 @@ export function rowOf(view: SourceView, access: Access, item: Item): Row | undef
   const isMemory = phase === 'old' || leftover.has(item.key);
   const known = level === 'locked' ? locked(item) : isMemory ? rest(item) : item;
   return {
-    key: item.key, source, host, me, item: known, level,
+    // A saved line can belong to a conversation that will be locked when access resolves.
+    key: item.key, source, host, me, item: access.loading ? { ...known, line: '' } : known, level,
     agentName: host.agents.find(({ id }) => id === item.agent)?.name ?? agentFace(item.agent).name,
     ...((phase !== 'live' || isMemory) && { asOf }),
   };
@@ -96,6 +97,10 @@ export function twins(views: readonly SourceView[]): [old: Item, linked: Item][]
   });
 }
 
+const rank = { locked: 0, preview: 1, open: 2 };
+export const losesAccess = (access: Access, old: Item, linked: Item) =>
+  rank[levelOf(access, old)] > rank[levelOf(access, linked)];
+
 /**
  * `views`: the sources that are shown, so without a 3.x connection a link stands in for. `openKey` and a 3.x row
  * with messages that are not settled stay in the list, whatever else is the same conversation.
@@ -109,7 +114,7 @@ export function merge(
   const elsewhere = new Map<string, number>();
   for (const [old, linked] of twins(views)) {
     // The computer itself says more than the connection to one of its Agents, as long as it can be asked.
-    if (isLive(old) && !isLive(linked)) {
+    if (losesAccess(access, old, linked) || (isLive(old) && !isLive(linked))) {
       const waiting = unsettled.get(linked.key);
       if (waiting) elsewhere.set(old.key, waiting);
       if (linked.key !== openKey) hidden.add(linked.key);

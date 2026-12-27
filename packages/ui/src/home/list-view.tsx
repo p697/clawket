@@ -10,6 +10,7 @@ const WINDOW = 60;
 
 function Head({ group: { kind, rows }, seen }: { group: Group; seen: (rows: readonly Row[]) => void }) {
   if (kind === 'mine' || kind === 'working') return null;
+  if (kind === 'assistants') return <h3>{t('home.assistants')}</h3>;
   if (kind === 'pinned') return <h3>{t('home.pinned')}</h3>;
   if (kind === 'day') return <h3>{dayHeading(rows[0]!.item.at)}</h3>;
   const fresh = rows.filter(({ asOf, item }) => item.unread && asOf === undefined);
