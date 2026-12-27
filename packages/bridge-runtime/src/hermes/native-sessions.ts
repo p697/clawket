@@ -370,7 +370,9 @@ const READ_SUMMARIES_SCRIPT = [
   '   result.update(model=message.get("model"), provider=message.get("provider"))',
   '  text = human_text(message)',
   '  if text is not None:',
-  '   result.update(lastActivityAt=message["timestamp"], lastMessagePreview=text)',
+  // Bound the list response even when a single answer is a full document. History stays intact.
+  '   text = text.strip()',
+  '   result.update(lastActivityAt=message["timestamp"], lastMessagePreview=text if len(text) <= 2048 else text[:2047] + "…")',
   '   break',
   ' return result',
   'rows = []',

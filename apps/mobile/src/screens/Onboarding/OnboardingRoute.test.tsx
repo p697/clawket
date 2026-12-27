@@ -472,12 +472,15 @@ describe('OnboardingRoute', () => {
       },
     };
 
+    expect(options.claimDuringDismiss).toBe(true);
+    const scannerDismissed = Promise.resolve();
     await act(async () => {
-      await options.onScanned(qr);
+      await options.onScanned(qr, scannerDismissed);
     });
     expect(mockConnectBackendPairingPayload).toHaveBeenCalledWith({
       runtime: mockCoordinator,
       payload: qr,
+      scannerDismissed,
       backendKind: 'hermes',
       environment: 'production',
       debugMode: false,

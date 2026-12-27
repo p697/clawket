@@ -403,7 +403,10 @@ describe('backend pairing profiles', () => {
     };
     mockClaimRelayPairing.mockResolvedValueOnce(claimed);
 
-    await expect(connectBackendPairingPayload({
+    let dismiss!: () => void;
+    const scannerDismissed = new Promise<void>(resolve => { dismiss = resolve; });
+    const pending = connectBackendPairingPayload({
+      scannerDismissed,
       backendKind: 'hermes',
       environment: 'production',
       debugMode: false,
@@ -413,7 +416,12 @@ describe('backend pairing profiles', () => {
         url: '',
         relay: { ...claimed.relay!, accessCode: 'secret', clientToken: undefined },
       },
-    })).resolves.toEqual({
+    });
+    await Promise.resolve();
+    expect(mockClaimRelayPairing).toHaveBeenCalledTimes(1);
+    expect(mockSavePairedConnection).not.toHaveBeenCalled();
+    dismiss();
+    await expect(pending).resolves.toEqual({
       backendKind: 'hermes',
       connectionId: 'hermes-connection',
     });

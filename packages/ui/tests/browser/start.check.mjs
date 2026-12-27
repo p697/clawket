@@ -166,6 +166,17 @@ async function follows() {
   });
   const english = await heading();
   assert.equal(await faceLeads(), true);
+  const labels = () => page.run(() => [...document.querySelectorAll('.row .tAsk')].map(el => el.innerText).join());
+  const before = await labels();
+  assert.ok(before);
+  await page.run(() => {
+    const { host, source } = window.scripted;
+    host.set({ language: 'fr' });
+    source.tell({ t: 'item', item: source.read('claude-code:home').item });
+  });
+  await waitFor(() => page.run(() => document.documentElement.lang === 'fr'), 'French during a list update');
+  await page.settle();
+  assert.notEqual(await labels(), before);
   await speak(page, 'ar');
   assert.equal(await page.run(() => document.documentElement.dir), 'rtl');
   assert.notEqual(await heading(), english);

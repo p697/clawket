@@ -24,7 +24,9 @@ const mockResolvePairingLink = jest.fn();
 const mockGetCameraPermissions = jest.fn();
 let mockPendingAddGateway = false;
 const mockClearPendingAddGateway = jest.fn(() => { mockPendingAddGateway = false; });
-let mockScannerScreenProps: { onInvitation?: (value: string) => void; onWebCode?: (value: string) => void; onChoosePhoto?: () => void } | null = null;
+let mockScannerScreenProps: {
+  onScanned?: (result: import('../connection/pairing/qrPayload').QRScanResult) => void;
+  onInvitation?: (value: string) => void; onWebCode?: (value: string) => void; onChoosePhoto?: () => void } | null = null;
 let scanner: ReturnType<typeof useGatewayScanner> | null = null;
 
 jest.mock('../components/ui/PresentationSafeAreaProvider', () => ({
@@ -175,6 +177,34 @@ describe('GatewayScannerProvider pairing persistence', () => {
   afterEach(() => {
     consoleErrorSpy.mockRestore();
     consoleInfoSpy.mockRestore();
+  });
+
+  it('starts only opted-in camera claims during dismissal and hands off exactly once', async () => {
+    jest.useFakeTimers();
+    try {
+      const qr = { url: '', mode: 'relay' as const, relay: {
+        serverUrl: 'https://registry.example', gatewayId: 'gateway', accessCode: 'example',
+      } };
+      render(<GatewayScannerProvider><CaptureScanner /></GatewayScannerProvider>);
+      const finished = jest.fn();
+      const onScanned = jest.fn(async (_result, dismissed?: Promise<void>) => { await dismissed; finished(); });
+      await act(async () => { await scanner?.openGatewayScanner({ onScanned, claimDuringDismiss: true }); });
+      act(() => mockScannerScreenProps?.onScanned?.(qr));
+      expect(onScanned).toHaveBeenCalledTimes(1);
+      await act(async () => { jest.advanceTimersByTime(349); });
+      expect(finished).not.toHaveBeenCalled();
+      await act(async () => { jest.advanceTimersByTime(1); });
+      expect(finished).toHaveBeenCalledTimes(1);
+      expect(onScanned).toHaveBeenCalledTimes(1);
+      onScanned.mockClear();
+      await act(async () => { await scanner?.openGatewayScanner({ onScanned }); });
+      act(() => mockScannerScreenProps?.onScanned?.(qr));
+      expect(onScanned).not.toHaveBeenCalled();
+      await act(async () => { jest.advanceTimersByTime(350); });
+      expect(onScanned).toHaveBeenCalledWith(qr);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('claims a legacy Relay QR read from a photo in the add-connection scanner and saves it', async () => {

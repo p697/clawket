@@ -1,6 +1,6 @@
 import type { AgentId, UiHost } from '@clawket/inbox';
 import { type KeyboardEvent, useDeferredValue, useEffect, useRef, useState } from 'react';
-import { moment, say, t, times } from '../i18n/t';
+import { moment, say, spoken, t, times } from '../i18n/t';
 import { closeTop, useLayers } from '../layers';
 import { useCompactList } from '../layout';
 import { direction, isCalm } from '../look';
@@ -165,7 +165,7 @@ export function Home({ host, current, open, create, devices }: {
   }, [host]);
 
   const actions = {
-    language: host.language, tab: words ? undefined : tab, open: enter,
+    language: spoken, tab: words ? undefined : tab, open: enter,
     isTold: ({ item: { place }, source }: Row) =>
       sources.length > 1 && (old.has(source.id) || (place.kind !== 'none' && names.has(place.name))),
     menu: (row: Row, at: Spot) => setMenu({ row, at }),

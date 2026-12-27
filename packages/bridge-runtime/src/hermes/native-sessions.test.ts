@@ -23,7 +23,9 @@ describe('HermesNativeSessionReader', () => {
     store.appendMessage('test-0', { role: 'user', content: 'local', ts: 1000 });
     store.appendMessage('test-1', { role: 'user', content: 'newer local', ts: 3000 });
     await store.flush();
-    initializeHermesStateDb(dbPath, [{ id: id(0) }, { id: id(1) }, { id: 'native' }], [
+    const long = 'a'.repeat(3000);
+    initializeHermesStateDb(dbPath, [{ id: id(0) }, { id: id(1) }, { id: id(2) }, { id: 'native' }], [
+      { sessionId: id(2), role: 'assistant', content: long, timestamp: 2 },
       { sessionId: id(0), role: 'user', content: 'early', timestamp: 1 },
       { sessionId: id(0), role: 'assistant', content: 'tie', timestamp: 1 },
       { sessionId: id(0), role: 'assistant', content: '   ', timestamp: 2 },
@@ -41,6 +43,8 @@ describe('HermesNativeSessionReader', () => {
       preview: 'tie', updatedAt: 4000, lastActivityAt: 1000, hasActiveRun: true,
     });
     expect(rows.find(row => row.key === 'test-1')).toMatchObject({ preview: 'newer local', lastActivityAt: 3000 });
+    expect(rows.find(row => row.key === 'test-2')?.preview).toBe(long.slice(0, 2047) + '…');
+    expect((await reader.readHistoryBySessionId(id(2)))?.messages[0].content).toBe(long);
     expect(rows.find(row => row.key === 'native')?.source).toBe('native');
     expect(reader.consumeWarnings()).toEqual([]);
     expect(await checksum(dbPath)).toBe(before);

@@ -279,6 +279,7 @@ export function OnboardingRoute({
   const connectScannedPayload = useCallback(async (
     payload: BackendPairingPayload,
     expectedBackendKind: PairableBackendKind,
+    scannerDismissed?: Promise<void>,
   ) => {
     if (pairingRequestInFlightRef.current) return;
     if (!acquirePairingRequest()) return;
@@ -290,6 +291,7 @@ export function OnboardingRoute({
       const result = await connectBackendPairingPayload({
         runtime: getConnectionRuntime(),
         payload,
+        ...(scannerDismissed && { scannerDismissed }),
         backendKind: expectedBackendKind,
         environment,
         debugMode,
@@ -332,9 +334,10 @@ export function OnboardingRoute({
       }));
       void openGatewayScanner({
         onPermissionDenied: () => setCameraDenied(count => count + 1),
-        onScanned: (result) => {
+        claimDuringDismiss: true,
+        onScanned: (result, scannerDismissed) => {
           lastScanEntryRef.current = 'backend';
-          return connectScannedPayloadRef.current(result, expectedBackendKind);
+          return connectScannedPayloadRef.current(result, expectedBackendKind, scannerDismissed);
         },
       });
     };
@@ -364,14 +367,15 @@ export function OnboardingRoute({
       void openGatewayScanner({
         onPermissionDenied: () => setCameraDenied(count => count + 1),
         onDesktop: debugMode ? undefined : key => desktopRef.current(key),
-        onScanned: (result) => {
+        claimDuringDismiss: true,
+        onScanned: (result, scannerDismissed) => {
           const backendKind = resolvePairingPayloadBackend(result);
           if (!backendKind) {
             showNoticeAlert(t('Invalid QR Code'), t('This QR code does not contain valid connection info.'));
             return;
           }
           lastScanEntryRef.current = 'any';
-          return connectScannedPayloadRef.current(result, backendKind);
+          return connectScannedPayloadRef.current(result, backendKind, scannerDismissed);
         },
       });
     };
