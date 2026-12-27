@@ -43,7 +43,13 @@ export function inspect() {
         upright = false;
       }
       // The names that end in "…" must still fit upright.
-      if (box === cutOnPurpose && !box.matches('.l2') && (text.top < edge.top - slack || text.bottom > edge.bottom + slack)) {
+      if (box === cutOnPurpose && !box.matches('.l2')) {
+        // Range includes the invisible lines after a CSS ellipsis. Measure the first two rendered lines.
+        const lines = box.matches('.ttl h2') && style.webkitLineClamp === '2' ? 2 : 0;
+        const bottom = lines ? Math.max(...Array.from(range.getClientRects())
+          .filter(rect => rect.top < text.top + (lines - 0.5) * parseFloat(style.lineHeight))
+          .map(rect => rect.bottom), text.top) : text.bottom;
+        if (text.top >= edge.top - slack && bottom <= edge.bottom + slack) continue;
         say('is cut off above or below');
       }
     }
