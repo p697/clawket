@@ -1,4 +1,4 @@
-import { COMMANDS, Refused, type Command, type SourceEvent } from '@clawket/inbox';
+import { COMMANDS, Refused, routeOf, type Ask, type Command, type SourceEvent } from '@clawket/inbox';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeHub, ITEMS, conv, hello, item } from '../test/hub';
 import { Gate, type LinkSide } from './gate';
@@ -90,6 +90,53 @@ describe('what a receiver gets', () => {
     expect(await gate.request('conv', { key: 'codex:app' })).toMatchObject({ ok: true, json: { route: no, item: { may: [] } } });
     hub.tell({ t: 'update', state: 'running' });
     expect(last()!.t).toBe('asks');
+  });
+
+  it('projects questions and approvals per recipient without changing the shared request or the right to send', async () => {
+    const { gate, hub, now, last } = world({
+      ...WRITER, scope: [{ agent: 'openclaw' }, { agent: 'hermes' }], noOpenClawApproval: true,
+    });
+    const key = 'openclaw:main';
+    hub.conversation = (id) => ({ agent: id.split(':')[0]! });
+    const asks: Ask[] = [
+      { id: 'a', type: 'approval', kind: 'file', title: 'Move?', picks: ['once', 'deny'] },
+      { id: 'q', type: 'question', fields: [] },
+    ];
+    const viewOnly = asks.map((ask) => ({ ...ask, viewOnly: true }));
+    const snapshot = { ...conv(key), asks, route: routeOf({ agent: 'OpenClaw', asked: true }) };
+    hub.answer = (name) => name === 'conv' ? snapshot : undefined;
+    const event = { t: 'asks', key, asks, route: snapshot.route } as const;
+    expect(await gate.request('conv', { key })).toMatchObject({ ok: true, json: { asks: viewOnly, route: snapshot.route } });
+    hub.tell({ t: 'conv', conv: snapshot });
+    expect(last()).toMatchObject({ conv: { asks: viewOnly } });
+    hub.tell(event);
+    expect(last()).toEqual({ ...event, asks: viewOnly });
+    expect(await gate.request('answer', { key, id: 'a', pick: 'once', nonce: 'n' })).toMatchObject({ code: 'forbidden' });
+    expect(hub.asked.map(({ name }) => name)).toEqual(['conv']);
+    expect(await gate.request('send', { key, text: 'Hi', nonce: 'm' })).toMatchObject({ ok: true });
+    hub.tell({ ...event, key: 'hermes:main' });
+    expect(last()).toEqual({ ...event, key: 'hermes:main' });
+    expect(await gate.request('answer', { key: 'hermes:main', id: 'a', pick: 'once', nonce: 'p' })).toMatchObject({ ok: true });
+    for (const who of [OWNER, WRITER, { ...WRITER, scope: [{ agent: 'openclaw' }] }]) {
+      now.who = who;
+      hub.tell(event);
+      expect(last()).toEqual(event);
+      expect(await gate.request('conv', { key })).toMatchObject({ ok: true, json: { asks } });
+    }
+    expect(asks.every((ask) => !('viewOnly' in ask))).toBe(true);
+  });
+
+  it('applies the current right to answer even when the read started before a downgrade', async () => {
+    const { gate, hub, now, last } = world(WRITER);
+    const key = 'codex:app';
+    const asks: Ask[] = [{ id: 'q', type: 'question', fields: [] }];
+    const viewOnly = [{ ...asks[0], viewOnly: true }];
+    hub.answer = () => ({ ...conv(key), asks });
+    const reading = gate.request('conv', { key });
+    now.who = LOOKER;
+    expect(await reading).toMatchObject({ ok: true, json: { asks: viewOnly, route: { how: 'no' } } });
+    hub.tell({ t: 'asks', key, asks, route: { how: 'send' } });
+    expect(last()).toMatchObject({ asks: viewOnly, route: { how: 'no' } });
   });
 
   it('is no event about anything outside its scope, of whatever kind', () => {

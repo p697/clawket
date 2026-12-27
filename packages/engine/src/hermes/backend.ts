@@ -32,6 +32,9 @@ const unsupported = () => new Refused({ say: 'error.unsupported' });
 const over = () => new Refused({ say: 'error.justFinished' });
 const offline = () => new Refused({ say: 'error.offline' });
 const runPath = (run: Watch) => '/v1/runs/' + escape(run.runId);
+const transient = (error: unknown): boolean => error instanceof Status
+  ? error.status === 408 || error.status >= 500
+  : error instanceof TypeError || (error instanceof Error && error.name === 'TimeoutError');
 const REQUIRED = ['run_submission', 'run_events_sse', 'run_stop', 'session_resources', 'run_approval_response'];
 
 /** Use a saved installation as it stands. The runtime alone decides if it may start a gateway. */
@@ -54,6 +57,8 @@ export class Hermes implements Backend {
   private api?: HermesApi;
   private connecting?: Promise<void>;
   private nextCheck = 0;
+  // Only a complete catalog rearms the early probe. Capabilities alone may keep succeeding.
+  private catalogProbe: 'available' | 'pending' | 'spent' = 'available';
   private stopped = false;
   private steerable = false;
   private emptyPrimary = false;
@@ -108,14 +113,18 @@ export class Hermes implements Backend {
   }
 
   look(): void {
-    if (!this.stopped && Date.now() >= this.nextCheck) void this.check();
+    if (this.stopped || this.connecting) return;
+    const early = Date.now() < this.nextCheck;
+    if (!early || this.catalogProbe === 'pending') void this.check(early);
   }
 
-  check(): Promise<void> {
-    return this.connecting ??= this.connect().catch(() => {
+  check(probeOnly = false): Promise<void> {
+    if (this.catalogProbe === 'pending') this.catalogProbe = 'spent';
+    return this.connecting ??= this.connect(probeOnly).catch(() => {
       this.state('offline', 'seat.offline', 'tip.hermes.start');
     }).finally(() => {
-      this.nextCheck = Date.now() + 60_000;
+      // A missed early probe must not postpone an already scheduled gateway check.
+      if (!probeOnly || this.seat.state !== 'offline') this.nextCheck = Date.now() + 60_000;
       this.connecting = undefined;
     });
   }
@@ -127,7 +136,7 @@ export class Hermes implements Backend {
     this.tell({ type: 'seat' });
   }
 
-  private async connect(): Promise<void> {
+  private async connect(probeOnly: boolean): Promise<void> {
     const command = resolveHermesCommand({ home: this.user, env: this.env });
     const exists = existsSync(command);
     if (!exists && !existsSync(this.home) && !this.env.CLAWKET_HERMES_API_URL) return this.state('absent', 'seat.absent');
@@ -137,7 +146,7 @@ export class Hermes implements Backend {
     if (health && health.platform !== 'hermes-agent') return this.state('offline', 'seat.offline', 'tip.hermes.start');
     const keys = this.keys();
     if (!health) {
-      if (!exists) return this.state('offline', 'seat.closed', 'tip.hermes.start');
+      if (probeOnly || !exists) return this.state('offline', 'seat.closed', 'tip.hermes.start');
       this.save();
       const started = await (this.options.gateway ?? ensureHermesGateway)({
         apiBaseUrl: this.base, hermesHomePath: this.home, apiKey: this.key(this.token), command,
@@ -225,6 +234,7 @@ export class Hermes implements Backend {
         if (!result.has_more) break;
       }
     } catch (error) {
+      if (this.catalogProbe === 'available' && transient(error)) this.catalogProbe = 'pending';
       if (error instanceof Status && [401, 403].includes(error.status)) this.state('denied', 'seat.notAllowed', 'tip.hermes.apiKey');
       else this.state('offline', 'seat.offline', 'tip.hermes.start');
       throw error;
@@ -241,6 +251,7 @@ export class Hermes implements Backend {
       const row = rows.get(session) ?? this.rows.get(session);
       if (row) rows.set(session, { id: row.id, row: { ...row.row, running: true } });
     }
+    this.catalogProbe = 'available';
     this.rows = rows;
     this.fresh.clear();
     return [...rows.values()].map(item => item.row);
