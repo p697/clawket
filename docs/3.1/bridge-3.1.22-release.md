@@ -27,4 +27,4 @@ The npm session from 3.1.21 was still valid, and the owner completed the publica
 - the public tarball matches the fixed artifact byte-for-byte;
 - a fresh empty-auth installation of `@p697/clawket@latest` resolved 3.1.22 with the candidate's exact bundle bytes and zero audit findings.
 
-Installed Bridges are not updated until their owners run `npx -y @p697/clawket@latest update` or update from the phone. Public 3.1.21 remains available for deliberate recovery. Evidence: `/Volumes/Lucy-SSD/clawket-release-evidence/bridge-3.1.22-20261202`.
+Installed Bridges are not updated until their owners run `npx -y @p697/clawket@latest update` or update from the phone. Public 3.1.21 remains available for deliberate recovery. Evidence: `/Volumes/<external-drive>/clawket-release-evidence/bridge-3.1.22-20261202`.

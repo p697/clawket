@@ -6,7 +6,7 @@ The rule lives in the root `AGENTS.md` (Branch and Worktree Rule). This page hol
 
 - **Primary checkout**: the directory that holds `.git`. It stays on a clean `main`; the owner's launchd Bridge service runs its `apps/bridge-cli/dist`.
 - **Worktree root**: `git config clawket.worktreeRoot <absolute path>` in the primary checkout (repository-local, shared by all worktrees). `CLAWKET_WORKTREE_ROOT` overrides it; without either, the root is a `<checkout>-worktrees` directory beside the primary checkout. The script refuses roots inside the primary checkout (its Metro, Jest and document checks would scan nested copies) and temporary directories (a restart clears them).
-- **Owner's Mac**: the default root beside the checkout, or `/Volumes/Lucy-SSD/clawket-worktrees` through `clawket.worktreeRoot` while that disk is attached. Finish worktrees promptly on the internal disk: a fresh `npm ci` takes about 1.5 GiB, and generated `android/` and `ios/` projects add several GiB once built.
+- **Owner's Mac**: the default root beside the checkout, or `/Volumes/<external-drive>/clawket-worktrees` through `clawket.worktreeRoot` while that disk is attached. Finish worktrees promptly on the internal disk: a fresh `npm ci` takes about 1.5 GiB, and generated `android/` and `ios/` projects add several GiB once built.
 - A worktree is `<root>/<branch with / replaced by ->`. iOS DerivedData for it goes to `<root>/.derived-data/<worktree>`; `paths derived-data` prints the path, and `finish`/`remove` delete it.
 
 ## Task lifecycle

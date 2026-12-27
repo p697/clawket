@@ -10,7 +10,7 @@
 
 ## 参考依据与可信度
 
-参考仓库：[Emanuele-web04/remodex](https://github.com/Emanuele-web04/remodex)。独立本地浅克隆位于 `/Users/lucy/Desktop/me/references/remodex`，固定参考 SHA `e0e342dac5cddd40db661bfcf76e5ab0e3913ef8`（2026-09-20）。未安装或运行 remodex，以下是源码观察，不是竞品真机测试结果。许可证 Apache-2.0；若实际复用源码需保留适用许可和归属，不复用品牌。
+参考仓库：[Emanuele-web04/remodex](https://github.com/Emanuele-web04/remodex)。独立本地浅克隆位于 `<remodex-checkout>`，固定参考 SHA `e0e342dac5cddd40db661bfcf76e5ab0e3913ef8`（2026-09-20）。未安装或运行 remodex，以下是源码观察，不是竞品真机测试结果。许可证 Apache-2.0；若实际复用源码需保留适用许可和归属，不复用品牌。
 
 | 已确认的源码行为 | 对 Clawket 的启发与限制 |
 |---|---|

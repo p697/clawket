@@ -20,7 +20,7 @@ Publication does not replace an installed or running Bridge. Local acceptance re
 
 Retain public `@p697/clawket@3.1.10` and the inspected Codex production versions/settings. Restore the recorded compatible service version only after confirming its configuration and namespace compatibility. npm dist-tag changes affect future installs; installed Bridges require explicit version installation/restart. Local protocol recovery tests do not prove a Cloudflare control-plane rollback.
 
-Private evidence lives at `/Volumes/Lucy-SSD/clawket-release-evidence/codex-production-bridge-3.1.11-20261005`. Credentials, pairing payloads, native messages and raw native errors must remain absent from this document.
+Private evidence lives at `/Volumes/<external-drive>/clawket-release-evidence/codex-production-bridge-3.1.11-20261005`. Credentials, pairing payloads, native messages and raw native errors must remain absent from this document.
 
 ## Verified rollout
 
