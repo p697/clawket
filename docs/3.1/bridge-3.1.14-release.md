@@ -14,7 +14,7 @@ This publication includes the prior Codex Desktop input compatibility repair. PR
 
 ## Publication gates
 
-Require six publish-guard cases, documentation rules, dependency audits, v1 replay, fresh read-only Production Worker snapshot compatibility, exact-source CI, bundle provenance, a fixed-tarball dry run and an isolated empty-auth candidate installation. Public completion requires version/latest and a complete unauthenticated download matching the fixed candidate and npm integrity, followed by an independent public installation. Private evidence lives at `/Volumes/Lucy-SSD/clawket-release-evidence/bridge-3.1.14-20261006`.
+Require six publish-guard cases, documentation rules, dependency audits, v1 replay, fresh read-only Production Worker snapshot compatibility, exact-source CI, bundle provenance, a fixed-tarball dry run and an isolated empty-auth candidate installation. Public completion requires version/latest and a complete unauthenticated download matching the fixed candidate and npm integrity, followed by an independent public installation. Private evidence lives at `/Volumes/<external-drive>/clawket-release-evidence/bridge-3.1.14-20261006`.
 
 ## Recovery and acceptance
 

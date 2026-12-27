@@ -14,7 +14,7 @@ Publication does not update or restart installed Bridges, refresh pairing, distr
 
 Require six publish-guard cases, documentation checks, both lockfile dependency audits, v1 replay, fresh read-only Production Worker snapshot compatibility, exact-source CI including Windows/macOS, bundle provenance, a fixed-tarball dry run and an isolated empty-auth candidate installation. Public completion requires version/latest and a complete unauthenticated download matching the fixed candidate and npm integrity, followed by an independent public installation.
 
-Private artifacts, snapshots and verification evidence are retained at `/Volumes/Lucy-SSD/clawket-release-evidence/bridge-3.1.16-20261006`. Candidate and public verification are complete. Retain public 3.1.15 for deliberate recovery; installed-runtime updates and phone/Desktop acceptance remain separate.
+Private artifacts, snapshots and verification evidence are retained at `/Volumes/<external-drive>/clawket-release-evidence/bridge-3.1.16-20261006`. Candidate and public verification are complete. Retain public 3.1.15 for deliberate recovery; installed-runtime updates and phone/Desktop acceptance remain separate.
 
 ## Verified candidate
 

@@ -10,7 +10,7 @@ The merged PR183 updater repair also resolves verified legacy npm executable sym
 
 ## Publication gates
 
-Require six publish-guard cases, documentation rules, dependency audit, v1 replay, current read-only Production Worker snapshot compatibility, exact-source CI, build provenance, a fixed tarball dry run and an empty-auth isolated candidate installation. Public completion requires npm version/latest and a complete unauthenticated download matching the fixed candidate and npm integrity. Private evidence lives at `/Volumes/Lucy-SSD/clawket-release-evidence/bridge-3.1.13-20261006`.
+Require six publish-guard cases, documentation rules, dependency audit, v1 replay, current read-only Production Worker snapshot compatibility, exact-source CI, build provenance, a fixed tarball dry run and an empty-auth isolated candidate installation. Public completion requires npm version/latest and a complete unauthenticated download matching the fixed candidate and npm integrity. Private evidence lives at `/Volumes/<external-drive>/clawket-release-evidence/bridge-3.1.13-20261006`.
 
 ## Recovery and acceptance
 

@@ -114,7 +114,7 @@ iOS 27.1 独立 Duo 模拟器，4.0 本地 QA 构建使用示例会话。0°、9
 
 任务工作树的 Expo prebuild 与 Pods 安装成功（133 pods），无依赖或版本变更。生成 plist 核实单 `ClawketSceneDelegate`、多 scene=false、full-screen=false、iPhone 竖屏/倒置与 iPad 四向；Debug 使用既有独立 entitlement 准备脚本和 Node 22.23.2。构建采用专属 DerivedData、`-jobs 2`、iOS 27.1 simulator SDK，不是 Archive 或分发包。海报/加载层提交 `32f59ad8` 的完整 CI38347250732 已通过。
 
-工作树：`codex/iphone-duo`，由仓库脚本创建到当前机器解析的 `clawket-worktrees`；当前未挂载 Lucy-SSD。依赖独立安装，不复用主检出 node_modules。主检出不编辑、不测试。
+工作树：`codex/iphone-duo`，由仓库脚本创建到当前机器解析的 `clawket-worktrees`；当前未挂载外置盘。依赖独立安装，不复用主检出 node_modules。主检出不编辑、不测试。
 
 ## Skill 覆盖与文件处置
 

@@ -73,7 +73,7 @@
 
 - Codex 会话列表里大量标题为「[OpenClaw conversation info: sen…」的行：OpenClaw 借 Codex 引擎运行时在 `~/.openclaw/workspace` 等目录产生的对话，本机 workspace 一个项目就有 261 条。
 - 新建对话的项目列表不是按最近使用排序（昨天用过的 prompix 排在第五）。
-- 重启提示里写的是「Codex · Computer」，而保存的名字是「Codex · Lucy的Mac mini」。
+- 重启提示里写的是「Codex · Computer」，而保存的名字是「Codex · 工作室的 Mac mini」。
 
 ## 已做的修复
 

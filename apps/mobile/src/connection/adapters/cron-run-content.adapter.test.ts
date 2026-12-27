@@ -4,7 +4,7 @@ import type { ConnectionState, GatewayConfig } from '../../types';
 import { HermesAdapter } from './hermes';
 import { OpenClawAdapter } from './openclaw';
 
-const BRIEF = '早。昨天周五，主站 DAU 36.5k，比七日均低了 26%。';
+const BRIEF = '早上好。演示项目的三项检查都已通过。';
 
 class FakeGateway {
   public state: ConnectionState = 'idle';
@@ -59,31 +59,31 @@ function connection(backendKind: 'openclaw' | 'hermes'): ConnectionRecord {
 
 const runEntry: CronRunLogEntry = {
   ts: 2,
-  jobId: '41230a62',
+  jobId: '00000001',
   action: 'finished',
   status: 'ok',
-  sessionId: '9e1dda96',
-  sessionKey: 'agent:main:cron:41230a62:run:9e1dda96',
-  delivery: { messageToolSentTo: [{ channel: 'telegram', to: 'telegram:8053522863' }] },
+  sessionId: '00000002',
+  sessionKey: 'agent:main:cron:00000001:run:00000002',
+  delivery: { messageToolSentTo: [{ channel: 'telegram', to: 'telegram:0000000000' }] },
 };
 
 const history = [
-  { role: 'assistant', content: [{ type: 'toolCall', id: 'c1', name: 'tool_call', arguments: { id: 'message', args: { action: 'send', channel: 'telegram', target: '8053522863', message: BRIEF } } }] },
-  { role: 'custom', customType: 'openclaw.nested-tool.v1', content: [{ type: 'toolCall', id: 'n1', name: 'message', arguments: { action: 'send', channel: 'telegram', target: '8053522863', message: BRIEF }, parentToolCallId: 'c1' }] },
+  { role: 'assistant', content: [{ type: 'toolCall', id: 'c1', name: 'tool_call', arguments: { id: 'message', args: { action: 'send', channel: 'telegram', target: '0000000000', message: BRIEF } } }] },
+  { role: 'custom', customType: 'openclaw.nested-tool.v1', content: [{ type: 'toolCall', id: 'n1', name: 'message', arguments: { action: 'send', channel: 'telegram', target: '0000000000', message: BRIEF }, parentToolCallId: 'c1' }] },
   { role: 'assistant', content: [{ type: 'text', text: '已发送。' }] },
 ];
 
 describe('OpenClaw cron run content', () => {
   it('reads the stable job session, not the hidden per-run key, and extracts the sent message', async () => {
     const fake = new FakeGateway();
-    fake.requestHandler = (method) => (method === 'chat.history' ? { sessionId: '9e1dda96', messages: history } : {});
+    fake.requestHandler = (method) => (method === 'chat.history' ? { sessionId: '00000002', messages: history } : {});
     const adapter = new OpenClawAdapter(connection('openclaw'), { gateway: fake as unknown as GatewayClient, historyCache: null });
     try {
       const content = await adapter.management?.cron?.runContent?.(runEntry);
-      expect(fake.requests).toEqual([{ method: 'chat.history', params: { sessionKey: 'agent:main:cron:41230a62', limit: 200 } }]);
+      expect(fake.requests).toEqual([{ method: 'chat.history', params: { sessionKey: 'agent:main:cron:00000001', limit: 200 } }]);
       expect(content).toEqual({
-        deliveries: [{ channel: 'telegram', target: '8053522863', text: BRIEF }],
-        sessionKey: 'agent:main:cron:41230a62',
+        deliveries: [{ channel: 'telegram', target: '0000000000', text: BRIEF }],
+        sessionKey: 'agent:main:cron:00000001',
       });
     } finally {
       adapter.dispose();
@@ -111,7 +111,7 @@ describe('OpenClaw cron run content', () => {
       // An older Gateway that omits `sessionId` still yields the transcript it has.
       const content = await adapter.management?.cron?.runContent?.(runEntry);
       expect(content?.deliveries).toHaveLength(1);
-      expect(content?.sessionKey).toBe('agent:main:cron:41230a62');
+      expect(content?.sessionKey).toBe('agent:main:cron:00000001');
     } finally {
       adapter.dispose();
     }
