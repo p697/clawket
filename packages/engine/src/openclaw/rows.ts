@@ -18,9 +18,9 @@ export function rosterOf(answer: Json): Roster {
   const usual = text(answer.defaultId) ?? 'main';
   const members = list(answer.agents).map(json).flatMap(({ id, identity, name }) => {
     const known = text(id);
-    return known ? [{ id: known, name: text(json(identity).name) ?? text(name) ?? (known === usual ? 'OpenClaw' : known) }] : [];
+    return known ? [{ id: known, ...(known === usual && { main: true as const }), name: text(json(identity).name) ?? text(name) ?? (known === usual ? 'OpenClaw' : known) }] : [];
   });
-  return { members: members.length > 0 ? members : [{ id: usual, name: 'OpenClaw' }], usual, mainKey: text(answer.mainKey) ?? 'main' };
+  return { members: members.length > 0 ? members : [{ id: usual, name: 'OpenClaw', ...{ main: true as const } }], usual, mainKey: text(answer.mainKey) ?? 'main' };
 }
 
 export const mainOf = ({ mainKey }: Roster, person: string): string => `agent:${person}:${mainKey}`;

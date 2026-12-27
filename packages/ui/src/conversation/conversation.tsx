@@ -1,7 +1,10 @@
 import { type Conv, THREAD_TIME_GAP_MS, type Turn, type UiHost } from '@clawket/inbox';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { GalleryHost } from '../files/gallery';
 import { Composer } from '../composer/composer';
+import { ConversationMenu } from '../home/row-menu';
 import { moment, say, t } from '../i18n/t';
+import { caption } from '../parts/caption';
 import { Face } from '../parts/face';
 import { Icon } from '../parts/icons';
 import { useConv, useShared, useSource, useStore } from '../store/hooks';
@@ -10,7 +13,10 @@ import { whyOf } from '../store/outbox';
 import { Words } from '../words/words';
 import { AskCard } from './ask-card';
 import { ChatHost } from './context';
+import { Export } from './export';
 import { Find } from './find';
+import { useMessageMenu } from './message-menu';
+import { hasOutline, Outline } from './outline';
 import { Pending } from './pending';
 import { TurnView } from './turn';
 import { useAnchor } from './use-anchor';
@@ -43,9 +49,12 @@ function preview({ turns, live }: Conv): Turn[] {
 export function Conversation({ row, back, host }: { row: Row; back?: () => void; host: UiHost }) {
   const { key, item, agentName, level, source } = row;
   const { place, via, opens } = item;
+  const title = say(item.title);
+  const detail = caption(title, place.kind === 'none' ? [agentName] : [place.name, via?.name ?? agentName]);
   const store = useStore();
   const known = useConv(key);
-  const connected = useSource(key)?.phase === 'live';
+  const view = useSource(key);
+  const connected = view?.phase === 'live';
   const loading = useShared((s) => !!s.access.loading);
   const error = useShared((s) => s.errors[key]);
   const current = useShared((s) => s.openKey === key);
@@ -54,7 +63,17 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
   const fresh = current && full && connected && !!conv && !conv.old && !conv.gone;
   const ready = fresh && !!row.me?.write;
   const turns = useMemo(() => !conv ? [] : full ? conv.turns : preview(conv), [full, conv]);
+  const messages = useMessageMenu(host, row, turns, current && full, ready && conv.route.how !== 'no');
   const [older, setOlder] = useState(false);
+  const [exporting, save] = useState(false);
+  const [outline, showOutline] = useState(false);
+  const chapters = current && full && hasOutline(turns);
+  const canExport = fresh && !!row.host.can.conv && host.prefs.demo !== 'isolated' &&
+    (host.kind !== 'phone' || host.can.save || host.can.share);
+  const reading = [
+    ...(chapters ? [{ name: t('conv.outline'), icon: 'outline' as const, act: () => showOutline(!outline) }] : []),
+    ...(canExport ? [{ name: t('conv.export'), icon: 'document' as const, act: () => save(true) }] : []),
+  ];
   const [find, setFind] = useState(false);
   const read = useRef<number>(undefined);
   const [active, setActive] = useState(true);
@@ -97,70 +116,74 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
   const activeRun = !!live && !conv?.ended;
   return (
     <ChatHost value={host}>
-      <section className="conv">
-        <Wallpaper />
-        <header className="top">
-          {back && (
-            <button className="ib" data-back aria-label={t('parts.back')} onClick={back}><Icon name="back" size={22} /></button>
-          )}
-          <Face row={row} size={34} bare busy={item.state === 'run'} />
-          <div className="ttl">
-            <h2 dir="auto">{say(item.title)}</h2>
-            <p>
-              {place.kind !== 'none' && <><bdi>{place.name}</bdi>{' · '}</>}
-              <bdi>{say(place.kind !== 'none' && via ? via.name : agentName)}</bdi>
-            </p>
-          </div>
-          {ready && opens && row.host.can.official && (
-            <button className="ib" aria-label={t('conv.replyIn', { app: say(opens) })} onClick={open}><Icon name="open" /></button>
-          )}
-          {full && turns.length > 0 && (
-            <button className="ib" aria-label={t('conv.find')} onClick={() => setFind(true)}><Icon name="search" /></button>
-          )}
-        </header>
-        <div className="scroll" ref={box}>
-          <div className="inner" ref={inner}>
-            {!conv && <p className="notice">{error ? say(error) : t(connected ? 'home.reading' : 'conv.notStored')}</p>}
-            {fresh && conv.cursor && (
-              <button className="pill earlier" disabled={older} onClick={earlier}>{t(older ? 'home.reading' : 'conv.earlier')}</button>
+      <GalleryHost row={row} ready={fresh} far={view?.way === 'far'}>
+        <section className="conv">
+          <Wallpaper />
+          <header className="top">
+            {back && (
+              <button className="ib" data-back aria-label={t('parts.back')} onClick={back}><Icon name="back" size={22} /></button>
             )}
-            {window.chunks.map((chunk, index) => {
-              const show = window.show(index);
-              return (
-                <div key={chunk.id} className="turnGroup" data-group={chunk.id} style={show ? undefined : { height: window.estimate(chunk) }}>
-                  {show && chunk.turns.map((turn, i) => (
-                    <TurnView key={turn.id} turn={turn} timed={afterPause(turns, chunk.from + i)} language={host.language}
-                      busy={activeRun && chunk.from + i === turns.length - 1} />
-                  ))}
+            <Face row={row} size={34} bare busy={item.state === 'run'} />
+            <div className="ttl">
+              <h2 dir="auto">{title}</h2>
+              {detail && <p>{detail}</p>}
+            </div>
+            {ready && opens && row.host.can.official && (
+              <button className="ib" aria-label={t('conv.replyIn', { app: say(opens) })} onClick={open}><Icon name="open" /></button>
+            )}
+            {full && turns.length > 0 && (
+              <button className="ib" aria-label={t('conv.find')} onClick={() => setFind(true)}><Icon name="search" /></button>
+            )}
+            <ConversationMenu row={row} host={host} reading={reading} manage={ready} />
+          </header>
+          <div className="scroll" ref={box}>
+            <div className="inner" ref={inner} {...messages.input}>
+              {!conv && <p className="notice">{error ? say(error) : t(connected ? 'home.reading' : 'conv.notStored')}</p>}
+              {fresh && conv.cursor && (
+                <button className="pill earlier" disabled={older} onClick={earlier}>{t(older ? 'home.reading' : 'conv.earlier')}</button>
+              )}
+              {window.chunks.map((chunk, index) => {
+                const show = window.show(index);
+                return (
+                  <div key={chunk.id} className="turnGroup" data-group={chunk.id} style={show ? undefined : { height: window.estimate(chunk) }}>
+                    {show && chunk.turns.map((turn, i) => (
+                      <TurnView key={turn.id} enabled={full} turn={turn} timed={afterPause(turns, chunk.from + i)} language={host.language}
+                        busy={activeRun && chunk.from + i === turns.length - 1} />
+                    ))}
+                  </div>
+                );
+              })}
+              {live && (
+                <div className="them">
+                  {live.text && <Words text={live.text} live={activeRun} />}
+                  {activeRun && full && fresh && <Activity live={live} work={turns.at(-1)?.work} />}
                 </div>
-              );
-            })}
-            {live && (
-              <div className="them">
-                {live.text && <Words text={live.text} live={activeRun} />}
-                {activeRun && full && fresh && <Activity live={live} work={turns.at(-1)?.work} />}
-              </div>
-            )}
-            {full && conv && <>
-              {conv.asks.map((ask) => <AskCard key={ask.id} ask={ask} row={row} ready={ready} />)}
-              <Pending row={row} conv={conv} ready={ready} />
-              {conv.gone ? <p className="notice">{say({ say: 'route.gone' })}</p>
-                : conv.old && <p className="notice">{t(connected ? 'conv.fetching' : 'parts.asOf', { time: moment(conv.asOf) })}</p>}
-            </>}
-            {level === 'preview' && !loading && (
-              <div className="notice">
-                <p>{t('conv.previewOnly')}</p>
-                <button className="pill" onClick={() => void host.ask({ t: 'pro', feature: 'conversation', key }).catch(() => {})}>
-                  {t('conv.seePro')}
-                </button>
-              </div>
-            )}
+              )}
+              {full && conv && <>
+                {conv.asks.map((ask) => <AskCard key={ask.id} ask={ask} row={row} ready={ready} />)}
+                <Pending row={row} conv={conv} ready={ready} />
+                {conv.gone ? <p className="notice">{say({ say: 'route.gone' })}</p>
+                  : conv.old && <p className="notice">{t(connected ? 'conv.fetching' : 'parts.asOf', { time: moment(conv.asOf) })}</p>}
+              </>}
+              {level === 'preview' && !loading && (
+                <div className="notice">
+                  <p>{t('conv.previewOnly')}</p>
+                  <button className="pill" onClick={() => void host.ask({ t: 'pro', feature: 'conversation', key }).catch(() => {})}>
+                    {t('conv.seePro')}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-        {far && <div className="latest"><button className="ib" aria-label={t('conv.latest')} onClick={latest}><Icon name="down" /></button></div>}
-        {full && conv && <Composer row={row} conv={conv} ready={ready} latest={latest} />}
-        {full && find && <Find turns={turns} aim={window.aim} close={() => setFind(false)} />}
-      </section>
+          {far && <div className="latest"><button className="ib" aria-label={t('conv.latest')} onClick={latest}><Icon name="down" /></button></div>}
+          {full && conv && <Composer row={row} conv={conv} ready={ready} latest={latest} />}
+          {messages.menu}
+          {current && full && exporting && <Export row={row} close={() => save(false)} />}
+          {full && find && <Find turns={turns} aim={window.aim} close={() => setFind(false)} more={fresh && !!conv.cursor}
+            room={key} source={fresh && row.host.can.find ? source.id : undefined} />}
+        </section>
+        {chapters && outline && <Outline agent={say(agentName)} turns={turns} aim={window.aim} close={() => showOutline(false)} />}
+      </GalleryHost>
     </ChatHost>
   );
 }

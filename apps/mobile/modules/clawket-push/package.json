@@ -1,0 +1,9 @@
+{
+  "name": "clawket-push",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Phone-side delivery of notifications from linked computers.",
+  "license": "AGPL-3.0-only",
+  "author": "Clawket",
+  "homepage": "https://github.com/p697/clawket"
+}

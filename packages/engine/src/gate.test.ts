@@ -281,6 +281,18 @@ describe('a command', () => {
 });
 
 describe('a right that changes', () => {
+  it('replaces the entire list when an imported gateway becomes unavailable and comes back', () => {
+    const { gate, now, got, clear } = world(AGENT);
+    clear();
+    now.who = { ...AGENT, scope: [] };
+    gate.hostChanged();
+    expect(got).toMatchObject([{ t: 'hello', items: [] }]);
+    clear();
+    now.who = AGENT;
+    gate.hostChanged();
+    expect((got[0] as Hello).items.length).toBeGreaterThan(0);
+  });
+
   it('counts for the next event, the next command and an answer under way', async () => {
     const { gate, hub, now, got, clear } = world(WRITER);
     let finish = (_value?: unknown): void => {};

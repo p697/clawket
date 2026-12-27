@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react-native';
 import { ROOT_ROUTE_NAMES } from '../navigation/root-stack';
-import { ClassicApp } from './ClassicApp';
+import { ClassicApp, PhoneNavigator } from './ClassicApp';
 import { AppServicesProvider, type AppServices } from './services-context';
 
 type PageProps = Record<string, (...args: never[]) => unknown>;
@@ -17,7 +17,7 @@ function mockPage(name: string) {
 
 jest.mock('react-native', () => {
   const react = require('react');
-  const host = (name: string) => ({ children }: { children?: unknown }) => react.createElement(name, null, children);
+  const host = (name: string) => (props: Record<string, unknown>) => react.createElement(name, props);
   return { ...jest.requireActual('react-native'), Text: host('Text'), View: host('View') };
 });
 jest.mock('@react-navigation/native', () => ({
@@ -64,6 +64,7 @@ jest.mock('../navigation/AdaptiveWorkspace', () => ({
 }));
 jest.mock('../features/app-updates/AppUpdateAnnouncementSheet', () => ({ AppUpdateAnnouncementSheet: () => null }));
 jest.mock('../features/app-updates/BridgeUpgradeScreen', () => mockPage('BridgeUpgradeScreen'));
+jest.mock('../features/sharing/ConversationArchiveSheet', () => ({ ConversationArchiveSheet: () => null }));
 jest.mock('../features/sharing/ConversationExportSheet', () => ({ ConversationExportSheet: () => null }));
 jest.mock('../features/sharing/IncomingShareCoordinator', () => ({ IncomingShareCoordinator: () => null }));
 jest.mock('../screens/AccountSettings', () => ({
@@ -126,10 +127,11 @@ const agent = { agentId: 'main', connectionId: 'openclaw', isMain: true, mainSes
 const reset = jest.fn();
 
 const lastThread = { connectionId: 'openclaw', agentId: 'main', sessionKey: 'agent:main:main' };
-function renderClassicApp(activeRouteName?: 'Thread' | 'AgentSettings' | 'Search') {
+function classicTree(overClient = false, activeRouteName?: 'Roster' | 'Onboarding' | 'Thread' | 'AgentSettings' | 'Search') {
   const services = {
     activeAdapter: null,
     activeRouteName,
+    navigationTheme: { colors: {} },
     activeCapabilities: {},
     bridgeRelease: {},
     bridgeRemoteUpdate: { view: null },
@@ -149,7 +151,11 @@ function renderClassicApp(activeRouteName?: 'Thread' | 'AgentSettings' | 'Search
     settingsConnections: [],
     translate: (key: string) => key,
   } as unknown as AppServices;
-  return render(<AppServicesProvider value={services}><ClassicApp /></AppServicesProvider>);
+  return <AppServicesProvider value={services}>{overClient ? <PhoneNavigator overClient /> : <ClassicApp />}</AppServicesProvider>;
+}
+
+function renderClassicApp(overClient = false) {
+  return render(classicTree(overClient));
 }
 
 describe.each(['android', 'ios'] as const)('on %s', (platform) => {
@@ -172,6 +178,27 @@ describe.each(['android', 'ios'] as const)('on %s', (platform) => {
     console.info(`ClassicApp mounts ${routes.length} of ${ROOT_ROUTE_NAMES.length} root routes on ${platform}`);
   });
 
+  test('keeps all native pages above the new interface without mounting a second roster', () => {
+    const view = renderClassicApp(true);
+    expect(view.UNSAFE_getAllByType('Route' as never)).toHaveLength(ROOT_ROUTE_NAMES.length);
+    expect(mockPages.has('RosterView')).toBe(false);
+    expect(mockPages.has('ThreadScreen')).toBe(true);
+    expect(mockPages.has('AccountSettingsScreen')).toBe(true);
+  });
+
+  test('keeps the Android stack parent mounted as touch handling passes to setup and back', () => {
+    const view = render(classicTree(true, 'Roster'));
+    const stackParent = () => view.UNSAFE_getAllByType('View' as never).find(node => node.props.pointerEvents);
+    const parent = stackParent();
+    expect(parent?.props).toMatchObject({ pointerEvents: 'none', collapsable: platform !== 'android' });
+    view.rerender(classicTree(true, 'Onboarding'));
+    expect(stackParent()).toBe(parent);
+    expect(parent?.props).toMatchObject({ pointerEvents: 'auto', collapsable: platform !== 'android' });
+    view.rerender(classicTree(true, 'Roster'));
+    expect(stackParent()).toBe(parent);
+    expect(parent?.props.pointerEvents).toBe('none');
+  });
+
   test('shared pages lead back through the classic Roster and first run', async () => {
     renderClassicApp();
 
@@ -188,7 +215,7 @@ describe.each(['android', 'ios'] as const)('on %s', (platform) => {
 
 test.each(['Thread', 'AgentSettings', 'Search'] as const)('iOS sidebar selection follows the visible page on %s', route => {
   mockPlatform = 'ios';
-  const view = renderClassicApp(route);
+  const view = render(classicTree(false, route));
   const { RosterController } = require('../screens/Roster');
   expect(view.UNSAFE_getByType(RosterController).props.selectedThread).toEqual(route === 'Thread' ? lastThread : undefined);
 });

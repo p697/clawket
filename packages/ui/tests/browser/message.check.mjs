@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { openPage, runCheck, speak, taken, waitFor } from './page.mjs';
+
+const room = '.row[data-key$="claude-code:home"]';
+const other = '.row[data-key$="codex:week"]';
+const field = '.composer textarea';
+const has = (page, selector) => page.run((name) => !!document.querySelector(name), selector);
+const wait = (page, selector) => waitFor(() => has(page, selector), selector);
+const body = (page) => page.run((name) => document.querySelector(name)?.value ?? '', field);
+const edit = async (page, text) => {
+  await page.run((name) => document.querySelector(name).focus(), field);
+  await page.write(text);
+};
+
+runCheck('message', async () => {
+  const page = await openPage({ width: 390, touch: true, fingers: true });
+  await page.load('phone-scripted', { kind: 'phone', language: 'zh-Hans', calm: true, insets: { top: 44, bottom: 34 }, can: { favorites: true, share: true } });
+  await page.run(() => {
+    const { host } = window.scripted;
+    const ask = host.ask;
+    host.ask = async (query) => {
+      if (!['share', 'copy', 'favorite', 'favorites'].includes(query.t)) return ask(query);
+      host.heard.push(query);
+      if (query.t === 'favorites') return [];
+      return true;
+    };
+  });
+  const calls = (kind) => page.run((type) => window.scripted.host.heard.filter(({ t }) => t === type), kind);
+  await page.tap(other);
+  await wait(page, field);
+  await edit(page, 'Destination draft');
+  await page.tap('[data-back]');
+  await page.tap(room);
+  await wait(page, field);
+  await edit(page, 'Existing draft');
+  const menu = () => page.tap('.turn [data-options]').then(() => wait(page, '.messageTools .actions button:nth-of-type(5)'));
+  const action = (n) => page.tap(`.messageTools .actions button:nth-of-type(${n})`);
+  await menu();
+  const text = await page.run(() => document.querySelector('.extract').textContent);
+  assert.ok(text.length > 4);
+  assert.equal(await page.run(() => {
+    const rect = document.querySelector('.messageTools').getBoundingClientRect();
+    const buttons = [...document.querySelectorAll('.messageTools .actions button')];
+    return rect.top >= 44 && innerHeight - rect.bottom >= 34 && buttons.every((one) => one.offsetHeight < 63);
+  }), true, 'all actions stay clear of the phone edges and fit one row');
+  await page.shoot('message-menu', true);
+  assert.deepEqual((await page.inspect()).problems, []);
+  await action(4);
+  const [favorite] = await calls('favorite');
+  assert.equal(favorite.key, 'desk/claude-code:home');
+  assert.equal(favorite.on, true);
+  assert.equal(favorite.text, text);
+  await menu();
+  await action(5);
+  assert.deepEqual(await calls('share'), [{ t: 'share', text }]);
+  await menu();
+  await action(2);
+  assert.ok((await body(page)).startsWith('> '));
+  assert.ok((await body(page)).endsWith('Existing draft'));
+  await menu();
+  await action(3);
+  await wait(page, '[data-to="desk/codex:week"]');
+  await page.shoot('message-draft', true);
+  await page.tap('[data-to="desk/codex:week"]');
+  await waitFor(async () => (await body(page)).endsWith('Destination draft'), 'merge, never replace');
+  assert.ok((await body(page)).includes('> '));
+  assert.equal(await page.run(() => window.scripted.source.asked.some((value) => value.startsWith('send '))), false);
+  const at = await page.run(() => {
+    const bubble = document.querySelector('.bubble');
+    bubble.scrollIntoView({ block: 'center' });
+    const rect = bubble.getBoundingClientRect();
+    return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+  });
+  await page.finger([at], { hold: 700 });
+  await wait(page, '.messageTools');
+  assert.equal(await page.run(() => document.querySelector('.extract').textContent === document.querySelector('.bubble').textContent), true);
+  await page.keys('Escape');
+  await page.run(() => document.querySelector('.bubble').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })));
+  await wait(page, '.messageTools');
+  assert.equal(await page.run(() => document.querySelectorAll('.messageTools .actions button').length), 4);
+  await action(1);
+  assert.equal((await calls('copy')).length, 1);
+  await speak(page, 'ar');
+  await page.set({ textScale: 1.6, scheme: 'dark' });
+  await menu();
+  assert.deepEqual((await page.inspect()).problems, []);
+  await page.keys('Escape');
+  assert.equal(await has(page, '.messageTools'), false);
+  assert.deepEqual(taken(), { foreign: [], complaints: [] });
+  page.close();
+  return 'copy, quote, share, favorite by reply id and prepare another draft without sending it';
+});

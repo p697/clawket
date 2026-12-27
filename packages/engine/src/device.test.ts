@@ -15,6 +15,7 @@ const device = (id: string, more: Partial<Receiver>): Receiver => ({ ...PHONE, i
 /** What each command is asked about: a conversation, an Agent, or neither. */
 const ASKED: Partial<Record<Command, (key: string, agent: string) => unknown>> = {
   conv: (key) => ({ key }),
+  find: (key) => ({ key, text: 'query' }),
   list: (key) => ({ of: 'children', key }),
   projects: (_, agent) => ({ agent }),
   models: (key, agent) => ({ agent, key }),
@@ -38,6 +39,9 @@ const ASKED: Partial<Record<Command, (key: string, agent: string) => unknown>> =
   upload: () => ({ id: 'one', name: 'a', mime: 'a/b', size: 1, at: 0, data: '' }),
   show: () => ({ ref: 'f', how: 'open' }),
   retire: () => ({ version: '9.0.0', when: 'now' }),
+  reset: (key) => ({ key }),
+  archive: (key) => ({ key, on: true }),
+  remove: (key) => ({ key }),
 };
 /** Commands that need name no conversation and no Agent. */
 const OPEN = ['quota', 'fate', 'setup', 'upload', 'show', 'retire'];
@@ -64,7 +68,8 @@ describe('a device in front of the hub', () => {
     const { hub, refusal } = await start();
     const names = Object.keys(ASKED) as Command[];
     const handled = (Object.keys(COMMANDS) as Command[]).filter((name) => (hub as unknown as { handlers: object }).handlers[name as never]);
-    expect(names.sort(), 'every command of the hub is asked here').toEqual(handled.sort());
+    // Keep the original order so removal is the final change to the fixture, after rename and send.
+    expect([...names].sort(), 'every command of the hub is asked here').toEqual(handled.sort());
     let checked = 0;
     for (const name of names.filter((one) => !OPEN.includes(one))) {
       for (const key of hidden) {

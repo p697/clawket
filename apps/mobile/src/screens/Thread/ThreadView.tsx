@@ -11,6 +11,7 @@ import { IPAD_CHAT_MAX_WIDTH } from '../../utils/ipad-layout';
 import { useReplyEntranceDelay } from '../../chat/useReplyEntranceDelay';
 import { messageTextRaise } from '../../chat/textCentering';
 import { SessionPreviewNotice, SessionPreviewFooter } from './components/SessionPreviewNotice';
+import { PausedDraft, type PausedConversation } from './components/PausedDraft';
 import { ThreadStarters } from './components/ThreadStarters';
 import { emptyConversationNotice } from '../../chat/conversation-starters';
 import { UnconfirmedSend } from './components/UnconfirmedSend';
@@ -327,6 +328,7 @@ export type ThreadQueuedMessageActions = Readonly<{
 export type ThreadViewProps = Readonly<{
   artifactOperations?: import('@clawket/agent-protocol').ArtifactOperations;
   connectionFailure?: Pick<ConnectionUnavailableProps, 'name' | 'lastReadyAt' | 'onManage' | 'message'> & { scope: string };
+  savedConversation?: PausedConversation;
   connectingLabel?: string;
   chatAppearance?: ChatAppearanceSettings;
   chatFontSize?: number;
@@ -488,6 +490,7 @@ const PATTERN_SCRIM_HOLD = { stop: 0.62, ratio: 0.8 } as const;
 
 export function ThreadView({
   connectionFailure,
+  savedConversation,
   connectingLabel,
   chatAppearance = DEFAULT_CHAT_APPEARANCE,
   chatFontSize = FontSize.body,
@@ -608,7 +611,7 @@ export function ThreadView({
   const locked = state.kind === 'locked';
   // A scheduled run's transcript is read, not continued.
   const isCronSession = Boolean(sessionKey?.includes(':cron:'));
-  const showComposer = !locked && !sessionPreview && capabilities.chat && !isCronSession;
+  const showComposer = !savedConversation && !locked && !sessionPreview && capabilities.chat && !isCronSession;
   const [expandedScope, setExpandedScope] = useState<string | null>(null);
   const composerExpanded = showComposer && expandedScope === displayScope;
   const compactComposerHeight = useRef(0);
@@ -680,7 +683,8 @@ export function ThreadView({
   const retainReadableConversation = lastReadyScope === readableScope && hasReadableContent
     && !connectionFailure?.message && (state.kind === 'offline' || connectionOutage);
   const showConnectionFailure = Boolean(connectionFailure && savedScope !== connectionFailure.scope
-    && offline && !retainReadableConversation);
+    && offline && !retainReadableConversation
+    && !(state.kind === 'offline' && savedConversation && messages.length > 0));
   // The Companion covers the timeline while it waits, then fades away at once over the arriving content.
   const loaderActive = !(showConnectionFailure && connectionFailure)
     && (state.kind === 'loading' || (state.kind === 'reconnecting' && messages.length === 0));
@@ -1958,7 +1962,9 @@ export function ThreadView({
         <SessionPreviewFooter onUpgrade={sessionPreview.onUpgrade}
           onMain={sessionPreview.onMain} mainLabel={sessionPreview.mainLabel} bottomInset={bottomInset} loading={sessionPreview.loading} />
       </View> : null}
-      {!locked && !sessionPreview ? readOnlyFooter : null}
+      {savedConversation && !locked && !sessionPreview
+        ? <PausedDraft key={JSON.stringify(savedConversation)} conversation={savedConversation} bottomInset={bottomInset} />
+        : !locked && !sessionPreview ? readOnlyFooter : null}
       {showComposer ? (
         <View
           collapsable={false}

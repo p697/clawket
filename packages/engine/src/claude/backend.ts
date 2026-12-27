@@ -15,6 +15,7 @@ interface Options {
   project: string;
   version: string;
   command?: string;
+  env?: NodeJS.ProcessEnv;
   query?: ClaudeOptions['query'];
 }
 
@@ -26,7 +27,7 @@ export class ClaudeCode extends CodingService<ClaudeService> {
   private holders: ClaudeHolders = { known: false, owners: [] };
 
   constructor(private readonly options: Options) {
-    super('claude-code', 'Claude Code', options.project);
+    super('claude-code', 'Claude Code', options.project, 'claude-code');
   }
 
   async start(tell: (event: BackendEvent) => void): Promise<void> {
@@ -37,7 +38,7 @@ export class ClaudeCode extends CodingService<ClaudeService> {
   look(): void {
     if (this.current) return;
     let executable: string;
-    try { executable = resolveClaudeExecutable(this.options.command); }
+    try { executable = resolveClaudeExecutable(this.options.command, { searchPath: this.options.env?.PATH }); }
     catch {
       this.standing = { state: 'absent', note: { say: 'seat.absent' } };
       return;
@@ -78,7 +79,7 @@ export class ClaudeCode extends CodingService<ClaudeService> {
     this.look();
     if (!this.current) return;
     try {
-      const { executable, version } = await inspectClaudeInstallation(this.options.command, {}, this.options.version);
+      const { executable, version } = await inspectClaudeInstallation(this.options.command, { searchPath: this.options.env?.PATH }, this.options.version);
       const state = await inspectClaudeSignIn(executable, this.options.version);
       this.standing = state === 'signed-out'
         ? { state: 'signed-out', note: { say: 'seat.signIn' }, tip: { say: 'tip.claude.login' } }
@@ -151,9 +152,7 @@ export class ClaudeCode extends CodingService<ClaudeService> {
         ...(summary.state === 'blocked' ? { blocked: true } : {}),
       };
     }
-    const { messages } = await this.page(session, { quiet: true });
-    const last = messages.slice().reverse().find(m => (m.role === 'assistant' || m.role === 'user') && m.text.trim());
-    if (last) return { is: last.role === 'user' ? 'prompt' : 'reply', text: last.text };
+    return super.last(session);
   }
 
   async models(at: At, open: boolean): Promise<Picker> {

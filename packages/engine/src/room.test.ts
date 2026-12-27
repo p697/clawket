@@ -32,6 +32,7 @@ class Relay {
   readonly frames: Buffer[] = [];
   pings = 0;
   isSilent = false;
+  ios = false;
   /** Refuses the proof of a computer, as a room does that is not its own. */
   isClosed = false;
 
@@ -59,7 +60,7 @@ class Relay {
     } else {
       const word = JSON.parse(data.toString()) as Word;
       this.words.push(word);
-      if (word.t === 'proof') socket.send(JSON.stringify({ t: 'ok', push: { ios: false, android: false } }));
+      if (word.t === 'proof') socket.send(JSON.stringify({ t: 'ok', push: { ios: this.ios, android: false } }));
     }
   }
 }
@@ -78,12 +79,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function computer(options: { relay?: string; proxy?: (host: string) => Promise<string | undefined> } = {}) {
+function computer(options: { notices?: import('./room').RoomOptions['notices']; relay?: string; proxy?: (host: string) => Promise<string | undefined> } = {}) {
   const keys = new Identity(temporaryHome(), false).need();
   const doors: Door[] = [];
   const log: string[] = [];
   const changes: string[] = [];
   const room: Room = new Room({
+    notices: options.notices,
     relay: options.relay ?? relay.url,
     keys,
     open: (door) => {
@@ -111,6 +113,27 @@ describe('the computer in its room', () => {
     expect(relay.words).toEqual([{ t: 'proof', ...said }, { t: 'keys', kids: [] }]);
     expect(relay.pings).toBe(1);
     expect(changes).toEqual(['ok']);
+  });
+
+  it('advertises push keys only after proof, routes receipts and acts on sealed data', async () => {
+    relay.ios = true;
+    const { room } = await connected({ notices: { kids: () => ['key'], act: async b => b === 'sealed' ? 'reply' : undefined } });
+    expect(relay.words.at(-1)).toEqual({ t: 'keys', kids: ['key'] });
+    expect(room.supports('ios')).toBe(true);
+    expect(room.supports('android')).toBe(false);
+    const msg = { token: 'token', platform: 'ios' as const, kid: 'key', c: 'sealed', env: 'sandbox' as const,
+      keep: 60, tidy: false, badge: 1, sound: true, loud: true, thread: 'a', same: 'b' };
+    const result = room.notify(msg);
+    await until(() => relay.words.some(w => w.t === 'push'));
+    const n = relay.words.find(w => w.t === 'push')!.n;
+    relay.say({ t: 'pushed', n, to: 'retry', after: 20 });
+    await expect(result).resolves.toEqual({ to: 'retry', after: 20 });
+    relay.say({ t: 'act', n: 222, b: 'sealed' });
+    await until(() => relay.words.some(w => w.t === 'acted'));
+    expect(relay.words.at(-1)).toEqual({ t: 'acted', n: 222, b: 'reply' });
+    const waiting = room.notify(msg);
+    room.turn(false);
+    await expect(waiting).resolves.toEqual({ to: 'retry' });
   });
 
   it('dials nothing before it is turned on, and nothing but https or this computer', async () => {

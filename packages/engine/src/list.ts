@@ -108,7 +108,11 @@ export class List {
     const parts = typeof key === 'string' ? splitInner(key) : undefined;
     const lane = parts && this.lanes.get(parts.agent);
     const row = lane?.rows.get(parts!.session);
-    return row && !this.isHidden(lane!, row) ? { key, session: row.session, row, lane: lane! } : undefined;
+    if (!row || !lane || this.isHidden(lane, row)) return;
+    const through = this.state.now.removed[key];
+    if (through !== undefined && !row.main && lane.timeOf(row) <= through && !row.running && !row.asking
+      && !this.now.live(key) && !this.now.asks(key).length && !this.now.queued(key)) return;
+    return { key, session: row.session, row, lane };
   }
 
   /** What lies outside the scope of a device does not exist for it. */
@@ -174,6 +178,11 @@ export class List {
       return decided.get(place)!;
     };
     return [...this.items.values()].filter((item) => fits(item) && isIn(item.key)).sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
+  }
+
+  /** Scope is applied before selecting a batch or asking an Agent for matches. */
+  searchable(viewer: Receiver, agent?: AgentId, key?: string): Item[] {
+    return this.sorted(viewer, item => (key === undefined || item.key === key) && (agent === undefined || item.agent === agent));
   }
 
   /** The rows the window leaves out. The cursor is the last row of the page before. */
@@ -292,7 +301,11 @@ export class List {
     const asks = this.now.asks(key);
     const queued = this.now.queued(key);
     const holder = row.holding.holder;
-    return {
+    const seat = lane.backend.seat;
+    const may = (row.may ?? seat.may).filter(action => seat.may.includes(action) && (action !== 'reset'
+      || (lane.backend.reset && !row.archived && !row.job && !row.parent && !row.shared)));
+    if (!row.archived && !row.main && !row.job && !row.parent) may.push('archive', 'remove');
+    const item: Item = {
       key,
       agent,
       title: titleOf(row),
@@ -320,8 +333,14 @@ export class List {
       ...(queued ? { queued } : {}),
       ...(row.archived || archived.includes(key) ? { archived: true as const } : {}),
       ...(row.parent ? { parent: innerKey(agent, row.parent) } : {}),
-      ...(row.may ? { may: row.may } : {}),
+      may,
+      ...(may.includes('remove') && { removeKind: 'hide' as const }),
     };
+    if (item.mine && !row.archived && item.archived) {
+      this.state.set({ archived: archived.filter(one => one !== key) });
+      delete item.archived;
+    }
+    return item;
   }
 
   private placeOf(lane: Lane, { folder, person }: Row): Place {

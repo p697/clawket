@@ -112,7 +112,13 @@ export async function buildPage({ target = 'phone', out = path.join(HERE, 'dist'
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const option = (name) => process.argv.find((entry) => entry.startsWith(`--${name}=`))?.slice(name.length + 3);
-  const page = await buildPage({ target: option('target'), out: option('out') && path.resolve(option('out')), relay: option('relay') });
+  // Only the separate QA build may include the offline walkthrough. The default product entry never imports it.
+  const demo = option('target') === 'phone' && process.env.EXPO_PUBLIC_CLIENT === '1' &&
+    process.env.EXPO_PUBLIC_CLIENT_DEMO === '1' && process.env.CLAWKET_OFFICIAL_BUILD === '0';
+  const page = await buildPage({
+    target: option('target'), out: option('out') && path.resolve(option('out')), relay: option('relay'),
+    ...(demo && { entry: 'tests/scripted/experience.ts' }),
+  });
   console.log(`client page for ${page.target}: ${Math.round(page.script / 1024)} KB of script, ${page.languages.length} languages, `
     + `${page.pictures.length} pictures in ${path.relative(process.cwd(), page.out) || '.'}`);
 }

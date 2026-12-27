@@ -35,6 +35,16 @@ export class Ear {
         return this.seated(backend);
       case 'changed':
         return this.parts.rounds.refreshSoon(agent);
+      case 'confirmation': {
+        const key = innerKey(agent, event.sessionKey);
+        const found = this.parts.list.find(key);
+        if (!found) return;
+        const { unconfirmed: _, ...other } = found.row.holding;
+        found.lane.hold(event.sessionKey, event.required ? { ...other, unconfirmed: {} } : other);
+        this.parts.convs.way(key);
+        if (!event.required) this.parts.deliver.look();
+        return;
+      }
       case 'quota':
         return this.keepQuota(agent, event.quota);
       case 'asked':

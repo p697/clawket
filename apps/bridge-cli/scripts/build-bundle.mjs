@@ -30,6 +30,9 @@ const packagedRegistryUrl = readOptionalEnv("CLAWKET_PACKAGE_DEFAULT_REGISTRY_UR
 
 const args = [
   "apps/bridge-cli/src/index.ts",
+  "apps/bridge-cli/src/engine.ts",
+  "--no-splitting",
+  ...["@clawket/engine", "@clawket/link", "@clawket/inbox", "@clawket/agent-protocol", "@noble/curves", "@noble/hashes", "@noble/ciphers", "zod"].flatMap(name => ["--no-external", name]),
   "--format",
   "esm",
   "--platform",
@@ -74,17 +77,11 @@ if (result.status !== 0) {
   process.exit(result.status ?? 1);
 }
 
-const bundledEntrypointMjs = path.join(outDir, "index.mjs");
-const bundledEntrypointJs = path.join(outDir, "index.js");
-
-if (existsSync(bundledEntrypointMjs)) {
-  renameSync(bundledEntrypointMjs, bundledEntrypointJs);
-}
-
 const provenance = await computeCliBuildProvenance({ repositoryRoot: rootDir });
-const bundle = await readFile(bundledEntrypointJs, "utf8");
-await writeFile(
-  bundledEntrypointJs,
-  stampBundleBuildProvenance(bundle, provenance.digest),
-  "utf8",
-);
+for (const name of ["index", "engine"]) {
+  const mjs = path.join(outDir, name + ".mjs");
+  const js = path.join(outDir, name + ".js");
+  if (existsSync(mjs)) renameSync(mjs, js);
+  const bundle = await readFile(js, "utf8");
+  await writeFile(js, stampBundleBuildProvenance(bundle, provenance.digest), "utf8");
+}

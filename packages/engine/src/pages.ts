@@ -55,7 +55,7 @@ const beginsWithPrompt = ({ messages }: Page): boolean => {
  */
 export class Pages {
   private readonly kept = new Map<string, Kept>();
-  private readonly reading = new Map<string, { page: Promise<Page>; quiet?: true }>();
+  private readonly reading = new Map<string, { token: object; page: Promise<Page>; quiet?: true }>();
   /** Since when a mark is as it is. */
   private readonly marks = new Map<string, { mark: string; since: number }>();
   /** The mark of the last page that was current. */
@@ -100,11 +100,19 @@ export class Pages {
     return kept;
   }
 
+  /** A late read of the previous history must not repopulate the cache. */
+  forget(key: string): void {
+    this.drop(key);
+    for (const known of [this.settled, this.reading, this.marks, this.tried]) known.delete(key);
+  }
+
   private read(source: Source, quiet?: true): Promise<Page> {
     const { backend, key, session } = source;
+    const token = {};
     const reading = (async () => {
       const before = this.look(source);
       const page = await inTime(quiet ? LOST_AFTER.quiet : LOST_AFTER.else, newest(backend, session, quiet));
+      if (this.reading.get(key)?.token !== token) return page;
       const after = this.look(source);
       const isCurrent = before && after && before.mark === after.mark && (after.exact || after.stands >= STOOD);
       this.drop(key);
@@ -115,7 +123,7 @@ export class Pages {
       }
       return page;
     })();
-    this.reading.set(key, { page: reading, quiet });
+    this.reading.set(key, { token, page: reading, quiet });
     const done = () => {
       if (this.reading.get(key)?.page === reading) this.reading.delete(key);
     };

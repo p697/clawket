@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@clawket/inbox": "4.0.0",
+    "@clawket/link": "file:../link",
     "react": "19.2.3",
     "react-dom": "19.2.3"
   },

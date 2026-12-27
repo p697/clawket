@@ -35,6 +35,17 @@ function setup() {
 const request = (method: string, params: any = {}) => service!.request({ type: 'req', id: 'test', method, params }) as Promise<any>;
 /** The code clients read from a refusal, or what happened instead. */
 const refusalOf = (asked: Promise<unknown>) => asked.then(() => 'accepted', (error: Error) => sendRefusal(error.message) ?? error.message);
+it('keeps private Pi histories on the saved connection even when an engine is available', async () => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'clawket-pi-bridge-')));
+  const upgrade = vi.fn(async () => ({ ok: false as const, reason: 'not_ready' as const }));
+  service = new PiService({ project: root, directory: join(root, 'bridge'), agentDirectory: join(root, 'agent'),
+    linkUpgrade: { available: () => true, upgrade } });
+  expect(await request('bridge.link.offer', { v: 1 })).toEqual({ ok: false, reason: 'unavailable' });
+  expect(children).toHaveLength(0);
+  expect(await request('health')).not.toHaveProperty('linkUpgrade');
+  expect(upgrade).not.toHaveBeenCalled();
+});
+
 it('sync preserves a temporarily unreadable native row, updates other rows, and removes only a confirmed missing file', async () => {
   setup();
   const dir = nativePiDirectory(root!, join(root!, 'agent')); mkdirSync(dir, { recursive: true });

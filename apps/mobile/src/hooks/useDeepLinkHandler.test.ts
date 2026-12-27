@@ -124,13 +124,39 @@ describe('useDeepLinkHandler', () => {
     (Linking.addEventListener as jest.Mock).mockReturnValue({ remove: jest.fn() });
   });
 
-  function setupHook() {
-    useDeepLinkHandler(deps);
+  function setupHook(overrides?: Partial<DeepLinkDeps>) {
+    useDeepLinkHandler(overrides ? { ...deps, ...overrides } : deps);
     // Run the captured useEffect callback
     if (effectCallback) effectCallback();
   }
 
   describe('URL filtering', () => {
+    it('hands a matching invitation or an upgrade notice to the page once and ignores lookalikes', async () => {
+      const address = 'https://web.clawket.ai/link#2.not-a-real-invitation';
+      const openInvitation = jest.fn();
+      (Linking.getInitialURL as jest.Mock).mockResolvedValue(address);
+      setupHook({ openInvitation });
+      simulateUrl(address);
+      await flushPromises();
+      for (const other of [
+        address.replace('https:', 'http:'), address.replace('.ai', '.ai.example'), address.replace('/link', '/link/extra'),
+        address.replace('#2.', '#1.'),
+      ]) simulateUrl(other);
+      expect(openInvitation).toHaveBeenCalledTimes(1);
+      expect(openInvitation).toHaveBeenCalledWith(address);
+      expect(connectPairingLinkMock).not.toHaveBeenCalled();
+      expect(mockRequestConfirmation).not.toHaveBeenCalled();
+    });
+
+    it('routes a widget to the new composer when only a linked computer is saved', async () => {
+      const openNew = jest.fn();
+      setupHook({ activeConnectionId: null, activeAdapter: null, agentTarget: null, openNew });
+      await flushPromises();
+      simulateUrl('clawket://widget?action=voice');
+      expect(openNew).toHaveBeenCalledWith({ do: 'new', start: 'voice' });
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
     it('should ignore non-clawket URLs', async () => {
       (Linking.getInitialURL as jest.Mock).mockResolvedValue('https://example.com');
       setupHook();

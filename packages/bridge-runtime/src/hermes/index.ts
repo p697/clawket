@@ -1,3 +1,4 @@
+import { handleUpgrade, isLinkMethod, type LinkUpgradeControl } from '../link-upgrade.js';
 import { UpdateAdmission } from '../update-admission.js';
 import { HermesArtifacts } from './artifacts.js';
 import { SessionFileStore } from '../session-files.js';
@@ -95,6 +96,7 @@ export type HermesLocalBridgeOptions = {
   bridgeVersion?: string;
   /** CLI-injected phone-started update control; see `../remote-update.ts`. */
   remoteUpdate?: RemoteUpdateControl;
+  linkUpgrade?: LinkUpgradeControl;
   sessionStorePath?: string;
   usageLedgerPath?: string;
   gatewayOwnerPath?: string;
@@ -118,6 +120,7 @@ export class HermesLocalBridge {
   readonly bridgeToken: string;
   readonly displayName: string;
   readonly bridgeVersion: string | undefined;
+  readonly linkUpgrade: LinkUpgradeControl | undefined;
   readonly remoteUpdate: RemoteUpdateControl | undefined;
   readonly hermesSourcePath: string;
   readonly hermesHomePath: string;
@@ -165,6 +168,7 @@ export class HermesLocalBridge {
     this.bridgeToken = options.bridgeToken?.trim() || randomUUID();
     this.displayName = options.displayName?.trim() || DEFAULT_AGENT_NAME;
     this.bridgeVersion = normalizeBridgeVersion(options.bridgeVersion);
+    this.linkUpgrade = options.linkUpgrade;
     this.remoteUpdate = options.remoteUpdate;
     this.hermesSourcePath = options.hermesSourcePath?.trim() || resolveHermesSourcePath();
     this.hermesHomePath = options.hermesHomePath?.trim() || DEFAULT_HERMES_HOME_PATH;
@@ -766,6 +770,7 @@ export class HermesLocalBridge {
 
   private async dispatchAdmittedRequest(method: string, params: unknown): Promise<unknown> {
     // The updater runs out of process and waits for idle work, so starting it never queues behind mutations.
+    if (isLinkMethod(method)) return handleUpgrade(this.linkUpgrade, method, params);
     if (isRemoteUpdateMethod(method)) return handleRemoteUpdateRequest(this.remoteUpdate, method);
     // Keep whole config/session mutations serialized after making Python nonblocking.
     // Read-only requests and health must never wait behind these operations.

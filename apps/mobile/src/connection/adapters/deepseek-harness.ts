@@ -1,3 +1,4 @@
+import { linkOperations } from './link-upgrade';
 import type { ConnectionAdapterRuntimeMetadata } from '../runtime-details';
 import { sessionActivityUpdate, validateSessionActivity } from './session-activity';
 import { validProfileReply } from './profile-reply';
@@ -29,7 +30,7 @@ type Listeners = {
 };
 
 type Health = {
-  backend: string; bridgeVersion?: string; remoteUpdate?: unknown; sessionActivity?: unknown; sessionCatalogSync?: unknown;
+  backend: string; bridgeVersion?: string; remoteUpdate?: unknown; linkUpgrade?: unknown; sessionActivity?: unknown; sessionCatalogSync?: unknown;
   profileVersion?: unknown; artifacts?: boolean; promptStatus?: boolean; projects?: boolean;
   capabilities?: { thinkingLevels?: unknown; skills?: unknown };
 };
@@ -79,11 +80,13 @@ export class DeepSeekHarnessAdapter implements AgentAdapter {
     read: (sessionKey, id, offset) => this.rpc('clawket.artifacts.read', { sessionKey, id, offset }),
   };
   get artifacts(): ArtifactOperations | undefined { return this.currentState === 'ready' && this.artifactsEnabled ? this.artifactOperations : undefined; }
+  private readonly upgrade = linkOperations((method, params) => this.rpc(method, params, 10_000));
+  get linkUpgrade() { return this.state === 'ready' && this.capabilities.linkUpgrade ? this.upgrade : undefined; }
   private readonly remoteUpdateOperations = bridgeUpdateOperations(method => this.rpc(method));
   get bridgeUpdate(): BridgeUpdateOperations | undefined { return this.currentState === 'ready' && this.capabilities.bridgeRemoteUpdate ? this.remoteUpdateOperations : undefined; }
   readonly connection: ConnectionDescriptor;
   readonly capabilities = resolveCapabilities('deepseek-harness', {
-    bridgeRemoteUpdate: false, promptStatus: false, profileManagement: false, projects: false, thinkingLevels: false, skills: false,
+    bridgeRemoteUpdate: false, linkUpgrade: false, promptStatus: false, profileManagement: false, projects: false, thinkingLevels: false, skills: false,
   });
   readonly projects = { list: () => this.rpc<ProjectDescriptor[]>('projects.list') };
   readonly management: ManagementOperations;
@@ -189,6 +192,7 @@ export class DeepSeekHarnessAdapter implements AgentAdapter {
   private applyHealth(health: Health): void {
     this.bridgeVersion = typeof health.bridgeVersion === 'string' ? health.bridgeVersion : undefined;
     this.capabilities.bridgeRemoteUpdate = health.remoteUpdate === 1;
+      this.capabilities.linkUpgrade = health.linkUpgrade === 1;
     this.activityEnabled = health.sessionActivity === 1;
     this.sessionCatalog.configure(health.sessionCatalogSync);
     this.artifactsEnabled = health.artifacts === true;
