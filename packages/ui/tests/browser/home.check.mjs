@@ -46,6 +46,15 @@ async function notices() {
     assert.match((await page.inspect()).problems.join('\n'), problem, rule);
     await page.run(() => document.getElementById('broken').remove());
   }
+  await open(page, 'claude-code:home');
+  await page.run(() => {
+    const title = document.querySelector('.ttl h2');
+    title.textContent = 'A title that takes many lines to fit '.repeat(5);
+    Object.assign(title.style, { display: '-webkit-box', webkitLineClamp: '2', webkitBoxOrient: 'vertical', whiteSpace: 'normal' });
+  });
+  assert.deepEqual((await page.inspect()).problems, []);
+  await page.run(() => { document.querySelector('.ttl h2').style.height = '1.5em'; });
+  assert.match((await page.inspect()).problems.join('\n'), /is cut off above or below/);
   assert.deepEqual(taken(), { foreign: [], complaints: [] });
   page.close();
 }

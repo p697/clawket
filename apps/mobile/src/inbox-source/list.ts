@@ -7,7 +7,7 @@ const PATCHES = 50;
 /** A row whose line is all that changes, such as during a run, goes out at most this often. */
 const LINE_EVERY_MS = 1_000;
 
-const newestFirst = (a: Item, b: Item): number => b.at - a.at || (a.key < b.key ? -1 : 1);
+const newestFirst = (a: Item, b: Item): number => b.at - a.at || (a.key < b.key ? -1 : a.key === b.key ? 0 : 1);
 
 type Window = { items: Item[]; more?: true };
 
@@ -16,6 +16,15 @@ function windowOf(rows: ReadonlyMap<string, Item>): Window {
     .sort(newestFirst)
     .filter((item, index) => index < WINDOW || item.pinned || item.mine || item.main);
   return { items, ...(items.length < rows.size ? { more: true } : {}) };
+}
+
+export function pageOf(all: Item[], cursor?: string, seen?: ReadonlyMap<string, Item>): { items: Item[]; cursor?: string } {
+  const at = cursor === undefined ? undefined : /^(\d+) (.+)$/s.exec(cursor);
+  const after = at ? { at: Number(at[1]), key: at[2] } as Item : undefined;
+  const below = all.sort(newestFirst).filter((item) => after ? newestFirst(after, item) < 0 : !seen?.has(item.key));
+  const items = below.slice(0, PAGE);
+  const last = items.at(-1);
+  return { items, ...(last && below.length > PAGE ? { cursor: `${last.at} ${last.key}` } : {}) };
 }
 
 /** What the page has of the list, and which events bring it up to date. */
@@ -75,17 +84,12 @@ export class ListFeed {
 
   /** The page of `list` after `cursor`, or the first one below the window. */
   older(cursor?: string): { items: Item[]; cursor?: string } {
-    const all = [...this.rows.values()].sort(newestFirst);
-    const at = cursor === undefined ? undefined : /^(\d+) (.+)$/s.exec(cursor);
-    const after = at ? { at: Number(at[1]), key: at[2] } as Item : undefined;
-    const below = all.filter((item) => after ? newestFirst(after, item) < 0 : !this.sent.has(item.key));
-    const items = below.slice(0, PAGE);
-    for (const item of items) {
+    const page = pageOf([...this.rows.values()], cursor, this.sent);
+    for (const item of page.items) {
       this.sent.set(item.key, item);
       this.paged.add(item.key);
     }
-    const last = items.at(-1);
-    return { items, ...(last && below.length > PAGE ? { cursor: `${last.at} ${last.key}` } : {}) };
+    return page;
   }
 
   private window(rows: ReadonlyMap<string, Item>): Window {

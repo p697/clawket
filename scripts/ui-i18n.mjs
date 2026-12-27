@@ -44,14 +44,14 @@ const LONGEST_BUTTON = 24;
 const TAB = /^home\.tab/;
 export const BUTTONS = {
   notify: 'allowOnce allowAlways allowSite deny doPlan dontPlan reply writeOther',
-  parts: 'back close cancel ok next start retry more less',
+  parts: 'back close cancel ok next start retry more less copy',
   down: 'updateApp updateComputer pairAgain scanNew resume',
   home: 'newChat clearFilter clearToSearch noReply backToMe seen markRead pin unpin clearRecent',
   conv: 'sendNow sendAfter sendAgain edit takeBack forget sendHeld keepHeld copyOn quitGo allow showAll writeOwn answerThis answer '
-    + 'seePro changeModel rename archive unarchive remove reset copyReply quote find favorite unfavorite share skills makeJob',
-  composer: 'send stop addImage addFile camera library',
-  files: 'save openWith showFolder',
-  devices: 'connectPhone canReply viewOnly turnOff askMore removeGo oldPairingEnd updateGo',
+    + 'seePro changeModel rename archive unarchive remove reset copyReply quote addDraft find earlierMatch laterMatch favorite unfavorite share skills makeJob',
+  composer: 'send stop addImage addFile camera library paste',
+  files: 'save openWith showFolder finder',
+  devices: 'computers connections connectPhone canReply viewOnly turnOff askMore removeGo oldPairingEnd updateGo',
   settings: 'classicGo leave stay',
   notice: 'on noThanks gotIt goSettings test',
   phone: 'copyLink new',

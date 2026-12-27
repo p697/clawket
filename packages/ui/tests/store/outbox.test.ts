@@ -7,6 +7,38 @@ import {
 useClock();
 
 describe('a message', () => {
+  it.each(['phone', 'desktop'] as const)('keeps the draft and sends nothing when the %s cannot keep a creation', async (kind) => {
+    const source = desk();
+    const { store, host } = await open(source, shell({ kind }));
+    const text = '原文'.repeat(45_000);
+    const draft = { text };
+    store.draft('new', draft);
+    expect(await store.create({ agent: 'desk/codex', text })).toEqual({ refused: { say: 'error.tooLarge' } });
+    await pass(400);
+    expect(store.now().drafts.new).toEqual(draft);
+    expect(host.of('keep/draft').at(-1)?.draft).toEqual(draft);
+    expect(host.of('keep/outbox')).toEqual([]);
+    expect(source.asked.some((one) => one.startsWith('create'))).toBe(false);
+  });
+
+  it('checks the whole queue before a reply without clearing earlier sends or the new draft', async () => {
+    const source = desk();
+    const { store, host } = await open(source);
+    source.fall();
+    const text = '字'.repeat(90_000);
+    const first = store.send(KEY, { text });
+    const draft = { text: text + '二' };
+    store.draft(KEY, draft);
+    expect(await store.send(KEY, draft)).toMatchObject({ refused: { say: 'error.tooLarge' } });
+    expect(store.now().drafts[KEY]).toEqual(draft);
+    expect(host.of('keep/outbox').at(-1)?.outbox.map(e => e.text)).toEqual([text]);
+    expect(sends(source)).toHaveLength(0);
+    source.rise();
+    await pass();
+    await first;
+    expect(sends(source)).toHaveLength(1);
+  });
+
   it('starting a copy uses its own composer only and returns the message there on refusal or edit', async () => {
     const source = desk();
     const { store } = await open(source);
@@ -303,6 +335,8 @@ describe('a new conversation', () => {
     const { key } = await begun;
     expect(key).toMatch(/^desk\/codex:[0-9a-f]{32}$/);
     expect(store.now().echoes.new).toBeUndefined();
+    const sent = host.of('keep/outbox').flatMap(write => write.outbox).find(e => e.key === key && e.state === 'sent');
+    expect(sent?.create).toMatchObject({ agent: 'desk/codex', nonce: sent?.nonce });
     store.open(key!);
     await pass(1_000);
     expect(store.now().convs[key!]!.turns.map(({ me }) => me!.text)).toEqual(['Plan']);
@@ -356,6 +390,59 @@ describe('a source that is removed', () => {
     await pass(1_000);
     expect(await sent).toEqual({ key: KEY });
     expect([texts(store), sends(next).length]).toEqual([['Question codex:a/1', 'Goes on'], 1]);
+  });
+});
+
+describe('incoming shares', () => {
+  const shared = { text: 'Menu', shares: [{ id: 'menu', text: 'Menu', pics: [] }] };
+
+  it('acknowledges only the nonce which delivered the shared content, once, even after queueing', async () => {
+    const source = desk();
+    const { store, host } = await open(source);
+    let sent = '';
+    answers(source, 'send', ({ nonce }) => {
+      sent = nonce;
+      return { to: 'waiting' };
+    });
+    store.draft(KEY, shared);
+    store.draft(KEY, { text: 'Review Menu' });
+    await store.send(KEY, { text: 'Review Menu' });
+    expect(host.of('share/sent')).toEqual([]);
+    source.tell({ t: 'conv', conv: convOf(item('codex:a'), [], { queued: [
+      { nonce: sent, text: 'Review Menu', state: 'waiting', at: NOON },
+    ] }) });
+    expect(host.of('share/sent')).toEqual([]);
+    for (const nonce of ['wrong', sent, sent]) source.tell({ t: 'sent', key: 'codex:a', nonce, to: 'sent' });
+    expect(host.of('share/sent')).toEqual([{ t: 'share/sent', id: 'menu' }]);
+  });
+
+  it('keeps an original on refusal and never clears a share removed from the draft', async () => {
+    const source = desk();
+    const { store, host } = await open(source);
+    store.draft(KEY, shared);
+    answers(source, 'send', async () => { throw new Refused({ say: 'error.queueFull' }); });
+    await store.send(KEY, shared);
+    expect(store.now().drafts[KEY]?.shares).toEqual(shared.shares);
+    expect(host.of('share/sent')).toEqual([]);
+    store.draft(KEY, { text: 'Something else' });
+    answers(source, 'send', () => ({ to: 'sent' }));
+    await store.send(KEY, { text: 'Something else' });
+    expect(host.of('share/sent')).toEqual([]);
+  });
+
+  it('waits for actual delivery, including first messages and a late acknowledgement after restart', async () => {
+    const source = desk();
+    const { store, host } = await open(source);
+    store.draft('new', shared);
+    answers(source, 'create', () => ({ key: 'codex:a', to: 'unsure' }));
+    await store.create({ agent: 'desk/codex', text: 'Menu' });
+    expect(host.of('share/sent')).toEqual([]);
+    const next = desk();
+    const kept = keptBy(host);
+    const nonce = kept.outbox![0]!.nonce;
+    answers(next, 'fate', () => ({ [nonce]: { state: 'done', key: 'codex:a', to: 'sent' } }));
+    const reopened = await open(next, shell({ last: kept }));
+    expect(reopened.host.of('share/sent')).toEqual([{ t: 'share/sent', id: 'menu' }]);
   });
 });
 

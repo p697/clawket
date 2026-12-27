@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { levelOf, type Access } from './access';
+import { freeMember } from './agents';
 import { scopedId } from './key';
 import type { Item } from './types';
 
@@ -33,6 +34,16 @@ const free: Access = {
   ],
 };
 const main = 'openclaw:agent:main:main';
+
+it('offers only the sole or explicit default assistant and never guesses from order or name', () => {
+  const one = { id: 'desk/one', name: 'Work' };
+  const two = { id: 'desk/two', name: 'Work' };
+  const marked = { ...two, main: true as const };
+  expect(freeMember({})).toBeUndefined();
+  expect(freeMember({ members: [one] })).toBe(one);
+  expect(freeMember({ members: [one, two] })).toBeUndefined();
+  expect(freeMember({ members: [one, marked] })).toBe(marked);
+});
 
 describe('levelOf', () => {
   it.each([

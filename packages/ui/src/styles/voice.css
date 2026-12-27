@@ -1,0 +1,23 @@
+.microphone {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 3px;
+}
+.liveMic { flex: 1; }
+.liveMic span {
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-size: var(--sub);
+  text-align: center;
+}
+.liveMic time { font-size: var(--meta); color: var(--inkSecondary); }
+.composeLine:has(.liveMic) > :not(.liveMic) { display: none; }
+.record { touch-action: none; user-select: none; }
+.record.kept { color: var(--ask); background: var(--fill); }
+.liveMic .record, .sendVoice {
+  background: var(--outgoing);
+  color: var(--onOutgoing);
+  border-radius: var(--r-full);
+}
+.liveMic .record svg { fill: currentColor; }

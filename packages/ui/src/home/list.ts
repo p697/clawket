@@ -8,7 +8,7 @@ const DAY = 24 * 60 * 60_000;
 
 /** Rows that belong together. The words above them are the page's. */
 export interface Group {
-  kind: 'mine' | 'working' | 'pinned' | 'day' | 'done';
+  kind: 'mine' | 'working' | 'assistants' | 'pinned' | 'day' | 'done';
   /** Which one, for a day. */
   day?: string;
   rows: readonly Row[];
@@ -36,8 +36,11 @@ export function groupsOf(rows: readonly Row[], tab: Tab, { now, openKey, waited,
     ];
   }
   // Assistants stand on top like the contacts of a messenger, before what the user has pinned.
-  const top = [...pinnedFirst(rows.filter(({ item }) => item.main)), ...rows.filter(({ item }) => item.pinned && !item.main)];
-  return [{ kind: 'pinned', rows: top }, ...byDay(rows.filter(({ item }) => !item.main && !item.pinned), dayOf)];
+  return [
+    { kind: 'assistants', rows: pinnedFirst(rows.filter(({ item }) => item.main)) },
+    { kind: 'pinned', rows: rows.filter(({ item }) => item.pinned && !item.main) },
+    ...byDay(rows.filter(({ item }) => !item.main && !item.pinned), dayOf),
+  ];
 }
 
 export function byDay(rows: readonly Row[], dayOf: (at: number) => string): Group[] {

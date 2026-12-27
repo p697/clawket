@@ -103,7 +103,7 @@ export class Listing {
   pin({ agentId, key, main }: { agentId: string; key: string; main: boolean }, on: boolean): Promise<void> {
     const { id } = this.deps.connection;
     return this.prefer(agentId, () => (main
-      ? SessionPreferencesService.setAgentPinned(id, agentId, on)
+      ? SessionPreferencesService.setAgentPinned(id, agentId, on, key)
       : SessionPreferencesService.setPinnedSession(id, agentId, key, on)));
   }
 

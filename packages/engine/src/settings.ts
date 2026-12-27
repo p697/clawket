@@ -3,9 +3,9 @@ import {
 } from '@clawket/inbox';
 import type { Audience } from './audience';
 import type { Backend } from './backend';
-import type { Found, List } from './list';
+import { targetOf, type Found, type List } from './list';
 import { inTime } from './patience';
-import { covers, type Receiver } from './permissions';
+import { covers, may, type Receiver } from './permissions';
 import type { Routes } from './route';
 import type { Runs } from './runs';
 import type { State } from './store/state';
@@ -24,6 +24,7 @@ interface SettingsParts {
   routes: Routes;
   state: State;
   audience: Audience;
+  device(id: string): Receiver | undefined;
   refresh(agent: AgentId): void;
   keepQuota(agent: AgentId, quota: Quota[]): void;
   failed(agent: AgentId, error: unknown): void;
@@ -41,6 +42,7 @@ const change = async <T>(work: Promise<T>): Promise<T> => {
 
 /** What can be set for a conversation, an Agent or the inbox, and what a page needs to offer it. */
 export class Settings {
+  private readonly changing = new Set<string>();
   private readonly quotaAt = new Map<AgentId, number>();
   private readonly checkedAt = new Map<AgentId, number>();
 
@@ -125,9 +127,31 @@ export class Settings {
   }
 
   async permissions(viewer: Receiver, { key, mode }: Params<'permissions'>): Promise<Result<'permissions'>> {
-    const { lane: { backend }, session } = this.parts.list.open(viewer, key);
+    const { list, routes, runs, device } = this.parts;
+    const check = () => {
+      const current = device(viewer.id);
+      if (!current) throw new Refused({ say: 'route.gone' });
+      const found = list.open(current, key);
+      if (!may(current, 'permissions', targetOf(found))) throw new Refused({ say: 'error.viewOnly' });
+      const { lane: { backend }, row } = found;
+      if (!backend.seat.modes || row.archived) throw unsupported();
+      if (row.holding.holder) throw new Refused({ say: 'error.modelLocked' });
+      if (row.running || runs.get(key) || routes.isTaken(key)) throw new Refused({ say: 'error.modelBusy' });
+      const route = routes.of(found, { ...row.holding, unconfirmed: undefined });
+      if (route.how === 'no') throw new Refused(route.why as Say);
+      return found;
+    };
+    const { lane: { backend }, session, row } = check();
     if (!backend.permissions) throw unsupported();
-    return change(backend.permissions(session, mode));
+    if (this.changing.has(key)) throw new Refused({ say: 'error.modelBusy' });
+    if (mode === undefined) return change(backend.permissions(session));
+    const until = Date.now() + LIMIT;
+    const beforeWrite = () => {
+      if (Date.now() >= until) throw new Refused({ say: 'error.noAnswer' });
+      if (check().row.folder !== row.folder) throw new Refused({ say: 'route.gone' });
+    };
+    this.changing.add(key);
+    return change(backend.permissions(session, mode, beforeWrite).finally(() => this.changing.delete(key)));
   }
 
   async rename(viewer: Receiver, { key, title }: Params<'rename'>): Promise<Result<'rename'>> {

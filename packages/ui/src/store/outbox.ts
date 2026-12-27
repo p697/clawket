@@ -89,16 +89,13 @@ export class Outbox {
 
   /** Takes over the text of the composer. */
   send(key: string, { pics = [], text, ...how }: Message): Promise<Outcome> {
-    const sent = this.begin({ nonce: newNonce(), key, text, pics, at: Date.now(), state: 'sending' }, how);
-    this.empty(key, text);
-    return sent;
+    return this.begin({ nonce: newNonce(), key, text, pics, ...this.parts.drafts.shares(key, text, pics), at: Date.now(), state: 'sending' }, how, key);
   }
 
   create({ pics = [], ...rest }: Beginning): Promise<Outcome> {
     const nonce = newNonce();
-    const sent = this.begin({ nonce, create: { ...rest, nonce }, text: rest.text, pics, at: Date.now(), state: 'sending' });
-    this.empty(rest.from ?? NEW, rest.text);
-    return sent;
+    return this.begin({ nonce, create: { ...rest, nonce }, text: rest.text, pics,
+      ...this.parts.drafts.shares(rest.from ?? NEW, rest.text, pics), at: Date.now(), state: 'sending' }, {}, rest.from ?? NEW);
   }
 
   /** The same message under its own nonce, after it was proven that it did not go out. */
@@ -160,8 +157,23 @@ export class Outbox {
   accepted(conv: Shown): void {
     const shown = shownBy(conv);
     const isAtRest = !conv.live && conv.item.state !== 'run';
-    this.remove(this.echoes.of(sourceOf(conv.key)).flatMap((echo) =>
-      (shown.has(echo.nonce) || (isAtRest && echo.key === conv.key && isDelivered(echo) && this.certain.has(echo.nonce)) ? [echo.nonce] : [])), conv.key);
+    this.remove(this.echoes.of(sourceOf(conv.key)).flatMap((echo) => {
+      if ((echo.shares?.length || echo.create) && shown.has(echo.nonce)) {
+        // A queue entry is still retractable. Keep the receipt with its nonce until there is proof.
+        if (!conv.turns.some(({ me }) => me?.nonce === echo.nonce && !me.wait)) {
+          if (echo.shares?.length || (echo.create && !echo.key)) return [];
+        } else {
+          const received = this.received(echo);
+          // A source may send the first turn before answering create. Give the phone the confirmed
+          // key and original nonce together before the conversation retires this echo.
+          if (echo.create && (!echo.key || !isDelivered(echo)) && (!echo.key || echo.key === conv.key)) {
+            this.echoes.put({ ...received, key: conv.key, state: 'sent', to: 'sent', why: undefined });
+          }
+        }
+      }
+      return shown.has(echo.nonce) || (isAtRest && echo.key === conv.key && isDelivered(echo) && this.certain.has(echo.nonce))
+        ? [echo.nonce] : [];
+    }), conv.key);
   }
 
   /** The source is no longer one of the page. Its messages are kept, for it may be paired again. */
@@ -197,9 +209,17 @@ export class Outbox {
   }
 
   /** Kept before anything goes out. */
-  begin(echo: Echo, how: Flight['how'] = {}): Promise<Outcome> {
-    this.echoes.add(echo);
-    return this.fly(echo.nonce, how);
+  begin(echo: Echo, how: Flight['how'] = {}, composer?: string): Promise<Outcome> {
+    if (!this.echoes.add(echo)) {
+      // A retry may have released its previous nonce already. Put it back without replacing newer text.
+      if (!composer) this.parts.drafts.add(echo.key ?? echo.create?.from ?? NEW, echo);
+      const refused = { say: 'error.tooLarge' };
+      this.parts.toast(refused);
+      return Promise.resolve({ refused });
+    }
+    const sent = this.fly(echo.nonce, how);
+    if (composer) this.empty(composer, echo.text);
+    return sent;
   }
 
   /** What was sent is no draft any more. Something else that is written there stays. */
@@ -274,10 +294,17 @@ export class Outbox {
     if (received) flight.unsureAt = undefined;
   }
 
+  private received(echo: Echo): Echo {
+    if (!echo.shares?.length) return echo;
+    for (const { id } of echo.shares) this.parts.host.send({ t: 'share/sent', id });
+    const { shares: _, ...rest } = echo;
+    return rest;
+  }
+
   /** Its source has it. Nothing that comes later can say anything else. */
   private arrive(nonce: string, to: Delivered, key?: string): void {
     const echo = this.echoes.find(nonce);
-    if (echo) this.echoes.put({ ...echo, state: 'sent', to, why: undefined, ...(echo.key === undefined && key !== undefined && { key }) });
+    if (echo) this.echoes.put({ ...(to === 'sent' || to === 'steered' ? this.received(echo) : echo), state: 'sent', to, why: undefined, ...(echo.key === undefined && key !== undefined && { key }) });
     const flight = this.flights.get(nonce);
     if (!flight) return;
     this.quiet(flight);
@@ -304,8 +331,8 @@ export class Outbox {
     this.finish(nonce, flight, { refused: why });
   }
 
-  private takeBack({ key, nonce, pics, text, create }: Echo): void {
-    this.parts.drafts.add(key ?? create?.from ?? NEW, { text, pics });
+  private takeBack({ key, nonce, pics, text, shares, create }: Echo): void {
+    this.parts.drafts.add(key ?? create?.from ?? NEW, { text, pics, shares });
     this.remove([nonce]);
   }
 
@@ -375,7 +402,8 @@ export class Outbox {
       this.takeBack(named);
     } else if (state === 'queued') this.echoes.put({ ...named, state: 'sent', to: 'waiting' });
     else if (state === 'done' && to !== 'unsure') {
-      this.echoes.put({ ...named, state: 'sent', to: to ?? 'sent' });
+      const delivered = to ?? 'sent';
+      this.echoes.put({ ...(delivered === 'sent' || delivered === 'steered' ? this.received(named) : named), state: 'sent', to: delivered });
       this.isCertain(nonce, named.key);
     } else if (state === 'done' || !isDelivered(echo)) this.echoes.put({ ...named, state: 'unsure', to: 'unsure' });
     // Delivered as the source said itself, and forgotten there since.

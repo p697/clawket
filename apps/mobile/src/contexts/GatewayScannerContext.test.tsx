@@ -24,7 +24,7 @@ const mockResolvePairingLink = jest.fn();
 const mockGetCameraPermissions = jest.fn();
 let mockPendingAddGateway = false;
 const mockClearPendingAddGateway = jest.fn(() => { mockPendingAddGateway = false; });
-let mockScannerScreenProps: { onChoosePhoto?: () => void } | null = null;
+let mockScannerScreenProps: { onInvitation?: (value: string) => void; onWebCode?: (value: string) => void; onChoosePhoto?: () => void } | null = null;
 let scanner: ReturnType<typeof useGatewayScanner> | null = null;
 
 jest.mock('../components/ui/PresentationSafeAreaProvider', () => ({
@@ -291,6 +291,48 @@ describe('GatewayScannerProvider pairing persistence', () => {
     await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
     expect(onScanned).toHaveBeenCalledTimes(1);
     // Neither path claims or saves anything on the opener's behalf.
+    expect(mockClaimRelayPairing).not.toHaveBeenCalled();
+    expect(mockSavePairedConnection).not.toHaveBeenCalled();
+  });
+
+  it('sends camera and photo invitations from the generic welcome scanner to the confirmation page only', async () => {
+    const openInvitation = jest.fn();
+    const onScanned = jest.fn();
+    const onDesktop = jest.fn();
+    const address = 'https://web.clawket.ai/link#2.test-invitation';
+    render(<GatewayScannerProvider openInvitation={openInvitation}><CaptureScanner /></GatewayScannerProvider>);
+    await act(async () => { await scanner?.openGatewayScanner({ onScanned }); });
+    expect(mockScannerScreenProps?.onInvitation).toBeUndefined();
+    await act(async () => { await scanner?.openGatewayScanner({ onScanned, onDesktop }); });
+    act(() => mockScannerScreenProps?.onInvitation?.(address));
+    await waitFor(() => expect(openInvitation).toHaveBeenCalledWith(address));
+    mockScanFromUrl.mockResolvedValueOnce([{ data: address }]);
+    await act(async () => { await scanner?.openGatewayScanner({ onScanned, onDesktop }); });
+    act(() => mockScannerScreenProps?.onChoosePhoto?.());
+    await waitFor(() => expect(openInvitation).toHaveBeenCalledTimes(2));
+    expect(onScanned).not.toHaveBeenCalled();
+    expect(onDesktop).not.toHaveBeenCalled();
+    expect(mockSavePairedConnection).not.toHaveBeenCalled();
+  });
+
+  it('returns only explicit computer scans to the invitation reader from both camera and library', async () => {
+    const onRaw = jest.fn();
+    const onScanned = jest.fn();
+    const onCancel = jest.fn();
+    render(<GatewayScannerProvider><CaptureScanner /></GatewayScannerProvider>);
+    const start = async () => { await act(async () => { await scanner?.openGatewayScanner({ onRaw, onScanned, onCancel }); }); };
+    await start();
+    act(() => mockScannerScreenProps?.onWebCode?.('camera'));
+    await waitFor(() => expect(onRaw).toHaveBeenCalledWith('camera'));
+    mockScanFromUrl.mockResolvedValueOnce([{ data: 'photo' }]);
+    await start();
+    act(() => mockScannerScreenProps?.onChoosePhoto?.());
+    await waitFor(() => expect(onRaw).toHaveBeenCalledWith('photo'));
+    mockScanFromUrl.mockResolvedValueOnce([]);
+    await start();
+    act(() => mockScannerScreenProps?.onChoosePhoto?.());
+    await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+    expect(onScanned).not.toHaveBeenCalled();
     expect(mockClaimRelayPairing).not.toHaveBeenCalled();
     expect(mockSavePairedConnection).not.toHaveBeenCalled();
   });

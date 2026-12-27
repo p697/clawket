@@ -96,9 +96,9 @@ function withStartLock<T>(action: () => T): T | null {
 
 const updateLogPath = () => join(clawketHome(), 'logs', 'bridge-update.log');
 /** Spawns a detached child logging to the update log; the descriptor is opened per spawn. */
-function spawnLogged(command: string, args: string[], env: NodeJS.ProcessEnv, onError?: () => void): void {
-  mkdirSync(dirname(updateLogPath()), { recursive: true, mode: 0o700 });
-  const fd = openSync(updateLogPath(), 'a', 0o600);
+export function spawnLogged(command: string, args: string[], env: NodeJS.ProcessEnv, onError?: () => void, log = updateLogPath()): void {
+  mkdirSync(dirname(log), { recursive: true, mode: 0o700 });
+  const fd = openSync(log, 'a', 0o600);
   try { spawn(command, args, { detached: true, stdio: ['ignore', fd, fd], windowsHide: true, env }).once('error', () => onError?.()).unref(); }
   finally { closeSync(fd); }
 }
@@ -108,13 +108,16 @@ function spawnLogged(command: string, args: string[], env: NodeJS.ProcessEnv, on
  * user service stop kills its whole cgroup, and Windows `taskkill /T` follows parent process IDs.
  */
 export function launchRemoteUpdater(id: string, entry: string, node = process.execPath): void {
+  launchDetached(node, [entry, 'update', '--remote', id], updateLogPath());
+}
+
+export function launchDetached(node: string, args: string[], log: string): void {
   const env = { ...process.env };
   delete env.CLAWKET_UPDATE_ACTIVATION;
-  const args = [entry, 'update', '--remote', id];
-  const plain = () => spawnLogged(node, args, env);
+  const plain = () => spawnLogged(node, args, env, undefined, log);
   // Without systemd-run, a detached child is the best remaining option.
-  if (process.platform === 'linux' && env.INVOCATION_ID) spawnLogged('systemd-run', ['--user', '--scope', '--quiet', '--collect', node, ...args], env, plain);
-  else if (process.platform === 'win32') spawnLogged(node, [...args, '--relaunch'], env);
+  if (process.platform === 'linux' && env.INVOCATION_ID) spawnLogged('systemd-run', ['--user', '--scope', '--quiet', '--collect', node, ...args], env, plain, log);
+  else if (process.platform === 'win32') spawnLogged(node, [...args, '--relaunch'], env, undefined, log);
   else plain();
 }
 

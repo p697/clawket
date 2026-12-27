@@ -35,3 +35,15 @@ The iOS `client` resource is a folder, preserving the same paths as Android's `a
 ## Local iOS development tooling
 
 Expo SDK 57 supplies Device Hub support. Keep official UIScene support enabled, build-properties after the paste-input plugin, and paste registration after the scene creates the React host. Keep Expo modules source-built while the permission patch is required, and propagate the configured signing team to generated extension targets. The minimum iOS version is 16.4. Lifecycle upgrades require physical-device Debug and standalone Release startup verification plus Android compilation. See `docs/engineering-baseline.md`.
+
+For an isolated iOS simulator, set `CLAWKET_IOS_QA=1` and `CLAWKET_OFFICIAL_BUILD=0` before prebuild. This separates the app ID, URL scheme, sharing extension and app group. Set `EXPO_PUBLIC_CLIENT=1 EXPO_PUBLIC_CLIENT_DEMO=1` throughout prebuild and compilation to include the offline example in a QA build. Only an empty registry may start it. Test a real connection or an upgrade with the demo switch off. See [client shell](client-shell.md) for runtime checks.
+
+For the Android offline example, set `CLAWKET_ANDROID_QA=1`, `CLAWKET_OFFICIAL_BUILD=0`, `EXPO_PUBLIC_CLIENT=1` and `EXPO_PUBLIC_CLIENT_DEMO=1` through a clean Android prebuild and Gradle. The `.qa` app uses `clawket-qa` and leaves the store app’s verified links alone. Outside the example, the QA build retains its usual pairing tests.
+
+## Linked computer notifications
+
+Normal community builds have neither notification registration nor an additional signed target. iOS opt-in builds set `CLAWKET_IOS_PUSH_ENV` to `development` or `production` during a clean prebuild. The ClawketNotice target belongs only to the official bundle identifier. The previous app Keychain groups stay in order, followed by the notification group. Only notification keys go there. Confirm both target entitlements, the built app’s push environment and continued access to the previous installation’s saved accounts on an upgrade before distribution. Do not infer the APNs environment from the Debug flag.
+
+Android opts in with `CLAWKET_ANDROID_PUSH=1` and all four Firebase app configuration values from the build environment. Keep these flags consistent through prebuild and Gradle. The notification module replaces Expo's messaging service only in that configuration. It delegates unrelated messages and token refreshes back to Expo. No Google services file, service account or server key belongs in the app. The room keys are encrypted with the Android Keystore and excluded from backups. The shell requests OS permission only when the user turns notifications on.
+
+Use `native-notice/test/Vectors.swift` with `modules/clawket-push/ios/NotifySeal.swift` and the shared `packages/link/test/vectors/seal.json` fixtures. Before enabling delivery, test notification actions on a locked physical phone, offline retry without a duplicate and the two-computer case. A missing setup leaves the capability off.

@@ -18,9 +18,10 @@ export interface Start {
   places?: ReadonlySet<string>;
   /** Only a tap, never a restored page or an incoming share, may check whether an Agent is signed in. */
   tapped: boolean;
+  shortcut?: { what: 'voice' | 'camera' | 'photos' | 'skills'; done(): void };
 }
 
-function allowed(access: Access, { source, seat }: SeatRow, member?: Member): boolean {
+export function canStart(access: Access, { source, seat }: SeatRow, member?: Member): boolean {
   if (access.full || access.loading) return true;
   // A main assistant can start another conversation. An invitation to one thread alone cannot.
   const grant = access.rules.find((rule) => !rule.keys && (!rule.main || member !== undefined) && rule.source === source.id
@@ -49,7 +50,7 @@ export function everyone(seats: readonly SeatRow[], access: Access): Recipient[]
       people.push({
         ...row, member, token: own ? scopedId(source.id, `${seat.id}/${own}`) : row.id, owner: source.host.name,
         name: member?.name || say(seat.name), count: member ? count.get(member.id) ?? 0 : uses,
-        online, locked: !allowed(access, row, member),
+        online, locked: !canStart(access, row, member),
       });
     }
   }

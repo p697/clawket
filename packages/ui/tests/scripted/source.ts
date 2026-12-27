@@ -1,6 +1,6 @@
 import {
   type Command, type Conv, type DownWhy, type Fate, type Item, type Live, type Params, Refused, type Result, type Source, type SourceEvent, type Turn,
-  unknownOutcome,
+  PERMISSION_MODE_ORDER, permissionModes, unknownOutcome,
 } from '@clawket/inbox';
 import { bytesOf } from './files';
 import type { Scene } from './scenes';
@@ -52,13 +52,14 @@ export function scriptedSource(
   scene: Scene,
   { id = 'desk', kind = 'link', pace = 300 }: { id?: string; kind?: Source['kind']; pace?: number } = {},
 ): ScriptedSource {
-  const { host, me, answer } = scene;
+  const { host, me } = scene;
   const before = [...(scene.before ?? [])];
   /** So many of them the page has. */
   let listed = 0;
   const items = new Map(scene.items.map((item) => [item.key, item]));
   const convs = new Map(Object.entries(scene.convs));
   const listeners = new Set<(event: SourceEvent) => void>();
+  const permissions = new Map<string, string>();
   const running = new Map<string, symbol>();
   const asked: string[] = [];
   /** What became of every nonce, as an engine remembers it for a day. */
@@ -105,6 +106,7 @@ export function scriptedSource(
 
   /** What a working Agent looks like: a step, the text as it grows, and the finished turn. */
   async function work(key: string, turn: Turn): Promise<void> {
+    const answer = typeof scene.answer === 'string' ? scene.answer : scene.answer(known(key).item, turn.me?.text ?? '');
     const run = Symbol(key);
     running.set(key, run);
     let live: Live = { runId: turn.id, text: '', startedAt: Date.now(), steps: 1, said: [], doing: { say: 'doing.read' } };
@@ -150,11 +152,31 @@ export function scriptedSource(
         return {};
       });
     },
-    create({ agent, nonce, text }) {
+    projects() {
+      const seen = new Set<string>();
+      return [...items.values()].flatMap(({ place, at }) => {
+        if (place.kind !== 'project' || seen.has(place.id)) return [];
+        seen.add(place.id);
+        return [{ ...place, path: `/projects/${place.id}`, at }];
+      });
+    },
+    models({ agent }) {
+      const name = host.agents.find((seat) => seat.id === agent)?.name;
+      return {
+        now: { model: 'everyday', speed: 'standard' },
+        models: [
+          { id: 'everyday', name: typeof name === 'string' ? name : agent, about: { say: 'model.everyday' },
+            levels: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }], level: 'medium',
+            speeds: [{ id: 'fast', times: 2, more: true }] },
+          { id: 'quick', name: 'Quick', about: { say: 'model.quickest' }, levels: [], speeds: [] },
+        ],
+      };
+    },
+    create({ agent, nonce, text, place }) {
       return once(nonce, () => {
         const key = `${agent}:${nonce}`;
         const item: Item = {
-          key, agent, place: { kind: 'none' }, state: 'run', title: text, line: '', at: Date.now(), pinned: false, unread: false, mine: false,
+          key, agent, place: [...items.values()].find((row) => row.place.kind !== 'none' && row.place.id === place)?.place ?? { kind: 'none' }, state: 'run', title: text, line: '', at: Date.now(), pinned: false, unread: false, mine: false,
         };
         items.set(key, item);
         convs.set(key, { key, item, turns: [], asks: [], route: { how: 'send' }, queued: [], unsure: [], asOf: Date.now() });
@@ -164,7 +186,16 @@ export function scriptedSource(
     },
     fate: ({ nonces }) => Object.fromEntries(nonces.map((nonce) => [nonce, fates.get(nonce) ?? { state: 'unknown' }])),
     // Every word stands in the title or in what somebody said, which a list does not show.
-    find({ text }) {
+    find({ text, key }) {
+      if (key) {
+        const item = items.get(key);
+        if (!item) return { hits: [] };
+        const hits = [...(scene.older[key] ?? []), ...(convs.get(key)?.turns ?? [])].flatMap(({ id, me, reply }) => {
+          const line = [me?.text ?? '', ...reply.map((one) => one.text)].find((word) => word.toLowerCase().includes(text.toLowerCase()));
+          return line === undefined ? [] : [{ item, turn: id, text: line }];
+        });
+        return { hits: hits.reverse() };
+      }
       const hits = [...before, ...items.values()].flatMap((item) => {
         const said = convs.get(item.key)?.turns.flatMap(({ me: mine, reply }) => [mine?.text ?? '', ...reply.map((one) => one.text)]) ?? [];
         const line = [String(item.title), ...said].find((one) => one.toLowerCase().includes(text.toLowerCase()));
@@ -172,11 +203,19 @@ export function scriptedSource(
       });
       return { hits };
     },
-    list({ cursor = '0' }) {
+    list({ cursor = '0', of }) {
       const from = Number(cursor);
-      const page = before.slice(from, from + PAGE);
-      listed = Math.max(listed, from + page.length);
-      return { items: page, asOf: Date.now(), ...(from + PAGE < before.length && { cursor: String(from + PAGE) }) };
+      const rows = of === 'archived' ? [...items.values(), ...before].filter((item) => item.archived) : before;
+      const page = rows.slice(from, from + PAGE);
+      if (of !== 'archived') listed = Math.max(listed, from + page.length);
+      return { items: page, asOf: Date.now(), ...(from + PAGE < rows.length && { cursor: String(from + PAGE) }) };
+    },
+    permissions({ key, mode }) {
+      const { agent } = known(key).item;
+      if (!host.can.permissions || !host.agents.some(({ id, modes }) => id === agent && modes) ||
+        (mode !== undefined && !PERMISSION_MODE_ORDER.some(id => id === mode))) throw new Refused({ say: 'error.unsupported' });
+      if (mode) permissions.set(key, mode);
+      return permissionModes({ available: true, availableModes: PERMISSION_MODE_ORDER, mode: permissions.get(key) ?? 'workspace' });
     },
     quota: () => ({}),
     rename({ key, title }) {
@@ -198,7 +237,11 @@ export function scriptedSource(
       return {};
     },
     answer({ key, id: ask }) {
-      show(key, { asks: known(key).asks.filter((one) => one.id !== ask) });
+      const asks = known(key).asks.filter((one) => one.id !== ask);
+      if (asks.length !== known(key).asks.length && !asks.length) {
+        amend(key, { state: 'done', mine: false, unread: false, line: '' });
+      }
+      show(key, { asks });
       return {};
     },
   };

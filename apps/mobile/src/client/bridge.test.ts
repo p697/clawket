@@ -47,6 +47,22 @@ test('handshake, repeated hello and process death never hand a late answer to a 
   expect(write).toHaveBeenCalledTimes(4);
 });
 
+test('hands a pending outbox to the page before its matching boot and renews the id on retry', () => {
+  const messages: Record<string, unknown>[] = [];
+  const window = { __clawket: (json: string) => messages.push(JSON.parse(json)) };
+  const bridge = new PhoneBridge(uri, true, 'run', js => Function('window', js)(window));
+  const pending = [{ nonce: 'mine', at: 1, text: '中'.repeat(140_000), pics: [], state: 'unsure' as const }];
+  const boot = () => ({ ...({ kind: 'phone' } as HostState), pending });
+  bridge.load(uri);
+  for (let i = 0; i < 2; i++) bridge.receive(uri, hello, boot, jest.fn());
+  expect(messages.map(m => m.t)).toEqual(['boot/outbox', 'boot', 'boot/outbox', 'boot']);
+  expect(messages[0].outbox).toEqual(pending);
+  expect(messages[1].outboxId).toBe(messages[0].id);
+  expect(messages[3].outboxId).toBe(messages[2].id);
+  expect(messages[0].id).not.toBe(messages[2].id);
+  expect(messages[1]).not.toHaveProperty('pending');
+});
+
 test('hostile strings stay JSON, including in fragments and at a surrogate pair boundary', () => {
   const hostile = '");window.broken=true;//\u2028\u2029</script>';
   const small = JSON.stringify({ text: hostile });

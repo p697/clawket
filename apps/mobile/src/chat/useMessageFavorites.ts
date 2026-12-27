@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { analyticsEvents } from '../services/analytics/events';
-import { MessageFavoritesService } from '../services/message-favorites';
+import { MessageFavoritesService, pageReplyKey } from '../services/message-favorites';
 import type { UiMessage } from '../types/chat';
 
 type Params = {
@@ -40,13 +40,10 @@ export function useMessageFavorites({
 
   const buildFavoriteKey = useCallback((message: UiMessage): string | null => {
     if (!gatewayConfigId || !sessionKey) return null;
-    return MessageFavoritesService.buildFavoriteKey({
-      gatewayConfigId,
-      agentId,
-      sessionKey,
-      message,
-    });
-  }, [agentId, gatewayConfigId, sessionKey]);
+    const params = { gatewayConfigId, agentId, sessionKey, message };
+    const exact = MessageFavoritesService.buildFavoriteKey(params);
+    return favoriteKeySet.has(exact) ? exact : pageReplyKey(params) ?? null;
+  }, [agentId, favoriteKeySet, gatewayConfigId, sessionKey]);
 
   const favoriteMessageIdSet = useMemo(() => {
     if (favoriteKeySet.size === 0 || !gatewayConfigId || !sessionKey) {

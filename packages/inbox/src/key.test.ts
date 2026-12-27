@@ -6,6 +6,7 @@ import {
   itemKey,
   linkSource,
   scopedId,
+  sourceOfEcho,
   splitInner,
   splitKey,
   splitScoped,
@@ -23,6 +24,13 @@ const SESSIONS = [
 ];
 
 describe('conversation keys', () => {
+  it('binds a new message to its chosen seat until the conversation is known', () => {
+    const create = { agent: 'desk/codex' };
+    expect(sourceOfEcho({ create })).toBe('desk');
+    expect(sourceOfEcho({ key: 'other/codex:a/b', create })).toBe('other');
+    expect(sourceOfEcho({ key: 'bad', create })).toBeUndefined();
+    expect(sourceOfEcho({})).toBeUndefined();
+  });
   it.each(SESSIONS)('keeps the session %j byte for byte', (session) => {
     const inner = innerKey('claude-code', session);
     expect(splitInner(inner)).toEqual({ agent: 'claude-code', session });

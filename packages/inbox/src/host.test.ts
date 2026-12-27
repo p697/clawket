@@ -21,7 +21,8 @@ const link: LinkRef = {
   pub: 'A',
   key: 'B',
   room: 'C',
-  relay: 'wss://relay.example',
+  invited: 'https://relay.example',
+  relay: 'https://relay.example',
   near: [{ host: '192.0.2.1', port: 4000 }],
 };
 const item: Item = {
@@ -52,7 +53,8 @@ const conv: KeptConv = {
   },
 };
 const me: Me = { id: 'd1', owner: true, write: true };
-const echo: Echo = { nonce: 'n1', text: 'Hi', pics: [], at: 1, state: 'sending' };
+const shares = [{ id: 's1', text: 'Hi', pics: [pic.id] }];
+const echo: Echo = { nonce: 'n1', shares, text: 'Hi', pics: [], at: 1, state: 'sending' };
 const list = {
   host: {
     name: 'Studio',
@@ -87,6 +89,7 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
   classic: [{ t: 'classic' }],
   'link/save': [{ t: 'link/save', link }],
   'link/drop': [{ t: 'link/drop', id: link.id }],
+  'link/checked': [{ t: 'link/checked', id: link.id, state: 'active' }],
   'link/state': [{ t: 'link/state', id: link.id, up: true, agents: ['codex', 'from-the-future'] }],
   'keep/list': [
     { t: 'keep/list', source: 'here' },
@@ -100,7 +103,7 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
   'keep/draft': [
     { t: 'keep/draft', key: 'new' },
     { t: 'keep/draft', key: 'new', draft: { text: 'Hi' } },
-    { t: 'keep/draft', key: 'new', draft: { text: 'Hi', pics: [pic, fullPic] } },
+    { t: 'keep/draft', key: 'new', draft: { text: 'Hi', pics: [pic, fullPic], shares } },
   ],
   'keep/outbox': [
     { t: 'keep/outbox', outbox: [] },
@@ -125,6 +128,7 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
   'notices/clear': [{ t: 'notices/clear', keys: [item.key] }],
   opened: [{ t: 'opened' }],
   'share/done': [{ t: 'share/done', id: 's1' }],
+  'share/sent': [{ t: 'share/sent', id: 's1' }],
   start: [{ t: 'start', source: 'here', on: true }],
   front: [{ t: 'front', source: 'here', on: false }],
   view: [
@@ -166,13 +170,16 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
     { t: 'poster', key: item.key, turns: [turn] },
     { t: 'poster', key: item.key, turns: [], usage: true },
   ],
-  file: [{ t: 'file', id: 'f1', name: 'a.txt', mime: 'text/plain', data: 'AA==', more: false, then: 'save' }],
+  file: [
+    { t: 'file', id: 'f1', name: 'a.txt', mime: 'text/plain', data: 'AA==', more: false, then: 'save' },
+    { t: 'file', id: 'f2', at: 128, name: 'b.pdf', mime: 'application/pdf', data: 'AA==', more: true, then: 'share' },
+  ],
   pro: [
     { t: 'pro', feature: 'agents' },
     { t: 'pro', feature: 'agents', key: item.key },
   ],
   free: [{ t: 'free', source: 'here', agent: 'codex' }],
-  push: [{ t: 'push', on: true }],
+  push: [{ t: 'push', on: true }, { t: 'push', on: true, body: false }],
   'push/reg': [{ t: 'push/reg', link: link.id }],
   favorite: [{ t: 'favorite', key: item.key, turn: 't1', reply: 'm1', text: 'Done.', on: true }],
   favorites: [{ t: 'favorites', key: item.key }],
@@ -208,6 +215,10 @@ const all: Message[] = Object.values(MESSAGES).flat();
 const named = all.map((message): [string, Message] => [message.t, message]);
 
 describe('a message of the page', () => {
+  it('does not accept a string instead of a notification privacy setting', () => {
+    expect(parse({ ...envelope({ t: 'push' }), on: true, body: 'false' })).toBeUndefined();
+  });
+
   it.each(named)('%s is read', (_name, message) => {
     expect(parse(envelope(message))).toEqual(envelope(message));
   });

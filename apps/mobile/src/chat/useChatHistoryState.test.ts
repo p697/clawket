@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { shouldAppendReconciledAssistant } from './historyReconcile';
 import { shouldSuppressHistoryLoadError } from './historyErrorPolicy';
 import { shouldRestoreCacheBeforeHistoryRefresh } from './historyRefreshPolicy';
@@ -80,6 +80,30 @@ describe('useChatHistoryState', () => {
 
   afterEach(() => {
     consoleErrorSpy.mockRestore();
+  });
+
+  it('reads paused local history once, with no adapter, metadata lookup or storage writes', async () => {
+    const key = 'agent:main:main';
+    const dbg = jest.fn();
+    (ChatCacheService.getMessages as jest.Mock).mockResolvedValue([
+      { id: 'one', role: 'assistant', text: 'Saved reply', timestampMs: 1234 },
+    ]);
+    const { result, rerender } = renderHook(() => {
+      const history = useChatHistoryState({
+        adapter: null, dbg, t: translate, sessionKeyRef: useRef<string | null>(key),
+        mainSessionKey: key, routeSessionKey: key, gatewayConfigId: 'paused', currentAgentId: 'main',
+      });
+      useEffect(() => { void history.restoreCachedMessages(key); }, [history.restoreCachedMessages]);
+      return history;
+    });
+    await act(async () => Promise.resolve());
+    rerender(undefined);
+    expect(result.current.messages.map(message => message.text)).toEqual(['Saved reply']);
+    expect(ChatCacheService.getMessages).toHaveBeenCalledTimes(1);
+    expect(ChatCacheService.getMessages).toHaveBeenCalledWith('paused', 'main', key, undefined);
+    expect(StorageService.getLastOpenedSessionSnapshot).not.toHaveBeenCalled();
+    expect(StorageService.setLastOpenedSessionSnapshot).not.toHaveBeenCalled();
+    expect(StorageService.setLastSessionKey).not.toHaveBeenCalled();
   });
 
   it('adopts late native execution identity on otherwise identical history rows', async () => {

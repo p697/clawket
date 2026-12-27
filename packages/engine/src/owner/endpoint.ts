@@ -42,9 +42,9 @@ export function removeEndpoint(home: string, nonce: string): void {
 }
 
 /** What proves to the engine that a program runs as its user. */
-export function readToken(home: string): string | undefined {
+export function readToken(home: string, file: 'owner.token' | 'bridge.token' = TOKEN): string | undefined {
   try {
-    const token = readFileSync(join(home, TOKEN), 'utf8').trim();
+    const token = readFileSync(join(home, file), 'utf8').trim();
     return /^[0-9a-f]{64}$/.test(token) ? token : undefined;
   } catch {
     return undefined;
@@ -52,11 +52,11 @@ export function readToken(home: string): string | undefined {
 }
 
 /** Created once. Only the owner of the folder calls this, so two never exist. */
-export function ownerToken(home: string): string {
-  const known = readToken(home);
+export function ownerToken(home: string, file: 'owner.token' | 'bridge.token' = TOKEN): string {
+  const known = readToken(home, file);
   if (known) return known;
   const token = randomBytes(32).toString('hex');
-  writeWhole(join(home, TOKEN), token);
+  writeWhole(join(home, file), token);
   return token;
 }
 

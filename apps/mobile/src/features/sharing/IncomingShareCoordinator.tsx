@@ -15,7 +15,9 @@ import { useAppTheme } from '../../theme';
 import { ControlSize, FontSize, LineHeight, Radius, Space } from '../../theme/tokens';
 
 const SNAP_POINTS = ['52%', '92%'];
-export function IncomingShareCoordinator({ ready, targets, resolvePlatform, onChoose, onConnect }: Readonly<{
+export function IncomingShareCoordinator({ ready, targets, resolvePlatform, onChoose, onConnect, onVisible, onNew }: Readonly<{
+  onVisible?: (visible: boolean) => void;
+  onNew?: (share: IncomingShare) => Promise<void>;
   ready: boolean; targets: readonly AgentDescriptor[];
   /** A target's backend, so product Agents show their official mark as on the roster. */
   resolvePlatform?: (connectionId: string) => PlatformKind | undefined;
@@ -55,6 +57,10 @@ export function IncomingShareCoordinator({ ready, targets, resolvePlatform, onCh
   }, []);
   useEffect(() => { if (visible && ready) dismissEditor(); }, [visible, ready]);
   useEffect(() => {
+    onVisible?.(ready && visible);
+    return () => onVisible?.(false);
+  }, [visible, ready, onVisible]);
+  useEffect(() => {
     alive.current = true;
     void refresh();
     const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') void refresh(); });
@@ -81,7 +87,12 @@ export function IncomingShareCoordinator({ ready, targets, resolvePlatform, onCh
         {index ? <SettingsDivider inset="content" /> : null}
         <SettingsRow title={agent.name} leading={<AgentAvatar agentId={agent.agentId} name={agent.name} emoji={agent.emoji} avatarUrl={agent.avatarUrl} platform={resolvePlatform?.(agent.connectionId)} variant="sheet" />} onPress={() => choose(() => { setVisible(true); onChoose(agent, share.id, () => setVisible(false)); })} showChevron testID={`share-target-${agent.connectionId}-${agent.agentId}`} />
       </React.Fragment>) : null}
-      {!targets.length ? <Button label={t('Connect', { ns: 'config' })} onPress={() => choose(onConnect)} /> : null}
+      {share && onNew ? <Button label={t('Start a new session')} onPress={() => choose(() => {
+        void onNew(share).catch(() => {
+          if (alive.current) { setError('share_failed'); setVisible(true); }
+        });
+      })} /> : null}
+      {!targets.length && !onNew ? <Button label={t('Connect', { ns: 'config' })} onPress={() => choose(onConnect)} /> : null}
       {share ? <Button label={t('Discard', { ns: 'config' })} variant="ghost" onPress={() => { void IncomingShareStore.remove(share.id, true).then(() => { setShare(null); setVisible(false); }).catch(() => setError('share_failed')); }} /> : null}
     </BottomSheetScrollView>
   </Sheet>;

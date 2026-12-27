@@ -1,13 +1,11 @@
 // The messages of this device that no conversation shows yet, as they are drawn and as they are kept.
-import { type Conv, type Echo, splitScoped, type UiHost } from '@clawket/inbox';
-import { sourceOf } from './ids';
+import { type Conv, type Echo, sourceOfEcho, type UiHost } from '@clawket/inbox';
 import type { Keep } from './keep';
 
 /** So long a source remembers a nonce. What it delivered before that is in its history. */
 const REMEMBERED = 24 * 60 * 60_000;
 
-export const sourceOfEcho = ({ create, key }: Echo): string | undefined =>
-  (key !== undefined ? sourceOf(key) : create && splitScoped(create.agent)?.source);
+export { sourceOfEcho };
 export const isDelivered = ({ state, to }: Echo): boolean => state === 'sent' && (to === 'sent' || to === 'steered');
 /** It is with the Agent, or with the program that holds the conversation. Another one like it would be a second message. */
 export const isHandedOver = ({ state, to }: Echo): boolean => state === 'sent' && to !== 'waiting';
@@ -26,8 +24,8 @@ export class Echoes {
   find = (nonce: string): Echo | undefined => this.all.find((echo) => echo.nonce === nonce);
   of = (source: string | undefined): Echo[] => this.all.filter((echo) => sourceOfEcho(echo) === source);
 
-  add(echo: Echo): void {
-    this.set([...this.all, echo]);
+  add(echo: Echo): boolean {
+    return this.set([...this.all, echo], true);
   }
 
   /** Nothing where it is no longer there. */
@@ -40,10 +38,11 @@ export class Echoes {
     this.set(this.all.filter(({ nonce }) => !nonces.includes(nonce)));
   }
 
-  private set(all: readonly Echo[]): void {
+  private set(all: readonly Echo[], adding = false): boolean {
+    if (!this.keep.outbox(all, adding)) return false;
     this.all = all;
-    this.keep.outbox(all);
     this.changed(all);
+    return true;
   }
 }
 

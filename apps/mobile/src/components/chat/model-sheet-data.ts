@@ -1,4 +1,4 @@
-import type { SessionPermissionMode } from '@clawket/agent-protocol';
+export { PERMISSION_MODE_ORDER } from '@clawket/inbox';
 import type { ModelInfo } from './ModelPickerModal';
 import { FontSize, Space } from '../../theme/tokens';
 import { normalizeModelProvider, resolveProviderModel } from './model-picker-data';
@@ -7,8 +7,6 @@ import { normalizeModelProvider, resolveProviderModel } from './model-picker-dat
 export const FEATURED_MODEL_COUNT = 3;
 /** A catalog this small is listed whole on the first page, with no second page. */
 export const INLINE_CATALOG_LIMIT = 4;
-/** Permission presets from the least to the most the Agent may do on its own. */
-export const PERMISSION_MODE_ORDER: readonly SessionPermissionMode[] = ['read-only', 'workspace', 'full-access'];
 
 function normalize(value: string | null | undefined): string {
   return (value ?? '').trim().toLowerCase();

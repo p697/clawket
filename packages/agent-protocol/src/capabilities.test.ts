@@ -54,6 +54,7 @@ describe('canonical capability contract', () => {
       'cost',
       'execApproval',
       'bridgeRemoteUpdate',
+      'linkUpgrade',
     ]);
   });
 
@@ -75,6 +76,14 @@ describe('canonical capability contract', () => {
       expect(resolveCapabilities(backend).bridgeRemoteUpdate).toBe(true);
       expect(resolveCapabilities(backend, { bridgeRemoteUpdate: false }).bridgeRemoteUpdate).toBe(false);
     }
+  });
+
+  it('only lets the six engine backends negotiate an in-place upgrade', () => {
+    for (const backend of ['openclaw', 'hermes', 'codex', 'claude-code', 'pi', 'deepseek-harness'] as const) {
+      expect(resolveCapabilities(backend).linkUpgrade).toBe(true);
+      expect(resolveCapabilities(backend, { linkUpgrade: false }).linkUpgrade).toBe(false);
+    }
+    expect(resolveCapabilities('local-model', { linkUpgrade: true }).linkUpgrade).toBe(false);
   });
 
   it('allows runtime evidence to downgrade, never upgrade, backend capability policy', () => {
