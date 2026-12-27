@@ -67,7 +67,7 @@ test('both Windows halves run and macOS uses their combined steps', () => {
   const common = workflow.slice(workflow.indexOf('steps: &desktop-steps'), workflow.indexOf('\n  windows:\n'));
   for (const [excluded, commands] of [
     ['replay', ['npm run bridge:build', 'npm run bridge:test:built', 'npm run link:test', 'node --test scripts/bridge/local-model-supervisor.test.mjs']],
-    ['bridge', ['npm run engine:test', 'npm run test:compat', 'npx vitest run tests/integration/local-model.e2e.test.ts']],
+    ['bridge', ['npm run engine:test', 'npm run test:compat', 'npm run --workspace @clawket/desktop client:package -- --smoke', 'npx vitest run tests/integration/local-model.e2e.test.ts']],
   ]) {
     for (const command of commands) assert.ok(common.includes(`- run: ${command}\n        if: matrix.runDesktop && matrix.suite != '${excluded}'`), command);
   }

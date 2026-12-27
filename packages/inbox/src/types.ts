@@ -201,7 +201,7 @@ export interface Field {
 export type Pick = 'once' | 'always' | 'deny';
 
 /** A question or an approval that waits for the user, at most `until` then. */
-export type Ask = { id: string; until?: number } & (
+export type Ask = { id: string; until?: number; viewOnly?: true } & (
   | { type: 'question'; message?: Text; fields: Field[] }
   | {
       type: 'approval';

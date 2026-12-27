@@ -1,6 +1,6 @@
 /* What a turn did, in the words of the 4.0 catalog. How a receipt is put together stays in `turn-model.ts`. */
 import type { createWord, Say } from './say';
-import { formatSpan, receiptText, systemEventLabel, WORK_PHRASES, type Translate } from './turn-model';
+import { formatElapsedLabel, formatSpan, receiptText, systemEventLabel, totalStepsLabel, WORK_PHRASES, type Translate } from './turn-model';
 import type { Receipt, SystemEvent } from './types';
 
 type Word = ReturnType<typeof createWord>;
@@ -15,6 +15,9 @@ export const RECEIPT_CODES: ReadonlyMap<string, string> = new Map([
   ['{{phrase}}, {{count}} steps in all', 'work.manyKinds'],
   ['1 step failed', 'work.failed'],
   ['{{count}} steps failed', 'work.failedMany'],
+  ['1 step', 'work.step'],
+  ['{{count}} steps', 'work.stepMany'],
+  ['Elapsed {{time}}', 'work.elapsed'],
   ['Worked {{time}}', 'work.time'],
   ['{{count}} s', 'work.seconds'],
   ['{{minutes}} min {{seconds}} s', 'work.minutes'],
@@ -31,6 +34,12 @@ const translate = (word: Word): Translate => (key, options) =>
 /** `time: false` where the duration stands elsewhere. What failed comes apart, because it is drawn in another color. */
 export const wordReceipt = (receipt: Receipt, word: Word, { time }: { time: boolean }): Readonly<{ text: string; failed: string }> =>
   receiptText(receipt, translate(word), time);
+
+/** A request pauses the work. Only its total and the elapsed time still belong on screen. */
+export function wordProgress(steps: number, ms: number, word: Word): string {
+  const t = translate(word);
+  return [totalStepsLabel(steps, t), formatElapsedLabel(ms, t)].filter(Boolean).join(' · ');
+}
 
 /** What stands in the work record where the Gateway itself wrote to the Agent. */
 export const wordEvent = (event: SystemEvent, word: Word): string => systemEventLabel(event, translate(word));

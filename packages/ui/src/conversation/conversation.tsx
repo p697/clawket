@@ -114,6 +114,9 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
   };
   const live = conv?.live;
   const activeRun = !!live && !conv?.ended;
+  const waiting = !!conv?.asks.length;
+  const work = turns.at(-1)?.work;
+  const busy = activeRun || (fresh && waiting && !!work);
   return (
     <ChatHost value={host}>
       <GalleryHost row={row} ready={fresh} far={view?.way === 'far'}>
@@ -123,7 +126,7 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
             {back && (
               <button className="ib" data-back aria-label={t('parts.back')} onClick={back}><Icon name="back" size={22} /></button>
             )}
-            <Face row={row} size={34} bare busy={item.state === 'run'} />
+            <Face row={row} size={34} bare busy={item.state === 'run' && !waiting} />
             <div className="ttl">
               <h2 dir="auto">{title}</h2>
               {detail && <p>{detail}</p>}
@@ -148,17 +151,14 @@ export function Conversation({ row, back, host }: { row: Row; back?: () => void;
                   <div key={chunk.id} className="turnGroup" data-group={chunk.id} style={show ? undefined : { height: window.estimate(chunk) }}>
                     {show && chunk.turns.map((turn, i) => (
                       <TurnView key={turn.id} enabled={full} turn={turn} timed={afterPause(turns, chunk.from + i)} language={host.language}
-                        busy={activeRun && chunk.from + i === turns.length - 1} />
+                        busy={busy && chunk.from + i === turns.length - 1} />
                     ))}
                   </div>
                 );
               })}
-              {live && (
-                <div className="them">
-                  {live.text && <Words text={live.text} live={activeRun} />}
-                  {activeRun && full && fresh && <Activity live={live} work={turns.at(-1)?.work} />}
-                </div>
-              )}
+              {fresh && busy
+                ? <Activity live={live} work={work} waiting={waiting} />
+                : live?.text && <div className="them"><Words text={live.text} live={activeRun} /></div>}
               {full && conv && <>
                 {conv.asks.map((ask) => <AskCard key={ask.id} ask={ask} row={row} ready={ready} />)}
                 <Pending row={row} conv={conv} ready={ready} />

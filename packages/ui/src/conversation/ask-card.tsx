@@ -11,6 +11,8 @@ const PICK = { once: 'notify.allowOnce', always: 'notify.allowAlways', deny: 'no
 type Reply = Omit<Params<'answer'>, 'key' | 'id' | 'nonce'>;
 type Value = { typed: string } | { option: string[] };
 const isText = (field: Field) => field.kind === 'text' || field.kind === 'long';
+/** Older sources grant answers with write. A source can also make one request read-only. */
+export const viewOnlyAsk = (ask: Ask) => 'viewOnly' in ask && ask.viewOnly === true;
 
 function Inputs({ field, value, set }: { field: Field; value: Value; set(value: Value): void }) {
   const selected = 'option' in value ? value.option : [];
@@ -71,9 +73,9 @@ function Approval({ ask, name, send }: { ask: Extract<Ask, { type: 'approval' }>
       {why && <p dir="auto">{say(why)}</p>}
       {detail && <pre dir="ltr">{detail}</pre>}
       {where && <code dir="ltr">{where}</code>}
-      <div className="answerButtons">
+      <div className="answerButtons" role="group" aria-label={say(title)}>
         {PICKS.filter((pick) => picks.includes(pick)).map((pick) => (
-          <button className={pick === 'once' ? 'pill primary' : 'pill'} key={pick} data-pick={pick}
+          <button className="pill" key={pick} data-pick={pick}
             onClick={() => send({ pick })}>{say({ say: PICK[pick] })}</button>
         ))}
       </div>
@@ -101,6 +103,10 @@ export function AskCard({ ask, row, ready }: { ask: Ask; row: Row; ready: boolea
   }, [until]);
   const answer = async (reply: Reply) => {
     if (!ready || sending.current || (until !== undefined && until <= Date.now())) return;
+    const { opened, convs } = store.now();
+    const current = convs[row.key];
+    if (opened?.key !== row.key || !opened.me?.write || opened.level !== 'open'
+      || current?.old || current?.gone || !current?.asks.includes(ask) || viewOnlyAsk(ask)) return;
     sending.current = true;
     setBusy(true);
     // Remains disabled after acceptance even if the updated list of asks takes a while to arrive.
@@ -109,14 +115,15 @@ export function AskCard({ ask, row, ready }: { ask: Ask; row: Row; ready: boolea
       setBusy(false);
     }
   };
-  if (!row.me?.write) return (
+  if (!row.me?.write || viewOnlyAsk(ask)) return (
     <div className="askCard">
       {ask.type === 'approval' ? (
         <>
           <strong dir="auto">{say(ask.title)}</strong>
-          {ask.detail && <pre>{ask.detail}</pre>}
+          {ask.detail && <pre dir="ltr">{ask.detail}</pre>}
         </>
       ) : ask.fields.map((field) => <p key={field.id} dir="auto">{say(field.title)}</p>)}
+      <p className="note">{say({ say: 'route.answerElsewhere' })}</p>
     </div>
   );
   if (until !== undefined && (expired === until || until <= Date.now())) return <p className="note">{say({ say: 'notify.tooLate' })}</p>;

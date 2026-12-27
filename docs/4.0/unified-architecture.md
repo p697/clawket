@@ -122,7 +122,7 @@ export interface Field {
   kind: 'choice' | 'text' | 'long' | 'yesno'; options: Option[]; custom: boolean; multi?: true;
 }
 export type Pick = 'once' | 'always' | 'deny';
-export type Ask = { id: string; until?: number } & (
+export type Ask = { id: string; until?: number; viewOnly?: true } & (
   | { type: 'question'; message?: Text; fields: Field[] }
   | { type: 'approval'; title: Text; why?: Text; detail?: string /* shown complete */; where?: string /* folder or host */;
       kind: 'command' | 'file' | 'network' | 'app' | 'plan' | 'site' | 'browser' | 'other';
@@ -829,6 +829,7 @@ export interface DeviceRecord {
 ```
 
 - One function, `may(device, command | event, target)`, decides. It covers every command, every `SourceEvent`, bytes and push. `note`, `pair`, `paired` and `joined` are for the owner only, `update` for devices that may write. One table-driven test takes the names from the types and runs each against owner, write, read, one-Agent and one-project devices. `gate.ts` asks it for every receiver, the owner included, between the hub and whoever listens, and builds what differs for each. The hub gives everything and says where a conversation, a project or a file is (`Hub`); it never sees a key or a way.
+- The gate sets `Ask.viewOnly` on questions and approvals a receiver may see but cannot answer, in both `conv` and `asks`. A device upgraded with `operator.write` alone can still send messages. Older pages can ignore this hint. Every `answer` still requires the current grant.
 - `roots` compares resolved real paths with a separator. Something outside the scope answers `gone`, so its existence is not revealed.
 - A queued message names the device that sent it, and `may()` decides again at delivery. Without the right the message becomes `held`, shown only to the owner with the device's name.
 - Removing a device also remembers its key and `from`. A join with that key or through one of those pairings answers `removed` until a new code is scanned. When a device is removed or made view-only and such a 3.x pairing still works, the computer says so and offers to end that pairing.
