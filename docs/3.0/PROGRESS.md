@@ -5,6 +5,10 @@
 - 2026-12-27 [4.0 切换对话与重连](../4.0/unified-architecture.md#5-sources-and-events)。手机、桌面和网页共用的页面在切换对话、收回权限或重连后，不再继续上一页排队的刷新和翻页。旧连接没有回答时也能在新连接翻页，迟到的错误不打断正在看的对话。用模拟来源复现并验证，未发布。
 - 2026-12-27 [4.0 联调与窗口恢复](../4.0/unified-client.md#桌面重开与移除电脑)。体验分支合入折叠适配，保留正式开关。已复核经典导航、折叠查找、Electron 重载订阅、权限、归档、草稿、移除和保存失败。合入前的个人体验检查点已解除，真机与正式发布仍分开验收。
 - 2026-12-27 [Bridge 3.1.25 发布准备](../3.1/bridge-3.1.25-release.md)。先把共享会话锁送到 3.x 电脑端，4.0 引擎继续关闭。只更新 npm 包版本和发布检查，不改变手机版本。待核实发布门槛并完成 npm 登录，尚未发布。
+- 2026-12-27 [4.0 联调与窗口恢复](../4.0/unified-client.md#桌面重开与移除电脑)。体验分支合入折叠适配，保留正式开关。已复核经典导航、六种折叠布局、600 个页面的文字边界、Electron 重载订阅、离线示例的三条对话、权限、归档、草稿、移除和保存失败。合入前的个人体验检查点已解除，真机与正式发布仍分开验收。
+- 2026-12-27 [公开样例](../../CONTRIBUTING.md)。测试沿用原有协议结构，示例内容和标识改用虚构数据。文档用通用路径和角色说明操作。手机与共享收件箱六个相关测试文件共 127 项通过，产品行为不变。
+- 2026-12-27 [4.0 切换对话与重连](../4.0/unified-architecture.md#5-sources-and-events)。手机、桌面和网页共用的页面在切换对话、收回权限或重连后，不再继续上一页排队的刷新和翻页。旧连接没有回答时也能在新连接翻页，迟到的错误不打断正在看的对话。用模拟来源复现并验证，未发布。
+- 2026-12-27 [Bridge 3.1.25 发布准备](../3.1/bridge-3.1.25-release.md)。先把共享会话锁送到 3.x 电脑端，4.0 引擎继续关闭。只更新 npm 包版本和发布检查，不改变手机版本。v1 回放、OpenClaw 与 Hermes 兼容、旧版命令输出、干净安装均通过。npm 已接受发布，latest 指向 3.1.25，等下载复核。
 
 - 2026-12-26 [Duo 全形态复核](26-iphone-duo.md)。4.0 调整外屏标题、项目筛选、摊平双栏、半折弹层和键盘上方的收件人。经典版单页和模态沿用当前呈现层的安全区域。新增窗口逐页检查，保留 HT-DUO-1226 真机复核。
 
@@ -407,7 +411,7 @@
 - 2026-12-12 Mobile 4.0：React Native 首屏加入跨连接最近对话、需要你、进行中与离开后的未读筛选。项目名可搜索，按原连接、Agent、会话打开。保留 Agent 花名册、连接管理和原订阅检查。只有当前就绪连接参与动态计数，其他连接来自已有缓存，不额外建立连接。配对首页优先扫码，保留手动短码、原平台指引与自动检测。十九语言、移动端类型与设计系统检查、Roster 和搜索定向 88 项通过。无发布、版本或原生配置变更。
 
 - 2026-12-08 Mobile：React Native iOS 3.2.1（1）已提交 App Store 审核（14:46 日本时间，负责人授权），发布方式为审核通过后自动发布。构建使用 `main` 的 `6cb97dda`（#343），[必需 CI](https://github.com/p697/clawket/actions/runs/47993332003) 全部通过；14:35 上传，App Store Connect 处理为 VALID 后挂到 3.2.1 版本。
-  - 官方配置、主应用和两个扩展的 bundle ID、版本 3.2.1 (1)、签名及内嵌 JavaScript 通过校验，语音只指向正式地址。两份锁文件审计仍报 `cross-spawn`（新增两条公告）和 `ws`；核对 4,287 项源码映射后确认两者和限期例外 `zod` 均未进入 iOS 包。Xcode 仍报 React、ReactNativeDependencies 和 Hermes 缺少 dSYM，上传成功。归档、源码映射、审计和上传日志保存在 Lucy-SSD。
+  - 官方配置、主应用和两个扩展的 bundle ID、版本 3.2.1 (1)、签名及内嵌 JavaScript 通过校验，语音只指向正式地址。两份锁文件审计仍报 `cross-spawn`（新增两条公告）和 `ws`；核对 4,287 项源码映射后确认两者和限期例外 `zod` 均未进入 iOS 包。Xcode 仍报 React、ReactNativeDependencies 和 Hermes 缺少 dSYM，上传成功。归档、源码映射、审计和上传日志保存在外置盘。
   - 同一次提交带上 19 种语言的新名称、副标题、关键词（不含第三方名字的名称与副标题，第三方名字只在关键词里）、描述里补上 DeepSeek Harness，以及只写 #339 的"新功能"。Google Play 19 种语言的标题、简短说明与完整说明（57 项）已于同日送审，自管式发布已关闭。
   - 审核备注沿用 3.2.0：备注提到附件里的演示二维码，但 3.2.0 和 3.2.1 都没有附件（只有 3.1.2 带过 `clawket-review-qr.png`）；审核环境的私有目录不在这台 Mac 上，未核实演示服务器当前是否在线。
 
@@ -435,7 +439,7 @@
 
 - 2026-12-03 Mobile：React Native iOS 3.2.0（5）于 22:03 日本时间上传 TestFlight，App Store Connect 确认收到并开始处理。构建使用开工时最新的 `main` 提交 `5fa4efaf`，[必需 CI](https://github.com/p697/clawket/actions/runs/47106985458) 全部通过。归档期间合入的 #337 只记录 Bridge 3.1.24 发布。
   - 本包包含 #335 的输入栏模型短名和 Codex 超快模式的 App 端支持。超快需要 Bridge 3.1.24 及支持该速度的模型。
-  - 官方配置、主应用和两个扩展的签名及版本、内嵌 JavaScript 通过校验。两份锁文件仍报告 `cross-spawn` 和 `ws` 告警，核对 4,287 项源码映射后确认两者和使用限期例外的 `zod` 均未进入 iOS 包。归档、源码映射、审计和上传日志保存在 Lucy-SSD。
+  - 官方配置、主应用和两个扩展的签名及版本、内嵌 JavaScript 通过校验。两份锁文件仍报告 `cross-spawn` 和 `ws` 告警，核对 4,287 项源码映射后确认两者和使用限期例外的 `zod` 均未进入 iOS 包。归档、源码映射、审计和上传日志保存在外置盘。
   - Xcode 报告 React、ReactNativeDependencies 和 Hermes 缺少 dSYM，二进制上传成功。
 
 - 2026-12-03 Bridge 3.1.24 于日本时间 21:51 发布到 npm（`latest`）。公开包与固定发布包逐字节一致，全新安装解析到 3.1.24。Codex 超快选择器需要新版 App。见 `docs/3.1/bridge-3.1.24-release.md`。
@@ -449,7 +453,7 @@
 - 2026-12-03 Bridge 3.1.23 已发布到 npm（`latest`），时间 06:02 UTC。负责人接受了依赖审计里新出现的 `@stablelib/ed25519` 中危告警（Claude Agent SDK 间接依赖的 webhook 验签库，Bridge 不会调用；今天全新安装 3.1.22 也会装到），并完成登录和发布的安全密钥验证；公开包与经门禁验证的固定发布包逐字节一致，全新安装解析到 3.1.23。手机端按钮在 TestFlight 3.2.0（4）里（构建自 `da4d54a5`）。已装的 Bridge 需要在手机上更新，或运行 `npx -y @p697/clawket@latest update`。见 `docs/3.1/bridge-3.1.23-release.md`。
 
 - 2026-12-03 Mobile：React Native iOS 3.2.0（4）于 14:48 日本时间上传 TestFlight，App Store Connect 确认收到并开始处理。构建使用开工时最新的 `main` 提交 `da4d54a5`，[必需 CI](https://github.com/p697/clawket/actions/runs/47041348732) 全部通过。归档期间合入的 #332 只更新 Bridge CLI 的版本、发布守卫和文档，未改变 iOS App 的源码或依赖。
-  - 官方构建配置通过校验。Xcode 归档、主应用和两个扩展的版本及签名、内嵌 JavaScript 均已核对。归档、源码映射、审计和上传日志保存在 Lucy-SSD。
+  - 官方构建配置通过校验。Xcode 归档、主应用和两个扩展的版本及签名、内嵌 JavaScript 均已核对。归档、源码映射、审计和上传日志保存在外置盘。
   - 两份锁文件继续报告 [cross-spawn](https://github.com/moxystudio/node-cross-spawn/security/advisories/GHSA-ghv9-86vm-4v8m) 与 [ws](https://github.com/websockets/ws/security/advisories/GHSA-37g9-w4hg-h9qr) 告警。归档的源码映射包含 4,287 项，确认两者及使用限期例外的 `zod` 都没有进入此 iOS 包。
   - Xcode 报告 React、ReactNativeDependencies 和 Hermes 缺少 dSYM，二进制上传成功。
 
@@ -471,7 +475,7 @@
   - 模拟器对比（11-21 的 QA 模拟器 App 换入当前 JS，原生代码之后未变；只读打开一条较长的 Claude Code 桌面版对话，Maestro 同一快速上甩各 4 次并录屏逐帧测位移）：修复前每次只滑 0.1–0.35 秒就硬停，随后列表跳回对话底部，两轮都复现；修复后每次 1.6–2.3 秒平滑减速，一路翻到更早的消息，不再跳回。未在真机验证；需要新版 App 才到用户手里。
 
 - 2026-12-02 Mobile：React Native iOS 3.2.0（3）于 11:51 日本时间上传 TestFlight。构建源为当时最新 `main` 的 `c9389e6a`，[必需 CI](https://github.com/p697/clawket/actions/runs/46795267204) 全部通过，App Store Connect 确认收到并开始处理。
-  - 用 Xcode `agvtool new-version -all 3` 同步 Expo 生成项目的构建号后重新归档。正式配置、主应用和两个扩展的版本及签名均通过校验。归档、源码映射、审计和上传日志保存在 Lucy-SSD。
+  - 用 Xcode `agvtool new-version -all 3` 同步 Expo 生成项目的构建号后重新归档。正式配置、主应用和两个扩展的版本及签名均通过校验。归档、源码映射、审计和上传日志保存在外置盘。
   - 两份锁文件的审计报告保留了 [cross-spawn](https://github.com/moxystudio/node-cross-spawn/security/advisories/GHSA-ghv9-86vm-4v8m) 与 [ws](https://github.com/websockets/ws/security/advisories/GHSA-37g9-w4hg-h9qr) 告警。归档的 JavaScript 源码映射包含 4,286 项，确认两者及已获限期例外的 `zod` 均未进入这个 iOS 包。
   - Xcode 报告 React、ReactNativeDependencies 和 Hermes 的 dSYM 缺失，二进制上传成功。
 
@@ -490,7 +494,7 @@
   - Mobile：占用提示改为说明「暂时不能在这里发送；复制一份就能接着聊，完整的聊天记录和上下文都会带上，原对话不受影响」；复查后仍被占用时提示退出电脑上的应用或直接复制。去掉对 Codex 不准确的「归档或退出」。19 种语言同步。复制的上下文完整性已核实：Codex `thread/fork` 复制完整历史，Claude Code 用 SDK `forkSession`。
 
 - 2026-12-02 Mobile：React Native iOS 3.2.0（2）于 00:28 日本时间上传 TestFlight。构建源为 `main` 的 `40a0a126`，[必需 CI](https://github.com/p697/clawket/actions/runs/46674302769) 通过，App Store Connect 确认收到并开始处理。
-  - 正式构建配置与签名通过校验，主应用和两个扩展的版本及构建号一致，内嵌 JavaScript 完整。归档和审计日志保存在 Lucy-SSD 的本次发布目录。
+  - 正式构建配置与签名通过校验，主应用和两个扩展的版本及构建号一致，内嵌 JavaScript 完整。归档和审计日志保存在外置盘的本次发布目录。
   - 两份锁文件的审计报告均保留了 [cross-spawn 告警](https://github.com/moxystudio/node-cross-spawn/security/advisories/GHSA-ghv9-86vm-4v8m)，适用路径为 Windows 批处理。归档的源码映射含 4,286 项，确认 `cross-spawn` 与已获限期例外的 `zod` 均未进入此 iOS 包。
   - Xcode 报告两个预编译框架 ReactNativeDependencies 与 Hermes 缺少 dSYM，二进制上传成功。
 
@@ -511,7 +515,7 @@
   - 调研（dsh 0.2.2-rc.5，官方桌面端已公证）：桌面端与 CLI 共用 `~/.dsh`；桌面端的本机 Web Host 令牌只经 IPC 给 Electron，不可接入；`workspace.json` 无跨进程写锁，故不另起 Web Host。选用官方 `dsh --profile acp`：建会话、续接、停止、审批、模型与思考强度、上下文用量均实测可用，只写会话日志与投影缓存。会话日志有 flock 写租约：桌面端打开过的会话续接被拒（`in_use`），其余会话手机可续聊；手机建的会话在桌面端"未分组"中完整可见。桌面端自带 `dsh`，只装桌面端也能用。
   - Bridge：`packages/bridge-runtime/src/deepseek-harness/`（ACP 客户端、zstd 多帧解码、日志 v4 投影、会话目录、资料页、本地 WS 与 Relay）；只在一轮对话或待审批期间持有会话，结束 5 秒后交还；手机新建对话在第一条消息时才创建原生会话。CLI：`clawket deepseek-harness pair|start|stop|status|doctor|logs|reset`，`pair choose` 与 `--backend deepseek-harness`。协议：`CAPABILITY_MATRIX['deepseek-harness']` 只声明已实现的能力。Relay/Registry：独立 `DeepSeekHarnessRelayRoom`、KV、限流与密钥。
   - Mobile：DeepSeek Harness 适配器（复用 Claude Code 的会话/审批与 Codex 的资料页）、配对（v2 Relay 与本地 QR）、品牌图标（官方桌面端 App 图标）、引导页、19 种语言；被电脑占用的对话只读，主按钮为重新检查，无"复制续聊"；资料页技能只读、用量显示累计 token；技能以 `/技能名` 调用（实测 dsh 会识别）。
-  - 服务端（负责人授权）：Preview 与 Production 的 `clawket-deepseek-harness-{relay,registry}[-preview]` 已部署（每次部署前 v1 回放 44/44），独立 KV、`DeepSeekHarnessRelayRoom`、配对密钥。区域 WAF「Allow registry and relay API traffic」规则（74ad74cd…）只追加 4 个新主机名，前后表达式及哈希存于 `/Volumes/Lucy-SSD/clawket-release-evidence/deepseek-harness-20261201/`；改后新域名配对 200、Relay 健康 200，原有域名不变。两条限流规则未加新主机名（见 HUMAN TODO）。
+  - 服务端（负责人授权）：Preview 与 Production 的 `clawket-deepseek-harness-{relay,registry}[-preview]` 已部署（每次部署前 v1 回放 44/44），独立 KV、`DeepSeekHarnessRelayRoom`、配对密钥。区域 WAF「Allow registry and relay API traffic」规则（74ad74cd…）只追加 4 个新主机名，前后表达式及哈希存于 `/Volumes/<external-drive>/clawket-release-evidence/deepseek-harness-20261201/`；改后新域名配对 200、Relay 健康 200，原有域名不变。两条限流规则未加新主机名（见 HUMAN TODO）。
   - 验证：Bridge 单测（log 7、service 8，含假 ACP 的续聊/占用/首条创建/审批/停止）；真实 dsh 端到端 `CLAWKET_DSH_LIVE=1`（三轮对话、重启续读、用量）通过；本地 Relay 集成 1、Relay 单测 9 个文件、Registry 合约 19、CLI 定向 4 个文件、协议 3 个文件；线上 Preview 全链路：模拟手机认领 → Relay → Bridge → dsh → DeepSeek，回复约 1 秒，桌面端打开中的对话正确报 `in_use` 并拒写；Mobile 30 余个文件逐个 in-band 与 tsc。CLI 打包后因 yaml 动态 require 起不来，已改为外部依赖并验证。
   - 未做：Bridge 未发布到 npm、App 未发布；Windows 桌面端发现、附件、改名/删除、MCP/插件带入手机会话、定时任务等列入下一期（规格"Next increment"）。
 
@@ -1170,13 +1174,13 @@
 
 - 2026-10-07 Hermes Relay 生产部署与 Registry 回退角色修复（负责人明确授权仅部署服务端）。
   - 固定 `ef86ba39` bundle 在 v1 44项、真实线上导出28阶段兼容后部署至 Hermes Relay `77cd91a0-72eb-4b82-9211-0cff592318f5`；线上源码 hash 与固定产物一致，OpenClaw Relay/两Registry版本保持。无新migration、配置/凭据/用户配对变更、Bridge发布、App分发或本机服务重启。
-  - 真实手机令牌抽验发现旧 Registry fallback 仅看HTTP200，忽略已有gateway/client字段；原status测试未提供真实回退。现在所有后端校验ok和请求角色，响应最多1KiB/读body亦限10秒，畸形/缺角色拒绝。褚一确认最早正式OpenClaw/Hermes协议已有角色；修改错误空200替身，补六后端、真实Registry双向越权及Relay单独升级阶段，正常旧客户端/RPC同时验证。修复源码待CI/合并及第二次仅Hermes部署，详情见[记录](../3.1/hermes-connection-safety-2026-10-07.md)。
+  - 真实手机令牌抽验发现旧 Registry fallback 仅看HTTP200，忽略已有gateway/client字段；原status测试未提供真实回退。现在所有后端校验ok和请求角色，响应最多1KiB/读body亦限10秒，畸形/缺角色拒绝。已确认最早正式OpenClaw/Hermes协议已有角色；修改错误空200替身，补六后端、真实Registry双向越权及Relay单独升级阶段，正常旧客户端/RPC同时验证。修复源码待CI/合并及第二次仅Hermes部署，详情见[记录](../3.1/hermes-connection-safety-2026-10-07.md)。
   - 串行窄验证：鉴权84、status/owner入场8、OpenClaw index118、Hermes index46共256项，Relay类型与八指令对/五文档回归通过；真实线上快照28阶段含16次双向错角色WS拒绝、4次手机status拒绝，之后正常连接/RPC仍通过。初次上线后五分钟聚合owner4001=0，上线前十分钟304次；短窗口不等于费用或长期稳定性证明。
 
-- 2026-10-07 Hermes 连接稳定性与 Cloudflare 资源安全（负责人要求结合账单/代码修复，并授权与褚一复核、安卓实测）。
+- 2026-10-07 Hermes 连接稳定性与 Cloudflare 资源安全（负责人要求结合账单/代码修复，并授权共同复核、安卓实测）。
   - 96.6% 为30天原始 DO 调用占比，并非账单占比；未发现 alarm 失控。旧版5秒 status 轮询/空闲帧和同实例 owner 约5.9秒互抢是可确认的浪费来源，旧安装仍需实际升级。
   - Relay status 在解析 room 前鉴权且只读；Registry 验证10秒 abort/释放 body。Hermes 旧同实例反复接管用原 gateway_ping 探针和附件保存绝对12秒截止，健康当前 owner 返回409，半开可以恢复；现代 owner/transfer 和其他后端保持。Mobile 验证新 health 载荷并把负证据交回 coordinator，防迟到旧结果；Bridge 队列256帧/总8MiB，退休清空、溢出/发送失败回收整代，诊断同步回调不能误伤继任队列。
-  - 褚一两轮只读复核；逐文件串行780项通过（Relay274、Bridge36、Mobile460、真实Wrangler/v1回放10），三处类型、八指令对/五文档回归、双锁新审计零阻挡通过，沿用三项获批工具例外。完整门禁交PR CI。
+  - 完成两轮只读复核；逐文件串行780项通过（Relay274、Bridge36、Mobile460、真实Wrangler/v1回放10），三处类型、八指令对/五文档回归、双锁新审计零阻挡通过，沿用三项获批工具例外。完整门禁交PR CI。
   - Android原QA3.1.2/30103原生壳加载候选JS，真实Hermes3.1.16+隔离Registry/Relay/候选Bridge：77秒后台、三次重开、后台owner重启、健康降级/丢回复恢复与目录读取通过，无手动重连；降级重试增至15秒，owner4001=0，主动重启手机4011=1。只读原生会话，无推理发送；相册QR未完成配对，fixture沿用产品QR解析/claim路径，不声明首次扫码/新原生包/iOS验收。无生产配置/版本/发布变化；交付和清理见[记录](../3.1/hermes-connection-safety-2026-10-07.md)。
 
 - 2026-10-07 Android 3.1.2 实机验收与 Google Play 提审（负责人明确授权先测试、再正式打包上传和送审）。
@@ -1402,7 +1406,7 @@
   - 这次手机保留已验 `cc4ff3ab` QA Bridge，实际验证新 Mobile 历史行为，不冒称全部新 Bridge 推理已实跑。采集后仅退休两自有 QA parent及其App Server四进程、自有Metro，进程/监听均独立消失、原Native全文件仍不变；QA保安装/数据后关闭，租约全free。Desktop/Production未停。原自有reverse最终已缺失，原因未知，未remove-all。ignored私有证据保全后再清工作树。
 
 - 2026-10-05 Codex 收敛 Native QA debug 编译完成：组合历史阶段5/5、anchor29/29、Mobile types及十对文档/五检查通过；`8d449498`精确 CI11/11通过。
-  - 首两次编译使用默认 symlink cache，在 RN Gradle 插件的 catalog 配置阶段失败；保留日志与本工作树项目缓存，改用现有 Lucy-SSD 真实 GRADLE_USER_HOME，未改第三方源码或清全局缓存。第三次首次触达只读 QA 模块，发现 Expo57 Context 泛型需要显式 ReactContext 门；按实际 runtime 源码修正为 fail-closed cast。
+  - 首两次编译使用默认 symlink cache，在 RN Gradle 插件的 catalog 配置阶段失败；保留日志与本工作树项目缓存，改用外置盘上已有的 GRADLE_USER_HOME 实际目录，未改第三方源码或清全局缓存。第三次首次触达只读 QA 模块，发现 Expo57 Context 泛型需要显式 ReactContext 门；按实际 runtime 源码修正为 fail-closed cast。
   - 修正后普通 QA debug assemble 成功（643 tasks，248执行/72缓存/323up-to-date）；实际 QA30101/3.1.1、debuggable、原 debug 证书、Kotlin class 和 APK DEX 新模块存在已核。不是分发/商店构建，尚未装手机或宣称 Native callback/paint 通过。下一步仅 data-preserving QA install与自有H6C冷启动分页回测，Native原始文件保持冻结。
 
 - 2026-10-05 历史 prepend 的实际旧 child clamp 关联候选（负责人授权，已完成窄验证，真机待验）。
@@ -2776,7 +2780,7 @@
 - 用户授权完整实现并操作商店、RevenueCat、PostHog 后台。设置 → Clawket Pro → 会员卡现在允许已付费用户打开付费墙；当前方案标记并锁定，可切月/年或买断。自动功能门禁仍直接放行 Pro。
 - 以实际 catalog 修正购买：iOS lifetime 为 `.buyout`；Android 月/年为同一商品的 `monthly` / `yearly` base plan，采用商店允许的 WITHOUT_PRORATION；跨商品采用 DEFERRED。下单前刷新权益，防止重复买、跨商店误换及错误提前授予权益；保留历史终身升级保护。
 - 买断单独支付，明确不会取消原订阅；购买前提示、购买后保留管理订阅入口及完成页。方案变更提交单独埋点，不作为已实现收入；取消/pending/未确认权益均不假报成功。19 种语言同步。
-- 后台：RevenueCat `default` offering 三包及同一 entitlement 已核对；Play 实时通知已启用并覆盖一次性商品，现有 Pub/Sub 无需改权限。两次测试均抵达 RevenueCat（最后 2026-09-13 15:44 UTC）。PostHog 确认 Clawket / Default project `337268`，新增事件无需预注册。Apple 同等级调整已由负责人保存并独立确认，两方案均为 Level 1；切换至已登录且有付款权限的 Lucy 账号后，确认 Play 告警对应新加坡税务信息缺失，已打开填写入口交给负责人；没有证据表明该税务提醒已阻止客户购买。
+- 后台：RevenueCat `default` offering 三包及同一 entitlement 已核对；Play 实时通知已启用并覆盖一次性商品，现有 Pub/Sub 无需改权限。两次测试均抵达 RevenueCat（最后 2026-09-13 15:44 UTC）。PostHog 已核对项目，新增事件无需预注册。Apple 同等级调整已由负责人保存并独立确认，两方案均为 Level 1；已核对 Play 商家后台，未提交资料。购买验收单独进行。
 - Apple 服务端通知已通过 RevenueCat 自动应用；独立回读 App Store，Production / Sandbox 均指向本 App 的 RevenueCat 接收地址。Apple 实际通知投递仍需 Sandbox 验收；未记录地址中的私密路径。
 - 验证：`npm run check:required` 全绿，Mobile 261 suites / 2,578 tests、173 个 UI 源文件、19 locales / 21,413 translations、全部 workspace 类型/自包含测试与文档门禁。未提交、未部署、未安装新构建、未执行真实扣款；原生购买验收仍待负责人。细节与后台证据见 [Pro plan management](../../apps/mobile/docs/pro-plan-management.md)。
 
@@ -3199,13 +3203,13 @@ Clawket 3.0 围绕统一 Agent 花名册与持续线程重构：新增 Hermes �
 | 编号 | 事项 | 怎么做 | 验证方法 | 状态 |
 |---|---|---|---|---|
 | HT-4-TRY-1226 | 4.0 设备验收 | 先试离线示例、旧账号的草稿和新旧界面，再在指定测试设备用原有连接验收升级、权限与恢复购买。 | 新旧界面能切换，确认原来的对话、草稿和权限没有变化。 | 已解除合入前的个人体验检查点，正式开关仍关闭，真机待验收 |
-| HT-NPM-1227 | npm 登录和安全密钥确认 | 用有该包维护权限的账号在本机登录 npm，按发布时的提示完成验证。 | 公开仓库可下载 3.1.25，与固定候选包逐字节一致。 | 等待登录 |
+| HT-NPM-1227 | npm 登录和安全密钥确认 | 用有该包维护权限的账号在本机登录 npm，按发布时的提示完成验证。 | 公开仓库可下载 3.1.25，与固定候选包逐字节一致。 | 发布验证已通过，待公开包安装复核 |
 | HT-DUO-1226 | Duo 真机交互 | 中文组合输入和长按菜单打开时分别摊平、半折、合起，再在左右分屏操作。 | 检查选区、候选词、VoiceOver 顺序、键盘和系统栏避让。 | 待真机验证 |
 | HT-LINK-PUSH-1225 | 给 4.0 的通知准备苹果和谷歌的密钥 | ① 在苹果开发者后台新建一把 APNs 密钥（`.p8`），记下密钥编号和团队编号；② 建一个 Firebase 项目，给它的服务账号只开发送消息的权限，下载 JSON；③ 决定预览环境用不用单独的一套；④ 授权部署预览环境。放密钥的方法见 `docs/rules/link.md`，文件和内容都不要发到聊天或仓库里。 | 预览环境的 `/v1/health` 里两个平台都是 `true`；锁屏的真 iPhone 和安卓手机各收到一条测试通知，内容正确，只出现一次。 | 未开始。手机端接收还没做，可以先准备 ①②。 |
 | HT-WORDS-1225 | 请母语者看 4.0 的翻译 | 简体中文和英文以外有 17 种语言。至少日语、韩语、德语、法语、西班牙语、葡萄牙语、俄语和阿拉伯语各找一位母语者，在做好的界面里看一遍，重点看「先留着，还没发」「退出它，发出去」「出门也能连」、审批说明和用 Claude 前的说明。 | 读起来不像翻译；改动直接写进 `packages/inbox/src/locales` 和 `packages/ui/src/locales`，`npm run check:ui-i18n` 通过。 | 未开始，等 4.0 界面做好 |
 | HT-SWITCH-1225 | 本机打正式包之前，在 `.env.local` 里写明 4.0 关闭 | 在主目录的 `apps/mobile/.env.local` 加一行 `EXPO_PUBLIC_CLIENT=0`。这个文件不进仓库；链接到它的工作副本共用这一份，只需加一次。 | 在主目录运行 `npm run mobile:config:check:ios`，显示 `4.0 interface: off`，没有 `ERROR`。 | 未完成。文件里写着 `CLAWKET_OFFICIAL_BUILD=1`，加上这行之前，iOS Release 构建和 Android AAB、APK 脚本都会停在配置检查；EAS 构建不受影响 |
 | HT-OPENCLAW-ASKS-1225 | OpenClaw 插件审批、提问和心跳的真机验收 | 用含本改动的 `main` 构建连接 OpenClaw（本机核对过的是 2026.10.2）：① 让 Agent 执行需要审批的命令，允许一次、拒绝一次；② 触发一个需要确认的插件操作，看卡片内容是否完整，再允许；③ 让 Agent 提一个带选项的问题，选一项发送；再提一个，点「停止任务」；④ 审批等待时关掉 App 再打开，看卡片是否回来；⑤ 在电脑上处理一个，看手机卡片是否收起；⑥ 等一次心跳，看首页和对话是否没有变成「运行中」；心跳进行中打开那条对话，看能否直接发消息；⑦ 让 Agent 在后台跑一条几十秒的命令并先结束回复，命令跑完后看它说的话是否出现在对话里，并且只出现一次；⑧ 有插件审批时断网点「允许」，看卡片是否提示没有发出，恢复后再点。再连一次 Hermes，确认审批照旧。 | 有问题另开任务修复；4.0 的统一收件箱接着用这套接口。 | 待真机验收，未发布 |
-| HT-CLAUDE-START-1225 | 发布少启动 Claude Code 的电脑端之前，量一次第一条消息的等待 | 用含本改动的电脑端，把 Clawket 里新建的 Claude Code 对话闲置半小时以上，再从手机发一条消息，记下多久开始处理；平时开着较多 MCP 服务的电脑也量一次。然后决定是否发布。 | 等待在 20 秒以内，3.1.2 及更早的手机也不会提示超时；超过时，先确认还有多少人在用这些版本。 | 未开始，未发布 |
+| HT-CLAUDE-START-1225 | 发布少启动 Claude Code 的电脑端之前，量一次第一条消息的等待 | 用含本改动的电脑端，把 Clawket 里新建的 Claude Code 对话闲置半小时以上，再从手机发一条消息，记下多久开始处理；平时开着较多 MCP 服务的电脑也量一次。然后决定是否发布。 | 等待在 20 秒以内，3.1.2 及更早的手机也不会提示超时；超过时，先确认还有多少人在用这些版本。 | 已回放 20 秒边界、重试和重启，未实测真机与真实 MCP 冷启动 |
 | HT-OPENCLAW-STREAM-1225 | OpenClaw 逐字显示和对话链接的真机验收 | 用含本改动的 `main` 构建，OpenClaw 用新的测试对话：① Gateway 2026.10.2 或更新，问一个要写几段、中间会用工具的问题，回复应一直在变长，写完后没有重复、跳动或缺字；② 写到一半时把 App 切到后台再回来，再试一次断网重连，文字不应从半句开始，写完后完整；③ 换一台旧版 Gateway 重复 ①，与以前一致；④ 保存两个连接，点开属于非当前连接的 `clawket://session?key=` 和 `clawket://agent?message=…&sessionKey=`，应打开那个连接的对话，链接里的字只在输入框里；⑤ 点开一个不存在的对话，应提示打不开，当前页面和草稿不变。 | 待验收 |
 | HT-REPLY-AFTER-TOOL-1225 | 用过工具以后回复一直可见的真机验收 | 用含本改动的 `main` 构建和新的测试对话：① OpenClaw 问一个要先查两三样东西、再写几段的问题，每次用完工具后，新写的字应在对话里一直变长，不进底部的工作条，也不会消失十几秒；② 写到一半点停止，已写的字留在原处；③ 写到一半退出 App 再打开，回复接着变长，没有两份；④ 写的时候追加一条消息，回复仍看得见；⑤ Codex 和 Claude Code 各问一个会用工具的问题，步骤顺序与以前一致；⑥ 让 OpenClaw 先说明再执行一条需要审批的命令，审批卡片应在说明下面；⑦ 桌面打开一条正在写回复的对话，同一段话只出现一次。 | 待验收 |
 | HT-UNSEEN-1225 | 链接文字和斜杠命令的真机验收 | 用含本改动的 `main` 构建，OpenClaw、Hermes、Claude Code、Codex、Pi 各开一个新的测试对话：① 输入框先留一句草稿，再从备忘录点开 `clawket://agent?message=hello`，应进入主对话，文字接在草稿后面，没有发出；冷启动再试一次；② 在 Claude Code 输入 `/think` 和 `/fast`，应提示不支持，文字还在；`/compact` 正常执行；③ 在 Codex 输入 `/think`，应打开模型设置；在 Pi 先留一句草稿，再到模型设置里换思考强度，草稿应还在，对话里没有多出消息，下一条回复按新强度；④ OpenClaw 的 `/status`、`/think` 和 Hermes 的 `/think`、`/fast` 与以前一致；⑤ 桌面小组件的各个入口照常。 | 待验收 |
@@ -3324,7 +3328,7 @@ Clawket 3.0 围绕统一 Agent 花名册与持续线程重构：新增 Hermes �
 | HT-TOOLS-SAVE-0919 | 工具页页头保存与脏状态离开真机验收 | 装新构建，进 Agent 设置 → 工具：页头右侧应有灰字「保存」且不可点；切一个「工具档位」或拨任意开关后「保存」变为可点，页面底部不再有「放弃 / 保存 (N)」按钮行；点「保存」应弹居中确认框「应用 N 项更改？」（正文含重启 Gateway 与「x/y 个工具将启用」），取消后再改开关不应自动重弹；确认后页头按钮转圈、Gateway 重启并重连，档位勾选与开关落到新状态、再进页面仍一致；改动未保存时按返回或右滑应弹「丢弃更改？」，「继续编辑」留在页面、「丢弃」离开；再用显式 allow 列表的 Agent 确认只读横幅且无「保存」；浅 / 深色各看一遍。 | 页头保存与 Identity / Models 页同一观感；确认框文案两行内读完；保存后功能真的变（例如关掉 `exec` 后让 Agent 跑命令应被拒）。 | 待验收；本轮只有自动化验证 |
 | HT-SEARCH-EMPTY-0919 | 全局搜索灰底输入框与空查询态真机验收 | 装新构建，花名册右上进搜索：输入框应为浅灰胶囊、返回键仍是白圆，占位「Agent、会话和消息」；先在线程长按两三条消息收藏，再回搜索页：空查询下「最近搜索」之后应有「收藏」节，收藏超过 5 条时末行「全部 N 条收藏」点一下就地展开；用「模拟免费账号」看收藏行带锁、点击弹 `messageHistory` 付费墙；清掉最近搜索且没有收藏时（或新装）应只剩居中一句「搜索 Agent、会话，以及这台设备上打开过的聊天消息」；浅 / 深色各看一遍。 | 灰底与返回键对比自然、收藏节与结果行同一视觉、空态一句话不突兀。 | 待验收；本轮只有自动化验证 |
 | HT-SETTINGS-APPEARANCE-0919 | 设置首页外观卡真机验收 | 装新构建进账户设置：Pro 卡下应是「我的连接 / App 语言」一张卡（「聊天与通知」已删），再一张「主题 / 聊天主题 / App 图标」卡，最后「帮助与反馈 / 关于」；点「主题」原地弹选择、点「聊天主题」进聊天主题页、点「App 图标」（免费用「模拟免费账号」）先弹付费墙、购买 / 恢复后直接弹图标选择；看浅 / 深色与阿拉伯语 RTL 下三张卡的间距与尾值换行；再到线程按住麦克风说一句中文和一句英文，确认识别仍跟随系统语言。 | 三张卡节奏均匀、无「外观」「聊天与通知」子页残留、图标行锁与尾值正确、语音输入照常。 | 待验收；本轮只有自动化验证 |
-| HT-CRON-RUN-0919 | 真机验收统一后的「执行记录」弹层与投递内容 | 用今早 07:00 的日报运行：主会话里点 Cron 卡 → 弹层顶部应出现「投递内容 / Telegram · 8053522863」与发到 Telegram 的日报全文，通知行显示「Agent 已自行发送」，底部「查看完整会话」进入只读的 cron 会话（无输入框、日历图标）；再从 Agent 主页 → 定时任务 → 运行记录 / 编辑页运行记录点同一条，应是同一个弹层；点一条更早的运行应显示「这次运行的会话已被回收」；Hermes 任意运行记录应显示「运行输出」全文。 | 三处入口内容一致、长文可滚动、弹层收起后才跳会话；浅/深色与壁纸下都看一遍。 | 待验收 |
+| HT-CRON-RUN-0919 | 真机验收统一后的「执行记录」弹层与投递内容 | 用测试账号的日报运行：主会话里点 Cron 卡 → 弹层顶部应出现「投递内容 / Telegram · 收件人编号」与发到 Telegram 的日报全文，通知行显示「Agent 已自行发送」，底部「查看完整会话」进入只读的 cron 会话（无输入框、日历图标）；再从 Agent 主页 → 定时任务 → 运行记录 / 编辑页运行记录点同一条，应是同一个弹层；点一条更早的运行应显示「这次运行的会话已被回收」；Hermes 任意运行记录应显示「运行输出」全文。 | 三处入口内容一致、长文可滚动、弹层收起后才跳会话；浅/深色与壁纸下都看一遍。 | 待验收 |
 | HT-OC-CRON-TEXT-0919 | 决定是否向 OpenClaw 上游提议在运行记录里保留投递正文 | `src/cron/isolated-agent/run-delivery-trace.ts` 的 `normalizeMessagingToolTarget` 手上有 `text` 却只留路由；或给 `CronRunLogEntrySchema` 加有界 `deliveredText`。有了它，每次运行（不只是最近一次）都能在 Clawket 里看到投递全文，也不再依赖 `chat.history` 读转写。 | 上游合并后把 `cron.runContent` 优先读该字段，保留现有转写提取作旧版回退。 | 待决定 |
 | HT-SIM-FREE-0919 | 「模拟免费账号」开关真机验收 | 已订阅账号装新构建：账户设置 → 关于 → 高级设置开「调试模式」，打开「模拟免费账号」：返回花名册应出现 Pro 胶囊、账户设置会员卡显示「查看 Pro」；进 OpenClaw 管理任一分段 / 运行日志 / 用量 7D / 非主会话 / 第二个连接，付费墙应按免费版布局弹出（无「当前方案」锁定、无管理订阅）；在付费墙点「恢复购买」成功后开关应自动关闭、功能立即解锁；再打开开关，关掉「调试模式」后重开应发现它已被清掉；杀进程重开状态与关闭前一致。 | 开关开着时所有 Pro 入口都弹付费墙且 RevenueCat / PostHog 仍记为已订阅；关掉后立刻恢复 Pro，不需要重启。 | 待验收；本轮只有自动化验证 |
 | HT-SHEET-SCROLL-0919 | 弹层滚动与执行记录对齐真机验收（OpenClaw + Hermes） | 装新 App 构建：① 编辑任务 → 点一条运行记录：弹层停在 68%，上拉到 92% 后摘要能滚到底、不再回弹；任务名 / 时长 / 通知与下方摘要左边缘齐、细线通栏、浅 / 深色都无「缩进的卡片」；② 心跳表单能滚到保存键；③ 工具详情、线程里的定时任务结果、帮助中心任一主题、节点详情、回复失败详情、聊天外观「字号」与「模糊」列表、OpenClaw 配置编辑（长配置能滚、取消 / 保存一直在底部）、`/think` 选项列表逐个开一次；④ 大字号（辅助功能）下再过一遍 ①③。 | 每个弹层都能滚到最后一行且不回弹；下拉仍能关闭；执行记录三行与正文同一左边缘。 | 待处理；本轮仅自动化验证，未操作模拟器 |
@@ -3356,7 +3360,7 @@ Clawket 3.0 围绕统一 Agent 花名册与持续线程重构：新增 Hermes �
 | HT-LM-0919 | 真机验收 Production 模式下的本地模型入口与配对 | 全新安装（不开调试模式）的 App 进入「连接你的 Agent」，确认列表含「本地模型」；用仓库内 `local-model pair` 打出的六位码完成一次配对并发一条消息 | 列表第三行为「本地模型」；配对后连接详情「环境」显示 Preview（专属资源所在账号，预期如此）、聊天可回复 | 待验收 |
 | HT-COMPAT-0914 | 已发布 2.x App 跨版本抽验 | 保留真实旧包与存量配对，先在隔离候选服务、再在 Production 小范围按 09 §2 验证双后端聊天/流式/停止/附件/会话、重新配对、锁屏恢复；记录具体 App 版本与构建 | 旧包与新服务/新 Bridge 可用；协议回放不替代原生签字 | 39 项协议回放、20 阶段真实 Worker/Bridge 混合测试通过；旧二进制/真机待验收，2.1.1 provenance 不完整 |
 | HT-PRO-0914-1 | Apple 月/年方案调整为同一服务等级 | App Store Connect → Clawket → Clawket Pro 订阅组 → Edit → Edit Level，将月付和年付合到一个 Level 并保存 | 列表不再是 Monthly Level 1 / Yearly Level 2；Sandbox 变更按同等级不同周期规则处理 | 已完成；负责人保存后，2026-09-14 独立打开后台确认两者均为 Level 1，状态 Approved；原生购买验收另见 HT-PRO-0914-3 |
-| HT-PRO-0914-2 | Google 新加坡税务信息提醒 | 使用有付款权限的 Lucy 账号进入商家支付资料 → 税务中心 → 新加坡，按实际税务身份处理；不记录税务文件或支付资料 ID | 按 Google 当前政策核对信息与提醒；客户购买验收单独执行 HT-PRO-0914-3 | 已定位个人表单，UEN 可选；未代填或提交。官方说明新加坡免税相关税务居民信息状态目前不限制账户、不影响付款或预扣税，因此不列为紧急上线阻塞；个人身份不能单独决定免税资格，参见 pro-plan-management.md 的官方来源 |
+| HT-PRO-0914-2 | Google 商家资料核对 | 由负责人登录支付后台查看后续事项，账号和资料留在后台。 | 在后台确认处理状态，购买验收单独执行 HT-PRO-0914-3。 | 已核对，未代填或提交。 |
 | HT-PRO-0914-3 | 月/年切换与买断原生验收 | 按 `apps/mobile/docs/pro-plan-management.md` 与 `docs/native-ios/PRO.md`，负责人在固定 main 的原生 QA 独立商店身份用 Sandbox / license tester 覆盖真实 offerings 价格、双向换周期、买断后停原订阅、取消、pending、恢复、兑换、续费、到期与退款；双后端连接均验收，不把 QA 与商店购买身份合并 | 确认商店当前/下期价格日期与真实 entitlement；用户停掉原订阅后不再续费，订阅到期不抹去买断；冷启动及离线过期不由本地缓存授 Pro。同 bundle 升级身份另守 HT-NATIVE-UPGRADE-1016 | 既有 Mobile 自动门禁通过；Swift SDK 5.94.0 原生实现的确定性策略与实际编译在独立任务验证，真实 Sandbox/付费账户与购买恢复兑换尚未操作，未发布 |
 | HT-CRON-0914 | 定时任务真机视觉验收 | 双后端验证列表开关、新建模板/四类时间、编辑保存/取消、原生日期选择、运行记录；浅深色、大字体、阿拉伯语 | 内容清晰且控件不重叠；保存失败保留草稿；时区说明真实；返回保持列表位置 | 自动检查及双平台 JS 打包通过，待负责人真机验收；未操作模拟器、配对或线上任务 |
 | HT-SKILLS-0919 | 发现页（ClawHub 网页壳）真机验收 | 双后端进入技能页右上角 Compass：ClawHub 目录在手机宽度下的排版、深色模式跟随系统、滚动与站内跳转；点进一个技能详情看底部「@owner/slug + 通过 Chat 安装」栏，点安装后进入主会话并确认 Agent 收到 `openclaw skills install @owner/slug`（Hermes 为 `hermes skills install <slug>`）并真的装上；点站外链接（Docs、GitHub）跳系统浏览器；返回键先退网页历史、右上 X 直接退出；断网时安装按钮禁用；Android 硬件返回 | 页面可用、安装链路两端打通；ClawHub 网页在手机上可读 | 自动化验证通过，iOS Simulator Debug 构建通过；未操作模拟器看网页排版（本机沙箱浏览器拦资源、真机 Chrome 需选浏览器，均未看到 clawhub.ai 手机版实际效果） |
@@ -4596,7 +4600,7 @@ Required gate passed (335 Mobile suites / 3,465 tests); final runtime 51 suites 
 
 ### 2026-09-26 — Codex project continuity direction study
 
-Owner requested research/discussion before changing the Codex project/session model, and recommended a local remodex checkout. Cloned the reference outside this repository at `/Users/lucy/Desktop/me/references/remodex`, pinned `e0e342dac5cddd40db661bfcf76e5ab0e3913ef8`; reviewed project grouping, native history pagination, desktop IPC ownership/reconnect and regression scenarios. No competitor runtime was executed. Recommended scope and unresolved boundaries are in `../research/codex-project-sync-direction-2026-09-26.md`: one device connection, recent chats with a project filter, explicit cwd, and eventual original-thread desktop continuity; no Git/IDE scope. An interactive discussion mockup compares recent-first and project-first navigation. Current implementation/spec and all backend behavior remain unchanged; redesign awaits owner agreement.
+Owner requested research/discussion before changing the Codex project/session model, and recommended a local remodex checkout. Cloned the reference outside this repository at `<remodex-checkout>`, pinned `e0e342dac5cddd40db661bfcf76e5ab0e3913ef8`; reviewed project grouping, native history pagination, desktop IPC ownership/reconnect and regression scenarios. No competitor runtime was executed. Recommended scope and unresolved boundaries are in `../research/codex-project-sync-direction-2026-09-26.md`: one device connection, recent chats with a project filter, explicit cwd, and eventual original-thread desktop continuity; no Git/IDE scope. An interactive discussion mockup compares recent-first and project-first navigation. Current implementation/spec and all backend behavior remain unchanged; redesign awaits owner agreement.
 
 ### 2026-09-26 — Session Panel localized scheduled-run titles
 
@@ -4641,7 +4645,7 @@ Owner requested a clearer selection UI. Replaced plain option text with explicit
 
 Remaining acceptance includes final cancellation/cross-device dismissal, project/cwd creation after the latest discovery update, native settings/ownership edge cases and the current candidate's legacy-backend smoke. Actual Codex Desktop UI could not be automated because the computer-use tool rejects that app; real IPC routing between independent Bridge owners is tested, but it is not a claim of full Desktop UI acceptance. Evidence is in the private local directory `~/.clawket/testing/codex-continuity/`. No Production deployment, package publication, version bump or distribution build.
 
-Codex continuity follow-up: `check:required` passed (341 Mobile suites / 3,553 tests; 420 CI-safe runtime tests). Android Preview cancellation produced native `run_finished cancelled` and automatically dismissed the open iOS question sheet. Android project picker selected the existing Clawket repository; the newly created conversation ran `pwd` and returned the selected `/Users/lucy/Desktop/me/clawket` cwd. Device-mode recent chats now sort by human recency (legacy main-first order unchanged), and project context is emitted immediately on creation. Focused project/cache tests pass 51; adapter tests pass 8. CLI rejects conflicting device/project scopes instead of silently widening saved pairing; five focused CLI tests pass. A delayed native IPC handler response is now fenced to its original socket/client identity. Final focused checks are continuing; no release performed.
+Codex continuity follow-up: `check:required` passed (341 Mobile suites / 3,553 tests; 420 CI-safe runtime tests). Android Preview cancellation produced native `run_finished cancelled` and automatically dismissed the open iOS question sheet. Android project picker selected the existing Clawket repository; the newly created conversation ran `pwd` and returned the selected `<clawket-checkout>` cwd. Device-mode recent chats now sort by human recency (legacy main-first order unchanged), and project context is emitted immediately on creation. Focused project/cache tests pass 51; adapter tests pass 8. CLI rejects conflicting device/project scopes instead of silently widening saved pairing; five focused CLI tests pass. A delayed native IPC handler response is now fenced to its original socket/client identity. Final focused checks are continuing; no release performed.
 
 Codex question UI follow-up: latest screenshots show explicit radio option cards on both platforms (`ios-radio-final.png`, `android-radio-selected.png`). Current Android OpenClaw and Hermes connections both restored history and returned the exact regression markers. Both Codex QA Bridges were rebuilt/restarted; LAN real inference and idempotent retry passed again. The first LAN restart reported an existing owner and left that owner serving; an explicit second restart succeeded and the new process was verified. The initial failed attempt is retained, not counted as a pass or attributed to a proven root cause. The previous Pi temporary QA runtime/configuration is absent; replacement isolated Preview QR pairing and a real Qwen 3.5 Plus reply passed on the physical Android, using durable Clawket-owned QA storage. Full Codex continuity acceptance remains in progress as recorded in the updated QA document.
 

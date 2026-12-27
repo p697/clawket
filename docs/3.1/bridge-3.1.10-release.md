@@ -18,6 +18,6 @@ Serial local verification passed the Bridge build and package verification (thre
 
 The fixed `p697-clawket-3.1.10.tgz` is 252,450 bytes; SHA-256 `352a0be4c2e4891cf177428fa5097a5154d57b6e5cd562fa669b40cf0b663847`, SHA-1 `a8de182a9e11c6c3d8cbcc7dd98a0ad82babf6e9`, npm integrity `sha512-edU6nPEiQTPOY5YALVQpnUSjoA8i33S1bY/1ZfK1o4gx9BBoRzEvQmckbDbckQ+5L+0iHbYX0k0KjJUEO/hxsw==`. Fixed-tarball publication dry run and a fresh candidate installation with empty npm authentication configurations passed. CLI help and installed-bundle equality passed at `2026-10-02T07:40:34Z`. The publication preparation guard independently rebuilt an identical package and passed its required v1 replay/build/package/dry-run checks.
 
-Public registry download and fresh installation verification remain pending. The artifact, isolated installations and private logs are retained on the maintainer's external SSD under `/Volumes/Lucy-SSD/clawket-release-evidence/bridge-3.1.10`.
+Public registry download and fresh installation verification remain pending. The artifact, isolated installations and private logs are retained on the maintainer's external SSD under `/Volumes/<external-drive>/clawket-release-evidence/bridge-3.1.10`.
 
 Recovery retains public 3.1.9: install that explicit version and restart the managed Bridge with its original scope/config/environment options if needed. Changing a dist-tag does not replace a running process.

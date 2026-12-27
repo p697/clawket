@@ -67,7 +67,9 @@ runCheck('experience', async () => {
     };
   });
   await page.load('experience');
-  assert.equal(await page.run(() => document.querySelectorAll('.home .top > button').length), 1, 'the only way out is in the example bar');
+  assert.deepEqual(await page.run(() => Array.from(document.querySelectorAll('.home .top > button'), button =>
+    button.matches('.projectButton') ? 'project' : button.hasAttribute('data-create') ? 'create' : 'unexpected')),
+  ['project', 'create'], 'only example projects and new conversations are available in the header');
   await page.shoot('experience-list');
   await page.tap('.row[data-key$="claude-code:home"]');
   const has = (selector) => page.run((s) => !!document.querySelector(s), selector);

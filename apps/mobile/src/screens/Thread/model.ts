@@ -486,7 +486,7 @@ export function resolveThreadHeaderName(
 
 /**
  * The Agent as the Thread header names it (owner decision 2026-10-06). Beside its product's own
- * mark, a Bridge-generated `Codex · Lucy's Mac mini` reads as the computer or project alone; a
+ * mark, a Bridge-generated `Codex · Studio Mac mini` reads as the computer or project alone; a
  * renamed connection keeps its own words.
  */
 export function threadHeaderAgentLabel(agentName: string, faceBrand: string | null | undefined): string {

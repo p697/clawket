@@ -67,8 +67,11 @@ async function run() {
     fixture.after.send = () => {
       const sent = fixture.got.at(-1)!;
       setTimeout(() => {
-        if (index !== 0) {
-          fixture.finish(sent.session, sample.hint);
+        if (agent !== 'openclaw' || sent.session !== session || sent.text.trim() !== sample.task.trim()) {
+          const answer = agent === 'hermes' ? '还可以带一盏头灯，日落前一小时开始下山。'
+            : agent === 'codex' ? '已补上方向键导航。按 Esc 可以退出搜索。'
+              : agent === 'openclaw' ? sample.hint : result;
+          fixture.finish(sent.session, answer);
           return;
         }
         if (!pending.has(sent.session)) {
@@ -169,7 +172,20 @@ async function run() {
           await until(element);
           await inspect(element + '.click()');
         };
-        await click('.row[data-key$="codex:example-2"]');
+        const reply = async (id: string, text: string, result: string) => {
+          await click('.row[data-key$="' + id + '"]');
+          await until('document.querySelector(".composer textarea:not(:disabled)")');
+          await inspect(`(() => {
+            const input = document.querySelector('.composer textarea');
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, ${JSON.stringify(text)});
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`);
+          await click('.composer .sendMessage:not(:disabled)');
+          await until('document.querySelector(".conv .scroll")?.innerText.includes(' + JSON.stringify(result) + ')');
+        };
+        await reply('hermes:main', '还有什么需要带的？', '带一盏头灯');
+        await reply('codex:example-2', '再加上方向键。', '已补上方向键导航');
+        if (await inspect('document.querySelector(".conv .scroll").innerText.includes("头灯")')) throw new Error('Crossed conversations');
         await click('[data-permissions]');
         await until('document.querySelector("[data-mode=workspace]")?.ariaPressed === "true"');
         await click('[data-mode="full-access"]');
