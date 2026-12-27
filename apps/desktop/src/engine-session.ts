@@ -1,6 +1,6 @@
 // One window of the 4.0 page and the engine of this computer. It runs in the main process, which alone knows where the
 // engine listens and its token: the page gets events, answers and addresses of the app's own scheme.
-// Nothing starts it yet (docs/4.0/unified-architecture.md, section 9).
+// See docs/4.0/unified-architecture.md, section 9.
 import { answerBytes, type Client } from '@clawket/engine/client';
 import { Refused, type Answers, type AskHost, type FromHost, type SourceEvent, type ToHost } from '@clawket/inbox';
 
@@ -37,6 +37,13 @@ export class EngineSession {
     else this.viewed = message.key;
     // Without a client yet, `start` says both.
     if (this.leave) void this.client?.then((client) => (message.t === 'front' ? client.front(message.on) : client.view(message.key)), () => {});
+  }
+
+  presence(idle: number, locked: boolean): void {
+    if (!this.leave || this.isClosed) return;
+    void this.client?.then(client => client.ask('presence', {
+      idle, locked, ...(this.isFront && this.viewed && { looking: this.viewed }),
+    })).catch(() => {});
   }
 
   /** Never rejects. A failure without a reason is one whose outcome nobody knows. */

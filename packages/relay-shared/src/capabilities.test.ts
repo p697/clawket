@@ -25,6 +25,7 @@ describe('handshake capabilities', () => {
       RELAY_OWNER_PONG_V1_CAPABILITY,
       RELAY_CLIENT_PING_V1_CAPABILITY,
       RELAY_TRANSFER_HINT_V1_CAPABILITY,
+      'bridge.link-upgrade.v1',
     ]);
     expect(RELAY_CLIENT_PONG_V1_CAPABILITY).toBe('relay.client-pong.v1');
     expect(SECURE_PAIRING_V2_CAPABILITY).toBe('pairing.secure-short-code.v2');

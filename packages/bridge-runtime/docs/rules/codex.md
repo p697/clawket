@@ -108,6 +108,7 @@ When a phone opens a conversation, a proven page goes before the question who ho
 
 `CodexService` has members only the engine calls, listed in [the contract](../../../../docs/4.0/unified-architecture.md#what-the-engine-uses-from-bridge-runtime). A 3.x Bridge calls none of them, sets neither option and has no `elicitation` listener, so it behaves as before. They return typed projections: native shapes and paths stay in this package. The engine imports the class from `src/engine.ts`, the only entry it may use.
 
+- **`unconfirmedSessions()`.** Returns the session keys whose saved permissions require confirmation. Reading the keys starts no process and changes no record.
 - **`engineSessions()`.** Gives the engine the same strict scan as a catalog sync. A partial scan rejects so that no conversation disappears from the last complete list.
 - **`elicitation`, `answerElicitation(id, allow)`.** A tool's yes-or-no question (`mcpServer/elicitation/request`), such as computer use asking to operate an app. It is taken over only with a listener, during a run of this process and within the shared limit of 32. Without a listener it gets the same refusal as every unknown request.
   - Only `mode: form` without fields qualifies. Links, identity checks, `openai/form`, sign-in, plugin installation and a form hidden in `_meta` take the same `accept` for something nobody was shown, so they stay refused. Add a kind only together with its own wording.

@@ -13,6 +13,11 @@
       "import": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./notice-words": {
+      "types": "./src/notice-words.ts",
+      "import": "./src/notice-words.ts",
+      "default": "./src/notice-words.ts"
+    },
     "./judge": {
       "types": "./src/judge/index.ts",
       "import": "./src/judge/index.ts",

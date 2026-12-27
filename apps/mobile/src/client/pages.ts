@@ -2,12 +2,14 @@ import { resolveCronRunSessionKey, splitKey, type NativePage } from '@clawket/in
 import { sessionActivityAt } from '@clawket/agent-protocol';
 import type { AppServices } from '../app/services-context';
 import type { ConnectionRuntimeSnapshot } from '../connection';
+import { findSessionOwners } from '../services/session-owner';
+import { showNoticeAlert } from '../utils/notice-alert';
 import { sourceIdOf } from '../inbox-source/ids';
 import type { RootStackParamList } from '../navigation/root-stack';
 
 export const pages: NativePage['name'][] = [
-  'connections', 'connect', 'openclaw-direct', 'connection', 'agent', 'thread', 'account',
-  'appearance', 'bridge-update', 'release-notes', 'help', 'account-section',
+  'connections', 'connect', 'openclaw-direct', 'connection', 'agent', 'sessions', 'thread', 'account',
+  'appearance', 'bridge-update', 'release-notes', 'help', 'account-section', 'favorites', 'archives',
 ];
 
 const connectionOf = (snapshot: ConnectionRuntimeSnapshot, source: string) =>
@@ -21,13 +23,13 @@ export function destination(snapshot: ConnectionRuntimeSnapshot, key: string) {
   if (!saved || saved.backendKind !== parts.agent) return;
   const group = snapshot.roster.find((entry) => entry.connection.id === saved.id);
   if (!group) return;
-  const rows = group.agents.flatMap(({ sessions }) => sessions);
-  const row = rows.find((s) => s.key === parts.session)
-    ?? rows.filter((s) => resolveCronRunSessionKey(s.key) === parts.session)
-      .sort((a, b) => (sessionActivityAt(b) ?? 0) - (sessionActivityAt(a) ?? 0))[0];
-  const owner = row?.agentId ?? group.agents.find(({ agent }) => agent.mainSessionKey === parts.session)?.agent.agentId;
-  if (!owner) return;
-  return { connectionId: saved.id, agentId: owner, sessionKey: row?.key ?? parts.session };
+  const [listed] = findSessionOwners([group], parts.session);
+  if (listed) return listed;
+  // A job row in the inbox can represent several runs. Only its newest run belongs to the native thread.
+  const run = group.agents.flatMap(({ sessions }) => sessions)
+    .filter((s) => resolveCronRunSessionKey(s.key) === parts.session)
+    .sort((a, b) => (sessionActivityAt(b) ?? 0) - (sessionActivityAt(a) ?? 0))[0];
+  return run && findSessionOwners([group], run.key)[0];
 }
 
 export function openPage(services: AppServices, page: NativePage): void {
@@ -46,20 +48,34 @@ export function openPage(services: AppServices, page: NativePage): void {
   switch (page.name) {
     case 'thread': {
       const target = destination(connections, page.key);
-      if (!target) return;
+      if (!target) {
+        showNoticeAlert(services.translate('Could not open this conversation', { ns: 'common' }),
+          services.translate('None of your connections lists this conversation.', { ns: 'common' }));
+        return;
+      }
+      const cached = connections.roster.some(group => group.connection.id === target.connectionId && group.source === 'cache');
       const params: RootStackParamList['Thread'] = {
-        ...target, from: 'roster',
+        ...target, from: 'roster', ...(cached && { cachedEntry: true }),
         ...(page.draft && { composerDraft: { id: String(Date.now()), text: page.draft } }),
       };
       return authorized(target, () => nav.navigate('Thread', params));
     }
+    case 'sessions':
     case 'agent': {
       const saved = connectionOf(connections, page.source);
       const group = connections.roster.find(({ connection }) => connection.id === saved?.id);
-      if (!group?.agents.some(({ agent }) => agent.agentId === page.agent)) return;
-      const target = { connectionId: group.connection.id, agentId: page.agent };
+      if (!group) return;
+      const person = group.agents.find(({ agent }) => agent.agentId === page.agent)
+        ?? (page.agent === saved?.backendKind
+          ? group.agents.find(({ agent }) => agent.isMain) ?? (group.agents.length === 1 ? group.agents[0] : undefined)
+          : undefined);
+      if (!person) return;
+      const target = { connectionId: group.connection.id, agentId: person.agent.agentId };
       return authorized(target, () => {
-        if (page.section) nav.navigate('AgentSettingsSection', { ...target, section: page.section });
+        if (page.name === 'sessions') {
+          services.classic.sessionPanelRef.current?.open({ ...target, sessionKey: person.agent.mainSessionKey });
+        } else if (page.section === 'connection') nav.navigate('Connection', { connectionId: target.connectionId });
+        else if (page.section) nav.navigate('AgentSettingsSection', { ...target, section: page.section });
         else nav.navigate('AgentSettings', target);
       });
     }
@@ -71,6 +87,8 @@ export function openPage(services: AppServices, page: NativePage): void {
     case 'connect': return add(() => nav.navigate('Onboarding', { presentation: 'modal' }));
     case 'openclaw-direct': return add(() => nav.navigate('OpenClawDirect'));
     case 'connections': return nav.navigate('Connections');
+    case 'favorites': return nav.navigate('Search');
+    case 'archives': return services.classic.setArchivesVisible(true);
     case 'account': return nav.navigate('AccountSettings');
     case 'account-section': return nav.navigate('AccountSettingsSection', { section: page.section });
     case 'appearance': return nav.navigate('ChatAppearance');

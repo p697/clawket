@@ -1,3 +1,4 @@
+import { LINK_JOIN_METHOD } from '@clawket/agent-protocol';
 import { analyticsEvents } from '../../services/analytics/events';
 import type {
   DoctorResult,
@@ -2019,6 +2020,11 @@ export class GatewayProtocolClient {
   }
 
   /** Phone-started Bridge update; start carries no parameters and status is read-only. */
+  public async requestBridgeLink(method: string, params: Record<string, unknown>): Promise<unknown> {
+    const base = method === LINK_JOIN_METHOD ? 'bridge-link-join' : 'bridge-link-offer';
+    return (await this.requestRelayControl(base + '.request', base + '.result', base + '.error', params, 10_000)).payload;
+  }
+
   public async requestBridgeUpdate(): Promise<unknown> {
     return (await this.requestRelayControl('bridge-update.request', 'bridge-update.result', 'bridge-update.error')).payload;
   }

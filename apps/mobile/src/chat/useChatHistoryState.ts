@@ -530,7 +530,7 @@ export function useChatHistoryState({
           setMessages(previous => previous.filter(message => !visibleIdsAtStart.has(message.id)));
         }
         localOlderMessagesRef.current = [];
-        localHistoryPaging.resetLocalHistoryPaging(key);
+        resetLocalHistoryPaging(key);
         return false;
       }
       cacheHydrationMessageIdsRef.current = new Set(restored.map(message => message.id));
@@ -540,7 +540,7 @@ export function useChatHistoryState({
         return areUiMessagesEquivalent(prev, merged) ? prev : merged;
       });
       localOlderMessagesRef.current = [];
-      localHistoryPaging.resetLocalHistoryPaging(key);
+      resetLocalHistoryPaging(key);
       dbg(
         `cache: restored ${restored.length} msgs for key=${key} `
         + `| ${summarizeMessages('cache', restored)}`,
@@ -552,10 +552,10 @@ export function useChatHistoryState({
         setMessages(previous => previous.filter(message => !visibleIdsAtStart.has(message.id)));
       }
       localOlderMessagesRef.current = [];
-      localHistoryPaging.resetLocalHistoryPaging(key);
+      resetLocalHistoryPaging(key);
       return false;
     }
-  }, [currentAgentId, dbg, gatewayConfigId, localHistoryPaging, sessionKeyRef]);
+  }, [currentAgentId, dbg, gatewayConfigId, resetLocalHistoryPaging, sessionKeyRef]);
 
   useEffect(() => {
     if (!initialPreview?.sessionKey) return;

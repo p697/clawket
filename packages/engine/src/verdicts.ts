@@ -49,6 +49,11 @@ export class Verdicts {
   private readonly known = new Map<string, { at?: number; verdict: Verdict }>();
   private readonly passing = new Set<Backend>();
 
+  fresh(key: string, at: number): boolean {
+    const known = this.known.get(key);
+    return !!known && (known.at === undefined || known.at === at);
+  }
+
   get(key: string): Verdict | undefined {
     return this.known.get(key)?.verdict;
   }

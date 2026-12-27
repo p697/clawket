@@ -1,5 +1,6 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { digest } from '@clawket/link/fingerprint';
+import { keepPictures, resetPictures } from './media';
 import { PageStore, type PageDisk } from './kept';
 
 const directory = () => new Directory(Paths.document, 'client', 'page');
@@ -31,10 +32,11 @@ const disk: PageDisk = {
 
 let store: PageStore | undefined;
 export function pageStore() {
-  return store ??= new PageStore(disk);
+  return store ??= new PageStore(disk, keepPictures);
 }
 
 export function resetPage() {
   store = undefined;
+  resetPictures();
   if (directory().exists) directory().delete();
 }

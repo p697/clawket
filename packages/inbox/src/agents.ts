@@ -1,6 +1,10 @@
 import type { BackendKind } from '@clawket/agent-protocol';
 import type { Text } from './say';
-import type { AgentId } from './types';
+import type { AgentId, Member, Seat } from './types';
+
+/** Only a sole assistant or the Agent's explicit default can be used for free. Never assume list order. */
+export const freeMember = ({ members }: Pick<Seat, 'members'>): Member | undefined =>
+  members?.find((member) => 'main' in member && member.main === true) ?? (members?.length === 1 ? members[0] : undefined);
 
 /** How a product looks and is called where no source has said so. */
 export interface AgentFace {

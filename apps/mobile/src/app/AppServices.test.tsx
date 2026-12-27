@@ -91,8 +91,8 @@ function Interface({ name }: Readonly<{ name: string }>): React.JSX.Element {
   return React.createElement('Interface', { connected: connections.initialized, name });
 }
 
-const app = (children: React.ReactNode) => (
-  <AppServices
+const app = (children: React.ReactNode, pageFirst = false) => (
+  <AppServices pageFirst={pageFirst}
     nodeClient={nodeClient} nodeCapabilityToggles={nodeCapabilityToggles} nodeEnabled={false}
     debugMode={false} execApprovalEnabled={false} showAgentAvatar showModelUsage
     chatAppearance={{ bubbles: { style: 'solid' } } as never} chatFontSize={16}
@@ -162,4 +162,17 @@ test('keeps every service running when another interface takes over', async () =
   once.forEach((work) => expect(work).toHaveBeenCalledTimes(1));
   expect(mockStopNetwork).not.toHaveBeenCalled();
   console.info(`${once.length} services stayed up across an interface switch`);
+});
+
+test('the bundled page can draw before registry initialization and is not remounted on readiness', async () => {
+  mockState.connections = uninitialized;
+  const view = render(app(<Interface name="new" />, true));
+  await settle();
+  expect(view.UNSAFE_getByType('Interface' as never).props.connected).toBe(false);
+  mockState.connections = { ...uninitialized, initialized: true };
+  view.rerender(app(<Interface name="new" />, true));
+  await settle();
+  expect(view.UNSAFE_getByType('Interface' as never).props.connected).toBe(true);
+  expect(mounted.mock.calls).toEqual([['new']]);
+  expect(unmounted).not.toHaveBeenCalled();
 });

@@ -53,12 +53,13 @@ describe('the three lists', () => {
 
   it('puts assistants on top like contacts, then what the user has pinned, then the days', async () => {
     const { store } = await page([computer('desk', rows)]);
-    const [top, today, ...before] = list(store, 'all');
-    expect(top).toEqual(['pinned', ['desk/openclaw:aide', 'desk/codex:kept', 'desk/codex:pin']]);
+    const [assistants, top, today, ...before] = list(store, 'all');
+    expect(assistants).toEqual(['assistants', ['desk/openclaw:aide']]);
+    expect(top).toEqual(['pinned', ['desk/codex:kept', 'desk/codex:pin']]);
     expect(today![1]).toEqual(['run', 'ask', 'seen', 'put', 'job', 'failed'].map((name) => `desk/codex:${name}`));
     expect(before.map(([kind]) => kind)).toEqual(['day', 'day']);
     const groups = groupsOf(store.now().rows, 'all', { now: NOON, waited: new Set(), dayOf });
-    expect(firstOf(groups, 4).map(({ rows: some }) => some.length)).toEqual([3, 1]);
+    expect(firstOf(groups, 4).map(({ rows: some }) => some.length)).toEqual([1, 2, 1]);
     expect(firstOf(groups, 99)).toEqual(groups);
   });
 

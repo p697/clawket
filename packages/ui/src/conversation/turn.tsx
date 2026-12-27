@@ -1,18 +1,15 @@
-import type { Img, Pr, Said, Turn } from '@clawket/inbox';
+import type { Pr, Said, Turn } from '@clawket/inbox';
 import { memo } from 'react';
+import { InReply } from '../files/context';
+import { Files } from '../files/files';
 import { dayHeading, say, t, times } from '../i18n/t';
 import { Icon } from '../parts/icons';
 import { Address, Words } from '../words/words';
-import { useCopy } from './context';
 import { Receipt } from './work-record';
 
 const STATUS = {
   draft: 'files.prDraft', open: 'files.prOpen', merged: 'files.prMerged', closed: 'files.prClosed', failed: 'files.prFailed',
 } as const;
-
-export function Files({ files }: { files?: Img[] }) {
-  return files?.map(({ name, ref }, index) => <bdi key={ref ?? index} className="fileName">{name || t('files.file')}</bdi>);
-}
 
 function Links({ list }: { list: Pr[] }) {
   return list.map(({ id, url, title, state }) => (
@@ -25,8 +22,8 @@ function Links({ list }: { list: Pr[] }) {
 
 function Reply({ line }: { line: Said }) {
   return (
-    <div className={line.failed ? 'reply failed' : 'reply'}>
-      {line.text && <Words text={line.text} />}
+    <div className={line.failed ? 'reply failed' : 'reply'} data-reply={line.id}>
+      {line.text && <InReply value={line.links}><Words text={line.text} /></InReply>}
       {line.failed && <p dir="auto">{line.failed === true ? t('conv.stepFailed') : say(line.failed)}</p>}
       <Files files={line.files} />
     </div>
@@ -34,10 +31,9 @@ function Reply({ line }: { line: Said }) {
 }
 
 /** One complete round, which is also the unit of the reader's window. */
-export const TurnView = memo(function TurnView({ turn, timed, busy }: {
-  turn: Turn; timed: boolean; busy: boolean; language: string;
+export const TurnView = memo(function TurnView({ turn, timed, busy, enabled }: {
+  turn: Turn; timed: boolean; busy: boolean; language: string; enabled: boolean;
 }) {
-  const copy = useCopy();
   const { me, reply, note, work } = turn;
   const end = reply.at(-1)?.at;
   const changes = new Map(reply.flatMap(({ prs }) => prs ?? []).map((pr) => [pr.id, pr]));
@@ -49,7 +45,7 @@ export const TurnView = memo(function TurnView({ turn, timed, busy }: {
         <div className={me.from ? 'me guest' : 'me'}>
           {me.from && <small dir="auto">{say(me.from)}</small>}
           <Files files={me.files} />
-          {me.text && <div className="bubble" dir="auto">{me.text}</div>}
+          {me.text && <div className="bubble" dir="auto" tabIndex={enabled ? 0 : undefined}>{me.text}</div>}
           {me.wait && <small className="note">{t('conv.queued')}</small>}
         </div>
       )}
@@ -61,10 +57,9 @@ export const TurnView = memo(function TurnView({ turn, timed, busy }: {
             <div className="after">
               {end !== undefined && <time>{times.clock(end)}</time>}
               {work && <Receipt work={work} />}
-              {canCopy && (
-                <button className="ib" aria-label={t('conv.copyReply')} title={t('conv.copyReply')}
-                  onClick={() => copy(reply.map((said) => said.text).filter(Boolean).join('\n\n'))}>
-                  <Icon name="copy" size={16} />
+              {enabled && canCopy && (
+                <button className="ib" data-options aria-label={t('parts.more')} title={t('parts.more')} aria-haspopup="dialog">
+                  <Icon name="more" size={18} />
                 </button>
               )}
             </div>

@@ -3,6 +3,8 @@ import type { Access, FromHost } from '@clawket/inbox';
 import { sourceIdOf } from '../inbox-source/ids';
 import { useNativeActions } from './native-actions';
 
+jest.mock('./media-actions', () => ({ MediaActions: class { receive() { return false; } reset() {} } }));
+
 const mockPresent = jest.fn(() => true);
 const mockSwitch = jest.fn(async () => true);
 const mockServices = {

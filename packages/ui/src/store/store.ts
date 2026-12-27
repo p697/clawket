@@ -105,22 +105,33 @@ export class Store {
       changed: (openKey) => change({ openKey }, true),
     });
     this.covers = new Covers({
-      host, prefs: this.prefs,
+      host, prefs: this.prefs, access: () => this.now().access,
       held: () => this.held,
+      openKey: () => this.viewing.key,
       isBusy: ({ source: { id } }) => this.outbox.isBusy(id)
         || [this.viewing.key, ...this.unsettled().keys()].some((key) => key !== undefined && sourceOf(key) === id),
       mark: (key, what, at) => void this.settle(key, what, at).catch(() => undefined),
       draft: (key) => this.drafts.now()[key],
-      setDraft: (key, draft) => this.drafts.set(key, draft),
+      setDraft: (key, draft) => this.drafts.set(key, draft, true),
       changed: () => this.shared.listChanged(),
     });
     change({ convs: this.conversations.now(), echoes: byKey(this.outbox.echoes.now()) });
+    let paired = new Set(host.links.map((link) => link.id));
     this.off = host.on((message) => {
       if (message.t === 'access') this.permit(message.access);
+      else if (message.t === 'links') {
+        const latest = new Set(message.links.map((link) => link.id));
+        for (const id of paired) if (!latest.has(id)) this.unpaired(id);
+        paired = latest;
+      }
       else if (message.t === 'active') this.wake(message.on);
       else if (message.t === 'trim') this.conversations.trim(1);
       else if (message.t === 'open') this.arrive(message.open);
-      else if (message.t === 'draft') this.drafts.hear(message.key, message.draft);
+      else if (message.t === 'draft') {
+        this.drafts.hear(message.key, message.draft);
+        // The native registry can finish restoring text after the linked computer first connects.
+        if (this.heldOf(message.key)?.source.kind === 'connection') this.shared.listChanged();
+      }
       else if (message.t === 'pref') this.prefs.hear(message.name, message.value);
     });
     this.place = last?.ui.key;
@@ -173,6 +184,9 @@ export class Store {
     this.place = undefined;
     this.shared.batch(() => this.viewing.close());
   }
+
+  /** A confirmed permission change may have opened a previously blocked sending route. */
+  refresh = (key: string): Promise<void> => this.conversations.reload(key);
 
   /** Reads the turns before the first one, if there are any. */
   older = (key: string): Promise<void> => this.conversations.older(key);
@@ -235,9 +249,12 @@ export class Store {
     this.toastTimer = setTimeout(() => this.shared.change({ toast: undefined }), TOAST_FOR);
   };
 
+  /** A shell action can replace this page before the draft debounce has run. */
+  saveNow(): void { this.keep.flush(); }
+
   /** Ends all it does. The sources are stopped, and nothing is forgotten. */
   stop(): void {
-    this.keep.flush();
+    this.saveNow();
     this.off();
     clearTimeout(this.toastTimer);
     for (const part of [this.viewing, this.covers, this.conversations, this.outbox]) part.stop();
@@ -265,6 +282,22 @@ export class Store {
     clearTimeout(this.ages.get(held));
     this.ages.delete(held);
     this.guard(held, () => held.source.stop());
+  }
+
+  /** The shell confirms removing a pairing only after the page has offered local drafts for copying.
+   * Losing a source temporarily or returning to a 3.x connection is not a removal. */
+  private unpaired(id: string): void {
+    const held = this.byId(id);
+    if (held && held.source.kind !== 'link') return;
+    this.shared.batch(() => {
+      if (this.viewing.key && sourceOf(this.viewing.key) === id) this.viewing.close();
+      this.saveNow();
+      for (const key of Object.keys(this.drafts.now())) {
+        if (sourceOf(key) === id) this.drafts.hear(key);
+      }
+      this.outbox.remove(this.outbox.echoes.of(id).map(({ nonce }) => nonce));
+      this.conversations.forget(id);
+    });
   }
 
   private end(held: Held): void {
@@ -302,6 +335,7 @@ export class Store {
     switch (event.t) {
       case 'hello':
         if (held.isLive) this.rise(held, event.more === true);
+        if (this.pending?.do === 'conv' && this.heldOf(this.pending.key) === held) this.arrive(this.pending);
         return;
       case 'down':
         this.age(held);
@@ -396,8 +430,17 @@ export class Store {
     this.pending = undefined;
     if (open.do === 'home') this.close();
     else if (open.do === 'conv' && this.heldOf(open.key)) {
-      if (open.draft) this.drafts.add(this.standIn(open.key), { text: open.draft });
-      this.open(open.key);
+      const key = this.standIn(open.key);
+      const held = this.heldOf(key);
+      // A notification may precede the first list. Only then does a saved connection say who reads its threads.
+      if (held?.source.kind === 'connection' && !held.host) {
+        this.pending = open;
+        return;
+      }
+      if (open.draft) this.drafts.add(key, { text: open.draft });
+      if (held?.source.kind === 'connection' && !held.host?.can.conv) {
+        this.host.send({ t: 'page', page: { name: 'thread', key } });
+      } else this.open(key);
     } else {
       if (open.do === 'conv') this.pending = open;
       return;

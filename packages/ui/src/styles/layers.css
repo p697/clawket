@@ -295,3 +295,7 @@
   padding-bottom: 12px;
   mask-image: linear-gradient(to top, transparent, black 10px);
 }
+
+.freeChoice > * { flex: none; overflow-wrap: anywhere; }
+.freeChoice .pill { min-height: var(--hit); }
+.freeChoice [role=alert] { color: var(--stuck); font-size: var(--sub); }

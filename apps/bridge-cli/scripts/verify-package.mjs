@@ -30,6 +30,10 @@ const BUILD_INPUT_DIRECTORIES = Object.freeze([
   "apps/bridge-cli/src",
   "packages/bridge-core/src",
   "packages/bridge-runtime/src",
+  "packages/inbox/src",
+  "packages/link/src",
+  "packages/agent-protocol/src",
+  "packages/engine/src",
 ]);
 
 const BUILD_INPUT_FILES = Object.freeze([
@@ -43,6 +47,10 @@ const BUILD_INPUT_FILES = Object.freeze([
   "packages/bridge-core/package.json",
   "packages/bridge-core/tsconfig.json",
   "packages/bridge-runtime/package.json",
+  "packages/inbox/package.json",
+  "packages/link/package.json",
+  "packages/agent-protocol/package.json",
+  "packages/engine/package.json",
   "packages/bridge-runtime/tsconfig.json",
 ]);
 
@@ -178,6 +186,7 @@ export function validatePackManifest(result) {
   if (!files.includes("dist/index.js")) {
     throw new Error("Refusing to publish without dist/index.js");
   }
+  if (!files.includes("dist/engine.js")) throw new Error("Refusing to publish without dist/engine.js");
   return files;
 }
 
@@ -226,6 +235,11 @@ export async function verifyPackage({
   const runtimeMarkers = assertRuntimeModuleBoundaries(bundle);
   const provenance = await computeCliBuildProvenance({ repositoryRoot, env });
   assertBundleBuildProvenance(bundle, provenance.digest);
+  const engine = await readFile(path.join(packageDirectory, "dist", "engine.js"), "utf8");
+  assertBundleBuildProvenance(engine, provenance.digest);
+  if (!engine.includes("startLocalEngine") || /(?:from|import\()\s*["']@clawket\//.test(engine)) {
+    throw new Error("Refusing to publish an incomplete engine.js");
+  }
 
   const entrypoint = path.join(packageDirectory, "dist", "index.js");
   const smoke = spawn(process.execPath, [entrypoint, "help"], {

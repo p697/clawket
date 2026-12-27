@@ -57,6 +57,8 @@ describe('the sources of the saved connections', () => {
 
   it('draw what is saved when a computer does not answer, and hold nobody else back', async () => {
     const { coordinator, end, open, prepare, seen, source, told } = await setUp({ ids: ['alpha', 'beta', 'gamma'], watchable: ['alpha'] });
+    const savedAt = Date.now();
+    await pass(120_000);
     prepare.set('beta', (adapter) => { adapter.connectHangs = true; });
     const broken = jest.fn(() => { throw new Error('a page that broke'); });
     source('gamma').on(broken);
@@ -67,6 +69,7 @@ describe('the sources of the saved connections', () => {
     expect(told('alpha')).toEqual(['up', 'hello']);
     // Not allowed at first, then opening without an end.
     expect(told('beta')).toEqual(['hello', 'down unwatched', 'down starting']);
+    expect(seen('beta', 'hello')[0]!.asOf).toBe(savedAt);
     await pass(20_000);
     expect(told('beta')).toContain('down away');
     expect(seen('beta', 'hello')[0]!.items.map(({ line, mine, state, unread }) => [line, state, mine, unread]))

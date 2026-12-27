@@ -290,6 +290,7 @@ export function useChatController({
   routeConnectionId,
   routeAgentId,
   routeSessionKey,
+  readPausedHistory,
   attachmentDraftScope,
   queueReviewAccess,
   debugMode,
@@ -556,18 +557,27 @@ export function useChatController({
   } = appContext;
   const showExecApprovalRequests = execApprovalEnabled || Boolean(adapter?.management?.approvals?.listExec);
   const gatewayConfigId = adapter?.connection.id ?? null;
+  // This id is for reading the local cache only. Never use it for a send, a live subscription,
+  // attachment recovery, cache writes or the outbox.
+  const pausedId = readPausedHistory && !adapter && routeConnectionId && routeSessionKey && routeAgentId === currentAgentId
+    ? routeConnectionId : null;
   const history = useChatHistoryState({
     adapter,
     dbg,
     t,
     sessionKeyRef,
     mainSessionKey,
-    gatewayConfigId,
+    gatewayConfigId: pausedId ?? gatewayConfigId,
     currentAgentId,
     initialPreview: initialChatPreview,
     routeSessionKey,
     measuredToolsRef,
   });
+
+  useEffect(() => {
+    if (!pausedId || !routeSessionKey || history.sessionKey !== routeSessionKey) return;
+    void history.restoreCachedMessages(routeSessionKey);
+  }, [pausedId, routeSessionKey, history.sessionKey, history.restoreCachedMessages]);
 
   const attachmentScope = attachmentDraftScope ?? JSON.stringify([
     routeConnectionId ?? gatewayConfigId ?? '',

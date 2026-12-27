@@ -1,3 +1,4 @@
+import { filePart, showProgress } from './attachments';
 import type { Outgoing, Params, Pic, Result, Source, UiHost } from '@clawket/inbox';
 
 const pictures = new WeakMap<Source, Map<string, Promise<string>>>();
@@ -36,14 +37,22 @@ export async function pack(
   if (source.kind === 'connection') return pics.map(({ id, mime, name }) => ({ name, mime, pic: id }));
   const isSmall = pics.reduce((sum, { size }) => sum + size, 0) <= INLINE;
   const files: Outgoing[] = [];
-  for (const { id: pic, mime, name, size } of pics) {
+  for (const attachment of pics) {
+    const { id: pic, mime, name, size } = attachment;
     const id = newNonce();
     let data = '';
-    for (let at = 0, more = true; more; at += PART) {
-      const part = await host.ask({ t: 'pic', id: pic, at, n: PART });
-      more = part.more;
-      if (isSmall) data += part.data;
-      else await upload({ id, name, mime, size, at, data: part.data });
+    try {
+      for (let at = 0, more = true; more; at += PART) {
+        const part = pic.startsWith('tab/') ? await filePart(attachment, at, PART) : await host.ask({ t: 'pic', id: pic, at, n: PART });
+        more = part.more;
+        if (isSmall) data += part.data;
+        else {
+          const { have } = await upload({ id, name, mime, size, at, data: part.data });
+          showProgress(attachment, Math.round(100 * have / size));
+        }
+      }
+    } finally {
+      showProgress(attachment);
     }
     files.push(isSmall ? { name, mime, data } : { name, mime, upload: id });
   }

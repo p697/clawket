@@ -28,7 +28,13 @@ export class PageStore {
   private drafts = dict<Draft>();
   private removed = new Set<string>();
 
-  constructor(private disk: PageDisk) {
+  private pictureReadFailed = false;
+  private pictureWrites = new Set<string>();
+
+  constructor(
+    private disk: PageDisk,
+    private readonly picturesChanged?: (value: Pick<Kept, 'drafts' | 'outbox'> | null) => void,
+  ) {
     const index = this.read('index');
     if (Array.isArray(index?.lists)) {
       for (const source of index.lists) {
@@ -55,15 +61,26 @@ export class PageStore {
     for (const [key, draft] of Object.entries(drafts ?? {})) {
       const m = this.parse({ t: 'keep/draft', key, draft });
       if (m?.t === 'keep/draft' && m.draft) this.drafts[key] = m.draft;
+      else this.pictureReadFailed = true;
     }
+    this.updatePictures();
+  }
+
+  private updatePictures() {
+    this.picturesChanged?.(this.pictureReadFailed || this.pictureWrites.size ? null :
+      { drafts: this.drafts, outbox: this.outbox });
   }
 
   private read(name: string): Record<string, unknown> | undefined {
     try {
       const json = this.disk.read(name);
       const record = json && JSON.parse(json);
-      return record && typeof record === 'object' && !Array.isArray(record) ? record : undefined;
-    } catch { return; }
+      if (record && typeof record === 'object' && !Array.isArray(record)) return record;
+      if (json !== null && (name === 'drafts' || name === 'outbox')) this.pictureReadFailed = true;
+    } catch {
+      if (name === 'drafts' || name === 'outbox') this.pictureReadFailed = true;
+    }
+    return undefined;
   }
 
   private parse(fields: Record<string, unknown>) {
@@ -73,12 +90,21 @@ export class PageStore {
 
   private checked(name: string) {
     const fields = this.read(name);
-    return fields && this.parse(fields);
+    const message = fields && this.parse(fields);
+    if (name === 'outbox' && fields && message?.t !== 'keep/outbox') this.pictureReadFailed = true;
+    return message;
   }
 
   private save(name: string, data: unknown) {
-    try { this.disk.write(name, data === undefined ? null : JSON.stringify(data)); }
-    catch { /* A full disk cannot close the live page or change the 3.x delivery ledger. */ }
+    const references = name === 'outbox' || name === 'drafts';
+    try {
+      this.disk.write(name, data === undefined ? null : JSON.stringify(data));
+      if (references) this.pictureWrites.delete(name);
+    } catch {
+      // If a write failed the previous copy may still need files no longer shown by the page.
+      if (references) this.pictureWrites.add(name);
+    }
+    if (references) this.updatePictures();
   }
 
   private index() {
@@ -100,9 +126,6 @@ export class PageStore {
     const last = empty();
     const prefs = size(this.prefs) <= 8 * 1024 ? this.prefs : {};
     let room = LAST - size(last);
-    if (size(this.outbox) > room) throw new Error('Pending messages need more space');
-    last.outbox = this.outbox;
-    room -= size(this.outbox);
     if (size(this.ui) < room) { last.ui = this.ui; room -= size(this.ui); }
     for (const [key, draft] of Object.entries(this.drafts)) {
       const n = size({ [key]: draft });
@@ -110,6 +133,11 @@ export class PageStore {
       last.drafts[key] = draft;
       room -= n;
     }
+    // A valid outbox can be larger than the whole first page. Restore it before boot
+    // instead of dropping a pending send or failing every subsequent startup.
+    const outboxBytes = size(this.outbox);
+    const pending = outboxBytes > room ? this.outbox : undefined;
+    if (!pending) { last.outbox = this.outbox; room -= outboxBytes; }
     const conv = last.ui.key && this.conversation(last.ui.key);
     if (conv && size(conv) + 10 <= room) { last.conv = conv; room -= size(conv) + 10; }
     const byTime = Object.entries(this.lists).sort(([, a], [, b]) => b.asOf - a.asOf);
@@ -126,18 +154,18 @@ export class PageStore {
         room -= n;
       }
     }
-    return { last, prefs };
+    return { last, prefs, pending };
   }
 
   /** 3.x text stays in composerDraftStorage. This file only keeps image handles and page-only drafts. */
   draft(key: string, draft: Draft | undefined, shared: boolean) {
     if (this.removed.has(sourceOf(key) ?? '')) return;
-    if (!draft || (shared && !draft.pics?.length)) delete this.drafts[key];
-    else this.drafts[key] = shared ? { text: '', pics: draft.pics } : draft;
+    if (!draft || (shared && !draft.pics?.length && !draft.shares?.length)) delete this.drafts[key];
+    else this.drafts[key] = shared ? { text: '', pics: draft.pics, shares: draft.shares } : draft;
     this.save('drafts', this.drafts);
   }
 
-  pictures(key: string) { return this.drafts[key]?.pics; }
+  attachments(key: string) { return this.drafts[key]; }
 
   keep(m: Up): void {
     switch (m.t) {
@@ -185,6 +213,11 @@ export class PageStore {
         this.save('prefs', this.prefs);
         return;
     }
+  }
+
+  /** A fresh, verified pairing reuses the same source id. It starts without the previous local content. */
+  paired(source: string) {
+    this.removed.delete(source);
   }
 
   clear(source?: string) {
