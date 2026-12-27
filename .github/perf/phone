@@ -1,0 +1,62 @@
+
+it('Catalog benchmark select and restore', async () => {
+  const { savePairedConnection } = require('./pairing/save-paired-connection');
+  const { aggregateRoster } = require('./registry/roster-cache');
+  for (const key of ['first-openclaw','first-hermes','first-codex','restart','warm','cold']) {
+    const results=[];
+    for(let round=0;round<10;round++) {
+      const h = await createHarness({ids:key.startsWith('first')?['alpha']:['alpha','beta','gamma','delta','theta'],watchable:key==='warm'?undefined:null,
+        backends:{beta:'codex',gamma:'hermes'}});
+      if(key.startsWith('first')) await h.store.remove('alpha');
+      const runtime = h.coordinator;
+      const storage=(h.cache as any).storage;
+      const secure=(h.store as any).secureStorage;
+      const nativeRead=storage.getDashboardCache.bind(storage);
+      const secureRead=secure.getItemAsync.bind(secure);
+      let reads=0, secureReads=0;
+      storage.getDashboardCache=async (id:string) => {reads++; await new Promise(ok=>setTimeout(ok,4)); return nativeRead(id);};
+      secure.getItemAsync=async (id:string) => {secureReads++; await new Promise(ok=>setTimeout(ok,4)); return secureRead(id);};
+      if(key!=='restart'){
+        await runtime.start();
+        if(key==='warm') for(let j=0;j<60 && runtime.getSnapshot().watchedConnections.length<4;j++) await new Promise(ok=>setTimeout(ok,4));
+      }
+      const first=key.startsWith('first');
+      reads=0; secureReads=0;
+      const target=first?undefined:key==='restart'?'alpha':'beta';
+      const dials=h.created.length;
+      let ready:number|undefined;
+      const cpu = process.cpuUsage();
+      const start=performance.now();
+      const off=runtime.subscribe(()=>{
+        const current=runtime.getSnapshot();
+        if((!target || current.activeConnectionId===target) && current.activeState==='ready' && !current.switching) ready??=performance.now()-start;
+      });
+      if(first) {
+        const backendKind=key.slice(6);
+        await savePairedConnection({runtime,debugMode:false,payload:{backendKind,transportKind:'relay',url:'wss://test.example/ws',relay:{serverUrl:'https://test.example',gatewayId:'gw_a',clientToken:'test'}}});
+      } else if(key==='restart') await runtime.start();
+      else await runtime.activate('beta');
+      const ms=performance.now()-start;
+      const delta=process.cpuUsage(cpu);
+      off();
+      expect(runtime.getSnapshot().activeState).toBe('ready');
+      if(round) results.push({ms,cpu:(delta.user+delta.system)/1000,reads,secureReads,ready,dials:h.created.length-dials});
+      await runtime.stop();
+    }
+    console.log('PERF '+JSON.stringify({key,results}));
+  }
+  for(const [n,m] of [[1,20],[50,200],[1,3000],[50,3000]]) {
+    const connection={id:'alpha',createdAt:1};
+    const agents=Array.from({length:n},(_,i)=>({...agent('alpha'),agentId:'a'+i}));
+    const sessions=Array.from({length:m},(_,i)=>session('alpha',{agentId:'a'+(i%n),kind:'direct',key:'s'+i,updatedAt:i*1777%1237}));
+    const inputs=[{connection,agents,sessions,source:'live',syncedAt:123}];
+    const results=[];
+    for(let round=0;round<10;round++){
+      const cpu=process.cpuUsage(),start=performance.now();
+      for(let j=0;j<10;j++) aggregateRoster(inputs,'alpha');
+      const delta=process.cpuUsage(cpu);
+      if(round)results.push({ms:(performance.now()-start)/10,cpu:(delta.user+delta.system)/10000});
+    }
+    console.log('PERF '+JSON.stringify({key:'roster-'+n+'-'+m,results}));
+  }
+});

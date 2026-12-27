@@ -1,0 +1,33 @@
+
+it('Catalog benchmark SQLite list', async () => {
+  const { HermesBridgeSessionStore: Store } = await import('./session-store.js');
+  const { listHermesSessionSnapshots: list } = await import('./native-sessions.js');
+  const { readFileSync: read } = await import('node:fs');
+  const child=()=>read('/proc/self/stat','utf8').split(') ')[1].split(' ').slice(13,15).reduce((a,b)=>a+Number(b),0)*10;
+  for(const n of [1,24]) {
+    const directory=await createTempDirectory(),dbPath=join(directory,'state.db');
+    const store=new Store(join(directory,'sessions.json'));
+    for(let i=0;i<n;i++) store.createSession({key:'test-'+i});
+    await store.flush();
+    const sessions=store.listSessions(100).map(row=>({id:row.sessionId}));
+    initializeHermesStateDb(dbPath,sessions,sessions.flatMap(({id})=>Array.from({length:20},(_,i)=>({sessionId:id,role:i%2?'assistant':'user',timestamp:i+1,content:'Example '+i}))));
+    const runner=new HermesPythonRunner({hermesSourcePath:directory,hermesHomePath:directory,hermesPythonPath:'python3'});
+    const reader=new HermesNativeSessionReader(dbPath,runner);
+    let calls=0;
+    const run=runner.run.bind(runner);
+    runner.run=(...args)=>{calls++;return run(...args)};
+    const results=[];
+    for(let round=0;round<8;round++){
+      calls=0;
+      const children=child(),cpu=process.cpuUsage(),start=performance.now();
+      const rows=await list(store,reader,100,()=>false);
+      const ms=performance.now()-start,delta=process.cpuUsage(cpu);
+      const sub=child()-children;
+      expect(reader.consumeWarnings()).toEqual([]);
+      expect(rows.length).toBe(n);
+      expect(rows.every(r=>r.preview==='Example 19')).toBe(true);
+      if(round)results.push({ms,cpu:(delta.user+delta.system)/1000+sub,children:sub,calls});
+    }
+    console.log('PERF '+JSON.stringify({key:'hermes-'+n,results}));
+  }
+});

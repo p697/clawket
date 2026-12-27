@@ -1,0 +1,79 @@
+import {runCheck,waitFor,speak} from './page.mjs';
+import {start,finish,shown,gone,tab,row,keysOf,same} from './steps.mjs';
+import {BrowserWindow} from 'electron';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {setTimeout as pause} from 'node:timers/promises';
+import path from 'node:path';
+
+runCheck('Catalog benchmark browser',async()=>{
+  const page=await start({scene:'long',language:'zh-Hans',calm:true});
+  const win=BrowserWindow.getAllWindows()[0];
+  win.setMenuBarVisibility(false);
+  win.setContentBounds({x:0,y:0,width:390,height:860});
+  const wc=win.webContents;
+  const send=(method,params)=>wc.debugger.sendCommand(method,params);
+  await send('Performance.enable');
+  const metrics=async()=>Object.fromEntries((await send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+  await page.tap(tab('all'));
+  same((await keysOf(page)).length,60);
+  await page.shoot('list');
+  const results=[];
+  for(let i=0;i<33;i++){
+    const before=await metrics();
+    const latency=await page.run(async i=>{
+      const {source}=window.scripted;
+      const {item}=source.read('claude-code:more-6');
+      const el=document.querySelector('.row[data-key$="more-6"]');
+      const start=performance.now();
+      const updated=new Promise(done=>{
+        const observer=new MutationObserver(()=>{
+          if(el.innerText.includes('QA '+i)) {observer.disconnect();done(performance.now()-start);}
+        });
+        observer.observe(el,{subtree:true,childList:true,characterData:true});
+        setTimeout(()=>{observer.disconnect(); done(-1);},1000);
+      });
+      source.tell({t:'item',item:{...item,line:'QA '+i}});
+      return updated;
+    },i);
+    await page.settle();
+    const after=await metrics();
+    if(i>=3) results.push({ms:latency,script:(after.ScriptDuration-before.ScriptDuration)*1000,task:(after.TaskDuration-before.TaskDuration)*1000});
+    if(latency<0)break;
+  }
+  console.log('PERF '+JSON.stringify({key:'row',results}));
+  await page.run(()=>document.querySelector('.list').scrollTo(0,900));
+  await page.settle();
+  const open=async()=>{await page.tap(row('more-6'));await shown(page)};
+  const back=async()=>{await page.run(()=>window.scripted.host.tell({t:'back'}));await gone(page);await page.settle()};
+  const switches=[];
+  for(let i=0;i<13;i++){
+    const before=await metrics();
+    await open();
+    if(!i)await page.shoot('chat');
+    await back();
+    const after=await metrics();
+    if(i) switches.push({script:(after.ScriptDuration-before.ScriptDuration)*1000,task:(after.TaskDuration-before.TaskDuration)*1000});
+  }
+  console.log('PERF '+JSON.stringify({key:'open-back',results:switches}));
+  await speak(page,'en');
+  await speak(page,'zh-Hans');
+  await page.run(()=>document.querySelector('.list').scrollTo(0,0));
+  await page.settle();
+  await page.shoot('back');
+  const file=path.join(process.env.CLAWKET_SHOTS,'interaction.mp4');
+  const proc=spawn('ffmpeg',['-loglevel','error','-nostdin','-f','x11grab','-draw_mouse','0','-video_size','390x860','-framerate','30','-i',process.env.DISPLAY,'-t','8','-vcodec','libx264','-threads','2','-preset','ultrafast','-crf','20','-pix_fmt','yuv420p','-movflags','+faststart',file],{stdio:'inherit'});
+  const done=once(proc,'close');
+  await pause(1050);
+  await page.run(()=>document.querySelector('.list').scrollTo({top:900,behavior:'smooth'}));
+  await pause(1050);
+  await open(); await pause(1500); await back();
+  await pause(650);
+  await page.run(()=>document.querySelector('.list').scrollTo({top:0,behavior:'smooth'}));
+  await pause(850);
+  await page.tap(tab('working')); await pause(800);await page.tap(tab('all'));
+  const [status]=await done;
+  same(status,0);
+  finish(page);
+  return 'passed';
+});

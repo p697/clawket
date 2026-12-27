@@ -1,0 +1,21 @@
+
+it('Catalog benchmark targeted messages', async () => {
+  const reads = AsyncStorage.getItem as jest.Mock;
+  const msgs = Array.from({ length: 300 }, (_, i) => makeMsg({ id: String(i), timestampMs: 1700000000000 + i, text: 'Example '.repeat(16) }));
+  for (let i = 0; i < 50; i++) await ChatCacheService.saveMessages({gatewayConfigId: 'gw'+i%5, agentId:'a',sessionKey:'session-'+i,sessionId:'s'+i},msgs);
+  for (const key of ['open','replies','timeline','replace']) {
+    const results = [];
+    for (let round=0;round<10;round++) {
+      reads.mockClear();
+      const cpu = process.cpuUsage();
+      const start = performance.now();
+      const result = key==='open' ? (await ChatCacheService.getMessages('gw0','a','session-0','s0')).length
+        : key==='replies' ? (await ChatCacheService.latestReplies('gw0')).length
+        : key==='timeline' ? (await ChatCacheService.getTimelinePage('gw0','a','session-0')).messages.length
+        : await ChatCacheService.saveMessages({gatewayConfigId:'gw0',agentId:'a',sessionKey:'session-0',sessionId:'s0'},msgs);
+      const delta = process.cpuUsage(cpu);
+      if(round) results.push({ms:performance.now()-start,cpu:(delta.user+delta.system)/1000,reads:reads.mock.calls.length,result});
+    }
+    console.log('PERF '+JSON.stringify({key,results}));
+  }
+});
