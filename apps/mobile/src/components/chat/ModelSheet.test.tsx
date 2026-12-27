@@ -262,14 +262,14 @@ describe('first page models', () => {
 
 describe('native settings (Codex)', () => {
   it('shows the resolved native model and the conversation facts, which are never pressable', () => {
-    const view = render(<ModelSheet {...native({ contextRemainingPercent: 54, project: { label: '~/repo', path: '/Users/lucy/repo' } })} />);
+    const view = render(<ModelSheet {...native({ contextRemainingPercent: 54, project: { label: '~/repo', path: '/Users/demo/repo' } })} />);
     expect(view.getByText('resolved-model')).toBeTruthy();
     expect(view.getByText('Model settings')).toBeTruthy();
     const context = view.getByTestId('model-sheet-context');
     expect(context.props.onPress).toBeUndefined();
     expect(context.props.accessibilityLabel).toBe('Context remaining: {{percent}}%');
     const project = view.getByTestId('model-sheet-project');
-    expect(project.props.accessibilityLabel).toBe('Project: /Users/lucy/repo');
+    expect(project.props.accessibilityLabel).toBe('Project: /Users/demo/repo');
     expect(project.props.ellipsizeMode).toBe('middle');
   });
 

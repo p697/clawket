@@ -29,4 +29,4 @@ The owner signed in to npm and completed both security-key challenges. npm repor
 - the public tarball matches the fixed artifact byte-for-byte;
 - a fresh empty-auth installation of `@p697/clawket@latest` resolved 3.1.23 with the candidate's exact bundle bytes.
 
-The phone action ships in TestFlight 3.2.0 (4), built from `da4d54a5` (PR331). Installed Bridges are not updated until their owners run `npx -y @p697/clawket@latest update` or update from the phone. Public 3.1.22 remains available for deliberate recovery. Evidence: `/Volumes/Lucy-SSD/clawket-release-evidence/bridge-3.1.23-20261203`.
+The phone action ships in TestFlight 3.2.0 (4), built from `da4d54a5` (PR331). Installed Bridges are not updated until their owners run `npx -y @p697/clawket@latest update` or update from the phone. Public 3.1.22 remains available for deliberate recovery. Evidence: `/Volumes/<external-drive>/clawket-release-evidence/bridge-3.1.23-20261203`.

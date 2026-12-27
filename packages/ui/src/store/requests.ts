@@ -14,6 +14,8 @@ interface Request {
   /** The conversation it is about. Absent: it is about rows. */
   key?: string;
   since: SourceEvent[];
+  /** A conversation read may never finish on a lost connection. Release the reader at the gap. */
+  end?: () => void;
 }
 
 const keyOf = (event: SourceEvent): string | undefined => {
@@ -30,8 +32,17 @@ export async function askSource<C extends Command>({ source }: Held, name: C, pa
 export class Requests {
   private readonly open = new Set<Request>();
 
+  forget(held: Held): void {
+    for (const request of this.open) {
+      if (request.held !== held) continue;
+      this.open.delete(request);
+      request.end?.();
+    }
+  }
+
   /** An event that is about to be applied. */
   heard(held: Held, event: SourceEvent): void {
+    if (event.t === 'down' || event.t === 'hello') return this.forget(held);
     for (const request of this.open) {
       if (request.held !== held) continue;
       const { key, since } = request;
@@ -53,14 +64,18 @@ export class Requests {
    */
   async follow<C extends 'conv' | 'list'>(
     held: Held, name: C, params: Params<C>, take: (result: Result<C>, since: readonly SourceEvent[]) => void,
-  ): Promise<Result<C>> {
+  ): Promise<Result<C> | undefined> {
     const request: Request = { held, since: [], ...(name === 'conv' && 'key' in params && { key: params.key }) };
-    const { epoch } = held;
+    const gap = name === 'conv' ? new Promise<undefined>((done) => { request.end = () => done(undefined); }) : undefined;
     this.open.add(request);
     try {
-      const result = await askSource(held, name, params);
-      if (!held.isRemoved && held.epoch === epoch) take(result, request.since);
+      const asked = askSource(held, name, params);
+      const result = gap ? await Promise.race([gap, asked]) : await asked;
+      if (result !== undefined && this.open.has(request)) take(result, request.since);
       return result;
+    } catch (error) {
+      if (gap && !this.open.has(request)) return;
+      throw error;
     } finally {
       this.open.delete(request);
     }

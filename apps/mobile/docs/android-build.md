@@ -213,7 +213,7 @@ Every release build writes `android/app/build/outputs/mapping/release/mapping.tx
 
 1. Play Console → Test and release → App bundle explorer → the new version → Downloads: confirm a ReTrace mapping file is listed. The Release overview warning about a missing deobfuscation file should be gone.
 2. If none is listed, upload that build's `mapping.txt` under App bundle explorer → Downloads → Assets → ReTrace mapping file. Use the map from the same build; a map from any other build garbles the stack traces.
-3. Archive `mapping.txt` beside the AAB and its source maps on Lucy-SSD, named by versionCode. Another build cannot recreate it.
+3. Archive `mapping.txt` beside the AAB and its source maps on the private archive drive, named by versionCode. Another build cannot recreate it.
 4. Read an obfuscated stack trace locally with `$ANDROID_HOME/cmdline-tools/latest/bin/retrace mapping.txt stacktrace.txt`.
 
 ### Store-ready AAB

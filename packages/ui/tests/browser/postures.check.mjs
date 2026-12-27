@@ -82,7 +82,7 @@ async function check([name, width, height, insets]) {
   await tap(row(key));
   await shown(page);
   await shot('chat');
-  await tap('.conv .top button:last-child');
+  await tap('.conv .top button[aria-label="在对话里找"]');
   await page.write('价格');
   await shot('find');
   await close();

@@ -10,7 +10,7 @@ Only the npm Bridge package is authorized here. No App distribution, Worker depl
 
 ## Publication gates
 
-Verify the six publish-guard cases, documentation rules, dependency audit, v1 replay, current production Worker snapshot compatibility matrix, source-specific CI, package build provenance, immutable tarball dry run and fresh isolated installation. Public completion requires npm version/latest and an unauthenticated tarball download matching the exact candidate and npm integrity. Evidence is kept privately at `/Volumes/Lucy-SSD/clawket-release-evidence/bridge-3.1.12-20261005`.
+Verify the six publish-guard cases, documentation rules, dependency audit, v1 replay, current production Worker snapshot compatibility matrix, source-specific CI, package build provenance, immutable tarball dry run and fresh isolated installation. Public completion requires npm version/latest and an unauthenticated tarball download matching the exact candidate and npm integrity. Evidence is kept privately at `/Volumes/<external-drive>/clawket-release-evidence/bridge-3.1.12-20261005`.
 
 ## Recovery and acceptance
 

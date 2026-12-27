@@ -1,6 +1,6 @@
 import { type Conv, type Item, Refused, type SourceEvent } from '@clawket/inbox';
 import { describe, expect, it, vi } from 'vitest';
-import { computer, convOf, FULL, hostOf, item, keptBy, NOON, page, pass, shell, turn, useClock } from './bench';
+import { answers, computer, convOf, FULL, hostOf, item, keptBy, NOON, page, pass, shell, turn, useClock } from './bench';
 
 useClock();
 const [KEY, OTHER] = ['desk/codex:a', 'desk/codex:b'];
@@ -178,6 +178,48 @@ describe('a conversation', () => {
     expect(desk.viewed).toBeUndefined();
   });
 
+  it('does not ask for a refresh queued before a switch, a lock or a new connection', async () => {
+    for (const change of ['switch', 'lock', 'reconnect'] as const) {
+      const desk = computer('desk', two(), { kind: 'connection' });
+      const { host, store } = await page([desk]);
+      const answer = desk.hold();
+      store.open(KEY);
+      await pass();
+      desk.tell({ t: 'touch', key: 'codex:a' });
+      if (change === 'switch') store.open(OTHER);
+      if (change === 'lock') host.tell({ t: 'access', access: { full: false, canAdd: false, rules: [] } });
+      if (change === 'reconnect') {
+        desk.tell({ t: 'down', why: 'net' });
+        const latest = desk.hold();
+        desk.rise();
+        await pass();
+        latest();
+        await pass();
+      }
+      desk.asked.length = 0;
+      answer();
+      await pass();
+      expect(desk.asked, change).toEqual([]);
+      expect(desk.viewed, change).toBe(change === 'switch' ? 'codex:b' : 'codex:a');
+    }
+  });
+
+  it('ignores a failed read from the previous connection while the new one is still loading', async () => {
+    const desk = computer('desk', two());
+    const { store } = await page([desk]);
+    desk.hold();
+    store.open(KEY);
+    await pass();
+    desk.fall();
+    const second = desk.hold();
+    desk.rise();
+    await pass();
+    expect(store.now().errors[KEY]).toBeUndefined();
+    second();
+    await pass();
+    expect(store.now().convs[KEY]?.turns).toHaveLength(1);
+  });
+
   it('keeps the words of a run that was cut off, and what waits, and claims nothing about them', async () => {
     const live = { runId: 'r', text: 'Half a sen', startedAt: 0, steps: 0, said: [], doing: { say: 'doing.read' } };
     const queued = [{ nonce: 'q', text: 'Next', at: NOON, state: 'waiting' as const }];
@@ -291,6 +333,60 @@ describe('a conversation', () => {
     desk.tell({ t: 'touch', key: 'codex:a' });
     await pass();
     expect([ids(), store.now().convs[KEY]!.cursor]).toEqual(['20', 'c9']);
+  });
+
+  it('releases a pending page at a gap, even if the old source never answers', async () => {
+    const desk = computer('desk', two());
+    const { store } = await page([desk]);
+    let pages = 0;
+    answers(desk, 'conv', ({ cursor, key }) => {
+      if (!cursor) return convOf(item(key), [turn('2')], { cursor: 'c1' });
+      if (++pages === 1) return new Promise<Conv>(() => {});
+      return convOf(item(key), [turn('1')]);
+    });
+    store.open(KEY);
+    await pass();
+    const done = vi.fn();
+    void store.older(KEY).then(done);
+    await pass();
+    desk.fall();
+    desk.rise();
+    await pass();
+    expect(done).toHaveBeenCalledOnce();
+    await store.older(KEY);
+    expect(store.now().convs[KEY]?.turns.map(({ id }) => id)).toEqual(['1', '2']);
+  });
+
+  it('stops following overlapping pages when the reader has moved elsewhere', async () => {
+    const desk = computer('desk', two());
+    const { store } = await page([desk]);
+    const pages: string[] = [];
+    answers(desk, 'conv', ({ cursor, key }) => {
+      if (cursor) pages.push(cursor);
+      return convOf(item(key), [turn('2')], { cursor: cursor ? 'c2' : 'c1' });
+    });
+    store.open(KEY);
+    await pass();
+    const pending = store.older(KEY);
+    store.open(OTHER);
+    await pending;
+    expect(pages).toEqual(['c1']);
+    expect(store.now().convs[KEY]?.cursor).toBe('c1');
+  });
+
+  it('reports a paging error only to the conversation that asked', async () => {
+    const desk = computer('desk', two());
+    const { store } = await page([desk]);
+    answers(desk, 'conv', ({ cursor, key }) => {
+      if (cursor) throw new Refused({ say: 'error.noAnswer' });
+      return convOf(item(key), [turn('2')], { cursor: 'c1' });
+    });
+    store.open(KEY);
+    await pass();
+    await expect(store.older(KEY)).rejects.toMatchObject({ why: { say: 'error.noAnswer' } });
+    const pending = store.older(KEY);
+    store.open(OTHER);
+    await expect(pending).resolves.toBeUndefined();
   });
 
   it('ignores a snapshot that is older than what is shown', async () => {

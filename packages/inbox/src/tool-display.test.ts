@@ -215,10 +215,10 @@ describe('unwrapShellCommand', () => {
 
 describe('resolveToolDetail for search tools', () => {
   it('names what Grep, Glob and their kin look for before where', () => {
-    expect(resolveToolDetail('Grep', { pattern: 'useTranslation', path: '/Users/lucy/app/src' })).toBe('useTranslation');
+    expect(resolveToolDetail('Grep', { pattern: 'useTranslation', path: '/Users/demo/app/src' })).toBe('useTranslation');
     expect(resolveToolDetail('Glob', { pattern: '**/*.test.ts' })).toBe('**/*.test.ts');
     expect(resolveToolDetail('search_files', { pattern: 'TODO', path: 'src' })).toBe('TODO');
-    expect(resolveToolDetail('ls', { path: '/Users/lucy/app' })).toBe('~/app');
+    expect(resolveToolDetail('ls', { path: '/Users/demo/app' })).toBe('~/app');
     expect(resolveToolDetail('memory_search', { query: 'release' })).toBe('release');
   });
 });
