@@ -117,8 +117,18 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  override webSocketClose(socket: WebSocket): void {
-    this.#end(socket, 'left');
+  override webSocketClose(socket: WebSocket, code: number, _reason: string, _wasClean: boolean): void {
+    const tag = tagOf(socket);
+    if (tag.k === 'gone') return;
+    this.#end(socket, 'left', tag);
+    // Hibernating sockets need a reply to a peer close. A lost connection sent no frame.
+    if (code === 1006) return;
+    try {
+      if (code >= 1000 && code < 5000 && ![1004, 1005, 1015].includes(code)) socket.close(code);
+      else socket.close();
+    } catch {
+      // The runtime may already have closed it.
+    }
   }
 
   override webSocketError(socket: WebSocket): void {
@@ -229,8 +239,7 @@ export class Room extends DurableObject<Env> {
   }
 
   /** What follows for the others when a socket ends, whoever ended it. */
-  #end(socket: WebSocket, why: End | 'left'): void {
-    const tag: Tag = tagOf(socket);
+  #end(socket: WebSocket, why: End | 'left', tag: Tag = tagOf(socket)): void {
     if (tag.k === 'gone') return;
     setTag(socket, { k: 'gone' });
     this.#computers.delete(socket);

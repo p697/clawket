@@ -89,6 +89,7 @@ describe('a room', () => {
 
     one.device.close();
     expect(await computer.word('bye')).toEqual({ t: 'bye', id: one.id });
+    expect(await one.device.closed()).toBe(1000);
     computer.send({ t: 'drop', id: two.id });
     expect(await two.device.closed()).toBe(4003);
     // A frame for someone who is gone is answered, so that the computer forgets the line.
@@ -111,6 +112,7 @@ describe('a room', () => {
     expect(computer.frames).toEqual([]);
     computer.close();
     await early.until('away', () => early.words.at(-1)?.t === 'away');
+    expect(await computer.closed()).toBe(1000);
   });
 
   it('gives the room to the newest connection of its computer, without telling devices it left', async () => {

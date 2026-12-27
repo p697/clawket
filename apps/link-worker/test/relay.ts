@@ -50,7 +50,7 @@ export class Line {
   constructor(url: string, headers: Record<string, string> = {}) {
     // The runtime sends a close at once, but keeps the connection of a socket that never spoke.
     // `ws` would report the end only when it gives up waiting for that, after 30 s.
-    const options: SocketOptions = { headers, perMessageDeflate: false, closeTimeout: 50 };
+    const options: SocketOptions = { headers, perMessageDeflate: false, closeTimeout: 300 };
     this.#socket = new NodeSocket(url.replace(/^http/, 'ws'), options);
     this.open = new Promise((resolve, reject) => {
       this.#socket.once('open', resolve);
@@ -86,7 +86,7 @@ export class Line {
   }
 
   close(): void {
-    this.#socket.close();
+    this.#socket.close(1000);
   }
 
   /** Waits until `look` finds something in what this side has received. */

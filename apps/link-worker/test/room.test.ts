@@ -52,7 +52,7 @@ const say = (socket: FakeSocket, message: object | Uint8Array) => room.webSocket
   socket as never,
   message instanceof Uint8Array ? new Uint8Array(message).buffer : JSON.stringify(message),
 );
-const leave = (socket: FakeSocket) => room.webSocketClose(socket as never);
+const leave = (socket: FakeSocket) => room.webSocketClose(socket as never, 1000, '', true);
 
 async function dial(side: 'computer' | 'device', address = '192.0.2.1'): Promise<FakeSocket> {
   const known = new Set(state.getWebSockets());
@@ -183,6 +183,32 @@ describe('who takes part', () => {
     expect(words(device)).toEqual(['here', 'away', 'away', 'here']);
   });
 
+  it('acknowledges a peer close once after sleep and keeps the reason private', async () => {
+    const computer = await computerIn();
+    const { device } = await deviceIn(computer);
+    const close = vi.spyOn(device, 'close');
+    wake();
+    room.webSocketClose(device as never, 1000, 'private detail', true);
+    leave(device);
+    expect(close.mock.calls).toEqual([[1000]]);
+    expect(words(computer)).toEqual(['who', 'ok', 'bye']);
+    const ended = vi.spyOn(computer, 'close');
+    room.webSocketClose(computer as never, 1006, '', false);
+    expect(ended).not.toHaveBeenCalled();
+    expect(log.filter(word => word === 'computer.left')).toHaveLength(1);
+  });
+
+  it('answers a close without a wire status and tolerates a socket already closed by the runtime', async () => {
+    const empty = await dial('device');
+    const close = vi.spyOn(empty, 'close');
+    room.webSocketClose(empty as never, 1005, '', true);
+    expect(close.mock.calls).toEqual([[]]);
+    const computer = await computerIn();
+    vi.spyOn(computer, 'close').mockImplementation(() => { throw new Error('Already closed'); });
+    room.webSocketClose(computer as never, 1001, '', true);
+    expect(words(await dial('device'))).toEqual(['away']);
+  });
+
   it('listens to nobody it has replaced or put out', async () => {
     const old = await computerIn();
     const { device, id } = await deviceIn(old);
@@ -191,12 +217,14 @@ describe('who takes part', () => {
     await say(old, { t: 'drop', id });
     await say(old, numbered(id, Buffer.from('late')));
     leave(old);
+    expect(old.closed).toBe(4011);
     expect([device.closed, device.got.length, words(device)]).toEqual([undefined, 0, ['here', 'here']]);
     await say(computer, { t: 'drop', id });
     expect(device.closed).toBe(4003);
     const before = computer.got.length;
     await say(device, Buffer.from('late'));
     leave(device);
+    expect(device.closed).toBe(4003);
     expect([computer.got.length, words(computer)]).toEqual([before, ['who', 'ok', 'bye']]);
   });
 });
