@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { KeyPair, toBase64Url } from '@clawket/link';
+import type { Echo, KeptConv } from '@clawket/inbox';
 import { scheme } from '../src/client/scheme';
 import { Vault } from '../src/client/vault';
 
@@ -82,4 +83,69 @@ it('serves only packaged page resources and granted media under the fixed origin
   expect(await (await read('media?ref=f')).text()).toBe('media');
   for (const path of ['owner.token', 'img/../owner.token', '%2e%2e%2fowner.token', 'ui.js']) expect((await read(path)).status).toBe(404);
   expect((await serve(new Request('clawket-app://peer/index.html'))).status).toBe(404);
+});
+
+
+it('forgets only the removed computer, including delayed writes and unsent first messages', async () => {
+  const root = folder(), file = join(root, 'vault'), note = join(root, 'note.txt');
+  writeFileSync(note, 'selected');
+  const vault = new Vault(file, fixture);
+  const pub = toBase64Url(KeyPair.create().pub);
+  const link = { ...vault.create(pub), pub, name: 'A', room: 'x', invited: 'https://first.invalid', relay: 'https://relay.invalid', near: [] };
+  vault.save(link);
+  const [pic] = await vault.pick([note]);
+  const key = link.id + '/hermes:main';
+  const echo: Echo = { key, nonce: '1', text: 'pending', pics: [], at: 1, state: 'unsure' };
+  const first = { ...echo, key: undefined, create: { agent: link.id + '/codex', text: 'pending' } } as Echo;
+  const delayed = () => {
+    vault.keep({ t: 'keep/ui', ui: { key } });
+    vault.keep({ t: 'keep/conv', key, conv: { key, conv: { key }, at: 1 } as KeptConv });
+    vault.keep({ t: 'keep/draft', key, draft: { text: 'private', pics: [pic] } });
+    vault.keep({ t: 'keep/outbox', outbox: [echo, first, { ...echo, key: 'here/hermes:main' }] });
+  };
+  vault.keep({ t: 'keep/draft', key: 'here/hermes:main', draft: { text: 'keep' } });
+  delayed();
+  expect(vault.last?.outbox).toHaveLength(3);
+  vault.drop(link.id);
+  delayed();
+  vault.flush();
+  const restored = new Vault(file, fixture);
+  expect(restored.last?.ui).toEqual({});
+  expect(restored.last?.drafts).toEqual({ 'here/hermes:main': { text: 'keep' } });
+  expect(restored.last?.conv).toBeUndefined();
+  expect(restored.last?.outbox.map(e => e.key)).toEqual(['here/hermes:main']);
+  expect(() => restored.pic(pic.id, 0, 3)).toThrow();
+  expect(restored.create(pub).key).not.toBe(link.key);
+  expect(readFileSync(note, 'utf8')).toBe('selected');
+});
+
+it('does not report a change when the encrypted file cannot be replaced', () => {
+  const file = join(folder(), 'vault');
+  let blocked = true;
+  const vault = new Vault(file, { ...fixture, encryptString(text) {
+    if (blocked) throw new Error('unavailable');
+    return fixture.encryptString(text);
+  } });
+  const pub = toBase64Url(KeyPair.create().pub);
+  const link = { ...vault.create(pub), pub, name: 'A', room: 'x', invited: 'https://first.invalid', relay: 'https://relay.invalid', near: [] };
+  expect(() => vault.save(link)).toThrow();
+  expect(vault.links).toEqual([]);
+  blocked = false;
+  vault.save(link);
+  blocked = true;
+  expect(() => vault.drop(link.id)).toThrow();
+  expect(vault.links).toEqual([link]);
+  expect(new Vault(file, fixture).links).toEqual([link]);
+});
+
+it('boots with the active draft and defers the rest without altering storage', () => {
+  const vault = new Vault('unused');
+  for (let i = 0; i < 32; i++) vault.keep({ t: 'keep/draft', key: 'here/codex:' + i, draft: { text: 'x'.repeat(350_000) } });
+  vault.keep({ t: 'keep/ui', ui: { key: 'here/codex:31' } });
+  const { last, deferred } = vault.boot();
+  expect(last?.drafts['here/codex:31'].text).toHaveLength(350_000);
+  expect(deferred.length).toBe(30);
+  expect(JSON.stringify(last).length).toBeLessThan(1024 * 1024);
+  expect(Object.keys(vault.last!.drafts)).toHaveLength(32);
+  vault.flush();
 });

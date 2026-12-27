@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { basename, extname } from 'node:path';
 import { open, writeFile } from 'node:fs/promises';
 import { closeSync, fstatSync, openSync, readSync, lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { linkSource, type AskHost, type Kept, type LinkRef, type Pic, type ToHost } from '@clawket/inbox';
+import { linkSource, sourceOfEcho, splitKey, splitScoped, type AskHost, type Kept, type LinkRef, type Pic, type ToHost } from '@clawket/inbox';
 import { digest, fromBase64Url, KeyPair, toBase64Url } from '@clawket/link';
 import type { safeStorage } from 'electron';
 
@@ -60,6 +60,29 @@ export class Vault {
   get last(): Kept | undefined { return this.data.last.at ? this.data.last : undefined; }
   get prefs(): Record<string, string> { return this.data.prefs; }
 
+  /** Never send all saved lists and drafts in one boot envelope. Recover deferred drafts after paint. */
+  boot() {
+    const last = this.last;
+    if (!last) return { last, deferred: [] as string[] };
+    const first: Kept = { ...last, lists: {}, drafts: {} };
+    const deferred: string[] = [];
+    let room = 384 * 1024;
+    const fits = (entry: unknown) => {
+      const n = Buffer.byteLength(JSON.stringify(entry));
+      if (n > room) return false;
+      room -= n;
+      return true;
+    };
+    for (const [key, draft] of Object.entries(last.drafts)) {
+      if (key === last.ui.key || key === 'new' || fits({ [key]: draft })) set(first.drafts, key, draft);
+      else deferred.push(key);
+    }
+    for (const [source, list] of Object.entries(last.lists)) {
+      if (fits({ [source]: list })) set(first.lists, source, list);
+    }
+    return { last: first, deferred };
+  }
+
   create(pub: string, now = Date.now()) {
     this.expire(now);
     const id = linkSource(digest(decoded(pub)));
@@ -104,27 +127,73 @@ export class Vault {
     if (!secret || (old?.link.pub ?? pending?.pub) !== link.pub || link.key !== toBase64Url(new KeyPair(decoded(secret)).pub)) {
       throw new Error('Mismatched link');
     }
-    this.data.links = [...this.data.links.filter(row => row.link.id !== link.id), { link, secret }];
+    this.commit({ ...this.data, links: [...this.data.links.filter(row => row.link.id !== link.id), { link, secret }] });
     this.pending.delete(link.id);
-    this.flush();
+  }
+
+  /** A pairing change is acknowledged only after atomic replacement of the encrypted file. */
+  private commit(next: Saved) {
+    if (!this.persist || !this.write(next)) throw new Error('Cannot save connections');
+    this.data = next;
   }
 
   drop(id: string): void {
-    this.data.links = this.data.links.filter(row => row.link.id !== id);
+    if (!this.data.links.some(row => row.link.id === id)) return;
+    const last = this.data.last;
+    const belongs = (key?: string) => key !== undefined && splitKey(key)?.source === id;
+    const lists = { ...last.lists };
+    delete lists[id];
+    const drafts = Object.fromEntries(Object.entries(last.drafts).filter(([key]) => !belongs(key)));
+    const outbox = last.outbox.filter(echo => sourceOfEcho(echo) !== id);
+    const prefs = { ...this.data.prefs };
+    for (const name of Object.keys(prefs)) {
+      if (name === 'new.place/' + id || name.startsWith('new.model/' + id + '/') ||
+          (name === 'new.agent' && splitScoped(prefs[name])?.source === id)) delete prefs[name];
+    }
+    const attachments = { ...this.data.attachments };
+    const retained = this.referenced([...Object.values(drafts), ...outbox]);
+    for (const ref of this.referenced([...Object.values(last.drafts), ...last.outbox])) {
+      if (!retained.has(ref)) delete attachments[ref];
+    }
+    this.commit({
+      ...this.data, links: this.data.links.filter(row => row.link.id !== id), attachments, prefs,
+      last: {
+        ...last, lists, drafts, outbox,
+        conv: belongs(last.conv?.key) ? undefined : last.conv,
+        ui: belongs(last.ui.key) ? {} : last.ui,
+      },
+    });
     this.pending.delete(id);
     this.limits.delete(id);
-    delete this.data.last.lists[id];
-    this.flush();
+  }
+
+  private referenced(messages: { pics?: Pic[] }[]) {
+    return new Set(messages.flatMap(d => d.pics?.map(p => p.id) ?? []));
   }
 
   keep(m: ToHost): void {
     const { last, prefs } = this.data;
+    // A delayed keep must not resurrect data from a removed computer.
+    const present = (id?: string) => id === 'here' || this.data.links.some(row => row.link.id === id);
+    const known = (key: string) => present(splitKey(key)?.source);
     switch (m.t) {
-      case 'keep/list': set(last.lists, m.source, m.list); break;
-      case 'keep/draft': set(last.drafts, m.key, m.draft); break;
-      case 'keep/outbox': last.outbox = m.outbox; break;
-      case 'keep/ui': last.ui = m.ui; break;
-      case 'keep/conv': last.conv = m.conv; break;
+      case 'keep/list':
+        if (!present(m.source)) return;
+        set(last.lists, m.source, m.list);
+        break;
+      case 'keep/draft':
+        if (m.key !== 'new' && !known(m.key)) return;
+        set(last.drafts, m.key, m.draft);
+        break;
+      case 'keep/outbox': last.outbox = m.outbox.filter(echo => present(sourceOfEcho(echo))); break;
+      case 'keep/ui':
+        if (m.ui.key && !known(m.ui.key)) return;
+        last.ui = m.ui;
+        break;
+      case 'keep/conv':
+        if (!known(m.key) || (m.conv && (m.conv.key !== m.key || m.conv.conv.key !== m.key))) return;
+        if (m.conv || last.conv?.key === m.key) last.conv = m.conv;
+        break;
       case 'keep/pref': set(prefs, m.name, m.value); break;
       default: return;
     }
@@ -182,20 +251,26 @@ export class Vault {
   }
 
   flush(): void {
-    const kept = new Set([...Object.values(this.data.last.drafts), ...this.data.last.outbox].flatMap(d => d.pics?.map(p => p.id) ?? []));
+    const kept = this.referenced([...Object.values(this.data.last.drafts), ...this.data.last.outbox]);
     const files = this.data.attachments ?? {};
     for (const [id, file] of Object.entries(files)) if (!kept.has(id) && file.at + 86_400_000 < Date.now()) delete files[id];
     clearTimeout(this.timer);
     this.timer = undefined;
-    if (!this.persist || !this.storage) return;
+    if (this.persist) this.write(this.data);
+  }
+
+  private write(data: Saved): boolean {
+    if (!this.storage) return false;
     const temporary = this.file + '.' + randomUUID();
     try {
-      const encrypted = this.storage.encryptString(JSON.stringify(this.data));
-      if (encrypted.length > 32 * 1024 * 1024) return;
+      const encrypted = this.storage.encryptString(JSON.stringify(data));
+      if (encrypted.length > 32 * 1024 * 1024) return false;
       writeFileSync(temporary, encrypted, { mode: 0o600, flag: 'wx' });
       renameSync(temporary, this.file);
+      return true;
     } catch {
       try { unlinkSync(temporary); } catch { /* Nothing was written. */ }
+      return false;
     }
   }
 }

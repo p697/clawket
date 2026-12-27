@@ -1,13 +1,11 @@
 // The messages of this device that no conversation shows yet, as they are drawn and as they are kept.
-import { type Conv, type Echo, splitScoped, type UiHost } from '@clawket/inbox';
-import { sourceOf } from './ids';
+import { type Conv, type Echo, sourceOfEcho, type UiHost } from '@clawket/inbox';
 import type { Keep } from './keep';
 
 /** So long a source remembers a nonce. What it delivered before that is in its history. */
 const REMEMBERED = 24 * 60 * 60_000;
 
-export const sourceOfEcho = ({ create, key }: Echo): string | undefined =>
-  (key !== undefined ? sourceOf(key) : create && splitScoped(create.agent)?.source);
+export { sourceOfEcho };
 export const isDelivered = ({ state, to }: Echo): boolean => state === 'sent' && (to === 'sent' || to === 'steered');
 /** It is with the Agent, or with the program that holds the conversation. Another one like it would be a second message. */
 export const isHandedOver = ({ state, to }: Echo): boolean => state === 'sent' && to !== 'waiting';

@@ -85,6 +85,13 @@ export class EngineSession {
     }
   }
 
+  /** A fresh page needs a fresh hello, even when it can reuse the same local client. */
+  resetPage(): void {
+    this.rest();
+    this.isFront = false;
+    this.viewed = undefined;
+  }
+
   close(): void {
     this.isClosed = true;
     this.rest();

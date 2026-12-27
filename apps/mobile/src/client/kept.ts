@@ -1,5 +1,5 @@
 import {
-  isSourceId, parseUp, splitKey, splitScoped, type Draft, type Echo, type Kept, type KeptConv, type Up,
+  isSourceId, parseUp, splitKey, sourceOfEcho, type Draft, type Echo, type Kept, type KeptConv, type Up,
 } from '@clawket/inbox';
 
 const bytes = new TextEncoder();
@@ -13,7 +13,6 @@ export interface PageDisk {
   write(name: string, value: string | null): void;
 }
 type List = Kept['lists'][string];
-export const echoId = (e: Echo) => e.key ? splitKey(e.key)?.source : e.create && splitScoped(e.create.agent)?.source;
 const sourceOf = (key: string) => splitKey(key)?.source;
 const dict = <T>(): Record<string, T> => Object.create(null);
 const empty = (): Kept => ({ v: 1, at: Date.now(), ui: {}, lists: dict(), drafts: dict(), outbox: [] });
@@ -112,7 +111,7 @@ export class PageStore {
   }
 
   sources(): string[] {
-    return [...new Set([...Object.keys(this.lists), ...this.outbox.map(echoId).filter((id): id is string => !!id)])];
+    return [...new Set([...Object.keys(this.lists), ...this.outbox.map(sourceOfEcho).filter((id): id is string => !!id)])];
   }
 
   conversation(key: string): KeptConv | null {
@@ -200,7 +199,7 @@ export class PageStore {
         return;
       }
       case 'keep/outbox':
-        this.outbox = m.outbox.filter((echo) => !this.removed.has(echoId(echo) ?? ''));
+        this.outbox = m.outbox.filter((echo) => !this.removed.has(sourceOfEcho(echo) ?? ''));
         this.save('outbox', { t: m.t, outbox: this.outbox });
         return;
       case 'keep/ui':
@@ -231,7 +230,7 @@ export class PageStore {
     this.index();
     if (source) {
       this.removed.add(source);
-      this.outbox = this.outbox.filter((echo) => echoId(echo) !== source);
+      this.outbox = this.outbox.filter((echo) => sourceOfEcho(echo) !== source);
       this.save('outbox', { t: 'keep/outbox', outbox: this.outbox });
       for (const key of Object.keys(this.drafts)) if (sourceOf(key) === source) delete this.drafts[key];
       this.save('drafts', this.drafts);

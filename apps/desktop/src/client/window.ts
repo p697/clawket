@@ -53,8 +53,12 @@ export async function createClientWindow(options: {
       nodeIntegration: false, nodeIntegrationInWorker: false, webviewTag: false, webSecurity: true,
     },
   });
+  let deferred: string[] = [];
   const state = () => {
     const settings = bootState(vault);
+    const boot = vault.boot();
+    settings.last = boot.last;
+    deferred = boot.deferred;
     if (options.demo) {
       Object.assign(settings, { language: 'zh-Hans', rtl: false, device: 'Demo', prefs: { ...settings.prefs, demo: 'isolated' } });
       Object.assign(settings.can, { files: false, folder: false, save: false, badge: false });
@@ -99,6 +103,12 @@ export async function createClientWindow(options: {
     if (options.demo && ['open', 'badge', 'link/save'].includes(m.t)) return;
     switch (m.t) {
       case 'hello': send({ t: 'boot', run, ...state() }); return;
+      case 'painted':
+        for (const key of deferred.splice(0)) {
+          const draft = vault.last?.drafts[key];
+          if (draft) send({ t: 'draft', key, draft });
+        }
+        return;
       case 'drop': pending.delete(m.ask); return;
       case 'start': case 'front': case 'view': engine.hear(m); return;
       case 'theme': nativeTheme.themeSource = m.mode; return;
@@ -109,7 +119,22 @@ export async function createClientWindow(options: {
         return;
       }
       case 'link/save': vault.save(m.link); send({ t: 'links', links: vault.links }); return;
-      case 'link/drop': vault.drop(m.id); send({ t: 'links', links: vault.links }); return;
+      case 'link/drop': {
+        const link = vault.links.find(row => row.id === m.id);
+        if (!link) return;
+        const zh = app.getLocale().startsWith('zh');
+        if (dialog.showMessageBoxSync(win, {
+          message: zh ? '移除这台电脑和它在本机的草稿与记录？' : 'Remove this computer and its local drafts and history?',
+          detail: link.name, buttons: zh ? ['取消', '移除'] : ['Cancel', 'Remove'], defaultId: 0, cancelId: 0,
+        }) !== 1) return;
+        try {
+          vault.drop(link.id);
+          send({ t: 'links', links: vault.links });
+        } catch {
+          dialog.showErrorBox('Clawket', zh ? '无法保存更改，电脑仍在列表中。' : 'Could not save changes. The computer is still linked.');
+        }
+        return;
+      }
       default: vault.keep(m);
     }
   };
@@ -170,7 +195,12 @@ export async function createClientWindow(options: {
   nativeTheme.on('updated', theme);
   ipcMain.on('client:up', hear);
   page.on('did-start-navigation', details => {
-    if (details.isMainFrame && !details.isSameDocument) { run = randomUUID(); pending.clear(); }
+    if (details.isMainFrame && !details.isSameDocument) {
+      run = randomUUID();
+      pending.clear();
+      deferred = [];
+      engine.resetPage();
+    }
   });
   win.on('focus', () => send({ t: 'active', on: true }));
   win.on('blur', () => send({ t: 'active', on: false }));

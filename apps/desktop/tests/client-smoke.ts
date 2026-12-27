@@ -15,27 +15,32 @@ void run().catch(error => {
 async function run() {
   await app.whenReady();
 
-  let attached = false;
+  let attachments = 0;
+  let listeners = 0;
   const example: Client = {
     info: { api: 1, by: 'desktop', nonce: 'private-owner-token', version: '4' },
     async ask() { throw new Error('no commands'); }, async bytes() { throw new Error('no files'); },
     view() {}, front() {}, close() {},
     on(listener) {
-      attached = true;
+      attachments++;
+      listeners++;
       listener({ t: 'up', way: 'here' });
       listener({
         t: 'hello', asOf: 1, items: [], me: { owner: true, write: true, id: 'here' },
         host: { name: 'Example', version: '4', ready: true, onboarded: true, since: 0, agents: [], can: {}, devices: [] },
       });
-      return () => {};
+      return () => { listeners--; };
     },
   };
   try {
     const win = await createClientWindow({
       dir: fileURLToPath(new URL('.', import.meta.url)), show: false, attach: async () => example, vault: new Vault('unused'),
     });
-    for (let retry = 0; retry < 100 && !attached; retry++) await wait(100);
-    if (!attached) throw new Error('Did not reach the local source');
+    for (let retry = 0; retry < 100 && !attachments; retry++) await wait(100);
+    if (!attachments) throw new Error('Did not reach the local source');
+    win.webContents.reload();
+    for (let retry = 0; retry < 100 && attachments < 2; retry++) await wait(80);
+    if (attachments !== 2 || listeners !== 1) throw new Error('Reload did not renew the local subscription');
     await wait(200);
     const result = await win.webContents.executeJavaScript(`({
       origin: location.protocol + '//' + location.host,
