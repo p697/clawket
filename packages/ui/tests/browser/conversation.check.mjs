@@ -59,6 +59,75 @@ async function sending(page) {
   assert.equal(await value(page), 'Keep while away', 'saved history still has an editor for the offline draft');
 }
 
+async function checkChoices(page, title) {
+  const choices = await page.run(() => [...document.querySelectorAll('[data-pick]')].map((button) => {
+    const { color, backgroundColor, fontWeight } = getComputedStyle(button);
+    return {
+      title: button.closest('[role=group]')?.getAttribute('aria-label'),
+      color, backgroundColor, fontWeight, width: button.offsetWidth, height: button.offsetHeight,
+    };
+  }));
+  assert.ok(choices.length > 1);
+  assert.equal(choices[0].title, title);
+  assert.ok(choices[0].height >= 44);
+  for (const choice of choices) assert.deepEqual(choice, choices[0]);
+}
+
+async function approvalMotion() {
+  const page = await openPage({ width: 1180, height: 780 });
+  await page.load('web-scripted', { kind: 'desktop', language: 'zh-Hans', scheme: 'dark' });
+  await page.tap(`.row[data-key$="${KEY}"]`);
+  await waitingFor(page, input);
+  const turn = { id: 'menu', me: { text: '帮我核对一下今天的菜单。' }, reply: [] };
+  const live = { runId: 'menu', steps: 0, startedAt: Date.now() - 65_000, text: '', said: [] };
+  const approval = { type: 'approval', id: 'menu', kind: 'command', title: '可以查看菜单吗？',
+    detail: 'cat menu.txt', where: '/project', picks: ['deny', 'once'] };
+  const request = { asks: [approval], route: { how: 'no', why: { say: 'route.answerFirst' } } };
+  await fresh(page, { turns: [turn], live });
+  const animation = () => page.run(() => getComputedStyle(document.querySelector('.doing .eyes')).animationName);
+  assert.notEqual(await animation(), 'none');
+  await page.shoot('review-1-working', true);
+  await page.tell({ t: 'asks', key: KEY, ...request });
+  assert.equal(await count(page, '.conv .doing, .conv .arc, .conv .receipt'), 0);
+  await checkChoices(page, approval.title);
+  await page.shoot('review-2-approval', true);
+  await page.tell({ t: 'asks', key: KEY, ...request, asks: [{ ...approval, viewOnly: true }] });
+  assert.equal(await count(page, '.askCard button, .askCard textarea'), 0);
+  assert.ok(await page.run(() => document.querySelector('.askCard').innerText.includes('请回到原设备处理')));
+  assert.ok(await page.run(() => !document.querySelector('.conv').innerText.includes('先回答上面的问题')));
+  await page.shoot('review-2-viewer', true);
+  await page.tell({ t: 'asks', key: KEY, ...request });
+  await checkChoices(page, approval.title);
+  await page.tell({ t: 'live', key: KEY, live: { ...live, said: ['核对目录。'], text: '找到了今天的菜单。' } });
+  assert.deepEqual(await page.run(() => [...document.querySelectorAll('.them .words')].map((one) => one.textContent)),
+    ['核对目录。', '找到了今天的菜单。']);
+  assert.equal(await count(page, '.conv .doing, .conv .receipt'), 0);
+  const work = { receipt: { did: [{ kind: 'read', n: 1 }], steps: 1, failed: 0 },
+    entries: [{ steps: [{ kind: 'read', title: '查看了目录' }] }] };
+  await fresh(page, { turns: [{ ...turn, work }], live: { ...live, steps: 1, text: '找到了今天的菜单。' }, ...request });
+  assert.equal(await count(page, '.conv .doing, .conv .arc'), 0);
+  assert.equal(await count(page, '.conv .receipt'), 1);
+  assert.match(await page.run(() => document.querySelector('.receipt').textContent), /工作记录 · 1 步 · 已用 \d+:\d{2}/);
+  await page.shoot('review-3-record', true);
+  await page.tap('.receipt');
+  assert.equal(await count(page, '.sheet .doing'), 0);
+  assert.equal(await count(page, '.sheet .recordStep'), 1);
+  await page.keys('Escape');
+  await page.tell({ t: 'asks', key: KEY, asks: [], route: { how: 'steer' } });
+  assert.notEqual(await animation(), 'none');
+  await page.shoot('review-4-resume', true);
+  await page.set({ calm: true, textScale: 1.8 });
+  assert.equal(await animation(), 'none');
+  await page.resize(352);
+  await speak(page, 'ar');
+  await page.tell({ t: 'asks', key: KEY, ...request });
+  assert.equal(await count(page, '.conv .doing'), 0);
+  await checkChoices(page, approval.title);
+  await page.shoot('review-5-narrow-ar', true);
+  await clear(page);
+  page.close();
+}
+
 async function decisions(page) {
   await start(page);
   await page.run(() => {
@@ -87,14 +156,20 @@ async function decisions(page) {
   assert.deepEqual((await called('answer')).map(({ id, pick }) => [id, pick]), [['allow-1', 'once']]);
   await fresh(page, { asks: [{ ...approval, id: 'allow-2', picks: ['always', 'deny', 'once'] }] });
   assert.deepEqual(await page.run(() => [...document.querySelectorAll('[data-pick]')].map((one) => one.dataset.pick)), ['once', 'always', 'deny']);
+  await checkChoices(page, approval.title);
   await page.shoot('approval', true);
   await page.tap('[data-pick=always]');
   await fresh(page, { asks: [{ ...approval, id: 'allow-3', until: Date.now() - 1 }] });
   await waitFor(async () => !await has(page, '[data-pick]'), 'expiry');
-  await fresh(page, { asks: [{
+  const question = {
     type: 'question', id: 'menu',
     fields: [{ id: 'kind', title: 'Choose one', kind: 'choice', options: [{ id: 'c1', label: 'Coffee' }], custom: true }],
-  }] });
+  };
+  const live = { runId: 'question', text: '', steps: 0, startedAt: Date.now(), said: [] };
+  await fresh(page, { live, asks: [{ ...question, viewOnly: true }] });
+  assert.equal(await count(page, '.askCard button, .askCard textarea'), 0);
+  await fresh(page, { live, asks: [question] });
+  assert.equal(await count(page, '.conv .doing, .conv .receipt'), 0);
   await page.tap('.answerOption');
   await page.tap('.answerButtons .primary');
   assert.deepEqual((await called('answer')).at(-1).answers, { kind: ['c1'] });
@@ -271,5 +346,6 @@ runCheck('conversation', async () => {
   const ms = await reading(page);
   await words(page);
   page.close();
+  await approvalMotion();
   return `editing, routing, approvals, delivery, recovery, Markdown and a 600-turn conversation (${ms} ms)`;
 });

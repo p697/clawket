@@ -1,5 +1,6 @@
-import { type Draft, type Route, scopedId } from '@clawket/inbox';
+import { type Draft, scopedId } from '@clawket/inbox';
 import { useState } from 'react';
+import { viewOnlyAsk } from '../conversation/ask-card';
 import { useCopy } from '../conversation/context';
 import { say, t } from '../i18n/t';
 import { ConversationModel } from '../models/conversation-model';
@@ -11,14 +12,17 @@ import type { Row } from '../store/merge';
 import { DraftInput } from './draft-input';
 import { Attach, Chosen } from './pictures';
 
-function hint(route: Route, offline: boolean): string {
+function hint({ route, asks }: Shown, offline: boolean): string {
   if (offline) return t('conv.keepWriting');
   if (route.note) return say(route.note);
   switch (route.how) {
     case 'official': return t('conv.goesTo', { app: say(route.app) });
     case 'steer': return t('conv.seesNow');
     case 'wait':
-    case 'no': return say(route.why);
+    case 'no':
+      // The card already says where to answer. Do not ask a viewer to act here.
+      if (typeof route.why !== 'string' && route.why.say === 'route.answerFirst' && asks.length && asks.every(viewOnlyAsk)) return '';
+      return say(route.why);
     case 'handover': return route.cost === 'quit' ? t('conv.quitEvery') : say({ say: 'route.readOnly' });
     default: return '';
   }
@@ -51,7 +55,7 @@ export function Composer({ row, conv, ready, latest }: { row: Row; conv: Shown; 
   const steering = route.how === 'steer' && !live?.there && !pics.length;
   const running = ready && live && !conv.ended && !live.there;
   const placeholder = t(steering ? 'conv.addHint' : item.state === 'ask' ? 'conv.replyHint' : 'conv.carryOnHint');
-  const info = !row.me?.write ? say({ say: 'error.viewOnly' }) : hint(route, !ready);
+  const info = !row.me?.write ? say({ say: 'error.viewOnly' }) : hint(conv, !ready);
   const hasText = !!text.trim() || !!pics.length;
   const blocked = !allowed || !ready || !hasText || !!(pics.length && route.textOnly);
   const waiting = conv.queued.filter((one) => one.state === 'held').map((one) => one.nonce);
