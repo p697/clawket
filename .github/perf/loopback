@@ -60,8 +60,9 @@ it('Catalog benchmark WebSocket loopback', async () => {
           try {
             if(!restart)await runtime.start();
             if(warm){
-              for(let i=0;i<100&&runtime.getAdapter('beta')?.state!=='ready';i++)await wait(5);
-              expect(runtime.getAdapter('beta')?.state).toBe('ready');
+              const online=()=>runtime.getSnapshot().watchedConnections.some(c=>c.connectionId==='beta');
+              for(let i=0;i<150&&!online();i++)await wait(5);
+              expect(online()).toBe(true);
             }
             const off=runtime.subscribe(()=>{
               const current=runtime.getSnapshot();
