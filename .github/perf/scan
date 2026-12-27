@@ -1,0 +1,28 @@
+
+it('Catalog benchmark camera claim overlap', async () => {
+  mockGetCameraPermissions.mockResolvedValue({ granted: true, canAskAgain: true });
+  jest.useFakeTimers();
+  try {
+    render(<GatewayScannerProvider><CaptureScanner /></GatewayScannerProvider>);
+    for (const latency of [80,400]) {
+      const qr={url:'',mode:'relay',relay:{serverUrl:'https://registry.example',gatewayId:'gw',accessCode:'synthetic'}};
+      let began=-1,finished=-1,requested=0;
+      const onScanned=async (_result,dismissed)=>{
+        requested++;
+        began=Date.now()-time;
+        await new Promise(done=>setTimeout(done,latency));
+        await dismissed;
+        finished=Date.now()-time;
+      };
+      await act(async()=>{await scanner.openGatewayScanner({onScanned,claimDuringDismiss:true})});
+      const time=Date.now();
+      act(()=>mockScannerScreenProps.onScanned(qr));
+      await act(async()=>{await jest.advanceTimersByTimeAsync(900)});
+      expect(requested).toBe(1);
+      expect(finished).toBeGreaterThanOrEqual(350);
+      console.log('PERF '+JSON.stringify({key:'scan-'+latency,results:[{ms:finished,began,requested}]}));
+    }
+  } finally {
+    jest.useRealTimers();
+  }
+});

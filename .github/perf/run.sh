@@ -1,11 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 case "$1" in
-  mobile) 
+  mobile)
     cat .github/perf/cache >> apps/mobile/src/services/chat-cache.test.ts
     cat .github/perf/phone >> apps/mobile/src/connection/live-connections.test.ts
+    cat .github/perf/scan >> apps/mobile/src/contexts/GatewayScannerContext.test.tsx
     cd apps/mobile
-    npx jest --runInBand --runTestsByPath src/services/chat-cache.test.ts src/connection/live-connections.test.ts -t 'Catalog benchmark' --testTimeout=60000
+    npx jest --runInBand --runTestsByPath src/services/chat-cache.test.ts src/connection/live-connections.test.ts src/contexts/GatewayScannerContext.test.tsx -t 'Catalog benchmark' --testTimeout=60000
     ;;
   bridge)
     cat .github/perf/codex >> packages/bridge-runtime/src/codex/engine-hooks.test.ts

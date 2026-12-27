@@ -61,6 +61,8 @@ runCheck('Catalog benchmark browser',async()=>{
   await page.run(()=>document.querySelector('.list').scrollTo(0,0));
   await page.settle();
   await page.shoot('back');
+  await page.load('phone-scripted',{kind:'phone',scene:'long',language:'zh-Hans',calm:false});
+  await page.tap(tab('all'));await page.settle();
   const file=path.join(process.env.CLAWKET_SHOTS,'interaction.mp4');
   const proc=spawn('ffmpeg',['-loglevel','error','-nostdin','-f','x11grab','-draw_mouse','0','-video_size','390x860','-framerate','30','-i',process.env.DISPLAY,'-t','8','-vcodec','libx264','-threads','2','-preset','ultrafast','-crf','20','-pix_fmt','yuv420p','-movflags','+faststart',file],{stdio:'inherit'});
   const done=once(proc,'close');
