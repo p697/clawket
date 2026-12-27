@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
-const outdir = 'dist/client';
+const outdir = process.argv.find(arg => arg.startsWith('--out='))?.slice(6) ?? 'dist/client';
 execFileSync(process.execPath, ['../../packages/ui/build.mjs', '--target=desktop', '--out=' + outdir + '/page'], { stdio: 'inherit' });
 const languages = readdirSync(outdir + '/page/lang').map(file => file.replace(/\.js$/, ''));
 const options = {
@@ -17,7 +17,12 @@ await build({
   ...options,
   entryPoints: ['src/client/main.ts', 'src/client/engine.ts'],
   outdir, format: 'esm', outExtension: { '.js': '.mjs' },
-  define: { CLAWKET_LANGUAGES: JSON.stringify(languages) },
+  define: {
+    CLAWKET_LANGUAGES: JSON.stringify(languages),
+    CLAWKET_PACKAGE_SMOKE: JSON.stringify(process.argv.includes('--offline-smoke')),
+    CLAWKET_PREVIEW_RELAY: JSON.stringify(process.argv.includes('--official-mac') ? '' : 'https://clawket-link-preview.clawket.ai'),
+    CLAWKET_MAC_UPDATE: JSON.stringify(process.argv.includes('--official-mac')),
+  },
   banner: { js: "import { createRequire as makeRequire } from 'node:module'; const require = makeRequire(import.meta.url);" },
   plugins: [{
     name: 'bridge-sources',

@@ -101,6 +101,8 @@ jobs:
         if: matrix.runDesktop && matrix.suite != 'bridge'
       - run: npm run test:compat
         if: matrix.runDesktop && matrix.suite != 'bridge'
+      - run: npm run --workspace @clawket/desktop client:package -- --smoke
+        if: matrix.runDesktop && matrix.suite != 'bridge'
       - run: npx vitest run tests/integration/local-model.e2e.test.ts
         if: matrix.runDesktop && matrix.suite != 'bridge'
 

@@ -1,3 +1,5 @@
+import { fork } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import { app, protocol } from 'electron';
@@ -52,6 +54,10 @@ async function run() {
     if (result.origin !== 'clawket-app://ui' || result.methods !== 'listen,postMessage' || !result.drawn || !result.isolated || result.leaked) {
       throw new Error('Invalid page ' + JSON.stringify(result));
     }
+    if (app.isPackaged && process.env.CLAWKET_SMOKE_RESULT) {
+      await checkEngine();
+      writeFileSync(process.env.CLAWKET_SMOKE_RESULT, 'ok', { flag: 'wx' });
+    }
     win.destroy();
     console.log('Client page ready. Sandbox, preload and local source verified.');
     app.exit(0);
@@ -59,4 +65,25 @@ async function run() {
     console.error(error instanceof Error ? error.message : 'Client failed');
     app.exit(1);
   }
+}
+
+// This test-only bundle starts the packaged child with no Agent discovery, shell lookup or external service.
+async function checkEngine() {
+  const child = fork(new URL('./engine.mjs', import.meta.url), ['4'], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+  });
+  await new Promise<void>((resolve, reject) => {
+    let ready = false;
+    const timer = setTimeout(() => { child.kill(); reject(new Error('Engine timeout')); }, 15_000);
+    child.once('error', reject);
+    child.once('message', message => {
+      ready = message === 'owner';
+      child.disconnect();
+    });
+    child.once('exit', code => {
+      clearTimeout(timer);
+      if (ready && code === 0) resolve();
+      else reject(new Error('Packaged engine failed'));
+    });
+  });
 }
