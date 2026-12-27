@@ -8,7 +8,7 @@ export function installUpdateMenu(win: BrowserWindow, busy: () => boolean, prepa
   if (!feed) return;
   const menu = Menu.getApplicationMenu();
   const application = menu?.items[0]?.submenu;
-  if (!application) return;
+  if (!menu || !application) return;
   const zh = app.getLocale().startsWith('zh');
   const labels: Record<UpdateStatus, string> = zh
     ? { idle: '检查更新…', checking: '正在检查更新', downloading: '正在下载更新', ready: '重新启动并更新…', installing: '正在安装更新' }
@@ -24,6 +24,7 @@ export function installUpdateMenu(win: BrowserWindow, busy: () => boolean, prepa
     changed: (status) => {
       item.label = labels[status];
       item.enabled = status === 'idle' || status === 'ready';
+      Menu.setApplicationMenu(menu);
     },
     report: (result) => {
       const text = result === 'current'
@@ -44,7 +45,7 @@ export function installUpdateMenu(win: BrowserWindow, busy: () => boolean, prepa
       return true;
     },
   });
-  autoUpdater.on('error', controller.fail);
+  autoUpdater.on('error', () => { undo(); controller.fail(); });
   autoUpdater.on('update-available', controller.found);
   autoUpdater.on('update-downloaded', controller.downloaded);
   autoUpdater.on('update-not-available', controller.current);

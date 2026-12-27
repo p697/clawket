@@ -21,15 +21,16 @@ const mac = platform === 'darwin';
 const args = process.argv.slice(2);
 const smoke = args.includes('--smoke');
 const release = args.includes('--release');
-const sign = release || args.includes('--signed');
-if (args.some(arg => !['--release', '--signed', '--smoke', '--windows'].includes(arg)) || args.length > 1) {
-  throw new Error('Choose one of --windows, --smoke, --signed, --release or no option for a community build.');
+const notarize = release || args.includes('--notarize-preview');
+const sign = notarize || args.includes('--signed');
+if (args.some(arg => !['--release', '--signed', '--smoke', '--windows', '--notarize-preview'].includes(arg)) || args.length > 1) {
+  throw new Error('Choose one of --windows, --smoke, --signed, --notarize-preview, --release or no option for a community build.');
 }
 if ((!mac && platform !== 'win32') || !['arm64', 'x64'].includes(arch) || (sign && !mac)) {
   throw new Error('Build on macOS or Windows. Developer ID signing is only available on macOS.');
 }
 const keychainProfile = process.env.CLAWKET_NOTARY_PROFILE;
-if (release && !keychainProfile) throw new Error('Set CLAWKET_NOTARY_PROFILE to a notarytool Keychain profile.');
+if (notarize && !keychainProfile) throw new Error('Set CLAWKET_NOTARY_PROFILE to a notarytool Keychain profile.');
 const name = release ? 'Clawket' : smoke ? 'Clawket Check' : 'Clawket Preview';
 const scratch = mkdtempSync(join(tmpdir(), 'clawket-package-'));
 const stage = join(scratch, 'app');
@@ -118,8 +119,6 @@ function verifyLaunch(exe) {
 }
 
 function publishableFiles(app) {
-  command('xcrun', ['stapler', 'validate', app]);
-  command('spctl', ['--assess', '--type', 'execute', app]);
   const file = 'Clawket-' + version + '-mac-' + arch + '.zip';
   const archive = join(out, file);
   command('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, archive]);
@@ -144,7 +143,7 @@ try {
     dir: stage, out, name, platform, arch, electronVersion: devDependencies.electron, appVersion: version,
     appBundleId: 'com.p697.clawket.desktop' + (release ? '' : smoke ? '.check' : '.preview'),
     icon: await appIcon(), asar: false, prune: false, quiet: true,
-    ...(sign && { osxSign: signing }), ...(release && { osxNotarize: { keychainProfile } }),
+    ...(sign && { osxSign: signing }), ...(notarize && { osxNotarize: { keychainProfile } }),
   });
   if (!folder) throw new Error('No packaged app');
   const app = join(folder, name + '.app');
@@ -157,6 +156,10 @@ try {
     }
   }
   if (smoke) verifyLaunch(mac ? join(app, 'Contents/MacOS', name) : join(folder, name + '.exe'));
+  if (notarize) {
+    command('xcrun', ['stapler', 'validate', app]);
+    command('spctl', ['--assess', '--type', 'execute', app]);
+  }
   if (release) publishableFiles(app);
   if (!smoke) console.log(mac ? app : folder);
 } finally {
