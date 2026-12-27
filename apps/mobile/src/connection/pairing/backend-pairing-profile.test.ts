@@ -435,7 +435,7 @@ describe('backend pairing profiles', () => {
     });
   });
 
-  it('rejects a claimed QR whose backend changed before any save', async () => {
+  it('defers a mismatched claim error until the scanner closes and never saves it', async () => {
     const claimed: BackendPairingPayload = {
       url: 'wss://relay.example/ws',
       backendKind: 'openclaw',
@@ -449,7 +449,11 @@ describe('backend pairing profiles', () => {
     };
     mockClaimRelayPairing.mockResolvedValueOnce(claimed);
 
-    await expect(connectBackendPairingPayload({
+    let dismiss!: () => void;
+    const scannerDismissed = new Promise<void>(resolve => { dismiss = resolve; });
+    const failed = jest.fn();
+    const pending = connectBackendPairingPayload({
+      scannerDismissed,
       backendKind: 'hermes',
       environment: 'production',
       debugMode: false,
@@ -465,7 +469,12 @@ describe('backend pairing profiles', () => {
           accessCode: 'secret',
         },
       },
-    })).rejects.toMatchObject({ code: 'unsupported' });
+    }).catch(failed);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(failed).not.toHaveBeenCalled();
+    dismiss();
+    await pending;
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({ code: 'unsupported' }));
 
     expect(mockClaimRelayPairing).toHaveBeenCalledTimes(1);
     expect(mockSavePairedConnection).not.toHaveBeenCalled();

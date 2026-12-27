@@ -29,7 +29,7 @@ jobs:
             revision=HEAD
             if [ "$stage" = before ]; then revision=58b99bde3ae80e97af0bd9116663481573b59f79; fi
             git restore --source="$revision" -- apps/mobile/src packages/bridge-runtime/src packages/ui/src
-            for part in mobile bridge page; do
+            for part in wire mobile bridge page; do
               bash .github/perf/run.sh "$part" 2>&1 | tee "$RUNNER_TEMP/$stage-$part.log" || rc=1
               grep 'PERF {' "$RUNNER_TEMP/$stage-$part.log" > "$OUT/$part.txt" || rc=1
             done

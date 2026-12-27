@@ -8,6 +8,11 @@ case "$1" in
     cd apps/mobile
     npx jest --runInBand --runTestsByPath src/services/chat-cache.test.ts src/connection/live-connections.test.ts src/contexts/GatewayScannerContext.test.tsx -t 'Catalog benchmark' --testTimeout=60000
     ;;
+  wire)
+    cat .github/perf/loopback >> apps/mobile/src/connection/protocol/gateway-client.recorded.test.ts
+    cd apps/mobile
+    npx jest --runInBand --runTestsByPath src/connection/protocol/gateway-client.recorded.test.ts -t "Catalog benchmark WebSocket" --testTimeout=90000
+    ;;
   bridge)
     cat .github/perf/codex >> packages/bridge-runtime/src/codex/engine-hooks.test.ts
     cat .github/perf/hermes >> packages/bridge-runtime/src/hermes/native-sessions.test.ts
