@@ -7,6 +7,8 @@ import type { HostCan, HostState, Up } from '@clawket/inbox';
 import { LaunchLoading } from '../app/launch-loading';
 import { hasAssistants } from '../inbox-source/ids';
 import { useAppServices } from '../app/services-context';
+import { Companion } from '../components/ui/Companion';
+import { Motion } from '../theme/tokens';
 import { canOpenFromClient } from '../web/navigation-policy';
 import type { PhoneBridge } from './bridge';
 import { useUpgrade } from '../link/use-upgrade';
@@ -91,6 +93,14 @@ export function ClientPage({ page, failed, view, bridge, sources, native, voice,
   const upgrade = useUpgrade(!demo && painted && active && ready && connections.activeState === 'ready'
     ? connections.activeConnectionId : null, values.device, bridge.send);
   const [splash, setSplash] = useState(shows);
+  // Opened before it had anything to show. A wait that is over at once shows nothing.
+  const isWaiting = !!nested && front && !painted;
+  const [waits, setWaits] = useState(false);
+  useEffect(() => {
+    if (!isWaiting) return setWaits(false);
+    const timer = setTimeout(() => setWaits(true), Motion.loadingGrace);
+    return () => clearTimeout(timer);
+  }, [isWaiting]);
   const [back, setBack] = useState(false);
   const [modal, setModal] = useState(false);
   const [bars, setBars] = useState<'auto' | 'light' | 'dark'>('auto');
@@ -291,9 +301,10 @@ export function ClientPage({ page, failed, view, bridge, sources, native, voice,
         preview(undefined);
         if (poster?.ask) bridge.send({ t: 'answer', ask: poster.ask, ok: true, r: { done: true } });
       }} />}
+      {waits ? <View testID="page-waiting" style={[StyleSheet.absoluteFill, styles.waiting]} pointerEvents="none"><Companion pose="curious" /></View> : null}
       {splash && !painted ? <View style={StyleSheet.absoluteFill} pointerEvents="none"><LaunchLoading /></View> : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({ root: { flex: 1 } });
+const styles = StyleSheet.create({ root: { flex: 1 }, waiting: { alignItems: 'center', justifyContent: 'center' } });

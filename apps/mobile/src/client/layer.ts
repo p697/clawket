@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Easing, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 
 import { Motion } from '../theme/tokens';
@@ -11,6 +11,8 @@ export interface Layer {
   reduceMotion: boolean;
   enter: () => void;
   leave: () => void;
+  /** To where it was last sent, after a pull that was cut short. */
+  settle: () => void;
   /** Something else covers both at this moment. */
   drop: () => void;
 }
@@ -23,7 +25,9 @@ export function useLayer(): Layer {
   const [open, setOpen] = useState(false);
   const reduceMotion = useReducedMotion();
   const progress = useSharedValue(0);
+  const target = useRef(false);
   const move = useCallback((on: boolean) => {
+    target.current = on;
     setOpen(on);
     progress.value = withTiming(on ? 1 : 0, {
       duration: reduceMotion ? Motion.duration.normal : Motion.duration.slow, easing: Easing.out(Easing.cubic),
@@ -31,9 +35,11 @@ export function useLayer(): Layer {
   }, [progress, reduceMotion]);
   const enter = useCallback(() => move(true), [move]);
   const leave = useCallback(() => move(false), [move]);
+  const settle = useCallback(() => move(target.current), [move]);
   const drop = useCallback(() => {
+    target.current = false;
     setOpen(false);
     progress.value = 0;
   }, [progress]);
-  return useMemo(() => ({ open, progress, reduceMotion, enter, leave, drop }), [open, progress, reduceMotion, enter, leave, drop]);
+  return useMemo(() => ({ open, progress, reduceMotion, enter, leave, settle, drop }), [open, progress, reduceMotion, enter, leave, settle, drop]);
 }

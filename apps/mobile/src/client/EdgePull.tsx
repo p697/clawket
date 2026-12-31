@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { I18nManager, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
@@ -11,7 +11,9 @@ const FLING = 500;
 /** Pulls the home back from the edge, as the system does for its own pages. */
 export function EdgePull({ layer }: { layer: Layer }): React.JSX.Element {
   const { width } = useWindowDimensions();
-  const { enter, leave, progress } = layer;
+  const { enter, leave, progress, settle } = layer;
+  // The page can open something over itself in the middle of a pull. Its end is then never heard.
+  useEffect(() => settle, [settle]);
   const side = I18nManager.isRTL ? -1 : 1;
   const pull = Gesture.Pan()
     .activeOffsetX(side * Space.sm)
