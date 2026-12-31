@@ -1,6 +1,6 @@
 import { SUPPORTED_LOCALES } from '../src/i18n/supported-locales';
 
-const { create, entitlements, words } = require('./with-notification-service');
+const { create, entitlements, identity, words } = require('./with-notification-service');
 
 test('the default Keychain group stays first and only the push group is added', () => {
   const initial = { 'keychain-access-groups': ['existing.first', 'existing.second'], legacy: true };
@@ -13,6 +13,18 @@ test('the default Keychain group stays first and only the push group is added', 
   expect(entitlements({}, 'production')['keychain-access-groups'][0]).toBe('$(AppIdentifierPrefix)$(CFBundleIdentifier)');
   expect(() => entitlements({}, 'guess')).toThrow();
   expect(() => entitlements({ 'keychain-access-groups': ['$(AppIdentifierPrefix)com.p697.clawket.push'] }, 'production')).toThrow();
+});
+
+test('only the store app and its development QA copy are notified, with separate keys', () => {
+  const store = { bundle: 'com.p697.clawket.notice', group: '$(AppIdentifierPrefix)com.p697.clawket.push' };
+  expect(identity('com.p697.clawket', 'production', false)).toEqual(store);
+  expect(identity('com.p697.clawket', 'development', false)).toEqual(store);
+  const qa = identity('com.p697.clawket.qa', 'development', true);
+  expect(qa).toEqual({ bundle: 'com.p697.clawket.qa.notice', group: '$(AppIdentifierPrefix)com.p697.clawket.qa.push' });
+  expect(entitlements({}, 'development', qa.group)['keychain-access-groups']).toEqual(['$(AppIdentifierPrefix)$(CFBundleIdentifier)', qa.group]);
+  expect(() => identity('com.p697.clawket.qa', 'development', false)).toThrow('belongs only');
+  expect(() => identity('com.p697.clawket.qa', 'production', true)).toThrow('belongs only');
+  expect(() => identity('com.example.app', 'development', true)).toThrow('belongs only');
 });
 
 test('the extension does not silently skip missing Xcode targets', () => {

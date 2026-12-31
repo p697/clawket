@@ -1,4 +1,5 @@
 import ExpoNotifications
+import UIKit
 import UserNotifications
 
 final class NoticeDelegate: NotificationDelegate {
@@ -76,8 +77,13 @@ final class NoticeDelegate: NotificationDelegate {
     }
     guard let key, let nonce = info["n"] as? String, choice.hasPrefix("clawket.") else { return false }
     let text = (response as? UNTextInputNotificationResponse)?.userText
+    // expo-notifications completes the response itself as soon as this returns. A second time from here, off the main
+    // thread, ends the app. What keeps an app in the background awake until the answer is away is the task. Both tries of
+    // `reply` together end well before the system's limit of 30 seconds.
+    let app = UIApplication.shared
+    let hold = app.beginBackgroundTask(withName: "clawket.reply")
     Task {
-      defer { completionHandler() }
+      defer { app.endBackgroundTask(hold) }
       if let reason = await Self.reply(source, key: key, nonce: nonce, action: String(choice.dropFirst(8)), text: text) {
         let failure = UNMutableNotificationContent()
         failure.title = content.title
