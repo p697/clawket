@@ -168,8 +168,10 @@ export class Covers {
 
   /** The shell stops watching what is covered, so it has to know how the links are. */
   private tell(links: readonly Held[]): void {
-    for (const { host, isLive, source: { id, kind } } of links) {
+    for (const link of links) {
+      const { isLive, source: { id, kind } } = link;
       if (kind !== 'link') continue;
+      const { host } = link.now();
       const agents = isLive && host ? host.agents.filter(({ state }) => state === 'ready').map((seat) => seat.id) : [];
       const covered = [...this.covers].flatMap(([source, cover]) =>
         cover.by === id && cover.lost === undefined ? [source] : []);

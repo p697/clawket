@@ -78,6 +78,10 @@ export interface HostState {
   /** Absent on a build with no official link service configured. */
   linkService?: { environment: 'production' | 'preview'; origin: string };
   links: LinkRef[];
+  /** The page lies below the shell's own home and can go back to it. */
+  nested?: true;
+  /** Fingerprints of the 3.x pairings the shell shows itself. The page leaves these Agents of a linked computer out. */
+  native?: string[];
   /** The ones the shell carries. */
   sources: { id: string; kind: 'local' | 'connection' }[];
   last?: Kept;
@@ -109,8 +113,7 @@ export interface HostCan extends Record<
   | 'poster'
   | 'favorites'
   | 'haptics'
-  | 'badge'
-  | 'classic',
+  | 'badge',
   boolean
 > {
   notify: 'no' | 'ask' | 'on' | 'denied';
@@ -216,7 +219,8 @@ export type ToHost =
   | { t: 'theme'; mode: Look['mode'] }
   | { t: 'open'; url: string }
   | { t: 'page'; page: NativePage }
-  | { t: 'classic' }
+  /** Back to the home of the shell. Only a nested page says it. */
+  | { t: 'leave' }
   | { t: 'link/save'; link: LinkRef }
   | { t: 'link/drop'; id: string }
   | { t: 'link/checked'; id: string; state: 'active' | 'stranger' | 'later' }
@@ -317,6 +321,8 @@ export type FromHost =
   | { t: 'access'; access: Access }
   | { t: 'can'; can: HostCan }
   | { t: 'links'; links: LinkRef[] }
+  /** The home of the shell has come or gone, or shows other Agents itself. */
+  | { t: 'nested'; on: boolean; native: string[] }
   | { t: 'link/check'; link: LinkRef }
   | { t: 'open'; open: Open }
   | { t: 'push' }
@@ -497,7 +503,7 @@ const TO_HOST: { readonly [T in ToHost['t']]: Checks<Rest<ToHost, 't', T>> } = {
   theme: { mode: oneOf('light', 'dark', 'system') },
   open: { url: text },
   page: { page },
-  classic: {},
+  leave: {},
   'link/save': { link },
   'link/drop': { id: text },
   'link/checked': { id: text, state: oneOf('active', 'stranger', 'later') },

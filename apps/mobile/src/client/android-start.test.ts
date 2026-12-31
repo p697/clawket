@@ -1,5 +1,4 @@
 import { renderHook, waitFor } from '@testing-library/react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 
 const root = 'file:///android_asset/client/';
@@ -13,7 +12,8 @@ const mockSplash = {
 jest.mock('expo', () => ({ requireOptionalNativeModule: () => mockClient }));
 jest.mock('expo-splash-screen', () => mockSplash);
 jest.mock('../config/public', () => ({ isClientEnabled: () => true }));
-jest.mock('../i18n', () => ({ t: (key: string) => key }));
+const mockShell = { face: 'home' };
+jest.mock('./page-disk', () => ({ pageStore: () => ({ shell: () => mockShell }) }));
 
 test('never waits on storage or an unavailable startup API indefinitely', async () => {
   jest.useFakeTimers();
@@ -48,35 +48,32 @@ test('waits for a real page load, releases on warmup failure and always hides on
   }
 });
 
-test('only warms a supported new interface, without holding a launch or overriding the previous interface', async () => {
+test('warms the page only for a phone that opens into it and can run it', async () => {
   const os = Platform.OS;
   const version = Object.getOwnPropertyDescriptor(Platform, 'Version')!;
   Platform.OS = 'android';
   Object.defineProperty(Platform, 'Version', { value: 35, configurable: true });
-  mockSplash.hide.mockClear();
   try {
-    const { useInterfaceChoice } = require('./interface-choice') as typeof import('./interface-choice');
-    expect(mockSplash.setOptions).toHaveBeenCalledWith({ duration: 0 });
-    jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce('classic');
-    const old = renderHook(useInterfaceChoice);
-    await waitFor(() => expect(old.result.current.choice?.current).toBe('classic'));
-    expect(mockSplash.hide).toHaveBeenCalledTimes(1);
+    const { usePage } = require('./use-page') as typeof import('./use-page');
+    const launch = async () => {
+      const view = renderHook(usePage);
+      expect(view.result.current).toBeUndefined();
+      await waitFor(() => expect(view.result.current).not.toBeUndefined());
+      view.unmount();
+      return view.result.current;
+    };
+    mockShell.face = 'home';
+    expect(await launch()).toEqual(page);
     expect(mockClient.warm).not.toHaveBeenCalled();
-    old.unmount();
 
-    jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce('classic');
+    mockShell.face = 'chats';
     mockClient.page.mockReturnValueOnce({ ...page, provider: '110.0' });
-    const unavailable = renderHook(useInterfaceChoice);
-    await waitFor(() => expect(unavailable.result.current.choice).toEqual({ current: 'classic' }));
+    expect(await launch()).toBeNull();
     expect(mockClient.warm).not.toHaveBeenCalled();
-    unavailable.unmount();
 
-    jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce('new');
     mockClient.warm.mockImplementationOnce(() => { throw new Error('provider changing'); });
-    const chosen = renderHook(useInterfaceChoice);
-    await waitFor(() => expect(chosen.result.current.choice?.current).toBe('new'));
+    expect(await launch()).toEqual(page);
     expect(mockClient.warm).toHaveBeenCalledTimes(1);
-    expect(mockSplash.hide).toHaveBeenCalledTimes(1);
   } finally {
     Object.defineProperty(Platform, 'Version', version);
     Platform.OS = os;

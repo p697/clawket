@@ -16,7 +16,7 @@ runCheck('phone', async () => {
           t: 'boot', kind: 'phone', form: 'phone', os: location.hash.includes('ios') ? 'ios' : 'android', online: true,
           look: { scheme: 'light', textScale: 1, chatFont: 1, reduceMotion: true },
           insets: { left: 0, right: 0, top: 44, bottom: 24, keyboard: 0 },
-          can: { classic: true, pages: ['connections', 'account'] }, language: 'zh-Hans', rtl: false,
+          can: { pages: ['connections', 'account'] }, language: 'zh-Hans', rtl: false,
           prefs: {}, links: [], sources: [], access: { loading: true, full: false, canAdd: false, rules: [] },
         });
       },
@@ -86,17 +86,18 @@ runCheck('phone', async () => {
   await page.shoot('phone-settings');
   await page.tap('.menu button:first-of-type');
   assert.equal((await messages('page'))[0].page.name, 'connections');
-  await page.tap('.home header button[aria-label="电脑和账号"]');
-  await page.tap('.menu button:last-of-type');
-  await page.shoot('phone-classic');
-  assert.equal((await messages('classic')).length, 0);
-  await page.run(() => window.tell({ t: 'back' }));
+  // Below the home of the shell the page leads back to it, and leaves the account to it.
+  await page.run(() => window.tell({ t: 'nested', on: true, native: [] }));
   await page.settle();
-  assert.equal(await page.run(() => !!document.querySelector('.sheetBody')), false);
+  await page.shoot('phone-nested');
+  assert.equal(await page.run(() => !!document.querySelector('.home .cat')), false);
+  await page.tap('.home .leave');
+  assert.equal((await messages('leave')).length, 1);
   await page.tap('.home header button[aria-label="电脑和账号"]');
-  await page.tap('.menu button:last-of-type');
-  await page.tap('.sheetBody .wideBtn');
-  assert.equal((await messages('classic')).length, 1);
+  assert.equal((await messages('page')).at(-1).page.name, 'connections');
+  await page.run(() => window.tell({ t: 'nested', on: false, native: [] }));
+  await page.settle();
+  assert.equal(await page.run(() => !!document.querySelector('.home .leave')), false);
   await page.run(() => window.tell({ t: 'sources', sources: [] }));
   assert.deepEqual((await messages('start')).map((m) => m.on), [true, true, true, false, false, false]);
   const keyboard = async (height) => {
@@ -120,5 +121,5 @@ runCheck('phone', async () => {
   assert.equal(await visible(), 860, 'discard a previous viewport on hide');
   assert.deepEqual(taken(), { foreign: [], complaints: [] });
   page.close();
-  return 'installed bundle starts, adds and removes a saved connection once, opens native pages and confirms the switch back';
+  return 'installed bundle starts, adds and removes a saved connection once, opens native pages and leaves for the home of the shell';
 });

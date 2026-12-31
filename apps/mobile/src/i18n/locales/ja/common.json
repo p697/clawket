@@ -283,5 +283,18 @@
   "Next": "次へ",
   "Desktop app": "デスクトップ版",
   "Command line": "コマンドライン",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "{{name}} is asking you": "{{name}}から質問です",
+  "{{count}} things waiting for you": "{{count}}件、お待ちです",
+  "Asking you": "返事待ち",
+  "Computer offline": "パソコンがオフライン",
+  "No internet": "ネット接続なし",
+  "Chats on your computers": "パソコンの会話",
+  "Cat": "ねこ",
+  "All good here": "みんな順調です",
+  "{{name}} is busy": "{{name}}は作業中です",
+  "{{name}} got stuck": "{{name}}が止まっています",
+  "Your computers are offline": "パソコンはすべてオフラインです",
+  "The chats on your computers can’t open right now. Try again in a moment.": "パソコンの会話を今は開けません。少し待ってからお試しください。",
+  "{{count}} waiting": "{{count}}件お待ちです"
 }

@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react-native';
 import { ROOT_ROUTE_NAMES } from '../navigation/root-stack';
 import { ClassicApp, PhoneNavigator } from './ClassicApp';
+import type { ClientShell } from '../client/shell';
 import { AppServicesProvider, type AppServices } from './services-context';
 
 type PageProps = Record<string, (...args: never[]) => unknown>;
@@ -21,7 +22,10 @@ jest.mock('react-native', () => {
   return { ...jest.requireActual('react-native'), Text: host('Text'), View: host('View') };
 });
 jest.mock('@react-navigation/native', () => ({
-  NavigationContainer: ({ children }: { children: unknown }) => children,
+  NavigationContainer: ({ children, initialState }: { children: unknown; initialState?: typeof mockInitialState }) => {
+    mockInitialState = initialState;
+    return children;
+  },
   StackActions: { replace: jest.fn() },
 }));
 // Reads its children as the real navigator does: fragments are opened, anything but a Screen is an error.
@@ -86,9 +90,11 @@ jest.mock('../screens/Connection/WebAccessScreen', () => mockPage('WebAccessScre
 jest.mock('../screens/Onboarding/OnboardingRoute', () => mockPage('OnboardingRoute'));
 jest.mock('../screens/Onboarding/OpenClawDirectRoute', () => mockPage('OpenClawDirectRoute'));
 // As the real controller does, it leaves the drawing to its children: on iOS that is the whole navigator.
+jest.mock('./HomeLayer', () => ({ HomeLayer: ({ children }: { children: unknown }) => children }));
 jest.mock('../screens/Roster', () => {
   const react = require('react');
   return {
+    ...mockPage('HomeView'),
     ...mockPage('RosterView'),
     RosterController: ({ children }: { children: (props: object) => unknown }) => (
       react.createElement(react.Fragment, null, 'RosterController', children({}))
@@ -127,7 +133,12 @@ const agent = { agentId: 'main', connectionId: 'openclaw', isMain: true, mainSes
 const reset = jest.fn();
 
 const lastThread = { connectionId: 'openclaw', agentId: 'main', sessionKey: 'agent:main:main' };
-function classicTree(overClient = false, activeRouteName?: 'Roster' | 'Onboarding' | 'Thread' | 'AgentSettings' | 'Search') {
+const settleLaunch = jest.fn();
+let mockInitialState: { routes: { name: string }[] } | undefined;
+const shellOf = (fields: Partial<ClientShell> = {}) => ({
+  face: 'home', isNew: false, open: false, reduceMotion: false, progress: { value: 0 }, home: { computers: { agents: [], waiting: 0, lastAt: null } }, ...fields,
+}) as ClientShell;
+function classicTree(shell?: ClientShell, activeRouteName?: 'Roster' | 'Onboarding' | 'Thread' | 'AgentSettings' | 'Search') {
   const services = {
     activeAdapter: null,
     activeRouteName,
@@ -147,15 +158,17 @@ function classicTree(overClient = false, activeRouteName?: 'Roster' | 'Onboardin
     entitlement: { freeConnectionId: null, graceUntil: null, isPro: true, now: 1 },
     presentPaywall: jest.fn(),
     resolveConnectionFreeSlot: () => undefined,
+    setCurrentAgentId: jest.fn(),
+    settleLaunch,
     rootNavigationRef: { isReady: () => true, reset },
     settingsConnections: [],
     translate: (key: string) => key,
   } as unknown as AppServices;
-  return <AppServicesProvider value={services}>{overClient ? <PhoneNavigator overClient /> : <ClassicApp />}</AppServicesProvider>;
+  return <AppServicesProvider value={services}>{shell ? <PhoneNavigator shell={shell} /> : <ClassicApp />}</AppServicesProvider>;
 }
 
-function renderClassicApp(overClient = false) {
-  return render(classicTree(overClient));
+function renderClassicApp(shell?: ClientShell) {
+  return render(classicTree(shell));
 }
 
 describe.each(['android', 'ios'] as const)('on %s', (platform) => {
@@ -178,25 +191,41 @@ describe.each(['android', 'ios'] as const)('on %s', (platform) => {
     console.info(`ClassicApp mounts ${routes.length} of ${ROOT_ROUTE_NAMES.length} root routes on ${platform}`);
   });
 
-  test('keeps all native pages above the new interface without mounting a second roster', () => {
-    const view = renderClassicApp(true);
+  test.each([['home', 'HomeView'], ['chats', undefined], ['list', 'RosterView']] as const)('puts the %s at the root of the new interface', (face, root) => {
+    const view = renderClassicApp(shellOf({ face }));
     expect(view.UNSAFE_getAllByType('Route' as never)).toHaveLength(ROOT_ROUTE_NAMES.length);
-    expect(mockPages.has('RosterView')).toBe(false);
+    for (const page of ['HomeView', 'RosterView']) expect([page, mockPages.has(page)]).toEqual([page, page === root]);
     expect(mockPages.has('ThreadScreen')).toBe(true);
     expect(mockPages.has('AccountSettingsScreen')).toBe(true);
   });
 
-  test('keeps the Android stack parent mounted as touch handling passes to setup and back', () => {
-    const view = render(classicTree(true, 'Roster'));
+  test('lets touches through to the page only while it is in front, with the stack parent kept mounted', () => {
+    const view = render(classicTree(shellOf(), 'Roster'));
     const stackParent = () => view.UNSAFE_getAllByType('View' as never).find(node => node.props.pointerEvents);
     const parent = stackParent();
-    expect(parent?.props).toMatchObject({ pointerEvents: 'none', collapsable: platform !== 'android' });
-    view.rerender(classicTree(true, 'Onboarding'));
-    expect(stackParent()).toBe(parent);
-    expect(parent?.props).toMatchObject({ pointerEvents: 'auto', collapsable: platform !== 'android' });
-    view.rerender(classicTree(true, 'Roster'));
-    expect(stackParent()).toBe(parent);
-    expect(parent?.props.pointerEvents).toBe('none');
+    const expects = (shell: ClientShell, route: 'Roster' | 'Onboarding' | 'Thread', pointerEvents: string) => {
+      view.rerender(classicTree(shell, route));
+      expect(stackParent()).toBe(parent);
+      expect(parent?.props).toMatchObject({ pointerEvents, collapsable: platform !== 'android' });
+    };
+    expect(parent?.props.pointerEvents).toBe('auto');
+    expects(shellOf({ open: true }), 'Roster', 'none');
+    expects(shellOf({ open: true }), 'Thread', 'auto');
+    expects(shellOf({ face: 'chats' }), 'Roster', 'none');
+    expects(shellOf({ face: 'chats' }), 'Onboarding', 'auto');
+  });
+
+  test('opens the only assistant at a cold start, with the home beneath and nothing opening after it', () => {
+    renderClassicApp(shellOf({ home: {} as ClientShell['home'] }));
+    expect(mockInitialState).toMatchObject({ index: 1, routes: [{ name: 'Roster' }, { name: 'Thread', params: lastThread }] });
+    expect(settleLaunch).toHaveBeenCalledTimes(1);
+    settleLaunch.mockClear();
+    // The chats of a computer are a choice, so the home comes first.
+    renderClassicApp(shellOf());
+    renderClassicApp(shellOf({ face: 'chats', home: {} as ClientShell['home'] }));
+    renderClassicApp();
+    expect(mockInitialState).toBeUndefined();
+    expect(settleLaunch).not.toHaveBeenCalled();
   });
 
   test('shared pages lead back through the classic Roster and first run', async () => {
@@ -215,7 +244,7 @@ describe.each(['android', 'ios'] as const)('on %s', (platform) => {
 
 test.each(['Thread', 'AgentSettings', 'Search'] as const)('iOS sidebar selection follows the visible page on %s', route => {
   mockPlatform = 'ios';
-  const view = render(classicTree(false, route));
+  const view = render(classicTree(undefined, route));
   const { RosterController } = require('../screens/Roster');
   expect(view.UNSAFE_getByType(RosterController).props.selectedThread).toEqual(route === 'Thread' ? lastThread : undefined);
 });

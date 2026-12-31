@@ -283,5 +283,18 @@
   "Next": "İleri",
   "Desktop app": "Masaüstü uygulaması",
   "Command line": "Komut satırı",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "{{name}} is asking you": "{{name}} sana soruyor",
+  "{{count}} things waiting for you": "{{count}} şey seni bekliyor",
+  "Asking you": "Sana soruyor",
+  "Computer offline": "Bilgisayar çevrimdışı",
+  "No internet": "İnternet yok",
+  "Chats on your computers": "Bilgisayarlarındaki sohbetler",
+  "Cat": "Kedi",
+  "All good here": "Her şey yolunda",
+  "{{name}} is busy": "{{name}} çalışıyor",
+  "{{name}} got stuck": "{{name}} takıldı",
+  "Your computers are offline": "Bilgisayarların çevrimdışı",
+  "The chats on your computers can’t open right now. Try again in a moment.": "Bilgisayarlarındaki sohbetler şu anda açılamıyor. Birazdan tekrar dene.",
+  "{{count}} waiting": "{{count}} bekleyen"
 }

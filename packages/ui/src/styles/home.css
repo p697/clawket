@@ -4,6 +4,7 @@
   padding-inline: var(--edge) 10px;
 }
 .home .cat { margin-block: 4px; }
+.home .leave { margin-inline-start: -10px; }
 /* What is left asks how wide this is, not how wide the page is. */
 .heads {
   container: heads / inline-size;

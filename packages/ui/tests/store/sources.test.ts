@@ -127,6 +127,31 @@ describe('a source that breaks its promise', () => {
   });
 });
 
+describe('an Agent the shell shows itself', () => {
+  const seats = hostOf().agents;
+  const linked = { agents: [{ ...seats[0]!, id: 'openclaw' }, seats[0]!], replaces: [{ agent: 'openclaw', fp: 'paired' }] };
+
+  it('is left out of its computer, and comes back when the shell no longer shows it', async () => {
+    const desk = computer('desk', [mine('openclaw:main'), mine('codex:a')], { host: linked });
+    const { host, store } = await page([desk], shell({ nested: true, native: ['paired'] }));
+    expect(store.now().rows.map(({ key }) => key)).toEqual(['desk/codex:a']);
+    expect(store.now().seats.map(({ id }) => id)).toEqual(['desk/codex']);
+    expect(host.of('badge').at(-1)).toEqual({ t: 'badge', n: 1 });
+    expect(host.of('link/state').at(-1)?.agents).toEqual(['codex']);
+    store.saveNow();
+    expect(host.of('keep/list').at(-1)?.list?.host.agents).toHaveLength(2);
+    host.tell({ t: 'nested', on: false, native: [] });
+    expect(store.now().rows).toHaveLength(2);
+    expect(host.of('badge').at(-1)).toEqual({ t: 'badge', n: 2 });
+  });
+
+  it('of another pairing stays', async () => {
+    const desk = computer('desk', [mine('openclaw:main')], { host: linked });
+    const { store } = await page([desk], shell({ nested: true, native: ['another'] }));
+    expect(store.now().rows).toHaveLength(1);
+  });
+});
+
 describe('a page without a source', () => {
   it('leaves the badge alone while there is one to come', async () => {
     const waiting = shell({ sources: [{ id: 'desk', kind: 'local' }] });

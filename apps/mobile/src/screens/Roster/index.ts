@@ -1,3 +1,4 @@
+export { HomeView } from './HomeView';
 export {
   RosterScreen,
   RosterController,

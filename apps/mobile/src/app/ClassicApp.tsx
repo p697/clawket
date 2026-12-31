@@ -1,8 +1,9 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { I18nManager, Text, View } from 'react-native';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { NavigationContainer } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
+import type { ClientShell } from '../client/shell';
 import { getConnectionRuntime } from '../connection';
 import { liveRecipient, readyForChat } from '../connection/pairing/chat-recipient';
 import { resolveConnectedThreadTarget } from '../connection/session-scope';
@@ -12,7 +13,7 @@ import { AdaptiveWorkspace } from '../navigation/AdaptiveWorkspace';
 import { firstChatStack, type StartupThreadTarget } from '../navigation/launch-paywall';
 import { findAgentChatReturnIndex, type RootStackParamList } from '../navigation/root-stack';
 import type { OnboardingConnectedResult } from '../screens/Onboarding/OnboardingRoute';
-import { RosterView, type RosterViewProps } from '../screens/Roster';
+import { HomeView, RosterView, type RosterViewProps } from '../screens/Roster';
 import { SearchScreen } from '../screens/Search';
 import { SessionPanelHost } from '../screens/SessionPanel';
 import { createSessionForPresentation } from '../screens/SessionPanel/create-session';
@@ -32,6 +33,8 @@ import {
   type NativePageActions,
 } from './native-pages';
 import { normalizePaywallFeature } from './paywall';
+import { HomeLayer } from './HomeLayer';
+import { onlyAssistant } from './only-assistant';
 import { useAppServices } from './services-context';
 import { AnnouncementSheet, IncomingShares } from './shared-sheets';
 
@@ -40,8 +43,11 @@ export function ClassicApp(): React.JSX.Element {
   return <PhoneNavigator />;
 }
 
-/** Both interfaces use the same native stack. In the new interface its root lets the page underneath through. */
-export function PhoneNavigator({ overClient = false }: { overClient?: boolean }): React.JSX.Element {
+/**
+ * 3.x and 4.0 use the same native stack. In 4.0 the root is the home of the assistants. It lets the page underneath
+ * through when the chats of the computers are open, or when they are all there is.
+ */
+export function PhoneNavigator({ shell }: { shell?: ClientShell }): React.JSX.Element {
   const services = useAppServices();
   const {
     activeRouteName,
@@ -58,12 +64,14 @@ export function PhoneNavigator({ overClient = false }: { overClient?: boolean })
     mainSessionKey,
     navigationReady,
     navigationTheme,
+    openings,
     paywallVisible,
     pinnedSessionKeys,
     presentPaywall,
     rootNavigationRef,
     setCurrentAgentId,
     setPendingAutoOpen,
+    settleLaunch,
     translate,
   } = services;
   const {
@@ -78,11 +86,11 @@ export function PhoneNavigator({ overClient = false }: { overClient?: boolean })
     // Removed connection routes cannot remain in the back stack.
     rootNavigationRef.reset({
       index: 0,
-      routes: runtime.getSnapshot().connections.length === 0
+      routes: runtime.getSnapshot().connections.length === 0 && !openings?.linked
         ? [{ name: 'Onboarding', params: { presentation: 'root' } }]
         : [{ name: 'Roster' }],
     });
-  }, [rootNavigationRef]);
+  }, [openings, rootNavigationRef]);
 
   const renderRoster = useClassicRoster(removeConnectionAndExit);
   const {
@@ -134,13 +142,27 @@ export function PhoneNavigator({ overClient = false }: { overClient?: boolean })
     },
   };
 
-  const initialRoute = overClient || connections.connections.length > 0 ? 'Roster' : 'Onboarding';
+  // Somebody with a single assistant comes to talk to it. The home is one step back, and stays there.
+  const [first] = useState(() => shell?.face === 'home' && !shell.home.computers && !openings?.pending
+    ? onlyAssistant(connections, canAccessRosterAgent) : undefined);
+  useEffect(() => {
+    if (!first) return;
+    setCurrentAgentId(first.agentId);
+    settleLaunch();
+  }, [first, setCurrentAgentId, settleLaunch]);
+
+  const initialRoute = first ? 'Thread' : (shell ? !shell.isNew : connections.connections.length > 0) ? 'Roster' : 'Onboarding';
+  const route = activeRouteName ?? initialRoute;
+  const face = shell?.face ?? 'list';
+  const isOverPage = face === 'chats' || (face === 'home' && shell?.open === true);
+  const renderList = (props: RosterViewProps) => shell && face === 'home'
+    ? <HomeLayer shell={shell}><HomeView home={shell.home} roster={props} /></HomeLayer> : <RosterView {...props} />;
   const renderStack = (wideRoster: boolean, rosterViewProps?: RosterViewProps) => (
         <RootStack.Navigator
-          initialRouteName={initialRoute}
+          initialRouteName={initialRoute === 'Onboarding' ? 'Onboarding' : 'Roster'}
           screenOptions={({ route }) => ({
             headerShown: false,
-            contentStyle: { backgroundColor: overClient && route.name === 'Roster' ? 'transparent' : theme.colors.canvas,
+            contentStyle: { backgroundColor: face !== 'list' && route.name === 'Roster' ? 'transparent' : theme.colors.canvas,
               ...(getRuntimePlatform() === 'ios' && !['Thread', 'Roster', 'Paywall'].includes(route.name)
                 ? { maxWidth: IPAD_CHAT_MAX_WIDTH, width: '100%', alignSelf: 'center' } : {}),
             },
@@ -148,13 +170,20 @@ export function PhoneNavigator({ overClient = false }: { overClient?: boolean })
         >
           {renderPairingPages(services, pageActions)}
           <RootStack.Screen name="Roster">
-            {({ navigation }) => overClient ? <View /> : wideRoster ? (
-              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Space.lg }}>
-                <Text style={{ color: theme.colors.inkSecondary, fontSize: FontSize.body }}>{rosterViewProps?.filters && rosterViewProps.filters.active !== 'agents'
-                  ? translate('Select a chat', { ns: 'common' })
-                  : translate('Select an Agent', { ns: 'common' })}</Text>
-              </View>
-            ) : rosterViewProps ? <RosterView {...rosterViewProps} selectedThread={undefined} /> : renderRoster(navigation)}
+            {({ navigation }) => {
+              if (face === 'chats') return <View />;
+              if (wideRoster) {
+                const nothing = (
+                  <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: Space.lg, backgroundColor: theme.colors.canvas }}>
+                    <Text style={{ color: theme.colors.inkSecondary, fontSize: FontSize.body }}>{face === 'list' && rosterViewProps?.filters && rosterViewProps.filters.active !== 'agents'
+                      ? translate('Select a chat', { ns: 'common' })
+                      : translate('Select an Agent', { ns: 'common' })}</Text>
+                  </View>
+                );
+                return shell && face === 'home' ? <HomeLayer shell={shell}>{nothing}</HomeLayer> : nothing;
+              }
+              return rosterViewProps ? renderList({ ...rosterViewProps, selectedThread: undefined }) : renderRoster(navigation, 'page', renderList);
+            }}
           </RootStack.Screen>
           <RootStack.Screen name="Thread">
             {(props) => (
@@ -255,9 +284,12 @@ export function PhoneNavigator({ overClient = false }: { overClient?: boolean })
   );
   const renderWorkspace = (rosterViewProps?: RosterViewProps) => (
     <AdaptiveWorkspace
-      routeName={activeRouteName ?? initialRoute}
+      routeName={route}
       selectionKey={threadContext ? `${threadContext.connectionId}:${threadContext.sessionKey}` : undefined}
-      roster={rosterViewProps ? <RosterView {...rosterViewProps} /> : renderRoster(rootNavigationRef, 'sidebar')}
+      isClear={face !== 'list' && route === 'Roster'}
+      // A page opened from the chats of the computers has nothing to do with the assistants beside it.
+      roster={isOverPage && !(face === 'home' && route === 'Roster') ? null
+        : rosterViewProps ? renderList(rosterViewProps) : renderRoster(rootNavigationRef, 'sidebar')}
     >
       {(wideRoster) => renderStack(wideRoster, rosterViewProps)}
     </AdaptiveWorkspace>
@@ -266,7 +298,8 @@ export function PhoneNavigator({ overClient = false }: { overClient?: boolean })
   return (
     <NavigationContainer
       ref={rootNavigationRef}
-      theme={overClient
+      initialState={first ? { index: 1, routes: [{ name: 'Roster' }, { name: 'Thread', params: first }] } : undefined}
+      theme={shell
         ? { ...navigationTheme, colors: { ...navigationTheme.colors, background: 'transparent' } }
         : navigationTheme}
       direction={I18nManager.isRTL ? 'rtl' : 'ltr'}
@@ -275,16 +308,16 @@ export function PhoneNavigator({ overClient = false }: { overClient?: boolean })
     >
       <BottomSheetModalProvider>
         <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
-        {overClient ? (
+        {shell ? (
           // On Android a pointerEvents change can flatten this view and detach the
           // screen stack while FragmentManager is still opening the first native page.
           <View
             style={{ flex: 1 }}
             collapsable={getRuntimePlatform() !== 'android'}
-            pointerEvents={!activeRouteName || activeRouteName === 'Roster' ? 'none' : 'auto'}
+            pointerEvents={isOverPage && route === 'Roster' ? 'none' : 'auto'}
           >
             {getRuntimePlatform() === 'ios'
-              ? <AdaptiveWorkspace routeName={activeRouteName ?? initialRoute} roster={null}>{renderStack}</AdaptiveWorkspace>
+              ? renderRoster(rootNavigationRef, 'sidebar', renderWorkspace)
               : renderStack(false)}
           </View>
         ) : getRuntimePlatform() === 'ios'
@@ -366,7 +399,7 @@ export function PhoneNavigator({ overClient = false }: { overClient?: boolean })
             } else open();
           }}
         />
-        {overClient && classic.archivesVisible && (
+        {shell && classic.archivesVisible && (
           <ConversationArchiveSheet visible suspended={paywallVisible} isPro={services.isPro}
             onClose={() => classic.setArchivesVisible(false)} onRequirePro={action => presentPaywall('archiveTools', action)} />
         )}

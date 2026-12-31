@@ -47,6 +47,10 @@ function update(state: HostState, message: FromHost) {
     case 'can': state.can = message.can; break;
     case 'sources': state.sources = message.sources; break;
     case 'links': state.links = message.links; break;
+    case 'nested':
+      state.nested = message.on || undefined;
+      state.native = message.native;
+      break;
     case 'open': state.open = message.open; break;
     case 'pref':
       if (message.value === undefined) delete state.prefs[message.name];

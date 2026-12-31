@@ -60,6 +60,8 @@ export type AppServices = Readonly<{
   activeRouteName: keyof RootStackParamList | null;
   trackManualScreen: ReturnType<typeof usePostHogScreenTracking>['trackManualScreen'];
   launchState: Omit<ResolveStartupNavigationInput, 'rosterRendered' | 'pendingAutoOpen'>;
+  /** The launch has opened a conversation itself. Nothing else opens one after it. */
+  settleLaunch: () => void;
   setPendingAutoOpen: (target: StartupThreadTarget | null) => void;
   cancelReviewOpportunity: () => void;
 

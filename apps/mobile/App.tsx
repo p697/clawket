@@ -5,8 +5,8 @@ import { LaunchLoading } from './src/app/launch-loading';
 import { AppProviders } from './src/bootstrap/AppProviders';
 import { useAppBootstrap } from './src/bootstrap/useAppBootstrap';
 import { useFreshInstallGate } from './src/bootstrap/useFreshInstallGate';
-import { InterfaceChoice } from './src/client/interface-context';
-import { useInterfaceChoice } from './src/client/interface-choice';
+import { usePage } from './src/client/use-page';
+import { isClientEnabled } from './src/config/public';
 import { getConnectionRuntime, useConnections } from './src/connection';
 import { ProPaywallProvider } from './src/contexts/ProPaywallContext';
 import { NodeClient } from './src/services/node-client';
@@ -26,7 +26,7 @@ export default function App(): React.JSX.Element {
 }
 
 function AppRoot(): React.JSX.Element {
-  const { choice, fallback, choose } = useInterfaceChoice();
+  const page = usePage();
   const [connectionRuntime] = useState(() => getConnectionRuntime());
   const connectionSnapshot = useConnections();
   const activeConnection = connectionSnapshot.connections.find(
@@ -69,13 +69,14 @@ function AppRoot(): React.JSX.Element {
     return () => { void connectionRuntime.stop(); };
   }, [connectionRuntime]);
 
-  if (!choice || (choice.current === 'new' ? !preferencesLoaded : loading)) return <LaunchLoading />;
+  const isClient = isClientEnabled();
+  if (isClient ? page === undefined || !preferencesLoaded : loading) return <LaunchLoading />;
   // Ordinary builds never evaluate the WebView, its file store or the 4.0 source host.
-  const NewApp = choice.current === 'new' ? (require('./src/client/NewApp') as typeof import('./src/client/NewApp')).NewApp : null;
+  const NewApp = isClient ? (require('./src/client/NewApp') as typeof import('./src/client/NewApp')).NewApp : null;
 
   return (
     <AppProviders
-      pageFirst={!!NewApp}
+      pageFirst={isClient}
       mode={themeMode}
       accentId={accentId}
       onModeChange={setThemeMode}
@@ -83,7 +84,7 @@ function AppRoot(): React.JSX.Element {
     >
       <ProPaywallProvider>
         <AppServices
-          pageFirst={choice.current === 'new'}
+          pageFirst={isClient}
           nodeClient={nodeClient}
           debugMode={debugMode}
           showAgentAvatar={showAgentAvatar}
@@ -128,9 +129,7 @@ function AppRoot(): React.JSX.Element {
             setChatAppearance(settings);
           }}
         >
-          <InterfaceChoice.Provider value={choice.page && { current: choice.current, choose }}>
-            {NewApp && choice.page ? <NewApp page={choice.page} fallback={fallback} /> : <Classic />}
-          </InterfaceChoice.Provider>
+          {NewApp ? <NewApp page={page ?? null} /> : <Classic />}
         </AppServices>
       </ProPaywallProvider>
     </AppProviders>

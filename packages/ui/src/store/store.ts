@@ -127,6 +127,10 @@ export class Store {
       }
       else if (message.t === 'active') this.wake(message.on);
       else if (message.t === 'trim') this.conversations.trim(1);
+      else if (message.t === 'nested') {
+        for (const held of this.held) held.leaveOut(message.native);
+        this.shared.listChanged();
+      }
       else if (message.t === 'open') this.arrive(message.open);
       else if (message.t === 'draft') {
         this.drafts.hear(message.key, message.draft);
@@ -270,8 +274,8 @@ export class Store {
   private add(source: Source, before: readonly Held[]): Held {
     // The same computer over a new connection goes on where the last one ended.
     const last = before.find((held) => held.source.id === source.id)?.now();
-    const kept = last?.host && last.me ? { host: last.host, me: last.me, items: [...last.items], asOf: last.asOf } : this.host.last?.lists[source.id];
-    const held = new Held(source, kept);
+    const kept = last?.whole && last.me ? { host: last.whole, me: last.me, items: [...last.items], asOf: last.asOf } : this.host.last?.lists[source.id];
+    const held = new Held(source, kept, this.host.native);
     this.age(held);
     return held;
   }

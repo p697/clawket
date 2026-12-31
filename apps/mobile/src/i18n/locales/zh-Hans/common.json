@@ -283,5 +283,18 @@
   "Next": "下一步",
   "Desktop app": "桌面版",
   "Command line": "命令行",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "{{name}} is asking you": "{{name}}在问你",
+  "{{count}} things waiting for you": "{{count}} 件事在等你",
+  "Asking you": "在问你",
+  "Computer offline": "电脑不在线",
+  "No internet": "没有网络",
+  "Chats on your computers": "电脑上的对话",
+  "Cat": "小猫",
+  "All good here": "都好着呢",
+  "{{name}} is busy": "{{name}}在忙",
+  "{{name}} got stuck": "{{name}}卡住了",
+  "Your computers are offline": "电脑都不在线",
+  "The chats on your computers can’t open right now. Try again in a moment.": "电脑上的对话暂时打不开，等一会儿再试。",
+  "{{count}} waiting": "{{count}} 件等你"
 }

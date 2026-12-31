@@ -283,5 +283,18 @@
   "Next": "Tiếp theo",
   "Desktop app": "Ứng dụng máy tính",
   "Command line": "Dòng lệnh",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "{{name}} is asking you": "{{name}} đang hỏi bạn",
+  "{{count}} things waiting for you": "{{count}} việc đang chờ bạn",
+  "Asking you": "Đang hỏi bạn",
+  "Computer offline": "Máy tính ngoại tuyến",
+  "No internet": "Không có mạng",
+  "Chats on your computers": "Trò chuyện trên máy tính",
+  "Cat": "Mèo",
+  "All good here": "Mọi thứ đều ổn",
+  "{{name}} is busy": "{{name}} đang bận",
+  "{{name}} got stuck": "{{name}} bị kẹt",
+  "Your computers are offline": "Các máy tính đều ngoại tuyến",
+  "The chats on your computers can’t open right now. Try again in a moment.": "Hiện chưa mở được các cuộc trò chuyện trên máy tính. Hãy thử lại sau giây lát.",
+  "{{count}} waiting": "{{count}} đang chờ bạn"
 }

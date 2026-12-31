@@ -86,7 +86,7 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
   theme: [{ t: 'theme', mode: 'system' }],
   open: [{ t: 'open', url: 'https://example.com' }],
   page: [{ t: 'page', page: { name: 'connections' } }],
-  classic: [{ t: 'classic' }],
+  leave: [{ t: 'leave' }],
   'link/save': [{ t: 'link/save', link }],
   'link/drop': [{ t: 'link/drop', id: link.id }],
   'link/checked': [{ t: 'link/checked', id: link.id, state: 'active' }],

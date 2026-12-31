@@ -438,6 +438,7 @@ export interface HostState {
   linkService?: { environment: 'production' | 'preview'; origin: string };
   links: LinkRef[]; sources: { id: string; kind: 'local' | 'connection' }[] /* the ones the shell carries */;
   last?: Kept; prefs: Record<string, string>; open?: Open;
+  nested?: true /* the shell has a home of its own before this page */; native?: string[] /* 3.x fingerprints of the Agents that home shows itself */;
 }
 export interface Cancel { readonly aborted: boolean; addEventListener(type: 'abort', done: () => void): void } // an AbortSignal fits
 export interface UiHost extends Readonly<HostState> {                             // current values, updated before listeners run
@@ -445,7 +446,7 @@ export interface UiHost extends Readonly<HostState> {                           
   ask<K extends AskHost['t']>(m: Extract<AskHost, { t: K }>, cancel?: Cancel): Promise<Answers[K]>;
 }
 export interface HostCan extends Record<'voice' | 'camera' | 'library' | 'files' | 'folder' | 'paste' | 'scan' | 'share' | 'save' | 'preview'
-  | 'poster' | 'favorites' | 'haptics' | 'badge' | 'classic', boolean> { notify: 'no' | 'ask' | 'on' | 'denied'; notifyBody?: boolean; pages: NativePage['name'][] }
+  | 'poster' | 'favorites' | 'haptics' | 'badge', boolean> { notify: 'no' | 'ask' | 'on' | 'denied'; notifyBody?: boolean; pages: NativePage['name'][] }
 export interface Kept {
   v: 1; at: number; lists: Record<string, { host: Host; me: Me; items: Item[]; asOf: number }>;
   conv?: KeptConv; drafts: Record<string, Draft> /* by key; `new` for the new-conversation page */; outbox: Echo[]; ui: { filter?: string; key?: string; seen?: string[] };
@@ -471,7 +472,7 @@ export type ToHost =
   | { t: 'hello'; ui: string /* build id */ } | { t: 'painted'; what: 'kept' | 'live' | 'start' } | { t: 'drop'; ask: string }
   | { t: 'nav'; view: 'home' | 'conv' | 'new' | 'find' | 'start' | 'other'; depth: number; modal: boolean; key?: string }
   | { t: 'bars'; style: 'auto' | 'light' | 'dark' } | { t: 'haptic'; kind: 'tap' | 'select' | 'success' | 'warning' | 'error' }
-  | { t: 'theme'; mode: Look['mode'] } | { t: 'open'; url: string } | { t: 'page'; page: NativePage } | { t: 'classic' }
+  | { t: 'theme'; mode: Look['mode'] } | { t: 'open'; url: string } | { t: 'page'; page: NativePage } | { t: 'leave' } /* back to the home of the shell */
   | { t: 'link/save'; link: LinkRef } | { t: 'link/drop'; id: string }
   | { t: 'link/checked'; id: string; state: 'active' | 'stranger' | 'later' } | { t: 'link/state'; id: string; up: boolean; agents: AgentId[]; covered?: string[] /* ready */ }
   | { t: 'keep/list'; source: string; list?: Kept['lists'][string] } | { t: 'keep/conv'; key: string; conv?: KeptConv }
@@ -506,7 +507,7 @@ export type FromHost =
   | { t: 'access'; access: Access } | { t: 'can'; can: HostCan } | { t: 'links'; links: LinkRef[] } | { t: 'link/check'; link: LinkRef } | { t: 'open'; open: Open } | { t: 'push' }
   | { t: 'draft'; key: string; draft?: Draft } | { t: 'pref'; name: string; value?: string }                      // changed in another window
   | { t: 'voice'; key: string; state: 'starting' | 'on' | 'writing' | 'done' | 'failed'; level?: number; ms?: number; text?: string; send?: boolean; why?: Say; kept?: true }
-  | { t: 'sources'; sources: HostState['sources'] } | { t: 'source'; source: string; event: SourceEvent };
+  | { t: 'sources'; sources: HostState['sources'] } | { t: 'source'; source: string; event: SourceEvent } | { t: 'nested'; on: boolean; native: string[] };
 export function mayCross(message: string): boolean;                               // the size limit, either way
 /** undefined: drop it. unsupported: answer the ask of that number with this code. */
 export function parseUp(message: string, run: string): Up | { unsupported: string } | undefined;
@@ -527,18 +528,18 @@ export function parseUp(message: string, run: string): Up | { unsupported: strin
 | --- | --- |
 | Package | `apps/mobile/modules/clawket-client` carries the page: iOS a folder resource `client`, Android `assets/client`. A config plugin builds it during prebuild and fails closed; local Android and Xcode builds run the same script; `eas-build-pre-install` only validates configuration. The output is git-ignored. `check-client-bundle.mjs` compares it with the current sources before a release build |
 | Page file | One classic script, one stylesheet, relative addresses, build targets Safari 16.4 and Chrome 111. No module script, dynamic import, fetch, worker, web font, `localStorage`, IndexedDB, cookies or `crypto.subtle`, and no change of address |
-| Mounting | One absolute-fill WebView at the root, below and outside the navigator, mounted at once in `App()`, never unmounted, moved or hidden. The navigator's first route is an empty transparent screen; every native page paints its own background. While one covers the page the shell sends `cover` |
-| Boot | The page loads while the shell reads the install marker first, then interface choice, look, language, access, links and kept data. On a fresh install the reset finishes before links, push keys or kept data are read, because Keychain items outlive the app. `boot` never waits for the connection registry, Pro, network or a 3.x adapter. The page draws text first and its pictures and icons one frame later. The splash holds until `painted`, 1.5 s at most, then fades: on Android the pixels follow `painted` by about 240 ms, so cold start is measured from a screen recording, never from `painted` |
-| WebView | Android API 26 and WebView 111, else the old interface with an offer to update it; the last result is stored and checked again after each start. iOS 16.4 always passes |
+| Mounting | One absolute-fill WebView at the root, below and outside the navigator, never unmounted, reparented or hidden. The navigator's first route is the native home of the assistants, or an empty transparent screen when only coding Agents are paired; then the page is mounted at once. Behind the home it is mounted once the home has come to rest, and only for a linked computer, a coding Agent or an open upgrade. The home slides aside to show it. Every native page paints its own background. While anything covers the page the shell sends `cover` |
+| Boot | The page loads while the shell reads the install marker first, then look, language, access, links and kept data. On a fresh install the reset finishes before links, push keys or kept data are read, because Keychain items outlive the app. `boot` never waits for the connection registry, Pro, network or a 3.x adapter. The page draws text first and its pictures and icons one frame later. The splash holds until `painted`, 1.5 s at most, then fades: on Android the pixels follow `painted` by about 240 ms, so cold start is measured from a screen recording, never from `painted` |
+| WebView | Android API 26 and WebView 111, checked at each start. Without it the assistants have the same home, and coding Agents paired in 3.x stay in the native list. iOS 16.4 always passes |
 | Loading | Only the bundle's URL, from `file://` on both systems. `allowFileAccess`, `allowFileAccessFromFileURLs`, `allowUniversalAccessFromFileURLs`, multiple windows and mixed content off; debugging only in development and QA builds. Android reports the sender of a `file://` page as `null`: the shell accepts that only while the last load it saw is the bundle, and never any other foreign sender. react-native-webview lets a navigation through when JavaScript has not answered in 250 ms, so the page cancels every link itself and a foreign load remounts at once. `open` accepts `http`, `https` and `mailto` |
 | Geometry, text | Android: the WebView stays full screen and is never resized for the keyboard; the shell consumes the system insets and sends `insets` once, when the keyboard starts to move, with the final height. The page slides the composer, and the transcript when it is at the end, with a transform (250 ms opening, 220 ms closing) and sets the real height once, in the same frame. iOS may shorten the WebView once instead and then sends `keyboard: 0`; the choice is made on a device. The page does not use `env()`. `Look.textScale` is the system scale, 0.85 to 1.6. The page multiplies it; Android `textZoom` is 100. `chatFont` scales message text only |
 | Network | `NSAllowsArbitraryLoads` stays false. The iOS local-network text names the user's computers and the OpenClaw Gateway, localized. Where WebKit refuses `ws://` to a local address the link uses the room. On Android `ws://` to a local address works from the bundle; before the target SDK becomes 37 the app must declare and ask for `ACCESS_LOCAL_NETWORK` |
 | Back | The page keeps its stack in memory and reports `nav`. iOS: the page handles the leading-edge swipe. Android: `BackHandler` sends `back` while `depth > 0` or `modal`, otherwise Android leaves. Selected text counts as `modal`; `back` clears it first |
 | Recovery | A dead web process means a new mount with the open conversation, drafts and outbox in `boot`; without it the last picture stays on screen and looks alive. Android freezes the whole app after about a minute in the background and delivers everything at once on return, so on return the page asks its sources again and no elapsed time counts as a lost connection. No `hello` within 8 s, or three deaths in 60 s: one more mount, then the old interface for this run with one line of explanation |
 | Opening | Notification, widget, link and share become one `Open`, kept until `opened`. A share is received at `share/done`. Only `share/sent`, after the matching text and files are actually delivered, consumes the phone’s saved copy |
-| Old interface | `clawket.interface.v1` is `new` or `classic`. `App.tsx` becomes `AppServices` with one child, `NewApp` or `ClassicApp`; connections stay open across a switch and both use the same stores. `ClassicApp` opens no link. Push stays registered there: a tap opens the matching 3.x conversation, or one line saying that this computer needs the new interface |
+| Assistants on the phone | OpenClaw, Hermes and local models paired in 3.x belong to the shell: `client/assistants.ts` reads their sources, the native home and Thread show them, and the page gets neither those sources nor, in a linked computer, the Agents whose `replaces` names a fingerprint in `native`. The page keeps the whole host, so the 3.x identity survives. Link still carries their notifications and presence. An assistant reachable only through Link stays in the page. A stored `clawket.interface.v1` is ignored |
 | Voice | Capture and recovery live in `src/chat/voice-session.ts`, used by both interfaces. `level` at most every 80 ms. A page restart does not end a recording |
-| Languages, analytics | `lang` and `dir` come from `boot`; CSS uses logical properties only, checked. `nav` maps to the existing screen names with `interface: 'new' \| 'classic'`. `track` accepts an allow list; no text, key or title |
+| Languages, analytics | `lang` and `dir` come from `boot`; CSS uses logical properties only, checked. `nav` maps to the existing screen names. `track` accepts an allow list; no text, key or title |
 
 | Stored by the phone shell | Where |
 | --- | --- |
