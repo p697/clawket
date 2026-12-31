@@ -206,9 +206,9 @@ it('waits for the paired computers before choosing onboarding or delivering a sh
   expect(mockServices.rootNavigationRef.reset).not.toHaveBeenCalled();
   expect(mockOpenings.setLinks).toHaveBeenCalledWith(mockLinks, expect.any(Function));
   post({ t: 'painted', what: 'live' });
-  expect(mockOpenings.page).toHaveBeenLastCalledWith(expect.any(Function), true, true);
+  expect(mockOpenings.page).toHaveBeenLastCalledWith(expect.any(Function), true, true, false);
   post({ t: 'nav', view: 'home', depth: 0, modal: true });
-  expect(mockOpenings.page).toHaveBeenLastCalledWith(expect.any(Function), false, false);
+  expect(mockOpenings.page).toHaveBeenLastCalledWith(expect.any(Function), true, true, true);
   post({ t: 'share/done', id: 'example' });
   expect(mockOpenings.done).toHaveBeenCalledWith('example');
   expect(mockOpenings.sent).not.toHaveBeenCalled();
