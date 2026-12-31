@@ -520,8 +520,8 @@
   "Not reachable · Restart Clawket on the computer": "つながりません · パソコンの Clawket を再起動",
   "Not running · Open it on the computer": "動いていません · パソコンで開いてください",
   "Notifications on this phone": "このスマホの通知",
-  "On": "オン",
   "Paused": "一時停止中",
   "Turn on": "オンにする",
-  "What to do": "対処方法"
+  "What to do": "対処方法",
+  "Send a test": "試しに送る"
 }

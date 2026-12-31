@@ -309,5 +309,6 @@
   "The computer may be off, asleep or without internet. Wake it and check.": "L’ordinateur est peut-être éteint, en veille ou sans Internet. Réactivez-le et vérifiez.",
   "To stay reachable, stop it from going to sleep on its own.": "Pour rester joignable, désactivez sa mise en veille automatique.",
   "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "Activez le Wi‑Fi ou les données mobiles. Clawket reprendra tout seul.",
-  "Wake the computer and check that it is on the internet.": "Réactivez l’ordinateur et vérifiez sa connexion à Internet."
+  "Wake the computer and check that it is on the internet.": "Réactivez l’ordinateur et vérifiez sa connexion à Internet.",
+  "Your assistants will show up here": "Vos assistants apparaîtront ici"
 }

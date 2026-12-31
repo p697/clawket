@@ -309,5 +309,6 @@
   "The computer may be off, asleep or without internet. Wake it and check.": "Возможно, компьютер выключен, спит или без интернета. Разбудите его и проверьте.",
   "To stay reachable, stop it from going to sleep on its own.": "Чтобы он всегда был на связи, отключите автоматический сон.",
   "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "Включите Wi‑Fi или мобильный интернет. Clawket продолжит сам.",
-  "Wake the computer and check that it is on the internet.": "Разбудите компьютер и проверьте, есть ли на нём интернет."
+  "Wake the computer and check that it is on the internet.": "Разбудите компьютер и проверьте, есть ли на нём интернет.",
+  "Your assistants will show up here": "Здесь появятся ваши ассистенты"
 }

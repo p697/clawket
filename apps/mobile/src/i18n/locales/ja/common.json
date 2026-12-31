@@ -309,5 +309,6 @@
   "The computer may be off, asleep or without internet. Wake it and check.": "パソコンの電源が切れているか、スリープ中か、ネットにつながっていないようです。確認してください。",
   "To stay reachable, stop it from going to sleep on its own.": "いつでもつながるように、自動スリープをオフにしてください。",
   "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "Wi‑Fi かモバイル通信をオンにすると、自動で再開します。",
-  "Wake the computer and check that it is on the internet.": "パソコンを起動し、ネットにつながっているか確認してください。"
+  "Wake the computer and check that it is on the internet.": "パソコンを起動し、ネットにつながっているか確認してください。",
+  "Your assistants will show up here": "アシスタントはここに表示されます"
 }

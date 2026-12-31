@@ -309,5 +309,6 @@
   "The computer may be off, asleep or without internet. Wake it and check.": "قد يكون الكمبيوتر مغلقًا أو في وضع السكون أو بلا إنترنت. أيقظه وتحقق.",
   "To stay reachable, stop it from going to sleep on its own.": "ليبقى متاحًا دائمًا، أوقف السكون التلقائي.",
   "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "شغّل Wi‑Fi أو بيانات الهاتف. سيتابع Clawket تلقائيًا.",
-  "Wake the computer and check that it is on the internet.": "أيقظ الكمبيوتر وتأكد من اتصاله بالإنترنت."
+  "Wake the computer and check that it is on the internet.": "أيقظ الكمبيوتر وتأكد من اتصاله بالإنترنت.",
+  "Your assistants will show up here": "سيظهر مساعدوك هنا"
 }

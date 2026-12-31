@@ -309,5 +309,6 @@
   "The computer may be off, asleep or without internet. Wake it and check.": "คอมพิวเตอร์อาจปิดอยู่ พักเครื่อง หรือไม่มีอินเทอร์เน็ต ลองปลุกเครื่องแล้วตรวจดู",
   "To stay reachable, stop it from going to sleep on its own.": "หากต้องการให้เชื่อมต่อได้ตลอด ให้ปิดการพักเครื่องอัตโนมัติ",
   "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "เปิด Wi‑Fi หรือข้อมูลมือถือ แล้ว Clawket จะทำงานต่อเอง",
-  "Wake the computer and check that it is on the internet.": "ปลุกคอมพิวเตอร์ แล้วตรวจดูว่าเชื่อมต่ออินเทอร์เน็ตอยู่"
+  "Wake the computer and check that it is on the internet.": "ปลุกคอมพิวเตอร์ แล้วตรวจดูว่าเชื่อมต่ออินเทอร์เน็ตอยู่",
+  "Your assistants will show up here": "ผู้ช่วยของคุณจะแสดงที่นี่"
 }

@@ -24,7 +24,7 @@ import {
 } from '../../components/ui/SwipeableRow';
 import { connectionAgentDefaultName } from '../../connection/registry/connection-name';
 import { groupByComputer, type AssistantLink, type ComputerGroup } from './computers';
-import { usePhoneNotices } from './usePhoneNotices';
+import { noticeCenter, openNoticeSettings, useNoticeLine, useNoticeStatus, type NoticeStatus } from '../../client/notice-center';
 
 type Props = {
   onBack: () => void;
@@ -40,7 +40,7 @@ type ConnectionsData = Readonly<{
   connections: ReadonlyArray<ConnectionDescriptor>;
   pausedConnectionIds?: ReadonlyArray<string>;
   outages: ReadonlyMap<string, ConnectionOutage | null | undefined>;
-  notices: ReturnType<typeof usePhoneNotices>;
+  notices: Readonly<{ status: NoticeStatus; line?: string }>;
 }>;
 
 type PendingAction = Readonly<{ kind: 'pause' | 'remove'; connection: ConnectionDescriptor }>;
@@ -53,7 +53,7 @@ type Trouble = Readonly<{ connectionId: string; outage: ConnectionOutage; produc
 export function ConnectionsScreen(props: Props): React.JSX.Element {
   const { connections, pausedConnectionIds } = useConnections();
   return <ConnectionsView {...props} connections={connections} pausedConnectionIds={pausedConnectionIds}
-    outages={useConnectionOutages()} notices={usePhoneNotices()} />;
+    outages={useConnectionOutages()} notices={{ status: useNoticeStatus(), line: useNoticeLine() }} />;
 }
 
 export function ConnectionsView({
@@ -166,11 +166,7 @@ export function ConnectionsView({
           <Text style={[styles.empty, { color: colors.inkSecondary }]}>{t('No computer connected yet')}</Text>
           <Button testID="connections-add" size="lg" label={t('Connect a computer')} onPress={onAdd} />
         </View> : <>
-          {notices.state === 'on' || notices.state === 'off' ? <SettingsGroup density="comfortable" testID="phone-notices">
-            <SettingsRow testID="phone-notices-row" title={t('Notifications on this phone')}
-              value={notices.state === 'on' ? t('On') : t('Turn on')} showChevron={notices.state === 'off'}
-              onPress={notices.state === 'off' ? () => { void notices.turnOn().catch(() => undefined); } : undefined} />
-          </SettingsGroup> : null}
+          <PhoneNotices {...notices} />
           <SettingsGroup density="comfortable">
             <SettingsRow testID="connections-add" title={t('Connect another computer')} showChevron onPress={onAdd} />
           </SettingsGroup>
@@ -196,6 +192,26 @@ export function ConnectionsView({
     </View>
   );
 }
+
+/** What this phone does with notifications in one line, and the one thing to do about it. Both stay in one row, so nothing moves. */
+function PhoneNotices({ status: { state, why, trial }, line }: ConnectionsData['notices']): React.JSX.Element | null {
+  const { t } = useTranslation(['config', 'common']);
+  // A build without notifications has nothing to offer. A phone without the service deserves the reason.
+  if (state === 'checking' || (state === 'unavailable' && (why ?? 'build') === 'build')) return null;
+  const isTrying = trial === 'sending' || trial === 'sent';
+  const [action, onPress] = {
+    unavailable: [undefined, undefined],
+    off: [t('Turn on'), () => { void noticeCenter.change(true).catch(() => undefined); }],
+    denied: [t('Open Settings', { ns: 'common' }), openNoticeSettings],
+    on: [t('Send a test'), isTrying ? undefined : () => noticeCenter.try()],
+  }[state] as [string | undefined, (() => void) | undefined];
+  return (
+    <SettingsGroup density="comfortable" testID="phone-notices">
+      <SettingsRow testID="phone-notices-row" title={t('Notifications on this phone')} subtitle={line} value={action} onPress={onPress} />
+    </SettingsGroup>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingHorizontal: Space.lg, paddingTop: Space.lg, gap: Space.md },

@@ -309,5 +309,6 @@
   "The computer may be off, asleep or without internet. Wake it and check.": "컴퓨터가 꺼져 있거나 잠자기 상태이거나 인터넷에 연결되지 않았을 수 있습니다. 깨워서 확인하세요.",
   "To stay reachable, stop it from going to sleep on its own.": "언제든 연결하려면 컴퓨터가 자동으로 잠들지 않게 하세요.",
   "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "Wi‑Fi나 모바일 데이터를 켜면 Clawket이 알아서 이어집니다.",
-  "Wake the computer and check that it is on the internet.": "컴퓨터를 깨우고 인터넷에 연결되어 있는지 확인하세요."
+  "Wake the computer and check that it is on the internet.": "컴퓨터를 깨우고 인터넷에 연결되어 있는지 확인하세요.",
+  "Your assistants will show up here": "어시스턴트가 여기에 표시돼요"
 }

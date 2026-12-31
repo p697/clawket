@@ -309,5 +309,6 @@
   "The computer may be off, asleep or without internet. Wake it and check.": "Der Computer ist vielleicht aus, im Ruhezustand oder ohne Internet. Wecke ihn und sieh nach.",
   "To stay reachable, stop it from going to sleep on its own.": "Damit er erreichbar bleibt, schalte den automatischen Ruhezustand aus.",
   "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "Schalte WLAN oder mobile Daten ein. Clawket macht von selbst weiter.",
-  "Wake the computer and check that it is on the internet.": "Wecke den Computer und prüfe, ob er mit dem Internet verbunden ist."
+  "Wake the computer and check that it is on the internet.": "Wecke den Computer und prüfe, ob er mit dem Internet verbunden ist.",
+  "Your assistants will show up here": "Deine Assistenten erscheinen hier"
 }

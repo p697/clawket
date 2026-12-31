@@ -160,7 +160,7 @@ function Nobody(): React.JSX.Element {
   return (
     <View testID="home-empty" style={styles.nobody}>
       <Companion pose="curious" />
-      <Text style={[styles.message, { color: colors.inkSecondary }]}>{t('No agents on this connection')}</Text>
+      <Text style={[styles.message, { color: colors.inkSecondary }]}>{t('Your assistants will show up here')}</Text>
     </View>
   );
 }

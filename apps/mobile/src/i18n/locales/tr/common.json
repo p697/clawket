@@ -309,5 +309,6 @@
   "The computer may be off, asleep or without internet. Wake it and check.": "Bilgisayar kapalı, uykuda veya internetsiz olabilir. Uyandırıp kontrol edin.",
   "To stay reachable, stop it from going to sleep on its own.": "Her zaman ulaşmak için otomatik uykuyu kapatın.",
   "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "Wi‑Fi’yi veya mobil veriyi açın. Clawket kendiliğinden devam eder.",
-  "Wake the computer and check that it is on the internet.": "Bilgisayarı uyandırın ve internete bağlı olduğunu kontrol edin."
+  "Wake the computer and check that it is on the internet.": "Bilgisayarı uyandırın ve internete bağlı olduğunu kontrol edin.",
+  "Your assistants will show up here": "Asistanların burada görünecek"
 }

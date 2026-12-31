@@ -6,7 +6,9 @@ import { ConnectionsScreen } from './ConnectionsScreen';
 
 let mockRuntime: Record<string, unknown> = {};
 let mockOutages = new Map<string, ConnectionOutage | null | undefined>();
-let mockNotices: { state: string; turnOn: jest.Mock } = { state: 'unavailable', turnOn: jest.fn() };
+let mockStatus: { state: string; body: boolean; why?: string; trial?: unknown } = { state: 'unavailable', body: false };
+const mockCenter = { change: jest.fn(async () => 'on'), try: jest.fn() };
+const mockOpenSettings = jest.fn();
 
 jest.mock('react-native', () => {
   const ReactRuntime = require('react');
@@ -59,7 +61,12 @@ jest.mock('../../connection', () => ({
   useConnections: () => mockRuntime,
   useConnectionOutages: () => mockOutages,
 }));
-jest.mock('./usePhoneNotices', () => ({ usePhoneNotices: () => mockNotices }));
+jest.mock('../../client/notice-center', () => ({
+  get noticeCenter() { return mockCenter; },
+  openNoticeSettings: () => mockOpenSettings(),
+  useNoticeStatus: () => mockStatus,
+  useNoticeLine: () => 'line',
+}));
 jest.mock('../../components/ui/OutageSheet', () => ({
   OutageSheet: (props: Record<string, unknown>) => props.visible ? require('react').createElement('OutageSheet', props) : null,
 }));
@@ -186,13 +193,27 @@ describe('ConnectionsScreen', () => {
     expect(onOpen).toHaveBeenCalledWith('hermes');
   });
 
-  it('offers to turn on notifications only where this phone can receive them', () => {
-    mockNotices = { state: 'off', turnOn: jest.fn(async () => undefined) };
+  it('offers the one thing that can be done about notifications on this phone', () => {
     const view = render(<ConnectionsScreen {...props()} />);
-    fireEvent.press(view.getByTestId('phone-notices-row'));
-    expect(mockNotices.turnOn).toHaveBeenCalledTimes(1);
-    mockNotices = { state: 'unavailable', turnOn: jest.fn() };
-    view.rerender(<ConnectionsScreen {...props()} />);
+    expect(view.queryByTestId('phone-notices')).toBeNull();
+    const show = (status: typeof mockStatus) => { mockStatus = status; view.rerender(<ConnectionsScreen {...props()} />); };
+    const press = () => fireEvent.press(view.getByTestId('phone-notices-row'));
+    show({ state: 'off', body: false });
+    press();
+    expect(mockCenter.change).toHaveBeenCalledWith(true);
+    show({ state: 'denied', body: false });
+    press();
+    expect(mockOpenSettings).toHaveBeenCalledTimes(1);
+    show({ state: 'on', body: true });
+    press();
+    expect(mockCenter.try).toHaveBeenCalledTimes(1);
+    show({ state: 'on', body: true, trial: 'sending' });
+    press();
+    expect(mockCenter.try).toHaveBeenCalledTimes(1);
+    // A phone without the service gets the reason; a build without it gets no row.
+    show({ state: 'unavailable', body: false, why: 'google' });
+    expect(view.getByText('line')).toBeTruthy();
+    show({ state: 'unavailable', body: false, why: 'build' });
     expect(view.queryByTestId('phone-notices')).toBeNull();
   });
 

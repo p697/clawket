@@ -35,7 +35,7 @@ function translateConfig(t: AccountSettingsTranslator, key: string): string {
   if (key === 'Active') return t('Active', { ns: 'config' });
   if (key === 'Free') return t('Free', { ns: 'config' });
   if (key === 'Restore Purchases') return t('Restore Purchases', { ns: 'config' });
-  if (key === 'Connections') return t('Connections', { ns: 'config' });
+  if (key === 'Connections') return t('Computers and assistants', { ns: 'config' });
   if (key === 'Add Connection') return t('Add Connection', { ns: 'config' });
   if (key === 'Theme') return t('Theme', { ns: 'config' });
   if (key === 'Accent Color') return t('Accent Color', { ns: 'config' });

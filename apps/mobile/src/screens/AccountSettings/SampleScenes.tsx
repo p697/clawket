@@ -88,7 +88,7 @@ export function SampleScenePage({ scene, onBack }: Readonly<{ scene: SampleScene
   const [down, setDown] = useState(true);
   const [sent, setSent] = useState<UiMessage[]>([]);
   if (scene === 'computers') {
-    return <ConnectionsView connections={data.connections} outages={data.outages} notices={{ state: 'off', turnOn: async () => undefined }}
+    return <ConnectionsView connections={data.connections} outages={data.outages} notices={{ status: { state: 'on', body: true }, line: t('Notifications are on.', { ns: 'settings' }) }}
       onBack={onBack} onAdd={noop} onOpen={noop} onPause={noop} onRemove={noop} />;
   }
   if (scene === 'profile') {
