@@ -107,7 +107,7 @@ export function ClientPage({ page, failed, view, bridge, sources, native, voice,
   const ended = useRef(false);
   const openings = services.openings;
   useEffect(() => {
-    openings?.page(bridge.send, active && painted && !demo && !covered && !modal && ready, !back);
+    openings?.page(bridge.send, active && painted && !demo && !covered && ready, !back, modal);
   }, [openings, bridge, active, painted, demo, covered, modal, ready, back]);
   useLayoutEffect(() => () => openings?.detach(bridge.send), [openings, bridge]);
   const cleanup = useRef(() => {});

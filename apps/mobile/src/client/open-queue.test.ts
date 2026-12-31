@@ -118,6 +118,29 @@ test('starts a page with the conversation of a notification, again after its ren
   expect(current).toHaveBeenCalledWith({ t: 'open', open: { do: 'pair', link: 'local-test' } });
 });
 
+test('an invitation reaches the sheet that a page without a computer starts with, and nothing else does', () => {
+  const queue = new OpenQueue(jest.fn());
+  const send = jest.fn();
+  queue.page(send, true, false, true);
+  queue.push({ do: 'pair', link: 'local-test' });
+  expect(send).toHaveBeenCalledWith({ t: 'open', open: { do: 'pair', link: 'local-test' } });
+  queue.opened(send);
+  queue.push({ do: 'conv', key: 'first' });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(queue.atRest).toBe(false);
+  queue.page(send, true, true);
+  expect(send).toHaveBeenCalledTimes(2);
+
+  const linked = new OpenQueue(jest.fn());
+  const busy = jest.fn();
+  linked.setLinks([{ id: 'desk', name: 'Studio', key: '', room: 'sample', relay: 'https://relay.invalid', near: [], pub: '', invited: '' }]);
+  linked.page(busy, true, false, true);
+  linked.push({ do: 'pair', link: 'local-test' });
+  expect(busy).not.toHaveBeenCalled();
+  linked.page(busy, true, true);
+  expect(busy).toHaveBeenCalledTimes(1);
+});
+
 test('never starts a page with what the shell opens, or beneath a share', () => {
   const queue = new OpenQueue(jest.fn());
   const send = jest.fn();

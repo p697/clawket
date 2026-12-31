@@ -19,6 +19,8 @@ export class OpenQueue {
   private readonly notices: { room: string; key?: string; draft?: string }[] = [];
   private delivered?: Send;
   private ready?: Send;
+  /** A page whose own sheet is open. */
+  private beneath?: Send;
   private home = false;
   private shareVisible = false;
   private route: (open: Open) => Way = () => 'page';
@@ -95,11 +97,13 @@ export class OpenQueue {
     if (!visible) this.flush();
   };
 
-  page(send: Send, visible: boolean, home: boolean) {
+  page(send: Send, visible: boolean, home: boolean, hasSheet = false) {
     const previouslyReady = !!this.ready;
-    const atHome = visible && home;
-    this.ready = visible ? send : undefined;
-    if (this.home !== atHome || previouslyReady !== visible) {
+    const isReady = visible && !hasSheet;
+    const atHome = isReady && home;
+    this.ready = isReady ? send : undefined;
+    this.beneath = visible && hasSheet ? send : undefined;
+    if (this.home !== atHome || previouslyReady !== isReady) {
       this.home = atHome;
       this.changed();
     }
@@ -119,7 +123,7 @@ export class OpenQueue {
 
   detach(send: Send) {
     if (this.delivered === send) this.delivered = undefined;
-    if (this.ready === send) this.page(send, false, false);
+    if (this.ready === send || this.beneath === send) this.page(send, false, false);
   }
 
   opened(send: Send) {
@@ -147,8 +151,11 @@ export class OpenQueue {
       this.changed();
       way();
     }
-    if (!this.ready || !this.first) return;
-    this.delivered = this.ready;
-    this.ready({ t: 'open', open: this.first });
+    const { first } = this;
+    // Without a computer the page starts with its sheet for linking one, which an invitation would wait behind for ever.
+    const page = this.ready ?? (first?.do === 'pair' && !this.linked ? this.beneath : undefined);
+    if (!page || !first) return;
+    this.delivered = page;
+    page({ t: 'open', open: first });
   }
 }
