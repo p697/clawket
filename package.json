@@ -16,7 +16,7 @@
     "typescript": "^5.8.2",
     "vitest": "^3.2.7",
     "wrangler": "^4.153.0",
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   },
   "overrides": {
     "@modelcontextprotocol/sdk": "1.32.2",

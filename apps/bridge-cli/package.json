@@ -1,6 +1,6 @@
 {
   "name": "@p697/clawket",
-  "version": "3.1.25",
+  "version": "3.1.26",
   "private": false,
   "clawket": {
     "updateProtocol": 1
@@ -54,7 +54,7 @@
     "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0",
     "tweetnacl": "^1.0.3",
-    "ws": "^8.21.3",
+    "ws": "^8.23.4",
     "yaml": "^2.9.0"
   },
   "devDependencies": {
