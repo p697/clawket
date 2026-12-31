@@ -14,3 +14,12 @@ This patch brings the computer side of the [new pairing service](../rules/pairin
 ## Release checks
 
 Compare the CLI with its recorded fixtures, run v1 replay and the OpenClaw and Hermes release matrix on the current production Workers, inspect the package contents, audit a clean installation, and check an update from the published 3.1.25 on an isolated home. Record the candidate digest and check it again against the public tarball after publication. After publication, set `PAIRING_CLI_VERSION` in the phone app to this version.
+
+## Verified candidate
+
+The fixed tarball is 1,034,659 bytes with SHA-256 `4089e08dd8378284f036cfd7868bc92c87312da514b4f24b9fee29dec4fbf3bc`. It is larger than 3.1.25 because it now holds `dist/engine.js`, which 3.x commands never load.
+
+- Both 52-case v1 replays, package verification and the publish dry run passed.
+- Four OpenClaw and Hermes release-matrix cases passed across seven phases on the current production Workers.
+- A clean installation resolved `ws@8.23.4` and its audit found no vulnerabilities. The repository audit still reports advisories in `node-forge`, `parse5`, `domutils` and `js-yaml`, which only the desktop app, the phone app and test tools use.
+- An update from the published 3.1.25 with a local Pi pairing replaced the running Bridge, kept the pairing unchanged and left no process after `stop`.
