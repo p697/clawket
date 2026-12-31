@@ -1,4 +1,4 @@
-import { canonicalizeOfficialRelayUrl, officialRelayEndpoints } from '../../../../packages/bridge-core/src/official-relay';
+import { canonicalizeOfficialRelayUrl, officialRelayEndpoints, resolveOfficialRelayService } from '../../../../packages/bridge-core/src/official-relay';
 export const OFFICIAL_CLAUDE_CODE_REGISTRY_URL = officialRelayEndpoints('claude-code', 'production').registryUrl;
 export const OFFICIAL_CLAUDE_CODE_PREVIEW_REGISTRY_URL = officialRelayEndpoints('claude-code', 'preview').registryUrl;
 export const OFFICIAL_CODEX_REGISTRY_URL = officialRelayEndpoints('codex', 'production').registryUrl;
@@ -25,6 +25,11 @@ export function resolveOfficialRelayEnvironment(serverUrl?: string): RelayServic
   if (OFFICIAL_PREVIEW_REGISTRY_ORIGINS.has(origin)) return 'preview';
   if (OFFICIAL_PRODUCTION_REGISTRY_ORIGINS.has(origin)) return 'production';
   return null;
+}
+
+/** The Agent an official Registry pairs. Each has its own, so an invitation's address names it. */
+export function resolvePairingServerBackend(serverUrl: string) {
+  return resolveOfficialRelayService(serverUrl)?.backend;
 }
 
 export function assessRelayEnvironmentSelection(input: {

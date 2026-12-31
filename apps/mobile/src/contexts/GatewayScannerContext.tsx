@@ -19,6 +19,7 @@ import {
   type GatewayScanPayload,
   type PairingBackendKind,
 } from '../connection/pairing/gateway-scan-flow';
+import { PairingValidationError, type PairingValidationReason } from '../connection/pairing/pairing-validation';
 import { savePairedConnection } from '../connection/pairing/save-paired-connection';
 import { getConnectionRuntime } from '../connection';
 import { isUnsupportedDirectLocalTlsConfig, shouldSuppressDuplicatePairingAlert } from '../connection/pairing/connection-form-utils';
@@ -31,7 +32,7 @@ import {
   resolvePairingLink,
   type ResolvedPairingSession,
 } from '../services/pairing-session';
-import { resolveOfficialRelayEnvironment } from '../services/relay-environment';
+import { resolveOfficialRelayEnvironment, resolvePairingServerBackend } from '../services/relay-environment';
 import { analyticsEvents, type SecurePairingOutcomeReason } from '../services/analytics/events';
 import type { RelayServiceEnvironment } from '../types';
 
@@ -49,25 +50,39 @@ type GatewayScannerOptions = {
 type PendingPairingConfirmation = Readonly<{
   displayName: string;
   payload: GatewayScanPayload;
+  inPlace: boolean;
   resolve: (connected: boolean) => void;
+  reject: (error: unknown) => void;
 }>;
 
 type SecurePairingExpectation = Readonly<{
+  /** Omitted for a link opened from outside the app: its Registry already names the Agent. */
   expectedBackendKind?: PairingBackendKind;
   environment?: RelayServiceEnvironment;
+  /** The caller shows progress and failures in place: nothing covers its page and a failure is thrown to it. */
+  inPlace?: boolean;
 }>;
+
+/** A pairing that ended for a known reason: what an alert says about it, and the error behind it. */
+class PairingEnded extends Error {
+  constructor(
+    public readonly notice: string,
+    public readonly reason: SecurePairingOutcomeReason,
+    public readonly failure: unknown,
+  ) {
+    super(notice);
+  }
+}
 
 type GatewayScannerContextType = {
   /** Opens the camera scanner; its photo action reads a saved QR through the same callbacks. */
   openGatewayScanner: (options: GatewayScannerOptions) => void;
   connectScannedCode: (raw: string) => Promise<boolean>;
   connectPairingLink: (url: string, expectation?: SecurePairingExpectation) => Promise<boolean>;
-  connectPairingCode: (input: {
+  connectPairingCode: (input: SecurePairingExpectation & Readonly<{
     serverUrl: string;
     pairingCode: string;
-    expectedBackendKind?: PairingBackendKind;
-    environment?: RelayServiceEnvironment;
-  }) => Promise<boolean>;
+  }>) => Promise<boolean>;
 };
 
 const GatewayScannerContext = React.createContext<GatewayScannerContextType | null>(null);
@@ -91,10 +106,6 @@ export function GatewayScannerProvider({ children, openInvitation }: { children:
   } = useAppContext();
   const { showOverlay, hideOverlay } = useGatewayOverlay();
 
-  // Why the last secure invitation ended as it did, for analytics only: `confirmResolvedPairing`
-  // resolves a bare boolean for a declined sheet, an unusable invitation and a failed claim alike.
-  const securePairingOutcomeRef = useRef<SecurePairingOutcomeReason>('unknown');
-
   const showPairingFailedAlert = useCallback((message: string) => {
     const now = Date.now();
     if (
@@ -112,14 +123,13 @@ export function GatewayScannerProvider({ children, openInvitation }: { children:
     showNoticeAlert(i18n.t('Connection failed', { ns: 'common' }), message);
   }, [hideOverlay]);
 
-  const connectFromScan = useCallback(async (payload: GatewayScanPayload): Promise<boolean> => {
+  const claimAndSave = useCallback(async (payload: GatewayScanPayload, inPlace: boolean): Promise<boolean> => {
     let resolved = payload;
-    showOverlay(i18n.t('Connecting', { ns: 'common' }));
+    if (!inPlace) showOverlay(i18n.t('Connecting', { ns: 'common' }));
     try {
       resolved = payload.relay?.accessCode ? await claimRelayPairing(payload, relayClaimInFlightRef) : payload;
     } catch (error) {
-      showPairingFailedAlert(error instanceof Error ? error.message : 'Could not claim this Bridge pairing code.');
-      return false;
+      throw new PairingEnded(error instanceof Error ? error.message : 'Could not claim this Bridge pairing code.', 'claim_failed', error);
     }
     if (!resolved.url.trim()) {
       hideOverlay();
@@ -129,8 +139,8 @@ export function GatewayScannerProvider({ children, openInvitation }: { children:
       url: resolved.url,
       hasRelayConfig: Boolean(resolved.relay?.gatewayId),
     })) {
-      showPairingFailedAlert(i18n.t('Direct local TLS gateway connections are not supported in Clawket mobile yet. Disable OpenClaw gateway TLS for LAN pairing, or use Relay/Tailscale instead.', { ns: 'chat' }));
-      return false;
+      const notice = i18n.t('Direct local TLS gateway connections are not supported in Clawket mobile yet. Disable OpenClaw gateway TLS for LAN pairing, or use Relay/Tailscale instead.', { ns: 'chat' });
+      throw new PairingEnded(notice, 'claim_failed', new PairingValidationError('invalid_backend', notice));
     }
 
     try {
@@ -141,58 +151,58 @@ export function GatewayScannerProvider({ children, openInvitation }: { children:
         source: 'gateway_scanner',
       });
     } catch {
-      showPairingFailedAlert(i18n.t('Could not save this connection. Try again.', { ns: 'config' }));
-      return false;
+      const notice = i18n.t('Could not save this connection. Try again.', { ns: 'config' });
+      throw new PairingEnded(notice, 'claim_failed', new PairingValidationError('saved_connection_mismatch', notice));
     }
     hideOverlay();
     return true;
-  }, [debugMode, hideOverlay, showOverlay, showPairingFailedAlert]);
+  }, [debugMode, hideOverlay, showOverlay]);
 
   const createFromScan = useCallback(async (payload: GatewayScanPayload): Promise<void> => {
-    await connectFromScan(payload);
-  }, [connectFromScan]);
+    try {
+      await claimAndSave(payload, false);
+    } catch (error) {
+      showPairingFailedAlert(pairingFailureMessage(error));
+    }
+  }, [claimAndSave, showPairingFailedAlert]);
 
-  const confirmResolvedPairing = useCallback((
+  /** Resolves false when the user declines; every other ending without a connection is thrown. */
+  const confirmResolvedPairing = useCallback(async (
     resolved: ResolvedPairingSession,
     expectation?: SecurePairingExpectation,
   ): Promise<boolean> => {
+    const invalid = (reason: PairingValidationReason, notice: string) => new PairingEnded(notice, 'invalid_invitation', new PairingValidationError(reason, notice));
     const parsed = parseQRPayload(resolved.rawQrPayload);
-    securePairingOutcomeRef.current = 'invalid_invitation';
     if (!parsed) {
-      showPairingFailedAlert(i18n.t('This pairing invitation does not contain valid connection info.', { ns: 'config' }));
-      return Promise.resolve(false);
+      throw invalid('invalid_backend', i18n.t('This pairing invitation does not contain valid connection info.', { ns: 'config' }));
     }
     const assessment = assessPairingPayload({
       payload: parsed,
-      expectedBackendKind: expectation?.expectedBackendKind ?? 'openclaw',
+      expectedBackendKind: expectation?.expectedBackendKind ?? resolvePairingServerBackend(resolved.serverUrl) ?? 'openclaw',
       selectedEnvironment: expectation?.environment ?? (debugMode ? 'preview' : 'production'),
       debugMode,
       sourceServerUrl: resolved.serverUrl,
     });
     if (assessment.kind === 'rejected') {
-      const message = assessment.reason === 'preview_requires_debug_mode'
+      throw invalid(assessment.reason, assessment.reason === 'preview_requires_debug_mode'
         ? i18n.t('Enable Debug Mode before pairing with the Preview environment.', { ns: 'config' })
-        : i18n.t('This pairing invitation does not contain valid connection info.', { ns: 'config' });
-      showPairingFailedAlert(message);
-      return Promise.resolve(false);
+        : i18n.t('This pairing invitation does not contain valid connection info.', { ns: 'config' }));
     }
     const displayName = resolved.displayName?.trim()
       || parsed.relay?.displayName?.trim()
       || i18n.t('your computer', { ns: 'config' });
-    securePairingOutcomeRef.current = 'unknown';
-    return new Promise<boolean>((resolve) => {
+    return new Promise<boolean>((resolve, reject) => {
       pendingPairingConfirmationRef.current?.resolve(false);
-      const pending = { displayName, payload: parsed, resolve };
+      const pending = { displayName, payload: parsed, inPlace: expectation?.inPlace === true, resolve, reject };
       pendingPairingConfirmationRef.current = pending;
       setPendingPairingConfirmation(pending);
     });
-  }, [debugMode, showPairingFailedAlert]);
+  }, [debugMode]);
 
   const dismissPairingConfirmation = useCallback(() => {
     const pending = pendingPairingConfirmationRef.current;
     pendingPairingConfirmationRef.current = null;
     setPendingPairingConfirmation(null);
-    securePairingOutcomeRef.current = 'declined';
     pending?.resolve(false);
   }, []);
 
@@ -201,9 +211,8 @@ export function GatewayScannerProvider({ children, openInvitation }: { children:
     pendingPairingConfirmationRef.current = null;
     setPendingPairingConfirmation(null);
     if (!pending) return;
-    securePairingOutcomeRef.current = 'claim_failed';
-    void connectFromScan(pending.payload).then(pending.resolve, () => pending.resolve(false));
-  }, [connectFromScan]);
+    void claimAndSave(pending.payload, pending.inPlace).then(pending.resolve, pending.reject);
+  }, [claimAndSave]);
 
   useEffect(() => () => {
     const pending = pendingPairingConfirmationRef.current;
@@ -211,56 +220,47 @@ export function GatewayScannerProvider({ children, openInvitation }: { children:
     pending?.resolve(false);
   }, []);
 
+  /** Resolves, confirms and saves one secure invitation, then reports its outcome once. */
+  const connectSecureInvitation = useCallback(async (
+    method: 'link' | 'code',
+    serverUrl: string,
+    resolveInvitation: () => Promise<ResolvedPairingSession>,
+    expectation?: SecurePairingExpectation,
+  ): Promise<boolean> => {
+    const environment = resolveOfficialRelayEnvironment(serverUrl) ?? 'production';
+    try {
+      const connected = await confirmResolvedPairing(await resolveInvitation(), expectation);
+      analyticsEvents.gatewaySecurePairingFinished({ method, environment, connected, reason: connected ? 'connected' : 'declined' });
+      return connected;
+    } catch (error) {
+      hideOverlay();
+      analyticsEvents.gatewaySecurePairingFinished({ method, environment, connected: false, reason: securePairingFailureReason(error) });
+      if (expectation?.inPlace) throw error instanceof PairingEnded ? error.failure : error;
+      showPairingFailedAlert(pairingFailureMessage(error));
+      return false;
+    }
+  }, [confirmResolvedPairing, hideOverlay, showPairingFailedAlert]);
+
   const connectPairingLink = useCallback(async (
     url: string,
     expectation?: SecurePairingExpectation,
   ): Promise<boolean> => {
     const descriptor = parsePairingLink(url);
     if (!descriptor) return false;
-    const environment = resolveOfficialRelayEnvironment(descriptor.serverUrl) ?? 'production';
-    showOverlay(i18n.t('Opening secure pairing invitation...', { ns: 'config' }));
-    try {
+    return connectSecureInvitation('link', descriptor.serverUrl, async () => {
+      if (!expectation?.inPlace) showOverlay(i18n.t('Opening secure pairing invitation...', { ns: 'config' }));
       const resolved = await resolvePairingLink(url);
       hideOverlay();
-      const connected = await confirmResolvedPairing(resolved, expectation);
-      analyticsEvents.gatewaySecurePairingFinished({
-        method: 'link', environment, connected, reason: connected ? 'connected' : securePairingOutcomeRef.current,
-      });
-      return connected;
-    } catch (error) {
-      hideOverlay();
-      analyticsEvents.gatewaySecurePairingFinished({
-        method: 'link', environment, connected: false, reason: securePairingFailureReason(error),
-      });
-      showPairingFailedAlert(pairingFailureMessage(error));
-      return false;
-    }
-  }, [confirmResolvedPairing, hideOverlay, showOverlay, showPairingFailedAlert]);
+      return resolved;
+    }, expectation);
+  }, [connectSecureInvitation, hideOverlay, showOverlay]);
 
-  const connectPairingCode = useCallback(async (input: {
+  const connectPairingCode = useCallback((input: SecurePairingExpectation & Readonly<{
     serverUrl: string;
     pairingCode: string;
-    expectedBackendKind?: PairingBackendKind;
-    environment?: RelayServiceEnvironment;
-  }): Promise<boolean> => {
-    const environment = resolveOfficialRelayEnvironment(input.serverUrl) ?? 'production';
-    try {
-      const connected = await confirmResolvedPairing(await resolvePairingCode(input), {
-        expectedBackendKind: input.expectedBackendKind,
-        environment: input.environment,
-      });
-      analyticsEvents.gatewaySecurePairingFinished({
-        method: 'code', environment, connected, reason: connected ? 'connected' : securePairingOutcomeRef.current,
-      });
-      return connected;
-    } catch (error) {
-      analyticsEvents.gatewaySecurePairingFinished({
-        method: 'code', environment, connected: false, reason: securePairingFailureReason(error),
-      });
-      showPairingFailedAlert(pairingFailureMessage(error));
-      return false;
-    }
-  }, [confirmResolvedPairing, showPairingFailedAlert]);
+  }>): Promise<boolean> => (
+    connectSecureInvitation('code', input.serverUrl, () => resolvePairingCode(input), input)
+  ), [connectSecureInvitation]);
 
   const importGatewayQrImage = useCallback(async (options?: GatewayScannerOptions) => {
     const resolvedOptions: GatewayScannerOptions = options ?? { onScanned: createFromScan };
@@ -492,6 +492,7 @@ export function useGatewayScanner(): GatewayScannerContextType {
 
 /** The fixed analytics category of a failed secure invitation; never the error text. */
 export function securePairingFailureReason(error: unknown): SecurePairingOutcomeReason {
+  if (error instanceof PairingEnded) return error.reason;
   if (!(error instanceof PairingSessionError)) return 'unknown';
   switch (error.code) {
     case 'PAIRING_NETWORK_ERROR':
@@ -519,6 +520,7 @@ export function securePairingFailureReason(error: unknown): SecurePairingOutcome
 }
 
 function pairingFailureMessage(error: unknown): string {
+  if (error instanceof PairingEnded) return error.notice;
   if (!(error instanceof PairingSessionError)) {
     return i18n.t('Could not load this pairing invitation.', { ns: 'config' });
   }

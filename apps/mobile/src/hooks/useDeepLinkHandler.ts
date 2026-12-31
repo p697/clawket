@@ -215,10 +215,31 @@ async function executeAction(
 }
 
 export function useDeepLinkHandler(deps: DeepLinkDeps) {
-  const processedRef = useRef<{ url: string | null; initialConsumed: boolean; pending?: ConversationAction } | null>(null);
+  const processedRef = useRef<{ url: string | null; initialConsumed: boolean; pending?: ConversationAction; pairing?: string } | null>(null);
   const { connectPairingLink } = useGatewayScanner();
 
+  const pair = (url: string) => {
+    // The pairing page shows progress and failure in place and opens the chat, so an open one takes the
+    // link, and someone without a computer yet is taken there.
+    const route = deps.rootNavigationRef.getCurrentRoute();
+    if (route?.name === 'Onboarding' || !deps.activeConnectionId) {
+      const params = route?.name === 'Onboarding' ? route.params as RootStackParamList['Onboarding'] : { presentation: 'modal' as const };
+      deps.rootNavigationRef.navigate('Onboarding', { ...params, pairingUrl: url });
+      return;
+    }
+    if (deps.canAddConnection === false) {
+      deps.onOpenPaywall?.('gatewayConnections', async () => { await connectPairingLink(url); });
+      return;
+    }
+    void connectPairingLink(url);
+  };
+
   const flushPending = () => {
+    const pairing = processedRef.current?.pairing;
+    if (pairing && deps.navigationReady && deps.rootNavigationRef.isReady()) {
+      delete processedRef.current!.pairing;
+      pair(pairing);
+    }
     const pending = processedRef.current?.pending;
     if (!pending || !deps.navigationReady || !deps.rootNavigationRef.isReady()) return;
     if (deps.activeConnectionId) {
@@ -243,16 +264,8 @@ export function useDeepLinkHandler(deps: DeepLinkDeps) {
 
     if (!action) return;
     if (action.type === 'pair') {
-      if (deps.canAddConnection === false) {
-        deps.onOpenPaywall?.(
-          'gatewayConnections',
-          async () => {
-            await connectPairingLink(action.url);
-          },
-        );
-        return;
-      }
-      void connectPairingLink(action.url);
+      processedRef.current.pairing = action.url;
+      flushPending();
       return;
     }
 

@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FlowHeader, PageIntro, FormStep } from '../../components/ui/SetupPrimitives';
-import { OnboardingScreen } from '../Onboarding/OnboardingScreen';
+import { OnboardingGallery } from '../Onboarding/OnboardingGallery';
 import { Companion } from '../../components/ui/Companion';
 import { LoadingState } from '../../components/ui/LoadingState';
 import type { CompanionSceneKey } from '../../brand/companion-scenes';
@@ -108,7 +108,6 @@ export function DesignSystemScreen({
   const [galleryTab, setGalleryTab] = useState<GalleryTab>('components');
   const [pagePreview, setPagePreview] = useState(false);
   const [homePreview, setHomePreview] = useState(false);
-  const [previewError, setPreviewError] = useState(false);
   const [search, setSearch] = useState('');
   const [brandScene, setBrandScene] = useState<CompanionSceneKey>('peek');
   const [brandPhase, setBrandPhase] = useState<'wait' | 'ready'>('wait');
@@ -139,10 +138,7 @@ export function DesignSystemScreen({
   ], [t]);
 
   if (homePreview) return <HomeGallery onClose={() => setHomePreview(false)} />;
-  if (pagePreview) return <OnboardingScreen onClose={() => { setPagePreview(false); setPreviewError(false); }} environment="preview"
-    status={previewError ? { kind: 'error', code: 'pairing_expired' } : { kind: 'idle' }}
-    onSubmitPairing={() => setPreviewError(true)} onScanQr={() => setPreviewError(true)}
-    onErrorAction={() => setPreviewError(false)} onPastePairingCode={() => '123456'} onCopyCommand={() => {}} onCopyAgentPrompt={() => {}} />;
+  if (pagePreview) return <OnboardingGallery onClose={() => setPagePreview(false)} />;
 
   return (
     <View

@@ -27,14 +27,15 @@ PostHog 项目 337268；SDK 与集中式 `src/services/analytics/events.ts` 沿�
 | 事件 | 属性 | 触发 |
 |---|---|---|
 | `onboarding_viewed` | `source: first_run|add_connection` | 引导页显示 |
-| `onboarding_demo` | `action: open/approve/connect/close` | 本地演示。connect 仅打开配对页，拒绝示例任务也计为关闭。 |
+| `onboarding_doorway_chosen` | `choice: openclaw|hermes|others|code|no_assistant` | 第一屏的选择 |
+| `onboarding_shared` | `what: message|command|install`, `backend` | 把要发的话、命令或安装说明交给系统分享面板或剪贴板，关掉面板不计 |
 | `gateway_scan_qr_tapped` | `source: first_run/add_connection`, `entry: any/backend` | 通过准入后点通用或指定平台扫码，早于相机权限判断。 |
 | `gateway_scan_step` | `step: camera/denied/cancel/invalid/parsed/photo/error` | 打开扫码页、权限受阻、取消、无效、解析出载荷、选图或异常。一次尝试可以有多个步骤。解析成功不代表连接成功。 |
 | `chat_live_reply_completed` | 无业务参数 | 前台手机发起的普通对话收到有效回复，沿用评价资格中的单轮判断，与是否弹窗无关。 |
-| `pairing_code_submitted` | `length_ok` | 提交六位码 |
+| `pairing_code_submitted` | `length_ok`, `backend`（还没选平台时为 `unconfigured`） | 提交配对码 |
 | `gateway_connect_saved`（现有） | `backend`, `transport`, `source` | 保存连接 |
 | `gateway_secure_pairing_finished`（现有） | `method: link|code`, `environment`, `connected`, `reason: connected|declined|network|invalid_code|rate_limited|expired|handshake|invalid_invitation|claim_failed|unknown` | 安全邀请（链接 / 六位码）结束；`reason` 是固定类别，不含码、链接或错误原文 |
-| `onboarding_pairing_failed` | `backend`, `method: code|scan|link`, `code`（AdapterErrorCode）, `reason`（本地校验原因或 `none`） | 引导页发起的配对以页面错误结束 |
+| `onboarding_pairing_failed` | `backend`, `method: code|scan|link`, `reason`（页面显示的失败类别） | 引导页发起的配对以页面错误结束 |
 | `connect_attempt` | `backend`, `transport`, `reason: launch|switch|foreground|manual|retry` | 传输开始连接 |
 | `connect_ready` | `backend`, `transport`, `elapsed_ms`, `attempt` | 三段就绪 |
 | `connect_failed` | `backend`, `transport`, `code`, `stage: socket|handshake|ready`, `attempt` | 失败 |

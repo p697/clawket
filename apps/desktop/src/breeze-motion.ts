@@ -4,8 +4,7 @@
  * when the painting appears and again every so often while it is on screen, and scrolling the page
  * drags the paint behind the card for a moment, like wet paint with some weight.
  *
- * Plain DOM and WebGL 1 without imports: Mobile runs this same file inside a WebView through
- * `breeze-motion-script.mjs`, which writes `apps/mobile/src/brand/breezeMotionScript.generated.ts`.
+ * Plain DOM and WebGL 1 without imports.
  * The static image stays underneath; reduced motion, a missing WebGL context or a lost context
  * leave only that image.
  */

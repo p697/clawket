@@ -63,7 +63,7 @@ clawket pair
 
 这条默认命令只检测已安装的 OpenClaw 和 Hermes 后端，为每个后端分别生成带标签的配对结果。默认使用 Relay；Hermes 配对时也会尝试启动由 Clawket 管理的 Bridge 和 Relay runtime。Codex、Claude Code 或 Pi 请使用 `pair choose` 或 `--backend`。
 
-App 配对首页在平台列表下方以「或者自动检测」标题直接展示 `pair choose` 命令和复制按钮。扫码和可展开的输码都在同一页，扫码页里也可以从相册识别二维码；手输码需先选择对应平台。按平台连接时，Codex、Claude Code、Pi 和本地模型默认走终端扫码，OpenClaw 和 Hermes 默认让 Agent 代跑；可切换方式，也可输入配对码代替扫码。`pair choose` 需要交互式终端，不接受参数，不适用于 Preview。
+在 App 里先选你的助手。OpenClaw 和 Hermes 自己就能连：把页面上那句话发给它，再点它回复的链接。Codex、Claude Code、Pi 和本地模型显示终端命令。手里已经有配对码、链接或二维码时，点「我有配对码或二维码」，不用先说明是哪家；扫码页也可以从相册识别二维码。`pair choose` 需要交互式终端，不接受参数，不适用于 Preview。
 
 如果希望通过本地网络直连：
 

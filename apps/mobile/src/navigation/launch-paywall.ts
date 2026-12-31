@@ -42,7 +42,7 @@ export type ResolveStartupNavigationInput = Readonly<{
 
 /**
  * Resolves the only root-level startup decision. Pending approvals pre-empt
- * every launch surface; the What's New sheet comes next and consumes the
+ * every launch surface, then the Agent someone just paired; the What's New sheet comes next and consumes the
  * once-per-process launch opportunity; all other automatic navigation waits
  * for backend-ready so failed connections remain visibly recoverable on the roster.
  */
@@ -62,7 +62,7 @@ export function firstChatStack(
 ) {
   if (target.from !== 'onboarding' || target.agentId !== recipient.agentId || target.sessionKey !== recipient.sessionKey)
     return;
-  if (input.pendingApproval || input.subscriptionLoading || input.updateAnnouncementPending !== false) return;
+  if (input.pendingApproval) return;
   const action = resolveReadyDestination({ ...input, pendingAutoOpen: target });
   if (action.type !== 'open_thread' || action.target !== target) return;
   return { index: 1, routes: [{ name: 'Roster' as const }, { name: 'Thread' as const, params: target }] };
@@ -93,6 +93,12 @@ function resolveReadyDestination(
       target: input.pendingApproval,
       skipLaunchPaywall: true,
     };
+  }
+
+  // Someone who just paired came to talk to their Agent. Opening it uses up this launch's opportunity,
+  // so the announcement waits for the next launch instead of standing in front of the first minute.
+  if (input.pendingAutoOpen?.from === 'onboarding') {
+    return { type: 'open_thread', target: input.pendingAutoOpen, skipLaunchPaywall: true };
   }
 
   if (input.subscriptionLoading) return { type: 'wait' };
