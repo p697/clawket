@@ -55,10 +55,7 @@ describe('opening a known chat after pairing or a direct handshake', () => {
       { approvalScanReady: false },
       { activeState: 'connecting' },
       { activeState: 'error' },
-      { subscriptionLoading: true },
       { pendingApproval: { ...onboardingTarget, sessionKey: 'approval', from: 'roster' } },
-      { updateAnnouncementPending: null },
-      { updateAnnouncementPending: true },
     ];
     for (const patch of blockers) {
       for (const consumed of [true, false]) {
@@ -92,16 +89,22 @@ describe('resolveStartupNavigation', () => {
   it('keeps free users on the roster and opens their paired agent without a promotion', () => {
     expect(resolveStartupNavigation(input())).toEqual({ type: 'stay' });
     expect(resolveStartupNavigation(input({ pendingAutoOpen: onboardingTarget })))
-      .toEqual({ type: 'open_thread', target: onboardingTarget, skipLaunchPaywall: false });
+      .toEqual({ type: 'open_thread', target: onboardingTarget, skipLaunchPaywall: true });
   });
 
   it('shows the update announcement once the backend is ready and no approval is pending', () => {
     expect(resolveStartupNavigation(input({ updateAnnouncementPending: true })))
       .toEqual({ type: 'show_update_announcement' });
-    expect(resolveStartupNavigation(input({ updateAnnouncementPending: true, pendingAutoOpen: onboardingTarget })))
-      .toEqual({ type: 'show_update_announcement' });
     expect(resolveStartupNavigation(input({ updateAnnouncementPending: true, isPro: true })))
       .toEqual({ type: 'show_update_announcement' });
+  });
+
+  it('opens the Agent someone just paired before any announcement or subscription check', () => {
+    for (const patch of [{ updateAnnouncementPending: true }, { updateAnnouncementPending: null }, { subscriptionLoading: true }]) {
+      expect(resolveStartupNavigation(input({ ...patch, pendingAutoOpen: onboardingTarget })))
+        .toEqual({ type: 'open_thread', target: onboardingTarget, skipLaunchPaywall: true });
+      expect(firstChatStack(input(patch), onboardingTarget, onboardingTarget)?.index).toBe(1);
+    }
   });
 
   it('waits while the announcement cache is still being read', () => {
@@ -128,7 +131,7 @@ describe('resolveStartupNavigation', () => {
     }))).toEqual({
       type: 'open_thread',
       target: onboardingTarget,
-      skipLaunchPaywall: false,
+      skipLaunchPaywall: true,
     });
   });
 
