@@ -275,4 +275,6 @@ Hermes Bridge candidates yield on an explicit owner-replacement close (4010 / du
 
 Production Registry/Relay use sanitized application logs with query-string redaction. Keep `observability.logs.invocation_logs = false` and traces disabled: WebSocket URLs and request headers may carry credentials. Mirror these settings in the ignored production deployment configurations so the next source deploy preserves them.
 
+A new version takes 20 to 90 seconds to reach every request, and old and new answer side by side until then. Wait for a run of answers only the new version gives before judging a deploy or a rollback, and do not count the zone's 429 as an old answer.
+
 Configuration updates can create new Worker versions without changing code. Verify exported source hashes and refresh the production snapshot manifest/recovery deployment configurations before rollout; never overwrite already rehearsed recovery artifacts. See [2026-09-21 preparation](../3.0/production-config-2026-09-21.md) for the current anchors and the separate WAF/alerting ownership boundary.
