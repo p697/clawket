@@ -23,7 +23,10 @@ android {
   sourceSets {
     main {
       java.srcDirs += active ? ['src/push/java'] : ['src/community/java']
-      if (active) manifest.srcFile 'src/push/AndroidManifest.xml'
+      if (active) {
+        manifest.srcFile 'src/push/AndroidManifest.xml'
+        res.srcDir 'src/push/res'
+      }
     }
   }
   if (active) sourceSets.test.java.srcDir('src/pushTest/java')

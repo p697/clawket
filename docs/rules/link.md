@@ -98,7 +98,7 @@ Clients: send `ping` as soon as a socket is open. The runtime delivers a close t
 | `push.bad` | Not whole, for a platform without secrets, or for a key id the computer did not name |
 | `push.early`, `push.limited` | Before the first `keys`; over the limit of the room or the token |
 
-A wrong `APNS_TOPIC` looks like dead phones: Apple answers that the token is for another app, and every computer drops its registration until the phone connects again. After a change of secrets send one test to a real phone before anybody else uses the relay.
+A wrong `APNS_TOPIC` looks like dead phones: Apple answers that the token is for another app, and every computer drops its registration until the phone connects again. After a change of secrets send one test to a real phone before anybody else uses the relay. A computer learns what the relay can deliver when it connects: one that was connected before keeps answering `notify.tryNoService` until its next connection.
 
 ## Running the 4.0 relay
 
