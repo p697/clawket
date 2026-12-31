@@ -206,6 +206,7 @@ export class Hub implements Inbox {
     return {
       ...this.list.window(by),
       elsewhere: (key: string) => this.list.verdicts.elsewhere(key),
+      run: (key: string) => this.runs.last(key),
       fresh: (key: string) => {
         const item = this.list.item(key);
         return !!item && (!!item.ask || this.list.verdicts.fresh(key, this.list.find(key)?.row.at ?? item.at));

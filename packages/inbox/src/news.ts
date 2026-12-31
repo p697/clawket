@@ -39,6 +39,7 @@ interface Told {
   kind: NewsKind;
   ask?: string;
   at: number;
+  run?: string;
 }
 
 /** The time of a reply still moves a little after it: the history is written, a summary follows. */
@@ -56,8 +57,14 @@ export class Watch {
   /** `near`: counts only what it saw running before. For a page, which cannot tell how fresh a verdict is. */
   constructor(private readonly near = false) {}
 
-  /** `fresh`: whether the state of this row was judged by its newest reply. A row that is not waits for the next call. */
-  feed(items: readonly Item[], now: number, fresh: (key: string) => boolean = () => true): News[] {
+  /**
+   * `fresh`: whether the state of this row was judged by its newest reply. A row that is not waits for the next call.
+   * `run`: the last run that began there. A short one can begin and end between two calls, and its reply is another one.
+   */
+  feed(
+    items: readonly Item[], now: number,
+    fresh: (key: string) => boolean = () => true, run: (key: string) => string | undefined = () => undefined,
+  ): News[] {
     const first = !this.since;
     if (first) this.since = now;
     return items.flatMap((item): News[] => {
@@ -67,8 +74,8 @@ export class Watch {
       this.seen.set(key, { state, at, ask });
       if (state === 'run' || put) this.told.delete(key);
       const kind = first || !moved ? undefined : kindOf(item);
-      if (!kind || this.known(item, kind)) return [];
-      this.told.set(key, { kind, ask, at });
+      if (!kind || this.known(item, kind, run(key))) return [];
+      this.told.set(key, { kind, ask, at, run: run(key) });
       return [{ item, kind, id: newsId(item) }];
     });
   }
@@ -79,9 +86,10 @@ export class Watch {
     return seen.state === 'run' || (!this.near && at > seen.at) || (!!ask && ask !== seen.ask);
   }
 
-  private known({ key, at, ask }: Item, kind: NewsKind): boolean {
+  private known({ key, at, ask }: Item, kind: NewsKind, run?: string): boolean {
     const told = this.told.get(key);
-    if (!told || told.kind !== kind || told.ask !== ask || (!ask && at - told.at >= SETTLES_WITHIN)) return false;
+    if (!told || told.kind !== kind || told.ask !== ask ||
+      (!ask && (told.run !== run || at - told.at >= SETTLES_WITHIN))) return false;
     told.at = Math.max(told.at, at);
     return true;
   }

@@ -92,5 +92,7 @@ describe('a run', () => {
     hear(text('late'));
     expect(runs.end(KEY, 'r')).toBeUndefined();
     expect(runs.get(KEY)).toMatchObject({ runId: 'r2', text: '' });
+    runs.end(KEY, 'r2');
+    expect(runs.last(KEY)).toBe('r2');
   });
 });

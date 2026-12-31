@@ -44,7 +44,8 @@ function setup(home = temporaryHome(), sent: object[] = [], scope: Scope = [{ ag
   hub.conversation = key => key.startsWith('openclaw:') ? { agent: 'openclaw' } : conversation(key);
   const receipts = new Receipts(home);
   const elsewhere = new Set<string>();
-  hub.alerts = () => ({ items: rows, fresh: () => true, elsewhere: key => elsewhere.has(key) });
+  const runs = new Map<string, string>();
+  hub.alerts = () => ({ items: rows, fresh: () => true, elsewhere: key => elsewhere.has(key), run: key => runs.get(key) });
   const notify = vi.fn(async (_p: Parcel): Promise<Result> => ({ to: 'sent' }));
   const room = { isOk: true, notify, supports: vi.fn(() => true), register: vi.fn() };
   const push = new Push({
@@ -63,7 +64,7 @@ function setup(home = temporaryHome(), sent: object[] = [], scope: Scope = [{ ag
     push.tick();
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { devices, elsewhere, push, rows, who, sent, room, tick, end: () => { push.close(); devices.end(); receipts.end(); } };
+  return { devices, elsewhere, push, rows, runs, who, sent, room, tick, end: () => { push.close(); devices.end(); receipts.end(); } };
 }
 
 afterEach(() => { vi.useRealTimers(); });
@@ -280,6 +281,25 @@ it('tells what still waits once more after the phone was in front, without a sou
   rows[0] = { ...rows[0], unread: false };
   await back();
   expect(room.notify).toHaveBeenCalledTimes(3);
+  end();
+});
+
+it('tells a second reply that began and ended between two looks', async () => {
+  const { push, room, who, rows, runs, tick, end } = setup();
+  await push.set(who, reg());
+  await tick();
+  const reply = async (run: string) => {
+    runs.set('codex:app', run);
+    rows[0] = item('codex:app', { state: 'done', unread: true, at: Date.now() });
+    await tick(10);
+    await tick(3000);
+  };
+  await reply('r1');
+  expect(room.notify).toHaveBeenCalledTimes(1);
+  await reply('r1');
+  expect(room.notify).toHaveBeenCalledTimes(1);
+  await reply('r2');
+  expect(room.notify).toHaveBeenCalledTimes(2);
   end();
 });
 
