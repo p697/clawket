@@ -154,7 +154,7 @@ export type BuildAccountSettingsGroupsInput = Readonly<{
   debugMode: boolean;
 }>;
 
-const BACKEND_LABELS: Readonly<Record<BackendKind, string>> = Object.freeze({
+export const BACKEND_LABELS: Readonly<Record<BackendKind, string>> = Object.freeze({
   openclaw: 'OpenClaw',
   hermes: 'Hermes',
   'local-model': 'Local model',

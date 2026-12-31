@@ -612,5 +612,19 @@
   "Worked {{time}}": "{{time}} çalıştı",
   "System event": "Sistem olayı",
   "Earlier steps are in older messages": "Önceki adımlar daha eski mesajlarda",
-  "This Agent does not support {{command}}.": "Bu Agent {{command}} komutunu desteklemiyor."
+  "This Agent does not support {{command}}.": "Bu Agent {{command}} komutunu desteklemiyor.",
+  "{{count}} failed": "{{count}} başarısız",
+  "{{title}}: {{result}}": "{{title}}: {{result}}",
+  "all done": "hepsi tamam",
+  "Ran {{count}} scheduled tasks overnight, {{result}}": "Gece {{count}} zamanlanmış görev çalıştı, {{result}}",
+  "Ran {{count}} scheduled tasks, {{result}}": "{{count}} zamanlanmış görev çalıştı, {{result}}",
+  "Scheduled · {{title}}": "Zamanlanmış · {{title}}",
+  "What can you help me with right now?": "Şu anda bana nasıl yardımcı olabilirsin?",
+  "Send me a morning briefing every day at 8": "Her sabah 8’de bana bir özet gönder",
+  "See what I left unfinished on my computer": "Bilgisayarımda yarım kalanlara bir bak",
+  "Sends right away": "Hemen gönderilir",
+  "Sends when connected": "Bağlanınca gönderilir",
+  "Sends when the computer is back": "Bilgisayar çevrimiçi olunca gönderilir",
+  "Shows each run": "Her çalıştırmayı gösterir",
+  "Shows what to do": "Ne yapılacağını gösterir"
 }

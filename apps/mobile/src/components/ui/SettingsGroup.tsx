@@ -45,6 +45,8 @@ export type SettingsRowProps = {
   subtitle?: string;
   /** Lines the subtitle may take; a short fact list (connection capabilities) passes its length. */
   subtitleLines?: number;
+  /** `warn` when the line asks the user to do something. */
+  subtitleTone?: 'warn';
   value?: string;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
@@ -98,6 +100,7 @@ export function SettingsRow({
   titleSuffix,
   subtitle,
   subtitleLines = 2,
+  subtitleTone,
   value,
   leading,
   trailing,
@@ -132,7 +135,7 @@ export function SettingsRow({
             <Text style={titleStyle} numberOfLines={1}>{titleSuffix}</Text>
           </View>
         ) : title ? <Text style={titleStyle} numberOfLines={comfortable ? undefined : 2}>{title}</Text> : null}
-        {subtitle ? <Text style={styles.subtitle} numberOfLines={subtitleLines}>{subtitle}</Text> : null}
+        {subtitle ? <Text style={[styles.subtitle, subtitleTone ? { color: theme.colors[subtitleTone] } : null]} numberOfLines={subtitleLines}>{subtitle}</Text> : null}
       </View>
       <View style={[styles.tail, tailWidth === 'wide' ? styles.tailWide : null]}>
         {attention ? <View testID={testID ? `${testID}-attention` : undefined} style={styles.attention} /> : null}

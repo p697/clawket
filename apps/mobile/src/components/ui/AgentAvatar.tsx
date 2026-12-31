@@ -317,7 +317,7 @@ export function AgentAvatar({
       ) : null}
       {badgePlatform ? (
         // A canvas disc behind the mark cuts it out of the avatar; the live connection's badge fades
-        // that ring to `good`, the same green the live dot and "My connections" use.
+        // that ring to `good`, the same green the live dot and "Computers and assistants" use.
         <View
           testID={testID ? `${testID}-platform` : undefined}
           pointerEvents="none"

@@ -612,5 +612,19 @@
   "Worked {{time}}": "Работал {{time}}",
   "System event": "Системное событие",
   "Earlier steps are in older messages": "Предыдущие шаги — в более старых сообщениях",
-  "This Agent does not support {{command}}.": "Этот агент не поддерживает {{command}}."
+  "This Agent does not support {{command}}.": "Этот агент не поддерживает {{command}}.",
+  "{{count}} failed": "{{count}} с ошибкой",
+  "{{title}}: {{result}}": "{{title}}: {{result}}",
+  "all done": "все выполнены",
+  "Ran {{count}} scheduled tasks overnight, {{result}}": "Задач по расписанию за ночь: {{count}}, {{result}}",
+  "Ran {{count}} scheduled tasks, {{result}}": "Задач по расписанию: {{count}}, {{result}}",
+  "Scheduled · {{title}}": "По расписанию · {{title}}",
+  "What can you help me with right now?": "С чем ты можешь помочь мне сейчас?",
+  "Send me a morning briefing every day at 8": "Присылай мне утреннюю сводку каждый день в 8:00",
+  "See what I left unfinished on my computer": "Посмотри, что я не доделал на компьютере",
+  "Sends right away": "Отправится сразу",
+  "Sends when connected": "Отправится после подключения",
+  "Sends when the computer is back": "Отправится, когда компьютер будет в сети",
+  "Shows each run": "Показать каждый запуск",
+  "Shows what to do": "Показать, что делать"
 }

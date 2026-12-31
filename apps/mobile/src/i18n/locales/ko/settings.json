@@ -334,14 +334,11 @@
   "Context window": "컨텍스트 창",
   "Capabilities": "기능",
   "Cost per 1M tokens": "100만 토큰당 비용",
-  "Cache read": "캐시 읽기",
-  "Cache write": "캐시 쓰기",
   "Set as default model": "기본 모델로 설정",
   "Set as current model": "현재 모델로 설정",
   "Add to fallbacks": "대체 모델에 추가",
   "Remove from fallbacks": "대체 모델에서 제거",
   "Copy model reference": "모델 참조 복사",
-  "Edit cost": "비용 편집",
   "Delete model": "모델 삭제",
   "Save changes first": "먼저 변경 사항 저장",
   "Still used by {{targets}}": "{{targets}}에서 아직 사용 중",
@@ -358,7 +355,6 @@
   "OpenClaw config": "OpenClaw 구성",
   "Delete {{name}}?": "{{name}}을(를) 삭제할까요?",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "Gateway 구성과 대체 목록에서 이 모델을 제거한 뒤 Gateway를 다시 시작합니다.",
-  "Enter valid non-negative numbers.": "0 이상의 유효한 숫자를 입력하세요.",
   "Add fallback": "대체 모델 추가",
   "Tried in order when the default model fails.": "기본 모델이 실패하면 순서대로 시도합니다.",
   "Move up": "위로 이동",
@@ -452,5 +448,6 @@
   "profile.auth.unsupported": "로그인 미지원",
   "profile.auth.unknown": "인증 상태 알 수 없음",
   "profile.hours": "{{count}}시간 사용량",
-  "profile.days": "{{count}}일 사용량"
+  "profile.days": "{{count}}일 사용량",
+  "Memory & files": "메모리와 파일"
 }

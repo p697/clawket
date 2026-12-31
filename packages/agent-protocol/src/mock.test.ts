@@ -422,9 +422,6 @@ describe('createMockAdapter', () => {
       canDelete: false, blocks: [], cleanupCount: 0,
     });
     await expect(management.models!.deleteModel!({ provider: 'p', modelId: 'm' })).resolves.toBeUndefined();
-    await expect(management.models!.setCost!({
-      provider: 'p', modelId: 'm', modelName: 'M', cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    })).resolves.toBeUndefined();
 
     expect(await management.skills!.status!()).toMatchObject({ skills: [] });
     expect(await management.skills!.get!('skill')).toMatchObject({ skillKey: 'skill' });

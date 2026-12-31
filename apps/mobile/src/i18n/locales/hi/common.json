@@ -296,5 +296,18 @@
   "{{name}} got stuck": "{{name}} अटक गया",
   "Your computers are offline": "आपके कंप्यूटर ऑफ़लाइन हैं",
   "The chats on your computers can’t open right now. Try again in a moment.": "अभी आपके कंप्यूटर की चैट नहीं खुल रही। थोड़ी देर में फिर कोशिश करें।",
-  "{{count}} waiting": "{{count}} आपके इंतज़ार में"
+  "{{count}} waiting": "{{count}} आपके इंतज़ार में",
+  "You can keep writing. Messages are sent as soon as it is back.": "आप लिखते रह सकते हैं। कनेक्शन लौटते ही संदेश भेज दिए जाएँगे।",
+  "{{product}} is not running": "{{product}} चल नहीं रहा है",
+  "Computer is offline": "कंप्यूटर ऑफ़लाइन है",
+  "Last seen {{time}}": "पिछली बार {{time}}",
+  "Could not reach the computer": "कंप्यूटर से कनेक्ट नहीं हो सका",
+  "If it is awake, restart Clawket on it. If that does not help, pair again.": "अगर वह चालू है, तो उस पर Clawket फिर से शुरू करें। फिर भी न हो, तो दोबारा पेयर करें।",
+  "Open {{product}} on the computer. This page connects by itself.": "कंप्यूटर पर {{product}} खोलें। यह पेज अपने आप कनेक्ट हो जाएगा।",
+  "Phone is offline": "फ़ोन ऑफ़लाइन है",
+  "The computer is on, but {{product}} is not running": "कंप्यूटर ऑनलाइन है, लेकिन {{product}} चल नहीं रहा है",
+  "The computer may be off, asleep or without internet. Wake it and check.": "कंप्यूटर बंद, स्लीप में या बिना इंटरनेट के हो सकता है। उसे चालू करके देखें।",
+  "To stay reachable, stop it from going to sleep on its own.": "हमेशा पहुँच में रखने के लिए अपने आप स्लीप होना बंद करें।",
+  "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "वाई‑फ़ाई या मोबाइल डेटा चालू करें। Clawket अपने आप जारी रखेगा।",
+  "Wake the computer and check that it is on the internet.": "कंप्यूटर को चालू करें और देखें कि उसमें इंटरनेट है।"
 }

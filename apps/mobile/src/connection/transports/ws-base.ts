@@ -228,6 +228,12 @@ export abstract class BaseWebSocketTransport {
     this.scheduleReconnect(reason, minimumDelayMs);
   }
 
+  /** Keeps the socket but declares it unusable. Requests in flight end as they would on a lost socket. */
+  protected suspendSocket(reason: string, retireRequests: boolean): void {
+    if (retireRequests) emitTo(this.retiredListeners, { reason });
+    this.setState('reconnecting', reason);
+  }
+
   protected abstract handleSocketOpen(attemptId: number): void;
   protected abstract handleSocketMessage(data: unknown, attemptId: number): void;
 

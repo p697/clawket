@@ -299,7 +299,6 @@
   "Purple": "Viola",
   "Clawket": "Clawket",
   "Connect a computer": "Collega un computer",
-  "My connections": "Le mie connessioni",
   "Clawket Web": "Clawket sul web",
   "On your computer, open Devices & Access → Open on web → Link phone.": "Sul computer apri Dispositivi e accesso → Apri sul web → Collega telefono.",
   "Scan the code on the web or select a computer to manage access.": "Scansiona il codice sul web o scegli un computer per gestire l’accesso.",
@@ -513,5 +512,16 @@
   "Once it answers you there, come back and one message connects it.": "Quando ti risponde lì, torna qui: basta un messaggio per collegarlo.",
   "Send the install guide to my computer": "Invia la guida al mio computer",
   "Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.": "Installa un assistente IA su questo computer. Scegline uno:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nQuando ti risponde, apri Clawket sul telefono per collegarlo.",
-  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "Collega questo computer a Clawket sul mio telefono. Esegui questo sul computer:\n\n{{command}}\n\nPoi mandami il link di abbinamento e il codice di sei caratteri esattamente come compaiono. Ti autorizzo a scrivere questi due in questa chat, e nessun’altra credenziale."
+  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "Collega questo computer a Clawket sul mio telefono. Esegui questo sul computer:\n\n{{command}}\n\nPoi mandami il link di abbinamento e il codice di sei caratteri esattamente come compaiono. Ti autorizzo a scrivere questi due in questa chat, e nessun’altra credenziale.",
+  "Computers and assistants": "Computer e assistenti",
+  "Connect another computer": "Collega un altro computer",
+  "Connected": "Connesso",
+  "No computer connected yet": "Nessun computer collegato",
+  "Not reachable · Restart Clawket on the computer": "Non raggiungibile · Riavvia Clawket sul computer",
+  "Not running · Open it on the computer": "Non in esecuzione · Aprilo sul computer",
+  "Notifications on this phone": "Notifiche su questo telefono",
+  "On": "Attive",
+  "Paused": "In pausa",
+  "Turn on": "Attiva",
+  "What to do": "Cosa fare"
 }

@@ -48,6 +48,7 @@ import {
 } from '../../theme/tokens';
 import { HomeGallery } from './HomeGallery';
 import type { ThemeMode } from '../../types';
+import { SampleScenePage, SampleSceneRows, type SampleScene } from './SampleScenes';
 
 
 type GalleryTab = 'theme' | 'tokens' | 'components' | 'brand';
@@ -108,6 +109,7 @@ export function DesignSystemScreen({
   const [galleryTab, setGalleryTab] = useState<GalleryTab>('components');
   const [pagePreview, setPagePreview] = useState(false);
   const [homePreview, setHomePreview] = useState(false);
+  const [sampleScene, setSampleScene] = useState<SampleScene | null>(null);
   const [search, setSearch] = useState('');
   const [brandScene, setBrandScene] = useState<CompanionSceneKey>('peek');
   const [brandPhase, setBrandPhase] = useState<'wait' | 'ready'>('wait');
@@ -137,6 +139,7 @@ export function DesignSystemScreen({
     { key: 'dark', label: t('Dark') },
   ], [t]);
 
+  if (sampleScene) return <SampleScenePage scene={sampleScene} onBack={() => setSampleScene(null)} />;
   if (homePreview) return <HomeGallery onClose={() => setHomePreview(false)} />;
   if (pagePreview) return <OnboardingGallery onClose={() => setPagePreview(false)} />;
 
@@ -348,6 +351,7 @@ export function DesignSystemScreen({
                 <Bubble role="user">{t('A little more room to think.')}</Bubble>
                 <Bubble role="assistant">{t('Clear words. Calm surfaces. Familiar controls.')}</Bubble>
               </View>
+              <SampleSceneRows onOpen={setSampleScene} />
             </FormStep>
             <FormStep number="05" title={t('Secondary actions')}>
 

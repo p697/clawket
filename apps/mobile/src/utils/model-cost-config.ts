@@ -1,18 +1,3 @@
-export type ModelCostValue = {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-};
-
-export type ModelCostEditorState = {
-  editable: boolean;
-  hasExistingOverride: boolean;
-  source: 'configured' | 'catalog' | 'none';
-  blockReason?: 'provider_missing';
-  cost: ModelCostValue;
-};
-
 export type ExplicitConfiguredModel = {
   provider: string;
   modelId: string;
@@ -26,33 +11,8 @@ type ModelEntry = {
   cost?: unknown;
 };
 
-const ZERO_COST: ModelCostValue = {
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-};
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function toFiniteNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function resolveCostValue(value: unknown): ModelCostValue | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-  const input = toFiniteNumber(value.input);
-  const output = toFiniteNumber(value.output);
-  const cacheRead = toFiniteNumber(value.cacheRead);
-  const cacheWrite = toFiniteNumber(value.cacheWrite);
-  if (input === null || output === null || cacheRead === null || cacheWrite === null) {
-    return null;
-  }
-  return { input, output, cacheRead, cacheWrite };
 }
 
 function findProviderConfig(config: ConfigObject | null | undefined, provider: string): Record<string, unknown> | null {
@@ -215,80 +175,6 @@ function hasConfiguredModelMetadata(config: ConfigObject | null | undefined, pro
 
 export function hasConfiguredModel(config: ConfigObject | null | undefined, provider: string, modelId: string): boolean {
   return !!findModelEntry(config, provider, modelId);
-}
-
-export function resolveModelCostEditorState(params: {
-  config: ConfigObject | null | undefined;
-  provider: string;
-  modelId: string;
-  catalogCost?: ModelCostValue | null;
-}): ModelCostEditorState {
-  const providerConfig = findProviderConfig(params.config, params.provider);
-  if (!providerConfig) {
-    return {
-      editable: false,
-      hasExistingOverride: false,
-      source: params.catalogCost ? 'catalog' : 'none',
-      blockReason: 'provider_missing',
-      cost: params.catalogCost ?? ZERO_COST,
-    };
-  }
-
-  const modelEntry = findModelEntry(params.config, params.provider, params.modelId);
-  const configuredCost = resolveCostValue(modelEntry?.cost);
-  if (configuredCost) {
-    return {
-      editable: true,
-      hasExistingOverride: true,
-      source: 'configured',
-      cost: configuredCost,
-    };
-  }
-
-  return {
-    editable: true,
-    hasExistingOverride: false,
-    source: params.catalogCost ? 'catalog' : 'none',
-    cost: params.catalogCost ?? ZERO_COST,
-  };
-}
-
-export function buildModelCostPatch(params: {
-  config: ConfigObject | null | undefined;
-  provider: string;
-  modelId: string;
-  modelName: string;
-  cost: ModelCostValue;
-}): Record<string, unknown> | null {
-  const providerConfig = findProviderConfig(params.config, params.provider);
-  if (!providerConfig) {
-    return null;
-  }
-
-  const existingEntry = findModelEntry(params.config, params.provider, params.modelId);
-  const patchEntry: Record<string, unknown> = {
-    id: params.modelId,
-    cost: {
-      input: params.cost.input,
-      output: params.cost.output,
-      cacheRead: params.cost.cacheRead,
-      cacheWrite: params.cost.cacheWrite,
-    },
-  };
-
-  if (!existingEntry) {
-    patchEntry.name = params.modelName;
-  }
-
-  return {
-    models: {
-      providers: {
-        [params.provider]: {
-          models: [patchEntry],
-        },
-      },
-    },
-  };
 }
 
 export function buildAddModelPatch(params: {
@@ -455,13 +341,4 @@ export function patchRewritesModelPolicyAllow(patch: Record<string, unknown> | n
   const defaults = isRecord(agents) ? agents.defaults : null;
   const policy = isRecord(defaults) ? defaults.modelPolicy : null;
   return isRecord(policy) && Array.isArray(policy.allow);
-}
-
-export function areModelCostsEqual(a: ModelCostValue, b: ModelCostValue): boolean {
-  return (
-    a.input === b.input
-    && a.output === b.output
-    && a.cacheRead === b.cacheRead
-    && a.cacheWrite === b.cacheWrite
-  );
 }

@@ -296,5 +296,18 @@
   "{{name}} got stuck": "{{name}} travou",
   "Your computers are offline": "Seus computadores estão offline",
   "The chats on your computers can’t open right now. Try again in a moment.": "Não dá para abrir as conversas dos seus computadores agora. Tente de novo daqui a pouco.",
-  "{{count}} waiting": "{{count}} à sua espera"
+  "{{count}} waiting": "{{count}} à sua espera",
+  "You can keep writing. Messages are sent as soon as it is back.": "Você pode continuar escrevendo. As mensagens serão enviadas assim que voltar.",
+  "{{product}} is not running": "{{product}} não está em execução",
+  "Computer is offline": "Computador offline",
+  "Last seen {{time}}": "Visto por último: {{time}}",
+  "Could not reach the computer": "Não foi possível conectar ao computador",
+  "If it is awake, restart Clawket on it. If that does not help, pair again.": "Se ele estiver ligado, reinicie o Clawket nele. Se não resolver, pareie de novo.",
+  "Open {{product}} on the computer. This page connects by itself.": "Abra o {{product}} no computador. A conexão é automática.",
+  "Phone is offline": "Telefone offline",
+  "The computer is on, but {{product}} is not running": "O computador está online, mas o {{product}} não está em execução",
+  "The computer may be off, asleep or without internet. Wake it and check.": "O computador pode estar desligado, em repouso ou sem internet. Ative-o e confira.",
+  "To stay reachable, stop it from going to sleep on its own.": "Para ficar sempre acessível, desative o repouso automático.",
+  "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "Ative o Wi‑Fi ou os dados móveis. O Clawket continua sozinho.",
+  "Wake the computer and check that it is on the internet.": "Ative o computador e confira se ele está na internet."
 }

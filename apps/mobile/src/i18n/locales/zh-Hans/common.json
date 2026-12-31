@@ -296,5 +296,18 @@
   "{{name}} got stuck": "{{name}}卡住了",
   "Your computers are offline": "电脑都不在线",
   "The chats on your computers can’t open right now. Try again in a moment.": "电脑上的对话暂时打不开，等一会儿再试。",
-  "{{count}} waiting": "{{count}} 件等你"
+  "{{count}} waiting": "{{count}} 件等你",
+  "You can keep writing. Messages are sent as soon as it is back.": "可以先写着，恢复后会自动发出。",
+  "{{product}} is not running": "{{product}} 没在运行",
+  "Computer is offline": "电脑不在线",
+  "Last seen {{time}}": "上次在线 {{time}}",
+  "Could not reach the computer": "没连上电脑",
+  "If it is awake, restart Clawket on it. If that does not help, pair again.": "如果电脑醒着，就重启电脑上的 Clawket。还不行就重新配对。",
+  "Open {{product}} on the computer. This page connects by itself.": "在电脑上打开 {{product}}，这里会自己连上。",
+  "Phone is offline": "手机没有网络",
+  "The computer is on, but {{product}} is not running": "电脑在线，但 {{product}} 没在运行",
+  "The computer may be off, asleep or without internet. Wake it and check.": "电脑可能关了、睡着了或没有网络，叫醒它看一眼。",
+  "To stay reachable, stop it from going to sleep on its own.": "想随时连得上，就别让电脑自动睡眠。",
+  "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "打开 Wi‑Fi 或移动数据，Clawket 会自己接上。",
+  "Wake the computer and check that it is on the internet.": "叫醒电脑，看看它有没有连上网。"
 }

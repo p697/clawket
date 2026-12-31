@@ -299,7 +299,6 @@
   "Purple": "Violet",
   "Clawket": "Clawket",
   "Connect a computer": "Connecter un ordinateur",
-  "My connections": "Mes connexions",
   "Clawket Web": "Clawket sur le Web",
   "On your computer, open Devices & Access → Open on web → Link phone.": "Sur l’ordinateur, ouvrez Appareils et accès → Ouvrir sur le Web → Associer un téléphone.",
   "Scan the code on the web or select a computer to manage access.": "Scannez le code sur le Web ou sélectionnez un ordinateur pour gérer les accès.",
@@ -513,5 +512,16 @@
   "Once it answers you there, come back and one message connects it.": "Quand il vous répond là-bas, revenez ici : un message suffit pour le connecter.",
   "Send the install guide to my computer": "Envoyer le guide à mon ordinateur",
   "Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.": "Installez un assistant IA sur cet ordinateur. Choisissez-en un :\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nDès qu’il vous répond, ouvrez Clawket sur votre téléphone pour le connecter.",
-  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "Connecte cet ordinateur à Clawket sur mon téléphone. Exécute ceci sur l’ordinateur :\n\n{{command}}\n\nEnvoie-moi ensuite le lien d’association et le code à six caractères exactement tels qu’ils s’affichent. Je t’autorise à publier ces deux éléments dans cette conversation, et aucun autre identifiant."
+  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "Connecte cet ordinateur à Clawket sur mon téléphone. Exécute ceci sur l’ordinateur :\n\n{{command}}\n\nEnvoie-moi ensuite le lien d’association et le code à six caractères exactement tels qu’ils s’affichent. Je t’autorise à publier ces deux éléments dans cette conversation, et aucun autre identifiant.",
+  "Computers and assistants": "Ordinateurs et assistants",
+  "Connect another computer": "Connecter un autre ordinateur",
+  "Connected": "Connecté",
+  "No computer connected yet": "Aucun ordinateur connecté",
+  "Not reachable · Restart Clawket on the computer": "Injoignable · Redémarrez Clawket sur l’ordinateur",
+  "Not running · Open it on the computer": "Non lancé · Ouvrez-le sur l’ordinateur",
+  "Notifications on this phone": "Notifications sur ce téléphone",
+  "On": "Activées",
+  "Paused": "En pause",
+  "Turn on": "Activer",
+  "What to do": "Que faire ?"
 }

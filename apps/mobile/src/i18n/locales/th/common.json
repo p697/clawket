@@ -296,5 +296,18 @@
   "{{name}} got stuck": "{{name}} ติดขัดอยู่",
   "Your computers are offline": "คอมพิวเตอร์ของคุณออฟไลน์อยู่",
   "The chats on your computers can’t open right now. Try again in a moment.": "ตอนนี้ยังเปิดแชทบนคอมพิวเตอร์ไม่ได้ ลองอีกครั้งในอีกสักครู่",
-  "{{count}} waiting": "{{count}} เรื่องรอคุณ"
+  "{{count}} waiting": "{{count}} เรื่องรอคุณ",
+  "You can keep writing. Messages are sent as soon as it is back.": "เขียนต่อได้เลย ข้อความจะถูกส่งทันทีที่กลับมาเชื่อมต่อ",
+  "{{product}} is not running": "{{product}} ไม่ได้ทำงานอยู่",
+  "Computer is offline": "คอมพิวเตอร์ออฟไลน์",
+  "Last seen {{time}}": "ออนไลน์ล่าสุด {{time}}",
+  "Could not reach the computer": "เชื่อมต่อคอมพิวเตอร์ไม่ได้",
+  "If it is awake, restart Clawket on it. If that does not help, pair again.": "หากเครื่องเปิดอยู่ ให้รีสตาร์ท Clawket บนเครื่องนั้น หากยังไม่ได้ ให้จับคู่ใหม่",
+  "Open {{product}} on the computer. This page connects by itself.": "เปิด {{product}} บนคอมพิวเตอร์ แล้วหน้านี้จะเชื่อมต่อเอง",
+  "Phone is offline": "โทรศัพท์ออฟไลน์",
+  "The computer is on, but {{product}} is not running": "คอมพิวเตอร์ออนไลน์อยู่ แต่ {{product}} ไม่ได้ทำงาน",
+  "The computer may be off, asleep or without internet. Wake it and check.": "คอมพิวเตอร์อาจปิดอยู่ พักเครื่อง หรือไม่มีอินเทอร์เน็ต ลองปลุกเครื่องแล้วตรวจดู",
+  "To stay reachable, stop it from going to sleep on its own.": "หากต้องการให้เชื่อมต่อได้ตลอด ให้ปิดการพักเครื่องอัตโนมัติ",
+  "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "เปิด Wi‑Fi หรือข้อมูลมือถือ แล้ว Clawket จะทำงานต่อเอง",
+  "Wake the computer and check that it is on the internet.": "ปลุกคอมพิวเตอร์ แล้วตรวจดูว่าเชื่อมต่ออินเทอร์เน็ตอยู่"
 }

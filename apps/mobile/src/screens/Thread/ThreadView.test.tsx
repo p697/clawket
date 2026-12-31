@@ -357,6 +357,8 @@ jest.mock('react-native-reanimated', () => {
     duration(durationMs: number): LayoutAnimationMock;
     easing(easingValue: unknown): LayoutAnimationMock;
     reduceMotion(reduceMotionMode: string): LayoutAnimationMock;
+    delay(): LayoutAnimationMock;
+    withInitialValues(): LayoutAnimationMock;
   };
   const createLayoutAnimation = (name: string, fields: Partial<LayoutAnimationMock> = {}): LayoutAnimationMock => ({
     name,
@@ -366,6 +368,8 @@ jest.mock('react-native-reanimated', () => {
     ...fields,
     duration(durationMs: number) { return createLayoutAnimation(name, { ...this, durationMs }); },
     easing(easingValue: unknown) { return createLayoutAnimation(name, { ...this, easingValue }); },
+    delay() { return this; },
+    withInitialValues() { return this; },
     reduceMotion(reduceMotionMode: string) { return createLayoutAnimation(name, { ...this, reduceMotionMode }); },
   });
   return {
@@ -386,6 +390,7 @@ jest.mock('react-native-reanimated', () => {
       bezier: (...points: number[]) => ({ kind: 'bezier', points }),
     },
     FadeIn: createLayoutAnimation('FadeIn'),
+    FadeInDown: createLayoutAnimation('FadeInDown'),
     FadeOut: createLayoutAnimation('FadeOut'),
     LinearTransition: createLayoutAnimation('LinearTransition'),
     ReduceMotion: {
@@ -1502,12 +1507,12 @@ describe('ThreadView', () => {
     expect(flattenStyle(view.getByTestId('thread-entrance-cron:two').props.style)).toMatchObject({ opacity: 1 });
     expect(entranceCalls()).toHaveLength(1);
 
-    // The next result of the same day joins that digest as one more line.
+    // The next result of the same day joins that line's count.
     withTiming.mockClear();
     view.rerender(<ThreadView {...createProps({ messages: [reply], runCards: [
       card('three', now - 30_000), card('two', now - 60_000), card('one', now - 5_400_000),
     ] })} />);
-    expect(view.getByTestId('thread-cron:two-run-three')).toBeTruthy();
+    expect(view.getByTestId('thread-cron:two').props.accessibilityLabel).toContain('scheduled tasks');
     expect(view.queryByTestId('thread-entrance-cron:three')).toBeNull();
     expect(entranceCalls()).toHaveLength(0);
 
@@ -2366,17 +2371,12 @@ describe('ThreadView', () => {
     expect(view.getByTestId(
       'thread-subagent-run-agent:atlas:subagent:worker-detail',
     ).props.children).toEqual(expect.arrayContaining(['11:00 AM']));
-    // Scheduled results read as digest messages from the Agent (A+ chat design),
-    // one line per task with its own time; different days stay apart.
-    expect(view.getByTestId('thread-cron:nightly-run-run-nightly-run').props.accessibilityLabel)
-      .toBe('Nightly report, Failed, 11:00 PM');
-    expect(view.getByTestId('thread-cron:hermes-digest-run-run-hermes-digest-run').props.accessibilityLabel)
-      .toBe('Hermes digest, Succeeded, 10:55 AM');
-    fireEvent.press(view.getByTestId('thread-cron:hermes-digest-run-run-hermes-digest-run'));
+    // Scheduled results are one quiet line per day; a single run opens its result directly.
+    fireEvent.press(view.getByTestId('thread-cron:hermes-digest-run'));
     expect(view.getByTestId('thread-run-result')).toBeTruthy();
     expect(view.getAllByTestId(/^thread-date:/)).toHaveLength(3);
-    // A failed task says so in red after its name.
-    expect(flattenStyle(view.getByText(' Failed').props.style))
+    // Only the failure's own word is red.
+    expect(flattenStyle(view.getByText('Failed').props.style))
       .toMatchObject({ color: buildTheme('light', 'light', builtInAccents.iceBlue).colors.bad });
 
     fireEvent.press(view.getByTestId('thread-subagent-run-agent:atlas:subagent:worker'));
@@ -2388,7 +2388,16 @@ describe('ThreadView', () => {
 
     // A Cron card with its run record opens the execution record, never a thread
     // (owner decision 2026-09-19); the record sheet decides whether a session opens.
-    fireEvent.press(view.getByTestId('thread-cron:nightly-run-run-nightly-run'));
+    // A failed run keeps its ways forward, so its line opens the sheet first.
+    const pressInRuns = (testID: string) => {
+      fireEvent.press(view.getByTestId('thread-cron:nightly-run'));
+      const { onAfterClose } = view.getByTestId('thread-cron-runs').props;
+      expect(view.queryByTestId('thread-cron-rerun')).toBeNull();
+      fireEvent.press(view.getByTestId(testID));
+      expect(view.queryByTestId('thread-cron-runs')).toBeNull();
+      act(() => onAfterClose());
+    };
+    pressInRuns('thread-cron-run-nightly-run');
     expect(onOpenCronRun).toHaveBeenCalledWith(expect.objectContaining({
       id: 'nightly-run',
       cronRun: expect.objectContaining({ jobId: 'nightly' }),
@@ -2400,13 +2409,12 @@ describe('ThreadView', () => {
     expect(view.getByTestId('thread-tool-detail').props.detail).toBe('package.json');
     expect(onOpenRunSession).toHaveBeenCalledTimes(1);
 
-    // Logs hang under the failed digest; there is no Run again without the backend's run.
-    fireEvent.press(view.getByTestId('thread-cron:nightly-run-logs'));
+    // There is no Run again without the backend's run.
+    pressInRuns('thread-cron-logs');
     expect(onOpenRunLogs).toHaveBeenCalledWith('nightly', 'atlas');
-    expect(view.queryByTestId('thread-cron:nightly-run-rerun')).toBeNull();
   });
 
-  it('merges a day\'s scheduled results into one digest and runs a failed task again from it', async () => {
+  it('folds a day\'s scheduled results into one line and runs a failed task again from its sheet', async () => {
     const onRerunCron = jest.fn<Promise<unknown>, [ThreadRunCard]>().mockResolvedValue(undefined);
     const day = new Date(2026, 8, 5).getTime();
     const run = (id: string, hour: number, status: ThreadRunCard['status']): ThreadRunCard => ({
@@ -2419,15 +2427,83 @@ describe('ThreadView', () => {
       onRerunCron,
     })} />);
     const keys = view.getByTestId('thread-screen-timeline').props.data.map((row: { key: string }) => row.key);
-    // Three results hours apart share one digest under one day label.
+    // Three results hours apart share one line under one day label.
     expect(keys.filter((key: string) => key.startsWith('cron:'))).toEqual(['cron:daily']);
-    expect(view.getByTestId('thread-cron:daily').props.children).toBeTruthy();
-    expect(['daily', 'guard', 'release-duty'].map((id) => view.getByTestId(`thread-cron:daily-run-${id}`))).toHaveLength(3);
-    expect(view.queryByTestId('thread-cron:daily-logs')).toBeNull();
-    await act(async () => { fireEvent.press(view.getByTestId('thread-cron:daily-rerun')); });
+    fireEvent.press(view.getByTestId('thread-cron:daily'));
+    expect(['daily', 'guard', 'release-duty'].map((id) => view.getByTestId(`thread-cron-run-${id}`))).toHaveLength(3);
+    expect(view.queryByTestId('thread-cron-logs')).toBeNull();
+    await act(async () => { fireEvent.press(view.getByTestId('thread-cron-rerun')); });
     expect(onRerunCron).toHaveBeenCalledWith(expect.objectContaining({ id: 'release-duty' }));
-    expect(view.getByTestId('thread-cron:daily-rerun').props.accessibilityState).toEqual({ disabled: true, busy: false });
+    expect(view.getByTestId('thread-cron-rerun').props.accessibilityState).toEqual({ disabled: true, busy: false });
     expect(view.getByText('Run started')).toBeTruthy();
+  });
+
+  it('names the scheduled task under a message it delivered, and nothing under the others', () => {
+    const now = new Date(2026, 8, 5, 8).getTime();
+    const view = render(<ThreadView {...createProps({
+      messages: [
+        { id: 'plain', role: 'assistant', text: 'You asked, so here is the answer.', timestampMs: now + 120_000 },
+        { id: 'delivered', role: 'assistant', text: 'Two meetings and one parcel today.', timestampMs: now + 60_000 },
+      ],
+      runCards: [{ id: 'run', kind: 'cron', jobId: 'briefing', agentId: 'atlas', title: 'Briefing', status: 'succeeded',
+        statusLabel: 'Succeeded', timeLabel: '8:00', updatedAt: now, summary: 'Two meetings and one parcel today.' }],
+    })} />);
+    expect(view.getByTestId('thread-origin-delivered').props.numberOfLines).toBe(1);
+    expect(view.queryByTestId('thread-origin-plain')).toBeNull();
+  });
+
+  describe('a lost connection', () => {
+    const notice = { status: 'Computer is offline', line: 'Computer is offline · Last seen 22:14', steps: ['Wake it', 'Restart Clawket'] };
+    const young = { notice: null, status: null };
+
+    it('stays silent while it is young, then says why once above a working composer', () => {
+      const onRetry = jest.fn();
+      const base = createProps({ state: { kind: 'reconnecting' }, canSend: true, onRetry });
+      const view = render(<ThreadView {...base} outage={young} />);
+      expect(view.queryByTestId('thread-screen-outage')).toBeNull();
+      expect(view.queryByText('Reconnecting…')).toBeNull();
+      expect(view.getByText('Ready to help.')).toBeTruthy();
+
+      view.rerender(<ThreadView {...base} state={{ kind: 'offline' }} outage={{ notice, status: notice.status }}
+        connectionFailure={{ scope: 'one', name: 'Computer' }} />);
+      expect(view.getByTestId('thread-screen-outage').props.accessibilityLabel).toBe(notice.line);
+      expect(view.getByText(notice.status)).toBeTruthy();
+      // The history stays; neither the page card nor the floating pill repeats it.
+      expect(view.getByText('Ready to help.')).toBeTruthy();
+      expect(view.queryByTestId('thread-connection-unavailable')).toBeNull();
+      expect(view.queryByTestId('thread-screen-offline')).toBeNull();
+      expect(view.getByTestId('thread-screen-composer-primary').props.accessibilityState.disabled).toBe(false);
+
+      fireEvent.press(view.getByTestId('thread-screen-outage'));
+      const { onAfterClose } = view.getByTestId('outage-sheet').props;
+      expect(view.getByText('Wake it')).toBeTruthy();
+      fireEvent.press(view.getByTestId('outage-sheet-retry'));
+      act(() => onAfterClose());
+      expect(onRetry).toHaveBeenCalledTimes(1);
+
+      view.rerender(<ThreadView {...base} state={{ kind: 'ready' }} outage={null} />);
+      expect(view.queryByTestId('thread-screen-outage')).toBeNull();
+    });
+  });
+
+  describe('the first minute', () => {
+    const empty = () => createProps({ messages: [], runCards: [], state: { kind: 'empty' }, input: '' });
+
+    it('sends a starter with one tap, once', () => {
+      const onSendStarter = jest.fn();
+      const view = render(<ThreadView {...empty()} firstMinute="new" onSendStarter={onSendStarter} onChooseStarter={jest.fn()} />);
+      expect(view.queryByTestId('thread-starters')).toBeNull();
+      fireEvent.press(view.getByTestId('thread-assistant-starter-1'));
+      fireEvent.press(view.getByTestId('thread-assistant-starter-1'));
+      expect(onSendStarter).toHaveBeenCalledTimes(1);
+      expect(onSendStarter).toHaveBeenCalledWith('Send me a morning briefing every day at 8', expect.any(Function));
+    });
+
+    it.each(['loading', 'over'] as const)('offers nothing when it is %s', firstMinute => {
+      const view = render(<ThreadView {...empty()} firstMinute={firstMinute} onSendStarter={jest.fn()} onChooseStarter={jest.fn()} />);
+      expect(view.queryByTestId('thread-assistant-starters')).toBeNull();
+      expect(view.queryByTestId('thread-starters')).toBeNull();
+    });
   });
 
   it('reads a scheduled run session without a composer', () => {

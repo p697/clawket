@@ -334,14 +334,11 @@
   "Context window": "コンテキストウィンドウ",
   "Capabilities": "機能",
   "Cost per 1M tokens": "100万トークンあたりのコスト",
-  "Cache read": "キャッシュ読み取り",
-  "Cache write": "キャッシュ書き込み",
   "Set as default model": "デフォルトモデルに設定",
   "Set as current model": "現在のモデルに設定",
   "Add to fallbacks": "フォールバックに追加",
   "Remove from fallbacks": "フォールバックから削除",
   "Copy model reference": "モデル参照をコピー",
-  "Edit cost": "コストを編集",
   "Delete model": "モデルを削除",
   "Save changes first": "先に変更を保存",
   "Still used by {{targets}}": "{{targets}} で使用中",
@@ -358,7 +355,6 @@
   "OpenClaw config": "OpenClaw 設定",
   "Delete {{name}}?": "{{name}} を削除しますか？",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "Gateway 設定とフォールバック一覧からこのモデルを削除し、Gateway を再起動します。",
-  "Enter valid non-negative numbers.": "0 以上の有効な数値を入力してください。",
   "Add fallback": "フォールバックを追加",
   "Tried in order when the default model fails.": "デフォルトモデルが失敗したときに順番に試します。",
   "Move up": "上へ移動",
@@ -452,5 +448,6 @@
   "profile.auth.unsupported": "ログイン非対応",
   "profile.auth.unknown": "認証状態不明",
   "profile.hours": "{{count}} 時間の利用枠",
-  "profile.days": "{{count}} 日の利用枠"
+  "profile.days": "{{count}} 日の利用枠",
+  "Memory & files": "記憶とファイル"
 }

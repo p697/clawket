@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Lock, MessageCircle, PenLine, Plug, Settings2, Wrench, Monitor, FileText } from 'lucide-react-native';
+import { Blocks, Box, Brain, FileText, Lock, MessageCircle, Monitor, PenLine, Plug, Settings2, Wrench, Zap } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type {
@@ -324,7 +324,6 @@ export function AgentSettingsView({
     agent,
     capabilities,
     connectionState,
-    isPro,
     permissionDenied: state === 'permission',
     summary,
     agentCount,
@@ -335,7 +334,6 @@ export function AgentSettingsView({
     capabilities,
     connection,
     connectionState,
-    isPro,
     state,
     summary,
   ]);
@@ -578,7 +576,7 @@ function AgentSettingsHeader({
 
 type TranslateDetail = (detail: NonNullable<AgentSettingsStatDescriptor['detail']>) => string;
 
-/** Two hero cards on top, then a row of tiles; every card is one 44-point-plus target. */
+/** Two number cards; each is one 44-point-plus target and the only entry to its page. */
 function AgentSettingsStats({
   stats,
   loading,
@@ -594,12 +592,10 @@ function AgentSettingsStats({
 }>): React.JSX.Element | null {
   const { theme } = useAppTheme();
   const styles = useMemo(() => createStyles(theme.colors), [theme.colors]);
-  const heroes = stats.filter((stat) => stat.placement === 'hero');
-  const tiles = stats.filter((stat) => stat.placement === 'tile');
-  if (heroes.length === 0 && tiles.length === 0) return null;
+  if (stats.length === 0) return null;
 
   const renderCard = (stat: AgentSettingsStatDescriptor) => (
-    <SettingsGroup key={stat.id} testID={`agent-settings-stat-${stat.id}`} style={styles.statCard}>
+    <SettingsGroup key={stat.id} density="comfortable" testID={`agent-settings-stat-${stat.id}`} style={styles.statCard}>
       <SettingsRow
         testID={`agent-settings-stat-${stat.id}-row`}
         layout="column"
@@ -643,14 +639,23 @@ function AgentSettingsStats({
   );
 
   return (
-    <View testID="agent-settings-stats" style={styles.stats}>
-      {heroes.length > 0 ? <View style={styles.statRow}>{heroes.map(renderCard)}</View> : null}
-      {tiles.length > 0 ? <View style={styles.statRow}>{tiles.map(renderCard)}</View> : null}
-    </View>
+    <View testID="agent-settings-stats" style={styles.stats}>{stats.map(renderCard)}</View>
   );
 }
 
 type Translate = (key: string) => string;
+
+const ROW_ICONS: Readonly<Record<AgentSettingsRowDescriptor['id'], typeof Plug>> = {
+  connection: Plug,
+  openclaw: Settings2,
+  tools: Wrench,
+  'channels-devices': Monitor,
+  files: Brain,
+  logs: FileText,
+  skills: Zap,
+  models: Box,
+  plugins: Blocks,
+};
 
 function SettingsSection({
   group,
@@ -660,18 +665,16 @@ function SettingsSection({
   group: AgentSettingsGroupDescriptor;
   translate: Translate;
   onOpenRow: (row: AgentSettingsRowDescriptor) => void;
-}>): React.JSX.Element | null {
-  if (group.rows.length === 0) return null;
-
+}>): React.JSX.Element {
   return (
     <SettingsGroup density="comfortable" testID={`agent-settings-${group.id}-group`}>
       {group.rows.map((row, index) => (
         <React.Fragment key={row.id}>
-          {index > 0 ? <SettingsDivider inset="content" /> : null}
+          {index > 0 ? <SettingsDivider /> : null}
           <SettingsRow
             testID={`agent-settings-row-${row.id}`}
             title={translate(row.title)}
-            leading={<SettingsIcon icon={({ connection: Plug, openclaw: Settings2, tools: Wrench, 'channels-devices': Monitor, logs: FileText } as Record<string, typeof Plug>)[row.id] ?? Settings2} tone="neutral" size={20} strokeWidth={1.75} />}
+            leading={<SettingsIcon icon={ROW_ICONS[row.id]} tone="neutral" size={20} strokeWidth={1.75} />}
             value={row.section === 'connection' && row.value
               ? translate(row.value)
               : row.value}
@@ -756,8 +759,7 @@ function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors'])
       alignItems: 'center',
       justifyContent: 'center',
     },
-    stats: { gap: Space.md },
-    statRow: { flexDirection: 'row', gap: Space.md, alignItems: 'stretch' },
+    stats: { flexDirection: 'row', gap: Space.md, alignItems: 'stretch' },
     statCard: { flex: 1, minWidth: 0 },
     statBody: { paddingVertical: Space.xs, gap: Space.xs },
     statHead: {
@@ -803,7 +805,7 @@ function createStyles(colors: ReturnType<typeof useAppTheme>['theme']['colors'])
     content: {
       paddingHorizontal: Space.lg,
       paddingTop: Space.lg,
-      gap: Space.xl,
+      gap: Space.md,
     },
     centeredState: {
       flex: 1,

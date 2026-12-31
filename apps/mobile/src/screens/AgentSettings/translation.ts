@@ -30,6 +30,7 @@ export function translateAgentSettingsKey(
   if (key === 'Heartbeat') return t('Heartbeat', { ns: 'settings' });
   if (key === 'New cron job') return t('New cron job', { ns: 'config' });
   if (key === 'Files') return t('Files', { ns: 'common' });
+  if (key === 'Memory & files') return t('Memory & files', { ns: 'settings' });
   if (key === 'Memory') return t('Memory', { ns: 'common' });
   if (key === 'Agent files') return t('Agent files', { ns: 'config' });
   if (key === 'Edit files') return t('Edit files', { ns: 'config' });

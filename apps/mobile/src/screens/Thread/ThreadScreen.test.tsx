@@ -119,7 +119,9 @@ jest.mock('../../contexts/ProPaywallContext', () => ({
 jest.mock('../../connection', () => ({
   getConnectionRuntime: () => mockRuntime,
   useConnections: () => mockConnections,
+  useConnectionOutage: () => mockOutage,
 }));
+let mockOutage: import('../../connection').ConnectionOutage | null = null;
 
 jest.mock('../../chat/useChatController', () => ({
   useChatController: ({ queueReviewAccess, attachmentDraftScope }: { queueReviewAccess: () => boolean; attachmentDraftScope?: string }) => {
@@ -889,6 +891,7 @@ describe('ThreadScreen connection container', () => {
   let consoleErrorSpy: jest.SpyInstance;
 
   beforeEach(() => {
+    mockOutage = null;
     mockFocused = true;
     mockScopedApp = null;
     mockThreadViewProps = null;

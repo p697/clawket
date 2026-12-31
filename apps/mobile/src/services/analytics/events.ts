@@ -225,6 +225,8 @@ export const ANALYTICS_EVENT_PROPERTY_WHITELIST = Object.freeze({
   skill_install_tapped: ['source', 'backend'],
   skill_discover_detail_viewed: ['source', 'backend'],
   cron_save_succeeded: ['is_editing', 'payload_kind', 'schedule_kind', 'has_model_override', 'delivery_mode', 'source'],
+  cron_enabled_changed: ['enabled', 'source'],
+  cron_run_requested: ['source'],
   cron_create_tapped: ['source'],
   agent_create_started: ['source'],
   agent_save_tapped: ['fallback_count', 'has_model', 'has_name'],
@@ -232,14 +234,13 @@ export const ANALYTICS_EVENT_PROPERTY_WHITELIST = Object.freeze({
   channel_dm_scope_changed: ['scope'],
   channel_account_toggled: ['channel', 'enabled'],
   models_save_tapped: ['fallback_count', 'has_primary_model', 'has_thinking_default'],
-  model_cost_save_tapped: ['provider', 'has_existing_override', 'changed_field_count', 'source'],
   model_add_tapped: ['provider', 'has_custom_name', 'source'],
   model_allowlist_toggled: ['provider', 'enabled', 'source'],
   model_delete_tapped: ['provider', 'blocked_reference_count', 'source'],
   gateway_config_view_opened: ['source'],
+  gateway_config_saved: ['source'],
   gateway_config_backup_created: ['source', 'backup_count'],
   gateway_config_restore_tapped: ['source', 'backup_count'],
-  heartbeat_save_tapped: ['has_active_hours', 'has_model', 'has_prompt', 'session_mode'],
   chat_appearance_opened: ['source'],
   chat_appearance_saved: [
     'source',
@@ -860,6 +861,15 @@ export const analyticsEvents = {
     captureAnalyticsEvent('cron_save_succeeded', properties);
   },
 
+  /** `enabled: false` is a pause. */
+  cronEnabledChanged(properties: { enabled: boolean; source: 'task_list' }): void {
+    captureAnalyticsEvent('cron_enabled_changed', properties);
+  },
+
+  cronRunRequested(properties: { source: 'task_page' | 'conversation' }): void {
+    captureAnalyticsEvent('cron_run_requested', properties);
+  },
+
   cronCreateTapped(properties: { source: string }): void {
     captureAnalyticsEvent('cron_create_tapped', properties);
   },
@@ -894,15 +904,6 @@ export const analyticsEvents = {
     captureAnalyticsEvent('models_save_tapped', properties);
   },
 
-  modelCostSaveTapped(properties: {
-    provider: string;
-    has_existing_override: boolean;
-    changed_field_count: number;
-    source: string;
-  }): void {
-    captureAnalyticsEvent('model_cost_save_tapped', properties);
-  },
-
   modelAddTapped(properties: { provider: string; has_custom_name: boolean; source: string }): void {
     captureAnalyticsEvent('model_add_tapped', properties);
   },
@@ -919,21 +920,16 @@ export const analyticsEvents = {
     captureAnalyticsEvent('gateway_config_view_opened', properties);
   },
 
+  gatewayConfigSaved(properties: { source: string }): void {
+    captureAnalyticsEvent('gateway_config_saved', properties);
+  },
+
   gatewayConfigBackupCreated(properties: { source: string; backup_count: number }): void {
     captureAnalyticsEvent('gateway_config_backup_created', properties);
   },
 
   gatewayConfigRestoreTapped(properties: { source: string; backup_count: number }): void {
     captureAnalyticsEvent('gateway_config_restore_tapped', properties);
-  },
-
-  heartbeatSaveTapped(properties: {
-    has_active_hours: boolean;
-    has_model: boolean;
-    has_prompt?: boolean;
-    session_mode: string;
-  }): void {
-    captureAnalyticsEvent('heartbeat_save_tapped', properties);
   },
 
   chatAppearanceOpened(properties: { source: string }): void {

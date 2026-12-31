@@ -18,6 +18,7 @@ import { describeScheduleHuman } from '../../utils/cron';
 import { ControlSize, FontSize, FontWeight, IconSize, LineHeight, Motion, Radius, Space } from '../../theme/tokens';
 import { CronFailureAckService } from '../../services/cron-failure-acks';
 import { cronFailureRunEntry, failedCronJobs } from './cron-failures';
+import { analyticsEvents } from '../../services/analytics/events';
 import { cronJobModel, cronModelLabel, cronRunStatus, filterAgentCronRuns, isSystemOwnedCronJob } from './cron-model';
 import { formatCronDate } from './cron-schedule';
 import { CronRunSheet } from './CronRunSheet';
@@ -144,6 +145,7 @@ function CronSectionContent({ adapter, agent, online, refreshKey, onCreate, onEd
     setError(null);
     try {
       const updated = await operations.update(job.id, { enabled: !job.enabled });
+      analyticsEvents.cronEnabledChanged({ enabled: !job.enabled, source: 'task_list' });
       if (!isCurrent()) return;
       accept(updated);
       await reload();

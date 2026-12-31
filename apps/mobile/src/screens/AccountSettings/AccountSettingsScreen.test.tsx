@@ -384,7 +384,7 @@ describe('AccountSettingsScreen', () => {
 
     view.rerender(<AccountSettingsScreen {...props} status={{ kind: 'offline' }} />);
     expect(view.getByText('Offline · showing cached settings')).toBeTruthy();
-    expect(view.getByText('My connections')).toBeTruthy();
+    expect(view.getByText('Computers and assistants')).toBeTruthy();
 
     view.rerender(
       <AccountSettingsScreen

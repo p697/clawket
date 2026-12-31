@@ -299,7 +299,6 @@
   "Purple": "بنفسجي",
   "Clawket": "Clawket",
   "Connect a computer": "توصيل كمبيوتر",
-  "My connections": "اتصالاتي",
   "Clawket Web": "Clawket على الويب",
   "On your computer, open Devices & Access → Open on web → Link phone.": "على الكمبيوتر، افتح «الأجهزة والوصول» ← «فتح على الويب» ← «ربط الهاتف».",
   "Scan the code on the web or select a computer to manage access.": "امسح الرمز على الويب أو اختر كمبيوتر لإدارة الوصول.",
@@ -513,5 +512,16 @@
   "Once it answers you there, come back and one message connects it.": "عندما يرد عليك هناك، عُد إلى هنا، ورسالة واحدة تكفي للاتصال.",
   "Send the install guide to my computer": "إرسال دليل التثبيت إلى الكمبيوتر",
   "Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.": "ثبّت مساعد ذكاء اصطناعي على هذا الكمبيوتر. اختر واحدًا:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nعندما يبدأ بالرد عليك، افتح Clawket على هاتفك لتوصيله.",
-  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "من فضلك صِل هذا الكمبيوتر بتطبيق Clawket على هاتفي. شغّل هذا على الكمبيوتر:\n\n{{command}}\n\nثم أرسل إليّ رابط الاقتران والرمز المكوّن من ستة أحرف كما ظهرا تمامًا. أسمح لك بنشر هذين فقط في هذه المحادثة، دون أي بيانات اعتماد أخرى."
+  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "من فضلك صِل هذا الكمبيوتر بتطبيق Clawket على هاتفي. شغّل هذا على الكمبيوتر:\n\n{{command}}\n\nثم أرسل إليّ رابط الاقتران والرمز المكوّن من ستة أحرف كما ظهرا تمامًا. أسمح لك بنشر هذين فقط في هذه المحادثة، دون أي بيانات اعتماد أخرى.",
+  "Computers and assistants": "أجهزة الكمبيوتر والمساعدون",
+  "Connect another computer": "توصيل كمبيوتر آخر",
+  "Connected": "متصل",
+  "No computer connected yet": "لا يوجد كمبيوتر متصل بعد",
+  "Not reachable · Restart Clawket on the computer": "تعذّر الوصول · أعد تشغيل Clawket على الكمبيوتر",
+  "Not running · Open it on the computer": "لا يعمل · افتحه على الكمبيوتر",
+  "Notifications on this phone": "الإشعارات على هذا الهاتف",
+  "On": "مفعّلة",
+  "Paused": "متوقف مؤقتًا",
+  "Turn on": "تفعيل",
+  "What to do": "ما العمل"
 }

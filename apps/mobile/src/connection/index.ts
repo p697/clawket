@@ -2,7 +2,19 @@ import { clearPageData } from '../client/cleanup';
 import { reconnectTransportCause, type ReconnectDiagnostic } from '../services/transport-diagnostics';
 import { startConnectionDiagnostic } from '../services/connection-diagnostics';
 import { bindAdapterRecovery, notifyAdapterPathRecovered } from './adapter-recovery';
-import { NetworkRecoveryHints, type NetworkRecoveryHint } from './network-recovery';
+import { FirstMinute } from '../services/first-minute';
+import { NetworkRecoveryHints, networkPathHint, type NetworkRecoveryHint } from './network-recovery';
+import {
+  forgetReachability,
+  getReachability,
+  resolveConnectionOutage,
+  setNetworkOffline,
+  useNetworkOffline,
+  useReachability,
+  useReachabilityRevision,
+  type ConnectionOutage,
+  type Reachability,
+} from './reachability';
 import { setTransportAppActive } from './transports/foreground';
 import { connectionAgentDefaultName } from './registry/connection-name';
 import { classifyBridge } from './bridge-upgrade';
@@ -360,6 +372,7 @@ export class ConnectionCoordinator {
 
   observeNetworkState(hint: NetworkRecoveryHint): void {
     if (this.retired) return;
+    setNetworkOffline(networkPathHint(hint) === 'offline');
     this.networkRecovery.update(hint);
   }
 
@@ -835,6 +848,7 @@ export class ConnectionCoordinator {
     this.connectionDetails.delete(connectionId);
     // Undelivered composer queues belong to the connection; drop them with it.
     getMessageQueueStore().clearConnection(connectionId);
+    forgetReachability(connectionId);
     clearUncertainSends(connectionId);
     runtimeSettingsStatus.clearConnection(connectionId);
     const cleanupPromise = Promise.allSettled([
@@ -849,6 +863,7 @@ export class ConnectionCoordinator {
       this.sessionPreferences.clearConnection(connectionId),
       InboxMarks.clearConnection(connectionId),
       this.cronFailureAcks.clearConnection(connectionId),
+      FirstMinute.clearConnection(connectionId),
       this.threadActivityCache.clearConnection(connectionId),
       this.watermarks.clearConnection(connectionId),
       this.clearConnectionDeviceTokens(record),
@@ -2294,6 +2309,46 @@ function useConnectionRuntimeSnapshot(): ConnectionRuntimeSnapshot {
 export function useConnections(): ConnectionRuntimeSnapshot {
   return useConnectionRuntimeSnapshot();
 }
+
+/** Why one saved connection cannot be used now, for any screen that says so. */
+export function connectionOutage(
+  snapshot: Pick<ConnectionRuntimeSnapshot, 'activeConnectionId' | 'activeState' | 'switching' | 'recovering'
+    | 'recoveryFailed' | 'watchedConnections'>,
+  connectionId: string,
+  reachability: Reachability,
+  networkOffline: boolean,
+): ConnectionOutage | null {
+  const active = snapshot.activeConnectionId === connectionId;
+  return resolveConnectionOutage({
+    ready: active ? snapshot.activeState === 'ready'
+      : snapshot.watchedConnections?.some(item => item.connectionId === connectionId) === true,
+    trying: active && snapshot.recoveryFailed !== true && (snapshot.switching || snapshot.recovering === true
+      || snapshot.activeState === 'idle' || snapshot.activeState === 'connecting' || snapshot.activeState === 'handshaking'),
+    networkOffline,
+    reachability,
+  });
+}
+
+export function useConnectionOutage(connectionId: string | null | undefined): ConnectionOutage | null {
+  const snapshot = useConnectionRuntimeSnapshot();
+  const reachability = useReachability(connectionId);
+  const networkOffline = useNetworkOffline();
+  return useMemo(() => connectionId ? connectionOutage(snapshot, connectionId, reachability, networkOffline) : null,
+    [connectionId, networkOffline, reachability, snapshot]);
+}
+
+/** Why each saved connection is not live; `undefined` when this phone is not trying to hold it. */
+export function useConnectionOutages(): ReadonlyMap<string, ConnectionOutage | null | undefined> {
+  const snapshot = useConnectionRuntimeSnapshot();
+  const evidence = useReachabilityRevision();
+  const networkOffline = useNetworkOffline();
+  return useMemo(() => new Map(snapshot.connections.map(({ id }) => {
+    const outage = connectionOutage(snapshot, id, getReachability(id), networkOffline);
+    return [id, outage?.kind === 'unreachable' && snapshot.activeConnectionId !== id ? undefined : outage];
+  })), [evidence, networkOffline, snapshot]);
+}
+
+export type { ConnectionOutage };
 
 /** Returns an adapter only while that connection is the one live connection. */
 export function useAdapter(connectionId: string | null | undefined): AgentAdapter | null {

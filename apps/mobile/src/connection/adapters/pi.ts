@@ -9,6 +9,7 @@ import {
   type AgentQuestion, type PromptStatus, type PromptInput, type ManagementOperations, type ModelSelectionState, type ModelSelectionWriteResult,
 } from '@clawket/agent-protocol';
 import { generateId } from '../../services/gateway-auth';
+import { reachabilityReporter } from '../reachability';
 import { RelayWsTransport } from '../transports/relay-ws';
 import { scheduleRequestTimeout } from '../transports/request-timeout';
 import { RELAY_CLIENT_CAPABILITIES } from '../protocol/relay-control';
@@ -80,8 +81,10 @@ export class PiAdapter implements AgentAdapter {
       url.searchParams.set('clientId', record.id);
       url.searchParams.set('token', record.relay.clientToken);
       url.searchParams.set('capabilities', RELAY_CLIENT_CAPABILITIES);
+      url.searchParams.set('presence', '1');
     }
     this.transport = new RelayWsTransport({ url: url.toString(), webSocketFactory: options.webSocketFactory,
+      onReachability: reachabilityReporter(record.id),
       onDiagnostic: createTransportDiagnosticReporter({ backend: record.backendKind, transport: record.transportKind, environment: record.environment }),
       tickIntervalMs: 30_000, missedTickTolerance: 3 });
     this.transport.onOpen(() => { void this.handshake(); });

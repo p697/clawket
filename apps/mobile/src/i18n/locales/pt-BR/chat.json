@@ -612,5 +612,19 @@
   "Worked {{time}}": "Trabalhou {{time}}",
   "System event": "Evento do sistema",
   "Earlier steps are in older messages": "As etapas anteriores estão em mensagens mais antigas",
-  "This Agent does not support {{command}}.": "Este Agent não oferece suporte a {{command}}."
+  "This Agent does not support {{command}}.": "Este Agent não oferece suporte a {{command}}.",
+  "{{count}} failed": "{{count}} com falha",
+  "{{title}}: {{result}}": "{{title}}: {{result}}",
+  "all done": "todas concluídas",
+  "Ran {{count}} scheduled tasks overnight, {{result}}": "{{count}} tarefas agendadas durante a noite, {{result}}",
+  "Ran {{count}} scheduled tasks, {{result}}": "{{count}} tarefas agendadas, {{result}}",
+  "Scheduled · {{title}}": "Agendado · {{title}}",
+  "What can you help me with right now?": "Com o que você pode me ajudar agora?",
+  "Send me a morning briefing every day at 8": "Me envie um resumo todas as manhãs às 8h",
+  "See what I left unfinished on my computer": "Veja o que deixei inacabado no meu computador",
+  "Sends right away": "Envia na hora",
+  "Sends when connected": "Será enviada ao conectar",
+  "Sends when the computer is back": "Será enviada quando o computador voltar",
+  "Shows each run": "Mostra cada execução",
+  "Shows what to do": "Mostra o que fazer"
 }

@@ -398,6 +398,7 @@ export function OpenClawManageScreen({
     try {
       const result = await setConfig(raw, configuration.hash);
       if (!result.ok) throw new Error(t('Save Failed', { ns: 'common' }));
+      analyticsEvents.gatewayConfigSaved({ source: 'agent_settings_openclaw' });
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       setConfiguration({ config: result.config ?? parsed, hash: null });
       setLoaded((current) => ({ ...current, configuration: false }));

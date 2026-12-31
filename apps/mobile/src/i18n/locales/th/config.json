@@ -299,7 +299,6 @@
   "Purple": "ม่วง",
   "Clawket": "Clawket",
   "Connect a computer": "เชื่อมต่อคอมพิวเตอร์",
-  "My connections": "การเชื่อมต่อของฉัน",
   "Clawket Web": "Clawket บนเว็บ",
   "On your computer, open Devices & Access → Open on web → Link phone.": "บนคอมพิวเตอร์ เปิดอุปกรณ์และสิทธิ์เข้าถึง → เปิดบนเว็บ → เชื่อมโยงโทรศัพท์",
   "Scan the code on the web or select a computer to manage access.": "สแกนรหัสบนเว็บหรือเลือกคอมพิวเตอร์เพื่อจัดการสิทธิ์เข้าถึง",
@@ -513,5 +512,16 @@
   "Once it answers you there, come back and one message connects it.": "เมื่อผู้ช่วยตอบบนคอมพิวเตอร์ได้แล้ว กลับมาที่นี่ ส่งข้อความเดียวก็เชื่อมต่อได้",
   "Send the install guide to my computer": "ส่งวิธีติดตั้งไปที่คอมพิวเตอร์",
   "Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.": "ติดตั้งผู้ช่วย AI บนคอมพิวเตอร์เครื่องนี้ เลือกหนึ่งตัว:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nเมื่อผู้ช่วยเริ่มตอบ ให้เปิด Clawket บนโทรศัพท์เพื่อเชื่อมต่อ",
-  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "ช่วยเชื่อมคอมพิวเตอร์เครื่องนี้กับ Clawket บนโทรศัพท์ของฉัน รันคำสั่งนี้บนคอมพิวเตอร์:\n\n{{command}}\n\nแล้วส่งลิงก์จับคู่และรหัสหกตัวให้ฉันตามที่แสดงทุกตัวอักษร ฉันอนุญาตให้โพสต์สองอย่างนี้ในแชตนี้เท่านั้น ห้ามส่งข้อมูลรับรองอื่น"
+  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "ช่วยเชื่อมคอมพิวเตอร์เครื่องนี้กับ Clawket บนโทรศัพท์ของฉัน รันคำสั่งนี้บนคอมพิวเตอร์:\n\n{{command}}\n\nแล้วส่งลิงก์จับคู่และรหัสหกตัวให้ฉันตามที่แสดงทุกตัวอักษร ฉันอนุญาตให้โพสต์สองอย่างนี้ในแชตนี้เท่านั้น ห้ามส่งข้อมูลรับรองอื่น",
+  "Computers and assistants": "คอมพิวเตอร์และผู้ช่วย",
+  "Connect another computer": "เชื่อมต่อคอมพิวเตอร์อีกเครื่อง",
+  "Connected": "เชื่อมต่อแล้ว",
+  "No computer connected yet": "ยังไม่มีคอมพิวเตอร์ที่เชื่อมต่อ",
+  "Not reachable · Restart Clawket on the computer": "เชื่อมต่อไม่ได้ · รีสตาร์ท Clawket บนคอมพิวเตอร์",
+  "Not running · Open it on the computer": "ไม่ได้ทำงาน · เปิดบนคอมพิวเตอร์",
+  "Notifications on this phone": "การแจ้งเตือนบนโทรศัพท์นี้",
+  "On": "เปิดอยู่",
+  "Paused": "หยุดชั่วคราว",
+  "Turn on": "เปิด",
+  "What to do": "วิธีแก้ไข"
 }

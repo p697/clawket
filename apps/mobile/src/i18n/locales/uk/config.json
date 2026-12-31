@@ -299,7 +299,6 @@
   "Purple": "Фіолетовий",
   "Clawket": "Clawket",
   "Connect a computer": "Під’єднати комп’ютер",
-  "My connections": "Мої підключення",
   "Clawket Web": "Вебверсія Clawket",
   "On your computer, open Devices & Access → Open on web → Link phone.": "На комп’ютері відкрийте «Пристрої та доступ» → «Відкрити в браузері» → «Прив’язати телефон».",
   "Scan the code on the web or select a computer to manage access.": "Відскануйте код у браузері або виберіть комп’ютер, щоб керувати доступом.",
@@ -513,5 +512,16 @@
   "Once it answers you there, come back and one message connects it.": "Коли він почне там відповідати, поверніться сюди: вистачить одного повідомлення.",
   "Send the install guide to my computer": "Надіслати інструкцію на комп’ютер",
   "Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.": "Встановіть ШІ-помічника на цей комп’ютер. Виберіть одного:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nКоли він почне відповідати, відкрийте Clawket на телефоні й підключіть його.",
-  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "Підключи цей комп’ютер до Clawket на моєму телефоні. Виконай на комп’ютері:\n\n{{command}}\n\nПотім надішли мені посилання для сполучення та шестизначний код точно так, як їх надруковано. Я дозволяю надіслати в цей чат лише їх, без інших облікових даних."
+  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "Підключи цей комп’ютер до Clawket на моєму телефоні. Виконай на комп’ютері:\n\n{{command}}\n\nПотім надішли мені посилання для сполучення та шестизначний код точно так, як їх надруковано. Я дозволяю надіслати в цей чат лише їх, без інших облікових даних.",
+  "Computers and assistants": "Комп’ютери та помічники",
+  "Connect another computer": "Підключити ще один комп’ютер",
+  "Connected": "Підключено",
+  "No computer connected yet": "Комп’ютер ще не підключено",
+  "Not reachable · Restart Clawket on the computer": "Немає зв’язку · Перезапустіть Clawket на комп’ютері",
+  "Not running · Open it on the computer": "Не запущено · Відкрийте на комп’ютері",
+  "Notifications on this phone": "Сповіщення на цьому телефоні",
+  "On": "Увімкнено",
+  "Paused": "Призупинено",
+  "Turn on": "Увімкнути",
+  "What to do": "Що робити"
 }

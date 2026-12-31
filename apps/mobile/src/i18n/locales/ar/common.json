@@ -296,5 +296,18 @@
   "{{name}} got stuck": "{{name}} تعثّر",
   "Your computers are offline": "حواسيبك غير متصلة",
   "The chats on your computers can’t open right now. Try again in a moment.": "تعذّر فتح المحادثات على حواسيبك الآن. حاول مرة أخرى بعد قليل.",
-  "{{count}} waiting": "{{count}} بانتظارك"
+  "{{count}} waiting": "{{count}} بانتظارك",
+  "You can keep writing. Messages are sent as soon as it is back.": "يمكنك متابعة الكتابة. ستُرسل الرسائل فور عودة الاتصال.",
+  "{{product}} is not running": "{{product}} لا يعمل",
+  "Computer is offline": "الكمبيوتر غير متصل",
+  "Last seen {{time}}": "آخر ظهور {{time}}",
+  "Could not reach the computer": "تعذّر الاتصال بالكمبيوتر",
+  "If it is awake, restart Clawket on it. If that does not help, pair again.": "إذا كان يعمل، فأعد تشغيل Clawket عليه. إذا لم يفد ذلك، فأعد الاقتران.",
+  "Open {{product}} on the computer. This page connects by itself.": "افتح {{product}} على الكمبيوتر. ستتصل هذه الصفحة تلقائيًا.",
+  "Phone is offline": "الهاتف غير متصل",
+  "The computer is on, but {{product}} is not running": "الكمبيوتر متصل، لكن {{product}} لا يعمل",
+  "The computer may be off, asleep or without internet. Wake it and check.": "قد يكون الكمبيوتر مغلقًا أو في وضع السكون أو بلا إنترنت. أيقظه وتحقق.",
+  "To stay reachable, stop it from going to sleep on its own.": "ليبقى متاحًا دائمًا، أوقف السكون التلقائي.",
+  "Turn on Wi-Fi or cellular data. Clawket continues by itself.": "شغّل Wi‑Fi أو بيانات الهاتف. سيتابع Clawket تلقائيًا.",
+  "Wake the computer and check that it is on the internet.": "أيقظ الكمبيوتر وتأكد من اتصاله بالإنترنت."
 }

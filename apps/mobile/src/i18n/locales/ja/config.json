@@ -299,7 +299,6 @@
   "Purple": "パープル",
   "Clawket": "Clawket",
   "Connect a computer": "パソコンを接続",
-  "My connections": "接続先",
   "Clawket Web": "ウェブ版",
   "On your computer, open Devices & Access → Open on web → Link phone.": "パソコンで Clawket を開き、「デバイスと権限」→「ウェブで開く」→「スマホを連携」を選択します。",
   "Scan the code on the web or select a computer to manage access.": "ウェブ版のコードを読み取るか、パソコンを選んでアクセスを管理します。",
@@ -513,5 +512,16 @@
   "Once it answers you there, come back and one message connects it.": "パソコンで返事をするようになったら、ここに戻ってメッセージをひとつ送れば接続できます。",
   "Send the install guide to my computer": "インストール方法をパソコンに送る",
   "Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.": "このパソコンに AI アシスタントを入れます。どちらかひとつを選んでください。\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\n返事をするようになったら、スマートフォンで Clawket を開いて接続します。",
-  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "このパソコンを、私のスマートフォンの Clawket に接続してください。パソコンで次を実行します。\n\n{{command}}\n\nそのあと、表示されたペアリングリンクと 6 文字のコードをそのまま送ってください。この 2 つをこの会話に書くことを許可します。ほかの認証情報は含めないでください。"
+  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "このパソコンを、私のスマートフォンの Clawket に接続してください。パソコンで次を実行します。\n\n{{command}}\n\nそのあと、表示されたペアリングリンクと 6 文字のコードをそのまま送ってください。この 2 つをこの会話に書くことを許可します。ほかの認証情報は含めないでください。",
+  "Computers and assistants": "パソコンとアシスタント",
+  "Connect another computer": "別のパソコンをつなぐ",
+  "Connected": "接続中",
+  "No computer connected yet": "まだパソコンがつながっていません",
+  "Not reachable · Restart Clawket on the computer": "つながりません · パソコンの Clawket を再起動",
+  "Not running · Open it on the computer": "動いていません · パソコンで開いてください",
+  "Notifications on this phone": "このスマホの通知",
+  "On": "オン",
+  "Paused": "一時停止中",
+  "Turn on": "オンにする",
+  "What to do": "対処方法"
 }

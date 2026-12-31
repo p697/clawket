@@ -36,6 +36,7 @@ import {
   normalizeToolCallAliases,
   type GatewayHistoryCache,
 } from './gateway-history';
+import { reachabilityReporter } from '../reachability';
 import type { ConnectionAdapterRuntimeMetadata } from '../runtime-details';
 
 export {
@@ -150,6 +151,7 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
     this.#gatewayConfig = input.gatewayConfig;
     this.#gateway = input.options?.gateway ?? new GatewayClient({
       profile: input.protocolProfile,
+      onReachability: reachabilityReporter(input.record.id),
       onTransportDiagnostic: createTransportDiagnosticReporter({ backend: input.record.backendKind, transport: input.record.transportKind, environment: input.record.environment }),
     });
     this.connectTimeoutMs = readPositiveNumber(

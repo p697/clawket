@@ -299,7 +299,6 @@
   "Purple": "보라색",
   "Clawket": "Clawket",
   "Connect a computer": "컴퓨터 연결",
-  "My connections": "내 연결",
   "Clawket Web": "Clawket 웹",
   "On your computer, open Devices & Access → Open on web → Link phone.": "컴퓨터에서 기기 및 권한 → 웹에서 열기 → 휴대폰 연결을 선택하세요.",
   "Scan the code on the web or select a computer to manage access.": "웹에 표시된 코드를 스캔하거나 컴퓨터를 선택해 접근 권한을 관리하세요.",
@@ -513,5 +512,16 @@
   "Once it answers you there, come back and one message connects it.": "컴퓨터에서 답하기 시작하면 여기로 돌아오세요. 메시지 하나로 연결됩니다.",
   "Send the install guide to my computer": "설치 안내를 컴퓨터로 보내기",
   "Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.": "이 컴퓨터에 AI 어시스턴트를 설치하세요. 하나만 고르면 됩니다.\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\n답하기 시작하면 휴대폰에서 Clawket을 열어 연결하세요.",
-  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "이 컴퓨터를 내 휴대폰의 Clawket에 연결해 줘. 컴퓨터에서 다음을 실행해 줘.\n\n{{command}}\n\n그리고 출력된 페어링 링크와 여섯 자리 코드를 그대로 보내 줘. 이 두 가지를 이 대화에 적는 것을 허용할게. 다른 인증 정보는 넣지 마."
+  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "이 컴퓨터를 내 휴대폰의 Clawket에 연결해 줘. 컴퓨터에서 다음을 실행해 줘.\n\n{{command}}\n\n그리고 출력된 페어링 링크와 여섯 자리 코드를 그대로 보내 줘. 이 두 가지를 이 대화에 적는 것을 허용할게. 다른 인증 정보는 넣지 마.",
+  "Computers and assistants": "컴퓨터와 어시스턴트",
+  "Connect another computer": "다른 컴퓨터 연결",
+  "Connected": "연결됨",
+  "No computer connected yet": "아직 연결된 컴퓨터가 없습니다",
+  "Not reachable · Restart Clawket on the computer": "연결 안 됨 · 컴퓨터의 Clawket을 다시 시작하세요",
+  "Not running · Open it on the computer": "실행 중 아님 · 컴퓨터에서 여세요",
+  "Notifications on this phone": "이 휴대폰의 알림",
+  "On": "켜짐",
+  "Paused": "일시 중지됨",
+  "Turn on": "켜기",
+  "What to do": "해결 방법"
 }

@@ -299,7 +299,6 @@
   "Purple": "Tím",
   "Clawket": "Clawket",
   "Connect a computer": "Kết nối máy tính",
-  "My connections": "Kết nối của tôi",
   "Clawket Web": "Clawket trên web",
   "On your computer, open Devices & Access → Open on web → Link phone.": "Trên máy tính, mở Thiết bị và quyền truy cập → Mở trên web → Liên kết điện thoại.",
   "Scan the code on the web or select a computer to manage access.": "Quét mã trên web hoặc chọn máy tính để quản lý quyền truy cập.",
@@ -513,5 +512,16 @@
   "Once it answers you there, come back and one message connects it.": "Khi trợ lý đã trả lời trên máy tính, hãy quay lại đây. Một tin nhắn là kết nối xong.",
   "Send the install guide to my computer": "Gửi hướng dẫn cài đặt sang máy tính",
   "Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.": "Cài một trợ lý AI trên máy tính này. Chọn một:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nKhi trợ lý đã trả lời, hãy mở Clawket trên điện thoại để kết nối.",
-  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "Hãy kết nối máy tính này với Clawket trên điện thoại của tôi. Chạy lệnh này trên máy tính:\n\n{{command}}\n\nSau đó gửi cho tôi liên kết ghép nối và mã sáu ký tự đúng như được in ra. Tôi cho phép bạn đăng hai thứ này trong cuộc trò chuyện này, và không kèm thông tin đăng nhập nào khác."
+  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "Hãy kết nối máy tính này với Clawket trên điện thoại của tôi. Chạy lệnh này trên máy tính:\n\n{{command}}\n\nSau đó gửi cho tôi liên kết ghép nối và mã sáu ký tự đúng như được in ra. Tôi cho phép bạn đăng hai thứ này trong cuộc trò chuyện này, và không kèm thông tin đăng nhập nào khác.",
+  "Computers and assistants": "Máy tính và trợ lý",
+  "Connect another computer": "Kết nối thêm máy tính",
+  "Connected": "Đã kết nối",
+  "No computer connected yet": "Chưa có máy tính nào được kết nối",
+  "Not reachable · Restart Clawket on the computer": "Không kết nối được · Khởi động lại Clawket trên máy tính",
+  "Not running · Open it on the computer": "Chưa chạy · Mở trên máy tính",
+  "Notifications on this phone": "Thông báo trên điện thoại này",
+  "On": "Đang bật",
+  "Paused": "Đã tạm dừng",
+  "Turn on": "Bật",
+  "What to do": "Cách xử lý"
 }

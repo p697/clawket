@@ -788,6 +788,27 @@ describe('GatewayProtocolClient migrated parity', () => {
       expect(parsed.searchParams.get('token')).toBe('hct_secret');
     });
 
+    it('says at once that no computer answered a Hermes handshake', async () => {
+      mockDeviceIdentity();
+      const errors: string[] = [];
+      client.on('error', error => errors.push(error.code));
+      client.configure({
+        url: 'wss://relay-hermes.example.com/ws', mode: 'hermes', backendKind: 'hermes', transportKind: 'relay',
+        relay: { serverUrl: 'https://hermes-registry.example.com', gatewayId: 'hbg_123', clientToken: 'hct_secret' },
+      }, HERMES_GATEWAY_PROTOCOL_PROFILE);
+      client.connect();
+      await flushPromises();
+      createdWs.readyState = 1;
+      createdWs.onopen!();
+      await flushPromises();
+      const health = createdWs.send.mock.calls.map(([raw]: [string]) => { try { return JSON.parse(raw); } catch { return null; } })
+        .find((frame: { method?: string } | null) => frame?.method === 'health');
+      createdWs.onmessage!({ data: JSON.stringify({ type: 'res', id: health.id, ok: false,
+        error: { code: 'BRIDGE_UNAVAILABLE', message: 'Bridge unavailable' } }) });
+      await flushPromises();
+      expect(errors).toEqual(['BRIDGE_UNAVAILABLE']);
+    });
+
     it('does not start duplicate relay transports while identity loading is in flight', async () => {
       let resolveIdentity!: (identity: {
         deviceId: string;

@@ -32,6 +32,10 @@ Keep recovery origin separate from transport failure cause. Record only the firs
 
 Read saved connections and pauses together on startup, before choosing any adapter. A selection publishes even when unchanged. Restore catalogs once for that publication, in pairs, leaving live or watched rows in memory. Still refresh the active watermarks. A saved OpenClaw capability is a hint only and must not delay a gateway that advertises capabilities. Probe a new [first connection](../../../../docs/4.0/desktop-connections.md#phone-setup-and-first-chat) even if it is already active.
 
+### Why a connection is down
+
+Transports, gateway clients and adapters only report evidence through `src/connection/reachability.ts`; `useConnectionOutage(s)` resolves it to one reason and `outage-copy.ts` words it for every screen ([decision](../../../../docs/4.0/assistant-pages.md#连不上时说真话)). Never infer that a computer is off, or an assistant stopped, from a timeout alone: without evidence the answer is `unreachable`. The Relay socket asks for `presence=1` and a Relay that does not know it changes nothing. An `owner_presence` frame that says the computer returned reconnects at once, past any backoff. `useSettledOutage` keeps a reconnect shorter than three seconds silent. Pauses, locks, approvals and expired pairings are not outages. Copy without a time stays without one.
+
 ### Connection and protocol safety
 
 - Keep optional OpenClaw profile reads outside the roster's critical path. Follow [Opening an Agent while its profile loads](../../../../docs/4.0/live-connections.md#opening-an-agent-while-its-profile-loads) for refresh and invalidation.

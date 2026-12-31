@@ -299,7 +299,6 @@
   "Purple": "Mor",
   "Clawket": "Clawket",
   "Connect a computer": "Bilgisayar bağla",
-  "My connections": "Bağlantılarım",
   "Clawket Web": "Clawket Web",
   "On your computer, open Devices & Access → Open on web → Link phone.": "Bilgisayarınızda Cihazlar ve erişim → Web’de aç → Telefon bağla yolunu izleyin.",
   "Scan the code on the web or select a computer to manage access.": "Web’deki kodu tarayın veya erişimi yönetmek için bir bilgisayar seçin.",
@@ -513,5 +512,16 @@
   "Once it answers you there, come back and one message connects it.": "Orada sana yanıt verince buraya dön. Tek mesajla bağlanır.",
   "Send the install guide to my computer": "Kurulum rehberini bilgisayarıma gönder",
   "Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.": "Bu bilgisayara bir yapay zekâ asistanı kur. Birini seç:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nYanıt vermeye başlayınca telefonunda Clawket’i açıp bağla.",
-  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "Lütfen bu bilgisayarı telefonumdaki Clawket’e bağla. Bilgisayarda şunu çalıştır:\n\n{{command}}\n\nSonra yazdırılan eşleştirme bağlantısını ve altı karakterlik kodu aynen bana gönder. Yalnızca bu ikisini bu sohbette paylaşmana izin veriyorum, başka hiçbir kimlik bilgisini paylaşma."
+  "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "Lütfen bu bilgisayarı telefonumdaki Clawket’e bağla. Bilgisayarda şunu çalıştır:\n\n{{command}}\n\nSonra yazdırılan eşleştirme bağlantısını ve altı karakterlik kodu aynen bana gönder. Yalnızca bu ikisini bu sohbette paylaşmana izin veriyorum, başka hiçbir kimlik bilgisini paylaşma.",
+  "Computers and assistants": "Bilgisayarlar ve asistanlar",
+  "Connect another computer": "Başka bir bilgisayar bağla",
+  "Connected": "Bağlı",
+  "No computer connected yet": "Henüz bağlı bilgisayar yok",
+  "Not reachable · Restart Clawket on the computer": "Ulaşılamıyor · Bilgisayardaki Clawket’i yeniden başlatın",
+  "Not running · Open it on the computer": "Çalışmıyor · Bilgisayarda açın",
+  "Notifications on this phone": "Bu telefondaki bildirimler",
+  "On": "Açık",
+  "Paused": "Duraklatıldı",
+  "Turn on": "Aç",
+  "What to do": "Ne yapmalı"
 }

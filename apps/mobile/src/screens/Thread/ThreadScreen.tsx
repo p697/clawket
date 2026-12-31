@@ -10,6 +10,7 @@ import { SessionPreferencesService } from '../../services/session-preferences';
 import type { SessionPanelProps } from '../SessionPanel/SessionPanel';
 import { SessionFilesSheet } from './components/SessionFilesSheet';
 import { Button } from '../../components/ui/Button';
+import { BACKEND_LABELS } from '../AccountSettings/model';
 import { productFaceBrand } from '../../components/ui/PlatformMark';
 import { Banner } from '../../components/ui/Banner';
 import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
@@ -25,6 +26,9 @@ import { sessionProjectLabels } from '../../chat/projectLabels';
 import { ManualSessions, useManualSession } from '../../services/manual-sessions';
 import { FreshSessions } from '../../services/fresh-sessions';
 import { StorageService } from '../../services/storage';
+import { useFirstMinute } from '../../services/first-minute';
+import { outageCopy } from '../../connection/outage-copy';
+import { useSettledOutage } from '../../connection/useSettledOutage';
 import { RunInputSheet } from './components/RunInputSheet';
 import { QueueReviewSheet } from './components/QueueReviewSheet';
 import { DraftRecoverySheet } from './components/DraftRecoverySheet';
@@ -54,6 +58,7 @@ import { AppContextProvider, useAppContext } from '../../contexts/AppContext';
 import { useProPaywall } from '../../contexts/ProPaywallContext';
 import {
   getConnectionRuntime,
+  useConnectionOutage,
   useConnections,
   type ConnectionRuntimeSnapshot,
 } from '../../connection';
@@ -280,10 +285,32 @@ function ThreadScreenContent({
   const capabilities = adapter?.capabilities ?? NO_CAPABILITIES;
   const fileAttachmentsEnabled = supportsFileAttachments(capabilities);
   const paused = connections.pausedConnectionIds?.includes(connectionId) ?? false;
+  // A pause, a lock or a missing approval is something else than a lost connection.
+  const lostConnection = useConnectionOutage(connectionId);
+  const connectionError = connections.error
+    && (connections.error.operation === 'connect' || connections.error.operation === 'probe')
+    && (!connections.error.connectionId || connections.error.connectionId === connectionId)
+    ? connections.error.message
+    : null;
+  const error = activationFailure
+    ? createThreadError(t, activationFailure.error)
+    : connectionError
+      ? createThreadError(t, connectionError)
+      : null;
+  const outage = paused || locked || (routeIsActive && connections.activePairingRequired)
+    || (error && !OUTAGE_ERROR_CODES.has(error.code)) ? null : lostConnection;
+  const settledOutage = useSettledOutage(outage, connectionId);
+  const product = BACKEND_LABELS[connections.connections.find(connection => connection.id === connectionId)?.backendKind ?? 'openclaw'];
+  const outageText = useMemo(() => settledOutage
+    ? outageCopy(t, settledOutage, { product, locale: i18n.resolvedLanguage || i18n.language }) : null,
+  [i18n.language, i18n.resolvedLanguage, product, settledOutage, t]);
+  const outageKind = outage?.kind;
   const copy = useMemo(() => ({
     ...createThreadCopy(t),
+    ...(outageKind ? { queued: outageKind === 'computer-offline'
+      ? t('Sends when the computer is back', { ns: 'chat' }) : t('Sends when connected', { ns: 'chat' }) } : {}),
     ...(paused ? { offline: t('Connection paused', { ns: 'config' }), reconnect: t('Resume connection', { ns: 'config' }) } : {}),
-  }), [paused, t]);
+  }), [outageKind, paused, t]);
 
   useEffect(() => {
     // Opening another paused computer to read saved items is not consent to resume it.
@@ -401,6 +428,7 @@ function ThreadScreenContent({
     showAgentAvatar: app.showAgentAvatar,
     chatSessionRequest: app.chatSessionRequest,
     clearChatSessionRequest: app.clearChatSessionRequest,
+    outage: outage !== null,
   });
   const consumedComposerDraft = useRef<string | null>(null);
   useEffect(() => {
@@ -878,16 +906,13 @@ function ThreadScreenContent({
   const routeConnection = connections.connections.find((connection) => connection.id === connectionId);
   // A device waiting for the owner's approval needs neither a new QR nor a network diagnosis.
   const awaitingApproval = routeIsActive && !paused && !locked && connections.activePairingRequired;
-  const connectionError = connections.error
-    && (connections.error.operation === 'connect' || connections.error.operation === 'probe')
-    && (!connections.error.connectionId || connections.error.connectionId === connectionId)
-    ? connections.error.message
-    : null;
-  const error = activationFailure
-    ? createThreadError(t, activationFailure.error)
-    : connectionError
-      ? createThreadError(t, connectionError)
-      : null;
+  // The first minute: three things worth saying to an assistant that has never heard from this phone.
+  const assistantStart = mainConversation && (routeConnection?.backendKind === 'openclaw' || routeConnection?.backendKind === 'hermes')
+    && !nativeReadOnly && !sessionPreview;
+  const firstMinuteState = useFirstMinute({ connectionId, agentId, enabled: assistantStart,
+    spoken: controller.sessionKey === sessionKey && visibleMessages.length > 0 });
+  const firstMinute = !assistantStart ? undefined
+    : firstMinuteState === 'new' && (!focused || !routeIsActive || subscriptionLoading) ? 'loading' as const : firstMinuteState;
   const state = awaitingApproval ? { kind: 'offline' as const } : deriveThreadContentState({
     locked,
     paused,
@@ -969,6 +994,7 @@ function ThreadScreenContent({
   const rerunCron = useCallback(async (run: ThreadRunCard) => {
     if (!cronOperations?.run || !run.jobId) throw new Error('Scheduled task unavailable');
     await cronOperations.run(run.jobId, 'force');
+    analyticsEvents.cronRunRequested({ source: 'conversation' });
   }, [cronOperations]);
 
   const handleCopyMessage = useCallback((message: UiMessage) => {
@@ -1229,6 +1255,8 @@ function ThreadScreenContent({
           </NativeQueue>
         ) : readOnlyFooter}
         state={state}
+        outage={outage ? { notice: outageText && outage.kind !== 'connecting' ? outageText : null,
+          status: outageText?.status ?? null } : null}
         messages={visibleMessages}
         sessionPreview={sessionPreview ? {
           hasHiddenHistory: Boolean(projection?.hasHiddenHistory),
@@ -1247,6 +1275,8 @@ function ThreadScreenContent({
         locale={locale}
         input={quoted.note}
         quotedReply={quoted.quote ? <QuotedReply text={quoted.quote} onEdit={quoted.edit} onRemove={quoted.remove} /> : undefined}
+        firstMinute={firstMinute}
+        onSendStarter={quoted.quote ? undefined : controller.onSend}
         onChooseStarter={!quoted.quote && focused && routeIsActive && targetSessionReady && !subscriptionLoading
           && !route.params.composerDraft && !route.params.shareId && !route.params.shortcut && !route.params.forwardDraft
           && !rosterSession?.hasActiveRun && !sharedDraft.failed ? controller.chooseStarter : undefined}
@@ -1545,6 +1575,9 @@ function translateThreadErrorAction(t: TFunction, code: AdapterErrorCode): strin
   }
   return undefined;
 }
+
+/** Failures that only say the other side is unreachable. Anything else needs the person and keeps its own words. */
+const OUTAGE_ERROR_CODES: ReadonlySet<AdapterErrorCode> = new Set(['network', 'timeout', 'server', 'bridge_offline', 'gateway_offline']);
 
 export function createThreadError(t: TFunction, error?: unknown): ThreadErrorInput {
   const code = resolveThreadErrorCode(error);

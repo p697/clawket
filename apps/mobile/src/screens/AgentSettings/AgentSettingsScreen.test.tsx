@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import type {
   AgentDescriptor,
   Capabilities,
@@ -286,20 +286,16 @@ describe('AgentSettingsView deep rendering', () => {
       borderColor: lightColors.canvasGrouped,
       backgroundColor: lightColors.surfaceFloating,
     });
-    expect(view.queryByTestId('agent-settings-row-models')).toBeNull();
     expect(view.queryByTestId('agent-settings-row-cron')).toBeNull();
 
-    // Stat cards: two heroes, then tiles, each a white settings group with one value and one label.
+    // Two number cards, each a white settings group with one value and one label; the rest are rows.
     expect(view.getAllByTestId(/^agent-settings-stat-[a-z]+$/).map((node) => node.props.testID)).toEqual([
       'agent-settings-stat-cron',
       'agent-settings-stat-usage',
-      'agent-settings-stat-models',
-      'agent-settings-stat-skills',
-      'agent-settings-stat-files',
     ]);
     expect(flattenStyle(view.getByTestId('agent-settings-stat-cron').props.style)).toMatchObject({
       backgroundColor: lightColors.surfaceFloating,
-      borderRadius: Radius.settingsGroup,
+      borderRadius: Radius.xl,
     });
     expect(view.getByTestId('agent-settings-stat-cron-value').props.children).toBe('2');
     expect(flattenStyle(view.getByTestId('agent-settings-stat-cron-value').props.style)).toMatchObject({
@@ -315,9 +311,8 @@ describe('AgentSettingsView deep rendering', () => {
     expect(view.getByTestId('agent-settings-stat-usage-value').props.children).toBe('$0.50');
     // Dollars only: no token caption competes with the amount for the hero card's width.
     expect(view.queryByTestId('agent-settings-stat-usage-detail')).toBeNull();
-    expect(view.getByTestId('agent-settings-stat-models-value').props.children).toBe('12');
-    expect(view.getByTestId('agent-settings-stat-files-value').props.children).toBe('7');
-    expect(view.queryByTestId('agent-settings-stat-models-detail')).toBeNull();
+    expect(within(view.getByTestId('agent-settings-row-models')).getByText('12')).toBeTruthy();
+    expect(within(view.getByTestId('agent-settings-row-files')).getByText('7')).toBeTruthy();
 
     // Management rows are directly accessible.
     expect(view.getByTestId('agent-settings-row-tools')).toBeTruthy();
@@ -327,7 +322,7 @@ describe('AgentSettingsView deep rendering', () => {
       .not.toHaveProperty('borderWidth');
 
     fireEvent.press(view.getByTestId('agent-settings-identity'));
-    fireEvent.press(view.getByTestId('agent-settings-stat-models-row'));
+    fireEvent.press(view.getByTestId('agent-settings-row-models'));
     expect(onNavigate.mock.calls).toEqual([
       ['AgentSettingsSection', { connectionId: 'connection-one', agentId: 'main', section: 'identity' }],
       ['AgentSettingsSection', { connectionId: 'connection-one', agentId: 'main', section: 'models' }],
@@ -418,7 +413,7 @@ describe('AgentSettingsView deep rendering', () => {
     );
     expect(view.getByTestId('agent-settings-offline')).toBeTruthy();
     expect(view.getByTestId('agent-settings-identity')).toBeTruthy();
-    expect(view.getByTestId('agent-settings-stat-models-value').props.children).toBe('12');
+    expect(within(view.getByTestId('agent-settings-row-models')).getByText('12')).toBeTruthy();
     // Management rows are directly accessible.
     expect(view.getByTestId('agent-settings-row-tools')).toBeTruthy();
     expect(view.getByText('Offline')).toBeTruthy();
@@ -596,16 +591,16 @@ describe('AgentSettingsView deep rendering', () => {
   });
 
   it('shows a placeholder for counts still loading and a dash only once the read ended without one', () => {
-    const summary = { cronJobCount: 0, fileCount: 2 };
+    const summary = { todayCostUsd: 2 };
     const view = render(<AgentSettingsView {...props({ summary, summaryLoading: true })} />);
-    expect(view.getByTestId('agent-settings-stat-models-loading')).toBeTruthy();
-    expect(view.queryByTestId('agent-settings-stat-models-value')).toBeNull();
+    expect(view.getByTestId('agent-settings-stat-cron-loading')).toBeTruthy();
+    expect(view.queryByTestId('agent-settings-stat-cron-value')).toBeNull();
     // Known values render as soon as they arrive, even while other counts are loading.
-    expect(view.getByTestId('agent-settings-stat-files-value').props.children).toBe('2');
+    expect(view.getByTestId('agent-settings-stat-usage-value').props.children).toBe('$2.00');
 
     view.rerender(<AgentSettingsView {...props({ summary, summaryLoading: false })} />);
-    expect(view.queryByTestId('agent-settings-stat-models-loading')).toBeNull();
-    expect(view.getByTestId('agent-settings-stat-models-value').props.children).toBe('—');
+    expect(view.queryByTestId('agent-settings-stat-cron-loading')).toBeNull();
+    expect(view.getByTestId('agent-settings-stat-cron-value').props.children).toBe('—');
   });
 
   it('does not render sections whose capability is false', () => {
@@ -617,7 +612,7 @@ describe('AgentSettingsView deep rendering', () => {
     };
     const view = render(<AgentSettingsView {...props({ capabilities: disabled })} />);
     expect(view.queryByTestId('agent-settings-stats')).toBeNull();
-    expect(view.queryByTestId('agent-settings-stat-models')).toBeNull();
+    expect(view.queryByTestId('agent-settings-row-models')).toBeNull();
     expect(view.queryByTestId('agent-settings-row-openclaw')).toBeNull();
     expect(view.getByTestId('agent-settings-row-connection')).toBeTruthy();
     // Management rows are directly accessible.

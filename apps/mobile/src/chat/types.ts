@@ -20,4 +20,6 @@ export type ChatControllerOptions = {
     sourceRole?: string;
   } | null;
   clearChatSessionRequest?: () => void;
+  /** The assistant cannot be reached right now: messages wait on this phone and leave when it can. */
+  outage?: boolean;
 };

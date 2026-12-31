@@ -1,4 +1,5 @@
-import { canQueueMessage, canSendMessage, isComposerActionLocked, isComposerInputEditable } from './composerInteractionPolicy';
+import { canQueueMessage, canSendMessage, isComposerActionLocked, isComposerInputEditable,
+  canComposeOffline } from './composerInteractionPolicy';
 
 describe('isComposerInputEditable', () => {
   it('keeps the input editable while streaming when voice input is inactive', () => {
@@ -108,5 +109,17 @@ describe('canQueueMessage', () => {
   it('respects the queue capacity and composer ownership', () => {
     expect(canQueueMessage({ ...base, queueHasCapacity: false })).toBe(false);
     expect(canQueueMessage({ ...base, composerAvailable: false })).toBe(false);
+  });
+});
+
+describe('canComposeOffline', () => {
+  const base = { outage: true, hasScope: true, hasContent: true, composerAvailable: true, queueHasCapacity: true };
+
+  it('takes a message during an outage without a live session', () => {
+    expect(canComposeOffline(base)).toBe(true);
+  });
+
+  it.each(Object.keys(base) as Array<keyof typeof base>)('needs %s', key => {
+    expect(canComposeOffline({ ...base, [key]: false })).toBe(false);
   });
 });

@@ -37,7 +37,7 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }) }));
 jest.mock('../../theme', () => ({ useAppTheme: () => ({ theme: require('../../theme/theme').buildInterfaceTheme('light', 'light', require('../../theme/accents').builtInAccents.iceBlue) }) }));
 jest.mock('../../client/notice-center', () => ({ noticeCenter: { offer: jest.fn(async () => undefined) } }));
-jest.mock('../../services/analytics/events', () => ({ analyticsEvents: { cronSaveSucceeded: jest.fn() } }));
+jest.mock('../../services/analytics/events', () => ({ analyticsEvents: { cronSaveSucceeded: jest.fn(), cronRunRequested: jest.fn(), cronEnabledChanged: jest.fn() } }));
 jest.mock('@react-native-community/datetimepicker', () => ({ __esModule: true, default: (props: unknown) => require('react').createElement('DateTimePicker', props) }));
 jest.mock('@react-native-menu/menu', () => ({ MenuView: ({ children, ...props }: Record<string, unknown>) => require('react').createElement('MenuView', props, children) }));
 jest.mock('../../components/ui/ScreenHeader', () => ({ ScreenHeader: ({ title, onBack, rightContent }: Record<string, unknown>) => {

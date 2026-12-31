@@ -4,10 +4,12 @@ import { Pause, Play, RotateCw } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ConnectionDescriptor, ConnectionState } from '@clawket/agent-protocol';
-import { getConnectionRuntime } from '../../connection';
+import { getConnectionRuntime, useConnectionOutage } from '../../connection';
+import { outageCopy } from '../../connection/outage-copy';
 import type { ConnectionRuntimeDetails } from '../../connection/runtime-details';
 import { useAppTheme } from '../../theme';
 import { FontSize, FontWeight, LineHeight, Radius, Space } from '../../theme/tokens';
+import { BACKEND_LABELS } from '../AccountSettings/model';
 import { AccountSettingsPageHeader } from '../AccountSettings/AccountSettingsPageHeader';
 import { translateAccountSettingsKey } from '../AccountSettings/translation';
 import { PlatformMark } from '../../components/ui/PlatformMark';
@@ -110,7 +112,11 @@ export function ConnectionScreen({
   };
   const presence = resolveConnectionPresence({ active, paused, state, watching });
   const agentSummary = summarizeConnectionAgents(connection.label, agentNames);
-  const status = translateConnectionPresence(t, presence);
+  const outage = useConnectionOutage(connection.id);
+  // What is wrong and since when, in the words every other screen uses for it.
+  const status = outage && (presence === 'offline' || presence === 'connecting')
+    ? outageCopy(t, outage, { product: BACKEND_LABELS[connection.backendKind], locale: i18n?.resolvedLanguage }).line
+    : translateConnectionPresence(t, presence);
   // Healthy connections keep Reconnect quiet (an ink button read as "something is wrong", device
   // review 2026-09-27); it is the page's ink action only when the user has something to fix, and an
   // inactive connection offers Connect, which switches to it.

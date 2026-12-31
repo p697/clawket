@@ -100,13 +100,6 @@ describe('Agent settings descriptor model', () => {
       editable: true,
       locked: false,
     });
-    expect(model.stats.map((stat) => [stat.id, stat.placement])).toEqual([
-      ['cron', 'hero'],
-      ['usage', 'hero'],
-      ['models', 'tile'],
-      ['skills', 'tile'],
-      ['files', 'tile'],
-    ]);
     expect(model.stats).toEqual([
       expect.objectContaining({
         id: 'cron',
@@ -123,27 +116,21 @@ describe('Agent settings descriptor model', () => {
         detail: undefined,
         attention: false,
       }),
-      expect.objectContaining({ id: 'models', title: 'Models', value: '16', detail: undefined }),
-      expect.objectContaining({ id: 'skills', title: 'Skills', value: '105' }),
-      expect.objectContaining({ id: 'files', title: 'Memory', value: '7' }),
     ]);
-    expect(model.groups).toHaveLength(1);
-    // The connection group carries no heading; the connection label already names the roster group.
-    expect(model.groups[0]).not.toHaveProperty('title');
-    // Connection closes the list (owner request 2026-09-19).
-    expect(model.groups[0]?.rows.map((row) => [row.id, row.placement])).toEqual([
-      ['openclaw', 'advanced'],
-      ['tools', 'advanced'],
-      ['channels-devices', 'advanced'],
-      ['logs', 'advanced'],
-      ['connection', 'primary'],
+    // Rows follow how often each page is opened; the computer behind the Agent closes the page alone.
+    expect(model.groups.map((group) => [group.id, group.rows.map((row) => row.id)])).toEqual([
+      ['manage', ['openclaw', 'channels-devices', 'tools', 'files', 'logs', 'skills', 'models']],
+      ['connection', ['connection']],
     ]);
-    expect(model.groups[0]?.rows).toEqual(expect.arrayContaining([
+    expect(model.groups.flatMap((group) => group.rows)).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'connection', value: 'Online', attention: false }),
       expect.objectContaining({ id: 'tools', value: '63' }),
       expect.objectContaining({ id: 'channels-devices', value: '1', attention: true }),
-      expect.objectContaining({ id: 'openclaw', locked: false }),
-      expect.objectContaining({ id: 'logs', title: 'OpenClaw logs', locked: false }),
+      expect.objectContaining({ id: 'openclaw', title: 'Configuration', locked: false }),
+      expect.objectContaining({ id: 'logs', title: 'Logs', locked: false }),
+      expect.objectContaining({ id: 'files', title: 'Memory & files', value: '7' }),
+      expect.objectContaining({ id: 'skills', value: '105' }),
+      expect.objectContaining({ id: 'models', value: '16' }),
     ]));
   });
 
@@ -153,7 +140,6 @@ describe('Agent settings descriptor model', () => {
       agent: agent(),
       capabilities: capabilities('openclaw'),
       connectionState: 'ready',
-      isPro: true,
       now: NOW,
       summary,
     });
@@ -187,12 +173,12 @@ describe('Agent settings descriptor model', () => {
       agent: agent('hermes'),
       capabilities: capabilities('hermes'),
       connectionState: 'ready',
-      isPro: true,
       now: NOW,
       summary: { lastHeartbeatAt: NOW - 60_000 },
     });
-    expect(hermes.stats.map((stat) => stat.id)).toEqual(['cron', 'usage', 'models', 'skills', 'files']);
-    expect(hermes.groups.flatMap((group) => group.rows).map((row) => row.id)).toEqual(['connection']);
+    expect(hermes.stats.map((stat) => stat.id)).toEqual(['cron', 'usage']);
+    // The cards above are the only entries to Cron jobs and Usage.
+    expect(hermes.groups.flatMap((group) => group.rows).map((row) => row.id)).toEqual(['models', 'files', 'skills', 'connection']);
     // Hermes cannot edit or create Agents, so the identity row never renders; its files live on the Files page.
     expect(hermes.identity.editable).toBe(false);
     // Hermes declares no heartbeat, so a stray timestamp never becomes an activity line.
@@ -203,7 +189,6 @@ describe('Agent settings descriptor model', () => {
       agent: agent('local-model'),
       capabilities: capabilities('local-model', { attachments: false, models: false }),
       connectionState: 'ready',
-      isPro: true,
     });
     expect(chatOnly.identity).toMatchObject({
       backend: 'local-model',
@@ -220,9 +205,8 @@ describe('Agent settings descriptor model', () => {
       agent: agent('local-model'),
       capabilities: base,
       connectionState: 'offline',
-      isPro: true,
     });
-    expect(model.groups[0]?.rows).toEqual(expect.arrayContaining([
+    expect(model.groups.flatMap((group) => group.rows)).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'connection', value: 'Offline', attention: true }),
       expect.objectContaining({ id: 'channels-devices' }),
     ]));
@@ -234,7 +218,6 @@ describe('Agent settings descriptor model', () => {
       agent: agent(),
       capabilities: capabilities('openclaw'),
       connectionState: 'ready',
-      isPro: true,
       permissionDenied: true,
     });
     expect(model.identity).toMatchObject({ editable: false, locked: true });
@@ -269,22 +252,22 @@ describe('Agent settings descriptor model', () => {
 });
 
  it.each(['openclaw', 'hermes'] as const)('labels a partial %s profile cost without changing its subtotal', (backend) => {
-  const model = buildAgentSettingsModel({ connection: connection(backend), agent: agent(backend), capabilities: capabilities(backend), connectionState: 'ready', isPro: true, summary: { todayCostUsd: 0.258672624, todayCostMode: 'mixed' } });
+  const model = buildAgentSettingsModel({ connection: connection(backend), agent: agent(backend), capabilities: capabilities(backend), connectionState: 'ready', summary: { todayCostUsd: 0.258672624, todayCostMode: 'mixed' } });
   expect(model.stats.find((s) => s.id === 'usage')).toMatchObject({ value: '$0.26', title: 'Cost today', detail: { key: 'Partial', tone: 'neutral' } });
 });
 
 
-it('labels the Codex instruction entry Memory and preserves its files destination', () => {
-  const model = buildAgentSettingsModel({ connection: connection('codex'), agent: agent('codex'), capabilities: capabilities('codex', { profileManagement: true }), connectionState: 'ready', isPro: false, summary: { fileCount: 1 } });
-  expect(model.stats.find(row => row.id === 'files')).toEqual(expect.objectContaining({ title: 'Memory', section: 'files', value: '1' }));
+it('lists the Codex instruction entry as Memory & files and preserves its files destination', () => {
+  const model = buildAgentSettingsModel({ connection: connection('codex'), agent: agent('codex'), capabilities: capabilities('codex', { profileManagement: true }), connectionState: 'ready', summary: { fileCount: 1 } });
+  expect(model.groups[0]?.rows.find(row => row.id === 'files')).toEqual(expect.objectContaining({ title: 'Memory & files', section: 'files', value: '1' }));
 });
 
 it('gives DeepSeek Harness the same profile entries as Codex through profileManagement', () => {
-  const input = { agent: agent('deepseek-harness'), connectionState: 'ready' as const, isPro: false, summary: { fileCount: 1, installedSkillCount: 2 } };
+  const input = { agent: agent('deepseek-harness'), connectionState: 'ready' as const, summary: { fileCount: 1, installedSkillCount: 2 } };
   const deepseek = buildAgentSettingsModel({ ...input, connection: connection('deepseek-harness'), capabilities: capabilities('deepseek-harness') });
   const codex = buildAgentSettingsModel({ ...input, connection: connection('codex'), agent: agent('codex'), capabilities: capabilities('codex', { profileManagement: true }) });
-  expect(deepseek.stats.find(row => row.id === 'files')).toEqual(expect.objectContaining({ title: 'Memory', section: 'files', value: '1' }));
-  expect(deepseek.stats.find(row => row.id === 'skills')).toEqual(expect.objectContaining({ value: '2' }));
+  expect(deepseek.groups[0]?.rows.find(row => row.id === 'files')).toEqual(expect.objectContaining({ title: 'Memory & files', section: 'files', value: '1' }));
+  expect(deepseek.groups[0]?.rows.find(row => row.id === 'skills')).toEqual(expect.objectContaining({ value: '2' }));
   const profileRows = (model: typeof deepseek) => model.groups.flatMap(group => group.rows).map(row => [row.id, row.title]);
   expect(profileRows(deepseek)).toEqual(expect.arrayContaining([['plugins', 'Plugins'], ['tools', 'MCP']]));
   expect(deepseek.identity.backendLabel).toBe('DeepSeek Harness');

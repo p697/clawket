@@ -96,7 +96,7 @@ import {
 } from "./childSessionActivity";
 import { resolveCachedAgentIdentity } from "./cacheAgentIdentity";
 import { shouldClearComposerInput } from "./composerClearPolicy";
-import { canQueueMessage, canSendMessage } from "./composerInteractionPolicy";
+import { canComposeOffline, canQueueMessage, canSendMessage } from "./composerInteractionPolicy";
 import { deriveCurrentSessionActivity } from "./currentSessionActivity";
 import { hasCompletedAssistantForRememberedRun } from "./runStateValidation";
 import { useChatHistoryState } from "./useChatHistoryState";
@@ -297,6 +297,7 @@ export function useChatController({
   showAgentAvatar,
   chatSessionRequest,
   clearChatSessionRequest,
+  outage = false,
 }: ChatControllerOptions) {
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
@@ -2678,9 +2679,16 @@ export function useChatController({
       voiceInputActive,
     ],
   );
+  const canQueueOffline = !readOnly && canComposeOffline({
+    outage,
+    hasScope: !!messageQueue.scopeKey,
+    hasContent: hasComposerContent,
+    composerAvailable: !isPreparingSend && !voiceInputActive,
+    queueHasCapacity: canEnqueueMessage(messageQueue.state),
+  });
   const canSend = useMemo(
     () =>
-      canQueue || (!readOnly && canEnqueueMessage(messageQueue.state) && canSendMessage({
+      canQueueOffline || canQueue || (!readOnly && canEnqueueMessage(messageQueue.state) && canSendMessage({
         connectionState,
         hasSession: !!history.sessionKey,
         hasContent: hasComposerContent,
@@ -2690,6 +2698,7 @@ export function useChatController({
       })),
     [
       canQueue,
+      canQueueOffline,
       connectionState,
       hasComposerContent,
       history.refreshing,
@@ -3041,6 +3050,8 @@ export function useChatController({
         messageId?: string;
         /** Last check after the asynchronous preflight; false skips the send quietly. */
         beforeSubmit?: () => boolean;
+        /** The connection was already gone, so nothing left the phone and nothing failed. */
+        onDisconnected?: () => void;
       },
     ): Promise<boolean> => {
       if (readOnlyRef.current) return false;
@@ -3077,6 +3088,10 @@ export function useChatController({
         const ready = await ensureConnectionReadyForSend();
         if (!isCurrent()) return false;
         if (!ready) {
+          if (options?.onDisconnected && adapter.state !== 'ready') {
+            options.onDisconnected();
+            return false;
+          }
           // A local check cannot tell which end of the connection is down.
           setSendFailure(options?.messageId && messageQueue.scopeKey
             ? { itemId: options.messageId, scope: messageQueue.scopeKey, reason: 'connection' }
@@ -3346,12 +3361,16 @@ export function useChatController({
           clearPersistedDraft();
         };
 
-        if (isSending) {
-          // The Agent is still replying: keep the message on the device and
-          // deliver it in order once this turn settles.
+        if (isSending || outage) {
+          // The Agent is still replying, or cannot be reached: keep the message
+          // on the device and deliver it in order once this turn settles or the
+          // connection returns. Messages paused earlier stay paused: they were
+          // not part of what the person just sent.
+          const paused = outage && messageQueue.readCurrent().held;
           const queued = messageQueue.enqueue({ text, images });
           releaseSendTriggerGuard();
           if (!queued) return;
+          if (paused) messageQueue.hold();
           triggerSendHaptic();
           analyticsEvents.chatMessageQueued({
             backend: adapter?.connection.backendKind,
@@ -3377,16 +3396,18 @@ export function useChatController({
         setSendFailure(null);
         setScrollToBottomRequestAt(queued.createdAt);
         clearComposer();
+        let disconnected = false;
         const sent = await submitMessageWithConnectionCheck(text, images, {
           triggerGuardHeld: true,
           messageId: queued.id,
           beforeSubmit: () => store.read(scopeKey).items.some((item) => item.id === queued.id),
+          onDisconnected: () => { disconnected = true; },
         });
         store.update(scopeKey, (current) => sent
           ? removeQueuedMessage(current, queued.id)
-          : holdMessageQueue(current));
+          : disconnected ? markQueuedMessageSending(current, null) : holdMessageQueue(current));
       };
-      if (reviewBeforeResume({ draft: { text, images } }, () => {
+      if (!outage && reviewBeforeResume({ draft: { text, images } }, () => {
         if (acquireSendTriggerGuard()) void submit();
       })) {
         releaseSendTriggerGuard();
@@ -3409,6 +3430,7 @@ export function useChatController({
     messageQueue,
     openCommandPicker,
     openModelPicker,
+    outage,
     currentModelSupportsImages,
     runtimeSettingsPendingRef,
     runtimeSettingsUnconfirmedRef,
@@ -3479,7 +3501,7 @@ export function useChatController({
   }, [adapter, connectionState, history.messages, history.sessionKey, history.setMessages, input, pendingImages.length, readOnly, requestVisibleHistoryReload, settleUnsentCommand, t]);
 
   const queueClaim = useConversationClaim(messageQueue.scopeKey);
-  const queueDeliveryReady = !readOnly && queueClaim !== null && !runtimeSettingsBusy && !runtimeSettingsUnconfirmed
+  const queueDeliveryReady = !readOnly && !outage && queueClaim !== null && !runtimeSettingsBusy && !runtimeSettingsUnconfirmed
     && history.historyLoaded
     && canSendMessage({
       connectionState,
@@ -3502,10 +3524,12 @@ export function useChatController({
     queueDeliveryInFlightRef.current = true;
     void (async () => {
       let sent = false;
+      let disconnected = false;
       try {
         sent = await submitMessageWithConnectionCheck(item.text, [...item.images], {
           messageId: item.id,
           beforeSubmit: stillQueued,
+          onDisconnected: () => { disconnected = true; },
         });
       } finally {
         queueDeliveryInFlightRef.current = false;
@@ -3516,6 +3540,9 @@ export function useChatController({
             wait_ms: Math.max(0, Date.now() - item.createdAt),
             remaining: store.read(scopeKey).items.length,
           });
+        } else if (disconnected) {
+          // Left again before anything was sent: it waits for the next return.
+          store.update(scopeKey, (current) => markQueuedMessageSending(current, null));
         } else if (stillQueued()) {
           store.update(scopeKey, holdMessageQueue);
           analyticsEvents.chatQueueHeld({

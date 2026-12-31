@@ -233,6 +233,7 @@ function CronEditor({ adapter, agent, online, reconnecting = false, jobId, initi
     setError(null);
     try {
       await operations.run(original.id, 'force');
+      analyticsEvents.cronRunRequested({ source: 'task_page' });
       if (!data.isCurrent()) return;
       setNotice(t('Run requested. Check the run history.'));
       setRunRefresh(value => value + 1);
