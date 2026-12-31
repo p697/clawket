@@ -26,13 +26,18 @@ export type PairingSessionDraft = {
   shortPairingCode: string;
 };
 
+/** A one-time link only: the payload is sealed with a secret that stays in the link's fragment. */
+export function buildPairingLinkDraft(qrPayload: string): { linkSecret: string; linkPayload: PairingSessionCiphertext } {
+  const linkKey = randomBytes(nacl.secretbox.keyLength);
+  return { linkSecret: linkKey.toString('base64url'), linkPayload: encryptPairingPayload(qrPayload, linkKey) };
+}
+
 export function buildPairingSessionDraft(input: {
   gatewayId: string;
   relaySecret: string;
   qrPayload: string;
 }): PairingSessionDraft {
-  const linkKey = randomBytes(nacl.secretbox.keyLength);
-  const linkSecret = linkKey.toString('base64url');
+  const { linkSecret, linkPayload } = buildPairingLinkDraft(input.qrPayload);
   const pairingCode = generatePairingCode();
   const shortPairingCode = generateShortPairingCode();
   const normalizedCode = normalizePairingCode(pairingCode);
@@ -46,7 +51,7 @@ export function buildPairingSessionDraft(input: {
       relaySecret: input.relaySecret,
       codeHash: createHash('sha256').update(normalizedCode, 'utf8').digest('hex'),
       shortCodeHash: createHash('sha256').update(shortPairingCode, 'utf8').digest('hex'),
-      linkPayload: encryptPairingPayload(input.qrPayload, linkKey),
+      linkPayload,
       codePayload: encryptPairingPayload(input.qrPayload, codeKey),
     },
   };

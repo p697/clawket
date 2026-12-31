@@ -4,6 +4,7 @@ clawket local-model pair --llama-server <executable> --models-preset <file.ini> 
 clawket local-model run [--config <file.json>]
 clawket pair choose   Discover and select one installed Agent (interactive terminal)
 clawket pair [--backend <openclaw|hermes|codex|claude-code|pi>] [--preview] [--open] [backend-specific options]
+  --for-chat [--lang <en|zh>]   Print only a message to paste to the person who will connect a phone
 clawket pair          Without --backend, keep the legacy OpenClaw/Hermes automatic pairing flow
 clawket pair local [--backend <openclaw|hermes>] [--url <ws://host:port>] [--public-host <192.168.x.x>] [--port <4319>] [--qr-file <path>] [--json]
 clawket pair --local [--backend <openclaw|hermes>] [--url <ws://host:port>] [--public-host <192.168.x.x>] [--port <4319>] [--qr-file <path>] [--json]
@@ -212,10 +213,7 @@ Hermes relay error log: ~/.clawket/logs/hermes-relay-error.log
 No saved Bridge configurations match this scope. Use the original --backend / --config.
 [exit 1]
 === OpenClaw: clawket pair
-Environment: Production
-Gateway ID: gw_test
-
-Scan this QR code in the Clawket app:
+OpenClaw is ready to pair. Scan this QR code in the Clawket app, or use the code or link below:
 
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 █ ▄▄▄▄▄ █▄▄▀█ ▀ █ ▀ ▄█ █ █ ▀█▀▀▄▄██ ▄▄▄▄▄ █
@@ -240,14 +238,12 @@ Scan this QR code in the Clawket app:
 █ █▄▄▄█ █ ▄ ▀▀██▀ ▄▀▄█  ██▄▀▀ █  ▀ ██▀█▄▀██
 █▄▄▄▄▄▄▄█▄▄█▄█▄▄▄▄███▄▄▄█▄▄█▄▄█▄█▄█▄█▄▄█▄██
 
-
-Or connect without scanning:
-Pairing page: https://pair.example.test/p/test#k=<key>&c=<code>
 Pairing code: <code>
+Pairing link: https://pair.example.test/p/test#k=<key>&c=<code>
 Expires: <time>
+
 QR image: ~/.openclaw/media/gw_test.png
-Background service already running. Left unchanged.
-Service: installed, running
+To stay connected after you log out of this computer, run: sudo loginctl enable-linger "$USER"
 
 To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair choose
 [exit 0]
@@ -451,9 +447,7 @@ Bridge <version>: managed runtime update confirmed. Pairing and history retained
 openclaw: kept stopped
 [exit 0]
 === Hermes: clawket pair
-Hermes Bridge ID: hbg_test
-
-Scan this Hermes Relay QR in the Clawket app:
+Hermes is ready to pair. Scan this QR code in the Clawket app, or use the code or link below:
 
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 █ ▄▄▄▄▄ █ █▀▄▀ ▄▄ ▄▄▄ ▀█▄█ ▄█▄ ▄ ▀▄▀▀██▄  ▄ ▀██ ▄▄▄▄▄ █
@@ -484,11 +478,11 @@ Scan this Hermes Relay QR in the Clawket app:
 █ █▄▄▄█ █▀ ████▄▄██▄▄█ ██ ▄▄██ ▄█▀██ ▀▀ ▄█▄▄ █   ▀▄█▀▀█
 █▄▄▄▄▄▄▄█▄██▄██▄█▄▄▄▄███▄▄█▄████▄▄██▄▄██▄█▄▄█▄█▄█▄▄█▄██
 
-Hermes Relay URL: wss://hermes-relay.clawket.ai/ws
 Pairing code: DEF567
+Pairing link: https://hermes-pair.example.test/p/test#k=<key>&c=DEF567
 Expires: <time>
+
 QR image: ~/.openclaw/media/clawket-hermes-relay-pair.png
-Hermes relay runtime already running (pid 4103) and confirmed by relay.
 
 To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair choose
 [exit 0]
@@ -500,6 +494,7 @@ To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair ch
   "bridgeId": "hbg_test",
   "relayUrl": "wss://hermes-relay.clawket.ai/ws",
   "pairingCode": "DEF567",
+  "pairingUrl": "https://hermes-pair.example.test/p/test#k=<key>&c=DEF567",
   "accessCodeExpiresAt": "2030-01-01T00:00:00.000Z",
   "qrImagePath": "~/.openclaw/media/clawket-hermes-relay-pair.png",
   "runtimeMessage": "Hermes relay runtime already running (pid 4103) and confirmed by relay."
@@ -675,11 +670,8 @@ hermes-relay: kept stopped
 hermes: kept stopped
 [exit 0]
 === OpenClaw and Hermes: clawket pair
-Detected backends:
-- OpenClaw
-- Hermes
+OpenClaw is ready to pair. Scan this QR code in the Clawket app, or use the code or link below:
 
-[OpenClaw · Relay]
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 █ ▄▄▄▄▄ █▄▄▀█ ▀ █ ▀ ▄█ █ █ ▀█▀▀▄▄██ ▄▄▄▄▄ █
 █ █   █ █ ▄█▄█ ▀▄█▀▄ ▀▀    ▀▄▀▀██▀█ █   █ █
@@ -703,16 +695,15 @@ Detected backends:
 █ █▄▄▄█ █ ▄ ▀▀██▀ ▄▀▄█  ██▄▀▀ █  ▀ ██▀█▄▀██
 █▄▄▄▄▄▄▄█▄▄█▄█▄▄▄▄███▄▄▄█▄▄█▄▄█▄█▄█▄█▄▄█▄██
 
-Environment: Production
-Gateway ID: gw_test
-Pairing page: https://pair.example.test/p/test#k=<key>&c=<code>
 Pairing code: <code>
+Pairing link: https://pair.example.test/p/test#k=<key>&c=<code>
 Expires: <time>
-QR image: ~/.openclaw/media/gw_test.png
-Background service already running. Left unchanged.
-Service: installed, running
 
-[Hermes · Relay]
+QR image: ~/.openclaw/media/gw_test.png
+To stay connected after you log out of this computer, run: sudo loginctl enable-linger "$USER"
+
+Hermes is ready to pair. Scan this QR code in the Clawket app, or use the code or link below:
+
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 █ ▄▄▄▄▄ █ █▀▄▀ ▄▄ ▄▄▄ ▀█▄█ ▄█▄ ▄ ▀▄▀▀██▄  ▄ ▀██ ▄▄▄▄▄ █
 █ █   █ █ ▄▀▀▄ █▀█ ▄▀▀█ ▀ ▄▀ █▄█▀▄█ ▄█▀▀▄▀▄▀▄▀█ █   █ █
@@ -742,12 +733,11 @@ Service: installed, running
 █ █▄▄▄█ █▀ ████▄▄██▄▄█ ██ ▄▄██ ▄█▀██ ▀▀ ▄█▄▄ █   ▀▄█▀▀█
 █▄▄▄▄▄▄▄█▄██▄██▄█▄▄▄▄███▄▄█▄████▄▄██▄▄██▄█▄▄█▄█▄█▄▄█▄██
 
-Hermes Bridge ID: hbg_test
-Hermes Relay URL: wss://hermes-relay.clawket.ai/ws
 Pairing code: DEF567
+Pairing link: https://hermes-pair.example.test/p/test#k=<key>&c=DEF567
 Expires: <time>
+
 QR image: ~/.openclaw/media/clawket-hermes-relay-pair.png
-Hermes relay runtime already running (pid 4103) and confirmed by relay.
 
 To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair choose
 [exit 0]
@@ -800,6 +790,7 @@ To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair ch
       "bridgeId": "hbg_test",
       "relayUrl": "wss://hermes-relay.clawket.ai/ws",
       "pairingCode": "DEF567",
+      "pairingUrl": "https://hermes-pair.example.test/p/test#k=<key>&c=DEF567",
       "accessCodeExpiresAt": "2030-01-01T00:00:00.000Z",
       "qrImagePath": "~/.openclaw/media/clawket-hermes-relay-pair.png",
       "runtimeMessage": "Hermes relay runtime already running (pid 4103) and confirmed by relay."
@@ -982,10 +973,7 @@ hermes-relay: kept stopped
 hermes: kept stopped
 [exit 0]
 === OpenClaw, never paired: clawket pair
-Environment: Production
-Gateway ID: gw_test
-
-Scan this QR code in the Clawket app:
+OpenClaw is ready to pair. Scan this QR code in the Clawket app, or use the code or link below:
 
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 █ ▄▄▄▄▄ █▄▄▀█ ▀ █ ▀ ▄█ █ █ ▀█▀▀▄▄██ ▄▄▄▄▄ █
@@ -1010,14 +998,13 @@ Scan this QR code in the Clawket app:
 █ █▄▄▄█ █ ▄ ▀▀██▀ ▄▀▄█  ██▄▀▀ █  ▀ ██▀█▄▀██
 █▄▄▄▄▄▄▄█▄▄█▄█▄▄▄▄███▄▄▄█▄▄█▄▄█▄█▄█▄█▄▄█▄██
 
-
-Or connect without scanning:
-Pairing page: https://pair.example.test/p/test#k=<key>&c=<code>
 Pairing code: <code>
+Pairing link: https://pair.example.test/p/test#k=<key>&c=<code>
 Expires: <time>
+
 QR image: ~/.openclaw/media/gw_test.png
-Auto-installed background service.
-Service: installed, running
+Clawket now starts together with this computer.
+To stay connected after you log out of this computer, run: sudo loginctl enable-linger "$USER"
 
 To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair choose
 [exit 0]
@@ -1052,9 +1039,7 @@ To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair ch
 }
 [exit 0]
 === Hermes, never paired: clawket pair
-Hermes Bridge ID: hbg_test
-
-Scan this Hermes Relay QR in the Clawket app:
+Hermes is ready to pair. Scan this QR code in the Clawket app, or use the code or link below:
 
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 █ ▄▄▄▄▄ █ █▀▄▀ ▄▄ ▄▄▄ ▀█▄█ ▄█▄ ▄ ▀▄▀▀██▄  ▄ ▀██ ▄▄▄▄▄ █
@@ -1085,11 +1070,11 @@ Scan this Hermes Relay QR in the Clawket app:
 █ █▄▄▄█ █▀ ████▄▄██▄▄█ ██ ▄▄██ ▄█▀██ ▀▀ ▄█▄▄ █   ▀▄█▀▀█
 █▄▄▄▄▄▄▄█▄██▄██▄█▄▄▄▄███▄▄█▄████▄▄██▄▄██▄█▄▄█▄█▄█▄▄█▄██
 
-Hermes Relay URL: wss://hermes-relay.clawket.ai/ws
 Pairing code: DEF567
+Pairing link: https://hermes-pair.example.test/p/test#k=<key>&c=DEF567
 Expires: <time>
+
 QR image: ~/.openclaw/media/clawket-hermes-relay-pair.png
-Auto-started Hermes relay runtime (pid 4103) and confirmed cloud bridge attachment.
 
 To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair choose
 [exit 0]
@@ -1101,17 +1086,15 @@ To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair ch
   "bridgeId": "hbg_test",
   "relayUrl": "wss://hermes-relay.clawket.ai/ws",
   "pairingCode": "DEF567",
+  "pairingUrl": "https://hermes-pair.example.test/p/test#k=<key>&c=DEF567",
   "accessCodeExpiresAt": "2030-01-01T00:00:00.000Z",
   "qrImagePath": "~/.openclaw/media/clawket-hermes-relay-pair.png",
   "runtimeMessage": "Auto-started Hermes relay runtime (pid 4103) and confirmed cloud bridge attachment."
 }
 [exit 0]
 === OpenClaw and Hermes, never paired: clawket pair
-Detected backends:
-- OpenClaw
-- Hermes
+OpenClaw is ready to pair. Scan this QR code in the Clawket app, or use the code or link below:
 
-[OpenClaw · Relay]
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 █ ▄▄▄▄▄ █▄▄▀█ ▀ █ ▀ ▄█ █ █ ▀█▀▀▄▄██ ▄▄▄▄▄ █
 █ █   █ █ ▄█▄█ ▀▄█▀▄ ▀▀    ▀▄▀▀██▀█ █   █ █
@@ -1135,16 +1118,16 @@ Detected backends:
 █ █▄▄▄█ █ ▄ ▀▀██▀ ▄▀▄█  ██▄▀▀ █  ▀ ██▀█▄▀██
 █▄▄▄▄▄▄▄█▄▄█▄█▄▄▄▄███▄▄▄█▄▄█▄▄█▄█▄█▄█▄▄█▄██
 
-Environment: Production
-Gateway ID: gw_test
-Pairing page: https://pair.example.test/p/test#k=<key>&c=<code>
 Pairing code: <code>
+Pairing link: https://pair.example.test/p/test#k=<key>&c=<code>
 Expires: <time>
-QR image: ~/.openclaw/media/gw_test.png
-Auto-installed background service.
-Service: installed, running
 
-[Hermes · Relay]
+QR image: ~/.openclaw/media/gw_test.png
+Clawket now starts together with this computer.
+To stay connected after you log out of this computer, run: sudo loginctl enable-linger "$USER"
+
+Hermes is ready to pair. Scan this QR code in the Clawket app, or use the code or link below:
+
 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 █ ▄▄▄▄▄ █ █▀▄▀ ▄▄ ▄▄▄ ▀█▄█ ▄█▄ ▄ ▀▄▀▀██▄  ▄ ▀██ ▄▄▄▄▄ █
 █ █   █ █ ▄▀▀▄ █▀█ ▄▀▀█ ▀ ▄▀ █▄█▀▄█ ▄█▀▀▄▀▄▀▄▀█ █   █ █
@@ -1174,12 +1157,11 @@ Service: installed, running
 █ █▄▄▄█ █▀ ████▄▄██▄▄█ ██ ▄▄██ ▄█▀██ ▀▀ ▄█▄▄ █   ▀▄█▀▀█
 █▄▄▄▄▄▄▄█▄██▄██▄█▄▄▄▄███▄▄█▄████▄▄██▄▄██▄█▄▄█▄█▄█▄▄█▄██
 
-Hermes Bridge ID: hbg_test
-Hermes Relay URL: wss://hermes-relay.clawket.ai/ws
 Pairing code: DEF567
+Pairing link: https://hermes-pair.example.test/p/test#k=<key>&c=DEF567
 Expires: <time>
+
 QR image: ~/.openclaw/media/clawket-hermes-relay-pair.png
-Auto-started Hermes relay runtime (pid 4103) and confirmed cloud bridge attachment.
 
 To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair choose
 [exit 0]
@@ -1232,6 +1214,7 @@ To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair ch
       "bridgeId": "hbg_test",
       "relayUrl": "wss://hermes-relay.clawket.ai/ws",
       "pairingCode": "DEF567",
+      "pairingUrl": "https://hermes-pair.example.test/p/test#k=<key>&c=DEF567",
       "accessCodeExpiresAt": "2030-01-01T00:00:00.000Z",
       "qrImagePath": "~/.openclaw/media/clawket-hermes-relay-pair.png",
       "runtimeMessage": "Auto-started Hermes relay runtime (pid 4103) and confirmed cloud bridge attachment."
@@ -1239,4 +1222,46 @@ To find and choose Codex, Claude Code, Pi or another Agent, run: clawket pair ch
   ],
   "failures": []
 }
+[exit 0]
+=== OpenClaw and Hermes: clawket pair --for-chat --lang en
+OpenClaw is ready to connect.
+
+Open this link on your phone:
+https://pair.example.test/p/test#k=<key>&c=<code>
+
+Or enter this code in the Clawket app: <code>
+
+They work once. Do not forward them.
+
+Hermes is ready to connect.
+
+Open this link on your phone:
+https://hermes-pair.example.test/p/test#k=<key>&c=DEF567
+
+Or enter this code in the Clawket app: DEF567
+
+They work once. Do not forward them.
+[stderr]
+To stay connected after you log out of this computer, run: sudo loginctl enable-linger "$USER"
+[exit 0]
+=== OpenClaw and Hermes: clawket pair --for-chat --lang zh
+OpenClaw 可以连接了。
+
+在手机上打开这个链接：
+https://pair.example.test/p/test#k=<key>&c=<code>
+
+或者在 Clawket 里输入配对码：<code>
+
+链接和配对码只能用一次。不要转发给别人。
+
+Hermes 可以连接了。
+
+在手机上打开这个链接：
+https://hermes-pair.example.test/p/test#k=<key>&c=DEF567
+
+或者在 Clawket 里输入配对码：DEF567
+
+链接和配对码只能用一次。不要转发给别人。
+[stderr]
+To stay connected after you log out of this computer, run: sudo loginctl enable-linger "$USER"
 [exit 0]

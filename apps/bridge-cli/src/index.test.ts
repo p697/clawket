@@ -1,6 +1,6 @@
 vi.mock('./managed-release.js', () => ({ delegateManagedRuntime: vi.fn(async () => false), isRuntimeCommand: (args: string[]) => ['run', 'start', 'install', 'restart'].includes(args[0]) }));
 vi.mock('./runtime-owner.js', () => ({ registerRuntimeOwner: vi.fn(async () => async () => {}) }));
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -368,10 +368,8 @@ describe('cli pairing output', () => {
       expect(refreshAccessCodeMock).toHaveBeenCalledTimes(1);
     });
 
-    expect(qrcodeGenerateMock).toHaveBeenCalledWith('{"v":2,"k":"cp","g":"gw_test_123","a":"AB7K9Q"}', { small: true });
-    expect(consoleLogSpy).toHaveBeenCalledWith('Bridge already paired. Refreshed the pairing code.');
-    expect(consoleLogSpy).toHaveBeenCalledWith('Gateway ID: gw_test_123');
-    expect(consoleLogSpy).toHaveBeenCalledWith('QR image: /tmp/clawket-pair.png');
+    expect(qrcodeGenerateMock).toHaveBeenCalledWith('{"v":2,"k":"cp","g":"gw_test_123","a":"AB7K9Q"}', { small: true }, expect.any(Function));
+    expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringMatching(/^OpenClaw is ready to pair\.[\s\S]*QR image: \/tmp\/clawket-pair\.png$/));
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 
@@ -934,10 +932,10 @@ describe('cli pairing output', () => {
     });
 
     await vi.waitFor(() => {
-      expect(qrcodeGenerateMock).toHaveBeenCalledWith('{"version":1,"kind":"clawket_hermes_pair"}', { small: true });
+      expect(qrcodeGenerateMock).toHaveBeenCalledWith('{"version":1,"kind":"clawket_hermes_pair"}', { small: true }, expect.any(Function));
     });
-    expect(consoleLogSpy).toHaveBeenCalledWith('Hermes Bridge ID: hbg_123');
-    expect(consoleLogSpy).toHaveBeenCalledWith('Pairing code: ABCD23');
+    // Older App prompts tell the assistant to look for this line.
+    expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringMatching(/^Pairing code: ABCD23$/m));
   });
 
   it('reports a Hermes API that rejects the Clawket key instead of printing a relay QR', async () => {
@@ -1314,7 +1312,7 @@ describe('cli pairing output', () => {
     expect(killSpy).toHaveBeenCalledWith(40161, 'SIGTERM');
     expect(killSpy).not.toHaveBeenCalledWith(35917, 'SIGTERM');
     expect(spawnMock).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(consoleLogSpy).toHaveBeenCalledWith('Hermes runtimes will be restored by the OpenClaw service launcher.'));
+    await vi.waitFor(() => expect(consoleLogSpy).toHaveBeenCalledWith('Hermes runtimes will be restored by the background service.'));
     killSpy.mockRestore();
   });
 
@@ -1389,6 +1387,7 @@ describe('cli pairing output', () => {
     expect(writeServiceStateMock).toHaveBeenCalledWith(process.pid, [
       'pairing.secure-short-code.v2',
       'bridge.capabilities.v2',
+      'agents.autostart.v1',
     ]);
 
     expect(spawnMock).toHaveBeenNthCalledWith(
@@ -1491,6 +1490,44 @@ describe('cli pairing output', () => {
     processOnSpy.mockRestore();
     exitSpy.mockRestore();
     vi.useRealTimers();
+  });
+
+  it('keeps the service running for other connections when OpenClaw is not paired', async () => {
+    process.argv = ['node', 'clawket', 'run', '--service'];
+    readPairingConfigMock.mockReturnValue(null as never);
+    execFileSyncMock.mockReturnValue('');
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined as never));
+    await import('./index.js');
+    await vi.waitFor(() => expect(writeServiceStateMock).toHaveBeenCalledTimes(1));
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(bridgeRuntimeCtorMock).not.toHaveBeenCalled();
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps a stopped Hermes stopped while the shared service runs on', async () => {
+    mkdirSync(join(process.env.HOME as string, '.clawket', 'autostart'), { recursive: true });
+    writeFileSync(join(process.env.HOME as string, '.clawket', 'hermes-bridge.json'), JSON.stringify({ host: '0.0.0.0', port: 4321, apiBaseUrl: 'http://127.0.0.1:8642', token: 'test' }));
+    const marker = join(process.env.HOME as string, '.clawket', 'autostart', 'hermes.paused');
+    process.argv = ['node', 'clawket', 'stop', '--backend', 'hermes'];
+    execFileSyncMock.mockReturnValue('');
+    await import('./index.js');
+    await vi.waitFor(() => expect(existsSync(marker)).toBe(true));
+
+    vi.resetModules();
+    process.argv = ['node', 'clawket', 'run', '--service'];
+    await import('./index.js');
+    await vi.waitFor(() => expect(writeServiceStateMock).toHaveBeenCalledTimes(1));
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('hands on only the message with --for-chat', async () => {
+    process.argv = ['node', 'clawket', 'refresh-code', '--backend', 'hermes', '--for-chat', '--lang', 'zh'];
+    const core = await import('@clawket/bridge-core');
+    vi.mocked(core.refreshHermesRelayAccessCode).mockResolvedValue({ accessCode: 'ABCD23', accessCodeExpiresAt: '2099-01-01T00:00:00Z', qrPayload: '{}', pairingUrl: null } as never);
+    await import('./index.js');
+    await vi.waitFor(() => expect(consoleLogSpy).toHaveBeenCalledTimes(1));
+    expect(consoleLogSpy.mock.calls[0][0]).toMatch(/^Hermes 可以连接了。/);
+    expect(qrcodeGenerateMock).not.toHaveBeenCalled();
   });
 
   it('stops managed Hermes runtimes through the shared stop command', async () => {

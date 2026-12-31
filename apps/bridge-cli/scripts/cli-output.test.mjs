@@ -34,6 +34,9 @@ const SCENARIOS = [
   ...Object.entries(COMPUTERS).filter(([, agents]) => agents.length > 0).flatMap(([computer, agents]) => ["pair", "pair --json"].map((command) => ({
     title: `${computer}, never paired: clawket ${command}`, agents, paired: false, args: command.split(" "),
   }))),
+  ...["en", "zh"].map((language) => ({
+    title: `OpenClaw and Hermes: clawket pair --for-chat --lang ${language}`, agents: ["openclaw", "hermes"], args: ["pair", "--for-chat", "--lang", language],
+  })),
 ];
 
 let workspace;
@@ -126,7 +129,9 @@ function normalize(text, home) {
     .replace(/~[^\s",)]*/g, (file) => file.replace(/\\+/g, "/"))
     .replaceAll(version, "<version>")
     .replace(/^Expires: .*$/gm, "Expires: <time>")
-    .replace(/#k=[^&\s"]+&c=\d{6}/g, "#k=<key>&c=<code>")
+    .replace(/#k=[^&\s"]+&c=/g, "#k=<key>&c=")
+    .replace(/&c=\d{6}\b/g, "&c=<code>")
+    .replace(/(this code in the Clawket app: |输入配对码：)\d{6}\b/g, "$1<code>")
     .replace(/(Pairing code: |"pairingCode": ")\d{6}\b/g, "$1<code>");
 }
 

@@ -1,5 +1,5 @@
 import { linkControl } from './engine-control.js';
-import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints, sameRelayRegistry } from '@clawket/bridge-core';
+import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints } from '@clawket/bridge-core';
 import { ownerLockBlocksStart } from './owner-lock-probe.js';
 import { deviceChatsRoot } from './device-chats.js';
 import { registerRuntimeOwner } from './runtime-owner.js';
@@ -14,9 +14,11 @@ import { dirname, join, resolve, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { randomBytes, createHash } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
-import { buildPairingSessionDraft, securePairingCodeKeyHex } from '@clawket/bridge-core';
 import { ClaudeService, ClaudeServer, ClaudeRelay, inspectClaudeInstallation, type ClaudeRelayConfig } from '@clawket/bridge-runtime';
 import QRCode from 'qrcode';
+import { inviteAgent, registerAgent } from './agent-pairing.js';
+import { forgetAutostart, rememberAutostart, restoreSearchPath } from './autostart-list.js';
+import { chatPairingText, forChat, pairingText } from './pairing-text.js';
 import { reportStartupFailure } from './agent-startup.js';
 import { ensureClaudeSignedIn } from './claude-code-sign-in.js';
 
@@ -24,11 +26,6 @@ interface Config { device?: boolean; displayName?: string; project: string; toke
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name); if (i < 0) return undefined;
   const value = args[i + 1]; if (!value || value.startsWith('--')) throw new Error(`${name} requires a value`); return value;
-}
-async function post<T>(url: string, body: object): Promise<T> {
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000), redirect: 'error' });
-  if (!response.ok) throw new Error(`Claude Registry returned HTTP ${response.status}`);
-  return response.json() as Promise<T>;
 }
 export async function handleClaudeCommand(args: string[]): Promise<void> {
   const progress = agentPairProgress(args, 'claude-code', 'Claude Code');
@@ -50,6 +47,8 @@ async function runClaudeCommand(args: string[], progress: Progress): Promise<voi
   const projectId = createHash('sha256').update(project).digest('hex').slice(0, 16);
   const configPath = resolve(flag(args, '--config') ?? join(homedir(), '.clawket', 'claude-code', device ? 'device' : projectId, args.includes('--preview') ? 'preview' : 'production', 'runtime.json'));
   const directory = dirname(configPath);
+  if (command === 'stop' || command === 'reset') forgetAutostart('claude-code', configPath);
+  if (args.includes('--supervised')) restoreSearchPath('claude-code', configPath);
   if (!existsSync(configPath) && ['start', 'restart', 'stop', 'reset', 'run'].includes(command)) {
     if (command === 'stop' || command === 'reset') {
       const message = 'Claude Code has no saved pairing at this scope.';
@@ -112,7 +111,7 @@ async function runClaudeCommand(args: string[], progress: Progress): Promise<voi
   let releaseOwner: (() => Promise<void>) | undefined;
   try {
     await service.health();
-    let qrPayload: string | undefined, code: string | undefined;
+    let qrPayload: string | undefined, invited: Awaited<ReturnType<typeof inviteAgent>> = null;
     if (command === 'pair') {
       const displayName = typeof config.displayName === 'string' && config.displayName.trim() || defaultDeviceConnectionName('Claude Code');
       config.displayName = displayName;
@@ -126,20 +125,12 @@ async function runClaudeCommand(args: string[], progress: Progress): Promise<voi
         const registryUrl = canonicalizeOfficialRelayUrl(flag(args, '--registry') ?? (args.includes('--preview') ? officialRelayEndpoints('claude-code', 'preview').registryUrl : officialRelayEndpoints('claude-code', 'production').registryUrl), 'claude-code');
         const url = new URL(registryUrl);
         if (url.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(url.hostname)) throw new Error('Claude Registry requires HTTPS');
-        const previous = config.relay;
-        const previousRegistry = previous?.registryUrl ?? (() => { try { return JSON.parse(previous?.invitation?.qrPayload ?? '{}').s; } catch { return undefined; } })();
-        const registered = previous && sameRelayRegistry(previousRegistry, registryUrl)
-          ? { ...previous, ...await post<{ accessCode: string }>(registryUrl.replace(/\/$/, '') + '/v1/pair/access-code', { gatewayId: previous.gatewayId, relaySecret: previous.relaySecret, displayName }) }
-          : await post<{ gatewayId: string; relaySecret: string; relayUrl: string; accessCode: string }>(registryUrl.replace(/\/$/, '') + '/v1/pair/register', { displayName });
-        if (!registered.gatewayId || !registered.relaySecret || !registered.relayUrl || !registered.accessCode) throw new Error('Invalid Claude registration');
+        const registered = await registerAgent({ name: 'Claude', registryUrl, previous: config.relay, displayName });
         qrPayload = JSON.stringify({ v: 2, k: 'cp', b: 'claude-code', s: registryUrl, g: registered.gatewayId, a: registered.accessCode, n: displayName });
-        const draft = buildPairingSessionDraft({ ...registered, qrPayload });
         config.host = '127.0.0.1'; config.relay = { registryUrl, relayUrl: registered.relayUrl, gatewayId: registered.gatewayId, relaySecret: registered.relaySecret };
         try {
-          const invitation = await post<{ sessionId: string; expiresAt: string; capabilities?: string[] }>(registryUrl.replace(/\/$/, '') + '/v1/pair/session', draft.request);
-          if (invitation.capabilities?.includes('pairing.secure-short-code.v2') && /^ps_[a-f0-9]{64}$/.test(invitation.sessionId) && Number.isFinite(Date.parse(invitation.expiresAt))) {
-            config.relay.invitation = { ...invitation, codeKeyHex: securePairingCodeKeyHex(draft.shortPairingCode), qrPayload, attempts: 0 }; code = draft.shortPairingCode;
-          }
+          invited = await inviteAgent('Claude', registryUrl, registered, qrPayload);
+          if (invited) config.relay.invitation = invited.invitation;
         } catch { console.error('Code invitation unavailable; scan the QR code instead.'); }
       }
       save(config);
@@ -148,13 +139,19 @@ async function runClaudeCommand(args: string[], progress: Progress): Promise<voi
     if (config.relay) {
       progress.update('Connecting to Clawket Relay…');
       relay = new ClaudeRelay(service, config.relay, invitation => { config.relay!.invitation = invitation; save(config); }, message => console.error(`[${Date.now()}] ${message}`));
-      relay.start(); await relay.waitUntilReady();
+      relay.start();
+      // The service starts saved Agents at boot, often before the network; the relay keeps trying by itself.
+      if (!args.includes('--supervised')) await relay.waitUntilReady();
     }
     releaseOwner = await registerRuntimeOwner({ backend: 'claude-code', configPath, prepare: () => service.prepareForUpdate(), stop: () => service.emit('shutdown') });
-    if (code) show(`Pairing code: ${code}`);
-    if (qrPayload) { show(await QRCode.toString(qrPayload, { type: 'terminal', small: true })); const output = flag(args, '--qr-file'); if (output) await QRCode.toFile(resolve(output), qrPayload); }
-    show(process.send ? `Claude Code · ${label} is running in the background. ${config.device ? 'Choose a project when starting a chat on your phone.' : 'New chats use this project.'} Use clawket claude-code status / stop with the same pairing options.` : `Claude Code · ${label} is running. Keep this terminal open. Ctrl+C stops Clawket-owned Claude sessions.`);
-
+    if (process.send) rememberAutostart('claude-code', configPath);
+    const running = process.send ? `Claude Code · ${label} is running in the background. ${config.device ? 'Choose a project when starting a chat on your phone.' : 'New chats use this project.'} Use clawket claude-code status / stop with the same pairing options.` : `Claude Code · ${label} is running. Keep this terminal open. Ctrl+C stops Clawket-owned Claude sessions.`;
+    if (qrPayload) {
+      const output = flag(args, '--qr-file'); if (output) await QRCode.toFile(resolve(output), qrPayload);
+      const pairing = { name: 'Claude Code', code: invited?.code, link: invited?.link, expiresAt: invited?.invitation.expiresAt };
+      show(forChat(args) ? chatPairingText(pairing, args) : pairingText({ ...pairing, qr: await QRCode.toString(qrPayload, { type: 'terminal', small: true }),
+        qrImagePath: output && resolve(output), notes: [running] }));
+    } else show(running);
     await new Promise<void>(done => { const stop = () => { process.off('SIGINT', stop); process.off('SIGTERM', stop); service.off('shutdown', stop); done(); }; process.once('SIGINT', stop); process.once('SIGTERM', stop); service.once('shutdown', stop); process.send?.({ type: 'claude-code.ready' }); });
   } finally { await releaseOwner?.(); relay?.stop(); if (server) await server.stop(); else await service.stop(); }
 }

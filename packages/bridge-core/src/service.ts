@@ -504,6 +504,8 @@ Type=simple
 ExecStart=${execStart}
 Restart=always
 RestartSec=2
+# Agents this service started keep running when it restarts, as they do on macOS.
+KillMode=process
 WorkingDirectory=${SERVICE_DIR}
 StandardOutput=append:${logPath}
 StandardError=append:${errorLogPath}

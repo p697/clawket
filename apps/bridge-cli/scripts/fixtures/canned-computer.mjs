@@ -3,7 +3,7 @@
 // An Agent that is not installed has no process, port or service here either.
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
-import { appendFileSync, cpSync } from "node:fs";
+import fs, { appendFileSync, cpSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import net from "node:net";
 import path from "node:path";
@@ -20,6 +20,10 @@ const RUNTIMES = { openclaw: [OPENCLAW_SERVICE], hermes: [HERMES_BRIDGE, HERMES_
 const processes = running ? agents.flatMap((agent) => RUNTIMES[agent]) : [];
 
 Object.defineProperty(process, "platform", { value: "linux" });
+
+// This computer ends user services at logout, whatever the one running the test does.
+const realExistsSync = fs.existsSync;
+fs.existsSync = (file) => !String(file).replaceAll("\\", "/").startsWith("/var/lib/systemd/linger") && realExistsSync(file);
 
 process.kill = (pid, signal) => {
   if (signal === 0 && processes.some((line) => line.startsWith(`${pid} `))) return true;
@@ -75,6 +79,9 @@ const ANSWERS = {
   },
   "https://hermes-registry.clawket.ai/v1/hermes/pair/register": { ...HERMES_CODE, relaySecret: "test" },
   "https://hermes-registry.clawket.ai/v1/hermes/pair/access-code": HERMES_CODE,
+  "https://hermes-registry.clawket.ai/v1/pair/session": {
+    sessionId: `ps_${"1".repeat(64)}`, pairingUrl: "https://hermes-pair.example.test/p/test", expiresAt: EXPIRES, capabilities: [],
+  },
   "https://hermes-relay.clawket.ai/v1/internal/hermes/bridge-status": { hasBridge: true },
   "https://registry.npmjs.org/@p697%2fclawket/latest": { name: "@p697/clawket", version, clawket: { updateProtocol: 1 } },
 };

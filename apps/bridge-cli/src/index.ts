@@ -33,6 +33,9 @@ import { buildGatewayControlUiOrigin, buildLocalPairingInfo, detectLanIp, resolv
 import { readCliVersion } from './metadata.js';
 import { discoverPairChoices, promptPairChoice, type PairChoice } from './pair-choose.js';
 import { buildLocalPairingJson, buildPairingJson } from './pairing-output.js';
+import { chatPairingText, forChat, pairingText, type PairingText } from './pairing-text.js';
+import { AGENT_AUTOSTART_CAPABILITY, AUTOSTART_NOTE, ensureAutostart, lingerHint, serviceHasOtherRuntimes, superviseAutostart } from './autostart.js';
+import { hermesPaused, pauseHermes, resumeHermes } from './autostart-list.js';
 import { noProgress, startProgress, track, type Progress } from './progress.js';
 import { writePairingQrPng, writeRawQrPng } from './qr-file.js';
 import { decidePairServiceAction } from './service-decision.js';
@@ -46,6 +49,7 @@ import {
   getPairingConfigPath,
   buildHermesLocalPairingQrPayload,
   pairHermesRelay,
+  type HermesRelayPairingInfo,
   getServicePaths,
   getServiceStatus,
   installService,
@@ -167,14 +171,14 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (command === 'claude-code') { await handleClaudeCommand(args); return; }
-  if (readFlag(args, '--backend') === 'claude-code') { await handleClaudeCommand([command, ...args]); return; }
-  if (command === 'codex') { await handleCodexCommand(args); return; }
-  if (readFlag(args, '--backend') === 'codex') { await handleCodexCommand([command, ...args]); return; }
-  if (command === 'pi') { await handlePiCommand(args); return; }
-  if (command === 'deepseek-harness') { await handleDshCommand(args); return; }
-  if (readFlag(args, '--backend') === 'deepseek-harness') { await handleDshCommand([command, ...args]); return; }
-  if (readFlag(args, '--backend') === 'pi') { await handlePiCommand([command, ...args]); return; }
+  if (command === 'claude-code') { await runAgentCommand(handleClaudeCommand, args); return; }
+  if (readFlag(args, '--backend') === 'claude-code') { await runAgentCommand(handleClaudeCommand, [command, ...args]); return; }
+  if (command === 'codex') { await runAgentCommand(handleCodexCommand, args); return; }
+  if (readFlag(args, '--backend') === 'codex') { await runAgentCommand(handleCodexCommand, [command, ...args]); return; }
+  if (command === 'pi') { await runAgentCommand(handlePiCommand, args); return; }
+  if (command === 'deepseek-harness') { await runAgentCommand(handleDshCommand, args); return; }
+  if (readFlag(args, '--backend') === 'deepseek-harness') { await runAgentCommand(handleDshCommand, [command, ...args]); return; }
+  if (readFlag(args, '--backend') === 'pi') { await runAgentCommand(handlePiCommand, [command, ...args]); return; }
 
   if (command === 'local-model') {
     await handleLocalModelCommand(args);
@@ -218,7 +222,7 @@ async function main(): Promise<void> {
     if (jsonOutput) {
       printJson(buildPairingJson(paired, qrImagePath, getServiceStatus(), 'Pairing code refreshed.'));
     } else {
-      printPairingInfo(paired, qrImagePath);
+      showPairing({ text: openClawPairingText(paired), qrPayload: paired.qrPayload, qrImagePath }, args);
     }
     return;
   }
@@ -236,16 +240,12 @@ async function main(): Promise<void> {
         bridgeId: paired.config.bridgeId,
         relayUrl: paired.config.relayUrl,
         pairingCode: paired.accessCode,
+        pairingUrl: paired.pairingUrl ?? null,
         accessCodeExpiresAt: paired.accessCodeExpiresAt,
         qrImagePath,
       });
     } else {
-      console.log(`Hermes Bridge ID: ${paired.config.bridgeId}`);
-      console.log('\nScan this Hermes Relay QR in the Clawket app:\n');
-      qrcodeTerminal.generate(paired.qrPayload, { small: true });
-      console.log(`Pairing code: ${paired.accessCode}`);
-      console.log(`Expires: ${formatLocalTime(paired.accessCodeExpiresAt)}`);
-      console.log(`QR image: ${qrImagePath}`);
+      showPairing({ text: hermesPairingText(paired), qrPayload: paired.qrPayload, qrImagePath }, args);
     }
     return;
   }
@@ -279,13 +279,14 @@ async function main(): Promise<void> {
       stopService();
       if (!previewOnly) { deletePairingConfig(); cleared.push(getPairingConfigPath()); }
       deletePairingConfig('preview'); cleared.push(getPairingConfigPath('preview'));
-      if (previewOnly && readPairingConfig() && getServiceStatus().installed) restartService();
     }
     if (!previewOnly && backend !== 'openclaw') {
       stopHermesBridgeRuntimePids([...listHermesRelayRuntimePids(), ...listHermesBridgeRuntimePids()]);
-      deleteHermesRelayConfig(); deleteHermesBridgeCliConfig();
+      deleteHermesRelayConfig(); deleteHermesBridgeCliConfig(); resumeHermes();
       cleared.push(getHermesRelayConfigPath(), HERMES_BRIDGE_CONFIG_PATH);
     }
+    // The same service also runs what this reset did not clear.
+    if (backend !== 'hermes' && ((previewOnly && readPairingConfig()) || serviceHasOtherRuntimes()) && getServiceStatus().installed) restartService();
     const scope = backend ?? (previewOnly ? 'openclaw-preview' : 'openclaw + hermes');
     if (jsonOutput) printJson({ ok: true, scope, cleared });
     else { console.log(`Reset scope: ${scope}`); cleared.forEach(path => console.log(`Cleared pairing config: ${path}`)); }
@@ -327,6 +328,7 @@ async function main(): Promise<void> {
       writeServiceState(process.pid, [
         SECURE_PAIRING_V2_CAPABILITY,
         BRIDGE_CAPABILITIES_V2,
+        AGENT_AUTOSTART_CAPABILITY,
       ]);
     }
 
@@ -379,6 +381,7 @@ async function main(): Promise<void> {
         emitRuntimeLine(`[hermes-service] ${line}`);
       });
     }
+    const stopAutostart = isServiceMode ? superviseAutostart(line => emitRuntimeLine(`[agents] ${line}`)) : undefined;
     // A service stop signals more than once (PID file, service manager, process sweep). Keep the handlers
     // installed so a repeated signal cannot kill this process before it releases its update owner.
     let stopping = false;
@@ -386,6 +389,7 @@ async function main(): Promise<void> {
       if (stopping) return;
       stopping = true;
       stopEngineWatchdog?.();
+      stopAutostart?.();
       await Promise.all(runtimes.map((runtime) => runtime.stop()));
       if (hermesServiceWatchdog) {
         clearInterval(hermesServiceWatchdog);
@@ -438,13 +442,16 @@ type PairBackendKind = 'openclaw' | 'hermes';
 
 type PairTransportKind = 'relay' | 'local';
 
+/** What the terminal says beside the QR code; the QR itself is drawn when it is shown. */
+type PairingWords = Omit<PairingText, 'qr' | 'qrImagePath' | 'notes'> & { notes: string[] };
+
 type PairSuccessResult = {
   backend: PairBackendKind;
   transport: PairTransportKind;
   label: string;
+  text: PairingWords;
   qrPayload: string;
   qrImagePath: string;
-  summaryLines: string[];
   jsonValue: Record<string, unknown>;
 };
 
@@ -468,6 +475,14 @@ type LifecycleSummary = {
   hermesRelayConfigFound: boolean;
   hermesMessages: string[];
 };
+
+/** A background Agent that just started also comes back after a reboot, like OpenClaw does. */
+async function runAgentCommand(handler: (args: string[]) => Promise<void>, args: string[]): Promise<void> {
+  await handler(args);
+  if (!['pair', 'start', 'restart'].includes(args[0] ?? 'pair') || hasFlag(args, '--foreground')) return;
+  const write = forChat(args) || hasFlag(args, '--json') ? console.error : console.log;
+  for (const line of ensureAutostart()) write(line);
+}
 
 async function handlePairChoose(args: string[]): Promise<void> {
   if (args.length) throw new Error('Use clawket pair choose without flags. For scripts, use clawket pair --backend <name>.');
@@ -495,10 +510,10 @@ async function handlePairChoose(args: string[]): Promise<void> {
     case 'openclaw': case 'hermes':
       await handlePairCommand(['--backend', selection.backend], false);
       return;
-    case 'codex': await handleCodexCommand(['pair']); return;
-    case 'claude-code': await handleClaudeCommand(['pair']); return;
-    case 'pi': await handlePiCommand(['pair', '--project', selection.project!]); return;
-    case 'deepseek-harness': await handleDshCommand(['pair']); return;
+    case 'codex': await runAgentCommand(handleCodexCommand, ['pair']); return;
+    case 'claude-code': await runAgentCommand(handleClaudeCommand, ['pair']); return;
+    case 'pi': await runAgentCommand(handlePiCommand, ['pair', '--project', selection.project!]); return;
+    case 'deepseek-harness': await runAgentCommand(handleDshCommand, ['pair']); return;
   }
 }
 
@@ -524,7 +539,7 @@ async function handlePairCommand(args: string[], jsonOutput: boolean): Promise<v
   const localPair = pairSubcommand === 'local' || hasFlag(args, '--local');
   const requestedBackend = resolveRequestedPairBackend(args);
   const previewPair = hasFlag(args, '--preview');
-  const legacyDefault = !requestedBackend && !jsonOutput && !previewPair;
+  const legacyDefault = !requestedBackend && !jsonOutput && !previewPair && !forChat(args);
   if (previewPair && localPair) {
     throw new Error('Preview is a Relay environment and cannot be combined with local pairing.');
   }
@@ -597,6 +612,7 @@ async function handlePairCommand(args: string[], jsonOutput: boolean): Promise<v
   }
 
   const partialFailure = successes.length > 0 && failures.length > 0;
+  addAutostartNotes(successes);
 
   if (jsonOutput) {
     printJson({
@@ -614,12 +630,7 @@ async function handlePairCommand(args: string[], jsonOutput: boolean): Promise<v
       failures,
     });
   } else {
-    printPairResultBundle({
-      localPair,
-      detectedBackends: backends,
-      successes,
-      failures,
-    });
+    printPairResultBundle(successes, failures, args);
     if (legacyDefault) printPairChooseHint();
   }
 }
@@ -635,6 +646,11 @@ async function handleLifecycleCommand(command: LifecycleCommand, jsonOutput: boo
   const engineOnly = engineEnabled && !backend && !openclawConfig &&
     (command === 'install' || command === 'restart') &&
     await loadEngine().then(engine => engine.wantsService(), () => false);
+  if (backend !== 'openclaw') {
+    if (command === 'install' || command === 'restart') resumeHermes();
+    else if (backend === 'hermes') pauseHermes();
+  }
+  const serviceWithoutOpenClaw = !backend && !openclawConfig && (command === 'install' || command === 'restart') && serviceHasOtherRuntimes();
 
   if (backend === 'hermes') {
     openclawMessage = 'Selected Hermes runtimes.';
@@ -647,6 +663,9 @@ async function handleLifecycleCommand(command: LifecycleCommand, jsonOutput: boo
     } else if (engineOnly) {
       openclawServiceStatus = installService();
       openclawMessage = 'Installed the Clawket engine service.';
+    } else if (serviceWithoutOpenClaw) {
+      openclawServiceStatus = installService();
+      openclawMessage = 'OpenClaw is not paired. Installed the background service for the other connections.';
     }
   } else if (command === 'restart') {
     stopRuntimeProcesses();
@@ -660,6 +679,10 @@ async function handleLifecycleCommand(command: LifecycleCommand, jsonOutput: boo
     } else if (engineOnly) {
       openclawServiceStatus = restartService();
       openclawMessage = 'Restarted the Clawket engine service.';
+    } else if (serviceWithoutOpenClaw) {
+      stopHermesBridgeRuntimePids([...listHermesRelayRuntimePids(), ...listHermesBridgeRuntimePids()]);
+      openclawServiceStatus = restartService();
+      openclawMessage = 'OpenClaw is not paired. Restarted the background service for the other connections.';
     }
   } else if (command === 'stop') {
     openclawServiceStatus = stopService();
@@ -678,12 +701,12 @@ async function handleLifecycleCommand(command: LifecycleCommand, jsonOutput: boo
     catch { openclawMessage += ' Could not confirm the Clawket engine stopped.'; }
   }
   const hermesHandledByServiceLauncher = (command === 'install' || command === 'restart')
-    && Boolean(openclawConfig)
+    && (Boolean(openclawConfig) || serviceWithoutOpenClaw)
     && openclawServiceStatus.installed
     && openclawServiceStatus.running;
 
   const hermesMessages = backend === 'openclaw' ? ['Selected OpenClaw service.'] : hermesHandledByServiceLauncher
-    ? ['Hermes runtimes will be restored by the OpenClaw service launcher.']
+    ? ['Hermes runtimes will be restored by the background service.']
     : await handleHermesLifecycle(command, {
       bridgeConfig: hermesBridgeConfig,
       relayConfigFound: Boolean(hermesRelayConfig),
@@ -903,41 +926,38 @@ async function handleHermesCommand(args: string[], jsonOutput: boolean): Promise
   printHelp();
 }
 
-function printPairingInfo(paired: PairingInfo, qrImagePath: string): void {
-  if (paired.action === 'refreshed') {
-    console.log('Bridge already paired. Refreshed the pairing code.');
-  }
-  console.log(`Gateway ID: ${paired.config.gatewayId}`);
-  console.log('\nScan this QR code in the Clawket app:\n');
-  qrcodeTerminal.generate(paired.qrPayload, { small: true });
-  console.log(`Expires: ${formatLocalTime(paired.accessCodeExpiresAt)}`);
-  console.log(`QR image: ${qrImagePath}`);
-  printOneTapPairingInfo(paired);
+function openClawPairingText(paired: PairingInfo, notes: string[] = []): PairingWords {
+  return {
+    name: 'OpenClaw',
+    code: paired.pairingSession?.pairingCode,
+    link: paired.pairingSession?.pairingUrl,
+    expiresAt: paired.pairingSession?.expiresAt ?? paired.accessCodeExpiresAt,
+    notes,
+  };
 }
 
-function printOneTapPairingInfo(paired: PairingInfo): void {
-  if (!paired.pairingSession) return;
-  console.log('\nOr connect without scanning:');
-  console.log(`Pairing page: ${paired.pairingSession.pairingUrl}`);
-  console.log(`Pairing code: ${paired.pairingSession.pairingCode}`);
+function hermesPairingText(paired: HermesRelayPairingInfo): PairingWords {
+  return { name: 'Hermes', code: paired.accessCode, link: paired.pairingUrl, expiresAt: paired.accessCodeExpiresAt, notes: [] };
 }
 
-function printLocalPairingInfo(
-  gatewayUrl: string,
-  authMode: 'token' | 'password' | undefined,
-  expiresAt: number,
-  qrPayload: string,
-  qrImagePath: string,
-  customUrl: string | null,
-): void {
-  console.log(`Gateway URL: ${gatewayUrl}`);
-  if (authMode) {
-    console.log(`Auth mode: ${authMode}`);
+/** With `--for-chat`, only the text to hand on goes to stdout; everything meant for this computer goes to stderr. */
+function showPairing(result: Pick<PairSuccessResult, 'text' | 'qrPayload' | 'qrImagePath'>, args: string[]): void {
+  if (forChat(args)) {
+    console.log(chatPairingText(result.text, args));
+    for (const note of result.text.notes) console.error(note);
+    return;
   }
-  console.log(customUrl ? '\nScan this custom gateway QR in the Clawket app:\n' : '\nScan this local gateway QR in the Clawket app:\n');
-  qrcodeTerminal.generate(qrPayload, { small: true });
-  console.log(`Expires: ${new Date(expiresAt).toLocaleString()}`);
-  console.log(`QR image: ${qrImagePath}`);
+  let qr = '';
+  qrcodeTerminal.generate(result.qrPayload, { small: true }, code => { qr = code; });
+  console.log(pairingText({ ...result.text, qr, qrImagePath: result.qrImagePath }));
+}
+
+/** Hermes shares the background service. Adds each line once when several backends were paired together. */
+function addAutostartNotes(results: PairSuccessResult[]): void {
+  const last = results.at(-1);
+  if (!last || !results.some(result => result.backend === 'hermes')) return;
+  resumeHermes();
+  for (const line of ensureAutostart()) if (!results.some(result => result.text.notes.includes(line))) last.text.notes.push(line);
 }
 
 async function performOpenClawLocalPairing(args: string[], progress: Progress = noProgress): Promise<PairSuccessResult> {
@@ -987,13 +1007,10 @@ async function performOpenClawLocalPairing(args: string[], progress: Progress = 
     label: 'OpenClaw · Local',
     qrPayload: local.qrPayload,
     qrImagePath,
-    summaryLines: [
-      `Gateway URL: ${local.gatewayUrl}`,
-      ...(local.authMode === 'device' ? [] : [`Auth mode: ${local.authMode}`]),
-      `Expires: ${new Date(local.expiresAt).toLocaleString()}`,
-      `QR image: ${qrImagePath}`,
-      message,
-    ],
+    text: {
+      name: 'OpenClaw', expiresAt: local.expiresAt,
+      notes: [`Gateway URL: ${local.gatewayUrl}`, ...(configUpdated ? ['OpenClaw now accepts connections from this network. Its Gateway was restarted.'] : [])],
+    },
     jsonValue: buildLocalPairingJson({
       gatewayUrl: local.gatewayUrl,
       authMode: local.authMode === 'device' ? undefined : local.authMode,
@@ -1043,6 +1060,7 @@ async function performOpenClawRelayPairing(args: string[], progress: Progress = 
   }
   let serviceStatus = currentService;
   let serviceMessage = 'Background service already running. Left unchanged.';
+  let serviceNote: string | undefined;
 
   if (serviceAction === 'noop') {
     const runtimeProcesses = listRuntimeProcesses();
@@ -1051,6 +1069,7 @@ async function performOpenClawRelayPairing(args: string[], progress: Progress = 
       stopRuntimeProcesses();
       serviceStatus = restartService();
       serviceMessage = 'Detected duplicate bridge runtimes. Restarted the background service cleanly.';
+      serviceNote = serviceMessage;
     }
   } else {
     progress.update(serviceAction === 'install' ? 'Installing the background service…' : 'Restarting the background service…');
@@ -1062,11 +1081,13 @@ async function performOpenClawRelayPairing(args: string[], progress: Progress = 
         : paired.action === 'registered'
           ? 'Bridge identity changed. Restarted background service to load the new pairing.'
           : 'Background service was installed but stopped. Restarted it.';
+      serviceNote = serviceAction === 'install' ? AUTOSTART_NOTE : serviceMessage;
     } catch (error) {
       if (isAutostartUnsupportedError(error)) {
         progress.update('Starting the bridge runtime…');
         serviceStatus = await startTransientRuntime();
         serviceMessage = buildUnsupportedAutostartMessage(serviceStatus);
+        serviceNote = serviceMessage;
       } else {
         console.error(`Pairing succeeded, but service activation failed: ${formatError(error)}`);
         console.error('You can still run "clawket install" or "clawket run" manually.');
@@ -1082,18 +1103,9 @@ async function performOpenClawRelayPairing(args: string[], progress: Progress = 
     label: environment === 'preview' ? 'OpenClaw · Preview Relay' : 'OpenClaw · Relay',
     qrPayload: paired.qrPayload,
     qrImagePath,
-    summaryLines: [
-      `Environment: ${environment === 'preview' ? 'Preview' : 'Production'}`,
-      `Gateway ID: ${paired.config.gatewayId}`,
-      ...(paired.pairingSession ? [
-        `Pairing page: ${paired.pairingSession.pairingUrl}`,
-        `Pairing code: ${paired.pairingSession.pairingCode}`,
-      ] : []),
-      `Expires: ${formatLocalTime(paired.accessCodeExpiresAt)}`,
-      `QR image: ${qrImagePath}`,
-      serviceMessage,
-      `Service: ${serviceStatus.installed ? (serviceStatus.running ? 'installed, running' : 'installed, stopped') : 'not installed'}`,
-    ],
+    text: openClawPairingText(paired, [
+      ...(environment === 'preview' ? ['Environment: Preview'] : []), ...(serviceNote ? [serviceNote] : []), ...lingerHint(serviceStatus),
+    ]),
     jsonValue: {
       ...buildPairingJson(paired, qrImagePath, serviceStatus, serviceMessage),
       environment,
@@ -1121,11 +1133,7 @@ async function performHermesLocalPairing(args: string[], progress: Progress = no
     label: 'Hermes · Local',
     qrPayload: pairing.qrPayload,
     qrImagePath: pairing.qrImagePath,
-    summaryLines: [
-      `Hermes bridge URL: ${pairing.bridgeHttpUrl}`,
-      `Hermes bridge WS: ${pairing.bridgeWsUrl}`,
-      `QR image: ${pairing.qrImagePath}`,
-    ],
+    text: { name: 'Hermes', notes: [`Bridge address: ${pairing.bridgeWsUrl}`] },
     jsonValue: {
       ok: true,
       mode: 'hermes',
@@ -1186,14 +1194,7 @@ async function performHermesRelayPairing(args: string[], progress: Progress = no
     label: 'Hermes · Relay',
     qrPayload: paired.qrPayload,
     qrImagePath,
-    summaryLines: [
-      `Hermes Bridge ID: ${paired.config.bridgeId}`,
-      `Hermes Relay URL: ${paired.config.relayUrl}`,
-      `Pairing code: ${paired.accessCode}`,
-      `Expires: ${formatLocalTime(paired.accessCodeExpiresAt)}`,
-      `QR image: ${qrImagePath}`,
-      runtimeMessage,
-    ],
+    text: hermesPairingText(paired),
     jsonValue: {
       ok: true,
       backend: 'hermes',
@@ -1201,6 +1202,7 @@ async function performHermesRelayPairing(args: string[], progress: Progress = no
       bridgeId: paired.config.bridgeId,
       relayUrl: paired.config.relayUrl,
       pairingCode: paired.accessCode,
+      pairingUrl: paired.pairingUrl ?? null,
       accessCodeExpiresAt: paired.accessCodeExpiresAt,
       qrImagePath,
       runtimeMessage,
@@ -1215,91 +1217,29 @@ async function handleOpenClawRelayPairCommand(args: string[], jsonOutput: boolea
     printJson({ ...result.jsonValue, ...await pairingLink(args) });
     return;
   }
-  const environmentLine = result.summaryLines.find((line) => line.startsWith('Environment: '));
-  const gatewayIdLine = result.summaryLines.find((line) => line.startsWith('Gateway ID: '));
-  const expiresLine = result.summaryLines.find((line) => line.startsWith('Expires: '));
-  const pairingPageLine = result.summaryLines.find((line) => line.startsWith('Pairing page: '));
-  const pairingCodeLine = result.summaryLines.find((line) => line.startsWith('Pairing code: '));
-  const qrImageLine = result.summaryLines.find((line) => line.startsWith('QR image: '));
-  const serviceMessage = result.summaryLines.find((line) => !line.startsWith('Environment: ') && !line.startsWith('Gateway ID: ') && !line.startsWith('Pairing page: ') && !line.startsWith('Pairing code: ') && !line.startsWith('Expires: ') && !line.startsWith('QR image: ') && !line.startsWith('Service: ')) ?? null;
-  const serviceStatusLine = result.summaryLines.find((line) => line.startsWith('Service: '));
-  if (environmentLine) {
-    console.log(environmentLine);
-  }
-  if (gatewayIdLine) {
-    console.log(gatewayIdLine);
-  }
-  console.log('\nScan this QR code in the Clawket app:\n');
-  qrcodeTerminal.generate(result.qrPayload, { small: true });
-  if (pairingPageLine || pairingCodeLine) {
-    console.log('\nOr connect without scanning:');
-    if (pairingPageLine) console.log(pairingPageLine);
-    if (pairingCodeLine) console.log(pairingCodeLine);
-  }
-  if (expiresLine) {
-    console.log(expiresLine);
-  }
-  if (qrImageLine) {
-    console.log(qrImageLine);
-  }
-  if (serviceMessage) {
-    console.log(serviceMessage);
-  }
-  if (serviceStatusLine) {
-    console.log(serviceStatusLine);
-  }
+  showPairing(result, args);
 }
 
-function printPairResultBundle(input: {
-  localPair: boolean;
-  detectedBackends: PairBackendKind[];
-  successes: PairSuccessResult[];
-  failures: PairFailureResult[];
-}): void {
-  console.log('Detected backends:');
-  for (const backend of input.detectedBackends) {
-    console.log(`- ${backend === 'openclaw' ? 'OpenClaw' : 'Hermes'}`);
-  }
-  for (const result of input.successes) {
-    console.log(`\n[${result.label}]`);
-    qrcodeTerminal.generate(result.qrPayload, { small: true });
-    for (const line of result.summaryLines) {
-      console.log(line);
-    }
-  }
-  if (input.failures.length > 0) {
+function printPairResultBundle(successes: PairSuccessResult[], failures: PairFailureResult[], args: string[]): void {
+  successes.forEach((result, index) => {
+    if (index > 0) console.log('');
+    showPairing(result, args);
+  });
+  if (failures.length > 0) {
     console.error('\nPairing errors:');
-    for (const failure of input.failures) {
+    for (const failure of failures) {
       console.error(`- ${failure.backend} (${failure.transport}): ${failure.error}`);
     }
   }
 }
 
 async function handleOpenClawLocalPairCommand(args: string[], jsonOutput: boolean): Promise<void> {
-  const explicitLocalUrl = readFlag(args, '--url');
   const progress = startPairProgress('openclaw', jsonOutput);
   const result = await track(progress, () => performOpenClawLocalPairing(args, progress));
   if (jsonOutput) {
     printJson({ ...result.jsonValue, ...await pairingLink(args) });
   } else {
-    const payload = result.jsonValue as {
-      gatewayUrl: string;
-      authMode?: 'token' | 'password';
-      expiresAt: number;
-      message?: string;
-    };
-    printLocalPairingInfo(
-      payload.gatewayUrl,
-      payload.authMode,
-      payload.expiresAt,
-      result.qrPayload,
-      result.qrImagePath,
-      explicitLocalUrl,
-    );
-    const message = payload.message;
-    if (message) {
-      console.log(message);
-    }
+    showPairing(result, args);
   }
 }
 
@@ -1307,13 +1247,11 @@ async function handleHermesLocalPairCommand(args: string[], jsonOutput: boolean)
   const progress = startPairProgress('hermes', jsonOutput);
   const result = await trackHermesPairing(progress, jsonOutput, () => performHermesLocalPairing(args, progress));
   if (!result) return;
+  addAutostartNotes([result]);
   if (jsonOutput) {
     printJson({ ...result.jsonValue, ...await pairingLink(args) });
   } else {
-    console.log(result.summaryLines[0]);
-    console.log('\nScan this Hermes local bridge QR in the Clawket app:\n');
-    qrcodeTerminal.generate(result.qrPayload, { small: true });
-    console.log(result.summaryLines[2]);
+    showPairing(result, args);
   }
 }
 
@@ -1321,16 +1259,12 @@ async function handleHermesRelayPairCommand(args: string[], jsonOutput: boolean)
   const progress = startPairProgress('hermes', jsonOutput);
   const result = await trackHermesPairing(progress, jsonOutput, () => performHermesRelayPairing(args, progress));
   if (!result) return;
+  addAutostartNotes([result]);
   if (jsonOutput) {
     printJson({ ...result.jsonValue, ...await pairingLink(args) });
     return;
   }
-  console.log(result.summaryLines[0]);
-  console.log('\nScan this Hermes Relay QR in the Clawket app:\n');
-  qrcodeTerminal.generate(result.qrPayload, { small: true });
-  for (const line of result.summaryLines.slice(1)) {
-    console.log(line);
-  }
+  showPairing(result, args);
 }
 
 /** A Hermes API the App cannot use fails the command: no QR, an explanation and a non-zero exit. */
@@ -1668,6 +1602,7 @@ async function restoreHermesServiceRuntimeInternal(
   log: (line: string) => void,
   options: { silentIfHealthy: boolean },
 ): Promise<void> {
+  if (hermesPaused()) return;
   const bridgeConfig = readHermesBridgeCliConfig();
   const relayConfig = readHermesRelayConfig();
 
@@ -1676,7 +1611,7 @@ async function restoreHermesServiceRuntimeInternal(
   }
 
   if (!bridgeConfig) {
-    log('Hermes relay is paired, but no local Hermes bridge config was found. Skipping Hermes restore.');
+    if (!options.silentIfHealthy) log('Hermes relay is paired, but no local Hermes bridge config was found. Skipping Hermes restore.');
     return;
   }
 
@@ -1698,7 +1633,7 @@ async function restoreHermesServiceRuntimeInternal(
   }
 
   if (!relayConfig) {
-    log('Hermes relay is not paired. Left Hermes bridge in local-only mode.');
+    if (!options.silentIfHealthy) log('Hermes relay is not paired. Left Hermes bridge in local-only mode.');
     return;
   }
 
@@ -2014,10 +1949,8 @@ function resolveOpenClawRuntimeConfigs(
   const preview = readPairingConfig('preview');
   if (production) configs.push({ environment: 'production', config: production });
   if (preview) configs.push({ environment: 'preview', config: preview });
-  if (configs.length === 0 && !engineEnabled) {
-    console.error('Not paired. Run "clawket pair" or "clawket pair --preview" first.');
-    process.exit(1);
-  }
+  // The service manager restarts a service that exits, forever. Without OpenClaw it stays for Hermes and
+  // the remembered Agents, and simply waits when nothing is paired.
   return configs;
 }
 
@@ -2481,6 +2414,7 @@ function printHelp(): void {
     'clawket local-model run [--config <file.json>]',
     'clawket pair choose   Discover and select one installed Agent (interactive terminal)',
     'clawket pair [--backend <openclaw|hermes|codex|claude-code|pi>] [--preview] [--open] [backend-specific options]',
+    '  --for-chat [--lang <en|zh>]   Print only a message to paste to the person who will connect a phone',
     'clawket pair          Without --backend, keep the legacy OpenClaw/Hermes automatic pairing flow',
     'clawket pair local [--backend <openclaw|hermes>] [--url <ws://host:port>] [--public-host <192.168.x.x>] [--port <4319>] [--qr-file <path>] [--json]',
     'clawket pair --local [--backend <openclaw|hermes>] [--url <ws://host:port>] [--public-host <192.168.x.x>] [--port <4319>] [--qr-file <path>] [--json]',
@@ -2519,12 +2453,6 @@ function buildUnsupportedAutostartMessage(status: ServiceStatus): string {
     return 'Started the bridge runtime, but this host does not support automatic startup registration. Use your container or process manager to restart Clawket on reboot.';
   }
   return 'This host does not support automatic startup registration, and the bridge runtime could not be started automatically. Use your container or process manager to run Clawket.';
-}
-
-function formatLocalTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString();
 }
 
 function formatError(error: unknown): string {

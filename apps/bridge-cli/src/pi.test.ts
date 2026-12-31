@@ -68,7 +68,7 @@ function unchanged() {
 it.each([false, true])('refreshes a live Pi identity without stopping active tasks or spawning another owner (foreground=%s)', async foreground => {
   await pair(...(foreground ? ['--foreground'] : []), '--project', project, '--registry', 'https://pi.example/', '--qr-file', join(root, 'qr.png'));
   expect(mock.control).toHaveBeenCalledTimes(1);
-  expect(mock.fetch.mock.calls.map(call => call[0])).toEqual(['https://pi.example/v1/pair/access-code']);
+  expect(mock.fetch.mock.calls.map(call => call[0])).toEqual(['https://pi.example/v1/pair/access-code', 'https://pi.example/v1/pair/session']);
   expect(JSON.parse(mock.fetch.mock.calls[0][1].body)).toEqual({ gatewayId: 'existing-id', relaySecret: 'existing-secret' });
   const qr = JSON.parse(mock.qr.mock.calls[0][0]);
   expect(qr).toMatchObject({ v: 2, k: 'cp', b: 'pi', s: 'https://pi.example', g: 'existing-id', a: 'ABC234' });
@@ -83,7 +83,7 @@ it('recovers legacy registry provenance only from the matching Pi invitation', a
 
 it('can refresh a QR using saved Registry provenance when invitation creation was unavailable', async () => {
   delete config.relay.invitation; save(); await pair();
-  expect(mock.fetch.mock.calls.map(call => call[0])).toEqual(['https://pi.example/v1/pair/access-code']);
+  expect(mock.fetch.mock.calls.map(call => call[0])).toEqual(['https://pi.example/v1/pair/access-code', 'https://pi.example/v1/pair/session']);
   expect(JSON.parse(mock.qr.mock.calls[0][0]).g).toBe('existing-id'); unchanged();
 });
 
@@ -115,7 +115,7 @@ it.each(['project', 'agent-dir', 'sessions-dir', 'pi-command', 'port', 'host', '
 it('accepts explicit unchanged target options without changing the owner configuration', async () => {
   config.agentDirectory = 'agent'; config.nativeSessionDirectory = 'native'; save();
   await pair('--agent-dir', join(project, 'agent'), '--sessions-dir', join(project, 'native'), '--pi-command', 'pi', '--port', '18499', '--host', '127.0.0.1');
-  expect(mock.fetch).toHaveBeenCalledTimes(1); unchanged();
+  expect(mock.fetch.mock.calls.map(call => call[0]).filter(url => url.endsWith('/register'))).toEqual([]); unchanged();
 });
 
 it.each(['authentication', 'timeout', 'closed'])('does not treat uncertain owner verification as permission to replace it: %s', async message => {
@@ -133,6 +133,28 @@ it('does not fall back to a new registration when refreshing the existing identi
   mock.fetch.mockResolvedValue(Response.json({}, { status: 404 }));
   await expect(pair()).rejects.toThrow('HTTP 404');
   expect(mock.fetch.mock.calls.map(call => call[0])).toEqual(['https://pi.example/v1/pair/access-code']); unchanged();
+});
+
+it('offers a link but never a six-digit code while the live owner keeps its own invitation', async () => {
+  mock.fetch.mockImplementation(async (url: string) => Response.json(url.endsWith('/access-code') ? { accessCode: 'ABC234' }
+    : { sessionId: `ps_${'a'.repeat(64)}`, expiresAt: '2099-01-01T00:00:00Z', pairingUrl: `https://pi.example/pair/ps_${'a'.repeat(64)}`, capabilities: ['pairing.secure-short-code.v2'] }));
+  await pair();
+  const text = vi.mocked(console.log).mock.calls.flat().join('\n') || (process.send as any).mock.calls.flat().map((m: any) => m.text ?? '').join('\n');
+  expect(text).toMatch(/Pairing link: https:\/\/pi\.example\/pair\/ps_a{64}#k=[\w-]+$/m); expect(text).not.toContain('Pairing code:');
+  unchanged();
+});
+
+it('replaces a live owner only after the Registry twice says its registration is gone', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  try {
+    mock.fetch.mockImplementation(async () => Response.json({ error: { code: 'GATEWAY_NOT_FOUND', message: 'gone' } }, { status: 404 }));
+    mock.control.mockImplementation(async (_config, method) => { if (method === 'bridge.stop') unlinkSync(join(root, 'sessions', 'owner.lock')); return { backend: 'pi', modelReady: true }; });
+    const paired = pair();
+    await vi.advanceTimersByTimeAsync(3_000); await paired;
+    expect(mock.fetch.mock.calls.map(call => call[0])).toEqual(Array(2).fill('https://pi.example/v1/pair/access-code'));
+    expect(mock.control.mock.calls.map(call => call[1])).toEqual([undefined, 'bridge.stop']);
+    expect(mock.background).toHaveBeenCalledTimes(1); expect(mock.qr).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
 });
 
 it.each([{ accessCode: '' }, { accessCode: 'ABC234', gatewayId: 'other-id' }, { accessCode: 'ABC234', relayUrl: 'wss://other.example/ws' }])('rejects an invalid refresh response without exposing a wrong QR', async response => {
