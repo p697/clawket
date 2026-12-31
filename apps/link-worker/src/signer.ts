@@ -3,7 +3,7 @@ import { apnsGrant } from './apns';
 import type { Env } from './env';
 import { fcmGrant } from './fcm';
 import { SIGN_IN_AGAIN_MS } from './limits';
-import type { Grant, Platform } from './provider';
+import type { Grant, NewGrant, Service } from './provider';
 import { sha256, toBase64Url, utf8 } from './text';
 
 interface Kept {
@@ -25,31 +25,40 @@ interface Failed {
 const wait = ({ why, until }: Failed): Grant => ({ why, after: Math.ceil((until - Date.now()) / 1000) });
 
 /**
- * Signs in at Apple and at Google, one object for each and for all rooms together, because both
+ * Signs in at Apple's two hosts and at Google, one object for each and for all rooms together, because they
  * limit how often that may happen. It holds nothing about any notification.
  */
 export class Signer extends DurableObject<Env> {
   #making?: Promise<Grant>;
 
   /** `refused` is the token that was just turned down. Whoever comes later with the same one gets its successor. */
-  async grant(platform: Platform, local: boolean, refused?: string): Promise<Grant> {
+  async grant(service: Service, local: boolean, refused?: string): Promise<Grant> {
     try {
-      const { APNS_KEY, APNS_KEY_ID, APNS_TEAM, FCM_SERVICE_ACCOUNT } = this.env;
-      const secrets = platform === 'ios' ? [APNS_KEY, APNS_KEY_ID, APNS_TEAM] : [FCM_SERVICE_ACCOUNT];
+      const { env } = this;
+      const secrets = {
+        ios: [env.APNS_KEY, env.APNS_KEY_ID, env.APNS_TEAM],
+        sandbox: [env.APNS_SANDBOX_KEY, env.APNS_SANDBOX_KEY_ID, env.APNS_TEAM],
+        android: [env.FCM_SERVICE_ACCOUNT],
+      }[service];
       const made = toBase64Url(await sha256(utf8(JSON.stringify(secrets))));
       const kept = this.ctx.storage.kv.get<Kept>('grant');
       if (kept?.made === made && Date.now() < (kept.token === refused ? kept.firm : kept.until)) return { token: kept.token };
       const failed = this.ctx.storage.kv.get<Failed>('failed');
       if (failed?.made === made && Date.now() < failed.until) return wait(failed);
-      return await (this.#making ??= this.#make(platform, local, made).finally(() => (this.#making = undefined)));
+      return await (this.#making ??= this.#make(service, local, made).finally(() => (this.#making = undefined)));
     } catch {
       // The runtime would report an error that crosses to the room, and it could quote a key.
       return { why: 'retry' };
     }
   }
 
-  async #make(platform: Platform, local: boolean, made: string): Promise<Grant> {
-    const fresh = await (platform === 'ios' ? apnsGrant(this.env) : fcmGrant(this.env, local));
+  #signIn(service: Service, local: boolean): Promise<NewGrant> {
+    if (service === 'android') return fcmGrant(this.env, local);
+    return apnsGrant(this.env, service === 'sandbox' ? 'sandbox' : 'production');
+  }
+
+  async #make(service: Service, local: boolean, made: string): Promise<Grant> {
+    const fresh = await this.#signIn(service, local);
     const now = Date.now();
     if (fresh.token === undefined) {
       const { busy, most, denied } = SIGN_IN_AGAIN_MS;

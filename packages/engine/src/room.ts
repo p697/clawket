@@ -37,7 +37,7 @@ export interface RoomOptions {
 export class Room {
   private sequence = 0;
   private readonly replies = new Map<number, (result: Result) => void>();
-  private platforms: { ios?: boolean; android?: boolean } = {};
+  private platforms: { ios?: boolean; sandbox?: boolean; android?: boolean } = {};
   private socket: WebSocket | undefined;
   private readonly lines = new Map<number, Line>();
   private isOn = false;
@@ -64,8 +64,11 @@ export class Room {
     this.beat.unref();
   }
 
-  supports(platform?: 'ios' | 'android'): boolean {
-    return this.isProven && (platform ? this.platforms[platform] === true : !!(this.platforms.ios || this.platforms.android));
+  /** Without a platform: any phone. A development build of the iPhone app belongs to Apple's other host, which has a key of its own. */
+  supports(platform?: 'ios' | 'android', env?: 'production' | 'sandbox'): boolean {
+    const { android, ios, sandbox } = this.platforms;
+    if (!platform) return this.isProven && !!(ios || sandbox || android);
+    return this.isProven && (platform === 'android' ? android : env === 'sandbox' ? sandbox : ios) === true;
   }
 
   register(): void {
@@ -242,9 +245,9 @@ export class Room {
     } else if (said?.t === 'ok') {
       this.isProven = true;
       this.steady = 0;
-      // The relay answers no lock-screen action before it has heard this.
+      // The relay answers no lock-screen action before it has heard this. An older one has one key for both of Apple's hosts.
       const push = isJson(said.push) ? said.push : {};
-      this.platforms = { ios: push.ios === true, android: push.android === true };
+      this.platforms = { ios: push.ios === true, sandbox: (push.sandbox ?? push.ios) === true, android: push.android === true };
       this.register();
       this.options.changed();
     } else if (this.isProven && said?.t === 'act' && typeof said.n === 'number' && typeof said.b === 'string' && said.b.length <= 22_000) {

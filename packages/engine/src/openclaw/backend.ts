@@ -3,13 +3,14 @@ import { CAPABILITY_MATRIX } from '@clawket/agent-protocol';
 import { inferOpenClawAgentId, OpenClawActivityClock, Refused, resolveCronRunSessionKey, type Choice, type OpenClawEvents, type Picker, type Seat } from '@clawket/inbox';
 import type { Attachment, Backend, BackendEvent, Evidence, Finds, Holding, Last, Outbound, Page, Row, Stamp } from '../backend';
 import { delay } from '../home';
+import { inTime } from '../patience';
 import type { Json } from '../store/files';
 import { Archive } from './archive';
 import { GatewayAsks } from './asks';
 import { Choices } from './choices';
 import { deviceIn, type Device } from './device';
 import { fileOf } from './files';
-import { activityOf, endOf, finishOf, isAnswered } from './history';
+import { activityOf, endOf, finishOf, isAnswered, spokenAt, wentElsewhere } from './history';
 import { FailedJobs } from './jobs';
 import { keyFor, Letters, refusal } from './letters';
 import { here, type Local } from './local';
@@ -30,6 +31,8 @@ const LISTING_SHARE = 10;
 /** Waits while a Gateway sorts its files after a reply, as on the phone. */
 const REBUILDING = [500, 1_000, 2_000, 4_000];
 const LAST_ROWS = 40;
+/** The list does not wait longer for the words of one assistant. */
+const SPOKEN_LIMIT = 2_000;
 /** A list can be made just before a run begins. */
 const SURE = 2_000;
 
@@ -68,6 +71,8 @@ export class OpenClaw implements Backend {
   private settled = () => {};
   /** As the Gateway listed them last, by the key of the row they are in. */
   private rows = new Map<string, Json>();
+  /** When each assistant last said something, for the state of its conversation at that time. */
+  private readonly spoken = new Map<string, { mark: number; at?: number }>();
   private listedAt = 0;
   private listTook = 0;
   /** Something has happened there since the last list. */
@@ -275,7 +280,22 @@ export class OpenClaw implements Backend {
     this.asks.place();
     // Whatever cannot be told now is told with the next list.
     this.close(began, rows).catch(() => {});
-    return rowsOf(rows, this.roster, clock);
+    return Promise.all(rowsOf(rows, this.roster, clock).map((row) => (row.main && !row.running ? this.withOwnWords(row) : row)));
+  }
+
+  /**
+   * The Gateway moves the time of a conversation only for a person. What an assistant says by itself, after a
+   * heartbeat or for a schedule, moves nothing but `updatedAt`, as a change without words does. The history tells.
+   */
+  private async withOwnWords(row: Row): Promise<Row> {
+    const { session } = row;
+    const mark = Number(this.rows.get(session)?.updatedAt) || 0;
+    if (mark <= row.at) return row;
+    if (this.spoken.get(session)?.mark !== mark) {
+      const answer = await inTime(SPOKEN_LIMIT, this.history({ sessionKey: session, limit: LAST_ROWS })).catch(() => undefined);
+      if (answer) this.spoken.set(session, { mark, at: spokenAt(session, list(answer.messages)) });
+    }
+    return { ...row, at: Math.max(row.at, this.spoken.get(session)?.at ?? 0) };
   }
 
   /** Runs whose end was never heard, because the connection was lost. */
@@ -329,7 +349,10 @@ export class OpenClaw implements Backend {
 
   async last(session: string): Promise<Last | undefined> {
     if (session.includes(':cron:') && await this.jobs.has(session, this.roster.usual)) return { is: 'failed', line: { say: 'stop.jobFailed' } };
-    return endOf(session, list((await this.history({ sessionKey: session, limit: LAST_ROWS })).messages));
+    const rows = list((await this.history({ sessionKey: session, limit: LAST_ROWS })).messages);
+    const end = endOf(session, rows);
+    const isMain = session === mainOf(this.roster, inferOpenClawAgentId(session, this.roster.usual));
+    return end && isMain && wentElsewhere(session, rows) ? { ...end, elsewhere: true } : end;
   }
 
   async evidence(nonce: string, session?: string): Promise<Evidence | undefined> {

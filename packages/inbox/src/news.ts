@@ -20,6 +20,16 @@ export function kindOf({ mine, ask, via, job, state, unread, put }: Item): NewsK
   return state === 'done' && unread && !put && !via && !job ? 'done' : undefined;
 }
 
+/** The assistant that speaks in this row. Undefined for the work of a coding Agent, which goes by its product. */
+export const speaker = ({ main, place, title }: Item): string | undefined =>
+  place.kind === 'person' ? place.name : main && typeof title === 'string' ? title : undefined;
+
+/** Words of an assistant in its standing conversation are a message like that of a person. Everything else that ends is only done. */
+export const isMessage = ({ main }: Item): boolean => main === true;
+
+/** The same for as long as it is about the same request or reply. */
+export const newsId = ({ ask, at, state }: Item): string => ask ?? `${state}-${at}`;
+
 interface Seen {
   state: Item['state'];
   at: number;
@@ -59,7 +69,7 @@ export class Watch {
       const kind = first || !moved ? undefined : kindOf(item);
       if (!kind || this.known(item, kind)) return [];
       this.told.set(key, { kind, ask, at });
-      return [{ item, kind, id: ask ?? `${state}-${at}` }];
+      return [{ item, kind, id: newsId(item) }];
     });
   }
 

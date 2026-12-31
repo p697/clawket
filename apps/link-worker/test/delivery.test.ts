@@ -83,7 +83,7 @@ async function connect(kid: string): Promise<Line> {
   const computer = new Line(`${relay.url}/v1/computer/${identity.room}`, address());
   const { nonce } = await computer.word('who') as unknown as { nonce: string };
   computer.send(identity.proof(relay.host, nonce));
-  expect((await computer.word('ok')).push).toEqual({ ios: true, android: true });
+  expect((await computer.word('ok')).push).toEqual({ ios: true, sandbox: false, android: true });
   computer.send({ t: 'keys', kids: [kid] });
   secrets.add(identity.room).add(identity.key).add(kid);
   return computer;
@@ -95,7 +95,7 @@ const phone = `${randomBytes(12).toString('base64url')}:${randomBytes(100).toStr
 for (const secret of [c, token, phone, dead, silent, torn]) secrets.add(secret);
 
 it('reaches both kinds of phones, signed as Apple and Google want it', async () => {
-  expect(await (await fetch(`${relay.url}/v1/health`)).json()).toEqual({ ok: true, v: 1, push: { ios: true, android: true } });
+  expect(await (await fetch(`${relay.url}/v1/health`)).json()).toEqual({ ok: true, v: 1, push: { ios: true, sandbox: false, android: true } });
   const [kid, second] = [randomBytes(8).toString('base64url'), randomBytes(8).toString('base64url')];
   const [mine, other] = [await connect(kid), await connect(second)];
   const base = { kid, c, badge: 2, sound: true, loud: true, thread: 'thread-hash', same: 'same-hash', keep: 600 };

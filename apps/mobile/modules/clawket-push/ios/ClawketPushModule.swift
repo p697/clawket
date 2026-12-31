@@ -13,14 +13,14 @@ public final class ClawketPushSubscriber: ExpoAppDelegateSubscriber {
 public final class ClawketPushModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ClawketPush")
-    Events("onOpening")
+    Events("onOpening", "onArrived")
     Constants {
-      ["available": PushKeys.group != nil, "environment": Self.environment()]
+      ["available": PushKeys.group != nil, "why": PushKeys.group == nil ? "build" : nil, "environment": Self.environment()]
     }
     OnCreate { [weak self] in
-      NoticeDelegate.current.listen { self?.sendEvent("onOpening", [:]) }
+      NoticeDelegate.current.listen(opened: { self?.sendEvent("onOpening", [:]) }, arrived: { self?.sendEvent("onArrived", [:]) })
     }
-    OnDestroy { NoticeDelegate.current.listen(nil) }
+    OnDestroy { NoticeDelegate.current.listen(opened: nil, arrived: nil) }
     AsyncFunction("take") { NoticeDelegate.current.take() }
     AsyncFunction("prepare") { () -> Bool in true }
     AsyncFunction("rotate") { (room: String, relay: String) in

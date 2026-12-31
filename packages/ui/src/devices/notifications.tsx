@@ -21,9 +21,13 @@ export function useNotifications(host: UiHost) {
     const off = host.on(message => {
       if (message.t === 'can') setCan(message.can);
       if (message.t === 'push') refresh(before => before + 1);
+      if (message.t === 'push/try') {
+        const { link, n } = message;
+        void registrations.test(store.now().sources, link).then(result => host.send({ t: 'push/tried', n, ...result }));
+      }
     });
     return () => { off(); registrations.stop(); };
-  }, [host, registrations]);
+  }, [host, registrations, store]);
   useEffect(() => {
     registrations.update(sources, revision);
   }, [registrations, revision, host.language, host.links, can, sources, access]);

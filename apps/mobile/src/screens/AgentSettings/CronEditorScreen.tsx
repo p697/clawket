@@ -22,6 +22,7 @@ import { ListSkeleton } from '../../components/ui/ListSkeleton';
 import { ThemedSwitch } from '../../components/ui/ThemedSwitch';
 import { useAppTheme } from '../../theme';
 import { ControlSize, FontSize, FontWeight, LineHeight, Space } from '../../theme/tokens';
+import { noticeCenter } from '../../client/notice-center';
 import { analyticsEvents } from '../../services/analytics/events';
 import { describeScheduleHuman } from '../../utils/cron';
 import { explicitModelReference } from '../../utils/model-catalog';
@@ -213,7 +214,11 @@ function CronEditor({ adapter, agent, online, reconnecting = false, jobId, initi
         schedule_kind: saved.schedule.kind, has_model_override: saved.payload.kind === 'agentTurn' && Boolean(saved.payload.model),
         delivery_mode: saved.delivery?.mode ?? 'none', source: 'guided_editor' });
       // The list confirms the new task itself: job definitions, new row first and marked.
-      if (!original) markCronJobCreated(agent, saved.id);
+      if (!original) {
+        markCronJobCreated(agent, saved.id);
+        // From now on something will want to reach the user.
+        void noticeCenter.offer().catch(() => {});
+      }
       setLeaving(true);
     } catch (reason) {
       if (data.isCurrent()) setError(message(reason));

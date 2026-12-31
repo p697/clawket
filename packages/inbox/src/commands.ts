@@ -216,7 +216,8 @@ export const COMMANDS: { readonly [C in Command]: Rule } = {
   quota: { who: 'read', needs: 'quota' },
   mark: { who: 'read' },
   push: { who: 'read', needs: 'push' },
-  'push/test': { who: 'read', needs: 'push' },
+  /** Asked for even without `push`, because it says why nothing can arrive. */
+  'push/test': { who: 'read' },
   more: { who: 'read', link: true },
   leave: { who: 'read', link: true },
   fate: { who: 'read' },

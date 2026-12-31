@@ -35,7 +35,7 @@ final class NotificationService: UNNotificationServiceExtension {
     content.subtitle = plain["s"] as? String ?? ""
     content.body = plain["b"] as? String ?? safe.body
     var details: [String: Any] = ["kid": kid, "clawketRoom": source.room]
-    for name in ["k", "n", "at", "ks"] { details[name] = plain[name] }
+    for name in ["k", "n", "at", "ks", "test"] { details[name] = plain[name] }
     content.userInfo = details
     let choices = plain["acts"] as? [[String: String]] ?? []
     var actions = choices.prefix(3).compactMap { row -> UNNotificationAction? in

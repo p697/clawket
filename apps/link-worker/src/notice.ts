@@ -1,5 +1,6 @@
 import { NOTICE_CHARS } from '@clawket/link/limits';
 import { NOTICE_KEEP_S } from './limits';
+import type { Service } from './provider';
 import { isKeyId, isNumber } from './text';
 
 /**
@@ -25,6 +26,8 @@ export type Notice = {
   /** Shows nothing: it takes back what has been dealt with. */
   tidy: boolean;
 } & ({ platform: 'ios'; env: 'production' | 'sandbox' } | { platform: 'android' });
+
+export const serviceOf = (notice: Notice): Service => (notice.platform === 'ios' && notice.env === 'sandbox' ? 'sandbox' : notice.platform);
 
 const isHash = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
 const isFlag = (value: unknown): value is boolean => typeof value === 'boolean';

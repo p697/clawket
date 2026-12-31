@@ -125,6 +125,10 @@ const MESSAGES: { readonly [T in Message['t']]: readonly Extract<Message, { t: T
     { t: 'keep/pref', name: 'sort', value: 'time' },
   ],
   badge: [{ t: 'badge', n: 3 }],
+  'push/tried': [
+    { t: 'push/tried', n: 1, ok: true },
+    { t: 'push/tried', n: 2, ok: false, why: 'It was not sent' },
+  ],
   'notices/clear': [{ t: 'notices/clear', keys: [item.key] }],
   opened: [{ t: 'opened' }],
   'share/done': [{ t: 'share/done', id: 's1' }],

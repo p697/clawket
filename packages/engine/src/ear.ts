@@ -4,6 +4,7 @@ import type { Audience } from './audience';
 import type { Backend, BackendEvent, RunUpdate } from './backend';
 import type { Convs } from './conv';
 import type { Deliver } from './deliver';
+import { WRITTEN_WITHIN } from './lane';
 import type { List } from './list';
 import type { Aside } from './patience';
 import type { Rounds } from './rounds';
@@ -93,7 +94,10 @@ export class Ear {
     if (!this.parts.runs.get(key)) {
       found?.lane.endRun(found.session);
       const words = typeof reply === 'string' ? reply : '';
-      this.parts.list.verdicts.tell(key, stopReason === 'cancelled' ? 'stopped' : words && stopReason === 'end_turn' ? { reply: words } : undefined);
+      const isOpen = found?.row.channels;
+      this.parts.list.verdicts.tell(key, stopReason === 'cancelled' ? 'stopped' : words && stopReason === 'end_turn' ? { reply: words } : undefined, isOpen);
+      // Then its history is written, and nobody has to wait for the next round.
+      if (isOpen) setTimeout(() => this.parts.rounds.refreshSoon(agent), WRITTEN_WITHIN).unref();
       const { state } = this.parts;
       if (stopReason !== 'error') state.forgive(key);
       else {

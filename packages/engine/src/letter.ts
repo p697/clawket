@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { agentFace, type Ask, type News, type Params, type PushReg, type Text } from '@clawket/inbox';
+import { agentFace, speaker, type Ask, type News, type Params, type PushReg, type Text } from '@clawket/inbox';
 import { noticeWords } from '@clawket/inbox/notice-words';
 import { fromBase64Url, seal, toBase64Url } from '@clawket/link';
 import { NOTICE_CHARS } from '@clawket/link/limits';
@@ -16,6 +16,8 @@ type Word = (text?: Text) => string;
 export interface Letter {
   v: 1; at: number; ks: string[]; k?: string; n?: string;
   t: string; s?: string; b: string; acts?: Button[]; say?: string;
+  /** The phone shows it even while the app is in front, and tells the app that it came. */
+  test?: true;
 }
 
 const encoded = (value: unknown, bytes: number): value is string =>
@@ -69,23 +71,35 @@ export function letter(reg: Registration, news: News[], detail: Detail, at: numb
   const word = noticeWords(reg.lang);
   const { item, id, kind } = news[0];
   const need = kind === 'need';
+  const who = speaker(item);
   const agent = word(agentFace(item.agent).name);
   const ks = news.slice(0, 30).map(n => n.item.key);
-  const t = word({ say: need ? 'notify.waiting' : 'notify.finished', with: { agent } });
-  if (news.length > 1) return {
-    v: 1, at, ks, t, b: reg.body ? word({ say: need ? 'notify.turnMany' : 'notify.doneMany', with: { count: news.length } }) : '',
-  };
-  const base: Letter = { v: 1, at, ks, t, k: item.key, n: id, b: '' };
+  const isMixed = who === undefined && news.some(n => n.item.agent !== item.agent);
+  const t = who ?? word(isMixed ? { say: 'notify.work' } : { say: need ? 'notify.waiting' : 'notify.finished', with: { agent } });
+  if (news.length > 1) {
+    return { v: 1, at, ks, t, b: word({ say: need ? 'notify.turnMany' : 'notify.doneMany', with: { count: news.length } }) };
+  }
+  const wordless = who === undefined ? '' : word({ say: need ? 'notify.asks' : 'notify.message' });
+  const base: Letter = { v: 1, at, ks, t, k: item.key, n: id, b: wordless };
   if (!reg.body) return base;
   const { ask, canReply } = detail;
   const body = ask ? question(ask, word) : {
     b: word(item.need ?? item.line),
     ...(!item.ask && { say: word({ say: 'notify.reply' }) }),
   };
-  return { ...base, s: word(item.title), b: body.b, ...(canReply && body) };
+  // A picture alone has no words, and is a message all the same.
+  return { ...base, ...(!item.main && { s: word(item.title) }), ...(canReply && body), b: body.b || wordless };
 }
 
-export function parcel(reg: Registration, msg: Letter | { v: 1; at: number; keep: string[] }, group: string, loud: boolean, sound: boolean, badge?: number) {
+interface Way {
+  loud: boolean;
+  sound: boolean;
+  /** In seconds. */
+  keep: number;
+  badge?: number;
+}
+
+export function parcel(reg: Registration, msg: Letter | { v: 1; at: number; keep: string[] }, group: string, { badge, keep, loud, sound }: Way) {
   const { token, platform, env, kid } = reg;
   const key = fromBase64Url(reg.key)!;
   const pack = (value: object) => toBase64Url(seal({ key, kid }, 'down', value));
@@ -100,7 +114,7 @@ export function parcel(reg: Registration, msg: Letter | { v: 1; at: number; keep
   if (c.length > NOTICE_CHARS) return;
   return {
     platform, ...(platform === 'ios' && { env }), token, kid, c, badge, sound, loud,
-    thread: tag('thread-' + group), same: tag('same-' + group), keep: (loud ? 24 : 6) * 3600, tidy: 'keep' in msg,
+    thread: tag('thread-' + group), same: tag('same-' + group), keep, tidy: 'keep' in msg,
   };
 }
 

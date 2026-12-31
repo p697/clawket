@@ -326,7 +326,8 @@ export interface Fate { state: 'unknown' | 'queued' | 'started' | 'done' | 'clos
 | `skills` | `agent, key?, project?` | `Skill[]` | read | `skills` | Slash commands and skills of the adapter |
 | `quota` | | `Done`, then `host` | read | `quota` | — |
 | `mark` | `key, what: 'read'\|'put'\|'back'\|'pin'\|'unpin', at` | `Done` | read¹ | | Read receipts, session preferences; `put` and `back` in `clawket.inboxMarks.v1.<connectionId>` |
-| `push`, `push/test` | `PushReg` ([push](#18-push)); none | `Done` | read | `push` | — |
+| `push` | `PushReg` ([push](#18-push)) | `Done` | read | `push` | — |
+| `push/test` | | `Done` | read | | — |
 | `more`, `leave` | | `Done` | read | `link` | — |
 | `fate` | `nonces: string[]` (50 at most) | `Record<string, Fate>` | read | | Ledger, then `chat.promptStatus` |
 | `send` | `key, text, nonce, files?: Outgoing[], skill?, as?: 'steer'\|'wait', agree?: Agree` | `Sent` | write, once | | Route, then `prompt`, `steer`, `queuePrompt` or the queue |
@@ -476,7 +477,7 @@ export type ToHost =
   | { t: 'link/checked'; id: string; state: 'active' | 'stranger' | 'later' } | { t: 'link/state'; id: string; up: boolean; agents: AgentId[]; covered?: string[] /* ready */ }
   | { t: 'keep/list'; source: string; list?: Kept['lists'][string] } | { t: 'keep/conv'; key: string; conv?: KeptConv }
   | { t: 'keep/draft'; key: string; draft?: Draft } | { t: 'keep/outbox'; outbox: Echo[] } | { t: 'keep/ui'; ui: Kept['ui'] }
-  | { t: 'keep/pref'; name: string; value?: string } | { t: 'badge'; n: number } | { t: 'notices/clear'; keys: string[] } | { t: 'opened' } | { t: 'share/done'; id: string } | { t: 'share/sent'; id: string }
+  | { t: 'keep/pref'; name: string; value?: string } | { t: 'badge'; n: number } | { t: 'push/tried'; n: number; ok: boolean; why?: string } | { t: 'notices/clear'; keys: string[] } | { t: 'opened' } | { t: 'share/done'; id: string } | { t: 'share/sent'; id: string }
   | { t: 'start'; source: string; on: boolean } | { t: 'front'; source: string; on: boolean } | { t: 'view'; source: string; key?: string; opened?: true }
   | { t: 'voice/start'; key: string; at: number } | { t: 'voice/stop'; send: boolean } | { t: 'voice/cancel' }
   | { t: 'track'; event: string; props?: Record<string, string | number | boolean> } | { t: 'log'; code: string };
@@ -503,7 +504,7 @@ export type FromHost =
   | { t: 'answer'; ask: string; ok: true; r: unknown } | { t: 'answer'; ask: string; ok: false; code: AskCode; why?: Say }
   | { t: 'look'; look: Look } | { t: 'insets'; insets: Insets } | { t: 'language'; language: string; rtl: boolean }
   | { t: 'back' } | { t: 'top' } | { t: 'active'; on: boolean } | { t: 'cover'; on: boolean } | { t: 'net'; online: boolean } | { t: 'trim' }
-  | { t: 'access'; access: Access } | { t: 'can'; can: HostCan } | { t: 'links'; links: LinkRef[] } | { t: 'link/check'; link: LinkRef } | { t: 'open'; open: Open } | { t: 'push' }
+  | { t: 'access'; access: Access } | { t: 'can'; can: HostCan } | { t: 'links'; links: LinkRef[] } | { t: 'link/check'; link: LinkRef } | { t: 'open'; open: Open } | { t: 'push' } | { t: 'push/try'; n: number; link?: string }
   | { t: 'draft'; key: string; draft?: Draft } | { t: 'pref'; name: string; value?: string }                      // changed in another window
   | { t: 'voice'; key: string; state: 'starting' | 'on' | 'writing' | 'done' | 'failed'; level?: number; ms?: number; text?: string; send?: boolean; why?: Say; kept?: true }
   | { t: 'sources'; sources: HostState['sources'] } | { t: 'source'; source: string; event: SourceEvent };
@@ -847,18 +848,32 @@ export type PushReg = { on: false } | {
 };
 ```
 
+- What is worth one, in `inbox/news.ts` and `engine/push.ts`:
+
+  | What happened | Phone |
+  |---|---|
+  | An assistant says something in its main conversation, asked or by itself | Rings, titled with its name |
+  | Anything asks for an answer or an approval, or is stuck, a failed schedule included | Rings |
+  | An assistant finishes in another conversation | Arrives without a sound, titled with its name, the conversation below |
+  | Coding Agents finish | One silent notification for all of them, which counts up |
+  | A schedule succeeds, a channel has the reply already, the phone or that conversation on the computer is in front | Nothing |
+
+  A reply in the main conversation that a channel has already delivered is known from the history only, so OpenClaw's main conversation waits for it. A request there still rings.
+- What needs the user waits up to 3 days while somebody sits at the computer and lives 7 days at Apple and Google; a message of an assistant 1 and 3 days, finished work 10 minutes and 1 day. Registering again keeps what was told. When the phone leaves the front, a request it was told and that is still open and unread comes once more, without a sound, in the place of the first.
+- `push/test` takes the whole way of a notification and refuses with the reason: `notify.tryAway`, `tryNoService`, `tryOff`, `tryRefused`, `tryGone` or `tryLater`. It is asked for even without `can.push`. Its payload carries `test`, which the phone shows in front as well. A native screen starts it with `noticeCenter.try()`: the shell sends `push/try`, the page asks the computer and answers `push/tried`, and the phone reports the arrival itself.
 - The engine decides what is worth a notification, words it in `lang`, and seals title, text, buttons and key with `key`. The Worker gets `{platform, env?, token, kid, c, badge?, sound, loud, thread, same, keep, tidy?}`; `c` is `base64url(nonce12 | ChaCha20-Poly1305(JSON padded to 256))` with additional data `clawket-push/1|down|<kid>`, and `up` for actions, `back` for the answer to an action. The padding is spaces, up to a multiple of 256 bytes; `kid` is in base64url. `thread` and `same` are HMACs of at most 64 characters, `keep` is in seconds, `tidy` shows nothing and only takes back what was dealt with. `NOTICE_CHARS` in `link/limits` is the most `c` may be, which is 2,816 bytes of JSON.
-- The Worker passes on only a notification whose `kid` the computer has named with `keys`. An iPhone gets `{aps, kid, c}`; the alert in `aps` is the phrase `notify.other` as `loc-key`, so the app carries the 19 translations under this name. Android gets data only, all of it text: `kid`, `c`, `thread`, `same`, `badge` when given, and `sound`, `loud`, `tidy` as `1` when set.
+- The Worker passes on only a notification whose `kid` the computer has named with `keys`. The name of an assistant would be readable there, so the fallback cannot carry it. An iPhone gets `{aps, kid, c}`; the alert in `aps` is the phrase `notify.other` as `loc-key`, so the app carries the 19 translations under this name. Android gets data only, all of it text: `kid`, `c`, `thread`, `same`, `badge` when given, and `sound`, `loud`, `tidy` as `1` when set.
 - On phones with permission and delivery support, `notifyBody` reflects the saved choice. A `push` request with `body` changes it without asking for permission again. Turning previews off clears earlier notification keys and pending previews on the phone before registering again, including when the computer is offline. On desktop and web, phone notification preferences do not apply.
-- `body` is on by default and can be turned off; then the notification says only which Agent needs the user. The key changes on every registration; the old one works for 24 h. The badge counts only `agents`.
-- A device counts as in front until 45 s after its last ping with `front`; the phone drives `front` from the app state, not page visibility. `can.push` is absent when the Worker cannot deliver to that platform. Worker results: `sent`; `gone`: the engine drops the registration; `refused`: not repeated, the registration stays; `retry`: again after `after` seconds or the engine's own pause, three times at most and only within `keep`. No answer at all counts as `retry`. The first try may have arrived after all, so a repeated one is the same message with the same `same`: Apple puts it in the place of the first, though the iPhone may alert again, and the Android app has to do the same by `same`.
+- `body` is on by default and can be turned off; then the notification says only which assistant wrote or which Agent needs the user. The key changes on every registration; the old one works for 24 h. The badge counts only `agents`.
+- A device counts as in front until 45 s after its last ping with `front`; the phone drives `front` from the app state, not page visibility. `can.push` is absent when the Worker cannot deliver to that phone: it names `ios`, `sandbox` (development builds, whose key Apple gives out separately) and `android` one by one. Worker results: `sent`; `gone`: the engine drops the registration; `refused`: not repeated, the registration stays; `retry`: again after `after` seconds or the engine's own pause, three times at most and only within `keep`. No answer at all counts as `retry`. The first try may have arrived after all, so a repeated one is the same message with the same `same`: Apple puts it in the place of the first, though the iPhone may alert again, and the Android app has to do the same by `same`.
 - **iOS.** Extension `ClawketNotice` (`com.p697.clawket.notice`, 16.4). It shares only the Keychain group `$(AppIdentifierPrefix)com.p697.clawket.push`, which holds only push keys, available after first unlock. The app's existing group stays first in the entitlement. An unreadable message shows a localized fallback, never ciphertext. Actions need an unlocked phone, register through expo-notifications' delegate list, not as a second notification delegate, and run without starting JavaScript. `aps-environment` is set explicitly for each build and read back from the exported app before a release; `env` comes from the embedded profile, and no profile means `production`.
-- **Android.** FCM data messages to a native service in `modules/clawket-push`, extending Expo's. Firebase values come from the build environment; without them the switch is absent and the build succeeds. No `google-services.json`. Channels: needs you, finished. Permission is asked only after the user turns notifications on.
+- **Android.** FCM data messages to a native service in `modules/clawket-push`, extending Expo's. Firebase values come from the build environment; without them the switch is absent and the build succeeds. No `google-services.json`. Channels: needs you, finished. A phone without working Google services is told so and offered no switch.
+- **Permission** is asked when the user turns notifications on, or once when it is first of use: after creating a schedule while a computer is linked. `apps/mobile/src/client/notice-center.ts` holds the state, the reason why there is none, and these entries for every native screen.
 - An OpenClaw Agent's own `notify` keeps its separate channel and category.
 
-The sealed payload has `{v:1, at, t, s?, b, ks, k?, n?, acts?:[{id,name}], say?}`. A cleanup has `{v:1, at, keep}`. An action starts with the eight raw key-id bytes and a sealed `{v:1, id, k, n, at, do, text?}`. The answer seals `{id,ok,how,why?}`, where `how` is `done`, `gone`, `no` or `unsure`. Buttons offer `yes` for one approval, `no`, `o0` through `o2`, or `say` for text.
+The sealed payload has `{v:1, at, t, s?, b, ks, k?, n?, acts?:[{id,name}], say?, test?}`. A cleanup has `{v:1, at, keep}`. An action starts with the eight raw key-id bytes and a sealed `{v:1, id, k, n, at, do, text?}`. The answer seals `{id,ok,how,why?}`, where `how` is `done`, `gone`, `no` or `unsure`. Buttons offer `yes` for one approval, `no`, `o0` through `o2`, or `say` for text.
 
-Phone delivery is pending the native notification work and device verification. Desktop reports presence in the development client. Web does not register for native phone notifications.
+Phone: built and tested against fakes; delivery is pending the keys and a real device ([HT-LINK-PUSH-1225](../3.0/PROGRESS.md)), and the native screen that shows state and test is pending. Desktop: reports presence, its own notifications are unchanged. Web: not applicable, a browser page registers for none.
 
 ## 19. Web page and Agent-written content
 

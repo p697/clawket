@@ -26,7 +26,7 @@ Read this before changing `src/openclaw`. What a backend owes the hub is in [`hu
 1. A list is whole or an error. Pages are counted against `totalCount`, because rows move while they are read.
 2. A sub-agent is known by `spawnedBy`, its depth or its key. `parentSessionKey` alone says nothing: a Gateway since 2026.10 writes the main conversation there for every new one.
 3. Reading never counts as opening. `sessions.messages.subscribe` is not used: every run comes to a connection that called `sessions.subscribe`. Only a page that somebody opened shows a run that is found in a history.
-4. A heartbeat is no run, though lists and histories count it as one.
+4. A heartbeat is no run, though lists and histories count it as one. What the assistant writes after one, or for a schedule, moves only `updatedAt` of the main conversation, never `lastInteractionAt` or `lastActivityAt`; a change without words moves `updatedAt` too. So the list reads the end of the history once per `updatedAt` and takes the time of the last visible words. Copies that the Gateway notes for a channel (`delivery-mirror`) are no words of their own, but they tell that a channel has rung.
 5. A history pages by offset up to the last reset, and from there by the ids in OpenClaw's own index, opened to read. The Gateway decides what each id shows. Without the index (Node 20, another shape) the history ends at the reset.
 
 ## Runs and messages
