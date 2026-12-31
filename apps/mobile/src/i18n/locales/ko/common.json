@@ -283,5 +283,18 @@
   "Next": "다음",
   "Desktop app": "데스크톱 앱",
   "Command line": "명령줄",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "{{name}} is asking you": "{{name}}이(가) 물어봐요",
+  "{{count}} things waiting for you": "{{count}}건이 기다리고 있어요",
+  "Asking you": "답을 기다려요",
+  "Computer offline": "컴퓨터 오프라인",
+  "No internet": "인터넷 연결 없음",
+  "Chats on your computers": "컴퓨터의 대화",
+  "Cat": "고양이",
+  "All good here": "모두 잘 있어요",
+  "{{name}} is busy": "{{name}} 작업 중이에요",
+  "{{name}} got stuck": "{{name}} 작업이 막혔어요",
+  "Your computers are offline": "컴퓨터가 모두 오프라인이에요",
+  "The chats on your computers can’t open right now. Try again in a moment.": "지금은 컴퓨터의 대화를 열 수 없어요. 잠시 후 다시 시도해 주세요.",
+  "{{count}} waiting": "{{count}}건 대기 중"
 }

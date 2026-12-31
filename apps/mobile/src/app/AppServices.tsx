@@ -175,6 +175,8 @@ export function AppServices({
   const [activeRouteName, setActiveRouteName] = useState<keyof RootStackParamList | null>(null);
   const [rosterRenderedAt, setRosterRenderedAt] = useState<number | null>(null);
   const [pendingAutoOpen, setPendingAutoOpen] = useState<StartupThreadTarget | null>(null);
+  const [isLaunchSettled, setLaunchSettled] = useState(false);
+  const settleLaunch = useCallback(() => setLaunchSettled(true), []);
   const announcement = useAnnouncementState();
   const { launchAnnouncement, setLaunchAnnouncement, announcementPresentation, announcementVisible } = announcement;
   const { presentPaywall, dismissPaywall, continueAfterPaywall } = usePaywallActions({
@@ -508,10 +510,10 @@ export function AppServices({
     subscriptionLoading: permissionsLoading,
     isPro,
     launchPaywallShownThisProcess: connections.launchPaywallShownThisProcess,
-    pendingApproval: pendingApprovalTarget,
+    pendingApproval: isLaunchSettled ? null : pendingApprovalTarget,
     updateAnnouncementPending: launchAnnouncement === undefined ? null : launchAnnouncement !== null,
   }), [approvalScanReady, connections.activeState, connections.launchPaywallShownThisProcess,
-    permissionsLoading, isPro, pendingApprovalTarget, launchAnnouncement]);
+    permissionsLoading, isPro, pendingApprovalTarget, isLaunchSettled, launchAnnouncement]);
 
   useEffect(() => {
     if (activeRouteName === 'Roster' && rosterRenderedAt === null) {
@@ -631,6 +633,7 @@ export function AppServices({
     activeRouteName,
     trackManualScreen,
     launchState,
+    settleLaunch,
     setPendingAutoOpen,
     cancelReviewOpportunity,
 

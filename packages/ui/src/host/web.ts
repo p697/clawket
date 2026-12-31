@@ -4,7 +4,7 @@ import { NoAnswer } from './no-answer';
 
 const CAN: HostCan = {
   voice: false, camera: false, library: false, files: false, folder: false, paste: false, scan: false, share: false,
-  save: false, preview: false, poster: false, favorites: false, haptics: false, badge: false, classic: false,
+  save: false, preview: false, poster: false, favorites: false, haptics: false, badge: false,
   notify: 'no', pages: [],
 };
 

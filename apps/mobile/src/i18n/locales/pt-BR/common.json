@@ -283,5 +283,18 @@
   "Next": "Próximo",
   "Desktop app": "App para desktop",
   "Command line": "Linha de comando",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "{{name}} is asking you": "{{name}} tem uma pergunta",
+  "{{count}} things waiting for you": "{{count}} coisas esperam você",
+  "Asking you": "Perguntando a você",
+  "Computer offline": "Computador offline",
+  "No internet": "Sem internet",
+  "Chats on your computers": "Conversas nos seus computadores",
+  "Cat": "Gato",
+  "All good here": "Tudo certo",
+  "{{name}} is busy": "{{name}} está trabalhando",
+  "{{name}} got stuck": "{{name}} travou",
+  "Your computers are offline": "Seus computadores estão offline",
+  "The chats on your computers can’t open right now. Try again in a moment.": "Não dá para abrir as conversas dos seus computadores agora. Tente de novo daqui a pouco.",
+  "{{count}} waiting": "{{count}} à sua espera"
 }

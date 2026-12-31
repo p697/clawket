@@ -46,6 +46,7 @@ import {
   Radius,
   Space,
 } from '../../theme/tokens';
+import { HomeGallery } from './HomeGallery';
 import type { ThemeMode } from '../../types';
 
 
@@ -106,6 +107,7 @@ export function DesignSystemScreen({
   const insets = useSafeAreaInsets();
   const [galleryTab, setGalleryTab] = useState<GalleryTab>('components');
   const [pagePreview, setPagePreview] = useState(false);
+  const [homePreview, setHomePreview] = useState(false);
   const [previewError, setPreviewError] = useState(false);
   const [search, setSearch] = useState('');
   const [brandScene, setBrandScene] = useState<CompanionSceneKey>('peek');
@@ -136,6 +138,7 @@ export function DesignSystemScreen({
     { key: 'dark', label: t('Dark') },
   ], [t]);
 
+  if (homePreview) return <HomeGallery onClose={() => setHomePreview(false)} />;
   if (pagePreview) return <OnboardingScreen onClose={() => { setPagePreview(false); setPreviewError(false); }} environment="preview"
     status={previewError ? { kind: 'error', code: 'pairing_expired' } : { kind: 'idle' }}
     onSubmitPairing={() => setPreviewError(true)} onScanQr={() => setPreviewError(true)}
@@ -158,6 +161,7 @@ export function DesignSystemScreen({
       >
         <PageIntro title={t('Design language')} description={t('One language. Every detail.')} />
         <Button testID="design-system-page-preview" label={t('Explore the connection flow')} variant="neutral" size="lg" onPress={() => setPagePreview(true)} />
+        <Button testID="design-system-home-preview" label={t('Agents', { ns: 'common' })} variant="neutral" size="lg" onPress={() => setHomePreview(true)} />
         <Text style={[styles.secondarySample, { color: theme.colors.inkSecondary }]}>{t('Interactive examples. No connection is made.')}</Text>
         <SegmentedTabs
           testID="design-system-tabs"

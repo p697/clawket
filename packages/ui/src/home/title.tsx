@@ -34,6 +34,15 @@ export function useOnline(host: UiHost): boolean {
   return online;
 }
 
+/** Whether the home of the shell lies above this page. */
+export function useNested(host: UiHost): boolean {
+  const [nested, setNested] = useState(!!host.nested);
+  useEffect(() => host.on((message) => {
+    if (message.t === 'nested') setNested(message.on);
+  }), [host]);
+  return nested;
+}
+
 /** How much waits for the user, or in its place why no computer is there. */
 export function Title({ mine, away }: { mine: number; away?: Text }) {
   if (away !== undefined) return <h1 className="quiet" role="status"><span key="away">{say(away)}</span></h1>;

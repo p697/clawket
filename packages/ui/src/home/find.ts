@@ -66,7 +66,7 @@ export function useFind(words: string): Found {
     if (!Array.isArray(hits)) return [];
     // An answer says how it was then. What the list has of a conversation is how it is now.
     const known = new Map(view.items.map((item) => [item.key, item]));
-    return hits.flatMap((hit: Item) => rowOf(view, access, { ...(known.get(hit.key) ?? hit), line: hit.line }) ?? []);
+    return hits.filter(({ agent }) => !view.omits.has(agent)).flatMap((hit: Item) => rowOf(view, access, { ...(known.get(hit.key) ?? hit), line: hit.line }) ?? []);
   });
   const missed = [...awayOf(permitted), ...permitted.filter(isPart), ...able.filter(({ id }) => of[id] === 'failed')];
   return {

@@ -10,7 +10,7 @@ const actions = (page, key) => page.run((name) => window.scripted.host.heard.fil
 async function lastWords() {
   const page = await openPage({ width: 390, touch: true });
   await page.load('phone-scripted', { kind: 'phone', language: 'zh-Hans', scene: 'phone', calm: true,
-    can: { scan: true, classic: true, pages: ['connections', 'account'] } });
+    can: { scan: true, pages: ['connections', 'account'] } });
   await page.run(() => {
     const { host } = window.scripted;
     host.links = [{ id: 'desk', key: 'test-key', name: 'Studio' }];
@@ -37,7 +37,7 @@ async function lastWords() {
     await page.tap('[data-back]');
   };
   const trace = () => page.run(() => window.scripted.host.heard
-    .filter(({ t }) => ['keep/draft', 'classic', 'link/drop'].includes(t))
+    .filter(({ t }) => ['keep/draft', 'link/drop'].includes(t))
     .map(({ t, key, id, draft }) => [t, key ?? id ?? '', draft?.text ?? '']));
   await type('还没有发');
   await page.tap(devices);
@@ -52,13 +52,6 @@ async function lastWords() {
   await page.tap('.disconnect');
   await page.tap('.computers .wideBtn');
   assert.deepEqual(await trace(), [['keep/draft', 'desk/claude-code:home', '还没有发'], ['link/drop', 'desk', '']]);
-  await page.keys('Escape');
-  await type('切换前的修改');
-  await page.tap(devices);
-  await page.tap('.menu button:last-of-type');
-  assert.equal(await actions(page, 'classic'), 0);
-  await page.tap('.sheetBody .wideBtn');
-  assert.deepEqual((await trace()).slice(2), [['keep/draft', 'desk/claude-code:home', '切换前的修改'], ['classic', '', '']]);
   assert.deepEqual(await page.run(() => window.scripted.sources[1].asked.filter((one) => one.startsWith('conv'))), []);
   page.close();
 }
@@ -105,7 +98,7 @@ runCheck('pairing', async () => {
   await revocation();
   const page = await openPage({ width: 390, touch: true });
   await page.load('phone-scripted', { kind: 'phone', language: 'zh-Hans', from: 'connection', calm: true,
-    can: { scan: true, paste: true, classic: true, pages: ['connections', 'account'] } });
+    can: { scan: true, paste: true, pages: ['connections', 'account'] } });
   assert.equal(await has(page, '.computers'), false, 'a saved connection never opens onboarding');
   await page.run(() => {
     const { host } = window.scripted;

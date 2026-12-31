@@ -283,5 +283,18 @@
   "Next": "अगला",
   "Desktop app": "डेस्कटॉप ऐप",
   "Command line": "कमांड लाइन",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "{{name}} is asking you": "{{name}} आपसे पूछ रहा है",
+  "{{count}} things waiting for you": "{{count}} बातें आपका इंतज़ार कर रही हैं",
+  "Asking you": "आपसे पूछ रहा है",
+  "Computer offline": "कंप्यूटर ऑफ़लाइन",
+  "No internet": "इंटरनेट नहीं है",
+  "Chats on your computers": "आपके कंप्यूटर की चैट",
+  "Cat": "बिल्ली",
+  "All good here": "सब ठीक है",
+  "{{name}} is busy": "{{name}} काम कर रहा है",
+  "{{name}} got stuck": "{{name}} अटक गया",
+  "Your computers are offline": "आपके कंप्यूटर ऑफ़लाइन हैं",
+  "The chats on your computers can’t open right now. Try again in a moment.": "अभी आपके कंप्यूटर की चैट नहीं खुल रही। थोड़ी देर में फिर कोशिश करें।",
+  "{{count}} waiting": "{{count}} आपके इंतज़ार में"
 }

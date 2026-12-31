@@ -283,5 +283,18 @@
   "Next": "Далі",
   "Desktop app": "Застосунок для ПК",
   "Command line": "Командний рядок",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "{{name}} is asking you": "{{name}} питає вас",
+  "{{count}} things waiting for you": "Чекають на вас: {{count}}",
+  "Asking you": "Питає вас",
+  "Computer offline": "Комп’ютер не в мережі",
+  "No internet": "Немає інтернету",
+  "Chats on your computers": "Чати на ваших комп’ютерах",
+  "Cat": "Кіт",
+  "All good here": "Усе добре",
+  "{{name}} is busy": "{{name}} працює",
+  "{{name}} got stuck": "{{name}}: робота застрягла",
+  "Your computers are offline": "Комп’ютери не в мережі",
+  "The chats on your computers can’t open right now. Try again in a moment.": "Зараз не вдається відкрити чати на ваших комп’ютерах. Спробуйте трохи згодом.",
+  "{{count}} waiting": "Чекають на вас: {{count}}"
 }

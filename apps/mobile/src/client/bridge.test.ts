@@ -21,7 +21,7 @@ test('handshake, repeated hello and process death never hand a late answer to a 
   const receive = jest.fn();
   const bridge = new PhoneBridge(uri, true, 'run', write);
   const up = (message: string) => bridge.receive(uri, message, () => ({ device: 'phone' } as HostState), receive);
-  const request = JSON.stringify({ v: 1, t: 'classic', run: 'run' });
+  const request = JSON.stringify({ v: 1, t: 'leave', run: 'run' });
   up(hello);
   bridge.load(uri);
   bridge.receive(uri, hello, () => undefined, receive);

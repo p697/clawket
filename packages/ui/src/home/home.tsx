@@ -26,7 +26,7 @@ import { QuotaSheet } from './quota-sheet';
 import { accountsOf } from './quotas';
 import { RenameSheet, RowMenu, useConfirmation } from './row-menu';
 import { SearchBar, SearchEnd, SearchStart } from './search';
-import { Title, useGlad, useOnline } from './title';
+import { Title, useGlad, useNested, useOnline } from './title';
 import { useLate } from './use-late';
 
 const NOBODY: ReadonlySet<string> = new Set();
@@ -67,6 +67,7 @@ export function Home({ host, current, open, create, devices }: {
   const [menu, setMenu] = useState<{ row: Row; at: Spot }>();
   const [naming, setNaming] = useState<Row>();
   const [showsQuotas, setShowsQuotas] = useState(false);
+  const nested = useNested(host);
   const layers = useLayers();
   const isCovered = layers.some(({ view }) => view === 'conv');
   /** A menu or a sheet is on top, and keys are its own. */
@@ -193,7 +194,9 @@ export function Home({ host, current, open, create, devices }: {
   return (
     <section className="home" onKeyDown={step}>
       <header className="top">
-        <Cat looks={counts.working > 0} asleep={isDown} glad={glad} />
+        {nested ? (
+          <button className="ib leave" aria-label={t('parts.back')} title={t('parts.back')} onClick={() => host.send({ t: 'leave' })}><Icon name="back" size={24} /></button>
+        ) : <Cat looks={counts.working > 0} asleep={isDown} glad={glad} />}
         <div className="heads">
           <Title mine={compact && isFiltered ? mine : counts.mine} away={isDown ? whyNone(sources, online) : isReading && !counts.mine ? t('start.reading') : undefined} />
           <QuotaLine accounts={accounts} open={() => setShowsQuotas(true)} />
@@ -202,7 +205,7 @@ export function Home({ host, current, open, create, devices }: {
         {sources.some(({ host: computer, me }) => me?.write && computer?.can.create) && (
           <button data-create className="ib" aria-label={t('home.newChat')} title={t('home.newChat')} disabled={!create} onClick={() => create?.(agent, project?.places)}><Icon name="plus" size={22} /></button>
         )}
-        <DevicesButton host={host} devices={devices} />
+        <DevicesButton host={host} devices={devices} nested={nested} />
       </header>
       {projects.length > 1 && (!compact || project) && <ProjectStrip compact={compact} projects={projects} chosen={project?.id} choose={setProjectId} />}
       {typed === undefined ? (

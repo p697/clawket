@@ -11,11 +11,14 @@ import { analyticsEvents } from '../services/analytics/events';
 import { useManualSessions } from '../services/manual-sessions';
 import { picture } from './media';
 import { useUnits, withLinks } from '../link/slots';
-import { sourceIdOf } from '../inbox-source/ids';
+import { hasAssistants, sourceIdOf } from '../inbox-source/ids';
+import { Assistants } from './assistants';
 import { SourceSession } from './source-session';
 
+const NO_PRINTS: ReadonlyMap<string, string> = new Map();
+
 /** One broker across page reloads. The 3.x coordinator remains the sole owner of the actual sockets. */
-export function useSourceHost(send: (message: FromHost) => void, online = true) {
+export function useSourceHost(send: (message: FromHost) => void, online: boolean, active: boolean) {
   const {
     connections, entitlement, permissionsLoading, translate, rootNavigationRef, activeRouteName,
     canAddSettingsConnection, nextFreeConnectionSwitchAt,
@@ -32,8 +35,9 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
     canAddSettingsConnection, nextFreeConnectionSwitchAt]);
 
   const units = useUnits();
-  const [prints, setPrints] = useState(new Map<string, string>());
-  const matching = units?.some(unit => unit.replaces.length) ?? false;
+  const [prints, setPrints] = useState<ReadonlyMap<string, string>>();
+  // Without a linked computer that stands in for one of them, nobody asks for a fingerprint.
+  const matching = units?.some(unit => unit.replaces.length);
   useEffect(() => {
     if (!matching || !connections.initialized) return;
     let cancelled = false;
@@ -46,7 +50,7 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
     });
     return () => { cancelled = true; };
   }, [matching, connections.initialized, connections.connections]);
-  const access = useMemo(() => withLinks(legacy, entitlement.freeConnectionId, units ?? [], prints, manualSessions),
+  const access = useMemo(() => withLinks(legacy, entitlement.freeConnectionId, units ?? [], prints ?? NO_PRINTS, manualSessions),
     [legacy, entitlement.freeConnectionId, units, prints, manualSessions]);
 
   const covers = useRef(new Map<string, string[]>());
@@ -56,6 +60,7 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
   }, []);
   const [sources, setSources] = useState<HostState['sources']>([]);
   const current = useRef<{ phone: PhoneSources; page: SourceSession } | null>(null);
+  const [assistants] = useState(() => new Assistants());
   const dispatch = useRef({ send, translate });
   useLayoutEffect(() => { dispatch.current = { send, translate }; }, [send, translate]);
   useLayoutEffect(() => {
@@ -75,9 +80,13 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
     });
     current.current = { phone, page };
     const list = () => {
+      const ids = new Map(getConnectionRuntime().getSnapshot().connections
+        .flatMap(({ backendKind, id }) => hasAssistants(backendKind) ? [[sourceIdOf(id), id] as const] : []));
       const all = phone.all();
-      page.use(all);
-      setSources(all.map(({ id }) => ({ id, kind: 'connection' })));
+      const coding = all.filter(({ id }) => !ids.has(id));
+      assistants.use(new Map(all.flatMap((source) => ids.has(source.id) ? [[ids.get(source.id)!, source] as const] : [])));
+      page.use(coding);
+      setSources(coding.map(({ id }) => ({ id, kind: 'connection' })));
     };
     const off = phone.subscribe(list);
     list();
@@ -85,6 +94,7 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
       current.current = null;
       clearCovers();
       off();
+      assistants.use(new Map());
       page.reset();
       phone.dispose();
     };
@@ -92,6 +102,7 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
 
   // In particular, remembering a session the free account just created lets its first message go.
   useLayoutEffect(() => current.current?.phone.surround({ access, online }), [access, online]);
+  useEffect(() => assistants.front(active), [assistants, active]);
   const route = rootNavigationRef.isReady() ? rootNavigationRef.getCurrentRoute() : undefined;
   const nativeId = (activeRouteName === 'Thread' || activeRouteName === 'AgentSettings' || activeRouteName === 'AgentSettingsSection')
     && route?.params && 'connectionId' in route.params ? route.params.connectionId : undefined;
@@ -101,7 +112,8 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
   const receive = useCallback((m: Up) => {
     if (m.t !== 'link/state') return current.current?.page.receive(m) ?? false;
     const ids = connections.connections
-      .filter(({ id, backendKind }) => m.up && m.covered?.includes(sourceIdOf(id)) && m.agents.includes(backendKind))
+      .filter(({ id, backendKind }) => m.up && m.covered?.includes(sourceIdOf(id)) && m.agents.includes(backendKind)
+        && !hasAssistants(backendKind))
       .map(({ id }) => id);
     if (ids.length) covers.current.set(m.id, ids);
     else covers.current.delete(m.id);
@@ -112,5 +124,9 @@ export function useSourceHost(send: (message: FromHost) => void, online = true) 
     clearCovers();
     current.current?.page.reset();
   }, [clearCovers]);
-  return { sources, access, receive, reset };
+  return {
+    sources, access, receive, reset, assistants,
+    /** Fingerprints of the 3.x pairings, by source. Absent until they have been worked out. */
+    prints: matching === false ? NO_PRINTS : prints,
+  };
 }

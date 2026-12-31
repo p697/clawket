@@ -283,5 +283,18 @@
   "Next": "ถัดไป",
   "Desktop app": "แอปเดสก์ท็อป",
   "Command line": "บรรทัดคำสั่ง",
-  "IDE": "IDE"
+  "IDE": "IDE",
+  "{{name}} is asking you": "{{name}} กำลังถามคุณ",
+  "{{count}} things waiting for you": "{{count}} เรื่องรอคุณอยู่",
+  "Asking you": "กำลังถามคุณ",
+  "Computer offline": "คอมพิวเตอร์ออฟไลน์",
+  "No internet": "ไม่มีอินเทอร์เน็ต",
+  "Chats on your computers": "แชทบนคอมพิวเตอร์ของคุณ",
+  "Cat": "แมว",
+  "All good here": "ทุกอย่างเรียบร้อยดี",
+  "{{name}} is busy": "{{name}} กำลังทำงาน",
+  "{{name}} got stuck": "{{name}} ติดขัดอยู่",
+  "Your computers are offline": "คอมพิวเตอร์ของคุณออฟไลน์อยู่",
+  "The chats on your computers can’t open right now. Try again in a moment.": "ตอนนี้ยังเปิดแชทบนคอมพิวเตอร์ไม่ได้ ลองอีกครั้งในอีกสักครู่",
+  "{{count}} waiting": "{{count}} เรื่องรอคุณ"
 }

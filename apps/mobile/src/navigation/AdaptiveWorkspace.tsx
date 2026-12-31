@@ -12,10 +12,12 @@ import { resolveWorkspaceLayout } from '../utils/ipad-layout';
 import { WorkspaceContext } from './workspace-context';
 
 /** The navigator stays in the same slot across resize, rotation and sidebar changes. */
-export function AdaptiveWorkspace({ routeName, selectionKey, roster, children }: {
+export function AdaptiveWorkspace({ routeName, selectionKey, roster, isClear = false, children }: {
   routeName: string;
   selectionKey?: string;
   roster: React.ReactNode;
+  /** Lets the 4.0 page below through. The panes draw their own ground. */
+  isClear?: boolean;
   children: (wideRoster: boolean) => React.ReactNode;
 }): React.JSX.Element {
   const { width, height, fontScale } = useWindowDimensions();
@@ -55,7 +57,7 @@ export function AdaptiveWorkspace({ routeName, selectionKey, roster, children }:
   }), [enabled, paneWidth, layout.wide, layout.canShowRoster, canToggle]);
   return (
     <WorkspaceContext.Provider value={context}>
-      <View testID="workspace" style={[styles.workspace, (roster != null || routeName !== 'Roster') && { backgroundColor: theme.colors.canvas }, horizontalInsets]}>
+      <View testID="workspace" style={[styles.workspace, !isClear && { backgroundColor: theme.colors.canvas }, horizontalInsets]}>
         {enabled && <ReservedRegions onRegionsChange={event => setDivision(divisionOf(event.nativeEvent))} />}
         <View testID="workspace-sidebar" style={[
           styles.sidebar,

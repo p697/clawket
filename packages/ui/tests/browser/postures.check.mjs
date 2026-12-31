@@ -41,7 +41,7 @@ async function check([name, width, height, insets]) {
   };
   const load = () => page.load('phone-scripted', {
     kind: 'phone', language: 'zh-Hans', from: 'connection', calm: true, insets,
-    can: { classic: true, pages: ['connections', 'account'], camera: true, library: true, files: true },
+    can: { pages: ['connections', 'account'], camera: true, library: true, files: true },
   });
   const close = () => tap('.sheet header button');
   await load();
@@ -60,10 +60,7 @@ async function check([name, width, height, insets]) {
   await tap('.home header > button[aria-haspopup=menu]');
   assert.ok(await has(page, '.menu'));
   await shot('devices');
-  await tap('.menu button:last-of-type');
-  assert.ok(await has(page, '.sheetBody .wideBtn'));
-  await shot('classic');
-  await close();
+  await page.keys('Escape');
   await tap(tab('working'));
   await shot('work');
   await tap(tab('all'));

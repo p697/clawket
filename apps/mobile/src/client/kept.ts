@@ -120,6 +120,20 @@ export class PageStore {
     return m?.t === 'keep/conv' && m.conv?.key === key && m.conv.conv.key === key ? m.conv : null;
   }
 
+  list(source: string): List | undefined {
+    return this.lists[source];
+  }
+
+  /** What the shell needs for its first frame, before a registry or a page has been read. */
+  shell(): { face?: string; mine: number } {
+    const { face, mine } = this.read('shell') ?? {};
+    return { ...(typeof face === 'string' && { face }), mine: typeof mine === 'number' && mine > 0 ? mine : 0 };
+  }
+
+  keepShell(shell: { face?: string; mine: number }): void {
+    this.save('shell', shell);
+  }
+
   /** Budget by UTF-8 size, protecting pending messages before rebuilding the first visible rows. */
   boot() {
     const last = empty();

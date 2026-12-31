@@ -32,7 +32,7 @@ import { resolveAgentAvatarImageSource } from '../../utils/agent-avatar-uri';
 import { isProductFacePlatform, PlatformDisc, type PlatformKind } from './PlatformMark';
 import { circleBadgeInset, StatusDot } from './StatusDot';
 
-export type AgentAvatarVariant = 'roster' | 'header' | 'settings' | 'sheet' | 'panel';
+export type AgentAvatarVariant = 'home' | 'roster' | 'header' | 'settings' | 'sheet' | 'panel';
 /** `live` marks an Agent on the connection the phone is live on (owner decision 2026-09-26). */
 export type AgentAvatarStatus = 'idle' | 'working' | 'attention' | 'done' | 'live' | 'offline' | 'locked';
 export type AgentAttentionTone = 'warn' | 'bad' | 'ink';
@@ -45,6 +45,12 @@ type AvatarMetrics = Readonly<{
 }>;
 
 export const AGENT_AVATAR_METRICS: Readonly<Record<AgentAvatarVariant, AvatarMetrics>> = {
+  home: {
+    size: ControlSize.settingsRow,
+    radius: Radius.full,
+    fontSize: FontSize.title,
+    lineHeight: LineHeight.title,
+  },
   roster: {
     size: ControlSize.settingsRow + Space.xs,
     radius: Radius.full,
@@ -165,11 +171,12 @@ export function AgentAvatar({
   const textStyle = useMemo(
     () => ({
       color: labelColor,
-      fontSize: metrics.fontSize,
-      lineHeight: metrics.lineHeight,
+      // On the home a face is seen from further away than a letter.
+      fontSize: emoji && variant === 'home' ? FontSize.display : metrics.fontSize,
+      lineHeight: emoji && variant === 'home' ? LineHeight.display : metrics.lineHeight,
       fontWeight: FontWeight.semibold,
     }),
-    [labelColor, metrics.fontSize, metrics.lineHeight],
+    [labelColor, metrics.fontSize, metrics.lineHeight, emoji, variant],
   );
 
   useEffect(() => {
