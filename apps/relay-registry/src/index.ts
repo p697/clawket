@@ -13,6 +13,7 @@ import {
   type PairAccessCodeRequest,
   type PairAccessCodeResponse,
   type PairClaimRequest,
+  type PairingFailure,
   type PairClaimResponse,
   type PairRegisterRequest,
   type PairRegisterResponse,
@@ -30,17 +31,24 @@ import {
   type HermesPairClaimResponse,
   type HermesPairRegisterRequest,
   type HermesPairRegisterResponse,
+  type HermesPairingSessionCreateRequest,
 } from '@clawket/shared';
 import {
   OPENCLAW_REGISTRY_POLICY,
   resolveRegistryBackendPolicy,
   type RegistryBackendPolicy,
 } from './backend-policy';
+import {
+  consumeAttempt, endCodes, expirationTtlSeconds, explainUnknownCode, indexCode, readCodeFate, rememberCodes,
+  type CodeIndexEnv,
+} from './code-fate';
+import { landingLanguage, renderEndedPage, renderInvitationPage } from './landing-page';
+import { countPairing } from './pair-counts';
 import { PairRegisterRateLimiter } from './pair-register-rate-limiter';
 
 export { PairRegisterRateLimiter } from './pair-register-rate-limiter';
 
-interface Env {
+interface Env extends CodeIndexEnv {
   RELAY_BACKEND?: string;
   ROUTES_KV?: KVNamespace;
   HERMES_ROUTES_KV?: KVNamespace;
@@ -56,6 +64,7 @@ interface Env {
   PAIRING_SYNC_SECRET?: string;
   RELAY_SYNC_SERVICE?: Fetcher;
   PAIR_REGISTER_LIMITER: DurableObjectNamespace<PairRegisterRateLimiter>;
+  PAIR_COUNTS?: AnalyticsEngineDataset;
 }
 
 type PairClientTokenRecord = {
@@ -89,6 +98,8 @@ type PairBridgeRecord = {
   relaySecretHash: string;
   accessCodeHash: string | null;
   accessCodeExpiresAt: string | null;
+  /** Written only once this Bridge asks for a link; records without one keep their earlier shape. */
+  pairingSessionId?: string | null;
   clientTokens: PairClientTokenRecord[];
   createdAt: string;
   updatedAt: string;
@@ -96,15 +107,12 @@ type PairBridgeRecord = {
 
 type PairPrincipalRecord = PairGatewayRecord | PairBridgeRecord;
 
-type PairGatewayLookupResult =
-  | { ok: true; record: PairGatewayRecord | null }
-  | { ok: false; gatewayId: string };
-
 type PairPrincipalLookupResult =
   | { ok: true; record: PairPrincipalRecord | null }
   | { ok: false; principalId: string };
 
-const ACCESS_CODE_TTL_FALLBACK_SEC = 10 * 60;
+/** Long enough for an assistant to answer and a person to install the App; six digits stay guess-limited per source. */
+const ACCESS_CODE_TTL_FALLBACK_SEC = 20 * 60;
 const PAIR_CLIENT_TOKEN_MAX_FALLBACK = 8;
 const ACCESS_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
 const ACCESS_CODE_LENGTH = 6;
@@ -120,8 +128,9 @@ type PairingSessionRecord = {
   displayName: string | null;
   expiresAt: string;
   linkPayload: PairingSessionCiphertext;
-  codePayload: PairingSessionCiphertext;
-  codeHash: string;
+  /** Absent for Hermes, whose six-character code is claimed directly. */
+  codePayload?: PairingSessionCiphertext;
+  codeHash?: string;
   shortCodeLookup: string | null;
 };
 
@@ -140,16 +149,14 @@ export default {
       return response;
     }
 
-    if (policy.wireProtocol === 'gateway'
-      && request.method === 'GET'
+    if (request.method === 'GET'
       && url.pathname === '/.well-known/apple-app-site-association') {
       response = appleAppSiteAssociationResponse(env);
       logRegistryTelemetry(policy, 'http_request', request, url, response.status, Date.now() - startedAt);
       return response;
     }
 
-    if (policy.wireProtocol === 'gateway'
-      && request.method === 'GET'
+    if (request.method === 'GET'
       && url.pathname === '/.well-known/assetlinks.json') {
       response = androidAssetLinksResponse(env);
       logRegistryTelemetry(policy, 'http_request', request, url, response.status, Date.now() - startedAt);
@@ -182,8 +189,8 @@ export default {
       return response;
     }
 
-    if (policy.wireProtocol === 'gateway' && request.method === 'POST' && url.pathname === '/v1/pair/session') {
-      response = withCors(await handlePairingSessionCreate(request, env));
+    if (request.method === 'POST' && url.pathname === '/v1/pair/session') {
+      response = withCors(await handlePairingSessionCreate(request, env, policy));
       logRegistryTelemetry(policy, 'http_request', request, url, response.status, Date.now() - startedAt);
       return response;
     }
@@ -191,7 +198,7 @@ export default {
     if (policy.wireProtocol === 'gateway'
       && request.method === 'POST'
       && url.pathname === '/v1/pair/session/resolve') {
-      response = withCors(await handlePairingSessionResolve(request, env));
+      response = withCors(await handlePairingSessionResolve(request, env, policy));
       logRegistryTelemetry(policy, 'http_request', request, url, response.status, Date.now() - startedAt);
       return response;
     }
@@ -199,23 +206,21 @@ export default {
     if (policy.wireProtocol === 'gateway'
       && request.method === 'POST'
       && url.pathname === '/v2/pair/session/resolve') {
-      response = withCors(await handleSecurePairingSessionResolve(request, env));
+      response = withCors(await handleSecurePairingSessionResolve(request, env, policy));
       logRegistryTelemetry(policy, 'http_request', request, url, response.status, Date.now() - startedAt);
       return response;
     }
 
-    if (policy.wireProtocol === 'gateway'
-      && request.method === 'GET'
-      && url.pathname.startsWith('/v1/pair/session/')) {
+    if (request.method === 'GET' && url.pathname.startsWith('/v1/pair/session/')) {
       const sessionId = decodeURIComponent(url.pathname.slice('/v1/pair/session/'.length));
-      response = withCors(await handlePairingSessionRead(env, sessionId, 'link'));
+      response = withCors(await handlePairingSessionRead(env, policy, sessionId, 'link'));
       logRegistryTelemetry(policy, 'http_request', request, url, response.status, Date.now() - startedAt);
       return response;
     }
 
-    if (policy.wireProtocol === 'gateway' && request.method === 'GET' && url.pathname.startsWith('/pair/')) {
+    if (request.method === 'GET' && url.pathname.startsWith('/pair/')) {
       const sessionId = decodeURIComponent(url.pathname.slice('/pair/'.length));
-      response = await handlePairingLandingPage(env, sessionId, url.origin);
+      response = await handlePairingLandingPage(request, env, policy, sessionId, url.origin);
       logRegistryTelemetry(policy, 'http_request', request, url, response.status, Date.now() - startedAt);
       return response;
     }
@@ -277,8 +282,13 @@ async function handlePairRegister(
   const kv = routesKv(env, policy);
   await putPairRecord(kv, policy, record);
   if (policy.backend === 'hermes') {
-    await putDirectAccessCodeLookup(kv, accessCodeHash, principalId, accessCodeExpiresAt);
+    await Promise.all([
+      putDirectAccessCodeLookup(kv, accessCodeHash, principalId, accessCodeExpiresAt),
+      indexCode(env, policy.backend, accessCodeHash, accessCodeExpiresAt),
+    ]);
   }
+  await rememberCodes(kv, [accessCodeHash], accessCodeExpiresAt);
+  countPairing(env.PAIR_COUNTS, policy.backend, 'created');
 
   const response = {
     [policy.principalParam]: principalId,
@@ -322,43 +332,32 @@ async function handlePairAccessCode(
     Date.now() + parsePositiveInt(env.PAIR_ACCESS_CODE_TTL_SEC, ACCESS_CODE_TTL_FALLBACK_SEC) * 1000,
   ).toISOString();
   const previousAccessCodeHash = record.accessCodeHash;
-  let next: PairPrincipalRecord;
-  if (policy.wireProtocol === 'gateway') {
-    const gateway = record as PairGatewayRecord;
-    next = {
-      ...gateway,
-      displayName: nextDisplayName,
-      accessCodeHash: nextAccessCodeHash,
-      accessCodeExpiresAt: nextAccessCodeExpiresAt,
-      pairingSessionId: null,
-      pairingSessionCodeHash: null,
-      pairingSessionShortCodeLookup: null,
-      updatedAt: new Date().toISOString(),
-    };
-    await deletePairingSession(
-      kv,
-      gateway.pairingSessionId,
-      gateway.pairingSessionCodeHash,
-      gateway.pairingSessionShortCodeLookup,
-    );
-  } else {
-    next = {
-      ...record,
-      displayName: nextDisplayName,
-      accessCodeHash: nextAccessCodeHash,
-      accessCodeExpiresAt: nextAccessCodeExpiresAt,
-      updatedAt: new Date().toISOString(),
-    };
-  }
+  const previousWasLive = previousAccessCodeHash !== null
+    && Date.parse(record.accessCodeExpiresAt ?? '') > Date.now();
+  const next: PairPrincipalRecord = {
+    ...withoutPairingSession(record),
+    displayName: nextDisplayName,
+    accessCodeHash: nextAccessCodeHash,
+    accessCodeExpiresAt: nextAccessCodeExpiresAt,
+    updatedAt: new Date().toISOString(),
+  };
+  await deletePairingSession(kv, record);
   await putPairRecord(kv, policy, next);
   if (policy.backend === 'hermes') {
     await Promise.all([
       putDirectAccessCodeLookup(kv, nextAccessCodeHash, principalId, nextAccessCodeExpiresAt),
+      indexCode(env, policy.backend, nextAccessCodeHash, nextAccessCodeExpiresAt),
       ...(previousAccessCodeHash && previousAccessCodeHash !== nextAccessCodeHash
         ? [kv.delete(directAccessCodeLookupKey(previousAccessCodeHash))]
         : []),
     ]);
   }
+  await Promise.all([
+    endCodes(kv, invitationLookups(record), 'expired'),
+    rememberCodes(kv, [nextAccessCodeHash], nextAccessCodeExpiresAt),
+  ]);
+  countPairing(env.PAIR_COUNTS, policy.backend, 'created');
+  if (previousWasLive) countPairing(env.PAIR_COUNTS, policy.backend, 'replaced');
 
   const response = {
     [policy.principalParam]: principalId,
@@ -405,9 +404,11 @@ async function handleHermesPairCodeClaim(
   const accessCode = normalizeAccessCode(body?.accessCode);
   if (!accessCode) return errorResponse('INVALID_ACCESS_CODE', 'accessCode is required', 400);
   const kv = routesKv(env, policy);
-  const principalId = await kv.get(directAccessCodeLookupKey(await sha256Hex(accessCode)));
+  const codeHash = await sha256Hex(accessCode);
+  const principalId = await kv.get(directAccessCodeLookupKey(codeHash));
   if (!principalId) {
-    return errorResponse('PAIRING_CODE_NOT_FOUND', 'Pairing code is invalid or expired', 404);
+    return pairingFailed(env, policy, 'PAIRING_CODE_NOT_FOUND', 'Pairing code is invalid or expired', 404,
+      await explainMissingCode(request, env, policy, codeHash, codeHash));
   }
   return claimPairAccessCode(env, policy, principalId, accessCode, body?.clientLabel);
 }
@@ -424,122 +425,120 @@ async function claimPairAccessCode(
   const lookup = await getPairRecord(kv, policy, principalId);
   if (!lookup.ok) return pairingRecordCorruptResponse(policy, lookup.principalId);
   const record = lookup.record;
-  if (!record) return errorResponse(policy.errors.principalNotFound, `${policy.principalLabel} not found`, 404);
-
   const codeHash = await sha256Hex(normalizedAccessCode);
+  const fate = async () => {
+    const reason = await readCodeFate(kv, codeHash);
+    return reason ? { reason } : undefined;
+  };
+  if (!record) {
+    return pairingFailed(env, policy, policy.errors.principalNotFound, `${policy.principalLabel} not found`, 404, await fate());
+  }
+
   if (!record.accessCodeHash || !record.accessCodeExpiresAt) {
-    return errorResponse('ACCESS_CODE_REQUIRED', `${policy.principalLabel} does not have an active access code`, 409);
+    // Only a claim leaves a record without a code.
+    return pairingFailed(env, policy, 'ACCESS_CODE_REQUIRED', `${policy.principalLabel} does not have an active access code`, 409,
+      await fate() ?? { reason: 'used' });
   }
   if (Date.parse(record.accessCodeExpiresAt) <= Date.now()) {
-    return errorResponse('ACCESS_CODE_EXPIRED', 'Access code expired', 410);
+    return pairingFailed(env, policy, 'ACCESS_CODE_EXPIRED', 'Access code expired', 410, { reason: 'expired' });
   }
   if (codeHash !== record.accessCodeHash) {
-    return errorResponse('UNAUTHORIZED', 'Invalid access code', 401);
+    return pairingFailed(env, policy, 'UNAUTHORIZED', 'Invalid access code', 401, await fate() ?? { reason: 'not_found' });
   }
 
   const now = new Date().toISOString();
   const issued = await mintClientToken(policy, record, env, clientLabel, now);
-  let next: PairPrincipalRecord;
-  if (policy.wireProtocol === 'gateway') {
-    const gateway = record as PairGatewayRecord;
-    next = {
-      ...issued.record,
-      accessCodeHash: null,
-      accessCodeExpiresAt: null,
-      pairingSessionId: null,
-      pairingSessionCodeHash: null,
-      pairingSessionShortCodeLookup: null,
-    } as PairGatewayRecord;
-    await deletePairingSession(
-      kv,
-      gateway.pairingSessionId,
-      gateway.pairingSessionCodeHash,
-      gateway.pairingSessionShortCodeLookup,
-    );
-  } else {
-    next = {
-      ...issued.record,
-      accessCodeHash: null,
-      accessCodeExpiresAt: null,
-    };
-  }
+  const next: PairPrincipalRecord = {
+    ...withoutPairingSession(issued.record),
+    accessCodeHash: null,
+    accessCodeExpiresAt: null,
+  };
+  await deletePairingSession(kv, record);
   await putPairRecord(kv, policy, next);
   if (policy.backend === 'hermes') {
     await kv.delete(directAccessCodeLookupKey(codeHash));
   }
-  await syncClientTokensToRelay(env, policy, next);
+  await Promise.all([
+    endCodes(kv, invitationLookups(record), 'used'),
+    syncClientTokensToRelay(env, policy, next),
+  ]);
+  countPairing(env.PAIR_COUNTS, policy.backend, 'claimed');
   return jsonResponse(buildPairClaimResponse(policy, next, issued.clientToken), 200);
 }
 
-async function handlePairingSessionCreate(request: Request, env: Env): Promise<Response> {
-  const body = await readJson<PairingSessionCreateRequest>(request);
-  const gatewayId = body?.gatewayId?.trim() ?? '';
+async function handlePairingSessionCreate(request: Request, env: Env, policy: RegistryBackendPolicy): Promise<Response> {
+  const body = await readJson<Partial<PairingSessionCreateRequest & HermesPairingSessionCreateRequest>>(request);
+  // Hermes codes are claimed directly, so its invitation is the link alone.
+  const hasCodeSession = policy.wireProtocol === 'gateway';
+  const principalId = body?.[policy.principalParam]?.trim() ?? '';
   const relaySecret = body?.relaySecret?.trim() ?? '';
   const codeHash = body?.codeHash?.trim().toLowerCase() ?? '';
   const shortCodeHash = body?.shortCodeHash?.trim().toLowerCase() ?? '';
-  if (!gatewayId) return errorResponse('INVALID_GATEWAY_ID', 'gatewayId is required', 400);
+  if (!principalId) return errorResponse(policy.errors.invalidPrincipal, `${policy.principalParam} is required`, 400);
   if (!relaySecret) return errorResponse('UNAUTHORIZED', 'relaySecret is required', 401);
-  if (!isSha256Hex(codeHash)) return errorResponse('INVALID_PAIRING_CODE', 'codeHash is invalid', 400);
-  if (shortCodeHash && !isSha256Hex(shortCodeHash)) {
+  if (hasCodeSession && !isSha256Hex(codeHash)) return errorResponse('INVALID_PAIRING_CODE', 'codeHash is invalid', 400);
+  if (hasCodeSession && shortCodeHash && !isSha256Hex(shortCodeHash)) {
     return errorResponse('INVALID_SHORT_PAIRING_CODE', 'shortCodeHash is invalid', 400);
   }
-  if (!isValidSessionCiphertext(body?.linkPayload) || !isValidSessionCiphertext(body?.codePayload)) {
+  const { linkPayload, codePayload } = body ?? {};
+  if (!isValidSessionCiphertext(linkPayload) || (hasCodeSession && !isValidSessionCiphertext(codePayload))) {
     return errorResponse('INVALID_PAIRING_PAYLOAD', 'Encrypted pairing payload is invalid', 400);
   }
 
-  const gatewayLookup = await getPairGateway(openClawRoutesKv(env), gatewayId, resolveRegistryBackendPolicy(env.RELAY_BACKEND));
-  if (!gatewayLookup.ok) return pairingRecordCorruptResponse(OPENCLAW_REGISTRY_POLICY, gatewayLookup.gatewayId);
-  const gateway = gatewayLookup.record;
-  if (!gateway) return errorResponse('GATEWAY_NOT_FOUND', 'Gateway not found', 404);
-  if (await sha256Hex(relaySecret) !== gateway.relaySecretHash) {
+  const kv = routesKv(env, policy);
+  const lookup = await getPairRecord(kv, policy, principalId);
+  if (!lookup.ok) return pairingRecordCorruptResponse(policy, lookup.principalId);
+  const principal = lookup.record;
+  if (!principal) return errorResponse(policy.errors.principalNotFound, `${policy.principalLabel} not found`, 404);
+  if (await sha256Hex(relaySecret) !== principal.relaySecretHash) {
     return errorResponse('UNAUTHORIZED', 'Invalid relay secret', 401);
   }
-  if (!gateway.accessCodeHash || !gateway.accessCodeExpiresAt) {
-    return errorResponse('ACCESS_CODE_REQUIRED', 'Gateway does not have an active access code', 409);
+  if (!principal.accessCodeHash || !principal.accessCodeExpiresAt) {
+    return errorResponse('ACCESS_CODE_REQUIRED', `${policy.principalLabel} does not have an active access code`, 409);
   }
-  if (Date.parse(gateway.accessCodeExpiresAt) <= Date.now()) {
+  if (Date.parse(principal.accessCodeExpiresAt) <= Date.now()) {
     return errorResponse('ACCESS_CODE_EXPIRED', 'Access code expired', 410);
   }
 
   const securePairingEnabled = Boolean(
-    shortCodeHash
+    hasCodeSession
+    && shortCodeHash
     && isSecurePairingSecretConfigured(env.PAIRING_TICKET_SECRET)
-    && await relaySupportsSecurePairing(env, gateway.relayUrl),
+    && await relaySupportsSecurePairing(env, principal.relayUrl),
   );
   const shortCodeLookup = securePairingEnabled
     ? await securePairingCodeLookup(env, shortCodeHash)
     : null;
-  await deletePairingSession(
-    openClawRoutesKv(env),
-    gateway.pairingSessionId,
-    gateway.pairingSessionCodeHash,
-    gateway.pairingSessionShortCodeLookup,
-  );
+  await deletePairingSession(kv, principal);
   const sessionId = generatePairingSessionId();
   const record: PairingSessionRecord = {
     sessionId,
-    gatewayId,
-    displayName: gateway.displayName,
-    expiresAt: gateway.accessCodeExpiresAt,
-    linkPayload: body.linkPayload,
-    codePayload: body.codePayload,
-    codeHash,
+    gatewayId: principalId,
+    displayName: principal.displayName,
+    expiresAt: principal.accessCodeExpiresAt,
+    linkPayload,
+    ...(hasCodeSession ? { codePayload, codeHash } : {}),
     shortCodeLookup,
   };
   const ttl = expirationTtlSeconds(record.expiresAt);
+  const sessionFields = hasCodeSession
+    ? { pairingSessionId: sessionId, pairingSessionCodeHash: codeHash, pairingSessionShortCodeLookup: shortCodeLookup }
+    : { pairingSessionId: sessionId };
+  const next = { ...principal, ...sessionFields, updatedAt: new Date().toISOString() } as PairPrincipalRecord;
+  // The access code outlives a replaced link; only the link and typed codes change here.
+  const linkLookups = (item: PairPrincipalRecord) => invitationLookups({ ...item, accessCodeHash: null });
+  await endCodes(kv, linkLookups(principal), 'expired');
   await Promise.all([
-    openClawRoutesKv(env).put(pairingSessionKey(sessionId), JSON.stringify(record), { expirationTtl: ttl }),
-    openClawRoutesKv(env).put(pairingSessionCodeKey(codeHash), sessionId, { expirationTtl: ttl }),
+    kv.put(pairingSessionKey(sessionId), JSON.stringify(record), { expirationTtl: ttl }),
+    ...(hasCodeSession ? [kv.put(pairingSessionCodeKey(codeHash), sessionId, { expirationTtl: ttl })] : []),
     ...(shortCodeLookup
-      ? [openClawRoutesKv(env).put(pairingSessionShortCodeKey(shortCodeLookup), sessionId, { expirationTtl: ttl })]
+      ? [
+        kv.put(pairingSessionShortCodeKey(shortCodeLookup), sessionId, { expirationTtl: ttl }),
+        indexCode(env, policy.backend, shortCodeHash, record.expiresAt),
+      ]
       : []),
-    putPairGateway(openClawRoutesKv(env), {
-      ...gateway,
-      pairingSessionId: sessionId,
-      pairingSessionCodeHash: codeHash,
-      pairingSessionShortCodeLookup: shortCodeLookup,
-      updatedAt: new Date().toISOString(),
-    }),
+    putPairRecord(kv, policy, next),
+    rememberCodes(kv, linkLookups(next), record.expiresAt),
   ]);
 
   const response: PairingSessionCreateResponse = {
@@ -554,56 +553,70 @@ async function handlePairingSessionCreate(request: Request, env: Env): Promise<R
 
 async function handlePairingSessionRead(
   env: Env,
+  policy: RegistryBackendPolicy,
   sessionId: string,
   payloadKind: 'link' | 'code',
 ): Promise<Response> {
-  const record = await readPairingSession(openClawRoutesKv(env), sessionId);
-  if (!record) return errorResponse('PAIRING_SESSION_NOT_FOUND', 'Pairing session not found or expired', 404);
+  const kv = routesKv(env, policy);
+  const record = await readPairingSession(kv, policy, sessionId);
+  const encryptedPayload = payloadKind === 'link' ? record?.linkPayload : record?.codePayload;
+  if (!record || !encryptedPayload) {
+    const reason = await readPairingSessionFate(kv, sessionId);
+    return pairingFailed(env, policy, 'PAIRING_SESSION_NOT_FOUND', 'Pairing session not found or expired', 404,
+      { reason: reason ?? 'not_found' });
+  }
   const response: PairingSessionReadResponse = {
     sessionId: record.sessionId,
     expiresAt: record.expiresAt,
     displayName: record.displayName,
-    encryptedPayload: payloadKind === 'link' ? record.linkPayload : record.codePayload,
+    encryptedPayload,
   };
   return jsonResponse(response);
 }
 
-async function handlePairingSessionResolve(request: Request, env: Env): Promise<Response> {
-  if (await consumePairingResolveAttempt(request, env)) {
+async function handlePairingSessionResolve(request: Request, env: Env, policy: RegistryBackendPolicy): Promise<Response> {
+  if (await consumePairingResolveAttempt(request, env, policy)) {
     return errorResponse('PAIRING_CODE_RATE_LIMITED', 'Too many pairing code attempts. Try again later.', 429);
   }
   const body = await readJson<PairingSessionResolveRequest>(request);
   const codeHash = body?.codeHash?.trim().toLowerCase() ?? '';
   if (!isSha256Hex(codeHash)) return errorResponse('INVALID_PAIRING_CODE', 'Pairing code is invalid', 400);
-  const sessionId = await openClawRoutesKv(env).get(pairingSessionCodeKey(codeHash));
-  if (!sessionId) return errorResponse('PAIRING_SESSION_NOT_FOUND', 'Pairing code is invalid or expired', 404);
-  return handlePairingSessionRead(env, sessionId, 'code');
+  const sessionId = await routesKv(env, policy).get(pairingSessionCodeKey(codeHash));
+  if (!sessionId) {
+    return pairingFailed(env, policy, 'PAIRING_SESSION_NOT_FOUND', 'Pairing code is invalid or expired', 404,
+      await explainMissingCode(request, env, policy, codeHash, codeHash));
+  }
+  return handlePairingSessionRead(env, policy, sessionId, 'code');
 }
 
-async function handleSecurePairingSessionResolve(request: Request, env: Env): Promise<Response> {
+async function handleSecurePairingSessionResolve(
+  request: Request,
+  env: Env,
+  policy: RegistryBackendPolicy,
+): Promise<Response> {
   const ticketSecret = env.PAIRING_TICKET_SECRET?.trim() ?? '';
   if (!isSecurePairingSecretConfigured(ticketSecret)) {
     return errorResponse('SECURE_PAIRING_UNAVAILABLE', 'Secure short-code pairing is unavailable', 503);
   }
-  if (await consumePairingResolveAttempt(request, env)) {
+  if (await consumePairingResolveAttempt(request, env, policy)) {
     return errorResponse('PAIRING_CODE_RATE_LIMITED', 'Too many pairing code attempts. Try again later.', 429);
   }
   const body = await readJson<SecurePairingResolveRequest>(request);
   const codeHash = body?.codeHash?.trim().toLowerCase() ?? '';
   if (!isSha256Hex(codeHash)) return errorResponse('INVALID_PAIRING_CODE', 'Pairing code is invalid', 400);
+  const kv = routesKv(env, policy);
   const lookup = await securePairingCodeLookup(env, codeHash);
-  const sessionId = await openClawRoutesKv(env).get(pairingSessionShortCodeKey(lookup));
-  if (!sessionId) return errorResponse('PAIRING_SESSION_NOT_FOUND', 'Pairing code is invalid or expired', 404);
-  const record = await readPairingSession(openClawRoutesKv(env), sessionId);
-  if (!record || record.shortCodeLookup !== lookup) {
-    return errorResponse('PAIRING_SESSION_NOT_FOUND', 'Pairing code is invalid or expired', 404);
-  }
-  const gatewayLookup = await getPairGateway(openClawRoutesKv(env), record.gatewayId, resolveRegistryBackendPolicy(env.RELAY_BACKEND));
-  if (!gatewayLookup.ok) return pairingRecordCorruptResponse(OPENCLAW_REGISTRY_POLICY, gatewayLookup.gatewayId);
+  const missing = async () => pairingFailed(env, policy,
+    'PAIRING_SESSION_NOT_FOUND', 'Pairing code is invalid or expired', 404,
+    await explainMissingCode(request, env, policy, lookup, codeHash));
+  const sessionId = await kv.get(pairingSessionShortCodeKey(lookup));
+  if (!sessionId) return missing();
+  const record = await readPairingSession(kv, policy, sessionId);
+  if (!record || record.shortCodeLookup !== lookup) return missing();
+  const gatewayLookup = await getPairRecord(kv, policy, record.gatewayId);
+  if (!gatewayLookup.ok) return pairingRecordCorruptResponse(policy, gatewayLookup.principalId);
   const gateway = gatewayLookup.record;
-  if (!gateway || gateway.pairingSessionId !== record.sessionId) {
-    return errorResponse('PAIRING_SESSION_NOT_FOUND', 'Pairing code is invalid or expired', 404);
-  }
+  if (!gateway || gateway.pairingSessionId !== record.sessionId) return missing();
   const ticketExpiresAt = Math.min(Date.parse(record.expiresAt), Date.now() + 90_000);
   const relayTicket = await issuePairingRelayTicket({
     version: 2,
@@ -625,15 +638,49 @@ async function handleSecurePairingSessionResolve(request: Request, env: Env): Pr
   return jsonResponse(response);
 }
 
-async function handlePairingLandingPage(env: Env, sessionId: string, requestOrigin: string): Promise<Response> {
-  const record = await readPairingSession(openClawRoutesKv(env), sessionId);
-  if (!record) return htmlResponse(renderExpiredPairingPage(), 404);
-  return htmlResponse(renderPairingPage({
+async function handlePairingLandingPage(
+  request: Request,
+  env: Env,
+  policy: RegistryBackendPolicy,
+  sessionId: string,
+  requestOrigin: string,
+): Promise<Response> {
+  const kv = routesKv(env, policy);
+  const language = landingLanguage(request.headers.get('accept-language'));
+  const record = await readPairingSession(kv, policy, sessionId);
+  if (!record) return htmlResponse(renderEndedPage(language, await readPairingSessionFate(kv, sessionId) ?? 'expired'), 404);
+  return htmlResponse(renderInvitationPage(language, {
+    backend: policy.backend,
     sessionId: record.sessionId,
     displayName: record.displayName,
-    expiresAt: record.expiresAt,
+    remainingMs: Date.parse(record.expiresAt) - Date.now(),
     serverUrl: requestOrigin,
   }));
+}
+
+/** The status, code and message stay what released clients already understand; only `reason` is new. */
+function pairingFailed(
+  env: Env,
+  policy: RegistryBackendPolicy,
+  code: string,
+  message: string,
+  status: number,
+  failure?: PairingFailure,
+): Response {
+  countPairing(env.PAIR_COUNTS, policy.backend, 'failed', failure?.reason);
+  return errorResponse(code, message, status, failure);
+}
+
+/** Runs only after the ordinary attempt limit; `lookup` is how this Registry stores the code. */
+async function explainMissingCode(
+  request: Request,
+  env: Env,
+  policy: RegistryBackendPolicy,
+  lookup: string,
+  codeHash: string,
+): Promise<PairingFailure | undefined> {
+  const reason = await readCodeFate(routesKv(env, policy), lookup);
+  return reason ? { reason } : explainUnknownCode(env, policy.backend, codeHash, request, resolveMaxAttempts(env));
 }
 
 async function handleVerify(
@@ -663,12 +710,6 @@ async function handleVerify(
     return jsonResponse({ ok: true, role: 'client' }, 200);
   }
   return errorResponse('UNAUTHORIZED', 'Invalid pairing token', 401);
-}
-
-async function getPairGateway(routesKv: KVNamespace, gatewayId: string, policy: RegistryBackendPolicy = OPENCLAW_REGISTRY_POLICY): Promise<PairGatewayLookupResult> {
-  const lookup = await getPairRecord(routesKv, policy, gatewayId);
-  if (!lookup.ok) return { ok: false, gatewayId: lookup.principalId };
-  return { ok: true, record: lookup.record as PairGatewayRecord | null };
 }
 
 async function getPairRecord(
@@ -714,6 +755,7 @@ async function getPairRecord(
         record: {
           bridgeId: parsed.bridgeId as string,
           ...common,
+          ...(typeof parsed.pairingSessionId === 'string' ? { pairingSessionId: parsed.pairingSessionId } : {}),
         },
       };
     }
@@ -741,10 +783,6 @@ async function getPairRecord(
   } catch {
     return { ok: false, principalId };
   }
-}
-
-async function putPairGateway(routesKv: KVNamespace, record: PairGatewayRecord): Promise<void> {
-  await putPairRecord(routesKv, OPENCLAW_REGISTRY_POLICY, record);
 }
 
 async function putPairRecord(
@@ -854,11 +892,9 @@ function normalizeRequestPath(policy: RegistryBackendPolicy, pathname: string): 
   if (pathname.startsWith(policy.verifyPathPrefix)) {
     return `${policy.verifyPathPrefix}:${policy.principalParam}`;
   }
-  if (policy.wireProtocol === 'gateway') {
-    if (pathname === '/v1/pair/session/resolve') return pathname;
-    if (pathname.startsWith('/v1/pair/session/')) return '/v1/pair/session/:sessionId';
-    if (pathname.startsWith('/pair/')) return '/pair/:sessionId';
-  }
+  if (pathname === '/v1/pair/session/resolve') return pathname;
+  if (pathname.startsWith('/v1/pair/session/')) return '/v1/pair/session/:sessionId';
+  if (pathname.startsWith('/pair/')) return '/pair/:sessionId';
   const staticPaths = [
     '/v1/health', `${policy.pairBasePath}/register`, `${policy.pairBasePath}/access-code`,
     `${policy.pairBasePath}/claim`, '/v1/hermes/pair/claim-code', '/v1/pair/session',
@@ -908,10 +944,6 @@ function routesKv(env: Env, policy: RegistryBackendPolicy): KVNamespace {
   const binding = env[policy.kvBinding];
   if (!binding) throw new Error(`Missing Registry KV binding: ${policy.kvBinding}`);
   return binding;
-}
-
-function openClawRoutesKv(env: Env): KVNamespace {
-  return routesKv(env, OPENCLAW_REGISTRY_POLICY);
 }
 
 function requestPrincipalId(
@@ -1011,10 +1043,6 @@ function buildPairClaimResponse(
   } as unknown as PairClaimResponse | HermesPairClaimResponse;
 }
 
-function pairGatewayKey(gatewayId: string): string {
-  return pairRecordKey(OPENCLAW_REGISTRY_POLICY, gatewayId);
-}
-
 function pairRecordKey(policy: RegistryBackendPolicy, principalId: string): string {
   return `${policy.pairKeyPrefix}${principalId}`;
 }
@@ -1084,26 +1112,54 @@ function buildRelayHealthUrl(relayUrl: string): string | null {
   }
 }
 
-async function readPairingSession(routesKv: KVNamespace, sessionId: string): Promise<PairingSessionRecord | null> {
-  if (!/^ps_[a-f0-9]{64}$/.test(sessionId)) return null;
-  const raw = await routesKv.get(pairingSessionKey(sessionId));
+function isPairingSessionId(value: string): boolean {
+  return /^ps_[a-f0-9]{64}$/.test(value);
+}
+
+async function readPairingSession(
+  kv: KVNamespace,
+  policy: RegistryBackendPolicy,
+  sessionId: string,
+): Promise<PairingSessionRecord | null> {
+  if (!isPairingSessionId(sessionId)) return null;
+  const raw = await kv.get(pairingSessionKey(sessionId));
   const parsed = safeParseJson<PairingSessionRecord | null>(raw, null);
   if (!parsed || parsed.sessionId !== sessionId || Date.parse(parsed.expiresAt) <= Date.now()) return null;
-  if (!isValidSessionCiphertext(parsed.linkPayload) || !isValidSessionCiphertext(parsed.codePayload)) return null;
+  if (!isValidSessionCiphertext(parsed.linkPayload)) return null;
+  if (policy.wireProtocol === 'gateway' && !isValidSessionCiphertext(parsed.codePayload)) return null;
   if (parsed.shortCodeLookup != null && !isSha256Hex(parsed.shortCodeLookup)) return null;
   return parsed;
 }
 
-async function deletePairingSession(
-  routesKv: KVNamespace,
-  sessionId: string | null,
-  codeHash: string | null,
-  shortCodeLookup: string | null,
-): Promise<void> {
+function readPairingSessionFate(kv: KVNamespace, sessionId: string): Promise<'used' | 'expired' | null> {
+  return isPairingSessionId(sessionId) ? readCodeFate(kv, sessionId) : Promise.resolve(null);
+}
+
+/** Everything one invitation can be found by: its QR code, its link and its typed codes. */
+function invitationLookups(record: PairPrincipalRecord): string[] {
+  return [
+    record.accessCodeHash,
+    record.pairingSessionId,
+    ...('gatewayId' in record ? [record.pairingSessionCodeHash, record.pairingSessionShortCodeLookup] : []),
+  ].filter((item): item is string => Boolean(item));
+}
+
+function withoutPairingSession<T extends PairPrincipalRecord>(record: T): T {
+  return 'gatewayId' in record
+    ? { ...record, pairingSessionId: null, pairingSessionCodeHash: null, pairingSessionShortCodeLookup: null }
+    : { ...record, pairingSessionId: undefined };
+}
+
+async function deletePairingSession(kv: KVNamespace, record: PairPrincipalRecord): Promise<void> {
   const deletes: Promise<void>[] = [];
-  if (sessionId) deletes.push(routesKv.delete(pairingSessionKey(sessionId)));
-  if (codeHash) deletes.push(routesKv.delete(pairingSessionCodeKey(codeHash)));
-  if (shortCodeLookup) deletes.push(routesKv.delete(pairingSessionShortCodeKey(shortCodeLookup)));
+  if (record.pairingSessionId) deletes.push(kv.delete(pairingSessionKey(record.pairingSessionId)));
+  if ('gatewayId' in record) {
+    const { pairingSessionCodeHash, pairingSessionShortCodeLookup } = record;
+    if (pairingSessionCodeHash) deletes.push(kv.delete(pairingSessionCodeKey(pairingSessionCodeHash)));
+    if (pairingSessionShortCodeLookup) {
+      deletes.push(kv.delete(pairingSessionShortCodeKey(pairingSessionShortCodeLookup)));
+    }
+  }
   await Promise.all(deletes);
 }
 
@@ -1120,10 +1176,6 @@ function isValidSessionCiphertext(value: unknown): value is PairingSessionCipher
 
 function isSha256Hex(value: string): boolean {
   return /^[a-f0-9]{64}$/.test(value);
-}
-
-function expirationTtlSeconds(expiresAt: string): number {
-  return Math.max(60, Math.ceil((Date.parse(expiresAt) - Date.now()) / 1000));
 }
 
 function resolvePairingPublicBase(request: Request, env: Env): string {
@@ -1146,25 +1198,12 @@ function resolvePairingPublicBase(request: Request, env: Env): string {
   return new URL(request.url).origin;
 }
 
-async function consumePairingResolveAttempt(
-  request: Request,
-  env: Env,
-  policy: RegistryBackendPolicy = OPENCLAW_REGISTRY_POLICY,
-): Promise<boolean> {
-  const forwarded = request.headers.get('cf-connecting-ip')?.trim()
-    || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-    || 'unknown';
-  const window = Math.floor(Date.now() / (10 * 60 * 1000));
-  const key = `pair-session-attempt:${await sha256Hex(forwarded)}:${window}`;
-  const kv = routesKv(env, policy);
-  const current = Number.parseInt(await kv.get(key) ?? '0', 10) || 0;
-  const max = parsePositiveInt(
-    env.PAIR_SESSION_RESOLVE_MAX_ATTEMPTS,
-    PAIR_SESSION_RESOLVE_MAX_ATTEMPTS_FALLBACK,
-  );
-  if (current >= max) return true;
-  await kv.put(key, String(current + 1), { expirationTtl: 20 * 60 });
-  return false;
+function resolveMaxAttempts(env: Env): number {
+  return parsePositiveInt(env.PAIR_SESSION_RESOLVE_MAX_ATTEMPTS, PAIR_SESSION_RESOLVE_MAX_ATTEMPTS_FALLBACK);
+}
+
+function consumePairingResolveAttempt(request: Request, env: Env, policy: RegistryBackendPolicy): Promise<boolean> {
+  return consumeAttempt(routesKv(env, policy), request, resolveMaxAttempts(env));
 }
 
 async function consumePairRegisterAttempt(request: Request, env: Env): Promise<boolean> {
@@ -1263,36 +1302,6 @@ function htmlResponse(html: string, status = 200): Response {
       'x-content-type-options': 'nosniff',
     },
   });
-}
-
-function renderPairingPage(input: {
-  sessionId: string;
-  displayName: string | null;
-  expiresAt: string;
-  serverUrl: string;
-}): string {
-  const displayName = escapeHtml(input.displayName || 'Your computer');
-  const sessionId = JSON.stringify(input.sessionId);
-  const serverUrl = JSON.stringify(input.serverUrl);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Connect with Clawket</title><style>${pairingPageCss()}</style></head><body><main><div class="mark">C</div><p class="eyebrow">CLAWKET</p><h1>Connect to ${displayName}</h1><p class="sub">Open this secure invitation on your phone. Connection details stay encrypted and expire automatically.</p><a class="primary" id="open" href="#">Open Clawket</a><button id="copy">Copy connection link</button><section id="codeWrap" hidden><span>Pairing code</span><strong id="code"></strong></section><p class="expires">Expires ${escapeHtml(new Date(input.expiresAt).toUTCString())}</p></main><script>(()=>{const p=new URLSearchParams(location.hash.slice(1));const key=p.get('k')||'';const code=p.get('c')||'';const q=new URLSearchParams({server:${serverUrl},session:${sessionId},key});document.getElementById('open').href='clawket://pair?'+q.toString();if(code){document.getElementById('code').textContent=/^\\d{6}$/.test(code)?code.replace(/(\\d{3})(?=\\d)/g,'$1 '):code.replace(/(.{4})/g,'$1 ').trim();document.getElementById('codeWrap').hidden=false;}document.getElementById('copy').onclick=async()=>{await navigator.clipboard.writeText(location.href);document.getElementById('copy').textContent='Copied';};})();</script></body></html>`;
-}
-
-function renderExpiredPairingPage(): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pairing link expired</title><style>${pairingPageCss()}</style></head><body><main><div class="mark">C</div><p class="eyebrow">CLAWKET</p><h1>This link has expired</h1><p class="sub">Create a fresh pairing link on your computer and try again.</p></main></body></html>`;
-}
-
-function pairingPageCss(): string {
-  return `:root{color-scheme:light dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f6f7fb;color:#111827}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at top,#e7ebff,transparent 45%),#f6f7fb}main{width:min(100%,430px);padding:36px;border:1px solid rgba(17,24,39,.08);border-radius:28px;background:rgba(255,255,255,.9);box-shadow:0 24px 70px rgba(30,41,59,.12);text-align:center}.mark{display:grid;place-items:center;width:64px;height:64px;margin:0 auto 18px;border-radius:20px;background:#111827;color:#fff;font-size:30px;font-weight:750}.eyebrow{font-size:12px;font-weight:750;letter-spacing:.18em;color:#6b7280}h1{margin:8px 0 12px;font-size:30px;line-height:1.15}.sub{margin:0 0 28px;color:#64748b;line-height:1.55}.primary,button{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;border-radius:14px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}.primary{background:#111827;color:#fff}button{margin-top:10px;border:1px solid #dbe0ea;background:#fff;color:#111827}section{margin-top:22px;padding:16px;border-radius:14px;background:#f1f3f8}section span{display:block;color:#64748b;font-size:12px}section strong{display:block;margin-top:6px;font-size:22px;letter-spacing:.12em}.expires{margin:20px 0 0;color:#94a3b8;font-size:12px}@media(prefers-color-scheme:dark){:root{background:#0b1020;color:#f8fafc}body{background:radial-gradient(circle at top,#20284c,transparent 45%),#0b1020}main{background:rgba(17,24,39,.94);border-color:rgba(255,255,255,.08)}.mark{background:#f8fafc;color:#111827}.sub,.eyebrow{color:#94a3b8}button{background:#172033;border-color:#334155;color:#f8fafc}section{background:#172033}}`;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[character] ?? character);
 }
 
 function handleCors(): Response {

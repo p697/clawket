@@ -95,6 +95,7 @@ describe('Hermes registry worker', () => {
       error: {
         code: 'PAIRING_CODE_NOT_FOUND',
         message: 'Pairing code is invalid or expired',
+        reason: 'used',
       },
     });
   });

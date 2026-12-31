@@ -23,7 +23,7 @@ RELAY_BACKEND = "deepseek-harness"
 # never place that shared secret in this file.
 # Also set the shared PAIRING_SYNC_SECRET from the isolated DeepSeek Harness Relay.
 RELAY_REGION_MAP = "{\"cn\":\"wss://clawket-deepseek-harness-relay.example.com/ws\",\"sg\":\"wss://clawket-deepseek-harness-relay.example.com/ws\",\"us\":\"wss://clawket-deepseek-harness-relay.example.com/ws\",\"eu\":\"wss://clawket-deepseek-harness-relay.example.com/ws\"}"
-PAIR_ACCESS_CODE_TTL_SEC = "600"
+PAIR_ACCESS_CODE_TTL_SEC = "1200"
 PAIR_CLIENT_TOKEN_MAX = "8"
 PAIR_PUBLIC_BASE_URL = "https://clawket-deepseek-harness-registry.example.com"
 PAIR_SESSION_RESOLVE_MAX_ATTEMPTS = "5"
@@ -42,6 +42,18 @@ id = "00000000000000000000000000000000"
 [[services]]
 binding = "RELAY_SYNC_SERVICE"
 service = "clawket-deepseek-harness-relay"
+
+# Fixed words only, see src/pair-counts.ts.
+[[analytics_engine_datasets]]
+binding = "PAIR_COUNTS"
+dataset = "clawket_pairing"
+
+# Optional: names the Agent a mistyped code belongs to. One namespace for every
+# Registry of the same environment, never shared between Production and Preview.
+# Needs the PAIR_CODE_INDEX_SECRET secret with one value for all of them.
+# [[kv_namespaces]]
+# binding = "PAIR_CODE_INDEX"
+# id = "00000000000000000000000000000000"
 
 [[migrations]]
 tag = "v1"

@@ -64,6 +64,12 @@ export interface PairingSessionCiphertext {
   ciphertext: string;
 }
 
+export interface HermesPairingSessionCreateRequest {
+  bridgeId: string;
+  relaySecret: string;
+  linkPayload: PairingSessionCiphertext;
+}
+
 export interface PairingSessionCreateRequest {
   gatewayId: string;
   relaySecret: string;
@@ -126,6 +132,8 @@ export interface RegistryErrorShape {
   error: {
     code: string;
     message: string;
+    reason?: PairingFailureReason;
+    backend?: string;
   };
 }
 
@@ -154,8 +162,15 @@ export function jsonResponse(payload: unknown, status = 200): Response {
   });
 }
 
-export function errorResponse(code: string, message: string, status = 400): Response {
-  return jsonResponse({ error: { code, message } }, status);
+export type PairingFailureReason = 'not_found' | 'expired' | 'used' | 'other_backend';
+
+/** Optional beside `code` and `message`: older Registries send none, and a Registry that cannot tell sends none. */
+export type PairingFailure =
+  | { reason: Exclude<PairingFailureReason, 'other_backend'> }
+  | { reason: 'other_backend'; backend: string };
+
+export function errorResponse(code: string, message: string, status = 400, failure?: PairingFailure): Response {
+  return jsonResponse({ error: { code, message, ...failure } }, status);
 }
 
 export function readBearerToken(request: Request): string | null {

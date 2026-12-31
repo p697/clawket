@@ -16,6 +16,20 @@ Read this before changing the area it covers. Paths in backticks are relative to
 2. Registry may store only encrypted invitation payloads. URL decryption keys stay in the fragment; pairing codes are high-entropy, rate-limited, and never stored or transmitted in plaintext.
 3. Claim, access-code refresh, and expiry must invalidate the matching invitation. If invitation creation fails against an older Registry, Bridge pairing must continue with the legacy QR flow.
 4. Pairing links and codes must converge on the existing backend-aware QR parser and claim path so connection behavior does not fork.
+5. Codes and links live 20 minutes, never more than 30, and are used once.
+6. Hermes creates its links with the same `POST /v1/pair/session`, sending `bridgeId`, `relaySecret` and `linkPayload` only. Its answer never advertises six-digit pairing: the code to show, and to put in the link's `#c=`, is the six-character access code, claimed through `/v1/hermes/pair/claim-code`.
+
+## Why a code failed
+
+A failed resolve, read or claim keeps its status, `code` and `message`, and may add `error.reason`: `not_found`, `expired`, `used`, or `other_backend` with `error.backend`. No `reason` means the Registry cannot tell; clients then say what they said before.
+
+1. A Registry remembers for a day after a code ends that it was used or expired (a replaced code counts as expired). The record is one word or a time under the lookup it already stored, never the payload, and cannot be claimed.
+2. `other_backend` comes from the optional `PAIR_CODE_INDEX`, the only store Registries share: a code's HMAC under `PAIR_CODE_INDEX_SECRET` → the backend's name, for the life of the code. Never add a computer, session or payload to it, never share it between Production and Preview, and never answer from it before the ordinary attempt limit. It also counts attempts per source itself, so asking every Registry does not multiply the guesses. Without it, or when it fails, pairing works and unknown codes carry no `reason`.
+3. `PAIR_COUNTS` writes `created`, `claimed`, `replaced` or `failed`, the backend and the reason: fixed words, no identifier. Unclaimed codes are `created - claimed - replaced`; the query is in `docs/relay/CONFIGURATION.md`.
+
+## The page behind a link
+
+`apps/relay-registry/src/landing-page.ts` serves `/pair/:sessionId` for every backend: open Clawket, the code, the two stores, and after the end what to say to the assistant again. It is one response with inline CSS and script and loads nothing. The secret and code are read from the fragment on the phone and must never enter a request, log or storage. Clawket opens by its custom scheme; hosts listed in the App's associated domains open it directly. An Android 11 or older phone verifies those hosts together, so add one to the App only after it serves every fingerprint.
 
 ## Pair Command Product Rule
 

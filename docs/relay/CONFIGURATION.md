@@ -47,7 +47,7 @@ Path: `apps/relay-registry`
 
 2. `PAIR_ACCESS_CODE_TTL_SEC`
    - Lifetime of a one-time pairing `accessCode` in seconds.
-   - Default in checked-in templates: `600`.
+   - Default in checked-in templates: `1200`. Keep it at 30 minutes or less.
 
 3. `PAIR_CLIENT_TOKEN_MAX`
    - Maximum number of active client tokens retained per `gatewayId`.
@@ -84,11 +84,28 @@ Path: `apps/relay-registry`
    - Include every signing certificate used by installed builds that should open pairing links directly. If empty, the Registry serves an empty association list and the browser/custom-scheme fallback remains available.
    - Official services use the Google Play app-signing certificate (Play Console › App signing), not the upload or a development certificate. Preview keeps its existing certificate and also lists the Play certificate, because the store App declares Preview hosts too.
 
+### Optional bindings for pairing results
+
+1. `PAIR_COUNTS`: Analytics Engine dataset (`clawket_pairing`, Preview `clawket_pairing_preview`) of fixed words, no identifiers. Per day and backend:
+
+```sql
+SELECT toStartOfDay(timestamp) AS day, blob2 AS backend,
+  sumIf(_sample_interval, blob1 = 'created') AS created,
+  sumIf(_sample_interval, blob1 = 'claimed') AS claimed,
+  sumIf(_sample_interval, blob1 = 'created')
+    - sumIf(_sample_interval, blob1 IN ('claimed', 'replaced')) AS expired
+FROM clawket_pairing GROUP BY day, backend ORDER BY day
+```
+
+   Codes created within the last 20 minutes still count as expired. `blob1 = 'failed'` has the reason in `blob3`.
+
+2. `PAIR_CODE_INDEX`: KV namespace shared by all Registries of one environment, with the Wrangler secret `PAIR_CODE_INDEX_SECRET` (at least 32 random characters, the same value on all of them). It lets a Registry say which Agent a code belongs to. Leave both out and codes still work, without that hint. See [the rule](../rules/pairing.md#why-a-code-failed).
+
 ## Hermes Registry Instance
 
 Path: `apps/relay-registry`
 
-Config: `wrangler.hermes.toml` or one of the Hermes local/Preview variants.
+Config: `wrangler.hermes.toml` or one of the Hermes local/Preview variants. Links need `PAIR_PUBLIC_BASE_URL`, `APPLE_APP_IDS` and the `ANDROID_APP_LINK_*` values above; the optional bindings apply too.
 
 ### Required bindings
 
