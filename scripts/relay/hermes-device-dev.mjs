@@ -109,7 +109,7 @@ export function buildHermesDeviceConfig(input) {
         us: `ws://${input.publicHost}:${input.workerPort}/ws`,
         eu: `ws://${input.publicHost}:${input.workerPort}/ws`,
       }))}"`,
-      'PAIR_ACCESS_CODE_TTL_SEC = "600"',
+      'PAIR_ACCESS_CODE_TTL_SEC = "1200"',
       'PAIR_CLIENT_TOKEN_MAX = "8"',
       '',
       '[[kv_namespaces]]',

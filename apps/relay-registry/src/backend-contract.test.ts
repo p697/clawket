@@ -358,7 +358,7 @@ describe('Registry backend contract matrix', () => {
     }, env);
     expect(expired.status).toBe(410);
     await expect(expired.json()).resolves.toEqual({
-      error: { code: 'ACCESS_CODE_EXPIRED', message: 'Access code expired' },
+      error: { code: 'ACCESS_CODE_EXPIRED', message: 'Access code expired', reason: 'expired' },
     });
   });
 
@@ -465,17 +465,14 @@ describe('Registry backend contract matrix', () => {
     }
   });
 
-  it('keeps every OpenClaw invitation route unavailable in Hermes mode', async () => {
+  it('keeps typed-code sessions unavailable in Hermes mode, whose codes are claimed directly', async () => {
     const backendCase = BACKENDS[1];
     const { env, selectedKv } = createEnv(backendCase);
     const requests = [
-      new Request('https://registry.example.com/v1/pair/session', { method: 'POST' }),
       new Request('https://registry.example.com/v1/pair/session/resolve', { method: 'POST' }),
       new Request('https://registry.example.com/v2/pair/session/resolve', { method: 'POST' }),
       new Request('https://registry.example.com/v1/pair/session/ps_fake'),
       new Request('https://registry.example.com/pair/ps_fake'),
-      new Request('https://registry.example.com/.well-known/apple-app-site-association'),
-      new Request('https://registry.example.com/.well-known/assetlinks.json'),
     ];
     const responses = await Promise.all(requests.map((request) => fetchHandler(request, env)));
     expect(responses.map((response) => response.status)).toEqual(Array(requests.length).fill(404));

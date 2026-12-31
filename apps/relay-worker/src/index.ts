@@ -64,6 +64,7 @@ import {
   rejectClientRequestWithoutBridge,
 } from './relay/routing';
 import { isReservedPresenceControl, replaceBridge, replaceGateway, retireOwnerClients, sendControlToGateway, sendRelayReady } from './relay/control';
+import { broadcastOwnerPresence } from './relay/presence';
 import { consumeOwnerHeartbeatControl } from './relay/owner-heartbeat';
 import { admitHermesOwner } from './relay/owner-contention';
 import { consumeClientHeartbeatControl } from './relay/client-heartbeat';
@@ -73,6 +74,7 @@ import {
   canAcceptGatewayOwner,
   rehydrateSockets,
   reconcileSockets,
+  recordOwnerClosed,
   storeMirroredClientTokenHashes,
   storeRoomMeta,
   touchGatewayOwner,
@@ -340,6 +342,7 @@ class BaseRelayRoom {
       traceId,
       clientLabel: query.role === 'client' ? authorization.clientLabel : null,
       ...(credentialHash ? { credentialHash } : {}),
+      ...(query.role === 'client' && url.searchParams.get('presence') === '1' ? { presence: true as const } : {}),
       ...(policy.securePairing ? {
         authScope: authorization.authScope,
         ...(authorization.pairingSessionId ? { pairingSessionId: authorization.pairingSessionId } : {}),
@@ -655,7 +658,7 @@ class BaseRelayRoom {
           this.runtime.pendingGatewayPingAt = 0;
           this.runtime.gatewayPingCapability = 'unknown';
         }
-        retireOwnerClients(this.runtime);
+        retireOwnerClients(this.runtime, { online: false, lastSeenAt: Date.now() });
         this.runtime.gatewaySocket = null;
         this.runtime.pendingChallenge = null;
         // Snapshot/close before storage yields: a new owner/client may enter
@@ -669,6 +672,12 @@ class BaseRelayRoom {
           }
         }
         await touchGatewayOwner(this.runtime, attachment.clientId, true);
+      } else if (!this.runtime.gatewaySocket && this.runtime.owner?.principalId === attachment.clientId) {
+        // The close itself woke a hibernated room, whose reconstruction already
+        // leaves out the closed owner. The lease and the open clients stay as they are.
+        const closedAt = Date.now();
+        broadcastOwnerPresence(this.runtime, { online: false, lastSeenAt: closedAt });
+        await recordOwnerClosed(this.runtime, closedAt);
       }
     } else if (policy.securePairing && attachment.authScope === 'pairing') {
       if (this.runtime.pairingClients.get(attachment.clientId) === ws) {

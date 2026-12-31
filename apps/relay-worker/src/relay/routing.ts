@@ -28,6 +28,7 @@ import { parsePositiveInt } from './utils';
 import { rememberPendingRequest, takePendingRequest } from './pending-requests';
 import { sendRelayFrame } from './transfer';
 import { acknowledgeOwnerContention } from './owner-contention';
+import { broadcastOwnerPresence, readOwnerPresence, sendOwnerPresence } from './presence';
 
 export function allowMessage(
   runtime: RelayRuntime,
@@ -437,11 +438,14 @@ export function handleClientConnected(runtime: RelayRuntime, clientId: string, s
   } else {
     sendControlToGateway(runtime, 'client_count', { count: runtime.clients.size });
   }
+  sendOwnerPresence(server, readOwnerPresence(runtime));
 }
 
 export function handleGatewayConnected(runtime: RelayRuntime): void {
   sendControlToGateway(runtime, 'gateway_connected');
   sendControlToGateway(runtime, 'client_count', { count: runtime.clients.size });
+  // Clients of an earlier owner were told while they were retired; these waited for a first one.
+  broadcastOwnerPresence(runtime, { online: true });
   flushPendingConnectStarts(runtime);
 }
 
