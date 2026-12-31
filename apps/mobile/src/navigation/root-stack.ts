@@ -33,6 +33,8 @@ export type AccountSettingsDetailSection = Exclude<AccountSettingsSection, 'conn
 export type RootStackParamList = {
   Onboarding: {
     presentation?: 'root' | 'modal';
+    /** One step of pairing. Each is its own screen, so the system's own back gesture leaves it. */
+    page?: 'agents' | 'code' | 'connect' | 'desktop' | 'no-assistant';
     initialBackend?: BackendKind;
     pairingUrl?: string;
   } | undefined;

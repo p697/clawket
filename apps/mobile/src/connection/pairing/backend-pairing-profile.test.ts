@@ -99,6 +99,7 @@ describe('backend pairing profiles', () => {
       pairingCode: '123456',
       expectedBackendKind: 'openclaw',
       environment: 'preview',
+      inPlace: true,
     });
     expect(mockPairingFinished).not.toHaveBeenCalled();
   });
@@ -113,7 +114,7 @@ describe('backend pairing profiles', () => {
       backendKind: 'deepseek-harness', environment, debugMode: environment === 'preview', runtime, pairingCode: '123456', secureInvitation,
     })).resolves.toEqual({ backendKind: 'deepseek-harness', connectionId: 'deepseek-connection' });
     expect(secureInvitation.connectCode).toHaveBeenCalledWith({
-      serverUrl, pairingCode: '123456', expectedBackendKind: 'deepseek-harness', environment,
+      serverUrl, pairingCode: '123456', expectedBackendKind: 'deepseek-harness', environment, inPlace: true,
     });
   });
 
@@ -138,6 +139,7 @@ describe('backend pairing profiles', () => {
       serverUrl: 'https://local-model-registry.clawket.ai',
       pairingCode: '001234',
       expectedBackendKind: 'local-model',
+      inPlace: true,
     });
     expect(mockPairingFinished).not.toHaveBeenCalled();
   });
@@ -158,7 +160,7 @@ describe('backend pairing profiles', () => {
       backendKind: 'local-model',
       connectionId: 'local-model-link-connection',
     });
-    expect(secureInvitation.connectLink).toHaveBeenCalledWith(url, { expectedBackendKind: 'local-model' });
+    expect(secureInvitation.connectLink).toHaveBeenCalledWith(url, { expectedBackendKind: 'local-model', inPlace: true });
 
     // An OpenClaw Registry link cannot be smuggled in as a local model pairing.
     secureInvitation.connectLink.mockClear();
@@ -211,6 +213,7 @@ describe('backend pairing profiles', () => {
     expect(secureInvitation.connectLink).toHaveBeenCalledWith(url, {
       expectedBackendKind: 'openclaw',
       environment: 'production',
+      inPlace: true,
     });
   });
 
@@ -300,21 +303,14 @@ describe('backend pairing profiles', () => {
     });
   });
 
-  it('rejects Hermes links through capability metadata without invoking OpenClaw pairing', async () => {
+  it('opens a Hermes link through the secure invitation, bound to Hermes', async () => {
     const secureInvitation = createSecureInvitation();
-
+    const url = `https://hermes-registry.clawket.ai/pair/ps_test#k=${'A'.repeat(43)}`;
     await expect(connectBackendPairingLink({
-      backendKind: 'hermes',
-      environment: 'production',
-      debugMode: false,
-      runtime: createRuntime(),
-      url: 'https://registry.clawket.ai/pair/ps_test#k=secret',
-      secureInvitation,
-    })).rejects.toMatchObject({ code: 'unsupported' });
-
-    expect(secureInvitation.connectCode).not.toHaveBeenCalled();
-    expect(secureInvitation.connectLink).not.toHaveBeenCalled();
-    expect(mockPairingFinished).not.toHaveBeenCalled();
+      backendKind: 'hermes', environment: 'production', debugMode: false, runtime: createRuntime('hermes-link', 'hermes'), url, secureInvitation,
+    })).resolves.toEqual({ backendKind: 'hermes', connectionId: 'hermes-link' });
+    expect(secureInvitation.connectLink).toHaveBeenCalledWith(url, { expectedBackendKind: 'hermes', environment: 'production', inPlace: true });
+    expect(mockClaimCode).not.toHaveBeenCalled();
   });
 
   it('rejects mismatched and conflicting QR backends before claim or save', async () => {

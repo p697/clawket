@@ -23,10 +23,11 @@ const SPEC_EVENT_PROPERTIES: Readonly<Record<string, ReadonlyArray<string>>> = {
   channel_dm_scope_changed: ['scope'],
   channel_account_toggled: ['channel', 'enabled'],
   onboarding_viewed: ['source'],
-  onboarding_demo: ['action'],
+  onboarding_doorway_chosen: ['choice'],
+  onboarding_shared: ['what', 'backend'],
   gateway_scan_step: ['step'],
   chat_live_reply_completed: [],
-  pairing_code_submitted: ['length_ok'],
+  pairing_code_submitted: ['length_ok', 'backend'],
   onboarding_agent_prompt_copied: ['backend'],
   onboarding_docs_opened: ['backend', 'target'],
   onboarding_install_guide_opened: ['backend'],
@@ -34,7 +35,7 @@ const SPEC_EVENT_PROPERTIES: Readonly<Record<string, ReadonlyArray<string>>> = {
   onboarding_command_copied: ['backend', 'command'],
   gateway_connect_saved: ['backend', 'transport', 'source'],
   gateway_secure_pairing_finished: ['method', 'environment', 'connected', 'reason'],
-  onboarding_pairing_failed: ['backend', 'method', 'code', 'reason'],
+  onboarding_pairing_failed: ['backend', 'method', 'reason'],
   connect_attempt: ['backend', 'transport', 'reason'],
   connect_phase: ['protocol', 'route', 'phase', 'elapsed_ms', 'phase_ms', 'attempt'],
   connect_ready: ['backend', 'transport', 'elapsed_ms', 'attempt'],
@@ -525,11 +526,11 @@ test('pairing outcome events keep fixed categories only', () => {
     method: '123456', environment: 'https://registry.example', connected: false, reason: 'Code 123456 expired',
   })).toEqual({ method: 'other', environment: 'other', connected: false, reason: 'other' });
   expect(sanitizeAnalyticsEventProperties('onboarding_pairing_failed', {
-    backend: 'codex', method: 'scan', code: 'pairing_expired', reason: 'backend_mismatch',
-  })).toEqual({ backend: 'codex', method: 'scan', code: 'pairing_expired', reason: 'backend_mismatch' });
+    backend: 'codex', method: 'scan', reason: 'expired',
+  })).toEqual({ backend: 'codex', method: 'scan', reason: 'expired' });
   expect(sanitizeAnalyticsEventProperties('onboarding_pairing_failed', {
     backend: 'My Mac', method: 'wss://relay', code: 'secret token rejected', reason: 'private detail', payload: 'qr',
-  })).toEqual({ backend: 'other', method: 'other', code: 'other', reason: 'other' });
+  })).toEqual({ backend: 'other', method: 'other', reason: 'other' });
 });
 
 test('paywall entry and gate exposure keep fixed categories only', () => {
@@ -544,6 +545,10 @@ test('paywall entry and gate exposure keep fixed categories only', () => {
 it('records only bounded setup categories and no chat or QR data', () => {
   expect(sanitizeAnalyticsEventProperties('gateway_scan_step', { step: 'invalid', data: 'private' })).toEqual({ step: 'invalid' });
   expect(sanitizeAnalyticsEventProperties('gateway_scan_step', { step: 'private' })).toEqual({ step: 'other' });
-  expect(sanitizeAnalyticsEventProperties('onboarding_demo', { action: 'private' })).toEqual({ action: 'other' });
+  expect(sanitizeAnalyticsEventProperties('onboarding_doorway_chosen', { choice: 'hermes' })).toEqual({ choice: 'hermes' });
+  expect(sanitizeAnalyticsEventProperties('onboarding_shared', { what: 'the whole message', backend: 'My Mac' }))
+    .toEqual({ what: 'other', backend: 'other' });
+  expect(sanitizeAnalyticsEventProperties('pairing_code_submitted', { length_ok: true, backend: '123456' }))
+    .toEqual({ length_ok: true, backend: 'other' });
   expect(sanitizeAnalyticsEventProperties('chat_live_reply_completed', { text: 'private' })).toEqual({});
 });

@@ -64,7 +64,7 @@ async function resumeConnection(
 // A navigator only accepts Screen elements, so the shared pages are functions that return them, not
 // components. They come in groups because an interface puts its own screens between them.
 
-export function renderPairingPages({ presentPaywall }: AppServices, actions: NativePageActions): React.JSX.Element {
+export function renderPairingPages({ bridgeRelease, presentPaywall }: AppServices, actions: NativePageActions): React.JSX.Element {
   return (
     <>
       <RootStack.Screen name="Onboarding">
@@ -76,22 +76,24 @@ export function renderPairingPages({ presentPaywall }: AppServices, actions: Nat
                 ? 'add_connection'
                 : 'first_run',
             })}
-            onPairingCodeSubmitted={({ lengthOk }) => {
-              analyticsEvents.pairingCodeSubmitted({ length_ok: lengthOk });
-            }}
+            publishedVersion={bridgeRelease.release?.version}
+            onDoorwayChosen={(choice) => analyticsEvents.onboardingDoorwayChosen({ choice })}
+            onPairingCodeSubmitted={(backend) => analyticsEvents.pairingCodeSubmitted({ length_ok: true, backend })}
+            onShared={(what, backend) => analyticsEvents.onboardingShared({ what, backend: backend ?? 'unconfigured' })}
             onDocsOpened={(backend, target) => analyticsEvents.onboardingDocsOpened({ backend, target })}
             onInstallGuideOpened={(backend) => analyticsEvents.onboardingInstallGuideOpened({ backend })}
             onAgentPromptCopied={(backend) => analyticsEvents.onboardingAgentPromptCopied({ backend })}
             onPlatformChosen={(backend, source) => analyticsEvents.onboardingPlatformChosen({ backend, source })}
-            onCommandCopied={(command, backend) => analyticsEvents.onboardingCommandCopied(backend ? { backend, command } : { command })}
+            onCommandCopied={(command, backend) => analyticsEvents.onboardingCommandCopied({ backend, command })}
             onScanQrTapped={(kind) => analyticsEvents.gatewayScanQrTapped({
               entry: kind === 'any' ? 'any' : 'backend',
+              backend: kind === 'any' ? 'unconfigured' : kind,
               source: props.route.params?.presentation === 'modal'
                 ? 'add_connection'
                 : 'first_run',
             })}
-            onPairingFailed={({ backendKind, method, code, reason }) => analyticsEvents.onboardingPairingFailed({
-              backend: backendKind, method, code, reason,
+            onPairingFailed={({ backendKind, method, reason }) => analyticsEvents.onboardingPairingFailed({
+              backend: backendKind, method, reason,
             })}
             onOpenPaywall={(reason, onContinue) => presentPaywall(reason, onContinue)}
             onConnected={actions.completeOnboardingConnection}

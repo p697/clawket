@@ -1,8 +1,5 @@
-import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { coverCrop, mountBreezeMotion, parseObjectPosition } from '../src/breeze-motion';
-// @ts-expect-error Plain build script without type declarations.
-import { bundleBreezeMotion, generatedPath, renderGeneratedModule } from '../breeze-motion-script.mjs';
 
 describe('living welcome painting', () => {
   it('maps a covered box to the visible part of the painting', () => {
@@ -38,12 +35,5 @@ describe('living welcome painting', () => {
     expect(() => stop.gust(1)).not.toThrow();
     expect(() => stop.drift(1200)).not.toThrow();
     expect(() => stop()).not.toThrow();
-  });
-
-  it('ships the current engine to the Mobile WebView', async () => {
-    const script = await bundleBreezeMotion();
-    expect(script).toContain('mountBreezeMotion');
-    // Regenerate with `node apps/desktop/breeze-motion-script.mjs` after changing the engine.
-    expect(await readFile(generatedPath, 'utf8')).toBe(renderGeneratedModule(script));
   });
 });

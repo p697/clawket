@@ -57,10 +57,12 @@ import { useDeepLinkHandler, type DeepLinkDeps } from './useDeepLinkHandler';
 describe('useDeepLinkHandler', () => {
   const mockNavigate = jest.fn();
   const mockIsReady = jest.fn(() => true);
+  const mockCurrentRoute = jest.fn<{ name: string; params?: object } | undefined, []>();
 
   const deps: DeepLinkDeps = {
     rootNavigationRef: {
       isReady: mockIsReady,
+      getCurrentRoute: mockCurrentRoute,
       navigate: mockNavigate,
       current: null,
     } as any,
@@ -110,6 +112,7 @@ describe('useDeepLinkHandler', () => {
     deps.navigationReady = true;
     deps.onOpenPaywall = mockOpenPaywall;
     mockIsReady.mockReturnValue(true);
+    mockCurrentRoute.mockReturnValue({ name: 'Roster' });
     mockPrompt.mockResolvedValue({ runId: 'deep-link-run' });
     mockGetAdapter.mockReturnValue(mockActiveAdapter);
     lists({ 'connection-1': ['main', 'custom', 'abc', 'test', 'test-session'] });
@@ -205,6 +208,29 @@ describe('useDeepLinkHandler', () => {
       expect(mockOpenPaywall).toHaveBeenCalledWith('gatewayConnections', expect.any(Function));
       await mockOpenPaywall.mock.calls[0]?.[1]?.();
       expect(connectPairingLinkMock).toHaveBeenCalledWith(url);
+    });
+  });
+
+  describe('a pairing link and the pairing page', () => {
+    const url = 'https://registry.clawket.ai/pair/ps_abc123#k=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    it('stays on an open pairing page and keeps what the page already is', async () => {
+      mockCurrentRoute.mockReturnValue({ name: 'Onboarding', params: { presentation: 'modal', page: 'connect', initialBackend: 'openclaw' } });
+      setupHook();
+      await flushPromises();
+      simulateUrl(url);
+      expect(mockNavigate).toHaveBeenCalledWith('Onboarding', { presentation: 'modal', page: 'connect', initialBackend: 'openclaw', pairingUrl: url });
+      expect(connectPairingLinkMock).not.toHaveBeenCalled();
+    });
+
+    it('opens the page for someone without a computer, once navigation is ready', async () => {
+      (Linking.getInitialURL as jest.Mock).mockResolvedValue(url);
+      setupHook({ activeConnectionId: null, navigationReady: false });
+      await flushPromises();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      setupHook({ activeConnectionId: null });
+      await flushPromises();
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledWith('Onboarding', { presentation: 'modal', pairingUrl: url });
     });
   });
 

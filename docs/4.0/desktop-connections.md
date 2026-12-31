@@ -16,7 +16,7 @@ The trusted main process bundles `apps/bridge-cli/src/desktop/host.ts` separatel
 
 ### Phone setup and first chat
 
-Welcome explains that the phone sends tasks to AI assistants on the computer. On small screens the cover gives both setup and the demo room before the installation guides. The [shared sample task](desktop-setup.md#先在电脑上聊天) begins as an unsent draft in local UI state. Sending, declining or approving never touches files, permissions, connections or conversation history.
+The phone's first page and how an assistant connects are in [the doorway](doorway.md). The desktop app's code is reached from its code page and from the list of other Agents.
 
 The computer form accepts a full CKD1 ticket only on Production. Paste is explicit, masks the value and waits for Connect. Ignore clipboard results after an edit, a switch of form or a change of environment. Explain the six comparison digits inline. Switching to a single-agent code requires choosing a platform. This manual picker also includes [Local model](../3.0/15-local-model.md) in either environment. Switching back clears that field. No code, link or scope may be inferred from the other form.
 
@@ -36,15 +36,11 @@ In direct OpenClaw setup, keep both credentials masked. Turn off autofill for a 
 
 The phone can start a validated Relay claim while the onboarding camera closes. Save or surface a failure after it closes. On first direct or scanned setup, adding the connection can already select it and complete the handshake. When that single new connection and its exact adapter are ready, probe it without selecting it again. Retries, additional connections and unsettled adapters keep their activation step. Background roster updates should leave the input fields alone.
 
-On a wide iOS window, keep the sidebar hidden from the first welcome frame through the direct connection form. Restore the usual split view when the chat opens.
+On a wide iOS window, keep the sidebar hidden from the first page through the direct connection form. Restore the usual split view when the chat opens.
 
 When an empty phone chat loads, let the Companion finish fading before showing either the greeting or suggestions in that space. Keep the composer mounted and show real messages as soon as they arrive.
 
-On Android, keep the welcome page, demo, connection steps, direct form and computer review above the system navigation buttons throughout scrolling. On a short or wide phone, shorten the welcome illustration before reducing space for the actions. Preserve the keyboard reveal for codes and credentials.
-
-The first tap on **Connect a computer** should open setup even while the welcome artwork is fading in. Size the cover from the current safe-area frame until the pane reports its own size. Keep the buttons still during the fade. When the demo closes, start from the current frame again in case the window changed. Phone implemented. Desktop and web use a different welcome layout.
-
-Other ways to connect opens immediately. On short phones, allow a second tap to close the choices before scrolling new buttons under a finger. Reveal only the missing rows, respect reduced motion and return to the prior position on collapse unless the reader has scrolled. Selecting a platform opens its instructions at the top.
+On Android, keep every connection page, the direct form and computer review above the system navigation buttons throughout scrolling. Preserve the keyboard reveal for codes and credentials.
 
 **Phone** done. **Desktop** done for issuing tickets and showing the comparison digits. See the shared sample above. **Web** not applicable because a browser cannot redeem a phone enrollment ticket.
 

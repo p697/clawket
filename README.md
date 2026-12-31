@@ -63,7 +63,7 @@ clawket pair
 
 This default command detects installed OpenClaw and Hermes backends only and produces a labeled pairing result for each. Relay is the default; Hermes pairing also attempts to start its Clawket-managed bridge and Relay runtime. For Codex, Claude Code, or Pi, use `pair choose` or `--backend`.
 
-The pairing home shows the `pair choose` command and its Copy action directly below the platform list, under **Or detect automatically**. Scan and expandable code entry are available on the same page, and the scanner can also read a QR code from your photos; manual codes require selecting their platform first. Platform-specific onboarding defaults to terminal scanning for Codex, Claude Code, Pi, and local models; OpenClaw and Hermes default to an agent message. You can switch methods and enter a pairing code instead of scanning. `pair choose` is interactive, accepts no flags, and is not a Preview command.
+In the app, choose your assistant first. OpenClaw and Hermes connect themselves: send them the message on the page, then tap the link they reply with. Codex, Claude Code, Pi and local models show a terminal command. If you already have a code, link or QR code, choose **I have a pairing code or QR code**; you don't need to know which agent it belongs to, and the scanner can also read a QR code from your photos. `pair choose` is interactive, accepts no flags, and is not a Preview command.
 
 For direct pairing on your local network:
 
