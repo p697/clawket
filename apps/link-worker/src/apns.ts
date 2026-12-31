@@ -10,13 +10,22 @@ const HOSTS = { production: 'https://api.push.apple.com', sandbox: 'https://api.
 /** What the phone shows when it cannot open `c`: a phrase of `packages/inbox`, which the app carries in its languages. */
 const FALLBACK = 'notify.other';
 
-/** Whether this relay can notify an iPhone. */
-export const hasApns = (env: Env): boolean => Boolean(env.APNS_KEY && env.APNS_KEY_ID && env.APNS_TEAM && env.APNS_TOPIC);
+type ApnsHost = keyof typeof HOSTS;
+
+const signerOf = (env: Env, host: ApnsHost): { key?: string; id?: string } =>
+  host === 'sandbox' ? { key: env.APNS_SANDBOX_KEY, id: env.APNS_SANDBOX_KEY_ID } : { key: env.APNS_KEY, id: env.APNS_KEY_ID };
+
+/** Whether this relay can notify an iPhone whose app belongs to this host. */
+export function hasApns(env: Env, host: ApnsHost): boolean {
+  const { id, key } = signerOf(env, host);
+  return Boolean(key && id && env.APNS_TEAM && env.APNS_TOPIC);
+}
 
 /** Apple takes a token for an hour, and minds a new one more often than every 20 minutes. */
-export async function apnsGrant(env: Env): Promise<NewGrant> {
+export async function apnsGrant(env: Env, host: ApnsHost): Promise<NewGrant> {
+  const { id, key = '' } = signerOf(env, host);
   const claims = { iss: env.APNS_TEAM, iat: Math.floor(Date.now() / 1000) };
-  const token = await signJwt('ES256', { kid: env.APNS_KEY_ID }, claims, env.APNS_KEY ?? '');
+  const token = await signJwt('ES256', { kid: id }, claims, key);
   return token ? { token, ms: 40 * MINUTE, firmMs: 20 * MINUTE } : { why: 'denied' };
 }
 

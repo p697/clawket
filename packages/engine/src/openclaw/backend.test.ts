@@ -194,6 +194,46 @@ describe('what a conversation holds', () => {
   });
 });
 
+describe('what an assistant says by itself', () => {
+  const at = NOW + 60_000;
+  const start = () => startClaw((fake) => {
+    fake.row(MAIN, { channel: 'telegram' });
+    fake.write(MAIN, 'user', 'Good night', { timestamp: NOW - 1_000 });
+    fake.write(MAIN, 'assistant', 'Sleep well', { timestamp: NOW });
+  });
+  const main = async (claw: { list(): Promise<Row[]> }) => by(await claw.list()).get(MAIN)!;
+
+  it('moves the time of its conversation, though the Gateway moves only `updatedAt`', async () => {
+    const { claw, gateway } = await start();
+    expect(await main(claw)).toMatchObject({ at: NOW, channels: true });
+    expect(gateway.of('chat.history')).toHaveLength(0);
+    // A heartbeat that found nothing to say, and a change of settings.
+    gateway.write(MAIN, 'assistant', 'HEARTBEAT_OK', { timestamp: at - 1_000, __openclaw: { turnBoundary: true } });
+    gateway.rows.get(MAIN)!.updatedAt = at - 500;
+    expect((await main(claw)).at).toBe(NOW);
+    gateway.write(MAIN, 'assistant', 'Your train is late', { timestamp: at, __openclaw: { turnBoundary: true } });
+    gateway.rows.get(MAIN)!.updatedAt = at;
+    expect((await main(claw)).at).toBe(at);
+    expect((await main(claw)).at).toBe(at);
+    // Once for each time the row changed.
+    expect(gateway.of('chat.history')).toHaveLength(2);
+    expect(await claw.last(MAIN)).toEqual({ is: 'reply', text: 'Your train is late' });
+  });
+
+  it('counts as told when a channel has it already', async () => {
+    const { claw, gateway } = await start();
+    const mirror = { provider: 'openclaw', model: 'delivery-mirror' };
+    gateway.write(MAIN, 'assistant', 'Your train is late', { timestamp: at, __openclaw: { turnBoundary: true } });
+    expect(await claw.last(MAIN)).not.toHaveProperty('elsewhere');
+    gateway.write(MAIN, 'assistant', 'Your train is late', { timestamp: at + 1, ...mirror });
+    expect(await claw.last(MAIN)).toEqual({ is: 'reply', text: 'Your train is late', elsewhere: true });
+    // What the user asked in Clawket is not, whatever was delivered before.
+    gateway.write(MAIN, 'user', 'How late?', { timestamp: at + 2 });
+    gateway.write(MAIN, 'assistant', 'Ten minutes', { timestamp: at + 3 });
+    expect(await claw.last(MAIN)).toEqual({ is: 'reply', text: 'Ten minutes' });
+  });
+});
+
 describe('what the user does', () => {
   it('makes a conversation under a name that tells later that it was made', async () => {
     const { claw, gateway } = await startClaw();

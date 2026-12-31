@@ -1,9 +1,10 @@
 import type { ChatMessage } from '@clawket/agent-protocol';
-import { endsGatewayRun, gatewayMessageText, mapGatewayHistoryMessage, mapGatewayHistoryMessages, preserveOpenClawCliHistorySegments, reconcileOpenClawArtifactHistory, toTurns } from '@clawket/inbox';
+import { endsGatewayRun, gatewayMessageText, isAssistantDeliveryMirrorMessage, mapGatewayHistoryMessage, mapGatewayHistoryMessages, preserveOpenClawCliHistorySegments, readGatewayMessageAttribution, reconcileOpenClawArtifactHistory, toTurns, type Said } from '@clawket/inbox';
 import type { Last, RunUpdate } from '../backend';
 import type { Json } from '../store/files';
 import { sentenceFor } from './failure';
 import { json, list, text } from './read';
+import { isOutside } from './rows';
 
 /** Before the names of files that people sent, which the Gateway keeps in a folder instead of listing them as artifacts. */
 export const INBOUND = 'inbound:';
@@ -69,6 +70,33 @@ export function activityOf(answer: Json): { isActive?: boolean; runs: string[] }
 
 /** The Gateway keeps what a stopped reply had said so far, and marks it. */
 const wasStopped = (row: Json): boolean => row.stopReason === 'aborted' || row.openclawAbort !== undefined;
+
+const lastSaid = (session: string, rows: readonly unknown[]): Said | undefined =>
+  toTurns(messagesOf(session, rows), { agent: 'openclaw' }).turns.at(-1)?.reply.at(-1);
+
+/** When the assistant last said something a page would show. */
+export const spokenAt = (session: string, rows: readonly unknown[]): number | undefined => lastSaid(session, rows)?.at;
+
+/**
+ * Whether a channel has already given the user the last words: the message they answer came from there, or the
+ * Gateway noted that it delivered them. Nobody prompts a heartbeat, whose first row is marked instead.
+ */
+export function wentElsewhere(session: string, rows: readonly unknown[]): boolean {
+  const known = rows.map(json);
+  const wordsOf = (row: Json) => (row.role === 'assistant' ? gatewayMessageText(row).trim() : '');
+  const isCopy = (row: Json) => isAssistantDeliveryMirrorMessage(row);
+  const last = known.reduce((found, row, index) => (wordsOf(row) && !isCopy(row) ? index : found), -1);
+  if (last < 0) return false;
+  if (known.slice(last + 1).some((row) => isCopy(row) && wordsOf(row) === wordsOf(known[last]!))) return true;
+  for (const row of known.slice(0, last + 1).reverse()) {
+    if (row.role === 'user') {
+      const channel = readGatewayMessageAttribution(session, row)?.channel;
+      return channel !== undefined && isOutside(channel);
+    }
+    if (meta(row).turnBoundary === true) return false;
+  }
+  return false;
+}
 
 /** How the conversation ended, by the turns that a page would show. Undefined when these rows do not tell. */
 export function endOf(session: string, rows: readonly unknown[]): Last | undefined {

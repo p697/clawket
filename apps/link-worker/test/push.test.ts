@@ -15,11 +15,13 @@ const MINUTE = 60 * SECOND;
 const HOST = 'relay.example.com';
 
 const apple = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const appleTest = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const google = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const pem = (key: KeyObject): string => key.export({ type: 'pkcs8', format: 'pem' }).toString();
 const ACCOUNT = { project_id: 'example-project', client_email: 'push@example.com', private_key: pem(google.privateKey) };
 const SECRETS = {
   APNS_KEY: pem(apple.privateKey), APNS_KEY_ID: 'KEYID', APNS_TEAM: 'TEAMID', APNS_TOPIC: 'com.example.app',
+  APNS_SANDBOX_KEY: pem(appleTest.privateKey), APNS_SANDBOX_KEY_ID: 'TESTID',
   FCM_SERVICE_ACCOUNT: JSON.stringify(ACCOUNT),
 };
 
@@ -444,16 +446,31 @@ describe('a relay', () => {
       const results = [await mine.push(iphone), await mine.push(android)].map((result) => (result as { to: string }).to);
       return [mine.socket.said[1], ...results];
     };
-    const ok = (ios: boolean, android: boolean) => ({ t: 'ok', push: { ios, android } });
+    const ok = (ios: boolean, android: boolean, sandbox = ios) => ({ t: 'ok', push: { ios, sandbox, android } });
     expect(await offered({})).toEqual([ok(true, true), 'sent', 'sent']);
-    for (const missing of ['APNS_KEY', 'APNS_KEY_ID', 'APNS_TEAM', 'APNS_TOPIC']) {
-      expect(await offered({ [missing]: undefined })).toEqual([ok(false, true), 'refused', 'sent']);
-    }
+    for (const missing of ['APNS_TEAM', 'APNS_TOPIC']) expect(await offered({ [missing]: undefined })).toEqual([ok(false, true), 'refused', 'sent']);
+    for (const missing of ['APNS_KEY', 'APNS_KEY_ID']) expect(await offered({ [missing]: undefined })).toEqual([ok(false, true, true), 'refused', 'sent']);
+    for (const missing of ['APNS_SANDBOX_KEY', 'APNS_SANDBOX_KEY_ID']) expect(await offered({ [missing]: undefined })).toEqual([ok(true, true, false), 'sent', 'sent']);
     sent = [];
     for (const account of [undefined, '', '{', '{}', JSON.stringify({ ...ACCOUNT, private_key: '' })]) {
       expect(await offered({ FCM_SERVICE_ACCOUNT: account })).toEqual([ok(true, false), 'sent', 'refused']);
     }
     expect(sent.every(({ url }) => url.startsWith('https://api.push.apple.com/'))).toBe(true);
+  });
+
+  it('signs for each of the two hosts of Apple with a key of its own, and offers one without the other', async () => {
+    const mine = await house();
+    const test = { ...iphone, env: 'sandbox' };
+    expect([await mine.push(iphone), await mine.push(test)]).toEqual([{ to: 'sent' }, { to: 'sent' }]);
+    const kids = sent.map(({ headers, url }) => {
+      const isTest = url.startsWith('https://api.sandbox.push.apple.com/');
+      return (readJwt(headers.get('authorization')!.slice(7), isTest ? appleTest.publicKey : apple.publicKey).head as { kid: string }).kid;
+    });
+    expect(kids).toEqual(['KEYID', 'TESTID']);
+    env.APNS_SANDBOX_KEY = undefined;
+    expect([await mine.push(iphone), await mine.push(test), sent.length]).toEqual([{ to: 'sent' }, { to: 'refused' }, 3]);
+    Object.assign(env, SECRETS, { APNS_KEY_ID: undefined });
+    expect([await mine.push(iphone), await mine.push(test), sent.length]).toEqual([{ to: 'refused' }, { to: 'sent' }, 4]);
   });
 
   it('with an unusable key says so without a word of it', async () => {

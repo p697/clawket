@@ -6,7 +6,7 @@ const LIST_LIMIT = 4_000;
 /** After this time a list that has not come is given up, so that one that hangs does not end all listing. */
 const LOST_AFTER = 60_000;
 /** An Agent writes the end of a reply into its history a moment after it has ended the run. */
-const WRITTEN_WITHIN = 5_000;
+export const WRITTEN_WITHIN = 5_000;
 
 /** The rows of one Agent. Each Agent has a lane of its own, so a slow or broken one holds nobody back. */
 export class Lane {

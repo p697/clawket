@@ -11,9 +11,14 @@ export interface Env {
   UPGRADES: RateLimit;
   /** What `observe.ts` counts. */
   COUNTS: AnalyticsEngineDataset;
-  /** The text of Apple's `.p8` file, its id, the team and the app. Without all four no iPhone is notified. */
+  /**
+   * The text of an Apple `.p8` file and its id, one pair for each of Apple's two hosts, because Apple gives out keys
+   * for one of them only. Without a pair, the team or the app, no iPhone of that host is notified.
+   */
   APNS_KEY?: string;
   APNS_KEY_ID?: string;
+  APNS_SANDBOX_KEY?: string;
+  APNS_SANDBOX_KEY_ID?: string;
   APNS_TEAM?: string;
   APNS_TOPIC?: string;
   /** The JSON file of a Google service account. Without it no Android phone is notified. */

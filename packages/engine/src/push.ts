@@ -1,4 +1,4 @@
-import { kindOf, Refused, Watch, type Item, type News } from '@clawket/inbox';
+import { isMessage, kindOf, newsId, Refused, speaker, Watch, type Item, type News } from '@clawket/inbox';
 import { noticeWords } from '@clawket/inbox/notice-words';
 import { fromBase64Url, seal, toBase64Url, unseal, type Answer } from '@clawket/link';
 import { receiverOf, type DeviceRecord, type Devices } from './devices';
@@ -10,12 +10,19 @@ import { isJson, type Json } from './store/files';
 
 type Phone = DeviceRecord & { push: Registration };
 type Posting = { packet: Parcel; keys: string[]; until: number; next: number; retries: number };
-type Pending = { news: News; since: number };
+/** `again`: it was told before, and may have been lost on the way. */
+type Pending = { news: News; since: number; again?: true };
+type Ready = News & Pick<Pending, 'again'>;
 type Action = { id: string; ok: boolean; how: 'done' | 'gone' | 'no' | 'unsure'; why?: string };
 
 const DAY = 86_400_000;
 const DRIFT = 300_000;
-const unsupported = () => new Refused({ say: 'error.unsupported' });
+/** How long something may wait until nobody sits at the computer any more. Finished work is soon of no interest. */
+const HOLDS = { need: 3 * DAY, message: DAY, done: 600_000 };
+/** The finished work of all coding Agents is one notification that counts up. */
+const WORK = 'work|done';
+const no = (say: string) => new Refused({ say });
+const unsupported = () => no('error.unsupported');
 const registered = (d: DeviceRecord): d is Phone => d.push?.on === true;
 const phone = (d?: DeviceRecord) => d?.kind === 'phone' || d?.kind === 'tablet';
 
@@ -23,6 +30,8 @@ class Bell {
   readonly watch = new Watch();
   readonly waiting = new Map<string, Pending>();
   readonly retry = new Set<Posting>();
+  /** What waits for the user and was told, by conversation, until the phone has been in front. */
+  readonly told = new Map<string, string>();
   shown = new Set<string>();
   rang = -Infinity;
 }
@@ -30,7 +39,7 @@ class Bell {
 export interface PushOptions {
   devices: Devices;
   hub: Hub;
-  room(): Pick<Room, 'notify' | 'supports' | 'register'> | undefined;
+  room(): Pick<Room, 'isOk' | 'notify' | 'supports' | 'register'> | undefined;
   request(id: string, name: 'answer' | 'send', params: Json): Promise<Answer>;
   changed(): void;
 }
@@ -54,7 +63,8 @@ export class Push {
 
   can(who: Receiver): boolean {
     const device = this.options.devices.byId(who.id);
-    return phone(device) && this.options.room()?.supports(device?.push?.on ? device.push.platform : undefined) === true;
+    const push = device?.push?.on ? device.push : undefined;
+    return phone(device) && this.options.room()?.supports(push?.platform, push?.env) === true;
   }
 
   kids(): string[] {
@@ -74,7 +84,10 @@ export class Push {
     if (!device || !phone(device)) throw unsupported();
     if (params.on === false) return this.forget(device.id);
     const reg = registration(params);
-    if (!reg || !this.options.room()?.supports(reg.platform)) throw unsupported();
+    if (!reg) throw unsupported();
+    const room = this.options.room();
+    if (!room?.isOk) throw no('notify.tryAway');
+    if (!room.supports(reg.platform, reg.env)) throw no('notify.tryNoService');
     const now = Date.now();
     const old = device.push?.on ? device.push : undefined;
     if (old?.kid === reg.kid && old.key !== reg.key) throw unsupported();
@@ -86,7 +99,13 @@ export class Push {
       if (other.id !== device.id && other.push.token === reg.token && other.push.platform === reg.platform) this.forget(other.id);
     }
     try { devices.change(device.id, { push: reg, previous: previous.slice(0, 48) }); }
-    finally { this.reset(device.id); this.options.changed(); }
+    finally {
+      // A phone registers anew each time it connects. What it was told and what still waits for it stays.
+      if (old) this.bells.get(device.id)?.retry.clear();
+      else this.bells.delete(device.id);
+      room.register();
+      this.options.changed();
+    }
     return {};
   }
 
@@ -96,17 +115,24 @@ export class Push {
     return {};
   }
 
+  /** Each reason for a phone that stays silent has its own words, because each asks for something else. */
   async test(who: Receiver): Promise<object> {
     const device = this.options.devices.byId(who.id);
-    if (!device || !registered(device) || !this.can(who)) throw unsupported();
-    const word = noticeWords(device.push.lang);
-    const p = parcel(device.push, {
-      v: 1, at: Date.now(), ks: [], t: word({ say: 'notify.testTitle' }), b: word({ say: 'notify.testBody' }),
-    }, 'test', true, true);
-    const result = p && await this.options.room()?.notify({ ...p, keep: 600 });
+    if (!device || !phone(device)) throw unsupported();
+    const reg = device.push?.on ? device.push : undefined;
+    const room = this.options.room();
+    if (!room?.isOk) throw no('notify.tryAway');
+    if (!room.supports(reg?.platform, reg?.env)) throw no('notify.tryNoService');
+    if (!registered(device)) throw no('notify.tryOff');
+    const { push } = device;
+    const word = noticeWords(push.lang);
+    const p = parcel(push, {
+      v: 1, at: Date.now(), ks: [], t: word({ say: 'notify.testTitle' }), b: word({ say: 'notify.testBody' }), test: true,
+    }, 'test', { loud: true, sound: true, keep: 600 });
+    const result = p && await room.notify(p);
     if (result?.to === 'gone' && this.current(device)) this.forget(device.id);
-    if (result?.to !== 'sent') throw new Refused({ say: 'notify.notSent' });
-    return {};
+    if (result?.to === 'sent') return {};
+    throw no(result?.to === 'gone' ? 'notify.tryGone' : result?.to === 'refused' ? 'notify.tryRefused' : 'notify.tryLater');
   }
 
   async presence({ idle, locked, looking }: Json): Promise<object> {
@@ -117,7 +143,24 @@ export class Push {
 
   active(id: string, on: boolean): void {
     if (on) this.front.add(id);
-    else this.front.delete(id);
+    else if (this.front.delete(id)) this.remind(id);
+  }
+
+  /**
+   * The phone was in front and is not any more. While it had no network Apple kept only the last notification for it,
+   * so what still waits unseen is told once more, without a sound: it takes the place of the first one.
+   */
+  private remind(id: string): void {
+    const device = this.options.devices.byId(id);
+    const bell = this.bells.get(id);
+    const source = device && bell && this.options.hub.alerts?.(receiverOf(device, this.options.hub));
+    if (!source) return;
+    const now = Date.now();
+    for (const item of source.items) {
+      if (bell.told.get(item.key) !== newsId(item) || !item.unread || bell.waiting.has(item.key)) continue;
+      bell.waiting.set(item.key, { news: { item, kind: 'need', id: newsId(item) }, since: now, again: true });
+    }
+    bell.told.clear();
   }
 
   tick(): void {
@@ -147,20 +190,28 @@ export class Push {
     const visible = new Map(items.map(item => [item.key, item]));
     const bell = this.bells.get(id) ?? new Bell();
     this.bells.set(id, bell);
-    for (const news of bell.watch.feed(items, now, source.fresh)) bell.waiting.set(news.item.key, { news, since: now });
-    const groups = new Map<string, News[]>();
+    for (const news of bell.watch.feed(items, now, source.fresh)) {
+      const { item: { ask, key }, kind } = news;
+      // As in a conversation of a channel: that has rung by itself, unless the Agent cannot go on.
+      if (!ask && source.elsewhere?.(key)) continue;
+      bell.waiting.set(key, { news, since: now });
+      if (kind === 'need') bell.told.set(key, news.id);
+      else bell.told.delete(key);
+    }
+    const groups = new Map<string, Ready[]>();
     const desk = now < this.desk.until;
-    const ready = !desk && !this.front.has(id) && this.options.room()?.supports(reg.platform);
-    for (const [key, { news, since }] of bell.waiting) {
+    const ready = !desk && !this.front.has(id) && this.options.room()?.supports(reg.platform, reg.env);
+    for (const [key, { again, news, since }] of bell.waiting) {
       const item = visible.get(key);
       const age = now - since;
       if (!item || !reg[news.kind] || news.kind !== kindOf(item) || item.ask !== news.item.ask ||
-        age > (news.kind === 'need' ? 12 * 3600_000 : 600_000) ||
+        age > HOLDS[news.kind === 'done' && isMessage(item) ? 'message' : news.kind] ||
         (age >= 3000 && (this.front.has(id) || (desk && this.desk.looking === key)))) {
         bell.waiting.delete(key);
       } else if (ready && age >= 3000) {
-        const group = item.agent + '|' + news.kind;
-        groups.set(group, [...(groups.get(group) ?? []), { ...news, item }]);
+        const { agent, place } = item;
+        const group = speaker(item) === undefined ? 'work|' + news.kind : JSON.stringify([agent, place.kind === 'person' && place.id, news.kind]);
+        groups.set(group, [...(groups.get(group) ?? []), { ...news, item, again }]);
         bell.waiting.delete(key);
       }
     }
@@ -182,22 +233,35 @@ export class Push {
     }
     const badge = reg.need ? items.filter(item => item.mine).length : 0;
     if (keep.length < bell.shown.size) {
-      const msg = parcel(reg, { v: 1, at: now, keep }, 'tidy', false, false, badge);
+      const msg = parcel(reg, { v: 1, at: now, keep }, 'tidy', { loud: false, sound: false, badge, keep: DAY / 1000 });
       if (msg) this.post(device, bell, msg, [], now);
       bell.shown = new Set(keep);
     }
     for (const [group, news] of groups) {
-      for (const batch of news.length > 3 ? [news] : news.map(n => [n])) {
-        const first = batch[0];
-        const detail = batch.length === 1 ? this.detail(device, first.item) : { canReply: false };
-        const loud = first.kind === 'need';
-        const sound = loud && now - bell.rang >= 60_000;
-        const msg = parcel(reg, letter(reg, batch, detail, now), batch.length === 1 ? first.item.key : group, loud, sound, badge);
+      if (group === WORK) news.push(...this.finished(bell, visible, news));
+      for (const batch of group === WORK || news.length > 3 ? [news] : news.map(n => [n])) {
+        const [{ again, item, kind }] = batch;
+        const isOne = batch.length === 1;
+        const detail = isOne ? this.detail(device, item) : { canReply: false };
+        const loud = kind === 'need' || (isOne && isMessage(item));
+        const sound = loud && !again && now - bell.rang >= 60_000;
+        const days = kind === 'need' ? 7 : loud ? 3 : 1;
+        const msg = parcel(reg, letter(reg, batch, detail, now), isOne && group !== WORK ? item.key : group,
+          { loud, sound, badge, keep: days * DAY / 1000 });
         if (!msg) continue;
         if (sound) bell.rang = now;
         this.post(device, bell, msg, batch.map(n => n.item.key), now);
       }
     }
+  }
+
+  /** Finished work that the notification on the phone already counts. */
+  private finished(bell: Bell, visible: Map<string, Item>, news: News[]): Ready[] {
+    return [...bell.shown].flatMap(key => {
+      const item = visible.get(key);
+      return item && speaker(item) === undefined && kindOf(item) === 'done' && news.every(n => n.item.key !== key)
+        ? [{ item, kind: 'done' as const, id: newsId(item) }] : [];
+    });
   }
 
   private post(device: Phone, bell: Bell, packet: Parcel, keys: string[], now: number): void {
@@ -245,27 +309,27 @@ export class Push {
 
   private async answer(device: Phone, act: Json, id: string): Promise<Action> {
     const word = noticeWords(device.push.lang);
-    const no = (how: 'gone' | 'no' | 'unsure' = 'no', say = 'notify.notSent'): Action => ({ id, ok: false, how, why: word({ say }) });
+    const not = (how: 'gone' | 'no' | 'unsure' = 'no', say = 'notify.notSent'): Action => ({ id, ok: false, how, why: word({ say }) });
     const { k, n, at, text } = act;
-    if (act.v !== 1 || typeof k !== 'string' || typeof n !== 'string' || typeof act.do !== 'string' || typeof at !== 'number') return no();
-    if (Math.abs(Date.now() - at) > DRIFT) return no('gone', 'notify.tooLate');
+    if (act.v !== 1 || typeof k !== 'string' || typeof n !== 'string' || typeof act.do !== 'string' || typeof at !== 'number') return not();
+    if (Math.abs(Date.now() - at) > DRIFT) return not('gone', 'notify.tooLate');
     const source = this.options.hub.alerts?.(receiverOf(device, this.options.hub));
     const item = source?.items.find(i => i.key === k);
     const kind = item && kindOf(item);
     if (!item || !kind || !device.push[kind] || !device.push.body || !this.visible(device, item) ||
-      (item.ask ?? item.state + '-' + item.at) !== n) return no('gone', 'notify.alreadyHandled');
+      newsId(item) !== n) return not('gone', 'notify.alreadyHandled');
     const detail = this.detail(device, item);
     const offered = letter(device.push, [{ item, kind, id: n }], detail, Date.now());
     const words = typeof text === 'string' && text.length <= 4000 ? text.trim() : '';
-    if (act.do === 'say' ? !words || !offered.say : !offered.acts?.some(a => a.id === act.do)) return no();
+    if (act.do === 'say' ? !words || !offered.say : !offered.acts?.some(a => a.id === act.do)) return not();
     // Both commands keep the action id as their durable device-scoped nonce. A restart cannot double-send.
     const answer = detail.ask && reply(detail.ask, act.do, words);
-    if (detail.ask && !answer) return no();
+    if (detail.ask && !answer) return not();
     const result = answer
       ? await this.options.request(device.id, 'answer', { nonce: id, key: k, id: n, ...answer.params })
       : await this.options.request(device.id, 'send', { nonce: id, key: k, text: words });
-    if (!result.ok) return no(result.code === 'failed' ? 'unsure' : result.code === 'gone' ? 'gone' : 'no');
-    if (isJson(result.json) && result.json.to === 'unsure') return no('unsure');
+    if (!result.ok) return not(result.code === 'failed' ? 'unsure' : result.code === 'gone' ? 'gone' : 'no');
+    if (isJson(result.json) && result.json.to === 'unsure') return not('unsure');
     return { id, ok: true, how: 'done' };
   }
 }

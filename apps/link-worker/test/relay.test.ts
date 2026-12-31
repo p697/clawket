@@ -53,7 +53,7 @@ const ask = async (what: string, room: string): Promise<string> => (await fetch(
 describe('routes', () => {
   it('answers health, and everything it does not know with an empty 404', async () => {
     const health = await fetch(`${relay.url}/v1/health`);
-    expect(await health.json()).toEqual({ ok: true, v: 1, push: { ios: false, android: false } });
+    expect(await health.json()).toEqual({ ok: true, v: 1, push: { ios: false, sandbox: false, android: false } });
     const { room } = new Identity();
     const asked: [string, string][] = [
       ['GET', '/'], ['GET', '/v1/'], ['GET', '/v1/computer'], ['GET', `/v1/computer/${room}`], ['GET', `/v1/device/${room}`],

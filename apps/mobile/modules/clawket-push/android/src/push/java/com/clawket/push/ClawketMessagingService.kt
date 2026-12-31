@@ -101,5 +101,6 @@ internal object Notices {
     }
     if (row.has("say")) add("say", row.optString("say"), true)
     manager.notify(tag, 1, builder.build())
+    if (row.optBoolean("test")) Arrivals.tell?.invoke()
   }
 }

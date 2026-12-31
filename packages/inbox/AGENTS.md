@@ -56,7 +56,7 @@ On top of them, for 4.0 only:
 |---|---|
 | `turns.ts` | `toTurns`: one page of any Agent's history as turns. `history-rows.ts` decides which rows count, `turn-files.ts` finds the files and links of a reply and names Clawket's own tool that hands files over (`GIFT`). Whatever only a program on that computer can do comes in as an option: opening files, reading Markdown, naming browser tools. Pass the run in progress as `writing`: a client shows its text below the turns, so the newest turn leaves those words out |
 | `agents.ts`, `files.ts` | Name, picture and window of each Agent; what kind of file a name means, and the one reader of OpenClaw's `MEDIA:` lines, which 3.x uses too |
-| `news.ts` | What is worth a notification, and that it is told once |
+| `news.ts` | What is worth a notification, that it is told once, and whose words it carries |
 | `receipt.ts`, `time.ts`, `quota.ts` | A receipt, an event of the work record and a time in the user's language; the limit that runs out first |
 
 `tests/histories` holds written histories, at least one per Agent (`<agent>.json`, `<agent>.<what>.json`). `turns.test.ts` checks each line by line, and that every message of 2000 random histories stands in exactly one place: a prompt, a reply, the work record or `skipped`. Never add a real conversation: the repository is public.
