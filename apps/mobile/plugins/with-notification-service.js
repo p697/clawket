@@ -4,15 +4,22 @@ const { withAndroidManifest, withEntitlementsPlist, withInfoPlist, withXcodeProj
 const { SUPPORTED_LOCALES } = require('../src/i18n/supported-locales');
 const NAME = 'ClawketNotice';
 const DEFAULT = '$(AppIdentifierPrefix)$(CFBundleIdentifier)';
-const GROUP = '$(AppIdentifierPrefix)com.p697.clawket.push';
+const APP = 'com.p697.clawket';
+const groupOf = id => '$(AppIdentifierPrefix)' + id + '.push';
 
-function entitlements(input, environment) {
+/** The store app and the separate QA app may be notified, each with keys the other cannot read. */
+function identity(id, environment, qa) {
+  if (id === APP || (qa && id === APP + '.qa' && environment === 'development')) return { bundle: id + '.notice', group: groupOf(id) };
+  throw Error('The signed notification group belongs only to Clawket, or to its QA app in development');
+}
+
+function entitlements(input, environment, group = groupOf(APP)) {
   if (!['development', 'production'].includes(environment)) throw Error('Set an explicit iOS push environment.');
   const existing = input['keychain-access-groups'] || [];
-  if (!Array.isArray(existing) || existing[0] === GROUP) throw Error('Unexpected primary Keychain group');
+  if (!Array.isArray(existing) || existing[0] === group) throw Error('Unexpected primary Keychain group');
   return {
     ...input, 'aps-environment': environment,
-    'keychain-access-groups': [...new Set([...(existing.length ? existing : [DEFAULT]), GROUP])],
+    'keychain-access-groups': [...new Set([...(existing.length ? existing : [DEFAULT]), group])],
   };
 }
 
@@ -85,18 +92,17 @@ module.exports = function withNotificationService(config) {
   }
   const environment = process.env.CLAWKET_IOS_PUSH_ENV;
   if (!environment) return config;
-  if (config.ios.bundleIdentifier !== 'com.p697.clawket') throw Error('The signed notification group belongs only to Clawket');
-  const bundle = config.ios.bundleIdentifier + '.notice';
+  const { bundle, group } = identity(config.ios.bundleIdentifier, environment, process.env.CLAWKET_IOS_QA === '1');
   const extensions = config.extra?.eas?.build?.experimental?.ios?.appExtensions;
   if (extensions && !extensions.some(entry => entry.targetName === NAME)) extensions.push({
-    targetName: NAME, bundleIdentifier: bundle, entitlements: { 'keychain-access-groups': [GROUP] },
+    targetName: NAME, bundleIdentifier: bundle, entitlements: { 'keychain-access-groups': [group] },
   });
   config = withEntitlementsPlist(config, mod => {
-    mod.modResults = entitlements(mod.modResults, environment);
+    mod.modResults = entitlements(mod.modResults, environment, group);
     return mod;
   });
   config = withInfoPlist(config, mod => {
-    mod.modResults.ClawketPushGroup = GROUP;
+    mod.modResults.ClawketPushGroup = group;
     mod.modResults.UIBackgroundModes = [...new Set([...(mod.modResults.UIBackgroundModes || []), 'remote-notification'])];
     return mod;
   });
@@ -117,11 +123,11 @@ module.exports = function withNotificationService(config) {
       '<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string><key>CFBundlePackageType</key><string>XPC!</string>' +
       '<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string><key>CFBundleName</key><string>ClawketNotice</string>' +
       '<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string><key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>' +
-      '<key>ClawketPushGroup</key><string>' + GROUP + '</string><key>NSExtension</key><dict>' +
+      '<key>ClawketPushGroup</key><string>' + group + '</string><key>NSExtension</key><dict>' +
       '<key>NSExtensionPointIdentifier</key><string>com.apple.usernotifications.service</string>' +
       '<key>NSExtensionPrincipalClass</key><string>$(PRODUCT_MODULE_NAME).NotificationService</string></dict></dict></plist>');
     fs.writeFileSync(path.join(dst, NAME + '.entitlements'), '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>' +
-      '<key>keychain-access-groups</key><array><string>' + GROUP + '</string></array></dict></plist>');
+      '<key>keychain-access-groups</key><array><string>' + group + '</string></array></dict></plist>');
     for (const settings of create(mod.modResults, bundle)) Object.assign(settings, {
       PRODUCT_BUNDLE_IDENTIFIER: JSON.stringify(bundle), CODE_SIGN_ENTITLEMENTS: NAME + '/' + NAME + '.entitlements',
       INFOPLIST_FILE: NAME + '/Info.plist', GENERATE_INFOPLIST_FILE: 'NO', SWIFT_VERSION: '5.0',
@@ -134,4 +140,5 @@ module.exports = function withNotificationService(config) {
 };
 module.exports.entitlements = entitlements;
 module.exports.create = create;
+module.exports.identity = identity;
 module.exports.words = words;

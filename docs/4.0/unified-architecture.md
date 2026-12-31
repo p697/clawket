@@ -874,7 +874,7 @@ export type PushReg = { on: false } | {
 
 The sealed payload has `{v:1, at, t, s?, b, ks, k?, n?, acts?:[{id,name}], say?, test?}`. A cleanup has `{v:1, at, keep}`. An action starts with the eight raw key-id bytes and a sealed `{v:1, id, k, n, at, do, text?}`. The answer seals `{id,ok,how,why?}`, where `how` is `done`, `gone`, `no` or `unsure`. Buttons offer `yes` for one approval, `no`, `o0` through `o2`, or `say` for text.
 
-Phone: Android delivery is verified on a real device through Preview for Hermes and OpenClaw, with the phone locked and with the app's process gone. iPhone delivery and Production are pending ([HT-LINK-PUSH-1225](../3.0/PROGRESS.md)). The native screen 电脑和助手 shows state and test. Desktop: reports presence, its own notifications are unchanged. Web: not applicable, a browser page registers for none.
+Phone: delivery through Preview is verified on real devices. Android: Hermes and OpenClaw, with the phone locked and with the app's process gone. iPhone, with the QA app and OpenClaw: arriving, opening its conversation and replying in place, in the background and with the process gone. A locked iPhone, requests for an approval and Production are pending ([HT-LINK-PUSH-1225](../3.0/PROGRESS.md)). The native screen 电脑和助手 shows state and test. Desktop: reports presence, its own notifications are unchanged. Web: not applicable, a browser page registers for none.
 
 ## 19. Web page and Agent-written content
 
