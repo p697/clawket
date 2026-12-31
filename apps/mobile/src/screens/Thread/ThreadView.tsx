@@ -720,6 +720,8 @@ export function ThreadView({
   const loaderMessage = useRef('');
   if (loaderActive) loaderMessage.current = state.kind === 'reconnecting' ? t('Reconnecting…') : connectingLabel ?? copy.loadingHistory;
 
+  // There is one main conversation, whatever title it shares with older ones.
+  const headerNumber = isMainSession ? undefined : sessionNumber;
   const untitledSession = sessionTitle === sessionKey;
   const cronName = isCronSession && !untitledSession ? cronSessionName(sessionTitle) : '';
   const cronTitle = cronName ? t('Scheduled task: {{name}}', { name: cronName }) : t('Scheduled task');
@@ -741,10 +743,10 @@ export function ThreadView({
     sessionNumber,
   } : undefined;
   const headerName = surfaces.plainMono
-    ? headerParts.session || (sessionNumber ? headerParts.agent : agentLabel)
+    ? headerParts.session || (headerNumber ? headerParts.agent : agentLabel)
     : fitThreadHeaderName({ ...headerParts, agent: agentLabel }, headerNameLine.width, headerNameLine.fontSize);
   const source = surfaces.plainMono ? [...new Set([
-    headerParts.session || sessionNumber ? (agentNumber ? agentLabel : productFaceBrand(agentPlatform) || agentLabel) : '',
+    headerParts.session || headerNumber ? (agentNumber ? agentLabel : productFaceBrand(agentPlatform) || agentLabel) : '',
     projectName?.trim(),
     threadHeaderAgentLabel(connectionLabel?.trim() || '', productFaceBrand(agentPlatform)),
   ].filter(part => part && part !== headerName))].join(' · ') : '';
@@ -1820,7 +1822,7 @@ export function ThreadView({
             testID={`${testID}-header-pill`}
             agentId={agentId}
             name={headerName}
-            nameNumber={sessionNumber}
+            nameNumber={headerNumber}
             avatarName={agentName}
             subtitle={headerDetail}
             presence={headerPresence}
@@ -1831,8 +1833,8 @@ export function ThreadView({
             platform={agentPlatform}
             status={avatarStatus}
             material={wallpaperActive ? 'glass' : surfaces.plainMono ? 'plain' : 'surface'}
-            accessibilityLabel={surfaces.plainMono || sessionNumber
-              ? [numberedAgent(headerName, sessionNumber), headerDetail, copy.settings].filter(Boolean).join(', ') : copy.settings}
+            accessibilityLabel={surfaces.plainMono || headerNumber
+              ? [numberedAgent(headerName, headerNumber), headerDetail, copy.settings].filter(Boolean).join(', ') : copy.settings}
             onPress={!locked ? onOpenSettings : undefined}
           />
         </View>

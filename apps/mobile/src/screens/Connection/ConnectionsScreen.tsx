@@ -89,7 +89,8 @@ export function ConnectionsView({
     if (!state) return '';
     if (state.kind === 'online') return t('Online', { ns: 'common' });
     if (state.kind === 'paused') return t('Paused');
-    if (state.kind === 'idle') return t('Not connected', { ns: 'common' });
+    // Nothing is known to be wrong: it connects when opened, or is on its way back.
+    if (state.kind === 'idle') return '';
     return describe(state, '').line;
   };
 
@@ -100,7 +101,7 @@ export function ConnectionsView({
     // The computer's own line already says it for all of them; a row speaks up only when it differs.
     if (computer.state && (computer.state.kind !== 'online' || outage === null)) return {};
     if (outage === null) return { text: t('Connected') };
-    if (outage === undefined) return { text: t('Not connected', { ns: 'common' }) };
+    if (outage === undefined) return {};
     // Another assistant proves this computer is on, so only this one's Clawket is missing.
     if (computer.state && (outage.kind === 'computer-offline' || outage.kind === 'unreachable')) {
       return { text: t('Not reachable · Restart Clawket on the computer'), warn: true };
@@ -133,8 +134,8 @@ export function ConnectionsView({
               accessibilityLiveRegion="polite" style={({ pressed }) => [styles.computer, pressed && styles.pressed]}>
               <View style={styles.computerText}>
                 <Text style={[styles.computerName, { color: colors.ink }]}>{computer.name}</Text>
-                <Text testID={`computer-${computerIndex}-state`} style={[styles.computerState,
-                  { color: computer.state?.kind === 'online' ? colors.good : colors.inkSecondary }]}>{computerLine(computer)}</Text>
+                {computerLine(computer) ? <Text testID={`computer-${computerIndex}-state`} style={[styles.computerState,
+                  { color: computer.state?.kind === 'online' ? colors.good : colors.inkSecondary }]}>{computerLine(computer)}</Text> : null}
               </View>
               {problem ? <ChevronRight size={IconSize.sm} color={colors.inkTertiary} strokeWidth={2} /> : null}
             </Pressable> : null}

@@ -82,6 +82,7 @@ export const HomeRowView = memo(function HomeRowView({
         <View style={styles.line}>
           <View style={styles.name}>
             <Text numberOfLines={1} style={[styles.title, { color: isQuiet ? colors.inkSecondary : colors.ink }]}>{name}</Text>
+            {source ? <Text numberOfLines={1} style={[styles.small, styles.source, { color: colors.inkSecondary }]}>{source}</Text> : null}
             {row.kind === 'agent' && row.agentPinned ? (
               <Pin size={Space.md} color={colors.inkTertiary} strokeWidth={BorderWidth.strong} />
             ) : null}
@@ -101,15 +102,10 @@ export const HomeRowView = memo(function HomeRowView({
             ) : null}
           </View>
         ) : null}
-        {source || (status && !isAwayTogether) ? (
-          <View style={styles.line}>
-            {source ? <Text numberOfLines={1} style={[styles.small, styles.source, { color: colors.inkSecondary }]}>{source}</Text> : null}
-            {status && !isAwayTogether ? (
-              <Text numberOfLines={1} style={[styles.small, styles.status, asking ? [styles.strong, { color: colors.warn }] : { color: colors.inkSecondary }]}>
-                {status}
-              </Text>
-            ) : null}
-          </View>
+        {status && !isAwayTogether ? (
+          <Text numberOfLines={1} style={[styles.small, asking ? [styles.strong, { color: colors.warn }] : { color: colors.inkSecondary }]}>
+            {status}
+          </Text>
         ) : null}
       </View>
     </Pressable>
@@ -126,9 +122,9 @@ const styles = StyleSheet.create({
   said: { flexDirection: 'row', gap: Space.md },
   preview: { flex: 1, minWidth: 0, fontSize: FontSize.secondary, lineHeight: LineHeight.secondary },
   strong: { fontWeight: FontWeight.semibold },
-  status: { marginStart: 'auto' },
   small: { fontSize: FontSize.caption, lineHeight: LineHeight.caption, fontVariant: ['tabular-nums'] },
-  source: { flex: 1, minWidth: 0 },
+  // Beside the name, so that rows with and without it are equally high. The name gives way last.
+  source: { flexShrink: 2, minWidth: 0 },
   mark: { height: LineHeight.secondary, justifyContent: 'center' },
   dot: { width: StatusSize.dot + BorderWidth.strong, height: StatusSize.dot + BorderWidth.strong, borderRadius: Radius.full },
 });
