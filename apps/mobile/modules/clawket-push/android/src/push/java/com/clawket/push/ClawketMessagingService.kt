@@ -71,7 +71,7 @@ internal object Notices {
     val open = Intent(context, NoticeOpenActivity::class.java).putExtra("kid", source.kid)
       .putExtra("key", key).putExtra("draft", draft)
     val text = row.optString("b", context.getString(R.string.clawket_other))
-    val icon = android.R.drawable.stat_notify_chat
+    val icon = R.drawable.clawket_notice
     val builder = NotificationCompat.Builder(context, channel)
       .setSmallIcon(icon).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setContentTitle(row.optString("t", context.applicationInfo.loadLabel(context.packageManager).toString()))
