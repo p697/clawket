@@ -16,6 +16,8 @@ export function useNotices(queue: OpenQueue | undefined, access: Access, languag
   const notify = push ? center.can : 'no';
   const [taken, setTaken] = useState(false);
   const generation = useRef(0);
+  /** Where Apple or Google reach this phone, as last heard. */
+  const address = useRef<unknown>(undefined);
   const reset = useCallback(() => { generation.current += 1; }, []);
   const rooms = queue?.computers?.filter(link => access.loading || audience(access, link)).map(link => link.room);
   const fingerprint = JSON.stringify(rooms);
@@ -38,7 +40,12 @@ export function useNotices(queue: OpenQueue | undefined, access: Access, languag
   }, [fingerprint, push]);
   useEffect(() => {
     if (!push || notify !== 'on') return;
-    const subscription = Notifications.addPushTokenListener(() => send({ t: 'push' }));
+    // iOS repeats the address each time it is asked for, which every registration does. Only another one needs a new registration.
+    const subscription = Notifications.addPushTokenListener(({ data }) => {
+      const known = address.current;
+      address.current = data;
+      if (known !== undefined && known !== data) send({ t: 'push' });
+    });
     return () => subscription.remove();
   }, [push, notify, send]);
 
@@ -76,6 +83,7 @@ export function useNotices(queue: OpenQueue | undefined, access: Access, languag
       const platform = Platform.OS === 'ios' ? 'ios' : 'android';
       const token = await Notifications.getDevicePushTokenAsync();
       if (token.type !== platform || typeof token.data !== 'string' || !token.data) return reply(null);
+      address.current = token.data;
       const permitted = await center.isPermitted();
       if (!permitted || generation.current !== epoch || center.ticket !== ticket || center.isChanging
         || queue?.link(link.id)?.room !== link.room) return reply(null);

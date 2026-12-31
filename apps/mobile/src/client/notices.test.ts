@@ -17,7 +17,7 @@ jest.mock('expo', () => {
 jest.mock('expo-notifications', () => ({
   getPermissionsAsync: jest.fn(async () => ({ granted: true })),
   requestPermissionsAsync: jest.fn(async () => ({ granted: true })),
-  addPushTokenListener: () => ({ remove() {} }), getDevicePushTokenAsync: jest.fn(),
+  addPushTokenListener: jest.fn(() => ({ remove() {} })), getDevicePushTokenAsync: jest.fn(),
 }));
 const push = requireOptionalNativeModule<{ prepare: jest.Mock; retain: jest.Mock; rotate: jest.Mock }>('ClawketPush')!;
 const queue = new OpenQueue(() => undefined);
@@ -44,7 +44,7 @@ function setup(enabled = true) {
     await act(async () => { result.current.receive({ v: 1, run: 'test', ask: '1', ...message }); });
     return sent.slice(start).find(item => item.t === 'answer');
   };
-  return { result, rerender, unmount, ask };
+  return { result, rerender, unmount, ask, sent };
 }
 
 test('previews are opt-out after explicit notification permission and never ask again on a privacy change', async () => {
@@ -66,6 +66,24 @@ test('previews are opt-out after explicit notification permission and never ask 
   expect(push.retain).toHaveBeenLastCalledWith([]);
   expect(await restarted.ask({ t: 'push/reg', link: 'desk' })).toMatchObject({ ok: true, r: { on: false } });
   expect(push.rotate).toHaveBeenCalledTimes(1);
+});
+
+test('an address that iOS repeats while it registers does not start another registration', async () => {
+  const { result, ask, sent } = setup();
+  await ask({ t: 'push', on: true });
+  await waitFor(() => expect(result.current.can.notify).toBe('on'));
+  const heard = jest.mocked(Notifications.addPushTokenListener).mock.lastCall![0];
+  const address = (data: string) => act(() => heard({ type: Platform.OS as 'ios', data }));
+  jest.mocked(Notifications.getDevicePushTokenAsync).mockImplementation(async () => {
+    address('example');
+    return { type: Platform.OS as 'ios', data: 'example' };
+  });
+  await ask({ t: 'push/reg', link: 'desk' });
+  address('example');
+  await ask({ t: 'push/reg', link: 'desk' });
+  expect(sent).not.toContainEqual({ t: 'push' });
+  address('another');
+  expect(sent.filter(message => message.t === 'push')).toHaveLength(1);
 });
 
 test('disabled builds cannot obtain a token or grant permissions', async () => {
