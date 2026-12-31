@@ -40,7 +40,7 @@ export function NoAssistantScreen({ onShare, onBack }: Readonly<{ onShare: (text
     return () => timers.forEach(clearTimeout);
   }, [reducedMotion]);
   return (
-    <SetupPage testID="onboarding-no-assistant-page" onBack={onBack} footer={<>
+    <SetupPage testID="onboarding-no-assistant-page" onBack={onBack} pinFooter footer={<>
       <Text style={[styles.note, { color: colors.inkSecondary }]}>{t('Once it answers you there, come back and one message connects it.')}</Text>
       <Button testID="onboarding-share-install" size="lg" multiline style={styles.primary} label={t('Send the install guide to my computer')}
         onPress={() => { void onShare(t('Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.', ASSISTANT_INSTALL_PAGES)); }} />

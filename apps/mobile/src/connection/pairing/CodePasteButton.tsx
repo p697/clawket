@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { ClipboardPaste } from 'lucide-react-native';
 import { Button } from '../../components/ui/Button';
@@ -19,6 +19,7 @@ export function CodePasteButton({ testID, label, purpose, disabled, onPaste }: P
   const {
     theme: { colors },
   } = useAppTheme();
+  const { fontScale } = useWindowDimensions();
   const compact = purpose !== 'web';
   if (!Clipboard.isPasteButtonAvailable) {
     return (
@@ -41,9 +42,11 @@ export function CodePasteButton({ testID, label, purpose, disabled, onPaste }: P
       acceptedContentTypes={purpose === 'pairing' ? ['plain-text', 'url'] : ['plain-text']}
       displayMode={compact ? 'iconOnly' : 'iconAndLabel'}
       cornerStyle="capsule"
-      backgroundColor={compact ? colors.surface : colors.surfaceFloating}
-      foregroundColor={colors.ink}
-      style={compact ? styles.compact : styles.full}
+      // Beside the code cells it reads as a quiet glyph on the page, not as a seventh shape.
+      backgroundColor={purpose === 'pairing' ? colors.canvasGrouped : compact ? colors.surface : colors.surfaceFloating}
+      foregroundColor={purpose === 'pairing' ? colors.inkSecondary : colors.ink}
+      // The system draws a blank blue block when its glyph, which follows the text size, does not fit.
+      style={compact ? { width: HitSize.md * Math.max(1, fontScale), height: HitSize.md * Math.max(1, fontScale) } : styles.full}
       pointerEvents={disabled ? 'none' : 'auto'}
       accessibilityElementsHidden={disabled}
       onPress={(item) => {
@@ -54,6 +57,5 @@ export function CodePasteButton({ testID, label, purpose, disabled, onPaste }: P
 }
 
 const styles = StyleSheet.create({
-  compact: { width: HitSize.md, height: HitSize.md },
   full: { width: '100%', height: ControlSize.floatingButton },
 });

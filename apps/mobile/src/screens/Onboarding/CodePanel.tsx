@@ -91,12 +91,13 @@ export const CodePanel = React.forwardRef<CodePanelHandle, Readonly<{
     void paste(raw);
   };
 
+  // The digits-first keyboard of iOS switches to the person's own language, where letters compose instead of typing.
   const keyboardType = isIPad ? 'ascii-capable' : !letters ? 'number-pad' : Platform.OS === 'android' ? 'visible-password' : 'ascii-capable';
   return (
     <View style={styles.panel}>
       <View style={styles.label}>
         <Text style={[styles.labelText, { color: colors.inkSecondary }]}>{t('Pairing code')}</Text>
-        <View style={Clipboard.isPasteButtonAvailable ? null : styles.paste}>
+        <View style={Clipboard.isPasteButtonAvailable ? styles.systemPaste : styles.paste}>
           <CodePasteButton testID="onboarding-paste" label={t('Paste')} purpose="pairing" disabled={busy} onPaste={(text) => { void paste(text); }} />
         </View>
       </View>
@@ -134,8 +135,9 @@ const styles = StyleSheet.create({
   panel: { paddingTop: Space.md },
   label: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: HitSize.md },
   labelText: { flexShrink: 1, fontSize: FontSize.secondary, lineHeight: LineHeight.secondary },
-  // Plain text ends where the last cell ends; the system's own paste button brings its own shape.
+  // The label, or the glyph of the system's own paste button, ends where the last cell ends.
   paste: { marginEnd: -Space.lg },
+  systemPaste: { marginEnd: -Space.md },
   cells: { minHeight: CELL_HEIGHT },
   // A code reads left to right in every language.
   row: { direction: 'ltr', flexDirection: 'row', gap: Space.sm },

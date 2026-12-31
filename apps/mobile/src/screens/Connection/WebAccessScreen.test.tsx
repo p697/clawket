@@ -28,6 +28,7 @@ jest.mock('react-native', () => {
         children,
       );
   return {
+    useWindowDimensions: () => ({ fontScale: 1 }),
     Platform: { OS: 'ios', select: (obj: Record<string, unknown>) => obj.ios ?? obj.default },
     View: host('View'),
     Text: host('Text'),
