@@ -67,3 +67,7 @@ it('says when a limit starts over', () => {
   ]);
   expect(until(NOW - 1000)).toBe('today 3:04 PM');
 });
+
+it('says nothing about a row that never had a time', () => {
+  expect(createTimes('en', () => NOW).when(0)).toBe('');
+});

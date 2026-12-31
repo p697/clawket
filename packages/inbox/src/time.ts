@@ -12,7 +12,7 @@ export interface Times {
   weekday(at: number): string;
   /** "today", "yesterday", "Fri", "Dec 4", "Dec 2025" */
   dayName(at: number): string;
-  /** As short as a row needs it: "now", "3 min", the clock today, the day before that. */
+  /** As short as a row needs it: "now", "3 min", the clock today, the day before that. Nothing for 0, a time nobody knows. */
   when(at: number): string;
   /** A time to come: "today 3:05 PM", "tomorrow 3:05 PM", "Fri 3:05 PM", "Jan 4 3:05 PM" */
   until(at: number): string;
@@ -49,6 +49,7 @@ export function createTimes(language: string, now: () => number = Date.now): Tim
     weekday,
     dayName,
     when(at) {
+      if (!at) return '';
       const ago = Math.floor((now() - at) / MINUTE);
       if (ago < 1) return seconds.format(0, 'second');
       if (ago < 60) return minutes(ago);
