@@ -531,6 +531,15 @@ describe('what the shell says', () => {
     expect([store.now().openKey, host.of('opened').length]).toEqual([undefined, 2]);
   });
 
+  it('starts with what a notification leads to, never with the conversation of the last time', async () => {
+    const desk = computer('desk', two());
+    const host = shell({ open: { do: 'conv', key: 'desk/codex:b' }, last: { ui: { key: KEY } } });
+    const { store } = await page([desk], host);
+    await pass();
+    expect([store.now().openKey, host.of('opened').length]).toEqual(['desk/codex:b', 1]);
+    expect(desk.asked).toEqual(['conv codex:b']);
+  });
+
   it('persists the latest edit before a switch of interface or removal and restores only on its original key', async () => {
     const old = computer('desk', two(), { kind: 'connection' });
     const { store, host } = await page([old]);

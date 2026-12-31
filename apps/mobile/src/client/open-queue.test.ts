@@ -97,3 +97,36 @@ test('what the shell can open itself never waits for the page, and keeps its tur
   queue.shell(route, false);
   expect(queue.atRest).toBe(false);
 });
+
+test('starts a page with the conversation of a notification, again after its renderer died, and nothing else', () => {
+  const queue = new OpenQueue(jest.fn());
+  const old = jest.fn(), current = jest.fn();
+  const first = { do: 'conv', key: 'first' } as const;
+  queue.push(first);
+  queue.push({ do: 'pair', link: 'local-test' });
+  expect(queue.claim(old)).toBe(first);
+  // It says hello again until it is answered.
+  expect(queue.claim(old)).toBe(first);
+  expect(queue.claim(current)).toBeUndefined();
+  queue.page(old, true, true);
+  expect(old).not.toHaveBeenCalled();
+  queue.detach(old);
+  expect(queue.claim(current)).toBe(first);
+  queue.opened(current);
+  expect(queue.claim(current)).toBeUndefined();
+  queue.page(current, true, true);
+  expect(current).toHaveBeenCalledWith({ t: 'open', open: { do: 'pair', link: 'local-test' } });
+});
+
+test('never starts a page with what the shell opens, or beneath a share', () => {
+  const queue = new OpenQueue(jest.fn());
+  const send = jest.fn();
+  queue.shell(() => 'wait', false);
+  queue.push({ do: 'conv', key: 'native' });
+  expect(queue.claim(send)).toBeUndefined();
+  queue.shell(() => 'page', false);
+  queue.showShare(true);
+  expect(queue.claim(send)).toBeUndefined();
+  queue.showShare(false);
+  expect(queue.claim(send)).toEqual({ do: 'conv', key: 'native' });
+});

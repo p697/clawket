@@ -15,7 +15,7 @@ import { useFreeChoice } from './parts/free-choice';
 import { afterPaint, Pictures } from './parts/pictures';
 import { DetailPane } from './parts/sheet';
 import { Toast } from './parts/toast';
-import { useItems, useShared, useStore } from './store/hooks';
+import { useItems, useShared, useSource, useStore } from './store/hooks';
 import type { Row } from './store/merge';
 
 /** Length of `--slow`. The page that leaves is drawn until it is gone. */
@@ -29,6 +29,19 @@ const LEAVING_MS = 340;
 function firstOf(rows: readonly Row[]): Row | undefined {
   const free = rows.filter(({ level, source }) => source.kind !== 'connection' && level !== 'locked');
   return free.find(({ item }) => item.mine) ?? free.find(({ item }) => item.unread) ?? free[0];
+}
+
+/** A conversation that was made while nobody looked. Its name comes with it. */
+function Reading({ of, back }: { of: string; back: () => void }) {
+  const isAway = useSource(of)?.phase === 'old';
+  return (
+    <section className="conv">
+      <header className="top">
+        <button className="ib" data-back aria-label={t('parts.back')} onClick={back}><Icon name="back" size={22} /></button>
+      </header>
+      <div className="scroll"><div className="inner"><p className="notice">{t(isAway ? 'conv.notStored' : 'home.reading')}</p></div></div>
+    </section>
+  );
 }
 
 export function App({ host }: { host: UiHost }) {
@@ -80,6 +93,7 @@ export function App({ host }: { host: UiHost }) {
     // Nothing lies above a list that has the conversation beside it.
     if (wide || openKey === undefined) return;
     clearTimeout(timer.current);
+    setStarts(false);
     setLeaving(shown);
     store.close();
     timer.current = setTimeout(() => setLeaving(undefined), host.look.reduceMotion ? 0 : LEAVING_MS);
@@ -88,7 +102,9 @@ export function App({ host }: { host: UiHost }) {
     const first = !make.from && wide && openKey === undefined ? firstOf(rows) : undefined;
     if (first) store.open(first.key, 'page');
   }, [store, wide, openKey, rows, make.from]);
-  const isOver = !wide && (!!make.from || (openKey !== undefined && shown !== undefined));
+  const isOver = !wide && (!!make.from || openKey !== undefined);
+  // The page starts with a conversation, so nothing slides over a list that was never seen.
+  const [starts, setStarts] = useState(isOver);
   useLayer(back, { view: 'conv', on: isOver && !make.from });
   useEdgeBack(isOver, make.from ? make.close : back);
   useEffect(() => {
@@ -145,13 +161,15 @@ export function App({ host }: { host: UiHost }) {
               devices={showsDevices ? () => host.send({ t: 'page', page: { name: 'connections' } }) : undefined}
             />
           </div>
-          {(wide || shown || make.from) && (
-            <div className={!wide && !isOver ? 'pane right leaving' : 'pane right'}>
+          {(wide || isOver || shown) && (
+            <div className={!wide && !isOver ? 'pane right leaving' : starts ? 'pane right starts' : 'pane right'}>
               <DetailPane value>
                 {make.from ? (
                   <Create host={host} from={make.from} close={make.close} open={created} />
                 ) : shown ? (
                   <Conversation host={host} key={shown.key} row={shown} back={wide ? undefined : back} />
+                ) : isOver && openKey !== undefined ? (
+                  <Reading of={openKey} back={back} />
                 ) : (
                   <div className="empty">
                     {compact && openKey === undefined && <Icon name="chat" size={42} />}

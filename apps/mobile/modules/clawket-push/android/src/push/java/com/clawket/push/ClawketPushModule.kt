@@ -27,13 +27,12 @@ private fun withoutGoogle(context: Context): String? =
     else -> "google"
   }
 
-/** A test that came while React runs. */
-internal object Arrivals { @Volatile var tell: (() -> Unit)? = null }
-
 private object Taps {
   private val pending = mutableListOf<Map<String, String>>()
-  @Volatile var wake: (() -> Unit)? = null
-  @Synchronized fun add(row: Map<String, String>) { pending.add(row); wake?.invoke() }
+  fun add(row: Map<String, String>) {
+    synchronized(this) { pending.add(row) }
+    Listener.current.open()
+  }
   @Synchronized fun take() = pending.toList().also { pending.clear() }
 }
 
@@ -63,13 +62,9 @@ class ClawketPushModule : Module() {
     }
     Events("onOpening", "onArrived")
     OnCreate {
-      Taps.wake = { sendEvent("onOpening", Bundle()) }
-      Arrivals.tell = { sendEvent("onArrived", Bundle()) }
+      Listener.current.listen(this@ClawketPushModule, { sendEvent("onOpening", Bundle()) }, { sendEvent("onArrived", Bundle()) })
     }
-    OnDestroy {
-      Taps.wake = null
-      Arrivals.tell = null
-    }
+    OnDestroy { Listener.current.leave(this@ClawketPushModule) }
     AsyncFunction("take") { Taps.take() }
     AsyncFunction("prepare") { prepareFirebase(context) }
     AsyncFunction("rotate") { room: String, relay: String -> PushKeys.rotate(context, room, relay) }

@@ -49,6 +49,7 @@
   background: var(--canvas);
   animation: push var(--slow) var(--push);
 }
+[data-layout=narrow] .starts { animation: none; }
 [data-layout=narrow] .leaving {
   transform: translateX(calc(var(--dir) * 100%));
   transition: transform var(--slow) var(--push);

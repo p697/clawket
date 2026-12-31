@@ -34,6 +34,10 @@ import { useVoiceActions } from './voice';
 const android = Platform.OS === 'android';
 /** The home has been drawn, and has had time to answer a first touch. */
 const IDLE_MS = 1_000;
+/** The splash waits this long at most for what a notification opens. */
+const OPENING_MS = 1_500;
+/** A native page slides in over the home. */
+const SLIDE_MS = 400;
 /** A conversation is open. The page can wait, though not for ever: it keeps the links of the computers. */
 const BUSY_MS = 8_000;
 const newRun = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
@@ -163,13 +167,21 @@ export function NewApp({ page }: { page: PageInfo | null }) {
     sayUnavailable();
   }, [broken, enter, retry, sayUnavailable]);
   // It was asked for from outside, so it opens by itself. Once is enough: the user may turn back.
-  const isCalled = wantsPage && face === 'home' && activeRouteName !== null;
+  const isCalled = wantsPage && face === 'home';
+  const [hasShown, setShown] = useState(false);
+  const isOffRoot = useRef(false);
   useEffect(() => {
     if (!isCalled) return;
     if (broken) retry();
-    if (activeRouteName !== 'Roster') services.rootNavigationRef.navigate('Roster');
-    enter();
+    isOffRoot.current = true;
+    enter(!hasShown);
   }, [isCalled]);
+  useEffect(() => {
+    // A launch opens the page before it is known where the native screens stand.
+    if (!isOffRoot.current || activeRouteName === null) return;
+    isOffRoot.current = false;
+    if (activeRouteName !== 'Roster') services.rootNavigationRef.navigate('Roster');
+  }, [isCalled, activeRouteName]);
   // The chats are the home now, or there are none left to show.
   useEffect(() => { if (face !== 'home') drop(); }, [face, drop]);
 
@@ -186,12 +198,21 @@ export function NewApp({ page }: { page: PageInfo | null }) {
   const shown: Face | undefined = broken && face === 'chats' && initialized && connections.connections.length > 0 ? 'list' : face;
   const above = JSON.stringify(face === 'home' ? nativePrints(connections.connections, sources.prints) : undefined);
   const nested = useMemo(() => above ? JSON.parse(above) as string[] : undefined, [above]);
-  const isFront = atRoot && (shown === 'chats' || (open && shown === 'home'));
+  const isFront = atRoot && (shown === 'chats' || ((open || isCalled) && shown === 'home'));
   const failure = broken && isFront;
   // A launch into the chats draws the page at once. Everything else waits until it is known what to draw.
   const isKnown = shown === 'chats' && !initialized ? true : shown !== undefined && initialized && (links !== undefined || saved.failed);
-  useLayoutEffect(() => { if (isKnown && (shown !== 'chats' || isNew || failure)) reveal(); }, [isKnown, shown, isNew, failure]);
-  const { progress, reduceMotion } = layer;
+  // What a notification opens is the first thing to see, not the home it lies above.
+  const isNative = isKnown && (shown !== 'chats' || isNew);
+  const isOpening = !pushes.taken || !!openings?.first;
+  useLayoutEffect(() => {
+    if (hasShown || !isNative || (open && !isMade)) return;
+    if (open || (!isOpening && atRoot)) return setShown(true);
+    const timer = setTimeout(() => setShown(true), isOpening ? OPENING_MS : SLIDE_MS);
+    return () => clearTimeout(timer);
+  }, [hasShown, isNative, open, isMade, isOpening, atRoot]);
+  useLayoutEffect(() => { if ((isNative && hasShown && !open) || failure) reveal(); }, [isNative, hasShown, open, failure]);
+  const { placed, progress, reduceMotion } = layer;
   const beneath = useAnimatedStyle(() => ({
     transform: [{ translateX: reduceMotion || nested === undefined ? 0 : (1 - progress.value) * PARALLAX }],
   }), [nested === undefined, reduceMotion]);
@@ -203,13 +224,13 @@ export function NewApp({ page }: { page: PageInfo | null }) {
         {page && isMade && !broken ? (
           <ClientPage key={String(attempt) + String(demo)} demo={demo} leaveDemo={leaveDemo} page={page} failed={failed} view={view} bridge={bridge}
             sources={sources} native={native} voice={voice} notices={notices} environment={environment} store={demo ? sample : store} saved={saved}
-            front={isFront} nested={nested} shows={face === 'chats'} onBack={setBack} onLeave={leave} onListed={relist} />
+            front={isFront} nested={nested} shows={face === 'chats' || !hasShown} onBack={setBack} onLeave={leave} onListed={relist} />
         ) : null}
         {failure ? <ClientFailure onRetry={retry} /> : null}
       </Animated.View>
       <ReservedRegions onRegionsChange={event => setDivision(divisionOf(event.nativeEvent))} />
-      {isKnown && shown ? <NativePages shell={{ face: shown, isNew, home, open, progress, reduceMotion }} />
-        : !isMade ? <View style={StyleSheet.absoluteFill}><LaunchLoading /></View> : null}
+      {isKnown && shown ? <NativePages shell={{ face: shown, isNew, home, open, placed, progress, reduceMotion }} /> : null}
+      {(isKnown ? isNative && !hasShown && !open : !isMade) ? <View style={StyleSheet.absoluteFill}><LaunchLoading /></View> : null}
       {!android && isFront && open && !back ? <EdgePull layer={layer} /> : null}
     </View>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import type { Access, FromHost, Up } from '@clawket/inbox';
@@ -14,6 +14,7 @@ export function useNotices(queue: OpenQueue | undefined, access: Access, languag
   const push = enabled && center.push?.available ? center.push : undefined;
   const { body } = useSyncExternalStore(center.subscribe, center.now);
   const notify = push ? center.can : 'no';
+  const [taken, setTaken] = useState(false);
   const generation = useRef(0);
   const reset = useCallback(() => { generation.current += 1; }, []);
   const rooms = queue?.computers?.filter(link => access.loading || audience(access, link)).map(link => link.room);
@@ -23,7 +24,7 @@ export function useNotices(queue: OpenQueue | undefined, access: Access, languag
   useEffect(() => (push ? center.attach(send, hasComputer) : undefined), [push, send, hasComputer]);
   useEffect(() => {
     if (!push || !queue) return;
-    const take = () => void push.take().then(list => list.forEach(tap => queue.notice(tap))).catch(noop);
+    const take = () => void push.take().then(list => list.forEach(tap => queue.notice(tap))).catch(noop).finally(() => setTaken(true));
     const sub = push.addListener('onOpening', take);
     take();
     return () => sub.remove();
@@ -90,5 +91,7 @@ export function useNotices(queue: OpenQueue | undefined, access: Access, languag
   return {
     can: { notify, ...(push && notify === 'on' && { notifyBody: body }), badge: !!push },
     receive, reset,
+    /** It is known whether a notification has started the app. */
+    taken: taken || !push || !queue,
   };
 }

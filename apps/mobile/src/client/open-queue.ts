@@ -6,7 +6,8 @@ type Send = (message: FromHost) => void;
 export type Way = 'page' | 'wait' | (() => void);
 
 /**
- * The app owns pending openings, not the WebView. Only a painted, uncovered page can receive one.
+ * The app owns pending openings, not the WebView. Only a painted, uncovered page can receive one, or one that
+ * starts with a conversation as its first frame.
  * An invitation remains in memory until acknowledged. Never write it to the page cache or analytics.
  */
 export class OpenQueue {
@@ -103,6 +104,17 @@ export class OpenQueue {
       this.changed();
     }
     this.flush();
+  }
+
+  /**
+   * The conversation a page is to start with. A page says hello until it is answered, so it may ask again. Anything
+   * else needs a page that already listens.
+   */
+  claim(send: Send): Open | undefined {
+    const { first } = this;
+    if (first?.do !== 'conv' || this.shareVisible || (this.delivered && this.delivered !== send) || this.route(first) !== 'page') return;
+    this.delivered = send;
+    return first;
   }
 
   detach(send: Send) {

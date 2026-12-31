@@ -11,14 +11,16 @@ jest.mock('./android-start', () => ({ show: mockReveal }));
 let mockLinks: LinkRef[] | undefined;
 let mockOpen = false;
 let mockWantsPage = false;
+let mockTaken = true;
 const mockLayer = { enter: jest.fn(), leave: jest.fn(), drop: jest.fn() };
 const mockOpenings = {
+  first: undefined as object | undefined, claim: jest.fn(),
   page: jest.fn(), detach: jest.fn(), setLinks: jest.fn(), done: jest.fn(), sent: jest.fn(),
 };
 const mockServices = {
   openings: mockOpenings, translate: (key: string) => key,
-  activeRouteName: 'Roster', navigationReady: true, classic: {}, permissionsLoading: false,
-  rootNavigationRef: { reset: jest.fn() }, openExternalUrl: jest.fn(),
+  activeRouteName: 'Roster' as string | null, navigationReady: true, classic: {}, permissionsLoading: false,
+  rootNavigationRef: { reset: jest.fn(), navigate: jest.fn() }, openExternalUrl: jest.fn(),
   connections: { initialized: false, connections: [] as { id: string; backendKind: string; label?: string }[], roster: [] },
 };
 const mockFacts = new Map<string, object>();
@@ -65,7 +67,7 @@ jest.mock('../config/public', () => ({ isClientDemoEnabled: () => mockDemo }));
 jest.mock('./media', () => ({ importShare: jest.fn() }));
 jest.mock('./source-host', () => ({ useSourceHost: () => mockSources }));
 jest.mock('../services/incoming-share', () => ({ IncomingShareStore: { remove: jest.fn() } }));
-jest.mock('./notices', () => ({ useNotices: () => ({ can: {}, receive: jest.fn(), reset: jest.fn() }) }));
+jest.mock('./notices', () => ({ useNotices: () => ({ can: {}, receive: jest.fn(), reset: jest.fn(), taken: mockTaken }) }));
 jest.mock('./voice', () => ({ useVoiceActions: () => ({ can: {}, receive: jest.fn(), reset: jest.fn() }) }));
 jest.mock('./native-actions', () => ({ useNativeActions: () => mockNative }));
 jest.mock('./system-actions', () => ({ answer: jest.fn() }));
@@ -123,6 +125,9 @@ beforeEach(() => {
   mockLinks = [];
   mockOpen = false;
   mockWantsPage = false;
+  mockTaken = true;
+  mockOpenings.first = undefined;
+  mockOpenings.claim.mockReset();
   mockDisk.clear();
   mockFacts.clear();
   jest.clearAllMocks();
@@ -334,6 +339,57 @@ describe('with an assistant', () => {
     const { hasPage } = mount();
     expect(hasPage()).toBe(true);
     expect(mockLayer.enter).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts with the conversation of a notification, and never draws the home first', () => {
+    mockLinks = [link];
+    mockWantsPage = true;
+    mockOpenings.first = { do: 'conv', key: 'one' };
+    mockOpenings.claim.mockReturnValue(mockOpenings.first);
+    mockServices.activeRouteName = null;
+    const { hello, load, post, redraw, view } = mount();
+    expect(mockLayer.enter).toHaveBeenCalledWith(true);
+    mockOpen = true;
+    redraw();
+    expect(mockReveal).not.toHaveBeenCalled();
+    load();
+    hello();
+    expect(mockMessages[0]).toMatchObject({ t: 'boot', open: { do: 'conv', key: 'one' } });
+    expect(view.queryAllByTestId('opening')).toHaveLength(1);
+    post({ t: 'painted', what: 'kept' });
+    expect(view.queryAllByTestId('opening')).toHaveLength(0);
+    // The native screens can come up on another one than the home.
+    mockServices.activeRouteName = 'Settings';
+    redraw();
+    expect(mockServices.rootNavigationRef.navigate).toHaveBeenCalledWith('Roster');
+    expect(mockLayer.enter).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds the splash until it is known what a notification opens, and for a native page to arrive', () => {
+    mockTaken = false;
+    const { redraw, view } = mount();
+    const holds = () => view.queryAllByTestId('opening').length > 0;
+    expect(holds()).toBe(true);
+    expect(mockReveal).not.toHaveBeenCalled();
+    mockTaken = true;
+    mockOpenings.first = { do: 'conv', key: 'one' };
+    redraw();
+    expect(holds()).toBe(true);
+    mockOpenings.first = undefined;
+    mockServices.activeRouteName = 'Thread';
+    redraw();
+    expect(holds()).toBe(true);
+    wait(400);
+    expect(holds()).toBe(false);
+    expect(mockReveal).toHaveBeenCalled();
+  });
+
+  it('does not hold the splash for ever', () => {
+    mockOpenings.first = { do: 'conv', key: 'one' };
+    const { view } = mount();
+    wait(1_500);
+    expect(view.queryAllByTestId('opening')).toHaveLength(0);
+    expect(mockReveal).toHaveBeenCalled();
   });
 
   it('keeps the home when the page cannot start, and says so only where it is missed', () => {
