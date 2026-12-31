@@ -629,6 +629,55 @@ describe('v1 compatibility live replay', () => {
     }
   }, 60_000);
 
+  it.each(['openclaw', 'hermes'] as const)('tells a %s client about its computer only when it asks, and changes no byte for a released one', async backend => {
+    // Reuse the echo room: this suite stays below the ten registrations an hour allows.
+    const paired = backend === 'openclaw' ? ownerEchoPair ?? await pairOpenClaw('Owner Presence') : await pairHermes('Owner Presence');
+    const identity = 'gatewayId' in paired ? { gatewayId: paired.gatewayId } : { bridgeId: paired.bridgeId };
+    const readyBytes = `${CONTROL_PREFIX}{"type":"control","event":"relay.ready","payload":{"capabilities":["relay.frame-limit.v2"]}}`;
+    const presenceBytes = (state: string) => `${CONTROL_PREFIX}{"type":"control","event":"owner_presence",${state}}`;
+    const openClient = (clientId: string, query: Record<string, string> = {}) => openWebSocket(wsUrl(paired.relayUrl, {
+      ...identity, role: 'client', clientId, token: paired.clientToken, ...query,
+    }));
+    const openOwner = () => openWebSocket(wsUrl(paired.relayUrl, {
+      ...identity, role: 'gateway', clientId: 'echo-owner',
+    }), { headers: { Authorization: `Bearer ${paired.relaySecret}` } });
+    const heard = (inbox: WebSocketInbox) => inbox.received.filter(text => parseJson(text)?.type !== 'tick');
+    const lastSeenAt = (text: string) => Number(/"lastSeenAt":(\d{13})}$/.exec(text)?.[1]);
+    const opened: WebSocketInbox[] = [];
+    const track = async (inbox: Promise<WebSocketInbox>) => { opened.push(await inbox); return opened.at(-1)!; };
+    try {
+      // A computer that was here once: the client learns when, a released client only what it always got.
+      const firstOwner = await track(openOwner());
+      await expectRelayReadyFirst(firstOwner);
+      const legacy = await track(openClient('presence-legacy'));
+      const asked = await track(openClient('presence-asked', { presence: '1' }));
+      await waitFor(() => heard(asked).length === 2, 'The Relay did not say that the computer is there');
+      expect(heard(asked)).toEqual([readyBytes, presenceBytes('"online":true')]);
+
+      const stoppedAt = Date.now();
+      firstOwner.socket.close(1000, 'computer_stopped');
+      expect((await asked.waitForCloseFrameWithMiniflareWorkaround()).code).toBe(4011);
+      expect((await legacy.waitForCloseFrameWithMiniflareWorkaround()).code).toBe(4011);
+      const [, , left] = heard(asked);
+      expect(left).toBe(presenceBytes(`"online":false,"lastSeenAt":${lastSeenAt(left)}`));
+      expect(lastSeenAt(left)).toBeGreaterThanOrEqual(stoppedAt - 1_000);
+      expect(heard(legacy)).toEqual([readyBytes]);
+
+      const waitingLegacy = await track(openClient('presence-legacy'));
+      const waiting = await track(openClient('presence-asked', { presence: '1' }));
+      await waitFor(() => heard(waiting).length === 2, 'The Relay did not say that the computer is away');
+      expect(heard(waiting)).toEqual([readyBytes, presenceBytes(`"online":false,"lastSeenAt":${lastSeenAt(heard(waiting)[1])}`)]);
+      expect(lastSeenAt(heard(waiting)[1])).toBeGreaterThanOrEqual(stoppedAt - 1_000);
+      await track(openOwner());
+      expect((await waiting.waitForCloseFrameWithMiniflareWorkaround()).code).toBe(4011);
+      expect((await waitingLegacy.waitForCloseFrameWithMiniflareWorkaround()).code).toBe(4011);
+      expect(heard(waiting).slice(2)).toEqual([presenceBytes('"online":true')]);
+      expect(heard(waitingLegacy)).toEqual([readyBytes]);
+    } finally {
+      for (const inbox of opened) closeWebSocket(inbox);
+    }
+  });
+
   it('enforces observable OpenClaw Relay close-code behavior', async () => {
     const assertClose = createFixtureAsserter(openClawFixture);
     await expectReplacementCloseCodes(assertClose);

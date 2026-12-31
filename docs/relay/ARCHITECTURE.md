@@ -34,6 +34,8 @@ Public HTTP routes:
 2. `POST /v1/pair/access-code`
 3. `POST /v1/pair/claim`
 4. `GET /v1/verify/:gatewayId`
+5. `POST /v1/pair/session`, `GET /v1/pair/session/:sessionId`, `POST /v1/pair/session/resolve`, `POST /v2/pair/session/resolve`
+6. `GET /pair/:sessionId` and the two `/.well-known/` association files
 
 Notes:
 
@@ -48,8 +50,11 @@ Public HTTP routes:
 
 1. `POST /v1/hermes/pair/register`
 2. `POST /v1/hermes/pair/access-code`
-3. `POST /v1/hermes/pair/claim`
+3. `POST /v1/hermes/pair/claim`, `POST /v1/hermes/pair/claim-code`
 4. `GET /v1/hermes/verify/:bridgeId`
+5. `POST /v1/pair/session`, `GET /v1/pair/session/:sessionId`, `GET /pair/:sessionId` and the association files, for links only
+
+Failed codes may carry `error.reason`; see [pairing rules](../rules/pairing.md#why-a-code-failed).
 
 ### Relay Worker
 

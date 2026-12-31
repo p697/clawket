@@ -10,6 +10,8 @@ Client-initiated `relay.client-ping.v1` uses the same envelope with `relay.clien
 
 For new full-auth transfer peers only, Relay's fallback client ACK expiry and Hermes owner watchdog use `max(existing timeout, 3 × heartbeat interval + 90s)`; the owner alarm uses the same effective deadline. Preserve longer operator settings, legacy peer deadlines, and the 20-second owner admission lease. New full transfer clients have a server handshake/awaiting cleanup floor of max(existing TTL, 90s); peers still cap each handshake/request at 90s from its own start. Do not infer completion from a response ID or expand connect-start/pending-challenge buffers.
 
+`owner_presence` is a flat control (`online`, `lastSeenAt`, no `payload`) sent only to full clients that connect with `presence=1`. Registry errors may add `reason` and `backend` beside `code`; both are optional and absent means unknown.
+
 ## Hermes Relay Isolation Rule
 
 When implementing Hermes relay support:

@@ -157,4 +157,32 @@ describe('pairing api responses', () => {
     });
     expect(writePairingConfigMock).toHaveBeenCalledTimes(1);
   });
+
+  const saved: PairingConfig = {
+    serverUrl: 'https://registry.example.com', gatewayId: 'gateway-gone', relaySecret: 'secret-gone', relayUrl: 'wss://relay.example.com/ws',
+    instanceId: 'inst-1', displayName: 'Studio Mac', createdAt: '2026-03-22T00:00:00.000Z', updatedAt: '2026-03-22T00:00:00.000Z',
+  };
+  const answer = { gatewayId: 'gateway-new', relaySecret: 'secret-new', relayUrl: 'wss://relay.example.com/ws', accessCode: 'ZX8M4R', accessCodeExpiresAt: '2099-01-01T00:00:00Z', displayName: 'Studio Mac', region: 'global' };
+  const pairingPaths = () => vi.mocked(fetch).mock.calls.map(([url]) => String(url).replace('https://registry.example.com/v1/pair/', '')).filter(path => path !== 'session');
+
+  it('registers again by itself when the saved registration is confirmed gone', async () => {
+    state.config = saved;
+    vi.mocked(fetch).mockImplementation(async url => String(url).endsWith('/register') ? Response.json(answer)
+      : Response.json({ error: { code: 'GATEWAY_NOT_FOUND', message: 'Gateway not found' } }, { status: 404 }));
+    const result = await pairGateway({ serverUrl: 'https://registry.example.com', confirmGoneMs: 0 });
+    expect(pairingPaths()).toEqual(['access-code', 'access-code', 'register']);
+    // A new action makes the caller restart the service, which still holds the dead identity.
+    expect(result).toMatchObject({ action: 'registered', config: { gatewayId: 'gateway-new', instanceId: 'inst-1' } });
+  });
+
+  it.each([['a passing 404', 404, 'GATEWAY_NOT_FOUND', true], ['a rejected secret', 401, 'UNAUTHORIZED', false], ['an unexplained 404', 404, 'NOT_FOUND', false]])(
+    'keeps the saved registration after %s', async (_name, status, code, recovers) => {
+      state.config = saved;
+      vi.mocked(fetch).mockImplementation(async () => Response.json({ ...answer, gatewayId: 'gateway-gone' }))
+        .mockImplementationOnce(async () => Response.json({ error: { code, message: 'no' } }, { status }));
+      const pairing = pairGateway({ serverUrl: 'https://registry.example.com', confirmGoneMs: 0 });
+      if (recovers) await expect(pairing).resolves.toMatchObject({ action: 'refreshed' });
+      else await expect(pairing).rejects.toThrow(`(${status})`);
+      expect(pairingPaths()).not.toContain('register');
+    });
 });

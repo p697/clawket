@@ -1,8 +1,8 @@
 import { relayNetworkOptions } from '../relay-network.js';
 import { advertiseRelayOwnerPong, RelayOwnerPong } from '../relay-owner-pong.js';
+import { RelayRegistration, relayOwnerInstanceId } from '../relay-identity.js';
 import WebSocket from 'ws';
 import nacl from 'tweetnacl';
-import { randomUUID } from 'node:crypto';
 import { createSecurePairingBridgeProof, createSecurePairingClientProof, securePairingProofEquals } from '@clawket/bridge-core';
 import { LocalModelService, type LocalModelRequest } from './server.js';
 import { WEBSOCKET_FRAME_LIMIT_BYTES } from '../frame-limit.js';
@@ -23,12 +23,16 @@ export class LocalModelRelay {
   private pending = 0;
   private ready = false;
   private readyWaiters = new Set<{ resolve: () => void; reject: (error: Error) => void }>();
-  private readonly instanceId = randomUUID();
+  private readonly instanceId: string;
+  private readonly registration: RelayRegistration;
   private readonly update = (payload: unknown) => this.send(JSON.stringify({ type: 'event', event: 'local-model.update', payload }));
 
   constructor(private readonly service: LocalModelService, private readonly config: LocalModelRelayConfig,
     private readonly persistInvitation: (invitation: LocalModelInvitation) => void,
-    private readonly log: (message: string) => void = () => {}) {}
+    private readonly log: (message: string) => void = () => {}) {
+    this.instanceId = relayOwnerInstanceId(config.gatewayId);
+    this.registration = new RelayRegistration('local-model', line => this.log(line));
+  }
 
   start(): void {
     if (!this.stopped) return;
@@ -128,7 +132,7 @@ export class LocalModelRelay {
           if (ownerPong.handleControl(control)) return;
           if (control.event === 'relay.ready') {
             if (this.readiness) clearTimeout(this.readiness); this.readiness = null;
-            this.attempts = 0; this.ready = true;
+            this.attempts = 0; this.ready = true; this.registration.recognized();
             this.log('local-model relay ready');
             for (const waiter of this.readyWaiters) waiter.resolve();
           }
@@ -163,6 +167,7 @@ export class LocalModelRelay {
     socket.on('error', (error: Error & { code?: string }) => {
       if (this.socket !== socket || this.stopped) return;
       const status = /^Unexpected server response: (\d{3})$/.exec(error.message)?.[1];
+      if (status) this.registration.upgradeRefused(Number(status));
       const code = status ? `HTTP_${status}` : /^[A-Z0-9_]{1,40}$/.test(error.code ?? '') ? error.code : 'WEBSOCKET_ERROR';
       this.log(`local-model relay transport error code=${code}`);
     });
@@ -177,7 +182,7 @@ export class LocalModelRelay {
       if (this.readiness) clearTimeout(this.readiness);
       this.ping = null; this.readiness = null;
       if (!this.stopped) {
-        const delayMs = Math.min(30_000, 1000 * 2 ** Math.min(++this.attempts, 5));
+        const delayMs = this.registration.retryDelayMs(Math.min(30_000, 1000 * 2 ** Math.min(++this.attempts, 5)));
         this.log(`local-model relay retry attempt=${this.attempts} delayMs=${delayMs}`);
         this.retry = setTimeout(() => { this.retry = null; this.connect(); }, delayMs);
       }

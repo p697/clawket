@@ -10,8 +10,8 @@ import { supportsNativeRunContext } from './native-run-context.js';
 import { createServer, type Server as HttpServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
-import { hermesApiKey } from './api-key.js';
-import { proveClawketHermesGateway, spawnHermesGateway, type HermesGatewayScope } from './gateway-process.js';
+import { configuredHermesApiKey, hermesApiKey } from './api-key.js';
+import { isHermesGatewayRunning, proveClawketHermesGateway, spawnHermesGateway, type HermesGatewayScope } from './gateway-process.js';
 import { awaitHermesGateway } from './gateway-start.js';
 import { resolveHermesCommand, resolveHermesSourcePath } from './installation.js';
 import { correlateActiveNativeTools, correlateLateNativeTools } from './tool-history.js';
@@ -152,6 +152,8 @@ export class HermesLocalBridge {
   wsHeartbeatTimer: NodeJS.Timeout | null = null;
   hermesChild: ChildProcess | null = null;
   private managedApi = false;
+  /** The user's own gateway runs without its API server, so Clawket cannot use it yet. */
+  gatewayWithoutApi = false;
   private apiRecoveryAfterMs = 0;
   private apiRecoveryAttempts = 0;
   private healthRefresh: Promise<void> | null = null;
@@ -362,9 +364,11 @@ export class HermesLocalBridge {
   async ensureHermesApiReady(): Promise<boolean> {
     const generation = this.operationGeneration;
     const startedAt = Date.now();
-    const apiStatus = await inspectHermesApi(this.apiBaseUrl, this.apiKey);
+    let apiStatus = await inspectHermesApi(this.apiBaseUrl, this.apiKey);
+    if (apiStatus === 'unauthorized' && await this.adoptConfiguredApiKey()) apiStatus = 'ready';
     if (generation !== this.operationGeneration) return false;
     if (apiStatus === 'ready') {
+      this.gatewayWithoutApi = false;
       this.updateSnapshot({ hermesApiReachable: true, lastError: null });
       this.logPerf('hermes_api_probe', {
         result: 'warm',
@@ -389,7 +393,7 @@ export class HermesLocalBridge {
       });
       if (ownership?.owned) {
         this.log(`replacing Clawket-started Hermes gateway pid=${ownership.pid}; it rejected the current API key`);
-        return this.startHermesGatewayProcess();
+        return this.startHermesGatewayProcess(true);
       }
       this.updateSnapshot({ hermesApiReachable: false, lastError: 'The running Hermes API rejected the configured API key. Clawket replaces only a gateway it can prove it started, so it left this one running. Set CLAWKET_HERMES_API_KEY to its API_SERVER_KEY, or rerun Clawket pairing with --restart-hermes to restart it.' });
       return false;
@@ -410,11 +414,31 @@ export class HermesLocalBridge {
       result: 'cold_start_required',
       elapsedMs: Date.now() - startedAt,
     });
-    return this.startHermesGatewayProcess();
+    // An own gateway that stopped answering may be replaced. Any other gateway is the user's: without
+    // --replace Hermes refuses to start beside it, and it keeps serving its chats.
+    const { owned } = await proveClawketHermesGateway(this.gatewayOwnerScope());
+    if (generation !== this.operationGeneration) return false;
+    return this.startHermesGatewayProcess(owned);
   }
 
-  async startHermesGatewayProcess(): Promise<boolean> {
+  private usesOwnApiKey(): boolean {
+    return Boolean(this.options.apiKey?.trim() || process.env.CLAWKET_HERMES_API_KEY?.trim());
+  }
+
+  /** Uses the key the user gave their own gateway, unless a key was configured for Clawket explicitly. */
+  async adoptConfiguredApiKey(): Promise<boolean> {
+    if (this.usesOwnApiKey()) return false;
+    const key = configuredHermesApiKey(this.hermesHomePath);
+    if (!key || key === this.apiKey || await inspectHermesApi(this.apiBaseUrl, key) !== 'ready') return false;
+    this.apiKey = key;
+    this.managedApi = false;
+    this.log('using the API key of the running Hermes gateway');
+    return true;
+  }
+
+  async startHermesGatewayProcess(replace = false): Promise<boolean> {
     const generation = this.operationGeneration;
+    this.gatewayWithoutApi = false;
     const command = this.options.hermesCommand?.trim() || resolveHermesCommand();
     const startedAt = Date.now();
     this.logPerf('hermes_api_cold_start_begin', {
@@ -424,13 +448,14 @@ export class HermesLocalBridge {
     this.log(`starting hermes gateway via ${command}`);
     // Current Hermes requires an authenticated API even on loopback. A key for
     // our child is scoped separately from the bridge token and reused by API requests.
-    this.apiKey ??= randomUUID();
+    // Hermes' own .env overrides the key it is given, so take that one from the start.
+    this.apiKey = (this.usesOwnApiKey() ? null : configuredHermesApiKey(this.hermesHomePath)) ?? this.apiKey ?? randomUUID();
     this.hermesChild = spawnHermesGateway({
       command,
       apiBaseUrl: this.apiBaseUrl,
       apiKey: this.apiKey,
       hermesHomePath: this.hermesHomePath,
-      replace: true,
+      replace,
       log: (line) => this.log(line),
     });
     this.managedApi = true;
@@ -461,7 +486,15 @@ export class HermesLocalBridge {
       cancelled: () => generation !== this.operationGeneration,
       log: (line) => this.log(line),
     });
-    if (outcome === 'stopped') return false;
+    if (outcome === 'stopped') {
+      if (generation === this.operationGeneration && !spawnFailure && !replace && await isHermesGatewayRunning(this.hermesHomePath)) {
+        this.gatewayWithoutApi = true;
+        const lastError = 'Hermes is already running without its API server, and Clawket left that gateway running. Rerun Clawket pairing for the steps that turn the API on.';
+        this.updateSnapshot({ hermesApiReachable: false, lastError });
+        this.log(lastError);
+      }
+      return false;
+    }
     if (outcome === 'ready') {
       this.updateSnapshot({ hermesApiReachable: true, lastError: null });
       this.logPerf('hermes_api_cold_start_ready', {
@@ -499,8 +532,9 @@ export class HermesLocalBridge {
 
   private async refreshHermesHealthOnce(): Promise<void> {
     const generation = this.operationGeneration;
-    let reachable = await probeHermesApi(this.apiBaseUrl, this.apiKey);
+    let reachable = await probeHermesApi(this.apiBaseUrl, this.apiKey) || await this.adoptConfiguredApiKey();
     if (generation !== this.operationGeneration) return;
+    if (reachable) this.gatewayWithoutApi = false;
     // Only restart an API this runtime owned after its child has actually
     // exited. A failed probe must never replace a live or externally owned API.
     if (!reachable && this.managedApi && !this.hermesChild

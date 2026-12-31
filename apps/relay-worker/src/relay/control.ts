@@ -9,9 +9,10 @@ import {
 } from './types';
 import { logRuntimeTelemetry } from './telemetry';
 import type { RelayRuntime } from './runtime';
+import { OWNER_PRESENCE_EVENT, sendOwnerPresence, type OwnerPresence } from './presence';
 
 /** Persist retirement before removing routes; a failed close must not revive them after hibernation. */
-export function retireOwnerClients(runtime: RelayRuntime): void {
+export function retireOwnerClients(runtime: RelayRuntime, presence: OwnerPresence): void {
   const retired: Array<[string, WebSocket]> = [];
   try {
     for (const [clientId, socket] of runtime.clients) {
@@ -38,6 +39,8 @@ export function retireOwnerClients(runtime: RelayRuntime): void {
       if (runtime.activeClientId === clientId) runtime.activeClientId = null;
       if (runtime.challengeClientId === clientId) runtime.challengeClientId = null;
       dropClientState(runtime, clientId, 'backend_session_restarted');
+      // Say why before the close: the same 4011 ends both a lost and a returned computer.
+      sendOwnerPresence(socket, presence);
       try { socket.close(SOCKET_CLOSE_CODES.GATEWAY_UNAVAILABLE, runtime.policy.ownerUnavailableReason); } catch { /* The persisted marker fences a still-open socket. */ }
     }
   }
@@ -48,7 +51,7 @@ export function replaceGateway(runtime: RelayRuntime, nextGateway: WebSocket, ac
   if (runtime.gatewaySocket === nextGateway) return;
   // The persisted lease proves an earlier owner even if its close callback ran
   // after hibernation and reconstruction omitted the already-closed socket.
-  if (runtime.gatewaySocket || runtime.owner) retireOwnerClients(runtime);
+  if (runtime.gatewaySocket || runtime.owner) retireOwnerClients(runtime, { online: true });
   // Acceptance/attachment and installation are synchronous, after old-client
   // retirement succeeds. A rejected replacement never receives relay.ready.
   activateNext();
@@ -86,7 +89,8 @@ export function parseControlEnvelope(text: string): RelayControlEnvelope | null 
 export function isReservedPresenceControl(text: string): boolean {
   const event = parseControlEnvelope(text)?.event;
   return event === 'client_count' || event === 'client_connected'
-    || event === 'client_disconnected' || event === 'client.sockets';
+    || event === 'client_disconnected' || event === 'client.sockets'
+    || event === OWNER_PRESENCE_EVENT;
 }
 
 export function serializeControlEnvelope(envelope: RelayControlEnvelope): string {

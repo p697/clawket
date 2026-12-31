@@ -1,5 +1,5 @@
 import { linkControl } from './engine-control.js';
-import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints, sameRelayRegistry } from '@clawket/bridge-core';
+import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints } from '@clawket/bridge-core';
 import { ownerLockBlocksStart } from './owner-lock-probe.js';
 import { registerRuntimeOwner } from './runtime-owner.js';
 import { createRemoteUpdateControl } from './remote-update.js';
@@ -12,20 +12,17 @@ import { dirname, join, resolve, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { randomBytes, createHash } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
-import { buildPairingSessionDraft, securePairingCodeKeyHex } from '@clawket/bridge-core';
 import { PiService, PiServer, PiRelay, inspectPiInstallation, type PiRelayConfig } from '@clawket/bridge-runtime';
 import QRCode from 'qrcode';
+import { inviteAgent, refreshAgentAccessCode, registerAgent } from './agent-pairing.js';
+import { forgetAutostart, rememberAutostart, restoreSearchPath } from './autostart-list.js';
+import { chatPairingText, forChat, pairingText } from './pairing-text.js';
 import { reportStartupFailure } from './agent-startup.js';
 
 interface Config { agentDirectory?: string; nativeSessionDirectory?: string; project: string; token: string; command: string; port: number; host: string; relay?: PiRelayConfig & { registryUrl?: string } }
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name); if (i < 0) return undefined;
   const value = args[i + 1]; if (!value || value.startsWith('--')) throw new Error(`${name} requires a value`); return value;
-}
-async function post<T>(url: string, body: object): Promise<T> {
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000), redirect: 'error' });
-  if (!response.ok) throw new Error(`Pi Registry returned HTTP ${response.status}`);
-  return response.json() as Promise<T>;
 }
 
 function registryIdentity(value: unknown): string {
@@ -38,8 +35,11 @@ function registryIdentity(value: unknown): string {
   return url.toString().replace(/\/+$/, '');
 }
 
-/** A live owner keeps its sessions and invitation in memory. Refresh only its QR access code. */
-async function refreshRunningPair(args: string[], config: Config, show: (text: string) => void): Promise<void> {
+/**
+ * A live owner keeps its sessions and invitation in memory. Refresh only its QR access code.
+ * Returns false when the saved registration no longer exists, so no phone can be using it.
+ */
+async function refreshRunningPair(args: string[], config: Config, show: (text: string) => void): Promise<boolean> {
   const differentScope = () => { throw new Error('Keep the running Pi pairing scope and options unchanged. Use a separate --config for a different target.'); };
   if (flag(args, '--project') && realpathSync(resolve(flag(args, '--project')!)) !== realpathSync(config.project)) differentScope();
   const nativePath = (value: string) => resolve(config.project, value === '~' ? homedir() : value.startsWith('~/') ? join(homedir(), value.slice(2)) : value);
@@ -53,7 +53,7 @@ async function refreshRunningPair(args: string[], config: Config, show: (text: s
   if (args.includes('--preview')) throw new Error('Pi Preview requires its original --registry and isolated --config; do not change a running pairing.');
   const local = args.includes('local') || args.includes('--local');
   if (local === Boolean(config.relay)) differentScope();
-  let qrPayload: string;
+  let qrPayload: string, link: string | null = null, expiresAt: string | undefined, note: string;
   if (config.relay) {
     if (flag(args, '--address')) differentScope();
     const previous = config.relay;
@@ -68,12 +68,18 @@ async function refreshRunningPair(args: string[], config: Config, show: (text: s
     }
     if (!registry) throw new Error('Cannot verify the original Pi Registry. Keep the running owner unchanged; use a separate --config for a new pairing.');
     if (flag(args, '--registry') && registryIdentity(flag(args, '--registry')) !== registry) throw new Error('Use the same Pi Registry as the running owner, or a separate --config.');
-    const refreshed = await post<{ accessCode: string; gatewayId?: string; relayUrl?: string }>(registry + '/v1/pair/access-code', { gatewayId: previous.gatewayId, relaySecret: previous.relaySecret });
+    const refreshed = await refreshAgentAccessCode<{ accessCode: string; gatewayId?: string; relayUrl?: string }>('Pi', registry, previous);
+    if (refreshed === null) return false;
     if (!refreshed || typeof refreshed.accessCode !== 'string' || !refreshed.accessCode.trim() || refreshed.accessCode.length > 256
       || (refreshed.gatewayId !== undefined && refreshed.gatewayId !== previous.gatewayId)
       || (refreshed.relayUrl !== undefined && canonicalizeOfficialRelayUrl(refreshed.relayUrl, 'pi') !== previous.relayUrl)) throw new Error('Invalid Pi pairing refresh response');
     qrPayload = JSON.stringify({ v: 2, k: 'cp', b: 'pi', s: registry, g: previous.gatewayId, a: refreshed.accessCode, n: `Pi · ${basename(config.project)}` });
-    show('Pi is already running. Scan the new QR code to pair; six-digit code refresh is unavailable while it stays running. Existing phone connections and tasks are unchanged.');
+    try {
+      // The running owner answers only its first six-digit code, but a link needs no answer from it.
+      const session = await inviteAgent('Pi', registry, { ...previous, accessCode: refreshed.accessCode }, qrPayload);
+      link = session?.linkOnly ?? null; expiresAt = session?.invitation.expiresAt;
+    } catch { /* The QR code still works. */ }
+    note = 'Pi is already running. Six-digit codes are unavailable while it stays running. Existing phone connections and tasks are unchanged.';
   } else {
     if (flag(args, '--registry')) differentScope();
     const wildcard = config.host === '0.0.0.0' || config.host === '::';
@@ -81,10 +87,12 @@ async function refreshRunningPair(args: string[], config: Config, show: (text: s
     if (!address) throw new Error('No LAN address found. Supply --address reachable-from-phone');
     if (!wildcard && address !== config.host) differentScope();
     qrPayload = JSON.stringify({ version: 1, backendKind: 'pi', mode: 'local', url: `ws://${address}:${config.port}/v1/pi/ws`, token: config.token });
-    show('Pi is already running. Scan this QR code to pair. Existing phone connections and tasks are unchanged.');
+    note = 'Pi is already running. Existing phone connections and tasks are unchanged.';
   }
-  show(await QRCode.toString(qrPayload, { type: 'terminal', small: true }));
   const output = flag(args, '--qr-file'); if (output) await QRCode.toFile(resolve(output), qrPayload);
+  show(forChat(args) ? chatPairingText({ name: 'Pi', link, expiresAt }, args) : pairingText({ name: 'Pi', link, expiresAt,
+    qr: await QRCode.toString(qrPayload, { type: 'terminal', small: true }), qrImagePath: output && resolve(output), notes: [note] }));
+  return true;
 }
 
 export async function handlePiCommand(args: string[]): Promise<void> {
@@ -103,6 +111,8 @@ async function runPiCommand(args: string[], progress: Progress): Promise<void> {
   const projectId = createHash('sha256').update(project).digest('hex').slice(0, 16);
   const configPath = resolve(flag(args, '--config') ?? join(homedir(), '.clawket', 'pi', projectId, 'runtime.json'));
   const directory = dirname(configPath);
+  if (command === 'stop' || command === 'reset') forgetAutostart('pi', configPath);
+  if (args.includes('--supervised')) restoreSearchPath('pi', configPath);
   if (!existsSync(configPath) && ['start', 'restart', 'stop', 'reset', 'run'].includes(command)) {
     if (command === 'stop' || command === 'reset') {
       const message = 'Pi has no saved pairing at this scope.';
@@ -123,7 +133,13 @@ async function runPiCommand(args: string[], progress: Progress): Promise<void> {
         throw new Error('Cannot verify the existing Pi Bridge safely. Check clawket pi status / logs with the same pairing options; the owner has not been changed.');
       }
     }
-    if (running) { progress.update('Refreshing the Pi pairing code…'); await refreshRunningPair(args, config, show); process.send?.({ type: 'pi.ready' }); return; }
+    if (running) {
+      progress.update('Refreshing the Pi pairing code…');
+      if (await refreshRunningPair(args, config, show)) { process.send?.({ type: 'pi.ready' }); return; }
+      await piControl(config, 'bridge.stop');
+      const deadline = Date.now() + 10000;
+      while (existsSync(join(directory, 'sessions', 'owner.lock'))) { if (Date.now() > deadline) throw new Error('Pi is still stopping; retry after it exits.'); await new Promise(r => setTimeout(r, 100)); }
+    }
   }
   if (command === 'pair' && flag(args, '--port')) config.port = Number(flag(args, '--port'));
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) throw new Error('Invalid Pi Bridge port');
@@ -161,7 +177,7 @@ async function runPiCommand(args: string[], progress: Progress): Promise<void> {
   let releaseOwner: (() => Promise<void>) | undefined;
   try {
     const health = await service.health() as { model: string; modelReady: boolean };
-    let qrPayload: string | undefined, code: string | undefined;
+    let qrPayload: string | undefined, invited: Awaited<ReturnType<typeof inviteAgent>> = null;
     if (command === 'pair') {
       if (args.includes('local') || args.includes('--local')) {
         config.host = flag(args, '--host') ?? '0.0.0.0'; config.relay = undefined;
@@ -173,19 +189,12 @@ async function runPiCommand(args: string[], progress: Progress): Promise<void> {
         const registryUrl = canonicalizeOfficialRelayUrl(flag(args, '--registry') ?? officialRelayEndpoints('pi', 'production').registryUrl, 'pi');
         const url = new URL(registryUrl);
         if (url.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(url.hostname)) throw new Error('Pi Registry requires HTTPS');
-        const previous = config.relay;
-        const registered = previous && sameRelayRegistry(previous.registryUrl, registryUrl)
-          ? { ...previous, ...await post<{ accessCode: string }>(registryUrl.replace(/\/$/, '') + '/v1/pair/access-code', { gatewayId: previous.gatewayId, relaySecret: previous.relaySecret }) }
-          : await post<{ gatewayId: string; relaySecret: string; relayUrl: string; accessCode: string }>(registryUrl.replace(/\/$/, '') + '/v1/pair/register', { displayName: `Pi · ${basename(config.project)}` });
-        if (!registered.gatewayId || !registered.relaySecret || !registered.relayUrl || !registered.accessCode) throw new Error('Invalid Pi registration');
+        const registered = await registerAgent({ name: 'Pi', registryUrl, previous: config.relay, displayName: `Pi · ${basename(config.project)}`, renameOnRefresh: false });
         qrPayload = JSON.stringify({ v: 2, k: 'cp', b: 'pi', s: registryUrl, g: registered.gatewayId, a: registered.accessCode, n: `Pi · ${basename(config.project)}` });
-        const draft = buildPairingSessionDraft({ ...registered, qrPayload });
         config.host = '127.0.0.1'; config.relay = { registryUrl, relayUrl: registered.relayUrl, gatewayId: registered.gatewayId, relaySecret: registered.relaySecret };
         try {
-          const invitation = await post<{ sessionId: string; expiresAt: string; capabilities?: string[] }>(registryUrl.replace(/\/$/, '') + '/v1/pair/session', draft.request);
-          if (invitation.capabilities?.includes('pairing.secure-short-code.v2') && /^ps_[a-f0-9]{64}$/.test(invitation.sessionId) && Number.isFinite(Date.parse(invitation.expiresAt))) {
-            config.relay.invitation = { ...invitation, codeKeyHex: securePairingCodeKeyHex(draft.shortPairingCode), qrPayload, attempts: 0 }; code = draft.shortPairingCode;
-          }
+          invited = await inviteAgent('Pi', registryUrl, registered, qrPayload);
+          if (invited) config.relay.invitation = invited.invitation;
         } catch { console.error('Code invitation unavailable; scan the QR code instead.'); }
       }
       save(config);
@@ -194,13 +203,19 @@ async function runPiCommand(args: string[], progress: Progress): Promise<void> {
     if (config.relay) {
       progress.update('Connecting to Clawket Relay…');
       relay = new PiRelay(service, config.relay, invitation => { config.relay!.invitation = invitation; save(config); }, message => console.error(`[${Date.now()}] ${message}`));
-      relay.start(); await relay.waitUntilReady();
+      relay.start();
+      // The service starts saved Agents at boot, often before the network; the relay keeps trying by itself.
+      if (!args.includes('--supervised')) await relay.waitUntilReady();
     }
     releaseOwner = await registerRuntimeOwner({ backend: 'pi', configPath, prepare: () => service.prepareForUpdate(), stop: () => service.emit('shutdown') });
-    if (code) show(`Pairing code: ${code}`);
-    if (qrPayload) { show(await QRCode.toString(qrPayload, { type: 'terminal', small: true })); const output = flag(args, '--qr-file'); if (output) await QRCode.toFile(resolve(output), qrPayload); }
-    show(process.send ? `Pi · ${basename(config.project)} is running in the background. Use clawket pi status / stop from this project.` : `Pi · ${basename(config.project)} is running. Keep this terminal open. Ctrl+C stops Clawket-owned Pi sessions.`);
-    if (!health.modelReady) show('Configure a model on this computer with pi and /login before chatting.');
+    if (process.send) rememberAutostart('pi', configPath);
+    const running = process.send ? `Pi · ${basename(config.project)} is running in the background. Use clawket pi status / stop from this project.` : `Pi · ${basename(config.project)} is running. Keep this terminal open. Ctrl+C stops Clawket-owned Pi sessions.`;
+    if (qrPayload) {
+      const output = flag(args, '--qr-file'); if (output) await QRCode.toFile(resolve(output), qrPayload);
+      const pairing = { name: 'Pi', code: invited?.code, link: invited?.link, expiresAt: invited?.invitation.expiresAt };
+      show(forChat(args) ? chatPairingText(pairing, args) : pairingText({ ...pairing, qr: await QRCode.toString(qrPayload, { type: 'terminal', small: true }),
+        qrImagePath: output && resolve(output), notes: [running, ...(health.modelReady ? [] : ['Configure a model on this computer with pi and /login before chatting.'])] }));
+    } else { show(running); if (!health.modelReady) show('Configure a model on this computer with pi and /login before chatting.'); }
     await new Promise<void>(done => { const stop = () => { process.off('SIGINT', stop); process.off('SIGTERM', stop); service.off('shutdown', stop); done(); }; process.once('SIGINT', stop); process.once('SIGTERM', stop); service.once('shutdown', stop); process.send?.({ type: 'pi.ready' }); });
   } finally { await releaseOwner?.(); relay?.stop(); if (server) await server.stop(); else await service.stop(); }
 }

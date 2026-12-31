@@ -1,4 +1,6 @@
-import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints, sameRelayRegistry } from '@clawket/bridge-core';
+import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints } from '@clawket/bridge-core';
+import { inviteAgent, registerAgent } from './agent-pairing.js';
+import { chatPairingText, forChat, pairingText } from './pairing-text.js';
 import { registerRuntimeOwner } from './runtime-owner.js';
 import { createRemoteUpdateControl } from './remote-update.js';
 import { readCliVersion } from './metadata.js';
@@ -6,7 +8,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from '
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { randomBytes } from 'node:crypto';
-import { buildPairingSessionDraft, securePairingCodeKeyHex } from '@clawket/bridge-core';
 import { LocalModelConversation, LocalModelServer, LocalModelService, LocalModelRelay, type LocalModelEndpoint, type LocalModelRelayConfig } from '@clawket/bridge-runtime';
 import QRCode from 'qrcode';
 import { ensureLocalModelRouter, type LocalModelLauncher } from './local-model-launcher.js';
@@ -59,11 +60,6 @@ export async function discoverLocalModelEndpoints(baseUrl: string, engine: strin
   return endpoints;
 }
 
-async function post<T>(url: string, body: object): Promise<T> {
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000), redirect: 'error' });
-  if (!response.ok) throw new Error(`Pairing Registry returned HTTP ${response.status}`);
-  return response.json() as Promise<T>;
-}
 
 /** One foreground command keeps the Bridge and its secure pairing responder alive. */
 export async function handleLocalModelCommand(args: string[]): Promise<void> {
@@ -122,28 +118,20 @@ async function runLocalModelCommand(args: string[], progress: Progress): Promise
   let relay: LocalModelRelay | undefined;
   let releaseOwner: (() => Promise<void>) | undefined;
   try {
-    let code: string | undefined;
+    let invited: Awaited<ReturnType<typeof inviteAgent>> = null;
     let qrPayload: string | undefined;
     if (command === 'pair') {
       progress.update('Requesting a pairing code…');
       const registryUrl = canonicalizeOfficialRelayUrl(flag(args, '--registry') ?? PREVIEW, 'local-model');
       const origin = new URL(registryUrl);
       if (origin.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(origin.hostname)) throw new Error('Registry requires HTTPS');
-      const previous = config.relay;
-      const previousRegistry = previous?.registryUrl ?? (() => {
-        try { return JSON.parse(previous?.invitation?.qrPayload ?? '{}').s; } catch { return undefined; }
-      })();
-      const registered = previous && sameRelayRegistry(previousRegistry, registryUrl)
-        ? { ...previous, ...await post<{ accessCode: string }>(registryUrl.replace(/\/$/, '') + '/v1/pair/access-code', { gatewayId: previous.gatewayId, relaySecret: previous.relaySecret }) }
-        : await post<{ gatewayId: string; relaySecret: string; relayUrl: string; accessCode: string }>(registryUrl.replace(/\/$/, '') + '/v1/pair/register', { displayName: flag(args, '--name') ?? 'Local model' });
-      if (!registered.gatewayId || !registered.relaySecret || !registered.relayUrl || !registered.accessCode) throw new Error('Invalid registration response');
-      qrPayload = JSON.stringify({ v: 2, k: 'cp', b: 'local-model', s: registryUrl, g: registered.gatewayId, a: registered.accessCode, n: flag(args, '--name') ?? 'Local model' });
-      const draft = buildPairingSessionDraft({ ...registered, qrPayload });
-      const invitation = await post<{ sessionId: string; expiresAt: string; capabilities?: string[] }>(registryUrl.replace(/\/$/, '') + '/v1/pair/session', draft.request);
-      if (!invitation.capabilities?.includes('pairing.secure-short-code.v2') || !/^ps_[a-f0-9]{64}$/.test(invitation.sessionId) || !Number.isFinite(Date.parse(invitation.expiresAt))) throw new Error('Registry does not support secure six-digit pairing');
-      config.relay = { registryUrl, relayUrl: registered.relayUrl, gatewayId: registered.gatewayId, relaySecret: registered.relaySecret,
-        invitation: { sessionId: invitation.sessionId, expiresAt: invitation.expiresAt, codeKeyHex: securePairingCodeKeyHex(draft.shortPairingCode), qrPayload, attempts: 0 } };
-      code = draft.shortPairingCode; config.port = port; save(config);
+      const displayName = flag(args, '--name') ?? 'Local model';
+      const registered = await registerAgent({ name: 'Pairing', registryUrl, previous: config.relay, displayName, renameOnRefresh: false });
+      qrPayload = JSON.stringify({ v: 2, k: 'cp', b: 'local-model', s: registryUrl, g: registered.gatewayId, a: registered.accessCode, n: displayName });
+      invited = await inviteAgent('Pairing', registryUrl, registered, qrPayload);
+      if (!invited) throw new Error('Registry does not support secure six-digit pairing');
+      config.relay = { registryUrl, relayUrl: registered.relayUrl, gatewayId: registered.gatewayId, relaySecret: registered.relaySecret, invitation: invited.invitation };
+      config.port = port; save(config);
     }
     if (!config.relay) throw new Error('Pair the local model Bridge before running it');
     relay = new LocalModelRelay(new LocalModelService(conversation, readCliVersion(), remoteUpdate), config.relay, invitation => { config.relay!.invitation = invitation; save(config); }, message => console.error(message));
@@ -153,13 +141,14 @@ async function runLocalModelCommand(args: string[], progress: Progress): Promise
     // An independent supervisor owns its child and bundle; it must update through that installer.
     if (!process.send) releaseOwner = await registerRuntimeOwner({ backend: 'local-model', configPath, port, prepare: () => conversation.prepareForUpdate(), stop: () => { process.emit('SIGTERM'); } });
     progress.succeed();
-    if (code && qrPayload) {
-      console.log(`Pairing code: ${code}`);
-      console.log(await QRCode.toString(qrPayload, { type: 'terminal', small: true }));
+    if (invited && qrPayload) {
       const output = flag(args, '--qr-file');
       if (output) await QRCode.toFile(resolve(output), qrPayload);
+      const pairing = { name: 'Local model', code: invited.code, link: invited.link, expiresAt: invited.invitation.expiresAt };
+      console.log(forChat(args) ? chatPairingText(pairing, args)
+        : pairingText({ ...pairing, qr: await QRCode.toString(qrPayload, { type: 'terminal', small: true }), qrImagePath: output && resolve(output) }));
     }
-    console.log('Local model Bridge is running. Keep this process open; press Ctrl+C to stop.');
+    (forChat(args) ? console.error : console.log)('Local model Bridge is running. Keep this process open; press Ctrl+C to stop.');
     await new Promise<void>(resolve => {
       const stop = () => { process.off('SIGINT', stop); process.off('SIGTERM', stop); resolve(); };
       requestStop = stop;

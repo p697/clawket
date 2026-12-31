@@ -60,7 +60,7 @@ export function readRemoteUpdateStatus(now = Date.now()): BridgeUpdateStatus | n
   const { pid, ...status } = stored;
   if (isBridgeUpdateFinished(status)) return status;
   // The updater records its pid only after taking the update lock, and releases the lock after its result.
-  const vanished = pid === undefined ? now - status.startedAt > LAUNCH_GRACE_MS : !alive(pid) || !updateRunning();
+  const vanished = pid === undefined ? now - status.startedAt > LAUNCH_GRACE_MS : !alive(pid) || !isUpdateRunning();
   return vanished ? { ...status, state: 'failed', reason: 'interrupted', finishedAt: now } : status;
 }
 
@@ -71,7 +71,8 @@ export function writeRemoteUpdateProgress(id: string, patch: RemoteUpdateProgres
   writeStored({ ...current, ...patch, ...(patch.state === 'updated' || patch.state === 'failed' ? { finishedAt: Date.now() } : {}) });
 }
 
-function updateRunning(): boolean {
+/** Whether an updater holds the lock now; nothing else may start or stop a runtime meanwhile. */
+export function isUpdateRunning(): boolean {
   try { return alive(JSON.parse(readFileSync(updateLockPath(), 'utf8')).pid); } catch { return false; }
 }
 
@@ -135,7 +136,7 @@ export function createRemoteUpdateControl(options: { entry?: string | null; laun
       if (entry === null || existsSync(remoteUpdateOptOutPath())) return { accepted: false, reason: 'disabled' };
       const claimed = withStartLock((): { claimed: BridgeUpdateStatus } | { running: BridgeUpdateStatus | null } => {
         const current = readRemoteUpdateStatus();
-        if (updateRunning() || (current && !isBridgeUpdateFinished(current))) return { running: current };
+        if (isUpdateRunning() || (current && !isBridgeUpdateFinished(current))) return { running: current };
         const status: BridgeUpdateStatus = { id: randomUUID(), state: 'checking', startedAt: Date.now() };
         writeStored(status);
         return { claimed: status };

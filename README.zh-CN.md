@@ -73,6 +73,8 @@ clawket pair local
 
 使用 `--backend` 加上 `openclaw`、`hermes`、`codex`、`claude-code`、`pi` 或 `local-model` 可指定后端。使用 `clawket status`、`clawket doctor` 和 `clawket logs` 查看连接状态与诊断信息。
 
+后台连接会在电脑重启后自动恢复。如果让助手替你运行配对命令，加上 `--for-chat`，它只输出一段带链接和配对码的话，助手可以原样转给你。
+
 `status` 汇总所有已保存的 Agent 连接，添加 `--verbose` 可查看路径与能力。使用 `clawket logs --backend codex --last 10m --follow`（或其他后端）实时排查问题。默认生命周期/reset 命令仍管理 OpenClaw/Hermes 服务；其他 Agent 使用 `clawket codex reset`、`clawket claude-code reset` 或 `clawket pi reset`，并保留原配对选项。Reset 保留会话历史。
 
 ## 从源码运行
