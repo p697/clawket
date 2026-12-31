@@ -21,7 +21,9 @@ export interface Hub {
   readonly isClosing: boolean;
   endpoint?(agent: string): string | undefined;
   match?(agent: string, project: string | undefined, moves: { key: string; nativeId: string }[]): string[] | undefined;
-  alerts?(by: Receiver): { items: Item[]; fresh(key: string): boolean; elsewhere?(key: string): boolean } | undefined;
+  alerts?(by: Receiver): {
+    items: Item[]; fresh(key: string): boolean; elsewhere?(key: string): boolean; run?(key: string): string | undefined;
+  } | undefined;
   detail?(key: string): import('./letter').Detail | undefined;
   /** `on` gets `hello` first, and may get it before this returns. Nobody is in front before `front` says so. */
   attach(by: Receiver, on: (event: SourceEvent) => void): Attached;

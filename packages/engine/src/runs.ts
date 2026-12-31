@@ -108,6 +108,8 @@ export class Runs {
   private readonly runs = new Map<string, Run>();
   /** A run that is over does not come back, whatever arrives late. */
   private readonly over = new Map<string, string>();
+  /** The last one that began, also once it is over. */
+  private readonly begun = new Map<string, string>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
 
   /** `tell`: a run has something new to show. */
@@ -118,6 +120,7 @@ export class Runs {
     if (this.runs.get(key)?.runId === runId || this.isOver(key, runId)) return false;
     const run = new Run(runId, startedAt, there);
     this.runs.set(key, run);
+    this.begun.set(key, runId);
     this.tell(key, run.read());
     return true;
   }
@@ -132,6 +135,10 @@ export class Runs {
       const live = this.get(key);
       if (live) this.tell(key, live);
     }, LIVE_EVERY));
+  }
+
+  last(key: string): string | undefined {
+    return this.begun.get(key);
   }
 
   isOver(key: string, runId: string): boolean {

@@ -45,6 +45,16 @@ describe('what is news', () => {
     expect(feed([item('c', 'done', T + 200_000)])).toEqual(['done c']);
   });
 
+  it('is a quick second reply, though nobody saw it at work, and never the first one settling', () => {
+    const watch = new Watch();
+    const feed = (row: Item, run: string) => watch.feed([row], T, undefined, () => run).map(({ kind }) => kind);
+    feed(item('c', 'run', T), 'r1');
+    expect(feed(item('c', 'done', T + 1000), 'r1')).toEqual(['done']);
+    expect(feed(item('c', 'done', T + 4000), 'r1')).toEqual([]);
+    expect(feed(item('c', 'done', T + 48_000), 'r2')).toEqual(['done']);
+    expect(feed(item('c', 'done', T + 50_000), 'r2')).toEqual([]);
+  });
+
   it('is a new conversation, never an old one that turns up', () => {
     const feed = watching();
     feed([]);

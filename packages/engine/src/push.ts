@@ -190,7 +190,7 @@ export class Push {
     const visible = new Map(items.map(item => [item.key, item]));
     const bell = this.bells.get(id) ?? new Bell();
     this.bells.set(id, bell);
-    for (const news of bell.watch.feed(items, now, source.fresh)) {
+    for (const news of bell.watch.feed(items, now, source.fresh, source.run)) {
       const { item: { ask, key }, kind } = news;
       // As in a conversation of a channel: that has rung by itself, unless the Agent cannot go on.
       if (!ask && source.elsewhere?.(key)) continue;
