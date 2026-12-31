@@ -43,7 +43,8 @@ export function HomeHeader({ mood, accountBadge, onOpenAccount, onOpenPro, onSea
       }} />
       <Title text={title} />
       <View style={styles.actions}>
-        {onOpenPro ? (
+        {/* Somebody asking has the room to say so. */}
+        {onOpenPro && mood.kind !== 'asking' ? (
           <ProEntryButton testID="roster-pro" besideBrand label={t('Pro', { ns: 'config' })} accessibilityLabel={t('View Pro')} onPress={onOpenPro} />
         ) : null}
         <FloatingButton testID="roster-search" appearance="plain" icon={Search} accessibilityLabel={t('Search')} onPress={onSearch} />

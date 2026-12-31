@@ -101,7 +101,7 @@ export function HomeView({ home, roster }: { home: HomeShell; roster: RosterView
         {isWaiting ? <Placeholder />
           : isEmpty ? connectionFailure ? <ConnectionUnavailable {...connectionFailure} compact testID="roster-connection-unavailable" />
             : <Nobody />
-            : <View testID="home-assistants" style={styles.card}>{people.map(renderRow)}</View>}
+            : <View testID="home-assistants" style={[styles.card, { backgroundColor: colors.surfaceFloating }]}>{people.map(renderRow)}</View>}
         {computers ? (
           <Animated.View layout={LinearTransition.duration(Motion.duration.normal)} style={styles.card}>
             <ComputerChatsRow chats={computers} time={timeOf(computers.lastAt)} onPress={home.onOpenComputers} />
@@ -166,6 +166,7 @@ const WAIT_ROWS = [['34%', '88%'], ['26%', '72%'], ['40%', '80%']] as const;
 function Placeholder(): React.JSX.Element {
   const { t } = useTranslation('common');
   const { theme: { colors } } = useAppTheme();
+  const ground = { backgroundColor: colors.line };
   const [shows, show] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => show(true), Motion.loadingGrace);
@@ -176,10 +177,10 @@ function Placeholder(): React.JSX.Element {
       style={[styles.card, { backgroundColor: colors.surfaceFloating, opacity: shows ? 1 : 0 }]}>
       {WAIT_ROWS.map(([name, said]) => (
         <View key={name} style={styles.waitRow}>
-          <Skeleton style={styles.waitFace} />
+          <Skeleton style={[styles.waitFace, ground]} />
           <View style={styles.waitCopy}>
-            <Skeleton style={[styles.waitName, { width: name }]} />
-            <Skeleton style={[styles.waitSaid, { width: said }]} />
+            <Skeleton style={[styles.waitName, ground, { width: name }]} />
+            <Skeleton style={[styles.waitSaid, ground, { width: said }]} />
           </View>
         </View>
       ))}

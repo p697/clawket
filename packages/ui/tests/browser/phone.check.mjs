@@ -16,7 +16,7 @@ runCheck('phone', async () => {
           t: 'boot', kind: 'phone', form: 'phone', os: location.hash.includes('ios') ? 'ios' : 'android', online: true,
           look: { scheme: 'light', textScale: 1, chatFont: 1, reduceMotion: true },
           insets: { left: 0, right: 0, top: 44, bottom: 24, keyboard: 0 },
-          can: { pages: ['connections', 'account'] }, language: 'zh-Hans', rtl: false,
+          can: { scan: true, pages: ['connections', 'account'] }, language: 'zh-Hans', rtl: false,
           prefs: {}, links: [], sources: [], access: { loading: true, full: false, canAdd: false, rules: [] },
         });
       },
@@ -28,6 +28,8 @@ runCheck('phone', async () => {
   assert.equal(await page.run(() => document.querySelector('.list .empty p').textContent), '正在读电脑上的对话');
   await waitFor(async () => (await messages('painted')).length > 0, 'a slow registry cannot trip native recovery');
   assert.equal((await messages('painted'))[0].run, 'one');
+  assert.equal(await has(page, '.computers'), false, 'nobody is asked for a computer before the accounts are read');
+  await page.run(() => window.tell({ t: 'can', can: { pages: ['connections', 'account'] } }));
   await page.run(() => {
     const sources = ['saved', 'slow1', 'slow2'].map((id) => ({ kind: 'connection', id }));
     window.tell({ t: 'sources', sources });
