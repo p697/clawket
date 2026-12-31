@@ -749,7 +749,7 @@ export function ThreadView({
     headerParts.session || headerNumber ? (agentNumber ? agentLabel : productFaceBrand(agentPlatform) || agentLabel) : '',
     projectName?.trim(),
     threadHeaderAgentLabel(connectionLabel?.trim() || '', productFaceBrand(agentPlatform)),
-  ].filter(part => part && part !== headerName))].join(' · ') : '';
+  ].filter(part => part && part.toLowerCase() !== headerName.toLowerCase()))].join(' · ') : '';
   const replyEntrance = useReplyEntranceDelay(messages, sessionKey, messageSubmittedAt, reduceMotion);
   const presentedRunning = isRunning && !replyEntrance.holding;
   const awaitingInput = interactionAttention === 'input' || interactionAttention === 'approval';
