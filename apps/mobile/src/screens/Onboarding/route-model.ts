@@ -1,48 +1,14 @@
-import type {
-  AdapterErrorCode,
-  BackendKind,
-  ConnectionState,
-} from '@clawket/agent-protocol';
-import type { RelayServiceEnvironment } from '../../types';
-import type { PairingValidationReason } from '../../connection';
-import {
-  PAIRING_COMMAND,
-  type OnboardingConnectionPhase,
-  type OnboardingStatus,
-  type PairableBackendKind,
-} from './model';
-
-export const ONBOARDING_DOCUMENTATION_URLS: Readonly<Record<PairableBackendKind, string>> = Object.freeze({
-  openclaw: 'https://docs.openclaw.ai/install',
-  hermes: 'https://hermes-agent.nousresearch.com/docs/getting-started/quickstart',
-  pi: 'https://github.com/p697/clawket/blob/main/docs/3.1/pi.md',
-  codex: 'https://github.com/p697/clawket/blob/main/docs/3.1/codex.md',
-  'claude-code': 'https://github.com/p697/clawket/blob/main/docs/3.1/claude-code.md',
-  'deepseek-harness': 'https://github.com/p697/clawket/blob/main/docs/3.1/deepseek-harness.md',
-  'local-model': 'https://github.com/p697/clawket/blob/main/docs/3.0/15-local-model.md',
-});
-
-const ADAPTER_ERROR_CODES = new Set<AdapterErrorCode>([
-  'unauthorized',
-  'pairing_required',
-  'pairing_expired',
-  'bridge_offline',
-  'gateway_offline',
-  'network',
-  'timeout',
-  'rate_limited',
-  'frame_too_large',
-  'unsupported',
-  'server',
-]);
+import type { BackendKind, ConnectionState } from '@clawket/agent-protocol';
+import type { OnboardingConnectionPhase, OnboardingStatus, PairableBackendKind } from './model';
+import { resolvePairingFailure, type PairingFailure, type PairingMethodKind } from './pairing-failure';
 
 export type OnboardingRouteOperation = Readonly<{
   active: boolean;
   phase: OnboardingConnectionPhase;
   /** Connection created by this pairing, once it exists; null before then. */
   targetConnectionId?: string | null;
-  errorCode?: AdapterErrorCode;
-  pairingReason?: PairingValidationReason;
+  method: PairingMethodKind;
+  failure?: PairingFailure;
 }>;
 
 export function normalizePairableBackendKind(
@@ -60,52 +26,13 @@ export function normalizePairableBackendKind(
   return normalized[backendKind ?? 'openclaw'];
 }
 
-export function getOnboardingPairingCommand(
-  environment: RelayServiceEnvironment,
-): string {
-  return environment === 'preview'
-    ? `${PAIRING_COMMAND} --preview`
-    : PAIRING_COMMAND;
-}
-
-export function resolveOnboardingAdapterError(error: unknown): AdapterErrorCode {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-    if (typeof code === 'string' && ADAPTER_ERROR_CODES.has(code as AdapterErrorCode)) {
-      return code as AdapterErrorCode;
-    }
-  }
-
-  const message = error instanceof Error
-    ? error.message.toLowerCase()
-    : String(error ?? '').toLowerCase();
-  if (/\brate[\s_-]*limit|\btoo many\b|\b429\b/u.test(message)) return 'rate_limited';
-  if (message.includes('timeout') || message.includes('timed out')) return 'timeout';
-  if (message.includes('expired') || message.includes('already been used') || message.includes('invalid')) {
-    return 'pairing_expired';
-  }
-  if (message.includes('unauthorized') || message.includes('sign-in')) return 'unauthorized';
-  if (message.includes('bridge')) return 'bridge_offline';
-  if (message.includes('network') || message.includes('fetch') || message.includes('reach')) return 'network';
-  if (message.includes('too large') || message.includes('frame_too_large')) return 'frame_too_large';
-  if (message.includes('unsupported') || message.includes('not supported')) return 'unsupported';
-  return 'server';
-}
-
 export function resolveOnboardingRouteStatus(input: {
-  initialized: boolean;
   activeConnectionId?: string | null;
   activeState: ConnectionState;
   runtimeError?: unknown;
   operation: OnboardingRouteOperation;
 }): OnboardingStatus {
-  if (input.operation.errorCode) {
-    return {
-      kind: 'error', code: input.operation.errorCode,
-      ...(input.operation.pairingReason ? { pairingReason: input.operation.pairingReason } : {}),
-    };
-  }
-  if (!input.initialized && !input.operation.active) return { kind: 'loading' };
+  if (input.operation.failure) return { kind: 'error', failure: input.operation.failure };
   if (!input.operation.active) return { kind: 'idle' };
 
   // Runtime state only describes the connection this pairing created. Before
@@ -120,7 +47,10 @@ export function resolveOnboardingRouteStatus(input: {
     return { kind: 'offline' };
   }
   if (input.activeState === 'error' && input.runtimeError) {
-    return { kind: 'error', code: resolveOnboardingAdapterError(input.runtimeError) };
+    // The code already worked, so what the new connection reports is never about the code.
+    const failure = resolvePairingFailure(input.runtimeError, input.operation.method);
+    const answered = failure.kind === 'network' || failure.kind === 'computer' || failure.kind === 'busy';
+    return { kind: 'error', failure: answered ? failure : { ...failure, kind: 'server' } };
   }
   return {
     kind: 'connecting',

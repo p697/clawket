@@ -71,3 +71,29 @@ test('keeps an incoming attachment while a pairing is on top', async () => {
   queue.opened(send);
   expect(send).toHaveBeenLastCalledWith({ t: 'open', open: { do: 'share', pics, id: 's', text: 'check' } });
 });
+
+test('what the shell can open itself never waits for the page, and keeps its turn', () => {
+  const queue = new OpenQueue(jest.fn());
+  const send = jest.fn(), opened = jest.fn();
+  let known = false;
+  const route = (open: { do: string }) => open.do !== 'home' ? 'page' as const : known ? opened : 'wait' as const;
+  queue.shell(route, true);
+  expect(queue.mayOfferShare).toBe(true);
+  expect(queue.atRest).toBe(true);
+  queue.push({ do: 'home' });
+  queue.push({ do: 'conv', key: 'coding' });
+  expect(opened).not.toHaveBeenCalled();
+  expect(queue.wantsPage).toBe(false);
+  expect(queue.atRest).toBe(false);
+  known = true;
+  queue.shell(route, true);
+  expect(opened).toHaveBeenCalledTimes(1);
+  expect(queue.wantsPage).toBe(true);
+  queue.page(send, true, true);
+  expect(send).toHaveBeenCalledWith({ t: 'open', open: { do: 'conv', key: 'coding' } });
+  queue.opened(send);
+  queue.page(send, false, false);
+  expect(queue.atRest).toBe(true);
+  queue.shell(route, false);
+  expect(queue.atRest).toBe(false);
+});

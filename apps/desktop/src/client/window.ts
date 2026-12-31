@@ -24,7 +24,7 @@ export function bootState(vault: Vault): HostState {
     },
     can: {
       voice: false, camera: false, library: false, files: true, folder: true, paste: false, scan: false, share: false,
-      save: true, preview: false, poster: false, favorites: false, haptics: false, badge: true, classic: false, notify: 'no', pages: [],
+      save: true, preview: false, poster: false, favorites: false, haptics: false, badge: true, notify: 'no', pages: [],
     },
     access: { full: true, canAdd: true, rules: [] }, insets: { top: 0, bottom: 0, left: 0, right: 0, keyboard: 0 },
     links: vault.links, sources: [{ id: 'here', kind: 'local' }], last: vault.last, prefs: vault.prefs,

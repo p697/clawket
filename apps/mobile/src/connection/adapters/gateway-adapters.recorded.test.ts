@@ -595,15 +595,6 @@ describe('OpenClawAdapter recorded v1 boundary', () => {
       models: { providers: { openai: { baseUrl: 'https://api.openai.com/v1', models: [] } } },
     }), 'v2');
 
-    await models.setCost!({ provider: 'openai', modelId: 'gpt', modelName: 'GPT', cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } });
-    expect(patchConfig).toHaveBeenLastCalledWith(JSON.stringify({
-      models: { providers: { openai: { models: [{ id: 'gpt', cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }] } } },
-    }), 'v1');
-    await expect(models.setCost!({ provider: 'anthropic', modelId: 'sonnet', modelName: 'Sonnet', cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }))
-      .rejects.toMatchObject({ message: 'Provider is not declared in Gateway config' });
-    await expect(models.setCost!({ provider: 'openai', modelId: 'gpt', modelName: 'GPT', cost: { input: -1, output: 2, cacheRead: 0, cacheWrite: 0 } }))
-      .rejects.toMatchObject({ message: 'Cost values must be non-negative numbers' });
-
     getConfig.mockResolvedValueOnce({ hash: null, config });
     await expect(models.saveCatalog!({ defaults: { primary: 'x/y', fallbacks: [], thinkingDefault: '' } })).rejects.toMatchObject({ message: 'Gateway config hash is missing' });
     patchConfig.mockResolvedValueOnce({ ok: false });

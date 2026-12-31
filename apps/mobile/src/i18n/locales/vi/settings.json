@@ -334,14 +334,11 @@
   "Context window": "Cửa sổ ngữ cảnh",
   "Capabilities": "Khả năng",
   "Cost per 1M tokens": "Chi phí mỗi 1M token",
-  "Cache read": "Đọc bộ nhớ đệm",
-  "Cache write": "Ghi bộ nhớ đệm",
   "Set as default model": "Đặt làm mô hình mặc định",
   "Set as current model": "Đặt làm mô hình hiện tại",
   "Add to fallbacks": "Thêm vào dự phòng",
   "Remove from fallbacks": "Bỏ khỏi dự phòng",
   "Copy model reference": "Sao chép tham chiếu mô hình",
-  "Edit cost": "Sửa chi phí",
   "Delete model": "Xóa mô hình",
   "Save changes first": "Lưu thay đổi trước",
   "Still used by {{targets}}": "Vẫn được dùng bởi {{targets}}",
@@ -358,7 +355,6 @@
   "OpenClaw config": "Cấu hình OpenClaw",
   "Delete {{name}}?": "Xóa {{name}}?",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "Thao tác này gỡ mô hình khỏi cấu hình Gateway và danh sách dự phòng, rồi khởi động lại Gateway.",
-  "Enter valid non-negative numbers.": "Nhập số hợp lệ không âm.",
   "Add fallback": "Thêm dự phòng",
   "Tried in order when the default model fails.": "Được thử lần lượt khi mô hình mặc định thất bại.",
   "Move up": "Chuyển lên",
@@ -452,5 +448,6 @@
   "profile.auth.unsupported": "Không hỗ trợ đăng nhập",
   "profile.auth.unknown": "Không rõ trạng thái xác thực",
   "profile.hours": "Khoảng {{count}} giờ",
-  "profile.days": "Khoảng {{count}} ngày"
+  "profile.days": "Khoảng {{count}} ngày",
+  "Memory & files": "Bộ nhớ và tệp"
 }

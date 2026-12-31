@@ -788,6 +788,27 @@ describe('GatewayProtocolClient migrated parity', () => {
       expect(parsed.searchParams.get('token')).toBe('hct_secret');
     });
 
+    it('says at once that no computer answered a Hermes handshake', async () => {
+      mockDeviceIdentity();
+      const errors: string[] = [];
+      client.on('error', error => errors.push(error.code));
+      client.configure({
+        url: 'wss://relay-hermes.example.com/ws', mode: 'hermes', backendKind: 'hermes', transportKind: 'relay',
+        relay: { serverUrl: 'https://hermes-registry.example.com', gatewayId: 'hbg_123', clientToken: 'hct_secret' },
+      }, HERMES_GATEWAY_PROTOCOL_PROFILE);
+      client.connect();
+      await flushPromises();
+      createdWs.readyState = 1;
+      createdWs.onopen!();
+      await flushPromises();
+      const health = createdWs.send.mock.calls.map(([raw]: [string]) => { try { return JSON.parse(raw); } catch { return null; } })
+        .find((frame: { method?: string } | null) => frame?.method === 'health');
+      createdWs.onmessage!({ data: JSON.stringify({ type: 'res', id: health.id, ok: false,
+        error: { code: 'BRIDGE_UNAVAILABLE', message: 'Bridge unavailable' } }) });
+      await flushPromises();
+      expect(errors).toEqual(['BRIDGE_UNAVAILABLE']);
+    });
+
     it('does not start duplicate relay transports while identity loading is in flight', async () => {
       let resolveIdentity!: (identity: {
         deviceId: string;
@@ -3099,4 +3120,15 @@ it('includes an explicit Agent owner in both OpenClaw usage requests', async () 
     ...input, limit: 500, includeContextWeight: false,
   });
   expect(request).toHaveBeenNthCalledWith(2, 'usage.cost', input);
+});
+
+it('leaves out the empty node request that pairing this phone creates', async () => {
+  const client = new GatewayProtocolClient({ profile: OPENCLAW_GATEWAY_PROTOCOL_PROFILE });
+  const { deviceId } = await client.getDeviceIdentity();
+  const own = { requestId: 'own', nodeId: deviceId, commands: [] };
+  const offers = { requestId: 'offers', nodeId: deviceId, commands: ['camera.snap'] };
+  const unknown = { requestId: 'unknown', nodeId: deviceId };
+  const other = { requestId: 'other', nodeId: 'another-device', commands: [] };
+  jest.spyOn(client, 'request').mockResolvedValue({ pending: [own, offers, unknown, other], nodes: [] });
+  await expect(client.listNodePairRequests()).resolves.toEqual({ pending: [offers, unknown, other], nodes: [] });
 });

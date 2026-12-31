@@ -3,24 +3,16 @@ appId: ${APP_ID}
 - runFlow:
     when:
       visible:
-        id: welcome-connect
+        id: onboarding-have-code
     commands:
       - tapOn:
-          id: welcome-connect
-- runFlow:
-    when:
-      visible:
-        id: onboarding-backend-hermes
-    commands:
-      - tapOn:
-          id: onboarding-backend-hermes
+          id: onboarding-have-code
 - tapOn:
     id: onboarding-pairing-code
 - eraseText
+# The sixth character submits the code.
 - inputText: ${PAIR_CODE}
-- tapOn:
-    id: onboarding-connect
 - extendedWaitUntil:
     notVisible:
-      id: onboarding-connect
+      id: onboarding-pairing-code
     timeout: 60000

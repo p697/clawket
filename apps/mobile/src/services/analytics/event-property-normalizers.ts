@@ -223,8 +223,14 @@ export function normalizeAnalyticsEventString(
   if (event === 'gateway_scan_qr_tapped' && property === 'entry') {
     return value === 'any' || value === 'backend' ? value : 'other';
   }
-  if (event === 'onboarding_demo' && property === 'action') {
-    return ['open', 'approve', 'connect', 'close'].includes(value) ? value : 'other';
+  if (event === 'onboarding_doorway_chosen' || event === 'onboarding_shared'
+    || ((event === 'pairing_code_submitted' || event === 'gateway_scan_qr_tapped') && property === 'backend')) {
+    const values: Record<string, readonly string[]> = {
+      choice: ['openclaw', 'hermes', 'others', 'code', 'no_assistant'],
+      what: ['message', 'command', 'install'],
+      backend: ['openclaw', 'hermes', 'local-model', 'pi', 'codex', 'claude-code', 'deepseek-harness', 'unconfigured'],
+    };
+    return values[property]?.includes(value) ? value : 'other';
   }
   if (event === 'app_review_request') {
     const values: Record<string, readonly string[]> = {
@@ -284,11 +290,12 @@ export function normalizeAnalyticsEventString(
     };
     return values[property]?.includes(value) ? value : 'other';
   }
-  if (event === 'onboarding_pairing_failed' && property !== 'code') {
+  if (event === 'onboarding_pairing_failed') {
     const values: Record<string, readonly string[]> = {
       backend: ['openclaw', 'hermes', 'local-model', 'pi', 'codex', 'claude-code', 'deepseek-harness'],
       method: ['code', 'scan', 'link'],
-      reason: ['none', 'backend_mismatch', 'invalid_backend', 'preview_requires_debug_mode', 'official_environment_mismatch', 'saved_connection_mismatch'],
+      reason: ['not_found', 'expired', 'used', 'other_backend', 'unrecognized', 'no_code', 'broken_link', 'wrong_qr',
+        'computer', 'network', 'busy', 'server', 'preview', 'environment', 'not_saved'],
     };
     return values[property]?.includes(value) ? value : 'other';
   }

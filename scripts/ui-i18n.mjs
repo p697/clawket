@@ -52,7 +52,7 @@ export const BUTTONS = {
   composer: 'send stop addImage addFile camera library paste',
   files: 'save openWith showFolder finder',
   devices: 'computers connections connectPhone canReply viewOnly turnOff askMore removeGo oldPairingEnd updateGo',
-  settings: 'classicGo leave stay',
+  settings: 'leave stay',
   notice: 'on noThanks gotIt goSettings test',
   phone: 'copyLink new',
   start: 'later connectComputer scan otherComputer sampleTry',

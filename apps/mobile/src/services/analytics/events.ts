@@ -71,19 +71,20 @@ export const ANALYTICS_GLOBAL_EVENT_PROPERTIES = Object.freeze([
 export const ANALYTICS_EVENT_PROPERTY_WHITELIST = Object.freeze({
   agent_file_activity: ['action', 'backend', 'document'],
   onboarding_viewed: ['source'],
-  onboarding_demo: ['action'],
+  onboarding_doorway_chosen: ['choice'],
+  onboarding_shared: ['what', 'backend'],
   gateway_scan_step: ['step'],
   chat_live_reply_completed: [],
-  pairing_code_submitted: ['length_ok'],
+  pairing_code_submitted: ['length_ok', 'backend'],
   onboarding_docs_opened: ['backend', 'target'],
   onboarding_install_guide_opened: ['backend'],
   onboarding_agent_prompt_copied: ['backend'],
   onboarding_platform_chosen: ['backend', 'source'],
   onboarding_command_copied: ['backend', 'command'],
   gateway_connect_saved: ['backend', 'transport', 'source'],
-  gateway_scan_qr_tapped: ['source', 'entry'],
+  gateway_scan_qr_tapped: ['source', 'entry', 'backend'],
   gateway_secure_pairing_finished: ['method', 'environment', 'connected', 'reason'],
-  onboarding_pairing_failed: ['backend', 'method', 'code', 'reason'],
+  onboarding_pairing_failed: ['backend', 'method', 'reason'],
   connect_attempt: ['backend', 'transport', 'reason'],
   connect_phase: ['protocol', 'route', 'phase', 'elapsed_ms', 'phase_ms', 'attempt'],
   connect_ready: ['backend', 'transport', 'elapsed_ms', 'attempt'],
@@ -224,6 +225,8 @@ export const ANALYTICS_EVENT_PROPERTY_WHITELIST = Object.freeze({
   skill_install_tapped: ['source', 'backend'],
   skill_discover_detail_viewed: ['source', 'backend'],
   cron_save_succeeded: ['is_editing', 'payload_kind', 'schedule_kind', 'has_model_override', 'delivery_mode', 'source'],
+  cron_enabled_changed: ['enabled', 'source'],
+  cron_run_requested: ['source'],
   cron_create_tapped: ['source'],
   agent_create_started: ['source'],
   agent_save_tapped: ['fallback_count', 'has_model', 'has_name'],
@@ -231,14 +234,13 @@ export const ANALYTICS_EVENT_PROPERTY_WHITELIST = Object.freeze({
   channel_dm_scope_changed: ['scope'],
   channel_account_toggled: ['channel', 'enabled'],
   models_save_tapped: ['fallback_count', 'has_primary_model', 'has_thinking_default'],
-  model_cost_save_tapped: ['provider', 'has_existing_override', 'changed_field_count', 'source'],
   model_add_tapped: ['provider', 'has_custom_name', 'source'],
   model_allowlist_toggled: ['provider', 'enabled', 'source'],
   model_delete_tapped: ['provider', 'blocked_reference_count', 'source'],
   gateway_config_view_opened: ['source'],
+  gateway_config_saved: ['source'],
   gateway_config_backup_created: ['source', 'backup_count'],
   gateway_config_restore_tapped: ['source', 'backup_count'],
-  heartbeat_save_tapped: ['has_active_hours', 'has_model', 'has_prompt', 'session_mode'],
   chat_appearance_opened: ['source'],
   chat_appearance_saved: [
     'source',
@@ -322,8 +324,13 @@ export const analyticsEvents = {
   agentFileActivity(properties: { action: 'edit' | 'saved' | 'failed'; backend: AnalyticsBackend; document: AnalyticsAgentDocument }): void {
     try { captureAnalyticsEvent('agent_file_activity', properties); } catch { /* Telemetry cannot interrupt editing. */ }
   },
-  onboardingDemo(action: 'open' | 'approve' | 'connect' | 'close'): void {
-    try { captureAnalyticsEvent('onboarding_demo', { action }); } catch { /* Optional measurement. */ }
+  /** How the first page's one question was answered. */
+  onboardingDoorwayChosen(properties: { choice: 'openclaw' | 'hermes' | 'others' | 'code' | 'no_assistant' }): void {
+    captureAnalyticsEvent('onboarding_doorway_chosen', properties);
+  },
+  /** Text was handed to another app: the assistant's message, a terminal command, or the install pages. */
+  onboardingShared(properties: { what: 'message' | 'command' | 'install'; backend: AnalyticsBackend | 'unconfigured' }): void {
+    captureAnalyticsEvent('onboarding_shared', properties);
   },
   gatewayScanStep(step: 'camera' | 'denied' | 'cancel' | 'invalid' | 'parsed' | 'photo' | 'error'): void {
     try { captureAnalyticsEvent('gateway_scan_step', { step }); } catch { /* Keep scanning available. */ }
@@ -335,30 +342,28 @@ export const analyticsEvents = {
     captureAnalyticsEvent('onboarding_viewed', properties);
   },
 
-  pairingCodeSubmitted(properties: { length_ok: boolean }): void {
+  /** `backend`: the page the code was entered on; `unconfigured` when no Agent had been chosen. */
+  pairingCodeSubmitted(properties: { length_ok: boolean; backend: AnalyticsBackend | 'unconfigured' }): void {
     captureAnalyticsEvent('pairing_code_submitted', properties);
   },
 
-  /** `website`: a product's own site from "No agent yet?"; `docs`: pairing help from an error action. */
-  onboardingDocsOpened(properties: { backend: AnalyticsBackend; target: 'docs' | 'windows_install' }): void {
+  onboardingDocsOpened(properties: { backend: AnalyticsBackend; target: 'windows_install' }): void {
     captureAnalyticsEvent('onboarding_docs_opened', properties);
   },
 
-  /** A product name under "No agent yet?" opened its install sheet. */
   onboardingInstallGuideOpened(properties: { backend: AnalyticsBackend }): void {
     captureAnalyticsEvent('onboarding_install_guide_opened', properties);
   },
 
-  /** A platform picked on the pairing home (`home`), for a typed code (`code`), or after installing it (`install`). */
-  onboardingPlatformChosen(properties: { backend: AnalyticsBackend; source: 'home' | 'code' | 'install' }): void {
+  /** An Agent picked from the quiet list (`others`), or named as the owner of a refused code (`code`). */
+  onboardingPlatformChosen(properties: { backend: AnalyticsBackend; source: 'others' | 'code' }): void {
     captureAnalyticsEvent('onboarding_platform_chosen', properties);
   },
 
   /**
-   * Something copied on the onboarding pages: a platform's `pair` command, the home's `detect` command (no
-   * backend), or from an install sheet its terminal `install` command or desktop `download_link`.
+   * Something copied on the onboarding pages: a platform's `pair` command, or from an install sheet its terminal `install` command or desktop `download_link`.
    */
-  onboardingCommandCopied(properties: { backend?: AnalyticsBackend; command: 'pair' | 'detect' | 'install' | 'download_link' }): void {
+  onboardingCommandCopied(properties: { backend: AnalyticsBackend; command: 'pair' | 'install' | 'download_link' }): void {
     captureAnalyticsEvent('onboarding_command_copied', properties);
   },
 
@@ -383,7 +388,7 @@ export const analyticsEvents = {
     });
   },
 
-  gatewayScanQrTapped(properties: { source: string; entry?: 'any' | 'backend' }): void {
+  gatewayScanQrTapped(properties: { source: string; entry?: 'any' | 'backend'; backend?: AnalyticsBackend | 'unconfigured' }): void {
     try { captureAnalyticsEvent('gateway_scan_qr_tapped', properties); } catch { /* Keep scanning available. */ }
   },
 
@@ -401,13 +406,9 @@ export const analyticsEvents = {
   onboardingPairingFailed(properties: {
     backend: AnalyticsBackend;
     method: 'code' | 'scan' | 'link';
-    code: string;
-    reason?: string;
+    reason: string;
   }): void {
-    captureAnalyticsEvent('onboarding_pairing_failed', {
-      ...properties,
-      reason: properties.reason ?? 'none',
-    });
+    captureAnalyticsEvent('onboarding_pairing_failed', properties);
   },
 
   connectPhase(properties: {
@@ -860,6 +861,15 @@ export const analyticsEvents = {
     captureAnalyticsEvent('cron_save_succeeded', properties);
   },
 
+  /** `enabled: false` is a pause. */
+  cronEnabledChanged(properties: { enabled: boolean; source: 'task_list' }): void {
+    captureAnalyticsEvent('cron_enabled_changed', properties);
+  },
+
+  cronRunRequested(properties: { source: 'task_page' | 'conversation' }): void {
+    captureAnalyticsEvent('cron_run_requested', properties);
+  },
+
   cronCreateTapped(properties: { source: string }): void {
     captureAnalyticsEvent('cron_create_tapped', properties);
   },
@@ -894,15 +904,6 @@ export const analyticsEvents = {
     captureAnalyticsEvent('models_save_tapped', properties);
   },
 
-  modelCostSaveTapped(properties: {
-    provider: string;
-    has_existing_override: boolean;
-    changed_field_count: number;
-    source: string;
-  }): void {
-    captureAnalyticsEvent('model_cost_save_tapped', properties);
-  },
-
   modelAddTapped(properties: { provider: string; has_custom_name: boolean; source: string }): void {
     captureAnalyticsEvent('model_add_tapped', properties);
   },
@@ -919,21 +920,16 @@ export const analyticsEvents = {
     captureAnalyticsEvent('gateway_config_view_opened', properties);
   },
 
+  gatewayConfigSaved(properties: { source: string }): void {
+    captureAnalyticsEvent('gateway_config_saved', properties);
+  },
+
   gatewayConfigBackupCreated(properties: { source: string; backup_count: number }): void {
     captureAnalyticsEvent('gateway_config_backup_created', properties);
   },
 
   gatewayConfigRestoreTapped(properties: { source: string; backup_count: number }): void {
     captureAnalyticsEvent('gateway_config_restore_tapped', properties);
-  },
-
-  heartbeatSaveTapped(properties: {
-    has_active_hours: boolean;
-    has_model: boolean;
-    has_prompt?: boolean;
-    session_mode: string;
-  }): void {
-    captureAnalyticsEvent('heartbeat_save_tapped', properties);
   },
 
   chatAppearanceOpened(properties: { source: string }): void {

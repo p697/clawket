@@ -56,6 +56,7 @@ jest.mock('../../theme', () => ({
 }));
 jest.mock('../../connection', () => ({
   getConnectionRuntime: () => ({ getRuntimeConnectionRecord: mockGetRuntimeConnectionRecord }),
+  useConnectionOutage: () => null,
 }));
 jest.mock('../../components/ui/PlatformMark', () => {
   const ReactRuntime = require('react');

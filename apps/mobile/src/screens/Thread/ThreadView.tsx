@@ -13,6 +13,10 @@ import { messageTextRaise } from '../../chat/textCentering';
 import { SessionPreviewNotice, SessionPreviewFooter } from './components/SessionPreviewNotice';
 import { PausedDraft, type PausedConversation } from './components/PausedDraft';
 import { ThreadStarters } from './components/ThreadStarters';
+import { AssistantStarters } from './components/AssistantStarters';
+import { OutageSheet } from '../../components/ui/OutageSheet';
+import { OutageLine } from '../../components/chat/OutageLine';
+import type { FirstMinuteState } from '../../services/first-minute';
 import { emptyConversationNotice } from '../../chat/conversation-starters';
 import { UnconfirmedSend } from './components/UnconfirmedSend';
 import { SwipeReply } from './components/SwipeReply';
@@ -137,7 +141,9 @@ import { chatOutline, earlierMessages, findEarlierQuote, hasChatOutline, reading
 import { MarkdownHit } from './components/MarkdownHit';
 import { useOutlineLocation, type OutlineLocation } from './useOutlineLocation';
 import { WorkRecordSheet } from '../../components/chat/WorkRecordSheet';
-import { CronDigest } from '../../components/chat/CronDigest';
+import { CronFold } from '../../components/chat/CronFold';
+import { CronRunsSheet } from '../../components/chat/CronRunsSheet';
+import { scheduledMessageTitles } from '../../chat/scheduled-runs';
 import { Sheet } from '../../components/ui/Sheet';
 import { ReplyFailureSheet } from '../../components/chat/ReplyFailureSheet';
 import { RunResult } from '../../components/chat/RunResult';
@@ -325,7 +331,19 @@ export type ThreadQueuedMessageActions = Readonly<{
   onRemove: (message: UiMessage) => void;
 }>;
 
+/** A lost connection as the conversation tells it. `null` fields are still too young to mention. */
+export type ThreadOutage = Readonly<{
+  /** The line above the composer and the steps behind it. */
+  notice: Readonly<{ status: string; line: string; detail?: string; steps: ReadonlyArray<string> }> | null;
+  /** The header's word for it. */
+  status: string | null;
+}>;
+
 export type ThreadViewProps = Readonly<{
+  outage?: ThreadOutage | null;
+  /** The assistant's main conversation only: whether this phone has ever talked to it. */
+  firstMinute?: FirstMinuteState;
+  onSendStarter?: (text: string, beforeAccept?: () => void) => void;
   artifactOperations?: import('@clawket/agent-protocol').ArtifactOperations;
   connectionFailure?: Pick<ConnectionUnavailableProps, 'name' | 'lastReadyAt' | 'onManage' | 'message'> & { scope: string };
   savedConversation?: PausedConversation;
@@ -523,6 +541,9 @@ export function ThreadView({
   compactionNotice,
   sendFailure,
   heldFailureId,
+  outage = null,
+  firstMinute,
+  onSendStarter,
   sendFailureDetails,
   sendReceiptMessageId,
   onDismissSendFailure,
@@ -668,6 +689,13 @@ export function ThreadView({
     ? chatWallpaperDriftScrims(surfaces.palette, chatWallpaperDriftPosition(reduceMotion ? 0 : wallpaperDrift), screenAspect)
     : surfaces.scrim), [reduceMotion, screenAspect, surfaces, wallpaperDrift]);
   const offline = state.kind === 'offline' || state.kind === 'error';
+  // Why the assistant is out of reach has one place, above the composer; the
+  // header names it in a word. Until it has lasted, nothing on screen changes.
+  const quietReconnect = Boolean(outage && !outage.status) && messages.length > 0;
+  const headerState: ThreadContentState = quietReconnect ? { kind: 'ready' } : state;
+  const [outageOpen, setOutageOpen] = useState(false);
+  const outageNotice = outage?.notice ?? null;
+  useEffect(() => { if (!outageNotice) setOutageOpen(false); }, [outageNotice]);
   const [savedScope, setSavedScope] = useState<string | null>(null);
   const readableScope = `${connectionFailure?.scope ?? ''}\u0000${sessionKey ?? ''}`;
   const hasReadableContent = messages.length > 0 || runCards.length > 0;
@@ -680,10 +708,10 @@ export function ThreadView({
     else setLastReadyScope((previous) => previous === readableScope ? previous : null);
   }, [state.kind, readableScope, hasReadableContent]);
   const connectionOutage = state.kind === 'error' && ['network', 'timeout', 'server', 'bridge_offline', 'gateway_offline'].includes(state.code);
-  const retainReadableConversation = lastReadyScope === readableScope && hasReadableContent
-    && !connectionFailure?.message && (state.kind === 'offline' || connectionOutage);
+  const retainReadableConversation = hasReadableContent && (Boolean(outage)
+    || (lastReadyScope === readableScope && !connectionFailure?.message && (state.kind === 'offline' || connectionOutage)));
   const showConnectionFailure = Boolean(connectionFailure && savedScope !== connectionFailure.scope
-    && offline && !retainReadableConversation
+    && (offline || outageNotice) && !retainReadableConversation
     && !(state.kind === 'offline' && savedConversation && messages.length > 0));
   // The Companion covers the timeline while it waits, then fades away at once over the arriving content.
   const loaderActive = !(showConnectionFailure && connectionFailure)
@@ -692,6 +720,8 @@ export function ThreadView({
   const loaderMessage = useRef('');
   if (loaderActive) loaderMessage.current = state.kind === 'reconnecting' ? t('Reconnecting…') : connectingLabel ?? copy.loadingHistory;
 
+  // There is one main conversation, whatever title it shares with older ones.
+  const headerNumber = isMainSession ? undefined : sessionNumber;
   const untitledSession = sessionTitle === sessionKey;
   const cronName = isCronSession && !untitledSession ? cronSessionName(sessionTitle) : '';
   const cronTitle = cronName ? t('Scheduled task: {{name}}', { name: cronName }) : t('Scheduled task');
@@ -713,13 +743,13 @@ export function ThreadView({
     sessionNumber,
   } : undefined;
   const headerName = surfaces.plainMono
-    ? headerParts.session || (sessionNumber ? headerParts.agent : agentLabel)
+    ? headerParts.session || (headerNumber ? headerParts.agent : agentLabel)
     : fitThreadHeaderName({ ...headerParts, agent: agentLabel }, headerNameLine.width, headerNameLine.fontSize);
   const source = surfaces.plainMono ? [...new Set([
-    headerParts.session || sessionNumber ? (agentNumber ? agentLabel : productFaceBrand(agentPlatform) || agentLabel) : '',
+    headerParts.session || headerNumber ? (agentNumber ? agentLabel : productFaceBrand(agentPlatform) || agentLabel) : '',
     projectName?.trim(),
     threadHeaderAgentLabel(connectionLabel?.trim() || '', productFaceBrand(agentPlatform)),
-  ].filter(part => part && part !== headerName))].join(' · ') : '';
+  ].filter(part => part && part.toLowerCase() !== headerName.toLowerCase()))].join(' · ') : '';
   const replyEntrance = useReplyEntranceDelay(messages, sessionKey, messageSubmittedAt, reduceMotion);
   const presentedRunning = isRunning && !replyEntrance.holding;
   const awaitingInput = interactionAttention === 'input' || interactionAttention === 'approval';
@@ -727,25 +757,27 @@ export function ThreadView({
   // 2026-09-30): an accent arc turns around the avatar and the subtitle says
   // what it is doing while it works; an amber ring breathes and the subtitle
   // asks for you while an approval or an answer waits.
-  const waitingForYou = state.kind !== 'reconnecting'
+  const waitingForYou = headerState.kind !== 'reconnecting' && !outage?.status
     && (awaitingInput || hasPendingApproval(messages, capabilities, Date.now()));
-  const headerWorking = presentedRunning && !waitingForYou && state.kind !== 'reconnecting';
+  const headerWorking = presentedRunning && !waitingForYou && headerState.kind !== 'reconnecting' && !outage?.status;
   const headerPresence = waitingForYou ? 'attention' as const : headerWorking ? 'working' as const : null;
-  const headerSubtitle = state.kind === 'reconnecting' ? state.connecting ? t('Connecting', { ns: 'common' }) : t('Reconnecting…')
+  const headerSubtitle = outage?.status ? outage.status
+    : headerState.kind === 'reconnecting' ? headerState.connecting ? t('Connecting', { ns: 'common' }) : t('Reconnecting…')
     : waitingForYou ? interactionAttention === 'input' ? t('Agent needs your input', { ns: 'chat' }) : t('Waiting for your approval', { ns: 'chat' })
     : headerWorking ? stopping?.label ?? resolveThreadWorkingStatus({ messages, activityLabel, thinkingLabel: copy.thinking, t })
     : resolveThreadHeaderSubtitle({
-    state,
+    state: headerState,
     isRunning: presentedRunning,
     activityLabel,
     offlineLabel: copy.offline,
     thinkingLabel: copy.thinking,
     onlineLabel: t('Online', { ns: 'common' }),
   });
-  const headerOnline = !headerPresence && !presentedRunning && (state.kind === 'ready' || state.kind === 'empty');
+  const headerOnline = !outage?.status && !headerPresence && !presentedRunning
+    && (headerState.kind === 'ready' || headerState.kind === 'empty');
   const headerDetail = headerOnline && source ? source : headerSubtitle;
   const modelChipLabel = shortModelLabel(modelDisplayName || model) || copy.chooseModel || t('Models', { ns: 'settings' });
-  const avatarStatus = locked ? 'locked' : offline ? 'offline' : 'idle';
+  const avatarStatus = locked ? 'locked' : outage?.status || (offline && !quietReconnect) ? 'offline' : 'idle';
   const canOpenSessions = capabilities.sessions && Boolean(onOpenSessionPanel);
   // The screen decides availability from the full capability set (attachments,
   // skills, commands, thinking, cron, tools); the view only needs the handler.
@@ -758,11 +790,13 @@ export function ThreadView({
   const timelineViewport = useRef<View>(null);
   const timelineTopClearance = headerHeight + Space.lg;
   const emptyNotice = state.kind === 'empty' ? emptyConversationNotice(t, showComposer, Boolean(readOnlyFooter)) : null;
-  const starter = state.kind === 'empty' && emptyNotice === null
+  const startersFit = state.kind === 'empty' && emptyNotice === null
     && !keyboardVisible && !composerExpanded && !selectedSkill && !pendingAttachments.length && !input
     && !isRunning && !sendInFlight && !waitingForYou && !questionPending && !sendFailure
     && !onReviewRuntimeSettings && voiceState === 'idle' && !loadingMoreHistory && !historyLoadMoreError
-    && !historyPagingBlocked ? onChooseStarter : undefined;
+    && !historyPagingBlocked;
+  const starter = startersFit && !firstMinute ? onChooseStarter : undefined;
+  const sendStarter = startersFit && firstMinute === 'new' ? onSendStarter : undefined;
   const [selectedRun, setSelectedRun] = useState<ThreadRunCard | null>(null);
   const [calendarDay, setCalendarDay] = useState(() => localDayNumber(Date.now()));
   useEffect(() => {
@@ -1027,6 +1061,13 @@ export function ThreadView({
     composerHoldTimerRef.current = setTimeout(releaseComposerHold, COMPOSER_HOLD_FALLBACK_MS);
     setHoldComposerHeight(true);
   }, [releaseComposerHold]);
+  const acceptSend = () => {
+    // Reviewing a paused message leaves the reader, editor and wallpaper in place.
+    clearMark();
+    holdComposerForSend();
+    setWallpaperDrift((step) => step + 1);
+    setExpandedScope(null);
+  };
   const composerExpandedRef = useRef(composerExpanded);
   composerExpandedRef.current = composerExpanded;
   const bottomFollowFrameRef = useRef<number | null>(null);
@@ -1465,6 +1506,24 @@ export function ThreadView({
   // Rows ask whether their entrance is still to play without claiming it, so
   // a row that will move starts from its first frame and a played row never hides.
   const { claimEntrance: claimRunEntrance, isEntrancePending: isRunEntrancePending } = runEntrance;
+  const openScheduledRun = useCallback((run: ThreadRunCard) => {
+    // Cron results open their execution record (owner decision
+    // 2026-09-19); without one, the session or the recorded result.
+    if (onOpenCronRun && run.cronRun) onOpenCronRun(run);
+    else if (onOpenRunSession && run.sessionKey && run.sessionAvailable !== false) onOpenRunSession(run.sessionKey, run.agentId, run.kind);
+    else setSelectedRun(run);
+  }, [onOpenCronRun, onOpenRunSession]);
+  const [openedRunIds, setOpenedRunIds] = useState<ReadonlyArray<string> | null>(null);
+  // The sheet reads live cards and keeps its rows through the closing animation.
+  const openedRunsRef = useRef<ReadonlyArray<ThreadRunCard>>([]);
+  if (openedRunIds) openedRunsRef.current = runCards.filter(run => run.kind === 'cron' && openedRunIds.includes(run.id));
+  useEffect(() => { setOpenedRunIds(null); }, [displayScope]);
+  const nextScheduledTitles = useMemo(() => scheduledMessageTitles(messages, runCards), [messages, runCards]);
+  const scheduledTitlesRef = useRef(nextScheduledTitles);
+  const scheduledTitles = nextScheduledTitles.size === scheduledTitlesRef.current.size
+    && [...nextScheduledTitles].every(([id, title]) => scheduledTitlesRef.current.get(id) === title)
+    ? scheduledTitlesRef.current : nextScheduledTitles;
+  scheduledTitlesRef.current = scheduledTitles;
   const renderMessage = useCallback(
     ({ item, target, index }: ListRenderItemInfo<ThreadTimelineRow>) => {
       if (item.type === 'receipt') {
@@ -1479,8 +1538,8 @@ export function ThreadView({
       }
       if (item.type === 'date') return renderTimelineDate(item);
       if (item.type === 'cron') {
-        // The digest slides in when it first appears while reading; a later
-        // result joins it as one more line.
+        // The line slides in when it first appears while reading; a later
+        // result joins its count.
         const oldest = item.runs[item.runs.length - 1]!;
         return (
           <View style={[stylesStatic.timelineItem, rowGapStyles[item.gapAbove]]}>
@@ -1491,18 +1550,12 @@ export function ThreadView({
               claimEntrance={claimRunEntrance}
               motion="reply"
             >
-              <CronDigest
+              <CronFold
                 testID={`thread-${item.key}`}
                 runs={item.runs}
-                onOpenRun={(run) => {
-                  // Cron results open their execution record (owner decision
-                  // 2026-09-19); without one, the session or the recorded result.
-                  if (onOpenCronRun && run.cronRun) onOpenCronRun(run);
-                  else if (onOpenRunSession && run.sessionKey && run.sessionAvailable !== false) onOpenRunSession(run.sessionKey, run.agentId, run.kind);
-                  else setSelectedRun(run);
-                }}
-                onOpenLogs={onOpenRunLogs ? (run) => { if (run.jobId) onOpenRunLogs(run.jobId, run.agentId); } : undefined}
-                onRerun={onRerunCron}
+                // One result goes straight to its record. A failure keeps its ways forward in the sheet.
+                onOpen={() => (item.runs.length === 1 && oldest.status !== 'failed'
+                  ? openScheduledRun(oldest) : setOpenedRunIds(item.runs.map(run => run.id)))}
               />
             </MessageEntrance>
           </View>
@@ -1550,6 +1603,7 @@ export function ThreadView({
           onResolveApproval={onResolveApproval}
           receipt={item.receipt}
           onOpenReceipt={openReceipt}
+          scheduledTitle={scheduledTitles.get(item.message.id)}
         />
       );
     },
@@ -1575,7 +1629,8 @@ export function ThreadView({
       onOpenCronRun,
       onOpenRunLogs,
       onOpenRunSession,
-      onRerunCron,
+      openScheduledRun,
+      scheduledTitles,
       onResolveApproval,
       claimRunEntrance,
       isRunEntrancePending,
@@ -1767,7 +1822,7 @@ export function ThreadView({
             testID={`${testID}-header-pill`}
             agentId={agentId}
             name={headerName}
-            nameNumber={sessionNumber}
+            nameNumber={headerNumber}
             avatarName={agentName}
             subtitle={headerDetail}
             presence={headerPresence}
@@ -1778,8 +1833,8 @@ export function ThreadView({
             platform={agentPlatform}
             status={avatarStatus}
             material={wallpaperActive ? 'glass' : surfaces.plainMono ? 'plain' : 'surface'}
-            accessibilityLabel={surfaces.plainMono || sessionNumber
-              ? [numberedAgent(headerName, sessionNumber), headerDetail, copy.settings].filter(Boolean).join(', ') : copy.settings}
+            accessibilityLabel={surfaces.plainMono || headerNumber
+              ? [numberedAgent(headerName, headerNumber), headerDetail, copy.settings].filter(Boolean).join(', ') : copy.settings}
             onPress={!locked ? onOpenSettings : undefined}
           />
         </View>
@@ -1810,8 +1865,10 @@ export function ThreadView({
             <View style={[styles.sessionContent, { paddingTop: timelineTopClearance }]}>
               <ConnectionUnavailable
                 {...connectionFailure}
+                {...(outageNotice ? { lastReadyAt: undefined } : {})}
                 testID="thread-connection-unavailable"
-                message={connectionFailure.message ?? (state.kind === 'error' && !connectionOutage ? state.message : undefined)}
+                message={connectionFailure.message
+                  ?? (outageNotice ? [outageNotice.line, outageNotice.steps[0]].join('\n') : undefined) ?? (state.kind === 'error' && !connectionOutage ? state.message : undefined)}
                 actionLabel={state.kind === 'error' && !connectionOutage ? state.actionLabel ?? copy.retry : copy.reconnect}
                 onRetry={state.kind === 'error' && !connectionOutage && onErrorAction ? () => onErrorAction(state) : onRetry}
                 onViewSaved={messages.length > 0 || runCards.length > 0 ? () => setSavedScope(connectionFailure.scope) : undefined}
@@ -1868,10 +1925,11 @@ export function ThreadView({
               {state.kind === 'empty' && timelineItems.length === 0 && !loaderPhase && !sendInFlight && !isRunning ? (
                 <View
                   testID={`${testID}-empty`}
-                  pointerEvents={starter ? 'box-none' : 'none'}
+                  pointerEvents={starter || sendStarter ? 'box-none' : 'none'}
                   style={[styles.emptyHint, { paddingTop: timelineTopClearance }]}
                 >
-                  {starter ? (
+                  {sendStarter ? <AssistantStarters key={historyScope ?? sessionKey} onSend={text => sendStarter(text, acceptSend)} />
+                  : firstMinute === 'loading' ? null : starter ? (
                     <ThreadStarters key={historyScope ?? sessionKey} onChoose={starter}
                       fallback={copy.formatEmpty(agentName)} wallpaper={wallpaperActive} />
                   ) : <ServicePill label={emptyNotice ?? copy.formatEmpty(agentName)} numberOfLines={3} />}
@@ -1892,7 +1950,7 @@ export function ThreadView({
           ) : null}
         </Animated.View>
         {/* The header pill already states offline; the floating capsule only carries the action. */}
-        {!showConnectionFailure && state.kind === 'offline' && onRetry ? (
+        {!showConnectionFailure && !outage && state.kind === 'offline' && onRetry ? (
           <ConnectionStatusPill
             testID={`${testID}-offline`}
             status="offline"
@@ -1902,7 +1960,7 @@ export function ThreadView({
             style={{ top: headerHeight + Space.sm }}
           />
         ) : null}
-        {!showConnectionFailure && state.kind === 'error' ? (
+        {!showConnectionFailure && !outage && state.kind === 'error' ? (
           <ConnectionStatusPill
             testID={`${testID}-error`}
             status="error"
@@ -2013,6 +2071,10 @@ export function ThreadView({
               />
             </View>
           ) : null}
+          {outageNotice && !showConnectionFailure && !composerExpanded && !showSlashSuggestions ? (
+            <OutageLine testID={`${testID}-outage`} label={outageNotice.line} hint={t('Shows what to do', { ns: 'chat' })}
+              onPress={() => { Keyboard.dismiss(); setOutageOpen(true); }} />
+          ) : null}
           <Composer
             ref={composerRef}
             attachments={pendingAttachments.length > 0
@@ -2043,7 +2105,7 @@ export function ThreadView({
               actionLabel={t('Review settings', { ns: 'chat' })}
               onAction={onReviewRuntimeSettings}
             /></> : selectedSkill || (composerExpanded && offline ? (
-              <ConnectionStatusPill placement="inline" status="offline" message={copy.offline}
+              <ConnectionStatusPill placement="inline" status="offline" message={outage?.status ?? copy.offline}
                 actionLabel={onRetry ? copy.reconnect : undefined} onAction={onRetry} />
             ) : undefined)}</>}
             testID={`${testID}-composer`}
@@ -2072,13 +2134,7 @@ export function ThreadView({
             onChangeText={onChangeInput}
             onClear={onClearInput}
             hasQuotedText={Boolean(quotedReply)}
-            onSend={() => onSend(() => {
-              // Reviewing a paused message leaves the reader, editor and wallpaper in place.
-              clearMark();
-              holdComposerForSend();
-              setWallpaperDrift((step) => step + 1);
-              setExpandedScope(null);
-            })}
+            onSend={() => onSend(acceptSend)}
             holdHeight={holdComposerHeight}
             // While the message is still leaving there is no run to stop yet; Stop shows, dimmed.
             onStop={canCancel && (isRunning || !sendInFlight) ? onCancel : undefined}
@@ -2096,7 +2152,7 @@ export function ThreadView({
             voiceLevel={voiceLevel}
             onPasteFiles={capabilities.attachments ? onPasteFiles : undefined}
             onPasteFailed={capabilities.attachments ? onPasteFailed : undefined}
-            canSend={!offline && state.kind !== 'reconnecting' && canSend}
+            canSend={canSend && (Boolean(outage) || (!offline && state.kind !== 'reconnecting'))}
             hasAttachments={pendingAttachments.length > 0}
             isRunning={isRunning || sendInFlight}
             expanded={composerExpanded}
@@ -2109,10 +2165,16 @@ export function ThreadView({
         </View>
       ) : null}
       </View>
+      {outageNotice && onRetry ? <OutageSheet visible={outageOpen} title={outageNotice.status}
+        detail={outageNotice.detail}
+        steps={outageNotice.steps} canWrite={showComposer} onRetry={onRetry} onClose={() => setOutageOpen(false)} /> : null}
       <ReplyFailureSheet visible={showFailureDetails && Boolean(currentDetails)}
         title={t('Details', { ns: 'chat' })}
         summary={sendFailure ?? ''} details={currentDetails ?? ''}
         onClose={() => setShowFailureDetails(false)} onDismiss={() => { setShowFailureDetails(false); onDismissSendFailure?.(); }} />
+      <CronRunsSheet visible={openedRunIds !== null} runs={openedRunsRef.current} onClose={() => setOpenedRunIds(null)}
+        onOpenRun={openScheduledRun} onRerun={onRerunCron}
+        onOpenLogs={onOpenRunLogs ? run => { if (run.jobId) onOpenRunLogs(run.jobId, run.agentId); } : undefined} />
       <Sheet closeAccessibilityLabel={t('Close')} visible={Boolean(selectedRun)} onClose={() => setSelectedRun(null)}
         title={selectedRun?.title ?? ''} snapPoints={RUN_RESULT_SNAP_POINTS} testID="thread-run-result">
         {selectedRun ? <RunResult presentation="sheet" summary={selectedRun.summary} statusLabel={copy.formatRunDetail(selectedRun.statusLabel, selectedRun.timeLabel)} /> : null}
@@ -2338,6 +2400,8 @@ type ThreadMessageTimelineItemProps = Readonly<{
   /** The receipt of the turn this reply finished (tool process design C). */
   receipt?: TurnReceipt;
   onOpenReceipt?: (receipt: TurnReceipt) => void;
+  /** The scheduled task that spoke here, when the transcript proves it. */
+  scheduledTitle?: string;
   /** Rhythm toward the older row above; owned by the timeline model. */
   gapAbove: ThreadRowGap;
   /** Bubble grouping with the same speaker's neighbours; owned by the timeline model. */
@@ -2405,8 +2469,10 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
   onResolveApproval,
   receipt,
   onOpenReceipt,
+  scheduledTitle,
 }: ThreadMessageTimelineItemProps): React.JSX.Element | null {
   const { t } = useTranslation('chat');
+  const { service } = useChatSurfaces();
   const rowRef = useRef<View>(null);
   const sendRoom = useCallback((moving: View) => {
     // The gap wrapper stays at rest while the row moves. Use the actual
@@ -2534,6 +2600,14 @@ const ThreadMessageTimelineItem = React.memo(function ThreadMessageTimelineItem(
         sendRoom={sendRoom}
       >
         {content}
+        {scheduledTitle ? (
+          <View style={[stylesStatic.timelineItem, stylesStatic.origin]}>
+            <Text testID={`thread-origin-${message.id}`} numberOfLines={1}
+              style={[stylesStatic.deliveryCaption, { color: service.textColor }]}>
+              {t('Scheduled · {{title}}', { title: scheduledTitle })}
+            </Text>
+          </View>
+        ) : null}
         {status === 'uncertain' ? (
           <View style={stylesStatic.timelineItem}>
             <UnconfirmedSend key={JSON.stringify([receiptScope, message.id, message.idempotencyKey])}
@@ -3281,6 +3355,8 @@ const stylesStatic = StyleSheet.create({
   },
   deliveryCaption: { fontSize: FontSize.caption, lineHeight: LineHeight.caption },
   deliverySpacer: { opacity: 0 },
+  // Aligned with the words in the bubble above, not with its edge.
+  origin: { paddingTop: Space.xs, paddingStart: THREAD_ROW_INSET + Space.md },
   deliveryFrame: {
     gap: Space.xs,
   },

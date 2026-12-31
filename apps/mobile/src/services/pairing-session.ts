@@ -1,6 +1,7 @@
 import { canonicalizeOfficialRelayUrl } from '../../../../packages/bridge-core/src/official-relay';
 import { sha256 } from 'js-sha256';
 import nacl from 'tweetnacl';
+import { withPairingRejection } from './pairing-rejection';
 import { resolveOfficialRelayEnvironment } from './relay-environment';
 import {
   assertWebSocketFrameWithinLimit,
@@ -312,16 +313,7 @@ async function resolveEncryptedPairingSession(input: {
     throw new PairingSessionError('PAIRING_NETWORK_ERROR', 'Could not reach the pairing service. Check your connection and try again.');
   });
   const body = await readJson(response);
-  if (!response.ok) {
-    const code = readErrorCode(body) ?? 'PAIRING_SESSION_FAILED';
-    if (response.status === 404 || response.status === 410) {
-      throw new PairingSessionError(code, 'This pairing invitation is invalid or has expired. Create a new one on your computer.');
-    }
-    if (response.status === 429) {
-      throw new PairingSessionError(code, 'Too many pairing attempts. Wait a few minutes and try again.');
-    }
-    throw new PairingSessionError(code, 'Could not load this pairing invitation. Try again.');
-  }
+  if (!response.ok) throwPairingHttpError(response, body);
   if (!isPairingSessionReadResponse(body)) {
     throw new PairingSessionError('INVALID_PAIRING_RESPONSE', 'The pairing service returned an invalid response.');
   }
@@ -428,12 +420,14 @@ function readErrorCode(value: unknown): string | null {
 function throwPairingHttpError(response: Response, body: unknown): never {
   const code = readErrorCode(body) ?? 'PAIRING_SESSION_FAILED';
   if (response.status === 404 || response.status === 410) {
-    throw new PairingSessionError(code, 'This pairing invitation is invalid or has expired. Create a new one on your computer.');
+    throw withPairingRejection(
+      new PairingSessionError(code, 'This pairing invitation is invalid or has expired. Create a new one on your computer.'), body,
+    );
   }
   if (response.status === 429) {
     throw new PairingSessionError(code, 'Too many pairing attempts. Wait a few minutes and try again.');
   }
-  throw new PairingSessionError(code, 'Could not load this pairing invitation. Try again.');
+  throw withPairingRejection(new PairingSessionError(code, 'Could not load this pairing invitation. Try again.'), body);
 }
 
 function isSecurePairingResolveResponse(value: unknown): value is SecurePairingResolveResponse {

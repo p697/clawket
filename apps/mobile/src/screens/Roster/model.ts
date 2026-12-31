@@ -1,9 +1,11 @@
+import type { TFunction } from 'i18next';
 import type { RunActivity } from '../../connection/run-activity';
 import { sessionActivityAt, type BackendKind, type SessionDescriptor } from '@clawket/agent-protocol';
 import { compareAgentSummaries, type RosterConnectionGroup } from '../../connection';
 import { formatPreviewLine } from '@clawket/inbox';
 import { sessionTitle } from '../../chat/inbox-rows';
 import { rosterAgentNumbers } from '../../chat/rosterLabels';
+import { cronSessionName } from '../../utils/chat-message';
 
 export type RosterDisplayRow = Readonly<{
   key: string;
@@ -44,6 +46,14 @@ export type RosterDisplayRow = Readonly<{
   agentPinned: boolean;
   allowedActions?: SessionDescriptor['allowedActions'];
 }>;
+
+/** As in the Session Panel: a scheduled run loses the Gateway's prefix, and no conversation shows its key. */
+export function rosterRowName(row: RosterDisplayRow, t: TFunction<'common'>): string {
+  if (row.kind === 'agent') return row.name;
+  if (row.sessionKind !== 'cron') return row.name === row.sessionKey ? t('New session') : row.name;
+  const name = row.kind === 'pinned_session' ? cronSessionName(row.name) : '';
+  return name ? t('Scheduled task: {{name}}', { name }) : t('Scheduled task');
+}
 
 export type RosterPageState =
   | 'loading'

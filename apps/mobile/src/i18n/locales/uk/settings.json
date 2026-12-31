@@ -334,14 +334,11 @@
   "Context window": "Контекстне вікно",
   "Capabilities": "Можливості",
   "Cost per 1M tokens": "Вартість за 1 млн токенів",
-  "Cache read": "Читання кешу",
-  "Cache write": "Запис кешу",
   "Set as default model": "Зробити моделлю за замовчуванням",
   "Set as current model": "Зробити поточною моделлю",
   "Add to fallbacks": "Додати до резервних",
   "Remove from fallbacks": "Прибрати з резервних",
   "Copy model reference": "Скопіювати посилання на модель",
-  "Edit cost": "Змінити вартість",
   "Delete model": "Видалити модель",
   "Save changes first": "Спочатку збережіть зміни",
   "Still used by {{targets}}": "Ще використовується: {{targets}}",
@@ -358,7 +355,6 @@
   "OpenClaw config": "Конфігурація OpenClaw",
   "Delete {{name}}?": "Видалити {{name}}?",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "Модель буде вилучено з конфігурації Gateway і резервних списків, після чого Gateway перезапуститься.",
-  "Enter valid non-negative numbers.": "Введіть коректні невід’ємні числа.",
   "Add fallback": "Додати резервну",
   "Tried in order when the default model fails.": "Пробуються по черзі, якщо модель за замовчуванням не спрацює.",
   "Move up": "Вище",
@@ -452,5 +448,6 @@
   "profile.auth.unsupported": "Вхід не підтримується",
   "profile.auth.unknown": "Авторизація невідома",
   "profile.hours": "Період: {{count}} год",
-  "profile.days": "Період: {{count}} дн."
+  "profile.days": "Період: {{count}} дн.",
+  "Memory & files": "Пам’ять і файли"
 }

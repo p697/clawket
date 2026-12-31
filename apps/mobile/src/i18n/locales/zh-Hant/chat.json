@@ -612,5 +612,19 @@
   "Worked {{time}}": "工作了 {{time}}",
   "System event": "系統事件",
   "Earlier steps are in older messages": "更早的步驟在舊訊息裡",
-  "This Agent does not support {{command}}.": "這個 Agent 不支援 {{command}}。"
+  "This Agent does not support {{command}}.": "這個 Agent 不支援 {{command}}。",
+  "{{count}} failed": "{{count}} 個沒成功",
+  "{{title}}: {{result}}": "{{title}}：{{result}}",
+  "all done": "都成功了",
+  "Ran {{count}} scheduled tasks overnight, {{result}}": "夜裡跑了 {{count}} 個排程任務，{{result}}",
+  "Ran {{count}} scheduled tasks, {{result}}": "跑了 {{count}} 個排程任務，{{result}}",
+  "Scheduled · {{title}}": "排程 · {{title}}",
+  "What can you help me with right now?": "你現在能幫我做什麼？",
+  "Send me a morning briefing every day at 8": "每天早上八點給我一份早報",
+  "See what I left unfinished on my computer": "看看我電腦上有什麼沒做完的",
+  "Sends right away": "點一下就送出",
+  "Sends when connected": "連上後送出",
+  "Sends when the computer is back": "電腦上線後送出",
+  "Shows each run": "查看每次執行",
+  "Shows what to do": "查看怎麼辦"
 }

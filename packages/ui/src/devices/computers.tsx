@@ -54,8 +54,9 @@ export function useComputers(host: UiHost) {
   const [links, replace] = useState(host.links);
   const [removed, remember] = useState<{ link: LinkRef; entries: ReturnType<typeof unsent> }[]>([]);
   const notified = useRef(new Map<string, string>());
+  // Not while the phone is still reading its accounts: having none yet is not having none.
   const [view, open] = useState<Route | undefined>(() =>
-    host.kind === 'phone' && host.can.scan && !host.open && !host.sources.length && !host.links.length
+    host.kind === 'phone' && host.can.scan && !host.access.loading && !host.open && !host.sources.length && !host.links.length
       && !Object.keys(host.last?.lists ?? {}).length && !sources.length ? {} : undefined);
   const [waiting, wait] = useState(false);
   const [error, fail] = useState<string>();
@@ -209,7 +210,7 @@ export function useComputers(host: UiHost) {
     </Sheet>
   );
   return {
-    enabled, panel, name: links.length ? t('devices.computers') : t('start.connectComputer'),
+    enabled, panel, linked: links.length > 0, name: links.length ? t('devices.computers') : t('start.connectComputer'),
     list: () => show({}),
   };
 }

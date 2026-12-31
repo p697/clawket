@@ -2,6 +2,8 @@ import { itemKey, splitInner, type FromHost, type LinkRef, type Open, type Pic }
 import type { IncomingShare } from '../services/incoming-share';
 
 type Send = (message: FromHost) => void;
+/** `wait`: it is not known yet, or nothing can be opened at this moment. */
+export type Way = 'page' | 'wait' | (() => void);
 
 /**
  * The app owns pending openings, not the WebView. Only a painted, uncovered page can receive one.
@@ -18,6 +20,8 @@ export class OpenQueue {
   private ready?: Send;
   private home = false;
   private shareVisible = false;
+  private route: (open: Open) => Way = () => 'page';
+  private resting = false;
 
   constructor(private changed: () => void) {}
 
@@ -44,7 +48,7 @@ export class OpenQueue {
   link(id: string) { return this.links?.find(row => row.id === id); }
   get computers() { return this.links; }
   get linked() { return !!this.links?.length; }
-  get mayOfferShare() { return !!this.ready && !this.pending; }
+  get mayOfferShare() { return (!!this.ready || this.resting) && !this.pending; }
   get shareTarget() { return this.linked && this.attachments ? this.share : undefined; }
 
   notice(event: { room: string; key?: string; draft?: string }) {
@@ -68,7 +72,20 @@ export class OpenQueue {
   get pending() { return this.items.length > 0; }
   get first() { return this.items[0]; }
   get waitingForShare() { return this.shareVisible; }
-  get atRest() { return this.home && !this.pending && !this.shareVisible; }
+  get atRest() { return (this.home || this.resting) && !this.pending && !this.shareVisible; }
+
+  /** The next one is for the page, which may not have been made yet. */
+  get wantsPage() { return !!this.first && !this.shareVisible && this.route(this.first) === 'page'; }
+
+  /** What the shell opens itself, and whether its own home is on screen with nothing above it. */
+  shell(route: (open: Open) => Way, resting: boolean) {
+    this.route = route;
+    if (this.resting !== resting) {
+      this.resting = resting;
+      this.changed();
+    }
+    this.flush();
+  }
 
   showShare = (visible: boolean) => {
     if (this.shareVisible === visible) return;
@@ -111,7 +128,14 @@ export class OpenQueue {
   sent(id: string) { return this.accepted.delete(id); }
 
   private flush() {
-    if (!this.ready || this.delivered || !this.first || this.shareVisible) return;
+    if (this.delivered || this.shareVisible) return;
+    for (let way; this.first && (way = this.route(this.first)) !== 'page';) {
+      if (way === 'wait') return;
+      this.items.shift();
+      this.changed();
+      way();
+    }
+    if (!this.ready || !this.first) return;
     this.delivered = this.ready;
     this.ready({ t: 'open', open: this.first });
   }

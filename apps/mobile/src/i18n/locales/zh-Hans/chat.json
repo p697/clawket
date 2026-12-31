@@ -612,5 +612,19 @@
   "Worked {{time}}": "工作了 {{time}}",
   "System event": "系统事件",
   "Earlier steps are in older messages": "更早的步骤在旧消息里",
-  "This Agent does not support {{command}}.": "这个 Agent 不支持 {{command}}。"
+  "This Agent does not support {{command}}.": "这个 Agent 不支持 {{command}}。",
+  "{{count}} failed": "{{count}} 个没成",
+  "{{title}}: {{result}}": "{{title}}：{{result}}",
+  "all done": "都成了",
+  "Ran {{count}} scheduled tasks overnight, {{result}}": "夜里跑了 {{count}} 个定时任务，{{result}}",
+  "Ran {{count}} scheduled tasks, {{result}}": "跑了 {{count}} 个定时任务，{{result}}",
+  "Scheduled · {{title}}": "定时 · {{title}}",
+  "What can you help me with right now?": "你现在能帮我做什么？",
+  "Send me a morning briefing every day at 8": "每天早上八点给我一份早报",
+  "See what I left unfinished on my computer": "看看我电脑上有什么没做完的",
+  "Sends right away": "点一下就发出去",
+  "Sends when connected": "连上后发出",
+  "Sends when the computer is back": "电脑上线后发出",
+  "Shows each run": "查看每次运行",
+  "Shows what to do": "查看怎么办"
 }

@@ -41,6 +41,8 @@ The home header shows Chats at rest. Recovery and connection actions replace tha
 
 The roster add entry is a persistent bottom-right ink FloatingButton with the primary size (64 points, 32-point plus). Keep 24-point safe-area offsets and enough list-bottom clearance to scroll the last row fully above it. Header retains Search; preserve the existing add menu, capability checks and subscription handoff. Other floating controls retain their 44-point default.
 
+In 4.0 the Roster route draws [the assistants' home](client-shell.md) from the same controller, so swipe, long press, lock, drafts, pinning and the add menu are shared. It shows no filters. Its Pro capsule is the quiet one, before Search.
+
 For free accounts, place `ProEntryButton` 8 points after the account control. Keep a 32-point capsule with a 44-point hit target. In Chats use a quiet text badge beside the wordmark. In Agents the ink capsule includes the 20-point inverse Companion with the `curious` loop, cancelled on background, reduced motion and unmount. Give the connection status priority while a narrow header needs the space to reconnect. The badge opens the shared Pro paywall. Keep roster content accessible independently.
 
 Roster rows retain the 84-point minimum (`ROSTER_ROW_MIN_HEIGHT`, owner decision 2026-09-27) at ordinary text sizes and grow intrinsically with Dynamic Type; the time sits on the name line and unread/attention/lock on the preview line; never fix the row height around enlarged name/preview text. Bound ancillary time scaling so it cannot consume the whole name column.

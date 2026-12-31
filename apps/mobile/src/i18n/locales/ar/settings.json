@@ -334,14 +334,11 @@
   "Context window": "نافذة السياق",
   "Capabilities": "القدرات",
   "Cost per 1M tokens": "التكلفة لكل مليون رمز",
-  "Cache read": "قراءة الذاكرة المؤقتة",
-  "Cache write": "كتابة الذاكرة المؤقتة",
   "Set as default model": "تعيين كنموذج افتراضي",
   "Set as current model": "تعيين كنموذج حالي",
   "Add to fallbacks": "إضافة إلى النماذج الاحتياطية",
   "Remove from fallbacks": "إزالة من النماذج الاحتياطية",
   "Copy model reference": "نسخ مرجع النموذج",
-  "Edit cost": "تعديل التكلفة",
   "Delete model": "حذف النموذج",
   "Save changes first": "احفظ التغييرات أولاً",
   "Still used by {{targets}}": "لا يزال مستخدمًا بواسطة {{targets}}",
@@ -358,7 +355,6 @@
   "OpenClaw config": "إعدادات OpenClaw",
   "Delete {{name}}?": "هل تريد حذف {{name}}؟",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "سيؤدي هذا إلى إزالة النموذج من إعدادات Gateway وقوائم النماذج الاحتياطية، ثم إعادة تشغيل Gateway.",
-  "Enter valid non-negative numbers.": "أدخل أرقامًا صحيحة غير سالبة.",
   "Add fallback": "إضافة نموذج احتياطي",
   "Tried in order when the default model fails.": "تُجرَّب بالترتيب عند فشل النموذج الافتراضي.",
   "Move up": "نقل لأعلى",
@@ -452,5 +448,6 @@
   "profile.auth.unsupported": "تسجيل الدخول غير مدعوم",
   "profile.auth.unknown": "المصادقة غير معروفة",
   "profile.hours": "نافذة {{count}} ساعة",
-  "profile.days": "نافذة {{count}} يوم"
+  "profile.days": "نافذة {{count}} يوم",
+  "Memory & files": "الذاكرة والملفات"
 }

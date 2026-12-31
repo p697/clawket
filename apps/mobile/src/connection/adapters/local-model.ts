@@ -7,6 +7,7 @@ import {
   type PromptInput, type ManagementOperations, type ModelSelectionState, type ModelSelectionWriteResult,
 } from '@clawket/agent-protocol';
 import { generateId } from '../../services/gateway-auth';
+import { reachabilityReporter } from '../reachability';
 import { RelayWsTransport } from '../transports/relay-ws';
 import type { WebSocketFactory } from '../transports/types';
 import { bridgeUpdateOperations } from './bridge-update';
@@ -61,8 +62,10 @@ export class LocalModelAdapter implements AgentAdapter {
       url.searchParams.set('clientId', record.id);
       url.searchParams.set('token', record.relay.clientToken);
       url.searchParams.set('capabilities', 'relay.client-pong.v1');
+      url.searchParams.set('presence', '1');
     }
     this.transport = new RelayWsTransport({ url: url.toString(), webSocketFactory: options.webSocketFactory,
+      onReachability: reachabilityReporter(record.id),
       tickIntervalMs: 30_000, missedTickTolerance: 3 });
     this.transport.onOpen(() => { void this.handshake(); });
     this.transport.onMessage(data => this.receive(data));

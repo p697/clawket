@@ -56,10 +56,12 @@ type BackendPairingInput = BackendPairingContext & Readonly<{
       expectedBackendKind: PairingBackendKind;
       /** Omitted for the environment-independent local-model Registry. */
       environment?: RelayServiceEnvironment;
+      inPlace: true;
     }): Promise<boolean>;
     connectLink(url: string, expectation: {
       expectedBackendKind: PairingBackendKind;
       environment?: RelayServiceEnvironment;
+      inPlace: true;
     }): Promise<boolean>;
   }>;
 }>;
@@ -92,44 +94,44 @@ const BACKEND_PAIRING_PROFILES: Readonly<Record<PairingBackendKind, BackendPairi
   'claude-code': {
     reportsCodeOutcome: false,
     async connectCode(input) {
-      const connected = await input.secureInvitation.connectCode({ serverUrl: input.environment === 'preview' ? OFFICIAL_CLAUDE_CODE_PREVIEW_REGISTRY_URL : OFFICIAL_CLAUDE_CODE_REGISTRY_URL, pairingCode: input.pairingCode, expectedBackendKind: 'claude-code', environment: input.environment });
+      const connected = await input.secureInvitation.connectCode({ serverUrl: input.environment === 'preview' ? OFFICIAL_CLAUDE_CODE_PREVIEW_REGISTRY_URL : OFFICIAL_CLAUDE_CODE_REGISTRY_URL, pairingCode: input.pairingCode, expectedBackendKind: 'claude-code', environment: input.environment, inPlace: true });
       return connected ? requireExpectedActiveConnection('claude-code', input.runtime) : null;
     },
     async connectLink(input) {
-      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'claude-code', environment: input.environment });
+      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'claude-code', environment: input.environment, inPlace: true });
       return connected ? requireExpectedActiveConnection('claude-code', input.runtime) : null;
     },
   },
   codex: {
     reportsCodeOutcome: false,
     async connectCode(input) {
-      const connected = await input.secureInvitation.connectCode({ serverUrl: input.environment === 'preview' ? OFFICIAL_CODEX_PREVIEW_REGISTRY_URL : OFFICIAL_CODEX_REGISTRY_URL, pairingCode: input.pairingCode, expectedBackendKind: 'codex', environment: input.environment });
+      const connected = await input.secureInvitation.connectCode({ serverUrl: input.environment === 'preview' ? OFFICIAL_CODEX_PREVIEW_REGISTRY_URL : OFFICIAL_CODEX_REGISTRY_URL, pairingCode: input.pairingCode, expectedBackendKind: 'codex', environment: input.environment, inPlace: true });
       return connected ? requireExpectedActiveConnection('codex', input.runtime) : null;
     },
     async connectLink(input) {
-      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'codex', environment: input.environment });
+      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'codex', environment: input.environment, inPlace: true });
       return connected ? requireExpectedActiveConnection('codex', input.runtime) : null;
     },
   },
   'deepseek-harness': {
     reportsCodeOutcome: false,
     async connectCode(input) {
-      const connected = await input.secureInvitation.connectCode({ serverUrl: input.environment === 'preview' ? OFFICIAL_DEEPSEEK_HARNESS_PREVIEW_REGISTRY_URL : OFFICIAL_DEEPSEEK_HARNESS_REGISTRY_URL, pairingCode: input.pairingCode, expectedBackendKind: 'deepseek-harness', environment: input.environment });
+      const connected = await input.secureInvitation.connectCode({ serverUrl: input.environment === 'preview' ? OFFICIAL_DEEPSEEK_HARNESS_PREVIEW_REGISTRY_URL : OFFICIAL_DEEPSEEK_HARNESS_REGISTRY_URL, pairingCode: input.pairingCode, expectedBackendKind: 'deepseek-harness', environment: input.environment, inPlace: true });
       return connected ? requireExpectedActiveConnection('deepseek-harness', input.runtime) : null;
     },
     async connectLink(input) {
-      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'deepseek-harness', environment: input.environment });
+      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'deepseek-harness', environment: input.environment, inPlace: true });
       return connected ? requireExpectedActiveConnection('deepseek-harness', input.runtime) : null;
     },
   },
   pi: {
     reportsCodeOutcome: false,
     async connectCode(input) {
-      const connected = await input.secureInvitation.connectCode({ serverUrl: OFFICIAL_PI_REGISTRY_URL, pairingCode: input.pairingCode, expectedBackendKind: 'pi' });
+      const connected = await input.secureInvitation.connectCode({ serverUrl: OFFICIAL_PI_REGISTRY_URL, pairingCode: input.pairingCode, expectedBackendKind: 'pi', inPlace: true });
       return connected ? requireExpectedActiveConnection('pi', input.runtime) : null;
     },
     async connectLink(input) {
-      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'pi' });
+      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'pi', inPlace: true });
       return connected ? requireExpectedActiveConnection('pi', input.runtime) : null;
     },
   },
@@ -140,7 +142,7 @@ const BACKEND_PAIRING_PROFILES: Readonly<Record<PairingBackendKind, BackendPairi
     async connectCode(input) {
       const connected = await input.secureInvitation.connectCode({
         serverUrl: OFFICIAL_LOCAL_MODEL_PREVIEW_REGISTRY_URL, pairingCode: input.pairingCode,
-        expectedBackendKind: 'local-model',
+        expectedBackendKind: 'local-model', inPlace: true,
       });
       return connected ? requireExpectedActiveConnection('local-model', input.runtime) : null;
     },
@@ -149,7 +151,7 @@ const BACKEND_PAIRING_PROFILES: Readonly<Record<PairingBackendKind, BackendPairi
       if (!descriptor || !isEnvironmentIndependentRegistry(descriptor.serverUrl)) {
         throw new AdapterError('unsupported', 'Local model pairing requires the local model Registry');
       }
-      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'local-model' });
+      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'local-model', inPlace: true });
       return connected ? requireExpectedActiveConnection('local-model', input.runtime) : null;
     },
   },
@@ -161,8 +163,9 @@ const BACKEND_PAIRING_PROFILES: Readonly<Record<PairingBackendKind, BackendPairi
         pairingCode: input.pairingCode,
         expectedBackendKind: input.backendKind,
         environment: input.environment,
+        inPlace: true,
       });
-      // The invitation owner has already presented failure feedback, or the user cancelled.
+      // The user declined. Every failure is thrown to this page, which shows it in place.
       if (!connected) return null;
       return requireExpectedActiveConnection('openclaw', input.runtime);
     },
@@ -181,6 +184,7 @@ const BACKEND_PAIRING_PROFILES: Readonly<Record<PairingBackendKind, BackendPairi
       const connected = await input.secureInvitation.connectLink(input.url, {
         expectedBackendKind: input.backendKind,
         environment: input.environment,
+        inPlace: true,
       });
       if (!connected) return null;
       return requireExpectedActiveConnection('openclaw', input.runtime);
@@ -214,8 +218,9 @@ const BACKEND_PAIRING_PROFILES: Readonly<Record<PairingBackendKind, BackendPairi
       });
       return requireExpectedConnection('hermes', saved.connection);
     },
-    async connectLink() {
-      throw new AdapterError('unsupported', 'Hermes Relay does not support secure pairing links.');
+    async connectLink(input) {
+      const connected = await input.secureInvitation.connectLink(input.url, { expectedBackendKind: 'hermes', environment: input.environment, inPlace: true });
+      return connected ? requireExpectedActiveConnection('hermes', input.runtime) : null;
     },
   },
 };

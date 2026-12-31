@@ -366,6 +366,8 @@ export class GatewayProtocolClient {
   }
 
   /** Read-only bound for the adapter’s outer handshake deadline. */
+  /** Whether the current route goes through the Relay, which tells when the computer comes back. */
+  public get usesRelay(): boolean { return this.route === 'relay'; }
   public getTransferGraceMs(): number { return this.#transport?.getTransferGraceMs() ?? 0; }
 
   public connect(): void {
@@ -488,7 +490,8 @@ export class GatewayProtocolClient {
         random: this.#options.random,
       };
       const transport = route === 'relay'
-        ? new RelayWsTransport({ ...shared, handshakeTimeoutMs: this.#options.handshakeTimeoutMs })
+        ? new RelayWsTransport({ ...shared, handshakeTimeoutMs: this.#options.handshakeTimeoutMs,
+            onReachability: this.#options.onReachability })
         : new DirectWsTransport({
             ...shared,
             firstFrameTimeoutMs: this.#options.directFirstFrameTimeoutMs,
@@ -594,9 +597,14 @@ export class GatewayProtocolClient {
       ).then((health) => {
         if (epoch !== this.epoch || serial !== this.handshakeSerial || this.manuallyClosed || this.state === 'ready') return;
         this.handleTransportMessage({ type: 'event', event: 'health', payload: health }, epoch);
-      }).catch(() => {
-        // The shared readiness timer owns failure/reconnect. A legacy unsolicited
-        // health event can still complete the handshake before that deadline.
+      }).catch((error: unknown) => {
+        if (epoch !== this.epoch || serial !== this.handshakeSerial || this.manuallyClosed || this.state === 'ready') return;
+        // Say at once that no computer answered. The shared readiness timer still
+        // owns the retry: a legacy unsolicited health event can complete the
+        // handshake before that deadline.
+        if (error instanceof GatewayRequestError && error.code === 'BRIDGE_UNAVAILABLE') {
+          this.emit('error', { code: error.code, message: error.message, retryable: true });
+        }
       });
     }
   }
@@ -673,6 +681,7 @@ export class GatewayProtocolClient {
         this.emit('health', health);
       } else if (readiness?.state === 'error') {
         this.emit('health', health);
+        this.#options.onReachability?.({ kind: 'agent-stopped' });
         this.emit('error', {
           code: readiness.code,
           message: readiness.message,
@@ -1085,6 +1094,8 @@ export class GatewayProtocolClient {
     if (transport instanceof RelayWsTransport || transport instanceof DirectWsTransport) {
       transport.markReady();
     }
+    // On a direct address nothing else would clear what an earlier refusal proved.
+    this.#options.onReachability?.({ kind: 'ready' });
   }
 
   private recycleTransport(epoch: number, serial: number): void {
@@ -1248,6 +1259,7 @@ export class GatewayProtocolClient {
     this.readinessTimer = scheduleRequestTimeout(transport, readPositiveNumber(timeoutMs, HANDSHAKE_TIMEOUT_MS), () => {
       this.readinessTimer = null;
       if (!this.isCurrentHandshake(epoch, serial) || this.state === 'ready') return;
+      this.#options.onReachability?.({ kind: 'silent' });
       this.emit('error', {
         code: this.profile.readinessTimeoutError.code,
         message: this.profile.readinessTimeoutError.message,
@@ -1903,8 +1915,16 @@ export class GatewayProtocolClient {
   }
 
   public async listNodePairRequests(): Promise<NodePairListResult> {
-    const result = await this.request<Partial<NodePairListResult>>('node.pair.list', {});
-    return { pending: result?.pending ?? [], nodes: result?.nodes ?? [] };
+    const [result, own] = await Promise.all([
+      this.request<Partial<NodePairListResult>>('node.pair.list', {}),
+      this.getDeviceIdentity(),
+    ]);
+    // Pairing leaves a request from this phone that offers no command. Approving it changes nothing, and it
+    // would greet a new user with a question about the phone in their hand.
+    const pending = (result?.pending ?? []).filter((request) => (
+      request.nodeId !== own.deviceId || request.commands?.length !== 0
+    ));
+    return { pending, nodes: result?.nodes ?? [] };
   }
 
   public async approveNodePair(requestId: string): Promise<unknown> {
@@ -2103,6 +2123,7 @@ function buildConfiguredRelayUrl(
     clientId,
     relayIdQueryParam,
     capabilities: RELAY_CLIENT_CAPABILITIES,
+    presence: true,
   });
 }
 

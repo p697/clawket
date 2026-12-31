@@ -8,7 +8,6 @@ import { Languages, Cable, Globe, Palette, CircleHelp, Info, SunMoon, Image, Mon
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { InterfaceChoice } from '../../client/interface-context';
 import { AccountPreferenceSheet, type AccountPreferenceAction } from './AccountPreferenceSheet';
 import { useAppLanguage } from '../../i18n/AppLanguageProvider';
 import { APP_LANGUAGE_NAMES } from '../../i18n/language';
@@ -184,7 +183,6 @@ export function AccountSettingsScreen({
   const { t } = useTranslation('config');
   const { theme } = useAppTheme();
   const { language } = useAppLanguage();
-  const choice = React.useContext(InterfaceChoice);
   const [preference, setPreference] = useState<AccountPreferenceAction | null>(null);
   const insets = useSafeAreaInsets();
   const capabilities = useMemo(
@@ -233,7 +231,7 @@ export function AccountSettingsScreen({
             ) : null}
             <SettingsGroup density="comfortable" testID="account-settings-categories">
               {[
-                { section: 'connections' as const, title: t('My connections'), icon: Cable, enabled: capabilities.connections, value: String(connections.length) },
+                { section: 'connections' as const, title: t('Computers and assistants'), icon: Cable, enabled: capabilities.connections, value: String(connections.length) },
                 { section: 'language' as const, title: t('App language'), icon: Languages, enabled: true,
                   value: language === 'system' ? t('Follow System') : APP_LANGUAGE_NAMES[language] },
               ].filter((entry) => entry.enabled).map((entry, index) => (
@@ -284,14 +282,6 @@ export function AccountSettingsScreen({
                       onPress={() => entry.locked ? onOpenPaywall('appIcons', entry.open) : entry.open()} />
                   </Fragment>
                 ))}
-                {choice?.current === 'classic' ? (
-                  <>
-                    <SettingsDivider inset="icon" />
-                    <SettingsRow testID="account-settings-new-interface" title={t('Switch to the new interface')}
-                      leading={<SettingsIcon icon={MonitorUp} tone="neutral" size={20} strokeWidth={1.75} />}
-                      showChevron onPress={() => choice.choose('new')} />
-                  </>
-                ) : null}
               </SettingsGroup>
             ) : null}
             {capabilities.help || capabilities.community || capabilities.about ? (

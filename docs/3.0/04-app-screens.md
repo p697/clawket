@@ -27,43 +27,14 @@
 
 ## 1. 首启引导 `Onboarding`
 
-2026-10-06 配对首页文案精简（负责人看过真机截图后批准全部建议）：两列平台格子保留右侧箭头（当天曾去掉，负责人随即要求恢复）；「自动检测电脑上的 Agent」改为「或者自动检测」/ `Or detect automatically`，说明它和上面的平台二选一、不是下一步；去掉标题前的放大镜和下面那句「发现已安装的平台，选择后即可配对。」（选哪个 Agent，终端里会问）。命令卡脚注英文改为 `Run in your computer’s terminal`（中文仍是「在电脑终端运行」），复制按钮显示「复制」/ `Copy`，读屏仍读「复制命令」。「从相册选择」挪进扫码页，与「取消」并排成两个胶囊：先关扫码页再打开相册，识别结果走打开扫码时的同一组回调；首页和平台步骤页都不再有相册链接，扫码按钮下只剩「输入配对码」（英文保留 `Enter pairing code`，与终端打印的 `Pairing code:` 对应）。平台步骤页去掉通用的「打开终端，运行下面的命令。」，Pi 的项目文件夹提示和本地模型的引擎提示保留。
+4.0 起，第一屏、连接页、输码、失败文案和埋点以[进门](../4.0/doorway.md)为准，桌面 App 的码见[桌面连接](../4.0/desktop-connections.md)。下面只保留仍在使用的安装弹层。
 
-2026-12-13 欢迎页保留「连接电脑」主操作。「先体验一下」用本地示例演示发送任务、确认移动文件和查看结果，用户可以拒绝或直接退出。演示不访问文件、创建连接、计入真实对话或触发评价。「还没有 Agent？」直接在连接页顶部展开安装帮助。拒绝相机权限后展示输码入口，通用扫码不推断平台。配对过期仍须生成新邀请；终端路径可复制当前命令，Pi 保留项目目录提示旁的复制入口。
-
-2026-09-27 欢迎页（负责人要求：原「你的 Agent，随时在身边」像废话，按钮下「连接电脑上的 OpenClaw 或 Hermes」已过时；要在显眼处告诉用户支持多个平台，按钮下改为开源说明）：中间主标题改为「电脑上的 Agent，一个 App 全连上」/ `The agents on your computer, all in one app`，其下五个官方图标（OpenClaw、Hermes、Codex、Claude Code、Pi，按选择页顺序，本地模型不列）左压右重叠成一组，下一行 secondary 灰字列出名字；唯一主按钮「连接我的 Agent」；按钮下文字链接「Clawket 是开源项目 ↗」直达 GitHub。配对命令一律写 `npx @p697/clawket@latest …`：本机装有旧版全局 CLI 时裸 `npx @p697/clawket` 会用旧版，3.0 CLI 不认 `--backend codex|claude-code|pi`（安卓真机实测报错）。Pi 的「自己运行命令」提示在项目文件夹中运行（CLI 以当前目录为项目）。
-
-2026-09-19 连接选择页补充：四个连接选项与「还没有 Agent？」下方的留白放置居中、无卡片的开源说明：「本项目开源」「Clawket 不会在服务器保存你的数据」以及可点击的 `github.com/p697/clawket`。仅选择态显示，小屏随内容滚动，使用现有 secondary 字号和主题颜色；不作第三方服务或本机零存储承诺。
-
-2026-09-27 连接选择页间距（负责人反馈：六个选项快占满一屏；收紧后图标显大、「还没有 Agent？」与开源说明离得太远）：无说明的 `ChoiceRow` 行高 68、图标槽 44、行间无间隔（原 88 + 8，列表 568 → 408），为以后增加选项留出余量；带说明的行（「+」菜单、定时任务模板）保持 52 图标块和 88 行高。品牌图标用 `PlatformMark balanced` 按真机截图目测调成同一视觉大小（约 34pt）：带底块的 Codex / 本地模型画得比无底块的字形小，Pi 自带约 20% 安全区故放大补偿；其他页面的图标尺寸不变。「还没有 Agent？」紧跟列表（间距 8，与选项同组）；开源说明在它下方 16 处跟随内容，不再贴屏幕底部，官网链接超过一行时换行，不再越出屏幕两侧。
-
-2026-09-22 配对 prompt（负责人要求精简）：保持接近原长度，合为一段，仅保留确切命令、开源 CLI 用途、用户授权在当前对话回复实际打印的临时配对码，以及只发码和后端名称、不附带其他凭据。19 语言同步，Production / Preview 命令及配对协议不变；不保证外部 Agent 接受。
-
-**职责**：把「54% 装了没连上」变成连上。只在没有任何连接时作为根路由；添加连接时以模态复用。
-
-**结构**（选择态只有标题一档，无灰字副标题；进入配对步骤后才出现一行灰字）：
-1. 标题（display）：「把 Clawket 连到你的 Agent」/ `Connect Clawket to your agent`；下面一行灰字（secondary）：「需要一台运行 OpenClaw 或 Hermes 的电脑」/ `You need a computer running OpenClaw or Hermes`。没有别的解释。
-2. 两个选择行：「OpenClaw」「Hermes」，只有名字与图标，无副标题。选中后进入配对步骤（标题「连接 OpenClaw / Hermes」，无灰字副标题）。步骤 01 只有一条主路径（2026-09-17 改版：原 `SegmentedTabs` 二选一让「自己运行命令」与主路径平级、四行 prompt 正文压过按钮，负责人反馈"字太多、重点不突出"）：
-   - Agent 路径（默认）：步骤标题直接是动作「把这段话发给你的 Agent」/ `Send this message to your agent`；标题下一行灰字「粘贴给你平时聊天的 Agent（比如 Telegram 里的 OpenClaw / Hermes），它会回复配对码。」；再下方是 `MessagePreview`——发给 Agent 的自然语言消息（说明这是开源 Clawket CLI、要运行的确切命令、并把打印出的 `Pairing code:` 那一行回给用户）折叠成两行 secondary 灰字加尾部 chevron，点一下展开全文（展开后可选中），它是给 Agent 读的，不是给人读的；最后一个 44 点 neutral 按钮「复制这段话」/ `Copy this message`（Copy 图标，带触感）是步骤 01 唯一的深色元素，复制后 1.5 秒内显示「已复制」+ 对勾再恢复，并且步骤标题右侧保留一个对勾表示"已发出、等回复"。步骤 02 标题随之改为「输入它回复的配对码」/ `Enter the code it replies with`。
-   - 「自己运行命令」/ `Run it myself` 是底部文字键（Terminal 图标，与「扫码连接」「从相册选择」并列）；切过去后步骤 01 变回「拿到配对码」/ `Get a pairing code`：一句「打开终端，运行下面的命令。」+ 等宽命令块 `npx @p697/clawket pair` 与复制键，复制键同样 1.5 秒对勾后恢复；底部文字键变为「发给我的 Agent」/ `Send to my agent` 可切回。
-   旧的「在哪里运行？」文档链接已移除，`bridge_offline` 报错动作仍指向官方文档。
-3. 六位码输入（自动分组 3+3，粘贴自动填充，剪贴板检测提示一句话）。键盘弹起时（iOS）页面用 keyboard-controller 的 padding `KeyboardAvoidingView` 收缩视口，并用 `useKeyboardRevealScroll` 把「配对码输入框 + 连接按钮」这一组刚好推到键盘上方 16 点：只滚实测的差额、按键盘真实高度进度插值，第三方键盘二次改高度时只补增量。Android 保持 adjustResize。不用 RN `automaticallyAdjustKeyboardInsets`（第三方键盘过渡帧会按整个键盘高度过滚），也不用库的 `KeyboardAwareScrollView`（它缓存的输入框位置在滚动后不刷新，键盘改高度时会二次叠加滚动并弹回）。数字键盘不再设 `returnKeyType`，避免 RN 自动附加的 Go 工具条再改一次键盘 frame。
-4. 主按钮「连接」/ `Connect`；下方一行文字键：「自己运行命令」/「发给我的 Agent」（见 2）、「扫码连接」/ `Scan to connect`、「从相册选择」/ `Choose from photos`（折叠的兼容路径）。
-5. 底部一个文字链接：「还没有 Agent？」/ `No agent yet?` → 按选择页顺序展开 OpenClaw / Hermes / Codex / Claude Code / Pi 的名字（不含 Local model）。点名字在 App 内打开该产品的安装弹层，不再跳出 App 打开官网（2026-12-01 负责人选定：此前点官网的新用户全部离开；见下）。
-
-   **安装弹层**（`AgentInstallSheet`，数据在 `install-guide.ts`）：标题「安装 {产品}」，一句灰字「Clawket 连接的是你电脑上的 {产品}，先在电脑上装好它。」，两步加一个主按钮。
-   - Codex、Claude Code 顶部是「桌面版 / 命令行」两个标签，默认桌面版，每次打开都回到桌面版。只列 Bridge 真的会用其自带运行时的桌面版：Codex 在 ChatGPT 桌面版里，Bridge 只在 macOS 上用它（Windows 需要命令行）；Claude 桌面版的 Code 在 macOS 和 Windows 上都会被识别。OpenClaw、Hermes、Pi 没有已验证的桌面版路径，只有命令行一步，没有标签。
-   - 桌面版步骤 01「在电脑浏览器打开下载页」：下载页以短链接显示在命令块里（`chatgpt.com/download`、`claude.com/download`），按钮是复制，不在手机上打开（下载是给电脑用的；负责人 2026-12-01）。灰字分别是「Codex 在 ChatGPT 桌面版里，目前支持 Mac」「支持 Mac 和 Windows」。步骤 02：「打开 ChatGPT，登录后进入 Codex」；「打开 Claude 登录，点一次「Code」」，下附一行「第一次打开 Code 会自动装好 Claude Code。」
-   - 命令行步骤 01「在电脑终端运行」：一条官方安装命令。Codex、Claude Code、Pi 用 npm（各系统通用，配对本来就要 Node.js，灰字「需要电脑上有 Node.js」）；OpenClaw、Hermes 用各自的官方安装脚本（灰字「适用于 macOS 和 Linux」，下方文字键「Windows 安装方法」在手机上打开官方安装文档）。步骤 02 写怎么登录或完成设置（`codex` / `claude` 登录、项目文件夹里运行 `pi` 再 `/login`、`hermes setup` 选模型、OpenClaw 安装脚本自带的设置）。
-   - 主按钮「装好了，去连接」：弹层收起后进入该平台的配对页，等同在首页选了这个平台。
-   - 埋点：打开 `onboarding_install_guide_opened{ backend }`；复制 `onboarding_command_copied{ backend, command: download_link | install }`；「装好了」`onboarding_platform_chosen{ backend, source: install }`；Windows 文档 `onboarding_docs_opened{ backend, target: windows_install }`（报错里的帮助文档仍为 `target: docs`）。
-6. Preview 环境（Debug 模式）额外显示第三个选择行「Local model」（2026-09-11 授权的 `local-model` 后端，见 `15-local-model.md`）。其步骤 01 没有「发给我的 Agent」路径（底部也不出现切换键）：标题「拿到配对码」下用 `SegmentedTabs` 提供 llama.cpp / Ollama / Other（OpenAI 兼容）三选一，作为「支持哪些模型服务」的自解释列表；一行灰字说明该服务需先运行，命令块随选择带上 `--engine` / `--base-url`（Ollama 11434、其他 1234；llama.cpp 用 CLI 默认 8080）。「还没有 Agent？」不列出 Local model——它不是要安装的产品，而是用户已在运行的服务；`bridge_offline` 的文档动作指向 `15-local-model.md`。
-
-**状态**：连接中（2026-09-30 负责人要求：提交配对码、扫码或打开配对链接之后，上面的复制按钮、已用掉的配对码和看起来还能点的「连接」都没有意义了）——页头以下整页换成连接舞台：与猫猫等待场景一起在 `Motion.loadingGrace` 后淡入（更快的失败只会看到「连接」按钮里的转圈），猫下方用 title 半粗体大字写「正在连接」，不显示传输阶段；已配对的连接掉线时保持「离线 · 正在重连」和一个「重新连接」文字键，直到这次配对结束。表单留在舞台下面（锁定、对读屏隐藏），失败时舞台淡出，回到原样的表单和保留的错误条；返回键离开引导；成功时猫咪笑眼淡出、立即打开新 Agent，不为动画推迟跳转。失败（错误码文案 + 动作）；Preview 环境提示（Debug 模式下显示黄色「Preview」标签，沿用现有环境校验）。
-
-**成功**：保存连接 → 跳花名册 → 连接就绪 → 若应弹自动付费墙（`06` §3 状态机）则先弹，关闭后再自动打开 main 线程；不应弹则直接打开 main 线程。
-
-**埋点**：`onboarding_viewed`、`pairing_code_submitted{ length_ok }`、`gateway_connect_saved`（现有）、`gateway_secure_pairing_finished`（现有）、`onboarding_docs_opened{ backend, target }`、`onboarding_agent_prompt_copied{ backend }`、`onboarding_platform_chosen{ backend, source: home | code | install }`（首页选平台 / 输码时选平台 / 安装弹层里点「装好了」）、`onboarding_command_copied{ backend?, command: pair | detect | install | download_link }`（平台页的配对命令 / 首页的自动识别命令，后者不带后端 / 安装弹层的安装命令与下载链接）、`onboarding_install_guide_opened{ backend }`。`platform_chosen` 与 `command_copied` 2026-11-30 新增：此前看不出新用户选了哪个平台、有没有复制命令；安装弹层的取值 2026-12-01 加入。
+**安装弹层**（`AgentInstallSheet`，数据在 `install-guide.ts`）：标题「安装 {产品}」，一句灰字「Clawket 连接的是你电脑上的 {产品}，先在电脑上装好它。」，两步加一个主按钮。
+- Codex、Claude Code 顶部是「桌面版 / 命令行」两个标签，默认桌面版，每次打开都回到桌面版。只列 Bridge 真的会用其自带运行时的桌面版：Codex 在 ChatGPT 桌面版里，Bridge 只在 macOS 上用它（Windows 需要命令行）；Claude 桌面版的 Code 在 macOS 和 Windows 上都会被识别。OpenClaw、Hermes、Pi 没有已验证的桌面版路径，只有命令行一步，没有标签。
+- 桌面版步骤 01「在电脑浏览器打开下载页」：下载页以短链接显示在命令块里（`chatgpt.com/download`、`claude.com/download`），按钮是复制，不在手机上打开（下载是给电脑用的；负责人 2026-12-01）。灰字分别是「Codex 在 ChatGPT 桌面版里，目前支持 Mac」「支持 Mac 和 Windows」。步骤 02：「打开 ChatGPT，登录后进入 Codex」；「打开 Claude 登录，点一次「Code」」，下附一行「第一次打开 Code 会自动装好 Claude Code。」
+- 命令行步骤 01「在电脑终端运行」：一条官方安装命令。Codex、Claude Code、Pi 用 npm（各系统通用，配对本来就要 Node.js，灰字「需要电脑上有 Node.js」）；OpenClaw、Hermes 用各自的官方安装脚本（灰字「适用于 macOS 和 Linux」，下方文字键「Windows 安装方法」在手机上打开官方安装文档）。步骤 02 写怎么登录或完成设置（`codex` / `claude` 登录、项目文件夹里运行 `pi` 再 `/login`、`hermes setup` 选模型、OpenClaw 安装脚本自带的设置）。
+- 主按钮「装好了，去连接」：弹层收起后进入该平台的配对页，等同在首页选了这个平台。
+- 埋点：打开 `onboarding_install_guide_opened{ backend }`；复制 `onboarding_command_copied{ backend, command: download_link | install }`；「装好了」`onboarding_platform_chosen{ backend, source: install }`；Windows 文档 `onboarding_docs_opened{ backend, target: windows_install }`（报错里的帮助文档仍为 `target: docs`）。
 
 ## 2. 花名册 `Roster`
 

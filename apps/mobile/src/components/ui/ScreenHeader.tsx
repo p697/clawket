@@ -131,7 +131,6 @@ export function ScreenHeader({
             />
           ) : null)}
         </View>
-        <View style={styles.spacer} />
         <View style={[styles.rightSlot, rightSlotStyle]}>
           {rightContent ?? null}
         </View>
@@ -146,13 +145,12 @@ const styles = StyleSheet.create({
     paddingBottom: Space.sm,
   },
   headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     minHeight: ControlSize.floatingButton,
+    justifyContent: 'center',
   },
-  // Centered on the screen; the side padding keeps it clear of both slots.
+  // Centered on the screen; the side padding keeps it clear of both slots. It is
+  // what gives the row its height, so a title on two lines is never cut.
   titleLayer: {
-    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: HitSize.lg,
@@ -163,11 +161,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   leftSlot: {
+    position: 'absolute',
+    start: 0,
+    top: 0,
+    bottom: 0,
     minWidth: ControlSize.floatingButton,
     alignItems: 'flex-start',
-  },
-  spacer: {
-    flex: 1,
+    justifyContent: 'center',
   },
   title: {
     textAlign: 'center',
@@ -183,8 +183,12 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.semibold,
   },
   rightSlot: {
+    position: 'absolute',
+    end: 0,
+    top: 0,
+    bottom: 0,
     minWidth: ControlSize.floatingButton,
-    alignItems: 'flex-end',
+    alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: Space.xs,

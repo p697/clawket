@@ -612,5 +612,19 @@
   "Worked {{time}}": "Worked {{time}}",
   "System event": "System event",
   "Earlier steps are in older messages": "Earlier steps are in older messages",
-  "This Agent does not support {{command}}.": "This Agent does not support {{command}}."
+  "This Agent does not support {{command}}.": "This Agent does not support {{command}}.",
+  "{{count}} failed": "{{count}} failed",
+  "{{title}}: {{result}}": "{{title}}: {{result}}",
+  "all done": "all done",
+  "Ran {{count}} scheduled tasks overnight, {{result}}": "Ran {{count}} scheduled tasks overnight, {{result}}",
+  "Ran {{count}} scheduled tasks, {{result}}": "Ran {{count}} scheduled tasks, {{result}}",
+  "Scheduled · {{title}}": "Scheduled · {{title}}",
+  "What can you help me with right now?": "What can you help me with right now?",
+  "Send me a morning briefing every day at 8": "Send me a morning briefing every day at 8",
+  "See what I left unfinished on my computer": "See what I left unfinished on my computer",
+  "Sends right away": "Sends right away",
+  "Sends when connected": "Sends when connected",
+  "Sends when the computer is back": "Sends when the computer is back",
+  "Shows each run": "Shows each run",
+  "Shows what to do": "Shows what to do"
 }

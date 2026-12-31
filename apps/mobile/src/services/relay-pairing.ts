@@ -1,6 +1,7 @@
 import { canonicalizeOfficialRelayUrl } from '../../../../packages/bridge-core/src/official-relay';
 import type { BackendKind } from '@clawket/agent-protocol';
 import { pairingRequest } from './pairing-request';
+import { withPairingRejection } from './pairing-rejection';
 import { resolveOfficialRelayEnvironment } from './relay-environment';
 
 type PairClaimResponse = {
@@ -108,10 +109,10 @@ async function toRelayError(response: Response, fallbackMessage: string): Promis
     const message = payload.error?.message?.trim();
     const friendly = code ? toFriendlyPairingMessage(code, message) : null;
     if (friendly) {
-      return new Error(friendly);
+      return withPairingRejection(new Error(friendly), payload);
     }
     if (code || message) {
-      return new Error([code, message].filter(Boolean).join(': '));
+      return withPairingRejection(new Error([code, message].filter(Boolean).join(': ')), payload);
     }
   } catch {
     // Keep fallback message.

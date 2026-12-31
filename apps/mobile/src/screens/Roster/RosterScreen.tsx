@@ -66,12 +66,8 @@ import {
   Radius,
   Space,
 } from '../../theme/tokens';
-import {
-  cronSessionName,
-  relativeTime,
-  type RelativeTimeTranslator,
-} from '../../utils/chat-message';
 import { formatPreviewLine, formatThreadClockTime, localDayNumber } from '@clawket/inbox';
+import { useRelativeTime } from './ago';
 import { NewChatSheet, chatTargets } from './NewChatSheet';
 import { buildButler } from './butler';
 import { buildInbox, inboxAgents, inboxSources, scopeInbox, type InboxTab } from './inbox';
@@ -85,6 +81,7 @@ import {
   resolveRosterLiveConnectionIds,
   resolveRosterPageState,
   rosterBackendAccessibilityName,
+  rosterRowName,
   type RosterDisplayRow,
   type RosterModelOptions,
   type RosterPageState,
@@ -438,7 +435,7 @@ function RosterConnectionStatus({
   return null;
 }
 
-function RosterBanners({
+export function RosterBanners({
   state,
   graceBanner,
   onGraceAction,
@@ -529,24 +526,7 @@ export function RosterView({
     paddingTop: insets.top + Space.sm,
     paddingBottom: Space.sm,
   }), [insets.top]);
-  const translateRelativeTime = useCallback<RelativeTimeTranslator>((key, count) => {
-    switch (key) {
-      case 'just now':
-        return t('just now');
-      case '{{count}}m ago':
-        return t('{{count}}m ago', { count });
-      case '{{count}}h ago':
-        return t('{{count}}h ago', { count });
-      case 'Yesterday':
-        return t('Yesterday');
-      case '{{count}}d ago':
-        return t('{{count}}d ago', { count });
-      case '{{count}}w ago':
-        return t('{{count}}w ago', { count });
-      case '{{count}}mo ago':
-        return t('{{count}}mo ago', { count });
-    }
-  }, [t]);
+  const ago = useRelativeTime();
   // A roster that mixes backends marks each Agent's own avatar with its product (owner decision 2026-09-27).
   const backendMarks = useMemo(() => resolveRosterBackendMarks(rows), [rows]);
   const draftRows = useMemo(() => new Set(filters?.drafts), [filters?.drafts]);
@@ -565,13 +545,8 @@ export function RosterView({
     const conversation = item.kind === 'conversation';
     const timeLabel = conversation && timestamp && localDayNumber(timestamp) === localDayNumber(Date.now())
       ? formatThreadClockTime(timestamp, locale)
-      : relativeTime(timestamp, translateRelativeTime);
-    // A conversation shown on home reads as in the Session Panel: scheduled runs lose the Gateway's
-    // English `Automation:` prefix and an untitled conversation never shows its internal key.
-    const cronName = item.kind === 'pinned_session' && item.sessionKind === 'cron' ? cronSessionName(item.name) : '';
-    const name = item.kind === 'agent' ? item.name
-      : item.sessionKind === 'cron' ? (cronName ? t('Scheduled task: {{name}}', { name: cronName }) : t('Scheduled task'))
-        : item.name === item.sessionKey ? t('New session') : item.name;
+      : ago(timestamp);
+    const name = rosterRowName(item, t);
     const recipient = item.kind === 'agent' && item.agentNumber ? '#' + item.agentNumber : item.recipient;
     const draftLabel = conversation && item.canCompose && draftRows.has(item) ? draft.label : undefined;
     const preview = conversation ? formatPreviewLine(item.preview) : item.preview;
@@ -597,7 +572,7 @@ export function RosterView({
       [...source].join(' · '),
       live ? t('Connected', { ns: 'settings' }) : null,
       timeLabel,
-      item.cached && item.syncedAt ? `${t('Last synced')} ${relativeTime(item.syncedAt, translateRelativeTime)}` : null,
+      item.cached && item.syncedAt ? `${t('Last synced')} ${ago(item.syncedAt)}` : null,
       attention ?? (item.working ? t('Working') : null),
       item.unreadCount > 0 ? t('Unread messages') : null,
       conversation && !item.locked && !status ? preview?.slice(0, 140) : null,
@@ -679,7 +654,7 @@ export function RosterView({
     state,
     swipeGroup,
     t,
-    translateRelativeTime,
+    ago,
   ]);
 
   // The first roster waits under one mounted loader that fades away at once as the rows arrive.

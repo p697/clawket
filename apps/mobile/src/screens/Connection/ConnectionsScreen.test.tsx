@@ -1,9 +1,14 @@
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import type { ConnectionDescriptor } from '@clawket/agent-protocol';
+import type { ConnectionOutage } from '../../connection/reachability';
 import { ConnectionsScreen } from './ConnectionsScreen';
 
 let mockRuntime: Record<string, unknown> = {};
+let mockOutages = new Map<string, ConnectionOutage | null | undefined>();
+let mockStatus: { state: string; body: boolean; why?: string; trial?: unknown } = { state: 'unavailable', body: false };
+const mockCenter = { change: jest.fn(async () => 'on'), try: jest.fn() };
+const mockOpenSettings = jest.fn();
 
 jest.mock('react-native', () => {
   const ReactRuntime = require('react');
@@ -47,13 +52,23 @@ jest.mock('../../theme', () => ({
       colors: {
         canvas: '#FFFFFF', canvasGrouped: '#F5F5F7', surface: '#F2F2F4', surfaceFloating: '#FFFFFF',
         ink: '#111113', inkSecondary: '#6B6B72', inkTertiary: '#A3A3AB', line: '#E6E6EA',
-        accent: '#1F5EFF', accentSoft: '#E8EEFF', onAccent: '#FFFFFF', bad: '#D64545', badSoft: '#F9E7E7',
+        good: '#178A6A', warn: '#D9791C', accent: '#1F5EFF', accentSoft: '#E8EEFF', onAccent: '#FFFFFF', bad: '#D64545', badSoft: '#F9E7E7',
       },
     },
   }),
 }));
 jest.mock('../../connection', () => ({
   useConnections: () => mockRuntime,
+  useConnectionOutages: () => mockOutages,
+}));
+jest.mock('../../client/notice-center', () => ({
+  get noticeCenter() { return mockCenter; },
+  openNoticeSettings: () => mockOpenSettings(),
+  useNoticeStatus: () => mockStatus,
+  useNoticeLine: () => 'line',
+}));
+jest.mock('../../components/ui/OutageSheet', () => ({
+  OutageSheet: (props: Record<string, unknown>) => props.visible ? require('react').createElement('OutageSheet', props) : null,
 }));
 jest.mock('../../components/ui/PlatformMark', () => {
   const ReactRuntime = require('react');
@@ -137,47 +152,69 @@ function props(patch: Partial<React.ComponentProps<typeof ConnectionsScreen>> = 
 describe('ConnectionsScreen', () => {
   beforeEach(() => {
     mockRuntime = runtime();
+    mockOutages = new Map([['studio', null]]);
   });
 
-  it('lists every connection with its status and opens the connection page on tap', () => {
+  it('puts assistants under their computer and says each thing once', () => {
+    const codex = connection({ id: 'codex', backendKind: 'codex', label: 'Codex · Studio' });
+    const claude = connection({ id: 'claude', backendKind: 'claude-code', label: 'Claude Code · Studio' });
+    const den = connection({ id: 'den', backendKind: 'codex', label: 'Codex · Den' });
+    const hermes = connection({ id: 'hermes', backendKind: 'hermes', label: 'Hermes' });
+    mockRuntime = runtime({ connections: [codex, hermes, claude, den], pausedConnectionIds: [] });
+    mockOutages = new Map<string, ConnectionOutage | null | undefined>([
+      ['codex', null],
+      ['claude', { kind: 'computer-offline', lastSeenAt: null }],
+      ['den', { kind: 'computer-offline', lastSeenAt: null }],
+      ['hermes', { kind: 'agent-stopped' }],
+    ]);
     const onOpen = jest.fn();
-    const view = render(<ConnectionsScreen {...props({ onOpen })} />);
+    const onReconnect = jest.fn();
+    const view = render(<ConnectionsScreen {...props({ onOpen, onReconnect })} />);
 
     expect(view.getByText('Studio')).toBeTruthy();
-    expect(view.getByText('Lucy · Codex')).toBeTruthy();
-    expect(view.getByText('Online')).toBeTruthy();
-    expect(view.getByText('Lab')).toBeTruthy();
-    expect(view.getByText('Connection paused')).toBeTruthy();
-    fireEvent.press(view.getByTestId('connection-list-lab'));
-    expect(onOpen).toHaveBeenCalledWith('lab');
+    expect(view.getByTestId('computer-0-state').props.children).toBe('Online');
+    // The computer says it once; its assistants do not repeat it.
+    expect(view.queryByText('Connected')).toBeNull();
+    // Codex answers from the same computer, so Claude Code's silence is not the computer's.
+    expect(view.getByText('Not reachable · Restart Clawket on the computer')).toBeTruthy();
+    expect(view.getByTestId('computer-0-header').props.accessibilityRole).toBe('header');
+
+    expect(view.getByTestId('computer-1-state').props.children).toBe('Computer is offline');
+    // Hermes does not say where it runs, so it never joins a named computer.
+    expect(view.queryByTestId('computer-2-state')).toBeNull();
+    expect(view.getByText('Not running · Open it on the computer')).toBeTruthy();
+
+    fireEvent.press(view.getByTestId('computer-1-header'));
+    const sheet = view.UNSAFE_getByType('OutageSheet' as never) as unknown as { props: { steps: string[]; onRetry: () => void } };
+    expect(sheet.props.steps).toHaveLength(3);
+    sheet.props.onRetry();
+    expect(onReconnect).toHaveBeenCalledWith('den');
+    fireEvent.press(view.getByTestId('connection-list-hermes'));
+    expect(onOpen).toHaveBeenCalledWith('hermes');
   });
 
-  it('marks the live connection with the roster dot and reads the others as not connected', () => {
-    const desk = connection({ id: 'desk', label: 'Desk', isFreeSlot: false });
-    const base = runtime();
-    mockRuntime = runtime({
-      connections: [...(base.connections as ConnectionDescriptor[]), desk],
-      roster: [...(base.roster as unknown[]), { connection: desk, agents: [{ agent: { name: 'Ops' } }] }],
-    });
+  it('offers the one thing that can be done about notifications on this phone', () => {
     const view = render(<ConnectionsScreen {...props()} />);
-
-    expect(view.getByTestId('connection-list-studio-live').props.style).toEqual(expect.arrayContaining([
-      expect.objectContaining({ borderColor: '#FFFFFF' }),
-    ]));
-    expect(view.getByText('Not connected')).toBeTruthy();
-    expect(view.queryByText('Offline')).toBeNull();
-    expect(view.queryByTestId('connection-list-desk-live')).toBeNull();
-    expect(view.queryByTestId('connection-list-lab-live')).toBeNull();
-
-    // The active connection keeps offline for a real failure and loses the dot while connecting.
-    mockRuntime = runtime({ activeState: 'offline' });
-    view.rerender(<ConnectionsScreen {...props()} />);
-    expect(view.getByText('Offline')).toBeTruthy();
-    expect(view.queryByTestId('connection-list-studio-live')).toBeNull();
-    mockRuntime = runtime({ activeState: 'connecting' });
-    view.rerender(<ConnectionsScreen {...props()} />);
-    expect(view.getByText('Connecting')).toBeTruthy();
-    expect(view.queryByTestId('connection-list-studio-live')).toBeNull();
+    expect(view.queryByTestId('phone-notices')).toBeNull();
+    const show = (status: typeof mockStatus) => { mockStatus = status; view.rerender(<ConnectionsScreen {...props()} />); };
+    const press = () => fireEvent.press(view.getByTestId('phone-notices-row'));
+    show({ state: 'off', body: false });
+    press();
+    expect(mockCenter.change).toHaveBeenCalledWith(true);
+    show({ state: 'denied', body: false });
+    press();
+    expect(mockOpenSettings).toHaveBeenCalledTimes(1);
+    show({ state: 'on', body: true });
+    press();
+    expect(mockCenter.try).toHaveBeenCalledTimes(1);
+    show({ state: 'on', body: true, trial: 'sending' });
+    press();
+    expect(mockCenter.try).toHaveBeenCalledTimes(1);
+    // A phone without the service gets the reason; a build without it gets no row.
+    show({ state: 'unavailable', body: false, why: 'google' });
+    expect(view.getByText('line')).toBeTruthy();
+    show({ state: 'unavailable', body: false, why: 'build' });
+    expect(view.queryByTestId('phone-notices')).toBeNull();
   });
 
   it('swipes to pause or resume and to remove, confirming what the connection page confirms', async () => {
@@ -217,8 +254,8 @@ describe('ConnectionsScreen', () => {
     mockRuntime = runtime({ connections: [], roster: [], activeConnectionId: null });
     const onAdd = jest.fn();
     const empty = render(<ConnectionsScreen {...props({ onAdd })} />);
-    expect(empty.getByText('No connections yet')).toBeTruthy();
-    fireEvent.press(empty.getByText('Add Connection'));
+    expect(empty.getByText('No computer connected yet')).toBeTruthy();
+    fireEvent.press(empty.getByText('Connect a computer'));
     expect(onAdd).toHaveBeenCalledTimes(1);
   });
 });

@@ -312,6 +312,7 @@ jest.mock('../../components/ui/Skeleton', () => {
 
 jest.mock('../../services/analytics/events', () => ({
   analyticsEvents: {
+    gatewayConfigSaved: jest.fn(),
     gatewayConfigViewOpened: jest.fn(),
     gatewayConfigBackupCreated: jest.fn(),
     gatewayConfigRestoreTapped: jest.fn(),

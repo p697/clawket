@@ -5,6 +5,7 @@ import type {
   ConnectionState,
 } from '@clawket/agent-protocol';
 import type { AgentSettingsSection } from '../../navigation/root-stack';
+import { BACKEND_LABELS } from '../AccountSettings/model';
 import { heartbeatMinutesAgo } from '../../utils/console-heartbeat';
 import { formatCompactTokenCount } from '../../utils/usage-format';
 
@@ -33,7 +34,7 @@ export type AgentSettingsSummary = Readonly<{
   pendingConnectionCount?: number;
 }>;
 
-export type AgentSettingsStatId = 'cron' | 'usage' | 'models' | 'skills' | 'files';
+export type AgentSettingsStatId = 'cron' | 'usage';
 
 export type AgentSettingsStatDetail = Readonly<{
   key: '{{count}} failed' | 'Partial' | 'Estimated' | 'Unpriced' | 'Included';
@@ -45,7 +46,6 @@ export type AgentSettingsStatDetail = Readonly<{
 export type AgentSettingsStatDescriptor = Readonly<{
   id: AgentSettingsStatId;
   section: AgentSettingsStatId;
-  placement: 'hero' | 'tile';
   title: string;
   value?: string;
   detail?: AgentSettingsStatDetail;
@@ -56,7 +56,6 @@ export type AgentSettingsStatDescriptor = Readonly<{
 export type AgentSettingsRowDescriptor = Readonly<{
   id: Exclude<AgentSettingsSection, 'identity' | AgentSettingsStatId>;
   section: Exclude<AgentSettingsSection, 'identity' | AgentSettingsStatId>;
-  placement: 'primary' | 'advanced';
   title: string;
   value?: string;
   attention: boolean;
@@ -64,7 +63,7 @@ export type AgentSettingsRowDescriptor = Readonly<{
 }>;
 
 export type AgentSettingsGroupDescriptor = Readonly<{
-  id: 'connection';
+  id: 'manage' | 'connection';
   rows: ReadonlyArray<AgentSettingsRowDescriptor>;
 }>;
 
@@ -88,7 +87,6 @@ export type BuildAgentSettingsModelInput = Readonly<{
   agent: AgentDescriptor;
   capabilities: Capabilities;
   connectionState: ConnectionState;
-  isPro: boolean;
   permissionDenied?: boolean;
   summary?: AgentSettingsSummary;
   /** Agents on this connection; the Gateway heartbeat is global, so it only describes a lone Agent. */
@@ -103,9 +101,7 @@ type Gate = Readonly<{
 
 type RowDefinition = Gate & Readonly<{
   id: AgentSettingsRowDescriptor['id'];
-  placement: AgentSettingsRowDescriptor['placement'];
   title: string;
-  requiresPro?: boolean;
   value: (
     summary: AgentSettingsSummary,
     connectionState: ConnectionState,
@@ -118,22 +114,11 @@ type RowDefinition = Gate & Readonly<{
 
 type StatDefinition = Gate & Readonly<{
   id: AgentSettingsStatId;
-  placement: AgentSettingsStatDescriptor['placement'];
   title: (summary: AgentSettingsSummary) => string;
   value: (summary: AgentSettingsSummary) => string | undefined;
   detail?: (summary: AgentSettingsSummary) => AgentSettingsStatDetail | undefined;
   attention?: (summary: AgentSettingsSummary) => boolean;
 }>;
-
-const BACKEND_LABELS: Readonly<Record<ConnectionDescriptor['backendKind'], string>> = {
-  openclaw: 'OpenClaw',
-  hermes: 'Hermes',
-  'local-model': 'Local model',
-  pi: 'Pi',
-  codex: 'Codex',
-  'claude-code': 'Claude Code',
-  'deepseek-harness': 'DeepSeek Harness',
-};
 
 const CONNECTION_STATE_LABELS: Readonly<Record<ConnectionState, string>> = {
   idle: 'Offline',
@@ -145,11 +130,10 @@ const CONNECTION_STATE_LABELS: Readonly<Record<ConnectionState, string>> = {
   error: 'Offline',
 };
 
-/** Order is layout order: two hero cards first, then the tile row. */
+/** The two numbers worth reading at a glance; everything else is a row. */
 const STATS: ReadonlyArray<StatDefinition> = [
   {
     id: 'cron',
-    placement: 'hero',
     capabilities: ['cron'],
     title: () => 'Cron jobs',
     value: (summary) => formatCount(summary.cronJobCount),
@@ -163,7 +147,6 @@ const STATS: ReadonlyArray<StatDefinition> = [
   },
   {
     id: 'usage',
-    placement: 'hero',
     capabilities: ['usage'],
     // Dollars only: a token caption competed with the amount for the card's width and both got
     // ellipsised once the day's usage was non-trivial. Tokens remain the fallback headline number.
@@ -179,50 +162,21 @@ const STATS: ReadonlyArray<StatDefinition> = [
       return key ? { key, params: {}, tone: 'neutral' } : undefined;
     },
   },
-  {
-    id: 'models',
-    placement: 'tile',
-    capabilities: ['models'],
-    title: () => 'Models',
-    value: (summary) => formatCount(summary.modelCount),
-  },
-  {
-    id: 'skills',
-    placement: 'tile',
-    capabilities: ['skills'],
-    title: () => 'Skills',
-    value: (summary) => formatCount(summary.installedSkillCount),
-  },
-  {
-    id: 'files',
-    placement: 'tile',
-    capabilities: ['files', 'profileManagement'],
-    capabilityMode: 'any',
-    title: () => 'Memory',
-    value: (summary) => formatCount(summary.fileCount),
-  },
 ];
 
-const CONNECTION_ROWS: ReadonlyArray<RowDefinition> = [
-  { id: 'plugins', placement: 'advanced', title: 'Plugins', capabilities: ['profileManagement'], value: () => undefined },
-  {
-    id: 'openclaw',
-    placement: 'advanced',
-    title: 'OpenClaw management',
-    capabilities: ['configManage'],
-    value: () => undefined,
-  },
-  {
-    id: 'tools',
-    placement: 'advanced',
-    title: 'Tools',
-    capabilities: ['tools', 'profileManagement'],
-    capabilityMode: 'any',
-    value: (summary) => formatCount(summary.toolCount),
-  },
-  {
+/**
+ * How often each page is opened, most first (12 weeks of `settings_row_opened`,
+ * 2026-12). The cards above already open Cron jobs and Usage, so neither has a
+ * second entry here.
+ */
+const OPENCLAW_ORDER = ['openclaw', 'channels-devices', 'tools', 'files', 'logs', 'skills', 'models', 'plugins'] as const;
+const DEFAULT_ORDER = ['models', 'files', 'skills', 'tools', 'plugins', 'openclaw', 'channels-devices', 'logs'] as const;
+type ManageRowId = typeof OPENCLAW_ORDER[number];
+
+const MANAGE_ROWS: Readonly<Record<ManageRowId, RowDefinition>> = {
+  openclaw: { id: 'openclaw', title: 'Configuration', capabilities: ['configManage'], value: () => undefined },
+  'channels-devices': {
     id: 'channels-devices',
-    placement: 'advanced',
     title: 'Channels & devices',
     capabilities: ['channels', 'devices', 'nodes'],
     capabilityMode: 'any',
@@ -231,24 +185,39 @@ const CONNECTION_ROWS: ReadonlyArray<RowDefinition> = [
       : undefined,
     attention: (summary) => (summary.pendingConnectionCount ?? 0) > 0,
   },
-  {
-    // Pro gates the live tail inside the page (last-step gate), not the row.
-    id: 'logs',
-    placement: 'advanced',
-    title: 'OpenClaw logs',
-    capabilities: ['logs'],
-    value: () => undefined,
+  tools: {
+    id: 'tools',
+    title: 'Tools',
+    capabilities: ['tools', 'profileManagement'],
+    capabilityMode: 'any',
+    value: (summary) => formatCount(summary.toolCount),
   },
-  {
-    // Last on purpose (owner request 2026-09-19): the connection-level entry sits under the Agent's
-    // management rows rather than leading them.
-    id: 'connection',
-    placement: 'primary',
-    title: 'Connection settings',
-    value: (_summary, connectionState) => CONNECTION_STATE_LABELS[connectionState],
-    attention: (_summary, connectionState) => connectionState !== 'ready',
+  files: {
+    id: 'files',
+    title: 'Memory & files',
+    capabilities: ['files', 'profileManagement'],
+    capabilityMode: 'any',
+    value: (summary) => formatCount(summary.fileCount),
   },
-];
+  // Pro gates the live tail inside the page (last-step gate), not the row.
+  logs: { id: 'logs', title: 'Logs', capabilities: ['logs'], value: () => undefined },
+  skills: {
+    id: 'skills',
+    title: 'Skills',
+    capabilities: ['skills'],
+    value: (summary) => formatCount(summary.installedSkillCount),
+  },
+  models: { id: 'models', title: 'Models', capabilities: ['models'], value: (summary) => formatCount(summary.modelCount) },
+  plugins: { id: 'plugins', title: 'Plugins', capabilities: ['profileManagement'], value: () => undefined },
+};
+
+/** The computer behind the Agent, alone at the end (owner request 2026-09-19). */
+const CONNECTION_ROW: RowDefinition = {
+  id: 'connection',
+  title: 'Connection settings',
+  value: (_summary, connectionState) => CONNECTION_STATE_LABELS[connectionState],
+  attention: (_summary, connectionState) => connectionState !== 'ready',
+};
 
 export function resolveAgentSettingsPageState(input: Readonly<{
   initialized: boolean;
@@ -288,26 +257,19 @@ export function buildAgentSettingsModel(
       .map((definition) => ({
         id: definition.id,
         section: definition.id,
-        placement: definition.placement,
         title: definition.title(summary),
         value: definition.value(summary),
         detail: definition.detail?.(summary),
         attention: definition.attention?.(summary) ?? false,
         locked: permissionDenied,
       })),
-    groups: [
-      {
-        id: 'connection',
-        rows: buildRows(
-          CONNECTION_ROWS,
-          input.capabilities,
-          summary,
-          input.connectionState,
-          input.isPro,
-          permissionDenied,
-        ),
-      },
-    ],
+    groups: ([
+      ['manage', (input.connection.backendKind === 'openclaw' ? OPENCLAW_ORDER : DEFAULT_ORDER).map((id) => MANAGE_ROWS[id])],
+      ['connection', [CONNECTION_ROW]],
+    ] as const).map(([id, definitions]) => ({
+      id,
+      rows: buildRows(definitions, input.capabilities, summary, input.connectionState, permissionDenied),
+    })).filter((group) => group.rows.length > 0),
   };
 }
 
@@ -316,7 +278,6 @@ function buildRows(
   capabilities: Capabilities,
   summary: AgentSettingsSummary,
   connectionState: ConnectionState,
-  isPro: boolean,
   permissionDenied: boolean,
 ): ReadonlyArray<AgentSettingsRowDescriptor> {
   return definitions
@@ -324,11 +285,10 @@ function buildRows(
     .map((definition) => ({
       id: definition.id,
       section: definition.id,
-      placement: definition.placement,
       title: capabilities.profileManagement && definition.id === 'tools' ? 'MCP' : definition.title,
       value: definition.value(summary, connectionState),
       attention: definition.attention?.(summary, connectionState) ?? false,
-      locked: permissionDenied || (definition.requiresPro === true && !isPro),
+      locked: permissionDenied,
     }));
 }
 

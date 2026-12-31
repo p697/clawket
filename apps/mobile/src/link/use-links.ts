@@ -1,6 +1,6 @@
 import { splitKey, type FromHost, type LinkRef, type Up } from '@clawket/inbox';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageStore } from '../client/kept';
 import { useGatewayScanner } from '../contexts/GatewayScannerContext';
 import { ManualSessions } from '../services/manual-sessions';
@@ -9,9 +9,25 @@ import { readInvite } from '@clawket/link/invite';
 import { parsePairingLink } from '../services/pairing-session';
 import { phoneVault } from './vault';
 
+export type SavedLinks = ReturnType<typeof useSavedLinks>;
+
 /** The saved list is independent of 3.x registry initialization. Neither can prune the other's echoes. */
-export function useLinks(send: (m: FromHost) => void, store: PageStore, failed: () => void) {
+export function useSavedLinks() {
   const [links, setLinks] = useState<LinkRef[]>();
+  const [failed, fail] = useState(false);
+  const read = useCallback(() => {
+    fail(false);
+    void phoneVault.links().then((saved) => {
+      setLinks(saved);
+      return pruneUnits(saved.map((link) => link.id));
+    }).catch(() => fail(true));
+  }, []);
+  useEffect(read, [read]);
+  return { links, failed, read, setLinks };
+}
+
+/** The part of it that lives as long as one page. */
+export function useLinks(send: (m: FromHost) => void, store: PageStore, { links, setLinks }: SavedLinks) {
   const { openGatewayScanner, connectPairingLink, connectScannedCode } = useGatewayScanner();
   const units = useUnits();
   const receipts = useRef(new Set<string>());
@@ -20,14 +36,11 @@ export function useLinks(send: (m: FromHost) => void, store: PageStore, failed: 
   const scanning = useRef(false);
   useEffect(() => {
     live.current = true;
-    let stopped = false;
-    void phoneVault.links().then((saved) => { if (!stopped) { setLinks(saved); void pruneUnits(saved.map(link => link.id)).catch(failed); } }, () => { if (!stopped) failed(); });
     return () => {
-      stopped = true;
       live.current = false;
       pending.current.clear();
     };
-  }, [failed]);
+  }, []);
 
   function receive(m: Up) {
     if (m.t === 'keep/outbox' && links?.length && units) {
@@ -65,9 +78,8 @@ export function useLinks(send: (m: FromHost) => void, store: PageStore, failed: 
         }
         const saved = await phoneVault.links();
         if (m.t === 'link/drop') await pruneUnits(saved.map(link => link.id));
-        if (!live.current) return;
         setLinks(saved);
-        send({ t: 'links', links: saved });
+        if (live.current) send({ t: 'links', links: saved });
       })().catch(() => { /* No acknowledgement for an uncommitted link. Keep the current list. */ });
       return true;
     }
@@ -112,5 +124,5 @@ export function useLinks(send: (m: FromHost) => void, store: PageStore, failed: 
     }
     return true;
   }
-  return { links, receive };
+  return receive;
 }

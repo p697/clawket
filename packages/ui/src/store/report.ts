@@ -31,7 +31,7 @@ export class Report {
     // One of a source that is away may still be news when it comes back.
     this.news = new Set([...news, ...[...this.news].filter((key) => !isLive(key))]);
     for (const view of sources) {
-      const { asOf, host, id, items, me, phase } = view;
+      const { asOf, id, items, me, phase, whole: host } = view;
       if (phase !== 'live' || !host?.ready || !me || this.listed.get(id) === view) continue;
       this.listed.set(id, view);
       this.keep.list(id, { host, me, items: [...items], asOf });

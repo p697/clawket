@@ -79,3 +79,24 @@ export function canQueueMessage({
     && hasSession
   );
 }
+
+/**
+ * While the computer cannot be reached the composer still works: the message
+ * joins the same local queue and leaves when the connection returns. Only the
+ * saved conversation has to be known, not a live session.
+ */
+export function canComposeOffline({
+  outage,
+  hasScope,
+  hasContent,
+  composerAvailable,
+  queueHasCapacity,
+}: Readonly<{
+  outage: boolean;
+  hasScope: boolean;
+  hasContent: boolean;
+  composerAvailable: boolean;
+  queueHasCapacity: boolean;
+}>): boolean {
+  return outage && hasScope && hasContent && composerAvailable && queueHasCapacity;
+}

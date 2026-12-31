@@ -1,10 +1,11 @@
-import { resolveCronRunSessionKey, splitKey, type NativePage } from '@clawket/inbox';
-import { sessionActivityAt } from '@clawket/agent-protocol';
+import { itemKey, resolveCronRunSessionKey, splitInner, splitKey, type NativePage } from '@clawket/inbox';
+import { sessionActivityAt, type BackendKind } from '@clawket/agent-protocol';
 import type { AppServices } from '../app/services-context';
 import type { ConnectionRuntimeSnapshot } from '../connection';
+import { agentIdFromSessionKey } from '../chat/agentActivity';
 import { findSessionOwners } from '../services/session-owner';
 import { showNoticeAlert } from '../utils/notice-alert';
-import { sourceIdOf } from '../inbox-source/ids';
+import { hasAssistants, sourceIdOf } from '../inbox-source/ids';
 import type { RootStackParamList } from '../navigation/root-stack';
 
 export const pages: NativePage['name'][] = [
@@ -32,6 +33,18 @@ export function destination(snapshot: ConnectionRuntimeSnapshot, key: string) {
   return run && findSessionOwners([group], run.key)[0];
 }
 
+/** A notification can name a conversation the saved list does not have yet. Its key says whose it is. */
+export function assistantThread(snapshot: ConnectionRuntimeSnapshot, source: string, inner: string) {
+  const listed = destination(snapshot, itemKey(source, inner));
+  if (listed) return listed;
+  const saved = connectionOf(snapshot, source);
+  const session = splitInner(inner)?.session;
+  const agents = snapshot.roster.find((entry) => entry.connection.id === saved?.id)?.agents.map(({ agent }) => agent);
+  if (!saved || !session || !agents?.length) return;
+  const agent = agents.find(({ agentId }) => agentId === agentIdFromSessionKey(session)) ?? agents.find(({ isMain }) => isMain) ?? agents[0]!;
+  return { connectionId: saved.id, agentId: agent.agentId, sessionKey: session };
+}
+
 export function openPage(services: AppServices, page: NativePage): void {
   const {
     rootNavigationRef: nav, canAccessRosterAgent, canAccessConnection, connections, canAddSettingsConnection, presentPaywall,
@@ -47,7 +60,9 @@ export function openPage(services: AppServices, page: NativePage): void {
   };
   switch (page.name) {
     case 'thread': {
-      const target = destination(connections, page.key);
+      const parts = splitKey(page.key);
+      const target = parts && hasAssistants(parts.agent as BackendKind)
+        ? assistantThread(connections, parts.source, parts.inner) : destination(connections, page.key);
       if (!target) {
         showNoticeAlert(services.translate('Could not open this conversation', { ns: 'common' }),
           services.translate('None of your connections lists this conversation.', { ns: 'common' }));

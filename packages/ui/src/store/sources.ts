@@ -29,6 +29,10 @@ export interface SourceView {
   readonly host?: Host;
   readonly me?: Me;
   readonly items: readonly Item[];
+  /** Its Agents the shell shows itself, which `host` and `items` leave out. */
+  readonly omits: ReadonlySet<string>;
+  /** With them. What is kept says so of every Agent: the shell matches its pairings by it. */
+  readonly whole?: Host;
   /** Rows from before, until an engine that has just started has read everything. */
   readonly leftover: ReadonlySet<string>;
   /** The time of its clock at which `items` was said. */
@@ -84,7 +88,8 @@ export class Held {
   private readonly marks = new Map<string, Mark[]>();
   private view?: SourceView;
 
-  constructor(readonly source: Source, kept?: Kept['lists'][string]) {
+  /** `native`: pairings the shell shows itself. Their Agents are left out of this computer. */
+  constructor(readonly source: Source, kept?: Kept['lists'][string], private native: readonly string[] = []) {
     if (!kept) return;
     this.host = kept.host;
     this.me = kept.me;
@@ -107,12 +112,19 @@ export class Held {
     return item && (this.marks.get(key) ?? []).reduce(markedWith, item);
   }
 
+  leaveOut(native: readonly string[]): void {
+    this.native = native;
+    this.view = undefined;
+  }
+
   now(): SourceView {
-    const { asOf, epoch, host, me, phase, source, update, wasLive, way, why } = this;
+    const { asOf, epoch, me, phase, source, update, wasLive, way, why } = this;
     if (this.view?.phase === phase) return this.view;
+    const omits = new Set(this.host?.replaces?.flatMap(({ agent, fp }) => (this.native.includes(fp) ? [agent] : [])));
+    const host = this.host && omits.size ? { ...this.host, agents: this.host.agents.filter(({ id }) => !omits.has(id)) } : this.host;
     this.view = {
-      id: source.id, kind: source.kind, source, phase, wasLive, way, why, host, me, asOf, epoch, update,
-      items: [...this.rows.keys()].map((key) => this.item(key)!),
+      id: source.id, kind: source.kind, source, phase, wasLive, way, why, host, me, asOf, epoch, update, omits, whole: this.host,
+      items: [...this.rows.keys()].map((key) => this.item(key)!).filter(({ agent }) => !omits.has(agent)),
       leftover: new Set([...this.rows].flatMap(([key, { leftover }]) => (leftover ? [key] : []))),
       more: this.more,
     };

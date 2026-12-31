@@ -334,14 +334,11 @@
   "Context window": "หน้าต่างบริบท",
   "Capabilities": "ความสามารถ",
   "Cost per 1M tokens": "ค่าใช้จ่ายต่อ 1M โทเค็น",
-  "Cache read": "อ่านแคช",
-  "Cache write": "เขียนแคช",
   "Set as default model": "ตั้งเป็นโมเดลเริ่มต้น",
   "Set as current model": "ตั้งเป็นโมเดลปัจจุบัน",
   "Add to fallbacks": "เพิ่มในโมเดลสำรอง",
   "Remove from fallbacks": "นำออกจากโมเดลสำรอง",
   "Copy model reference": "คัดลอกการอ้างอิงโมเดล",
-  "Edit cost": "แก้ไขค่าใช้จ่าย",
   "Delete model": "ลบโมเดล",
   "Save changes first": "บันทึกการเปลี่ยนแปลงก่อน",
   "Still used by {{targets}}": "ยังถูกใช้โดย {{targets}}",
@@ -358,7 +355,6 @@
   "OpenClaw config": "การตั้งค่า OpenClaw",
   "Delete {{name}}?": "ลบ {{name}} หรือไม่",
   "This removes the model from Gateway config and fallback lists, then restarts Gateway.": "จะลบโมเดลออกจากการตั้งค่า Gateway และรายการสำรอง แล้วรีสตาร์ท Gateway",
-  "Enter valid non-negative numbers.": "กรอกตัวเลขที่ถูกต้องและไม่ติดลบ",
   "Add fallback": "เพิ่มโมเดลสำรอง",
   "Tried in order when the default model fails.": "จะลองตามลำดับเมื่อโมเดลเริ่มต้นล้มเหลว",
   "Move up": "เลื่อนขึ้น",
@@ -452,5 +448,6 @@
   "profile.auth.unsupported": "ไม่รองรับการลงชื่อเข้าใช้",
   "profile.auth.unknown": "ไม่ทราบสถานะการยืนยันตัวตน",
   "profile.hours": "ช่วง {{count}} ชั่วโมง",
-  "profile.days": "ช่วง {{count}} วัน"
+  "profile.days": "ช่วง {{count}} วัน",
+  "Memory & files": "ความจำและไฟล์"
 }

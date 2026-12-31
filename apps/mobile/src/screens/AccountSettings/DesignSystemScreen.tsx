@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FlowHeader, PageIntro, FormStep } from '../../components/ui/SetupPrimitives';
-import { OnboardingScreen } from '../Onboarding/OnboardingScreen';
+import { OnboardingGallery } from '../Onboarding/OnboardingGallery';
 import { Companion } from '../../components/ui/Companion';
 import { LoadingState } from '../../components/ui/LoadingState';
 import type { CompanionSceneKey } from '../../brand/companion-scenes';
@@ -46,7 +46,9 @@ import {
   Radius,
   Space,
 } from '../../theme/tokens';
+import { HomeGallery } from './HomeGallery';
 import type { ThemeMode } from '../../types';
+import { SampleScenePage, SampleSceneRows, type SampleScene } from './SampleScenes';
 
 
 type GalleryTab = 'theme' | 'tokens' | 'components' | 'brand';
@@ -106,7 +108,8 @@ export function DesignSystemScreen({
   const insets = useSafeAreaInsets();
   const [galleryTab, setGalleryTab] = useState<GalleryTab>('components');
   const [pagePreview, setPagePreview] = useState(false);
-  const [previewError, setPreviewError] = useState(false);
+  const [homePreview, setHomePreview] = useState(false);
+  const [sampleScene, setSampleScene] = useState<SampleScene | null>(null);
   const [search, setSearch] = useState('');
   const [brandScene, setBrandScene] = useState<CompanionSceneKey>('peek');
   const [brandPhase, setBrandPhase] = useState<'wait' | 'ready'>('wait');
@@ -136,10 +139,9 @@ export function DesignSystemScreen({
     { key: 'dark', label: t('Dark') },
   ], [t]);
 
-  if (pagePreview) return <OnboardingScreen onClose={() => { setPagePreview(false); setPreviewError(false); }} environment="preview"
-    status={previewError ? { kind: 'error', code: 'pairing_expired' } : { kind: 'idle' }}
-    onSubmitPairing={() => setPreviewError(true)} onScanQr={() => setPreviewError(true)}
-    onErrorAction={() => setPreviewError(false)} onPastePairingCode={() => '123456'} onCopyCommand={() => {}} onCopyAgentPrompt={() => {}} />;
+  if (sampleScene) return <SampleScenePage scene={sampleScene} onBack={() => setSampleScene(null)} />;
+  if (homePreview) return <HomeGallery onClose={() => setHomePreview(false)} />;
+  if (pagePreview) return <OnboardingGallery onClose={() => setPagePreview(false)} />;
 
   return (
     <View
@@ -158,6 +160,7 @@ export function DesignSystemScreen({
       >
         <PageIntro title={t('Design language')} description={t('One language. Every detail.')} />
         <Button testID="design-system-page-preview" label={t('Explore the connection flow')} variant="neutral" size="lg" onPress={() => setPagePreview(true)} />
+        <Button testID="design-system-home-preview" label={t('Agents', { ns: 'common' })} variant="neutral" size="lg" onPress={() => setHomePreview(true)} />
         <Text style={[styles.secondarySample, { color: theme.colors.inkSecondary }]}>{t('Interactive examples. No connection is made.')}</Text>
         <SegmentedTabs
           testID="design-system-tabs"
@@ -348,6 +351,7 @@ export function DesignSystemScreen({
                 <Bubble role="user">{t('A little more room to think.')}</Bubble>
                 <Bubble role="assistant">{t('Clear words. Calm surfaces. Familiar controls.')}</Bubble>
               </View>
+              <SampleSceneRows onOpen={setSampleScene} />
             </FormStep>
             <FormStep number="05" title={t('Secondary actions')}>
 

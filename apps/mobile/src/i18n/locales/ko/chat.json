@@ -612,5 +612,19 @@
   "Worked {{time}}": "{{time}} 작업",
   "System event": "시스템 이벤트",
   "Earlier steps are in older messages": "이전 단계는 예전 메시지에 있습니다",
-  "This Agent does not support {{command}}.": "이 에이전트는 {{command}} 명령을 지원하지 않습니다."
+  "This Agent does not support {{command}}.": "이 에이전트는 {{command}} 명령을 지원하지 않습니다.",
+  "{{count}} failed": "{{count}}개 실패",
+  "{{title}}: {{result}}": "{{title}}: {{result}}",
+  "all done": "모두 성공",
+  "Ran {{count}} scheduled tasks overnight, {{result}}": "밤사이 예약 작업 {{count}}개 실행, {{result}}",
+  "Ran {{count}} scheduled tasks, {{result}}": "예약 작업 {{count}}개 실행, {{result}}",
+  "Scheduled · {{title}}": "예약 · {{title}}",
+  "What can you help me with right now?": "지금 나를 위해 뭘 해줄 수 있어?",
+  "Send me a morning briefing every day at 8": "매일 아침 8시에 아침 브리핑을 보내줘",
+  "See what I left unfinished on my computer": "내 컴퓨터에서 끝내지 못한 일을 찾아봐",
+  "Sends right away": "탭하면 바로 전송됩니다",
+  "Sends when connected": "연결되면 전송됩니다",
+  "Sends when the computer is back": "컴퓨터가 온라인이 되면 전송됩니다",
+  "Shows each run": "각 실행 보기",
+  "Shows what to do": "해결 방법 보기"
 }

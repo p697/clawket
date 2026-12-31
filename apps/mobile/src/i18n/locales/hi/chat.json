@@ -612,5 +612,19 @@
   "Worked {{time}}": "{{time}} काम किया",
   "System event": "सिस्टम इवेंट",
   "Earlier steps are in older messages": "पहले के चरण पुराने संदेशों में हैं",
-  "This Agent does not support {{command}}.": "यह Agent {{command}} का समर्थन नहीं करता।"
+  "This Agent does not support {{command}}.": "यह Agent {{command}} का समर्थन नहीं करता।",
+  "{{count}} failed": "{{count}} विफल",
+  "{{title}}: {{result}}": "{{title}}: {{result}}",
+  "all done": "सभी पूरे हुए",
+  "Ran {{count}} scheduled tasks overnight, {{result}}": "रात में {{count}} निर्धारित कार्य चले, {{result}}",
+  "Ran {{count}} scheduled tasks, {{result}}": "{{count}} निर्धारित कार्य चले, {{result}}",
+  "Scheduled · {{title}}": "निर्धारित · {{title}}",
+  "What can you help me with right now?": "अभी आप मेरी किस काम में मदद कर सकते हैं?",
+  "Send me a morning briefing every day at 8": "हर सुबह 8 बजे मुझे एक सारांश भेजें",
+  "See what I left unfinished on my computer": "देखें कि मेरे कंप्यूटर पर क्या अधूरा रह गया है",
+  "Sends right away": "तुरंत भेजा जाता है",
+  "Sends when connected": "कनेक्ट होने पर भेजा जाएगा",
+  "Sends when the computer is back": "कंप्यूटर के ऑनलाइन आने पर भेजा जाएगा",
+  "Shows each run": "हर रन दिखाता है",
+  "Shows what to do": "क्या करना है, यह दिखाता है"
 }

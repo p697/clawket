@@ -219,3 +219,14 @@ test('Android demo builds leave verified links and the original scheme to the in
     });
   }
 });
+
+test('the launch screen stands on the color of the home page in both appearances', async () => {
+  const { existsSync } = await import('node:fs');
+  const { expo } = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8'));
+  const splash = expo.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === 'expo-splash-screen')?.[1];
+  const colors = readFileSync(new URL('../src/theme/theme.test.ts', import.meta.url), 'utf8');
+  const pages = [...colors.matchAll(/canvasGrouped: '(#[0-9A-Fa-f]{6})'/g)].map(match => match[1]);
+  assert.equal(pages.length, 2);
+  assert.deepEqual([splash?.backgroundColor, splash?.dark?.backgroundColor], pages);
+  for (const image of [splash.image, splash.dark.image]) assert.ok(existsSync(new URL(`../${image}`, import.meta.url)), image);
+});
