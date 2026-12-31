@@ -42,6 +42,8 @@ function parentOf(row: Json, roster: Roster): string | undefined {
 const INSIDE = new Set(['webchat', 'internal', 'cli', 'gateway', 'node', 'heartbeat', 'cron', 'system', 'unknown', 'none', 'last']);
 const PLACE = /^agent:[^:]+:(?:([^:]+):)?(?:[^:]+:)?(direct|dm|group|channel):/;
 
+export const isOutside = (channel: string): boolean => !INSIDE.has(channel);
+
 function roomOf({ displayName, groupChannel, subject }: Json): string | undefined {
   // An older Gateway only has `slack:#general` or `telegram:g-family`.
   return text(groupChannel) ?? text(subject) ?? /^[a-z][\w-]*:(?:g-)?(\D.*)$/.exec(text(displayName) ?? '')?.[1];
@@ -50,7 +52,7 @@ function roomOf({ displayName, groupChannel, subject }: Json): string | undefine
 function outside(row: Json): { via?: Via; shared?: true; room?: string } {
   const [, named, kind] = PLACE.exec(String(row.key)) ?? [];
   const isShared = kind === 'group' || kind === 'channel' || row.kind === 'group' || row.chatType === 'group' || row.chatType === 'channel';
-  const channel = [text(row.channel), named, kind && text(row.lastChannel)].find((id) => id && !INSIDE.has(id));
+  const channel = [text(row.channel), named, kind && text(row.lastChannel)].find((id) => id && isOutside(id));
   const via = viaOf(channel);
   const room = isShared ? roomOf(row) : undefined;
   return { ...(via ? { via: { ...via, ...(room ? { room } : {}) } } : {}), ...(isShared ? { shared: true, room } : {}) };
@@ -85,7 +87,7 @@ function conversation(row: Json, roster: Roster, clock: OpenClawSessionMapOption
     at: resolveOpenClawActivityAt(row, clock) ?? (Number(row.createdAt) || 0),
     ...(preview && !isSilentReplyText(preview) ? { preview } : {}),
     person,
-    ...(isMain ? { main: true } : {}),
+    ...(isMain ? { main: true, ...([row.channel, row.lastChannel].some((id) => text(id) && isOutside(String(id))) ? { channels: true } : {}) } : {}),
     ...place,
     ...(row.hasActiveRun === true ? { running: true } : {}),
     ...(parent ? { parent } : {}),

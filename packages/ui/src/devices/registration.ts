@@ -1,4 +1,6 @@
 import type { Source, UiHost } from '@clawket/inbox';
+import { say } from '../i18n/t';
+import { whyOf } from '../store/outbox';
 import type { SourceView } from '../store/sources';
 import type { Store } from '../store/store';
 
@@ -9,6 +11,8 @@ type Job = { source: Source; version: string };
 export class Registrations {
   private current = new Map<string, Job>();
   private busy = new Set<string>();
+  /** Computers that know the current address of this phone. */
+  private known = new Set<string>();
 
   constructor(private host: UiHost, private store: Store, private report: (id: string, failed: boolean) => void) {}
 
@@ -31,8 +35,28 @@ export class Registrations {
 
   stop() { this.current.clear(); }
 
+  /** The whole way of a notification, with the words of the first step that fails. Without `why` no computer is there. */
+  async test(sources: readonly SourceView[], link?: string): Promise<{ ok: boolean; why?: string }> {
+    let why: string | undefined;
+    for (const { kind, id, phase, host } of sources) {
+      if (kind !== 'link' || phase !== 'live' || (link !== undefined && link !== id)) continue;
+      try {
+        if (host?.can.push && !this.known.has(id) && !this.busy.has(id)) {
+          const value = await this.host.ask({ t: 'push/reg', link: id });
+          if (value) await this.store.ask(id, 'push', value);
+        }
+        await this.store.ask(id, 'push/test', {});
+        return { ok: true };
+      } catch (error) {
+        why ??= say(whyOf(error));
+      }
+    }
+    return { ok: false, ...(why && { why }) };
+  }
+
   private async send(id: string, job: Job) {
     this.busy.add(id);
+    this.known.delete(id);
     try {
       const value = await this.host.ask({ t: 'push/reg', link: id });
       if (this.current.get(id) !== job) return;
@@ -41,6 +65,7 @@ export class Registrations {
         return;
       }
       await this.store.ask(id, 'push', value);
+      this.known.add(id);
       if (this.current.get(id) === job) this.report(id, false);
     } catch {
       if (this.current.get(id) === job) this.report(id, true);

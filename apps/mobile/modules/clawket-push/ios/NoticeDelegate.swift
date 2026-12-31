@@ -5,11 +5,13 @@ final class NoticeDelegate: NotificationDelegate {
   static let current = NoticeDelegate()
   private var taps: [[String: String]] = []
   private var callback: (() -> Void)?
+  private var tested: (() -> Void)?
   private let lock = NSLock()
 
-  func listen(_ listener: (() -> Void)?) {
+  func listen(opened: (() -> Void)?, arrived: (() -> Void)?) {
     lock.lock()
-    callback = listener
+    callback = opened
+    tested = arrived
     lock.unlock()
   }
 
@@ -28,6 +30,17 @@ final class NoticeDelegate: NotificationDelegate {
         matches($0.request.content) ? $0.request.identifier : nil
       })
     }
+  }
+
+  /// In front the page shows everything itself. Only a test that the user asked for is drawn over it.
+  func willPresent(_ notification: UNNotification, completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) -> Bool {
+    guard notification.request.content.userInfo["test"] as? Bool == true else { return false }
+    completionHandler([.banner, .list, .sound])
+    lock.lock()
+    let listener = tested
+    lock.unlock()
+    listener?()
+    return true
   }
 
   func didReceive(_ response: UNNotificationResponse, completionHandler: @escaping () -> Void) -> Bool {

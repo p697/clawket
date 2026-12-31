@@ -4,9 +4,9 @@ import type { Env } from './env';
 import { accountOf, fcmRequest, fcmVerdict } from './fcm';
 import { saltedKey } from './limiter';
 import { PUSHES, PUSHES_PER_TOKEN } from './limits';
-import type { Notice } from './notice';
+import { serviceOf, type Notice } from './notice';
 import type { Count } from './observe';
-import { ask, isBusy, type Platform, type Verdict } from './provider';
+import { ask, isBusy, type Service, type Verdict } from './provider';
 
 /** What the computer hears. `gone`: forget this phone's token. `retry`: not before `after` seconds. */
 interface Result {
@@ -17,8 +17,10 @@ interface Result {
 /** How many notifications this room may still send. It is stored, or a computer could connect again for new ones. */
 const LEFT = 'pushes';
 
-/** Which phones this relay can notify. Without the secrets of a platform everything else works, and no phone offers the switch. */
-export const deliverable = (env: Env): Record<Platform, boolean> => ({ ios: hasApns(env), android: accountOf(env) !== undefined });
+/** Which phones this relay can notify. Without the secrets of one everything else works, and no such phone offers the switch. */
+export const deliverable = (env: Env): Record<Service, boolean> => ({
+  ios: hasApns(env, 'production'), sandbox: hasApns(env, 'sandbox'), android: accountOf(env) !== undefined,
+});
 
 /** Whether a relay that was dialled as `host` runs on the caller's own computer. */
 export const isLoopback = (host: string): boolean => /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(host);
@@ -33,7 +35,7 @@ export async function push(
   { kids, local = false }: { kids?: string[]; local?: boolean },
   notice: Notice | undefined,
 ): Promise<Result & { what: Count }> {
-  if (!notice || !deliverable(env)[notice.platform]) return { what: 'push.bad', to: 'refused' };
+  if (!notice || !deliverable(env)[serviceOf(notice)]) return { what: 'push.bad', to: 'refused' };
   // Named right after the computer is let in, so this one was too quick.
   if (!kids) return { what: 'push.early', to: 'retry' };
   if (!kids.includes(notice.kid)) return { what: 'push.bad', to: 'refused' };
@@ -58,9 +60,10 @@ export async function push(
 
 /** Sends it, and once more only when the access had run out: then it was certainly not delivered. */
 async function deliver(env: Env, notice: Notice, local: boolean): Promise<{ verdict: Verdict; after?: number }> {
-  const signer = env.SIGNER.getByName(notice.platform);
+  const service = serviceOf(notice);
+  const signer = env.SIGNER.getByName(service);
   for (let refused: string | undefined; ;) {
-    const grant = await signer.grant(notice.platform, local, refused);
+    const grant = await signer.grant(service, local, refused);
     if (grant.token === undefined) return { verdict: grant.why, after: grant.after };
     if (grant.token === refused) return { verdict: 'denied' };
     const ios = notice.platform === 'ios';

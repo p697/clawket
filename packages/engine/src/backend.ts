@@ -25,6 +25,8 @@ export interface Row {
   /** Started by a schedule. */
   job?: true;
   via?: Via;
+  /** People also write to it from a channel, which rings by itself. Only its history tells where the last words went. */
+  channels?: true;
   /** Many people write there. */
   shared?: true;
   /** A run is known to be active, whoever started it. */
@@ -61,7 +63,8 @@ export interface Stamp {
 }
 
 /** How a conversation ended, for the list. */
-export type Last =
+/** `elsewhere`: a channel has given it to the user already. */
+export type Last = { elsewhere?: true } & (
   /** The last complete reply. */
   | { is: 'reply'; text: string }
   /** The user spoke last. */
@@ -70,7 +73,8 @@ export type Last =
   | { is: 'stopped' }
   | { is: 'failed'; line: Text; need?: Text }
   /** Written by the Agent's own program. `need`: what it wants from the user. */
-  | { is: 'summary'; line: string; need?: string; blocked?: true };
+  | { is: 'summary'; line: string; need?: string; blocked?: true }
+);
 
 export interface Attachment {
   name: string;

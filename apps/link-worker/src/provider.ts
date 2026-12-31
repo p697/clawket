@@ -3,6 +3,9 @@ import { readObject } from './text';
 
 export type Platform = 'ios' | 'android';
 
+/** Whose key is needed: Apple has one host for apps from the store and one for development builds. */
+export type Service = 'ios' | 'sandbox' | 'android';
+
 /** What Apple or Google made of one notification. `denied`: they do not accept this relay's own key. */
 export type Verdict = 'sent' | 'gone' | 'retry' | 'refused' | 'denied';
 

@@ -54,6 +54,7 @@ dependencies {
     implementation 'androidx.core:core:1.17.0'
     implementation 'com.google.firebase:firebase-messaging:25.0.1'
     implementation 'androidx.work:work-runtime:2.10.5'
+    implementation 'com.google.android.gms:play-services-basement:18.3.0'
     implementation 'com.google.crypto.tink:tink-android:1.18.0'
   }
 }

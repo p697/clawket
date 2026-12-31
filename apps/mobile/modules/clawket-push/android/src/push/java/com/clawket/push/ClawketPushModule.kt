@@ -3,6 +3,8 @@ package com.clawket.push
 import android.app.Activity
 import android.content.Context
 import android.os.Bundle
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailabilityLight
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import expo.modules.kotlin.modules.Module
@@ -16,6 +18,17 @@ internal fun prepareFirebase(context: Context) {
     .setProjectId(BuildConfig.FIREBASE_PROJECT_ID)
     .setGcmSenderId(BuildConfig.FIREBASE_SENDER_ID).build())
 }
+
+/** Firebase delivers through Google's services only, and many phones have none. Undefined: they work. */
+private fun withoutGoogle(context: Context): String? =
+  when (GoogleApiAvailabilityLight.getInstance().isGooglePlayServicesAvailable(context)) {
+    ConnectionResult.SUCCESS -> null
+    ConnectionResult.SERVICE_VERSION_UPDATE_REQUIRED, ConnectionResult.SERVICE_UPDATING, ConnectionResult.SERVICE_DISABLED -> "googleUpdate"
+    else -> "google"
+  }
+
+/** A test that came while React runs. */
+internal object Arrivals { @Volatile var tell: (() -> Unit)? = null }
 
 private object Taps {
   private val pending = mutableListOf<Map<String, String>>()
@@ -44,10 +57,19 @@ class ClawketPushModule : Module() {
   private val context get() = requireNotNull(appContext.reactContext).applicationContext
   override fun definition() = ModuleDefinition {
     Name("ClawketPush")
-    Constants("available" to true, "environment" to "production")
-    Events("onOpening")
-    OnCreate { Taps.wake = { sendEvent("onOpening", Bundle()) } }
-    OnDestroy { Taps.wake = null }
+    Constants {
+      val why = withoutGoogle(context)
+      mapOf("available" to (why == null), "why" to why, "environment" to "production")
+    }
+    Events("onOpening", "onArrived")
+    OnCreate {
+      Taps.wake = { sendEvent("onOpening", Bundle()) }
+      Arrivals.tell = { sendEvent("onArrived", Bundle()) }
+    }
+    OnDestroy {
+      Taps.wake = null
+      Arrivals.tell = null
+    }
     AsyncFunction("take") { Taps.take() }
     AsyncFunction("prepare") { prepareFirebase(context) }
     AsyncFunction("rotate") { room: String, relay: String -> PushKeys.rotate(context, room, relay) }

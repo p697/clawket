@@ -1,5 +1,6 @@
-import type { HostCan, LinkRef, PushReg } from '@clawket/inbox';
+import { Refused, type HostCan, type LinkRef, type PushReg } from '@clawket/inbox';
 import { expect, it, vi } from 'vitest';
+import { speak } from '../../src/i18n/t';
 import { Registrations } from '../../src/devices/registration';
 import { computer, page, pass, shell, useClock } from './bench';
 
@@ -42,4 +43,26 @@ it('discards stale registrations when a new token or privacy preference arrives'
   await pass();
   expect(request).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenCalledExactlyOnceWith('desk', 'push', next);
+});
+
+it('takes a test the whole way on the computer it names, and says in words what stopped it', async () => {
+  speak({ language: 'en', phrases: { 'notify.tryAway': 'Not in the cloud' } });
+  const away = computer('away', [], { host: { can: {} } });
+  const desk = computer('desk', [], { host: { can: { push: true } } });
+  const { store, host } = await page([away, desk], shell({ can, links: [link, { ...link, id: 'away' }] }));
+  const value: PushReg = { on: true, platform: 'android', lang: 'en', token: 'sample', key: '', kid: '', need: true, done: true, body: true };
+  vi.spyOn(host, 'ask').mockResolvedValue(value);
+  const send = vi.spyOn(store, 'ask').mockImplementation(async (id, name) => {
+    if (id === 'away' && name === 'push/test') throw new Refused({ say: 'notify.tryAway' });
+    return {};
+  });
+  const client = new Registrations(host, store, vi.fn());
+  const { sources } = store.now();
+  expect(await client.test(sources, 'away')).toEqual({ ok: false, why: 'Not in the cloud' });
+  // It was never registered there, so that comes first.
+  expect(await client.test(sources, 'desk')).toEqual({ ok: true });
+  expect(send.mock.calls.map(([id, name]) => `${id} ${name}`)).toEqual(['away push/test', 'desk push', 'desk push/test']);
+  desk.fall();
+  await pass();
+  expect(await client.test(store.now().sources, 'desk')).toEqual({ ok: false });
 });

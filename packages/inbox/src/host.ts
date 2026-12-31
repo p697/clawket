@@ -229,6 +229,8 @@ export type ToHost =
   | { t: 'keep/ui'; ui: Kept['ui'] }
   | { t: 'keep/pref'; name: string; value?: string }
   | { t: 'badge'; n: number }
+  /** What came of `push/try`. `why` is worded, and absent when no linked computer is there. */
+  | { t: 'push/tried'; n: number; ok: boolean; why?: string }
   | { t: 'notices/clear'; keys: string[] }
   | { t: 'opened' }
   | { t: 'share/done'; id: string }
@@ -320,6 +322,8 @@ export type FromHost =
   | { t: 'link/check'; link: LinkRef }
   | { t: 'open'; open: Open }
   | { t: 'push' }
+  /** Has a linked computer send a test. `n` comes back with `push/tried`. */
+  | { t: 'push/try'; n: number; link?: string }
   /** `draft` and `pref` changed in another window. */
   | { t: 'draft'; key: string; draft?: Draft }
   | { t: 'pref'; name: string; value?: string }
@@ -511,6 +515,7 @@ const TO_HOST: { readonly [T in ToHost['t']]: Checks<Rest<ToHost, 't', T>> } = {
   },
   'keep/pref': { name: text, value: optional(text) },
   badge: { n: number },
+  'push/tried': { n: number, ok: flag, why: optional(text) },
   'notices/clear': { keys: listOf(text) },
   opened: {},
   'share/done': { id: text },

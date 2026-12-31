@@ -45,23 +45,31 @@ interface Wanted {
 
 /** How each conversation ended. One is read again only when something has happened in it. */
 export class Verdicts {
-  /** `at`: the time of the row it was made for. Absent: it was heard here, before the list knew. */
-  private readonly known = new Map<string, { at?: number; verdict: Verdict }>();
+  /**
+   * `at`: the time of the row it was made for. Absent: it was heard here, before the list knew. `open`: only the
+   * history tells whether a channel has given it to the user already, so it is read all the same.
+   */
+  private readonly known = new Map<string, { at?: number; verdict: Verdict; open?: true; elsewhere?: true }>();
   private readonly passing = new Set<Backend>();
 
   fresh(key: string, at: number): boolean {
     const known = this.known.get(key);
-    return !!known && (known.at === undefined || known.at === at);
+    return !!known && !known.open && (known.at === undefined || known.at === at);
   }
 
   get(key: string): Verdict | undefined {
     return this.known.get(key)?.verdict;
   }
 
+  /** A channel has given the user its last words. */
+  elsewhere(key: string): boolean {
+    return this.known.get(key)?.elsewhere === true;
+  }
+
   /** What was heard here. Undefined: nothing that tells how it stands. */
-  tell(key: string, end: { reply: string } | { prompt: string } | 'stopped' | undefined): void {
+  tell(key: string, end: { reply: string } | { prompt: string } | 'stopped' | undefined, open?: true): void {
     if (!end) this.known.delete(key);
-    else this.known.set(key, { verdict: end === 'stopped' ? BYE : 'reply' in end ? judged(end.reply) : written(end.prompt) });
+    else this.known.set(key, { ...(open && { open }), verdict: end === 'stopped' ? BYE : 'reply' in end ? judged(end.reply) : written(end.prompt) });
   }
 
   /** One pass over the conversations of one Agent, in their order. `told` for each that is another now. */
@@ -72,13 +80,13 @@ export class Verdicts {
       for (const { at, key, session } of wanted) {
         const before = this.known.get(key);
         // What was heard says as much as the history, and says it sooner.
-        if (before) before.at ??= at;
+        if (before && !before.open) before.at ??= at;
         if (before?.at === at) continue;
         try {
           const last = await inTime(READ_LIMIT, backend.last(session));
           // A run may have ended meanwhile, and that verdict is newer.
           if (this.known.get(key) !== before) continue;
-          if (last) this.known.set(key, { at, verdict: verdictOf(last) });
+          if (last) this.known.set(key, { at, verdict: verdictOf(last), ...(last.elsewhere && { elsewhere: true }) });
           told(key);
         } catch (error) {
           // It is read with the next pass. An Agent that does not answer now would not answer for the others either.

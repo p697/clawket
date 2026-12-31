@@ -6,7 +6,7 @@ import { fromBase64Url, KeyPair, seal, toBase64Url, unseal } from '@clawket/link
 import { NOTICE_CHARS } from '@clawket/link/limits';
 import { temporaryHome } from '../test/home';
 import { FakeHub, item } from '../test/hub';
-import { Devices, receiverOf } from './devices';
+import { Devices, receiverOf, type DeviceRecord } from './devices';
 import type { Hub } from './gate';
 import { letter, parcel, registration, type Parcel, type Registration, type Result } from './letter';
 import { Push } from './push';
@@ -17,6 +17,7 @@ const reg = (more: Partial<Registration> = {}): Registration => ({
   platform: 'ios', env: 'sandbox', token: randomBytes(32).toString('hex'), lang: 'zh-Hans',
   need: true, done: true, body: true, ...more,
 });
+type Scope = DeviceRecord['scope'];
 const keyOf = ({ kid, key }: Registration) => ({ kid, key: fromBase64Url(key)! });
 const open = (r: Registration, p: Parcel) => unseal(keyOf(r), 'down', fromBase64Url(p.c)!);
 const tap = (r: Registration, more: object = {}) => {
@@ -29,20 +30,23 @@ const detail = {
   canReply: true,
 };
 
-function setup(home = temporaryHome(), sent: object[] = []) {
+function setup(home = temporaryHome(), sent: object[] = [], scope: Scope = [{ agent: 'codex' }]) {
   vi.useFakeTimers();
   const devices = new Devices(home);
   const d = devices.all[0] ?? devices.admit({
-    key: toBase64Url(KeyPair.create().pub), name: 'Tablet', kind: 'tablet', write: true, scope: [{ agent: 'codex' }], via: 'code',
+    key: toBase64Url(KeyPair.create().pub), name: 'Tablet', kind: 'tablet', write: true, scope, via: 'code',
   });
   const who = receiverOf(d);
   const rows = [item('codex:app'), item('claude-code:app')];
   const hub: Hub = new FakeHub();
-  hub.alerts = () => ({ items: rows, fresh: () => true });
   hub.detail = () => detail;
+  const { conversation } = hub;
+  hub.conversation = key => key.startsWith('openclaw:') ? { agent: 'openclaw' } : conversation(key);
   const receipts = new Receipts(home);
+  const elsewhere = new Set<string>();
+  hub.alerts = () => ({ items: rows, fresh: () => true, elsewhere: key => elsewhere.has(key) });
   const notify = vi.fn(async (_p: Parcel): Promise<Result> => ({ to: 'sent' }));
-  const room = { notify, supports: vi.fn(() => true), register: vi.fn() };
+  const room = { isOk: true, notify, supports: vi.fn(() => true), register: vi.fn() };
   const push = new Push({
     devices, hub, changed: () => {}, room: () => room,
     request: async (device, name, params) => {
@@ -59,7 +63,7 @@ function setup(home = temporaryHome(), sent: object[] = []) {
     push.tick();
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { devices, push, rows, who, sent, room, tick, end: () => { push.close(); devices.end(); receipts.end(); } };
+  return { devices, elsewhere, push, rows, who, sent, room, tick, end: () => { push.close(); devices.end(); receipts.end(); } };
 }
 
 afterEach(() => { vi.useRealTimers(); });
@@ -87,7 +91,7 @@ it('words alerts in all languages, hides bodies, and drops buttons before trunca
     expect(hidden.b).toBe('');
     expect(hidden.acts).toBeUndefined();
     expect(hidden.s).toBeUndefined();
-    const large = parcel(r, { ...notice, b: '中文 مرحبا'.repeat(1200) }, 'x', true, false)!;
+    const large = parcel(r, { ...notice, b: '中文 مرحبا'.repeat(1200) }, 'x', { loud: true, sound: false, keep: 60 })!;
     expect(large.c.length).toBeLessThanOrEqual(NOTICE_CHARS);
     expect(open(r, large)).not.toHaveProperty('acts');
   }
@@ -159,10 +163,10 @@ it('retries the identical ciphertext at most three times and forgets only an inv
   expect(room.notify).toHaveBeenCalledTimes(4);
   expect(new Set(room.notify.mock.calls.map(([p]) => p.c)).size).toBe(1);
   room.notify.mockResolvedValue({ to: 'refused' });
-  await expect(push.test(who)).rejects.toThrow();
+  await expect(push.test(who)).rejects.toThrow('notify.tryRefused');
   expect(push.kids()).toEqual([r.kid]);
   room.notify.mockResolvedValue({ to: 'gone' });
-  await expect(push.test(who)).rejects.toThrow();
+  await expect(push.test(who)).rejects.toThrow('notify.tryGone');
   expect(push.kids()).toEqual([]);
   end();
 });
@@ -195,4 +199,107 @@ it('checks the current request, rights, delay, rollover and durable receipt befo
   await b.push.set(b.who, { on: false });
   expect(b.push.kids()).toEqual([]);
   b.end();
+});
+
+const person = { kind: 'person', id: 'main', name: 'Molly' } as const;
+const molly = (more: Partial<Item> = {}): Item => item('openclaw:main', { title: 'Molly', main: true, place: person, ...more });
+
+it('gives an assistant its name, and its words in the main conversation the sound of a message', async () => {
+  const { push, room, who, rows, elsewhere, tick, end } = setup(undefined, undefined, [{ agent: 'openclaw' }]);
+  const r = reg({ lang: 'en' });
+  rows.splice(0, 2, molly(), item('openclaw:trip', { title: 'A trip', place: person }), item('openclaw:news', { title: 'News', place: person, job: true }));
+  await push.set(who, r);
+  await tick();
+  const told = async (index: number, more: Partial<Item>) => {
+    const before = room.notify.mock.calls.length;
+    rows[index] = { ...rows[index]!, at: Date.now(), unread: true, ...more };
+    await tick(1);
+    await tick(61_000);
+    return room.notify.mock.calls.slice(before).map(([p]) => ({ loud: p.loud, sound: p.sound, keep: p.keep, ...open(r, p) as object }));
+  };
+  expect(await told(0, { state: 'done', line: 'Your train is late' })).toMatchObject([{ t: 'Molly', b: 'Your train is late', loud: true, sound: true, keep: 3 * 86_400 }]);
+  expect(await told(0, { state: 'ask', mine: true, line: 'Two trains', need: 'Which train?' })).toMatchObject([{ t: 'Molly', b: 'Which train?', loud: true, sound: true }]);
+  // Finished work elsewhere comes without a sound and names its conversation.
+  const [quiet] = await told(1, { state: 'done', line: 'Booked' });
+  expect(quiet).toMatchObject({ t: 'Molly', s: 'A trip', b: 'Booked', loud: false, sound: false });
+  expect(await told(2, { state: 'done', line: 'Nothing new' })).toEqual([]);
+  expect(await told(2, { state: 'stuck', mine: true, line: 'It failed' })).toMatchObject([{ t: 'Molly', s: 'News', b: 'It failed', loud: true, sound: true }]);
+  // A channel has rung for it already. A request holds the assistant up all the same.
+  elsewhere.add('openclaw:main');
+  expect(await told(0, { state: 'done', mine: false, need: undefined })).toEqual([]);
+  expect(await told(0, { state: 'allow', mine: true, ask: 'q1' })).toHaveLength(1);
+  const hidden = letter({ ...r, body: false }, [{ item: molly({ line: 'Private' }), kind: 'done', id: 'x' }], detail, 0);
+  expect(hidden).toMatchObject({ t: 'Molly', b: 'New message' });
+  expect(JSON.stringify(hidden)).not.toContain('Private');
+  end();
+});
+
+it('counts the finished work of all coding Agents up in one notification', async () => {
+  const { push, room, who, rows, tick, end } = setup(undefined, undefined, [{ agent: 'codex' }, { agent: 'claude-code' }]);
+  const r = reg({ lang: 'en' });
+  await push.set(who, r);
+  await tick();
+  const finish = async (index: number) => {
+    rows[index] = { ...rows[index]!, state: 'done', unread: true, at: Date.now() };
+    await tick(1);
+    await tick(3000);
+  };
+  await finish(0);
+  await finish(1);
+  const [first, second] = room.notify.mock.calls.map(([p]) => p);
+  expect(open(r, first)).toMatchObject({ t: 'Codex is done', k: 'codex:app' });
+  expect(open(r, second)).toMatchObject({ t: 'On your computer', b: '2 things are done', ks: ['claude-code:app', 'codex:app'] });
+  expect([first.same, first.loud]).toEqual([second.same, false]);
+  end();
+});
+
+it('tells what still waits once more after the phone was in front, without a sound and in the same place', async () => {
+  const { push, room, who, rows, tick, end } = setup();
+  await push.set(who, reg());
+  await tick();
+  rows[0] = { ...question(), unread: true };
+  await tick(1);
+  await tick(3000);
+  const back = async () => {
+    push.active(who.id, true);
+    // The phone registers again as soon as it is there.
+    await push.set(who, reg());
+    await tick(1000);
+    push.active(who.id, false);
+    await tick(1);
+    await tick(3000);
+  };
+  await back();
+  expect(room.notify).toHaveBeenCalledTimes(2);
+  expect(room.notify.mock.calls[1][0]).toMatchObject({ loud: true, sound: false });
+  await back();
+  expect(room.notify).toHaveBeenCalledTimes(2);
+  rows[0] = { ...question(), ask: 'next', unread: true };
+  await tick(1);
+  await tick(3000);
+  rows[0] = { ...rows[0], unread: false };
+  await back();
+  expect(room.notify).toHaveBeenCalledTimes(3);
+  end();
+});
+
+it('says why a test cannot arrive', async () => {
+  const { push, room, who, end } = setup();
+  await expect(push.test(who)).rejects.toThrow('notify.tryOff');
+  room.supports.mockReturnValue(false);
+  await expect(push.test(who)).rejects.toThrow('notify.tryNoService');
+  await expect(push.set(who, reg())).rejects.toThrow('notify.tryNoService');
+  room.isOk = false;
+  await expect(push.test(who)).rejects.toThrow('notify.tryAway');
+  Object.assign(room, { isOk: true });
+  room.supports.mockReturnValue(true);
+  const r = reg();
+  await push.set(who, r);
+  push.active(who.id, true);
+  expect(await push.test(who)).toEqual({});
+  expect(room.supports).toHaveBeenLastCalledWith('ios', 'sandbox');
+  expect(open(r, room.notify.mock.calls[0][0])).toMatchObject({ test: true, t: '收到了' });
+  room.notify.mockResolvedValue({ to: 'retry' });
+  await expect(push.test(who)).rejects.toThrow('notify.tryLater');
+  end();
 });
