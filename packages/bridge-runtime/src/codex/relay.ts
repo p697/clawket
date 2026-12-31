@@ -2,9 +2,9 @@ import { RelayOwnerCadence } from '../relay-owner-cadence.js';
 import { relayNetworkOptions } from '../relay-network.js';
 import { advertiseRelayOwnerPong, RelayOwnerPong } from '../relay-owner-pong.js';
 import { advertiseRelayTransfer } from '../relay-transfer-lease.js';
+import { RelayRegistration, relayOwnerInstanceId } from '../relay-identity.js';
 import WebSocket from 'ws';
 import nacl from 'tweetnacl';
-import { randomUUID } from 'node:crypto';
 import { createSecurePairingBridgeProof, createSecurePairingClientProof, securePairingProofEquals } from '@clawket/bridge-core';
 import { CodexService, type CodexRequest } from './service.js';
 import { getWebSocketFrameByteLength, WEBSOCKET_FRAME_LIMIT_BYTES } from '../frame-limit.js';
@@ -25,7 +25,8 @@ export class CodexRelay {
   private pending = 0;
   private ready = false;
   private readyWaiters = new Set<{ resolve: () => void; reject: (error: Error) => void }>();
-  private readonly instanceId = randomUUID();
+  private readonly instanceId: string;
+  private readonly registration: RelayRegistration;
   private readonly update = (payload: unknown) => {
     // Relay may switch the active phone to a legacy client. Its RPC response is origin-routed; new events are not.
     if ((payload as { type?: string } | null)?.type === 'session_activity_update') return;
@@ -34,7 +35,10 @@ export class CodexRelay {
 
   constructor(private readonly service: CodexService, private readonly config: CodexRelayConfig,
     private readonly persistInvitation: (invitation: CodexInvitation) => void,
-    private readonly log: (message: string) => void = () => {}) {}
+    private readonly log: (message: string) => void = () => {}) {
+    this.instanceId = relayOwnerInstanceId(config.gatewayId);
+    this.registration = new RelayRegistration('codex', line => this.log(line));
+  }
 
   start(): void {
     if (!this.stopped) return;
@@ -139,7 +143,7 @@ export class CodexRelay {
           if (consumed) return;
           if (control.event === 'relay.ready') {
             if (this.readiness) clearTimeout(this.readiness); this.readiness = null;
-            this.attempts = 0; this.ready = true;
+            this.attempts = 0; this.ready = true; this.registration.recognized();
             this.log('codex relay ready');
             for (const waiter of this.readyWaiters) waiter.resolve();
           }
@@ -175,6 +179,7 @@ export class CodexRelay {
       if (this.socket !== socket || this.stopped) return;
       const status = /^Unexpected server response: (\d{3})$/.exec(error.message)?.[1];
       ownerLeasePending = status === '409';
+      if (status) this.registration.upgradeRefused(Number(status));
       const code = status ? `HTTP_${status}` : /^[A-Z0-9_]{1,40}$/.test(error.code ?? '') ? error.code : 'WEBSOCKET_ERROR';
       this.log(`codex relay transport error code=${code}`);
     });
@@ -194,7 +199,7 @@ export class CodexRelay {
         if (!ownerLeasePending) this.attempts++;
         // A previous process can hold the 20s owner lease after abrupt shutdown.
         // Do not let exponential delays push the next attempt past startup readiness.
-        const delayMs = ownerLeasePending ? 2000 : Math.min(fastRetryDelayMs, 1000 * 2 ** Math.min(this.attempts, 5));
+        const delayMs = ownerLeasePending ? 2000 : this.registration.retryDelayMs(Math.min(fastRetryDelayMs, 1000 * 2 ** Math.min(this.attempts, 5)));
         this.log(`codex relay retry attempt=${this.attempts} delayMs=${delayMs}`);
         this.retry = setTimeout(() => { this.retry = null; this.connect(); }, delayMs);
       }

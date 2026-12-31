@@ -2300,7 +2300,7 @@ async function requireHermesApiReady(input: {
   input.progress.update('Checking the Hermes API…');
   const deadline = Date.now() + HERMES_API_READY_GRACE_MS;
   let issue = await readBridgeHermesApiIssue(input.port);
-  while (issue && issue !== 'credential_mismatch' && Date.now() < deadline) {
+  while (issue && issue !== 'credential_mismatch' && issue !== 'gateway_without_api' && Date.now() < deadline) {
     await sleep(500);
     issue = await readBridgeHermesApiIssue(input.port);
   }

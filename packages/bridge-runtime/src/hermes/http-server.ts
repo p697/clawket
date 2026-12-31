@@ -29,6 +29,8 @@ export abstract class HermesHttpServerMethods {
   declare projectArtifactContent: (key: string, content: unknown) => unknown;
   declare getBridgeCapabilities: () => string[];
   declare apiBaseUrl: string;
+  declare gatewayWithoutApi: boolean;
+  declare adoptConfiguredApiKey: () => Promise<boolean>;
   declare apiKey: string | null;
   declare bridgeVersion: string | undefined;
   declare bridgeToken: string;
@@ -41,7 +43,8 @@ export abstract class HermesHttpServerMethods {
   async handleHttpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const pathname = readRequestPathname(req.url);
     if (req.method === 'GET' && (pathname === '/health' || pathname === '/v1/hermes/health')) {
-      const apiStatus = await inspectHermesApi(this.apiBaseUrl, this.apiKey);
+      let apiStatus = await inspectHermesApi(this.apiBaseUrl, this.apiKey);
+      if (apiStatus === 'unauthorized' && await this.adoptConfiguredApiKey()) apiStatus = 'ready';
       const reachable = apiStatus === 'ready';
       this.writeJson(res, 200, {
         ok: true,
@@ -53,7 +56,7 @@ export abstract class HermesHttpServerMethods {
         hermesApiBaseUrl: this.apiBaseUrl,
         hermesApiReachable: reachable,
         // A fixed cause lets pairing explain a degraded Bridge without exposing logs.
-        ...(reachable ? {} : { hermesApiIssue: apiStatus === 'unauthorized' ? 'credential_mismatch' : 'unreachable' }),
+        ...(reachable ? {} : { hermesApiIssue: apiStatus === 'unauthorized' ? 'credential_mismatch' : this.gatewayWithoutApi ? 'gateway_without_api' : 'unreachable' }),
         capabilities: this.getBridgeCapabilities(),
         ...(this.bridgeVersion ? { bridgeVersion: this.bridgeVersion } : {}),
       });
