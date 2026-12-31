@@ -3121,3 +3121,14 @@ it('includes an explicit Agent owner in both OpenClaw usage requests', async () 
   });
   expect(request).toHaveBeenNthCalledWith(2, 'usage.cost', input);
 });
+
+it('leaves out the empty node request that pairing this phone creates', async () => {
+  const client = new GatewayProtocolClient({ profile: OPENCLAW_GATEWAY_PROTOCOL_PROFILE });
+  const { deviceId } = await client.getDeviceIdentity();
+  const own = { requestId: 'own', nodeId: deviceId, commands: [] };
+  const offers = { requestId: 'offers', nodeId: deviceId, commands: ['camera.snap'] };
+  const unknown = { requestId: 'unknown', nodeId: deviceId };
+  const other = { requestId: 'other', nodeId: 'another-device', commands: [] };
+  jest.spyOn(client, 'request').mockResolvedValue({ pending: [own, offers, unknown, other], nodes: [] });
+  await expect(client.listNodePairRequests()).resolves.toEqual({ pending: [offers, unknown, other], nodes: [] });
+});

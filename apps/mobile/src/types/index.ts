@@ -223,6 +223,8 @@ export interface NodePairRequest {
   nodeId: string;
   displayName?: string;
   platform?: string;
+  /** What the node offers to run. Older Gateways leave it out. */
+  commands?: string[];
   requestedAtMs?: number;
 }
 

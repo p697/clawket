@@ -1915,8 +1915,16 @@ export class GatewayProtocolClient {
   }
 
   public async listNodePairRequests(): Promise<NodePairListResult> {
-    const result = await this.request<Partial<NodePairListResult>>('node.pair.list', {});
-    return { pending: result?.pending ?? [], nodes: result?.nodes ?? [] };
+    const [result, own] = await Promise.all([
+      this.request<Partial<NodePairListResult>>('node.pair.list', {}),
+      this.getDeviceIdentity(),
+    ]);
+    // Pairing leaves a request from this phone that offers no command. Approving it changes nothing, and it
+    // would greet a new user with a question about the phone in their hand.
+    const pending = (result?.pending ?? []).filter((request) => (
+      request.nodeId !== own.deviceId || request.commands?.length !== 0
+    ));
+    return { pending, nodes: result?.nodes ?? [] };
   }
 
   public async approveNodePair(requestId: string): Promise<unknown> {
