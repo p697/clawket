@@ -29,7 +29,7 @@ export function useOpenings({ drop, face, hasPage, onUnavailable, open, prints, 
   /** The 3.x pairing with the same Agent on the same computer. The page leaves that Agent to the shell. */
   function pairingOf(source: string, agent: string): string | undefined | 'unknown' {
     const known = store.list(source)?.host.replaces?.filter((one) => one.agent === agent) ?? [];
-    if (known.length && !prints) return 'unknown';
+    if (known.length && (!prints || !connections.initialized)) return 'unknown';
     return connections.connections.map(({ id }) => sourceIdOf(id)).find((id) => known.some(({ fp }) => prints?.get(id) === fp));
   }
 

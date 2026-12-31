@@ -12,6 +12,8 @@ export interface ClientShell {
   /** The chats of the computers lie open, or are on their way. */
   open: boolean;
   /** 0: the home covers them. 1: it is out of the way. */
+  /** The launch went straight to the chats. The home is not to be seen before it has moved. */
+  placed: boolean;
   progress: SharedValue<number>;
   reduceMotion: boolean;
 }

@@ -187,9 +187,10 @@ export function ClientPage({ page, failed, view, bridge, sources, native, voice,
     }
     try {
       const kept = store.boot();
+      const opening = !covered ? openings?.claim(bridge.send) : undefined;
       setBooted(true);
       return {
-        ...values, ...kept, links, ...(nested && { nested: true, native: [...nested] }), can, access: sources.access,
+        ...values, ...kept, ...(opening && { open: opening }), links, ...(nested && { nested: true, native: [...nested] }), can, access: sources.access,
         // No empty sources event before the registry is ready. The page prunes pending echoes on removal.
         sources: ready ? sources.sources : store.sources().filter(id => !id.startsWith('l')).map(id => ({ id, kind: 'connection' })),
       };

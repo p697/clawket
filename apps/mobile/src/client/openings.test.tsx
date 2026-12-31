@@ -47,6 +47,10 @@ test('waits for the fingerprints and for whatever lies above, and leaves an assi
   expect(route(conv('openclaw'))).toBe('wait');
   expect(view.result.current.isResting).toBe(false);
   mockServices.paywallVisible = false;
+  mockServices.connections.initialized = false;
+  view.rerender(base);
+  expect(route(conv('openclaw'))).toBe('wait');
+  mockServices.connections.initialized = true;
   view.rerender({ ...base, prints: new Map() });
   expect(route(conv('openclaw'))).toBe('page');
   expect(view.result.current.isResting).toBe(true);

@@ -4,15 +4,27 @@ import UserNotifications
 final class NoticeDelegate: NotificationDelegate {
   static let current = NoticeDelegate()
   private var taps: [[String: String]] = []
+  private var owner: ObjectIdentifier?
   private var callback: (() -> Void)?
   private var tested: (() -> Void)?
   private let lock = NSLock()
 
-  func listen(opened: (() -> Void)?, arrived: (() -> Void)?) {
+  func listen(_ module: AnyObject, opened: @escaping () -> Void, arrived: @escaping () -> Void) {
     lock.lock()
+    owner = ObjectIdentifier(module)
     callback = opened
     tested = arrived
     lock.unlock()
+  }
+
+  /// A reload can make the next module before the old one is destroyed. Only the one that listens stops listening.
+  func leave(_ module: AnyObject) {
+    lock.lock()
+    defer { lock.unlock() }
+    guard owner == ObjectIdentifier(module) else { return }
+    owner = nil
+    callback = nil
+    tested = nil
   }
 
   func take() -> [[String: String]] {

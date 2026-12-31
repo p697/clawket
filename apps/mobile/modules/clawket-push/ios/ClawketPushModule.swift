@@ -18,9 +18,10 @@ public final class ClawketPushModule: Module {
       ["available": PushKeys.group != nil, "why": PushKeys.group == nil ? "build" : nil, "environment": Self.environment()]
     }
     OnCreate { [weak self] in
-      NoticeDelegate.current.listen(opened: { self?.sendEvent("onOpening", [:]) }, arrived: { self?.sendEvent("onArrived", [:]) })
+      guard let self else { return }
+      NoticeDelegate.current.listen(self, opened: { [weak self] in self?.sendEvent("onOpening", [:]) }, arrived: { [weak self] in self?.sendEvent("onArrived", [:]) })
     }
-    OnDestroy { NoticeDelegate.current.listen(opened: nil, arrived: nil) }
+    OnDestroy { [weak self] in if let self { NoticeDelegate.current.leave(self) } }
     AsyncFunction("take") { NoticeDelegate.current.take() }
     AsyncFunction("prepare") { () -> Bool in true }
     AsyncFunction("rotate") { (room: String, relay: String) in

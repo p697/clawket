@@ -139,7 +139,8 @@ export class Store {
       }
       else if (message.t === 'pref') this.prefs.hear(message.name, message.value);
     });
-    this.place = last?.ui.key;
+    // Never the conversation of the last time first, when another one was asked for.
+    this.place = open?.do === 'conv' ? undefined : last?.ui.key;
     this.use(sources);
     if (open) this.arrive(open);
   }

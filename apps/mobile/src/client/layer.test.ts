@@ -23,3 +23,16 @@ test('a pull that is cut short goes on to where the layer was last sent', () => 
   act(() => result.current.drop());
   settlesAt(false);
 });
+
+test('a launch has the home out of the way at once, unseen until its place has been drawn', () => {
+  jest.useFakeTimers();
+  const { result } = renderHook(() => useLayer());
+  act(() => result.current.enter(true));
+  expect(result.current).toMatchObject({ open: true, placed: true, progress: { value: 1 } });
+  act(() => { jest.advanceTimersByTime(500); });
+  expect(result.current).toMatchObject({ open: true, placed: false });
+  act(() => result.current.enter(true));
+  act(() => result.current.leave());
+  expect(result.current).toMatchObject({ open: false, placed: false });
+  jest.useRealTimers();
+});
