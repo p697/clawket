@@ -20,7 +20,7 @@
     "@clawket/inbox": "file:../inbox",
     "@clawket/link": "file:../link",
     "https-proxy-agent": "^7.0.6",
-    "ws": "8.23.2"
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "@types/ws": "^8.18.1",

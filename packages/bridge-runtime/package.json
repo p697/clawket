@@ -39,7 +39,7 @@
     "@clawket/bridge-core": "3.1.0",
     "https-proxy-agent": "^7.0.6",
     "tweetnacl": "^1.0.3",
-    "ws": "^8.21.3",
+    "ws": "^8.23.4",
     "yaml": "^2.9.0"
   },
   "devDependencies": {

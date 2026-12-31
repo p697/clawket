@@ -9,6 +9,7 @@ This patch brings the computer side of the [new pairing service](../rules/pairin
 - Hermes gets a one-time link beside its code. Every Agent prints the same short code, link and expiry, and `--for-chat` prints a message an assistant can hand on.
 - Hermes keeps the user's own gateway key and does not replace a gateway that is in use.
 - Codex and Hermes read long histories with fewer scans.
+- The lowest accepted `ws` is 8.23.4, which fixes [GHSA-8862-65x6-997w](https://github.com/advisories/GHSA-8862-65x6-997w) and [GHSA-25qv-j4h4-x525](https://github.com/advisories/GHSA-25qv-j4h4-x525).
 
 ## Release checks
 
