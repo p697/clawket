@@ -241,6 +241,34 @@ describe('hermes relay runtime helpers', () => {
     } finally { await runtime.stop(); vi.useRealTimers(); }
   });
 
+  it('asks the cloud for status only while a phone is online, and starts again when one arrives', async () => {
+    vi.useFakeTimers();
+    const sockets: FakeSocket[] = [];
+    const fetchMock = vi.fn(async () => Response.json({ hasBridge: true }));
+    const runtime = new HermesRelayRuntime({ config: createConfig(), bridgeUrl: 'ws://localhost/bridge',
+      bridgeStatusPollIntervalMs: 1_000, bridgeHealthProbeIntervalMs: 600_000,
+      fetchImpl: fetchMock as typeof fetch,
+      createWebSocket: (url, options) => { const socket = new FakeSocket(url, options); sockets.push(socket); return socket as never; },
+    });
+    try {
+      runtime.start(); sockets[0].open(); sockets[1].open();
+      const relay = sockets[0];
+      relay.pushText('__clawket_relay_control__:{"event":"client_count","count":0}');
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(fetchMock, 'an older Relay without owner pong still needs the check').toHaveBeenCalledTimes(1);
+      relay.pushText('__clawket_relay_control__:{"event":"relay.ready","payload":{"capabilities":["relay.owner-pong.v1"]}}');
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      relay.pushText('__clawket_relay_control__:{"event":"client_connected","count":1}');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      relay.pushText('__clawket_relay_control__:{"event":"client_disconnected","count":0}');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(runtime.getSnapshot().relayConnected).toBe(true);
+    } finally { await runtime.stop(); vi.useRealTimers(); }
+  });
+
   it('bounds a hung status request without closing a healthy relay and resumes later probes', async () => {
     vi.useFakeTimers();
     const sockets: FakeSocket[] = [];

@@ -265,7 +265,7 @@ export async function collectUpdateTargets(args: string[]): Promise<UpdateTarget
   if (backend === 'local-model' && (option(args, '--project') || args.includes('--device'))) throw new Error('Local model update uses its original --config.');
   if (backend && ['openclaw', 'hermes'].includes(backend) && (option(args, '--config') || option(args, '--project') || args.includes('--device'))) throw new Error('This backend does not accept a project/config scope.');
   if (!backend && (option(args, '--config') || option(args, '--project') || args.includes('--device'))) throw new Error('Select --backend with an explicit update scope.');
-  if ((!backend || backend === 'openclaw') && (readPairingConfig() || readPairingConfig('preview'))) {
+  if ((!backend || backend === 'openclaw') && (readPairingConfig() || readPairingConfig('preview') || (!backend && getServiceStatus().installed))) {
     if (listRuntimeProcesses().length > 1) throw new Error('Multiple OpenClaw runtimes are running. Inspect them before updating.');
     const target = await createUpdateTarget({ backend: 'openclaw', probe: async () => { if (!getServiceStatus().running) throw Object.assign(new Error(), { code: 'ECONNREFUSED' }); return {}; },
       start: async (entry, node) => { installService({ scriptPath: entry, nodePath: node }); }, legacyStop: async () => { stopService(); stopRuntimeProcesses(); } });

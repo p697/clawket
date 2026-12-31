@@ -3,6 +3,8 @@ import { readFileSync, writeFileSync, existsSync, rmSync, mkdirSync } from 'node
 import { join } from 'node:path';
 import { homedir, hostname } from 'node:os';
 import { randomUUID } from 'node:crypto';
+import { buildPairingLinkDraft } from './pairing-session.js';
+import { unlessGone } from './confirm-gone.js';
 import { buildHermesRelayPairingQrPayload } from './qr.js';
 
 const HERMES_RELAY_CONFIG_PATH = join(homedir(), '.clawket', 'hermes-relay.json');
@@ -33,6 +35,8 @@ export interface HermesRelayPairingInfo {
   accessCode: string;
   accessCodeExpiresAt: string;
   qrPayload: string;
+  /** Null when this Registry does not offer links for Hermes yet; the code and QR still work. */
+  pairingUrl?: string | null;
   action: 'registered' | 'refreshed';
 }
 
@@ -75,23 +79,19 @@ export function deleteHermesRelayConfig(): void {
 export async function pairHermesRelay(input: {
   serverUrl: string;
   displayName?: string | null;
+  confirmGoneMs?: number;
 }): Promise<HermesRelayPairingInfo> {
   const baseUrl = normalizeHermesRelayHttpBase(input.serverUrl);
   const existing = readHermesRelayConfig();
   const compatibility = assessHermesRelayPairingCompatibility(existing, baseUrl);
   if (compatibility === 'refresh-existing' && existing) {
-    try {
-      return await refreshHermesRelayAccessCode({
-        serverUrl: existing.serverUrl,
-        bridgeId: existing.bridgeId,
-        relaySecret: existing.relaySecret,
-        displayName: input.displayName,
-      });
-    } catch (error) {
-      if (!shouldRetryHermesRelayRegistration(error)) {
-        throw error;
-      }
-    }
+    const refreshed = await unlessGone(() => refreshHermesRelayAccessCode({
+      serverUrl: existing.serverUrl,
+      bridgeId: existing.bridgeId,
+      relaySecret: existing.relaySecret,
+      displayName: input.displayName,
+    }), shouldRetryHermesRelayRegistration, input.confirmGoneMs);
+    if (refreshed) return refreshed;
   }
 
   const response = await fetch(`${baseUrl}/v1/hermes/pair/register`, {
@@ -118,17 +118,19 @@ export async function pairHermesRelay(input: {
     updatedAt: now,
   };
   writeHermesRelayConfig(config);
+  const qrPayload = buildHermesRelayPairingQrPayload({
+    server: baseUrl,
+    bridgeId: payload.bridgeId,
+    accessCode: payload.accessCode,
+    displayName: payload.displayName,
+  });
   return {
     config,
     accessCode: payload.accessCode,
     accessCodeExpiresAt: payload.accessCodeExpiresAt,
     action: 'registered',
-    qrPayload: buildHermesRelayPairingQrPayload({
-      server: baseUrl,
-      bridgeId: payload.bridgeId,
-      accessCode: payload.accessCode,
-      displayName: payload.displayName,
-    }),
+    qrPayload,
+    pairingUrl: await createHermesPairingLink(config, qrPayload, payload.accessCode),
   };
 }
 
@@ -177,18 +179,40 @@ export async function refreshHermesRelayAccessCode(input?: {
     updatedAt: new Date().toISOString(),
   };
   writeHermesRelayConfig(nextConfig);
+  const qrPayload = buildHermesRelayPairingQrPayload({
+    server: serverUrl,
+    bridgeId: payload.bridgeId,
+    accessCode: payload.accessCode,
+    displayName: payload.displayName,
+  });
   return {
     config: nextConfig,
     accessCode: payload.accessCode,
     accessCodeExpiresAt: payload.accessCodeExpiresAt,
     action: 'refreshed',
-    qrPayload: buildHermesRelayPairingQrPayload({
-      server: serverUrl,
-      bridgeId: payload.bridgeId,
-      accessCode: payload.accessCode,
-      displayName: payload.displayName,
-    }),
+    qrPayload,
+    pairingUrl: await createHermesPairingLink(nextConfig, qrPayload, payload.accessCode),
   };
+}
+
+async function createHermesPairingLink(config: HermesRelayConfig, qrPayload: string, accessCode: string): Promise<string | null> {
+  const { linkSecret, linkPayload } = buildPairingLinkDraft(qrPayload);
+  try {
+    const response = await fetch(`${config.serverUrl}/v1/pair/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ bridgeId: config.bridgeId, relaySecret: config.relaySecret, linkPayload }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return null;
+    const session = await response.json() as { sessionId?: string; pairingUrl?: string };
+    if (!/^ps_[a-f0-9]{64}$/.test(session.sessionId ?? '') || !session.pairingUrl) return null;
+    const url = new URL(session.pairingUrl);
+    url.hash = new URLSearchParams({ k: linkSecret, c: accessCode }).toString();
+    return url.toString();
+  } catch {
+    return null;
+  }
 }
 
 export function assessHermesRelayPairingCompatibility(

@@ -27,6 +27,7 @@ export { resolvePiExecutable, inspectPiInstallation } from './pi/executable.js';
 export { CodexService, type CodexOptions } from './codex/service.js';
 export { CodexServer } from './codex/server.js';
 export { CodexRelay, type CodexRelayConfig } from './codex/relay.js';
+export { lockOwnerReplaced } from './pid-lock.js';
 export { resolveCodexExecutable, inspectCodexInstallation } from './codex/executable.js';
 
 export { ClaudeService, type ClaudeOptions } from './claude-code/service.js';

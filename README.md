@@ -73,6 +73,8 @@ clawket pair local
 
 To select a backend explicitly, use `--backend` with `openclaw`, `hermes`, `codex`, `claude-code`, `pi`, or `local-model`. Use `clawket status`, `clawket doctor`, and `clawket logs` to inspect your connection.
 
+Background connections start again after you restart the computer. If you ask an assistant to run the command for you, add `--for-chat`: it prints only a message with the link and code that the assistant can pass on to you.
+
 `status` summarizes all saved Agent connections; add `--verbose` for paths and capabilities. Use `clawket logs --backend codex --last 10m --follow` (or another backend) for live troubleshooting. Default lifecycle/reset commands retain the OpenClaw/Hermes service scope; use `clawket codex reset`, `clawket claude-code reset`, or `clawket pi reset` with the original pairing options for those Agents. Reset retains session history.
 
 ## Build from source

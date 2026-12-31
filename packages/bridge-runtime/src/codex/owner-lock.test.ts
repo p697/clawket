@@ -60,3 +60,18 @@ it('preserves a replacement generation even when its PID text is unchanged', () 
   writeFileSync(path + '.new', String(process.pid)); renameSync(path + '.new', path);
   close(); expect(readFileSync(path, 'utf8')).toBe(String(process.pid));
 });
+it.skipIf(process.platform === 'win32')('reclaims the lock of an owner whose number belongs to another program after a reboot', () => {
+  const crashed = acquireCodexOwnerLock(path);
+  const lock = readFileSync(path, 'utf8'), start = JSON.parse(readFileSync(path + '.start', 'utf8'));
+  crashed(); expect(existsSync(path + '.start')).toBe(false);
+  writeFileSync(path, lock); writeFileSync(path + '.start', JSON.stringify({ ...start, startedAt: 'before the reboot' }));
+  const close = acquireCodexOwnerLock(path);
+  expect(JSON.parse(readFileSync(path + '.start', 'utf8'))).toEqual(start);
+  expect(() => acquireCodexOwnerLock(path)).toThrow('already managed'); close();
+});
+it('concludes nothing from a start time that belongs to another owner or cannot be read', () => {
+  for (const start of ['{', JSON.stringify({ pid: process.pid + 1, startedAt: 'other' })]) {
+    writeFileSync(path, String(process.pid)); writeFileSync(path + '.start', start);
+    expect(() => acquireCodexOwnerLock(path)).toThrow('already managed');
+  }
+});

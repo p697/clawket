@@ -1,5 +1,5 @@
 import { linkControl } from './engine-control.js';
-import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints, sameRelayRegistry } from '@clawket/bridge-core';
+import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints } from '@clawket/bridge-core';
 import { registerRuntimeOwner } from './runtime-owner.js';
 import { createRemoteUpdateControl } from './remote-update.js';
 import { readCliVersion } from './metadata.js';
@@ -14,20 +14,17 @@ import { dirname, join, resolve, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { randomBytes, createHash } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
-import { buildPairingSessionDraft, securePairingCodeKeyHex } from '@clawket/bridge-core';
 import { CodexService, CodexServer, CodexRelay, inspectCodexInstallation, type CodexRelayConfig } from '@clawket/bridge-runtime';
 import QRCode from 'qrcode';
+import { inviteAgent, registerAgent } from './agent-pairing.js';
+import { forgetAutostart, rememberAutostart, restoreSearchPath } from './autostart-list.js';
+import { chatPairingText, forChat, pairingText } from './pairing-text.js';
 import { reportStartupFailure } from './agent-startup.js';
 
 interface Config { device?: boolean; displayName?: string; project: string; token: string; command: string; port: number; host: string; relay?: CodexRelayConfig }
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name); if (i < 0) return undefined;
   const value = args[i + 1]; if (!value || value.startsWith('--')) throw new Error(`${name} requires a value`); return value;
-}
-async function post<T>(url: string, body: object): Promise<T> {
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000), redirect: 'error' });
-  if (!response.ok) throw new Error(`Codex Registry returned HTTP ${response.status}`);
-  return response.json() as Promise<T>;
 }
 export async function handleCodexCommand(args: string[]): Promise<void> {
   const progress = agentPairProgress(args, 'codex', 'Codex');
@@ -49,6 +46,8 @@ async function runCodexCommand(args: string[], progress: Progress): Promise<void
   const projectId = createHash('sha256').update(project).digest('hex').slice(0, 16);
   const configPath = resolve(flag(args, '--config') ?? join(homedir(), '.clawket', 'codex', device ? 'device' : projectId, args.includes('--preview') ? 'preview' : 'production', 'runtime.json'));
   const directory = dirname(configPath);
+  if (command === 'stop' || command === 'reset') forgetAutostart('codex', configPath);
+  if (args.includes('--supervised')) restoreSearchPath('codex', configPath);
   if (!existsSync(configPath) && ['start', 'restart', 'stop', 'reset', 'run'].includes(command)) {
     if (command === 'stop' || command === 'reset') {
       const message = 'Codex has no saved pairing at this scope.';
@@ -127,7 +126,7 @@ async function runCodexCommand(args: string[], progress: Progress): Promise<void
   let releaseOwner: (() => Promise<void>) | undefined;
   try {
     const health = await service.health() as { model: string; modelReady: boolean };
-    let qrPayload: string | undefined, code: string | undefined;
+    let qrPayload: string | undefined, invited: Awaited<ReturnType<typeof inviteAgent>> = null;
     if (command === 'pair') {
       const displayName = typeof config.displayName === 'string' && config.displayName.trim() || defaultDeviceConnectionName('Codex');
       config.displayName = displayName;
@@ -141,20 +140,12 @@ async function runCodexCommand(args: string[], progress: Progress): Promise<void
         const registryUrl = canonicalizeOfficialRelayUrl(flag(args, '--registry') ?? (args.includes('--preview') ? officialRelayEndpoints('codex', 'preview').registryUrl : officialRelayEndpoints('codex', 'production').registryUrl), 'codex');
         const url = new URL(registryUrl);
         if (url.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(url.hostname)) throw new Error('Codex Registry requires HTTPS');
-        const previous = config.relay;
-        const previousRegistry = previous?.registryUrl ?? (() => { try { return JSON.parse(previous?.invitation?.qrPayload ?? '{}').s; } catch { return undefined; } })();
-        const registered = previous && sameRelayRegistry(previousRegistry, registryUrl)
-          ? { ...previous, ...await post<{ accessCode: string }>(registryUrl.replace(/\/$/, '') + '/v1/pair/access-code', { gatewayId: previous.gatewayId, relaySecret: previous.relaySecret, displayName }) }
-          : await post<{ gatewayId: string; relaySecret: string; relayUrl: string; accessCode: string }>(registryUrl.replace(/\/$/, '') + '/v1/pair/register', { displayName });
-        if (!registered.gatewayId || !registered.relaySecret || !registered.relayUrl || !registered.accessCode) throw new Error('Invalid Codex registration');
+        const registered = await registerAgent({ name: 'Codex', registryUrl, previous: config.relay, displayName });
         qrPayload = JSON.stringify({ v: 2, k: 'cp', b: 'codex', s: registryUrl, g: registered.gatewayId, a: registered.accessCode, n: displayName });
-        const draft = buildPairingSessionDraft({ ...registered, qrPayload });
         config.host = '127.0.0.1'; config.relay = { registryUrl, relayUrl: registered.relayUrl, gatewayId: registered.gatewayId, relaySecret: registered.relaySecret };
         try {
-          const invitation = await post<{ sessionId: string; expiresAt: string; capabilities?: string[] }>(registryUrl.replace(/\/$/, '') + '/v1/pair/session', draft.request);
-          if (invitation.capabilities?.includes('pairing.secure-short-code.v2') && /^ps_[a-f0-9]{64}$/.test(invitation.sessionId) && Number.isFinite(Date.parse(invitation.expiresAt))) {
-            config.relay.invitation = { ...invitation, codeKeyHex: securePairingCodeKeyHex(draft.shortPairingCode), qrPayload, attempts: 0 }; code = draft.shortPairingCode;
-          }
+          invited = await inviteAgent('Codex', registryUrl, registered, qrPayload);
+          if (invited) config.relay.invitation = invited.invitation;
         } catch { console.error('Code invitation unavailable; scan the QR code instead.'); }
       }
       save(config);
@@ -163,13 +154,19 @@ async function runCodexCommand(args: string[], progress: Progress): Promise<void
     if (config.relay) {
       progress.update('Connecting to Clawket Relay…');
       relay = new CodexRelay(service, config.relay, invitation => { config.relay!.invitation = invitation; save(config); }, message => console.error(`[${Date.now()}] ${message}`));
-      relay.start(); await relay.waitUntilReady();
+      relay.start();
+      // The service starts saved Agents at boot, often before the network; the relay keeps trying by itself.
+      if (!args.includes('--supervised')) await relay.waitUntilReady();
     }
     releaseOwner = await registerRuntimeOwner({ backend: 'codex', configPath, prepare: () => service.prepareForUpdate(), stop: () => service.emit('shutdown') });
-    if (code) show(`Pairing code: ${code}`);
-    if (qrPayload) { show(await QRCode.toString(qrPayload, { type: 'terminal', small: true })); const output = flag(args, '--qr-file'); if (output) await QRCode.toFile(resolve(output), qrPayload); }
-    show(process.send ? `Codex · ${label} is running in the background. ${config.device ? 'Choose a project when starting a chat on your phone.' : 'New chats use this project.'} Use clawket codex status / stop with the same pairing options.` : `Codex · ${label} is running. Keep this terminal open. Ctrl+C stops Clawket-owned Codex sessions.`);
-    if (!health.modelReady) show('Configure a model on this computer with codex login before chatting.');
+    if (process.send) rememberAutostart('codex', configPath);
+    const running = process.send ? `Codex · ${label} is running in the background. ${config.device ? 'Choose a project when starting a chat on your phone.' : 'New chats use this project.'} Use clawket codex status / stop with the same pairing options.` : `Codex · ${label} is running. Keep this terminal open. Ctrl+C stops Clawket-owned Codex sessions.`;
+    if (qrPayload) {
+      const output = flag(args, '--qr-file'); if (output) await QRCode.toFile(resolve(output), qrPayload);
+      const pairing = { name: 'Codex', code: invited?.code, link: invited?.link, expiresAt: invited?.invitation.expiresAt };
+      show(forChat(args) ? chatPairingText(pairing, args) : pairingText({ ...pairing, qr: await QRCode.toString(qrPayload, { type: 'terminal', small: true }),
+        qrImagePath: output && resolve(output), notes: [running, ...(health.modelReady ? [] : ['Configure a model on this computer with codex login before chatting.'])] }));
+    } else { show(running); if (!health.modelReady) show('Configure a model on this computer with codex login before chatting.'); }
     await new Promise<void>(done => { const stop = () => { process.off('SIGINT', stop); process.off('SIGTERM', stop); service.off('shutdown', stop); done(); }; process.once('SIGINT', stop); process.once('SIGTERM', stop); service.once('shutdown', stop); process.send?.({ type: 'codex.ready' }); });
   } finally { await releaseOwner?.(); relay?.stop(); if (server) await server.stop(); else await service.stop(); }
 }

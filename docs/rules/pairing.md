@@ -39,7 +39,14 @@ A failed resolve, read or claim keeps its status, `code` and `message`, and may 
 4. Hermes pairing emitted from `clawket pair` must prefer Hermes Relay, not Hermes Local, unless the user explicitly chooses `local`.
 5. If Hermes Relay pairing succeeds from `clawket pair`, the CLI should also try to bring up the Hermes local bridge and Hermes relay runtime automatically so the scanned QR is usable immediately.
 6. `clawket pair local` remains the explicit escape hatch for local-only QR flows, and when multiple local-capable backends are installed it should emit one local pairing result per detected backend.
-7. Six-digit Relay pairing is an additive negotiated protocol. Preserve the encrypted 12-character code and compact QR internally for old clients, and never shorten the legacy code-derived encryption key in place.
+7. Output ends with `Pairing code:`, `Pairing link:` and `Expires:`, then the QR image and only the notes that need attention; prompts in shipped Apps look for the line that starts with `Pairing code:`. `apps/bridge-cli/src/pairing-text.ts` words it for every backend.
+8. `--for-chat` is for an assistant that runs the command for its user: stdout holds only a message to hand on unchanged (`--lang zh` or `en`, otherwise the system language), and everything else goes to stderr. A pairing without a link or code fails instead of printing a partial message.
+9. Six-digit Relay pairing is an additive negotiated protocol. Preserve the encrypted 12-character code and compact QR internally for old clients, and never shorten the legacy code-derived encryption key in place.
+
+## Dead registrations
+
+1. A saved registration is replaced only after the Registry answers `404` with `GATEWAY_NOT_FOUND` or `BRIDGE_NOT_FOUND` twice, two seconds apart (`packages/bridge-core/src/confirm-gone.ts`). Every other failure keeps it and is reported, because a new registration disconnects every paired phone. `pair` then registers again by itself, for all backends.
+2. A running Bridge whose Relay upgrade answers `404` at least five times over ten minutes logs one line that names the command to pair again, then retries after 10, 20, 40 and 60 minutes (`packages/bridge-runtime/src/relay-identity.ts`). It never deletes the pairing; one successful connection restores the normal pace.
 
 ## Official Connection Domain Rule
 

@@ -5,6 +5,7 @@ import {
   type PairingConfig,
   type PairingEnvironment,
 } from './config.js';
+import { unlessGone } from './confirm-gone.js';
 import { buildPairingQrPayload } from './qr.js';
 import { buildPairingSessionDraft } from './pairing-session.js';
 import { securePairingCodeKeyHex, writeSecurePairingResponderState } from './secure-pairing.js';
@@ -43,13 +44,14 @@ export async function pairGateway(input: {
   gatewayToken?: string | null;
   gatewayPassword?: string | null;
   environment?: PairingEnvironment;
+  confirmGoneMs?: number;
 }): Promise<PairingInfo> {
   const baseUrl = canonicalizeOfficialRelayUrl(normalizeHttpBase(input.serverUrl), 'openclaw');
   const environment = input.environment ?? 'production';
   const existing = readPairingConfig(environment);
   const compatibility = assessPairingCompatibility(existing, baseUrl);
   if (compatibility === 'refresh-existing' && existing) {
-    return refreshAccessCode({
+    const refreshed = await unlessGone(() => refreshAccessCode({
       serverUrl: existing.serverUrl,
       gatewayId: existing.gatewayId,
       relaySecret: existing.relaySecret,
@@ -57,7 +59,8 @@ export async function pairGateway(input: {
       gatewayToken: input.gatewayToken,
       gatewayPassword: input.gatewayPassword,
       environment,
-    });
+    }), isGatewayNotFound, input.confirmGoneMs);
+    if (refreshed) return refreshed;
   }
   if (compatibility === 'server-mismatch') {
     throw new Error(
@@ -287,6 +290,10 @@ async function buildPairingRequestError(
   }
 
   return new Error(`${action} failed (${request.response.status}): ${summarizeFailedResponse(await request.response.text())}`);
+}
+
+function isGatewayNotFound(error: unknown): boolean {
+  return error instanceof Error && /\(404\): .*GATEWAY_NOT_FOUND/.test(error.message);
 }
 
 export function isCloudflareChallengeResponse(response: Pick<Response, 'status' | 'headers'>): boolean {
