@@ -16,6 +16,7 @@ import { logRuntimeTelemetry } from './telemetry';
 import type { RelayRuntime } from './runtime';
 import { parsePositiveInt } from './utils';
 import { sendControlToGateway } from './control';
+import { broadcastOwnerPresence } from './presence';
 import { transferAwareHandshakeTimeout, transferAwarePongTimeout } from './transfer';
 
 function gatewayPingTimeout(runtime: RelayRuntime): number {
@@ -100,6 +101,8 @@ export function reconcileGatewayLiveness(runtime: RelayRuntime, now: number): vo
     } catch {
       // Best effort cleanup; stale sockets may already be detached remotely.
     }
+    // A sleeping computer never answers that close, so its event can come much later.
+    broadcastOwnerPresence(runtime, { online: false, ...(runtime.owner ? { lastSeenAt: runtime.owner.seenAt } : {}) });
     return;
   }
 

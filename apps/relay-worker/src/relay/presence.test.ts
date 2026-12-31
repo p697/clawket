@@ -3,9 +3,10 @@ import {
   ClaudeCodeRelayRoom, CodexRelayRoom, DeepSeekHarnessRelayRoom, HermesRelayRoom, LocalModelRelayRoom, PiRelayRoom, RelayRoom,
 } from '../index';
 import { isReservedPresenceControl } from './control';
+import { reconcileGatewayLiveness } from './heartbeat';
 import { handleClientConnected, handleGatewayConnected } from './routing';
 import type { RelayRuntime } from './runtime';
-import { GATEWAY_OWNER_KEY, type Env, type SocketAttachment } from './types';
+import { GATEWAY_OWNER_KEY, SOCKET_CLOSE_CODES, type Env, type SocketAttachment } from './types';
 
 const NOW = 1_767_139_200_000;
 const PREFIX = '__clawket_relay_control__:';
@@ -127,6 +128,21 @@ describe.each(ROOMS)('%s owner presence', (_backend, Room, principal) => {
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.join('\n')).not.toMatch(/lastSeenAt|closedAt/);
   });
+});
+
+it('tells clients at once when the Hermes watchdog gives up on a computer that fell silent, and never repeats it', async () => {
+  // A sleeping computer sends no close, so its socket can linger long after the Relay stops trusting it.
+  const computer = owner(); const asked = client('asked', { presence: true }); const legacy = client('legacy');
+  const { runtime } = await open(HermesRelayRoom, [computer, asked, legacy], { bridgeId: 'computer', seenAt: NOW });
+  const close = computer.close.bind(computer);
+  computer.close = code => { close(code); computer.readyState = WebSocket.CLOSING; };
+  runtime.gatewayPingCapability = 'supported';
+  reconcileGatewayLiveness(runtime, NOW + 60_000);
+  expect(asked.log).toEqual([]);
+  for (const at of [NOW + 200_000, NOW + 230_000]) reconcileGatewayLiveness(runtime, at);
+  expect(computer.log).toContain(`close ${SOCKET_CLOSE_CODES.IDLE_OR_STALE_TIMEOUT}`);
+  expect(asked.log).toEqual([`${OFFLINE},"lastSeenAt":${NOW}}`]);
+  expect(legacy.log).toEqual([]);
 });
 
 it('reserves the frame for the Relay', () => {

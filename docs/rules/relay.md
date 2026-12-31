@@ -18,7 +18,7 @@ Read this before changing the area it covers. Paths in backticks are relative to
 A full client that connects with `presence=1` receives `{"type":"control","event":"owner_presence","online":<bool>,"lastSeenAt":<ms>}` behind the control prefix, once after the existing connect frames and again whenever the computer's owner socket comes or goes. `lastSeenAt` is absent while online or when unknown.
 
 1. A client that does not ask receives exactly the bytes it did before; `tests/compat` replays this. Restricted pairing sockets never receive it, and no peer may send it.
-2. When the owner leaves or is replaced, the frame precedes the existing `4011` close. If that close itself woke a hibernated room, the frame is sent without closing clients.
+2. When the owner leaves or is replaced, the frame precedes the existing `4011` close. If that close itself woke a hibernated room, or the Hermes watchdog gave up on a silent computer whose close has not arrived yet, the frame is sent without closing clients.
 3. The time is the owner lease already written at most every five seconds, or the recorded close; presence adds no other storage write and never extends the lease. Never log it.
 
 ## Relay Hibernation Rule

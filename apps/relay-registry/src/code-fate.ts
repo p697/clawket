@@ -27,7 +27,8 @@ export async function endCodes(kv: KVNamespace, lookups: string[], fate: 'used' 
 }
 
 export async function readCodeFate(kv: KVNamespace, lookup: string): Promise<'used' | 'expired' | null> {
-  const fate = await kv.get(fateKey(lookup));
+  // Released clients act on the status and code, so a failed read may cost the reason but never turn into a 500.
+  const fate = await kv.get(fateKey(lookup)).catch(() => null);
   if (fate === 'used' || fate === 'expired') return fate;
   return fate && Date.parse(fate) <= Date.now() ? 'expired' : null;
 }

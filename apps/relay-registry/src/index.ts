@@ -532,11 +532,10 @@ async function handlePairingSessionCreate(request: Request, env: Env, policy: Re
     kv.put(pairingSessionKey(sessionId), JSON.stringify(record), { expirationTtl: ttl }),
     ...(hasCodeSession ? [kv.put(pairingSessionCodeKey(codeHash), sessionId, { expirationTtl: ttl })] : []),
     ...(shortCodeLookup
-      ? [
-        kv.put(pairingSessionShortCodeKey(shortCodeLookup), sessionId, { expirationTtl: ttl }),
-        indexCode(env, policy.backend, shortCodeHash, record.expiresAt),
-      ]
+      ? [kv.put(pairingSessionShortCodeKey(shortCodeLookup), sessionId, { expirationTtl: ttl })]
       : []),
+    // The code the computer shows: six digits, or the longer one when either side cannot do six.
+    ...(hasCodeSession ? [indexCode(env, policy.backend, shortCodeLookup ? shortCodeHash : codeHash, record.expiresAt)] : []),
     putPairRecord(kv, policy, next),
     rememberCodes(kv, linkLookups(next), record.expiresAt),
   ]);

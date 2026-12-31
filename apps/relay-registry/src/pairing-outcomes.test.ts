@@ -117,6 +117,20 @@ describe('codes of another Agent', () => {
     expect((await codex.type('428613')).status).toBe(200);
   });
 
+  it('also knows the longer code an earlier Bridge shows, instead of calling it unknown', async () => {
+    const index = new ExpiringKV();
+    const codex = registry('codex', { index }); const openclaw = registry('openclaw', { index });
+    const registered = await codex.register();
+    const codeHash = await sha256Hex('ABCDEFGHJKMN');
+    await codex.call('/v1/pair/session', {
+      gatewayId: registered.gatewayId, relaySecret: registered.relaySecret, codeHash, linkPayload: SEALED, codePayload: SEALED,
+    });
+    expect(errorOf(await openclaw.call('/v1/pair/session/resolve', { codeHash }))).toMatchObject({
+      status: 404, code: 'PAIRING_SESSION_NOT_FOUND', reason: 'other_backend', backend: 'codex',
+    });
+    expect((await codex.call('/v1/pair/session/resolve', { codeHash })).status).toBe(200);
+  });
+
   it('gives one source a single hint budget across all Registries and keeps the ordinary limit', async () => {
     const index = new ExpiringKV();
     const services = (['openclaw', 'codex', 'pi'] as const).map(backend => registry(backend, { index }));
@@ -154,6 +168,24 @@ describe('codes of another Agent', () => {
     expect((await service.type(registered.accessCode)).status).toBe(200);
     expect(errorOf(await service.type('AAAAAA'))).not.toHaveProperty('reason');
   });
+});
+
+it.each(['openclaw', 'hermes'] as const)('keeps every %s answer when what became of a code cannot be read', async backend => {
+  const service = registry(backend);
+  const registered = await service.register();
+  const get = service.kv.get.bind(service.kv);
+  vi.spyOn(service.kv, 'get').mockImplementation(async key => {
+    if (key.startsWith('pair-code-fate:')) throw new Error('down');
+    return get(key);
+  });
+  expect(errorOf(await service.type(backend === 'hermes' ? 'AAAAAA' : '999999'))).toEqual({
+    status: 404, code: backend === 'hermes' ? 'PAIRING_CODE_NOT_FOUND' : 'PAIRING_SESSION_NOT_FOUND',
+    message: 'Pairing code is invalid or expired',
+  });
+  expect(errorOf(await service.claim(registered, 'AAAAAA'))).toMatchObject({ status: 401, code: 'UNAUTHORIZED' });
+  const page = await service.call(`/pair/ps_${'a'.repeat(64)}`);
+  expect(page.status).toBe(404);
+  expect(page.text).toContain('This link has expired');
 });
 
 describe('Hermes links', () => {
