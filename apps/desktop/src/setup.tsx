@@ -21,7 +21,7 @@ export function TryDemo() {
     <>
       <button className="tryDemo" onClick={() => show('task')} aria-haspopup="dialog">
         <Play />
-        {config['Try a demo']}
+        先体验一下
       </button>
       {step && (
         <Popup title={demo.title} close={close}>

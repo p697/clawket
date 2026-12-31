@@ -1,4 +1,5 @@
-import { version as bridgeVersion } from '../../../../bridge-cli/package.json';
+import fs from 'node:fs';
+import path from 'node:path';
 import { newerVersion } from '../../features/app-updates/bridge-release';
 import { SUPPORTED_LOCALES } from '../../i18n/supported-locales';
 import {
@@ -16,7 +17,8 @@ it('offers every pairable Agent once, assistants first', () => {
 
 it('pins an exact release this repository has already reached', () => {
   expect(PAIRING_CLI_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
-  expect(newerVersion(PAIRING_CLI_VERSION, bridgeVersion)).toBe(false);
+  const bridge = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../../bridge-cli/package.json'), 'utf8')) as { version: string };
+  expect(newerVersion(PAIRING_CLI_VERSION, bridge.version)).toBe(false);
   expect(pairingCliVersion()).toBe(PAIRING_CLI_VERSION);
   expect(pairingCliVersion('0.0.1')).toBe(PAIRING_CLI_VERSION);
   expect(pairingCliVersion('99.1.0')).toBe('99.1.0');
