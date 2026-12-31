@@ -7,3 +7,4 @@ export * from './qr.js';
 export * from './service.js';
 
 export * from './official-relay.js';
+export { unlessGone } from './confirm-gone.js';

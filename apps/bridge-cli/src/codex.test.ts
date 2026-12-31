@@ -11,6 +11,7 @@ vi.mock('qrcode', () => ({ default: { toString: mock.qr } }));
 vi.mock('@clawket/bridge-runtime', async () => {
   const { EventEmitter } = await import('node:events');
   return {
+    lockOwnerReplaced: () => false,
     inspectCodexInstallation: async () => ({ version: 'test' }),
     CodexService: class extends EventEmitter { constructor() { super(); mock.services.push(this); } async health() { return { modelReady: true }; } async stop() {} },
     CodexServer: class { constructor(private service: any) {} async start() { setTimeout(() => this.service.emit('shutdown'), 30); } async stop() {} },

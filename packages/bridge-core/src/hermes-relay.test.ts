@@ -117,7 +117,9 @@ describe('hermes relay helpers', () => {
 
     const result = await refreshHermesRelayAccessCode();
 
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(global.fetch).mock.calls.map(([url]) => String(url))).toEqual([
+      'https://registry.example.com/v1/hermes/pair/access-code', 'https://registry.example.com/v1/pair/session',
+    ]);
     expect(result.action).toBe('refreshed');
     expect(result.config.bridgeId).toBe('hbg_existing');
     expect(result.qrPayload).toContain('"accessCode":"ZXCV12"');
@@ -171,17 +173,56 @@ describe('hermes relay helpers', () => {
     const result = await pairHermesRelay({
       serverUrl: 'http://127.0.0.1:8787',
       displayName: 'Hermes Local',
+      confirmGoneMs: 0,
     });
 
     expect((global.fetch as ReturnType<typeof vi.fn>).mock.calls.map((call) => String(call[0]))).toEqual([
       'http://127.0.0.1:8787/v1/hermes/pair/access-code',
+      'http://127.0.0.1:8787/v1/hermes/pair/access-code',
       'http://127.0.0.1:8787/v1/hermes/pair/register',
+      'http://127.0.0.1:8787/v1/pair/session',
     ]);
+    expect(result.pairingUrl).toBeNull();
     expect(result.action).toBe('registered');
     expect(readHermesRelayConfig()).toMatchObject({
       bridgeId: 'hbg_new',
       relaySecret: 'hrs_new',
     });
+  });
+
+  it('offers a one-time link that carries the access code in its fragment only', async () => {
+    const { pairHermesRelay } = await loadSubject();
+    const sessionId = `ps_${'a'.repeat(64)}`;
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => Response.json(String(url).endsWith('/register')
+      ? { bridgeId: 'hbg_new', relaySecret: 'hrs_new', relayUrl: 'wss://relay.example.com/ws', accessCode: 'MNOP45', accessCodeExpiresAt: '2099-01-01T00:00:00Z', displayName: 'Hermes', region: 'us' }
+      : { sessionId, pairingUrl: `https://registry.example.com/pair/${sessionId}`, expiresAt: '2099-01-01T00:00:00Z', capabilities: [] }));
+    global.fetch = fetchMock as typeof fetch;
+
+    const result = await pairHermesRelay({ serverUrl: 'https://registry.example.com' });
+
+    const link = new URL(result.pairingUrl!);
+    const fragment = new URLSearchParams(link.hash.slice(1));
+    expect(`${link.origin}${link.pathname}${link.search}`).toBe(`https://registry.example.com/pair/${sessionId}`);
+    expect(fragment.get('c')).toBe('MNOP45');
+    const [, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    const request = JSON.parse(String(init.body));
+    expect(Object.keys(request)).toEqual(['bridgeId', 'relaySecret', 'linkPayload']);
+    expect(String(init.body)).not.toContain('MNOP45');
+    expect(String(init.body)).not.toContain(fragment.get('k')!);
+  });
+
+  it('keeps the saved Hermes registration when the first 404 was only a delay', async () => {
+    const { pairHermesRelay, writeHermesRelayConfig } = await loadSubject();
+    writeHermesRelayConfig({
+      serverUrl: 'https://registry.example.com', bridgeId: 'hbg_existing', relaySecret: 'hrs_existing', relayUrl: 'wss://relay.example.com/ws',
+      instanceId: 'hermes-host', displayName: 'Hermes', createdAt: '2026-04-11T00:00:00.000Z', updatedAt: '2026-04-11T00:00:00.000Z',
+    });
+    global.fetch = vi.fn(async () => Response.json({ bridgeId: 'hbg_existing', relayUrl: 'wss://relay.example.com/ws', accessCode: 'ZXCV12', accessCodeExpiresAt: '2099-01-01T00:00:00Z', displayName: 'Hermes' }))
+      .mockImplementationOnce(async () => Response.json({ error: { code: 'BRIDGE_NOT_FOUND', message: 'gone' } }, { status: 404 })) as typeof fetch;
+
+    const result = await pairHermesRelay({ serverUrl: 'https://registry.example.com', confirmGoneMs: 0 });
+
+    expect(result).toMatchObject({ action: 'refreshed', config: { bridgeId: 'hbg_existing' } });
   });
 
   it('re-pairs Hermes against a different server by replacing the old config', async () => {

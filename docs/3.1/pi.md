@@ -25,13 +25,13 @@ node apps/bridge-cli/dist/index.js pi restart --project /absolute/path/to/projec
 node apps/bridge-cli/dist/index.js pi stop --project /absolute/path/to/project
 ```
 
-`start` 恢复已配对项目；`reset` 停止本项目 Bridge、清除配对配置，但保留私有历史。当前没有 Pi 开机自启动安装器，电脑重启后使用 `start`。不会停止用户自己打开的 Pi 终端，也不会改变 OpenClaw/Hermes 的服务。
+`start` 恢复已配对项目；`reset` 停止本项目 Bridge、清除配对配置，但保留私有历史。后台运行过的 Pi 会随 Clawket 后台服务在电脑重启后自动恢复，明确 `stop` 或 `reset` 后不再恢复。不会停止用户自己打开的 Pi 终端，也不会改变 OpenClaw/Hermes 的服务。
 
 `clawket pair --backend pi` 等价于 `clawket pi pair`，默认走 Pi Relay。现有 npm 3.0.0 不包含本功能；发布前不要把 `npx` 当作本次候选的测试入口。默认 Pi Registry 地址尚未部署，开发阶段使用本地配对，或通过 `--registry <https-url>` 指向自己部署的独立 Pi Registry。自建服务使用二维码；手机的六位码入口指向官方 Pi Registry。
 
 高级本机选项：`--pi-command` 指定可执行文件；`--agent-dir` 指定 Pi 配置目录；`--sessions-dir` 指定原生历史目录；`--config` 指定项目 Bridge 配置；`--foreground` 保持前台。首次配对时保存这些配置。默认原生历史发现遵循 Pi 的环境变量、项目 `.pi/settings.json`、全局 `settings.json` 的 `sessionDir` 优先级。后台服务使用启动时的环境变量；修改环境后需重新启动。
 
-同一项目 Bridge 已运行时，再次 `pair` 会先认证原实例，然后刷新同一连接的二维码；不停止当前任务、不新建连接身份，也不改变已经配对的手机。此路径只提供二维码，终端会明确提示不能刷新六位码；新二维码会使旧的未使用邀请码失效。已有本地连接须保留 `--local`，直接重印原本地连接的二维码。显式项目、Pi 配置/历史目录、可执行文件、端口、监听地址或 Registry 与原实例不一致时，必须使用独立配置；不能借重复配对悄悄改变运行范围。旧配置只有能从匹配的 Pi 邀请中确认原 Registry 时才允许刷新，不能从 Relay 地址猜测。认证不确定或 owner 锁仍存在但监听不可用时保守拒绝并保留原实例。本轮未改变离线 `pair` 的既有重新注册行为；电脑重启后恢复原连接仍应使用 `start`。
+同一项目 Bridge 已运行时，再次 `pair` 会先认证原实例，然后刷新同一连接的二维码；不停止当前任务、不新建连接身份，也不改变已经配对的手机。此路径提供二维码和一次性链接，终端会明确提示不能刷新六位码；新二维码会使旧的未使用邀请码失效。已有本地连接须保留 `--local`，直接重印原本地连接的二维码。显式项目、Pi 配置/历史目录、可执行文件、端口、监听地址或 Registry 与原实例不一致时，必须使用独立配置；不能借重复配对悄悄改变运行范围。旧配置只有能从匹配的 Pi 邀请中确认原 Registry 时才允许刷新，不能从 Relay 地址猜测。认证不确定或 owner 锁仍存在但监听不可用时保守拒绝并保留原实例。Registry 两次确认原注册已不存在时，`pair` 停止原实例并重新注册，手机需要重新配对。
 
 ## 实现范围
 

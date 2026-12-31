@@ -4,6 +4,7 @@ import { OpenClawSessionFiles } from './session-files.js';
 import { OpenClawSkillDocuments } from './skill-documents.js';
 import { RelayOwnerCadence } from '../relay-owner-cadence.js';
 import { relayNetworkOptions } from '../relay-network.js';
+import { RelayRegistration } from '../relay-identity.js';
 import { advertiseRelayOwnerPong, RelayOwnerPong } from '../relay-owner-pong.js';
 import { advertiseRelayTransfer } from '../relay-transfer-lease.js';
 import { randomUUID } from 'node:crypto';
@@ -161,6 +162,7 @@ export class BridgeRuntime {
   private stopped = true;
   private readonly relaySessionState = new RelaySessionState();
   private ownerPong: RelayOwnerPong | null = null;
+  private readonly registration = new RelayRegistration('openclaw', line => this.log(line));
   private relayPingPending = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private gatewayRetryTimer: NodeJS.Timeout | null = null;
@@ -310,6 +312,7 @@ export class BridgeRuntime {
       this.relayConnecting = false;
       this.relaySessionState.observeActivity();
       this.updateSnapshot({ relayConnected: true, lastError: null });
+      this.registration.recognized();
       this.log(`relay connected attempt=${attempt}`);
       this.startHeartbeat();
       if (shouldKeepGatewayConnected(this.snapshot.clientCount, summarizePendingGatewayMessages(this.pendingGatewayMessages).connectRequests)) {
@@ -342,6 +345,7 @@ export class BridgeRuntime {
         void this.stop();
       } else {
         this.log(`relay upgrade rejected httpStatus=${status ?? 'unknown'}`);
+        if (status) this.registration.upgradeRefused(status);
         relay.terminate();
       }
       response.destroy();
@@ -1365,7 +1369,7 @@ export class BridgeRuntime {
     if (this.stopped || this.reconnectTimer) return;
     const base = this.options.reconnectBaseDelayMs ?? RECONNECT_BASE_DELAY_MS;
     const max = this.options.reconnectMaxDelayMs ?? RECONNECT_MAX_DELAY_MS;
-    const delayMs = Math.min(maximumDelayMs, this.relaySessionState.reconnectDelayMs(base, max));
+    const delayMs = this.registration.retryDelayMs(Math.min(maximumDelayMs, this.relaySessionState.reconnectDelayMs(base, max)));
     this.log(`relay reconnect scheduled delayMs=${delayMs}`);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;

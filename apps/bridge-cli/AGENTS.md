@@ -45,7 +45,7 @@ When expanding `start`, `install`, `restart`, `stop`, or `uninstall`:
 2. Hermes support should be additive: manage only Clawket-started Hermes bridge and relay runtimes, not arbitrary Hermes source processes.
 3. `stop` and `uninstall` may stop Clawket-managed Hermes runtimes, but should not delete Hermes pairing/config state; `reset` remains the destructive cleanup command.
 4. Hermes lifecycle commands must continue to work even when OpenClaw is not paired, so Hermes-only users are not forced through OpenClaw prerequisites.
-5. The service launcher path (`clawket-launcher.sh` -> `clawket run --service`) must preserve OpenClaw startup semantics and may only restore Hermes bridge/relay runtimes as a best-effort additive step. Hermes restore failures should be logged, not allowed to break OpenClaw service startup.
+5. The service launcher path (`clawket-launcher.sh` -> `clawket run --service`) must preserve OpenClaw startup semantics. Restoring Hermes and the remembered Agents is best-effort and additive: log their failures, never let them break OpenClaw startup. See Automatic start in [`docs/rules/cli.md`](../../docs/rules/cli.md).
 
 ## OpenClaw Pairing Credential Rule
 

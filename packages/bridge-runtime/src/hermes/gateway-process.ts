@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { HERMES_GATEWAY_OWNER_PATH, extractHostname, extractPort, isRecord } from './internal.js';
 
 const GATEWAY_RUN_COMMAND = /\bgateway\s+run\b/;
@@ -93,6 +93,17 @@ export function spawnHermesGateway(input: {
 export async function inspectHermesProcess(pid: number): Promise<HermesProcessIdentity | null> {
   const match = PS_IDENTITY_LINE.exec(await readProcess(pid, ['lstart=', 'args=']));
   return match ? { startedAt: match[1].replace(/\s+/g, ' '), command: match[2] } : null;
+}
+
+/** Whether this Hermes home already has a live gateway, by the PID record Hermes itself keeps there. */
+export async function isHermesGatewayRunning(hermesHomePath: string): Promise<boolean> {
+  try {
+    const record: unknown = JSON.parse(await readFile(join(hermesHomePath, 'gateway.pid'), 'utf8'));
+    const pid = isRecord(record) ? record.pid : record;
+    if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch { return false; }
 }
 
 /** One line of `ps` about a process; empty when it is gone or cannot be inspected. */

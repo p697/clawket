@@ -1,6 +1,7 @@
 import { EventEmitter, once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { configuredHermesApiKey } from './api-key.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { recordClawketHermesGateway } from './gateway-process.js';
 import { HermesLocalBridge } from './index.js';
@@ -13,7 +14,7 @@ vi.mock('node:child_process', async importOriginal => ({
 const bridges: HermesLocalBridge[] = [];
 afterEach(async () => {
   await Promise.all(bridges.splice(0).map(bridge => bridge.stop()));
-  vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs();
+  vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); fake.spawn.mockClear();
   await cleanupTempDirectories();
 });
 async function fixture(owned = true) {
@@ -62,6 +63,45 @@ describe('owned Hermes API recovery', () => {
     expect(restart).not.toHaveBeenCalled();
     expect(bridge.snapshot.lastError).toContain('not reachable');
   });
+  it('leaves a gateway the user runs without its API alone and says what is missing', async () => {
+    const { bridge, child, fetch, root } = await fixture(false);
+    fetch.mockRejectedValue(new Error('unreachable'));
+    await writeFile(join(root, 'gateway.pid'), JSON.stringify({ pid: process.pid, kind: 'hermes-gateway' }));
+    const starting = bridge.ensureHermesApiReady();
+    await vi.waitFor(() => expect(child.listenerCount('exit')).toBeGreaterThan(0));
+    child.emit('exit', 1);
+    await expect(starting).resolves.toBe(false);
+    expect(fake.spawn.mock.calls.map(call => call[1])).toEqual([['gateway', 'run']]);
+    expect(bridge.gatewayWithoutApi).toBe(true);
+    expect(bridge.snapshot.lastError).toContain('without its API server');
+    fetch.mockResolvedValue({ ok: true, status: 200 });
+    await bridge.refreshHermesHealth();
+    expect(bridge.gatewayWithoutApi).toBe(false);
+  });
+  it('shares the gateway of a user who turned its API on, with the key Hermes keeps', async () => {
+    const { bridge, fetch, root } = await fixture(false);
+    await writeFile(join(root, '.env'), '# API_SERVER_KEY=old\nAPI_SERVER_KEY=first\nexport API_SERVER_KEY="the user # key"\n');
+    expect(configuredHermesApiKey(root)).toBe('the user # key');
+    expect(configuredHermesApiKey(join(root, 'missing'))).toBeNull();
+    fetch.mockImplementation(async (_url: string, init: { headers: Record<string, string> }) => {
+      const accepted = JSON.stringify(init.headers).includes('the user # key');
+      return { ok: accepted, status: accepted ? 200 : 401 };
+    });
+    await expect(bridge.ensureHermesApiReady()).resolves.toBe(true);
+    expect(fake.spawn).not.toHaveBeenCalled();
+  });
+  it('starts a gateway with the key Hermes keeps, because its .env overrides the one it is given', async () => {
+    const { bridge, child, fetch, root } = await fixture(false);
+    await writeFile(join(root, '.env'), 'API_SERVER_KEY=kept-by-hermes\n');
+    fetch.mockImplementation(async (_url: string, init: { headers: Record<string, string> }) => {
+      if (!fake.spawn.mock.calls.length) throw new Error('unreachable');
+      const accepted = JSON.stringify(init.headers).includes('kept-by-hermes');
+      return { ok: accepted, status: accepted ? 200 : 401 };
+    });
+    await expect(bridge.ensureHermesApiReady()).resolves.toBe(true);
+    // It is still a gateway Clawket started, so a crash brings it back.
+    child.emit('exit', 1); expect(bridge.managedApi).toBe(true);
+  }, 5_000);
   it.skipIf(process.platform === 'win32')('replaces a provably Clawket-started gateway that rejects a rotated key', async () => {
     const { spawn: realSpawn } = await vi.importActual<typeof import('node:child_process')>('node:child_process');
     const { bridge, child, fetch, root, ownerScope } = await fixture(false);

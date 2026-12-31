@@ -1,5 +1,6 @@
 import { RelayOwnerCadence, relayOwnerClientCount } from '../relay-owner-cadence.js';
 import { relayNetworkOptions } from '../relay-network.js';
+import { RelayRegistration } from '../relay-identity.js';
 import { advertiseRelayOwnerPong, RelayOwnerPong } from '../relay-owner-pong.js';
 import { advertiseRelayTransfer } from '../relay-transfer-lease.js';
 import WebSocket, { type RawData } from 'ws';
@@ -92,6 +93,7 @@ export class HermesRelayRuntime {
   private relayMessageSeq = 0;
   private relayActivityAfterOpen = false;
   private relayClientCount: number | null = null;
+  private readonly registration = new RelayRegistration('hermes', line => this.log(line));
   private pendingBridgeHealthProbe:
     | {
       id: string;
@@ -197,6 +199,7 @@ export class HermesRelayRuntime {
       this.updateSnapshot({ relayConnected: true, lastError: null });
       this.relayActivityAfterOpen = false;
       this.relayClientCount = null;
+      this.registration.recognized();
       this.log(`relay connected attempt=${attempt}`);
       this.scheduleRelayStabilityReset(relay);
       this.scheduleRelayPing(relay);
@@ -227,6 +230,8 @@ export class HermesRelayRuntime {
         );
         return;
       }
+      const status = /^Unexpected server response: (\d{3})$/.exec(error.message)?.[1];
+      if (status) this.registration.upgradeRefused(Number(status));
       this.log(`relay error: ${String(error)}`);
     });
 
@@ -358,6 +363,7 @@ export class HermesRelayRuntime {
       const clientCount = relayOwnerClientCount(parsed);
       if (clientCount !== null) {
         this.relayClientCount = clientCount;
+        if (clientCount > 0 && this.bridgeSocket?.readyState === WebSocket.OPEN) this.scheduleBridgeStatusProbe();
         return;
       }
       if (parsed?.event !== 'gateway_ping') {
@@ -503,10 +509,10 @@ export class HermesRelayRuntime {
     if (this.stopped || this.reconnectTimer) return;
     const baseDelayMs = this.options.reconnectBaseDelayMs ?? 1_000;
     const maxDelayMs = this.options.reconnectMaxDelayMs ?? 15_000;
-    const delayMs = Math.min(maximumDelayMs, Math.max(
+    const delayMs = this.registration.retryDelayMs(Math.min(maximumDelayMs, Math.max(
       this.relaySession.reconnectDelayMs(baseDelayMs, maxDelayMs),
       computeBackoff(this.relayAttempt, baseDelayMs, maxDelayMs),
-    ));
+    )));
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connectRelay();
@@ -565,6 +571,9 @@ export class HermesRelayRuntime {
     if (this.stopped) return;
     if (!this.isRelayOpen() || this.bridgeSocket?.readyState !== WebSocket.OPEN) return;
     if (this.bridgeStatusProbe) return;
+    // With no phone online nobody needs this check, and owner pong already proves the Relay
+    // holds this socket. The next client_count above zero starts it again.
+    if (this.relayClientCount === 0 && this.ownerPong?.negotiated) return;
     const relay = this.relaySocket;
     const probe = new AbortController();
     this.bridgeStatusProbe = probe;

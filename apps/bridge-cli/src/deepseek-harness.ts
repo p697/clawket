@@ -1,6 +1,5 @@
 import { linkControl } from './engine-control.js';
-import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints, sameRelayRegistry } from '@clawket/bridge-core';
-import { buildPairingSessionDraft, securePairingCodeKeyHex } from '@clawket/bridge-core';
+import { canonicalizeOfficialRelayUrl, migrateOfficialRelayConfig, officialRelayEndpoints } from '@clawket/bridge-core';
 import { DshRelay, DshServer, DshService, inspectDshInstallation, DSH_AUTOMATIC_COMMAND, type DshRelayConfig } from '@clawket/bridge-runtime';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
@@ -8,6 +7,9 @@ import { writeFileSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import QRCode from 'qrcode';
+import { inviteAgent, registerAgent } from './agent-pairing.js';
+import { forgetAutostart, rememberAutostart, restoreSearchPath } from './autostart-list.js';
+import { chatPairingText, forChat, pairingText } from './pairing-text.js';
 import { reportStartupFailure } from './agent-startup.js';
 import { dshControl, startDshBackground } from './deepseek-harness-lifecycle.js';
 import { deviceChatsRoot } from './device-chats.js';
@@ -26,11 +28,6 @@ interface Config { device: true; displayName?: string; project: string; home?: s
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name); if (i < 0) return undefined;
   const value = args[i + 1]; if (!value || value.startsWith('--')) throw new Error(`${name} requires a value`); return value;
-}
-async function post<T>(url: string, body: object): Promise<T> {
-  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000), redirect: 'error' });
-  if (!response.ok) throw new Error(`DeepSeek Harness Registry returned HTTP ${response.status}`);
-  return response.json() as Promise<T>;
 }
 /** The harness home dsh itself uses; an explicit `DSH_HOME` wins, as it does for dsh. */
 export function dshHome(saved?: string): string {
@@ -53,6 +50,8 @@ async function runDshCommand(args: string[], progress: Progress): Promise<void> 
   const environment = args.includes('--preview') ? 'preview' : 'production';
   const configPath = resolve(flag(args, '--config') ?? join(homedir(), '.clawket', BACKEND, 'device', environment, 'runtime.json'));
   const directory = dirname(configPath);
+  if (command === 'stop' || command === 'reset') forgetAutostart(BACKEND, configPath);
+  if (args.includes('--supervised')) restoreSearchPath(BACKEND, configPath);
   if (!existsSync(configPath) && ['start', 'restart', 'stop', 'reset', 'run'].includes(command)) {
     if (command === 'stop' || command === 'reset') {
       const message = 'DeepSeek Harness has no saved pairing at this scope.';
@@ -117,7 +116,7 @@ async function runDshCommand(args: string[], progress: Progress): Promise<void> 
   let releaseOwner: (() => Promise<void>) | undefined;
   try {
     await service.health();
-    let qrPayload: string | undefined, code: string | undefined;
+    let qrPayload: string | undefined, invited: Awaited<ReturnType<typeof inviteAgent>> = null;
     if (command === 'pair') {
       const displayName = typeof config.displayName === 'string' && config.displayName.trim() || defaultDeviceConnectionName('DeepSeek Harness');
       config.displayName = displayName;
@@ -131,20 +130,12 @@ async function runDshCommand(args: string[], progress: Progress): Promise<void> 
         const registryUrl = canonicalizeOfficialRelayUrl(flag(args, '--registry') ?? officialRelayEndpoints(BACKEND, environment).registryUrl, BACKEND);
         const url = new URL(registryUrl);
         if (url.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(url.hostname)) throw new Error('DeepSeek Harness Registry requires HTTPS');
-        const previous = config.relay;
-        const previousRegistry = previous?.registryUrl ?? (() => { try { return JSON.parse(previous?.invitation?.qrPayload ?? '{}').s; } catch { return undefined; } })();
-        const registered = previous && sameRelayRegistry(previousRegistry, registryUrl)
-          ? { ...previous, ...await post<{ accessCode: string }>(registryUrl.replace(/\/$/, '') + '/v1/pair/access-code', { gatewayId: previous.gatewayId, relaySecret: previous.relaySecret, displayName }) }
-          : await post<{ gatewayId: string; relaySecret: string; relayUrl: string; accessCode: string }>(registryUrl.replace(/\/$/, '') + '/v1/pair/register', { displayName });
-        if (!registered.gatewayId || !registered.relaySecret || !registered.relayUrl || !registered.accessCode) throw new Error('Invalid DeepSeek Harness registration');
+        const registered = await registerAgent({ name: 'DeepSeek Harness', registryUrl, previous: config.relay, displayName });
         qrPayload = JSON.stringify({ v: 2, k: 'cp', b: BACKEND, s: registryUrl, g: registered.gatewayId, a: registered.accessCode, n: displayName });
-        const draft = buildPairingSessionDraft({ ...registered, qrPayload });
         config.host = '127.0.0.1'; config.relay = { registryUrl, relayUrl: registered.relayUrl, gatewayId: registered.gatewayId, relaySecret: registered.relaySecret };
         try {
-          const invitation = await post<{ sessionId: string; expiresAt: string; capabilities?: string[] }>(registryUrl.replace(/\/$/, '') + '/v1/pair/session', draft.request);
-          if (invitation.capabilities?.includes('pairing.secure-short-code.v2') && /^ps_[a-f0-9]{64}$/.test(invitation.sessionId) && Number.isFinite(Date.parse(invitation.expiresAt))) {
-            config.relay.invitation = { ...invitation, codeKeyHex: securePairingCodeKeyHex(draft.shortPairingCode), qrPayload, attempts: 0 }; code = draft.shortPairingCode;
-          }
+          invited = await inviteAgent('DeepSeek Harness', registryUrl, registered, qrPayload);
+          if (invited) config.relay.invitation = invited.invitation;
         } catch { console.error('Code invitation unavailable; scan the QR code instead.'); }
       }
       save(config);
@@ -153,14 +144,20 @@ async function runDshCommand(args: string[], progress: Progress): Promise<void> 
     if (config.relay) {
       progress.update('Connecting to Clawket Relay…');
       relay = new DshRelay(service, config.relay, invitation => { config.relay!.invitation = invitation; save(config); }, message => console.error(`[${Date.now()}] ${message}`));
-      relay.start(); await relay.waitUntilReady();
+      relay.start();
+      // The service starts saved Agents at boot, often before the network; the relay keeps trying by itself.
+      if (!args.includes('--supervised')) await relay.waitUntilReady();
     }
     releaseOwner = await registerRuntimeOwner({ backend: BACKEND, configPath, prepare: () => service.prepareForUpdate(), stop: () => service.emit('shutdown') });
-    if (code) show(`Pairing code: ${code}`);
-    if (qrPayload) { show(await QRCode.toString(qrPayload, { type: 'terminal', small: true })); const output = flag(args, '--qr-file'); if (output) await QRCode.toFile(resolve(output), qrPayload); }
-    show(process.send
-      ? `DeepSeek Harness · ${installed.source === 'desktop' ? 'desktop app' : 'CLI'} ${installed.version} is running in the background. Use clawket deepseek-harness status / stop.`
-      : 'DeepSeek Harness is running. Keep this terminal open. Ctrl+C stops it.');
+    if (process.send) rememberAutostart(BACKEND, configPath);
+    const running = process.send ? `DeepSeek Harness · ${installed.source === 'desktop' ? 'desktop app' : 'CLI'} ${installed.version} is running in the background. Use clawket deepseek-harness status / stop.`
+      : 'DeepSeek Harness is running. Keep this terminal open. Ctrl+C stops it.';
+    if (qrPayload) {
+      const output = flag(args, '--qr-file'); if (output) await QRCode.toFile(resolve(output), qrPayload);
+      const pairing = { name: 'DeepSeek Harness', code: invited?.code, link: invited?.link, expiresAt: invited?.invitation.expiresAt };
+      show(forChat(args) ? chatPairingText(pairing, args) : pairingText({ ...pairing, qr: await QRCode.toString(qrPayload, { type: 'terminal', small: true }),
+        qrImagePath: output && resolve(output), notes: [running] }));
+    } else show(running);
     await new Promise<void>(done => { const stop = () => { process.off('SIGINT', stop); process.off('SIGTERM', stop); service.off('shutdown', stop); done(); }; process.once('SIGINT', stop); process.once('SIGTERM', stop); service.once('shutdown', stop); process.send?.({ type: `${BACKEND}.ready` }); });
   } finally { await releaseOwner?.(); relay?.stop(); if (server) await server.stop(); else await service.stop(); }
 }
