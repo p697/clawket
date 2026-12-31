@@ -3,19 +3,22 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const account = vi.hoisted(() => ({ home: '' }));
+const account = vi.hoisted(() => ({ home: '', missing: false }));
 vi.mock('node:os', async original => {
   const os = await original<typeof import('node:os')>();
-  return { ...os, homedir: () => process.env.HOME!, userInfo: () => ({ ...os.userInfo(), username: 'someone', homedir: account.home || process.env.HOME! }) };
+  return { ...os, homedir: () => process.env.HOME!, userInfo: () => {
+    if (account.missing) throw new Error('uv_os_get_passwd returned ENOENT');
+    return { ...os.userInfo(), username: 'someone', homedir: account.home || process.env.HOME! };
+  } };
 });
-import { AGENT_AUTOSTART_CAPABILITY, ensureAutostart, lingerHint, superviseAutostart } from './autostart.js';
+import { AGENT_AUTOSTART_CAPABILITY, ensureAutostart, lingerHint, serviceHasOtherRuntimes, superviseAutostart } from './autostart.js';
 import { forgetAutostart, listAutostart, pauseHermes, rememberAutostart, restoreSearchPath, resumeHermes } from './autostart-list.js';
 
 let root: string, config: string;
 const path = process.env.PATH;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'clawket-autostart-'));
-  vi.stubEnv('HOME', root); account.home = '';
+  vi.stubEnv('HOME', root); account.home = ''; account.missing = false;
   config = join(root, 'codex', 'runtime.json');
   mkdirSync(join(root, 'codex'), { recursive: true }); writeFileSync(config, '{}');
 });
@@ -45,7 +48,8 @@ it('ignores damaged, foreign and orphaned entries', () => {
 it('finds an Agent the login service could not, and never forgets an earlier location', () => {
   process.env.PATH = ['/nvm/bin', '/usr/bin'].join(delimiter); rememberAutostart('codex', config);
   process.env.PATH = '/usr/bin'; restoreSearchPath('codex', config);
-  expect(process.env.PATH).toBe(['/usr/bin', '/nvm/bin'].join(delimiter));
+  // The terminal's order counts: an old system Node must not win over the one the Agent was installed with.
+  expect(process.env.PATH).toBe(['/nvm/bin', '/usr/bin'].join(delimiter));
   process.env.PATH = '/usr/bin'; rememberAutostart('codex', config); restoreSearchPath('codex', config);
   expect(process.env.PATH).toBe(['/usr/bin', '/nvm/bin'].join(delimiter));
 });
@@ -90,7 +94,7 @@ it('retries an Agent that cannot start ever more slowly', async () => {
 const service = (status: object, foreground = false) => ({
   status: vi.fn(() => ({ installed: false, running: false, method: 'launchagent', capabilities: [], ...status }) as never),
   install: vi.fn(() => ({ installed: true, method: 'launchagent' }) as never), restart: vi.fn(() => ({ installed: true, method: 'launchagent' }) as never),
-  foreground: () => foreground,
+  foreground: () => foreground, openclaw: () => false,
 });
 
 it('registers the login service once and never touches one that runs', () => {
@@ -110,6 +114,23 @@ it('does not register from a redirected home, beside a terminal bridge, or with 
   account.home = '/another/home';
   const redirected = service({}); expect(ensureAutostart(redirected)).toEqual([]);
   for (const { install, restart } of [nothing, terminal, redirected]) { expect(install).not.toHaveBeenCalled(); expect(restart).not.toHaveBeenCalled(); }
+});
+
+it('does nothing for an account without a user record, as in some containers', () => {
+  rememberAutostart('codex', config); account.missing = true;
+  expect(serviceHasOtherRuntimes()).toBe(false);
+  const container = service({}); expect(ensureAutostart(container)).toEqual([]); expect(container.install).not.toHaveBeenCalled();
+});
+
+it.skipIf(process.platform === 'win32')('does not bring back OpenClaw or Hermes that were stopped, only because another Agent was paired', () => {
+  rememberAutostart('codex', config);
+  mkdirSync(join(root, '.clawket'), { recursive: true });
+  const stopped = service({ installed: true });
+  writeFileSync(join(root, '.clawket', 'hermes-bridge.json'), '{}');
+  expect(ensureAutostart(stopped)).toEqual([expect.stringContaining('clawket@latest start')]);
+  // Pairing Hermes itself does turn it on again.
+  expect(stopped.restart).not.toHaveBeenCalled(); ensureAutostart(stopped, { hermes: true }); expect(stopped.restart).toHaveBeenCalledTimes(1);
+  ensureAutostart({ ...stopped, openclaw: () => true }, { hermes: true }); expect(stopped.restart).toHaveBeenCalledTimes(1);
 });
 
 it('never fails a pairing that worked', () => {

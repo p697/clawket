@@ -13,6 +13,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import type { SessionDescriptor, SessionUpdate, SessionHistory, PromptInput, AgentQuestion } from '@clawket/agent-protocol';
 import { resolvePiExecutable } from './executable.js';
 import { nativePiDirectory, piPath } from './paths.js';
+import { forgetLockOwner, lockOwnerReplaced, recordLockOwner } from '../pid-lock.js';
 import { PiRpc } from './rpc.js';
 import { piBranch, piEntries, piMessages, piText, piUsage } from './history.js';
 import { persistedPiCursor, piPromptEntryId } from './prompt-identity.js';
@@ -49,9 +50,10 @@ export class PiService extends EventEmitter {
       const pid = Number(readFileSync(this.lockPath, 'utf8'));
       let alive = true;
       try { process.kill(pid, 0); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') alive = false; }
-      if (alive) throw new Error('This Pi project is already managed by another Bridge');
-      unlinkSync(this.lockPath); writeFileSync(this.lockPath, String(process.pid), { flag: 'wx', mode: 0o600 });
+      if (alive && !lockOwnerReplaced(this.lockPath, pid)) throw new Error('This Pi project is already managed by another Bridge');
+      this.releaseLock(); writeFileSync(this.lockPath, String(process.pid), { flag: 'wx', mode: 0o600 });
     }
+    recordLockOwner(this.lockPath);
     try {
       if (existsSync(this.indexPath)) {
         const stored = JSON.parse(readFileSync(this.indexPath, 'utf8'));
@@ -61,8 +63,9 @@ export class PiService extends EventEmitter {
       }
       if (new Set(this.records.map(record => record.id)).size !== this.records.length) throw new Error('Duplicate Pi sessions');
       if (!this.records.length) this.create();
-    } catch (error) { unlinkSync(this.lockPath); throw error; }
+    } catch (error) { this.releaseLock(); throw error; }
   }
+  private releaseLock(): void { forgetLockOwner(this.lockPath); unlinkSync(this.lockPath); }
   private get indexPath(): string { return join(this.options.directory, 'sessions.json'); }
   private save(): void {
     const temporary = this.indexPath + '.pending';
@@ -463,6 +466,6 @@ export class PiService extends EventEmitter {
     if (this.stopped) return;
     this.stopped = true; this.artifacts.clear();
     await Promise.all([...this.processes.values()].map(live => live.rpc.stop())); this.processes.clear(); this.artifacts.clear();
-    if (existsSync(this.lockPath)) unlinkSync(this.lockPath);
+    if (existsSync(this.lockPath)) this.releaseLock();
   }
 }

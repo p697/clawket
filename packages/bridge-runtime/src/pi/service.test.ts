@@ -401,3 +401,11 @@ it('answers phone-started update only through the injected control', async () =>
   expect(await call('bridge.update.status')).toEqual({ status });
   expect(start).toHaveBeenCalledExactlyOnceWith();
 });
+it.skipIf(process.platform === 'win32')('takes over the lock of a Pi Bridge whose number belongs to another program after a reboot', async () => {
+  await setup().stop();
+  const directory = join(root!, 'bridge'), start = () => new PiService({ project: root!, directory, agentDirectory: join(root!, 'agent') });
+  writeFileSync(join(directory, 'owner.lock'), String(process.pid));
+  expect(start).toThrow('already managed');
+  writeFileSync(join(directory, 'owner.lock.start'), JSON.stringify({ pid: process.pid, startedAt: 'before the reboot' }));
+  service = start(); expect(start).toThrow('already managed');
+});

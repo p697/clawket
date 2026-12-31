@@ -694,6 +694,7 @@ async function handleLifecycleCommand(command: LifecycleCommand, jsonOutput: boo
     openclawMessage = openclawConfig
       ? 'Removed background service registration.'
       : 'OpenClaw is not paired. Ensured no OpenClaw service registration remains.';
+    if (serviceHasOtherRuntimes()) openclawMessage += ' The other saved connections no longer start with this computer; clawket start turns that on again.';
   }
 
   if (engineEnabled && !backend && (command === 'stop' || command === 'uninstall')) {
@@ -957,7 +958,7 @@ function addAutostartNotes(results: PairSuccessResult[]): void {
   const last = results.at(-1);
   if (!last || !results.some(result => result.backend === 'hermes')) return;
   resumeHermes();
-  for (const line of ensureAutostart()) if (!results.some(result => result.text.notes.includes(line))) last.text.notes.push(line);
+  for (const line of ensureAutostart(undefined, { hermes: true })) if (!results.some(result => result.text.notes.includes(line))) last.text.notes.push(line);
 }
 
 async function performOpenClawLocalPairing(args: string[], progress: Progress = noProgress): Promise<PairSuccessResult> {
@@ -1221,13 +1222,17 @@ async function handleOpenClawRelayPairCommand(args: string[], jsonOutput: boolea
 }
 
 function printPairResultBundle(successes: PairSuccessResult[], failures: PairFailureResult[], args: string[]): void {
+  const errors = [...failures];
   successes.forEach((result, index) => {
     if (index > 0) console.log('');
-    showPairing(result, args);
+    // A backend without anything to send in a chat must not hide the others.
+    try { showPairing(result, args); }
+    catch (error) { errors.push({ backend: result.backend, transport: result.transport, error: formatError(error) }); }
   });
-  if (failures.length > 0) {
+  if (errors.length > failures.length) process.exitCode = 1;
+  if (errors.length > 0) {
     console.error('\nPairing errors:');
-    for (const failure of failures) {
+    for (const failure of errors) {
       console.error(`- ${failure.backend} (${failure.transport}): ${failure.error}`);
     }
   }

@@ -421,9 +421,13 @@ export class HermesLocalBridge {
     return this.startHermesGatewayProcess(owned);
   }
 
+  private usesOwnApiKey(): boolean {
+    return Boolean(this.options.apiKey?.trim() || process.env.CLAWKET_HERMES_API_KEY?.trim());
+  }
+
   /** Uses the key the user gave their own gateway, unless a key was configured for Clawket explicitly. */
   async adoptConfiguredApiKey(): Promise<boolean> {
-    if (this.options.apiKey?.trim() || process.env.CLAWKET_HERMES_API_KEY?.trim()) return false;
+    if (this.usesOwnApiKey()) return false;
     const key = configuredHermesApiKey(this.hermesHomePath);
     if (!key || key === this.apiKey || await inspectHermesApi(this.apiBaseUrl, key) !== 'ready') return false;
     this.apiKey = key;
@@ -444,7 +448,8 @@ export class HermesLocalBridge {
     this.log(`starting hermes gateway via ${command}`);
     // Current Hermes requires an authenticated API even on loopback. A key for
     // our child is scoped separately from the bridge token and reused by API requests.
-    this.apiKey ??= randomUUID();
+    // Hermes' own .env overrides the key it is given, so take that one from the start.
+    this.apiKey = (this.usesOwnApiKey() ? null : configuredHermesApiKey(this.hermesHomePath)) ?? this.apiKey ?? randomUUID();
     this.hermesChild = spawnHermesGateway({
       command,
       apiBaseUrl: this.apiBaseUrl,

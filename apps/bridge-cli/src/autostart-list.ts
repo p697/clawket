@@ -18,7 +18,7 @@ export function rememberAutostart(backend: AgentBackend, configPath: string): vo
   try {
     const path = scopePath({ backend, configPath: resolve(configPath) });
     mkdirSync(directory(), { recursive: true, mode: 0o700 });
-    const searchPath = mergedSearchPath(savedSearchPath(path));
+    const searchPath = mergedSearchPath(process.env.PATH, savedSearchPath(path));
     writeFileSync(`${path}.${process.pid}`, JSON.stringify({ backend, configPath: resolve(configPath), searchPath }), { mode: 0o600 });
     renameSync(`${path}.${process.pid}`, path);
   } catch (error) {
@@ -32,7 +32,8 @@ export function rememberAutostart(backend: AgentBackend, configPath: string): vo
  * found. Bring back the one from the terminal that paired it.
  */
 export function restoreSearchPath(backend: AgentBackend, configPath: string): void {
-  process.env.PATH = mergedSearchPath(savedSearchPath(scopePath({ backend, configPath: resolve(configPath) })));
+  // The terminal's order comes first, or an old system Node would win over the one that Agent needs.
+  process.env.PATH = mergedSearchPath(savedSearchPath(scopePath({ backend, configPath: resolve(configPath) })), process.env.PATH);
 }
 
 function savedSearchPath(path: string): string {
@@ -42,8 +43,8 @@ function savedSearchPath(path: string): string {
   } catch { return ''; }
 }
 
-function mergedSearchPath(saved: string): string {
-  const entries = [...(process.env.PATH ?? '').split(delimiter), ...saved.split(delimiter)].filter(Boolean);
+function mergedSearchPath(first = '', then = ''): string {
+  const entries = [...first.split(delimiter), ...then.split(delimiter)].filter(Boolean);
   return [...new Set(entries)].slice(0, 128).join(delimiter);
 }
 

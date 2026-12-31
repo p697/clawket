@@ -90,6 +90,18 @@ describe('owned Hermes API recovery', () => {
     await expect(bridge.ensureHermesApiReady()).resolves.toBe(true);
     expect(fake.spawn).not.toHaveBeenCalled();
   });
+  it('starts a gateway with the key Hermes keeps, because its .env overrides the one it is given', async () => {
+    const { bridge, child, fetch, root } = await fixture(false);
+    await writeFile(join(root, '.env'), 'API_SERVER_KEY=kept-by-hermes\n');
+    fetch.mockImplementation(async (_url: string, init: { headers: Record<string, string> }) => {
+      if (!fake.spawn.mock.calls.length) throw new Error('unreachable');
+      const accepted = JSON.stringify(init.headers).includes('kept-by-hermes');
+      return { ok: accepted, status: accepted ? 200 : 401 };
+    });
+    await expect(bridge.ensureHermesApiReady()).resolves.toBe(true);
+    // It is still a gateway Clawket started, so a crash brings it back.
+    child.emit('exit', 1); expect(bridge.managedApi).toBe(true);
+  }, 5_000);
   it.skipIf(process.platform === 'win32')('replaces a provably Clawket-started gateway that rejects a rotated key', async () => {
     const { spawn: realSpawn } = await vi.importActual<typeof import('node:child_process')>('node:child_process');
     const { bridge, child, fetch, root, ownerScope } = await fixture(false);

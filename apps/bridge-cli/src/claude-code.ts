@@ -110,7 +110,8 @@ async function runClaudeCommand(args: string[], progress: Progress): Promise<voi
   let server: ClaudeServer | undefined, relay: ClaudeRelay | undefined;
   let releaseOwner: (() => Promise<void>) | undefined;
   try {
-    await service.health();
+    // It asks Claude Code about its login, which only happens after the user acts: at boot the first phone does.
+    if (!args.includes('--supervised')) await service.health();
     let qrPayload: string | undefined, invited: Awaited<ReturnType<typeof inviteAgent>> = null;
     if (command === 'pair') {
       const displayName = typeof config.displayName === 'string' && config.displayName.trim() || defaultDeviceConnectionName('Claude Code');

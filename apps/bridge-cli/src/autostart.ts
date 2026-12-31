@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { getServiceStatus, installService, isAutostartUnsupportedError, listRuntimeProcesses, restartService, type ServiceStatus } from '@clawket/bridge-core';
+import { getServiceStatus, installService, isAutostartUnsupportedError, listRuntimeProcesses, readPairingConfig, restartService, type ServiceStatus } from '@clawket/bridge-core';
 import { inspectAgent, readAgentConfig, type AgentStatus, type AgentTarget } from './agent-inventory.js';
 import { hermesPaused, listAutostart, type AutostartTarget } from './autostart-list.js';
 import { startClaudeBackground } from './claude-code-lifecycle.js';
@@ -20,7 +20,11 @@ export const AGENT_AUTOSTART_CAPABILITY = 'agents.autostart.v1';
 export const serviceHasOtherRuntimes = (): boolean => ownsLoginItems() && (listAutostart().length > 0 || hermesNeedsService());
 
 /** A login item belongs to the account, not to a redirected HOME (tests, sandboxes, sudo). */
-const ownsLoginItems = (): boolean => resolve(userInfo().homedir) === resolve(homedir());
+function ownsLoginItems(): boolean {
+  try { return resolve(userInfo().homedir) === resolve(homedir()); }
+  // A container may run under an account without a user record, and has no login items either.
+  catch { return false; }
+}
 
 function hermesNeedsService(): boolean {
   // The Hermes watchdog finds its children through `ps`, which Windows does not have.
@@ -91,11 +95,13 @@ export function superviseAutostart(log: (line: string) => void, dependencies: {
 
 /**
  * Registers the shared background service after a pairing, without touching one that already runs:
- * it reads the remembered Agents by itself. Returns the lines worth showing.
+ * it reads the remembered Agents by itself. A service that was stopped stays stopped when starting it
+ * would also bring back OpenClaw or Hermes, unless this is for Hermes. Returns the lines worth showing.
  */
 export function ensureAutostart(service = {
   status: getServiceStatus, install: installService, restart: restartService, foreground: () => listRuntimeProcesses().length > 0,
-}): string[] {
+  openclaw: () => Boolean(readPairingConfig() || readPairingConfig('preview')),
+}, wanted: { hermes?: boolean } = {}): string[] {
   try {
     if (!serviceHasOtherRuntimes()) return [];
     const status = service.status();
@@ -104,6 +110,9 @@ export function ensureAutostart(service = {
     }
     // A bridge in someone's terminal and the service would refuse to run beside each other.
     if (service.foreground()) return [];
+    if (status.installed && (service.openclaw() || (hermesNeedsService() && !wanted.hermes))) {
+      return ['The background service was stopped, so this connection comes back only after you log in to this computer again. To turn everything on now, run: npx @p697/clawket@latest start'];
+    }
     const next = status.installed ? service.restart() : service.install();
     return [status.installed ? 'Restarted the background service that was stopped.' : AUTOSTART_NOTE, ...lingerHint(next)];
   } catch (error) {

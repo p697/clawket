@@ -906,6 +906,23 @@ describe('cli pairing output', () => {
     expect(consoleErrorSpy).toHaveBeenCalledWith('- hermes (relay): Hermes registry unavailable');
   });
 
+  it('still hands on Hermes when OpenClaw has nothing to send in a chat', async () => {
+    mkdirSync(join(process.env.HOME as string, '.hermes', 'hermes-agent'), { recursive: true });
+    mkdirSync(join(process.env.HOME as string, '.clawket'), { recursive: true });
+    writeFileSync(join(process.env.HOME as string, '.clawket', 'hermes-bridge.json'), JSON.stringify({ host: '0.0.0.0', port: 4321, apiBaseUrl: 'http://127.0.0.1:8642', token: 'test' }));
+    process.argv = ['node', 'clawket', 'pair', '--server', 'https://registry.example.com', '--for-chat', '--lang', 'en'];
+    execFileSyncMock.mockReturnValue(`40161 ${process.argv[1]} hermes relay run --host 0.0.0.0 --port 4321\n`);
+    // An older Registry answers without a pairing link or code.
+    pairGatewayMock.mockResolvedValue({ config: { gatewayId: 'gw_openclaw_123' }, accessCode: 'ABCD23', accessCodeExpiresAt: '2026-04-12T01:00:00.000Z', qrPayload: '{}', action: 'refreshed' });
+    process.exitCode = undefined;
+    try {
+      await import('./index.js');
+      await vi.waitFor(() => expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringMatching(/^- openclaw \(relay\): OpenClaw has no pairing link or code/)));
+      expect(consoleLogSpy).toHaveBeenCalledWith(expect.stringMatching(/^Hermes is ready to connect\./));
+      expect(process.exitCode).toBe(1);
+    } finally { process.exitCode = 0; }
+  });
+
   it('pairs Hermes relay through the isolated Hermes registry endpoints', async () => {
     mkdirSync(join(process.env.HOME as string, '.hermes', 'hermes-agent'), { recursive: true });
     mkdirSync(join(process.env.HOME as string, '.clawket'), { recursive: true });

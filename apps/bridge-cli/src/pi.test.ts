@@ -9,7 +9,7 @@ vi.mock('node:os', async original => ({ ...await original<typeof import('node:os
 vi.mock('./pi-lifecycle.js', () => ({ piControl: mock.control, startPiBackground: mock.background }));
 vi.mock('qrcode', () => ({ default: { toString: mock.qr, toFile: mock.file } }));
 vi.mock('@clawket/bridge-runtime', () => ({
-  inspectPiInstallation: vi.fn(), PiService: mock.service, PiServer: vi.fn(), PiRelay: vi.fn(),
+  inspectPiInstallation: vi.fn(), PiService: mock.service, PiServer: vi.fn(), PiRelay: vi.fn(), lockOwnerReplaced: () => false,
 }));
 import { handlePiCommand } from './pi.js';
 
