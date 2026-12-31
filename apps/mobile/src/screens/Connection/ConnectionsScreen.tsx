@@ -168,7 +168,7 @@ export function ConnectionsView({
         </View> : <>
           <PhoneNotices {...notices} />
           <SettingsGroup density="comfortable">
-            <SettingsRow testID="connections-add" title={t('Connect another computer')} showChevron onPress={onAdd} />
+            <SettingsRow testID="connections-add" title={t('Connect another assistant')} showChevron onPress={onAdd} />
           </SettingsGroup>
         </>}
       </ScrollView>

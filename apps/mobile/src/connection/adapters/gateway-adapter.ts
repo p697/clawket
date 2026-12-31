@@ -125,6 +125,8 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
   private currentState: ConnectionState = 'idle';
   private pendingConnect: PendingConnect | null = null;
   private manuallyDisconnected = false;
+  /** The attempt gave up, its Relay socket still waits for the computer. */
+  private waitsForComputer = false;
   private fallbackSessionKey: string;
   private lastSessions: SessionDescriptor[] = [];
   private sessionReadRevision = 0;
@@ -344,6 +346,12 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
     if (this.currentState === 'ready') return Promise.resolve();
     if (this.pendingConnect) return this.pendingConnect.promise;
 
+    if (this.waitsForComputer) {
+      // Somebody asks again: a new socket at once, not the pause of the waiting one.
+      this.waitsForComputer = false;
+      this.manuallyDisconnected = true;
+      this.gateway.disconnect();
+    }
     this.manuallyDisconnected = false;
     this.#gateway.configure(this.#gatewayConfig);
     let resolvePromise!: () => void;
@@ -356,9 +364,14 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
       if (this.pendingConnect?.promise !== promise) return;
       const error = new AdapterError('timeout', 'Connection handshake timed out');
       this.pendingConnect = null;
-      this.manuallyDisconnected = true;
       this.clearActiveRunState();
-      this.gateway.disconnect();
+      // The Relay is where a computer that wakes up is announced. Its socket bounds and retries its own handshakes,
+      // so it stays: queued messages leave by themselves once the computer is back.
+      this.waitsForComputer = this.#gateway.usesRelay === true;
+      if (!this.waitsForComputer) {
+        this.manuallyDisconnected = true;
+        this.gateway.disconnect();
+      }
       this.setAdapterState('offline', error.message);
       rejectPromise(error);
     });
@@ -467,7 +480,10 @@ export abstract class GatewayAdapterBase implements AgentAdapter {
     if (state !== this.currentState && state !== 'ready') this.sessionReadEpoch += 1;
     this.currentState = state;
     this.emit('state', state, reason);
-    if (state === 'ready') this.resolvePendingConnect();
+    if (state === 'ready') {
+      this.waitsForComputer = false;
+      this.resolvePendingConnect();
+    }
   }
 
   protected confirmHealthReady(): void {

@@ -210,7 +210,7 @@ export function useComputers(host: UiHost) {
     </Sheet>
   );
   return {
-    enabled, panel, name: links.length ? t('devices.computers') : t('start.connectComputer'),
+    enabled, panel, linked: links.length > 0, name: links.length ? t('devices.computers') : t('start.connectComputer'),
     list: () => show({}),
   };
 }

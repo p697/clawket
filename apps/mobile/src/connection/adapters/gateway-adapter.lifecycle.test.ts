@@ -313,6 +313,35 @@ describe('GatewayAdapter lifecycle boundaries', () => {
     expect(adapter.state).toBe('offline');
   });
 
+  it.each([OpenClawAdapter, HermesAdapter])('keeps waiting at the Relay for a sleeping computer, and starts over when asked', async Adapter => {
+    jest.useFakeTimers();
+    const fake = new LifecycleGateway();
+    Object.assign(fake, { usesRelay: true });
+    const backend = Adapter === OpenClawAdapter ? 'openclaw' : 'hermes';
+    const adapter = new Adapter(connection(backend), { gateway: gateway(fake), historyCache: null, connectTimeoutMs: 25 });
+    const wake = () => {
+      fake.emit('connection', { state: 'ready' });
+      if (backend === 'hermes') fake.emit('health', { status: 'ok', hermesApiReachable: true });
+    };
+    const first = expect(adapter.connect()).rejects.toMatchObject({ code: 'timeout' });
+    await jest.advanceTimersByTimeAsync(26);
+    await first;
+    expect(fake.disconnectCalls).toBe(0);
+    expect(adapter.state).toBe('offline');
+    wake();
+    expect(adapter.state).toBe('ready');
+
+    fake.emit('connection', { state: 'reconnecting' });
+    const second = expect(adapter.connect()).rejects.toMatchObject({ code: 'timeout' });
+    await jest.advanceTimersByTimeAsync(26);
+    await second;
+    const third = adapter.connect();
+    expect(fake.disconnectCalls).toBe(1);
+    wake();
+    await expect(third).resolves.toBeUndefined();
+    adapter.disconnect();
+  });
+
   it.each([OpenClawAdapter, HermesAdapter])('joins a bounded known-transfer handshake instead of closing its outer connection timer', async Adapter => {
     jest.useFakeTimers(); const fake = new LifecycleGateway();
     jest.spyOn(fake, 'getTransferGraceMs').mockReturnValue(60_000);

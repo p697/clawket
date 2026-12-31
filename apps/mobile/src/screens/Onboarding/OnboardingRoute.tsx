@@ -277,10 +277,11 @@ export function OnboardingRoute({
   // A link tapped outside the app while a pairing page is open lands here, not in an alert over it.
   useEffect(() => {
     const url = params?.pairingUrl?.trim();
-    if (!runtime.initialized || !url || handledUrlRef.current === url) return;
+    // One pairing at a time: a second link waits for the first to end.
+    if (!runtime.initialized || !url || handledUrlRef.current === url || operation.active) return;
     handledUrlRef.current = url;
     submitText(readPairingText(url) ?? { kind: 'broken_link' }, pageBackend);
-  }, [pageBackend, params?.pairingUrl, runtime.initialized, submitText]);
+  }, [operation.active, pageBackend, params?.pairingUrl, runtime.initialized, submitText]);
 
   const onConnectedRef = useRef(onConnected);
   useLayoutEffect(() => { onConnectedRef.current = onConnected; }, [onConnected]);

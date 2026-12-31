@@ -366,6 +366,8 @@ export class GatewayProtocolClient {
   }
 
   /** Read-only bound for the adapter’s outer handshake deadline. */
+  /** Whether the current route goes through the Relay, which tells when the computer comes back. */
+  public get usesRelay(): boolean { return this.route === 'relay'; }
   public getTransferGraceMs(): number { return this.#transport?.getTransferGraceMs() ?? 0; }
 
   public connect(): void {
@@ -1092,6 +1094,8 @@ export class GatewayProtocolClient {
     if (transport instanceof RelayWsTransport || transport instanceof DirectWsTransport) {
       transport.markReady();
     }
+    // On a direct address nothing else would clear what an earlier refusal proved.
+    this.#options.onReachability?.({ kind: 'ready' });
   }
 
   private recycleTransport(epoch: number, serial: number): void {

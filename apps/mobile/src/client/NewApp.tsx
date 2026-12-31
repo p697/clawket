@@ -116,7 +116,9 @@ export function NewApp({ page }: { page: PageInfo | null }) {
   const layer = useLayer();
   const { drop, enter, leave, open } = layer;
   const atRoot = activeRouteName === null || activeRouteName === 'Roster';
-  const { isResting, wantsPage } = useOpenings({ drop, face, open, prints: sources.prints, store });
+  const sayUnavailable = useCallback(() => showNoticeAlert(services.translate('Chats on your computers', { ns: 'common' }),
+    services.translate('The chats on your computers can’t open right now. Try again in a moment.', { ns: 'common' })), [services.translate]);
+  const { isResting, wantsPage } = useOpenings({ drop, face, hasPage: page !== null, onUnavailable: sayUnavailable, open, prints: sources.prints, store });
   // Until everything is known the page of the last time is drawn, with what it had.
   const isNew = initialized && links !== undefined && !demo && !hasComputers && !connections.connections.length && !openings?.pending;
 
@@ -158,9 +160,8 @@ export function NewApp({ page }: { page: PageInfo | null }) {
     if (!broken) return enter();
     // The next touch may already find it.
     retry();
-    showNoticeAlert(services.translate('Chats on your computers', { ns: 'common' }),
-      services.translate('The chats on your computers can’t open right now. Try again in a moment.', { ns: 'common' }));
-  }, [broken, enter, retry, services.translate]);
+    sayUnavailable();
+  }, [broken, enter, retry, sayUnavailable]);
   // It was asked for from outside, so it opens by itself. Once is enough: the user may turn back.
   const isCalled = wantsPage && face === 'home' && activeRouteName !== null;
   useEffect(() => {

@@ -286,7 +286,10 @@ function ThreadScreenContent({
   const fileAttachmentsEnabled = supportsFileAttachments(capabilities);
   const paused = connections.pausedConnectionIds?.includes(connectionId) ?? false;
   // A pause, a lock or a missing approval is something else than a lost connection.
-  const lostConnection = useConnectionOutage(connectionId);
+  const knownOutage = useConnectionOutage(connectionId);
+  // Opening the chat is what connects it. Until that failed, only a phone without a network is certain.
+  const lostConnection = knownOutage && knownOutage.kind !== 'no-network' && !routeIsActive && !activationFailure
+    ? CONNECTING : knownOutage;
   const connectionError = connections.error
     && (connections.error.operation === 'connect' || connections.error.operation === 'probe')
     && (!connections.error.connectionId || connections.error.connectionId === connectionId)
@@ -1577,6 +1580,7 @@ function translateThreadErrorAction(t: TFunction, code: AdapterErrorCode): strin
 }
 
 /** Failures that only say the other side is unreachable. Anything else needs the person and keeps its own words. */
+const CONNECTING = { kind: 'connecting' } as const;
 const OUTAGE_ERROR_CODES: ReadonlySet<AdapterErrorCode> = new Set(['network', 'timeout', 'server', 'bridge_offline', 'gateway_offline']);
 
 export function createThreadError(t: TFunction, error?: unknown): ThreadErrorInput {

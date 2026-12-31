@@ -9,9 +9,12 @@ import type { Way } from './open-queue';
 import { openPage } from './pages';
 
 /** Decides who opens what comes from outside: the page has the coding Agents, the shell the assistants. */
-export function useOpenings({ drop, face, open, prints, store }: {
+export function useOpenings({ drop, face, hasPage, onUnavailable, open, prints, store }: {
   drop: () => void;
   face?: Face;
+  /** This phone can run the page. */
+  hasPage: boolean;
+  onUnavailable: () => void;
   open: boolean;
   prints?: ReadonlyMap<string, string>;
   store: Pick<PageStore, 'list'>;
@@ -31,6 +34,12 @@ export function useOpenings({ drop, face, open, prints, store }: {
   }
 
   function route(what: Open): Way {
+    const way = wayOf(what);
+    // Say so once and let the next one through: waiting for a page that cannot come would block them all.
+    return way !== 'page' || hasPage ? way : isBusy ? 'wait' : onUnavailable;
+  }
+
+  function wayOf(what: Open): Way {
     if (face !== 'home') return 'page';
     if (what.do === 'home') {
       return isBusy ? 'wait' : () => {

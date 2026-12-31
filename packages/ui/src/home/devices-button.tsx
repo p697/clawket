@@ -12,7 +12,10 @@ export function DevicesButton({ host, devices, nested }: { host: UiHost; devices
   const computers = useComputers(host);
   const title = t('devices.title');
   const entries: MenuEntry[] = [];
-  if (computers.enabled) entries.push({ name: computers.name, act: computers.list });
+  // The shell's own way in knows every assistant, and linked computers too. The panel then only lists what is linked.
+  const door = host.kind === 'phone' && host.can.pages.includes('connect');
+  if (computers.enabled && (!door || computers.linked)) entries.push({ name: computers.name, act: computers.list });
+  if (door) entries.push({ name: t('start.connectComputer'), act: () => host.send({ t: 'page', page: { name: 'connect' } }) });
   if (devices) entries.push({ name: computers.enabled ? t('devices.connections') : title, act: devices });
   // The home of the shell has the account.
   if (host.kind === 'phone' && !nested && host.can.pages.includes('account')) entries.push({

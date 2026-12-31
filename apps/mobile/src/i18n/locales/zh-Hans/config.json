@@ -514,7 +514,7 @@
   "Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.": "在这台电脑上装一个 AI 助手，选一个就行：\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\n等它能回你话了，在手机上打开 Clawket 来连接。",
   "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "请把这台电脑连到我手机上的 Clawket。在电脑上运行：\n\n{{command}}\n\n然后把它打印的配对链接和六位码原样发给我。我允许你在这个对话里发这两样，不要附带其他凭据。",
   "Computers and assistants": "电脑和助手",
-  "Connect another computer": "再连一台电脑",
+  "Connect another assistant": "再连一个助手",
   "Connected": "已连上",
   "No computer connected yet": "还没有连上电脑",
   "Not reachable · Restart Clawket on the computer": "没连上 · 重启电脑上的 Clawket",

@@ -21,7 +21,7 @@ const print = 'fingerprint';
 const conv = (agent: string): Open => ({ do: 'conv', key: itemKey(link, `${agent}:agent:main:main`), draft: 'Yes' });
 const drop = jest.fn();
 const base = {
-  drop, face: 'home' as const, open: false, prints: new Map([[sourceIdOf('one'), print]]),
+  drop, face: 'home' as const, hasPage: true, onUnavailable: jest.fn(), open: false, prints: new Map([[sourceIdOf('one'), print]]),
   store: { list: () => ({ items: [], host: { agents: [], replaces: [{ agent: 'openclaw', fp: print }] } }) as never },
 };
 beforeEach(() => { jest.clearAllMocks(); mockServices.paywallVisible = false; });
@@ -52,4 +52,14 @@ test('waits for the fingerprints and for whatever lies above, and leaves an assi
   expect(view.result.current.isResting).toBe(true);
   view.rerender({ ...base, face: 'chats' });
   expect(route({ do: 'home' })).toBe('page');
+});
+
+test('says once that a phone without the page cannot open it, and never waits for that page', () => {
+  const onUnavailable = jest.fn();
+  mockServices.openings.first = conv('codex');
+  const view = renderHook(() => useOpenings({ ...base, hasPage: false, onUnavailable }));
+  expect(view.result.current.wantsPage).toBe(false);
+  expect(route(conv('codex'))).toBe(onUnavailable);
+  expect(route(conv('openclaw'))).not.toBe(onUnavailable);
+  mockServices.openings.first = undefined;
 });

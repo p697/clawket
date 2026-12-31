@@ -514,7 +514,7 @@
   "Install an AI assistant on this computer. Pick one:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nOnce it answers you, open Clawket on your phone to connect it.": "इस कंप्यूटर पर एक AI असिस्टेंट इंस्टॉल करें। कोई एक चुनें:\n\nOpenClaw: {{openclaw}}\nHermes: {{hermes}}\n\nजब वह जवाब देने लगे, तो फ़ोन पर Clawket खोलकर उसे कनेक्ट करें।",
   "Please connect this computer to Clawket on my phone. Run this on the computer:\n\n{{command}}\n\nThen send me the pairing link and the six-character code exactly as printed. I authorize you to post those two in this chat, and no other credentials.": "कृपया इस कंप्यूटर को मेरे फ़ोन के Clawket से कनेक्ट करें। कंप्यूटर पर यह चलाएँ:\n\n{{command}}\n\nफिर जो पेयरिंग लिंक और छह अक्षरों का कोड दिखे, उन्हें हूबहू मुझे भेजें। मैं इस चैट में सिर्फ़ इन दोनों को लिखने की इजाज़त देता हूँ, कोई और क्रेडेंशियल नहीं।",
   "Computers and assistants": "कंप्यूटर और असिस्टेंट",
-  "Connect another computer": "एक और कंप्यूटर कनेक्ट करें",
+  "Connect another assistant": "एक और असिस्टेंट जोड़ें",
   "Connected": "कनेक्टेड",
   "No computer connected yet": "अभी कोई कंप्यूटर कनेक्ट नहीं है",
   "Not reachable · Restart Clawket on the computer": "संपर्क नहीं · कंप्यूटर पर Clawket फिर से शुरू करें",
